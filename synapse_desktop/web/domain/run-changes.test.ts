@@ -73,6 +73,24 @@ describe('readRunChanges', () => {
     expect(changes.snapshots).toEqual({ start: null, end: null })
   })
 
+  it('reads the commits where HEAD met the default branch at the start and the end', async () => {
+    for (const merge_bases of [
+      { start: 'ccc333', end: 'ddd444' },
+      { start: 'ccc333', end: null },
+      { start: null, end: null },
+    ]) {
+      const stdout = document([], { merge_bases })
+      const changes = await readRunChanges(answering({ code: 0, stdout, stderr: '' }), 'exec-1')
+      expect(changes.mergeBases).toEqual(merge_bases)
+    }
+  })
+
+  it('takes an answer from an engine without merge bases as having none', async () => {
+    const stdout = document([], { snapshots: { start: 'aaa111', end: 'bbb222' } })
+    const changes = await readRunChanges(answering({ code: 0, stdout, stderr: '' }), 'exec-1')
+    expect(changes.mergeBases).toEqual({ start: null, end: null })
+  })
+
   it('leaves out a patch that has no files in it', async () => {
     const stdout = document([{ step: 'Develop', visit: 1, attempt: 1, patch: '' }])
     const changes = await readRunChanges(answering({ code: 0, stdout, stderr: '' }), 'exec-1')

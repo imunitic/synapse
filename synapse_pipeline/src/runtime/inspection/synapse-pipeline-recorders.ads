@@ -27,13 +27,17 @@ with Synapse.Ports.Clock;
 --     "status": "running" | "completed" | "failed",
 --     "current_step": null | "Name", "state": the run's state,
 --     "interactive": whether a person can answer in the run's terminal,
---     "snapshots": {"start": null | tree, "end": null | tree}}
+--     "snapshots": {"start": null | tree, "end": null | tree},
+--     "merge_bases": {"start": null | commit, "end": null | commit}}
 --
 --  with one more member, "attention", while an interactive run goes on (see
 --  Inspection). "directory" is there when the run was told where its steps
 --  work, which is what the patches of its record are the changes of.
 --  "snapshots" are the trees of that folder the run pinned when its first
 --  session began and when it ended, null until they are pinned.
+--  "merge_bases" are the commits where HEAD of that folder met the default
+--  branch of its remote `origin` at those two times, each null when there was
+--  none or its snapshot is not pinned.
 --
 --  and each line of `events.jsonl` is one event as the socket gives it.
 
@@ -75,8 +79,11 @@ package Synapse.Pipeline.Recorders is
    procedure Publish (R : in out Recorder; Item : States.State);
 
    --  The snapshot Which ("start" or "end") of the run is the tree Tree, as
-   --  pinned in the folder the run works in. Kept in the summary.
-   procedure Record_Snapshot (R : in out Recorder; Which, Tree : String);
+   --  pinned in the folder the run works in, and Merge_Base is the commit
+   --  where HEAD of that folder met the default branch then, empty when there
+   --  was none. Both are kept in the summary.
+   procedure Record_Snapshot
+     (R : in out Recorder; Which, Tree : String; Merge_Base : String := "");
 
    --  Something happened in the run.
    procedure Record_Event
@@ -102,7 +109,9 @@ package Synapse.Pipeline.Recorders is
       Directory          : String := "";
       Interactive        : Boolean := False;
       Start_Tree         : String := "";
-      End_Tree           : String := "")
+      End_Tree           : String := "";
+      Start_Base         : String := "";
+      End_Base           : String := "")
       return Synapse.Core.JSON.Value;
 
 private
@@ -120,6 +129,8 @@ private
       Ended       : Ada.Strings.Unbounded.Unbounded_String;
       Start_Tree  : Ada.Strings.Unbounded.Unbounded_String;
       End_Tree    : Ada.Strings.Unbounded.Unbounded_String;
+      Start_Base  : Ada.Strings.Unbounded.Unbounded_String;
+      End_Base    : Ada.Strings.Unbounded.Unbounded_String;
       Last        : States.State;
    end record;
 

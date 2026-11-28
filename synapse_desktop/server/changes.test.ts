@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { pathToFileURL } from 'node:url'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   changesSince,
   commitChanges,
@@ -10,6 +11,8 @@ import {
   GIT_BASE_ARGS,
   headPosition,
   headTree,
+  incomingSnapshot,
+  mergeBase,
   pinSnapshot,
   snapshotTree,
   unpinSnapshot,
@@ -423,6 +426,686 @@ async function commitOf(message: string, files: Record<string, string>): Promise
   git('commit', '-q', '-m', message)
   return git('rev-parse', 'HEAD').trim()
 }
+
+// Commits one new file and nothing else that is changed or untracked.
+async function commitOfOnly(message: string, name: string, text: string): Promise<void> {
+  await put(name, text)
+  git('add', '--', name)
+  git('commit', '-q', '-m', message)
+}
+
+// Names `commit` as what the default branch of the remote `origin` holds, with no remote to fetch
+// from.
+function setOriginHead(commit: string): void {
+  git('update-ref', 'refs/remotes/origin/main', commit)
+  git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+}
+
+describe('mergeBase', () => {
+  it('is the commit where HEAD meets the default branch of origin', async () => {
+    const shared = git('rev-parse', 'HEAD').trim()
+    git('checkout', '-q', '-b', 'other')
+    const incoming = await commitOf('incoming', { 'in.txt': 'in\n' })
+    setOriginHead(incoming)
+    git('checkout', '-q', '-')
+    await commitOf('own', { 'own.txt': 'own\n' })
+    expect(await mergeBase(dir)).toBe(shared)
+    git('merge', '-q', '--no-edit', 'other')
+    expect(await mergeBase(dir)).toBe(incoming)
+  })
+
+  it('is null without origin/HEAD, also with a branch of origin', async () => {
+    expect(await mergeBase(dir)).toBeNull()
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    expect(await mergeBase(dir)).toBeNull()
+  })
+
+  it('is null when the two histories share no commit', async () => {
+    const apart = git('commit-tree', '-m', 'apart', 'HEAD^{tree}').trim()
+    setOriginHead(apart)
+    expect(await mergeBase(dir)).toBeNull()
+  })
+
+  it('is null before the first commit, and outside a repository', async () => {
+    const fresh = await mkdtemp(join(tmpdir(), 'synapse-fresh-'))
+    const plain = await mkdtemp(join(tmpdir(), 'synapse-plain-'))
+    try {
+      execFileSync('git', ['init', '-q'], { cwd: fresh })
+      execFileSync(
+        'git',
+        ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'],
+        { cwd: fresh },
+      )
+      expect(await mergeBase(fresh)).toBeNull()
+      expect(await mergeBase(plain)).toBeNull()
+    } finally {
+      await rm(fresh, { recursive: true, force: true })
+      await rm(plain, { recursive: true, force: true })
+    }
+  })
+})
+
+// More new files than the names of their objects fit in the output the host reads from git.
+const MANY_FILES = 110_000
+// More files in conflict than a merge names in that output.
+const MANY_CONFLICTS = 20_000
+
+// Commits on top of `onto`, as the branch `name`, `count` files that each hold `text` and their
+// number, without putting them in the working tree.
+function bulkCommit(name: string, onto: string, count: number, text = 'file'): string {
+  const lines = [
+    `commit refs/heads/${name}`,
+    'committer A <a@example.com> 0 +0000',
+    'data 4',
+    'bulk',
+  ]
+  lines.push(`from ${git('rev-parse', onto).trim()}`)
+  for (let n = 0; n < count; n++) {
+    const contents = `${text} ${n}\n`
+    lines.push(`M 100644 inline bulk/${n}.txt`, `data ${contents.length}`, contents)
+  }
+  execFileSync('git', ['fast-import', '--quiet', '--force'], {
+    cwd: dir,
+    input: `${lines.join('\n')}\n`,
+  })
+  return git('rev-parse', `refs/heads/${name}`).trim()
+}
+
+// A file with room for two edits far enough apart that git merges them.
+function longFile(first: string, last: string): string {
+  return `${first}\n1\n2\n3\n4\n5\n6\n7\n8\n${last}\n`
+}
+
+// Makes a commit on HEAD, which is the default branch of origin, and two commits after it that HEAD
+// does not have: `base` is where it stays and `tip` where origin gets to.
+async function withIncoming(): Promise<{ base: string; first: string; tip: string }> {
+  const base = await commitOf('base', { 'shared.txt': longFile('top', 'bottom') })
+  setOriginHead(base)
+  const own = branch()
+  git('checkout', '-q', '-b', 'upstream')
+  const first = await commitOf('incoming one', { 'in.txt': 'in\n' })
+  const tip = await commitOf('incoming two', { 'shared.txt': longFile('TOP', 'bottom') })
+  git('checkout', '-q', own)
+  return { base, first, tip }
+}
+
+describe('incomingSnapshot', () => {
+  const unchanged = (before: string) => ({ before, from: null, count: 0, commits: [] })
+
+  // A starting snapshot with a file that is not committed yet, and where HEAD then met the default
+  // branch.
+  async function start(): Promise<{ before: string; since: string }> {
+    await put('draft.txt', 'not committed at the start\n')
+    return { before: (await snapshotTree(dir))!, since: (await mergeBase(dir))! }
+  }
+
+  it.each([
+    ['a fast-forward', false, (tip: string) => git('merge', '-q', '--ff-only', tip)],
+    ['a merge', true, (tip: string) => git('merge', '-q', '--no-edit', tip)],
+    ['a rebase', true, (tip: string) => git('rebase', '-q', tip)],
+  ])('leaves only own commits and edits after %s', async (_name, commits, take) => {
+    const { base, tip } = await withIncoming()
+    const { before, since } = await start()
+    expect(since).toBe(base)
+    if (commits) await commitOfOnly('own commit', 'committed.txt', 'committed\n')
+    setOriginHead(tip)
+    take(tip)
+    await put('shared.txt', longFile('TOP', 'BOTTOM'))
+    await put('own.txt', 'own\n')
+
+    const moved = await incomingSnapshot(dir, before, since)
+    expect(moved).toMatchObject({ from: 'origin/main', count: 2 })
+    expect(moved.commits.map((c) => c.subject)).toEqual(['incoming two', 'incoming one'])
+    const changes = await changesSince(dir, moved.before)
+    expect(changes.patch).toContain('-bottom\n+BOTTOM')
+    expect(changes.patch).not.toContain('-top')
+    expect(changes.added.map((f) => f.path).sort()).toEqual(
+      commits ? ['committed.txt', 'own.txt'] : ['own.txt'],
+    )
+  })
+
+  it('leaves only own edits after a reset to an earlier commit of the default branch', async () => {
+    const { base, tip } = await withIncoming()
+    git('merge', '-q', '--ff-only', tip)
+    setOriginHead(tip)
+    const { before, since } = await start()
+    expect(since).toBe(tip)
+    git('reset', '-q', '--hard', base)
+    await put('own.txt', 'own\n')
+
+    const moved = await incomingSnapshot(dir, before, since)
+    expect(moved).toMatchObject({ from: 'origin/main', count: 2 })
+    expect(moved.commits.map((c) => c.subject)).toEqual(['incoming two', 'incoming one'])
+    expect(await changesSince(dir, moved.before)).toMatchObject({
+      patch: '',
+      added: [{ path: 'own.txt', lines: 1 }],
+    })
+  })
+
+  // The default branch of origin is force-pushed: its last commit is replaced by one that has the
+  // files `files` as given and otherwise what the commit before it holds.
+  function rewriteOriginHead(onto: string, files: Record<string, string>): string {
+    const index = { GIT_INDEX_FILE: join(dir, '.git', 'rewrite-index') }
+    const run = (args: string[], input?: string) =>
+      execFileSync('git', args, {
+        cwd: dir,
+        env: { ...process.env, ...IDENTITY, ...index },
+        input,
+      })
+        .toString()
+        .trim()
+    run(['read-tree', onto])
+    for (const [name, text] of Object.entries(files)) {
+      const blob = run(['hash-object', '-w', '--stdin'], text)
+      run(['update-index', '--add', '--cacheinfo', `100644,${blob},${name}`])
+    }
+    const tip = run(['commit-tree', run(['write-tree']), '-p', onto, '-m', 'rewritten'])
+    setOriginHead(tip)
+    return tip
+  }
+
+  // HEAD and the default branch of origin are both at the second incoming commit when the starting
+  // snapshot is taken.
+  async function startAtTip(): Promise<{
+    base: string
+    first: string
+    tip: string
+    before: string
+  }> {
+    const commits = await withIncoming()
+    git('merge', '-q', '--ff-only', commits.tip)
+    setOriginHead(commits.tip)
+    return { ...commits, before: (await snapshotTree(dir))! }
+  }
+
+  it('moves nothing when the default branch is rewritten and HEAD stays', async () => {
+    const { first, tip, before } = await startAtTip()
+    rewriteOriginHead(first, { 'other.txt': 'other\n' })
+    expect(await mergeBase(dir)).toBe(first)
+    expect(await incomingSnapshot(dir, before, tip)).toEqual(unchanged(before))
+    // A run that ended: the merge base and the tree taken at its end.
+    const after = (await snapshotTree(dir))!
+    expect(await incomingSnapshot(dir, before, tip, first, after)).toEqual(unchanged(before))
+  })
+
+  it('moves nothing when the default branch goes back and HEAD stays, with own work', async () => {
+    const { base, tip, before } = await startAtTip()
+    setOriginHead(base)
+    await commitOf('own commit', { 'committed.txt': 'committed\n' })
+    await put('shared.txt', longFile('TOP', 'BOTTOM'))
+    expect(await incomingSnapshot(dir, before, tip)).toEqual(unchanged(before))
+    const after = (await snapshotTree(dir))!
+    expect(await incomingSnapshot(dir, before, tip, base, after)).toEqual(unchanged(before))
+  })
+
+  it('moves a snapshot back after a reset that a run ended with, wherever HEAD is later', async () => {
+    const { base, tip, before } = await startAtTip()
+    git('reset', '-q', '--hard', base)
+    await put('own.txt', 'own\n')
+    const after = (await snapshotTree(dir))!
+    git('stash', '-q', '--include-untracked')
+    git('merge', '-q', '--ff-only', tip)
+    const moved = await incomingSnapshot(dir, before, tip, base, after)
+    expect(moved).toMatchObject({ from: 'origin/main', count: 2 })
+    expect(await changesSince(dir, moved.before, undefined, after)).toMatchObject({
+      patch: '',
+      added: [{ path: 'own.txt', lines: 1 }],
+    })
+  })
+
+  // Whether a run's end held the commits cannot be told when its own edits are on their lines.
+  it('moves nothing when the end of a run changed the lines of the commits it went back over', async () => {
+    const { base, tip, before } = await startAtTip()
+    setOriginHead(base)
+    await put('shared.txt', longFile('mine', 'bottom'))
+    const after = (await snapshotTree(dir))!
+    expect(await incomingSnapshot(dir, before, tip, base, after)).toEqual(unchanged(before))
+  })
+
+  it('moves a snapshot back only over the commits HEAD let go of', async () => {
+    const { base, first, tip, before } = await startAtTip()
+    setOriginHead(base)
+    git('reset', '-q', '--hard', first)
+    const moved = await incomingSnapshot(dir, before, tip)
+    expect(moved).toMatchObject({ from: 'origin/main', count: 1 })
+    expect(moved.commits.map((c) => c.subject)).toEqual(['incoming two'])
+    expect(await changesSince(dir, moved.before)).toMatchObject({ patch: '', added: [] })
+  })
+
+  it('takes in a rewritten default branch that HEAD merged, and keeps what HEAD held', async () => {
+    const { first, tip, before } = await startAtTip()
+    const rewritten = rewriteOriginHead(first, { 'other.txt': 'other\n' })
+    git('merge', '-q', '--no-edit', rewritten)
+    const after = (await snapshotTree(dir))!
+    for (const [until, compared] of [
+      [undefined, undefined],
+      [rewritten, after],
+    ] as const) {
+      const moved = await incomingSnapshot(dir, before, tip, until, compared)
+      expect(moved).toMatchObject({ from: 'origin/main', count: 1 })
+      expect(moved.commits.map((c) => c.subject)).toEqual(['rewritten'])
+      expect(await changesSince(dir, moved.before)).toMatchObject({ patch: '', added: [] })
+    }
+  })
+
+  it('moves a snapshot onto a rewritten default branch that HEAD went over to', async () => {
+    const { first, tip, before } = await startAtTip()
+    const rewritten = rewriteOriginHead(first, { 'other.txt': 'other\n' })
+    git('reset', '-q', '--hard', rewritten)
+    const after = (await snapshotTree(dir))!
+    for (const [until, compared] of [
+      [undefined, undefined],
+      [rewritten, after],
+    ] as const) {
+      const moved = await incomingSnapshot(dir, before, tip, until, compared)
+      expect(moved).toMatchObject({ from: 'origin/main', count: 2 })
+      expect(await changesSince(dir, moved.before)).toMatchObject({ patch: '', added: [] })
+    }
+  })
+
+  // The rewritten commit changes the line that the commit it replaces changed, in another way.
+  const sameLines = { 'shared.txt': longFile('Top', 'bottom') }
+
+  it('moves a snapshot onto a rewrite of the same lines that HEAD went over to', async () => {
+    const { first, tip, before } = await startAtTip()
+    const rewritten = rewriteOriginHead(first, sameLines)
+    git('reset', '-q', '--hard', rewritten)
+    await put('own.txt', 'own\n')
+    const after = (await snapshotTree(dir))!
+    for (const [until, compared] of [
+      [undefined, undefined],
+      [rewritten, after],
+    ] as const) {
+      const moved = await incomingSnapshot(dir, before, tip, until, compared)
+      expect(moved).toMatchObject({ from: 'origin/main', count: 2 })
+      expect(await changesSince(dir, moved.before, undefined, compared)).toMatchObject({
+        patch: '',
+        added: [{ path: 'own.txt', lines: 1 }],
+      })
+    }
+  })
+
+  it('moves nothing when the end of a run has the rewritten lines in a third way', async () => {
+    const { first, tip, before } = await startAtTip()
+    const rewritten = rewriteOriginHead(first, sameLines)
+    git('reset', '-q', '--hard', rewritten)
+    await put('shared.txt', longFile('mine', 'bottom'))
+    const after = (await snapshotTree(dir))!
+    expect(await incomingSnapshot(dir, before, tip, rewritten, after)).toEqual(unchanged(before))
+  })
+
+  it('moves a snapshot over more new files than git can name in what the host reads', async () => {
+    const base = git('rev-parse', 'HEAD').trim()
+    const before = (await snapshotTree(dir))!
+    const tip = bulkCommit('upstream', base, MANY_FILES)
+    setOriginHead(tip)
+    const moved = await incomingSnapshot(dir, before, base, tip)
+    expect(moved).toMatchObject({ from: 'origin/main', count: 1 })
+    expect(moved.before).toBe(git('rev-parse', `${tip}^{tree}`).trim())
+  }, 60_000)
+
+  it('is the snapshot unchanged when the conflicts are too many to read', async () => {
+    const base = bulkCommit('upstream', 'HEAD', MANY_CONFLICTS)
+    setOriginHead(base)
+    const tip = bulkCommit('upstream', base, MANY_CONFLICTS, 'theirs')
+    const own = bulkCommit('own', base, MANY_CONFLICTS, 'mine')
+    const before = git('rev-parse', `${own}^{tree}`).trim()
+    expect(await incomingSnapshot(dir, before, base, tip)).toEqual(unchanged(before))
+  }, 60_000)
+
+  describe('in a clone without file contents', () => {
+    let clone: string
+
+    // Git in the clone, which is left with the folder `dir` as its remote.
+    function inClone(...args: string[]): string {
+      return execFileSync('git', args, {
+        cwd: clone,
+        env: { ...process.env, ...IDENTITY },
+      }).toString()
+    }
+
+    // A clone made when the default branch of origin was at `base`; origin then gets a commit that
+    // changes `x.txt` and adds a file, and a branch `feature` that changes `x.txt` once more.
+    async function cloned(): Promise<{ base: string; incoming: string }> {
+      git('config', 'uploadpack.allowfilter', 'true')
+      git('config', 'uploadpack.allowanysha1inwant', 'true')
+      git('checkout', '-q', '-B', 'main')
+      const base = await commitOf('base', { 'x.txt': 'x one\n' })
+      execFileSync('git', ['clone', '-q', '--filter=blob:none', pathToFileURL(dir).href, clone])
+      const incoming = await commitOf('incoming one', { 'x.txt': 'x two\n', 'y.txt': 'y\n' })
+      git('checkout', '-q', '-b', 'feature')
+      await commitOf('on the feature', { 'x.txt': 'x three\n' })
+      git('checkout', '-q', 'main')
+      return { base, incoming }
+    }
+
+    // The contents of `x.txt` as the incoming commit left it, which a checkout of `feature` never
+    // needs; whether the clone holds them.
+    function holdsContents(commit: string): boolean {
+      const blob = git('rev-parse', `${commit}:x.txt`).trim()
+      const listed = inClone('rev-list', '--objects', '--missing=print', '--all')
+      return !listed.includes(`?${blob}`)
+    }
+
+    function cutOff(): void {
+      inClone('remote', 'set-url', 'origin', pathToFileURL(join(clone, 'nowhere')).href)
+    }
+
+    beforeEach(async () => {
+      clone = await mkdtemp(join(tmpdir(), 'synapse-partial-'))
+    })
+
+    afterEach(async () => {
+      await rm(clone, { recursive: true, force: true })
+    })
+
+    it('lists the incoming commits with the remote out of reach', async () => {
+      await cloned()
+      await commitOf('incoming two', { 'x.txt': 'x four\n' })
+      const before = (await snapshotTree(clone))!
+      const since = (await mergeBase(clone))!
+      inClone('fetch', '-q')
+      inClone('merge', '-q', '--ff-only', 'origin/main')
+      cutOff()
+      const moved = await incomingSnapshot(clone, before, since)
+      expect(moved).toMatchObject({ from: 'origin/main', count: 2 })
+      expect(moved.commits.map((c) => c.subject)).toEqual(['incoming two', 'incoming one'])
+      expect(await changesSince(clone, moved.before)).toMatchObject({ patch: '', added: [] })
+    })
+
+    it('moves nothing when the moved snapshot would need contents the clone lacks', async () => {
+      const { incoming } = await cloned()
+      const before = (await snapshotTree(clone))!
+      const since = (await mergeBase(clone))!
+      inClone('fetch', '-q')
+      inClone('merge', '-q', '--ff-only', 'origin/feature')
+      cutOff()
+      expect(holdsContents(incoming)).toBe(false)
+      expect(await incomingSnapshot(clone, before, since)).toEqual(unchanged(before))
+      expect((await changesSince(clone, before)).patch).toContain('+x three')
+    })
+
+    it('moves nothing when the contents it lacks are too many to list', async () => {
+      await cloned()
+      const before = (await snapshotTree(clone))!
+      const since = (await mergeBase(clone))!
+      const tip = bulkCommit('main', 'main', MANY_FILES)
+      inClone('fetch', '-q')
+      cutOff()
+      expect(await incomingSnapshot(clone, before, since, tip)).toEqual(unchanged(before))
+    }, 60_000)
+
+    it('fetches nothing from the remote to merge', async () => {
+      const { incoming } = await cloned()
+      const since = (await mergeBase(clone))!
+      // A starting snapshot with its own edit of the file, so that merging it reads the contents.
+      await writeFile(join(clone, 'x.txt'), 'x mine\n')
+      const before = (await snapshotTree(clone))!
+      inClone('checkout', '-q', '--', 'x.txt')
+      inClone('fetch', '-q')
+      inClone('merge', '-q', '--ff-only', 'origin/feature')
+      expect(await incomingSnapshot(clone, before, since)).toEqual(unchanged(before))
+      expect(holdsContents(incoming)).toBe(false)
+    })
+
+    it('fetches no tree from the remote to make the commits of a merge', async () => {
+      git('config', 'uploadpack.allowfilter', 'true')
+      git('config', 'uploadpack.allowanysha1inwant', 'true')
+      git('checkout', '-q', '-B', 'main')
+      await commitOf('base', { 'x.txt': 'x\n' })
+      git('checkout', '-q', '-b', 'feature')
+      await commitOf('on the feature', { 'f.txt': 'f\n' })
+      git('checkout', '-q', 'main')
+      await commitOf('incoming', { 'y.txt': 'y\n' })
+      // A clone without trees holds those of what it has checked out, so not the fork point's.
+      const url = pathToFileURL(dir).href
+      execFileSync('git', ['clone', '-q', '--filter=tree:0', '--branch', 'feature', url, clone])
+      const before = (await snapshotTree(clone))!
+      const since = (await mergeBase(clone))!
+      inClone('reset', '-q', '--hard', 'origin/main')
+      // What is fetched from the remote arrives as a pack.
+      const packs = () => readdir(join(clone, '.git', 'objects', 'pack'))
+      const held = await packs()
+      expect(await incomingSnapshot(clone, before, since)).toEqual(unchanged(before))
+      expect(await packs()).toEqual(held)
+    })
+  })
+
+  it('says who made each incoming commit and when, and counts no lines', async () => {
+    const { base, tip } = await withIncoming()
+    const { commits } = await incomingSnapshot(dir, (await snapshotTree(dir))!, base, tip)
+    expect(commits[0]).toMatchObject({ hash: tip, author: 'A', added: 0, removed: 0 })
+    expect(Number.isNaN(Date.parse(commits[0]?.time ?? ''))).toBe(false)
+  })
+
+  it('counts and lists the commits a merge brought into the default branch', async () => {
+    const base = git('rev-parse', 'HEAD').trim()
+    setOriginHead(base)
+    const own = branch()
+    git('checkout', '-q', '-b', 'feature')
+    await commitOf('on the feature', { 'f.txt': 'f\n' })
+    git('checkout', '-q', '-b', 'upstream', base)
+    git('merge', '-q', '--no-ff', '-m', 'merge the feature', 'feature')
+    const tip = git('rev-parse', 'HEAD').trim()
+    git('checkout', '-q', own)
+    const moved = await incomingSnapshot(dir, (await snapshotTree(dir))!, base, tip)
+    expect(moved.count).toBe(2)
+    expect(moved.commits.map((c) => c.subject)).toEqual(['merge the feature', 'on the feature'])
+  })
+
+  it('lists at most 200 commits and counts them all', async () => {
+    const base = git('rev-parse', 'HEAD').trim()
+    let tip = base
+    for (let n = 1; n <= 201; n++) {
+      tip = git('commit-tree', '-p', tip, '-m', `incoming ${n}`, 'HEAD^{tree}').trim()
+    }
+    setOriginHead(tip)
+    const moved = await incomingSnapshot(dir, (await snapshotTree(dir))!, base, tip)
+    expect(moved.count).toBe(201)
+    expect(moved.commits).toHaveLength(200)
+    expect(moved.commits[0]?.subject).toBe('incoming 201')
+    expect(moved.commits[199]?.subject).toBe('incoming 2')
+  }, 30_000)
+
+  it('moves only up to until when the default branch has moved on', async () => {
+    const { base, first, tip } = await withIncoming()
+    const before = (await snapshotTree(dir))!
+    setOriginHead(tip)
+    git('merge', '-q', '--ff-only', tip)
+    const moved = await incomingSnapshot(dir, before, base, first)
+    expect(moved.count).toBe(1)
+    expect(moved.commits.map((c) => c.subject)).toEqual(['incoming one'])
+    const changes = await changesSince(dir, moved.before)
+    expect(changes.added).toEqual([])
+    expect(changes.patch).toContain('-top\n+TOP')
+  })
+
+  it('keeps an own commit that is not on the default branch', async () => {
+    const { base, tip } = await withIncoming()
+    setOriginHead(tip)
+    const before = (await snapshotTree(dir))!
+    await commitOf('own commit', { 'committed.txt': 'committed\n' })
+    expect(await incomingSnapshot(dir, before, base)).toEqual(unchanged(before))
+  })
+
+  it('is the snapshot unchanged when since and until are the same commit', async () => {
+    const { base } = await withIncoming()
+    const before = (await snapshotTree(dir))!
+    expect(await incomingSnapshot(dir, before, base, base)).toEqual(unchanged(before))
+    expect(await incomingSnapshot(dir, before, base.slice(0, 12), base)).toEqual(unchanged(before))
+  })
+
+  it('is the snapshot unchanged when the merge conflicts', async () => {
+    const { base, tip } = await withIncoming()
+    await put('shared.txt', longFile('mine', 'bottom'))
+    const before = (await snapshotTree(dir))!
+    expect(await incomingSnapshot(dir, before, base, tip)).toEqual(unchanged(before))
+  })
+
+  it('is the snapshot unchanged when the merge fails, as with a snapshot that is gone', async () => {
+    const { base, tip } = await withIncoming()
+    const gone = 'a'.repeat(40)
+    expect(await incomingSnapshot(dir, gone, base, tip)).toEqual(unchanged(gone))
+  })
+
+  it('is the snapshot unchanged when a commit is missing', async () => {
+    const { base, tip } = await withIncoming()
+    const before = (await snapshotTree(dir))!
+    const gone = 'a'.repeat(40)
+    expect(await incomingSnapshot(dir, before, gone, tip)).toEqual(unchanged(before))
+    expect(await incomingSnapshot(dir, before, base, gone)).toEqual(unchanged(before))
+    // A tree is not a commit.
+    expect(await incomingSnapshot(dir, before, before, tip)).toEqual(unchanged(before))
+  })
+
+  it('is the snapshot unchanged without origin/HEAD, also with a branch of origin', async () => {
+    const { base, tip } = await withIncoming()
+    const before = (await snapshotTree(dir))!
+    git('update-ref', 'refs/remotes/origin/main', tip)
+    git('symbolic-ref', '--delete', 'refs/remotes/origin/HEAD')
+    expect(await incomingSnapshot(dir, before, base, tip)).toEqual(unchanged(before))
+    expect(await incomingSnapshot(dir, before, base)).toEqual(unchanged(before))
+  })
+
+  it('is the snapshot unchanged when HEAD and the default branch share no commit', async () => {
+    const base = git('rev-parse', 'HEAD').trim()
+    setOriginHead(git('commit-tree', '-m', 'apart', 'HEAD^{tree}').trim())
+    const before = (await snapshotTree(dir))!
+    expect(await incomingSnapshot(dir, before, base)).toEqual(unchanged(before))
+  })
+
+  it('leaves the refs, the index and the working tree as they were', async () => {
+    const { base, tip } = await withIncoming()
+    await put('draft.txt', 'not committed\n')
+    const before = (await snapshotTree(dir))!
+    setOriginHead(tip)
+    const state = async () => ({
+      index: (await readFile(join(dir, '.git', 'index'))).toString('base64'),
+      refs: git('for-each-ref'),
+      head: git('symbolic-ref', 'HEAD'),
+      shared: await readFile(join(dir, 'shared.txt'), 'utf8'),
+      draft: await readFile(join(dir, 'draft.txt'), 'utf8'),
+    })
+    const status = git('status', '--porcelain=v1')
+    const was = await state()
+    const moved = await incomingSnapshot(dir, before, base, tip)
+    expect(moved.before).not.toBe(before)
+    expect(await state()).toEqual(was)
+    await put('shared.txt', longFile('mine', 'bottom'))
+    const conflicting = (await snapshotTree(dir))!
+    const dirty = await state()
+    expect((await incomingSnapshot(dir, conflicting, base, tip)).count).toBe(0)
+    expect(await state()).toEqual(dirty)
+    await put('shared.txt', was.shared)
+    expect(git('status', '--porcelain=v1')).toBe(status)
+  })
+
+  // The driver leaves the file `driver-ran` where git runs it, and settles the file as it was.
+  const DRIVER = 'echo ran >> driver-ran'
+
+  it.each([
+    [
+      'in the repository, named by .gitattributes',
+      async () => {
+        await put('.gitattributes', 'shared.txt merge=probe\n')
+        git('config', 'merge.probe.driver', DRIVER)
+        return () => git('config', '--unset', 'merge.probe.driver')
+      },
+    ],
+    [
+      'in an included file, as the default',
+      async () => {
+        await put(
+          '.git/drivers',
+          `[merge]\n\tdefault = probe\n[merge "probe"]\n\tdriver = ${DRIVER}\n`,
+        )
+        git('config', 'include.path', 'drivers')
+        return () => git('config', '--unset', 'include.path')
+      },
+    ],
+  ])('runs no merge driver and moves nothing with one %s', async (_name, configure) => {
+    const { base, tip } = await withIncoming()
+    await put('shared.txt', longFile('top', 'BOTTOM'))
+    const remove = await configure()
+    const before = (await snapshotTree(dir))!
+    expect(await incomingSnapshot(dir, before, base, tip)).toEqual(unchanged(before))
+    await expect(stat(join(dir, 'driver-ran'))).rejects.toMatchObject({ code: 'ENOENT' })
+    remove()
+    expect((await incomingSnapshot(dir, before, base, tip)).count).toBe(2)
+  })
+
+  it('looks for a merge driver in the same configuration the merge reads', async () => {
+    const { base, tip } = await withIncoming()
+    const before = (await snapshotTree(dir))!
+    git('config', 'merge.probe.driver', DRIVER)
+    await put('.git/other', '')
+    vi.stubEnv('GIT_CONFIG', join(dir, '.git', 'other'))
+    try {
+      expect(await incomingSnapshot(dir, before, base, tip)).toEqual(unchanged(before))
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  // The filter leaves the file `filter-ran` where git runs it, and passes the contents through.
+  const FILTER = 'echo ran >> filter-ran; cat'
+
+  it('runs no content filter where git is set to renormalize merges', async () => {
+    const { base, tip } = await withIncoming()
+    await put('shared.txt', longFile('top', 'BOTTOM'))
+    await put('.gitattributes', 'shared.txt filter=probe\n')
+    git('config', 'filter.probe.clean', FILTER)
+    git('config', 'filter.probe.smudge', FILTER)
+    git('config', 'merge.renormalize', 'true')
+    const before = (await snapshotTree(dir))!
+    // Taking the snapshot runs the clean filter.
+    await rm(join(dir, 'filter-ran'))
+    expect((await incomingSnapshot(dir, before, base, tip)).count).toBe(2)
+    await expect(stat(join(dir, 'filter-ran'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('moves a snapshot in a repository that gives git no identity', async () => {
+    const { base, tip } = await withIncoming()
+    const before = (await snapshotTree(dir))!
+    git('config', 'user.name', '')
+    git('config', 'user.useConfigOnly', 'true')
+    expect((await incomingSnapshot(dir, before, base, tip)).count).toBe(2)
+  })
+
+  it('writes no new object when the same snapshot is moved again later', async () => {
+    const { base, tip } = await withIncoming()
+    const before = (await snapshotTree(dir))!
+    const moved = await incomingSnapshot(dir, before, base, tip)
+    const objects = git('count-objects', '-v')
+    // A commit says its time to the second.
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    expect(await incomingSnapshot(dir, before, base, tip)).toEqual(moved)
+    expect(git('count-objects', '-v')).toBe(objects)
+  })
+
+  it('is the snapshot unchanged outside a repository, and refused for a folder that is not there', async () => {
+    const plain = await mkdtemp(join(tmpdir(), 'synapse-plain-'))
+    const tree = 'a'.repeat(40)
+    try {
+      expect(await incomingSnapshot(plain, tree, 'abcdef0')).toEqual(unchanged(tree))
+      await expect(incomingSnapshot(join(plain, 'nope'), tree, 'abcdef0')).rejects.toMatchObject({
+        code: 'not_found',
+      })
+    } finally {
+      await rm(plain, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses a since or an until that is not a commit hash', async () => {
+    const before = (await snapshotTree(dir))!
+    await expect(incomingSnapshot(dir, before, 'HEAD')).rejects.toMatchObject({
+      code: 'bad_request',
+    })
+    await expect(incomingSnapshot(dir, before, 'abcdef0', '--all')).rejects.toMatchObject({
+      code: 'bad_request',
+    })
+  })
+})
 
 describe('commitLog', () => {
   it('lists the commits of HEAD newest first, with who made them and when', async () => {

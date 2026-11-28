@@ -8,6 +8,7 @@ import {
   commitIdSchema,
   commitLogSchema,
   folderChangesSchema,
+  incomingSchema,
   snapshotSchema,
   treeIdSchema,
 } from './changes.ts'
@@ -471,6 +472,20 @@ export const messages = {
     }),
     result: folderChangesSchema,
   },
+  // Moves the snapshot `before` past the commits that came in from the default branch of the remote
+  // `origin` between the commits `since` and `until`; without `until`, up to where HEAD meets that
+  // branch now. With `after`, the tree compared with, that tree says which commits are held, and
+  // without it HEAD does. It writes git objects only.
+  'changes.incoming': {
+    params: z.object({
+      folder: path,
+      before: treeIdSchema,
+      since: commitIdSchema,
+      until: commitIdSchema.optional(),
+      after: treeIdSchema.optional(),
+    }),
+    result: incomingSchema,
+  },
   // Pins a snapshot under `refs/synapse/<ref>`, so that it is kept through `git gc`, and deletes
   // that ref; deleting a ref that is not there is not an error. These are the only writes to a
   // repository, and the ref is never a branch or a tag.
@@ -546,6 +561,7 @@ export const methodHomes = {
   removeConvention: 'registry.remove',
   snapshotChanges: 'changes.snapshot',
   diffChanges: 'changes.diff',
+  incomingChanges: 'changes.incoming',
   openTerminal: 'terminal.start',
   listTerminals: 'terminal.list',
   startRun: 'run.start',

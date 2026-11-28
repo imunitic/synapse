@@ -224,6 +224,23 @@ package body Synapse.Pipeline.Git_Working_Trees is
    end Changes;
 
    overriding
+   function Merge_Base
+     (T : in out Git_Working_Trees; Directory : String)
+      return Working_Trees.Maybe_Text
+   is
+      Base : constant Session_Process.Process_Outcome :=
+        Run_Git
+          (T, Directory,
+           Words ("merge-base", "HEAD", "refs/remotes/origin/HEAD"));
+   begin
+      if not Succeeded (Base) or else Trimmed (Base.Output) = "" then
+         return Working_Trees.Maybe_Text'(Found => False);
+      end if;
+      return Working_Trees.Maybe_Text'
+        (Found => True, Value => U (Trimmed (Base.Output)));
+   end Merge_Base;
+
+   overriding
    function Pin
      (T : in out Git_Working_Trees; Directory, Ref, Tree : String)
       return Boolean

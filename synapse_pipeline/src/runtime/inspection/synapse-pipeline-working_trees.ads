@@ -27,6 +27,15 @@ package Synapse.Pipeline.Working_Trees is
       return Maybe_Text
    is abstract;
 
+   --  The id of the commit where HEAD of the repository of Directory meets
+   --  the default branch of its remote `origin`, which is what
+   --  refs/remotes/origin/HEAD points at: their merge base. Nothing when
+   --  Directory is not in a git repository, origin/HEAD is not set, HEAD has
+   --  no commit, the histories share none, or git cannot be run.
+   function Merge_Base
+     (T : in out Working_Tree; Directory : String) return Maybe_Text
+   is abstract;
+
    --  The ref that pins the snapshot Which ("start" or "end") of the run Id.
    function Run_Ref (Id, Which : String) return String is
      ("refs/synapse/runs/" & Id & "/" & Which);

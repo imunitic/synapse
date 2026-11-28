@@ -1,11 +1,12 @@
 // The folders a person has a run show besides, or instead of, the one it works in: the repositories
 // added to it, the folders its view was moved to, and which of these the view is in now. For each
 // folder, the snapshot it stood at when it was first kept for the run and the one it stood at when
-// the run ended. Both are pinned in the repository under
-// refs/synapse/desktop/<execution-id>/<folder-key>/, so that git keeps them, and the refs are deleted
-// when the run's record is gone. These are the app's own refs, one set for each folder, so the linked
-// worktrees of one repository each keep their own. Kept in localStorage, so a run keeps its folders
-// after the app is closed.
+// the run ended, each with the commit where HEAD then met the default branch of the remote. The
+// snapshots are pinned in the repository under refs/synapse/desktop/<execution-id>/<folder-key>/, so
+// that git keeps them, and the refs are deleted when the run's record is gone; the commits are not
+// pinned. These are the app's own refs, one set for each folder, so the linked worktrees of one
+// repository each keep their own. Kept in localStorage, so a run keeps its folders after the app is
+// closed.
 
 import type { Transport } from '../../shared/transport.ts'
 
@@ -19,8 +20,14 @@ export interface RunRepository {
   records: string | null
   // The tree of HEAD when the folder was first kept.
   start: string
+  // The commit taken with the start; null when there was none. Missing for a folder stored without
+  // it, which stays without one.
+  mergeBase?: string | null
   // The working tree when the run ended; null until it is pinned.
   end: string | null
+  // The commit taken with the end; null when there was none. Missing until the end is pinned, and
+  // for an end stored without it.
+  endMergeBase?: string | null
 }
 
 // What is kept for one run. Each folder is in one of the two lists.
@@ -102,26 +109,42 @@ export function runFolderOf(executionId: string): string | null {
   return foldersOf(executionId).shown
 }
 
+// A folder a run's changes are read from: the trees to compare and, for each, the commit where HEAD
+// met the default branch of the remote when it was taken, null when none is kept.
+export interface ShownFolder {
+  folder: string
+  start: string
+  end: string | null
+  // The commit taken with the start.
+  since: string | null
+  // The commit taken with the end.
+  until: string | null
+}
+
+function shownAs({ folder, start, end, mergeBase, endMergeBase }: RunRepository): ShownFolder {
+  return { folder, start, end, since: mergeBase ?? null, until: endMergeBase ?? null }
+}
+
 // The folders a run's changes are read from, in the order they are shown: the folder the view was
-// moved to, with the trees kept for it, or else the run's own, with the trees the run recorded, when
-// it recorded a start; then the added repositories. A folder with no end has none yet, or was never
+// moved to, with what is kept for it, or else the run's own, with what the run recorded, when it
+// recorded a start; then the added repositories. A folder with no end has none yet, or was never
 // pinned one. The run's own folder is never listed as an added one.
 export function runFoldersShown(
   executionId: string,
-  own: { directory: string | null; start: string | null; end: string | null },
-): { folder: string; start: string; end: string | null }[] {
+  own: Omit<ShownFolder, 'folder' | 'start'> & { directory: string | null; start: string | null },
+): ShownFolder[] {
   const { shown, added, movedTo } = foldersOf(executionId)
-  const { directory, start, end } = own
+  const { directory, start, end, since, until } = own
+  const moved = movedTo.find((one) => one.folder === shown)
   const first =
-    movedTo.find((one) => one.folder === shown) ??
-    (directory !== null && start !== null ? { folder: directory, start, end } : undefined)
+    moved !== undefined
+      ? shownAs(moved)
+      : directory !== null && start !== null
+        ? { folder: directory, start, end, since, until }
+        : undefined
   const ownFolder = directory === null ? null : withoutTrailingSeparators(directory)
-  const others = added.filter((one) => one.folder !== ownFolder)
-  return [...(first === undefined ? [] : [first]), ...others].map(({ folder, start, end }) => ({
-    folder,
-    start,
-    end,
-  }))
+  const others = added.filter((one) => one.folder !== ownFolder).map(shownAs)
+  return [...(first === undefined ? [] : [first]), ...others]
 }
 
 function runRef(executionId: string, key: string, end: 'start' | 'end'): string {
@@ -160,12 +183,12 @@ async function takeStart(
   executionId: string,
   folder: string,
 ): Promise<RunRepository | string> {
-  const { tree } = await transport.snapshotChanges(folder, 'head')
+  const { tree, mergeBase } = await transport.snapshotChanges(folder, 'head')
   if (tree === null) return 'That folder is not in a git repository.'
   const { recordsDir } = await transport.getPaths()
   const key = crypto.randomUUID()
   await transport.pinSnapshot(folder, runRef(executionId, key, 'start'), tree)
-  return { folder, key, records: recordsDir, start: tree, end: null }
+  return { folder, key, records: recordsDir, start: tree, mergeBase, end: null }
 }
 
 // Adds a repository to a run: the tree of its HEAD is pinned as the run's start in it, and a folder
@@ -320,7 +343,7 @@ export async function endRunRepositories(
     for (const repository of everyFolderOf(foldersOf(executionId))) {
       if (repository.end !== null) continue
       try {
-        const { tree } = await transport.snapshotChanges(repository.folder)
+        const { tree, mergeBase } = await transport.snapshotChanges(repository.folder)
         if (tree === null) continue
         await transport.pinSnapshot(
           repository.folder,
@@ -329,7 +352,7 @@ export async function endRunRepositories(
         )
         const now = foldersOf(executionId)
         const ended = (one: RunRepository) =>
-          one.key === repository.key ? { ...one, end: tree } : one
+          one.key === repository.key ? { ...one, end: tree, endMergeBase: mergeBase } : one
         keep(executionId, {
           ...now,
           added: now.added.map(ended),

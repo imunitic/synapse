@@ -2,8 +2,17 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import type { Locator } from '@playwright/test'
 import { expect, test, type Page } from './fixtures.ts'
-import { launchCard, openCard, openLaunch, openSection, sidePanel, world } from './helpers.ts'
+import {
+  clonedRepository,
+  launchCard,
+  openCard,
+  openLaunch,
+  openSection,
+  sidePanel,
+  world,
+} from './helpers.ts'
 
 // A repository with one commit, which a terminal is started in.
 function repository(): string {
@@ -237,6 +246,200 @@ test('a branch switch in the session starts a new comparison, and switching back
     await expect(files.getByRole('button', { name: /b\.txt/ })).toHaveCount(0)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('commits that come in from the default branch during a session are not its changes, on a branch switched back to as well', async ({
+  page,
+}) => {
+  const { dir, git, comeIn } = clonedRepository()
+  try {
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    const again = sidebar(page).getByRole('button', { name: 'Read the changes again' })
+    const compared = sidebar(page).getByRole('group', { name: 'Compared with' })
+    const files = sidebar(page).getByRole('group', { name: 'Changed files' })
+    const file = (name: string) => files.getByRole('button', { name: new RegExp(name) })
+
+    // A fast-forward to the default branch, then edits of the session's own: to a file the incoming
+    // commit changed too, and a new file.
+    comeIn('upstream')
+    git('merge', '-q', '--ff-only', 'upstream')
+    writeFileSync(join(dir, 'a.txt'), 'ONE incoming\ntwo\nTHREE own\n')
+    writeFileSync(join(dir, 'own.txt'), 'written here\n')
+    await again.click()
+    await expect(sidebar(page)).toContainText('2 files changed')
+    await expect(toggle(page)).toContainText('2')
+    await expect(file('incoming\\.txt')).toHaveCount(0)
+    const added = sidebar(page)
+      .getByRole('region', { name: 'Changes in a.txt' })
+      .locator('.diff-row[data-kind="add"]')
+    await expect(added).toHaveCount(1)
+    await expect(added).toContainText('THREE own')
+    await file('own\\.txt').click()
+    await expect(sidebar(page).getByRole('region', { name: 'Changes in own.txt' })).toContainText(
+      'written here',
+    )
+
+    // What is not committed is against the last commit, whatever came in.
+    git('add', 'own.txt')
+    git('commit', '-q', '-m', 'own')
+    await compared.getByRole('button', { name: 'Not committed' }).click()
+    await expect(sidebar(page)).toContainText('1 file changed')
+    await expect(file('a\\.txt')).toBeVisible()
+    await compared.getByRole('button', { name: 'Since the session started' }).click()
+    await expect(sidebar(page)).toContainText('2 files changed')
+
+    // Another branch has its own comparison, which leaves out what comes in while on it.
+    git('checkout', '-q', '-b', 'other')
+    await again.click()
+    await expect(sidebar(page)).toContainText('Nothing has changed since switching to other.')
+    comeIn('upstream-later')
+    git('merge', '-q', '--no-edit', 'upstream-later')
+    writeFileSync(join(dir, 'other.txt'), 'written on other\n')
+    await again.click()
+    await expect(sidebar(page)).toContainText('1 file changed')
+    await expect(file('other\\.txt')).toBeVisible()
+    await expect(file('later\\.txt')).toHaveCount(0)
+
+    // Back on main, where the same commit is merged: the snapshot main had is moved past both.
+    git('checkout', '-q', 'main')
+    git('merge', '-q', '--no-edit', 'upstream-later')
+    await again.click()
+    await expect(
+      sidebar(page).getByRole('button', { name: 'Since the session started on main' }),
+    ).toBeVisible()
+    await expect(sidebar(page)).toContainText('3 files changed')
+    await expect(toggle(page)).toContainText('3')
+    for (const own of ['a\\.txt', 'own\\.txt', 'other\\.txt']) await expect(file(own)).toBeVisible()
+    await expect(file('incoming\\.txt')).toHaveCount(0)
+    await expect(file('later\\.txt')).toHaveCount(0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// The line that says what a repository leaves out, and the list it shows and hides.
+const leftOut = (within: Locator) => within.getByRole('button', { name: /Leaving out / })
+const leftOutCommits = (within: Locator) =>
+  within.getByRole('list', { name: 'Commits left out' }).getByRole('listitem')
+
+test('the sidebar says how many commits it leaves out, and shows them, with files left to list and without', async ({
+  page,
+}) => {
+  const { dir, git, comeIn } = clonedRepository()
+  try {
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    await expect(leftOut(sidebar(page))).toHaveCount(0)
+    const again = sidebar(page).getByRole('button', { name: 'Read the changes again' })
+    const line = leftOut(sidebar(page))
+    const commits = leftOutCommits(sidebar(page))
+
+    // A fast-forward and nothing else: no file is left to list, and the line says why.
+    comeIn('upstream')
+    git('merge', '-q', '--ff-only', 'upstream')
+    await again.click()
+    await expect(line).toContainText('Leaving out 1 commit from origin/main')
+    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    await expect(line).toHaveAttribute('aria-expanded', 'false')
+    await expect(commits).toHaveCount(0)
+
+    await line.click()
+    await expect(line).toHaveAttribute('aria-expanded', 'true')
+    await expect(commits).toHaveCount(1)
+    await expect(commits).toContainText(git('rev-parse', 'upstream').slice(0, 7))
+    await expect(commits).toContainText('came in')
+    await expect(commits).toContainText(/A · (just now|\d+ minutes? ago)/)
+    await line.click()
+    await expect(line).toHaveAttribute('aria-expanded', 'false')
+    await expect(commits).toHaveCount(0)
+
+    // With a file of the session's own, and a second commit: the open list stays open when the
+    // changes are read again, newest first.
+    await line.click()
+    writeFileSync(join(dir, 'own.txt'), 'written here\n')
+    comeIn('upstream-later')
+    git('merge', '-q', '--ff-only', 'upstream-later')
+    await again.click()
+    await expect(line).toContainText('Leaving out 2 commits from origin/main')
+    await expect(sidebar(page)).toContainText('1 file changed')
+    await expect(commits).toHaveText([/came in later/, /came in/])
+
+    // What is not committed leaves nothing out.
+    const compared = sidebar(page).getByRole('group', { name: 'Compared with' })
+    await compared.getByRole('button', { name: 'Not committed' }).click()
+    await expect(sidebar(page)).toContainText('1 file changed')
+    await expect(line).toHaveCount(0)
+    await compared.getByRole('button', { name: 'Since the session started' }).click()
+    await expect(line).toContainText('Leaving out 2 commits from origin/main')
+
+    // The list holds the newest 200, and says how many more there are.
+    let tip = git('rev-parse', 'upstream-later')
+    for (let n = 1; n <= 199; n++) {
+      tip = git('commit-tree', `${tip}^{tree}`, '-p', tip, '-m', `many ${n}`)
+    }
+    comeIn(tip)
+    git('merge', '-q', '--ff-only', tip)
+    await again.click()
+    await expect(line).toContainText('Leaving out 201 commits from origin/main')
+    await line.click()
+    await expect(line).toHaveAttribute('aria-expanded', 'true')
+    await expect(commits).toHaveCount(201)
+    await expect(commits.first()).toContainText('many 199')
+    await expect(commits.last()).toHaveText('and 1 more')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('with several repositories each says what it leaves out, and one without origin/HEAD leaves nothing out', async ({
+  page,
+}) => {
+  const first = clonedRepository()
+  const second = clonedRepository()
+  const unset = clonedRepository()
+  unset.git('symbolic-ref', '--delete', 'refs/remotes/origin/HEAD')
+  try {
+    await startShellIn(page, first.dir)
+    await toggle(page).click()
+    for (const { dir } of [second, unset]) {
+      await sidebar(page).getByRole('button', { name: 'Add a repository' }).click()
+      const input = sidebar(page).getByLabel('Repository to add')
+      await input.fill(dir)
+      await input.press('Enter')
+      await expect(sidebar(page).getByRole('list', { name: 'Repositories added' })).toContainText(
+        basename(dir),
+      )
+    }
+    const again = sidebar(page).getByRole('button', { name: 'Read the changes again' })
+    const group = (dir: string) =>
+      sidebar(page).getByRole('region', { name: basename(dir), exact: true })
+
+    // No file is left in either repository that has a default branch: each has its own line.
+    first.comeIn('upstream')
+    first.git('merge', '-q', '--ff-only', 'upstream')
+    second.comeIn('upstream-later')
+    second.git('merge', '-q', '--ff-only', 'upstream-later')
+    await again.click()
+    await expect(leftOut(group(first.dir))).toContainText('Leaving out 1 commit from origin/main')
+    await expect(leftOut(group(second.dir))).toContainText('Leaving out 2 commits from origin/main')
+    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    await leftOut(group(second.dir)).click()
+    await expect(leftOutCommits(group(second.dir))).toHaveCount(2)
+    await expect(leftOutCommits(group(first.dir))).toHaveCount(0)
+
+    // Without origin/HEAD what a fast-forward brings is a change, and there is no line.
+    unset.comeIn('upstream')
+    unset.git('merge', '-q', '--ff-only', 'upstream')
+    await again.click()
+    await expect(group(unset.dir)).toContainText('incoming.txt')
+    await expect(leftOut(group(unset.dir))).toHaveCount(0)
+    await expect(leftOut(sidebar(page))).toHaveCount(2)
+  } finally {
+    for (const { dir } of [first, second, unset]) rmSync(dir, { recursive: true, force: true })
   }
 })
 

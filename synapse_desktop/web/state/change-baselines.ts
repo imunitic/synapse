@@ -11,6 +11,9 @@ export interface Baseline {
   folder: string
   // The snapshot of its working tree; null when the folder is not in a git repository.
   tree: string | null
+  // The commit where HEAD met the default branch of the remote when that snapshot was taken; null
+  // when there was none. Missing for a snapshot stored without it, which stays without one.
+  mergeBase?: string | null
   // The conversation of a harness in the session that the snapshot was taken for, when it was: a
   // shell that started in one folder has a harness started in another.
   source?: string
@@ -30,6 +33,8 @@ export interface Baseline {
 
 export interface KeptSnapshot {
   tree: string
+  // The commit taken with the tree, as a Baseline has it.
+  mergeBase?: string | null
   switched: boolean
 }
 
@@ -83,8 +88,8 @@ export async function ensureBaseline(
 ): Promise<void> {
   if (baselineOf(session) !== null) return
   try {
-    const { tree, head } = await transport.snapshotChanges(folder)
-    if (baselineOf(session) === null) keepBaseline(session, { folder, tree, head })
+    const { tree, head, mergeBase } = await transport.snapshotChanges(folder)
+    if (baselineOf(session) === null) keepBaseline(session, { folder, tree, mergeBase, head })
   } catch {
     // The sidebar says there is nothing to show.
   }
@@ -102,9 +107,9 @@ export async function followBaseline(
 ): Promise<void> {
   if (baselineOf(session)?.source === source) return
   try {
-    const { tree, head } = await transport.snapshotChanges(folder)
+    const { tree, head, mergeBase } = await transport.snapshotChanges(folder)
     if (baselineOf(session)?.source !== source)
-      keepBaseline(session, { folder, tree, source, head })
+      keepBaseline(session, { folder, tree, mergeBase, source, head })
   } catch {
     // The sidebar goes on with the baseline it has.
   }
@@ -113,7 +118,7 @@ export async function followBaseline(
 // The baselines whose snapshot for a new position is being taken, so that one is taken at a time.
 const following = new Set<string>()
 
-type Position = Partial<Pick<Baseline, 'tree' | 'head' | 'switched' | 'kept'>>
+type Position = Partial<Pick<Baseline, 'tree' | 'mergeBase' | 'head' | 'switched' | 'kept'>>
 
 // Where a baseline goes when HEAD is at the position given: null when it stays as it is. A baseline
 // kept before positions were takes the position as its own. For another position, the snapshot kept
@@ -134,12 +139,28 @@ async function positionAt(
     const taken = await transport.snapshotChanges(baseline.folder)
     if (taken.tree === null) return null
     // HEAD may have moved again while the snapshot was taken; the tree is of where it is now.
-    next = { tree: taken.tree, switched: true, head: taken.head ?? head }
+    next = {
+      tree: taken.tree,
+      mergeBase: taken.mergeBase,
+      switched: true,
+      head: taken.head ?? head,
+    }
   }
   const others: Record<string, KeptSnapshot> = { ...baseline.kept }
-  others[baseline.head] = { tree: baseline.tree, switched: baseline.switched ?? false }
+  others[baseline.head] = {
+    tree: baseline.tree,
+    mergeBase: baseline.mergeBase,
+    switched: baseline.switched ?? false,
+  }
   delete others[next.head]
-  return { tree: next.tree, head: next.head, switched: next.switched, kept: others }
+  // The commit is named even when there is none, so that the one of the position left goes.
+  return {
+    tree: next.tree,
+    mergeBase: next.mergeBase,
+    head: next.head,
+    switched: next.switched,
+    kept: others,
+  }
 }
 
 // Moves a baseline to the position given, one at a time for each key; place keeps the position
@@ -228,9 +249,10 @@ export async function followFolder(
   try {
     let next: Baseline | undefined = start.others?.[folder]
     if (next === undefined) {
-      const { tree, head } = await transport.snapshotChanges(folder)
+      const { tree, head, mergeBase } = await transport.snapshotChanges(folder)
       if (tree === null) return 'That folder is not in a git repository.'
-      next = { folder, tree, head, ...(start.source === undefined ? {} : { source: start.source }) }
+      const source = start.source === undefined ? {} : { source: start.source }
+      next = { folder, tree, mergeBase, head, ...source }
     }
     // Let go when the session took another baseline meanwhile.
     const now = baselineOf(session)
@@ -272,8 +294,8 @@ export async function showFolder(
   try {
     let baseline: Baseline | undefined = start.others?.[folder]
     if (baseline === undefined) {
-      const { tree, head } = await transport.snapshotChanges(folder)
-      baseline = { folder, tree, head }
+      const { tree, head, mergeBase } = await transport.snapshotChanges(folder)
+      baseline = { folder, tree, mergeBase, head }
     }
     if (baseline.tree === null) return 'That folder is not in a git repository.'
     // Let go when the session took another baseline meanwhile.

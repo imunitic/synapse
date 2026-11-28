@@ -31,16 +31,19 @@ export const folderChangesSchema = z.object({
   head: headPositionSchema,
 })
 
-// A snapshot of a working tree and where HEAD was when it was taken.
+// A commit named by the page: 7 to 64 hexadecimal digits, so that git never reads it as an option.
+export const commitIdSchema = z.string().regex(/^[0-9a-f]{7,64}$/)
+
+// A snapshot of a working tree, where HEAD was when it was taken, and the commit where HEAD then met
+// the default branch of the remote `origin`: null when there is none or the folder is not in a git
+// repository.
 export const snapshotSchema = z.object({
   tree: treeIdSchema.nullable(),
   head: headPositionSchema,
+  mergeBase: commitIdSchema.nullable(),
 })
 
 export type Snapshot = z.infer<typeof snapshotSchema>
-
-// A commit named by the page: 7 to 64 hexadecimal digits, so that git never reads it as an option.
-export const commitIdSchema = z.string().regex(/^[0-9a-f]{7,64}$/)
 
 // A commit of the branch a session is on, as the Git tab lists it.
 export const commitSchema = z.object({
@@ -63,8 +66,21 @@ export const commitLogSchema = z.object({
   more: z.boolean(),
 })
 
+// A starting snapshot moved past the commits that came in from the default branch of the remote
+// `origin`: `before` is the tree to compare with, `from` the short name of that branch, `count` the
+// number of commits and `commits` the newest of them, whose lines are not counted: `added` and
+// `removed` are 0. When nothing is moved, `before` is the snapshot asked about, `from` is null and
+// there are no commits.
+export const incomingSchema = z.object({
+  before: treeIdSchema,
+  from: z.string().nullable(),
+  count: z.number().int().nonnegative(),
+  commits: z.array(commitSchema),
+})
+
 export type Commit = z.infer<typeof commitSchema>
 export type CommitLog = z.infer<typeof commitLogSchema>
+export type Incoming = z.infer<typeof incomingSchema>
 
 export type AddedFile = z.infer<typeof addedFileSchema>
 export type FolderChanges = z.infer<typeof folderChangesSchema>

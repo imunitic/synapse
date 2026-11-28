@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  leftOutLabel,
+  shortHash,
   sinceLabel,
   baseName,
   changeSet,
@@ -126,6 +128,19 @@ describe('sinceLabel', () => {
 
   it('shortens a commit, for a detached HEAD', () => {
     expect(sinceLabel({ head: 'a'.repeat(40), switched: true })).toBe('Since switching to aaaaaaa')
+  })
+})
+
+describe('leftOutLabel', () => {
+  it('says how many commits are left out, and from which branch', () => {
+    expect(leftOutLabel(1, 'origin/main')).toBe('Leaving out 1 commit from origin/main')
+    expect(leftOutLabel(2, 'origin/trunk')).toBe('Leaving out 2 commits from origin/trunk')
+  })
+})
+
+describe('shortHash', () => {
+  it('is the first seven digits of the hash', () => {
+    expect(shortHash('0123456789abcdef0123456789abcdef01234567')).toBe('0123456')
   })
 })
 

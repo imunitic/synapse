@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -258,5 +259,66 @@ describe('the messages of the host', () => {
 
     await ask('config.set', { patch: { workDir: join(dir, 'work') } })
     expect((await failure(ask('run.ask', info))).code).toBe('not_found')
+  })
+
+  it('answers a snapshot with the commit where HEAD meets the default branch of origin', async () => {
+    const repo = join(dir, 'repo')
+    const git = (...args: string[]) =>
+      execFileSync('git', args, {
+        cwd: repo,
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: 'A',
+          GIT_AUTHOR_EMAIL: 'a@example.com',
+          GIT_COMMITTER_NAME: 'A',
+          GIT_COMMITTER_EMAIL: 'a@example.com',
+        },
+      })
+        .toString()
+        .trim()
+    await mkdir(repo)
+    git('init', '-q')
+    git('commit', '-q', '--allow-empty', '-m', 'first')
+    const commit = git('rev-parse', 'HEAD')
+    expect(await ask('changes.snapshot', { folder: repo })).toMatchObject({ mergeBase: null })
+
+    git('update-ref', 'refs/remotes/origin/main', commit)
+    git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+    expect(await ask('changes.snapshot', { folder: repo })).toMatchObject({ mergeBase: commit })
+    expect(await ask('changes.snapshot', { folder: repo, of: 'head' })).toMatchObject({
+      mergeBase: commit,
+    })
+    expect(await ask('changes.snapshot', { folder: dir })).toEqual({
+      tree: null,
+      head: null,
+      mergeBase: null,
+    })
+
+    const { tree } = (await ask('changes.snapshot', { folder: repo })) as { tree: string }
+    await writeFile(join(repo, 'in.txt'), 'in\n')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'incoming')
+    const tip = git('rev-parse', 'HEAD')
+    git('update-ref', 'refs/remotes/origin/main', tip)
+    const moved = { folder: repo, before: tree, since: commit }
+    expect(await ask('changes.incoming', moved)).toMatchObject({
+      before: git('rev-parse', 'HEAD^{tree}'),
+      from: 'origin/main',
+      count: 1,
+      commits: [{ hash: tip, subject: 'incoming' }],
+    })
+    expect(await ask('changes.incoming', { ...moved, until: commit })).toEqual({
+      before: tree,
+      from: null,
+      count: 0,
+      commits: [],
+    })
+    // HEAD holds the incoming commit again, so only the tree named tells that the end did not.
+    const ended = { folder: repo, before: tree, since: tip, until: commit }
+    expect(await ask('changes.incoming', ended)).toMatchObject({ count: 0 })
+    expect(await ask('changes.incoming', { ...ended, after: tree })).toMatchObject({ count: 1 })
+    await expect(ask('changes.incoming', { ...moved, folder: 'repo' })).rejects.toMatchObject({
+      code: 'bad_request',
+    })
   })
 })

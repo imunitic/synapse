@@ -23,6 +23,8 @@ function host() {
   return { transport: new BusTransport(new Bus(client)), asked }
 }
 
+const TREE = '1111111111111111111111111111111111111111'
+
 describe('the Transport over a bus', () => {
   it('sends the folder of a run only when it is given', async () => {
     const { transport, asked } = host()
@@ -413,6 +415,17 @@ describe('the Transport over a bus', () => {
       await tick()
       expect(seen).toEqual(['error there is no session t1'])
     })
+  })
+
+  it('sends the end of the incoming commits and the tree compared with only when given', async () => {
+    const { transport, asked } = host()
+    await transport.incomingChanges('/repo', TREE, 'aaaaaaa', 'bbbbbbb', TREE)
+    await transport.incomingChanges('/repo', TREE, 'aaaaaaa')
+    expect(asked.map((a) => a.name)).toEqual(['changes.incoming', 'changes.incoming'])
+    expect(asked.map((a) => a.params)).toStrictEqual([
+      { folder: '/repo', before: TREE, since: 'aaaaaaa', until: 'bbbbbbb', after: TREE },
+      { folder: '/repo', before: TREE, since: 'aaaaaaa' },
+    ])
   })
 
   it('has a message behind every other method', async () => {

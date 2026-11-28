@@ -33,6 +33,19 @@ package body Synapse.Pipeline.Fake_Working_Trees is
    end Changes;
 
    overriding
+   function Merge_Base
+     (T : in out Fake_Working_Trees; Directory : String)
+      return Working_Trees.Maybe_Text
+   is
+   begin
+      T.Bases_Asked.Append (To_Unbounded_String (Directory));
+      if not T.Base_Known then
+         return Working_Trees.Maybe_Text'(Found => False);
+      end if;
+      return Working_Trees.Maybe_Text'(Found => True, Value => T.Base);
+   end Merge_Base;
+
+   overriding
    function Pin
      (T : in out Fake_Working_Trees; Directory, Ref, Tree : String)
       return Boolean

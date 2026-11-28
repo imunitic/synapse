@@ -15,6 +15,9 @@ import { memoryStorage } from './memory-storage.ts'
 
 const TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
+// The commit a host here answers with a tree, which shows whether the two stay together.
+const commitOf = (tree: string) => `commit-of-${tree}`
+
 beforeEach(() => {
   vi.stubGlobal('sessionStorage', memoryStorage())
   keepBaseline('s1', null)
@@ -31,22 +34,32 @@ describe('a session baseline', () => {
     const transport = {
       snapshotChanges: (folder: string) => {
         asked.push(folder)
-        return Promise.resolve({ tree: TREE, head: 'main' })
+        return Promise.resolve({ tree: TREE, head: 'main', mergeBase: commitOf(TREE) })
       },
     }
     await ensureBaseline(transport, 's1', '/work/widget')
     await ensureBaseline(transport, 's1', '/work/widget')
-    expect(baselineOf('s1')).toEqual({ folder: '/work/widget', tree: TREE, head: 'main' })
+    expect(baselineOf('s1')).toEqual({
+      folder: '/work/widget',
+      tree: TREE,
+      mergeBase: commitOf(TREE),
+      head: 'main',
+    })
     expect(asked).toEqual(['/work/widget'])
   })
 
   it('has no snapshot for a folder that is not in a repository, and is none when git cannot be asked', async () => {
     await ensureBaseline(
-      { snapshotChanges: () => Promise.resolve({ tree: null, head: null }) },
+      { snapshotChanges: () => Promise.resolve({ tree: null, head: null, mergeBase: null }) },
       's1',
       '/plain',
     )
-    expect(baselineOf('s1')).toEqual({ folder: '/plain', tree: null, head: null })
+    expect(baselineOf('s1')).toEqual({
+      folder: '/plain',
+      tree: null,
+      mergeBase: null,
+      head: null,
+    })
     await ensureBaseline({ snapshotChanges: () => Promise.reject(new Error('no git')) }, 's2', '/x')
     expect(baselineOf('s2')).toBeNull()
   })
@@ -67,17 +80,24 @@ describe('the baseline of a session that a conversation was found in', () => {
   const answering = (tree: string | null, asked: string[] = []) => ({
     snapshotChanges: (folder: string) => {
       asked.push(folder)
-      return Promise.resolve({ tree, head: tree === null ? null : 'main' })
+      const mergeBase = tree === null ? null : commitOf(tree)
+      return Promise.resolve({ tree, head: tree === null ? null : 'main', mergeBase })
     },
   })
 
   it('is taken for the folder the harness works in, in place of the one the session began in', async () => {
     await ensureBaseline(answering(null), 's1', '/home/me')
-    expect(baselineOf('s1')).toEqual({ folder: '/home/me', tree: null, head: null })
+    expect(baselineOf('s1')).toEqual({
+      folder: '/home/me',
+      tree: null,
+      mergeBase: null,
+      head: null,
+    })
     await followBaseline(answering(TREE), 's1', '/home/me/widget', 'claude-1')
     expect(baselineOf('s1')).toEqual({
       folder: '/home/me/widget',
       tree: TREE,
+      mergeBase: commitOf(TREE),
       source: 'claude-1',
       head: 'main',
     })
@@ -89,7 +109,11 @@ describe('the baseline of a session that a conversation was found in', () => {
     await followBaseline(answering(TREE, asked), 's1', '/w/a', 'claude-1')
     expect(asked).toEqual(['/w/a'])
     await followBaseline(answering('b'.repeat(40), asked), 's1', '/w/b', 'codex-2')
-    expect(baselineOf('s1')).toMatchObject({ folder: '/w/b', source: 'codex-2' })
+    expect(baselineOf('s1')).toMatchObject({
+      folder: '/w/b',
+      mergeBase: commitOf('b'.repeat(40)),
+      source: 'codex-2',
+    })
   })
 
   it('leaves the baseline it has when git cannot be asked', async () => {
@@ -113,27 +137,30 @@ describe('a session that switches branches', () => {
     return {
       snapshotChanges: (folder: string) => {
         asked.push(folder)
-        return Promise.resolve({ tree: trees.shift() ?? null, head })
+        const tree = trees.shift() ?? null
+        const mergeBase = tree === null ? null : commitOf(tree)
+        return Promise.resolve({ tree, head, mergeBase })
       },
     }
   }
 
   it('takes a new snapshot for a branch it has not been on, and keeps the one it left', async () => {
-    keepBaseline('s1', { folder: '/w', tree: TREE, head: 'main' })
+    keepBaseline('s1', { folder: '/w', tree: TREE, mergeBase: commitOf(TREE), head: 'main' })
     const asked: string[] = []
     await followHead(snapshots([OTHER], 'other', asked), 's1', 'other')
     expect(asked).toEqual(['/w'])
     expect(baselineOf('s1')).toEqual({
       folder: '/w',
       tree: OTHER,
+      mergeBase: commitOf(OTHER),
       head: 'other',
       switched: true,
-      kept: { main: { tree: TREE, switched: false } },
+      kept: { main: { tree: TREE, mergeBase: commitOf(TREE), switched: false } },
     })
   })
 
   it('switches back to the snapshot it kept, without taking one, and keeps both', async () => {
-    keepBaseline('s1', { folder: '/w', tree: TREE, head: 'main' })
+    keepBaseline('s1', { folder: '/w', tree: TREE, mergeBase: commitOf(TREE), head: 'main' })
     await followHead(snapshots([OTHER], 'other'), 's1', 'other')
     const asked: string[] = []
     await followHead(snapshots([THIRD], 'main', asked), 's1', 'main')
@@ -141,13 +168,19 @@ describe('a session that switches branches', () => {
     expect(baselineOf('s1')).toEqual({
       folder: '/w',
       tree: TREE,
+      mergeBase: commitOf(TREE),
       head: 'main',
       switched: false,
-      kept: { other: { tree: OTHER, switched: true } },
+      kept: { other: { tree: OTHER, mergeBase: commitOf(OTHER), switched: true } },
     })
     await followHead(snapshots([THIRD], 'other', asked), 's1', 'other')
     expect(asked).toEqual([])
-    expect(baselineOf('s1')).toMatchObject({ tree: OTHER, head: 'other', switched: true })
+    expect(baselineOf('s1')).toMatchObject({
+      tree: OTHER,
+      mergeBase: commitOf(OTHER),
+      head: 'other',
+      switched: true,
+    })
   })
 
   it('changes nothing on the same branch, for a null position, or outside a repository', async () => {
@@ -186,7 +219,7 @@ describe('a session that switches branches', () => {
     const transport = {
       snapshotChanges: () => {
         keepBaseline('s1', { folder: '/v', tree: THIRD, head: 'main', source: 'codex-2' })
-        return Promise.resolve({ tree: OTHER, head: 'other' })
+        return Promise.resolve({ tree: OTHER, head: 'other', mergeBase: commitOf(OTHER) })
       },
     }
     await followHead(transport, 's1', 'other')
@@ -199,24 +232,39 @@ describe('the baseline of a session moved to a folder a person typed', () => {
     snapshotChanges: (folder: string) => {
       asked.push(folder)
       const tree = trees[folder] === undefined ? TREE : trees[folder]
-      return Promise.resolve({ tree, head: 'main' })
+      const mergeBase = tree === null ? null : commitOf(tree)
+      return Promise.resolve({ tree, head: 'main', mergeBase })
     },
   })
 
   it('moves to the folder, keeps the one it leaves, and restores it on the way back', async () => {
     const asked: string[] = []
-    keepBaseline('s1', { folder: '/w/widget', tree: 'aaa', head: 'main', source: 'claude-1' })
+    keepBaseline('s1', {
+      folder: '/w/widget',
+      tree: 'aaa',
+      mergeBase: commitOf('aaa'),
+      head: 'main',
+      source: 'claude-1',
+    })
     expect(
       await followFolder(at({ '/w/widget-2': 'bbb' }, asked), 's1', ' /w/widget-2 '),
     ).toBeNull()
     expect(baselineOf('s1')).toMatchObject({
       folder: '/w/widget-2',
       tree: 'bbb',
+      mergeBase: commitOf('bbb'),
       source: 'claude-1',
     })
     expect(await followFolder(at({}, asked), 's1', '/w/widget')).toBeNull()
-    expect(baselineOf('s1')).toMatchObject({ folder: '/w/widget', tree: 'aaa' })
-    expect(baselineOf('s1')?.others?.['/w/widget-2']).toMatchObject({ tree: 'bbb' })
+    expect(baselineOf('s1')).toMatchObject({
+      folder: '/w/widget',
+      tree: 'aaa',
+      mergeBase: commitOf('aaa'),
+    })
+    expect(baselineOf('s1')?.others?.['/w/widget-2']).toMatchObject({
+      tree: 'bbb',
+      mergeBase: commitOf('bbb'),
+    })
     expect(asked).toEqual(['/w/widget-2'])
   })
 
@@ -243,7 +291,8 @@ describe('the folders a session shows next to its current one', () => {
     snapshotChanges: (folder: string) => {
       asked.push(folder)
       const tree = trees[folder] === undefined ? TREE : trees[folder]
-      return Promise.resolve({ tree, head })
+      const mergeBase = tree === null ? null : commitOf(tree)
+      return Promise.resolve({ tree, head, mergeBase })
     },
   })
 
@@ -256,7 +305,9 @@ describe('the folders a session shows next to its current one', () => {
       folder: '/w/a',
       tree: 'aaa',
       head: 'main',
-      others: { '/w/b': { folder: '/w/b', tree: OTHER, head: 'main' } },
+      others: {
+        '/w/b': { folder: '/w/b', tree: OTHER, mergeBase: commitOf(OTHER), head: 'main' },
+      },
       shown: ['/w/b'],
     })
   })
@@ -305,13 +356,18 @@ describe('the folders a session shows next to its current one', () => {
     expect(baselineOf('s1')?.others?.['/w/b']).toEqual({
       folder: '/w/b',
       tree: OTHER,
+      mergeBase: commitOf(OTHER),
       head: 'dev',
       switched: true,
-      kept: { main: { tree: TREE, switched: false } },
+      kept: { main: { tree: TREE, mergeBase: commitOf(TREE), switched: false } },
     })
     await followOtherHead(at({ '/w/b': THIRD }, asked), 's1', '/w/b', 'main')
     expect(asked).toEqual(['/w/b'])
-    expect(baselineOf('s1')?.others?.['/w/b']).toMatchObject({ tree: TREE, head: 'main' })
+    expect(baselineOf('s1')?.others?.['/w/b']).toMatchObject({
+      tree: TREE,
+      mergeBase: commitOf(TREE),
+      head: 'main',
+    })
     expect(baselineOf('s1')).toMatchObject({ folder: '/w/a', tree: 'aaa', head: 'main' })
     expect(baselineOf('s1')?.shown).toEqual(['/w/b'])
   })
@@ -339,5 +395,73 @@ describe('the folders a session shows next to its current one', () => {
     expect(await followFolder(at({}), 's1', '/w/b')).toBeNull()
     expect(baselineOf('s1')).toMatchObject({ folder: '/w/b', shown: ['/w/c'] })
     expect(baselineOf('s1')?.others?.['/w/a']).toEqual({ folder: '/w/a', tree: 'aaa' })
+  })
+})
+
+describe('a stored baseline without a commit', () => {
+  const OTHER = 'b'.repeat(40)
+
+  // Answers each folder with the same tree and commit, at the position given.
+  const at = (head: string, mergeBase: string | null = commitOf(OTHER), asked: string[] = []) => ({
+    snapshotChanges: (folder: string) => {
+      asked.push(folder)
+      return Promise.resolve({ tree: OTHER, head, mergeBase })
+    },
+  })
+
+  const stored = () =>
+    JSON.parse(sessionStorage.getItem('synapse-desktop.change-baselines') ?? '{}').s1
+
+  it('is given none at the start of a session, by its conversation or by its position', async () => {
+    const asked: string[] = []
+    keepBaseline('s1', { folder: '/w', tree: TREE, source: 'claude-1' })
+    await ensureBaseline(at('main', commitOf(OTHER), asked), 's1', '/w')
+    await followBaseline(at('main', commitOf(OTHER), asked), 's1', '/w', 'claude-1')
+    await followHead(at('main', commitOf(OTHER), asked), 's1', 'main')
+    expect(asked).toEqual([])
+    expect(stored()).toEqual({ folder: '/w', tree: TREE, source: 'claude-1', head: 'main' })
+  })
+
+  it('stays without one after switching to another branch and back', async () => {
+    keepBaseline('s1', { folder: '/w', tree: TREE, head: 'main' })
+    await followHead(at('dev'), 's1', 'dev')
+    expect(stored()).toStrictEqual({
+      folder: '/w',
+      tree: OTHER,
+      mergeBase: commitOf(OTHER),
+      head: 'dev',
+      switched: true,
+      kept: { main: { tree: TREE, switched: false } },
+    })
+    await followHead(at('main'), 's1', 'main')
+    expect(baselineOf('s1')?.mergeBase).toBeUndefined()
+    expect(stored()).toStrictEqual({
+      folder: '/w',
+      tree: TREE,
+      head: 'main',
+      switched: false,
+      kept: { dev: { tree: OTHER, mergeBase: commitOf(OTHER), switched: true } },
+    })
+  })
+
+  it('does not lend a branch with no commit the one of the branch left', async () => {
+    keepBaseline('s1', { folder: '/w', tree: TREE, mergeBase: commitOf(TREE), head: 'main' })
+    await followHead(at('dev', null), 's1', 'dev')
+    expect(baselineOf('s1')?.mergeBase).toBeNull()
+    await followHead(at('main'), 's1', 'main')
+    expect(baselineOf('s1')?.mergeBase).toBe(commitOf(TREE))
+    await followHead(at('dev'), 's1', 'dev')
+    expect(baselineOf('s1')?.mergeBase).toBeNull()
+  })
+
+  it('stays without one when its folder is left and come back to, or shown', async () => {
+    keepBaseline('s1', { folder: '/w/a', tree: TREE, head: 'main' })
+    expect(await followFolder(at('main'), 's1', '/w/b')).toBeNull()
+    expect(baselineOf('s1')?.mergeBase).toBe(commitOf(OTHER))
+    expect(await showFolder(at('main'), 's1', '/w/a')).toBeNull()
+    expect(stored().others['/w/a']).toStrictEqual({ folder: '/w/a', tree: TREE, head: 'main' })
+    expect(await followFolder(at('main'), 's1', '/w/a')).toBeNull()
+    expect(stored().mergeBase).toBeUndefined()
+    expect(stored().others['/w/b'].mergeBase).toBe(commitOf(OTHER))
   })
 })

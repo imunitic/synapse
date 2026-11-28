@@ -101,6 +101,7 @@ export function fakeTransport(world: FakeWorld): FakeTransport {
     deleteDefinition: unavailable,
     snapshotChanges: unavailable,
     diffChanges: unavailable,
+    incomingChanges: unavailable,
     pinSnapshot: unavailable,
     unpinSnapshot: unavailable,
     listCommits: unavailable,

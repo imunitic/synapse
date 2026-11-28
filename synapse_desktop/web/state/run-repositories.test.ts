@@ -32,12 +32,20 @@ function inRepository(roots: string[], folder: string): boolean {
   return roots.some((root) => trimmed === root || trimmed.startsWith(`${root}/`))
 }
 
+// The commit a host here answers with a snapshot, which names the folder, the kind of snapshot and
+// how often the default branch had moved on by then.
+const commitAt = (folder: string, of: 'head' | 'work', moves = 0) =>
+  `commit-of-${folder}-${of}-${moves}`
+
 // The fake transport, with git answered as the hosts answer it: the roots of the repositories, a
-// snapshot of any folder in one, a pin only at a root, and what was pinned.
+// snapshot of any folder in one, a pin only at a root, and what was pinned. A folder listed in
+// `noDefault` is in a repository where HEAD meets no default branch.
 function world(repositories: string[] = ['/work/api', '/work/web', RUN_DIR]) {
   const pinned: string[] = []
   const unpinned: string[] = []
   const snapshots: string[] = []
+  const noDefault: string[] = []
+  let moves = 0
   let pinFails = false
   const transport = {
     ...fakeTransport({
@@ -48,8 +56,14 @@ function world(repositories: string[] = ['/work/api', '/work/web', RUN_DIR]) {
       snapshots.push(`${folder}${of === undefined ? '' : ` ${of}`}`)
       return Promise.resolve(
         inRepository(repositories, folder)
-          ? { tree: of === 'head' ? HEAD : WORK, head: 'main' }
-          : { tree: null, head: null },
+          ? {
+              tree: of === 'head' ? HEAD : WORK,
+              head: 'main',
+              mergeBase: inRepository(noDefault, folder)
+                ? null
+                : commitAt(folder, of ?? 'work', moves),
+            }
+          : { tree: null, head: null, mergeBase: null },
       )
     },
     pinSnapshot(folder: string, ref: string, tree: string) {
@@ -68,7 +82,9 @@ function world(repositories: string[] = ['/work/api', '/work/web', RUN_DIR]) {
     pinned,
     unpinned,
     snapshots,
+    noDefault,
     failPins: (fails: boolean) => (pinFails = fails),
+    moveDefault: () => (moves += 1),
   }
 }
 
@@ -76,7 +92,9 @@ interface Entry {
   folder: string
   key: string
   start: string
+  mergeBase?: string | null
   end: string | null
+  endMergeBase?: string | null
 }
 
 interface Stored {
@@ -124,13 +142,20 @@ afterEach(() => {
 })
 
 describe('a repository added to a run', () => {
-  it('pins the tree of its HEAD as the start of the run, and is kept', async () => {
+  it('pins the tree of its HEAD as the start of the run, and is kept with its commit', async () => {
     const { transport, pinned, snapshots } = world()
     expect(await addRunRepository(transport, 'exec-1', RUN_DIR, ' /work/api ')).toBeNull()
     expect(snapshots).toEqual(['/work/api head'])
     expect(pinned).toEqual([`/work/api ${ref('exec-1', '/work/api', 'start')}=${HEAD}`])
     expect(runRepositoriesOf('exec-1')).toEqual([
-      { folder: '/work/api', key: anyKey, records: RECORDS, start: HEAD, end: null },
+      {
+        folder: '/work/api',
+        key: anyKey,
+        records: RECORDS,
+        start: HEAD,
+        mergeBase: commitAt('/work/api', 'head'),
+        end: null,
+      },
     ])
     expect(runRepositoriesOf('exec-2')).toEqual([])
   })
@@ -312,7 +337,14 @@ describe('a repository added to a run', () => {
     const { transport } = world()
     await addRunRepository(transport, 'exec-1', RUN_DIR, '/work/api')
     rereadRunRepositories()
-    const entry = { folder: '/work/api', key: anyKey, records: RECORDS, start: HEAD, end: null }
+    const entry = {
+      folder: '/work/api',
+      key: anyKey,
+      records: RECORDS,
+      start: HEAD,
+      mergeBase: commitAt('/work/api', 'head'),
+      end: null,
+    }
     expect(runRepositoriesOf('exec-1')).toEqual([entry])
     expect(stored('exec-1')).toEqual({ shown: null, added: [entry], movedTo: [] })
   })
@@ -366,17 +398,50 @@ describe('the end of a run in its added repositories', () => {
     expect(pinned).toHaveLength(2)
   })
 
-  it('keeps no end when the pin fails, and pins it at the next call', async () => {
-    const { transport, pinned, failPins } = world()
+  it('keeps the commit taken with the end beside the one taken with the start', async () => {
+    const { transport, moveDefault } = world()
+    await addRunRepository(transport, 'exec-1', RUN_DIR, '/work/api')
+    moveDefault()
+    await endRunRepositories(transport, 'exec-1')
+    moveDefault()
+    await endRunRepositories(transport, 'exec-1')
+    rereadRunRepositories()
+    expect(entryOf('exec-1', '/work/api')).toMatchObject({
+      mergeBase: commitAt('/work/api', 'head', 0),
+      end: WORK,
+      endMergeBase: commitAt('/work/api', 'work', 1),
+    })
+  })
+
+  it('keeps that there was no commit at the start and at the end', async () => {
+    const { transport, noDefault } = world()
+    noDefault.push('/work/api')
+    await addRunRepository(transport, 'exec-1', RUN_DIR, '/work/api')
+    expect(entryOf('exec-1', '/work/api').mergeBase).toBeNull()
+    await endRunRepositories(transport, 'exec-1')
+    expect(entryOf('exec-1', '/work/api')).toMatchObject({
+      mergeBase: null,
+      end: WORK,
+      endMergeBase: null,
+    })
+  })
+
+  it('keeps no end or commit when the pin fails, and pins it at the next call', async () => {
+    const { transport, pinned, failPins, moveDefault } = world()
     await addRunRepository(transport, 'exec-1', RUN_DIR, '/work/api')
     pinned.length = 0
     failPins(true)
     await endRunRepositories(transport, 'exec-1')
     expect(runRepositoriesOf('exec-1')[0]?.end).toBeNull()
+    expect(runRepositoriesOf('exec-1')[0]).not.toHaveProperty('endMergeBase')
     failPins(false)
+    moveDefault()
     await endRunRepositories(transport, 'exec-1')
     expect(pinned).toEqual([`/work/api ${ref('exec-1', '/work/api', 'end')}=${WORK}`])
-    expect(runRepositoriesOf('exec-1')[0]?.end).toBe(WORK)
+    expect(runRepositoriesOf('exec-1')[0]).toMatchObject({
+      end: WORK,
+      endMergeBase: commitAt('/work/api', 'work', 1),
+    })
   })
 })
 
@@ -460,6 +525,7 @@ describe('a run’s view moved to a folder', () => {
       key: anyKey,
       records: RECORDS,
       start: HEAD,
+      mergeBase: commitAt(folder, 'head'),
       end: null,
     })
     expect(stored('exec-1')).toEqual({
@@ -775,10 +841,26 @@ describe('the folders a run’s view was moved to, at the run’s end and after'
 describe('the folders a run’s changes are read from', () => {
   const START = '3333333333333333333333333333333333333333'
   const END = '4444444444444444444444444444444444444444'
+  const SINCE = '5555555555555555555555555555555555555555'
+  const UNTIL = '6666666666666666666666666666666666666666'
   // What a run that has ended recorded of its own folder.
-  const own = { directory: RUN_DIR, start: START, end: END }
-  const recorded = { folder: RUN_DIR, start: START, end: END }
-  const kept = (folder: string, end: string | null = null) => ({ folder, start: HEAD, end })
+  const trees = { start: START, end: END, since: SINCE, until: UNTIL }
+  const own = { directory: RUN_DIR, ...trees }
+  const recorded = { folder: RUN_DIR, ...trees }
+  // A folder kept with the start taken when the default branch had not moved, and no end.
+  const kept = (folder: string) => ({
+    folder,
+    start: HEAD,
+    end: null,
+    since: commitAt(folder, 'head'),
+    until: null,
+  })
+  // The same folder with the end pinned after the default branch had moved that often.
+  const ended = (folder: string, moves = 0) => ({
+    ...kept(folder),
+    end: WORK,
+    until: commitAt(folder, 'work', moves),
+  })
 
   it('are the run’s own and then the added ones when the view was not moved', async () => {
     const { transport } = movingWorld()
@@ -800,7 +882,7 @@ describe('the folders a run’s changes are read from', () => {
 
   it('include the folder moved to when the run pinned no start in its own', async () => {
     const { transport } = movingWorld()
-    const unpinned = { directory: RUN_DIR, start: null, end: null }
+    const unpinned = { directory: RUN_DIR, start: null, end: null, since: null, until: null }
     expect(runFoldersShown('exec-1', unpinned)).toEqual([])
     await moveRunFolder(transport, 'exec-1', RUN_DIR, '/work/api')
     expect(runFoldersShown('exec-1', unpinned)).toEqual([kept('/work/api')])
@@ -812,7 +894,61 @@ describe('the folders a run’s changes are read from', () => {
     // No end: it is read to the working tree.
     expect(runFoldersShown('exec-1', own)).toEqual([kept('/work/api')])
     await endRunRepositories(transport, 'exec-1')
-    expect(runFoldersShown('exec-1', own)).toEqual([kept('/work/api', WORK)])
+    expect(runFoldersShown('exec-1', own)).toEqual([ended('/work/api')])
+  })
+
+  it('give each folder its own commits after moving between them and adding one moved to earlier', async () => {
+    const { transport, moveDefault } = movingWorld()
+    await addRunRepository(transport, 'exec-1', RUN_DIR, '/work/web')
+    await moveRunFolder(transport, 'exec-1', RUN_DIR, '/work/api')
+    moveDefault()
+    await endRunRepositories(transport, 'exec-1')
+    moveDefault()
+    await moveRunFolder(transport, 'exec-1', RUN_DIR, RUN_DIR)
+    expect(runFoldersShown('exec-1', own)).toEqual([recorded, ended('/work/web', 1)])
+    await moveRunFolder(transport, 'exec-1', RUN_DIR, '/work/web')
+    expect(runFoldersShown('exec-1', own)).toEqual([ended('/work/web', 1)])
+    await addRunRepository(transport, 'exec-1', RUN_DIR, '/work/api')
+    expect(runFoldersShown('exec-1', own)).toEqual([ended('/work/web', 1), ended('/work/api', 1)])
+  })
+
+  it('give a folder stored without commits none, also for a start when its end is pinned', async () => {
+    const entry = (folder: string, key: string, end: string | null) => ({
+      folder,
+      key,
+      records: RECORDS,
+      start: HEAD,
+      end,
+    })
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        'exec-1': {
+          shown: '/work/api',
+          added: [entry('/work/web', 'web', WORK)],
+          movedTo: [entry('/work/api', 'api', null)],
+        },
+      }),
+    )
+    rereadRunRepositories()
+    const none = (folder: string, end: string | null) => ({
+      folder,
+      start: HEAD,
+      end,
+      since: null,
+      until: null,
+    })
+    expect(runFoldersShown('exec-1', own)).toEqual([
+      none('/work/api', null),
+      none('/work/web', WORK),
+    ])
+    const { transport } = movingWorld()
+    await endRunRepositories(transport, 'exec-1')
+    expect(runFoldersShown('exec-1', own)).toEqual([
+      { ...none('/work/api', WORK), until: commitAt('/work/api', 'work') },
+      none('/work/web', WORK),
+    ])
+    expect(entryOf('exec-1', '/work/api')).not.toHaveProperty('mergeBase')
   })
 
   it('are the recorded trees again after going back to the run’s own folder', async () => {

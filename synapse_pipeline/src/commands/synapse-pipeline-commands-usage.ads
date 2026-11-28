@@ -339,8 +339,14 @@ package Synapse.Pipeline.Commands.Usage is
      & "  --format text   for a person (the default)" & LF
      & "  --format json   format synapse-pipeline-changes/v1: "
      & "`execution_id`, the" & LF
-     & "                  `directory` the steps worked in, or null, and "
-     & "`steps`, each with" & LF
+     & "                  `directory` the steps worked in, or null, "
+     & "`merge_bases`, the" & LF
+     & "                  commits `start` and `end` where HEAD of that "
+     & "folder met the" & LF
+     & "                  default branch of the remote `origin` when the "
+     & "run started" & LF
+     & "                  and ended, each a commit id or null, and `steps`, "
+     & "each with" & LF
      & "                  step, visit, attempt and patch" & LF & LF
      & "Environment:" & LF
      & "  SYNAPSE_WORK_DIR  the work directory the run was recorded under "

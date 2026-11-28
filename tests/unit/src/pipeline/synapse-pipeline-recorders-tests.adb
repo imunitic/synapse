@@ -581,6 +581,58 @@ package body Synapse.Pipeline.Recorders.Tests is
          "a later state keeps them");
    end The_Snapshots_Of_A_Run_Are_Kept_In_Its_Summary;
 
+   function Merge_Base_Of (V : JSON.Value; Which : String) return String is
+     (Text (JSON.Member_Value (V, "merge_bases"), Which));
+
+   procedure The_Merge_Bases_Of_A_Run_Are_Kept_In_Its_Summary
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Clock   : aliased Counting_Clock;
+      R       : Recorder (Context'Access, Store'Access, Clock'Access);
+   begin
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Start ("exec-1", True, JSON.Null_Value, Initial_State);
+      declare
+         S : constant JSON.Value := Summary_Of (Store, "exec-1");
+      begin
+         Assert
+           (Merge_Base_Of (S, "start") = "<JSON_NULL>"
+            and then Merge_Base_Of (S, "end") = "<JSON_NULL>",
+            "a new run has both, null: " & JSON.To_String (S));
+      end;
+      R.Record_Snapshot ("start", "abc", "c0");
+      Assert
+        (Merge_Base_Of (Summary_Of (Store, "exec-1"), "start") = "c0"
+         and then Merge_Base_Of (Summary_Of (Store, "exec-1"), "end")
+                  = "<JSON_NULL>",
+         "the one at the start is kept with its snapshot");
+      R.Record_Snapshot ("end", "def", "c1");
+      R.Publish (Initial_State);
+      declare
+         S : constant JSON.Value := Summary_Of (Store, "exec-1");
+      begin
+         Assert
+           (Merge_Base_Of (S, "start") = "c0"
+            and then Merge_Base_Of (S, "end") = "c1",
+            "a later state keeps both: " & JSON.To_String (S));
+      end;
+      Assert (Store.Create ("exec-2") = Registry_Store.Created, "made");
+      R.Start ("exec-2", True, JSON.Null_Value, Initial_State);
+      R.Record_Snapshot ("end", "ghi");
+      declare
+         S : constant JSON.Value := Summary_Of (Store, "exec-2");
+      begin
+         Assert
+           (Merge_Base_Of (S, "start") = "<JSON_NULL>"
+            and then Merge_Base_Of (S, "end") = "<JSON_NULL>",
+            "another run has none of them, and a snapshot with no merge "
+            & "base leaves it null: " & JSON.To_String (S));
+      end;
+   end The_Merge_Bases_Of_A_Run_Are_Kept_In_Its_Summary;
+
    procedure A_Snapshot_Of_A_Run_That_Is_Not_Recorded_Writes_Nothing
      (T : in out Test_Cases_Class)
    is
@@ -662,6 +714,9 @@ package body Synapse.Pipeline.Recorders.Tests is
       Register_Routine
         (T, The_Snapshots_Of_A_Run_Are_Kept_In_Its_Summary'Access,
          "The snapshots of a run are kept in its summary");
+      Register_Routine
+        (T, The_Merge_Bases_Of_A_Run_Are_Kept_In_Its_Summary'Access,
+         "The merge bases of a run are kept in its summary");
       Register_Routine
         (T, A_Snapshot_Of_A_Run_That_Is_Not_Recorded_Writes_Nothing'Access,
          "A snapshot of a run that is not recorded writes nothing");

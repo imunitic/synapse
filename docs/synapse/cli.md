@@ -846,7 +846,10 @@ path and the number of its lines, and says the content was not kept.
                   changed so far
   --format text   for a person (the default)
   --format json   format synapse-pipeline-changes/v1: `execution_id`, the
-                  `directory` the steps worked in, or null, and `steps`, each with
+                  `directory` the steps worked in, or null, `merge_bases`, the
+                  commits `start` and `end` where HEAD of that folder met the
+                  default branch of the remote `origin` when the run started
+                  and ended, each a commit id or null, and `steps`, each with
                   step, visit, attempt and patch
 
 Environment:

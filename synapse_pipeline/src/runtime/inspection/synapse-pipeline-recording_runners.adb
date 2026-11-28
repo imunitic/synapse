@@ -63,8 +63,9 @@ package body Synapse.Pipeline.Recording_Runners is
       end;
    end Keep_Changes;
 
-   --  Pins Tree as the run's snapshot Which and records it, when the pin is
-   --  written; Pinned says whether it is.
+   --  Pins Tree as the run's snapshot Which and records it with the merge
+   --  base Directory has now, when the pin is written; Pinned says whether it
+   --  is.
    procedure Pin_And_Record
      (R      : in out Recording_Runner;
       Directory, Which, Tree : String;
@@ -74,7 +75,14 @@ package body Synapse.Pipeline.Recording_Runners is
         R.Trees.Pin
           (Directory, Working_Trees.Run_Ref (To_String (R.Id), Which), Tree);
       if Pinned then
-         R.Recorder.Record_Snapshot (Which, Tree);
+         declare
+            Base : constant Working_Trees.Maybe_Text :=
+              R.Trees.Merge_Base (Directory);
+         begin
+            R.Recorder.Record_Snapshot
+              (Which, Tree,
+               (if Base.Found then To_String (Base.Value) else ""));
+         end;
       end if;
    end Pin_And_Record;
 

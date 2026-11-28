@@ -126,6 +126,14 @@ package body Synapse.Pipeline.Commands.Changes is
        then JSON.Member_Value (Item, Key)
        else JSON.Null_Value);
 
+   --  The member Key of Item, null when Item is not an object or has no such
+   --  member.
+   function Any_Member (Item : JSON.Value; Key : String) return JSON.Value is
+     (if JSON.Kind_Of (Item) = JSON.JSON_Object
+         and then JSON.Has_Member (Item, Key)
+      then JSON.Member_Value (Item, Key)
+      else JSON.Null_Value);
+
    --  The folder the run's steps worked in, which its summary says when it
    --  was told.
    function Directory_Of (Summary : Registry_Store.Maybe_Content)
@@ -175,14 +183,10 @@ package body Synapse.Pipeline.Commands.Changes is
    --  The trees of the run's folder it pinned at its start and its end. A
    --  record from before runs pinned them has no `snapshots`: its start is
    --  then the before snapshot of its first session, and its end is null.
-   function Snapshots_Of (Env : Environment; Id : String) return JSON.Value is
-      Summary   : constant JSON.Value :=
-        Summary_Object (Env.Registry.Read_Summary (Id));
-      Snapshots : constant JSON.Value :=
-        (if JSON.Kind_Of (Summary) = JSON.JSON_Object
-           and then JSON.Has_Member (Summary, "snapshots")
-         then JSON.Member_Value (Summary, "snapshots")
-         else JSON.Null_Value);
+   function Snapshots_Of
+     (Env : Environment; Id : String; Summary : JSON.Value) return JSON.Value
+   is
+      Snapshots : constant JSON.Value := Any_Member (Summary, "snapshots");
       Start     : JSON.Value := String_Member (Snapshots, "start");
    begin
       if JSON.Kind_Of (Start) /= JSON.JSON_String then
@@ -200,6 +204,18 @@ package body Synapse.Pipeline.Commands.Changes is
           ([Member ("start", Start),
             Member ("end", String_Member (Snapshots, "end"))]);
    end Snapshots_Of;
+
+   --  The commits where HEAD of the run's folder met the default branch of
+   --  its remote at the run's start and its end, each null when the summary
+   --  has none.
+   function Merge_Bases_Of (Summary : JSON.Value) return JSON.Value is
+      Bases : constant JSON.Value := Any_Member (Summary, "merge_bases");
+   begin
+      return
+        JSON.Make_Object
+          ([Member ("start", String_Member (Bases, "start")),
+            Member ("end", String_Member (Bases, "end"))]);
+   end Merge_Bases_Of;
 
    --  The status the run's summary says, `incomplete` when there is none.
    function Status_Of (Env : Environment; Id : String) return JSON.Value is
@@ -465,8 +481,12 @@ package body Synapse.Pipeline.Commands.Changes is
 
          if To_String (Format) = "json" then
             declare
-               Steps : JSON.Value_Array (1 .. Natural (Items.Length));
-               Place : Natural := 0;
+               Steps    : JSON.Value_Array (1 .. Natural (Items.Length));
+               Place    : Natural := 0;
+
+               --  Read once for the snapshots and the commits recorded with
+               --  them, so that the two agree.
+               Recorded : JSON.Value;
             begin
                for Item of Items loop
                   Place := Place + 1;
@@ -490,6 +510,9 @@ package body Synapse.Pipeline.Commands.Changes is
                                    (To_String (Id), To_String (Item.Name))
                                  .Value)))]);
                end loop;
+               Recorded :=
+                 Summary_Object
+                   (Env.Registry.Read_Summary (To_String (Id)));
                Say
                  (Env,
                   JSON.To_String
@@ -506,7 +529,9 @@ package body Synapse.Pipeline.Commands.Changes is
                               (Env.Registry.Read_Summary (To_String (Id)))),
                          Member ("status", Status_Of (Env, To_String (Id))),
                          Member
-                           ("snapshots", Snapshots_Of (Env, To_String (Id))),
+                           ("snapshots",
+                            Snapshots_Of (Env, To_String (Id), Recorded)),
+                         Member ("merge_bases", Merge_Bases_Of (Recorded)),
                          Member ("steps", JSON.Make_Array (Steps))]))
                   & LF);
             end;

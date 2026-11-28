@@ -505,9 +505,10 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       end;
    end A_Run_Is_Recorded_In_The_Registry;
 
-   --  Runs Two, a pipeline of Develop then Review, in /repo, with Review
+   --  Runs Two, a pipeline of Develop then Review, in /work, with Review
    --  answering Review_Answer and the working trees handing out t1 .. t5.
-   --  Says whether the summary has start t1 and end t5 and both are pinned.
+   --  Says whether the summary has start t1 and end t5, each with the merge
+   --  base c0 asked for in /work, and both are pinned.
    function Two_Steps_Leave_Their_Snapshots
      (Review_Answer : String; Code : Integer) return Boolean
    is
@@ -528,6 +529,8 @@ package body Synapse.Pipeline.Commands.Run.Tests is
            (To_Unbounded_String
               ("t" & Ada.Strings.Fixed.Trim (I'Image, Ada.Strings.Both)));
       end loop;
+      F.Trees.Base := To_Unbounded_String ("c0");
+      F.Trees.Base_Known := True;
       Assert (Run (Env (F), Args ("Two")) = Code, "it ends as it should");
       declare
          Id      : constant String := To_String (F.Registry.Ids.First_Element);
@@ -544,8 +547,17 @@ package body Synapse.Pipeline.Commands.Run.Tests is
               & "refs/synapse/runs/" & Id & "/end=t5|",
             "the first before and the snapshot at the end are pinned: "
             & To_String (Pinned));
+         Assert
+           (Natural (F.Trees.Bases_Asked.Length) = 2
+            and then (for all Folder of F.Trees.Bases_Asked =>
+                        To_String (Folder) = "/work"),
+            "the merge base is asked of the run's folder at its start and "
+            & "its end only:" & F.Trees.Bases_Asked.Length'Image);
          return
-           Has (Summary, """snapshots"":{""start"":""t1"",""end"":""t5""}");
+           Has (Summary, """snapshots"":{""start"":""t1"",""end"":""t5""}")
+           and then Has
+                      (Summary,
+                       """merge_bases"":{""start"":""c0"",""end"":""c0""}");
       end;
    end Two_Steps_Leave_Their_Snapshots;
 
@@ -556,7 +568,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
    begin
       Assert
         (Two_Steps_Leave_Their_Snapshots (Done ("Approved", "ok"), 0),
-         "the summary has both snapshots");
+         "the summary has both snapshots and merge bases");
    end A_Completed_Run_Keeps_Its_Start_And_End;
 
    procedure A_Failed_Run_Keeps_Its_Start_And_End

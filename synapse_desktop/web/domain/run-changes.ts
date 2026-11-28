@@ -1,6 +1,7 @@
 // What the steps of a run changed in the folder they worked in, as the run's record keeps it and
 // `synapse-pipeline changes --format json` prints it: one patch for each session that changed
-// something, and the snapshots the run pinned when it started and when it ended.
+// something, the snapshots the run pinned when it started and when it ended, and where HEAD then met
+// the default branch of the remote.
 
 import { z } from 'zod'
 import type { Transport } from '../../shared/transport.ts'
@@ -14,6 +15,8 @@ const changesSchema = z.object({
   // Missing from an engine older than the pinned snapshots.
   status: z.string().optional(),
   snapshots: z.object({ start: z.string().nullable(), end: z.string().nullable() }).optional(),
+  // Missing from an engine older than the recorded merge bases.
+  merge_bases: z.object({ start: z.string().nullable(), end: z.string().nullable() }).optional(),
   steps: z.array(
     z.object({
       step: z.string(),
@@ -40,6 +43,9 @@ export interface RunChanges {
   // The trees pinned in the folder the run works in when it started and when it ended; null when it
   // has not pinned one.
   snapshots: { start: string | null; end: string | null }
+  // The commits where HEAD of that folder met the default branch of the remote when each of those
+  // snapshots was pinned; null when there was none or the record has none.
+  mergeBases: { start: string | null; end: string | null }
   // In the order the steps ran.
   changes: RecordedChange[]
 }
@@ -82,6 +88,7 @@ export async function readRunChanges(
     directory: parsed.data.directory,
     status: parsed.data.status ?? 'incomplete',
     snapshots: parsed.data.snapshots ?? { start: null, end: null },
+    mergeBases: parsed.data.merge_bases ?? { start: null, end: null },
     // A patch with no files in it has nothing to show.
     changes: parsed.data.steps
       .map((s) => ({
