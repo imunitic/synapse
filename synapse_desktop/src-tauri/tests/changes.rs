@@ -425,22 +425,12 @@ async fn there_is_no_merge_base_before_the_first_commit_or_outside_a_repository(
 
 /// More new files than the names of their objects fit in the output the host reads from git.
 const MANY_FILES: usize = 110_000;
-/// More files in conflict than a merge names in that output, where each name is `LONG_NAME` long: a
-/// merge writes an object for each file in conflict, so long names keep their number and the time
-/// the merge takes down.
-const MANY_CONFLICTS: usize = 6_000;
-const LONG_NAME: usize = 150;
+/// More files in conflict than a merge names in that output.
+const MANY_CONFLICTS: usize = 20_000;
 
-/// Commits on top of `onto`, as the branch `name`, `count` files in `folder` that each hold `text`
-/// and their number, without putting them in the working tree.
-fn bulk_commit(
-    dir: &Path,
-    name: &str,
-    onto: &str,
-    folder: &str,
-    count: usize,
-    text: &str,
-) -> String {
+/// Commits on top of `onto`, as the branch `name`, `count` files that each hold `text` and their
+/// number, without putting them in the working tree.
+fn bulk_commit(dir: &Path, name: &str, onto: &str, count: usize, text: &str) -> String {
     let onto = git(dir, &["rev-parse", onto]);
     let mut stream = format!(
         "commit refs/heads/{name}\ncommitter A <a@example.com> 0 +0000\ndata 4\nbulk\nfrom {}\n",
@@ -449,7 +439,7 @@ fn bulk_commit(
     for n in 0..count {
         let contents = format!("{text} {n}\n");
         stream.push_str(&format!(
-            "M 100644 inline {folder}/{n}.txt\ndata {}\n{contents}\n",
+            "M 100644 inline bulk/{n}.txt\ndata {}\n{contents}\n",
             contents.len()
         ));
     }
@@ -810,7 +800,7 @@ async fn a_snapshot_is_moved_over_more_new_files_than_git_can_name_in_what_the_h
     let dir = repository();
     let base = git(dir.path(), &["rev-parse", "HEAD"]).trim().to_string();
     let before = snapshot_tree(dir.path()).await.unwrap().unwrap();
-    let tip = bulk_commit(dir.path(), "upstream", &base, "bulk", MANY_FILES, "file");
+    let tip = bulk_commit(dir.path(), "upstream", &base, MANY_FILES, "file");
     set_origin_head(dir.path(), &tip);
     let moved = incoming(dir.path(), &before, &base, Some(&tip)).await;
     assert_eq!(moved.from.as_deref(), Some("origin/main"));
@@ -822,15 +812,12 @@ async fn a_snapshot_is_moved_over_more_new_files_than_git_can_name_in_what_the_h
 #[tokio::test]
 async fn a_snapshot_is_unchanged_when_the_conflicts_are_too_many_to_read() {
     let dir = repository();
-    let folder = "c".repeat(LONG_NAME);
-    let many = |name: &str, onto: &str, text: &str| {
-        bulk_commit(dir.path(), name, onto, &folder, MANY_CONFLICTS, text)
-    };
-    let base = many("upstream", "HEAD", "file");
+    let base = bulk_commit(dir.path(), "upstream", "HEAD", MANY_CONFLICTS, "file");
     set_origin_head(dir.path(), &base);
-    let tip = many("upstream", &base, "theirs");
-    let own = many("own", &base, "mine");
-    let before = git(dir.path(), &["rev-parse", &format!("{own}^{{tree}}")]);
+    let tip = bulk_commit(dir.path(), "upstream", &base, MANY_CONFLICTS, "theirs");
+    // A snapshot without the files, which the incoming commit changes: each is a conflict, and the
+    // merge writes no object for any of them, which would take longer than git is given.
+    let before = git(dir.path(), &["rev-parse", "HEAD^{tree}"]);
     let before = before.trim();
     assert_eq!(
         incoming(dir.path(), before, &base, Some(&tip)).await,
@@ -948,14 +935,7 @@ async fn nothing_is_moved_when_the_contents_a_partial_clone_lacks_are_too_many_t
     let partial = Partial::new();
     let before = snapshot_tree(partial.path()).await.unwrap().unwrap();
     let since = merge_base(partial.path()).await.unwrap().unwrap();
-    let tip = bulk_commit(
-        partial.origin.path(),
-        "main",
-        "main",
-        "bulk",
-        MANY_FILES,
-        "file",
-    );
+    let tip = bulk_commit(partial.origin.path(), "main", "main", MANY_FILES, "file");
     partial.git(&["fetch", "-q"]);
     partial.cut_off();
     assert_eq!(
