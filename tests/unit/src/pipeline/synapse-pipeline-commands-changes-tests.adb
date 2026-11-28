@@ -309,8 +309,7 @@ package body Synapse.Pipeline.Commands.Changes.Tests is
       end;
    end A_Run_With_No_Patch_Says_So;
 
-   --  The `status`, `snapshots` and `merge_bases` members of the JSON
-   --  output.
+   --  The `status` and `snapshots` members of the JSON output.
    function Status_Of (F : Fixture) return String is
      (JSON.As_String
         (JSON.Member_Value
@@ -322,18 +321,8 @@ package body Synapse.Pipeline.Commands.Changes.Tests is
            (JSON.Parse (F.Base.Console.Out_Text).Item, "snapshots"),
          Key));
 
-   function Merge_Base (F : Fixture; Key : String) return JSON.Value is
-     (JSON.Member_Value
-        (JSON.Member_Value
-           (JSON.Parse (F.Base.Console.Out_Text).Item, "merge_bases"),
-         Key));
-
    function Is_Null (Item : JSON.Value) return Boolean is
      (JSON.Kind_Of (Item) = JSON.JSON_Null);
-
-   function No_Merge_Bases (F : Fixture) return Boolean is
-     (Is_Null (Merge_Base (F, "start"))
-      and then Is_Null (Merge_Base (F, "end")));
 
    procedure The_Json_Says_The_Snapshots_And_The_Status
      (T : in out Test_Cases_Class)
@@ -354,10 +343,8 @@ package body Synapse.Pipeline.Commands.Changes.Tests is
                  "2026-01-01T01:00:00+00:00", Item,
                  Directory  => "/work/widget",
                  Start_Tree => "tree-start",
-                 End_Tree   => "tree-end",
-                 Start_Base => "commit-start",
-                 End_Base   => "commit-end")));
-      Assert (Wrote, "a summary with both snapshots and their commits");
+                 End_Tree   => "tree-end")));
+      Assert (Wrote, "a summary with both snapshots");
       Start_Session (F, Before => """tree-other""");
       Assert
         (Run (Env (F), Args ("exec-1", "--format", "json")) = 0, "ok");
@@ -366,30 +353,6 @@ package body Synapse.Pipeline.Commands.Changes.Tests is
          and then JSON.As_String (Snapshot (F, "start")) = "tree-start"
          and then JSON.As_String (Snapshot (F, "end")) = "tree-end",
          "the summary's status and snapshots: " & F.Base.Console.Out_Text);
-      Assert
-        (JSON.As_String (Merge_Base (F, "start")) = "commit-start"
-         and then JSON.As_String (Merge_Base (F, "end")) = "commit-end",
-         "and its merge bases: " & F.Base.Console.Out_Text);
-
-      F.Base.Console.Clear;
-      Wrote :=
-        F.Registry.Replace_Summary
-          ("exec-1",
-           JSON.To_String
-             (Recorders.Summary
-                ("exec-1", "2026-01-01T00:00:00+00:00", "", Initial,
-                 Directory  => "/work/widget",
-                 Start_Tree => "tree-start",
-                 Start_Base => "commit-start")));
-      Assert (Wrote, "a summary of a run that has not ended");
-      F.Trees.Snapshots.Append (To_Unbounded_String ("now"));
-      Assert
-        (Run (Env (F), Args ("exec-1", "--format", "json")) = 0, "ok");
-      Assert
-        (JSON.As_String (Merge_Base (F, "start")) = "commit-start"
-         and then Is_Null (Merge_Base (F, "end")),
-         "the one it has, and null for the other: "
-         & F.Base.Console.Out_Text);
    end The_Json_Says_The_Snapshots_And_The_Status;
 
    procedure An_Older_Record_Takes_Its_Start_From_The_Events
@@ -416,9 +379,6 @@ package body Synapse.Pipeline.Commands.Changes.Tests is
          and then Is_Null (Snapshot (F, "end")),
          "the before of the first session, and no end: "
          & F.Base.Console.Out_Text);
-      Assert
-        (No_Merge_Bases (F),
-         "and no merge base for either: " & F.Base.Console.Out_Text);
    end An_Older_Record_Takes_Its_Start_From_The_Events;
 
    procedure A_Record_With_No_Snapshot_Says_Null
@@ -435,9 +395,6 @@ package body Synapse.Pipeline.Commands.Changes.Tests is
          and then Is_Null (Snapshot (F, "start"))
          and then Is_Null (Snapshot (F, "end")),
          "no snapshots and no events: " & F.Base.Console.Out_Text);
-      Assert
-        (No_Merge_Bases (F),
-         "a summary with null merge bases: " & F.Base.Console.Out_Text);
       F.Base.Console.Clear;
       Start_Session (F, Before => "null");
       declare
@@ -478,9 +435,6 @@ package body Synapse.Pipeline.Commands.Changes.Tests is
             and then Is_Null (Snapshot (G, "end")),
             "no summary is incomplete, and no before is null: "
             & G.Base.Console.Out_Text);
-         Assert
-           (No_Merge_Bases (G),
-            "no summary, no merge bases: " & G.Base.Console.Out_Text);
       end;
    end A_Record_With_No_Snapshot_Says_Null;
 

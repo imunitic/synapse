@@ -2,7 +2,7 @@
 // The pages keep the interface they had; what changed is what is behind it.
 
 import type { Bus } from '../../shared/bus.ts'
-import type { CommitLog, FolderChanges, Incoming, Snapshot } from '../../shared/changes.ts'
+import type { CommitLog, FolderChanges, Snapshot } from '../../shared/changes.ts'
 import type { NoteStatus, Params } from '../../shared/messages.ts'
 import type {
   AppConfig,
@@ -104,22 +104,6 @@ export class BusTransport implements Transport {
       folder,
       before,
       ...(path === undefined ? {} : { path }),
-      ...(after === undefined ? {} : { after }),
-    })
-  }
-
-  incomingChanges(
-    folder: string,
-    before: string,
-    since: string,
-    until?: string,
-    after?: string,
-  ): Promise<Incoming> {
-    return this.bus.request('changes.incoming', {
-      folder,
-      before,
-      since,
-      ...(until === undefined ? {} : { until }),
       ...(after === undefined ? {} : { after }),
     })
   }

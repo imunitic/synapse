@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  leftOutLabel,
-  shortHash,
-  sinceLabel,
   baseName,
   changeSet,
   folderOf,
@@ -108,31 +105,6 @@ describe('pathMatches', () => {
   it('is not whether only the end of a name is the same', () => {
     expect(pathMatches('/work/widget/src/xa.txt', 'a.txt')).toBe(false)
     expect(pathMatches('/work/widget/src/a.txt', 'other/a.txt')).toBe(false)
-  })
-})
-
-describe('sinceLabel', () => {
-  it('names the branch only once the session has been on more than one', () => {
-    expect(sinceLabel(null)).toBe('Since the session started')
-    expect(sinceLabel({ head: 'main', switched: false })).toBe('Since the session started on main')
-    expect(sinceLabel({ head: 'feature/x', switched: true })).toBe('Since switching to feature/x')
-  })
-
-  it('shortens a commit, for a detached HEAD', () => {
-    expect(sinceLabel({ head: 'a'.repeat(40), switched: true })).toBe('Since switching to aaaaaaa')
-  })
-})
-
-describe('leftOutLabel', () => {
-  it('says how many commits are left out, and from which branch', () => {
-    expect(leftOutLabel(1, 'origin/main')).toBe('Leaving out 1 commit from origin/main')
-    expect(leftOutLabel(2, 'origin/trunk')).toBe('Leaving out 2 commits from origin/trunk')
-  })
-})
-
-describe('shortHash', () => {
-  it('is the first seven digits of the hash', () => {
-    expect(shortHash('0123456789abcdef0123456789abcdef01234567')).toBe('0123456')
   })
 })
 

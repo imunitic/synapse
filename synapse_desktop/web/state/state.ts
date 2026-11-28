@@ -1,7 +1,6 @@
 // The shell's state: which section is selected, whether the side panel is open
 // and which pages are open in tabs. Pure, so it is tested without a browser.
 
-import type { ChangesBase } from '../domain/changes.ts'
 import type { ActionKind } from '../domain/activity.ts'
 import type { TerminalInfo, TerminalTask } from '../../shared/transport.ts'
 import { titleOf } from '../domain/notes.ts'
@@ -150,8 +149,6 @@ export interface ShellState {
   changesOpen: boolean
   // The file, by the whole path an activity names it with, that the sidebar was asked to show.
   changesFile: string | null
-  // What each terminal session's changes are against, where the person has chosen.
-  changesBases: Record<string, ChangesBase>
   // The sidebar tab each terminal session shows, where the person has chosen one.
   changesTabs: Record<string, ChangesTab>
   // The commit each session's Git tab shows, by its hash; none is the list of commits.
@@ -181,7 +178,6 @@ export const initialState: ShellState = {
   panelOpen: true,
   changesOpen: false,
   changesFile: null,
-  changesBases: {},
   changesTabs: {},
   gitCommits: {},
   activityKinds: {},
@@ -210,7 +206,6 @@ export type Action =
   // The panel is put open or shut, as the width of the window asks.
   | { type: 'setPanel'; open: boolean }
   | { type: 'toggleChanges' }
-  | { type: 'setChangesBase'; session: string; base: ChangesBase }
   | { type: 'setChangesTab'; session: string; tab: ChangesTab }
   // A commit of the session's Git tab is shown, or, with none, its list.
   | { type: 'setGitCommit'; session: string; commit: string | null }
@@ -387,9 +382,6 @@ function step(state: ShellState, action: Action): ShellState {
 
     case 'toggleChanges':
       return { ...state, changesOpen: !state.changesOpen }
-
-    case 'setChangesBase':
-      return { ...state, changesBases: { ...state.changesBases, [action.session]: action.base } }
 
     case 'setChangesTab':
       return { ...state, changesTabs: { ...state.changesTabs, [action.session]: action.tab } }

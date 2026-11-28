@@ -2,17 +2,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import type { Locator } from '@playwright/test'
 import { expect, test, type Page } from './fixtures.ts'
-import {
-  clonedRepository,
-  launchCard,
-  openCard,
-  openLaunch,
-  openSection,
-  sidePanel,
-  world,
-} from './helpers.ts'
+import { launchCard, openCard, openLaunch, openSection, sidePanel, world } from './helpers.ts'
 
 // A repository with one commit, which a terminal is started in.
 function repository(): string {
@@ -34,8 +25,7 @@ async function startShellIn(page: Page, folder: string) {
   await page.getByLabel('Start in').fill(folder)
   await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
   await expect(page.getByRole('tab', { name: 'Shell 1' })).toBeVisible()
-  // The shell has run a command, so the session is up: the starting point of its changes is taken
-  // before the program starts, and anything written from here on is a change.
+  // The shell has run a command, so the session is up and its folder is known.
   const terminal = page.locator('.terminal-view:not([hidden]) .terminal-host')
   await terminal.click()
   await page.keyboard.type('echo up-$((40+2))')
@@ -45,13 +35,6 @@ async function startShellIn(page: Page, folder: string) {
 
 const toggle = (page: Page) => page.getByRole('button', { name: /^Show or hide the changes/ })
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Changes' })
-
-// Compares the session's folder with how it was when the session started, in place of its last
-// commit.
-async function sinceStart(page: Page) {
-  const compared = sidebar(page).getByRole('group', { name: 'Compared with' })
-  await compared.getByRole('button', { name: /^Since / }).click()
-}
 
 test('the Changes sidebar is shut until it is opened, and shows what changed in the session folder', async ({
   page,
@@ -182,8 +165,7 @@ test('the sidebar says so when nothing has changed, and reads again when asked',
   try {
     await startShellIn(page, dir)
     await toggle(page).click()
-    await sinceStart(page)
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    await expect(sidebar(page)).toContainText('Everything is committed.')
     writeFileSync(join(dir, 'a.txt'), 'changed\n')
     await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
     await expect(sidebar(page)).toContainText('1 file changed')
@@ -201,261 +183,37 @@ async function runInShell(page: Page, command: string, marker: string) {
   await expect(terminal).toContainText(`${marker}-2`)
 }
 
-test('a branch switch in the session starts a new comparison, and switching back restores the old one', async ({
+test('a branch switch in the session is followed by the folder bar, the changes and the Git tab', async ({
   page,
 }) => {
-  // main has a.txt; other also has b.txt, committed, which a checkout writes and takes away.
-  const dir = mkdtempSync(join(tmpdir(), 'sd-branches-'))
+  const dir = repositoryWith(['first'])
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
       cwd: dir,
     })
   try {
-    git('init', '-q', '-b', 'main')
-    writeFileSync(join(dir, 'a.txt'), 'one\n')
-    git('add', '-A')
-    git('commit', '-q', '-m', 'first')
     git('checkout', '-q', '-b', 'other')
-    writeFileSync(join(dir, 'b.txt'), 'on other\n')
-    git('add', '-A')
-    git('commit', '-q', '-m', 'second')
-    git('checkout', '-q', 'main')
-
+    git('commit', '-q', '--allow-empty', '-m', 'on other')
+    git('checkout', '-q', '-')
     await startShellIn(page, dir)
     await toggle(page).click()
-    await sinceStart(page)
-    const again = sidebar(page).getByRole('button', { name: 'Read the changes again' })
+    await gitTab(page).click()
+    await expect(commitList(page)).toContainText('first')
+    await expect(commitList(page)).not.toContainText('on other')
 
-    // A change on main.
-    writeFileSync(join(dir, 'a.txt'), 'ONE\n')
-    await again.click()
-    await expect(sidebar(page)).toContainText('1 file changed')
-
-    // On other the comparison starts again: b.txt, which the checkout wrote, is not a change.
     await runInShell(page, 'git checkout -q other', 'switched')
-    await again.click()
-    await expect(sidebar(page)).toContainText('Nothing has changed since switching to other.')
-    writeFileSync(join(dir, 'c.txt'), 'new on other\n')
-    await again.click()
+    await sidebar(page).getByRole('tab', { name: 'Changes' }).click()
+    writeFileSync(join(dir, 'new.txt'), 'new on other\n')
+    await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
     await expect(sidebar(page)).toContainText('1 file changed')
-    await expect(
-      sidebar(page).getByRole('button', { name: 'Since switching to other' }),
-    ).toBeVisible()
-
-    // Back on main, the snapshot it had: a.txt, and c.txt, which the checkout left in the folder.
-    await runInShell(page, 'git checkout -q main', 'back')
-    await again.click()
-    await expect(
-      sidebar(page).getByRole('button', { name: 'Since the session started on main' }),
-    ).toBeVisible()
-    await expect(sidebar(page)).toContainText('2 files changed')
-    const files = sidebar(page).getByRole('group', { name: 'Changed files' })
-    await expect(files.getByRole('button', { name: /a\.txt/ })).toBeVisible()
-    await expect(files.getByRole('button', { name: /c\.txt/ })).toBeVisible()
-    await expect(files.getByRole('button', { name: /b\.txt/ })).toHaveCount(0)
+    await expect(sidebar(page)).toContainText('other')
+    await gitTab(page).click()
+    await expect(commitList(page)).toContainText('on other')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('commits that come in from the default branch during a session are not its changes, on a branch switched back to as well', async ({
-  page,
-}) => {
-  const { dir, git, comeIn } = clonedRepository()
-  try {
-    await startShellIn(page, dir)
-    await toggle(page).click()
-    await sinceStart(page)
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
-    const again = sidebar(page).getByRole('button', { name: 'Read the changes again' })
-    const compared = sidebar(page).getByRole('group', { name: 'Compared with' })
-    const files = sidebar(page).getByRole('group', { name: 'Changed files' })
-    const file = (name: string) => files.getByRole('button', { name: new RegExp(name) })
-
-    // A fast-forward to the default branch, then edits of the session's own: to a file the incoming
-    // commit changed too, and a new file.
-    comeIn('upstream')
-    git('merge', '-q', '--ff-only', 'upstream')
-    writeFileSync(join(dir, 'a.txt'), 'ONE incoming\ntwo\nTHREE own\n')
-    writeFileSync(join(dir, 'own.txt'), 'written here\n')
-    await again.click()
-    await expect(sidebar(page)).toContainText('2 files changed')
-    await expect(toggle(page)).toContainText('2')
-    await expect(file('incoming\\.txt')).toHaveCount(0)
-    const added = sidebar(page)
-      .getByRole('region', { name: 'Changes in a.txt' })
-      .locator('.diff-row[data-kind="add"]')
-    await expect(added).toHaveCount(1)
-    await expect(added).toContainText('THREE own')
-    await file('own\\.txt').click()
-    await expect(sidebar(page).getByRole('region', { name: 'Changes in own.txt' })).toContainText(
-      'written here',
-    )
-
-    // What is not committed is against the last commit, whatever came in.
-    git('add', 'own.txt')
-    git('commit', '-q', '-m', 'own')
-    await compared.getByRole('button', { name: 'Not committed' }).click()
-    await expect(sidebar(page)).toContainText('1 file changed')
-    await expect(file('a\\.txt')).toBeVisible()
-    await compared.getByRole('button', { name: 'Since the session started' }).click()
-    await expect(sidebar(page)).toContainText('2 files changed')
-
-    // Another branch has its own comparison, which leaves out what comes in while on it.
-    git('checkout', '-q', '-b', 'other')
-    await again.click()
-    await expect(sidebar(page)).toContainText('Nothing has changed since switching to other.')
-    comeIn('upstream-later')
-    git('merge', '-q', '--no-edit', 'upstream-later')
-    writeFileSync(join(dir, 'other.txt'), 'written on other\n')
-    await again.click()
-    await expect(sidebar(page)).toContainText('1 file changed')
-    await expect(file('other\\.txt')).toBeVisible()
-    await expect(file('later\\.txt')).toHaveCount(0)
-
-    // Back on main, where the same commit is merged: the snapshot main had is moved past both.
-    git('checkout', '-q', 'main')
-    git('merge', '-q', '--no-edit', 'upstream-later')
-    await again.click()
-    await expect(
-      sidebar(page).getByRole('button', { name: 'Since the session started on main' }),
-    ).toBeVisible()
-    await expect(sidebar(page)).toContainText('3 files changed')
-    await expect(toggle(page)).toContainText('3')
-    for (const own of ['a\\.txt', 'own\\.txt', 'other\\.txt']) await expect(file(own)).toBeVisible()
-    await expect(file('incoming\\.txt')).toHaveCount(0)
-    await expect(file('later\\.txt')).toHaveCount(0)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-// The line that says what a repository leaves out, and the list it shows and hides.
-const leftOut = (within: Locator) => within.getByRole('button', { name: /Leaving out / })
-const leftOutCommits = (within: Locator) =>
-  within.getByRole('list', { name: 'Commits left out' }).getByRole('listitem')
-
-test('the sidebar says how many commits it leaves out, and shows them, with files left to list and without', async ({
-  page,
-}) => {
-  const { dir, git, comeIn } = clonedRepository()
-  try {
-    await startShellIn(page, dir)
-    await toggle(page).click()
-    await sinceStart(page)
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
-    await expect(leftOut(sidebar(page))).toHaveCount(0)
-    const again = sidebar(page).getByRole('button', { name: 'Read the changes again' })
-    const line = leftOut(sidebar(page))
-    const commits = leftOutCommits(sidebar(page))
-
-    // A fast-forward and nothing else: no file is left to list, and the line says why.
-    comeIn('upstream')
-    git('merge', '-q', '--ff-only', 'upstream')
-    await again.click()
-    await expect(line).toContainText('Leaving out 1 commit from origin/main')
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
-    await expect(line).toHaveAttribute('aria-expanded', 'false')
-    await expect(commits).toHaveCount(0)
-
-    await line.click()
-    await expect(line).toHaveAttribute('aria-expanded', 'true')
-    await expect(commits).toHaveCount(1)
-    await expect(commits).toContainText(git('rev-parse', 'upstream').slice(0, 7))
-    await expect(commits).toContainText('came in')
-    await expect(commits).toContainText(/A · (just now|\d+ minutes? ago)/)
-    await line.click()
-    await expect(line).toHaveAttribute('aria-expanded', 'false')
-    await expect(commits).toHaveCount(0)
-
-    // With a file of the session's own, and a second commit: the open list stays open when the
-    // changes are read again, newest first.
-    await line.click()
-    writeFileSync(join(dir, 'own.txt'), 'written here\n')
-    comeIn('upstream-later')
-    git('merge', '-q', '--ff-only', 'upstream-later')
-    await again.click()
-    await expect(line).toContainText('Leaving out 2 commits from origin/main')
-    await expect(sidebar(page)).toContainText('1 file changed')
-    await expect(commits).toHaveText([/came in later/, /came in/])
-
-    // What is not committed leaves nothing out.
-    const compared = sidebar(page).getByRole('group', { name: 'Compared with' })
-    await compared.getByRole('button', { name: 'Not committed' }).click()
-    await expect(sidebar(page)).toContainText('1 file changed')
-    await expect(line).toHaveCount(0)
-    await compared.getByRole('button', { name: 'Since the session started' }).click()
-    await expect(line).toContainText('Leaving out 2 commits from origin/main')
-
-    // The list holds the newest 200, and says how many more there are.
-    let tip = git('rev-parse', 'upstream-later')
-    for (let n = 1; n <= 199; n++) {
-      tip = git('commit-tree', `${tip}^{tree}`, '-p', tip, '-m', `many ${n}`)
-    }
-    comeIn(tip)
-    git('merge', '-q', '--ff-only', tip)
-    await again.click()
-    await expect(line).toContainText('Leaving out 201 commits from origin/main')
-    await line.click()
-    await expect(line).toHaveAttribute('aria-expanded', 'true')
-    await expect(commits).toHaveCount(201)
-    await expect(commits.first()).toContainText('many 199')
-    await expect(commits.last()).toHaveText('and 1 more')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('with several repositories each says what it leaves out, and one without origin/HEAD leaves nothing out', async ({
-  page,
-}) => {
-  const first = clonedRepository()
-  const second = clonedRepository()
-  const unset = clonedRepository()
-  unset.git('symbolic-ref', '--delete', 'refs/remotes/origin/HEAD')
-  try {
-    await startShellIn(page, first.dir)
-    await toggle(page).click()
-    for (const { dir } of [second, unset]) {
-      await sidebar(page).getByRole('button', { name: 'Add a repository' }).click()
-      const input = sidebar(page).getByLabel('Repository to add')
-      await input.fill(dir)
-      await input.press('Enter')
-      await expect(sidebar(page).getByRole('list', { name: 'Repositories added' })).toContainText(
-        basename(dir),
-      )
-    }
-    await sinceStart(page)
-    const again = sidebar(page).getByRole('button', { name: 'Read the changes again' })
-    const group = (dir: string) =>
-      sidebar(page).getByRole('region', { name: basename(dir), exact: true })
-
-    // No file is left in either repository that has a default branch: each has its own line.
-    first.comeIn('upstream')
-    first.git('merge', '-q', '--ff-only', 'upstream')
-    second.comeIn('upstream-later')
-    second.git('merge', '-q', '--ff-only', 'upstream-later')
-    await again.click()
-    await expect(leftOut(group(first.dir))).toContainText('Leaving out 1 commit from origin/main')
-    await expect(leftOut(group(second.dir))).toContainText('Leaving out 2 commits from origin/main')
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
-    await leftOut(group(second.dir)).click()
-    await expect(leftOutCommits(group(second.dir))).toHaveCount(2)
-    await expect(leftOutCommits(group(first.dir))).toHaveCount(0)
-
-    // Without origin/HEAD what a fast-forward brings is a change, and there is no line.
-    unset.comeIn('upstream')
-    unset.git('merge', '-q', '--ff-only', 'upstream')
-    await again.click()
-    await expect(group(unset.dir)).toContainText('incoming.txt')
-    await expect(leftOut(group(unset.dir))).toHaveCount(0)
-    await expect(leftOut(sidebar(page))).toHaveCount(2)
-  } finally {
-    for (const { dir } of [first, second, unset]) rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-// A repository with the commits it is given, each a file written with its message as content.
 function repositoryWith(messages: string[]): string {
   const dir = mkdtempSync(join(tmpdir(), 'sd-git-'))
   const git = (...args: string[]) =>
@@ -573,7 +331,6 @@ test("a run's changes are everything it changed in its folder, and a repository 
     // A run has its changes only: there is no Git tab, no step to choose, and its lines cannot be
     // chosen for a review, since it has no terminal to send one to.
     await expect(sidebar(page).getByRole('tab')).toHaveCount(0)
-    await expect(sidebar(page).getByRole('group', { name: 'Compared with' })).toHaveCount(0)
     await expect(sidebar(page).locator('.diff-pick')).toHaveCount(0)
     await expect(reviewBar(page)).toHaveCount(0)
     // Its folder is shown, and is the one the run works in until another one is typed.
@@ -803,8 +560,7 @@ test('a claude started in the shell, in a repository the shell did not start in,
     await sidebar(page).getByRole('tab', { name: 'Activity' }).click()
     await expect(sidebar(page).locator('.activity-row').first()).toBeVisible()
     await sidebar(page).getByRole('tab', { name: 'Changes' }).click()
-    await sinceStart(page)
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    await expect(sidebar(page)).toContainText('Everything is committed.')
 
     writeFileSync(join(repo, 'a.txt'), 'one\nchanged by claude\nthree\n')
     await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
@@ -835,8 +591,7 @@ for (const harness of ['claude', 'codex', 'opencode']) {
       const started = harness === 'opencode' ? harness : `${harness} fix it`
       await page.keyboard.type(`cd '${repo}' && ${started}`)
       await page.keyboard.press('Enter')
-      await sinceStart(page)
-      await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+      await expect(sidebar(page)).toContainText('Everything is committed.')
       await expect(sidebar(page)).not.toContainText('not in a git repository')
 
       writeFileSync(join(repo, 'a.txt'), `one\nchanged by ${harness}\nthree\n`)
@@ -920,8 +675,8 @@ test('a review is pasted into a shell in which a harness was started, for the pe
   const dir = repository()
   const plain = mkdtempSync(join(tmpdir(), 'sd-plain-'))
   try {
-    // The shell starts where there is no repository, so that the session's starting point is
-    // there only once the claude's conversation is found and its folder is snapshotted.
+    // The shell starts where there is no repository, so that there are changes to read only once
+    // the claude's conversation is found and its folder is followed.
     await startShellIn(page, plain)
     await toggle(page).click()
     await expect(sidebar(page)).toContainText('not in a git repository')
@@ -933,8 +688,7 @@ test('a review is pasted into a shell in which a harness was started, for the pe
     await sidebar(page).getByRole('tab', { name: 'Activity' }).click()
     await expect(sidebar(page).locator('.activity-row').first()).toBeVisible()
     await sidebar(page).getByRole('tab', { name: 'Changes' }).click()
-    await sinceStart(page)
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    await expect(sidebar(page)).toContainText('Everything is committed.')
 
     writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
     await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
@@ -964,14 +718,11 @@ test('a file in the Activity tab shows what the conversation did to it, and has 
     await expect(sidebar(page)).toContainText('not in a git repository')
     const terminal = page.locator('.terminal-view:not([hidden]) .terminal-host')
     await terminal.click()
-    // The claude edits a.txt; what it wrote is put in the file once its folder is the starting point.
+    // The claude edits a.txt; what it wrote is put in the file once its folder is followed.
     await page.keyboard.type(`cd '${dir}' && claude edit it`)
     await page.keyboard.press('Enter')
-    await sinceStart(page)
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    await expect(sidebar(page)).toContainText('Everything is committed.')
     writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
-    // Compared with the last commit, as a person may have left it.
-    await sidebar(page).getByRole('button', { name: 'Not committed' }).click()
 
     // The file's name shows only what was done to it, opened.
     await sidebar(page).getByRole('tab', { name: 'Activity' }).click()
@@ -1037,7 +788,7 @@ test.describe('with a short window', () => {
   })
 })
 
-test('what is not committed is shown first, whatever was changed before the session started', async ({
+test('what is not committed is shown, whatever was changed before the session started, until it is committed', async ({
   page,
 }) => {
   const dir = repository()
@@ -1046,22 +797,18 @@ test('what is not committed is shown first, whatever was changed before the sess
   try {
     await startShellIn(page, dir)
     await toggle(page).click()
-    const compared = sidebar(page).getByRole('group', { name: 'Compared with' })
-    await expect(compared.getByRole('button')).toHaveText([
-      'Not committed',
-      'Since the session started',
-    ])
-    await expect(compared.getByRole('button', { name: 'Not committed' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
     await expect(sidebar(page)).toContainText('1 file changed')
     await expect(sidebar(page).getByRole('region', { name: 'Changes in a.txt' })).toContainText(
       'changed before',
     )
 
-    await compared.getByRole('button', { name: 'Since the session started' }).click()
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    execFileSync(
+      'git',
+      ['-c', 'user.name=A', '-c', 'user.email=a@example.com', 'commit', '-qam', 'kept'],
+      { cwd: dir },
+    )
+    await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
+    await expect(sidebar(page)).toContainText('Everything is committed.')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

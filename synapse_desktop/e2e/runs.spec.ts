@@ -1,4 +1,4 @@
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   cpSync,
   existsSync,
@@ -11,13 +11,11 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs'
-import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures.ts'
 import {
-  clonedRepository,
   openCard,
   openSection,
   setEditorText,
@@ -465,116 +463,6 @@ test('a run works in the folder it was given', async ({ page }) => {
     await expect(page.getByRole('region', { name: 'Terminal', exact: true })).toHaveCount(0)
   } finally {
     rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('an ended run leaves out what came in while it ran, in its folder and in an added repository, and shows the same after the default branch moved on', async ({
-  page,
-}) => {
-  const own = clonedRepository()
-  const added = clonedRepository()
-  const scripts = mkdtempSync(join(tmpdir(), 'sd-script-'))
-  const id = `exec-${randomBytes(4).toString('hex')}`
-  // The step answers late enough for a repository to be added to the run while it goes on.
-  const script = join(scripts, 'script.json')
-  writeFileSync(
-    script,
-    JSON.stringify({
-      Work: [{ outcome: 'Done', summary: 'worked', data: {}, delay_seconds: 15 }],
-    }),
-  )
-  const recorded = () => {
-    const asked = spawnSync('synapse-pipeline', ['changes', id, '--format', 'json'], {
-      encoding: 'utf8',
-    })
-    if (asked.status !== 0) return null
-    return JSON.parse(asked.stdout) as {
-      status: string
-      merge_bases: { start: string | null; end: string | null }
-    }
-  }
-  const openChanges = async () => {
-    await page.goto('/')
-    await openSection(page, 'Executions')
-    await sidePanel(page).locator(`.list-row[data-execution="${id}"] .list-item`).click()
-    await expect(page.getByRole('heading', { level: 1, name: id })).toBeVisible()
-    await toggle().click()
-  }
-  const toggle = () => page.getByRole('button', { name: /^Show or hide the changes/ })
-  const sidebar = page.getByRole('complementary', { name: 'Changes' })
-  const group = (dir: string) => sidebar.getByRole('region', { name: basename(dir), exact: true })
-  const heading = (dir: string) =>
-    group(dir)
-      .getByRole('button', { name: new RegExp(basename(dir)) })
-      .first()
-  try {
-    const first = own.git('rev-parse', 'main')
-    spawn('synapse-pipeline', ['run', 'Fixture_Run', '--id', id], {
-      cwd: own.dir,
-      stdio: 'ignore',
-      env: { ...process.env, SYNAPSE_PIPELINE_SCRIPT: script },
-    }).unref()
-    await expect.poll(() => recorded()?.merge_bases.start ?? null).toBe(first)
-
-    await openChanges()
-    await sidebar.getByRole('button', { name: 'Add a repository' }).click()
-    const input = sidebar.getByLabel('Repository to add')
-    await input.fill(added.dir)
-    await input.press('Enter')
-    await expect(sidebar.getByRole('list', { name: 'Repositories added' })).toContainText(
-      basename(added.dir),
-    )
-    expect(recorded()?.status).toBe('running')
-
-    // While it runs, each repository is fast-forwarded to the default branch and then edited.
-    for (const { dir, git, comeIn } of [own, added]) {
-      comeIn('upstream')
-      git('merge', '-q', '--ff-only', 'upstream')
-      writeFileSync(join(dir, 'own.txt'), 'written during the run\n')
-    }
-    await expect.poll(() => recorded()?.status, { timeout: 30_000 }).toBe('completed')
-    expect(recorded()?.merge_bases.end).toBe(own.git('rev-parse', 'upstream'))
-    // The app pins the end of the added repository when it next reads the changes.
-    await sidebar.getByRole('button', { name: 'Read the changes again' }).click()
-    await expect
-      .poll(() => added.git('for-each-ref', `refs/synapse/desktop/${id}/`).split('\n').length)
-      .toBe(2)
-
-    // The default branch moves on after the end, and is pulled.
-    for (const { git, comeIn } of [own, added]) {
-      comeIn('upstream-later')
-      git('merge', '-q', '--ff-only', 'upstream-later')
-    }
-    await openChanges()
-    for (const { dir } of [own, added]) {
-      await expect(heading(dir)).toContainText('1 file')
-      await expect(group(dir)).toContainText('own.txt')
-      await expect(group(dir)).not.toContainText('incoming.txt')
-      await expect(group(dir)).not.toContainText('later.txt')
-      await expect(group(dir)).not.toContainText('a.txt')
-      // Up to the end of the run: what came in after it is not counted.
-      await expect(
-        group(dir).getByRole('button', { name: /Leaving out 1 commit from origin\/main/ }),
-      ).toBeVisible()
-    }
-    await expect(toggle()).toContainText('2')
-
-    // With the run's folder alone, the line and its list are above the files.
-    await sidebar.getByRole('button', { name: `Remove ${added.dir}` }).click()
-    await expect(group(own.dir)).toHaveCount(0)
-    const line = sidebar.getByRole('button', { name: /Leaving out / })
-    await expect(line).toContainText('Leaving out 1 commit from origin/main')
-    await line.click()
-    const commits = sidebar.getByRole('list', { name: 'Commits left out' }).getByRole('listitem')
-    await expect(commits).toHaveCount(1)
-    await expect(commits).toContainText(own.git('rev-parse', '--short=7', 'upstream'))
-    await expect(commits).toContainText('came in')
-    await line.click()
-    await expect(commits).toHaveCount(0)
-  } finally {
-    for (const dir of [own.dir, added.dir, scripts, join(world().work, 'pipelines', id)]) {
-      rmSync(dir, { recursive: true, force: true })
-    }
   }
 })
 

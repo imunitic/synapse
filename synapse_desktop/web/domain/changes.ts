@@ -98,30 +98,3 @@ export function pathMatches(absolute: string, relative: string): boolean {
   const whole = absolute.replaceAll('\\', '/')
   return whole === relative || whole.endsWith(`/${relative}`)
 }
-
-// What a session's changes are against: the last commit, which makes everything not committed a
-// change, as when the person has not chosen, or the folder as it was when the session started.
-export type ChangesBase = 'commit' | 'start'
-
-// A commit by the first seven digits of its hash, as git shows it.
-export function shortHash(hash: string): string {
-  return hash.slice(0, 7)
-}
-
-// A branch by its name, a commit when HEAD was detached by its short hash.
-function positionName(head: string): string {
-  return /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(head) ? shortHash(head) : head
-}
-
-// What a session's changes are compared with: once it has been on more than one branch, the branch
-// its snapshot is of, and whether that was taken when the session switched to it.
-export function sinceLabel(position: { head: string; switched: boolean } | null): string {
-  if (position === null) return 'Since the session started'
-  const name = positionName(position.head)
-  return position.switched ? `Since switching to ${name}` : `Since the session started on ${name}`
-}
-
-// What changes that leave out commits say of them: how many, and the branch they came in from.
-export function leftOutLabel(count: number, from: string): string {
-  return `Leaving out ${count} ${count === 1 ? 'commit' : 'commits'} from ${from}`
-}

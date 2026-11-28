@@ -25,8 +25,7 @@ with Synapse.Pipeline.Working_Trees;
 --
 --  The before snapshot of the run's first session that has one is the
 --  run's start: it is pinned as Run_Ref (Id, "start"), so git gc keeps it,
---  and recorded in the summary with the merge base its folder has before
---  that session runs. Finish does the same for the run's end.
+--  and recorded in the summary. Finish does the same for the run's end.
 
 package Synapse.Pipeline.Recording_Runners is
 
@@ -63,9 +62,8 @@ package Synapse.Pipeline.Recording_Runners is
 
    --  The run has ended, completed or failed: takes a snapshot of Directory,
    --  the folder the run works in, pins it as Run_Ref (Id, "end") and
-   --  records it as the run's end, with the merge base of Directory. Does
-   --  nothing when there are no working trees, when no start was pinned or
-   --  when the snapshot is not found.
+   --  records it as the run's end. Does nothing when there are no working
+   --  trees, when no start was pinned or when the snapshot is not found.
    procedure Finish (R : in out Recording_Runner; Directory : String);
 
 end Synapse.Pipeline.Recording_Runners;

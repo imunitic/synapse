@@ -7,7 +7,6 @@ mod support;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use support::{environment, Host};
 use synapse_desktop_host::protocol::ErrorCode;
 use tempfile::{tempdir, TempDir};
@@ -719,90 +718,4 @@ async fn the_sessions_and_folders_the_harnesses_remember_are_listed_for_the_thre
 /// The end of the default work directory, as the host spells it on this platform.
 fn world_path_tail() -> String {
     [".cache", "synapse", "work"].join(std::path::MAIN_SEPARATOR_STR)
-}
-
-#[tokio::test]
-async fn a_snapshot_says_where_head_meets_the_default_branch_of_origin() {
-    let world = World::new();
-    let repo = world.path("repo");
-    fs::create_dir(&repo).unwrap();
-    let git = |args: &[&str]| {
-        let out = Command::new("git")
-            .args(args)
-            .current_dir(&repo)
-            .env("GIT_AUTHOR_NAME", "A")
-            .env("GIT_AUTHOR_EMAIL", "a@example.com")
-            .env("GIT_COMMITTER_NAME", "A")
-            .env("GIT_COMMITTER_EMAIL", "a@example.com")
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
-    };
-    git(&["init", "-q"]);
-    git(&["commit", "-q", "--allow-empty", "-m", "first"]);
-    let commit = git(&["rev-parse", "HEAD"]);
-    let mut host = world.host(&[]).await;
-    let params = json!({ "folder": repo });
-    let none = host.ask("changes.snapshot", params.clone()).await.unwrap();
-    assert_eq!(none["mergeBase"], Value::Null);
-
-    git(&["update-ref", "refs/remotes/origin/main", &commit]);
-    git(&[
-        "symbolic-ref",
-        "refs/remotes/origin/HEAD",
-        "refs/remotes/origin/main",
-    ]);
-    let met = host.ask("changes.snapshot", params).await.unwrap();
-    assert_eq!(met["mergeBase"], json!(commit));
-    let head = host
-        .ask("changes.snapshot", json!({ "folder": repo, "of": "head" }))
-        .await
-        .unwrap();
-    assert_eq!(head["mergeBase"], json!(commit));
-    let plain = host
-        .ask(
-            "changes.snapshot",
-            json!({ "folder": world.dir.path().to_string_lossy() }),
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        plain,
-        json!({ "tree": null, "head": null, "mergeBase": null })
-    );
-
-    fs::write(Path::new(&repo).join("in.txt"), "in\n").unwrap();
-    git(&["add", "-A"]);
-    git(&["commit", "-q", "-m", "incoming"]);
-    let tip = git(&["rev-parse", "HEAD"]);
-    git(&["update-ref", "refs/remotes/origin/main", &tip]);
-    let tree = met["tree"].clone();
-    let mut moved = json!({ "folder": repo, "before": tree, "since": commit });
-    let answer = host.ask("changes.incoming", moved.clone()).await.unwrap();
-    assert_eq!(answer["before"], json!(git(&["rev-parse", "HEAD^{tree}"])));
-    assert_eq!(answer["from"], "origin/main");
-    assert_eq!(answer["count"], 1);
-    assert_eq!(answer["commits"][0]["hash"], json!(tip));
-    assert_eq!(answer["commits"][0]["subject"], "incoming");
-    moved["until"] = json!(commit);
-    let unmoved = host.ask("changes.incoming", moved.clone()).await.unwrap();
-    assert_eq!(
-        unmoved,
-        json!({ "before": tree, "from": null, "count": 0, "commits": [] })
-    );
-    // HEAD holds the incoming commit again, so only the tree named tells that the end did not.
-    moved["since"] = json!(tip);
-    let held = host.ask("changes.incoming", moved.clone()).await.unwrap();
-    assert_eq!(held["count"], 0);
-    moved["after"] = tree;
-    let ended = host.ask("changes.incoming", moved.clone()).await.unwrap();
-    assert_eq!(ended["count"], 1);
-    moved["folder"] = json!("repo");
-    let relative = host.ask("changes.incoming", moved).await;
-    assert_eq!(code(relative.unwrap_err()), ErrorCode::BadRequest);
 }

@@ -64,7 +64,7 @@ Open the Changes sidebar with the icon at the top right. The number on the icon 
 
 ![The Changes sidebar, showing the files a run changed and the diff of one of them](img/changes-sidebar.png)
 
-The sidebar shows what the run changed in the folder it works in, from the start of the run to its end, [leaving out the commits that came in](#commits-that-came-in) from the default branch. While the run goes on, it shows the folder as it is now; "Refresh" reads it again. The files are listed by folder, with the lines added and removed. Click a folder to shut or open it. Click a file to show its diff. A new file is a row that you open to read its content.
+The sidebar shows everything the run changed in the folder it works in, from the start of the run to its end. While the run goes on, it shows the folder as it is now; "Refresh" reads it again. The files are listed by folder, with the lines added and removed. Click a folder to shut or open it. Click a file to show its diff. A new file is a row that you open to read its content.
 
 The bar at the top shows the folder you are looking at, which at first is the run's folder. A step can move its work elsewhere, such as into a new worktree: click the path and type another folder of a git repository (its root). The sidebar then shows that folder in place of the run's own, and the app keeps your choice for the run. The folder is compared from its last commit when you first move to it, so work that is not committed at that time shows, and work committed before it does not. A repository you added with + (see below) is different: moving to it shows it in place of the run's own, takes it off the added repositories, and keeps the start it has. To see the recorded changes again, type the run's own folder. Only the view moves: the run's record and `synapse-pipeline changes` hold the changes of the run's own folder only.
 
@@ -73,25 +73,6 @@ A run can also change more than one repository. Click + and type another reposit
 For a folder you moved to and for an added repository, the app takes the end when the run ends. If you are not looking at the run's page then, it takes it the next time you do, so what changed in between is included. On a run that has already ended, the end is the folder as it is when you first move to it or add it.
 
 An ended run that has no end snapshot, for example one that was stopped, is shown live: the sidebar says so, and shows the folder as it is now.
-
-### Commits that came in
-
-A pull or a merge during a run brings in commits that no step made. The sidebar leaves out what came in from the default branch of the remote `origin`: commits pulled, merged, rebased onto or reset to between the start of the run and its end, or until now while the run goes on or is shown live. What remains is the run's own commits and edits, including its edits to a file those commits changed. For a folder you moved to and for an added repository it counts from the start of that folder. The number on the icon counts the same files.
-
-The sidebar says how many commits it leaves out, as in "Leaving out 2 commits from origin/main", also when no file is left to list. Click the line to show them, each with its short hash, subject, author and time, and click it again to hide them. The list holds the newest 200, and says how many more there are. With several repositories each group has its own line.
-
-The default branch can also go back or be rewritten, as by a force push. Commits the folder still holds are then not taken out of the comparison, so they do not show as the run's changes: only commits the folder let go of, as with a reset, are. For an ended run this is judged from the files at its end: a run that itself took out what those commits added counts as having let go of them. Where those files have the lines in another way, the commits count as let go of if the files hold what the branch added by the end, as after a reset to a rewritten branch; otherwise, also when the branch only went back, nothing is moved.
-
-Commits pushed straight to the default branch count as incoming, those the run pushed too. Nothing is left out, and there is no line:
-
-- in a repository where `origin/HEAD` is not set (`git remote set-head origin --auto` sets it);
-- with a git older than 2.38, which cannot do this merge;
-- where git's configuration, in any of its files, defines a merge driver (`merge.<name>.driver`), also one no file uses: the merge would run it in your folder;
-- when the incoming commits conflict with what the folder held at the start;
-- in a partial clone, when comparing needs file contents that were never fetched. The sidebar does not fetch them, though a git that cannot be told not to may;
-- when the commit at the start or at the end is not known, as in a record without these commits.
-
-The recorded step patches and `synapse-pipeline changes --step` hold what happened in the folder while each step ran, incoming commits included.
 
 A run's page has only its changes: the Git and Activity tabs are there for a terminal session, and so are comments on lines. To comment on what a run changed, open the Changes sidebar of the terminal session you work in. See [Terminals](terminals.md#follow-what-the-agent-does).
 

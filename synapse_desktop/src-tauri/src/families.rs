@@ -170,18 +170,11 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
                 Some(SnapshotOf::Head) => crate::changes::head_tree(&folder).await?,
                 None => crate::changes::snapshot_tree(&folder).await?,
             };
-            let (head, merge_base) = match tree {
-                Some(_) => (
-                    crate::changes::head_position(&folder).await?,
-                    crate::changes::merge_base(&folder).await?,
-                ),
-                None => (None, None),
+            let head = match tree {
+                Some(_) => crate::changes::head_position(&folder).await?,
+                None => None,
             };
-            Ok(SnapshotAnswer {
-                tree,
-                head,
-                merge_base,
-            })
+            Ok(SnapshotAnswer { tree, head })
         },
     );
 
@@ -194,13 +187,6 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
             }
             None => crate::changes::changes_since(&folder, &params.before, path).await,
         }
-    });
-
-    handlers.on::<ChangesIncomingParams, Incoming, _, _>("changes.incoming", |params| async move {
-        let folder = absolute_folder(&params.folder)?;
-        let (until, after) = (params.until.as_deref(), params.after.as_deref());
-        crate::changes::incoming_snapshot(&folder, &params.before, &params.since, until, after)
-            .await
     });
 
     handlers.on::<ChangesPinParams, (), _, _>("changes.pin", |params| async move {

@@ -42,8 +42,6 @@ import {
   commitLog,
   headPosition,
   headTree,
-  incomingSnapshot,
-  mergeBase,
   pinSnapshot,
   snapshotTree,
   unpinSnapshot,
@@ -494,18 +492,12 @@ const handlers: Handlers = {
   async 'changes.snapshot'({ folder, of }) {
     if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
     const tree = of === 'head' ? await headTree(folder) : await snapshotTree(folder)
-    if (tree === null) return { tree, head: null, mergeBase: null }
-    return { tree, head: await headPosition(folder), mergeBase: await mergeBase(folder) }
+    return { tree, head: tree === null ? null : await headPosition(folder) }
   },
 
   async 'changes.diff'({ folder, before, path, after }) {
     if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
     return changesSince(folder, before, path, after)
-  },
-
-  async 'changes.incoming'({ folder, before, since, until, after }) {
-    if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
-    return incomingSnapshot(folder, before, since, until, after)
   },
 
   async 'changes.pin'({ folder, ref, tree }) {

@@ -4,17 +4,21 @@
 
 import type { Commit } from '../../shared/changes.ts'
 import { Counts, FileChanges, type DiffReview, type Shut } from '../components/FileChanges.tsx'
-import { shortHash } from '../domain/changes.ts'
 import { timeAgo } from '../domain/format.ts'
 import type { FileDiff } from '../domain/unified-diff.ts'
 import type { CommitListState, CommitViewState } from '../state/useCommits.ts'
+
+// A commit by the first seven digits of its hash, as git shows it.
+function short(hash: string): string {
+  return hash.slice(0, 7)
+}
 
 function CommitRow({ commit, now, onOpen }: { commit: Commit; now: Date; onOpen: () => void }) {
   return (
     <button className="git-commit" onClick={onOpen} title={commit.hash}>
       <span className="git-commit-text">
         <span className="git-commit-subject">
-          <span className="mono muted">{shortHash(commit.hash)}</span> {commit.subject}
+          <span className="mono muted">{short(commit.hash)}</span> {commit.subject}
         </span>
         <span className="git-commit-meta muted small">
           {commit.author} · {timeAgo(commit.time, now)}
@@ -61,7 +65,7 @@ export function GitTab({
             ← Commits
           </button>
           <h3 className="git-title">
-            <span className="mono">{shortHash(commit)}</span>
+            <span className="mono">{short(commit)}</span>
             {listed !== undefined && (
               <>
                 {' · '}
@@ -98,7 +102,7 @@ export function GitTab({
   return (
     <>
       {list.status === 'waiting' && (
-        <p className="panel-empty">The starting point of this session is not taken yet.</p>
+        <p className="panel-empty">The folder of this session is not known yet.</p>
       )}
       {list.status === 'loading' && <p className="panel-empty">Reading the commits…</p>}
       {list.status === 'no-repository' && (

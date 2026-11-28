@@ -342,10 +342,8 @@ goes, and a rename there could be lost. A run that was never named has no `name`
 
 `execution.json` has `format` `synapse-pipeline-execution/v1`, the execution's `id` and `pipeline`, the
 `directory` the steps worked in, when it `started` and `ended`, its `status` (`running`, `completed` or `failed`), its `current_step` and the run's
-`state`, `attention` while an interactive run goes on, `snapshots`: the `start` and `end` tree ids of the
-run, each null until it is pinned (see below), and `merge_bases`: the `start` and `end` commit ids where `HEAD`
-met the default branch of the remote when each of those snapshots was pinned, each null when there was none.
-Each try of a step has a transcript of its own, named for the run's step count, the step and the try, and a
+`state`, `attention` while an interactive run goes on, and `snapshots`: the `start` and `end` tree ids of the
+run, each null until it is pinned (see below). Each try of a step has a transcript of its own, named for the run's step count, the step and the try, and a
 `session.started` event, recorded before the session runs, and a `session.finished` event that say where it is.
 A transcript is what the harness printed, one JSON event per
 line: Claude's session events ending with its `result`, Codex's `--json` events and OpenCode's `--format json`
@@ -370,21 +368,14 @@ When the run ends, completed or failed, it takes a snapshot of the working tree 
 not list them, and a normal `git push` does not push them (`git push --mirror` would). They keep their trees
 through `git gc`. `cleanup` deletes them with the run's record. A run that is killed has no end.
 
-With each pinned snapshot the run records the commit that `git merge-base HEAD refs/remotes/origin/HEAD` gives in
-that folder: before the first session for the start, and when the run ends for the end. It is the last commit
-`HEAD` shares with the default branch of the remote `origin`. It is null when `origin/HEAD` is not set, when
-`HEAD` has no commit or shares none with that branch, and when git cannot say. Records written before runs
-recorded these commits have no `merge_bases`. The commits are not pinned with a ref, and nothing is fetched.
-
 A file that already existed is kept whole in its patch. The content of a new file is kept only up to
 `SYNAPSE_PIPELINE_CHANGES_FILE_LIMIT` bytes (1 MB when it is not set); past it the patch has the file's header
 and a hunk with its number of lines that says `Content not kept`, since a generated or vendored file can be
 larger than everything else a run changed. `synapse-pipeline changes <execution-id> [--step <name>]
 [--format json|text]` prints the patches in the order the steps ran, each under a line with its step, visit and
-attempt, or as `synapse-pipeline-changes/v1` JSON with the `directory`, the run's `status`, its `snapshots`
+attempt, or as `synapse-pipeline-changes/v1` JSON with the `directory`, the run's `status` and its `snapshots`
 (`start` and `end`, each a tree id or null; for a run recorded before snapshots were pinned, `start` is the
-`before` of its first session) and its `merge_bases` (`start` and `end`, each a commit id or null, as the
-record has them; both are null for a record without them). With `--step`, a try of that step
+`before` of its first session). With `--step`, a try of that step
 that is still running is included last: the difference between its before snapshot and the working folder now.
 Without `--step` no live snapshot is taken.
 

@@ -243,23 +243,6 @@ fn a_snapshot_must_be_a_tree_id_so_that_it_can_never_be_taken_for_an_option() {
 }
 
 #[test]
-fn a_snapshot_is_moved_only_from_a_tree_id_and_between_commit_ids() {
-    for member in ["since", "until"] {
-        allowed("changes.incoming", member, json!("abcdef0"));
-        allowed("changes.incoming", member, json!("a".repeat(64)));
-        for wrong in ["--all", "HEAD", "", "abc", "ABCDEF0"] {
-            refused("changes.incoming", member, json!(wrong));
-        }
-    }
-    allowed("changes.incoming", "after", json!("a".repeat(40)));
-    refused("changes.incoming", "after", json!("abcdef0"));
-    refused("changes.incoming", "after", json!("HEAD"));
-    refused("changes.incoming", "before", json!("HEAD"));
-    refused("changes.incoming", "before", json!("abcdef0"));
-    refused("changes.incoming", "folder", json!(""));
-}
-
-#[test]
 fn a_snapshot_is_pinned_only_as_the_start_or_the_end_the_app_keeps_for_a_folder_of_a_run() {
     let long = "a".repeat(64);
     for name in ["changes.pin", "changes.unpin"] {

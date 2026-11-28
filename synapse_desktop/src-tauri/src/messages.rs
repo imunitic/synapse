@@ -82,15 +82,12 @@ pub struct ChangesSnapshotParams {
     pub of: Option<SnapshotOf>,
 }
 
-/// A snapshot: the id of a tree object, null when the folder is not in a git repository, where HEAD
-/// was when it was taken (see `FolderChanges::head`), and the commit where HEAD then met the default
-/// branch of the remote `origin`, null when there is none or no repository.
+/// A snapshot: the id of a tree object, null when the folder is not in a git repository, and where
+/// HEAD was when it was taken (see `FolderChanges::head`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
 pub struct SnapshotAnswer {
     pub tree: Option<String>,
     pub head: Option<String>,
-    pub merge_base: Option<String>,
 }
 
 /// The changes in a folder's working tree since a snapshot, or in one file of it.
@@ -141,21 +138,6 @@ pub struct ChangesCommitParams {
     pub path: Option<String>,
 }
 
-/// A starting snapshot to move past the commits that came in from the default branch of the remote
-/// `origin` between the commits `since` and `until`; without `until`, up to where HEAD meets that
-/// branch now. With `after`, the tree compared with, that tree says which commits are held, and
-/// without it HEAD does.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct ChangesIncomingParams {
-    pub folder: String,
-    pub before: String,
-    pub since: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub until: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after: Option<String>,
-}
-
 /// A commit of the branch a session is on, as the Git tab lists it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Commit {
@@ -176,18 +158,6 @@ pub struct CommitLog {
     pub repository: bool,
     pub commits: Vec<Commit>,
     pub more: bool,
-}
-
-/// A starting snapshot moved past incoming commits: `before` is the tree to compare with, `from` the
-/// short name of the default branch they came from, `count` the number of them and `commits` the
-/// newest, whose lines are not counted: `added` and `removed` are 0. When nothing is moved, `before`
-/// is the snapshot asked about, `from` is None and there are no commits.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct Incoming {
-    pub before: String,
-    pub from: Option<String>,
-    pub count: u64,
-    pub commits: Vec<Commit>,
 }
 
 /// A file that is new, by its path and its number of lines, none for a binary file.
@@ -1306,21 +1276,6 @@ impl Validate for ChangesCommitParams {
     }
 }
 
-impl Validate for ChangesIncomingParams {
-    fn check(&self) -> Result<(), String> {
-        within("the folder", &self.folder, 1, 4096)?;
-        named("snapshot", is_tree_id(&self.before), &self.before)?;
-        named("commit", is_commit_id(&self.since), &self.since)?;
-        if let Some(until) = &self.until {
-            named("commit", is_commit_id(until), until)?;
-        }
-        match &self.after {
-            Some(after) => named("snapshot", is_tree_id(after), after),
-            None => Ok(()),
-        }
-    }
-}
-
 /// A git tree id: 40 hexadecimal digits, or 64 for a repository that uses SHA-256.
 fn is_tree_id(id: &str) -> bool {
     (id.len() == 40 || id.len() == 64)
@@ -1529,7 +1484,6 @@ messages! {
     "run.ask" => RunAskParams, RunAnswer;
     "changes.snapshot" => ChangesSnapshotParams, SnapshotAnswer;
     "changes.diff" => ChangesDiffParams, FolderChanges;
-    "changes.incoming" => ChangesIncomingParams, Incoming;
     "changes.pin" => ChangesPinParams, ();
     "changes.unpin" => ChangesUnpinParams, ();
     "changes.log" => ChangesLogParams, CommitLog;

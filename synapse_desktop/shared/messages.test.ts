@@ -49,7 +49,7 @@ describe('the messages', () => {
   })
 
   it('have a place for every method of the interface the pages used', () => {
-    expect(Object.keys(methodHomes)).toHaveLength(46)
+    expect(Object.keys(methodHomes)).toHaveLength(45)
     for (const [method, home] of Object.entries(methodHomes)) {
       expect(home === 'subscribe' || isMessageName(home), method).toBe(true)
     }
@@ -258,32 +258,5 @@ describe('a diff between two snapshots', () => {
     expect(diff.safeParse({ folder: '/w', before }).success).toBe(true)
     expect(diff.safeParse({ folder: '/w', before, after: before }).success).toBe(true)
     expect(diff.safeParse({ folder: '/w', before, after: 'HEAD' }).success).toBe(false)
-  })
-})
-
-describe('a move of a starting snapshot past the incoming commits', () => {
-  const incoming = messages['changes.incoming'].params
-  const before = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
-  const since = '9fceb02d0ae598e95dc970b74767f19372d61af8'
-
-  it('takes the commit at the start, with or without the one at the end', () => {
-    expect(incoming.safeParse({ folder: '/w', before, since }).success).toBe(true)
-    expect(incoming.safeParse({ folder: '/w', before, since, until: since }).success).toBe(true)
-  })
-
-  it('refuses what is not a commit id, and a snapshot that is not a tree id', () => {
-    expect(incoming.safeParse({ folder: '/w', before }).success).toBe(false)
-    for (const wrong of ['HEAD', '--all', '', 'abc', since.toUpperCase()]) {
-      expect(incoming.safeParse({ folder: '/w', before, since: wrong }).success, wrong).toBe(false)
-      expect(incoming.safeParse({ folder: '/w', before, since, until: wrong }).success, wrong).toBe(
-        false,
-      )
-    }
-    expect(incoming.safeParse({ folder: '/w', before: 'HEAD', since }).success).toBe(false)
-  })
-
-  it('takes an after tree, or none', () => {
-    expect(incoming.safeParse({ folder: '/w', before, since, after: before }).success).toBe(true)
-    expect(incoming.safeParse({ folder: '/w', before, since, after: 'HEAD' }).success).toBe(false)
   })
 })

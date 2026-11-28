@@ -2,7 +2,7 @@
 // local Node server in the web phase, Tauri commands later. The UI and the
 // domain layer depend on this interface only.
 
-import type { CommitLog, FolderChanges, Incoming, Snapshot } from './changes.ts'
+import type { CommitLog, FolderChanges, Snapshot } from './changes.ts'
 import type { NoteStatus } from './messages.ts'
 import type { TerminalInfo } from './terminal.ts'
 import type { UsageEvent } from './usage.ts'
@@ -448,16 +448,6 @@ export interface Transport {
   snapshotChanges(folder: string, of?: 'head'): Promise<Snapshot>
   // With `after`, the changes are those between two snapshots, and the working tree is not read.
   diffChanges(folder: string, before: string, path?: string, after?: string): Promise<FolderChanges>
-  // The snapshot `before` moved past the commits that came in from the default branch of the remote
-  // between the commits `since` and `until`; without `until`, up to where HEAD meets it now. `after`
-  // is the tree compared with, when that is not the working tree.
-  incomingChanges(
-    folder: string,
-    before: string,
-    since: string,
-    until?: string,
-    after?: string,
-  ): Promise<Incoming>
   // Pins a snapshot under refs/synapse/<ref>, and deletes that ref. The only writes to a repository.
   pinSnapshot(folder: string, ref: string, tree: string): Promise<void>
   unpinSnapshot(folder: string, ref: string): Promise<void>

@@ -12,7 +12,6 @@ import {
   type Commit,
   type CommitLog,
   type FolderChanges,
-  type Incoming,
 } from '../shared/changes.ts'
 
 const TIMEOUT_MS = 60_000
@@ -23,10 +22,10 @@ interface GitResult {
   stderr: string
 }
 
-// A non-zero exit is a result. The variables that point git at another repository, index or
-// configuration file are not passed on, and the user's configuration of external diff programs and
-// text conversions is not used: the diff is git's own.
-const REPOSITORY_VARIABLES = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_CONFIG']
+// A non-zero exit is a result. The variables that point git at another repository are not passed
+// on, and the user's configuration of external diff programs and text conversions is not used: the
+// diff is git's own.
+const REPOSITORY_VARIABLES = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']
 
 // The words every git command of the host starts with: no pager, paths as they are, no fsmonitor
 // daemon started on the app's behalf, and no path read as a pattern.
@@ -156,14 +155,6 @@ export async function headPosition(folder: string): Promise<string | null> {
   return null
 }
 
-// The commit where HEAD meets the default branch of the remote `origin`, which
-// `refs/remotes/origin/HEAD` points at; null when git names none, as outside a repository, without
-// that ref, before the first commit or when the two histories share no commit.
-export async function mergeBase(folder: string): Promise<string | null> {
-  const base = await git(folder, ['merge-base', 'HEAD', 'refs/remotes/origin/HEAD'])
-  return base.code === 0 && base.stdout.trim() !== '' ? base.stdout.trim() : null
-}
-
 const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--find-renames']
 
 // What changed in the folder's working tree since the snapshot `before`, or, with `after`, from
@@ -290,34 +281,14 @@ async function inRepository(folder: string): Promise<boolean> {
 }
 
 // The fields of a commit in `git log`, after a record separator and separated by unit separators,
-// which a one-line subject does not hold; with `--shortstat`, that line follows them.
+// which a one-line subject does not hold; its `--shortstat` line follows them.
 const LOG_FORMAT = '--format=%x1e%H%x1f%s%x1f%an%x1f%cI'
-
-// A log whose commits `listedCommits` reads, without their lines: it reads no file's contents.
-const LOG = ['log', '--no-color', LOG_FORMAT]
-
-// A log that counts each commit's lines too, a merge's against its first parent.
-const COUNTED_LOG = [...LOG, '--diff-merges=first-parent', '--shortstat']
 
 // The lines a `--shortstat` line counts: ` 3 files changed, 290 insertions(+), 93 deletions(-)`,
 // either count left out when it is none.
 function shortstat(text: string): { added: number; removed: number } {
   const count = (word: RegExp) => Number(word.exec(text)?.[1] ?? 0)
   return { added: count(/(\d+) insertions?\(\+\)/), removed: count(/(\d+) deletions?\(-\)/) }
-}
-
-// The commits a `LOG` or `COUNTED_LOG` command printed.
-function listedCommits(stdout: string): Commit[] {
-  return stdout
-    .split('\x1e')
-    .filter((record) => record.trim() !== '')
-    .map((record) => {
-      const newline = record.indexOf('\n')
-      const fields = newline === -1 ? record : record.slice(0, newline)
-      const stat = newline === -1 ? '' : record.slice(newline + 1)
-      const [hash = '', subject = '', author = '', time = ''] = fields.split('\x1f')
-      return { hash, subject, author, time, ...shortstat(stat) }
-    })
 }
 
 // The commits of HEAD, newest first along the first parent, at most `limit`; with `before`, those
@@ -335,8 +306,12 @@ export async function commitLog(
   // One more than asked for says whether there are more; `before` itself comes first and is dropped.
   const count = limit + 1 + (before === undefined ? 0 : 1)
   const log = await git(folder, [
-    ...COUNTED_LOG,
+    'log',
     '--first-parent',
+    '--diff-merges=first-parent',
+    '--shortstat',
+    '--no-color',
+    LOG_FORMAT,
     '-n',
     String(count),
     before ?? 'HEAD',
@@ -345,7 +320,16 @@ export async function commitLog(
   if (log.code !== 0) {
     throw new HostError('not_found', `there is no commit ${before ?? 'HEAD'} in this repository`)
   }
-  const commits = listedCommits(log.stdout)
+  const commits: Commit[] = log.stdout
+    .split('\x1e')
+    .filter((record) => record.trim() !== '')
+    .map((record) => {
+      const newline = record.indexOf('\n')
+      const fields = newline === -1 ? record : record.slice(0, newline)
+      const stat = newline === -1 ? '' : record.slice(newline + 1)
+      const [hash = '', subject = '', author = '', time = ''] = fields.split('\x1f')
+      return { hash, subject, author, time, ...shortstat(stat) }
+    })
   const listed = before === undefined ? commits : commits.slice(1)
   return { repository: true, commits: listed.slice(0, limit), more: listed.length > limit }
 }
@@ -375,197 +359,4 @@ export async function commitChanges(
   }
   const changes = await diffTrees(folder, before, tree.stdout.trim(), path)
   return { repository: true, ...changes, head: await headPosition(folder) }
-}
-
-// The most commits a moved snapshot lists; the count is of all of them.
-const MAX_INCOMING_COMMITS = 200
-
-// Keeps a git command in a partial clone from fetching what the repository lacks: the command fails
-// instead. A git that does not know the variable fetches.
-const NO_FETCH = { GIT_NO_LAZY_FETCH: '1' }
-
-// The full id of the commit `id` names, or null when the repository holds no such commit.
-async function heldCommit(folder: string, id: string): Promise<string | null> {
-  const held = await git(folder, ['rev-parse', '--verify', '--quiet', `${id}^{commit}`], NO_FETCH)
-  return held.code === 0 && held.stdout.trim() !== '' ? held.stdout.trim() : null
-}
-
-// The newest commit both histories hold; null when they share none.
-async function commonCommit(folder: string, one: string, other: string): Promise<string | null> {
-  const base = await git(folder, ['merge-base', one, other])
-  return base.code === 0 && base.stdout.trim() !== '' ? base.stdout.trim() : null
-}
-
-// Whether git's configuration, in any of its files, defines a merge driver. A merge would run it in
-// the working tree, with temporary files there. An answer other than "none" counts as one.
-async function mayRunMergeDriver(folder: string): Promise<boolean> {
-  const drivers = await git(folder, ['config', '--get-regexp', '^merge\\..+\\.driver$'])
-  return drivers.code !== 1
-}
-
-// What a git command gave, for one whose output outgrows what is read only when the answer is no,
-// as with the conflicts of a merge or the objects a repository lacks: null then.
-async function unlessTooLarge(run: Promise<GitResult>): Promise<GitResult | null> {
-  try {
-    return await run
-  } catch (error) {
-    if (error instanceof HostError && error.code === 'too_large') return null
-    throw error
-  }
-}
-
-// The author, committer and time of the commits a merge is made from. They are fixed, so that the
-// same trees give the same objects each time, and no identity of the user is needed.
-const MERGE_COMMIT_ENV = {
-  GIT_AUTHOR_NAME: 'Synapse',
-  GIT_AUTHOR_EMAIL: 'synapse@localhost',
-  GIT_AUTHOR_DATE: '@0 +0000',
-  GIT_COMMITTER_NAME: 'Synapse',
-  GIT_COMMITTER_EMAIL: 'synapse@localhost',
-  GIT_COMMITTER_DATE: '@0 +0000',
-}
-
-// A commit of `tree` that no ref points at; null when git cannot make it.
-async function looseCommit(folder: string, tree: string, parent?: string): Promise<string | null> {
-  const parents = parent === undefined ? [] : ['-p', parent]
-  const made = await git(folder, ['commit-tree', tree, ...parents, '-m', 'merge'], {
-    ...MERGE_COMMIT_ENV,
-    ...NO_FETCH,
-  })
-  return made.code === 0 ? made.stdout.trim() : null
-}
-
-// The tree `ours` with what changed from the tree `base` to the tree `theirs` merged into it; null
-// when that conflicts or fails. `git merge-tree` merges commits and finds their common ancestor
-// itself, so each tree gets a commit, those of `ours` and `theirs` as children of that of `base`.
-async function mergedTree(
-  folder: string,
-  base: string,
-  ours: string,
-  theirs: string,
-): Promise<string | null> {
-  const root = await looseCommit(folder, base)
-  if (root === null) return null
-  const [left, right] = await Promise.all([
-    looseCommit(folder, ours, root),
-    looseCommit(folder, theirs, root),
-  ])
-  if (left === null || right === null) return null
-  // Renormalizing would run the content filters git is configured with, in the working tree. A merge
-  // that conflicts prints a tree too: only the exit status says whether there is one to use.
-  const args = ['-c', 'merge.renormalize=false', 'merge-tree', '--write-tree', left, right]
-  const merged = await unlessTooLarge(git(folder, args, NO_FETCH))
-  return merged?.code === 0 ? merged.stdout.trim() : null
-}
-
-// Whether the repository holds the contents of every file that `tree` has and `other` has not, as a
-// partial clone may not: a merge takes a file changed on one side only without reading it. Only
-// what is missing is printed, and listing it fetches nothing.
-async function holdsContents(folder: string, tree: string, other: string): Promise<boolean> {
-  const missing = await unlessTooLarge(
-    git(folder, ['rev-list', '--objects', '--quiet', '--missing=print', tree, `^${other}`, '--']),
-  )
-  return missing?.code === 0 && !/^\?/m.test(missing.stdout)
-}
-
-// The part of the default branch's history that a starting snapshot is moved over: what changed from
-// the commit `base` to the commit `to`. `range` names the commits that are left out, for git.
-interface Span {
-  base: string
-  to: string
-  range: string
-}
-
-// The span from `start`, where the default branch met HEAD at the start, to `end`, where it meets it
-// at the point compared with; null when there is nothing to move over, or no telling.
-//
-// Where `end` does not follow `start`, the branch has gone back or been rewritten, and the snapshot
-// is moved back only over commits that what is compared no longer holds: over those it holds, the
-// diff would show them as its own changes. With `tree`, the working tree a run ended with, that tree
-// says what is held; without it HEAD does. A tree that has the lines of the commits up to `start`
-// another way lets go of them when it holds what the branch added up to `end`.
-async function incomingSpan(
-  folder: string,
-  start: string,
-  end: string,
-  tree?: string,
-): Promise<Span | null> {
-  const moved = (to: string): Span => ({ base: start, to, range: `${start}...${to}` })
-  const common = await commonCommit(folder, start, end)
-  if (common === start) return moved(end)
-  let to = end
-  if (tree === undefined) {
-    // The newest commit of the start's history that HEAD holds: nothing before it is gone back over.
-    const kept = await commonCommit(folder, start, 'HEAD')
-    if (kept !== null && (await commonCommit(folder, end, kept)) === end) to = kept
-    if (kept !== start) return moved(to)
-  } else {
-    if (common === null) return moved(end)
-    // The tree holds what the commits up to `commit` changed when merging that into it changes
-    // nothing.
-    const withChangesOf = (commit: string) =>
-      mergedTree(folder, `${common}^{tree}`, tree, `${commit}^{tree}`)
-    const merged = await withChangesOf(start)
-    if (merged === null) {
-      // With nothing added up to `end` there is no telling.
-      return common !== end && (await withChangesOf(end)) === tree ? moved(end) : null
-    }
-    if (merged !== tree) return moved(end)
-  }
-  // What is compared holds the start's commits: only what `to` adds to them is left out.
-  const base = await commonCommit(folder, start, to)
-  return base === null || base === to ? null : { base, to, range: `${start}..${to}` }
-}
-
-// Moves the snapshot `before` past the commits that came in from the default branch of the remote
-// `origin`: what changed from the commit `since` to the commit `until` is merged into it, so that a
-// diff against the result does not hold those changes. Without `until` it is where HEAD meets that
-// branch now. `after` is the tree compared with, when that is not the working tree. The commits are
-// the ones one of the two has and the other has not, so that going back to an earlier commit counts
-// too; where what is compared still holds the commits of `since`, only those added to them are moved
-// over and counted. Nothing is moved without `origin/HEAD`, when there is nothing to move over or no
-// telling, when a commit is missing, when a merge driver is configured, when the merge into `before`
-// conflicts or fails, as with a git older than 2.38, or when the result would need file contents a
-// partial clone has not fetched.
-// Only git objects are written. The commits are listed without their lines, which are 0.
-export async function incomingSnapshot(
-  folder: string,
-  before: string,
-  since: string,
-  until?: string,
-  after?: string,
-): Promise<Incoming> {
-  checkCommitId(since)
-  if (until !== undefined) checkCommitId(until)
-  const unmoved: Incoming = { before, from: null, count: 0, commits: [] }
-  if (!(await inRepository(folder))) return unmoved
-  const branch = await git(folder, [
-    'symbolic-ref',
-    '--quiet',
-    '--short',
-    'refs/remotes/origin/HEAD',
-  ])
-  if (branch.code !== 0) return unmoved
-  const to = until ?? (await mergeBase(folder))
-  if (to === null) return unmoved
-  const [start, end] = await Promise.all([heldCommit(folder, since), heldCommit(folder, to)])
-  if (start === null || end === null || start === end) return unmoved
-  if (await mayRunMergeDriver(folder)) return unmoved
-  const span = await incomingSpan(folder, start, end, after)
-  if (span === null) return unmoved
-  const moved = await mergedTree(folder, `${span.base}^{tree}`, before, `${span.to}^{tree}`)
-  if (moved === null || !(await holdsContents(folder, moved, before))) return unmoved
-  const [count, log] = await Promise.all([
-    git(folder, ['rev-list', '--count', span.range, '--']),
-    git(folder, [...LOG, '-n', String(MAX_INCOMING_COMMITS), span.range, '--']),
-  ])
-  if (count.code !== 0 || log.code !== 0) {
-    throw new HostError('unavailable', `git log failed: ${(count.stderr || log.stderr).trim()}`)
-  }
-  return {
-    before: moved,
-    from: branch.stdout.trim(),
-    count: Number(count.stdout.trim()),
-    commits: listedCommits(log.stdout),
-  }
 }

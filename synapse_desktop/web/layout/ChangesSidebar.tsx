@@ -1,21 +1,11 @@
 import { useMemo, useState } from 'react'
 import { RefreshIcon } from '../components/icons.tsx'
 import { FileChanges, type Shut } from '../components/FileChanges.tsx'
-import {
-  baseName,
-  groupTotals,
-  leftOutLabel,
-  pathMatches,
-  shortHash,
-  sinceLabel,
-  type ChangesBase,
-} from '../domain/changes.ts'
-import { timeAgo } from '../domain/format.ts'
+import { baseName, groupTotals, pathMatches } from '../domain/changes.ts'
 import { parseUnifiedDiff } from '../domain/unified-diff.ts'
 import type { ChangesTab } from '../state/state.ts'
 import type { CommitListState, CommitViewState } from '../state/useCommits.ts'
-import type { ChangeGroup } from '../state/change-groups.ts'
-import type { ChangesState } from '../state/useChanges.ts'
+import type { ChangeGroup, ChangesState } from '../state/useChanges.ts'
 import { GitTab } from './GitTab.tsx'
 import { ActivityTab } from './ActivityTab.tsx'
 import type { ActionKind } from '../domain/activity.ts'
@@ -74,42 +64,6 @@ function fileReader(origin: ChangeGroup['origin']): (path: string) => Promise<Fi
     ).then((answer) => parseUnifiedDiff(answer.patch)[0] ?? null)
 }
 
-// What a repository's changes leave out: a line saying how many commits came in and from where,
-// which shows and hides them. Nothing when none is left out.
-function LeftOut({ group: { from, count, commits } }: { group: ChangeGroup }) {
-  const [open, setOpen] = useState(false)
-  if (from === null || count === 0) return null
-  const now = new Date()
-  // The list holds the newest commits only, when there are many.
-  const more = count - commits.length
-  return (
-    <div className="changes-left-out">
-      <button
-        className="changes-left-out-line muted small"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <span aria-hidden="true">{open ? '▾' : '▸'}</span> {leftOutLabel(count, from)}
-      </button>
-      {open && (
-        <ul className="changes-left-out-commits" aria-label="Commits left out">
-          {commits.map((commit) => (
-            <li key={commit.hash} title={commit.hash}>
-              <div>
-                <span className="mono muted">{shortHash(commit.hash)}</span> {commit.subject}
-              </div>
-              <div className="muted small">
-                {commit.author} · {timeAgo(commit.time, now)}
-              </div>
-            </li>
-          ))}
-          {more > 0 && <li className="muted small">and {more} more</li>}
-        </ul>
-      )}
-    </div>
-  )
-}
-
 // One repository's changes when several are shown: a heading with its folder's name and its totals,
 // which opens and shuts the list below it.
 function RepositoryGroup({
@@ -141,7 +95,6 @@ function RepositoryGroup({
         <span className="changes-added">+{totals.added}</span>{' '}
         <span className="changes-removed">−{totals.removed}</span>
       </button>
-      {open && <LeftOut group={group} />}
       {open && totals.files > 0 && (
         <FileChanges
           set={group.set}
@@ -165,7 +118,6 @@ export function ChangesSidebar({
   onRefresh,
   live,
   focusFile,
-  onBase,
   git,
   comments: reviewSession,
   folders,
@@ -178,8 +130,6 @@ export function ChangesSidebar({
   live: boolean
   // The file an activity asked for, by the whole path it names it with.
   focusFile: string | null
-  // What a session's changes are to be against was chosen.
-  onBase: (base: ChangesBase) => void
   // The Git tab of a terminal session; none on a run's page, which has its changes only.
   git: SessionGit | null
   // The terminal session whose diffs can be commented on and sent to its agent; none for a run.
@@ -197,9 +147,6 @@ export function ChangesSidebar({
   const groups: ChangeGroup[] = state.status === 'ready' ? state.groups : []
   const single = groups.length === 1 ? groups[0] : undefined
   const files = groups.flatMap((g) => g.set.files)
-  // Several repositories have their headings when there is something to say under one: a file, or
-  // commits left out.
-  const listed = files.length > 0 || groups.some((g) => g.count > 0)
   const singleOrigin = single?.origin
   const readFile = useMemo(
     () => (singleOrigin === undefined ? null : fileReader(singleOrigin)),
@@ -305,7 +252,7 @@ export function ChangesSidebar({
             </p>
           )}
           {state.status === 'waiting' && (
-            <p className="panel-empty">The starting point of this session is not taken yet.</p>
+            <p className="panel-empty">The folder of this session is not known yet.</p>
           )}
           {state.status === 'loading' && <p className="panel-empty">Reading the changes…</p>}
           {state.status === 'no-repository' && (
@@ -318,30 +265,10 @@ export function ChangesSidebar({
               {state.error}
             </p>
           )}
-          {state.status === 'ready' && state.kind === 'session' && (
-            <div className="changes-steps" role="group" aria-label="Compared with">
-              <button
-                className="changes-step"
-                aria-pressed={state.base === 'commit'}
-                onClick={() => onBase('commit')}
-              >
-                Not committed
-              </button>
-              <button
-                className="changes-step"
-                aria-pressed={state.base === 'start'}
-                onClick={() => onBase('start')}
-              >
-                {sinceLabel(state.position)}
-              </button>
-            </div>
-          )}
           {state.status === 'ready' && state.kind === 'session' && missing !== null && (
             <p className="panel-empty" role="status">
-              {missing} has no changes{' '}
-              {state.base === 'commit'
-                ? 'that are not committed. If it was committed, its commit is in the Git tab.'
-                : `${sinceLabel(state.position).toLowerCase()}.`}
+              {missing} has no changes that are not committed. If it was committed, its commit is in
+              the Git tab.
             </p>
           )}
           {state.status === 'ready' && state.gone && (
@@ -360,11 +287,7 @@ export function ChangesSidebar({
                 ? state.moved
                   ? 'Nothing has changed in the folders shown.'
                   : 'This run has changed nothing.'
-                : state.base === 'commit'
-                  ? 'Everything is committed.'
-                  : state.position === null
-                    ? 'Nothing has changed since this session started.'
-                    : `Nothing has changed ${sinceLabel(state.position).toLowerCase()}.`}
+                : 'Everything is committed.'}
             </p>
           )}
           {state.status === 'ready' && live && state.kind === 'run' && (
@@ -373,9 +296,6 @@ export function ChangesSidebar({
                 Refresh
               </button>
             </div>
-          )}
-          {state.status === 'ready' && single !== undefined && (
-            <LeftOut key={single.id} group={single} />
           )}
           {state.status === 'ready' && files.length > 0 && single !== undefined && (
             <FileChanges
@@ -389,7 +309,7 @@ export function ChangesSidebar({
             />
           )}
           {state.status === 'ready' &&
-            listed &&
+            files.length > 0 &&
             groups.length > 1 &&
             groups.map((g) => (
               <RepositoryGroup

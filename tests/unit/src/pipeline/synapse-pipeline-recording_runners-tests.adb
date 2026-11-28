@@ -431,10 +431,10 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
          & Natural'Image (R.Last_Attempt));
    end The_Last_Attempt_Is_Remembered;
 
-   --  The member Which of the object Name of the summary of exec-1 in Store:
-   --  its text, or "null".
-   function Summary_Id
-     (Store : Fake_Registry.Fake_Registry; Name, Which : String) return String
+   --  The snapshot Which of the summary of exec-1 in Store: its tree, or
+   --  "null".
+   function Snapshot_Of
+     (Store : Fake_Registry.Fake_Registry; Which : String) return String
    is
       Held  : constant Registry_Store.Maybe_Content :=
         Store.Read_Summary ("exec-1");
@@ -443,20 +443,13 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
       Assert (Held.Found, "there is a summary");
       Value :=
         JSON.Member_Value
-          (JSON.Member_Value (JSON.Parse (To_String (Held.Value)).Item, Name),
+          (JSON.Member_Value (JSON.Parse (To_String (Held.Value)).Item,
+                              "snapshots"),
            Which);
       return
         (if JSON."=" (JSON.Kind_Of (Value), JSON.JSON_String)
          then JSON.As_String (Value) else "null");
-   end Summary_Id;
-
-   function Snapshot_Of
-     (Store : Fake_Registry.Fake_Registry; Which : String) return String is
-     (Summary_Id (Store, "snapshots", Which));
-
-   function Merge_Base_Of
-     (Store : Fake_Registry.Fake_Registry; Which : String) return String is
-     (Summary_Id (Store, "merge_bases", Which));
+   end Snapshot_Of;
 
    --  Trees hands out t1 .. tCount, one to each snapshot.
    procedure Hand_Out
@@ -586,97 +579,6 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
       Assert (Snapshot_Of (Store, "end") = "null", "and no end recorded");
    end Finish_Without_A_Start_Pins_Nothing;
 
-   --  A runner whose session moves the merge base of its folder to "pulled",
-   --  as a pull does.
-   type Pulling_Runner
-     (Trees : not null access Fake_Working_Trees.Fake_Working_Trees)
-   is limited new Session_Runner.Runner with null record;
-
-   overriding
-   function Run_Session
-     (R       : in out Pulling_Runner;
-      Request : Sessions.Session_Request) return Sessions.Session_Result;
-
-   overriding
-   function Run_Session
-     (R       : in out Pulling_Runner;
-      Request : Sessions.Session_Request) return Sessions.Session_Result
-   is
-      pragma Unreferenced (Request);
-   begin
-      R.Trees.Base := To_Unbounded_String ("pulled");
-      return Sessions.Success (Envelopes.Envelope'(others => <>));
-   end Run_Session;
-
-   procedure The_Merge_Bases_Are_Those_At_The_Start_And_The_End
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Context  : aliased Contexts.Execution_Context;
-      Store    : aliased Fake_Registry.Fake_Registry;
-      Clock    : aliased Fixed_Clock;
-      Recorder : aliased Recorders.Recorder
-        (Context'Access, Store'Access, Clock'Access);
-      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
-      Inner    : aliased Pulling_Runner (Trees'Access);
-      R        : Recording_Runner
-        (Inner'Access, Recorder'Access, Trees'Access);
-   begin
-      Hand_Out (Trees, 5);
-      Trees.Base := To_Unbounded_String ("before");
-      Trees.Base_Known := True;
-      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
-      R.Id := To_Unbounded_String ("exec-1");
-      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
-      Assert (R.Run_Session (Request_In_Work (1)).Succeeded, "the first ran");
-      Assert
-        (Merge_Base_Of (Store, "start") = "before",
-         "the start has the merge base from before the first session: "
-         & Merge_Base_Of (Store, "start"));
-      Assert (R.Run_Session (Request_In_Work (2)).Succeeded, "the second ran");
-      Trees.Base := To_Unbounded_String ("at-the-end");
-      R.Finish ("/work");
-      Assert
-        (Merge_Base_Of (Store, "start") = "before"
-         and then Merge_Base_Of (Store, "end") = "at-the-end",
-         "the start keeps its own and the end has the one then");
-      Assert
-        (Joined (Trees.Bases_Asked) = "/work|/work|",
-         "asked of the run's folder, once for the start and once for the "
-         & "end: " & Joined (Trees.Bases_Asked));
-   end The_Merge_Bases_Are_Those_At_The_Start_And_The_End;
-
-   procedure A_Folder_With_No_Merge_Base_Records_Its_Snapshots_Alone
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Context  : aliased Contexts.Execution_Context;
-      Store    : aliased Fake_Registry.Fake_Registry;
-      Clock    : aliased Fixed_Clock;
-      Recorder : aliased Recorders.Recorder
-        (Context'Access, Store'Access, Clock'Access);
-      Inner    : aliased Stub_Runner;
-      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
-      R        : Recording_Runner
-        (Inner'Access, Recorder'Access, Trees'Access);
-   begin
-      Inner.Answer := Sessions.Success (Envelopes.Envelope'(others => <>));
-      Hand_Out (Trees, 3);
-      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
-      R.Id := To_Unbounded_String ("exec-1");
-      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
-      Assert (R.Run_Session (Request_In_Work (1)).Succeeded, "it ran");
-      R.Finish ("/work");
-      Assert
-        (Snapshot_Of (Store, "start") = "t1"
-         and then Snapshot_Of (Store, "end") = "t3",
-         "both snapshots are recorded");
-      Assert
-        (Merge_Base_Of (Store, "start") = "null"
-         and then Merge_Base_Of (Store, "end") = "null",
-         "with no merge base");
-   end A_Folder_With_No_Merge_Base_Records_Its_Snapshots_Alone;
-
    procedure A_Failing_Pin_Records_Nothing (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Context  : aliased Contexts.Execution_Context;
@@ -692,8 +594,6 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
       Inner.Answer := Sessions.Success (Envelopes.Envelope'(others => <>));
       Hand_Out (Trees, 3);
       Trees.Pin_Fails := True;
-      Trees.Base := To_Unbounded_String ("c0");
-      Trees.Base_Known := True;
       Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
       R.Id := To_Unbounded_String ("exec-1");
       Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
@@ -703,41 +603,7 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
         (Snapshot_Of (Store, "start") = "null"
          and then Snapshot_Of (Store, "end") = "null",
          "a snapshot that is not pinned is not recorded");
-      Assert
-        (Merge_Base_Of (Store, "start") = "null"
-         and then Merge_Base_Of (Store, "end") = "null",
-         "and neither is a merge base for it");
    end A_Failing_Pin_Records_Nothing;
-
-   procedure An_End_That_Is_Not_Pinned_Has_No_Merge_Base
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Context  : aliased Contexts.Execution_Context;
-      Store    : aliased Fake_Registry.Fake_Registry;
-      Clock    : aliased Fixed_Clock;
-      Recorder : aliased Recorders.Recorder
-        (Context'Access, Store'Access, Clock'Access);
-      Inner    : aliased Stub_Runner;
-      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
-      R        : Recording_Runner
-        (Inner'Access, Recorder'Access, Trees'Access);
-   begin
-      Inner.Answer := Sessions.Success (Envelopes.Envelope'(others => <>));
-      Hand_Out (Trees, 3);
-      Trees.Base := To_Unbounded_String ("c0");
-      Trees.Base_Known := True;
-      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
-      R.Id := To_Unbounded_String ("exec-1");
-      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
-      Assert (R.Run_Session (Request_In_Work (1)).Succeeded, "it ran");
-      Trees.Pin_Fails := True;
-      R.Finish ("/work");
-      Assert
-        (Merge_Base_Of (Store, "start") = "c0"
-         and then Merge_Base_Of (Store, "end") = "null",
-         "the start keeps its merge base and the end has none");
-   end An_End_That_Is_Not_Pinned_Has_No_Merge_Base;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -794,15 +660,6 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
       Register_Routine
         (T, A_Failing_Pin_Records_Nothing'Access,
          "A failing pin records nothing");
-      Register_Routine
-        (T, The_Merge_Bases_Are_Those_At_The_Start_And_The_End'Access,
-         "The merge bases are those at the start and the end");
-      Register_Routine
-        (T, A_Folder_With_No_Merge_Base_Records_Its_Snapshots_Alone'Access,
-         "A folder with no merge base records its snapshots alone");
-      Register_Routine
-        (T, An_End_That_Is_Not_Pinned_Has_No_Merge_Base'Access,
-         "An end that is not pinned has no merge base");
    end Register_Tests;
 
 end Synapse.Pipeline.Recording_Runners.Tests;

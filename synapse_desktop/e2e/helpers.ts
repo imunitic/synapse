@@ -1,8 +1,5 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { resetSettings, worldAt, type World } from './world.ts'
 
@@ -65,36 +62,6 @@ export async function openCard(page: Page, name: 'Outcomes' | 'Trace' | 'Events'
   const button = page.getByLabel(name, { exact: true }).locator('.card-fold')
   if ((await button.getAttribute('aria-expanded')) === 'false') await button.click()
   await expect(button).toHaveAttribute('aria-expanded', 'true')
-}
-
-// A repository on main as a clone has it: `origin/HEAD` points at the default branch of the remote,
-// which is at the one commit. Two commits wait on branches of their own for the default branch to
-// move on to: `upstream`, which changes the first line of a.txt and adds incoming.txt, and after it
-// `upstream-later`, which adds later.txt. `comeIn` moves the default branch of the remote, as a
-// fetch does; `git` runs a command in the repository and returns what it printed.
-export function clonedRepository() {
-  const dir = mkdtempSync(join(tmpdir(), 'sd-clone-'))
-  const git = (...args: string[]) =>
-    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
-      cwd: dir,
-      encoding: 'utf8',
-    }).trim()
-  const comeIn = (commit: string) => git('update-ref', 'refs/remotes/origin/main', commit)
-  const commit = (message: string, files: Record<string, string>) => {
-    for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text)
-    git('add', '-A')
-    git('commit', '-q', '-m', message)
-  }
-  git('init', '-q', '-b', 'main')
-  commit('first', { 'a.txt': 'one\ntwo\nthree\n' })
-  comeIn('main')
-  git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
-  git('checkout', '-q', '-b', 'upstream')
-  commit('came in', { 'a.txt': 'ONE incoming\ntwo\nthree\n', 'incoming.txt': 'came in\n' })
-  git('checkout', '-q', '-b', 'upstream-later')
-  commit('came in later', { 'later.txt': 'came in later\n' })
-  git('checkout', '-q', 'main')
-  return { dir, git, comeIn }
 }
 
 // Starts a run without a terminal from the command line, as the run dialog does not, and opens its

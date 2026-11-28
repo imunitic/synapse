@@ -3489,33 +3489,6 @@ button.activity-file:hover {
   color: var(--strong);
 }
 
-/* The commits that the changes of a repository leave out: the line, and its list */
-.changes-left-out {
-  flex: none;
-  padding: 0 12px 8px;
-}
-
-.changes-left-out-line {
-  text-align: left;
-}
-
-.changes-left-out-line:hover {
-  color: var(--strong);
-}
-
-.changes-left-out-commits {
-  max-height: 12rem;
-  overflow: auto;
-  margin: 4px 0 0;
-  padding: 0;
-  list-style: none;
-  overflow-wrap: anywhere;
-}
-
-.changes-left-out-commits li {
-  padding: 3px 0;
-}
-
 /* The tabs of the Changes sidebar for a terminal session: Changes and Git */
 .changes-tabs {
   display: flex;

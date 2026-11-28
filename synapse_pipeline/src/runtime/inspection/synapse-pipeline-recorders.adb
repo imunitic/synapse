@@ -8,15 +8,9 @@ package body Synapse.Pipeline.Recorders is
    function Member (Key : String; Item : JSON.Value) return JSON.Member is
      (Key => To_Unbounded_String (Key), Item => Item);
 
-   --  The id of a git object, or null when there is none.
-   function Object_JSON (Id : String) return JSON.Value is
-     (if Id = "" then JSON.Null_Value else JSON.Make_String (Id));
-
-   --  What the run has of its start and of its end.
-   function Start_And_End (Start_Id, End_Id : String) return JSON.Value is
-     (JSON.Make_Object
-        ([Member ("start", Object_JSON (Start_Id)),
-          Member ("end", Object_JSON (End_Id))]));
+   --  A tree id, or null when there is none.
+   function Tree_JSON (Tree : String) return JSON.Value is
+     (if Tree = "" then JSON.Null_Value else JSON.Make_String (Tree));
 
    function Summary
      (Id, Started, Ended : String;
@@ -25,9 +19,7 @@ package body Synapse.Pipeline.Recorders is
       Directory          : String := "";
       Interactive        : Boolean := False;
       Start_Tree         : String := "";
-      End_Tree           : String := "";
-      Start_Base         : String := "";
-      End_Base           : String := "")
+      End_Tree           : String := "")
       return JSON.Value
    is
       use type Inspection.Attention_State;
@@ -60,8 +52,11 @@ package body Synapse.Pipeline.Recorders is
              else JSON.Null_Value)),
          Member ("state", States.To_JSON (Item)),
          Member ("interactive", JSON.Make_Boolean (Interactive)),
-         Member ("snapshots", Start_And_End (Start_Tree, End_Tree)),
-         Member ("merge_bases", Start_And_End (Start_Base, End_Base)),
+         Member
+           ("snapshots",
+            JSON.Make_Object
+              ([Member ("start", Tree_JSON (Start_Tree)),
+                Member ("end", Tree_JSON (End_Tree))])),
          Member ("attention", Inspection.Attention_JSON (Attention))];
       Members : constant JSON.Member_Array := Head & Where & Tail;
    begin
@@ -87,8 +82,7 @@ package body Synapse.Pipeline.Recorders is
                 (To_String (R.Id), To_String (R.Started), Ended, Item,
                  R.Context.Current.Attention, To_String (R.Directory),
                  R.Interactive, To_String (R.Start_Tree),
-                 To_String (R.End_Tree), To_String (R.Start_Base),
-                 To_String (R.End_Base))));
+                 To_String (R.End_Tree))));
       pragma Unreferenced (Written);
    begin
       R.Ended := To_Unbounded_String (Ended);
@@ -111,8 +105,6 @@ package body Synapse.Pipeline.Recorders is
       R.Ended := Null_Unbounded_String;
       R.Start_Tree := Null_Unbounded_String;
       R.End_Tree := Null_Unbounded_String;
-      R.Start_Base := Null_Unbounded_String;
-      R.End_Base := Null_Unbounded_String;
       R.Last := Initial;
       R.Context.Start (Id, Description, Initial);
       if R.Registered then
@@ -175,15 +167,12 @@ package body Synapse.Pipeline.Recorders is
       end if;
    end Publish;
 
-   procedure Record_Snapshot
-     (R : in out Recorder; Which, Tree : String; Merge_Base : String := "") is
+   procedure Record_Snapshot (R : in out Recorder; Which, Tree : String) is
    begin
       if Which = "start" then
          R.Start_Tree := To_Unbounded_String (Tree);
-         R.Start_Base := To_Unbounded_String (Merge_Base);
       elsif Which = "end" then
          R.End_Tree := To_Unbounded_String (Tree);
-         R.End_Base := To_Unbounded_String (Merge_Base);
       else
          return;
       end if;

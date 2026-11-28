@@ -24,12 +24,6 @@ package Synapse.Pipeline.Git_Working_Trees is
      (T : in out Git_Working_Trees; Directory, Before, After : String)
       return Working_Trees.Maybe_Text;
 
-   --  `git merge-base HEAD refs/remotes/origin/HEAD`.
-   overriding
-   function Merge_Base
-     (T : in out Git_Working_Trees; Directory : String)
-      return Working_Trees.Maybe_Text;
-
    --  `git update-ref Ref Tree`.
    overriding
    function Pin

@@ -757,14 +757,6 @@ describe('the Changes sidebar', () => {
     expect(reduce(shown, { type: 'toggleChanges' }).changesOpen).toBe(false)
   })
 
-  it('remembers what a session was compared with, for that session only', () => {
-    const chosen = reduce(startState, { type: 'setChangesBase', session: 's1', base: 'commit' })
-    expect(chosen.changesBases).toEqual({ s1: 'commit' })
-    expect(
-      reduce(chosen, { type: 'setChangesBase', session: 's2', base: 'start' }).changesBases,
-    ).toEqual({ s1: 'commit', s2: 'start' })
-  })
-
   it('remembers the tab, the commit and the kinds of each session, and lets them go with the session', () => {
     let state = reduce(startState, { type: 'openTerminal', kind: 'Shell', cwd: '/w', id: 's1' })
     state = reduce(state, { type: 'openTerminal', kind: 'Shell', cwd: '/w', id: 's2' })
