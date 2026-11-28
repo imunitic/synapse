@@ -302,12 +302,42 @@ test('a folder that is not in a repository has no diff to show, and the sidebar 
   }
 })
 
-test('on a page that is not a terminal the sidebar says changes are shown for a session', async ({
+test('a page with nothing for the sidebar has none, and each tab keeps its own open or shut', async ({
   page,
 }) => {
-  await page.goto('/')
-  await toggle(page).click()
-  await expect(sidebar(page)).toContainText('Changes are shown for a terminal session')
+  const dir = repository()
+  try {
+    await page.goto('/')
+    await expect(page.getByRole('tab', { name: 'Home' })).toBeVisible()
+    await expect(toggle(page)).toHaveCount(0)
+
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await expect(sidebar(page)).toBeVisible()
+
+    // Another page has neither the sidebar nor its toggle.
+    await page.getByRole('tab', { name: 'Home' }).click()
+    await expect(toggle(page)).toHaveCount(0)
+    await expect(sidebar(page)).toHaveCount(0)
+
+    // The terminals tab has its own as it was left, and shut stays shut.
+    await page.getByRole('tab', { name: 'Terminals' }).click()
+    await expect(sidebar(page)).toBeVisible()
+    await toggle(page).click()
+    await page.getByRole('tab', { name: 'Home' }).click()
+    await page.getByRole('tab', { name: 'Terminals' }).click()
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false')
+    await expect(sidebar(page)).toHaveCount(0)
+
+    // Every tab carries an icon.
+    for (const tab of await page
+      .getByRole('tablist', { name: 'Open pages' })
+      .getByRole('tab')
+      .all())
+      await expect(tab.locator('.tab-icon svg')).toBeVisible()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test("a run's changes are everything it changed in its folder, and a repository can be added to them", async ({

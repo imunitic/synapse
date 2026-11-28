@@ -5,6 +5,7 @@ import { closeWarning, firstMovableIndex } from '../domain/tabs.ts'
 import { tabTitle, type Action, type ShellState, type Tab } from '../state/state.ts'
 import { useRunNames } from '../state/useRunNames.ts'
 import { transport } from '../transport/index.ts'
+import { TAB_ICONS } from './tab-icons.tsx'
 import { useTabDrag } from './use-tab-drag.ts'
 
 // The page that is always there, first, and is not closed.
@@ -81,6 +82,7 @@ export function TabBar({
           const selected = tab.id === state.activeId
           const pinned = tab.id === HOME
           const title = tabTitle(tab.page, state.terminals, runNames)
+          const Glyph = TAB_ICONS[tab.page.kind]
           // A tab shows a person is wanted in what it holds: the terminals, or the run.
           const wanted =
             tab.page.kind === 'terminals'
@@ -118,7 +120,10 @@ export function TabBar({
                   dispatch({ type: 'moveTab', id: tab.id, to: index + step })
                 }}
               >
-                {title}
+                <span className="tab-icon">
+                  <Glyph />
+                </span>
+                <span className="tab-title">{title}</span>
                 {wanted && (
                   <span className="attention-dot" role="img" aria-label="Waiting for you" />
                 )}

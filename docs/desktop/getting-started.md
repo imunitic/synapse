@@ -28,6 +28,8 @@ The app brings its own `synapse`, `synapse-hook` and `synapse-pipeline`, of the 
 
 The app opens on its Home page. The rail on the left leads to every area: Home, Code graph and Terminals at the top, then Definitions, Executions, Vault and Settings, which open in the side panel. Drag the side panel's right edge to make it wider or narrower; it keeps that width. With the edge focused, the arrow keys move it, and a double click puts it back. The tab bar at the top keeps the pages you opened. See [Home page](home.md) for what Home shows.
 
+Each page opens in a tab, marked on its left with the icon of its area. Terminals, runs and notes have a sidebar on the right, opened with the icon at the top right: the changes of the session or the run, or the outline of the note. Each tab keeps its own sidebar open or shut, until the tab is closed or the app restarts. Other pages have no sidebar there.
+
 On a new machine Home says "No vault is chosen." The next step fixes that.
 
 ### Usage in the status bar
