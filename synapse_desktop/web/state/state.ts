@@ -145,8 +145,8 @@ export interface Tab {
 export interface ShellState {
   section: RailSection
   panelOpen: boolean
-  // The Changes sidebar on the right, which is shut until it is opened.
-  changesOpen: boolean
+  // The tabs whose sidebar on the right is open, by id. A tab's is shut until it is opened.
+  sidebarsOpen: string[]
   // The file, by the whole path an activity names it with, that the sidebar was asked to show.
   changesFile: string | null
   // The sidebar tab each terminal session shows, where the person has chosen one.
@@ -176,7 +176,7 @@ export interface ShellState {
 export const initialState: ShellState = {
   section: 'definitions',
   panelOpen: true,
-  changesOpen: false,
+  sidebarsOpen: [],
   changesFile: null,
   changesTabs: {},
   gitCommits: {},
@@ -355,6 +355,20 @@ export function sectionOf(page: Page): { section: RailSection; kind?: Definition
   }
 }
 
+// What the sidebar on the right shows beside a page: the changes of its terminal session or run,
+// or the outline of its note. A page with neither has no sidebar.
+export function sidebarOf(page: Page): 'changes' | 'outline' | null {
+  switch (page.kind) {
+    case 'terminals':
+    case 'execution':
+      return 'changes'
+    case 'note':
+      return 'outline'
+    default:
+      return null
+  }
+}
+
 // The side panel follows the page that is showing: when another page comes to show, by being
 // opened, chosen or taken over from a closed one, the panel is on the section of that page. Whether
 // the panel is open is the person's.
@@ -380,8 +394,16 @@ function step(state: ShellState, action: Action): ShellState {
     case 'togglePanel':
       return { ...state, panelOpen: !state.panelOpen }
 
-    case 'toggleChanges':
-      return { ...state, changesOpen: !state.changesOpen }
+    case 'toggleChanges': {
+      const id = state.activeId
+      if (id === null) return state
+      return {
+        ...state,
+        sidebarsOpen: state.sidebarsOpen.includes(id)
+          ? state.sidebarsOpen.filter((one) => one !== id)
+          : [...state.sidebarsOpen, id],
+      }
+    }
 
     case 'setChangesTab':
       return { ...state, changesTabs: { ...state.changesTabs, [action.session]: action.tab } }
@@ -409,12 +431,17 @@ function step(state: ShellState, action: Action): ShellState {
       return { ...state, changesShut: { ...state.changesShut, [action.owner]: next } }
     }
 
-    case 'showChanges':
+    case 'showChanges': {
+      const id = state.activeId
       return {
         ...state,
-        changesOpen: true,
+        sidebarsOpen:
+          id === null || state.sidebarsOpen.includes(id)
+            ? state.sidebarsOpen
+            : [...state.sidebarsOpen, id],
         changesFile: action.path ?? null,
       }
+    }
 
     case 'setPanel':
       return state.panelOpen === action.open ? state : { ...state, panelOpen: action.open }
@@ -652,6 +679,8 @@ function step(state: ShellState, action: Action): ShellState {
       const index = state.tabs.findIndex((t) => t.id === action.id)
       if (index === -1) return state
       const tabs = state.tabs.filter((t) => t.id !== action.id)
+      // Whether the tab's sidebar was open goes with it.
+      const sidebarsOpen = state.sidebarsOpen.filter((id) => id !== action.id)
       // Closing the active tab moves to the one that took its place, else the last.
       const activeId =
         state.activeId === action.id
@@ -659,15 +688,22 @@ function step(state: ShellState, action: Action): ShellState {
           : state.activeId
       // What the sidebar kept for a run goes with the run's page.
       if (closing?.kind === 'execution')
-        return { ...state, tabs, activeId, changesShut: without(state.changesShut, closing.id) }
+        return {
+          ...state,
+          tabs,
+          activeId,
+          sidebarsOpen,
+          changesShut: without(state.changesShut, closing.id),
+        }
       // Closing the terminals page ends the sessions in it, except an interactive run that is going
       // on: closing the tab is not stopping the run, which stays where it can be shown again.
-      if (action.id !== 'terminals') return { ...state, tabs, activeId }
+      if (action.id !== 'terminals') return { ...state, tabs, activeId, sidebarsOpen }
       const terminals = state.terminals.filter(isLiveRun)
       return {
         ...state,
         tabs,
         activeId,
+        sidebarsOpen,
         terminals,
         activeTerminal: terminals.some((t) => t.id === state.activeTerminal)
           ? state.activeTerminal

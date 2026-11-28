@@ -245,12 +245,6 @@ export function ChangesSidebar({
       )}
       {!onGit && !onActivity && (
         <>
-          {state.status === 'none' && (
-            <p className="panel-empty">
-              Changes are shown for a terminal session or a run: open one to see what an agent
-              changed in its folder.
-            </p>
-          )}
           {state.status === 'waiting' && (
             <p className="panel-empty">The folder of this session is not known yet.</p>
           )}

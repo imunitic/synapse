@@ -261,12 +261,29 @@
 
 .tab-label {
   flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   text-align: left;
   font-weight: 500;
   white-space: nowrap;
+}
+
+.tab-icon {
+  flex: none;
+  display: flex;
+}
+
+.tab-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tab-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tabbar::-webkit-scrollbar {

@@ -30,7 +30,7 @@ import {
   runRepositoriesOf,
 } from '../state/run-repositories.ts'
 import { readRunChanges } from '../domain/run-changes.ts'
-import { isLiveRun, reduce, startState } from '../state/state.ts'
+import { isLiveRun, reduce, startState, sidebarOf } from '../state/state.ts'
 import { fileCount, useChanges, type ChangesSource } from '../state/useChanges.ts'
 import { useCommits } from '../state/useCommits.ts'
 import { clearReview } from '../state/reviews.ts'
@@ -116,7 +116,11 @@ export function Shell() {
         ? changesSource.session
         : changesSource.executionId
   const liveRun = useLiveRun(active?.page.kind === 'execution' ? active.page.id : null)
-  const changes = useChanges(changesSource, state.changesOpen, liveRun.calls)
+  // The sidebar on the right is the showing tab's own, when its page has one.
+  const sidebar = active === undefined ? null : sidebarOf(active.page)
+  const sidebarOpen =
+    active !== undefined && sidebar !== null && state.sidebarsOpen.includes(active.id)
+  const changes = useChanges(changesSource, sidebarOpen, liveRun.calls)
   // A terminal session also has the Git tab: the commits of the branch its harness is on.
   const gitSession =
     active?.page.kind === 'terminals' && activeSession !== undefined ? activeSession.id : null
@@ -167,7 +171,7 @@ export function Shell() {
         : null
   const changesTab = gitSession === null ? 'changes' : (state.changesTabs[gitSession] ?? 'changes')
   const gitCommit = gitSession === null ? null : (state.gitCommits[gitSession] ?? null)
-  const commits = useCommits(gitSession, state.changesOpen && changesTab === 'git', gitCommit)
+  const commits = useCommits(gitSession, sidebarOpen && changesTab === 'git', gitCommit)
   // On a note page the sidebar is the note's outline, with its review comments.
   const notePath = active?.page.kind === 'note' ? active.page.path : null
   const noteComments = useNoteReview(notePath)
@@ -191,15 +195,16 @@ export function Shell() {
         <Rail state={state} dispatch={dispatch} />
         {state.panelOpen && <SidePanel state={state} dispatch={dispatch} />}
         <main className="main">
-          {notePath === null ? (
+          {sidebar === 'changes' && (
             <ChangesToggle
-              open={state.changesOpen}
+              open={sidebarOpen}
               count={fileCount(changes.state)}
               onToggle={() => dispatch({ type: 'toggleChanges' })}
             />
-          ) : (
+          )}
+          {sidebar === 'outline' && (
             <ChangesToggle
-              open={state.changesOpen}
+              open={sidebarOpen}
               count={noteComments.length}
               onToggle={() => dispatch({ type: 'toggleChanges' })}
               label="Show or hide the outline"
@@ -354,8 +359,8 @@ export function Shell() {
             )}
           </div>
         </main>
-        {state.changesOpen && notePath !== null && <OutlineSidebar path={notePath} />}
-        {state.changesOpen && notePath === null && (
+        {sidebarOpen && notePath !== null && <OutlineSidebar path={notePath} />}
+        {sidebarOpen && sidebar === 'changes' && (
           <ChangesSidebar
             state={changes.state}
             onRefresh={changes.refresh}

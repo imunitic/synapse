@@ -11,6 +11,7 @@ import {
   terminalName,
   type Action,
   type ShellState,
+  sidebarOf,
 } from './state.ts'
 
 function run(actions: Action[], from: ShellState = initialState): ShellState {
@@ -743,18 +744,54 @@ describe('the side panel following the page', () => {
 })
 
 describe('the Changes sidebar', () => {
-  it('is shut when the app starts, and a toggle opens it and shuts it again', () => {
-    expect(startState.changesOpen).toBe(false)
-    const open = reduce(startState, { type: 'toggleChanges' })
-    expect(open.changesOpen).toBe(true)
-    expect(reduce(open, { type: 'toggleChanges' }).changesOpen).toBe(false)
+  const toggle: Action = { type: 'toggleChanges' }
+  const open = (id: string): Action => ({ type: 'openPage', page: { kind: 'execution', id } })
+
+  it('is shut in every tab at first, and a toggle opens and shuts that of the tab that shows', () => {
+    expect(startState.sidebarsOpen).toEqual([])
+    const shown = run([open('exec-1'), toggle], startState)
+    expect(shown.sidebarsOpen).toEqual(['execution:exec-1'])
+    expect(reduce(shown, toggle).sidebarsOpen).toEqual([])
   })
 
-  it('is opened on the whole of what is looked at by asking to see the changes', () => {
-    const shown = reduce(startState, { type: 'showChanges' })
-    expect(shown).toMatchObject({ changesOpen: true, changesFile: null })
+  it('is kept for each tab on its own, while other tabs show', () => {
+    let state = run([open('exec-1'), toggle, open('exec-2')], startState)
+    expect(state.sidebarsOpen).not.toContain(state.activeId)
+    state = run([toggle, { type: 'activateTab', id: 'execution:exec-1' }, toggle], state)
+    expect(state.sidebarsOpen).toEqual(['execution:exec-2'])
+  })
+
+  it('goes with its tab, so that the page opened again starts shut', () => {
+    let state = run([open('exec-1'), toggle, open('exec-2'), toggle], startState)
+    state = reduce(state, { type: 'closeTab', id: 'execution:exec-1' })
+    expect(state.sidebarsOpen).toEqual(['execution:exec-2'])
+    expect(reduce(state, open('exec-1')).sidebarsOpen).toEqual(['execution:exec-2'])
+  })
+
+  it('goes with the terminals tab when its last session closes', () => {
+    const state = run(
+      [{ type: 'openTerminal', kind: 'Shell', cwd: '/w', id: 's1' }, toggle],
+      startState,
+    )
+    expect(state.sidebarsOpen).toEqual(['terminals'])
+    expect(reduce(state, { type: 'closeTerminal', id: 's1' }).sidebarsOpen).toEqual([])
+  })
+
+  it('is opened for the tab that shows, on the whole of it, by asking to see the changes', () => {
+    const shown = run([open('exec-1'), { type: 'showChanges' }], startState)
+    expect(shown).toMatchObject({ sidebarsOpen: ['execution:exec-1'], changesFile: null })
     expect(shown).not.toHaveProperty('changesVisit')
-    expect(reduce(shown, { type: 'toggleChanges' }).changesOpen).toBe(false)
+    expect(reduce(shown, { type: 'showChanges' }).sidebarsOpen).toEqual(['execution:exec-1'])
+    expect(reduce(shown, toggle).sidebarsOpen).toEqual([])
+  })
+
+  it('belongs to the pages of terminals, runs and notes only', () => {
+    expect(sidebarOf({ kind: 'terminals' })).toBe('changes')
+    expect(sidebarOf({ kind: 'execution', id: 'exec-1' })).toBe('changes')
+    expect(sidebarOf({ kind: 'note', path: 'inbox/A.md' })).toBe('outline')
+    expect(sidebarOf({ kind: 'vault' })).toBeNull()
+    expect(sidebarOf({ kind: 'home' })).toBeNull()
+    expect(sidebarOf({ kind: 'settings', section: 'general' })).toBeNull()
   })
 
   it('remembers the tab, the commit and the kinds of each session, and lets them go with the session', () => {
@@ -809,7 +846,7 @@ describe('the Changes sidebar', () => {
 
   it('is opened at a file when an activity names it, and asking for all of them lets it go', () => {
     const shown = reduce(startState, { type: 'showChanges', path: '/w/src/a.txt' })
-    expect(shown).toMatchObject({ changesOpen: true, changesFile: '/w/src/a.txt' })
+    expect(shown).toMatchObject({ sidebarsOpen: ['home'], changesFile: '/w/src/a.txt' })
     expect(reduce(shown, { type: 'showChanges' }).changesFile).toBeNull()
   })
 })
