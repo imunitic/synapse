@@ -322,17 +322,17 @@ export function ChangesSidebar({
             <div className="changes-steps" role="group" aria-label="Compared with">
               <button
                 className="changes-step"
-                aria-pressed={state.base === 'start'}
-                onClick={() => onBase('start')}
-              >
-                {sinceLabel(state.position)}
-              </button>
-              <button
-                className="changes-step"
                 aria-pressed={state.base === 'commit'}
                 onClick={() => onBase('commit')}
               >
                 Not committed
+              </button>
+              <button
+                className="changes-step"
+                aria-pressed={state.base === 'start'}
+                onClick={() => onBase('start')}
+              >
+                {sinceLabel(state.position)}
               </button>
             </div>
           )}

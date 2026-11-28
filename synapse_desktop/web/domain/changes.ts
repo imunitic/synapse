@@ -99,15 +99,9 @@ export function pathMatches(absolute: string, relative: string): boolean {
   return whole === relative || whole.endsWith(`/${relative}`)
 }
 
-// What a session's changes are against: the folder as it was when the session started, or the last
-// commit, which makes everything not committed a change.
-export type ChangesBase = 'start' | 'commit'
-
-// The base for a session when the person has not chosen one. A session that continues an earlier
-// one begins after that one's work is in the folder, so it is compared with the last commit.
-export function defaultBase(session: { resume?: string }): ChangesBase {
-  return session.resume === undefined ? 'start' : 'commit'
-}
+// What a session's changes are against: the last commit, which makes everything not committed a
+// change, as when the person has not chosen, or the folder as it was when the session started.
+export type ChangesBase = 'commit' | 'start'
 
 // A commit by the first seven digits of its hash, as git shows it.
 export function shortHash(hash: string): string {

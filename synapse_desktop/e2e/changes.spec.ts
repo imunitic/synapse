@@ -46,6 +46,13 @@ async function startShellIn(page: Page, folder: string) {
 const toggle = (page: Page) => page.getByRole('button', { name: /^Show or hide the changes/ })
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Changes' })
 
+// Compares the session's folder with how it was when the session started, in place of its last
+// commit.
+async function sinceStart(page: Page) {
+  const compared = sidebar(page).getByRole('group', { name: 'Compared with' })
+  await compared.getByRole('button', { name: /^Since / }).click()
+}
+
 test('the Changes sidebar is shut until it is opened, and shows what changed in the session folder', async ({
   page,
 }) => {
@@ -175,6 +182,7 @@ test('the sidebar says so when nothing has changed, and reads again when asked',
   try {
     await startShellIn(page, dir)
     await toggle(page).click()
+    await sinceStart(page)
     await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
     writeFileSync(join(dir, 'a.txt'), 'changed\n')
     await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
@@ -215,6 +223,7 @@ test('a branch switch in the session starts a new comparison, and switching back
 
     await startShellIn(page, dir)
     await toggle(page).click()
+    await sinceStart(page)
     const again = sidebar(page).getByRole('button', { name: 'Read the changes again' })
 
     // A change on main.
@@ -256,6 +265,7 @@ test('commits that come in from the default branch during a session are not its 
   try {
     await startShellIn(page, dir)
     await toggle(page).click()
+    await sinceStart(page)
     await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
     const again = sidebar(page).getByRole('button', { name: 'Read the changes again' })
     const compared = sidebar(page).getByRole('group', { name: 'Compared with' })
@@ -332,6 +342,7 @@ test('the sidebar says how many commits it leaves out, and shows them, with file
   try {
     await startShellIn(page, dir)
     await toggle(page).click()
+    await sinceStart(page)
     await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
     await expect(leftOut(sidebar(page))).toHaveCount(0)
     const again = sidebar(page).getByRole('button', { name: 'Read the changes again' })
@@ -414,6 +425,7 @@ test('with several repositories each says what it leaves out, and one without or
         basename(dir),
       )
     }
+    await sinceStart(page)
     const again = sidebar(page).getByRole('button', { name: 'Read the changes again' })
     const group = (dir: string) =>
       sidebar(page).getByRole('region', { name: basename(dir), exact: true })
@@ -791,6 +803,7 @@ test('a claude started in the shell, in a repository the shell did not start in,
     await sidebar(page).getByRole('tab', { name: 'Activity' }).click()
     await expect(sidebar(page).locator('.activity-row').first()).toBeVisible()
     await sidebar(page).getByRole('tab', { name: 'Changes' }).click()
+    await sinceStart(page)
     await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
 
     writeFileSync(join(repo, 'a.txt'), 'one\nchanged by claude\nthree\n')
@@ -822,6 +835,7 @@ for (const harness of ['claude', 'codex', 'opencode']) {
       const started = harness === 'opencode' ? harness : `${harness} fix it`
       await page.keyboard.type(`cd '${repo}' && ${started}`)
       await page.keyboard.press('Enter')
+      await sinceStart(page)
       await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
       await expect(sidebar(page)).not.toContainText('not in a git repository')
 
@@ -919,6 +933,7 @@ test('a review is pasted into a shell in which a harness was started, for the pe
     await sidebar(page).getByRole('tab', { name: 'Activity' }).click()
     await expect(sidebar(page).locator('.activity-row').first()).toBeVisible()
     await sidebar(page).getByRole('tab', { name: 'Changes' }).click()
+    await sinceStart(page)
     await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
 
     writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
@@ -952,6 +967,7 @@ test('a file in the Activity tab shows what the conversation did to it, and has 
     // The claude edits a.txt; what it wrote is put in the file once its folder is the starting point.
     await page.keyboard.type(`cd '${dir}' && claude edit it`)
     await page.keyboard.press('Enter')
+    await sinceStart(page)
     await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
     writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
     // Compared with the last commit, as a person may have left it.
@@ -1021,7 +1037,7 @@ test.describe('with a short window', () => {
   })
 })
 
-test('what is not committed can be shown, whatever was changed before the session started', async ({
+test('what is not committed is shown first, whatever was changed before the session started', async ({
   page,
 }) => {
   const dir = repository()
@@ -1030,13 +1046,15 @@ test('what is not committed can be shown, whatever was changed before the sessio
   try {
     await startShellIn(page, dir)
     await toggle(page).click()
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
     const compared = sidebar(page).getByRole('group', { name: 'Compared with' })
-    await expect(
-      compared.getByRole('button', { name: 'Since the session started' }),
-    ).toHaveAttribute('aria-pressed', 'true')
-
-    await compared.getByRole('button', { name: 'Not committed' }).click()
+    await expect(compared.getByRole('button')).toHaveText([
+      'Not committed',
+      'Since the session started',
+    ])
+    await expect(compared.getByRole('button', { name: 'Not committed' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
     await expect(sidebar(page)).toContainText('1 file changed')
     await expect(sidebar(page).getByRole('region', { name: 'Changes in a.txt' })).toContainText(
       'changed before',

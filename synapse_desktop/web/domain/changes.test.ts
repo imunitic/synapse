@@ -5,7 +5,6 @@ import {
   sinceLabel,
   baseName,
   changeSet,
-  defaultBase,
   folderOf,
   groupByFolder,
   groupTotals,
@@ -109,13 +108,6 @@ describe('pathMatches', () => {
   it('is not whether only the end of a name is the same', () => {
     expect(pathMatches('/work/widget/src/xa.txt', 'a.txt')).toBe(false)
     expect(pathMatches('/work/widget/src/a.txt', 'other/a.txt')).toBe(false)
-  })
-})
-
-describe('defaultBase', () => {
-  it('is the start of a session, and the last commit for one that continues another', () => {
-    expect(defaultBase({})).toBe('start')
-    expect(defaultBase({ resume: 'abc-123' })).toBe('commit')
   })
 })
 

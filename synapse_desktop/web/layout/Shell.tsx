@@ -13,7 +13,6 @@ import { RunDialogHost } from './RunDialogHost.tsx'
 import { TerminalsPage } from '../pages/TerminalsPage.tsx'
 import { TerminalView } from '../components/TerminalView.tsx'
 import { storedName, storeName } from '../domain/terminal-names.ts'
-import { defaultBase } from '../domain/changes.ts'
 import {
   baselineOf,
   followFolder,
@@ -107,7 +106,7 @@ export function Shell() {
       ? {
           kind: 'session',
           session: activeSession.id,
-          base: state.changesBases[activeSession.id] ?? defaultBase(activeSession),
+          base: state.changesBases[activeSession.id] ?? 'commit',
         }
       : active?.page.kind === 'execution'
         ? { kind: 'run', executionId: active.page.id }
