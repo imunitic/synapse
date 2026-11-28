@@ -13,15 +13,14 @@ import { RunDialogHost } from './RunDialogHost.tsx'
 import { TerminalsPage } from '../pages/TerminalsPage.tsx'
 import { TerminalView } from '../components/TerminalView.tsx'
 import { storedName, storeName } from '../domain/terminal-names.ts'
-import { defaultBase } from '../domain/changes.ts'
 import {
-  baselineOf,
+  sessionFoldersOf,
   followFolder,
   hideFolder,
-  keepBaseline,
-  onBaselineChange,
+  keepSessionFolders,
+  onSessionFoldersChange,
   showFolder,
-} from '../state/change-baselines.ts'
+} from '../state/session-folders.ts'
 import {
   addRunRepository,
   moveRunFolder,
@@ -85,7 +84,7 @@ export function Shell() {
       if (now.has(id)) continue
       transport.closeTerminal(id).catch(() => undefined)
       storeName(id, null)
-      keepBaseline(id, null)
+      keepSessionFolders(id, null)
     }
     sessionIds.current = now
   }, [state.terminals])
@@ -104,11 +103,7 @@ export function Shell() {
   )
   const changesSource: ChangesSource | null =
     active?.page.kind === 'terminals' && activeSession !== undefined
-      ? {
-          kind: 'session',
-          session: activeSession.id,
-          base: state.changesBases[activeSession.id] ?? defaultBase(activeSession),
-        }
+      ? { kind: 'session', session: activeSession.id }
       : active?.page.kind === 'execution'
         ? { kind: 'run', executionId: active.page.id }
         : null
@@ -127,7 +122,7 @@ export function Shell() {
     active?.page.kind === 'terminals' && activeSession !== undefined ? activeSession.id : null
   // The folder bar is drawn again when the folders of a session or of a run change.
   const [, setFoldersTick] = useState(0)
-  useEffect(() => onBaselineChange(() => setFoldersTick((n) => n + 1)), [])
+  useEffect(() => onSessionFoldersChange(() => setFoldersTick((n) => n + 1)), [])
   useEffect(() => onRunRepositoriesChange(() => setFoldersTick((n) => n + 1)), [])
   // The folder the run whose page shows works in, for its folder bar.
   const runId = active?.page.kind === 'execution' ? active.page.id : null
@@ -144,17 +139,17 @@ export function Shell() {
       current = false
     }
   }, [runId])
-  const baseline = gitSession === null ? null : baselineOf(gitSession)
+  const sessionFolders = gitSession === null ? null : sessionFoldersOf(gitSession)
   const runDirectory = runFolder !== null && runFolder.id === runId ? runFolder.folder : null
   // The folder of a session or of a run can be moved to another one, and other repositories shown
   // next to it. Moving a run's folder changes only what is shown, not where the run works.
   const folders: FolderBarProps | null =
-    gitSession !== null && baseline !== null
+    gitSession !== null && sessionFolders !== null
       ? {
-          folder: baseline.folder,
-          head: baseline.head ?? null,
-          known: Object.keys(baseline.others ?? {}),
-          added: baseline.shown ?? [],
+          folder: sessionFolders.folder,
+          head: sessionFolders.head,
+          known: sessionFolders.known ?? [],
+          added: sessionFolders.shown ?? [],
           onChange: (typed) => followFolder(transport, gitSession, typed),
           onAdd: (typed) => showFolder(transport, gitSession, typed),
           onRemove: (folder) => hideFolder(gitSession, folder),
@@ -366,10 +361,6 @@ export function Shell() {
             onRefresh={changes.refresh}
             live={liveRun.live !== null}
             focusFile={state.changesFile}
-            onBase={(base) =>
-              activeSession !== undefined &&
-              dispatch({ type: 'setChangesBase', session: activeSession.id, base })
-            }
             comments={gitSession}
             folders={folders}
             shut={{

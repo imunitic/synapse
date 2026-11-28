@@ -1,14 +1,14 @@
 // The commits the Git tab of the Changes sidebar shows for a terminal session: those of the branch
 // its harness is on, in the folder its changes are taken from, and what one of them changed. Read
-// when the tab is shown, when the window comes back into use, and when the session's baseline
-// changes, which a branch switch does; not polled. Read-only.
+// when the tab is shown, when the window comes back into use, and when the session's folders
+// change, which a branch switch does; not polled. Read-only.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Commit } from '../../shared/changes.ts'
 import { changeSet, type ChangeSet } from '../domain/changes.ts'
 import { parseUnifiedDiff, type FileDiff } from '../domain/unified-diff.ts'
 import { transport } from '../transport/index.ts'
-import { baselineOf, onBaselineChange } from './change-baselines.ts'
+import { onSessionFoldersChange, sessionFoldersOf } from './session-folders.ts'
 
 export type CommitListState =
   // No session, or the sidebar or the tab is not shown.
@@ -44,10 +44,10 @@ export function useCommits(
 } {
   const [list, setList] = useState<CommitListState>({ status: 'none' })
   const [view, setView] = useState<CommitViewState>({ status: 'none' })
-  // Changes when a session's baseline does, which is when its folder or branch may have.
+  // Changes when a session's folders do, which is when its folder or branch may have.
   const [tick, setTick] = useState(0)
-  useEffect(() => onBaselineChange(() => setTick((n) => n + 1)), [])
-  const folder = session === null ? null : (baselineOf(session)?.folder ?? null)
+  useEffect(() => onSessionFoldersChange(() => setTick((n) => n + 1)), [])
+  const folder = session === null ? null : (sessionFoldersOf(session)?.folder ?? null)
   // What is looked at, so that an answer for another is let go.
   const latest = useRef('')
   const key = `${session ?? ''}|${folder ?? ''}`
@@ -80,7 +80,7 @@ export function useCommits(
     [session, shown, folder, key],
   )
 
-  // Another session, its baseline changing, or the tab being shown, reads the list from the start.
+  // Another session, its folders changing, or the tab being shown, reads the list from the start.
   useEffect(() => {
     void readList(true)
   }, [readList, tick])

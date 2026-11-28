@@ -25,8 +25,7 @@ async function startShellIn(page: Page, folder: string) {
   await page.getByLabel('Start in').fill(folder)
   await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
   await expect(page.getByRole('tab', { name: 'Shell 1' })).toBeVisible()
-  // The shell has run a command, so the session is up: the starting point of its changes is taken
-  // before the program starts, and anything written from here on is a change.
+  // The shell has run a command, so the session is up and its folder is known.
   const terminal = page.locator('.terminal-view:not([hidden]) .terminal-host')
   await terminal.click()
   await page.keyboard.type('echo up-$((40+2))')
@@ -166,7 +165,7 @@ test('the sidebar says so when nothing has changed, and reads again when asked',
   try {
     await startShellIn(page, dir)
     await toggle(page).click()
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    await expect(sidebar(page)).toContainText('Everything is committed.')
     writeFileSync(join(dir, 'a.txt'), 'changed\n')
     await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
     await expect(sidebar(page)).toContainText('1 file changed')
@@ -184,63 +183,37 @@ async function runInShell(page: Page, command: string, marker: string) {
   await expect(terminal).toContainText(`${marker}-2`)
 }
 
-test('a branch switch in the session starts a new comparison, and switching back restores the old one', async ({
+test('a branch switch in the session is followed by the folder bar, the changes and the Git tab', async ({
   page,
 }) => {
-  // main has a.txt; other also has b.txt, committed, which a checkout writes and takes away.
-  const dir = mkdtempSync(join(tmpdir(), 'sd-branches-'))
+  const dir = repositoryWith(['first'])
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
       cwd: dir,
     })
   try {
-    git('init', '-q', '-b', 'main')
-    writeFileSync(join(dir, 'a.txt'), 'one\n')
-    git('add', '-A')
-    git('commit', '-q', '-m', 'first')
     git('checkout', '-q', '-b', 'other')
-    writeFileSync(join(dir, 'b.txt'), 'on other\n')
-    git('add', '-A')
-    git('commit', '-q', '-m', 'second')
-    git('checkout', '-q', 'main')
-
+    git('commit', '-q', '--allow-empty', '-m', 'on other')
+    git('checkout', '-q', '-')
     await startShellIn(page, dir)
     await toggle(page).click()
-    const again = sidebar(page).getByRole('button', { name: 'Read the changes again' })
+    await gitTab(page).click()
+    await expect(commitList(page)).toContainText('first')
+    await expect(commitList(page)).not.toContainText('on other')
 
-    // A change on main.
-    writeFileSync(join(dir, 'a.txt'), 'ONE\n')
-    await again.click()
-    await expect(sidebar(page)).toContainText('1 file changed')
-
-    // On other the comparison starts again: b.txt, which the checkout wrote, is not a change.
     await runInShell(page, 'git checkout -q other', 'switched')
-    await again.click()
-    await expect(sidebar(page)).toContainText('Nothing has changed since switching to other.')
-    writeFileSync(join(dir, 'c.txt'), 'new on other\n')
-    await again.click()
+    await sidebar(page).getByRole('tab', { name: 'Changes' }).click()
+    writeFileSync(join(dir, 'new.txt'), 'new on other\n')
+    await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
     await expect(sidebar(page)).toContainText('1 file changed')
-    await expect(
-      sidebar(page).getByRole('button', { name: 'Since switching to other' }),
-    ).toBeVisible()
-
-    // Back on main, the snapshot it had: a.txt, and c.txt, which the checkout left in the folder.
-    await runInShell(page, 'git checkout -q main', 'back')
-    await again.click()
-    await expect(
-      sidebar(page).getByRole('button', { name: 'Since the session started on main' }),
-    ).toBeVisible()
-    await expect(sidebar(page)).toContainText('2 files changed')
-    const files = sidebar(page).getByRole('group', { name: 'Changed files' })
-    await expect(files.getByRole('button', { name: /a\.txt/ })).toBeVisible()
-    await expect(files.getByRole('button', { name: /c\.txt/ })).toBeVisible()
-    await expect(files.getByRole('button', { name: /b\.txt/ })).toHaveCount(0)
+    await expect(sidebar(page)).toContainText('other')
+    await gitTab(page).click()
+    await expect(commitList(page)).toContainText('on other')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-// A repository with the commits it is given, each a file written with its message as content.
 function repositoryWith(messages: string[]): string {
   const dir = mkdtempSync(join(tmpdir(), 'sd-git-'))
   const git = (...args: string[]) =>
@@ -358,7 +331,6 @@ test("a run's changes are everything it changed in its folder, and a repository 
     // A run has its changes only: there is no Git tab, no step to choose, and its lines cannot be
     // chosen for a review, since it has no terminal to send one to.
     await expect(sidebar(page).getByRole('tab')).toHaveCount(0)
-    await expect(sidebar(page).getByRole('group', { name: 'Compared with' })).toHaveCount(0)
     await expect(sidebar(page).locator('.diff-pick')).toHaveCount(0)
     await expect(reviewBar(page)).toHaveCount(0)
     // Its folder is shown, and is the one the run works in until another one is typed.
@@ -588,7 +560,7 @@ test('a claude started in the shell, in a repository the shell did not start in,
     await sidebar(page).getByRole('tab', { name: 'Activity' }).click()
     await expect(sidebar(page).locator('.activity-row').first()).toBeVisible()
     await sidebar(page).getByRole('tab', { name: 'Changes' }).click()
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    await expect(sidebar(page)).toContainText('Everything is committed.')
 
     writeFileSync(join(repo, 'a.txt'), 'one\nchanged by claude\nthree\n')
     await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
@@ -619,7 +591,7 @@ for (const harness of ['claude', 'codex', 'opencode']) {
       const started = harness === 'opencode' ? harness : `${harness} fix it`
       await page.keyboard.type(`cd '${repo}' && ${started}`)
       await page.keyboard.press('Enter')
-      await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+      await expect(sidebar(page)).toContainText('Everything is committed.')
       await expect(sidebar(page)).not.toContainText('not in a git repository')
 
       writeFileSync(join(repo, 'a.txt'), `one\nchanged by ${harness}\nthree\n`)
@@ -703,8 +675,8 @@ test('a review is pasted into a shell in which a harness was started, for the pe
   const dir = repository()
   const plain = mkdtempSync(join(tmpdir(), 'sd-plain-'))
   try {
-    // The shell starts where there is no repository, so that the session's starting point is
-    // there only once the claude's conversation is found and its folder is snapshotted.
+    // The shell starts where there is no repository, so that there are changes to read only once
+    // the claude's conversation is found and its folder is followed.
     await startShellIn(page, plain)
     await toggle(page).click()
     await expect(sidebar(page)).toContainText('not in a git repository')
@@ -716,7 +688,7 @@ test('a review is pasted into a shell in which a harness was started, for the pe
     await sidebar(page).getByRole('tab', { name: 'Activity' }).click()
     await expect(sidebar(page).locator('.activity-row').first()).toBeVisible()
     await sidebar(page).getByRole('tab', { name: 'Changes' }).click()
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    await expect(sidebar(page)).toContainText('Everything is committed.')
 
     writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
     await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
@@ -746,13 +718,11 @@ test('a file in the Activity tab shows what the conversation did to it, and has 
     await expect(sidebar(page)).toContainText('not in a git repository')
     const terminal = page.locator('.terminal-view:not([hidden]) .terminal-host')
     await terminal.click()
-    // The claude edits a.txt; what it wrote is put in the file once its folder is the starting point.
+    // The claude edits a.txt; what it wrote is put in the file once its folder is followed.
     await page.keyboard.type(`cd '${dir}' && claude edit it`)
     await page.keyboard.press('Enter')
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    await expect(sidebar(page)).toContainText('Everything is committed.')
     writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
-    // Compared with the last commit, as a person may have left it.
-    await sidebar(page).getByRole('button', { name: 'Not committed' }).click()
 
     // The file's name shows only what was done to it, opened.
     await sidebar(page).getByRole('tab', { name: 'Activity' }).click()
@@ -818,7 +788,7 @@ test.describe('with a short window', () => {
   })
 })
 
-test('what is not committed can be shown, whatever was changed before the session started', async ({
+test('what is not committed is shown, whatever was changed before the session started, until it is committed', async ({
   page,
 }) => {
   const dir = repository()
@@ -827,20 +797,18 @@ test('what is not committed can be shown, whatever was changed before the sessio
   try {
     await startShellIn(page, dir)
     await toggle(page).click()
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
-    const compared = sidebar(page).getByRole('group', { name: 'Compared with' })
-    await expect(
-      compared.getByRole('button', { name: 'Since the session started' }),
-    ).toHaveAttribute('aria-pressed', 'true')
-
-    await compared.getByRole('button', { name: 'Not committed' }).click()
     await expect(sidebar(page)).toContainText('1 file changed')
     await expect(sidebar(page).getByRole('region', { name: 'Changes in a.txt' })).toContainText(
       'changed before',
     )
 
-    await compared.getByRole('button', { name: 'Since the session started' }).click()
-    await expect(sidebar(page)).toContainText('Nothing has changed since this session started.')
+    execFileSync(
+      'git',
+      ['-c', 'user.name=A', '-c', 'user.email=a@example.com', 'commit', '-qam', 'kept'],
+      { cwd: dir },
+    )
+    await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
+    await expect(sidebar(page)).toContainText('Everything is committed.')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

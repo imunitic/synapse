@@ -98,26 +98,3 @@ export function pathMatches(absolute: string, relative: string): boolean {
   const whole = absolute.replaceAll('\\', '/')
   return whole === relative || whole.endsWith(`/${relative}`)
 }
-
-// What a session's changes are against: the folder as it was when the session started, or the last
-// commit, which makes everything not committed a change.
-export type ChangesBase = 'start' | 'commit'
-
-// The base for a session when the person has not chosen one. A session that continues an earlier
-// one begins after that one's work is in the folder, so it is compared with the last commit.
-export function defaultBase(session: { resume?: string }): ChangesBase {
-  return session.resume === undefined ? 'start' : 'commit'
-}
-
-// A branch by its name, a commit when HEAD was detached by the first seven digits of its id.
-function positionName(head: string): string {
-  return /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(head) ? head.slice(0, 7) : head
-}
-
-// What a session's changes are compared with: once it has been on more than one branch, the branch
-// its snapshot is of, and whether that was taken when the session switched to it.
-export function sinceLabel(position: { head: string; switched: boolean } | null): string {
-  if (position === null) return 'Since the session started'
-  const name = positionName(position.head)
-  return position.switched ? `Since switching to ${name}` : `Since the session started on ${name}`
-}

@@ -1,13 +1,7 @@
 import { useMemo, useState } from 'react'
 import { RefreshIcon } from '../components/icons.tsx'
 import { FileChanges, type Shut } from '../components/FileChanges.tsx'
-import {
-  baseName,
-  groupTotals,
-  pathMatches,
-  sinceLabel,
-  type ChangesBase,
-} from '../domain/changes.ts'
+import { baseName, groupTotals, pathMatches } from '../domain/changes.ts'
 import { parseUnifiedDiff } from '../domain/unified-diff.ts'
 import type { ChangesTab } from '../state/state.ts'
 import type { CommitListState, CommitViewState } from '../state/useCommits.ts'
@@ -124,7 +118,6 @@ export function ChangesSidebar({
   onRefresh,
   live,
   focusFile,
-  onBase,
   git,
   comments: reviewSession,
   folders,
@@ -137,8 +130,6 @@ export function ChangesSidebar({
   live: boolean
   // The file an activity asked for, by the whole path it names it with.
   focusFile: string | null
-  // What a session's changes are to be against was chosen.
-  onBase: (base: ChangesBase) => void
   // The Git tab of a terminal session; none on a run's page, which has its changes only.
   git: SessionGit | null
   // The terminal session whose diffs can be commented on and sent to its agent; none for a run.
@@ -261,7 +252,7 @@ export function ChangesSidebar({
             </p>
           )}
           {state.status === 'waiting' && (
-            <p className="panel-empty">The starting point of this session is not taken yet.</p>
+            <p className="panel-empty">The folder of this session is not known yet.</p>
           )}
           {state.status === 'loading' && <p className="panel-empty">Reading the changes…</p>}
           {state.status === 'no-repository' && (
@@ -274,30 +265,10 @@ export function ChangesSidebar({
               {state.error}
             </p>
           )}
-          {state.status === 'ready' && state.kind === 'session' && (
-            <div className="changes-steps" role="group" aria-label="Compared with">
-              <button
-                className="changes-step"
-                aria-pressed={state.base === 'start'}
-                onClick={() => onBase('start')}
-              >
-                {sinceLabel(state.position)}
-              </button>
-              <button
-                className="changes-step"
-                aria-pressed={state.base === 'commit'}
-                onClick={() => onBase('commit')}
-              >
-                Not committed
-              </button>
-            </div>
-          )}
           {state.status === 'ready' && state.kind === 'session' && missing !== null && (
             <p className="panel-empty" role="status">
-              {missing} has no changes{' '}
-              {state.base === 'commit'
-                ? 'that are not committed. If it was committed, its commit is in the Git tab.'
-                : `${sinceLabel(state.position).toLowerCase()}.`}
+              {missing} has no changes that are not committed. If it was committed, its commit is in
+              the Git tab.
             </p>
           )}
           {state.status === 'ready' && state.gone && (
@@ -316,11 +287,7 @@ export function ChangesSidebar({
                 ? state.moved
                   ? 'Nothing has changed in the folders shown.'
                   : 'This run has changed nothing.'
-                : state.base === 'commit'
-                  ? 'Everything is committed.'
-                  : state.position === null
-                    ? 'Nothing has changed since this session started.'
-                    : `Nothing has changed ${sinceLabel(state.position).toLowerCase()}.`}
+                : 'Everything is committed.'}
             </p>
           )}
           {state.status === 'ready' && live && state.kind === 'run' && (

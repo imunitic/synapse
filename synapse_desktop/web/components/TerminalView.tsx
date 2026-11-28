@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { TerminalHandle, TerminalTranscript } from '../../shared/transport.ts'
 import { mergeSessionLines } from '../domain/activity.ts'
 import { transport } from '../transport/index.ts'
-import { ensureBaseline, followBaseline } from '../state/change-baselines.ts'
+import { followHarnessFolder, startSessionFolder } from '../state/session-folders.ts'
 import { terminalName, type TerminalSession } from '../state/state.ts'
 
 // The kinds of session that run a harness from the start.
@@ -109,79 +109,70 @@ export function TerminalView({
     const frame = requestAnimationFrame(() => {
       if (gone) return
       fitter.fit()
-      // The point its changes are taken from is the folder as it is before the program starts, when
-      // the folder is known now; a session that starts in the home folder takes it when it has started.
-      const baseline =
-        session.attach !== true && session.cwd !== ''
-          ? ensureBaseline(transport, session.id, session.cwd)
-          : Promise.resolve()
-      void baseline.then(() => {
-        if (gone) return
-        handle = transport.openTerminal(
-          {
-            session: session.id,
-            title: session.title,
-            ...(session.attach === true ? { attach: true } : {}),
-            kind: session.kind,
-            ...(session.cwd === '' ? {} : { cwd: session.cwd }),
-            ...(session.task === undefined ? {} : { task: session.task }),
-            ...(session.resume === undefined ? {} : { resume: session.resume }),
-            ...(session.pipeline === undefined ? {} : { pipeline: session.pipeline }),
-            ...(session.input === undefined ? {} : { input: session.input }),
-            ...(session.runName === undefined ? {} : { runName: session.runName }),
-            cols: terminal.cols,
-            rows: terminal.rows,
+      handle = transport.openTerminal(
+        {
+          session: session.id,
+          title: session.title,
+          ...(session.attach === true ? { attach: true } : {}),
+          kind: session.kind,
+          ...(session.cwd === '' ? {} : { cwd: session.cwd }),
+          ...(session.task === undefined ? {} : { task: session.task }),
+          ...(session.resume === undefined ? {} : { resume: session.resume }),
+          ...(session.pipeline === undefined ? {} : { pipeline: session.pipeline }),
+          ...(session.input === undefined ? {} : { input: session.input }),
+          ...(session.runName === undefined ? {} : { runName: session.runName }),
+          cols: terminal.cols,
+          rows: terminal.rows,
+        },
+        {
+          onStarted: (info) => {
+            // The folder its changes are read from.
+            startSessionFolder(session.id, info.cwd)
+            setNote(info.note)
+            if (!focused && focusIsFree(element)) terminal.focus()
+            focused = true
+            onClaimed()
           },
-          {
-            onStarted: (info) => {
-              // The point its changes are taken from: the folder as it is when the session starts.
-              void ensureBaseline(transport, session.id, info.cwd)
-              setNote(info.note)
-              if (!focused && focusIsFree(element)) terminal.focus()
-              focused = true
-              onClaimed()
-            },
-            onOutput: (data) => terminal.write(data),
-            // The screen as it was drawn replaces what is shown: this one is attached to again.
-            onSnapshot: (data) => {
-              terminal.reset()
-              terminal.write(data)
-            },
-            onRun,
-            onExit: (code) => {
-              terminal.write(`\r\n\x1b[2m[the program ended with code ${code}]\x1b[0m\r\n`)
-              handle = null
-              setEnded(true)
-              onEnded()
-            },
-            onError: (message) => {
-              terminal.write(`\r\n\x1b[31m${message}\x1b[0m\r\n`)
-              handle = null
-              setEnded(true)
-              onEnded()
-            },
-            onTranscript: (event: TerminalTranscript) => {
-              // A harness started in this session works in a folder of its own, which is where its
-              // changes are, so that is where they are looked for from now on.
-              if (event.kind === 'source' && event.cwd !== '') {
-                void followBaseline(transport, session.id, event.cwd, event.id)
-              }
-              setFollowed((all) =>
-                event.kind === 'source'
-                  ? all.some((f) => f.id === event.id)
-                    ? all
-                    : [...all, { id: event.id, harness: event.harness, cwd: event.cwd, lines: [] }]
-                  : all.map((f) =>
-                      f.id === event.id
-                        ? { ...f, lines: mergeSessionLines(f.harness, f.lines, event.lines) }
-                        : f,
-                    ),
-              )
-            },
+          onOutput: (data) => terminal.write(data),
+          // The screen as it was drawn replaces what is shown: this one is attached to again.
+          onSnapshot: (data) => {
+            terminal.reset()
+            terminal.write(data)
           },
-        )
-        for (const data of typed.splice(0)) handle.write(data)
-      })
+          onRun,
+          onExit: (code) => {
+            terminal.write(`\r\n\x1b[2m[the program ended with code ${code}]\x1b[0m\r\n`)
+            handle = null
+            setEnded(true)
+            onEnded()
+          },
+          onError: (message) => {
+            terminal.write(`\r\n\x1b[31m${message}\x1b[0m\r\n`)
+            handle = null
+            setEnded(true)
+            onEnded()
+          },
+          onTranscript: (event: TerminalTranscript) => {
+            // A harness started in this session works in a folder of its own, which is where its
+            // changes are, so that is where they are looked for from now on.
+            if (event.kind === 'source' && event.cwd !== '') {
+              followHarnessFolder(session.id, event.cwd, event.id)
+            }
+            setFollowed((all) =>
+              event.kind === 'source'
+                ? all.some((f) => f.id === event.id)
+                  ? all
+                  : [...all, { id: event.id, harness: event.harness, cwd: event.cwd, lines: [] }]
+                : all.map((f) =>
+                    f.id === event.id
+                      ? { ...f, lines: mergeSessionLines(f.harness, f.lines, event.lines) }
+                      : f,
+                  ),
+            )
+          },
+        },
+      )
+      for (const data of typed.splice(0)) handle.write(data)
     })
 
     return () => {

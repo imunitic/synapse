@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  sinceLabel,
   baseName,
   changeSet,
-  defaultBase,
   folderOf,
   groupByFolder,
   groupTotals,
@@ -107,25 +105,6 @@ describe('pathMatches', () => {
   it('is not whether only the end of a name is the same', () => {
     expect(pathMatches('/work/widget/src/xa.txt', 'a.txt')).toBe(false)
     expect(pathMatches('/work/widget/src/a.txt', 'other/a.txt')).toBe(false)
-  })
-})
-
-describe('defaultBase', () => {
-  it('is the start of a session, and the last commit for one that continues another', () => {
-    expect(defaultBase({})).toBe('start')
-    expect(defaultBase({ resume: 'abc-123' })).toBe('commit')
-  })
-})
-
-describe('sinceLabel', () => {
-  it('names the branch only once the session has been on more than one', () => {
-    expect(sinceLabel(null)).toBe('Since the session started')
-    expect(sinceLabel({ head: 'main', switched: false })).toBe('Since the session started on main')
-    expect(sinceLabel({ head: 'feature/x', switched: true })).toBe('Since switching to feature/x')
-  })
-
-  it('shortens a commit, for a detached HEAD', () => {
-    expect(sinceLabel({ head: 'a'.repeat(40), switched: true })).toBe('Since switching to aaaaaaa')
   })
 })
 

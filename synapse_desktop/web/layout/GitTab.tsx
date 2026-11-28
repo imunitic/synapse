@@ -102,7 +102,7 @@ export function GitTab({
   return (
     <>
       {list.status === 'waiting' && (
-        <p className="panel-empty">The starting point of this session is not taken yet.</p>
+        <p className="panel-empty">The folder of this session is not known yet.</p>
       )}
       {list.status === 'loading' && <p className="panel-empty">Reading the commits…</p>}
       {list.status === 'no-repository' && (

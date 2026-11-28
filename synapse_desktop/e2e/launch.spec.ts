@@ -269,10 +269,6 @@ test('a resumed session shows what is not committed, since the work of the sessi
     await expect(page.getByRole('tab', { name: 'Claude Code 1' })).toBeVisible()
     await page.getByRole('button', { name: /^Show or hide the changes/ }).click()
     const sidebar = page.getByRole('complementary', { name: 'Changes' })
-    await expect(sidebar.getByRole('button', { name: 'Not committed' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
     await expect(sidebar).toContainText('1 file changed')
     await expect(sidebar.getByRole('region', { name: 'Changes in kept.txt' })).toContainText(
       'done by the earlier session',
