@@ -22,7 +22,8 @@ with Synapse.Pipeline.Resolved;
 --             when the step asks for none), permissions (the level in
 --             effect), timeout_seconds (the limit in effect), retries,
 --             data, outcomes, role, assignment, origins
---    edges    in the order declared: index, from, to, guard, max_iterations
+--    edges    in the order declared: index, from, to, guard, max_iterations,
+--             while_decreasing
 --    limits   default_timeout_seconds, step_ceiling, runner
 --
 --  `role` and `assignment` are {"kind": "prompt", "text": ...} or null; the
@@ -30,7 +31,8 @@ with Synapse.Pipeline.Resolved;
 --  one of the step's `origins`, whose `kind` is "system", "agent" or
 --  "prompt". An edge's `index` counts from 0
 --  and is its position in `state.fired`; `guard` is null for an edge without
---  one and `max_iterations` null for an edge that is not bounded. The
+--  one, `max_iterations` null for an edge that no number bounds and
+--  `while_decreasing` the data field named, or null. The
 --  configuration's environment is not part of the document. A field's
 --  `items` is a type name, or {"fields": [...]} with fields in the same
 --  shape.

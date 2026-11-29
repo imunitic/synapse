@@ -92,12 +92,26 @@ export const DSL_ATTRIBUTES: readonly DslAttribute[] = [
     value: 'JSON object',
     meaning: "The fields the pipeline's input has, each with what it means. Optional.",
   },
+  {
+    name: 'Max_Steps',
+    on: ['pipeline'],
+    value: 'integer, 1 to 10000',
+    meaning:
+      'The most steps a run may take. Without it, `SYNAPSE_PIPELINE_MAX_STEPS`, else 100. Optional.',
+  },
   { name: 'When', on: ['edge'], value: 'outcome name or JSON', meaning: 'The guard of the edge.' },
   {
     name: 'Max_Iterations',
     on: ['edge'],
     value: 'integer, at least 1',
     meaning: 'How many times the edge may fire.',
+  },
+  {
+    name: 'While_Decreasing',
+    on: ['edge'],
+    value: 'name of a data field',
+    meaning:
+      'Only on an edge from a step to itself: it fires while this required integer field is zero or more and lower than the time before.',
   },
 ]
 
@@ -142,7 +156,7 @@ export const DSL_RULES: Record<DslKind, readonly string[]> = {
     'A pipeline may carry an attribute list between its name and `{`: `Pipeline Name [Description => "..."] {`.',
     'A step is `Name [attributes];`. Steps run in the order they are written unless an edge sends control elsewhere.',
     'An edge is `From -> To [attributes];`, and `A -> B -> C` is one edge for each pair. An edge to a step that is not written is an error.',
-    'An edge back to an earlier step, or to itself, needs `Max_Iterations`.',
+    'An edge back to an earlier step, or to itself, needs `Max_Iterations`; one from a step to itself may have `While_Decreasing` instead.',
     'A step gives its whole setup, or names a `System` and overrides what it likes. Its own Prompt replaces the system’s, whether each is a text or a name.',
     'The harness comes from the step, else its system, else the `SYNAPSE_PIPELINE_HARNESS` variable. A step with none is an error.',
     'A field several steps hand on is declared once in the pipeline’s `Data` and named in each step: `Data => ["task_note"]`. A name means one thing in the whole pipeline.',

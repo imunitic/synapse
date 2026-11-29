@@ -71,7 +71,11 @@ package body Synapse.Pipeline.Descriptions is
           Member
             ("max_iterations",
              (if Item.Max_Iterations > 0 then Count (Item.Max_Iterations)
-              else JSON.Null_Value))]));
+              else JSON.Null_Value)),
+          Member
+            ("while_decreasing",
+             (if Ada.Strings.Unbounded.Length (Item.While_Decreasing) > 0
+              then Text (Item.While_Decreasing) else JSON.Null_Value))]));
 
    function Member_Or_Null (Item : JSON.Value; Key : String) return JSON.Value
    is
@@ -329,7 +333,9 @@ package body Synapse.Pipeline.Descriptions is
                ([Member
                    ("default_timeout_seconds",
                     Count (Settings.Default_Timeout_Seconds)),
-                 Member ("step_ceiling", Count (Settings.Step_Ceiling)),
+                 Member
+                   ("step_ceiling",
+                    Count (Configs.Ceiling_Of (Settings, Pipeline))),
                  Member
                    ("runner",
                     JSON.Make_String (Runner_Name (Settings.Runner)))]))]);

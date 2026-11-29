@@ -9,4 +9,9 @@ package Synapse.Pipeline.Limits is
 
    subtype Repeat_Count is Natural range 0 .. Largest_Repeat;
 
+   --  The most steps a pipeline may allow a run.
+   Largest_Steps : constant := 10_000;
+
+   subtype Step_Count is Natural range 0 .. Largest_Steps;
+
 end Synapse.Pipeline.Limits;

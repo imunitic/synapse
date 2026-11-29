@@ -561,6 +561,104 @@ package body Synapse.Pipeline.Validation is
                end if;
             end loop;
          end Check_Guard_Data;
+
+         --  Reports what is wrong with a While_Decreasing on E, which leaves
+         --  From: the edge has to lead back to From, and the field it names
+         --  has to be a required integer in From's Data, or in the data of
+         --  the outcome the guard tests.
+         procedure Check_Decreasing (E : Syntax.Edge; From : Syntax.Step) is
+            use type Synapse.Core.JSON.Kind;
+            Step_Name : constant String := Name_Of (From.Name);
+
+            --  Name's rules in the field mapping Fields, or null.
+            function Rules_In
+              (Fields : Synapse.Core.JSON.Value; Name : String)
+               return Synapse.Core.JSON.Value is
+              (if Synapse.Core.JSON.Kind_Of (Fields) =
+                    Synapse.Core.JSON.JSON_Object
+                 and then Synapse.Core.JSON.Has_Member (Fields, Name)
+               then Synapse.Core.JSON.Member_Value (Fields, Name)
+               else Synapse.Core.JSON.Null_Value);
+
+            --  The rules the step gives Name for the edge's results, or null.
+            function Rules_Of (Name : String)
+               return Synapse.Core.JSON.Value
+            is
+               Data  : constant Synapse.Core.JSON.Value :=
+                 Resolved_Data (From);
+               Own   : constant Synapse.Core.JSON.Value :=
+                 Rules_In (Rules_In (Data, "fields"), Name);
+               Tests : Boolean;
+               Word  : Unbounded_String;
+               Where : Syntax.Value;
+            begin
+               if Synapse.Core.JSON.Kind_Of (Own) /=
+                  Synapse.Core.JSON.JSON_Null
+               then
+                  return Own;
+               end if;
+               Tested_Outcome (E, Tests, Word, Where);
+               if not Tests then
+                  return Synapse.Core.JSON.Null_Value;
+               end if;
+               return Rules_In
+                 (Outcomes.Data_Of
+                    (Data_Shapes.Resolve_Outcomes
+                       (Shapes, Declared_Outcomes (Defs, From)),
+                     To_String (Word)),
+                  Name);
+            end Rules_Of;
+         begin
+            for A of E.Attributes loop
+               if Name_Of (A.Name) = "While_Decreasing"
+                 and then A.Item.Kind = Syntax.Name_Value
+               then
+                  declare
+                     Field : constant String := To_String (A.Item.Name);
+                     Rules : constant Synapse.Core.JSON.Value :=
+                       Rules_Of (Field);
+                     Kind  : constant Synapse.Core.JSON.Value :=
+                       Rules_In (Rules, "type");
+                     Need  : constant Synapse.Core.JSON.Value :=
+                       Rules_In (Rules, "required");
+
+                     procedure Report (Message : String) is
+                     begin
+                        Add
+                          (File,
+                           Source_Errors.Make
+                             (Message, A.Item.Line, A.Item.Column));
+                     end Report;
+                  begin
+                     if Name_Of (E.To) /= Step_Name then
+                        Report
+                          ("'While_Decreasing' is only for an edge from a "
+                           & "step to itself");
+                     elsif Synapse.Core.JSON.Kind_Of (Rules) =
+                           Synapse.Core.JSON.JSON_Null
+                     then
+                        Report
+                          ("step '" & Step_Name & "' does not declare the "
+                           & "data field '" & Field & "' for this edge");
+                     elsif Synapse.Core.JSON.Kind_Of (Kind) /=
+                           Synapse.Core.JSON.JSON_String
+                       or else Synapse.Core.JSON.As_String (Kind) /= "integer"
+                     then
+                        Report
+                          ("'While_Decreasing' needs an integer field, and '"
+                           & Field & "' is not one");
+                     elsif Synapse.Core.JSON.Kind_Of (Need) /=
+                           Synapse.Core.JSON.JSON_Boolean
+                       or else not Synapse.Core.JSON.As_Boolean (Need)
+                     then
+                        Report
+                          ("'While_Decreasing' needs a required field, and '"
+                           & Field & "' is not required");
+                     end if;
+                  end;
+               end if;
+            end loop;
+         end Check_Decreasing;
       begin
          if Item.Steps.Is_Empty then
             Add_At (File, Item.Name, "a pipeline needs at least one step");
@@ -659,16 +757,24 @@ package body Synapse.Pipeline.Validation is
                   end;
                   Check_Guard_Data
                     (E, Step_Called (Item, Name_Of (E.From)));
+                  Check_Decreasing
+                    (E, Step_Called (Item, Name_Of (E.From)));
                end if;
                if From_Known and then To_Known and then not Ends
                  and then Index.Element (Name_Of (E.To)) <=
                           Index.Element (Name_Of (E.From))
                  and then not Has_Attribute (E.Attributes, "Max_Iterations")
+                 and then not (Name_Of (E.From) = Name_Of (E.To)
+                               and then Has_Attribute
+                                          (E.Attributes, "While_Decreasing"))
                then
                   Add_At
                     (File, E.From,
                      "the edge back to '" & Name_Of (E.To) & "' needs "
-                     & "Max_Iterations, so that the cycle is bounded");
+                     & "Max_Iterations"
+                     & (if Name_Of (E.From) = Name_Of (E.To)
+                        then " or While_Decreasing" else "")
+                     & ", so that the cycle is bounded");
                end if;
             end;
          end loop;

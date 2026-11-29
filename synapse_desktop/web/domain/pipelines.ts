@@ -86,6 +86,8 @@ const edgeSchema = z.object({
   // A JsonLogic rule over the step's result; null when the edge is unconditional.
   guard: z.unknown(),
   max_iterations: z.number().nullable(),
+  // The data field that has to be lower each time the edge is taken.
+  while_decreasing: z.string().nullish(),
 })
 
 // What a pipeline declares it is started with. `single_text_field` is the field a plain

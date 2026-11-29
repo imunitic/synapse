@@ -31,8 +31,26 @@ describe('routesFrom', () => {
         outcome: 'Changes_Requested',
         rule: null,
         maxIterations: 5,
+        whileDecreasing: null,
       },
     ])
+  })
+
+  it('says which field an edge waits to see decrease', () => {
+    const description = {
+      ...develop,
+      edges: [
+        {
+          index: 0,
+          from: 'A',
+          to: 'A',
+          guard: null,
+          max_iterations: null,
+          while_decreasing: 'remaining',
+        },
+      ],
+    }
+    expect(routesFrom(description, 'A')).toMatchObject([{ whileDecreasing: 'remaining' }])
   })
 
   it('lists nothing for a step that no edge leaves', () => {

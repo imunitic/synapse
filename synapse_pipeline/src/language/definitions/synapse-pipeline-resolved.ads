@@ -96,8 +96,12 @@ package Synapse.Pipeline.Resolved is
       --  The guard as a JsonLogic expression over the finished step's result.
       Guard          : Synapse.Core.JSON.Value;
 
-      --  How many times the edge may fire; zero when it is not bounded.
+      --  How many times the edge may fire; zero when no number bounds it.
       Max_Iterations : Limits.Repeat_Count := 0;
+
+      --  The data field that has to be lower each time the edge fires; empty
+      --  when the edge names none. Only an edge from a step to itself has one.
+      While_Decreasing : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
    package Edge_Vectors is new Ada.Containers.Vectors (Positive, Edge);
@@ -120,6 +124,10 @@ package Synapse.Pipeline.Resolved is
       --  name; null when the pipeline declares none. The steps already hold
       --  these shapes in place of the names.
       Data  : Synapse.Core.JSON.Value := Synapse.Core.JSON.Null_Value;
+
+      --  The pipeline's Max_Steps, the most steps a run of it may take;
+      --  zero when it declares none and the configuration says.
+      Max_Steps : Limits.Step_Count := 0;
    end record;
 
 end Synapse.Pipeline.Resolved;

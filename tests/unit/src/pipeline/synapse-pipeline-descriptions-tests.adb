@@ -56,7 +56,9 @@ package body Synapse.Pipeline.Descriptions.Tests is
       Result.Edges.Append
         (Resolved.Edge'
            (From => U ("B"), To => U ("A"), Has_Guard => True,
-            Guard => Parsed ("{""=="":[1,1]}"), Max_Iterations => 5));
+            Guard => Parsed ("{""=="":[1,1]}"), Max_Iterations => 5,
+            While_Decreasing =>
+              Ada.Strings.Unbounded.Null_Unbounded_String));
       Result.Edges.Append
         (Resolved.Edge'(From => U ("A"), To => U ("B"), others => <>));
       return Result;
@@ -226,6 +228,32 @@ package body Synapse.Pipeline.Descriptions.Tests is
                     (JSON.Member_Value (Second, "max_iterations")) =
                   JSON.JSON_Null,
          "the second edge, unconditional and unbounded");
+      Assert
+        (JSON.Kind_Of (JSON.Member_Value (First, "while_decreasing")) =
+         JSON.JSON_Null,
+         "an edge that names no field");
+      declare
+         Progress : Resolved.Pipeline := Sample;
+      begin
+         Progress.Edges (1).While_Decreasing :=
+           Ada.Strings.Unbounded.To_Unbounded_String ("left");
+         Assert
+           (JSON.As_String
+              (JSON.Member_Value
+                 (JSON.Element
+                    (JSON.Member_Value
+                       (Describe (Progress, Settings), "edges"), 1),
+                  "while_decreasing")) = "left",
+            "the field an edge names");
+         Progress.Max_Steps := 250;
+         Assert
+           (JSON.As_Integer
+              (JSON.Member_Value
+                 (JSON.Member_Value
+                    (Describe (Progress, Settings), "limits"),
+                  "step_ceiling")) = 250,
+            "the ceiling of a pipeline that declares one");
+      end;
    end Edges_Are_Numbered_As_State_Fired_Is;
 
    procedure The_Limits_Apply_And_The_Environment_Is_Left_Out

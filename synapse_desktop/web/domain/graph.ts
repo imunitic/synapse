@@ -140,6 +140,7 @@ export function layoutGraph(description: PipelineDescription, measure: MeasureTe
     const parts = [
       guardLabel(edge.guard),
       edge.max_iterations === null ? null : `max ${edge.max_iterations}`,
+      edge.while_decreasing ? `while ${edge.while_decreasing} falls` : null,
     ]
     const label = parts.filter((p) => p !== null).join(' · ')
     const lane = lanes.get(edge.index) ?? 0

@@ -365,6 +365,8 @@ package body Synapse.Pipeline.Resolution is
            Find (E.Attributes, "When");
          M    : constant Syntax.Attribute_Vectors.Cursor :=
            Find (E.Attributes, "Max_Iterations");
+         W    : constant Syntax.Attribute_Vectors.Cursor :=
+           Find (E.Attributes, "While_Decreasing");
       begin
          Made.From := E.From.Name;
          Made.To := E.To.Name;
@@ -384,6 +386,10 @@ package body Synapse.Pipeline.Resolution is
             Made.Max_Iterations :=
               Limits.Repeat_Count
                 (Syntax.Attribute_Vectors.Element (M).Item.Number);
+         end if;
+         if W /= Syntax.Attribute_Vectors.No_Element then
+            Made.While_Decreasing :=
+              Syntax.Attribute_Vectors.Element (W).Item.Name;
          end if;
          return Made;
       end Make_Edge;
@@ -411,6 +417,12 @@ package body Synapse.Pipeline.Resolution is
             Result.Data :=
               Syntax.Attribute_Vectors.Element
                 (Find (Loaded.Item.Attributes, "Data")).Item.Json;
+         end if;
+         if Has (Loaded.Item.Attributes, "Max_Steps") then
+            Result.Max_Steps :=
+              Limits.Step_Count
+                (Syntax.Attribute_Vectors.Element
+                   (Find (Loaded.Item.Attributes, "Max_Steps")).Item.Number);
          end if;
          for S of Loaded.Item.Steps loop
             declare

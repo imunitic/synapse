@@ -50,25 +50,64 @@ package body Synapse.Pipeline.States is
    end Failure_JSON;
 
    function To_JSON (Item : State) return JSON.Value is
+      use type JSON.Member_Array;
+
       Fired : JSON.Value_Array (1 .. Natural (Item.Fired.Length));
    begin
       for I in Fired'Range loop
          Fired (I) := JSON.Make_Integer (Long_Long_Integer (Item.Fired (I)));
       end loop;
-      return JSON.Make_Object
-        ([Member ("format", JSON.Make_String (Format)),
-          Member ("pipeline", JSON.Make_String (To_String (Item.Pipeline))),
-          Member ("status", JSON.Make_String (Status_Name (Item.Status))),
-          Member
-            ("current_step",
-             JSON.Make_String (To_String (Item.Current_Step))),
-          Member ("initial_input", Item.Initial_Input),
-          Member ("previous_output", Item.Previous_Output),
-          Member ("fired", JSON.Make_Array (Fired)),
-          Member
-            ("steps_run",
-             JSON.Make_Integer (Long_Long_Integer (Item.Steps_Run))),
-          Member ("failure", Failure_JSON (Item))]);
+      declare
+         Last : JSON.Value_Array (1 .. Natural (Item.Last_Values.Length));
+
+         --  One member, or none: what is written only by a run that has
+         --  something to say with it.
+         function Written_If
+           (Present : Boolean; Key : String; Value : JSON.Value)
+            return JSON.Member_Array
+         is
+            One : constant JSON.Member_Array (1 .. 1) :=
+              [1 => Member (Key, Value)];
+         begin
+            return One (1 .. (if Present then 1 else 0));
+         end Written_If;
+      begin
+         for I in Last'Range loop
+            Last (I) :=
+              (if Item.Last_Values (I).Found
+               then JSON.Make_Integer (Item.Last_Values (I).Value)
+               else JSON.Null_Value);
+         end loop;
+         declare
+            Head : constant JSON.Member_Array :=
+              [Member ("format", JSON.Make_String (Format)),
+               Member
+                 ("pipeline", JSON.Make_String (To_String (Item.Pipeline))),
+               Member
+                 ("status", JSON.Make_String (Status_Name (Item.Status))),
+               Member
+                 ("current_step",
+                  JSON.Make_String (To_String (Item.Current_Step))),
+               Member ("initial_input", Item.Initial_Input),
+               Member ("previous_output", Item.Previous_Output),
+               Member ("fired", JSON.Make_Array (Fired)),
+               Member
+                 ("steps_run",
+                  JSON.Make_Integer (Long_Long_Integer (Item.Steps_Run)))];
+            Kept : constant JSON.Member_Array :=
+              Written_If
+                (Last'Length > 0, "last_values", JSON.Make_Array (Last));
+            Free : constant JSON.Member_Array :=
+              Written_If
+                (Item.Uncounted_Steps > 0, "uncounted_steps",
+                 JSON.Make_Integer
+                   (Long_Long_Integer (Item.Uncounted_Steps)));
+            Tail : constant JSON.Member_Array (1 .. 1) :=
+              [1 => Member ("failure", Failure_JSON (Item))];
+         begin
+            return JSON.Make_Object (Head & Kept & Free & Tail);
+         end;
+      end;
    end To_JSON;
 
    function To_Text (Item : State) return String is
@@ -180,6 +219,49 @@ package body Synapse.Pipeline.States is
             end loop;
          end if;
       end;
+      if not Failed_Read
+        and then JSON.Has_Member (Document, "uncounted_steps")
+      then
+         Result.Uncounted_Steps :=
+           Count_Of (JSON.Member_Value (Document, "uncounted_steps"),
+                     "document.uncounted_steps");
+         if not Failed_Read
+           and then Result.Uncounted_Steps > Result.Steps_Run
+         then
+            Fail ("document.uncounted_steps", "more than steps_run");
+         end if;
+      end if;
+      if not Failed_Read and then JSON.Has_Member (Document, "last_values")
+      then
+         declare
+            Last : constant JSON.Value :=
+              JSON.Member_Value (Document, "last_values");
+         begin
+            if JSON.Kind_Of (Last) /= JSON.JSON_Array then
+               Fail ("document.last_values", "expected a list");
+            else
+               for I in 1 .. JSON.Length (Last) loop
+                  declare
+                     Item : constant JSON.Value := JSON.Element (Last, I);
+                  begin
+                     if JSON.Kind_Of (Item) = JSON.JSON_Integer then
+                        Result.Last_Values.Append
+                          (Routing.Compared'
+                             (Found => True, Value => JSON.As_Integer (Item)));
+                     elsif JSON.Kind_Of (Item) = JSON.JSON_Null then
+                        Result.Last_Values.Append
+                          (Routing.Compared'(Found => False));
+                     else
+                        Fail
+                          ("document.last_values[" & Image (I) & "]",
+                           "expected a whole number or null");
+                     end if;
+                  end;
+                  exit when Failed_Read;
+               end loop;
+            end if;
+         end;
+      end if;
       declare
          Cause : constant JSON.Value :=
            Field (Document, "failure", "document");

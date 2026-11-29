@@ -54,19 +54,31 @@ package body Synapse.Pipeline.Engine is
          & "have");
    end Unknown_Step;
 
+   --  The steps the ceiling counts; none when more are uncounted than run,
+   --  which a step about to run for the first time can make so.
+   function Counted (Run : States.State) return Natural is
+     (if Run.Steps_Run > Run.Uncounted_Steps
+      then Run.Steps_Run - Run.Uncounted_Steps else 0);
+
    function Over_Ceiling
-     (Run : States.State; Settings : Configs.Config) return Boolean is
-     (Run.Steps_Run >= Settings.Step_Ceiling);
+     (Pipeline : Resolved.Pipeline;
+      Run      : States.State;
+      Settings : Configs.Config) return Boolean is
+     (Counted (Run) >= Configs.Ceiling_Of (Settings, Pipeline));
 
    function Ceiling_Reached (Run : States.State) return States.State is
      (Failed_Run
         (Run, Failures.Ceiling_Reached, To_String (Run.Current_Step),
-         "the run has taken" & Natural'Image (Run.Steps_Run)
-         & " steps, the most it may"));
+         "the run has taken" & Natural'Image (Counted (Run))
+         & " steps" & (if Run.Uncounted_Steps > 0 then " that count" else "")
+         & ", the most it may"));
 
    function Hold_To_Ceiling
-     (Run : States.State; Settings : Configs.Config) return States.State is
-     (if Run.Status = States.Running and then Over_Ceiling (Run, Settings)
+     (Pipeline : Resolved.Pipeline;
+      Run      : States.State;
+      Settings : Configs.Config) return States.State is
+     (if Run.Status = States.Running
+        and then Over_Ceiling (Pipeline, Run, Settings)
       then Ceiling_Reached (Run) else Run);
 
    function Advance
@@ -84,7 +96,8 @@ package body Synapse.Pipeline.Engine is
          Problems : constant Synapse.Core.Text_Lists.Vector :=
            Step_Data.Result_Problems (Pipeline.Steps (Index), Output);
          Route    : constant Routing.Route_Results.Result :=
-           Routing.Route_After (Pipeline.Edges, Run.Fired, Name, Output);
+           Routing.Route_After
+             (Pipeline.Edges, Run.Fired, Run.Last_Values, Name, Output);
          Next     : States.State := Run;
       begin
          if not Problems.Is_Empty then
@@ -108,6 +121,18 @@ package body Synapse.Pipeline.Engine is
                   Next.Fired.Append (0);
                end loop;
                Next.Fired.Replace_Element (Taken, Next.Fired (Taken) + 1);
+               if Length (Pipeline.Edges (Taken).While_Decreasing) > 0 then
+                  while Next.Last_Values.Last_Index < Taken loop
+                     Next.Last_Values.Append
+                       (Routing.Compared'(Found => False));
+                  end loop;
+                  Next.Last_Values.Replace_Element
+                    (Taken,
+                     Routing.Value_Of
+                       (Output,
+                        To_String (Pipeline.Edges (Taken).While_Decreasing)));
+                  Next.Uncounted_Steps := Run.Uncounted_Steps + 1;
+               end if;
                if To_String (Pipeline.Edges (Taken).To) = Syntax.End_Name then
                   Next.Status := States.Completed;
                   Next.Current_Step := Null_Unbounded_String;
@@ -120,6 +145,10 @@ package body Synapse.Pipeline.Engine is
          else
             Next.Status := States.Completed;
             Next.Current_Step := Null_Unbounded_String;
+         end if;
+         --  A step reached from another compares afresh.
+         if Next.Current_Step /= Run.Current_Step then
+            Next.Last_Values.Clear;
          end if;
          return Next;
       end;
@@ -136,7 +165,7 @@ package body Synapse.Pipeline.Engine is
    begin
       if Index = 0 then
          return Unknown_Step (Run);
-      elsif Over_Ceiling (Run, Settings) then
+      elsif Over_Ceiling (Pipeline, Run, Settings) then
          return Ceiling_Reached (Run);
       end if;
 

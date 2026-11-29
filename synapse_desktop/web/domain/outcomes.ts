@@ -10,6 +10,8 @@ export interface Route {
   // The rule, as compact JSON, when it is not a test of the outcome.
   rule: string | null
   maxIterations: number | null
+  // The data field that has to be lower each time the edge is taken.
+  whileDecreasing: string | null
 }
 
 // The edges that leave a step, in the order they are tried.
@@ -25,6 +27,7 @@ export function routesFrom(description: PipelineDescription, step: string): Rout
         outcome,
         rule: hasGuard && outcome === null ? JSON.stringify(edge.guard) : null,
         maxIterations: edge.max_iterations,
+        whileDecreasing: edge.while_decreasing ?? null,
       }
     })
 }

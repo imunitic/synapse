@@ -129,14 +129,16 @@ Pipeline Name [Description => "..."] {
 | `Retries` | step, system | integer | Extra tries after an execution error or a result that breaks the contract. |
 | `Outcomes` | step, system | JSON object | The outcomes the step may end with, each with what it means and, optionally, the data it hands on. Optional; see [Declaring outcomes](#declaring-outcomes). |
 | `Data` | pipeline, step, system | JSON object; on a step or system also a list of names | On a pipeline, the shapes of the fields its steps hand on, declared once. On a step, the fields it puts in `data` whatever its outcome, each with what it means, or the names of fields the pipeline declares. Optional; see [Declaring data](#declaring-data). |
+| `Max_Steps` | pipeline | integer, 1 to 10000 | The most steps a run may take. Without it, `SYNAPSE_PIPELINE_MAX_STEPS`, else 100. |
 | `When` | edge | outcome name or JSON | The guard. |
 | `Max_Iterations` | edge | integer, at least 1 | How many times the edge may fire. |
+| `While_Decreasing` | edge | name of a data field | On an edge from a step to itself, the field that has to be lower each time. See [Loops bounded by progress](#loops-bounded-by-progress). |
 
 - An unknown attribute, an attribute that is not allowed where it is written, and an attribute written
   twice on one node are errors.
 - A string `Prompt` must not be empty.
 - Every back-edge, an edge to a step that is declared earlier than its own or to itself, must have
-  `Max_Iterations`.
+  `Max_Iterations`. An edge from a step to itself may have `While_Decreasing` instead.
 - Step names are written in `Pascal_Case` by convention.
 
 ### How a step is built
@@ -255,6 +257,29 @@ After a step finishes, the edges that leave it are tried in the order they were 
 whose guard holds is taken. An edge that has already fired `Max_Iterations` times is passed over
 without its guard being evaluated. When no edge is taken, control moves to the next declared step, and
 from the last step the run is complete.
+
+### Loops bounded by progress
+
+A step that works through a list one piece a session needs as many rounds as the list is long, which
+no number written in the pipeline knows. `While_Decreasing` bounds such a loop by its progress:
+
+```
+Implement [Harness => Claude, Prompt => Implement_Task_Item, Data => {"fields": {
+  "remaining": {"type": "integer", "required": true, "description": "The number of unchecked items left."}
+}}];
+Implement -> Implement [When => More_Remaining, While_Decreasing => remaining];
+Implement -> End [When => More_Remaining];
+```
+
+- It names a data field of the step the edge leaves: one of its `Data`, or of the `data` of the outcome
+  the edge's guard tests. The field is a required `integer`.
+- It is only for an edge from a step to itself.
+- The edge fires while its guard holds and the value is zero or more and lower than it was when the
+  edge last fired. The first time there is nothing to compare with. Otherwise the edge is passed over,
+  and the edges after it are tried.
+- The comparison starts afresh when the step is reached from another step.
+- A step run that the edge starts does not count against the run's step ceiling.
+- `Max_Iterations` may be written beside it, and then both hold.
 
 ### Declaring outcomes
 
@@ -488,7 +513,7 @@ nothing in the pipeline can catch the failure.
 | `execution_error` | The session could not be run, ran past its time limit, or failed. Retried as many times as `Retries` says. |
 | `result_contract_failure` | The session ended but its answer is not a valid result, its outcome is not one the step declares, or its `data` breaks the step's declared data. Retried as many times as `Retries` says, each try told what was wrong with the last. |
 | `quota_exhausted` | The harness said a limit was reached. Never retried; the harness's reset time is reported when it gives one. |
-| `ceiling_reached` | The run took `SYNAPSE_PIPELINE_MAX_STEPS` steps (default 50) without completing. |
+| `ceiling_reached` | The run took as many steps as it may, the pipeline's `Max_Steps`, else `SYNAPSE_PIPELINE_MAX_STEPS`, else 100, without completing. |
 
 ## What is checked before anything runs
 
@@ -499,6 +524,7 @@ nothing in the pipeline can catch the failure.
 - that every step has a harness, a known permission level and a well-formed duration;
 - that a system does not name a system;
 - that every guard is a rule the evaluator can run, and every back-edge is bounded;
+- that `While_Decreasing` is on an edge from a step to itself and names a required integer field of it;
 - that a step that declares `Outcomes` declares well (words and one-line meanings) and has no edge testing a word it does not declare;
 - that a step's `Data` and its outcomes' `data` use only the known rules, give every field a `description`, and declare no field twice, and that a guard reads no data field the step it leaves does not declare;
 - that a pipeline's `Data` is a field mapping with no `checks`, that a list of names is not empty and names no field twice, that every name a step's `Data` or an outcome's `data` gives is declared by the pipeline, and that no field is written inline under a name the pipeline declares;
