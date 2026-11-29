@@ -98,6 +98,8 @@ export interface TerminalSession {
   executionId?: string
   // Set when its program has ended, which leaves the tab for the person to read and close.
   ended?: boolean
+  // Why the host did not start or lost its program, when it said why.
+  failure?: string
   // The host holds the session already: it is attached to, and none is started.
   attach?: boolean
   // The name the person gave it, shown instead of its title.
@@ -172,7 +174,17 @@ export interface ShellState {
   terminalsOpened: number
   // The pipeline whose run dialog is open over the page, by name; none when it is shut.
   runDialog: string | null
+  // The restarts asked for, by the id of the run. They are kept here, so that a start under way and
+  // why one failed outlive the page and the panel that asked.
+  restarts: Record<string, Restart>
 }
+
+// Where restarting a run has got to. Only a row of the Executions sidebar asks before it starts, and
+// only for a start asked for there does the question stay while it is under way.
+export type Restart =
+  | { step: 'confirm' }
+  | { step: 'starting'; from: 'page' | 'row' }
+  | { step: 'failed'; error: string }
 
 export const initialState: ShellState = {
   section: 'definitions',
@@ -192,6 +204,7 @@ export const initialState: ShellState = {
   activeTerminal: null,
   terminalsOpened: 0,
   runDialog: null,
+  restarts: {},
 }
 
 // The state the app starts in: the home page open.
@@ -244,7 +257,7 @@ export type Action =
   // The run a pipeline terminal started has this id.
   | { type: 'terminalRun'; id: string; executionId: string }
   // The program of a session ended.
-  | { type: 'terminalEnded'; id: string }
+  | { type: 'terminalEnded'; id: string; failure?: string }
   // The host holds the session now: a view that is made again for it attaches, and starts none.
   | { type: 'terminalClaimed'; id: string }
   // The person named a session; a blank name gives it back its title.
@@ -262,6 +275,28 @@ export type Action =
   // The run dialog of a pipeline opens over the page that is showing, in place of any other.
   | { type: 'openRunDialog'; pipeline: string }
   | { type: 'closeRunDialog' }
+  // How far the restart of a run has got; with none, there is no restart of it.
+  | { type: 'setRestart'; id: string; restart: Restart | null }
+
+// Opens the terminal of an interactive run of a pipeline, in `folder`.
+export function openRunTerminal(
+  id: string,
+  pipeline: string,
+  input: unknown,
+  folder: string,
+  runName?: string,
+): Action {
+  return {
+    type: 'openTerminal',
+    kind: 'Pipeline',
+    id,
+    cwd: folder,
+    title: pipeline,
+    pipeline,
+    ...(input === undefined ? {} : { input }),
+    ...(runName === undefined ? {} : { runName }),
+  }
+}
 
 export function pageId(page: Page): string {
   switch (page.kind) {
@@ -584,13 +619,16 @@ function step(state: ShellState, action: Action): ShellState {
           }
         : state
 
-    case 'terminalEnded':
-      return state.terminals.some((t) => t.id === action.id && t.ended !== true)
-        ? {
-            ...state,
-            terminals: state.terminals.map((t) => (t.id === action.id ? { ...t, ended: true } : t)),
-          }
-        : state
+    case 'terminalEnded': {
+      if (!state.terminals.some((t) => t.id === action.id && t.ended !== true)) return state
+      const reason = action.failure === undefined ? {} : { failure: action.failure }
+      return {
+        ...state,
+        terminals: state.terminals.map((t) =>
+          t.id === action.id ? { ...t, ended: true, ...reason } : t,
+        ),
+      }
+    }
 
     case 'moveTab': {
       const from = state.tabs.findIndex((t) => t.id === action.id)
@@ -653,6 +691,15 @@ function step(state: ShellState, action: Action): ShellState {
 
     case 'closeRunDialog':
       return { ...state, runDialog: null }
+
+    case 'setRestart':
+      return {
+        ...state,
+        restarts:
+          action.restart === null
+            ? without(state.restarts, action.id)
+            : { ...state.restarts, [action.id]: action.restart },
+      }
 
     case 'definitionCreated': {
       const opened = reduce(reduce(state, { type: 'closeTab', id: action.closeId }), {

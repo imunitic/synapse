@@ -14,6 +14,7 @@ export function RunStartingPage({
     return (
       <section>
         <p role="alert">The run did not start.</p>
+        {session?.failure !== undefined && <p className="error">{session.failure}</p>}
         <button type="button" onClick={onDismiss}>
           Close
         </button>

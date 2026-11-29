@@ -582,8 +582,8 @@
   padding: 0 8px 12px;
 }
 
-/* A definition's or a finished run's row: the item, and the bin beside it (a pipeline's also has
-   its play button). */
+/* A definition's or a finished run's row: the item, and the bin beside it. A pipeline's row, and
+   that of a run that can be restarted, also has a play button before the bin. */
 .list-row {
   display: flex;
   align-items: center;
@@ -605,12 +605,24 @@
   opacity: 1;
 }
 
-.list-row .list-action:not(.list-run):hover {
+.list-row .list-action:not(.list-run, :disabled):hover {
   color: var(--bad-text);
+}
+
+.list-row .list-action:disabled {
+  background: none;
+  color: var(--muted);
+  opacity: 0.25;
+  cursor: not-allowed;
 }
 
 .list-entry .confirm {
   margin: 4px 0 8px;
+}
+
+/* Names and paths with no spaces wrap inside the box instead of widening the side panel. */
+.list-entry .confirm p {
+  overflow-wrap: anywhere;
 }
 
 .list-item {
@@ -621,9 +633,13 @@
   border-radius: 6px;
 }
 
-.list-item:hover,
+.list-item:hover:not(:disabled),
 .list-item[aria-current='true'] {
   background: var(--raised);
+}
+
+.list-item:disabled {
+  cursor: default;
 }
 
 .list-line {
@@ -887,6 +903,16 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* A run's buttons stay side by side: with no room for them beside the title they go under it, so
+   that the id of the run is not broken. */
+.run-head {
+  flex-wrap: wrap;
+}
+
+.run-head .head-actions {
+  margin-left: auto;
 }
 
 .small {

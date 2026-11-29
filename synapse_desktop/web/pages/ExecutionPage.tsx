@@ -15,9 +15,10 @@ import type { LiveSession } from '../domain/live.ts'
 import { progressOf, visitsOf, type StepProgress, type Visit } from '../domain/progress.ts'
 import type { InputField, PipelineDescription } from '../domain/pipelines.ts'
 import { describeRun, type RunGraph as RunDescription } from '../domain/run-graph.ts'
+import { canRestart, restartRun } from '../domain/restart.ts'
 import { dataFieldsFor } from '../domain/step-data.ts'
 import { problemsOf, type VisitOutputRead } from '../domain/visit-outputs.ts'
-import { isLiveRun, type TerminalSession } from '../state/state.ts'
+import { isLiveRun, type Page, type Restart, type TerminalSession } from '../state/state.ts'
 import { transport } from '../transport/index.ts'
 import { ActivityBody, ActivityView } from '../components/ActivityView.tsx'
 import { FoldingCard } from '../components/FoldingCard.tsx'
@@ -471,6 +472,10 @@ export function ExecutionPage({
   onTerminalRun,
   onShowChanges,
   onExecutionsRemoved,
+  onOpen,
+  onStartRun,
+  restart,
+  onRestartChange,
 }: {
   id: string
   // The sessions of the terminals, one of which may be an interactive run of this execution.
@@ -482,13 +487,19 @@ export function ExecutionPage({
   activity: Activity | null
   // A session is closed: it ends, and so does the run in it if it is going on.
   onStopTerminal: (session: string) => void
-  onTerminalEnded: (session: string) => void
+  onTerminalEnded: (session: string, failure?: string) => void
   onTerminalClaimed: (session: string) => void
   onTerminalRun: (session: string, executionId: string) => void
   // The Changes sidebar is opened on the run's changes, at a file when one is named.
   onShowChanges: (path?: string) => void
   // Runs whose records were deleted; their pages, this one among them, are closed.
   onExecutionsRemoved: (ids: string[]) => void
+  onOpen: (page: Page) => void
+  // An interactive run of a pipeline is started in the terminals, with this input.
+  onStartRun: (pipeline: string, input: unknown, folder: string, runName?: string) => void
+  // Where restarting this run has got to, when it was asked for here or on its row.
+  restart: Restart | undefined
+  onRestartChange: (restart: Restart | null) => void
 }) {
   const terminal = terminals.find((t) => t.kind === 'Pipeline' && t.executionId === id)
   const load = useCallback(() => readExecution(transport, id), [id])
@@ -500,7 +511,7 @@ export function ExecutionPage({
     state.status === 'ready' ? state.data.summary.pipeline : null,
     state.status === 'ready' && state.data.summary.status === 'running',
   )
-  // What went wrong when the run was stopped, renamed or deleted.
+  // What went wrong when the run was stopped, renamed, restarted or deleted.
   const [actionError, setActionError] = useState<string | null>(null)
   // Whether the person opened or closed the card of the terminal; until then it is open while the
   // run goes on.
@@ -523,6 +534,18 @@ export function ExecutionPage({
       reload()
     } catch (error) {
       setActionError(`Could not rename the run: ${messageOf(error)}`)
+    }
+  }
+
+  async function startAgain() {
+    onRestartChange({ step: 'starting', from: 'page' })
+    setActionError(null)
+    try {
+      const started = await restartRun(transport, localStorage, id, onStartRun)
+      onRestartChange(null)
+      if (started !== null) onOpen({ kind: 'execution', id: started })
+    } catch (error) {
+      onRestartChange({ step: 'failed', error: messageOf(error) })
     }
   }
 
@@ -555,7 +578,7 @@ export function ExecutionPage({
   const waitingText = waitingFor(summary)
   return (
     <div className="page full">
-      <div className="page-head">
+      <div className="page-head run-head">
         <div>
           <p className="eyebrow">Execution</p>
           <RunTitle id={summary.id} name={summary.name} onRename={(name) => void rename(name)} />
@@ -587,6 +610,15 @@ export function ExecutionPage({
         )}
         {summary.status !== 'running' && !terminalLive && (
           <div className="head-actions">
+            {canRestart(summary.status, terminalLive) && (
+              <button
+                className="secondary"
+                disabled={restart?.step === 'starting'}
+                onClick={() => void startAgain()}
+              >
+                Restart
+              </button>
+            )}
             <button
               className="danger"
               onClick={() => {
@@ -601,6 +633,11 @@ export function ExecutionPage({
       {actionError !== null && (
         <p className="error" role="alert">
           {actionError}
+        </p>
+      )}
+      {restart?.step === 'failed' && (
+        <p className="error" role="alert">
+          Could not restart the run: {restart.error}
         </p>
       )}
       {/* A run with its terminal open says it there, in the view of the terminal. */}
@@ -638,7 +675,7 @@ export function ExecutionPage({
             session={terminal}
             visible={open}
             onClose={() => onStopTerminal(terminal.id)}
-            onEnded={() => onTerminalEnded(terminal.id)}
+            onEnded={(failure) => onTerminalEnded(terminal.id, failure)}
             onClaimed={() => onTerminalClaimed(terminal.id)}
             onRun={(executionId) => onTerminalRun(terminal.id, executionId)}
             waitingFor={waiting.get(id) ?? null}

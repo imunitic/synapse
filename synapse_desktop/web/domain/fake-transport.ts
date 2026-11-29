@@ -19,6 +19,8 @@ export interface FakeWorld {
   listening?: string[]
   // What the CLI answers, for a test that runs it.
   cli?: (binary: CliBinary, args: readonly string[], options?: CliOptions) => CliResult
+  // What starting a run without a terminal answers, for a test that starts one.
+  startRun?: Transport['startRun']
   // The usage a watcher is given at once.
   usage?: UsageEvent
 }
@@ -93,7 +95,7 @@ export function fakeTransport(world: FakeWorld): FakeTransport {
     watch: unavailable,
     cli: (binary, args, options) =>
       world.cli === undefined ? unavailable() : Promise.resolve(world.cli(binary, args, options)),
-    startRun: unavailable,
+    startRun: world.startRun ?? unavailable,
     stopRun: unavailable,
     previewDraft: unavailable,
     writeDefinition: unavailable,

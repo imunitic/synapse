@@ -16,7 +16,7 @@ import { VaultPage } from '../pages/VaultPage.tsx'
 import { SettingsPage } from '../pages/SettingsPages.tsx'
 import type { Activity } from '../domain/activity.ts'
 import type { LiveSession } from '../domain/live.ts'
-import type { Page, TerminalKind, TerminalSession, TerminalTask } from '../state/state.ts'
+import type { Page, Restart, TerminalKind, TerminalSession, TerminalTask } from '../state/state.ts'
 
 // A definition's page, which turns into its editor while it is edited. After a
 // save the page is read again.
@@ -103,6 +103,8 @@ export function PageView({
   onTerminalClaimed,
   onTerminalRun,
   onExecutionsRemoved,
+  restarts,
+  onRestartChange,
 }: {
   page: Page
   onOpen: (page: Page) => void
@@ -129,11 +131,14 @@ export function PageView({
   activity: Activity | null
   // The terminal of a run, shown on its page: closed, ended, held by the host, and named a run.
   onStopTerminal: (session: string) => void
-  onTerminalEnded: (session: string) => void
+  onTerminalEnded: (session: string, failure?: string) => void
   onTerminalClaimed: (session: string) => void
   onTerminalRun: (session: string, executionId: string) => void
   // Runs whose records were deleted from their page; their pages are closed.
   onExecutionsRemoved: (ids: string[]) => void
+  // Where the restart of each run that was asked for has got to, by the id of the run.
+  restarts: Readonly<Record<string, Restart>>
+  onRestartChange: (id: string, restart: Restart | null) => void
   // A definition was made; this is its page.
   onCreated: (page: Page) => void
   // A definition was changed.
@@ -191,6 +196,10 @@ export function PageView({
           onTerminalRun={onTerminalRun}
           onShowChanges={onShowChanges}
           onExecutionsRemoved={onExecutionsRemoved}
+          onOpen={onOpen}
+          onStartRun={onStartRun}
+          restart={restarts[page.id]}
+          onRestartChange={(restart) => onRestartChange(page.id, restart)}
         />
       )
     case 'run-starting':

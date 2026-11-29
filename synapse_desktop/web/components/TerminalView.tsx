@@ -24,7 +24,8 @@ export type TerminalViewProps = {
   session: TerminalSession
   visible: boolean
   onClose: () => void
-  onEnded: () => void
+  // The program ended; `failure` is why the host did not start or lost it.
+  onEnded: (failure?: string) => void
   // The host holds the session, so that a view made again for it attaches.
   onClaimed: () => void
   onRun: (executionId: string) => void
@@ -150,7 +151,7 @@ export function TerminalView({
             terminal.write(`\r\n\x1b[31m${message}\x1b[0m\r\n`)
             handle = null
             setEnded(true)
-            onEnded()
+            onEnded(message)
           },
           onTranscript: (event: TerminalTranscript) => {
             // A harness started in this session works in a folder of its own, which is where its

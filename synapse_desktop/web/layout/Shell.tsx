@@ -21,7 +21,7 @@ import {
   onSessionFoldersChange,
   showFolder,
 } from '../state/session-folders.ts'
-import { isLiveRun, reduce, startState, sidebarOf } from '../state/state.ts'
+import { isLiveRun, openRunTerminal, reduce, startState, sidebarOf } from '../state/state.ts'
 import { fileCount, ownerOf, useChanges, type ChangesSource } from '../state/useChanges.ts'
 import { useCommits } from '../state/useCommits.ts'
 import { clearReview } from '../state/reviews.ts'
@@ -138,18 +138,13 @@ export function Shell() {
   const notePath = active?.page.kind === 'note' ? active.page.path : null
   const noteComments = useNoteReview(notePath)
   const missingWorkDir = config.status === 'ready' && config.config.workDir === null
+  const endTerminal = (id: string, failure?: string) =>
+    dispatch({ type: 'terminalEnded', id, ...(failure === undefined ? {} : { failure }) })
   // An interactive run starts in a terminal of its own.
-  const startRun = (pipeline: string, input: unknown, folder: string, runName?: string) =>
-    dispatch({
-      type: 'openTerminal',
-      kind: 'Pipeline',
-      cwd: folder,
-      title: pipeline,
-      pipeline,
-      ...(input === undefined ? {} : { input }),
-      ...(runName === undefined ? {} : { runName }),
-      id: Math.random().toString(36).slice(2, 8),
-    })
+  const startRun = (pipeline: string, input: unknown, folder: string, runName?: string) => {
+    const id = Math.random().toString(36).slice(2, 8)
+    dispatch(openRunTerminal(id, pipeline, input, folder, runName))
+  }
 
   return (
     <div className="shell">
@@ -204,7 +199,7 @@ export function Shell() {
                   clearReview(id)
                   dispatch({ type: 'closeTerminal', id })
                 }}
-                onEnded={(id) => dispatch({ type: 'terminalEnded', id })}
+                onEnded={endTerminal}
                 onClaimed={(id) => dispatch({ type: 'terminalClaimed', id })}
                 onRename={(id, name) => {
                   storeName(id, name)
@@ -235,7 +230,7 @@ export function Shell() {
                       clearReview(session.id)
                       dispatch({ type: 'closeTerminal', id: session.id })
                     }}
-                    onEnded={() => dispatch({ type: 'terminalEnded', id: session.id })}
+                    onEnded={(failure) => endTerminal(session.id, failure)}
                     onClaimed={() => dispatch({ type: 'terminalClaimed', id: session.id })}
                     onRun={(executionId) =>
                       dispatch({ type: 'terminalRun', id: session.id, executionId })
@@ -257,12 +252,14 @@ export function Shell() {
                   clearReview(session)
                   dispatch({ type: 'closeTerminal', id: session })
                 }}
-                onTerminalEnded={(session) => dispatch({ type: 'terminalEnded', id: session })}
+                onTerminalEnded={endTerminal}
                 onTerminalClaimed={(session) => dispatch({ type: 'terminalClaimed', id: session })}
                 onTerminalRun={(session, executionId) =>
                   dispatch({ type: 'terminalRun', id: session, executionId })
                 }
                 onExecutionsRemoved={(ids) => dispatch({ type: 'executionsRemoved', ids })}
+                restarts={state.restarts}
+                onRestartChange={(id, restart) => dispatch({ type: 'setRestart', id, restart })}
                 onDismissRun={(session) => {
                   clearReview(session)
                   dispatch({ type: 'closeTerminal', id: session })
