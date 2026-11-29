@@ -22,7 +22,7 @@ export type ChangesSource =
 
 // The changes of one repository of what is looked at.
 export interface ChangeGroup {
-  // The folder, which names the group.
+  // The folder, which names the group; the run's id for its saved changes.
   id: string
   // The folder's own name, for its heading.
   name: string
@@ -30,7 +30,8 @@ export interface ChangeGroup {
   set: ChangeSet
   // The commit's tree the changes are from, for reading a file's content: from it to the working
   // tree now.
-  origin: { folder: string; before: string }
+  // Null for saved changes, which hold every file's content and have no repository behind them.
+  origin: { folder: string; before: string } | null
 }
 
 export type ChangesState =
@@ -42,15 +43,14 @@ export type ChangesState =
   // The folder is not in a git repository, so there is no diff to show.
   | { status: 'no-repository' }
   | { status: 'failed'; error: string }
-  | { status: 'ready'; groups: ChangeGroup[] }
-  // What a run that has ended changed, from the patch it saved.
-  | { status: 'saved'; run: string; set: ChangeSet }
+  // `saved` is the id of the run whose saved patch the one group is; null for changes read from
+  // repositories.
+  | { status: 'ready'; groups: ChangeGroup[]; saved: string | null }
 
-type SavedState = Extract<ChangesState, { status: 'saved' }>
+type ReadyState = Extract<ChangesState, { status: 'ready' }>
 
 // How many files the changes hold, for the icon.
 export function fileCount(state: ChangesState): number | null {
-  if (state.status === 'saved') return state.set.files.length
   return state.status === 'ready'
     ? state.groups.reduce((sum, group) => sum + group.set.files.length, 0)
     : null
@@ -121,14 +121,17 @@ async function readFolders(
     const group = await folderGroup(other)
     if (group !== null) groups.push(group)
   }
-  return { status: 'ready', groups }
+  return { status: 'ready', groups, saved: null }
 }
 
 // The saved changes of a run, or null while it has saved none.
-async function readSaved(run: string): Promise<SavedState | null> {
+async function readSaved(run: string): Promise<ReadyState | null> {
   try {
     const patch = await readRunPatch(transport, run)
-    return patch === null ? null : { status: 'saved', run, set: changeSet(patch, []) }
+    if (patch === null) return null
+    const set = changeSet(patch, [])
+    const group = { id: run, name: '', folder: '', set, origin: null }
+    return { status: 'ready', groups: [group], saved: run }
   } catch (error) {
     if ((error as { code?: unknown }).code === 'too_large')
       throw new Error('The saved changes of this run are too large to show.', { cause: error })
@@ -154,7 +157,7 @@ export function useChanges(
   const latest = useRef<ChangesSource | null>(null)
   const key = keyOf(source)
   // The saved changes last read, which do not change.
-  const saved = useRef<SavedState | null>(null)
+  const saved = useRef<ReadyState | null>(null)
 
   useEffect(() => onSessionFoldersChange(() => setTick((n) => n + 1)), [])
 
@@ -165,7 +168,7 @@ export function useChanges(
     }
     const wanted = keyOf(what)
     const current = () => keyOf(latest.current) === wanted
-    if (what.kind === 'run' && saved.current?.run === what.executionId) {
+    if (what.kind === 'run' && saved.current?.saved === what.executionId) {
       setState(saved.current)
       return
     }

@@ -36,6 +36,7 @@ export const CHANGES_WIDTH = {
 
 // What the sidebar has of what a terminal session's conversation did: its Activity tab.
 export interface SessionActivity {
+  session: string
   kinds: readonly ActionKind[]
   onKinds: (kinds: ActionKind[]) => void
   file: string | null
@@ -57,7 +58,9 @@ export interface SessionGit {
 
 // How a file of a group that is new is read: its patch from the group's commit to the working tree
 // now.
-function fileReader(origin: ChangeGroup['origin']): (path: string) => Promise<FileDiff | null> {
+function fileReader(
+  origin: NonNullable<ChangeGroup['origin']>,
+): (path: string) => Promise<FileDiff | null> {
   return (path) =>
     transport
       .diffChanges(origin.folder, origin.before, path)
@@ -77,8 +80,11 @@ function RepositoryGroup({
   shut: Shut
   review: DiffReview | null
 }) {
-  const open = !shut.items.includes(group.origin.folder)
-  const readFile = useMemo(() => fileReader(group.origin), [group.origin])
+  const open = !shut.items.includes(group.id)
+  const readFile = useMemo(
+    () => (group.origin === null ? null : fileReader(group.origin)),
+    [group.origin],
+  )
   const totals = groupTotals(group.set)
   return (
     <section className="changes-repository" aria-label={group.name}>
@@ -86,7 +92,7 @@ function RepositoryGroup({
         className="changes-folder"
         aria-expanded={open}
         title={group.folder}
-        onClick={() => shut.onToggle(group.origin.folder)}
+        onClick={() => shut.onToggle(group.id)}
       >
         <span aria-hidden="true">{open ? '▾' : '▸'}</span> <strong>{group.name}</strong>{' '}
         <span className="muted small">
@@ -102,7 +108,7 @@ function RepositoryGroup({
           resetKey={`${group.id}|${focusFile ?? ''}`}
           readFile={readFile}
           shut={shut}
-          scope={group.origin.folder}
+          scope={group.id}
           review={review}
         />
       )}
@@ -113,7 +119,7 @@ function RepositoryGroup({
 // The changes of what is being looked at, one group for each repository: a list of the files, and
 // the diff of the one chosen. A file that is new is a row that is opened to be read. The Git tab has
 // the commits of the folder's branch. A terminal session also has the Activity tab, and its diffs
-// can be commented on. An ended run's saved changes are one list, with no tabs.
+// can be commented on. Each of these is there only when its prop is given.
 export function ChangesSidebar({
   state,
   onRefresh,
@@ -144,10 +150,11 @@ export function ChangesSidebar({
 
   const groups: ChangeGroup[] = state.status === 'ready' ? state.groups : []
   const single = groups.length === 1 ? groups[0] : undefined
-  const files = state.status === 'saved' ? state.set.files : groups.flatMap((g) => g.set.files)
+  const saved = state.status === 'ready' && state.saved !== null
+  const files = groups.flatMap((g) => g.set.files)
   const singleOrigin = single?.origin
   const readFile = useMemo(
-    () => (singleOrigin === undefined ? null : fileReader(singleOrigin)),
+    () => (singleOrigin == null ? null : fileReader(singleOrigin)),
     [singleOrigin],
   )
 
@@ -210,7 +217,7 @@ export function ChangesSidebar({
           </div>
         )}
         {/* The activity follows as it goes: there is nothing to read again. */}
-        {!onActivity && state.status !== 'saved' && (
+        {!onActivity && !saved && (
           <button
             className="icon-button"
             aria-label={onGit ? 'Read the commits again' : 'Read the changes again'}
@@ -222,9 +229,9 @@ export function ChangesSidebar({
         )}
       </div>
       {folders !== null && !onActivity && <FolderBar {...folders} />}
-      {onActivity && reviewSession !== null && (
+      {onActivity && (
         <ActivityTab
-          session={reviewSession}
+          session={activity.session}
           kinds={activity.kinds}
           onKinds={activity.onKinds}
           file={activity.file}
@@ -260,39 +267,22 @@ export function ChangesSidebar({
               {state.error}
             </p>
           )}
+          {saved && files.length > 0 && (
+            <p className="panel-empty" role="status">
+              What this run changed, as saved when it ended.
+            </p>
+          )}
           {state.status === 'ready' && missing !== null && (
             <p className="panel-empty" role="status">
-              {missing} has no changes that are not committed. If it was committed, its commit is in
-              the Git tab.
+              {saved
+                ? `${missing} is not among the changes the run saved.`
+                : `${missing} has no changes that are not committed. If it was committed, its commit is in the Git tab.`}
             </p>
           )}
           {state.status === 'ready' && files.length === 0 && (
-            <p className="panel-empty">Everything is committed.</p>
-          )}
-          {state.status === 'saved' && (
-            <>
-              <p className="panel-empty" role="status">
-                {files.length === 0
-                  ? 'This run changed nothing.'
-                  : 'What this run changed, as saved when it ended.'}
-              </p>
-              {missing !== null && (
-                <p className="panel-empty" role="status">
-                  {missing} is not among the changes the run saved.
-                </p>
-              )}
-              {files.length > 0 && (
-                <FileChanges
-                  set={state.set}
-                  focusFile={changesFocus}
-                  resetKey={`${state.run}|${changesFocus ?? ''}`}
-                  readFile={null}
-                  shut={shut}
-                  scope={state.run}
-                  review={null}
-                />
-              )}
-            </>
+            <p className="panel-empty">
+              {saved ? 'This run changed nothing.' : 'Everything is committed.'}
+            </p>
           )}
           {state.status === 'ready' && files.length > 0 && single !== undefined && (
             <FileChanges
@@ -301,7 +291,7 @@ export function ChangesSidebar({
               resetKey={`${single.id}|${changesFocus ?? ''}`}
               readFile={readFile}
               shut={shut}
-              scope={single.origin.folder}
+              scope={single.id}
               review={reviewFor(null)}
             />
           )}

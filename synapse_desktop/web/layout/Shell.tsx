@@ -113,7 +113,7 @@ export function Shell() {
   const [, setFoldersTick] = useState(0)
   useEffect(() => onSessionFoldersChange(() => setFoldersTick((n) => n + 1)), [])
   // An ended run's saved changes come from its record: it has no folder to move and no Git tab.
-  const saved = changes.state.status === 'saved' && changes.state.run === owner
+  const saved = owner !== null && changes.state.status === 'ready' && changes.state.saved === owner
   // Whose repository the sidebar reads.
   const reading = saved ? null : owner
   const kept = reading === null ? null : sessionFoldersOf(reading)
@@ -338,6 +338,7 @@ export function Shell() {
               session === null
                 ? null
                 : {
+                    session,
                     kinds: state.activityKinds[session] ?? [],
                     onKinds: (kinds) => dispatch({ type: 'setActivityKinds', session, kinds }),
                     file: state.activityFiles[session] ?? null,
