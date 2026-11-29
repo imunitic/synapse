@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import serializePackage from '@xterm/addon-serialize'
+import unicodePackage from '@xterm/addon-unicode11'
 import headlessPackage from '@xterm/headless'
 import type { TerminalHostStream, TerminalInfo, TerminalStartParams } from '../shared/terminal.ts'
 import { HostError } from '../shared/dispatch.ts'
@@ -31,6 +32,7 @@ interface Headless {
   write(data: string, done?: () => void): void
   resize(cols: number, rows: number): void
   loadAddon(addon: unknown): void
+  unicode: { activeVersion: string }
   dispose(): void
 }
 
@@ -47,6 +49,7 @@ const { Terminal: HeadlessTerminal } = headlessPackage as unknown as {
   }) => Headless
 }
 const { SerializeAddon } = serializePackage as unknown as { SerializeAddon: new () => Serializer }
+const { Unicode11Addon } = unicodePackage as unknown as { Unicode11Addon: new () => object }
 
 // Where a session's output goes: one for each connection that is attached to it.
 export interface Sink {
@@ -174,6 +177,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
       })
       const serializer = new SerializeAddon()
       screen.loadAddon(serializer)
+      // The widths of characters are those of the terminal that shows the screen.
+      screen.loadAddon(new Unicode11Addon())
+      screen.unicode.activeVersion = '11'
       const session: Session = {
         info: {
           session: params.session,

@@ -1,6 +1,8 @@
 import { registerTerminal, setHarness } from '../state/terminal-input.ts'
 import { setConversations, type FollowedConversation } from '../state/conversations.ts'
 import { FitAddon } from '@xterm/addon-fit'
+import { SearchAddon } from '@xterm/addon-search'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { scaledPixels } from '../domain/text-size.ts'
 import { currentTextSize, onTextSizeChange } from '../state/text-size.ts'
@@ -14,6 +16,8 @@ import { transport } from '../transport/index.ts'
 import { followHarnessFolder, startSessionFolder } from '../state/session-folders.ts'
 import { openWebAddress } from '../state/open-address.ts'
 import { opensTerminalLink } from '../domain/web-links.ts'
+import { opensTerminalSearch, SEARCH_LIMIT } from '../domain/terminal-search.ts'
+import { TerminalSearch } from './TerminalSearch.tsx'
 import { terminalName, type TerminalSession } from '../state/state.ts'
 
 // The kinds of session that run a harness from the start.
@@ -51,6 +55,8 @@ export function TerminalView({
   const [note, setNote] = useState<string | null>(null)
   const [ended, setEnded] = useState(false)
   const [followed, setFollowed] = useState<FollowedConversation[]>([])
+  // The search, while it is open, and how often it has been asked for.
+  const [search, setSearch] = useState<{ addon: SearchAddon; asked: number } | null>(null)
 
   useEffect(() => {
     const element = host.current
@@ -60,6 +66,8 @@ export function TerminalView({
       if (opensTerminalLink(event, navigator.platform)) openWebAddress(address)
     }
     const terminal = new Terminal({
+      // The widths of characters and the marks of the search need it.
+      allowProposedApi: true,
       // For a link that hides its address behind other text (OSC 8).
       linkHandler: { activate: openLink },
       cursorBlink: true,
@@ -71,6 +79,19 @@ export function TerminalView({
     terminal.loadAddon(fitter)
     // Makes a web address printed as text a link.
     terminal.loadAddon(new WebLinksAddon(openLink))
+    // Characters such as emoji take the cells that the programs which draw them count.
+    terminal.loadAddon(new Unicode11Addon())
+    terminal.unicode.activeVersion = '11'
+    const finder = new SearchAddon({ highlightLimit: SEARCH_LIMIT })
+    terminal.loadAddon(finder)
+    terminal.attachCustomKeyEventHandler((event) => {
+      if (!opensTerminalSearch(event, navigator.platform)) return true
+      if (event.type === 'keydown') {
+        event.preventDefault()
+        setSearch((open) => ({ addon: finder, asked: (open?.asked ?? 0) + 1 }))
+      }
+      return false
+    })
     terminal.open(element)
     term.current = terminal
     fit.current = fitter
@@ -198,6 +219,7 @@ export function TerminalView({
       terminal.dispose()
       term.current = null
       fit.current = null
+      setSearch(null)
     }
     // A session is started once, with what it was opened with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -227,7 +249,24 @@ export function TerminalView({
           {waitingFor !== '' && <span> {waitingFor}</span>}
         </p>
       )}
-      <div ref={host} className="terminal-host" aria-label={`Terminal ${terminalName(session)}`} />
+      <div className="terminal-body">
+        <div
+          ref={host}
+          className="terminal-host"
+          aria-label={`Terminal ${terminalName(session)}`}
+        />
+        {search !== null && (
+          <TerminalSearch
+            addon={search.addon}
+            asked={search.asked}
+            onClose={() => {
+              search.addon.clearDecorations()
+              setSearch(null)
+              term.current?.focus()
+            }}
+          />
+        )}
+      </div>
       {note !== null && note !== '' && (
         <p className="terminal-note" role="status">
           {note}

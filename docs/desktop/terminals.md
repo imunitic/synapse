@@ -26,6 +26,12 @@ A harness started from the app has Synapse, even one where it is not installed. 
 
 Cmd-click on macOS, Ctrl-click elsewhere, opens a web address printed in a terminal, or a link shown as other text, in your browser. A plain click opens nothing: it selects and focuses as in any terminal. Only `http` and `https` addresses open. The terminal of a pipeline run on its [execution page](executions.md) works the same way.
 
+## Search a terminal
+
+Press Cmd+F on macOS, Ctrl+Shift+F elsewhere, while you are in a terminal. A search box opens over its top right corner. Type to mark every match; the newest is shown first, and the box says which of how many it is. Enter, or the up arrow, goes to the match before; Shift+Enter, or the down arrow, to the one after. Escape closes the box. Elsewhere than macOS, Ctrl+F goes to the program in the terminal.
+
+The search looks in what the terminal holds: the screen and about 1,000 lines above it, and 100 above it after the app attaches to the session again. Of a program that takes over the whole screen, only the screen is searched. The terminal of a pipeline run on its [execution page](executions.md) is searched the same way.
+
 ## Work with the terminal tabs
 
 Each session has a tab. Click a tab to show it; the others go on. Double-click a tab to rename it, and the name is kept after the app reloads. Drag a tab, or press Alt with the left or right arrow, to put the tabs in another order. The cross on a tab closes it and ends its session. The plus after the tabs opens another shell.
