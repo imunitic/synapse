@@ -51,6 +51,80 @@ test('a new shell starts in the home folder and runs what is typed', async ({ pa
   await expect(screen(page)).toContainText(world().home)
 })
 
+test('a link in a terminal opens one new page on a click with Cmd or Ctrl only', async ({
+  page,
+}) => {
+  await page
+    .context()
+    .route('https://example.com/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<title>Answered</title>' }),
+    )
+  await openTerminals(page, world().root)
+  await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
+  // A plain address, and two links that hide their address behind other text (OSC 8).
+  await type(
+    page,
+    String.raw`clear; printf 'https://example.com/plain\n\033]8;;https://example.com/hidden\007hidden docs\033]8;;\007\n\033]8;;file:///etc/hosts\007hidden file\033]8;;\007\n'`,
+  )
+  // A printed line, not the typed one that holds the same words. The terminal can draw a space as
+  // a no-break space.
+  const line = (text: string) =>
+    screen(page)
+      .locator('.xterm-rows > div')
+      .filter({ hasText: new RegExp(`^${text.replaceAll(' ', '\\s')}\\s*$`) })
+  // The terminal finds a link under the pointer, so the pointer is moved there first. The
+  // terminal's screen lies over its rows and takes the pointer, so the mouse is moved to the place.
+  const pointAt = async (text: string) => {
+    await expect(line(text)).toBeVisible()
+    const box = await line(text).boundingBox()
+    if (box === null) throw new Error(`the line ${text} has no place on the page`)
+    await page.mouse.move(box.x + 20, box.y + box.height / 2)
+  }
+  const isLink = screen(page).locator('.xterm-cursor-pointer')
+  const clickHeld = async (modifier: 'Meta' | 'Control') => {
+    await page.keyboard.down(modifier)
+    await page.mouse.down()
+    await page.mouse.up()
+    await page.keyboard.up(modifier)
+  }
+  const mac = await page.evaluate(() => navigator.platform.startsWith('Mac'))
+  const modifier = mac ? 'Meta' : 'Control'
+  const before = page.url()
+
+  for (const [text, address] of [
+    ['https://example\\.com/plain', 'https://example.com/plain'],
+    ['hidden docs', 'https://example.com/hidden'],
+  ] as const) {
+    await pointAt(text)
+    await expect(isLink).toHaveCount(1)
+    // A page that the plain click opened would be there along with the one opened next.
+    await page.mouse.down()
+    await page.mouse.up()
+    const opened = page.waitForEvent('popup')
+    await clickHeld(modifier)
+    const popup = await opened
+    await expect(popup).toHaveURL(address)
+    await expect(popup).toHaveTitle('Answered')
+    expect(page.context().pages()).toEqual([page, popup])
+    expect(page.url()).toBe(before)
+    await popup.close()
+  }
+
+  await pointAt('hidden file')
+  await expect(isLink).toHaveCount(0)
+  await clickHeld(modifier)
+  // A page that this click opened would be there along with the one opened next.
+  await pointAt('hidden docs')
+  await expect(isLink).toHaveCount(1)
+  const opened = page.waitForEvent('popup')
+  await clickHeld(modifier)
+  const popup = await opened
+  await expect(popup).toHaveURL('https://example.com/hidden')
+  expect(page.context().pages()).toEqual([page, popup])
+  await expect(page.getByRole('tab', { name: 'Shell 1' })).toBeVisible()
+  await popup.close()
+})
+
 test('claude typed in the shell starts with Synapse loaded for that run only', async ({ page }) => {
   await openTerminals(page, world().root)
   await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()

@@ -121,6 +121,13 @@ fn login_environment() -> Environment {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // The page opens an address through one function of its own, so the plugin does not handle
+        // clicks on links itself.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .setup(|app| {
             let resources = app.path().resource_dir()?;
             let (environment, roots) = bundled(&resources, login_environment());

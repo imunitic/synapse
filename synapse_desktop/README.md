@@ -54,7 +54,7 @@ npm run app:build   # Synapse Desktop.app in src-tauri/target/release/bundle/mac
 
 `npm run stage` (part of both) copies what the app brings with it into `src-tauri/resources`, from where Tauri bundles it into the app's resource folder: `bin/` with the native `synapse`, `synapse-hook` and `synapse-pipeline`, and `packages/` with the skills, commands and harness files of the two packages. The host puts `bin/` first on the `PATH` of everything it starts and reads the packages from there. The native programs are used, not the Node launchers of the npm packages.
 
-The page and the host talk by the same messages as in the served build, over Tauri's IPC (`web/transport/tauri-link.ts` and the commands in `src-tauri/src/app_main.rs`). The window itself is given no file or shell access: the host does that, and only for the messages of the protocol.
+The page and the host talk by the same messages as in the served build, over Tauri's IPC (`web/transport/tauri-link.ts` and the commands in `src-tauri/src/app_main.rs`). The window itself is given no file or shell access: the host does that, and only for the messages of the protocol. The window may also open a web address (`http` or `https`) in the system browser.
 
 ## End-to-end tests
 
