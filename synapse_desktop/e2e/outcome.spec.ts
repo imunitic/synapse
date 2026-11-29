@@ -29,6 +29,8 @@ async function openReport(
   await openSection(page, 'Executions')
   await sidePanel(page).locator(`.list-row[data-execution="${id}"] .list-item`).click()
   await expect(page.getByRole('heading', { level: 1, name: id })).toBeVisible()
+  // The graph above the outcomes takes its place before anything in them is measured.
+  await expect(page.getByText('Loading the graph…')).toHaveCount(0)
   return page.getByLabel('Outcomes').locator('.trace > div').first()
 }
 
