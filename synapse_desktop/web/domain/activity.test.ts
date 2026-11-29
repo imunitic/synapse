@@ -668,6 +668,62 @@ describe('the conversation of a Codex rollout', () => {
   })
 })
 
+describe('a Codex rollout whose records hold blocks', () => {
+  const item = (payload: object) => ({ type: 'response_item', payload })
+  const text = (value: string) => ({ type: 'input_text', text: value })
+  const read = (...payloads: object[]) =>
+    readSessionLog('Codex', jsonl(...payloads.map(item))).actions
+  const script = (output: unknown) =>
+    read(
+      { type: 'custom_tool_call', name: 'exec', call_id: 'e', input: 'const a = 1\ntext(a)\n' },
+      { type: 'custom_tool_call_output', call_id: 'e', output },
+    )[0]
+
+  it('has what was typed along with an image, without the tags around the image', () => {
+    const actions = read({
+      type: 'message',
+      role: 'user',
+      content: [
+        text('<image name=[Image #1] path="/tmp/a.png">'),
+        { type: 'input_image', image_url: 'data:image/png;base64,AA==' },
+        text('</image>'),
+        text('[Image #1] what is this?'),
+      ],
+    })
+    expect(actions).toMatchObject([{ kind: 'prompt', detail: '[Image #1] what is this?' }])
+  })
+
+  it('leaves out a message that is only what the harness adds', () => {
+    expect(
+      read({
+        type: 'message',
+        role: 'user',
+        content: [text('<recommended_plugins>x'), text('<environment_context>y')],
+      }),
+    ).toEqual([])
+  })
+
+  it('shows what a script was and what it printed', () => {
+    expect(script([text('Script completed'), text('1')])).toMatchObject({
+      target: 'const a = 1 text(a)',
+      detail: 'const a = 1\ntext(a)\n\n\nScript completed\n1',
+      status: 'ok',
+    })
+  })
+
+  it('marks a script that failed', () => {
+    expect(script([text('Script failed'), text('boom')])?.status).toBe('failed')
+  })
+
+  it('gives a function call the text of its blocks', () => {
+    const actions = read(
+      { type: 'function_call', name: 'wait', arguments: '{"cell_id":"1"}', call_id: 'w' },
+      { type: 'function_call_output', call_id: 'w', output: [text('Script completed')] },
+    )
+    expect(actions[0]?.detail).toBe('Script completed')
+  })
+})
+
 describe('the conversation of an OpenCode session export', () => {
   // The messages as `opencode session export` lists them.
   const user = {

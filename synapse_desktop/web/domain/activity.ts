@@ -560,7 +560,10 @@ function readOpencode(events: readonly Json[]): Activity {
 // ---- Shared
 
 function shortJson(value: unknown): string {
-  const text = JSON.stringify(value) ?? ''
+  return shortText(JSON.stringify(value) ?? '')
+}
+
+function shortText(text: string): string {
   return text.length > 200 ? `${text.slice(0, 200)}…` : text
 }
 
@@ -641,9 +644,13 @@ function parseJson(text: string): unknown {
   }
 }
 
-// The text of an output that is the output itself, or JSON with it in `output`.
+// The text of an output that is the output itself, JSON with it in `output`, or a list of
+// blocks of text, the first of which says how a script ended.
 function outputText(raw: unknown): { text: string; failed: boolean } {
-  if (typeof raw !== 'string') return { text: '', failed: false }
+  if (typeof raw !== 'string') {
+    const text = toolOutput(raw) ?? ''
+    return { text, failed: text.startsWith('Script failed') }
+  }
   const parsed = obj(parseJson(raw))
   if (parsed !== null && typeof parsed.output === 'string') {
     const code = num(obj(parsed.metadata)?.exit_code)
@@ -665,8 +672,8 @@ function patchFiles(patch: string): FileChange[] {
   return changes
 }
 
-// What the harness adds to the first message of a session is not what the person
-// typed: a line that opens a tag, or the instructions of the project.
+// What the harness adds to a message is not what the person typed: a block of it that
+// opens a tag, as those around an attached image do, or the instructions of the project.
 function isContext(text: string): boolean {
   const first = text.trimStart()
   return first.startsWith('<') || first.startsWith('# AGENTS.md')
@@ -688,9 +695,10 @@ function readCodexRollout(events: readonly Json[]): Activity {
         const text = list(item.content)
           .map((part) => str(obj(part)?.text))
           .filter((t) => t !== null)
+          .filter((t) => item.role !== 'user' || !isContext(t))
           .join('\n')
         if (text.trim() === '') break
-        if (item.role === 'user' && !isContext(text)) {
+        if (item.role === 'user') {
           actions.push({ kind: 'prompt', title: 'You', target: null, detail: text, status: 'ok' })
         } else if (item.role === 'assistant') {
           actions.push({ kind: 'message', title: 'Said', target: null, detail: text, status: 'ok' })
@@ -748,7 +756,13 @@ function readCodexRollout(events: readonly Json[]): Activity {
                 detail: input,
                 status: 'pending',
               }
-            : { kind: 'other', title: name, target: null, detail: input, status: 'pending' }
+            : {
+                kind: 'other',
+                title: name,
+                target: shortText(input.trim().replace(/\s+/g, ' ')),
+                detail: input,
+                status: 'pending',
+              }
         actions.push(action)
         changes.push(...files)
         const id = str(item.call_id)
@@ -761,9 +775,15 @@ function readCodexRollout(events: readonly Json[]): Activity {
         if (action === undefined) break
         const { text, failed } = outputText(item.output)
         action.status = failed ? 'failed' : 'ok'
-        // What a patch did is its diff; any other result is its output.
-        if (action.kind !== 'edit' && action.kind !== 'write') action.detail = text
-        else if (failed) action.detail = text
+        // What a patch did is its diff, unless it failed. The input of a tool that is given
+        // text stays above what came of it.
+        if (action.kind === 'edit' || action.kind === 'write') {
+          if (failed) action.detail = text
+        } else if (item.type === 'custom_tool_call_output') {
+          action.detail = [action.detail, text].filter(Boolean).join('\n\n')
+        } else {
+          action.detail = text
+        }
         break
       }
       case 'web_search_call': {
