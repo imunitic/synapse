@@ -443,14 +443,10 @@ export interface Transport {
   // looked at.
   deleteDefinition(path: string): Promise<void>
 
-  // What changed in a folder's working tree: a snapshot of it, whose tree is null when the folder is
-  // not in a git repository, and the changes since a snapshot. Nothing in the repository is touched.
-  snapshotChanges(folder: string, of?: 'head'): Promise<Snapshot>
-  // With `after`, the changes are those between two snapshots, and the working tree is not read.
-  diffChanges(folder: string, before: string, path?: string, after?: string): Promise<FolderChanges>
-  // Pins a snapshot under refs/synapse/<ref>, and deletes that ref. The only writes to a repository.
-  pinSnapshot(folder: string, ref: string, tree: string): Promise<void>
-  unpinSnapshot(folder: string, ref: string): Promise<void>
+  // What is not committed in a folder: the tree of its last commit, which is null when the folder is
+  // not in a git repository, and the changes since a tree. Nothing in the repository is touched.
+  snapshotChanges(folder: string): Promise<Snapshot>
+  diffChanges(folder: string, before: string, path?: string): Promise<FolderChanges>
   // The commits of the branch the folder is on, a page at a time, and what one of them changed.
   listCommits(folder: string, before?: string): Promise<CommitLog>
   commitChanges(folder: string, commit: string, path?: string): Promise<FolderChanges>

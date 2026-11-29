@@ -1,7 +1,7 @@
-// The commits the Git tab of the Changes sidebar shows for a terminal session: those of the branch
-// its harness is on, in the folder its changes are taken from, and what one of them changed. Read
-// when the tab is shown, when the window comes back into use, and when the session's folders
-// change, which a branch switch does; not polled. Read-only.
+// The commits the Git tab of the Changes sidebar shows for a terminal session or a run: those of the
+// branch checked out in the folder its changes are taken from, and what one of them changed. Read
+// when the tab is shown, when the window comes back into use, and when the folders kept change,
+// which a branch switch does; not polled. Read-only.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Commit } from '../../shared/changes.ts'
@@ -11,9 +11,9 @@ import { transport } from '../transport/index.ts'
 import { onSessionFoldersChange, sessionFoldersOf } from './session-folders.ts'
 
 export type CommitListState =
-  // No session, or the sidebar or the tab is not shown.
+  // Nothing with a folder, or the sidebar or the tab is not shown.
   | { status: 'none' }
-  // The session's folder is not known yet.
+  // The folder is not known yet.
   | { status: 'waiting' }
   | { status: 'loading' }
   | { status: 'no-repository' }
@@ -44,7 +44,7 @@ export function useCommits(
 } {
   const [list, setList] = useState<CommitListState>({ status: 'none' })
   const [view, setView] = useState<CommitViewState>({ status: 'none' })
-  // Changes when a session's folders do, which is when its folder or branch may have.
+  // Changes when the folders kept do, which is when the folder or its branch may have.
   const [tick, setTick] = useState(0)
   useEffect(() => onSessionFoldersChange(() => setTick((n) => n + 1)), [])
   const folder = session === null ? null : (sessionFoldersOf(session)?.folder ?? null)

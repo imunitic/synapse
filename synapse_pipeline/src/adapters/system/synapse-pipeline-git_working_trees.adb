@@ -223,18 +223,4 @@ package body Synapse.Pipeline.Git_Working_Trees is
       return Working_Trees.Maybe_Text'(Found => True, Value => Diff.Output);
    end Changes;
 
-   overriding
-   function Pin
-     (T : in out Git_Working_Trees; Directory, Ref, Tree : String)
-      return Boolean
-   is (Succeeded (Run_Git (T, Directory, Words ("update-ref", Ref, Tree))));
-
-   overriding
-   procedure Unpin (T : in out Git_Working_Trees; Directory, Ref : String) is
-      Ignored : constant Session_Process.Process_Outcome :=
-        Run_Git (T, Directory, Words ("update-ref", "-d", Ref));
-   begin
-      null;
-   end Unpin;
-
 end Synapse.Pipeline.Git_Working_Trees;

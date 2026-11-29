@@ -166,10 +166,7 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
         "changes.snapshot",
         |params| async move {
             let folder = absolute_folder(&params.folder)?;
-            let tree = match params.of {
-                Some(SnapshotOf::Head) => crate::changes::head_tree(&folder).await?,
-                None => crate::changes::snapshot_tree(&folder).await?,
-            };
+            let tree = crate::changes::head_tree(&folder).await?;
             let head = match tree {
                 Some(_) => crate::changes::head_position(&folder).await?,
                 None => None,
@@ -180,23 +177,7 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
 
     handlers.on::<ChangesDiffParams, FolderChanges, _, _>("changes.diff", |params| async move {
         let folder = absolute_folder(&params.folder)?;
-        let path = params.path.as_deref();
-        match params.after.as_deref() {
-            Some(after) => {
-                crate::changes::changes_between(&folder, &params.before, after, path).await
-            }
-            None => crate::changes::changes_since(&folder, &params.before, path).await,
-        }
-    });
-
-    handlers.on::<ChangesPinParams, (), _, _>("changes.pin", |params| async move {
-        let folder = absolute_folder(&params.folder)?;
-        crate::changes::pin_snapshot(&folder, &params.reference, &params.tree).await
-    });
-
-    handlers.on::<ChangesUnpinParams, (), _, _>("changes.unpin", |params| async move {
-        let folder = absolute_folder(&params.folder)?;
-        crate::changes::unpin_snapshot(&folder, &params.reference).await
+        crate::changes::changes_since(&folder, &params.before, params.path.as_deref()).await
     });
 
     handlers.on::<ChangesLogParams, CommitLog, _, _>("changes.log", |params| async move {

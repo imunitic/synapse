@@ -20,7 +20,7 @@ const TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 function host(head = 'main', outside: string[] = []) {
   const asked: unknown[][] = []
   const transport = {
-    snapshotChanges(...args: [folder: string, of?: 'head']): Promise<Snapshot> {
+    snapshotChanges(...args: [folder: string]): Promise<Snapshot> {
       asked.push(args)
       return Promise.resolve(
         outside.includes(args[0])
@@ -103,7 +103,7 @@ describe('a session moved to a folder a person typed', () => {
     keepSessionFolders('s1', { folder: '/w/a', head: 'main', source: 'claude-1' })
     const { transport, asked } = host('dev')
     expect(await followFolder(transport, 's1', ' /w/b ')).toBeNull()
-    expect(asked).toStrictEqual([['/w/b', 'head']])
+    expect(asked).toStrictEqual([['/w/b']])
     expect(sessionFoldersOf('s1')).toEqual({
       folder: '/w/b',
       head: 'dev',
@@ -145,7 +145,7 @@ describe('a session moved to a folder a person typed', () => {
         return Promise.resolve({ tree: TREE, head: 'main', mergeBase: null })
       },
     }
-    expect(await followFolder(transport, 's1', '/w/b')).toMatch(/changed folder meanwhile/)
+    expect(await followFolder(transport, 's1', '/w/b')).toMatch(/was changed meanwhile/)
     expect(sessionFoldersOf('s1')?.folder).toBe('/w/harness')
   })
 })
@@ -168,7 +168,7 @@ describe('the folders a session shows next to its current one', () => {
     keepSessionFolders('s1', { folder: '/w/a', head: 'main', shown: ['/w/b'] })
     const before = sessionFoldersOf('s1')
     const { transport } = host('main', ['/plain'])
-    expect(await showFolder(transport, 's1', '/w/a')).toMatch(/folder this session is in/)
+    expect(await showFolder(transport, 's1', '/w/a')).toMatch(/folder shown already/)
     expect(await showFolder(transport, 's1', '/w/b')).toMatch(/shown already/)
     expect(await showFolder(transport, 's1', '/plain')).toMatch(/not in a git repository/)
     expect(await showFolder(transport, 's1', '  ')).toMatch(/Type the path/)

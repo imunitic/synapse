@@ -9,6 +9,7 @@ import {
   parseExecution,
   planCleanup,
   readExecution,
+  readRunPatch,
   readSummary,
   removeExecutions,
   runLabel,
@@ -45,6 +46,7 @@ describe('parseExecution', () => {
       id: 'exec-04b1adfc',
       name: null,
       pipeline: 'Develop_Feature',
+      directory: null,
       status: 'completed',
       started: '2026-11-06T23:42:44+01:00',
       ended: '2026-11-06T23:42:44+01:00',
@@ -56,6 +58,13 @@ describe('parseExecution', () => {
       attention: null,
       interactive: null,
     })
+  })
+
+  it('reads the folder the steps work in, and null when the record does not say', () => {
+    const record = JSON.parse(COMPLETED)
+    const text = JSON.stringify({ ...record, directory: '/work/widget' })
+    expect(parseExecution('exec-04b1adfc', text)?.directory).toBe('/work/widget')
+    expect(parseExecution('exec-04b1adfc', COMPLETED)?.directory).toBeNull()
   })
 
   it('reads whether a run is interactive, and null when the record does not say', () => {
@@ -396,5 +405,20 @@ describe('the row of a run in the sidebar', () => {
         currentStep: null,
       }),
     ).toEqual({ title: 'unknown pipeline', details: [] })
+  })
+})
+
+describe('readRunPatch', () => {
+  const read = (files: Record<string, string>) =>
+    readRunPatch(fakeTransport({ paths, files }), 'exec-1')
+
+  it('is the patch the run saved, an empty one included', async () => {
+    expect(await read({ '/w/pipelines/exec-1/patches/run.patch': 'diff' })).toBe('diff')
+    expect(await read({ '/w/pipelines/exec-1/patches/run.patch': '' })).toBe('')
+  })
+
+  it('is null while the run has saved none, whatever its steps have', async () => {
+    expect(await read({ '/w/pipelines/exec-1/patches/1-Work-1.patch': 'diff' })).toBeNull()
+    expect(await read({ '/w/pipelines/exec-1/execution.json': '{}' })).toBeNull()
   })
 })

@@ -1,11 +1,12 @@
-// The folder each terminal session works in, which its changes and commits are read from, with the
-// folders it has been in and those shown next to it. Kept for the life of the tab, so that a page
-// that is loaded again still has them.
+// The folder each terminal session and each run's page shows, which its changes and commits are read
+// from, with the folders it has been in and those shown next to it, by the id of the session or the
+// run. A run's is the one it works in until another is typed. Kept for the life of the tab, so that a
+// page that is loaded again still has them.
 
 import type { Transport } from '../../shared/transport.ts'
 
 export interface SessionFolders {
-  // The folder the session works in, as the host says it is.
+  // The folder shown: the one the session or the run works in, unless another was typed.
   folder: string
   // Where HEAD is in it: a branch, or a commit when HEAD is detached; null until the changes are
   // read, and outside a git repository.
@@ -61,7 +62,7 @@ export function onSessionFoldersChange(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-// Takes the folder a session works in, unless it has one.
+// Takes the folder a session or a run works in, unless it has one.
 export function startSessionFolder(session: string, folder: string): void {
   if (sessionFoldersOf(session) === null) keepSessionFolders(session, { folder, head: null })
 }
@@ -102,18 +103,18 @@ async function takeTyped(
   const folder = typed.trim()
   if (folder === '') return 'Type the path of a folder.'
   const start = sessionFoldersOf(session)
-  if (start === null) return 'The folder of this session is not known yet.'
+  if (start === null) return 'The folder is not known yet.'
   const refused = check(start, folder)
   if (refused === 'done') return null
   if (refused !== null) return refused
   if (changing.has(session)) return 'The folder is being changed.'
   changing.add(session)
   try {
-    const { tree, head } = await transport.snapshotChanges(folder, 'head')
+    const { tree, head } = await transport.snapshotChanges(folder)
     if (tree === null) return 'That folder is not in a git repository.'
-    // Let go when the session changed folder meanwhile.
+    // Let go when the folder was changed meanwhile.
     const now = sessionFoldersOf(session)
-    if (now?.folder !== start.folder) return 'The session changed folder meanwhile.'
+    if (now?.folder !== start.folder) return 'The folder was changed meanwhile.'
     keepSessionFolders(session, change(now, folder, head))
     return null
   } catch (error) {
@@ -159,7 +160,7 @@ export async function showFolder(
     session,
     typed,
     (start, folder) => {
-      if (start.folder === folder) return 'That is the folder this session is in.'
+      if (start.folder === folder) return 'That is the folder shown already.'
       return start.shown?.includes(folder) === true ? 'That folder is shown already.' : null
     },
     (now, folder) => {

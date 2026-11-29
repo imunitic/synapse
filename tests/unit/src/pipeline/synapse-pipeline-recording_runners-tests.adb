@@ -1,4 +1,3 @@
-with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
 with AUnit.Assertions;
@@ -431,186 +430,80 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
          & Natural'Image (R.Last_Attempt));
    end The_Last_Attempt_Is_Remembered;
 
-   --  The snapshot Which of the summary of exec-1 in Store: its tree, or
-   --  "null".
-   function Snapshot_Of
-     (Store : Fake_Registry.Fake_Registry; Which : String) return String
-   is
-      Held  : constant Registry_Store.Maybe_Content :=
-        Store.Read_Summary ("exec-1");
-      Value : JSON.Value;
-   begin
-      Assert (Held.Found, "there is a summary");
-      Value :=
-        JSON.Member_Value
-          (JSON.Member_Value (JSON.Parse (To_String (Held.Value)).Item,
-                              "snapshots"),
-           Which);
-      return
-        (if JSON."=" (JSON.Kind_Of (Value), JSON.JSON_String)
-         then JSON.As_String (Value) else "null");
-   end Snapshot_Of;
-
-   --  Trees hands out t1 .. tCount, one to each snapshot.
-   procedure Hand_Out
-     (Trees : in out Fake_Working_Trees.Fake_Working_Trees; Count : Positive)
-   is
-   begin
-      for I in 1 .. Count loop
-         Trees.Snapshots.Append
-           (To_Unbounded_String
-              ("t" & Ada.Strings.Fixed.Trim (I'Image, Ada.Strings.Left)));
-      end loop;
-   end Hand_Out;
-
-   procedure Only_The_First_Before_Is_Pinned_As_The_Start
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Context  : aliased Contexts.Execution_Context;
-      Store    : aliased Fake_Registry.Fake_Registry;
-      Clock    : aliased Fixed_Clock;
-      Recorder : aliased Recorders.Recorder
-        (Context'Access, Store'Access, Clock'Access);
-      Inner    : aliased Stub_Runner;
-      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
-      R        : Recording_Runner
-        (Inner'Access, Recorder'Access, Trees'Access);
-   begin
-      Inner.Answer := Sessions.Success (Envelopes.Envelope'(others => <>));
-      Hand_Out (Trees, 4);
-      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
-      R.Id := To_Unbounded_String ("exec-1");
-      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
-      Assert (R.Run_Session (Request_In_Work (1)).Succeeded, "the first ran");
-      Assert (R.Run_Session (Request_In_Work (2)).Succeeded, "the second ran");
-      Assert
-        (Joined (Trees.Pinned) = "refs/synapse/runs/exec-1/start=t1|",
-         "only the first before is pinned, as the start: "
-         & Joined (Trees.Pinned));
-      Assert
-        (Snapshot_Of (Store, "start") = "t1"
-         and then Snapshot_Of (Store, "end") = "null",
-         "and it is the start in the summary");
-   end Only_The_First_Before_Is_Pinned_As_The_Start;
-
-   procedure A_Session_With_No_Before_Pins_Nothing
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Context  : aliased Contexts.Execution_Context;
-      Store    : aliased Fake_Registry.Fake_Registry;
-      Clock    : aliased Fixed_Clock;
-      Recorder : aliased Recorders.Recorder
-        (Context'Access, Store'Access, Clock'Access);
-      Inner    : aliased Stub_Runner;
-      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
-      R        : Recording_Runner
-        (Inner'Access, Recorder'Access, Trees'Access);
-   begin
-      Inner.Answer := Sessions.Success (Envelopes.Envelope'(others => <>));
-      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
-      R.Id := To_Unbounded_String ("exec-1");
-      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
-      Assert (R.Run_Session (Request_In_Work (1)).Succeeded, "it ran");
-      Assert (Trees.Pinned.Is_Empty, "no snapshot, nothing pinned");
-      Assert
-        (Snapshot_Of (Store, "start") = "null", "and no start recorded");
-   end A_Session_With_No_Before_Pins_Nothing;
-
-   procedure Finish_Pins_The_End (T : in out Test_Cases_Class) is
-      pragma Unreferenced (T);
-      Context  : aliased Contexts.Execution_Context;
-      Store    : aliased Fake_Registry.Fake_Registry;
-      Clock    : aliased Fixed_Clock;
-      Recorder : aliased Recorders.Recorder
-        (Context'Access, Store'Access, Clock'Access);
-      Inner    : aliased Stub_Runner;
-      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
-      R        : Recording_Runner
-        (Inner'Access, Recorder'Access, Trees'Access);
-   begin
-      Inner.Answer := Sessions.Success (Envelopes.Envelope'(others => <>));
-      Hand_Out (Trees, 3);
-      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
-      R.Id := To_Unbounded_String ("exec-1");
-      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
-      Assert (R.Run_Session (Request_In_Work (1)).Succeeded, "it ran");
-      R.Finish ("/work");
-      Assert
-        (Trees.Names.Last_Element = "exec-1-end"
-         and then Trees.Directories.Last_Element = "/work",
-         "the end is a snapshot of the run's folder: " & Joined (Trees.Names));
-      Assert
-        (Joined (Trees.Pinned)
-         = "refs/synapse/runs/exec-1/start=t1|"
-           & "refs/synapse/runs/exec-1/end=t3|",
-         "pinned as the end: " & Joined (Trees.Pinned));
-      Assert
-        (Snapshot_Of (Store, "start") = "t1"
-         and then Snapshot_Of (Store, "end") = "t3",
-         "and both are in the summary");
-   end Finish_Pins_The_End;
-
-   procedure Finish_Without_A_Start_Pins_Nothing
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Context  : aliased Contexts.Execution_Context;
-      Store    : aliased Fake_Registry.Fake_Registry;
-      Clock    : aliased Fixed_Clock;
-      Recorder : aliased Recorders.Recorder
-        (Context'Access, Store'Access, Clock'Access);
-      Inner    : aliased Stub_Runner;
-      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
-      R        : Recording_Runner
-        (Inner'Access, Recorder'Access, Trees'Access);
-      Bare     : Recording_Runner (Inner'Access, Recorder'Access, null);
-   begin
-      Trees.Snapshots.Append (To_Unbounded_String ("t1"));
-      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
-      R.Id := To_Unbounded_String ("exec-1");
-      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
-      R.Finish ("/work");
-      Bare.Finish ("/work");
-      Assert
-        (Trees.Pinned.Is_Empty and then Trees.Names.Is_Empty,
-         "with no start nothing is taken or pinned");
-      Assert (Snapshot_Of (Store, "end") = "null", "and no end recorded");
-   end Finish_Without_A_Start_Pins_Nothing;
-
-   procedure A_Failing_Pin_Records_Nothing (T : in out Test_Cases_Class) is
-      pragma Unreferenced (T);
-      Context  : aliased Contexts.Execution_Context;
-      Store    : aliased Fake_Registry.Fake_Registry;
-      Clock    : aliased Fixed_Clock;
-      Recorder : aliased Recorders.Recorder
-        (Context'Access, Store'Access, Clock'Access);
-      Inner    : aliased Stub_Runner;
-      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
-      R        : Recording_Runner
-        (Inner'Access, Recorder'Access, Trees'Access);
-   begin
-      Inner.Answer := Sessions.Success (Envelopes.Envelope'(others => <>));
-      Hand_Out (Trees, 3);
-      Trees.Pin_Fails := True;
-      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
-      R.Id := To_Unbounded_String ("exec-1");
-      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
-      Assert (R.Run_Session (Request_In_Work (1)).Succeeded, "it ran");
-      R.Finish ("/work");
-      Assert
-        (Snapshot_Of (Store, "start") = "null"
-         and then Snapshot_Of (Store, "end") = "null",
-         "a snapshot that is not pinned is not recorded");
-   end A_Failing_Pin_Records_Nothing;
-
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
       return AUnit.Format ("Synapse.Pipeline.Recording_Runners");
    end Name;
+
+   procedure The_Run_Patch_Is_From_The_First_Before_To_The_End
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context  : aliased Contexts.Execution_Context;
+      Store    : aliased Fake_Registry.Fake_Registry;
+      Clock    : aliased Fixed_Clock;
+      Recorder : aliased Recorders.Recorder
+        (Context'Access, Store'Access, Clock'Access);
+      Inner    : aliased Stub_Runner;
+      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
+      R        : Recording_Runner
+        (Inner'Access, Recorder'Access, Trees'Access);
+      Diff     : constant String := "diff --git a/x b/x" & ASCII.LF;
+   begin
+      Inner.Answer := Sessions.Success (Envelopes.Envelope'(others => <>));
+      for Tree of Synapse.Core.Text_Lists.Vector'
+        ([To_Unbounded_String ("t1"), To_Unbounded_String ("t2"),
+          To_Unbounded_String ("t3"), To_Unbounded_String ("t4"),
+          To_Unbounded_String ("t5")])
+      loop
+         Trees.Snapshots.Append (Tree);
+      end loop;
+      Trees.Patch := To_Unbounded_String (Diff);
+      Trees.Patch_Known := True;
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Id := To_Unbounded_String ("exec-1");
+      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
+      Assert (R.Run_Session (Request_In_Work (1)).Succeeded, "one session");
+      Assert (R.Run_Session (Request_In_Work (2)).Succeeded, "and another");
+      R.Finish ("/work");
+      Assert
+        (Joined (Trees.Compared) = "t1..t2|t3..t4|t1..t5|",
+         "the run is compared from before its first session to its end: "
+         & Joined (Trees.Compared));
+      Assert
+        (Store.Read_Patch ("exec-1", Run_Patch).Found
+         and then To_String (Store.Read_Patch ("exec-1", Run_Patch).Value)
+                  = Diff,
+         "and the difference is the run's patch");
+   end The_Run_Patch_Is_From_The_First_Before_To_The_End;
+
+   procedure A_Run_With_No_Snapshot_Keeps_No_Run_Patch
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context  : aliased Contexts.Execution_Context;
+      Store    : aliased Fake_Registry.Fake_Registry;
+      Clock    : aliased Fixed_Clock;
+      Recorder : aliased Recorders.Recorder
+        (Context'Access, Store'Access, Clock'Access);
+      Inner    : aliased Stub_Runner;
+      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
+      R        : Recording_Runner
+        (Inner'Access, Recorder'Access, Trees'Access);
+   begin
+      Inner.Answer := Sessions.Success (Envelopes.Envelope'(others => <>));
+      Trees.Patch_Known := True;
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Id := To_Unbounded_String ("exec-1");
+      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
+      Assert (R.Run_Session (Request_In_Work (1)).Succeeded, "one session");
+      R.Finish ("/work");
+      Assert
+        (not Store.Read_Patch ("exec-1", Run_Patch).Found,
+         "a folder that is not in a repository has no run patch");
+   end A_Run_With_No_Snapshot_Keeps_No_Run_Patch;
 
    overriding
    procedure Register_Tests (T : in out Test_Case) is
@@ -644,22 +537,14 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
         (T, A_Large_New_File_Is_Kept_As_Its_Path_And_Lines'Access,
          "A large new file is kept as its path and lines");
       Register_Routine
+        (T, The_Run_Patch_Is_From_The_First_Before_To_The_End'Access,
+         "The run's patch is from the first before to the end");
+      Register_Routine
+        (T, A_Run_With_No_Snapshot_Keeps_No_Run_Patch'Access,
+         "A run with no snapshot keeps no run patch");
+      Register_Routine
         (T, The_Last_Attempt_Is_Remembered'Access,
          "The last attempt is remembered");
-      Register_Routine
-        (T, Only_The_First_Before_Is_Pinned_As_The_Start'Access,
-         "Only the first before is pinned as the start");
-      Register_Routine
-        (T, A_Session_With_No_Before_Pins_Nothing'Access,
-         "A session with no before pins nothing");
-      Register_Routine
-        (T, Finish_Pins_The_End'Access, "Finish pins the end");
-      Register_Routine
-        (T, Finish_Without_A_Start_Pins_Nothing'Access,
-         "Finish without a start pins nothing");
-      Register_Routine
-        (T, A_Failing_Pin_Records_Nothing'Access,
-         "A failing pin records nothing");
    end Register_Tests;
 
 end Synapse.Pipeline.Recording_Runners.Tests;

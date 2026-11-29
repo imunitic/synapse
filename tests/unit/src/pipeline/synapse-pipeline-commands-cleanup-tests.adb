@@ -48,8 +48,7 @@ package body Synapse.Pipeline.Commands.Cleanup.Tests is
      (F         : in out Fixture;
       Id        : String;
       Status    : States.Run_Status;
-      Days      : Natural;
-      Directory : String := "")
+      Days      : Natural)
    is
       Item   : States.State :=
         States.Initial (Pipeline_Of ("Dev"), JSON.Null_Value);
@@ -63,8 +62,7 @@ package body Synapse.Pipeline.Commands.Cleanup.Tests is
           (Id,
            JSON.To_String
              (Recorders.Summary
-                (Id, "2026-01-01T00:00:00+00:00", "", Item,
-                 Directory => Directory)));
+                (Id, "2026-01-01T00:00:00+00:00", "", Item)));
       pragma Unreferenced (Wrote);
       F.Registry.Set_Last_Write
         (Id, Ada.Calendar."-" (Ada.Calendar.Clock, Days * Day));
@@ -197,44 +195,6 @@ package body Synapse.Pipeline.Commands.Cleanup.Tests is
          "it exits 1 and says which: " & F.Base.Console.Err_Text);
    end A_Removal_That_Fails_Is_Reported;
 
-   --  The refs unpinned so far, each followed by a space.
-   function Unpinned (F : Fixture) return String is
-      Text : Unbounded_String;
-   begin
-      for Ref of F.Trees.Unpinned loop
-         Append (Text, To_String (Ref) & " ");
-      end loop;
-      return To_String (Text);
-   end Unpinned;
-
-   procedure A_Removed_Run_Unpins_Its_Snapshots (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      F : aliased Fixture;
-   begin
-      Set_Up (F);
-      Keep (F, "exec-g", States.Completed, 40, Directory => "/repo");
-      Keep (F, "exec-h", States.Completed, 1, Directory => "/repo");
-      Assert (Run (Env (F), Args) = 0, "it succeeds");
-      Assert
-        (Unpinned (F) =
-         "refs/synapse/runs/exec-g/start refs/synapse/runs/exec-g/end ",
-         "the old run with a folder has both its refs deleted; the runs "
-         & "with no folder and the kept run have none: " & Unpinned (F));
-   end A_Removed_Run_Unpins_Its_Snapshots;
-
-   procedure A_Dry_Run_Unpins_Nothing (T : in out Test_Cases_Class) is
-      pragma Unreferenced (T);
-      F : aliased Fixture;
-   begin
-      Set_Up (F);
-      Keep (F, "exec-g", States.Completed, 40, Directory => "/repo");
-      Assert (Run (Env (F), Args ("--dry-run")) = 0, "it succeeds");
-      Assert
-        (F.Trees.Unpinned.Is_Empty,
-         "a dry run deletes no ref: " & Unpinned (F));
-   end A_Dry_Run_Unpins_Nothing;
-
    --  Makes the execution Id answer on its socket, as a running one does.
    procedure Answer (F : in out Fixture; Id : String) is
       Seen : Inspection.Snapshot;
@@ -300,22 +260,6 @@ package body Synapse.Pipeline.Commands.Cleanup.Tests is
         (Left (F) = "exec-b exec-c exec-d exec-e exec-f ", Left (F));
    end An_Unknown_Execution_Is_Reported;
 
-   procedure A_Given_Executions_Snapshots_Are_Unpinned
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      F : aliased Fixture;
-   begin
-      Set_Up (F);
-      Keep (F, "exec-h", States.Completed, 1, Directory => "/repo");
-      Assert (Run (Env (F), Args ("exec-h")) = 0, "it succeeds");
-      Assert
-        (Unpinned (F) =
-         "refs/synapse/runs/exec-h/start refs/synapse/runs/exec-h/end ",
-         "both refs of the given run are deleted: " & Unpinned (F));
-      Assert (not Has (Left (F), "exec-h"), "and the run is gone");
-   end A_Given_Executions_Snapshots_Are_Unpinned;
-
    procedure A_Dry_Run_With_Ids_Removes_Nothing
      (T : in out Test_Cases_Class)
    is
@@ -323,7 +267,7 @@ package body Synapse.Pipeline.Commands.Cleanup.Tests is
       F : aliased Fixture;
    begin
       Set_Up (F);
-      Keep (F, "exec-h", States.Completed, 1, Directory => "/repo");
+      Keep (F, "exec-h", States.Completed, 1);
       Assert
         (Run (Env (F), Args ("--dry-run", "exec-b", "exec-h")) = 0,
          "it succeeds");
@@ -332,9 +276,8 @@ package body Synapse.Pipeline.Commands.Cleanup.Tests is
          "would remove exec-b" & LF & "would remove exec-h" & LF,
          "it says what it would do: " & F.Base.Console.Out_Text);
       Assert
-        (Natural (F.Registry.Ids.Length) = 7
-         and then F.Trees.Unpinned.Is_Empty,
-         "and removes and unpins nothing: " & Left (F));
+        (Natural (F.Registry.Ids.Length) = 7,
+         "and removes nothing: " & Left (F));
    end A_Dry_Run_With_Ids_Removes_Nothing;
 
    procedure Ids_With_All_Are_A_Usage_Error (T : in out Test_Cases_Class) is
@@ -470,11 +413,6 @@ package body Synapse.Pipeline.Commands.Cleanup.Tests is
         (T, A_Removal_That_Fails_Is_Reported'Access,
          "A removal that fails is reported");
       Register_Routine
-        (T, A_Removed_Run_Unpins_Its_Snapshots'Access,
-         "A removed run unpins its snapshots");
-      Register_Routine
-        (T, A_Dry_Run_Unpins_Nothing'Access, "A dry run unpins nothing");
-      Register_Routine
         (T, A_Given_Execution_Is_Removed_Whatever_Its_Age'Access,
          "A given execution is removed whatever its age");
       Register_Routine
@@ -483,9 +421,6 @@ package body Synapse.Pipeline.Commands.Cleanup.Tests is
       Register_Routine
         (T, An_Unknown_Execution_Is_Reported'Access,
          "An unknown execution is reported and the others are removed");
-      Register_Routine
-        (T, A_Given_Executions_Snapshots_Are_Unpinned'Access,
-         "A given execution's snapshots are unpinned");
       Register_Routine
         (T, A_Dry_Run_With_Ids_Removes_Nothing'Access,
          "A dry run with ids removes nothing");

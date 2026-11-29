@@ -3484,28 +3484,6 @@ button.activity-file:hover {
   font: inherit;
 }
 
-/* The steps of a run that the Changes sidebar can show, one at a time */
-.changes-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 0 12px 8px;
-}
-
-.changes-step {
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  font-size: 0.75rem;
-  color: var(--muted);
-}
-
-.changes-step:hover,
-.changes-step[aria-pressed='true'] {
-  background: var(--raised);
-  color: var(--strong);
-}
-
 /* The tabs of the Changes sidebar for a terminal session: Changes and Git */
 .changes-tabs {
   display: flex;

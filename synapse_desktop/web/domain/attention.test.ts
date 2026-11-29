@@ -110,6 +110,7 @@ function run(
   return {
     id,
     pipeline: 'Ship',
+    directory: null,
     status: state,
     started,
     ended: null,

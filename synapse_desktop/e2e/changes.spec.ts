@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { expect, test, type Page } from './fixtures.ts'
@@ -35,6 +35,23 @@ async function startShellIn(page: Page, folder: string) {
 
 const toggle = (page: Page) => page.getByRole('button', { name: /^Show or hide the changes/ })
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Changes' })
+
+// Takes the saved changes of the fixture run away, which leaves it as one that goes on or was
+// killed; the way to put them back is what this returns.
+function takeSavedChanges(): () => void {
+  const patch = join(world().work, 'pipelines', 'exec-fixture1', 'patches', 'run.patch')
+  renameSync(patch, `${patch}.away`)
+  return () => renameSync(`${patch}.away`, patch)
+}
+
+// Opens the page of the fixture run and its sidebar; without `load`, from the page as it is.
+async function openFixtureChanges(page: Page, load = true) {
+  if (load) await page.goto('/')
+  await openSection(page, 'Executions')
+  await sidePanel(page).locator('.list-row[data-execution="exec-fixture1"] .list-item').click()
+  await expect(page.getByRole('heading', { level: 1, name: 'exec-fixture1' })).toBeVisible()
+  await toggle(page).click()
+}
 
 test('the Changes sidebar is shut until it is opened, and shows what changed in the session folder', async ({
   page,
@@ -340,203 +357,191 @@ test('a page with nothing for the sidebar has none, and each tab keeps its own o
   }
 })
 
-test("a run's changes are everything it changed in its folder, and a repository can be added to them", async ({
+test('a run that saved nothing shows its folder as a session does, with the Git tab and no comments', async ({
   page,
 }) => {
-  const other = repository()
+  const putBack = takeSavedChanges()
   try {
-    // Changed before it is added: the run's start in it is its last commit.
-    writeFileSync(join(other, 'a.txt'), 'one\nchanged before\nthree\n')
+    const other = repository()
+    try {
+      // Changed before it is added: what is not committed is shown, whenever it was changed.
+      writeFileSync(join(other, 'a.txt'), 'one\nchanged before\nthree\n')
 
-    await page.goto('/')
-    await openSection(page, 'Executions')
-    await sidePanel(page).locator('.list-row[data-execution="exec-fixture1"] .list-item').click()
-    await expect(page.getByRole('heading', { level: 1, name: 'exec-fixture1' })).toBeVisible()
-    await expect(sidebar(page)).toHaveCount(0)
+      await openFixtureChanges(page)
+      await expect(sidebar(page)).toContainText('3 files changed')
+      await expect(toggle(page)).toContainText('3')
+      // A run has the changes and the commits: there is no Activity tab, and its lines cannot be
+      // chosen for a review, since it has no session to send one to.
+      await expect(sidebar(page).getByRole('tab')).toHaveText(['Changes', 'Git'])
+      await expect(sidebar(page).locator('.diff-pick')).toHaveCount(0)
+      await expect(reviewBar(page)).toHaveCount(0)
+      // Its folder is shown, and is the one the run works in until another one is typed.
+      await expect(
+        sidebar(page).getByRole('button', { name: /^Folder: .* Change it$/ }),
+      ).toContainText(world().project)
 
-    // The toggle opens the changes of the whole run, from its start to its end.
-    await toggle(page).click()
-    await expect(sidebar(page)).toContainText('3 files changed')
-    await expect(toggle(page)).toContainText('3')
-    // A run has its changes only: there is no Git tab, no step to choose, and its lines cannot be
-    // chosen for a review, since it has no terminal to send one to.
-    await expect(sidebar(page).getByRole('tab')).toHaveCount(0)
-    await expect(sidebar(page).locator('.diff-pick')).toHaveCount(0)
-    await expect(reviewBar(page)).toHaveCount(0)
-    // Its folder is shown, and is the one the run works in until another one is typed.
-    await expect(
-      sidebar(page).getByRole('button', { name: /^Folder: .* Change it$/ }),
-    ).toContainText(world().project)
+      // A file that existed is shown at once; a new file is a row to open.
+      const files = sidebar(page).getByRole('group', { name: 'Changed files' })
+      const diff = sidebar(page).getByRole('region', { name: 'Changes in src/render.adb' })
+      await expect(diff.locator('.diff-row[data-kind="remove"]')).toContainText('False')
+      await expect(diff.locator('.diff-row[data-kind="add"]')).toContainText('True')
+      await expect(sidebar(page)).not.toContainText('written by the step')
+      await files.getByRole('button', { name: /fresh\.adb/ }).click()
+      await expect(
+        sidebar(page).getByRole('region', { name: 'Changes in src/fresh.adb' }),
+      ).toContainText('written by the step')
 
-    // A file that existed is shown at once; a new file is a row to open.
-    const files = sidebar(page).getByRole('group', { name: 'Changed files' })
-    const diff = sidebar(page).getByRole('region', { name: 'Changes in src/render.adb' })
-    await expect(diff.locator('.diff-row[data-kind="remove"]')).toContainText('False')
-    await expect(diff.locator('.diff-row[data-kind="add"]')).toContainText('True')
-    await expect(sidebar(page)).not.toContainText('written by the step')
-    await files.getByRole('button', { name: /fresh\.adb/ }).click()
-    await expect(
-      sidebar(page).getByRole('region', { name: 'Changes in src/fresh.adb' }),
-    ).toContainText('written by the step')
+      // Another repository is added with the +: each is a group headed by its folder's name.
+      await sidebar(page).getByRole('button', { name: 'Add a repository' }).click()
+      const input = sidebar(page).getByLabel('Repository to add')
+      await input.fill(other)
+      await input.press('Enter')
+      const own = sidebar(page).getByRole('region', { name: 'project', exact: true })
+      const added = sidebar(page).getByRole('region', { name: basename(other), exact: true })
+      const addedHeading = added.getByRole('button', { name: new RegExp(basename(other)) }).first()
+      await expect(own.getByRole('button', { name: /project/ }).first()).toContainText('3 files')
+      await expect(addedHeading).toContainText('1 file')
+      await expect(added).toContainText('changed before')
+      await expect(toggle(page)).toContainText('4')
 
-    // Another repository is added with the +: each is a group headed by its folder's name.
-    await sidebar(page).getByRole('button', { name: 'Add a repository' }).click()
-    const input = sidebar(page).getByLabel('Repository to add')
-    await input.fill(other)
-    await input.press('Enter')
-    const own = sidebar(page).getByRole('region', { name: 'project', exact: true })
-    const added = sidebar(page).getByRole('region', { name: basename(other), exact: true })
-    await expect(own.getByRole('button', { name: /project/ }).first()).toContainText('3 files')
-    await expect(
-      added.getByRole('button', { name: new RegExp(basename(other)) }).first(),
-    ).toContainText('1 file')
-    await expect(added).toContainText('changed before')
-    await expect(toggle(page)).toContainText('4')
+      // The folders are shown as they are now, also after the run.
+      writeFileSync(join(other, 'later.txt'), 'after the end\n')
+      await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
+      await expect(addedHeading).toContainText('2 files')
+      await sidebar(page)
+        .getByRole('button', { name: `Remove ${other}` })
+        .click()
+      await expect(toggle(page)).toContainText('3')
 
-    // The run is over, so what is changed in the added repository from now on is not its change.
-    writeFileSync(join(other, 'later.txt'), 'after the end\n')
-    await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
-    await expect(
-      added.getByRole('button', { name: new RegExp(basename(other)) }).first(),
-    ).toContainText('1 file')
-    await expect(added).not.toContainText('later.txt')
+      // The Git tab lists the commits of the folder, and shows what one changed.
+      await gitTab(page).click()
+      await commitList(page).getByRole('button', { name: /first/ }).click()
+      await expect(sidebar(page)).toContainText('notes.txt')
+      await expect(sidebar(page).locator('.diff-pick')).toHaveCount(0)
+      await expect(reviewBar(page)).toHaveCount(0)
+    } finally {
+      rmSync(other, { recursive: true, force: true })
+    }
   } finally {
-    rmSync(other, { recursive: true, force: true })
+    putBack()
   }
 })
 
-test("a run's folder is changed to a linked worktree, and changed back, leaving the run's own record as it was", async ({
+test("a run's folder is changed to a linked worktree, and changed back, writing no ref", async ({
   page,
 }) => {
-  const project = world().project
-  const worktree = mkdtempSync(join(tmpdir(), 'sd-worktree-'))
-  const plain = mkdtempSync(join(tmpdir(), 'sd-plain-'))
-  const clean = repositoryWith(['first'])
-  const git = (folder: string, ...args: string[]) =>
-    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
-      cwd: folder,
-      encoding: 'utf8',
-    })
-  const refsUnder = (prefix: string) =>
-    git(project, 'for-each-ref', '--format=%(refname) %(objectname)', prefix)
-      .split('\n')
-      .filter((line) => line !== '')
-  const appRefs = () => refsUnder('refs/synapse/desktop/exec-fixture1/')
-  // What the run itself keeps: the engine's refs, and what the command line says it changed.
-  const runKeeps = () => ({
-    refs: refsUnder('refs/synapse/runs/exec-fixture1/'),
-    changes: execFileSync('synapse-pipeline', ['changes', 'exec-fixture1', '--format', 'json'], {
-      encoding: 'utf8',
-    }),
-  })
-  const openChanges = async () => {
-    await openSection(page, 'Executions')
-    await sidePanel(page).locator('.list-row[data-execution="exec-fixture1"] .list-item').click()
-    await expect(page.getByRole('heading', { level: 1, name: 'exec-fixture1' })).toBeVisible()
-    await toggle(page).click()
-  }
-  const folder = sidebar(page).getByRole('button', { name: /^Folder: .* Change it$/ })
-  const files = sidebar(page).getByRole('group', { name: 'Changed files' })
-  const again = sidebar(page).getByRole('button', { name: 'Read the changes again' })
+  const putBack = takeSavedChanges()
   try {
-    // A linked worktree of the run's repository, with one change committed and one not.
-    git(project, 'worktree', 'add', '-q', '--detach', worktree)
-    writeFileSync(join(worktree, 'committed.txt'), 'committed before the move\n')
-    git(worktree, 'add', 'committed.txt')
-    git(worktree, 'commit', '-q', '-m', 'in the worktree')
-    writeFileSync(join(worktree, 'notes.txt'), 'changed in the worktree\n')
-    const before = runKeeps()
-    expect(before.refs).toHaveLength(2)
+    const project = world().project
+    const worktree = mkdtempSync(join(tmpdir(), 'sd-worktree-'))
+    const plain = mkdtempSync(join(tmpdir(), 'sd-plain-'))
+    const clean = repositoryWith(['first'])
+    const git = (folder: string, ...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+        cwd: folder,
+        encoding: 'utf8',
+      })
+    const folder = sidebar(page).getByRole('button', { name: /^Folder: .* Change it$/ })
+    const files = sidebar(page).getByRole('group', { name: 'Changed files' })
+    try {
+      // A linked worktree of the run's repository, with one change committed and one not.
+      git(project, 'worktree', 'add', '-q', '--detach', worktree)
+      writeFileSync(join(worktree, 'committed.txt'), 'committed in the worktree\n')
+      git(worktree, 'add', 'committed.txt')
+      git(worktree, 'commit', '-q', '-m', 'in the worktree')
+      writeFileSync(join(worktree, 'notes.txt'), 'changed in the worktree\n')
 
-    await page.goto('/')
-    await openChanges()
-    await expect(sidebar(page)).toContainText('3 files changed')
+      await openFixtureChanges(page)
+      await expect(sidebar(page)).toContainText('3 files changed')
 
-    // Added with the +, it has refs of the app's own, and removing it leaves none.
-    await sidebar(page).getByRole('button', { name: 'Add a repository' }).click()
-    const toAdd = sidebar(page).getByLabel('Repository to add')
-    await toAdd.fill(worktree)
-    await toAdd.press('Enter')
-    await expect(
-      sidebar(page).getByRole('region', { name: basename(worktree), exact: true }),
-    ).toContainText('notes.txt')
-    await expect.poll(() => appRefs().length).toBe(2)
-    await sidebar(page)
-      .getByRole('button', { name: `Remove ${worktree}` })
-      .click()
-    await expect.poll(appRefs).toEqual([])
-    await expect(sidebar(page)).toContainText('3 files changed')
-    expect(runKeeps()).toEqual(before)
+      // A folder that is not in a repository is refused, and the view stays where it was.
+      await folder.click()
+      const input = sidebar(page).getByLabel('Folder to look at')
+      await input.fill(plain)
+      await input.press('Enter')
+      await expect(sidebar(page).getByRole('alert')).toContainText('not in a git repository')
+      await input.press('Escape')
+      await expect(folder).toContainText(project)
+      await expect(sidebar(page)).toContainText('3 files changed')
 
-    // A folder that is not in a repository is refused, and the view stays where it was.
-    await folder.click()
-    const input = sidebar(page).getByLabel('Folder to look at')
-    await input.fill(plain)
-    await input.press('Enter')
-    await expect(sidebar(page).getByRole('alert')).toContainText('not in a git repository')
-    await input.press('Escape')
-    await expect(folder).toContainText(project)
-    await expect(sidebar(page)).toContainText('3 files changed')
+      // Moved to the worktree, what is not committed there is shown in place of the run's folder.
+      await folder.click()
+      await input.fill(worktree)
+      await input.press('Enter')
+      await expect(folder).toContainText(worktree)
+      await expect(sidebar(page)).toContainText('1 file changed')
+      await expect(files.getByRole('button', { name: /notes\.txt/ })).toBeVisible()
+      await expect(
+        sidebar(page).getByRole('region', { name: 'Changes in notes.txt' }),
+      ).toContainText('changed in the worktree')
+      await expect(sidebar(page)).not.toContainText('committed.txt')
+      for (const own of ['render.adb', 'fresh.adb', 'result.txt']) {
+        await expect(sidebar(page)).not.toContainText(own)
+      }
+      // What was committed there is in the Git tab.
+      await gitTab(page).click()
+      await expect(commitList(page)).toContainText('in the worktree')
 
-    // Moved to the worktree, its changes are shown in place of the run's own: what was not
-    // committed there, and not what was.
-    await folder.click()
-    await input.fill(worktree)
-    await input.press('Enter')
-    await expect(folder).toContainText(worktree)
-    await expect(sidebar(page)).toContainText('1 file changed')
-    await expect(files.getByRole('button', { name: /notes\.txt/ })).toBeVisible()
-    await expect(sidebar(page).getByRole('region', { name: 'Changes in notes.txt' })).toContainText(
-      'changed in the worktree',
-    )
-    await expect(sidebar(page)).not.toContainText('committed.txt')
-    for (const own of ['render.adb', 'fresh.adb', 'result.txt']) {
-      await expect(sidebar(page)).not.toContainText(own)
+      // The choice is kept for the run: a page loaded again reads the same folder.
+      await page.reload()
+      await openFixtureChanges(page, false)
+      await expect(folder).toContainText(worktree)
+      await expect(sidebar(page)).toContainText('1 file changed')
+
+      // A folder with everything committed.
+      await folder.click()
+      await input.fill(clean)
+      await input.press('Enter')
+      await expect(folder).toContainText(clean)
+      await expect(sidebar(page)).toContainText('Everything is committed.')
+
+      // The run's own folder typed again.
+      await folder.click()
+      await input.fill(project)
+      await input.press('Enter')
+      await expect(folder).toContainText(project)
+      await expect(sidebar(page)).toContainText('3 files changed')
+      await expect(sidebar(page)).not.toContainText('notes.txt')
+      expect(git(project, 'for-each-ref', 'refs/synapse/')).toBe('')
+    } finally {
+      // The fixture run's repository is shared: the worktree does not stay in it.
+      rmSync(worktree, { recursive: true, force: true })
+      git(project, 'worktree', 'prune')
+      rmSync(plain, { recursive: true, force: true })
+      rmSync(clean, { recursive: true, force: true })
     }
-    expect(runKeeps()).toEqual(before)
-
-    // The run is over, so what is written there from now on is not its change.
-    writeFileSync(join(worktree, 'later.txt'), 'after the end\n')
-    await again.click()
-    await expect(sidebar(page)).toContainText('1 file changed')
-    await expect(sidebar(page)).not.toContainText('later.txt')
-
-    // The choice is kept for the run: a page loaded again reads the same folder.
-    await page.reload()
-    await openChanges()
-    await expect(folder).toContainText(worktree)
-    await expect(sidebar(page)).toContainText('1 file changed')
-    await expect(files.getByRole('button', { name: /notes\.txt/ })).toBeVisible()
-    await expect(sidebar(page)).not.toContainText('later.txt')
-
-    // A folder with nothing changed since the move: that is said of what is shown, not of the run.
-    await folder.click()
-    await input.fill(clean)
-    await input.press('Enter')
-    await expect(folder).toContainText(clean)
-    await expect(sidebar(page)).toContainText('Nothing has changed in the folders shown.')
-    await expect(sidebar(page)).not.toContainText('This run has changed nothing.')
-
-    // The run's own folder typed again shows what the run recorded.
-    await folder.click()
-    await input.fill(project)
-    await input.press('Enter')
-    await expect(folder).toContainText(project)
-    await expect(sidebar(page)).toContainText('3 files changed')
-    await expect(
-      sidebar(page)
-        .getByRole('region', { name: 'Changes in src/render.adb' })
-        .locator('.diff-row[data-kind="add"]'),
-    ).toContainText('True')
-    await expect(sidebar(page)).not.toContainText('notes.txt')
-    expect(runKeeps()).toEqual(before)
   } finally {
-    // The fixture run's repository is shared: neither the app's refs nor the worktree stay in it.
-    for (const line of appRefs()) git(project, 'update-ref', '-d', line.split(' ')[0]!)
-    rmSync(worktree, { recursive: true, force: true })
-    git(project, 'worktree', 'prune')
-    rmSync(plain, { recursive: true, force: true })
-    rmSync(clean, { recursive: true, force: true })
+    putBack()
+  }
+})
+
+test('an ended run shows the changes it saved, whatever its folder holds now', async ({ page }) => {
+  const later = join(world().project, 'later.txt')
+  try {
+    writeFileSync(later, 'after the end\n')
+    await openFixtureChanges(page)
+    await expect(sidebar(page)).toContainText('as saved when it ended')
+    await expect(sidebar(page)).toContainText('3 files changed')
+    await expect(toggle(page)).toContainText('3')
+    await expect(sidebar(page)).not.toContainText('later.txt')
+    // It is read from the record: there is no folder to move, no tab, nothing to read again and no
+    // line to comment on.
+    await expect(sidebar(page).getByRole('button', { name: /^Folder: / })).toHaveCount(0)
+    await expect(sidebar(page).getByRole('tab')).toHaveCount(0)
+    await expect(sidebar(page).getByRole('button', { name: /again/ })).toHaveCount(0)
+    await expect(sidebar(page).locator('.diff-pick')).toHaveCount(0)
+    const diff = sidebar(page).getByRole('region', { name: 'Changes in src/render.adb' })
+    await expect(diff.locator('.diff-row[data-kind="add"]')).toContainText('True')
+    // A new file's content is in the patch.
+    await sidebar(page)
+      .getByRole('group', { name: 'Changed files' })
+      .getByRole('button', { name: /fresh\.adb/ })
+      .click()
+    await expect(
+      sidebar(page).getByRole('region', { name: 'Changes in src/fresh.adb' }),
+    ).toContainText('written by the step')
+  } finally {
+    rmSync(later, { force: true })
   }
 })
 
@@ -550,7 +555,7 @@ test('a file an activity says was changed opens its diff in the sidebar, and a f
   await page.getByRole('button', { name: 'Activity' }).click()
   await expect(sidebar(page)).toHaveCount(0)
 
-  // The file in the activity is the file of the patch, though one has its whole path.
+  // The file in the activity is the file among the changes, though one has its whole path.
   await page
     .getByLabel('Files changed')
     .getByRole('button', { name: /result\.txt/ })

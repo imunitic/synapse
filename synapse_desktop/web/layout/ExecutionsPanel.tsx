@@ -17,7 +17,6 @@ import { StatusBadge } from '../components/StatusBadge.tsx'
 import { CleanupDialog } from '../components/CleanupDialog.tsx'
 import { useLoad } from '../state/useLoad.ts'
 import { useWatch } from '../state/useWatch.ts'
-import { forgetGoneRuns } from '../state/run-repositories.ts'
 
 // What no file shows, such as a run that died, is looked for now and then.
 const REFRESH_MS = 30_000
@@ -26,19 +25,8 @@ function deleteMany(count: number): string {
   return `Delete the records of ${count} runs? Their transcripts, patches and outcomes are removed. The changes they made in the repository stay.`
 }
 
-// For a run whose record is gone, the app deletes its pins in every folder kept for the run, added
-// or moved to, and forgets the folder its view was in. With no work directory nothing is listed, and
-// nothing is taken for gone; nor when the work directory changed while the list was read.
-async function loadExecutions() {
-  const { recordsDir } = await transport.getPaths()
-  const listed = await listExecutions(transport)
-  const after = await transport.getPaths()
-  void forgetGoneRuns(
-    transport,
-    after.recordsDir === recordsDir ? recordsDir : null,
-    listed.map((one) => one.id),
-  )
-  return listed
+function loadExecutions() {
+  return listExecutions(transport)
 }
 
 function messageOf(error: unknown): string {
