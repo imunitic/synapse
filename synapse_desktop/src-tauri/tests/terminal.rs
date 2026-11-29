@@ -18,7 +18,7 @@ use synapse_desktop_host::status::LoginEnvironment;
 use synapse_desktop_host::terminal::{PlanFn, Schedule, Sessions, TerminalDeps, DETACHED_TTL};
 use synapse_desktop_host::terminal_bus::{terminal_handlers, terminal_stream, ChannelSink};
 use synapse_desktop_host::transcripts::{
-    Registration, TranscriptEvents, TranscriptWatcher, WatchFactory,
+    RegisteredHarness, Registration, TranscriptEvents, TranscriptWatcher, WatchFactory,
 };
 use tempfile::{tempdir, TempDir};
 use tokio::sync::oneshot;
@@ -617,6 +617,28 @@ async fn a_session_is_continued_by_its_id_in_the_way_of_each_harness() {
         assert_eq!(args[args.len() - 2..], [flag.to_string(), id.to_string()]);
     }
     assert!(!rig.args(0).contains(&"--session-id".to_string()));
+}
+
+#[tokio::test]
+async fn a_resumed_codex_session_is_followed_by_id_in_the_home_used_to_launch_it() {
+    let rig = rig();
+    let home = format!("{}/codex-home", rig.home());
+    *rig.login.lock().unwrap() = Some(variables(&[("CODEX_HOME", &home)]));
+    rig.begin(
+        &connect(&rig, "local"),
+        json!({ "kind": "Codex", "resume": "def-456" }),
+    )
+    .await
+    .unwrap();
+
+    let watchers = rig.watchers.lock().unwrap();
+    let registered = watchers[0].registered.lock().unwrap();
+    assert_eq!(registered.len(), 1);
+    let (id, registration) = &registered[0];
+    assert_eq!(id, "def-456");
+    assert_eq!(registration.harness, RegisteredHarness::Codex);
+    assert_eq!(registration.session_id.as_deref(), Some(id.as_str()));
+    assert_eq!(registration.home.as_deref(), Some(home.as_str()));
 }
 
 #[tokio::test]

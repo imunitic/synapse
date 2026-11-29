@@ -4,6 +4,7 @@
 //! harness.
 
 use crate::environment::Environment;
+use crate::history::codex_session_file;
 use crate::status::find_executable;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,8 +54,8 @@ pub enum RegisteredHarness {
 pub struct Registration {
     pub harness: RegisteredHarness,
     /// Claude: the id the run was started or resumed with, which names its file; none for a session
-    /// resumed without its id. OpenCode: the id of the session it was started with, which
-    /// `opencode session export` takes.
+    /// resumed without its id. Codex: the id of a resumed session. OpenCode: the id of the session
+    /// it was started with, which `opencode session export` takes.
     pub session_id: Option<String>,
     pub cwd: String,
     /// Where the harness keeps its files: the folder of Claude.
@@ -265,8 +266,7 @@ fn millis(time: std::time::SystemTime) -> i64 {
     crate::time::millis(time)
 }
 
-/// The rollout file of a Codex session that started where and when the run did, and that no other run
-/// has.
+/// Find a resumed session by id. A new session is found by where and when the run started.
 fn codex_file(
     registration: &Registration,
     default_home: &Path,
@@ -278,6 +278,9 @@ fn codex_file(
         .map(PathBuf::from)
         .unwrap_or_else(|| default_home.join(".codex"))
         .join("sessions");
+    if let Some(id) = &registration.session_id {
+        return codex_session_file(&sessions, id);
+    }
     let mut found: Vec<(PathBuf, i64)> = Vec::new();
     for day in recent_days(&sessions) {
         for entry in fs::read_dir(&day).into_iter().flatten().flatten() {

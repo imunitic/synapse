@@ -84,7 +84,11 @@ export function codexSessionHead(text: string): {
 
 // The newest rollout files, found by their folders of year, month and day and their names,
 // which start with the time.
-async function newestRollouts(root: string, limit: number): Promise<string[]> {
+async function newestRollouts(
+  root: string,
+  limit: number,
+  matches?: (name: string, path: string) => Promise<boolean>,
+): Promise<string[]> {
   const newestFirstNames = async (dir: string) =>
     (await readdir(dir).catch(() => [])).sort().reverse()
   const found: string[] = []
@@ -93,7 +97,9 @@ async function newestRollouts(root: string, limit: number): Promise<string[]> {
       for (const day of await newestFirstNames(join(root, year, month))) {
         for (const name of await newestFirstNames(join(root, year, month, day))) {
           if (!name.startsWith('rollout-') || !name.endsWith('.jsonl')) continue
-          found.push(join(root, year, month, day, name))
+          const path = join(root, year, month, day, name)
+          if (matches !== undefined && !(await matches(name, path))) continue
+          found.push(path)
           if (found.length >= limit) return found
         }
       }
@@ -103,6 +109,15 @@ async function newestRollouts(root: string, limit: number): Promise<string[]> {
 }
 
 const HEAD_BYTES = 512 * 1024
+
+export async function codexSessionFile(sessions: string, id: string): Promise<string | null> {
+  const suffix = `-${id}.jsonl`
+  const [path] = await newestRollouts(sessions, 1, async (name, path) => {
+    if (!name.endsWith(suffix)) return false
+    return codexSessionHead(await head(path, HEAD_BYTES).catch(() => '')).id === id
+  })
+  return path ?? null
+}
 
 export function codexHistory({ env, home }: Environment): HarnessHistory {
   const codexHome = env.CODEX_HOME || join(home, '.codex')

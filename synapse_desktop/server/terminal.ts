@@ -222,16 +222,7 @@ export async function prepare(
     follow = (watcher) =>
       watcher.register(id, { harness: 'opencode', sessionId: id, cwd, startedAt: Date.now() })
   } else if (message.kind === 'Codex' && message.resume !== undefined) {
-    // A resumed session goes on in its own file, which is not one that appears after the start.
     args = [...args, 'resume', message.resume]
-  } else if (message.kind === 'Codex') {
-    follow = (watcher) =>
-      watcher.register(`codex-${randomBytes(3).toString('hex')}`, {
-        harness: 'codex',
-        cwd,
-        home: plan.env.CODEX_HOME,
-        startedAt: Date.now(),
-      })
   }
   if (message.task !== undefined && message.kind !== 'Pipeline') {
     args = [...args, ...taskArgs(message.kind, message.task)]
@@ -259,7 +250,7 @@ export async function prepare(
           await (deps.loginEnvironment ?? (() => askLoginShell(deps.environment)))(),
           deps.environment.env,
         )
-  const env = {
+  const env: Record<string, string> = {
     ...Object.fromEntries(
       Object.entries(strings(cliEnvironment(base, config))).filter(
         ([name]) => !OF_ANOTHER_SESSION.includes(name),
@@ -268,6 +259,17 @@ export async function prepare(
     ...plan.env,
     ...extra,
     TERM: 'xterm-256color',
+  }
+  if (message.kind === 'Codex') {
+    const sessionId = message.resume
+    follow = (watcher) =>
+      watcher.register(sessionId ?? `codex-${randomBytes(3).toString('hex')}`, {
+        harness: 'codex',
+        sessionId,
+        cwd,
+        home: env.CODEX_HOME || undefined,
+        startedAt: Date.now(),
+      })
   }
   let pty: Pty
   try {

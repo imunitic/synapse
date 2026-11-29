@@ -197,6 +197,32 @@ describe('a Codex session', () => {
     expect(lines['codex-2']).toHaveLength(1)
   })
 
+  it('reads the exact resumed rollout from the start, including an older session', async () => {
+    const sessionId = 'picked-session'
+    const first = JSON.stringify({
+      type: 'session_meta',
+      payload: { id: sessionId, cwd: '/before' },
+    })
+    const mine = await rolloutFile('01', `old-${sessionId}`, '/before', now - 600_000)
+    await writeFile(mine, `${first}\n{"type":"response_item","old":true}\n`)
+    await utimes(mine, (now - 600_000) / 1000, (now - 600_000) / 1000)
+    for (const day of ['02', '03', '04']) {
+      await rolloutFile(day, `different-${sessionId}`, '/work')
+    }
+
+    watcher.register(sessionId, { harness: 'codex', cwd: '/work', startedAt: now, sessionId })
+    await watcher.poll()
+    expect(lines[sessionId]).toEqual([first, '{"type":"response_item","old":true}'])
+
+    await appendFile(mine, '{"type":"response_item","old":false}\n')
+    await watcher.poll()
+    expect(lines[sessionId]).toEqual([
+      first,
+      '{"type":"response_item","old":true}',
+      '{"type":"response_item","old":false}',
+    ])
+  })
+
   it('waits for a file that is not there yet', async () => {
     await register('codex-1.json', registration())
     await watcher.poll()

@@ -381,19 +381,7 @@ async fn prepare(
             }));
         }
         (TerminalKind::Codex, Some(resume)) => {
-            // A resumed session goes on in its own file, which is not one that appears after the start.
             args.extend(["resume".to_string(), resume.clone()]);
-        }
-        (TerminalKind::Codex, None) => {
-            let home = plan.env.get("CODEX_HOME").cloned();
-            let cwd = cwd.clone();
-            follow = Some(Box::new(move |watcher| {
-                let id = format!("codex-{}", random_hex(3));
-                watcher.register(
-                    &id,
-                    registration(RegisteredHarness::Codex, None, &cwd, home),
-                );
-            }));
         }
         _ => {}
     }
@@ -443,6 +431,23 @@ async fn prepare(
     env.insert("TERM".into(), "xterm-256color".into());
     env.insert("COLORTERM".into(), "truecolor".into());
     ensure_utf8_locale(&mut env);
+    if kind == TerminalKind::Codex {
+        let home = env
+            .get("CODEX_HOME")
+            .filter(|home| !home.is_empty())
+            .cloned();
+        let session_id = params.resume.clone();
+        let cwd = cwd.clone();
+        follow = Some(Box::new(move |watcher| {
+            let id = session_id
+                .clone()
+                .unwrap_or_else(|| format!("codex-{}", random_hex(3)));
+            watcher.register(
+                &id,
+                registration(RegisteredHarness::Codex, session_id, &cwd, home),
+            );
+        }));
+    }
     let options = SpawnOptions {
         cwd: cwd.clone(),
         env,
