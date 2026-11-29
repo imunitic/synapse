@@ -60,7 +60,9 @@ package body Synapse.Pipeline.Inspection is
         [Member
            ("execution_id", JSON.Make_String (To_String (Seen.Execution_Id))),
          Member ("pipeline", JSON.Member_Value (Document, "pipeline")),
-         Member ("status", JSON.Member_Value (Document, "status")),
+         Member
+           ("status",
+            JSON.Make_String (States.Reported_Status (Seen.Run))),
          Member
            ("current_step", JSON.Member_Value (Document, "current_step")),
          Member ("steps_run", JSON.Member_Value (Document, "steps_run")),

@@ -333,6 +333,48 @@ package body Synapse.Pipeline.Recorders.Tests is
          "a run that is over is waiting for nobody");
    end A_Run_That_Waits_For_A_Person_Says_So;
 
+   procedure A_Run_That_Is_Asking_Is_Recorded_As_Running
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Clock   : aliased Counting_Clock;
+      R       : Recorder (Context'Access, Store'Access, Clock'Access);
+      Open    : States.State := Initial_State;
+   begin
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Start ("exec-1", True, JSON.Null_Value, Open);
+      R.Attend ("A", Inspection.Waiting, "Once more?");
+      Open.Status := States.Asking;
+      Open.Asked.From := To_Unbounded_String ("A");
+      Open.Asked.To := To_Unbounded_String ("A");
+      R.Publish (Open);
+      declare
+         S : constant JSON.Value := Summary_Of (Store, "exec-1");
+      begin
+         Assert
+           (Text (S, "status") = "running"
+            and then Text (S, "current_step") = "A",
+            "it is running, at the step it asks after");
+         Assert
+           (JSON.Kind_Of (JSON.Member_Value (S, "ended")) = JSON.JSON_Null,
+            "and has not ended");
+         Assert
+           (Text (JSON.Member_Value (S, "state"), "status") = "asking",
+            "the state says it is asking");
+         Assert
+           (JSON.Has_Member (S, "attention")
+            and then Text (JSON.Member_Value (S, "attention"), "state") =
+                     "waiting",
+            "the summary keeps the attention");
+      end;
+      Assert
+        (Has (JSON.To_String (Inspection.Info (Context.Current)),
+              Q ("waiting")),
+         "and so does the context");
+   end A_Run_That_Is_Asking_Is_Recorded_As_Running;
+
    procedure Events_Are_Kept_As_The_Socket_Gives_Them
      (T : in out Test_Cases_Class)
    is
@@ -549,6 +591,9 @@ package body Synapse.Pipeline.Recorders.Tests is
       Register_Routine
         (T, A_Run_That_Waits_For_A_Person_Says_So'Access,
          "A run that waits for a person says so");
+      Register_Routine
+        (T, A_Run_That_Is_Asking_Is_Recorded_As_Running'Access,
+         "A run that is asking is recorded as running");
       Register_Routine
         (T, Events_Are_Kept_As_The_Socket_Gives_Them'Access,
          "Events are kept as the socket gives them");

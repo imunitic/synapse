@@ -74,6 +74,26 @@ describe('describePipeline', () => {
   })
 })
 
+describe('parseDescription', () => {
+  // The real description, with the first edge's `max_extensions` replaced; none when undefined.
+  function withExtensions(max: number | null | undefined) {
+    const json = JSON.parse(DEVELOP_FEATURE_SHOW) as { edges: Record<string, unknown>[] }
+    if (max !== undefined) json.edges[0]!.max_extensions = max
+    return parseDescription(json)?.edges[0]
+  }
+
+  it('keeps how many extensions an edge has, or that it has none', () => {
+    expect(withExtensions(3)?.max_extensions).toBe(3)
+    expect(withExtensions(null)).toMatchObject({ max_extensions: null })
+  })
+
+  it('reads an edge that does not say, as an older run record has it', () => {
+    const edge = withExtensions(undefined)
+    expect(edge).toMatchObject({ from: 'Review', max_iterations: 5 })
+    expect(edge?.max_extensions).toBeUndefined()
+  })
+})
+
 describe('parseProblems', () => {
   it('reads a Windows path that holds a colon', () => {
     expect(parseProblems('error: C:\\defs\\P.synapse:3:9: bad thing')[0]).toMatchObject({

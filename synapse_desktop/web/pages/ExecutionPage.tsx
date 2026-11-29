@@ -301,13 +301,16 @@ function RunGraph({
 }) {
   const pipeline = record.summary.pipeline
   const drawn = state.status === 'ready' && state.data?.ok ? state.data : null
-  const graph = useMemo(
-    () => (drawn === null ? null : layoutGraph(drawn.description, measureGraphText)),
-    [drawn],
-  )
   const progress = useMemo(
     () => (drawn === null ? null : progressOf(drawn.description, record.events, record.summary)),
     [drawn, record],
+  )
+  const graph = useMemo(
+    () =>
+      drawn === null || progress === null
+        ? null
+        : layoutGraph(drawn.description, measureGraphText, progress.arcCounts),
+    [drawn, progress],
   )
 
   if (state.status === 'loading') return <p className="muted">Loading the graph…</p>

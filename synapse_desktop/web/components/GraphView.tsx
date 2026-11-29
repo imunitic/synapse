@@ -34,7 +34,7 @@ export function GraphView({
   return (
     <svg
       className="graph"
-      viewBox={`0 0 ${graph.width} ${graph.height}`}
+      viewBox={`${graph.left} 0 ${graph.width} ${graph.height}`}
       width={graph.width}
       height={graph.height}
       role="group"
@@ -70,7 +70,7 @@ export function GraphView({
               }
             />
             <text x={arc.labelX} y={arc.labelY} textAnchor="middle">
-              {taken !== undefined && taken > 0 ? `${arc.label} · taken ${taken}×` : arc.label}
+              {arc.label}
             </text>
           </g>
         )

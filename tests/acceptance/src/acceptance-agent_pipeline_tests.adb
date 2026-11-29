@@ -942,6 +942,151 @@ package body Acceptance.Agent_Pipeline_Tests is
       end;
    end A_Run_Leaves_A_Record_That_Can_Be_Read_And_Removed;
 
+   --  A development pipeline whose review sends work back once on its own and
+   --  twice more on a yes, and else ends the run.
+   procedure Define_Bounded (F : Fixture) is
+   begin
+      Define
+        (F, "Bounded",
+         "Pipeline Bounded {" & LF
+         & "   Develop [Harness => Claude, Prompt => ""Implement.""];" & LF
+         & "   Review  [Harness => Claude, Prompt => ""Review.""];" & LF
+         & "   Close   [Harness => Claude, Prompt => ""Close.""];" & LF
+         & "   Review -> Develop [When => Changes_Requested, "
+         & "Max_Iterations => 1, Max_Extensions => 2];" & LF
+         & "   Review -> End [When => Changes_Requested];" & LF & "}" & LF);
+   end Define_Bounded;
+
+   procedure A_Scripted_Run_Answers_No_To_An_Extension
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Set_Up (F);
+      Define_Bounded (F);
+      Use_Script
+        (F,
+         "{""Develop"":[" & Answer ("Done", "first") & ","
+         & Answer ("Done", "second") & "],""Review"":["
+         & Answer ("Changes_Requested", "two issues") & ","
+         & Answer ("Changes_Requested", "one left") & "]}");
+      declare
+         R       : constant Result := Run_Pipeline (F, "run", "Bounded");
+         Listing : constant Result := Run_Pipeline (F, "list", "--all");
+         Events  : constant String :=
+           Out_Of
+             (Run_Pipeline
+                (F, "info", First_Id (Out_Of (Listing)), "--events"));
+         Asked   : constant String :=
+           """detail"":{""edge"":0,""from"":""Review"",""to"":""Develop"","
+           & """extension"":1,""max_extensions"":2";
+         First   : constant Natural :=
+           Ada.Strings.Fixed.Index
+             (Events,
+              """kind"":""edge.asked"",""step"":""Review""," & Asked & "}");
+         Second  : constant Natural :=
+           Ada.Strings.Fixed.Index
+             (Events,
+              """kind"":""edge.answered"",""step"":""Review""," & Asked
+              & ",""answer"":""no""}");
+      begin
+         Assert_Exit (R, 0, "run");
+         Assert_Equal
+           (Err_Of (R),
+            "step Develop: Done -> Review" & LF
+            & "step Review: Changes_Requested -> Develop" & LF
+            & "step Develop: Done -> Review" & LF
+            & "step Review: Changes_Requested -> done" & LF,
+            "past its limit the edge is passed over for the next");
+         Assert_Equal
+           (Out_Of (R),
+            "{""outcome"":""Changes_Requested"",""summary"":""one left"","
+            & """data"":{}}" & LF,
+            "and the run ends with the result it was asked about");
+         Assert
+           (First > 0 and then Second > First
+            and then Ada.Strings.Fixed.Index
+                       (Events, """kind"":""run.completed""") > Second,
+            "the question and its answer come before the end: " & Events);
+      end;
+   end A_Scripted_Run_Answers_No_To_An_Extension;
+
+   procedure Next_Stops_At_A_Question_And_Goes_On_With_The_Answer
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F       : Fixture;
+      State   : constant String := "state.json";
+      Outcome : constant String := "result.json";
+   begin
+      Set_Up (F);
+      Define_Bounded (F);
+      declare
+         --  Keeps what a call printed as the state for the next.
+         procedure Keep (R : Result; Label : String) is
+         begin
+            Assert_Exit (R, 0, Label);
+            Write_File (Root (F) & "/" & State, Out_Of (R));
+         end Keep;
+
+         procedure Advance (Word : String) is
+         begin
+            Write_File (Root (F) & "/" & Outcome, Answer (Word, "round"));
+            Keep
+              (Run_Pipeline
+                 (F, "next", "Bounded", "--state", Root (F) & "/" & State,
+                  "--result", Root (F) & "/" & Outcome),
+               "next with a result");
+         end Advance;
+
+         function Answered (Word : String) return Result is
+           (Run_Pipeline
+              (F, "next", "Bounded", "--state", Root (F) & "/" & State,
+               "--answer", Word));
+      begin
+         Keep (Run_Pipeline (F, "next", "Bounded"), "next starts a run");
+         Advance ("Done");
+         Advance ("Changes_Requested");
+         Advance ("Done");
+         Advance ("Changes_Requested");
+         Assert_Contains
+           (Read_File (Root (F) & "/" & State),
+            """asking"":{""edge"":0,""from"":""Review"",""to"":""Develop"","
+            & """extension"":1,""max_extensions"":2}",
+            "past its limit the edge is asked about");
+         declare
+            Unsure : constant Result := Answered ("maybe");
+         begin
+            Assert_Exit (Unsure, 2, "an answer that is neither");
+            Assert_Equal (Out_Of (Unsure), "", "prints no state");
+         end;
+         Keep (Answered ("yes"), "next with a yes");
+         Assert_Contains
+           (Read_File (Root (F) & "/" & State),
+            """status"":""running"",""current_step"":""Develop""",
+            "a yes takes the edge");
+         declare
+            Idle : constant Result := Answered ("yes");
+         begin
+            Assert_Exit (Idle, 1, "an answer with nothing asked");
+            Assert_Equal (Out_Of (Idle), "", "prints no state");
+            Assert_Contains (Err_Of (Idle), "error: ", "and says why");
+         end;
+         Advance ("Done");
+         Advance ("Changes_Requested");
+         Assert_Contains
+           (Read_File (Root (F) & "/" & State),
+            """extension"":2,""max_extensions"":2",
+            "the second extension is asked about");
+         Keep (Answered ("no"), "next with a no");
+         Assert_Contains
+           (Read_File (Root (F) & "/" & State),
+            """status"":""completed""",
+            "a no takes the way to End");
+      end;
+   end Next_Stops_At_A_Question_And_Goes_On_With_The_Answer;
+
    procedure A_Sessions_Output_Is_Kept_As_A_Transcript
      (T : in out Test_Cases_Class)
    is
@@ -1293,6 +1438,12 @@ package body Acceptance.Agent_Pipeline_Tests is
          "A run leaves a record that can be read and removed");
       Register_Routine
         (T, A_Run_Can_Be_Given_Its_Id'Access, "A run can be given its id");
+      Register_Routine
+        (T, A_Scripted_Run_Answers_No_To_An_Extension'Access,
+         "a scripted run answers no to an extension");
+      Register_Routine
+        (T, Next_Stops_At_A_Question_And_Goes_On_With_The_Answer'Access,
+         "next stops at a question and goes on with the answer");
       Register_Routine
         (T, A_Sessions_Output_Is_Kept_As_A_Transcript'Access,
          "A session's output is kept as a transcript");

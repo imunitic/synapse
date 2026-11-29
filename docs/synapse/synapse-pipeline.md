@@ -101,7 +101,10 @@ input, or none.
 4. **Choose the next step.** The edges leaving the step are tried in the order they were written; the
    first whose guard holds is taken. When none is, the next declared step runs, and after the last the
    run is complete, as it is when an edge leads to `End`. The agent never decides this: it reports what
-   happened, and the guards route.
+   happened, and the guards route. An edge with `Max_Extensions` that is past its own limit
+   [asks whether it may be taken once more](synapse-pipeline-language.md#results-and-guards). A run
+   that is not interactive answers no at once and never waits;
+   [an interactive run](#interactive-runs) asks on its terminal and waits for the answer.
 5. **Repeat** until the run completes or a step fails.
 
 A step that fails ends the run, except that `Retries` gives an `execution_error` or a
@@ -109,8 +112,8 @@ A step that fails ends the run, except that `Retries` gives an `execution_error`
 contract with "Your last answer was refused:" and one line per problem, such as
 `- data.remaining: required field is missing`, so the session knows what to fix. A
 `quota_exhausted` is never retried. A run is held to the pipeline's `Max_Steps` steps in all, else
-`SYNAPSE_PIPELINE_MAX_STEPS`, else 100, which catches a loop that never ends; the rounds of a loop
-bounded by `While_Decreasing` are not counted. The failures are
+`SYNAPSE_PIPELINE_MAX_STEPS`, else 100, which catches a loop that never ends; the rounds a
+`While_Decreasing` edge starts on its own are not counted. The failures are
 listed in [the language reference](synapse-pipeline-language.md#failures).
 
 A failed run prints
@@ -208,18 +211,38 @@ the run's state and a step's result, and prints the state that follows.
 ```sh
 synapse-pipeline next Develop_Feature --input input.json > state.json     # a run's first state
 synapse-pipeline next Develop_Feature --state state.json --result result.json > next.json
+synapse-pipeline next Develop_Feature --state next.json --answer yes > after.json   # next.json is asking
 ```
 
 The state is the document `state` answers with over the socket (`synapse-pipeline-state/v1`), and
-`status` says whether the run is going, completed or failed. The result is the object
+`status` says whether the run is going, asking, completed or failed. The result is the object
 `{"outcome", "summary", "data"}` a step ends with. `next` checks the result as `run` does, applies the
-edges, guards, `Max_Iterations`, `While_Decreasing` and the step ceiling exactly as `run` does, and exits 0 whenever it
-prints a state, so a failed run is a state with `status` `failed`. A result that is not valid, including an
-outcome the step does not declare, or a state of another pipeline or of a run that is over, prints
-nothing and exits 1. So does a result whose `data` breaks the step's declared data, with
-`error: --result is not a valid result: ` and every problem, joined by `; `, on standard error.
+edges, guards, `Max_Iterations`, `While_Decreasing`, `Max_Extensions` and the step ceiling exactly as
+`run` does, and exits 0 whenever it prints a state, so a failed run is a state with `status` `failed`.
+A result that is not valid, including an outcome the step does not declare, a state of another
+pipeline, or a result for a run that is over or asking, prints nothing and exits 1. So does a result
+whose `data` breaks the step's declared data, with `error: --result is not a valid result: ` and every
+problem, joined by `; `, on standard error.
 An input that breaks the pipeline's `Input` is refused as `run` refuses it: nothing
 on standard output, every problem on standard error, and exit code 2.
+
+A state with `status` `asking` is a question: an edge with `Max_Extensions` that is past its own limit
+[may be taken once more](synapse-pipeline-language.md#results-and-guards). `current_step` is the step
+that has just finished, `previous_output` its result, and the `asking` member names the edge:
+
+```json
+{"edge": 0, "from": "Review", "to": "Implement", "extension": 1, "max_extensions": 3}
+```
+
+`edge` counts the pipeline's edges from 0, as `show` does. `next` never asks anyone: the caller gets
+the answer and passes it as `--answer yes` or `--answer no`, which goes with `--state` alone. A yes
+takes the edge. A no goes on with the edges written after it, over the same result. Either way the
+state printed is held to the step ceiling, and it may be asking again. When a guard fails after a no,
+the failed state keeps the step's result as `previous_output` and counts the step in `steps_run`,
+unlike a step that `run` fails, since an asking state no longer has what the step was given. To run the
+step again, start from the state its result was given to. An answer for a run that is not
+asking, or to a question that does not fit the pipeline (its edge, ends, extension number or
+`max_extensions`), prints nothing and exits 1. A value other than `yes` or `no` is a usage error.
 
 The `synapse-pipeline-execute` skill, installed by `synapse-pipeline-setup configure <harness>` with
 the skill for writing pipelines, tells the agent to do this: one fresh subagent per step, with the
@@ -327,6 +350,16 @@ same result as in a headless run.
   The session stays open and the reason is `the result was refused: ` followed by every problem, so that a person
   can ask the agent to correct it.
 - **A step fails** when the harness exits without a valid result, or runs past the step's time limit.
+- **An edge asks.** When an edge with `Max_Extensions` is past its own limit, the run asks on its terminal, after
+  the step's harness has stopped, whether the edge may be taken once more. The question names the step, the edge
+  (`Review -> Implement`) and the extension (`extension 1 of 3`) and shows the step's outcome, summary and data,
+  with a `?` for each control character other than a line feed or a tab. `y` or `yes` takes the edge; an empty
+  answer, `n`, `no` and the end of the input do not, and the run goes on with the edges written after it. Case
+  and blanks around the word do not matter, and anything else asks again. Before each read the terminal gets back
+  the mode it had before the first harness was started, and input that is waiting is discarded, so only what is
+  typed at the question answers it. The question has no time limit. The run's `attention` is `waiting`, with the
+  question as the reason, until it is answered. Synapse Desktop has no buttons for the answer: it is typed in the
+  run's terminal. To stop the run instead, press Ctrl+C there, or use "Stop run" in the app.
 - **Requirements:** every step's harness must be able to run a step interactively, which `check --interactive`
   reports, and the process runner, not a scripted one.
 - **On Windows** the harness runs in the console of the command, and the home directory is the one `USERPROFILE`
@@ -408,6 +441,11 @@ A step's `outputs/` entry is the result of a step visit the run routed on, as th
 so a try whose answer was refused and retried leaves no output of its own. A visit that failed leaves none, and
 a run recorded before outputs were kept has no `outputs/` folder.
 
+While an interactive run [asks about an edge](#interactive-runs), the `state` in `execution.json` has `status`
+`asking` and names the edge, the summary's own `status` stays `running` with the step that has just finished as
+`current_step`, and `attention` is `waiting` with the question as its reason. That step's output is written before
+the first question, so it can be read while the run waits, and it stays if the run then fails or is stopped.
+
 `description.json` is the `synapse-pipeline-description/v1` document that `show --format json` prints, as the
 run resolved it when it began: its steps and edges with the harness, permissions and timeout each step runs with,
 and the limits. `definitions/` holds the files as they were when the run began, so editing or removing a
@@ -479,7 +517,7 @@ fixed names, and a change to them is a new format.
 | `input` | the pipeline's `Input`, or null when it has none: `fields` in the order declared, each with `name`, `type`, `required`, `description`, and `min_length`, `const`, `pattern`, `enum` and `items` when written (`items` is a type name or `{"fields": [...]}` in the same shape); `checks` as written; and `single_text_field`, the field a plain string fills, or null |
 | `data` | the pipeline's `Data`, or null when it has none: `fields` in the order declared, in the shape of `input`'s fields |
 | `steps` | in the order declared: `name`, `harness`, `model`, `effort`, `permissions` (the level in effect), `timeout_seconds` (the limit in effect), `retries`, `data`, `outcomes`, `role`, `assignment`, `origins` |
-| `edges` | in the order declared: `index`, `from`, `to`, `guard` (a JsonLogic rule; null when unconditional), `max_iterations` (null when no number bounds it), `while_decreasing` (the data field named, or null) |
+| `edges` | in the order declared: `index`, `from`, `to`, `guard` (a JsonLogic rule; null when unconditional), `max_iterations` (null when no number bounds it), `while_decreasing` (the data field named, or null), `max_extensions` (null when the edge has none) |
 | `limits` | `default_timeout_seconds`, `step_ceiling`, `runner` |
 
 `data` is the step's `Data`, or null when it has none: `fields` in the order declared, in the shape
@@ -492,8 +530,13 @@ its text. `origins` lists the system, the agent and the prompts a step was built
 `kind` (`system`, `agent` or `prompt`), `name` and `file`. An edge's `index` counts from 0 and is its position in `state.fired`.
 The configuration's environment values are not part of it.
 
-Events are `run.started`, `step.started`, `session.started`, `session.finished`, `step.finished`, `run.completed` and `run.failed`, each with
-a sequence number, the step and a detail object; the last 200 are kept. Any other command is an error.
+Events are `run.started`, `step.started`, `session.started`, `session.finished`, `edge.asked`, `edge.answered`, `step.finished`,
+`run.completed` and `run.failed`, each with a sequence number, the step and a detail object; the last 200 are kept.
+`edge.asked` is a question about taking an edge past its limit and `edge.answered` its answer. The detail of both has the
+`edge` (counted from 0, as an edge's `index`), `from`, `to`, `extension` and `max_extensions`, and that of the answer
+also `answer`, `yes` or `no`. Both come before the step's `step.finished`, `run.completed` or `run.failed`. A question
+records no `session.waiting` or `session.resumed`, since no session is open while it is asked. Any other
+command is an error.
 A request over 4 KiB is refused and an answer over 1 MiB is replaced by an error. A client that
 connects and says nothing is dropped after two seconds. A client that misbehaves, or an error in
 serving one, never affects the run.

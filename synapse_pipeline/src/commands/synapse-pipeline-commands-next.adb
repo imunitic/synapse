@@ -71,20 +71,23 @@ package body Synapse.Pipeline.Commands.Next is
       Input_Path : Unbounded_String;
       State_Path : Unbounded_String;
       Result_Path : Unbounded_String;
+      Answer     : Unbounded_String;
       Has_Input  : Boolean := False;
       Has_State  : Boolean := False;
       Has_Result : Boolean := False;
+      Has_Answer : Boolean := False;
       I          : Positive := Args.First_Index;
    begin
       while I <= Args.Last_Index loop
          declare
             Arg : constant String := To_String (Args (I));
          begin
-            if Arg in "--input" | "--state" | "--result" then
+            if Arg in "--input" | "--state" | "--result" | "--answer" then
                if I = Args.Last_Index
                  or else (Arg = "--input" and then Has_Input)
                  or else (Arg = "--state" and then Has_State)
                  or else (Arg = "--result" and then Has_Result)
+                 or else (Arg = "--answer" and then Has_Answer)
                then
                   return Usage_Error (Env, Usage);
                end if;
@@ -95,9 +98,12 @@ package body Synapse.Pipeline.Commands.Next is
                elsif Arg = "--state" then
                   Has_State := True;
                   State_Path := Args (I);
-               else
+               elsif Arg = "--result" then
                   Has_Result := True;
                   Result_Path := Args (I);
+               else
+                  Has_Answer := True;
+                  Answer := Args (I);
                end if;
             elsif Arg'Length >= 2
               and then Arg (Arg'First .. Arg'First + 1) = "--"
@@ -112,7 +118,9 @@ package body Synapse.Pipeline.Commands.Next is
          I := I + 1;
       end loop;
       if Length (Name) = 0
-        or else Has_State /= Has_Result
+        or else Has_State /= (Has_Result or Has_Answer)
+        or else (Has_Result and then Has_Answer)
+        or else (Has_Answer and then To_String (Answer) not in "yes" | "no")
         or else (Has_State and then Has_Input)
         or else (Has_State and then State_Path = Result_Path
                  and then State_Path = "-")
@@ -127,6 +135,18 @@ package body Synapse.Pipeline.Commands.Next is
          Item    : Resolved.Pipeline;
          File    : Unbounded_String;
          Text    : Unbounded_String;
+
+         --  Prints Next, held to the step ceiling.
+         procedure Say_Following (Next : States.State) is
+         begin
+            Say
+              (Env,
+               JSON.To_String
+                 (States.To_JSON
+                    (Engine.Hold_To_Ceiling
+                       (Item, Next,
+                        Configs.Config_Results.Value (Settled)))) & LF);
+         end Say_Following;
       begin
          if not Configs.Config_Results.Is_Success (Settled) then
             Complain
@@ -199,10 +219,41 @@ package body Synapse.Pipeline.Commands.Next is
                   & To_String (Run_State.Pipeline) & "', not of '"
                   & To_String (Name) & "'" & LF);
                return 1;
-            elsif Run_State.Status /= States.Running then
+            end if;
+
+            if Has_Answer then
+               if Run_State.Status /= States.Asking then
+                  Complain
+                    (Env,
+                     "error: the run is not asking about an edge, so there is "
+                     & "nothing to answer" & LF);
+                  return 1;
+               end if;
+               declare
+                  Problem : constant String :=
+                    Engine.Question_Problem (Item, Run_State);
+               begin
+                  if Problem /= "" then
+                     Complain
+                       (Env,
+                        "error: --state asks a question that does not fit the "
+                        & "pipeline: " & Problem & LF);
+                     return 1;
+                  end if;
+               end;
+               Say_Following
+                 (Engine.Answer_Question
+                    (Item, Run_State, Yes => To_String (Answer) = "yes"));
+               return 0;
+            end if;
+
+            if Run_State.Status /= States.Running then
                Complain
-                 (Env, "error: the run is over, so there is no step to give "
-                  & "a result for" & LF);
+                 (Env,
+                  "error: the run is "
+                  & (if Run_State.Status = States.Asking
+                     then "asking about an edge" else "over")
+                  & ", so there is no step to give a result for" & LF);
                return 1;
             end if;
 
@@ -239,13 +290,7 @@ package body Synapse.Pipeline.Commands.Next is
                end;
             end;
 
-            Say
-              (Env,
-               JSON.To_String
-                 (States.To_JSON
-                    (Engine.Hold_To_Ceiling
-                       (Item, Engine.Advance (Item, Run_State, Output),
-                        Configs.Config_Results.Value (Settled)))) & LF);
+            Say_Following (Engine.Advance (Item, Run_State, Output));
             return 0;
          end;
       end;

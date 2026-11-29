@@ -300,6 +300,10 @@ package Synapse.Pipeline.Win32 is
    function Set_Console_Mode (Console : HANDLE; Mode : DWORD) return BOOL
    with Import, Convention => Stdcall, External_Name => "SetConsoleMode";
 
+   function Flush_Console_Input_Buffer (Console : HANDLE) return BOOL
+   with Import, Convention => Stdcall,
+        External_Name => "FlushConsoleInputBuffer";
+
    function Find_First_File
      (Pattern : C.wchar_array; Data : System.Address) return HANDLE
    with Import, Convention => Stdcall, External_Name => "FindFirstFileW";

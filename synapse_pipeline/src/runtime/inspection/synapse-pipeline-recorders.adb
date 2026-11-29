@@ -1,7 +1,6 @@
 package body Synapse.Pipeline.Recorders is
 
    use Ada.Strings.Unbounded;
-   use type States.Run_Status;
 
    package JSON renames Synapse.Core.JSON;
 
@@ -33,17 +32,11 @@ package body Synapse.Pipeline.Recorders is
             (if Ended = "" then JSON.Null_Value
              else JSON.Make_String (Ended))),
          Member
-           ("status",
-            JSON.Make_String
-              (case Item.Status is
-                 when States.Running   => "running",
-                 when States.Completed => "completed",
-                 when States.Failed    => "failed")),
+           ("status", JSON.Make_String (States.Reported_Status (Item))),
          Member
            ("current_step",
-            (if Item.Status = States.Running
-             then JSON.Make_String (To_String (Item.Current_Step))
-             else JSON.Null_Value)),
+            (if States.Is_Terminal (Item) then JSON.Null_Value
+             else JSON.Make_String (To_String (Item.Current_Step)))),
          Member ("state", States.To_JSON (Item)),
          Member ("interactive", JSON.Make_Boolean (Interactive)),
          Member ("attention", Inspection.Attention_JSON (Attention))];
@@ -148,10 +141,11 @@ package body Synapse.Pipeline.Recorders is
    end Publish;
 
    procedure Attend
-     (R      : in out Recorder;
-      Step   : String;
-      State  : Inspection.Attention_State;
-      Reason : String := "")
+     (R          : in out Recorder;
+      Step       : String;
+      State      : Inspection.Attention_State;
+      Reason     : String := "";
+      In_Session : Boolean := True)
    is
       use type Inspection.Attention_State;
       Before : constant Inspection.Attention_State :=
@@ -161,12 +155,12 @@ package body Synapse.Pipeline.Recorders is
         ((State  => State,
           Reason => To_Unbounded_String (Reason),
           Since  => To_Unbounded_String (R.Clock.Timestamp)));
-      if State = Inspection.Waiting then
+      if In_Session and then State = Inspection.Waiting then
          R.Record_Event
            ("session.waiting", Step,
             JSON.Make_Object
               ([Member ("reason", JSON.Make_String (Reason))]));
-      elsif Before = Inspection.Waiting then
+      elsif In_Session and then Before = Inspection.Waiting then
          R.Record_Event ("session.resumed", Step, JSON.Null_Value);
       end if;
       if R.Registered then

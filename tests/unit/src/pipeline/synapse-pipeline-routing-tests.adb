@@ -36,7 +36,7 @@ package body Synapse.Pipeline.Routing.Tests is
         (From => To_Unbounded_String (From), To => To_Unbounded_String (To),
          Has_Guard => Guard /= "",
          Guard => (if Guard = "" then JSON.Null_Value else Rule (Guard)),
-         Max_Iterations => Max,
+         Max_Iterations => Max, Max_Extensions => 0,
          While_Decreasing => Null_Unbounded_String);
    begin
       Result.Append (Edge ("A", "B"));
@@ -67,7 +67,8 @@ package body Synapse.Pipeline.Routing.Tests is
    is
       R : constant Route_Results.Result :=
         Route_After
-          (Edges, Fired, Compared_Vectors.Empty_Vector, Step, Of_Result);
+          (Edges, Fired, Compared_Vectors.Empty_Vector,
+           Count_Vectors.Empty_Vector, Step, Of_Result);
    begin
       Assert
         (Route_Results.Is_Success (R),
@@ -75,7 +76,7 @@ package body Synapse.Pipeline.Routing.Tests is
          & (if Route_Results.Is_Success (R) then ""
             else To_String (Route_Results.Error (R))));
       return (if Route_Results.Is_Success (R)
-                and then Route_Results.Value (R).Fires
+                and then Route_Results.Value (R).Kind = Fires
               then Route_Results.Value (R).Edge else 0);
    end Fires;
 
@@ -146,7 +147,7 @@ package body Synapse.Pipeline.Routing.Tests is
          R : constant Route_Results.Result :=
            Route_After
              (Broken, Count_Vectors.Empty_Vector, Compared_Vectors.Empty_Vector,
-              "A", Result ("x"));
+              Count_Vectors.Empty_Vector, "A", Result ("x"));
       begin
          Assert
            (not Route_Results.Is_Success (R)
@@ -171,11 +172,11 @@ package body Synapse.Pipeline.Routing.Tests is
       is
          R : constant Route_Results.Result :=
            Route_After
-             (Loops, Count_Vectors.Empty_Vector, Last, "A",
-              Result (Outcome, Data));
+             (Loops, Count_Vectors.Empty_Vector, Last,
+              Count_Vectors.Empty_Vector, "A", Result (Outcome, Data));
       begin
          Assert (Route_Results.Is_Success (R), "routes");
-         return (if Route_Results.Value (R).Fires
+         return (if Route_Results.Value (R).Kind = Fires
                  then Route_Results.Value (R).Edge else 0);
       end Taken;
    begin
@@ -205,6 +206,187 @@ package body Synapse.Pipeline.Routing.Tests is
       Assert (Taken ("{""left"": -1}") = 2, "below zero the first time too");
    end A_Decreasing_Edge_Fires_Only_On_A_Lower_Value;
 
+   --  What routing from A comes to, in words: "fires N", "asks N X" for the
+   --  edge N and its extension X, "none", or "failed".
+   function Said
+     (Edges  : Resolved.Edge_Vectors.Vector;
+      Fired  : Count_Vectors.Vector;
+      Used   : Count_Vectors.Vector;
+      Of_Result : JSON.Value;
+      Last   : Compared_Vectors.Vector := Compared_Vectors.Empty_Vector;
+      After  : Natural := 0) return String
+   is
+      function Image (N : Natural) return String is
+        (Ada.Strings.Fixed.Trim (Natural'Image (N), Ada.Strings.Left));
+
+      R : constant Route_Results.Result :=
+        Route_After (Edges, Fired, Last, Used, "A", Of_Result, After);
+   begin
+      if not Route_Results.Is_Success (R) then
+         return "failed";
+      end if;
+      declare
+         Chosen : constant Route := Route_Results.Value (R);
+      begin
+         return
+           (case Chosen.Kind is
+              when No_Edge => "none",
+              when Fires   => "fires " & Image (Chosen.Edge),
+              when Asks    =>
+                "asks " & Image (Chosen.Asked_Edge) & " "
+                & Image (Chosen.Extension));
+      end;
+   end Said;
+
+   function One (N : Natural) return Count_Vectors.Vector is
+      Result : Count_Vectors.Vector;
+   begin
+      Result.Append (N);
+      return Result;
+   end One;
+
+   --  An edge from A to A, guarded by the outcome More when Guarded, else by
+   --  a guard that does not come to true or false.
+   function Extended
+     (Max, Extensions : Natural; Field : String := "";
+      Guarded : Boolean := True) return Resolved.Edge is
+     (From => To_Unbounded_String ("A"), To => To_Unbounded_String ("A"),
+      Has_Guard => True,
+      Guard =>
+        Rule (if Guarded
+              then "{""=="": [{""var"": ""outcome""}, ""More""]}"
+              else "{""var"": ""outcome""}"),
+      Max_Iterations => Max, Max_Extensions => Extensions,
+      While_Decreasing => To_Unbounded_String (Field));
+
+   function Only (Item : Resolved.Edge) return Resolved.Edge_Vectors.Vector is
+      Result : Resolved.Edge_Vectors.Vector;
+   begin
+      Result.Append (Item);
+      return Result;
+   end Only;
+
+   procedure A_Spent_Edge_Asks_While_It_Has_Extensions
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Loops : constant Resolved.Edge_Vectors.Vector := Only (Extended (2, 2));
+      Broken : constant Resolved.Edge_Vectors.Vector :=
+        Only (Extended (2, 2, Guarded => False));
+      None  : Count_Vectors.Vector;
+      More  : constant JSON.Value := Result ("More");
+
+      procedure Expect (Fired : Natural; Wanted : String) is
+         Got : constant String := Said (Loops, One (Fired), None, More);
+      begin
+         Assert (Got = Wanted, "fired" & Natural'Image (Fired) & ": " & Got);
+      end Expect;
+   begin
+      Expect (0, "fires 1");
+      Expect (1, "fires 1");
+      Expect (2, "asks 1 1");
+      Expect (3, "asks 1 2");
+      Expect (4, "none");
+      Expect (9, "none");
+      Assert
+        (Said (Loops, One (2), None, Result ("Done")) = "none",
+         "a guard that does not hold asks nothing");
+      Assert
+        (Said (Loops, One (2), One (2), More) = "asks 1 1",
+         "the counted extensions are only a decreasing edge's");
+      Assert
+        (Said (Broken, One (3), None, More) = "failed",
+         "a spent edge with an extension left has its guard looked at");
+      Assert
+        (Said (Broken, One (4), None, More) = "none",
+         "one with none left does not");
+   end A_Spent_Edge_Asks_While_It_Has_Extensions;
+
+   procedure A_Decreasing_Edge_Asks_When_Its_Value_Does_Not_Fall
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Loops : constant Resolved.Edge_Vectors.Vector :=
+        Only (Extended (0, 2, "left"));
+      Last  : Compared_Vectors.Vector;
+
+      function Of_Data (Used : Natural; Data : String) return String is
+        (Said (Loops, One (7), One (Used), Result ("More", Data), Last));
+   begin
+      Assert
+        (Of_Data (0, "{""left"": -1}") = "asks 1 1",
+         "below zero, the first time too");
+      Last.Append (Compared'(Found => True, Value => 3));
+      Assert (Of_Data (0, "{""left"": 2}") = "fires 1", "lower");
+      Assert (Of_Data (0, "{""left"": 3}") = "asks 1 1", "the same");
+      Assert (Of_Data (1, "{""left"": 4}") = "asks 1 2", "higher");
+      Assert (Of_Data (1, "{}") = "asks 1 2", "no value");
+      Assert (Of_Data (2, "{""left"": 3}") = "none", "none left");
+      Assert
+        (Of_Data (2, "{""left"": 2}") = "fires 1",
+         "with none left it still fires on its own while the value falls");
+      Assert
+        (Said (Loops, One (7), One (0), Result ("Done"), Last) = "none",
+         "its guard has to hold");
+      Assert
+        (Said (Loops, One (7), Count_Vectors.Empty_Vector,
+               Result ("More", "{""left"": 3}"), Last) = "asks 1 1",
+         "a counts list shorter than the edges means none used");
+   end A_Decreasing_Edge_Asks_When_Its_Value_Does_Not_Fall;
+
+   procedure A_Decreasing_Edge_With_A_Number_Spends_It_On_Its_Own_Firings
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Loops : constant Resolved.Edge_Vectors.Vector :=
+        Only (Extended (2, 2, "left"));
+      Last  : Compared_Vectors.Vector;
+
+      procedure Expect (Fired, Used, Left : Natural; Wanted : String) is
+         Got : constant String :=
+           Said
+             (Loops, One (Fired), One (Used),
+              Result
+                ("More",
+                 "{""left"":" & Natural'Image (Left) & "}"),
+              Last);
+      begin
+         Assert
+           (Got = Wanted,
+            "fired" & Natural'Image (Fired) & ", used" & Natural'Image (Used)
+            & ", left" & Natural'Image (Left) & ": " & Got);
+      end Expect;
+   begin
+      Last.Append (Compared'(Found => True, Value => 5));
+      Expect (1, 0, 4, "fires 1");
+      Expect (1, 0, 5, "asks 1 1");
+      Expect (2, 0, 4, "asks 1 1");
+      Expect (2, 1, 4, "fires 1");
+      Expect (3, 1, 4, "asks 1 2");
+      Expect (3, 2, 4, "fires 1");
+      Expect (3, 2, 5, "none");
+      Expect (4, 2, 4, "none");
+   end A_Decreasing_Edge_With_A_Number_Spends_It_On_Its_Own_Firings;
+
+   procedure Routing_Can_Start_After_An_Edge (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Loops : Resolved.Edge_Vectors.Vector := Only (Extended (1, 1));
+      Fired : Count_Vectors.Vector := One (1);
+      None  : Count_Vectors.Vector;
+      More  : constant JSON.Value := Result ("More");
+
+      function From_After (After : Natural) return String is
+        (Said (Loops, Fired, None, More, After => After));
+   begin
+      Loops.Append (Extended (1, 1));
+      Loops.Append (Extended (0, 0));
+      Fired.Append (1);
+      Assert (From_After (0) = "asks 1 1", "the first that asks");
+      Assert (From_After (1) = "asks 2 1", "the next that asks");
+      Assert (From_After (2) = "fires 3", "the one that fires");
+      Assert (From_After (3) = "none", "none is left");
+   end Routing_Can_Start_After_An_Edge;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -228,6 +410,19 @@ package body Synapse.Pipeline.Routing.Tests is
       Register_Routine
         (T, A_Decreasing_Edge_Fires_Only_On_A_Lower_Value'Access,
          "A decreasing edge fires only on a lower value");
+      Register_Routine
+        (T, A_Spent_Edge_Asks_While_It_Has_Extensions'Access,
+         "A spent edge asks while it has extensions");
+      Register_Routine
+        (T, A_Decreasing_Edge_Asks_When_Its_Value_Does_Not_Fall'Access,
+         "A decreasing edge asks when its value does not fall");
+      Register_Routine
+        (T,
+         A_Decreasing_Edge_With_A_Number_Spends_It_On_Its_Own_Firings'Access,
+         "A decreasing edge with a number spends it on its own firings");
+      Register_Routine
+        (T, Routing_Can_Start_After_An_Edge'Access,
+         "Routing can start after an edge");
    end Register_Tests;
 
 end Synapse.Pipeline.Routing.Tests;

@@ -16,6 +16,14 @@
 --  not load is a warning; a pipeline that cannot run is reported, with every
 --  problem, before any session is started.
 --
+--  Each question whether an edge may be taken again is recorded as an
+--  `edge.asked` event, and its answer as `edge.answered`, whose detail is that
+--  of the first with the `answer`. A run that is not interactive answers no at
+--  once, reads nothing and never waits. An interactive one puts the question
+--  to the person at its terminal (see Questions) and waits for the answer;
+--  meanwhile its record holds the asking state and the step's output, and its
+--  attention is `waiting` with the question as the reason.
+--
 --  When the run completes, its result, the last step's, is written to
 --  standard output and the code is 0. Each step as it finishes is one line on
 --  standard error. When the run fails, the step, the kind of failure and the

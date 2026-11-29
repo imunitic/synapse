@@ -1,7 +1,10 @@
 with Ada.Containers.Ordered_Maps;
 
+with Interfaces;
+
 with System;
 
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Session_Process;
 with Synapse.Pipeline.Terminal_Process;
 
@@ -24,6 +27,10 @@ package Synapse.Pipeline.System_Terminal is
    package Live_Maps is new Ada.Containers.Ordered_Maps
      (Terminal_Process.Handle, Live_Process, "<" => Terminal_Process."<");
 
+   --  The modes of a POSIX terminal, in the system's own layout, which
+   --  nothing here reads: room for what any system keeps of them.
+   type Terminal_Modes is array (1 .. 32) of Interfaces.Unsigned_64;
+
    --  The system gives a program's end once, so what it said is kept.
    type System_Terminal is limited new Terminal_Process.Terminal with record
       Ended : Ended_Maps.Map;
@@ -35,6 +42,16 @@ package Synapse.Pipeline.System_Terminal is
       --  started, given back when it ends; below zero when there are none.
       Console_Input  : Integer := -1;
       Console_Output : Integer := -1;
+
+      --  The POSIX descriptor an answer is read from, whose modes are kept:
+      --  standard input unless a test gives another. Windows reads the
+      --  standard input of the program.
+      Input          : Integer := 0;
+
+      --  The modes Input had when the first program was started on it as a
+      --  terminal; Modes_Kept says whether there are any.
+      Modes          : Terminal_Modes := [others => 0];
+      Modes_Kept     : Boolean := False;
    end record;
 
    overriding
@@ -52,5 +69,12 @@ package Synapse.Pipeline.System_Terminal is
    procedure Stop
      (T  : in out System_Terminal;
       Id : Terminal_Process.Handle);
+
+   overriding
+   procedure Ready_For_Answer (T : in out System_Terminal);
+
+   overriding
+   function Read_Line
+     (T : in out System_Terminal) return Synapse.Core.Optional_Text.Option;
 
 end Synapse.Pipeline.System_Terminal;

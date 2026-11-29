@@ -99,6 +99,10 @@ package Synapse.Pipeline.Resolved is
       --  How many times the edge may fire; zero when no number bounds it.
       Max_Iterations : Limits.Repeat_Count := 0;
 
+      --  How many more times the edge may fire on a person's yes once its own
+      --  limit is spent; zero when it has none.
+      Max_Extensions : Limits.Repeat_Count := 0;
+
       --  The data field that has to be lower each time the edge fires; empty
       --  when the edge names none. Only an edge from a step to itself has one.
       While_Decreasing : Ada.Strings.Unbounded.Unbounded_String;

@@ -27,12 +27,27 @@ package body Synapse.Pipeline.Routing is
       return (Found => False);
    end Value_Of;
 
+   function Count_At
+     (Counts : Count_Vectors.Vector; I : Positive) return Natural is
+     (if I <= Counts.Last_Index then Counts (I) else 0);
+
+   function Extensions_Used
+     (Edge       : Resolved.Edge;
+      Index      : Positive;
+      Fired      : Count_Vectors.Vector;
+      Extensions : Count_Vectors.Vector) return Natural is
+     (if Length (Edge.While_Decreasing) > 0
+      then Count_At (Extensions, Index)
+      else Integer'Max (Count_At (Fired, Index) - Edge.Max_Iterations, 0));
+
    function Route_After
-     (Edges  : Resolved.Edge_Vectors.Vector;
-      Fired  : Count_Vectors.Vector;
-      Last   : Compared_Vectors.Vector;
-      Step   : String;
-      Result : JSON.Value) return Route_Results.Result
+     (Edges      : Resolved.Edge_Vectors.Vector;
+      Fired      : Count_Vectors.Vector;
+      Last       : Compared_Vectors.Vector;
+      Extensions : Count_Vectors.Vector;
+      Step       : String;
+      Result     : JSON.Value;
+      After      : Natural := 0) return Route_Results.Result
    is
       --  Whether the edge I, whose guard holds, may fire as far as the field
       --  it has to see decrease goes.
@@ -55,13 +70,16 @@ package body Synapse.Pipeline.Routing is
       for I in Edges.First_Index .. Edges.Last_Index loop
          declare
             E     : constant Resolved.Edge := Edges (I);
-            Count : constant Natural :=
-              (if I <= Fired.Last_Index then Fired (I) else 0);
+            Count : constant Natural := Count_At (Fired, I);
+            Used  : constant Natural :=
+              Extensions_Used (E, I, Fired, Extensions);
+            Spent : constant Boolean :=
+              E.Max_Iterations > 0 and then Count - Used >= E.Max_Iterations;
+            Left  : constant Boolean := Used < E.Max_Extensions;
             Holds : Boolean := True;
          begin
-            if To_String (E.From) = Step
-              and then not (E.Max_Iterations > 0
-                            and then Count >= E.Max_Iterations)
+            if I > After and then To_String (E.From) = Step
+              and then (Left or else not Spent)
             then
                if E.Has_Guard then
                   declare
@@ -79,13 +97,19 @@ package body Synapse.Pipeline.Routing is
                      Holds := Guards.Guard_Results.Value (Held);
                   end;
                end if;
-               if Holds and then Progresses (E, I) then
-                  return Route_Results.Success ((Fires => True, Edge => I));
+               if Holds then
+                  if not Spent and then Progresses (E, I) then
+                     return Route_Results.Success ((Kind => Fires, Edge => I));
+                  elsif Left then
+                     return Route_Results.Success
+                       ((Kind => Asks, Asked_Edge => I,
+                         Extension => Used + 1));
+                  end if;
                end if;
             end if;
          end;
       end loop;
-      return Route_Results.Success ((Fires => False));
+      return Route_Results.Success ((Kind => No_Edge));
    end Route_After;
 
 end Synapse.Pipeline.Routing;

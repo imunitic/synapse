@@ -94,7 +94,7 @@ package body Synapse.Pipeline.Attributes is
          return
            (True, [Pipeline_Context => True, others => False],
             [Syntax.Integer_Value => True, others => False]);
-      elsif Name = "Max_Iterations" then
+      elsif Name = "Max_Iterations" or else Name = "Max_Extensions" then
          return
            (True, [Edge_Context => True, others => False],
             [Syntax.Integer_Value => True, others => False]);
@@ -264,14 +264,16 @@ package body Synapse.Pipeline.Attributes is
          return At_Value
            (Item,
             "'Max_Steps' is at most" & Natural'Image (Limits.Largest_Steps));
-      elsif Name = "Max_Iterations" and then Item.Item.Number < 1 then
-         return At_Value (Item, "'Max_Iterations' is at least 1");
-      elsif Name = "Max_Iterations"
+      elsif (Name = "Max_Iterations" or else Name = "Max_Extensions")
+        and then Item.Item.Number < 1
+      then
+         return At_Value (Item, "'" & Name & "' is at least 1");
+      elsif (Name = "Max_Iterations" or else Name = "Max_Extensions")
         and then Item.Item.Number > Limits.Largest_Repeat
       then
          return At_Value
            (Item,
-            "'Max_Iterations' is at most"
+            "'" & Name & "' is at most"
             & Natural'Image (Limits.Largest_Repeat));
       elsif Name = "Outcomes"
         and then Outcomes.Problem (Item.Item.Json).Found

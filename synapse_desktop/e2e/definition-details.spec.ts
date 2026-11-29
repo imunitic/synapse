@@ -188,6 +188,49 @@ test('a file that does not load is listed under the definitions, and the others 
   }
 })
 
+test('a pipeline page says how far a loop may go past its limit on a yes', async ({ page }) => {
+  const extended = join(world().definitions, 'Extended_Pipeline.synapse')
+  writeFileSync(
+    extended,
+    `Pipeline Extended_Pipeline {
+   Build [Harness => Claude, Prompt => "Build the change."];
+   Review [Harness => Claude, Prompt => "Review the change.",
+           Outcomes => {"Approved": "Nothing is left to change.",
+                        "Changes_Requested": "Something is left to change."}];
+   Review -> Build [When => Changes_Requested, Max_Iterations => 5, Max_Extensions => 3];
+   Review -> End [When => Changes_Requested];
+   Build -> Build [When => Succeeded, Max_Iterations => 5, Max_Extensions => 3];
+}
+`,
+  )
+  try {
+    await openDefinition(page, 'Pipelines', 'Extended_Pipeline')
+    const edges = page.getByRole('region', { name: 'Edges and limits' }).getByRole('listitem')
+    await expect(edges.nth(0)).toContainText('at most 5 times · up to 3 more on a yes')
+    await expect(edges.nth(1)).not.toContainText('on a yes')
+    await expect(page.getByRole('group', { name: 'Steps and edges' })).toContainText(
+      'Changes_Requested · max 5 · 3 more on yes',
+    )
+    // Every label is drawn whole, inside the diagram, which cuts off what passes its edges.
+    const outside = await page.getByRole('group', { name: 'Steps and edges' }).evaluate((svg) => {
+      const frame = svg.getBoundingClientRect()
+      return [...svg.querySelectorAll('.graph-arc text')]
+        .filter((text) => {
+          const box = text.getBoundingClientRect()
+          return box.left < frame.left || box.right > frame.right
+        })
+        .map((text) => text.textContent)
+    })
+    expect(outside).toEqual([])
+    await page.getByRole('button', { name: /^Step Review/ }).click()
+    await expect(page.getByRole('region', { name: 'Step Review' })).toContainText(
+      '→ Build · at most 5 times · up to 3 more on a yes',
+    )
+  } finally {
+    rmSync(extended, { force: true })
+  }
+})
+
 test('a step that declares outcomes shows them with their meanings, and its prompt lists them', async ({
   page,
 }) => {

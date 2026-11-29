@@ -63,7 +63,7 @@ function NeedsAttention({
         <p className="muted">Nothing needs attention.</p>
       )}
       {groups.map((group) => (
-        <div key={group.key} className="attention-group">
+        <div key={group.key} className="attention-group" data-group={group.key}>
           <h3 className="attention-title">
             {group.title}
             <span className="count-pill">{group.items.length}</span>

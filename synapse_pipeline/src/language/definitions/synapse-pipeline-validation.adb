@@ -733,6 +733,19 @@ package body Synapse.Pipeline.Validation is
                      "there is no step named '" & Name_Of (E.To) & "'");
                end if;
                Check_Attributes (File, Attributes.Edge_Context, E.Attributes);
+               for A of E.Attributes loop
+                  if Name_Of (A.Name) = "Max_Extensions"
+                    and then not Has_Attribute
+                                   (E.Attributes, "Max_Iterations")
+                    and then not Has_Attribute
+                                   (E.Attributes, "While_Decreasing")
+                  then
+                     Add_At
+                       (File, A.Name,
+                        "'Max_Extensions' needs Max_Iterations or "
+                        & "While_Decreasing on the same edge");
+                  end if;
+               end loop;
                if From_Known then
                   declare
                      Tests    : Boolean;

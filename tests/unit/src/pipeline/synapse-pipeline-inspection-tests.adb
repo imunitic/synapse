@@ -121,6 +121,41 @@ package body Synapse.Pipeline.Inspection.Tests is
       end;
    end Info_Is_The_Run_In_Brief;
 
+   procedure A_Run_That_Is_Asking_Is_Running_In_Brief
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Open : Snapshot := Seen_Run;
+   begin
+      Open.Run.Status := States.Asking;
+      Open.Run.Asked.From := To_Unbounded_String ("B");
+      Open.Run.Asked.To := To_Unbounded_String ("A");
+      declare
+         Brief : constant JSON.Value :=
+           Result_Of (Open, "{""command"":""info""}");
+      begin
+         Assert
+           (JSON.As_String (JSON.Member_Value (Brief, "status")) = "running"
+            and then JSON.As_String
+                       (JSON.Member_Value (Brief, "current_step")) = "B",
+            "running, at the step it asks after");
+      end;
+      Assert
+        (JSON.As_String
+           (JSON.Member_Value
+              (Result_Of (Open, "{""command"":""state""}"), "status")) =
+         "asking",
+         "the state says it is asking");
+      Assert
+        (JSON.As_Boolean
+           (Result_Of
+              (Open,
+               "{""command"":""query"",""expression"":{""and"":["
+               & "{""=="":[{""var"":""status""},""running""]},"
+               & "{""=="":[{""var"":""state.status""},""asking""]}]}}")),
+         "and a query sees both");
+   end A_Run_That_Is_Asking_Is_Running_In_Brief;
+
    procedure State_Is_The_Whole_State (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Seen : constant Snapshot := Seen_Run;
@@ -349,6 +384,9 @@ package body Synapse.Pipeline.Inspection.Tests is
    begin
       Register_Routine
         (T, Info_Is_The_Run_In_Brief'Access, "Info is the run in brief");
+      Register_Routine
+        (T, A_Run_That_Is_Asking_Is_Running_In_Brief'Access,
+         "A run that is asking is running in brief");
       Register_Routine
         (T, State_Is_The_Whole_State'Access, "State is the whole state");
       Register_Routine

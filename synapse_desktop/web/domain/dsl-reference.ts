@@ -113,6 +113,13 @@ export const DSL_ATTRIBUTES: readonly DslAttribute[] = [
     meaning:
       'Only on an edge from a step to itself: it fires while this required integer field is zero or more and lower than the time before.',
   },
+  {
+    name: 'Max_Extensions',
+    on: ['edge'],
+    value: 'integer, 1 to 100',
+    meaning:
+      'How many more times the edge may fire on a person’s yes, past its own limit. Only on an edge with `Max_Iterations` or `While_Decreasing`.',
+  },
 ]
 
 // The attributes a kind of definition is written with: a pipeline has its own attribute list,

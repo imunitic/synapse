@@ -1125,6 +1125,65 @@ package body Synapse.Pipeline.Validation.Tests is
          "a self edge with neither");
    end While_Decreasing_Needs_A_Required_Integer_On_A_Self_Edge;
 
+   procedure Max_Extensions_Needs_A_Limit_On_The_Same_Edge
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      Needs : constant String :=
+        "'Max_Extensions' needs Max_Iterations or While_Decreasing on the "
+        & "same edge";
+
+      --  The problems of a pipeline P of steps A and B, where A hands on the
+      --  integer left, with the edges Edges.
+      function With_Edges (Edges : String) return Problem_List is
+         F : Fake_Files.Fake_Files;
+      begin
+         Add_Sound_Files (F);
+         F.Add_File
+           ("/defs/P.synapse",
+            "Pipeline P { A [Prompt => ""x"", Data => {""fields"": "
+            & "{""left"": {""type"": ""integer"", ""required"": true, "
+            & """description"": ""Left.""}}}]; B [Prompt => ""x""]; "
+            & Edges & " }");
+         return Problems_Of (F, "P");
+      end With_Edges;
+
+      procedure Refused (Edges, Message, Label : String) is
+         P : constant Problem_List := With_Edges (Edges);
+      begin
+         Assert_Count (P, 1, Label);
+         Assert_Has (P, "/defs/P.synapse", Message, Label);
+      end Refused;
+   begin
+      Assert_Count
+        (With_Edges ("B -> A [Max_Iterations => 2, Max_Extensions => 1];"),
+         0, "with Max_Iterations alone");
+      Assert_Count
+        (With_Edges
+           ("A -> A [While_Decreasing => left, Max_Extensions => 100];"),
+         0, "with While_Decreasing alone");
+      Assert_Count
+        (With_Edges
+           ("A -> A [While_Decreasing => left, Max_Iterations => 2, "
+            & "Max_Extensions => 1];"),
+         0, "with both");
+      Refused ("A -> B [Max_Extensions => 1];", Needs, "a forward edge");
+      Refused
+        ("A -> End [When => Done, Max_Extensions => 1];", Needs,
+         "an edge to End");
+      Assert_Has
+        (With_Edges ("B -> A [Max_Extensions => 1];"), "/defs/P.synapse",
+         "the edge back to 'A' needs Max_Iterations, so",
+         "it bounds no cycle");
+      Assert_Has
+        (With_Edges ("B -> A [Max_Extensions => 1];"), "/defs/P.synapse",
+         Needs, "and has no limit to extend");
+      Refused
+        ("B -> A [Max_Iterations => 2, Max_Extensions => 101];",
+         "'Max_Extensions' is at most 100", "its value is checked");
+   end Max_Extensions_Needs_A_Limit_On_The_Same_Edge;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1263,6 +1322,9 @@ package body Synapse.Pipeline.Validation.Tests is
       Register_Routine
         (T, While_Decreasing_Needs_A_Required_Integer_On_A_Self_Edge'Access,
          "While_Decreasing needs a required integer on a self edge");
+      Register_Routine
+        (T, Max_Extensions_Needs_A_Limit_On_The_Same_Edge'Access,
+         "Max_Extensions needs a limit on the same edge");
    end Register_Tests;
 
 end Synapse.Pipeline.Validation.Tests;

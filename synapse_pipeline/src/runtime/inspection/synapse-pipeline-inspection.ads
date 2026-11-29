@@ -17,11 +17,15 @@ with Synapse.Pipeline.States;
 --                                            the run
 --    answers: {"ok": true, "result": ...} or {"ok": false, "error": "..."}
 --
+--  The brief says a run that is asking is `running`, at the step that has
+--  just finished; the state's own status is `asking`.
+--
 --  The brief of a run that is interactive has one more member, `attention`:
 --  `{"state": "running" | "waiting", "reason": null | text, "since": time}`.
 --  A run is waiting when the agent has handed control to a person, with what
---  it said as the reason, and running when it works. A run that is not
---  interactive, or is over, has none.
+--  it said as the reason, or when it asks whether an edge may be taken once
+--  more, with the question as the reason, and running when it works. A run
+--  that is not interactive, or is over, has none.
 --
 --  Every command reads and none changes anything: there is no command that
 --  runs, advances, retries or cancels, and a name that is not one of the five
@@ -51,7 +55,8 @@ package Synapse.Pipeline.Inspection is
 
       --  `run.started`, `step.started`, `session.started`,
       --  `session.waiting`, `session.resumed`, `session.finished`,
-      --  `step.finished`, `run.completed` or `run.failed`.
+      --  `edge.asked`, `edge.answered`, `step.finished`, `run.completed` or
+      --  `run.failed`.
       Kind     : Ada.Strings.Unbounded.Unbounded_String;
       Step     : Ada.Strings.Unbounded.Unbounded_String;
       Detail   : JSON.Value;
@@ -66,7 +71,8 @@ package Synapse.Pipeline.Inspection is
    type Attention is record
       State  : Attention_State := Absent;
 
-      --  What the agent said when it handed control over; empty when running.
+      --  What the agent said when it handed control over, or the question the
+      --  run asks; empty when running.
       Reason : Ada.Strings.Unbounded.Unbounded_String;
 
       --  When the state began.

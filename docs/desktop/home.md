@@ -18,7 +18,7 @@ For the same checks on the command line, see [`synapse doctor`](../synapse/cli.m
 
 The Needs attention card lists, in groups:
 
-- Waiting for you: a pipeline run that waits for your answer in an interactive step.
+- Waiting for you: an interactive pipeline run that waits for your answer, to [an agent in a step or to an edge that asks to be taken once more](executions.md#answer-an-interactive-step).
 - Harnesses: a harness that is broken.
 - Runs that went wrong: runs that failed or were interrupted lately, with why.
 - Code graphs: a graph that no longer matches its repository, if you saved the repository for it on the [Code graph](code-graph.md) page.

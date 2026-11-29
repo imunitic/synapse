@@ -101,6 +101,12 @@ package body Synapse.Pipeline.Attributes.Tests is
       Assert_Fine
         (Edge_Context, Named ("While_Decreasing", A_Name ("left")), "While");
       Assert_Fine
+        (Edge_Context, Named ("Max_Extensions", An_Integer (1)),
+         "one extension");
+      Assert_Fine
+        (Edge_Context, Named ("Max_Extensions", An_Integer (100)),
+         "most extensions");
+      Assert_Fine
         (Pipeline_Context, Named ("Max_Steps", An_Integer (10_000)),
          "Max_Steps");
    end Every_Attribute_Is_Fine_Where_It_Belongs;
@@ -127,6 +133,10 @@ package body Synapse.Pipeline.Attributes.Tests is
       Assert_Wrong
         (System_Context, Named ("System", A_Name ("Other")), 1,
          "a system cannot refer to another system", "a system of a system");
+      Assert_Wrong
+        (Step_Context, Named ("Max_Extensions", An_Integer (1)), 1,
+         "'Max_Extensions' is not an attribute of a step",
+         "extensions on a step");
    end An_Attribute_Must_Exist_And_Belong;
 
    procedure A_Value_Must_Be_What_The_Attribute_Takes
@@ -149,6 +159,14 @@ package body Synapse.Pipeline.Attributes.Tests is
       Assert_Wrong
         (Edge_Context, Named ("When", A_String ("x")), 9,
          "'When' takes a name or a JSON value", "a string guard");
+      Assert_Wrong
+        (Edge_Context, Named ("Max_Extensions", A_String ("2")), 9,
+         "'Max_Extensions' takes an integer, not a string",
+         "a string for extensions");
+      Assert_Wrong
+        (Edge_Context, Named ("Max_Extensions", A_JSON ("1.5")), 9,
+         "'Max_Extensions' takes an integer, not a JSON value",
+         "a fraction for extensions");
    end A_Value_Must_Be_What_The_Attribute_Takes;
 
    procedure Some_Values_Are_Checked_Further (T : in out Test_Cases_Class) is
@@ -193,6 +211,16 @@ package body Synapse.Pipeline.Attributes.Tests is
          9, "'Max_Iterations' is at most 100",
          "iterations past the integer limit");
       Assert_Wrong
+        (Edge_Context, Named ("Max_Extensions", An_Integer (0)), 9,
+         "'Max_Extensions' is at least 1", "no extensions");
+      Assert_Wrong
+        (Edge_Context, Named ("Max_Extensions", An_Integer (101)), 9,
+         "'Max_Extensions' is at most 100", "too many extensions");
+      Assert_Wrong
+        (Edge_Context, Named ("Max_Extensions", An_Integer (99_999_999_999)),
+         9, "'Max_Extensions' is at most 100",
+         "extensions past the integer limit");
+      Assert_Wrong
         (Pipeline_Context, Named ("Max_Steps", An_Integer (0)), 9,
          "'Max_Steps' is at least 1", "no steps");
       Assert_Wrong
@@ -225,6 +253,7 @@ package body Synapse.Pipeline.Attributes.Tests is
         (Is_Known ("When") and then Is_Known ("Max_Iterations"),
          "When Max_Iterations");
       Assert (Is_Known ("While_Decreasing"), "While_Decreasing");
+      Assert (Is_Known ("Max_Extensions"), "Max_Extensions");
       Assert (Is_Known ("Max_Steps"), "Max_Steps");
       Assert (Is_Known ("Outcomes"), "Outcomes");
       Assert

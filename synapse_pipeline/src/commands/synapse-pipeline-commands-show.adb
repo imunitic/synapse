@@ -369,6 +369,10 @@ package body Synapse.Pipeline.Commands.Show is
                & (if Text_Of (E, "while_decreasing") = "" then ""
                   else "  while decreasing "
                        & Text_Of (E, "while_decreasing"))
+               & (if JSON.Kind_Of (JSON.Member_Value (E, "max_extensions")) =
+                     JSON.JSON_Null
+                  then ""
+                  else "  max extensions " & Shown (E, "max_extensions"))
                & LF);
          end;
       end loop;

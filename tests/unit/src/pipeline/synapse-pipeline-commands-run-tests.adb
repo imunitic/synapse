@@ -1,9 +1,16 @@
+with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 
 with AUnit.Assertions;
 
+with Synapse.Core.JSON;
+with Synapse.Core.Optional_Text;
+with Synapse.Pipeline.Fake_Process;
 with Synapse.Pipeline.Fake_Registry;
+with Synapse.Pipeline.Fake_Terminal;
 with Synapse.Pipeline.Registry_Store;
+with Synapse.Pipeline.Session_Process;
+with Synapse.Pipeline.Terminal_Process;
 with Synapse.Pipeline.Test_Environment;
 
 package body Synapse.Pipeline.Commands.Run.Tests is
@@ -12,6 +19,9 @@ package body Synapse.Pipeline.Commands.Run.Tests is
    use Synapse.Pipeline.Test_Environment;
    use Ada.Strings.Unbounded;
    use type Registry_Store.Create_Result;
+   use type Fake_Terminal.Input_Use_Vectors.Vector;
+
+   package JSON renames Synapse.Core.JSON;
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 
@@ -903,6 +913,638 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          "one line, and Build never ran: " & F.Base.Console.Err_Text);
    end A_Gate_Can_End_The_Run_Early;
 
+   --  A pipeline whose review can send work back by two edges, one after the
+   --  other, each once on its own and, when Extended, further on a yes. The
+   --  last edge ends the run.
+   procedure Add_Bounded
+     (F : in out Fixture; Extended : Boolean; Last_Guard : String) is
+   begin
+      F.Files.Add_File
+        ("/defs/Bounded.synapse",
+         "Pipeline Bounded {"
+         & " Develop [Harness => Claude, Prompt => ""Implement.""];"
+         & " Review [Harness => Codex, Prompt => ""Review.""];"
+         & " Review -> Develop [When => Changes_Requested, "
+         & "Max_Iterations => 1"
+         & (if Extended then ", Max_Extensions => 2" else "") & "];"
+         & " Review -> Develop [When => Changes_Requested, "
+         & "Max_Iterations => 1"
+         & (if Extended then ", Max_Extensions => 1" else "") & "];"
+         & " Review -> End [When => " & Last_Guard & "]; }");
+   end Add_Bounded;
+
+   Always_Sent_Back : constant String :=
+     "{""Develop"":[" & Done ("Done", "first") & ","
+     & Done ("Done", "second") & "," & Done ("Done", "third")
+     & "],""Review"":[" & Done ("Changes_Requested", "one") & ","
+     & Done ("Changes_Requested", "two") & ","
+     & Done ("Changes_Requested", "three") & "]}";
+
+   --  The recorded events that say how the run was routed, one a line, each
+   --  without its sequence number.
+   function Routing_Events (F : Fixture) return String is
+      Events : constant String :=
+        To_String
+          (F.Registry.Read_Events
+             (To_String (F.Registry.Ids.First_Element)).Value);
+      Kept   : Unbounded_String;
+      First  : Positive := Events'First;
+   begin
+      for I in Events'Range loop
+         if Events (I) = LF then
+            declare
+               Line : constant String := Events (First .. I - 1);
+               Kind : constant Natural :=
+                 Ada.Strings.Fixed.Index (Line, """kind"":");
+            begin
+               if Has (Line, """kind"":""edge.")
+                 or else Has (Line, """kind"":""step.finished""")
+                 or else Has (Line, """kind"":""run.completed""")
+                 or else Has (Line, """kind"":""run.failed""")
+               then
+                  Append (Kept, Line (Kind .. Line'Last) & LF);
+               end if;
+            end;
+            First := I + 1;
+         end if;
+      end loop;
+      return To_String (Kept);
+   end Routing_Events;
+
+   function Event (Kind, Detail : String) return String is
+     ("""kind"":""" & Kind & """,""step"":""Review"",""detail"":" & Detail
+      & "}" & LF);
+
+   function Developed return String is
+     ("""kind"":""step.finished"",""step"":""Develop"",""detail"":"
+      & "{""outcome"":""Done"",""next"":""Review""}}" & LF);
+
+   function Sent_Back (Next : String) return String is
+     (Event
+        ("step.finished",
+         "{""outcome"":""Changes_Requested"",""next"":""" & Next & """}"));
+
+   --  The two events of the question about the edge numbered Edge.
+   function Refused (Edge, Maximum : String) return String is
+      Asked : constant String :=
+        "{""edge"":" & Edge & ",""from"":""Review"",""to"":""Develop"","
+        & """extension"":1,""max_extensions"":" & Maximum;
+   begin
+      return
+        Event ("edge.asked", Asked & "}")
+        & Event ("edge.answered", Asked & ",""answer"":""no""}");
+   end Refused;
+
+   procedure A_Run_Nobody_Watches_Takes_The_Route_Without_Extensions
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Plain    : aliased Fixture;
+      Extended : aliased Fixture;
+   begin
+      Set_Up (Plain, Always_Sent_Back);
+      Set_Up (Extended, Always_Sent_Back);
+      Add_Bounded (Plain, False, "Changes_Requested");
+      Add_Bounded (Extended, True, "Changes_Requested");
+      Extended.Base.Console.Set_Stdin ("yes" & LF & "yes" & LF & "yes" & LF);
+      Assert (Run (Env (Plain), Args ("Bounded")) = 0, "without extensions");
+      Assert (Run (Env (Extended), Args ("Bounded")) = 0, "with them");
+      Assert
+        (Extended.Base.Console.Err_Text = Plain.Base.Console.Err_Text
+         and then Progress_Lines (Plain.Base.Console.Err_Text) = 6
+         and then Has
+                    (Plain.Base.Console.Err_Text,
+                     "step Review: Changes_Requested -> done" & LF),
+         "the same steps and nothing more said: "
+         & Extended.Base.Console.Err_Text);
+      Assert
+        (Extended.Base.Console.Out_Text = Plain.Base.Console.Out_Text,
+         "and the same result: " & Extended.Base.Console.Out_Text);
+      Assert
+        (Extended.Terminal.Requests.Is_Empty
+         and then Extended.Terminal.Looks = 0
+         and then Extended.Terminal.Uses.Is_Empty,
+         "the terminal is left alone, and nothing is readied or read");
+   end A_Run_Nobody_Watches_Takes_The_Route_Without_Extensions;
+
+   procedure Each_Question_Is_Recorded_With_Its_Answer
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F, Always_Sent_Back);
+      Add_Bounded (F, True, "Changes_Requested");
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      for I in 1 .. 20 loop
+         F.Trees.Snapshots.Append (To_Unbounded_String ("tree"));
+      end loop;
+      F.Trees.Patch := To_Unbounded_String ("changed");
+      F.Trees.Patch_Known := True;
+      Assert (Run (Env (F), Args ("Bounded")) = 0, "it completes");
+      Assert
+        (Routing_Events (F)
+         = Developed & Sent_Back ("Develop")
+           & Developed & Refused ("0", "2") & Sent_Back ("Develop")
+           & Developed & Refused ("0", "2") & Refused ("1", "1")
+           & Sent_Back ("") & Event ("run.completed", "null"),
+         "each question and its answer, before the step is said to be over: "
+         & Routing_Events (F));
+      declare
+         Id      : constant String := To_String (F.Registry.Ids.First_Element);
+         Summary : constant String :=
+           To_String (F.Registry.Read_Summary (Id).Value);
+      begin
+         Assert
+           (Has (Summary, """status"":""completed""")
+            and then not Has (Summary, """asking"""),
+            "the state published is the one after the answers: " & Summary);
+         Assert
+           (F.Registry.Read_Patch (Id, "run.patch").Found,
+            "a run that ends on a no keeps its patch");
+         Assert
+           (Output_Of (F, "6-Review-1.json")
+            = Done ("Changes_Requested", "three"),
+            "and the result it was asked about");
+      end;
+   end Each_Question_Is_Recorded_With_Its_Answer;
+
+   --  The state the record of the one run holds.
+   function Recorded_State (F : Fixture) return String is
+      Id : constant String := To_String (F.Registry.Ids.First_Element);
+   begin
+      return JSON.To_String
+        (JSON.Member_Value
+           (JSON.Parse
+              (To_String (F.Registry.Read_Summary (Id).Value)).Item,
+            "state"));
+   end Recorded_State;
+
+   procedure A_Guard_That_Fails_After_A_No_Fails_The_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F, Plain : aliased Fixture;
+
+      --  The last guard gives the summary, which is not true or false; it is
+      --  reached once both edges before it have been passed over.
+      Last_Guard : constant String := "{""var"": ""summary""}";
+   begin
+      Set_Up (F, Always_Sent_Back);
+      Set_Up (Plain, Always_Sent_Back);
+      Add_Bounded (F, True, Last_Guard);
+      Add_Bounded (Plain, False, Last_Guard);
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      Plain.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      Assert (Run (Env (F), Args ("Bounded")) = 1, "it fails");
+      Assert (Run (Env (Plain), Args ("Bounded")) = 1, "so does the other");
+      Assert
+        (Recorded_State (F) = Recorded_State (Plain),
+         "in the state it fails in without the extensions: "
+         & Recorded_State (F));
+      Assert
+        (Has
+           (F.Base.Console.Err_Text,
+            "error: step Review failed: execution_error:")
+         and then F.Base.Console.Out_Text = "",
+         "at the step asked about: " & F.Base.Console.Err_Text);
+      declare
+         Events : constant String := Routing_Events (F);
+         Before : constant String :=
+           Developed & Sent_Back ("Develop")
+           & Developed & Refused ("0", "2") & Sent_Back ("Develop")
+           & Developed & Refused ("0", "2") & Refused ("1", "1")
+           & """kind"":""run.failed"",""step"":""Review""";
+      begin
+         Assert
+           (Ada.Strings.Fixed.Index (Events, Before) = Events'First
+            and then Progress_Lines (Events) = Progress_Lines (Before) + 1,
+            "the answers come first, and the step is not said to be over: "
+            & Events);
+      end;
+   end A_Guard_That_Fails_After_A_No_Fails_The_Run;
+
+   ---------------------------------------------------------------------------
+   --  Asking the person at the terminal
+   ---------------------------------------------------------------------------
+
+   --  What `opencode session export` prints once a step's agent has ended its
+   --  turn with a result of Outcome, Summary and the JSON object Data.
+   function Export
+     (Outcome, Summary : String; Data : String := "{}")
+      return Session_Process.Process_Outcome
+   is
+      function Text (Item : String) return String is
+        (JSON.To_String (JSON.Make_String (Item)));
+
+      Result : constant String :=
+        "{""outcome"":" & Text (Outcome) & ",""summary"":" & Text (Summary)
+        & ",""data"":" & Data & "}";
+   begin
+      return Fake_Process.Exited
+        ("{""info"":{},""messages"":[{""type"":""assistant"",""content"":["
+         & "{""type"":""text"",""text"":" & Text (Result) & "}]},"
+         & "{""type"":""idle"",""outcome"":""succeeded""}]}");
+   end Export;
+
+   --  An interactive run of a pipeline whose review sends work back once on
+   --  its own and twice more on a yes, and ends the run on a no. Each of the
+   --  Rounds is the development and a review that asks for changes.
+   procedure Set_Up_Interactive
+     (F : in out Fixture; Rounds : Positive; Max_Steps : String := "")
+   is
+   begin
+      F.Base.Vars.Set ("SYNAPSE_PIPELINE_PATH", "/defs");
+      F.Base.Vars.Set ("HOME", "/home/u");
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      F.Files.Add_File
+        ("/defs/Ask.synapse",
+         "Pipeline Ask"
+         & (if Max_Steps = "" then ""
+            else " [Max_Steps => " & Max_Steps & "]")
+         & " { Develop [Harness => Opencode, Prompt => ""Implement.""];"
+         & " Review [Harness => Opencode, Prompt => ""Review.""];"
+         & " Review -> Develop [When => Changes_Requested, "
+         & "Max_Iterations => 1, Max_Extensions => 2];"
+         & " Review -> End [When => Changes_Requested]; }");
+      for Round in 1 .. Rounds loop
+         F.Sessions.Outcomes.Append (Export ("Done", "built"));
+         F.Sessions.Outcomes.Append
+           (Export ("Changes_Requested", "one issue", "{""left"":1}"));
+      end loop;
+   end Set_Up_Interactive;
+
+   function Asked_Text (Extension : String) return String is
+     ("Step Review asks to take the edge Review -> Develop once more: "
+      & "extension " & Extension & " of 2." & LF
+      & "outcome: Changes_Requested" & LF
+      & "summary: one issue" & LF
+      & "data: {""left"":1}" & LF
+      & "Take it? [y/N] ");
+
+   function Times (Text, Part : String) return Natural is
+     (Ada.Strings.Fixed.Count (Text, Part));
+
+   --  The two events of the question about the extension Extension.
+   function Answered (Extension, Answer : String) return String is
+      Asked : constant String :=
+        "{""edge"":0,""from"":""Review"",""to"":""Develop"","
+        & """extension"":" & Extension & ",""max_extensions"":2";
+   begin
+      return
+        Event ("edge.asked", Asked & "}")
+        & Event
+            ("edge.answered", Asked & ",""answer"":""" & Answer & """}");
+   end Answered;
+
+   --  What was typed and read at the terminal, Count times over.
+   function Reads (Count : Positive)
+      return Fake_Terminal.Input_Use_Vectors.Vector
+   is
+      Result : Fake_Terminal.Input_Use_Vectors.Vector;
+   begin
+      for I in 1 .. Count loop
+         Result.Append (Fake_Terminal.Readied);
+         Result.Append (Fake_Terminal.Line_Read);
+      end loop;
+      return Result;
+   end Reads;
+
+   procedure Type_Line (F : in out Fixture; Line : String) is
+   begin
+      F.Terminal.Lines.Append (To_Unbounded_String (Line));
+   end Type_Line;
+
+   procedure The_Person_Is_Asked_And_A_Yes_And_A_No_Are_Taken
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up_Interactive (F, Rounds => 3);
+      Type_Line (F, "y");
+      Type_Line (F, "n");
+      Assert
+        (Run (Env (F), Args ("Ask", "--interactive")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (F.Base.Console.Err_Text =
+         "step Develop: Done -> Review" & LF
+         & "step Review: Changes_Requested -> Develop" & LF
+         & "step Develop: Done -> Review" & LF
+         & Asked_Text ("1")
+         & "step Review: Changes_Requested -> Develop" & LF
+         & "step Develop: Done -> Review" & LF
+         & Asked_Text ("2")
+         & "step Review: Changes_Requested -> done" & LF,
+         "asked past the edge's own limit, once for each extension: "
+         & F.Base.Console.Err_Text);
+      Assert
+        (F.Terminal.Uses = Reads (2),
+         "the terminal is readied before each read");
+      Assert
+        (Routing_Events (F)
+         = Developed & Sent_Back ("Develop")
+           & Developed & Answered ("1", "yes") & Sent_Back ("Develop")
+           & Developed & Answered ("2", "no") & Sent_Back ("")
+           & Event ("run.completed", "null"),
+         "each question and its answer, in order: " & Routing_Events (F));
+      declare
+         Events : constant String :=
+           To_String
+             (F.Registry.Read_Events
+                (To_String (F.Registry.Ids.First_Element)).Value);
+      begin
+         Assert
+           (not Has (Events, """session.waiting""")
+            and then not Has (Events, """session.resumed"""),
+            "no session waits for the question: " & Events);
+      end;
+   end The_Person_Is_Asked_And_A_Yes_And_A_No_Are_Taken;
+
+   procedure Only_Y_And_Yes_Are_A_Yes (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      --  The answer recorded for the first question when Line is typed, or
+      --  when the input ends for no Line at all.
+      procedure Check (Line : String; Typed : Boolean; Answer : String) is
+         F : aliased Fixture;
+      begin
+         Set_Up_Interactive (F, Rounds => 3);
+         if Typed then
+            Type_Line (F, Line);
+         end if;
+         Assert
+           (Run (Env (F), Args ("Ask", "--interactive")) = 0,
+            "it completes: " & F.Base.Console.Err_Text);
+         Assert
+           (Has (Routing_Events (F), Answered ("1", Answer)),
+            "'" & Line & "' is " & Answer & ": " & Routing_Events (F));
+         Assert
+           (Times (F.Base.Console.Err_Text, Asked_Text ("1")) = 1,
+            "'" & Line & "' answers the question at once: "
+            & F.Base.Console.Err_Text);
+      end Check;
+
+      Tab : constant Character := Character'Val (9);
+   begin
+      Check ("y", True, "yes");
+      Check ("YES", True, "yes");
+      Check (Tab & " Yes  ", True, "yes");
+      Check ("", True, "no");
+      Check ("   ", True, "no");
+      Check ("n", True, "no");
+      Check (" No" & Tab, True, "no");
+      Check ("", False, "no");
+   end Only_Y_And_Yes_Are_A_Yes;
+
+   procedure The_End_Of_The_Input_Ends_The_Questions_Line
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up_Interactive (F, Rounds => 2);
+      Assert
+        (Run (Env (F), Args ("Ask", "--interactive")) = 0, "it completes");
+      Assert
+        (Has
+           (F.Base.Console.Err_Text,
+            Asked_Text ("1") & LF
+            & "step Review: Changes_Requested -> done" & LF),
+         "what follows starts on a line of its own: "
+         & F.Base.Console.Err_Text);
+   end The_End_Of_The_Input_Ends_The_Questions_Line;
+
+   procedure Anything_Else_Asks_Again (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up_Interactive (F, Rounds => 3);
+      Type_Line (F, "maybe");
+      Type_Line (F, "yes please");
+      Type_Line (F, "y");
+      Type_Line (F, "n");
+      Assert
+        (Run (Env (F), Args ("Ask", "--interactive")) = 0, "it completes");
+      Assert
+        (Has
+           (F.Base.Console.Err_Text,
+            Asked_Text ("1") & Asked_Text ("1") & Asked_Text ("1")
+            & "step Review: Changes_Requested -> Develop" & LF),
+         "the question again until it is answered: "
+         & F.Base.Console.Err_Text);
+      Assert
+        (F.Terminal.Uses = Reads (4), "readied before every read");
+      Assert
+        (Routing_Events (F)
+         = Developed & Sent_Back ("Develop")
+           & Developed & Answered ("1", "yes") & Sent_Back ("Develop")
+           & Developed & Answered ("2", "no") & Sent_Back ("")
+           & Event ("run.completed", "null"),
+         "one question each time, however often it is put: "
+         & Routing_Events (F));
+   end Anything_Else_Asks_Again;
+
+   procedure The_Result_Cannot_Drive_The_Terminal
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      Escape : constant Character := Character'Val (27);
+      Delete : constant Character := Character'Val (127);
+      --  U+009B, which a terminal can read as the start of a sequence, and
+      --  U+00A9, which is printed.
+      Control : constant String := [Character'Val (16#C2#),
+                                    Character'Val (16#9B#)];
+      Sign    : constant String := [Character'Val (16#C2#),
+                                    Character'Val (16#A9#)];
+   begin
+      Set_Up_Interactive (F, Rounds => 1);
+      F.Sessions.Outcomes.Clear;
+      F.Sessions.Outcomes.Append (Export ("Done", "built"));
+      F.Sessions.Outcomes.Append (Export ("Changes_Requested", "x"));
+      F.Sessions.Outcomes.Append (Export ("Done", "built"));
+      F.Sessions.Outcomes.Append
+        (Export
+           ("Changes_Requested",
+            "a" & Escape & "[6n" & LF & "b" & Character'Val (13) & "c"
+            & Character'Val (9) & Delete & Control & Sign,
+            "{""k"":""" & Delete & Control & Sign & """}"));
+      Assert
+        (Run (Env (F), Args ("Ask", "--interactive")) = 0, "it completes");
+      Assert
+        (Has
+           (F.Base.Console.Err_Text,
+            "summary: a?[6n" & LF & "b?c" & Character'Val (9) & "??" & Sign
+            & LF & "data: {""k"":""??" & Sign & """}" & LF),
+         "controls are shown as marks, the rest as it is: "
+         & F.Base.Console.Err_Text);
+   end The_Result_Cannot_Drive_The_Terminal;
+
+   --  What a run's record and the console held at one moment.
+   type Moment is record
+      Summary : Unbounded_String;
+      Events  : Unbounded_String;
+      Output  : Unbounded_String;
+      Errors  : Unbounded_String;
+      Uses    : Natural := 0;
+   end record;
+
+   package Moment_Vectors is new Ada.Containers.Vectors (Positive, Moment);
+
+   --  A terminal that notes how the run stands each time an answer is read
+   --  from it and each time a harness is started on it.
+   type Watching_Terminal is limited new Fake_Terminal.Fake_Terminal with
+   record
+      Watched : access Fixture;
+      Reads   : Moment_Vectors.Vector;
+      Starts  : Moment_Vectors.Vector;
+   end record;
+
+   overriding
+   function Start
+     (T       : in out Watching_Terminal;
+      Request : Session_Process.Process_Request)
+      return Terminal_Process.Launch;
+
+   overriding
+   function Read_Line
+     (T : in out Watching_Terminal) return Synapse.Core.Optional_Text.Option;
+
+   function Now (T : Watching_Terminal) return Moment is
+      Id : constant String :=
+        To_String (T.Watched.Registry.Ids.First_Element);
+
+      function Kept (Item : Registry_Store.Maybe_Content)
+         return Unbounded_String is
+        (if Item.Found then Item.Value else Null_Unbounded_String);
+   begin
+      return
+        (Summary => Kept (T.Watched.Registry.Read_Summary (Id)),
+         Events  => Kept (T.Watched.Registry.Read_Events (Id)),
+         Output  =>
+           Kept (T.Watched.Registry.Read_Output (Id, "4-Review-1.json")),
+         Errors  =>
+           To_Unbounded_String (T.Watched.Base.Console.Err_Text),
+         Uses    => Natural (T.Uses.Length));
+   end Now;
+
+   overriding
+   function Start
+     (T       : in out Watching_Terminal;
+      Request : Session_Process.Process_Request)
+      return Terminal_Process.Launch is
+   begin
+      T.Starts.Append (Now (T));
+      --  Each harness is a program of its own, running until it is stopped.
+      T.Stopped := False;
+      return Fake_Terminal.Start
+        (Fake_Terminal.Fake_Terminal (T), Request);
+   end Start;
+
+   overriding
+   function Read_Line
+     (T : in out Watching_Terminal) return Synapse.Core.Optional_Text.Option
+   is
+   begin
+      T.Reads.Append (Now (T));
+      return Fake_Terminal.Read_Line (Fake_Terminal.Fake_Terminal (T));
+   end Read_Line;
+
+   procedure A_Run_That_Asks_Says_It_Is_Waiting (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F     : aliased Fixture;
+      Spy   : aliased Watching_Terminal;
+      Where : constant Environment :=
+        (Console => F.Base.Console'Access, Vars => F.Base.Vars'Access,
+         Runner  => F.Base.Runner'Access, Clock => F.Base.Clock'Access,
+         Files   => F.Files'Access, Inspector => F.Inspector'Access,
+         Sessions => F.Sessions'Access, Registry => F.Registry'Access,
+         Terminal => Spy'Access, Trees => F.Trees'Access,
+         Argv0   => <>);
+   begin
+      Set_Up_Interactive (F, Rounds => 3);
+      Spy.Watched := F'Unchecked_Access;
+      Spy.Lines.Append (To_Unbounded_String ("y"));
+      Assert (Run (Where, Args ("Ask", "--interactive")) = 0, "it completes");
+      Assert
+        (Natural (Spy.Reads.Length) = 2
+         and then Natural (Spy.Starts.Length) = 6,
+         "two questions among six steps");
+      declare
+         Asking  : constant Moment := Spy.Reads (1);
+         Summary : constant String := To_String (Asking.Summary);
+         Events  : constant String := To_String (Asking.Events);
+         Errors  : constant String := To_String (Asking.Errors);
+         Reason  : constant String :=
+           """attention"":{""state"":""waiting"",""reason"":"
+           & JSON.To_String (JSON.Make_String (Asked_Text ("1")));
+      begin
+         Assert
+           (Has (Summary, """status"":""running""")
+            and then Has (Summary, """status"":""asking""")
+            and then Has (Summary, """current_step"":""Review""")
+            and then Has (Summary, """asking"":{""edge"":0,"),
+            "the record holds the asking state: " & Summary);
+         Assert
+           (Has (Summary, Reason),
+            "and is waiting, with the question as the reason: " & Summary);
+         Assert
+           (Ada.Strings.Fixed.Index (Events, """kind"":""edge.asked""") > 0
+            and then Times (Events, """kind"":""edge.answered""") = 0,
+            "the question is recorded, and no answer yet: " & Events);
+         Assert
+           (To_String (Asking.Output)
+            = "{""outcome"":""Changes_Requested"",""summary"":""one issue"","
+              & """data"":{""left"":1}}",
+            "the step's output can be read: " & To_String (Asking.Output));
+         Assert
+           (Errors'Length >= Asked_Text ("1")'Length
+            and then Errors
+                       (Errors'Last - Asked_Text ("1")'Length + 1
+                        .. Errors'Last) = Asked_Text ("1")
+            and then Asking.Uses = 1,
+            "the terminal is readied, then asked: " & Errors);
+      end;
+      declare
+         Summary : constant String := To_String (Spy.Starts (5).Summary);
+         Events  : constant String := To_String (Spy.Starts (5).Events);
+      begin
+         Assert
+           (Has (Summary, """attention"":{""state"":""running""")
+            and then not Has (Summary, """asking""")
+            and then Has (Summary, """current_step"":""Develop"""),
+            "after the answer the run goes on: " & Summary);
+         Assert
+           (Has (Events, """answer"":""yes"""),
+            "with the answer recorded: " & Events);
+      end;
+   end A_Run_That_Asks_Says_It_Is_Waiting;
+
+   procedure A_Yes_Past_The_Step_Ceiling_Fails_The_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up_Interactive (F, Rounds => 2, Max_Steps => "4");
+      Type_Line (F, "y");
+      Assert
+        (Run (Env (F), Args ("Ask", "--interactive")) = 1, "it fails");
+      Assert
+        (Has
+           (F.Base.Console.Err_Text,
+            Asked_Text ("1")
+            & "step Review: Changes_Requested -> Develop" & LF
+            & "error: step Develop failed: ceiling_reached:"),
+         "the yes is taken and the next step is not run: "
+         & F.Base.Console.Err_Text);
+      Assert
+        (Natural (F.Terminal.Requests.Length) = 4, "four harnesses started");
+   end A_Yes_Past_The_Step_Ceiling_Fails_The_Run;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1019,6 +1661,34 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Register_Routine
         (T, A_Pipeline_Without_Input_Runs_Any_Input'Access,
          "A pipeline without Input runs any input as before");
+      Register_Routine
+        (T, A_Run_Nobody_Watches_Takes_The_Route_Without_Extensions'Access,
+         "A run nobody watches takes the route it takes without extensions");
+      Register_Routine
+        (T, Each_Question_Is_Recorded_With_Its_Answer'Access,
+         "Each question is recorded with its answer");
+      Register_Routine
+        (T, A_Guard_That_Fails_After_A_No_Fails_The_Run'Access,
+         "A guard that fails after a no fails the run");
+      Register_Routine
+        (T, The_Person_Is_Asked_And_A_Yes_And_A_No_Are_Taken'Access,
+         "The person is asked, and a yes and a no are taken");
+      Register_Routine
+        (T, Only_Y_And_Yes_Are_A_Yes'Access, "Only y and yes are a yes");
+      Register_Routine
+        (T, The_End_Of_The_Input_Ends_The_Questions_Line'Access,
+         "The end of the input ends the question's line");
+      Register_Routine
+        (T, Anything_Else_Asks_Again'Access, "Anything else asks again");
+      Register_Routine
+        (T, The_Result_Cannot_Drive_The_Terminal'Access,
+         "The result cannot drive the terminal");
+      Register_Routine
+        (T, A_Run_That_Asks_Says_It_Is_Waiting'Access,
+         "A run that asks says it is waiting");
+      Register_Routine
+        (T, A_Yes_Past_The_Step_Ceiling_Fails_The_Run'Access,
+         "A yes past the step ceiling fails the run");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Run.Tests;

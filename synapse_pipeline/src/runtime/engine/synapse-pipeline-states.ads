@@ -12,25 +12,49 @@ with Synapse.Pipeline.Resolved;
 --  step and the next.
 --
 --    {"format": "synapse-pipeline-state/v1", "pipeline": "Name",
---     "status": "running" | "completed" | "failed",
+--     "status": "running" | "asking" | "completed" | "failed",
 --     "current_step": "Name", "initial_input": ..., "previous_output": ...,
 --     "fired": [n, ...], "steps_run": n,
 --     "last_values": [null | n, ...], "uncounted_steps": n,
+--     "extensions": [n, ...],
+--     "asking": {"edge": n, "from": "Name", "to": "Name",
+--                "extension": n, "max_extensions": n},
 --     "failure": null | {"kind", "step", "message", "reset"}}
 --
---  `last_values` and `uncounted_steps` are there only when a run has any.
+--  `last_values`, `uncounted_steps` and `extensions` are there only when a
+--  run has any, and `asking` exactly when the status is `asking`.
+--  `asking.edge` counts the pipeline's edges from 0.
 
 package Synapse.Pipeline.States is
 
    Format : constant String := "synapse-pipeline-state/v1";
 
-   type Run_Status is (Running, Completed, Failed);
+   --  A run that is asking has finished a step and waits for a yes or no
+   --  before it is routed on: it is not over, and has no step to run yet.
+   type Run_Status is (Running, Asking, Completed, Failed);
+
+   --  Whether a run may take an edge once more than the edge's own limit
+   --  lets it.
+   type Question is record
+      --  An index into the pipeline's edges.
+      Edge           : Positive := 1;
+
+      --  The edge's ends.
+      From           : Ada.Strings.Unbounded.Unbounded_String;
+      To             : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  Which of the edge's extensions this would be, counted from 1, and
+      --  how many it has.
+      Extension      : Positive := 1;
+      Max_Extensions : Positive := 1;
+   end record;
 
    type State is record
       Pipeline        : Ada.Strings.Unbounded.Unbounded_String;
       Status          : Run_Status := Running;
 
-      --  The step to run next; empty once the run is over.
+      --  The step to run next, or, while the run is asking, the step that
+      --  has just finished; empty once the run is over.
       Current_Step    : Ada.Strings.Unbounded.Unbounded_String;
 
       --  What the run was started with, the same throughout.
@@ -51,8 +75,16 @@ package Synapse.Pipeline.States is
       Last_Values     : Routing.Compared_Vectors.Vector;
 
       --  How many of the steps run, or about to run, the step ceiling does
-      --  not count: those an edge with While_Decreasing started.
+      --  not count: those an edge with While_Decreasing started on its own.
       Uncounted_Steps : Natural := 0;
+
+      --  How many extensions each edge with While_Decreasing has used, in
+      --  the order of the pipeline's edges; an edge past the end has used
+      --  none.
+      Extensions      : Routing.Count_Vectors.Vector;
+
+      --  What is asked; meaningful only when Status is Asking.
+      Asked           : Question;
 
       --  Why the run failed; meaningful only when Status is Failed.
       Failure         : Failures.Failure;
@@ -64,7 +96,16 @@ package Synapse.Pipeline.States is
    with Pre => not Item.Steps.Is_Empty;
 
    function Is_Terminal (Item : State) return Boolean is
-     (Item.Status /= Running);
+     (Item.Status in Completed | Failed);
+
+   --  The status as a run's brief and record give it: that of the state,
+   --  except that a run that is asking is `running` to them.
+   function Reported_Status (Item : State) return String;
+
+   --  A question as the members of a state's `asking`, which counts the edge
+   --  from 0.
+   function Question_Members (Item : Question)
+      return Synapse.Core.JSON.Member_Array;
 
    function To_JSON (Item : State) return Synapse.Core.JSON.Value;
 

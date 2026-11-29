@@ -77,7 +77,7 @@ package body Synapse.Pipeline.Resolution.Tests is
          & " B [Harness => Claude, Prompt => ""x""];"
          & " A -> B; B -> A [When => Changes_Requested, Max_Iterations => 3];"
          & " A -> A [When => {""=="": [{""var"": ""data.n""}, 1]}, "
-         & "Max_Iterations => 2]; }");
+         & "Max_Iterations => 2, Max_Extensions => 4]; }");
       F.Add_File
         ("/defs/Judge.synapse",
          "System Judge [Harness => Claude, Prompt => ""Judge."", Outcomes => "
@@ -419,6 +419,11 @@ package body Synapse.Pipeline.Resolution.Tests is
       Assert
         ((for all E of P.Edges => Length (E.While_Decreasing) = 0),
          "none names a field");
+      Assert
+        (P.Edges (1).Max_Extensions = 0
+         and then P.Edges (2).Max_Extensions = 0
+         and then P.Edges (3).Max_Extensions = 4,
+         "an edge's extensions, none when it says none");
    end Edges_Carry_Their_Guards_And_Bounds;
 
    procedure What_Cannot_Be_Resolved_Is_A_Failure_Not_A_Raise
