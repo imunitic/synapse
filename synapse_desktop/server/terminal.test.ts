@@ -538,6 +538,20 @@ describe('a session that is held by the host', () => {
     expect(second.watch('main')[1]).toEqual({ type: 'output', data: '!' })
   })
 
+  it('counts two cells for an emoji, as the programs that draw it do', async () => {
+    const first = connect()
+    await begin(first, { session: 'main', cols: 20, rows: 4 })
+    // A letter written into the second cell erases a character two cells wide.
+    ptys[0]?.print('\u{1F680}\x1b[2GZ|')
+    const second = connect()
+    second.watch('main')
+    await second.bus.request('terminal.attach', { session: 'main', cols: 20, rows: 4 })
+    await until(() => second.watch('main').length > 0)
+    const data = (second.watch('main')[0] as { data: string }).data
+    expect(data).toContain('Z|')
+    expect(data).not.toContain('\u{1F680}')
+  })
+
   it('keeps a screen drawn on the alternate screen, which a harness draws on', async () => {
     const first = connect()
     await begin(first, { session: 'main', cols: 20, rows: 4 })

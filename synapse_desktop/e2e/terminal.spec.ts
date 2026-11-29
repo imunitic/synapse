@@ -51,6 +51,56 @@ test('a new shell starts in the home folder and runs what is typed', async ({ pa
   await expect(screen(page)).toContainText(world().home)
 })
 
+test('a terminal is searched from the newest match back, and the search closes to the terminal', async ({
+  page,
+}) => {
+  await openTerminals(page, world().root)
+  await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
+  // The word is put together by the shell, so the typed line is no match of it.
+  await type(page, String.raw`clear; w=need; printf '%sle one\n%sle two\n' "$w" "$w"`)
+  await expect(screen(page)).toContainText('needle two')
+
+  const mac = await page.evaluate(() => navigator.platform.startsWith('Mac'))
+  await page.keyboard.press(mac ? 'Meta+f' : 'Control+Shift+F')
+  const search = page.getByRole('search', { name: 'Search the terminal' })
+  const box = search.getByLabel('Search for')
+  await expect(box).toBeFocused()
+  const said = search.getByRole('status')
+
+  await box.pressSequentially('needle')
+  await expect(said).toHaveText('2 of 2')
+  await box.press('Enter')
+  await expect(said).toHaveText('1 of 2')
+  await box.press('Shift+Enter')
+  await expect(said).toHaveText('2 of 2')
+  await search.getByRole('button', { name: 'Previous match' }).click()
+  await expect(said).toHaveText('1 of 2')
+  await search.getByRole('button', { name: 'Next match' }).click()
+  await expect(said).toHaveText('2 of 2')
+
+  await box.fill('nothing like it')
+  await expect(said).toHaveText('No matches')
+
+  await box.press('Escape')
+  await expect(search).toHaveCount(0)
+  await page.keyboard.type('echo back-$((1+1))')
+  await page.keyboard.press('Enter')
+  await expect(screen(page)).toContainText('back-2')
+})
+
+test('an emoji takes two cells of a terminal', async ({ page }) => {
+  await openTerminals(page, world().root)
+  await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
+  // The rocket, then a letter written into the second cell of the line, which erases a character
+  // two cells wide and leaves one cell wide beside the letter.
+  await type(page, String.raw`clear; printf '\360\237\232\200\033[2GZ|\n'`)
+  await expect(
+    screen(page)
+      .locator('.xterm-rows > div')
+      .filter({ hasText: /^\sZ\|/ }),
+  ).toHaveCount(1)
+})
+
 test('a link in a terminal opens one new page on a click with Cmd or Ctrl only', async ({
   page,
 }) => {
