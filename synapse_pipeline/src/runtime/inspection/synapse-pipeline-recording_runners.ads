@@ -23,11 +23,16 @@ with Synapse.Pipeline.Working_Trees;
 --  that changed nothing, a folder that is not in a git repository and a
 --  snapshot that could not be taken leave no patch.
 --
---  The before snapshot of the run's first session that has one is the
---  run's start: it is pinned as Run_Ref (Id, "start"), so git gc keeps it,
---  and recorded in the summary. Finish does the same for the run's end.
+--  Finish keeps the patch of the whole run, `run.patch`: what changed from
+--  the snapshot before its first session to the working tree as it is then.
+--  An empty one says the run changed nothing. Nothing refers to the first
+--  snapshot's objects, so a `git gc` that prunes them during the run leaves
+--  no patch.
 
 package Synapse.Pipeline.Recording_Runners is
+
+   --  The name of the patch of the whole run in its record.
+   Run_Patch : constant String := "run.patch";
 
    type Recording_Runner
      (Inner    : not null access Session_Runner.Runner'Class;
@@ -45,8 +50,8 @@ package Synapse.Pipeline.Recording_Runners is
       --  the engine stops retrying at the first attempt it accepts.
       Last_Attempt : Natural := 0;
 
-      --  Whether the run's start snapshot is pinned and recorded.
-      Start_Pinned : Boolean := False;
+      --  The snapshot before the first session that has one; empty before.
+      Start : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
    --  What names the snapshots of a session of Request in the run Id: the run,
@@ -60,10 +65,9 @@ package Synapse.Pipeline.Recording_Runners is
      (R       : in out Recording_Runner;
       Request : Sessions.Session_Request) return Sessions.Session_Result;
 
-   --  The run has ended, completed or failed: takes a snapshot of Directory,
-   --  the folder the run works in, pins it as Run_Ref (Id, "end") and
-   --  records it as the run's end. Does nothing when there are no working
-   --  trees, when no start was pinned or when the snapshot is not found.
+   --  The run has ended: keeps the patch of what it changed in Directory, the
+   --  folder it works in. Does nothing when no session had a snapshot or
+   --  there is none to take now.
    procedure Finish (R : in out Recording_Runner; Directory : String);
 
 end Synapse.Pipeline.Recording_Runners;

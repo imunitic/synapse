@@ -1,24 +1,18 @@
-// What the thing being looked at has changed, one group for each repository it is shown in. A
-// terminal session: what is not committed in its working folder and in each folder shown next to it
-// (see session-folders.ts). A run: the folder it works in, or the folder its view was moved to in
-// place of that one, and each repository added to it, each from its start snapshot to its end
-// snapshot, or to the working tree while the run goes on (see run-repositories.ts). Asked for again
-// now and then while the window is in use. Each answer of a session says where HEAD is.
+// The changes of what is being looked at. A terminal session, and a run that goes on: what is not
+// committed, one group for each repository it is shown in, the working folder and each folder shown
+// next to it (see session-folders.ts), each against its last commit, asked for again now and then
+// while the window is in use. A run that saved a patch when it ended: that patch, read once, with no
+// repository asked.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { baseName, changeSet, type ChangeSet } from '../domain/changes.ts'
-import { readRunChanges } from '../domain/run-changes.ts'
+import { readRunPatch, readSummary } from '../domain/executions.ts'
 import { transport } from '../transport/index.ts'
-import {
-  endRunRepositories,
-  onRunRepositoriesChange,
-  runFolderOf,
-  runFoldersShown,
-} from './run-repositories.ts'
 import {
   followHead,
   onSessionFoldersChange,
   sessionFoldersOf,
+  startSessionFolder,
   type SessionFolders,
 } from './session-folders.ts'
 
@@ -34,36 +28,29 @@ export interface ChangeGroup {
   name: string
   folder: string
   set: ChangeSet
-  // What the changes are between, for reading a file's content: two snapshots, or a snapshot and
-  // the working tree now when after is null.
-  origin: { folder: string; before: string; after: string | null }
+  // The commit's tree the changes are from, for reading a file's content: from it to the working
+  // tree now.
+  origin: { folder: string; before: string }
 }
 
 export type ChangesState =
   // Nothing is being looked at: the page is not a terminal session or a run.
   | { status: 'none' }
-  // The session's folder is not known yet.
+  // The folder is not known yet.
   | { status: 'waiting' }
   | { status: 'loading' }
   // The folder is not in a git repository, so there is no diff to show.
   | { status: 'no-repository' }
   | { status: 'failed'; error: string }
-  | {
-      status: 'ready'
-      kind: 'session' | 'run'
-      groups: ChangeGroup[]
-      // A run that has ended is shown against the working tree now, because it has no end snapshot.
-      live: boolean
-      // A snapshot the run pinned is no longer in its repository.
-      gone: boolean
-      // A run's view was moved to a folder, which is shown in place of the run's own.
-      moved: boolean
-    }
+  | { status: 'ready'; groups: ChangeGroup[] }
+  // What a run that has ended changed, from the patch it saved.
+  | { status: 'saved'; run: string; set: ChangeSet }
 
-type ReadyState = Extract<ChangesState, { status: 'ready' }>
+type SavedState = Extract<ChangesState, { status: 'saved' }>
 
 // How many files the changes hold, for the icon.
 export function fileCount(state: ChangesState): number | null {
+  if (state.status === 'saved') return state.set.files.length
   return state.status === 'ready'
     ? state.groups.reduce((sum, group) => sum + group.set.files.length, 0)
     : null
@@ -78,88 +65,75 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-// Whether a host said a snapshot is not in the repository.
-function isNotFound(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 'not_found'
-  )
+// Whose folders are read: the terminal session, or the run.
+export function ownerOf(source: ChangesSource): string {
+  return source.kind === 'session' ? source.session : source.executionId
 }
 
 function keyOf(source: ChangesSource | null): string | null {
-  if (source === null) return null
-  return source.kind === 'session' ? `session:${source.session}` : `run:${source.executionId}`
+  return source === null ? null : `${source.kind}:${ownerOf(source)}`
 }
 
-function groupOf(
-  folder: string,
-  set: ChangeSet,
-  before: string,
-  after: string | null,
-): ChangeGroup {
-  return { id: folder, name: baseName(folder), folder, set, origin: { folder, before, after } }
-}
-
-// One folder of a session against its last commit, which is read each time since the agent may
-// commit; null when the folder is not in a repository. The position HEAD is at is passed to follow.
-async function sessionGroup(
+// One folder against its last commit, which is read each time since the agent may commit; null when
+// the folder is not in a repository. The position HEAD is at is passed to follow.
+async function folderGroup(
   folder: string,
   follow: (head: string | null) => void = () => undefined,
 ): Promise<ChangeGroup | null> {
-  const last = (await transport.snapshotChanges(folder, 'head')).tree
+  const last = (await transport.snapshotChanges(folder)).tree
   if (last === null) return null
   const answer = await transport.diffChanges(folder, last)
   if (!answer.repository) return null
   follow(answer.head)
-  return groupOf(folder, changeSet(answer.patch, answer.added), last, null)
+  return {
+    id: folder,
+    name: baseName(folder),
+    folder,
+    set: changeSet(answer.patch, answer.added),
+    origin: { folder, before: last },
+  }
 }
 
-async function readSession(
-  session: string,
+// The folders of what is looked at; null while there are none. A run's start with the folder its
+// record says it works in.
+async function foldersOf(source: ChangesSource): Promise<SessionFolders | null> {
+  const owner = ownerOf(source)
+  const held = sessionFoldersOf(owner)
+  if (held !== null || source.kind === 'session') return held
+  const { directory } = await readSummary(transport, owner)
+  if (directory === null) return null
+  startSessionFolder(owner, directory)
+  return sessionFoldersOf(owner)
+}
+
+async function readFolders(
+  owner: string,
   { folder, shown }: SessionFolders,
   current: () => boolean,
 ): Promise<ChangesState> {
-  // A branch switch changes the session's folders, which asks for the changes again.
-  const own = await sessionGroup(folder, (head) => {
-    if (current()) followHead(session, head)
+  // A branch switch changes the folders kept, which asks for the changes again.
+  const own = await folderGroup(folder, (head) => {
+    if (current()) followHead(owner, head)
   })
   if (own === null) return { status: 'no-repository' }
   const groups = [own]
   for (const other of shown ?? []) {
-    const group = await sessionGroup(other)
+    const group = await folderGroup(other)
     if (group !== null) groups.push(group)
   }
-  return { status: 'ready', kind: 'session', groups, live: false, gone: false, moved: false }
+  return { status: 'ready', groups }
 }
 
-async function readRun(executionId: string): Promise<ReadyState> {
-  const run = await readRunChanges(transport, executionId)
-  const running = run.status === 'running'
-  // An ended run pins the end of each folder kept for it, once.
-  if (!running) await endRunRepositories(transport, executionId)
-  const shown = runFoldersShown(executionId, { directory: run.directory, ...run.snapshots })
-  const moved = runFolderOf(executionId) !== null
-  const groups: ChangeGroup[] = []
-  let live = false
-  let gone = false
-  for (const { folder, start, end } of shown) {
-    // A run that ended without an end snapshot is shown against the working tree now.
-    const after = running ? null : end
-    try {
-      const answer =
-        after === null
-          ? await transport.diffChanges(folder, start)
-          : await transport.diffChanges(folder, start, undefined, after)
-      if (!answer.repository) continue
-      if (!running && after === null) live = true
-      groups.push(groupOf(folder, changeSet(answer.patch, answer.added), start, after))
-    } catch (error) {
-      if (!isNotFound(error)) throw error
-      gone = true
-    }
+// The saved changes of a run, or null while it has saved none.
+async function readSaved(run: string): Promise<SavedState | null> {
+  try {
+    const patch = await readRunPatch(transport, run)
+    return patch === null ? null : { status: 'saved', run, set: changeSet(patch, []) }
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'too_large')
+      throw new Error('The saved changes of this run are too large to show.', { cause: error })
+    throw error
   }
-  return { status: 'ready', kind: 'run', groups, live, gone, moved }
 }
 
 // `liveCalls` goes up when a tool call of the run that can change files has finished, which is when
@@ -170,7 +144,7 @@ export function useChanges(
   liveCalls = 0,
 ): { state: ChangesState; refresh: () => void } {
   const [state, setState] = useState<ChangesState>({ status: 'none' })
-  // Changes when a session's folders do, and asks for the changes again at once.
+  // Changes when the folders kept do, and asks for the changes again at once.
   const [tick, setTick] = useState(0)
   const asking = useRef(false)
   // Asked for while a read was going on: it is read again when that one is done, so that what was
@@ -179,6 +153,8 @@ export function useChanges(
   // What is being looked at, so that the answer for another is let go.
   const latest = useRef<ChangesSource | null>(null)
   const key = keyOf(source)
+  // The saved changes last read, which do not change.
+  const saved = useRef<SavedState | null>(null)
 
   useEffect(() => onSessionFoldersChange(() => setTick((n) => n + 1)), [])
 
@@ -189,13 +165,9 @@ export function useChanges(
     }
     const wanted = keyOf(what)
     const current = () => keyOf(latest.current) === wanted
-    let folders: SessionFolders | null = null
-    if (what.kind === 'session') {
-      folders = sessionFoldersOf(what.session)
-      if (folders === null) {
-        setState({ status: 'waiting' })
-        return
-      }
+    if (what.kind === 'run' && saved.current?.run === what.executionId) {
+      setState(saved.current)
+      return
     }
     if (asking.current) {
       queued.current = true
@@ -204,13 +176,19 @@ export function useChanges(
     asking.current = true
     if (first) setState({ status: 'loading' })
     try {
-      const next =
-        what.kind === 'run'
-          ? await readRun(what.executionId)
-          : folders !== null
-            ? await readSession(what.session, folders, current)
-            : null
-      if (next !== null && current()) setState(next)
+      const ended = what.kind === 'run' ? await readSaved(what.executionId) : null
+      let next: ChangesState
+      if (ended !== null) {
+        saved.current = ended
+        next = ended
+      } else {
+        const folders = await foldersOf(what)
+        next =
+          folders === null
+            ? { status: 'waiting' }
+            : await readFolders(ownerOf(what), folders, current)
+      }
+      if (current()) setState(next)
     } catch (error) {
       if (current()) setState({ status: 'failed', error: messageOf(error) })
     } finally {
@@ -222,10 +200,7 @@ export function useChanges(
     }
   }, [])
 
-  // A change of a run's folders, or an end pinned in one, is read again; quietly, as the clock does.
-  useEffect(() => onRunRepositoriesChange(() => void ask(latest.current, false)), [ask])
-
-  // Another thing, or a session's folders changing, is looked at from the start.
+  // Another thing, or its folders changing, is looked at from the start.
   useEffect(() => {
     latest.current = source
     void ask(source, true)

@@ -36,16 +36,7 @@ import {
   vaultDirOf,
   type NoteSession,
 } from './note-agent.ts'
-import {
-  changesSince,
-  commitChanges,
-  commitLog,
-  headPosition,
-  headTree,
-  pinSnapshot,
-  snapshotTree,
-  unpinSnapshot,
-} from './changes.ts'
+import { changesSince, commitChanges, commitLog, headPosition, headTree } from './changes.ts'
 import { previewDraft } from './preview.ts'
 import { fillRunInput } from './run-input.ts'
 import { editNote, restoreNote, setNoteStatus } from './note-edit.ts'
@@ -489,27 +480,15 @@ const handlers: Handlers = {
     return { path }
   },
 
-  async 'changes.snapshot'({ folder, of }) {
+  async 'changes.snapshot'({ folder }) {
     if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
-    const tree = of === 'head' ? await headTree(folder) : await snapshotTree(folder)
+    const tree = await headTree(folder)
     return { tree, head: tree === null ? null : await headPosition(folder) }
   },
 
-  async 'changes.diff'({ folder, before, path, after }) {
+  async 'changes.diff'({ folder, before, path }) {
     if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
-    return changesSince(folder, before, path, after)
-  },
-
-  async 'changes.pin'({ folder, ref, tree }) {
-    if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
-    await pinSnapshot(folder, ref, tree)
-    return null
-  },
-
-  async 'changes.unpin'({ folder, ref }) {
-    if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
-    await unpinSnapshot(folder, ref)
-    return null
+    return changesSince(folder, before, path)
   },
 
   async 'changes.log'({ folder, limit, before }) {

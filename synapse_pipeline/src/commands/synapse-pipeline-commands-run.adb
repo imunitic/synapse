@@ -173,6 +173,11 @@ package body Synapse.Pipeline.Commands.Run is
             begin
                Recorder.Record_Event ("step.started", Step, JSON.Null_Value);
                Run := Engine.Execute_Step (Pipeline, Run, Settings, Recording);
+               --  Kept before the record says the run ended, so whoever reads
+               --  that finds it.
+               if States.Is_Terminal (Run) then
+                  Recording.Finish (To_String (Settings.Working_Directory));
+               end if;
                Recorder.Publish (Run);
                if Run.Status = States.Failed then
                   Recorder.Record_Event
@@ -241,8 +246,6 @@ package body Synapse.Pipeline.Commands.Run is
       else
          Go (False, "");
       end if;
-      --  The run has ended, completed or failed: its end is pinned too.
-      Recording.Finish (To_String (Settings.Working_Directory));
       if Run.Status = States.Failed then
          Complain (Env, "error: " & Cause_Of (Run) & LF);
          return 1;

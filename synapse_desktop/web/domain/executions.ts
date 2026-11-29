@@ -11,6 +11,8 @@ const executionSchema = z.object({
   format: z.literal('synapse-pipeline-execution/v1'),
   id: z.string(),
   pipeline: z.string(),
+  // The folder the steps work in, when the run was told it.
+  directory: z.string().optional(),
   started: z.string(),
   ended: z.string().nullable(),
   status: z.enum(['running', 'completed', 'failed']),
@@ -54,6 +56,8 @@ export interface ExecutionSummary {
   // The name a person gave the run, from the record's `name` file; null when it has none.
   name: string | null
   pipeline: string | null
+  // The folder the run's steps work in; null when the record does not say.
+  directory: string | null
   status: ExecutionStatus
   started: string | null
   ended: string | null
@@ -81,6 +85,7 @@ function incomplete(id: string): ExecutionSummary {
     id,
     name: null,
     pipeline: null,
+    directory: null,
     status: 'incomplete',
     started: null,
     ended: null,
@@ -110,6 +115,7 @@ export function parseExecution(id: string, text: string): ExecutionSummary | nul
     id,
     name: null,
     pipeline: data.pipeline,
+    directory: data.directory ?? null,
     status: data.status,
     started: data.started,
     ended: data.ended,
@@ -342,6 +348,18 @@ export async function runCleanup(
 export async function readRunName(transport: Transport, id: string): Promise<string | null> {
   const { recordsDir } = await transport.getPaths()
   return recordsDir === null ? null : readName(transport, recordsDir, id)
+}
+
+// The patch a run saved, when it ended, of what it changed in its folder; null while it has none: it
+// goes on, it was killed, or its folder was in no repository.
+export async function readRunPatch(transport: Transport, id: string): Promise<string | null> {
+  const { recordsDir } = await transport.getPaths()
+  if (recordsDir === null) return null
+  const patches = `${recordsDir}/${id}/patches`
+  // A record with no patch yet has no folder of them.
+  const entries = await transport.readDir(patches).catch(() => [])
+  if (!entries.some((entry) => entry.name === 'run.patch')) return null
+  return transport.readText(`${patches}/run.patch`)
 }
 
 // One run's summary, from its record, with the status it really has.

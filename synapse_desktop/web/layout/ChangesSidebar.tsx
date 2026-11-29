@@ -34,7 +34,7 @@ export const CHANGES_WIDTH = {
   initial: 460,
 }
 
-// What the sidebar has of a terminal session's commits: the Git tab, which only a session has.
+// What the sidebar has of what a terminal session's conversation did: its Activity tab.
 export interface SessionActivity {
   kinds: readonly ActionKind[]
   onKinds: (kinds: ActionKind[]) => void
@@ -42,6 +42,7 @@ export interface SessionActivity {
   onFile: (file: string | null) => void
 }
 
+// The commits of the folder shown: the Git tab.
 export interface SessionGit {
   tab: ChangesTab
   onTab: (tab: ChangesTab) => void
@@ -54,14 +55,13 @@ export interface SessionGit {
   onRefresh: () => void
 }
 
-// How a file of a group that is new is read: its patch between the group's two snapshots, or from
-// its snapshot to the working tree now.
+// How a file of a group that is new is read: its patch from the group's commit to the working tree
+// now.
 function fileReader(origin: ChangeGroup['origin']): (path: string) => Promise<FileDiff | null> {
   return (path) =>
-    (origin.after === null
-      ? transport.diffChanges(origin.folder, origin.before, path)
-      : transport.diffChanges(origin.folder, origin.before, path, origin.after)
-    ).then((answer) => parseUnifiedDiff(answer.patch)[0] ?? null)
+    transport
+      .diffChanges(origin.folder, origin.before, path)
+      .then((answer) => parseUnifiedDiff(answer.patch)[0] ?? null)
 }
 
 // One repository's changes when several are shown: a heading with its folder's name and its totals,
@@ -111,12 +111,12 @@ function RepositoryGroup({
 }
 
 // The changes of what is being looked at, one group for each repository: a list of the files, and
-// the diff of the one chosen. A file that is new is a row that is opened to be read. A terminal
-// session also has a Git tab with the commits of its branch.
+// the diff of the one chosen. A file that is new is a row that is opened to be read. The Git tab has
+// the commits of the folder's branch. A terminal session also has the Activity tab, and its diffs
+// can be commented on. An ended run's saved changes are one list, with no tabs.
 export function ChangesSidebar({
   state,
   onRefresh,
-  live,
   focusFile,
   git,
   comments: reviewSession,
@@ -126,11 +126,9 @@ export function ChangesSidebar({
 }: {
   state: ChangesState
   onRefresh: () => void
-  // A step of the run is running: its changes are asked for after each tool call, and on Refresh.
-  live: boolean
   // The file an activity asked for, by the whole path it names it with.
   focusFile: string | null
-  // The Git tab of a terminal session; none on a run's page, which has its changes only.
+  // The Git tab; none when nothing with a folder is looked at.
   git: SessionGit | null
   // The terminal session whose diffs can be commented on and sent to its agent; none for a run.
   comments: string | null
@@ -146,7 +144,7 @@ export function ChangesSidebar({
 
   const groups: ChangeGroup[] = state.status === 'ready' ? state.groups : []
   const single = groups.length === 1 ? groups[0] : undefined
-  const files = groups.flatMap((g) => g.set.files)
+  const files = state.status === 'saved' ? state.set.files : groups.flatMap((g) => g.set.files)
   const singleOrigin = single?.origin
   const readFile = useMemo(
     () => (singleOrigin === undefined ? null : fileReader(singleOrigin)),
@@ -195,7 +193,10 @@ export function ChangesSidebar({
           <h2 className="panel-title">Changes</h2>
         ) : (
           <div className="changes-tabs" role="tablist" aria-label="What the sidebar shows">
-            {(['changes', 'git', 'activity'] as const).map((tab) => (
+            {(activity === null
+              ? (['changes', 'git'] as const)
+              : (['changes', 'git', 'activity'] as const)
+            ).map((tab) => (
               <button
                 key={tab}
                 className="changes-tab"
@@ -209,7 +210,7 @@ export function ChangesSidebar({
           </div>
         )}
         {/* The activity follows as it goes: there is nothing to read again. */}
-        {!onActivity && (
+        {!onActivity && state.status !== 'saved' && (
           <button
             className="icon-button"
             aria-label={onGit ? 'Read the commits again' : 'Read the changes again'}
@@ -246,7 +247,7 @@ export function ChangesSidebar({
       {!onGit && !onActivity && (
         <>
           {state.status === 'waiting' && (
-            <p className="panel-empty">The folder of this session is not known yet.</p>
+            <p className="panel-empty">The folder is not known yet.</p>
           )}
           {state.status === 'loading' && <p className="panel-empty">Reading the changes…</p>}
           {state.status === 'no-repository' && (
@@ -259,37 +260,39 @@ export function ChangesSidebar({
               {state.error}
             </p>
           )}
-          {state.status === 'ready' && state.kind === 'session' && missing !== null && (
+          {state.status === 'ready' && missing !== null && (
             <p className="panel-empty" role="status">
               {missing} has no changes that are not committed. If it was committed, its commit is in
               the Git tab.
             </p>
           )}
-          {state.status === 'ready' && state.gone && (
-            <p className="panel-empty" role="status">
-              The snapshots of this run are gone.
-            </p>
+          {state.status === 'ready' && files.length === 0 && (
+            <p className="panel-empty">Everything is committed.</p>
           )}
-          {state.status === 'ready' && state.kind === 'run' && state.live && (
-            <p className="panel-empty" role="status">
-              Shown live: this run has no end snapshot.
-            </p>
-          )}
-          {state.status === 'ready' && files.length === 0 && !state.gone && (
-            <p className="panel-empty">
-              {state.kind === 'run'
-                ? state.moved
-                  ? 'Nothing has changed in the folders shown.'
-                  : 'This run has changed nothing.'
-                : 'Everything is committed.'}
-            </p>
-          )}
-          {state.status === 'ready' && live && state.kind === 'run' && (
-            <div className="changes-steps">
-              <button className="changes-step" onClick={onRefresh}>
-                Refresh
-              </button>
-            </div>
+          {state.status === 'saved' && (
+            <>
+              <p className="panel-empty" role="status">
+                {files.length === 0
+                  ? 'This run changed nothing.'
+                  : 'What this run changed, as saved when it ended.'}
+              </p>
+              {missing !== null && (
+                <p className="panel-empty" role="status">
+                  {missing} is not among the changes the run saved.
+                </p>
+              )}
+              {files.length > 0 && (
+                <FileChanges
+                  set={state.set}
+                  focusFile={changesFocus}
+                  resetKey={`${state.run}|${changesFocus ?? ''}`}
+                  readFile={null}
+                  shut={shut}
+                  scope={state.run}
+                  review={null}
+                />
+              )}
+            </>
           )}
           {state.status === 'ready' && files.length > 0 && single !== undefined && (
             <FileChanges

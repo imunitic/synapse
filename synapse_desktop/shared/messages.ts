@@ -33,12 +33,6 @@ const path = z.string().min(1).max(4096)
 const draftText = z.string().max(200_000)
 const nullResult = z.null()
 
-// Where the app pins a snapshot of a folder it shows for a run, under `refs/synapse/`:
-// `desktop/<execution-id>/<folder-key>/start` or `end`.
-export const pinRefSchema = z
-  .string()
-  .regex(/^desktop\/[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64}\/(start|end)$/)
-
 // What a task note's `status` may be.
 export const noteStatusSchema = z.enum(['TODO', 'IN-PROGRESS', 'REVIEW', 'DONE', 'CANCELED'])
 export type NoteStatus = z.infer<typeof noteStatusSchema>
@@ -453,34 +447,14 @@ export const messages = {
   // Ends the session and its program.
   'terminal.close': { params: z.object({ session: sessionIdSchema }), result: nullResult },
 
-  // What changed in a folder's working tree. A snapshot is the id of a tree object, null when the
-  // folder is not in a git repository, with where HEAD was; the changes are those since a snapshot.
-  'changes.snapshot': {
-    // `of: 'head'` is the tree of the last commit, which is the empty tree before there is one,
-    // so that everything not committed is a change.
-    params: z.object({ folder: path, of: z.enum(['head']).optional() }),
-    result: snapshotSchema,
-  },
-  // With `after`, the changes are those between two snapshots, and none is taken of the working tree.
+  // What changed in a folder's working tree. `changes.snapshot` is the tree of the last commit, the
+  // empty tree before there is one, so that everything not committed is a change; it is null when
+  // the folder is not in a git repository, and comes with where HEAD is. The changes are those since
+  // a snapshot.
+  'changes.snapshot': { params: z.object({ folder: path }), result: snapshotSchema },
   'changes.diff': {
-    params: z.object({
-      folder: path,
-      before: treeIdSchema,
-      path: path.optional(),
-      after: treeIdSchema.optional(),
-    }),
+    params: z.object({ folder: path, before: treeIdSchema, path: path.optional() }),
     result: folderChangesSchema,
-  },
-  // Pins a snapshot under `refs/synapse/<ref>`, so that it is kept through `git gc`, and deletes
-  // that ref; deleting a ref that is not there is not an error. These are the only writes to a
-  // repository, and the ref is never a branch or a tag.
-  'changes.pin': {
-    params: z.object({ folder: path, ref: pinRefSchema, tree: treeIdSchema }),
-    result: nullResult,
-  },
-  'changes.unpin': {
-    params: z.object({ folder: path, ref: pinRefSchema }),
-    result: nullResult,
   },
   // The commits of the branch a folder is on, newest first along the first parent, `limit` at a
   // time; `before` is the last one already listed, and the answer starts after it. Read-only.

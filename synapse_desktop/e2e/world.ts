@@ -589,8 +589,8 @@ export function buildWorld(root: string, binDirs: readonly string[]): World {
       `"transcript":${JSON.stringify(transcript)}`,
     ),
   )
-  // A scripted step writes nothing, so the run's end is pinned again with what the step would have
-  // written: the files in the folder now, as a snapshot from an index of its own.
+  // A scripted step writes nothing, so the folder is given what the step would have written, which
+  // is left not committed, and the run's patch is saved again with it.
   write(join(world.project, 'src', 'render.adb'), RENDER_AFTER)
   write(join(world.project, 'result.txt'), 'pineapple\n')
   write(
@@ -601,11 +601,8 @@ export function buildWorld(root: string, binDirs: readonly string[]): World {
   git(world.project, ['read-tree', 'HEAD'], index)
   git(world.project, ['add', '-A'], index)
   const end = git(world.project, ['write-tree'], index)
-  git(world.project, ['update-ref', `refs/synapse/runs/${id}/end`, end])
-  const summary = join(record, 'execution.json')
-  const kept = JSON.parse(readFileSync(summary, 'utf8')) as { snapshots: { end: string | null } }
-  kept.snapshots.end = end
-  writeFileSync(summary, JSON.stringify(kept))
+  const patch = git(world.project, ['diff', '--no-color', 'HEAD', end])
+  write(join(record, 'patches', 'run.patch'), `${patch}\n`)
   return world
 }
 

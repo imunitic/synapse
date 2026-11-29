@@ -21,17 +21,8 @@ import {
   onSessionFoldersChange,
   showFolder,
 } from '../state/session-folders.ts'
-import {
-  addRunRepository,
-  moveRunFolder,
-  onRunRepositoriesChange,
-  removeRunRepository,
-  runFolderOf,
-  runRepositoriesOf,
-} from '../state/run-repositories.ts'
-import { readRunChanges } from '../domain/run-changes.ts'
 import { isLiveRun, reduce, startState, sidebarOf } from '../state/state.ts'
-import { fileCount, useChanges, type ChangesSource } from '../state/useChanges.ts'
+import { fileCount, ownerOf, useChanges, type ChangesSource } from '../state/useChanges.ts'
 import { useCommits } from '../state/useCommits.ts'
 import { clearReview } from '../state/reviews.ts'
 import { useNoteReview } from '../state/note-reviews.ts'
@@ -107,71 +98,42 @@ export function Shell() {
       : active?.page.kind === 'execution'
         ? { kind: 'run', executionId: active.page.id }
         : null
+  // Whose folders the sidebar shows, and by which what is chosen and shut in it is kept.
+  const owner = changesSource === null ? null : ownerOf(changesSource)
+  // The terminal session that is looked at, which alone has the Activity tab and a review.
+  const session = changesSource?.kind === 'session' ? changesSource.session : null
   // The running session of the run whose page shows, followed through its transcript.
-  // Whose lists the sidebar shows: what is shut in them is kept for each.
-  const shutOwner =
-    changesSource === null
-      ? null
-      : changesSource.kind === 'session'
-        ? changesSource.session
-        : changesSource.executionId
   const liveRun = useLiveRun(active?.page.kind === 'execution' ? active.page.id : null)
   // The sidebar on the right is the showing tab's own, when its page has one.
   const sidebar = active === undefined ? null : sidebarOf(active.page)
   const sidebarOpen =
     active !== undefined && sidebar !== null && state.sidebarsOpen.includes(active.id)
   const changes = useChanges(changesSource, sidebarOpen, liveRun.calls)
-  // A terminal session also has the Git tab: the commits of the branch its harness is on.
-  const gitSession =
-    active?.page.kind === 'terminals' && activeSession !== undefined ? activeSession.id : null
-  // The folder bar is drawn again when the folders of a session or of a run change.
+  // The folder bar is drawn again when the folders kept change.
   const [, setFoldersTick] = useState(0)
   useEffect(() => onSessionFoldersChange(() => setFoldersTick((n) => n + 1)), [])
-  useEffect(() => onRunRepositoriesChange(() => setFoldersTick((n) => n + 1)), [])
-  // The folder the run whose page shows works in, for its folder bar.
-  const runId = active?.page.kind === 'execution' ? active.page.id : null
-  const [runFolder, setRunFolder] = useState<{ id: string; folder: string | null } | null>(null)
-  useEffect(() => {
-    if (runId === null) return
-    let current = true
-    readRunChanges(transport, runId)
-      .then((run) => {
-        if (current) setRunFolder({ id: runId, folder: run.directory })
-      })
-      .catch(() => undefined)
-    return () => {
-      current = false
-    }
-  }, [runId])
-  const sessionFolders = gitSession === null ? null : sessionFoldersOf(gitSession)
-  const runDirectory = runFolder !== null && runFolder.id === runId ? runFolder.folder : null
-  // The folder of a session or of a run can be moved to another one, and other repositories shown
-  // next to it. Moving a run's folder changes only what is shown, not where the run works.
+  // An ended run's saved changes come from its record: it has no folder to move and no Git tab.
+  const saved = changes.state.status === 'saved' && changes.state.run === owner
+  // Whose repository the sidebar reads.
+  const reading = saved ? null : owner
+  const kept = reading === null ? null : sessionFoldersOf(reading)
+  // The folder can be moved to another one, and other repositories shown next to it. For a run this
+  // changes only what is shown, not where the run works.
   const folders: FolderBarProps | null =
-    gitSession !== null && sessionFolders !== null
-      ? {
-          folder: sessionFolders.folder,
-          head: sessionFolders.head,
-          known: sessionFolders.known ?? [],
-          added: sessionFolders.shown ?? [],
-          onChange: (typed) => followFolder(transport, gitSession, typed),
-          onAdd: (typed) => showFolder(transport, gitSession, typed),
-          onRemove: (folder) => hideFolder(gitSession, folder),
+    owner === null || kept === null
+      ? null
+      : {
+          folder: kept.folder,
+          head: kept.head,
+          known: kept.known ?? [],
+          added: kept.shown ?? [],
+          onChange: (typed) => followFolder(transport, owner, typed),
+          onAdd: (typed) => showFolder(transport, owner, typed),
+          onRemove: (folder) => hideFolder(owner, folder),
         }
-      : runId !== null && runDirectory !== null
-        ? {
-            folder: runFolderOf(runId) ?? runDirectory,
-            head: null,
-            known: [],
-            added: runRepositoriesOf(runId).map((one) => one.folder),
-            onChange: (typed) => moveRunFolder(transport, runId, runDirectory, typed),
-            onAdd: (typed) => addRunRepository(transport, runId, runDirectory, typed),
-            onRemove: (folder) => void removeRunRepository(transport, runId, folder),
-          }
-        : null
-  const changesTab = gitSession === null ? 'changes' : (state.changesTabs[gitSession] ?? 'changes')
-  const gitCommit = gitSession === null ? null : (state.gitCommits[gitSession] ?? null)
-  const commits = useCommits(gitSession, sidebarOpen && changesTab === 'git', gitCommit)
+  const changesTab = owner === null ? 'changes' : (state.changesTabs[owner] ?? 'changes')
+  const gitCommit = owner === null ? null : (state.gitCommits[owner] ?? null)
+  const commits = useCommits(reading, sidebarOpen && changesTab === 'git', gitCommit)
   // On a note page the sidebar is the note's outline, with its review comments.
   const notePath = active?.page.kind === 'note' ? active.page.path : null
   const noteComments = useNoteReview(notePath)
@@ -364,40 +326,35 @@ export function Shell() {
           <ChangesSidebar
             state={changes.state}
             onRefresh={changes.refresh}
-            live={liveRun.live !== null}
             focusFile={state.changesFile}
-            comments={gitSession}
+            comments={session}
             folders={folders}
             shut={{
-              items: shutOwner === null ? [] : (state.changesShut[shutOwner] ?? []),
+              items: owner === null ? [] : (state.changesShut[owner] ?? []),
               onToggle: (item) =>
-                shutOwner !== null &&
-                dispatch({ type: 'toggleChangesShut', owner: shutOwner, item }),
+                owner !== null && dispatch({ type: 'toggleChangesShut', owner, item }),
             }}
             activity={
-              gitSession === null
+              session === null
                 ? null
                 : {
-                    kinds: state.activityKinds[gitSession] ?? [],
-                    onKinds: (kinds) =>
-                      dispatch({ type: 'setActivityKinds', session: gitSession, kinds }),
-                    file: state.activityFiles[gitSession] ?? null,
-                    onFile: (file) =>
-                      dispatch({ type: 'setActivityFile', session: gitSession, file }),
+                    kinds: state.activityKinds[session] ?? [],
+                    onKinds: (kinds) => dispatch({ type: 'setActivityKinds', session, kinds }),
+                    file: state.activityFiles[session] ?? null,
+                    onFile: (file) => dispatch({ type: 'setActivityFile', session, file }),
                   }
             }
             git={
-              gitSession === null
+              owner === null || saved
                 ? null
                 : {
                     tab: changesTab,
-                    onTab: (tab) => dispatch({ type: 'setChangesTab', session: gitSession, tab }),
+                    onTab: (tab) => dispatch({ type: 'setChangesTab', owner, tab }),
                     list: commits.list,
                     view: commits.view,
                     commit: gitCommit,
                     readFile: commits.readFile,
-                    onCommit: (commit) =>
-                      dispatch({ type: 'setGitCommit', session: gitSession, commit }),
+                    onCommit: (commit) => dispatch({ type: 'setGitCommit', owner, commit }),
                     onLoadMore: commits.loadMore,
                     onRefresh: commits.refresh,
                   }

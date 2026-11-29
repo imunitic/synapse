@@ -1,6 +1,6 @@
-// The Git tab of the Changes sidebar, for a terminal session: the commits of the branch its harness
-// is on, newest first, and what one of them changed. Read-only: committing, pushing and pulling are
-// left to the agent in the terminal.
+// The Git tab of the Changes sidebar: the commits of the branch checked out in the folder of a
+// terminal session or of a run, newest first, and what one of them changed. Read-only: committing,
+// pushing and pulling are left to the agent.
 
 import type { Commit } from '../../shared/changes.ts'
 import { Counts, FileChanges, type DiffReview, type Shut } from '../components/FileChanges.tsx'
@@ -47,7 +47,7 @@ export function GitTab({
   readFile: ((path: string) => Promise<FileDiff | null>) | null
   onCommit: (commit: string | null) => void
   onLoadMore: () => void
-  // How the shown commit's diff is commented on, for the session's review.
+  // How the shown commit's diff is commented on, for a session's review; null for a run.
   review: DiffReview | null
   // A file of the shown commit to show, as a comment in the review asked.
   focusFile: string | null
@@ -101,9 +101,7 @@ export function GitTab({
 
   return (
     <>
-      {list.status === 'waiting' && (
-        <p className="panel-empty">The folder of this session is not known yet.</p>
-      )}
+      {list.status === 'waiting' && <p className="panel-empty">The folder is not known yet.</p>}
       {list.status === 'loading' && <p className="panel-empty">Reading the commits…</p>}
       {list.status === 'no-repository' && (
         <p className="panel-empty">

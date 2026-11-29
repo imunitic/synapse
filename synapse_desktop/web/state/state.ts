@@ -149,9 +149,10 @@ export interface ShellState {
   sidebarsOpen: string[]
   // The file, by the whole path an activity names it with, that the sidebar was asked to show.
   changesFile: string | null
-  // The sidebar tab each terminal session shows, where the person has chosen one.
+  // The sidebar tab shown for a terminal session or a run, by its id, where the person has chosen
+  // one.
   changesTabs: Record<string, ChangesTab>
-  // The commit each session's Git tab shows, by its hash; none is the list of commits.
+  // The commit the Git tab of a session or a run shows, by its hash; none is the list of commits.
   gitCommits: Record<string, string | null>
   // The kinds of action each session's Activity tab shows; none is all.
   activityKinds: Record<string, ActionKind[]>
@@ -206,9 +207,9 @@ export type Action =
   // The panel is put open or shut, as the width of the window asks.
   | { type: 'setPanel'; open: boolean }
   | { type: 'toggleChanges' }
-  | { type: 'setChangesTab'; session: string; tab: ChangesTab }
-  // A commit of the session's Git tab is shown, or, with none, its list.
-  | { type: 'setGitCommit'; session: string; commit: string | null }
+  | { type: 'setChangesTab'; owner: string; tab: ChangesTab }
+  // A commit of a session's or a run's Git tab is shown, or, with none, its list.
+  | { type: 'setGitCommit'; owner: string; commit: string | null }
   | { type: 'setActivityKinds'; session: string; kinds: ActionKind[] }
   | { type: 'setActivityFile'; session: string; file: string | null }
   // A repository or a folder of a session's or a run's lists is shut, or opened again.
@@ -406,10 +407,10 @@ function step(state: ShellState, action: Action): ShellState {
     }
 
     case 'setChangesTab':
-      return { ...state, changesTabs: { ...state.changesTabs, [action.session]: action.tab } }
+      return { ...state, changesTabs: { ...state.changesTabs, [action.owner]: action.tab } }
 
     case 'setGitCommit':
-      return { ...state, gitCommits: { ...state.gitCommits, [action.session]: action.commit } }
+      return { ...state, gitCommits: { ...state.gitCommits, [action.owner]: action.commit } }
 
     case 'setActivityKinds':
       return {
@@ -433,8 +434,12 @@ function step(state: ShellState, action: Action): ShellState {
 
     case 'showChanges': {
       const id = state.activeId
+      const page = state.tabs.find((t) => t.id === id)?.page
       return {
         ...state,
+        // A run's page asks from its Activity, so its sidebar comes to its changes.
+        changesTabs:
+          page?.kind === 'execution' ? without(state.changesTabs, page.id) : state.changesTabs,
         sidebarsOpen:
           id === null || state.sidebarsOpen.includes(id)
             ? state.sidebarsOpen
@@ -693,6 +698,8 @@ function step(state: ShellState, action: Action): ShellState {
           tabs,
           activeId,
           sidebarsOpen,
+          changesTabs: without(state.changesTabs, closing.id),
+          gitCommits: without(state.gitCommits, closing.id),
           changesShut: without(state.changesShut, closing.id),
         }
       // Closing the terminals page ends the sessions in it, except an interactive run that is going

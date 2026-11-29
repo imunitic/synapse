@@ -90,31 +90,18 @@ export class BusTransport implements Transport {
     await this.bus.request('definition.write', { mode: 'delete', path })
   }
 
-  snapshotChanges(folder: string, of?: 'head'): Promise<Snapshot> {
-    return this.bus.request('changes.snapshot', { folder, ...(of === undefined ? {} : { of }) })
+  snapshotChanges(folder: string): Promise<Snapshot> {
+    return this.bus.request('changes.snapshot', { folder })
   }
 
-  diffChanges(
-    folder: string,
-    before: string,
-    path?: string,
-    after?: string,
-  ): Promise<FolderChanges> {
+  diffChanges(folder: string, before: string, path?: string): Promise<FolderChanges> {
     return this.bus.request('changes.diff', {
       folder,
       before,
       ...(path === undefined ? {} : { path }),
-      ...(after === undefined ? {} : { after }),
     })
   }
 
-  async pinSnapshot(folder: string, ref: string, tree: string): Promise<void> {
-    await this.bus.request('changes.pin', { folder, ref, tree })
-  }
-
-  async unpinSnapshot(folder: string, ref: string): Promise<void> {
-    await this.bus.request('changes.unpin', { folder, ref })
-  }
   // A page of the Git tab: as many commits as it shows at a time.
   listCommits(folder: string, before?: string): Promise<CommitLog> {
     return this.bus.request('changes.log', {

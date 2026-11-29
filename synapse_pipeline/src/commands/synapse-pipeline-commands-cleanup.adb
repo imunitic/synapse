@@ -5,7 +5,6 @@ with Synapse.Core.JSON;
 with Synapse.Pipeline.Commands.Clients;
 with Synapse.Pipeline.Commands.Usage;
 with Synapse.Pipeline.Registry_Store;
-with Synapse.Pipeline.Working_Trees;
 
 package body Synapse.Pipeline.Commands.Cleanup is
 
@@ -57,38 +56,6 @@ package body Synapse.Pipeline.Commands.Cleanup is
         and then JSON.Kind_Of (JSON.Member_Value (Item, Key)) =
                  JSON.JSON_String
       then JSON.As_String (JSON.Member_Value (Item, Key)) else "");
-
-   --  The folder the run Id worked in, by its summary; empty when the
-   --  summary has none.
-   function Directory_Of (Env : Environment; Id : String) return String is
-      Held : constant Registry_Store.Maybe_Content :=
-        Env.Registry.Read_Summary (Id);
-   begin
-      if not Held.Found then
-         return "";
-      end if;
-      declare
-         Parsed : constant JSON.Parse_Result :=
-           JSON.Parse (To_String (Held.Value));
-      begin
-         return
-           (if Parsed.Ok
-              and then JSON.Kind_Of (Parsed.Item) = JSON.JSON_Object
-            then Text_Of (Parsed.Item, "directory") else "");
-      end;
-   end Directory_Of;
-
-   --  Deletes the refs that pin the snapshots of the run Id in the folder it
-   --  worked in. A ref that is not there is left as it is, and nothing here
-   --  stops the removal of the run.
-   procedure Unpin_Snapshots (Env : Environment; Id : String) is
-      Directory : constant String := Directory_Of (Env, Id);
-   begin
-      if Directory /= "" then
-         Env.Trees.Unpin (Directory, Working_Trees.Run_Ref (Id, "start"));
-         Env.Trees.Unpin (Directory, Working_Trees.Run_Ref (Id, "end"));
-      end if;
-   end Unpin_Snapshots;
 
    --  Whether the execution Name in the work directory Work is running,
    --  because its socket answers.
@@ -182,8 +149,7 @@ package body Synapse.Pipeline.Commands.Cleanup is
                Member ("kept", JSON.Make_Array (Kept))]));
    end Document_Of;
 
-   --  Removes the execution Name, its snapshots unpinned first, and notes
-   --  it; with R.Dry only notes that it would be. False when the removal
+   --  Removes the execution Name and notes it; with R.Dry only notes that it would be. False when the removal
    --  failed.
    function Remove_One
      (Env : Environment; R : in out Report; Name : String) return Boolean is
@@ -192,7 +158,6 @@ package body Synapse.Pipeline.Commands.Cleanup is
          Note_Removed (Env, R, Name, "would remove " & Name);
          return True;
       end if;
-      Unpin_Snapshots (Env, Name);
       if Env.Registry.Remove (Name) then
          Note_Removed (Env, R, Name, "removed " & Name);
          return True;

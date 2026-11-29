@@ -311,27 +311,15 @@ test('Escape leaves selection mode and deletes nothing', async ({ page }) => {
 })
 
 // The world's finished fixture run, which later tests read, is put back as it was after a test that
-// removes every run: its record and the refs that pin its snapshots.
+// removes every run: its record.
 function keepFixtureRun(): () => void {
   const id = 'exec-fixture1'
   const record = join(world().work, 'pipelines', id)
   const saved = mkdtempSync(join(tmpdir(), 'sd-fixture-run-'))
   cpSync(record, saved, { recursive: true, preserveTimestamps: true })
-  const refs = execFileSync(
-    'git',
-    ['for-each-ref', '--format=%(refname) %(objectname)', `refs/synapse/runs/${id}/`],
-    { cwd: world().project, encoding: 'utf8' },
-  )
-    .split('\n')
-    .filter((line) => line !== '')
   return () => {
     rmSync(record, { recursive: true, force: true })
     cpSync(saved, record, { recursive: true, preserveTimestamps: true })
-    for (const line of refs) {
-      const [name, object] = line.split(' ')
-      if (name === undefined || object === undefined) continue
-      execFileSync('git', ['update-ref', name, object], { cwd: world().project })
-    }
     rmSync(saved, { recursive: true, force: true })
   }
 }

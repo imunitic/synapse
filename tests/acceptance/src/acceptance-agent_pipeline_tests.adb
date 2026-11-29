@@ -1013,6 +1013,8 @@ package body Acceptance.Agent_Pipeline_Tests is
       Edit_Pipeline
         (F,
          "printf 'let x = 2\n' > src/foo.aa" & LF
+         & "git -c user.name=A -c user.email=a@example.com commit -q -m x "
+         & "src/foo.aa" & LF
          & "mkdir -p src/new" & LF
          & "printf 'one\ntwo\n' > src/new/b.aa");
       Assert_Exit
@@ -1044,6 +1046,16 @@ package body Acceptance.Agent_Pipeline_Tests is
          Assert_Contains (Out_Of (R), """directory"":""", "the folder");
          Assert_Contains
            (Out_Of (R), """step"":""Edit""", "and the step of each patch");
+      end;
+      declare
+         Whole : constant String :=
+           Read_File (Work_Root (F) & "/pipelines/exec-chg/patches/run.patch");
+      begin
+         Assert_Contains
+           (Whole, "-let x = 1" & LF & "+let x = 2",
+            "the run's patch has what the run committed");
+         Assert_Contains
+           (Whole, "+one" & LF & "+two", "and what it left not committed");
       end;
       Assert
         (Git_Output (F, "stash", "list") = "",
@@ -1108,6 +1120,9 @@ package body Acceptance.Agent_Pipeline_Tests is
            (Out_Of (R) = "no changes were recorded" & LF,
             "a tree that was dirty already and was not changed: " & Out_Of (R));
       end;
+      Assert_Equal
+        (Read_File (Work_Root (F) & "/pipelines/exec-none/patches/run.patch"), "",
+         "the run's patch is saved, and empty");
       Assert_Exit (Run_Pipeline (F, "changes", "exec-nope"), 1, "no such run");
    end A_Step_That_Changes_Nothing_Leaves_No_Patch;
 

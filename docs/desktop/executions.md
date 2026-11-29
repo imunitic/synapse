@@ -64,16 +64,17 @@ Open the Changes sidebar with the icon at the top right. The number on the icon 
 
 ![The Changes sidebar, showing the files a run changed and the diff of one of them](img/changes-sidebar.png)
 
-The sidebar shows everything the run changed in the folder it works in, from the start of the run to its end. While the run goes on, it shows the folder as it is now; "Refresh" reads it again. The files are listed by folder, with the lines added and removed. Click a folder to shut or open it. Click a file to show its diff. A new file is a row that you open to read its content.
+**When the run has ended**, completed or failed, the sidebar shows what it changed in its folder from its start to its end, committed or not. The run saves this in its record, so it stays the same whatever happens to the folder afterwards, and can be read when the folder is gone. The files are listed by folder, with the lines added and removed. Click a folder to shut or open it. Click a file to show its diff. Commits that were pulled or made by hand in the folder during the run are part of it; work that was not committed before the run is not.
 
-The bar at the top shows the folder you are looking at, which at first is the run's folder. A step can move its work elsewhere, such as into a new worktree: click the path and type another folder of a git repository (its root). The sidebar then shows that folder in place of the run's own, and the app keeps your choice for the run. The folder is compared from its last commit when you first move to it, so work that is not committed at that time shows, and work committed before it does not. A repository you added with + (see below) is different: moving to it shows it in place of the run's own, takes it off the added repositories, and keeps the start it has. To see the recorded changes again, type the run's own folder. Only the view moves: the run's record and `synapse-pipeline changes` hold the changes of the run's own folder only.
+**While the run goes on**, the sidebar shows the run's folder as it shows the folder of a [terminal session](terminals.md#follow-what-the-agent-does), in two tabs:
 
-A run can also change more than one repository. Click + and type another repository to add it to the run. The sidebar then shows one group per repository, with its name, how many files changed and the lines added and removed; click a group to shut or open it. An added repository is compared from its last commit at the time you added it, or, if you moved to it earlier, at the time you first did. The cross next to an added repository removes it.
+- Changes: what is not committed in the folder, which is how it differs from its last commit, new files included. A new file is a row that you open to read its content.
+- Git: the commits of the branch the folder is on, newest first. Click a commit to see what it changed.
 
-For a folder you moved to and for an added repository, the app takes the end when the run ends. If you are not looking at the run's page then, it takes it the next time you do, so what changed in between is included. On a run that has already ended, the end is the folder as it is when you first move to it or add it.
+The bar at the top shows the folder, which at first is the run's folder. A step can move its work elsewhere, such as into a new worktree: click the path and type another folder of a git repository. The sidebar then shows that folder in place of the run's own. Click + and type another repository to show its changes next to it, as a second group; the cross next to it hides it again. This changes only what is shown, not where the run works, and is forgotten when the app quits.
 
-An ended run that has no end snapshot, for example one that was stopped, is shown live: the sidebar says so, and shows the folder as it is now.
+A run that saved nothing, such as one that was killed, is shown in the same way.
 
-A run's page has only its changes: the Git and Activity tabs are there for a terminal session, and so are comments on lines. To comment on what a run changed, open the Changes sidebar of the terminal session you work in. See [Terminals](terminals.md#follow-what-the-agent-does).
+Comments on lines are for a terminal session only. To comment on what a run changed, open the Changes sidebar of the terminal session you work in.
 
-On the command line, `synapse-pipeline` shows the same record of a run; see [synapse-pipeline](../synapse/synapse-pipeline.md).
+On the command line, `synapse-pipeline changes` prints what each step changed, from the run's record; see [synapse-pipeline](../synapse/synapse-pipeline.md).

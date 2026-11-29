@@ -797,16 +797,14 @@ describe('the Changes sidebar', () => {
   it('remembers the tab, the commit and the kinds of each session, and lets them go with the session', () => {
     let state = reduce(startState, { type: 'openTerminal', kind: 'Shell', cwd: '/w', id: 's1' })
     state = reduce(state, { type: 'openTerminal', kind: 'Shell', cwd: '/w', id: 's2' })
-    state = reduce(state, { type: 'setChangesTab', session: 's1', tab: 'git' })
-    state = reduce(state, { type: 'setGitCommit', session: 's1', commit: 'abc1234' })
-    state = reduce(state, { type: 'setChangesTab', session: 's2', tab: 'changes' })
+    state = reduce(state, { type: 'setChangesTab', owner: 's1', tab: 'git' })
+    state = reduce(state, { type: 'setGitCommit', owner: 's1', commit: 'abc1234' })
+    state = reduce(state, { type: 'setChangesTab', owner: 's2', tab: 'changes' })
     expect(state.changesTabs).toEqual({ s1: 'git', s2: 'changes' })
     expect(state.gitCommits).toEqual({ s1: 'abc1234' })
-    expect(reduce(state, { type: 'setGitCommit', session: 's1', commit: null }).gitCommits).toEqual(
-      {
-        s1: null,
-      },
-    )
+    expect(reduce(state, { type: 'setGitCommit', owner: 's1', commit: null }).gitCommits).toEqual({
+      s1: null,
+    })
     state = reduce(state, { type: 'setActivityKinds', session: 's1', kinds: ['edit', 'write'] })
     expect(state.activityKinds).toEqual({ s1: ['edit', 'write'] })
     const closed = reduce(state, { type: 'closeTerminal', id: 's1' })
@@ -842,6 +840,27 @@ describe('the Changes sidebar', () => {
     state = reduce(state, { type: 'closeTerminal', id: 's1' })
     state = reduce(state, { type: 'closeTab', id: 'execution:exec-1' })
     expect(state.changesShut).toEqual({ s2: ['/w/one'] })
+  })
+
+  it('comes to the changes of a run when its activity names a file, whatever tab it showed', () => {
+    const git: Action = { type: 'setChangesTab', owner: 'exec-1', tab: 'git' }
+    const page: Action = { type: 'openPage', page: { kind: 'execution', id: 'exec-1' } }
+    const state = run([page, git, { type: 'showChanges', path: '/w/a.txt' }], startState)
+    expect(state.changesTabs).toEqual({})
+  })
+
+  it('lets go of what it showed of a run with the run’s page', () => {
+    const state = run(
+      [
+        { type: 'openPage', page: { kind: 'execution', id: 'exec-1' } },
+        { type: 'setChangesTab', owner: 'exec-1', tab: 'git' },
+        { type: 'setGitCommit', owner: 'exec-1', commit: 'abc1234' },
+        { type: 'closeTab', id: 'execution:exec-1' },
+      ],
+      startState,
+    )
+    expect(state.changesTabs).toEqual({})
+    expect(state.gitCommits).toEqual({})
   })
 
   it('is opened at a file when an activity names it, and asking for all of them lets it go', () => {

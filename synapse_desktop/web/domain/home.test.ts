@@ -13,6 +13,7 @@ function run(
   return {
     id,
     pipeline: 'P',
+    directory: null,
     status,
     started,
     ended: null,

@@ -66,20 +66,10 @@ pub struct VaultPathParams {
     pub path: String,
 }
 
-/// What a snapshot is of, other than the working tree as it is.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum SnapshotOf {
-    /// The tree of the last commit, the empty tree when there is none.
-    Head,
-}
-
-/// The folder whose working tree is snapshotted.
+/// The folder whose last commit's tree is asked for.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ChangesSnapshotParams {
     pub folder: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub of: Option<SnapshotOf>,
 }
 
 /// A snapshot: the id of a tree object, null when the folder is not in a git repository, and where
@@ -97,27 +87,6 @@ pub struct ChangesDiffParams {
     pub before: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    /// With it, the changes are those between two snapshots, and none is taken of the working tree.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after: Option<String>,
-}
-
-/// A snapshot to pin under `refs/synapse/<ref>`, so that `git gc` keeps it.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct ChangesPinParams {
-    pub folder: String,
-    /// `desktop/<execution-id>/<folder-key>/start` or `end`.
-    #[serde(rename = "ref")]
-    pub reference: String,
-    pub tree: String,
-}
-
-/// The ref a snapshot was pinned as, to delete.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct ChangesUnpinParams {
-    pub folder: String,
-    #[serde(rename = "ref")]
-    pub reference: String,
 }
 
 /// The commits of the branch a folder is on, `limit` at a time, after `before` when it is given.
@@ -1294,42 +1263,10 @@ impl Validate for ChangesDiffParams {
     fn check(&self) -> Result<(), String> {
         within("the folder", &self.folder, 1, 4096)?;
         named("snapshot", is_tree_id(&self.before), &self.before)?;
-        if let Some(after) = &self.after {
-            named("snapshot", is_tree_id(after), after)?;
-        }
         match &self.path {
             Some(path) => within("the path", path, 1, 4096),
             None => Ok(()),
         }
-    }
-}
-
-/// Where the app pins a snapshot of a folder it shows for a run, under `refs/synapse/`:
-/// `desktop/<execution-id>/<folder-key>/start` or `end`, the id and the key each 1 to 64 letters,
-/// digits, `_` and `-`.
-pub fn is_pin_ref(reference: &str) -> bool {
-    let Some(rest) = reference.strip_prefix("desktop/") else {
-        return false;
-    };
-    let parts: Vec<&str> = rest.split('/').collect();
-    let [id, key, end] = parts[..] else {
-        return false;
-    };
-    session_ok(id) && session_ok(key) && (end == "start" || end == "end")
-}
-
-impl Validate for ChangesPinParams {
-    fn check(&self) -> Result<(), String> {
-        within("the folder", &self.folder, 1, 4096)?;
-        named("snapshot ref", is_pin_ref(&self.reference), &self.reference)?;
-        named("snapshot", is_tree_id(&self.tree), &self.tree)
-    }
-}
-
-impl Validate for ChangesUnpinParams {
-    fn check(&self) -> Result<(), String> {
-        within("the folder", &self.folder, 1, 4096)?;
-        named("snapshot ref", is_pin_ref(&self.reference), &self.reference)
     }
 }
 
@@ -1484,8 +1421,6 @@ messages! {
     "run.ask" => RunAskParams, RunAnswer;
     "changes.snapshot" => ChangesSnapshotParams, SnapshotAnswer;
     "changes.diff" => ChangesDiffParams, FolderChanges;
-    "changes.pin" => ChangesPinParams, ();
-    "changes.unpin" => ChangesUnpinParams, ();
     "changes.log" => ChangesLogParams, CommitLog;
     "changes.commit" => ChangesCommitParams, FolderChanges;
     "vault.inspect" => VaultPathParams, VaultInfo;

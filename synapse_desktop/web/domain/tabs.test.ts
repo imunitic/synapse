@@ -68,6 +68,7 @@ function run(id: string, status: ExecutionSummary['status']): ExecutionSummary {
   return {
     id,
     pipeline: 'P',
+    directory: null,
     status,
     started: null,
     ended: null,
