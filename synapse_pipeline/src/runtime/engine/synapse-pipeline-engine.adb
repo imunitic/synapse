@@ -4,7 +4,6 @@ with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Failures;
-with Synapse.Pipeline.Outcomes;
 with Synapse.Pipeline.Routing;
 with Synapse.Pipeline.Sessions;
 with Synapse.Pipeline.Step_Data;
@@ -14,7 +13,6 @@ package body Synapse.Pipeline.Engine is
 
    use Ada.Strings.Unbounded;
    use type Failures.Failure_Kind;
-   use type Synapse.Core.JSON.Kind;
 
    --  The position of the step called Name, or 0.
    function Index_Of (Pipeline : Resolved.Pipeline; Name : String)
@@ -71,30 +69,6 @@ package body Synapse.Pipeline.Engine is
      (if Run.Status = States.Running and then Over_Ceiling (Run, Settings)
       then Ceiling_Reached (Run) else Run);
 
-   --  The outcome a step's result holds, empty when it has none.
-   function Outcome_Of (Output : Synapse.Core.JSON.Value) return String is
-     (if Synapse.Core.JSON.Has_Member (Output, "outcome")
-        and then Synapse.Core.JSON.Kind_Of
-                   (Synapse.Core.JSON.Member_Value (Output, "outcome")) =
-                 Synapse.Core.JSON.JSON_String
-      then Synapse.Core.JSON.As_String
-             (Synapse.Core.JSON.Member_Value (Output, "outcome"))
-      else "");
-
-   --  Problems, one after the other, separated by "; ".
-   function Joined (Problems : Synapse.Core.Text_Lists.Vector) return String
-   is
-      Text : Unbounded_String;
-   begin
-      for Problem of Problems loop
-         if Length (Text) > 0 then
-            Append (Text, "; ");
-         end if;
-         Append (Text, Problem);
-      end loop;
-      return To_String (Text);
-   end Joined;
-
    function Advance
      (Pipeline : Resolved.Pipeline;
       Run      : States.State;
@@ -107,26 +81,16 @@ package body Synapse.Pipeline.Engine is
          return Unknown_Step (Run);
       end if;
       declare
-         Broken : constant Synapse.Core.Optional_Text.Option :=
-           Outcomes.Violation
-             (Pipeline.Steps (Index).Outcomes, Outcome_Of (Output));
-      begin
-         if Broken.Found then
-            return Failed_Run
-              (Run, Failures.Result_Contract_Failure, Name,
-               To_String (Broken.Value));
-         end if;
-      end;
-      declare
          Problems : constant Synapse.Core.Text_Lists.Vector :=
-           Step_Data.Problems (Pipeline.Steps (Index), Output);
+           Step_Data.Result_Problems (Pipeline.Steps (Index), Output);
          Route    : constant Routing.Route_Results.Result :=
            Routing.Route_After (Pipeline.Edges, Run.Fired, Name, Output);
          Next     : States.State := Run;
       begin
          if not Problems.Is_Empty then
             return Failed_Run
-              (Run, Failures.Result_Contract_Failure, Name, Joined (Problems));
+              (Run, Failures.Result_Contract_Failure, Name,
+               Step_Data.In_One_Line (Problems));
          elsif not Routing.Route_Results.Is_Success (Route) then
             return Failed_Run
               (Run, Failures.Execution_Error, Name,
@@ -190,7 +154,8 @@ package body Synapse.Pipeline.Engine is
               Sessions.Failed
                 ((Kind    => Failures.Result_Contract_Failure,
                   Step    => Step.Name,
-                  Message => To_Unbounded_String (Joined (Problems)),
+                  Message =>
+                    To_Unbounded_String (Step_Data.In_One_Line (Problems)),
                   Reset   => Synapse.Core.Optional_Text.None),
                  Answer.Usage, Answer.Transcript);
             Refused := Problems;
@@ -205,24 +170,12 @@ package body Synapse.Pipeline.Engine is
             Refused.Clear;
             if Answer.Succeeded then
                declare
-                  Broken : constant Synapse.Core.Optional_Text.Option :=
-                    Outcomes.Violation
-                      (Step.Outcomes, To_String (Answer.Result.Outcome));
+                  Problems : constant Synapse.Core.Text_Lists.Vector :=
+                    Step_Data.Result_Problems
+                      (Step, Envelopes.To_JSON (Answer.Result));
                begin
-                  if Broken.Found then
-                     Refuse (Synapse.Core.Text_Lists.Vectors.To_Vector
-                               (Broken.Value, 1));
-                  else
-                     Refuse_Data :
-                     declare
-                        Problems : constant Synapse.Core.Text_Lists.Vector :=
-                          Step_Data.Problems
-                            (Step, Envelopes.To_JSON (Answer.Result));
-                     begin
-                        if not Problems.Is_Empty then
-                           Refuse (Problems);
-                        end if;
-                     end Refuse_Data;
+                  if not Problems.Is_Empty then
+                     Refuse (Problems);
                   end if;
                end;
             end if;

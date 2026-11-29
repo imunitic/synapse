@@ -87,6 +87,13 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
             & "\"",\""summary\"":\""did it\"",\""data\"":{}}",
             "end_turn"));
 
+   --  A finished turn whose message is Words, whatever they hold.
+   function Answered (Id, Words : String) return String is
+     (J ("{'type':'assistant','isSidechain':false,'message':{'id':'" & Id
+         & "','role':'assistant','content':[{'type':'text','text':")
+      & JSON.To_String (JSON.Make_String (Words))
+      & J ("}],'stop_reason':'end_turn'}}") & LF);
+
    function Tick (Path, Text : String; Ends : Boolean := False)
       return Fake_Terminal.Tick is
      (Path => To_Unbounded_String (Path), Text => To_Unbounded_String (Text),
@@ -449,6 +456,156 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
       end;
    end The_Transcript_Of_OpenCode_Is_The_Output_Of_A_Command;
 
+   ---------------------------------------------------------------------------
+   --  Refused results
+   ---------------------------------------------------------------------------
+
+   function Parsed (Text : String) return JSON.Value is
+      Result : constant JSON.Parse_Result := JSON.Parse (J (Text));
+   begin
+      Assert (Result.Ok, "the sample is JSON: " & Text);
+      return Result.Item;
+   end Parsed;
+
+   --  A step that may end with Done or Blocked and declares one field of
+   --  data, which it requires.
+   function Declaring_Step return Resolved.Step is
+      Result : Resolved.Step := Step_Of;
+   begin
+      Result.Outcomes :=
+        Parsed ("{'Done':'All done.','Blocked':'Stuck.'}");
+      Result.Data :=
+        Parsed
+          ("{'fields':{'item':{'type':'string','required':true,"
+           & "'description':'The item.'}}}");
+      return Result;
+   end Declaring_Step;
+
+   Corrected : constant String :=
+     "{'outcome':'Done','summary':'corrected','data':{'item':'x'}}";
+
+   --  What the observer is told in a session of Declaring_Step whose agent
+   --  ends a turn with Refused and, once the person has answered, with a
+   --  corrected result. Asserts that the session comes to the corrected one.
+   function Told_Of_Refusal (Refused : String) return String is
+      W        : World;
+      Terminal : aliased Fake_Terminal.Fake_Terminal;
+      Runner   : Interactive_Runner
+        (W.Process'Access, Terminal'Access, W.Files'Access,
+         W.Registry'Access);
+   begin
+      Terminal.Files := W.Files'Unchecked_Access;
+      Runner.Home := To_Unbounded_String ("/home/u");
+      Runner.Session_Id := To_Unbounded_String ("u-1");
+      Runner.Poll := 0.0;
+      Runner.Observer := W.Observer'Unchecked_Access;
+      Terminal.Ticks.Append
+        (Tick (Transcript, Asked ("go") & Answered ("m1", Refused)));
+      Terminal.Ticks.Append (Tick ("", ""));
+      Terminal.Ticks.Append (Tick (Transcript, Asked ("correct it")));
+      Terminal.Ticks.Append
+        (Tick (Transcript, Answered ("m2", J (Corrected))));
+      declare
+         Got : constant Sessions.Session_Result :=
+           Runner.Run_Session (Request_Of (Declaring_Step));
+      begin
+         Assert
+           (Got.Succeeded
+            and then To_String (Got.Result.Summary) = "corrected",
+            "the session came to the corrected result: "
+            & To_String (W.Observer.Told));
+         Assert (Terminal.Looks = 4, "after the harness was left running");
+         return To_String (W.Observer.Told);
+      end;
+   end Told_Of_Refusal;
+
+   --  What the observer is told of one refusal for Problems, then corrected.
+   function Refusal (Problems : String) return String is
+     ("waiting Develop: the result was refused: " & Problems
+      & ";resumed Develop;");
+
+   Undeclared_Outcome : constant String :=
+     "{'outcome':'Approved','summary':'first','data':{'item':'x'}}";
+
+   Undeclared_Outcome_Problem : constant String :=
+     "the outcome 'Approved' is not one this step declares: Done, Blocked";
+
+   procedure An_Undeclared_Outcome_Keeps_The_Session_Open
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Told : constant String := Told_Of_Refusal (J (Undeclared_Outcome));
+   begin
+      Assert (Told = Refusal (Undeclared_Outcome_Problem), "told: " & Told);
+   end An_Undeclared_Outcome_Keeps_The_Session_Open;
+
+   procedure Every_Data_Problem_Is_Named (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Told : constant String :=
+        Told_Of_Refusal
+          (J ("{'outcome':'Done','summary':'first','data':{'extra':1}}"));
+   begin
+      Assert
+        (Has (Told, "waiting Develop: the result was refused: ")
+         and then Has (Told, "data.item: required field is missing")
+         and then Has (Told, "; ")
+         and then Has (Told, "data.extra"),
+         "told: " & Told);
+   end Every_Data_Problem_Is_Named;
+
+   procedure A_Member_Beside_Data_Is_Refused_By_Name
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Told : constant String :=
+        Told_Of_Refusal
+          (J ("{'outcome':'Done','summary':'first','data':{},'item':'x'}"));
+   begin
+      Assert
+        (Told =
+           Refusal
+             ("result: 'item' is not allowed; a result has outcome, summary "
+              & "and data, and nothing else"),
+         "told: " & Told);
+   end A_Member_Beside_Data_Is_Refused_By_Name;
+
+   procedure Broken_JSON_Is_Refused_As_Not_JSON
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Told : constant String :=
+        Told_Of_Refusal (LF & J ("{'outcome':'Done',"));
+   begin
+      Assert
+        (Has (Told, "waiting Develop: the result was refused: "
+                    & "result: not JSON: "),
+         "told: " & Told);
+   end Broken_JSON_Is_Refused_As_Not_JSON;
+
+   procedure A_Fenced_Refused_Result_Is_Refused_Too
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Told : constant String :=
+        Told_Of_Refusal
+          ("```json" & LF & LF & J (Undeclared_Outcome) & LF & "```");
+   begin
+      Assert (Told = Refusal (Undeclared_Outcome_Problem), "told: " & Told);
+   end A_Fenced_Refused_Result_Is_Refused_Too;
+
+   procedure A_Long_Refusal_Is_Not_Cut (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Long : constant String (1 .. 400) := [others => 'a'];
+      Told : constant String :=
+        Told_Of_Refusal
+          (J ("{'outcome':'Done','summary':'first','data':{'item':'x','"
+              & Long & "':1,'last':2}}"));
+   begin
+      Assert
+        (Has (Told, "data." & Long) and then Has (Told, "data.last"),
+         "the last problem is named: " & Told);
+   end A_Long_Refusal_Is_Not_Cut;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -476,6 +633,25 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
       Register_Routine
         (T, A_Result_After_Waiting_Ends_The_Waiting'Access,
          "A result after waiting ends the waiting");
+      Register_Routine
+        (T, An_Undeclared_Outcome_Keeps_The_Session_Open'Access,
+         "An undeclared outcome keeps the session open until it is "
+         & "corrected");
+      Register_Routine
+        (T, Every_Data_Problem_Is_Named'Access,
+         "A refused result names every problem with its data");
+      Register_Routine
+        (T, A_Member_Beside_Data_Is_Refused_By_Name'Access,
+         "A member beside data is refused by name");
+      Register_Routine
+        (T, Broken_JSON_Is_Refused_As_Not_JSON'Access,
+         "Broken JSON that starts with a brace is refused as not JSON");
+      Register_Routine
+        (T, A_Fenced_Refused_Result_Is_Refused_Too'Access,
+         "A fenced refused result is refused too");
+      Register_Routine
+        (T, A_Long_Refusal_Is_Not_Cut'Access,
+         "The reason for a refusal is not cut short");
       Register_Routine
         (T, A_Harness_That_Ends_Without_A_Result_Fails'Access,
          "A harness that ends without a result fails");

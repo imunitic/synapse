@@ -35,7 +35,8 @@ package Synapse.Pipeline.Prompts is
 
    package Part_Vectors is new Ada.Containers.Vectors (Positive, Part);
 
-   --  Role and Assignment may be empty. Step is the step's name; Initial_Input
+   --  Role and Assignment may be empty. Pipeline and Step are the names of
+   --  the pipeline and of the step; Initial_Input
    --  is what the run began with and Previous_Output what the step before this
    --  one reported, null for the first. Outcomes is what the step declares it
    --  may end with, null when it declares none: the words and what each means
@@ -58,11 +59,15 @@ package Synapse.Pipeline.Prompts is
    --  fields. Refused holds the problems with the step's previous answer,
    --  empty on a first attempt: the contract then starts by naming them.
    --  With no Data, no outcome `data` and nothing refused, the contract is
-   --  the same as without them.
+   --  the same as without them. The contract always ends by telling the
+   --  agent to build its reply with `synapse-pipeline result` for Pipeline
+   --  and Step, or to reply with the object directly when it cannot run
+   --  commands.
    --  The parts of the prompt, in order, without the ones that are empty.
    function Parts
      (Role            : String;
       Assignment      : String;
+      Pipeline        : String;
       Step            : String;
       Initial_Input   : Synapse.Core.JSON.Value;
       Previous_Output : Synapse.Core.JSON.Value;
@@ -84,6 +89,7 @@ package Synapse.Pipeline.Prompts is
    function Build
      (Role            : String;
       Assignment      : String;
+      Pipeline        : String;
       Step            : String;
       Initial_Input   : Synapse.Core.JSON.Value;
       Previous_Output : Synapse.Core.JSON.Value;

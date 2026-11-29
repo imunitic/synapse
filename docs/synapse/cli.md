@@ -592,6 +592,8 @@ usage: synapse-pipeline <subcommand> [args]
          every pipeline, system, agent and prompt there is, and what is wrong with a file
   next <pipeline> [--input <file>|-] | --state <file>|- --result <file>|-
          the state a run starts in, or the state after a step's result
+  result --outcome <word> --summary <text> [--data <json>|-] [--pipeline <name> --step <step>]
+         build a step's result, checked against the step when one is named
   run <pipeline> [--input <file>|-] [--id <execution-id>] [--name <text>] [--interactive]
          run a pipeline to its end
   list [--all]   the pipelines running now, or all that were run
@@ -720,6 +722,33 @@ Environment:
   SYNAPSE_PIPELINE_PATH      directories of .synapse files besides the default
   SYNAPSE_PIPELINE_HARNESS   the harness of a step that names none
   SYNAPSE_PIPELINE_MAX_STEPS the most steps a run may take (default 50)
+```
+
+### synapse-pipeline result
+
+```
+usage: synapse-pipeline result --outcome <word> --summary <text> [--data <json>|-] [--pipeline <name> --step <step>]
+
+Prints the result a step ends with, the JSON object {"outcome", "summary",
+"data"}, on one line of standard output. It only builds the object: it sends
+nothing, writes nothing and talks to no run.
+
+  --outcome <word>   what happened; not empty
+  --summary <text>   what was done, for a person
+  --data <json>      the JSON object to hand on, or - to read it from standard
+                     input; empty without this option
+  --pipeline <name>  with --step, also check the result against what that step
+                     declares: its Outcomes and its Data
+  --step <step>      the step of the --pipeline
+
+Input that is refused, or a pipeline or step that is not there, prints nothing
+on standard output, 'error:' lines on standard error, and exits 1.
+
+Environment:
+  SYNAPSE_PIPELINE_PATH     with --pipeline, directories of .synapse files
+                            besides the default
+  SYNAPSE_PIPELINE_HARNESS  with --pipeline, the harness of a step that names
+                            none
 ```
 
 ### synapse-pipeline run

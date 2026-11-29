@@ -2,6 +2,7 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.Object_Schema;
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Outcomes;
 
 package body Synapse.Pipeline.Step_Data is
@@ -22,6 +23,11 @@ package body Synapse.Pipeline.Step_Data is
    function Child (Item : JSON.Value; Key : String) return JSON.Value is
      (if Is_Object (Item) and then JSON.Has_Member (Item, Key)
       then JSON.Member_Value (Item, Key) else JSON.Null_Value);
+
+   --  The outcome a result holds, empty when it has none.
+   function Outcome_Of (Output : JSON.Value) return String is
+     (if JSON.Kind_Of (Child (Output, "outcome")) = JSON.JSON_String
+      then JSON.As_String (Child (Output, "outcome")) else "");
 
    function Member (Key : String; Item : JSON.Value) return JSON.Member is
      (Key => To_Unbounded_String (Key), Item => Item);
@@ -94,12 +100,8 @@ package body Synapse.Pipeline.Step_Data is
      (Item : Resolved.Step; Output : JSON.Value)
       return Synapse.Core.Text_Lists.Vector
    is
-      Word : constant JSON.Value := Child (Output, "outcome");
       Declared : constant JSON.Value :=
-        Declaration_For
-          (Item,
-           (if JSON.Kind_Of (Word) = JSON.JSON_String
-            then JSON.As_String (Word) else ""));
+        Declaration_For (Item, Outcome_Of (Output));
       Data : constant JSON.Value := Child (Output, "data");
       None : Synapse.Core.Text_Lists.Vector;
    begin
@@ -112,5 +114,32 @@ package body Synapse.Pipeline.Step_Data is
       return Synapse.Core.Object_Schema.Validate_Object
         (Declared, Data, Root => "data");
    end Problems;
+
+   function Result_Problems
+     (Item : Resolved.Step; Output : JSON.Value)
+      return Synapse.Core.Text_Lists.Vector
+   is
+      Broken : constant Synapse.Core.Optional_Text.Option :=
+        Outcomes.Violation (Item.Outcomes, Outcome_Of (Output));
+   begin
+      if Broken.Found then
+         return Synapse.Core.Text_Lists.Vectors.To_Vector (Broken.Value, 1);
+      end if;
+      return Problems (Item, Output);
+   end Result_Problems;
+
+   function In_One_Line
+     (Problems : Synapse.Core.Text_Lists.Vector) return String
+   is
+      Line : Unbounded_String;
+   begin
+      for Problem of Problems loop
+         if Length (Line) > 0 then
+            Append (Line, "; ");
+         end if;
+         Append (Line, Problem);
+      end loop;
+      return To_String (Line);
+   end In_One_Line;
 
 end Synapse.Pipeline.Step_Data;

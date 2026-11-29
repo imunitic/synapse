@@ -11,6 +11,7 @@ with Synapse.Pipeline.Commands.Info;
 with Synapse.Pipeline.Commands.List;
 with Synapse.Pipeline.Commands.Name;
 with Synapse.Pipeline.Commands.Next;
+with Synapse.Pipeline.Commands.Result;
 with Synapse.Pipeline.Commands.Run;
 with Synapse.Pipeline.Commands.Show;
 with Synapse.Pipeline.Commands.Usage;
@@ -23,6 +24,7 @@ package body Synapse.Pipeline.Commands.Dispatch is
      (if Name = "check" then Usage.Check_Help
       elsif Name = "show" then Usage.Show_Help
       elsif Name = "next" then Usage.Next_Help
+      elsif Name = "result" then Usage.Result_Help
       elsif Name = "list" then Usage.List_Help
       elsif Name = "info" then Usage.Info_Help
       elsif Name = "name" then Usage.Name_Help
@@ -40,8 +42,9 @@ package body Synapse.Pipeline.Commands.Dispatch is
       declare
          Name : constant String := To_String (Args.First_Element);
       begin
-         if Name in "check" | "show" | "next" | "list" | "info" | "run"
-           | "cleanup" | "configure" | "definitions" | "changes" | "name"
+         if Name in "check" | "show" | "next" | "result" | "list" | "info"
+           | "run" | "cleanup" | "configure" | "definitions" | "changes"
+           | "name"
          then
             declare
                Rest : Lists.Vector := Args;
@@ -58,6 +61,8 @@ package body Synapse.Pipeline.Commands.Dispatch is
                        then Synapse.Pipeline.Commands.Show.Run (Env, Rest)
                        elsif Name = "next"
                        then Synapse.Pipeline.Commands.Next.Run (Env, Rest)
+                       elsif Name = "result"
+                       then Synapse.Pipeline.Commands.Result.Run (Env, Rest)
                        elsif Name = "list"
                        then Synapse.Pipeline.Commands.List.Run (Env, Rest)
                        elsif Name = "info"

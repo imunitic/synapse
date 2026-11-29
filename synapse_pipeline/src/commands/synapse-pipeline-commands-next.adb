@@ -1,7 +1,6 @@
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
-with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Commands.Loading;
 with Synapse.Pipeline.Commands.Usage;
@@ -10,7 +9,6 @@ with Synapse.Pipeline.Engine;
 with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Inputs;
 with Synapse.Pipeline.File_System;
-with Synapse.Pipeline.Outcomes;
 with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.States;
 with Synapse.Pipeline.Step_Data;
@@ -27,46 +25,19 @@ package body Synapse.Pipeline.Commands.Next is
    Usage : constant String :=
      Commands.Usage.Synopsis (Commands.Usage.Next_Help);
 
-   --  The outcomes the step called Step_Name declares, null when it declares
-   --  none or is not there.
-   function Outcomes_Of
-     (Item : Resolved.Pipeline; Step_Name : String) return JSON.Value is
-   begin
-      for S of Item.Steps loop
-         if To_String (S.Name) = Step_Name then
-            return S.Outcomes;
-         end if;
-      end loop;
-      return JSON.Null_Value;
-   end Outcomes_Of;
-
-   --  Every problem with the `data` of Output, a result of the step called
-   --  Step_Name, under what that step declares; empty when it is not there.
-   function Data_Problems
+   --  What is wrong with Output, a result of the step called Step_Name,
+   --  under what that step declares; empty when it is not there.
+   function Problems_Of
      (Item : Resolved.Pipeline; Step_Name : String; Output : JSON.Value)
       return Synapse.Core.Text_Lists.Vector is
    begin
       for S of Item.Steps loop
          if To_String (S.Name) = Step_Name then
-            return Step_Data.Problems (S, Output);
+            return Step_Data.Result_Problems (S, Output);
          end if;
       end loop;
       return Synapse.Core.Text_Lists.Vectors.Empty_Vector;
-   end Data_Problems;
-
-   --  The problems as one line, joined by "; ".
-   function Joined (Problems : Synapse.Core.Text_Lists.Vector) return String
-   is
-      Line : Unbounded_String;
-   begin
-      for Problem of Problems loop
-         if Length (Line) > 0 then
-            Append (Line, "; ");
-         end if;
-         Append (Line, To_String (Problem));
-      end loop;
-      return To_String (Line);
-   end Joined;
+   end Problems_Of;
 
    --  The text of a file, or of standard input for `-`. Says what is wrong
    --  and leaves Ok False when it cannot be read.
@@ -251,33 +222,18 @@ package body Synapse.Pipeline.Commands.Next is
                      & LF);
                   return 1;
                end if;
-               declare
-                  Broken : constant Synapse.Core.Optional_Text.Option :=
-                    Outcomes.Violation
-                      (Outcomes_Of (Item, To_String (Run_State.Current_Step)),
-                       To_String
-                         (Envelopes.Envelope_Results.Value (Read).Outcome));
-               begin
-                  if Broken.Found then
-                     Complain
-                       (Env,
-                        "error: --result is not a valid result: "
-                        & To_String (Broken.Value) & LF);
-                     return 1;
-                  end if;
-               end;
                Output :=
                  Envelopes.To_JSON (Envelopes.Envelope_Results.Value (Read));
                declare
                   Problems : constant Synapse.Core.Text_Lists.Vector :=
-                    Data_Problems
+                    Problems_Of
                       (Item, To_String (Run_State.Current_Step), Output);
                begin
                   if not Problems.Is_Empty then
                      Complain
                        (Env,
                         "error: --result is not a valid result: "
-                        & Joined (Problems) & LF);
+                        & Step_Data.In_One_Line (Problems) & LF);
                      return 1;
                   end if;
                end;

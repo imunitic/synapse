@@ -14,6 +14,7 @@ package body Synapse.Pipeline.Sessions is
       Initial_Input   => Run.Initial_Input,
       Previous_Output => Run.Previous_Output,
       Settings        => Settings,
+      Pipeline        => Run.Pipeline,
       Declared_Input  => Declared_Input,
       Refused         => Refused,
       Timeout_Seconds =>

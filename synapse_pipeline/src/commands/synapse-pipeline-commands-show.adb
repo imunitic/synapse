@@ -509,6 +509,7 @@ package body Synapse.Pipeline.Commands.Show is
                     Prompts.Parts
                       (Role            => To_String (Role),
                        Assignment      => To_String (Task_Of),
+                       Pipeline        => To_String (Item.Name),
                        Step            => Step_Name,
                        Initial_Input   => Input,
                        Previous_Output =>

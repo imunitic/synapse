@@ -36,6 +36,9 @@ package Synapse.Pipeline.Sessions is
       Previous_Output : Synapse.Core.JSON.Value;
       Settings        : Configs.Config;
 
+      --  The name of the pipeline the run is of.
+      Pipeline        : Ada.Strings.Unbounded.Unbounded_String;
+
       --  The pipeline's `Input` declaration, null when it has none: the
       --  prompt then writes the input as a list of the declared fields.
       Declared_Input  : Synapse.Core.JSON.Value :=

@@ -23,6 +23,10 @@ package Synapse.Pipeline.Commands.Usage is
      & "<file>|-" & LF
      & "         the state a run starts in, or the state after a step's "
      & "result" & LF
+     & "  result --outcome <word> --summary <text> [--data <json>|-] "
+     & "[--pipeline <name> --step <step>]" & LF
+     & "         build a step's result, checked against the step when one is "
+     & "named" & LF
      & "  run <pipeline> [--input <file>|-] [--id <execution-id>] "
      & "[--name <text>] [--interactive]" & LF
      & "         run a pipeline to its end" & LF
@@ -161,6 +165,35 @@ package Synapse.Pipeline.Commands.Usage is
      & LF
      & "  SYNAPSE_PIPELINE_MAX_STEPS the most steps a run may take (default "
      & "50)" & LF;
+
+   Result_Help : constant String :=
+     "usage: synapse-pipeline result --outcome <word> --summary <text> "
+     & "[--data <json>|-] [--pipeline <name> --step <step>]" & LF & LF
+     & "Prints the result a step ends with, the JSON object {""outcome"", "
+     & """summary""," & LF
+     & """data""}, on one line of standard output. It only builds the object: "
+     & "it sends" & LF
+     & "nothing, writes nothing and talks to no run." & LF & LF
+     & "  --outcome <word>   what happened; not empty" & LF
+     & "  --summary <text>   what was done, for a person" & LF
+     & "  --data <json>      the JSON object to hand on, or - to read it "
+     & "from standard" & LF
+     & "                     input; empty without this option" & LF
+     & "  --pipeline <name>  with --step, also check the result against what "
+     & "that step" & LF
+     & "                     declares: its Outcomes and its Data" & LF
+     & "  --step <step>      the step of the --pipeline" & LF & LF
+     & "Input that is refused, or a pipeline or step that is not there, "
+     & "prints nothing" & LF
+     & "on standard output, 'error:' lines on standard error, and exits 1."
+     & LF & LF
+     & "Environment:" & LF
+     & "  SYNAPSE_PIPELINE_PATH     with --pipeline, directories of "
+     & ".synapse files" & LF
+     & "                            besides the default" & LF
+     & "  SYNAPSE_PIPELINE_HARNESS  with --pipeline, the harness of a step "
+     & "that names" & LF
+     & "                            none" & LF;
 
    Run_Help : constant String :=
      "usage: synapse-pipeline run <pipeline> [--input <file>|-] "

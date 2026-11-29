@@ -1,9 +1,11 @@
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
 with AUnit.Assertions;
 
 with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Session_Runner;
+with Synapse.Pipeline.Session_Support;
 
 package body Synapse.Pipeline.Sessions.Tests is
 
@@ -53,6 +55,13 @@ package body Synapse.Pipeline.Sessions.Tests is
             and then JSON.Has_Member (Asked.Initial_Input, "task")
             and then JSON.Has_Member (Asked.Previous_Output, "outcome"),
             "the step, and what the run has so far");
+         Assert
+           (To_String (Asked.Pipeline) = "P", "the run's pipeline by name");
+         Assert
+           (Ada.Strings.Fixed.Index
+              (Session_Support.Prompt_Of (Asked, Interactive => False),
+               "synapse-pipeline result --pipeline P --step A ") > 0,
+            "which the prompt of the session names");
          Assert
            (Asked.Settings.Environment.Element ("SYNAPSE_VAULT_DIR") =
             "/vault",

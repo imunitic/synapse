@@ -1,8 +1,10 @@
 with Ada.Calendar;
 with Ada.Streams;
 with Ada.Strings.Fixed;
+with Ada.Strings.Maps;
 
 with Synapse.Core.Optional_Text;
+with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Entropy;
 with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Failures;
@@ -11,6 +13,7 @@ with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Interactive_Harnesses;
 with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.Session_Support;
+with Synapse.Pipeline.Step_Data;
 
 package body Synapse.Pipeline.Interactive_Runners is
 
@@ -84,6 +87,34 @@ package body Synapse.Pipeline.Interactive_Runners is
       end if;
       return Shown;
    end Brief;
+
+   --  Whether Text is meant as a result, sound or not: the first thing in it
+   --  is `{`.
+   function Is_Attempt (Text : String) return Boolean is
+      Blanks : constant Ada.Strings.Maps.Character_Set :=
+        Ada.Strings.Maps.To_Set
+          (' ' & Character'Val (9) & Character'Val (10) & Character'Val (13));
+      First  : constant Natural :=
+        Ada.Strings.Fixed.Index (Text, Blanks, Test => Ada.Strings.Outside);
+   begin
+      return First > 0 and then Text (First) = '{';
+   end Is_Attempt;
+
+   --  What is wrong with Checked as the result of Step: what is wrong with its
+   --  envelope, else with its outcome or data. Empty when the step takes it.
+   function Problems_Of
+     (Step    : Resolved.Step;
+      Checked : Envelopes.Envelope_Results.Result)
+      return Synapse.Core.Text_Lists.Vector is
+   begin
+      if not Envelopes.Envelope_Results.Is_Success (Checked) then
+         return Synapse.Core.Text_Lists.Vectors.To_Vector
+           (Envelopes.Envelope_Results.Error (Checked), 1);
+      end if;
+      return Step_Data.Result_Problems
+        (Step,
+         Envelopes.To_JSON (Envelopes.Envelope_Results.Value (Checked)));
+   end Problems_Of;
 
    --  The transcript of the session as far as it is written, empty when
    --  there is none yet.
@@ -218,11 +249,10 @@ package body Synapse.Pipeline.Interactive_Runners is
                      end if;
                   end Settle;
 
-                  procedure Hand_Back (Text : String) is
+                  procedure Hand_Back (Reason : String) is
                   begin
                      if R.Observer /= null then
-                        R.Observer.Waiting
-                          (To_String (Step.Name), Brief (Text));
+                        R.Observer.Waiting (To_String (Step.Name), Reason);
                      end if;
                   end Hand_Back;
                begin
@@ -238,14 +268,14 @@ package body Synapse.Pipeline.Interactive_Runners is
                         Heard := To_Unbounded_String (Text);
                         if Turn.Finished then
                            declare
-                              Checked : constant Envelopes.Envelope_Results
-                                .Result :=
-                                Envelopes.Parse
-                                  (Support.Unfenced (To_String (Turn.Final)));
+                              Final    : constant String :=
+                                Support.Unfenced (To_String (Turn.Final));
+                              Checked  : constant Envelopes.Envelope_Results
+                                .Result := Envelopes.Parse (Final);
+                              Problems : constant Synapse.Core.Text_Lists
+                                .Vector := Problems_Of (Step, Checked);
                            begin
-                              if Envelopes.Envelope_Results.Is_Success
-                                   (Checked)
-                              then
+                              if Problems.Is_Empty then
                                  if Progress.Running then
                                     R.Terminal.Stop (Id);
                                  end if;
@@ -256,7 +286,13 @@ package body Synapse.Pipeline.Interactive_Runners is
                               elsif not Waiting or else Turn.Final /= Said then
                                  Waiting := True;
                                  Said := Turn.Final;
-                                 Hand_Back (To_String (Turn.Final));
+                                 --  A refusal is given whole, so that no
+                                 --  problem is cut off.
+                                 Hand_Back
+                                   (if Is_Attempt (Final)
+                                    then "the result was refused: "
+                                      & Step_Data.In_One_Line (Problems)
+                                    else Brief (To_String (Turn.Final)));
                               end if;
                            end;
                         elsif Waiting then

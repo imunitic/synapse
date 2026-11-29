@@ -161,6 +161,75 @@ package body Synapse.Pipeline.Step_Data.Tests is
          "found: " & Image (Found));
    end Data_That_Is_Not_An_Object_Is_A_Problem;
 
+   procedure An_Undeclared_Outcome_Is_The_Only_Problem
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Found : constant Synapse.Core.Text_Lists.Vector :=
+        Result_Problems
+          (Step_With (Item_Data, Step_Outcomes),
+           Result ("Approved", "{""extra"": 1}"));
+   begin
+      Assert
+        (Found.Length = 1
+           and then To_String (Found.First_Element) =
+                    "the outcome 'Approved' is not one this step declares: "
+                    & "Done, Blocked",
+         "found: " & Image (Found));
+   end An_Undeclared_Outcome_Is_The_Only_Problem;
+
+   procedure A_Declared_Outcome_Gives_Every_Data_Problem
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Found : constant Synapse.Core.Text_Lists.Vector :=
+        Result_Problems
+          (Step_With (Item_Data, Step_Outcomes),
+           Result ("Blocked", "{""extra"": 1}"));
+   begin
+      Assert (Found.Length = 3, "three problems: " & Image (Found));
+      Assert
+        (Holds (Found, "data.item: required field is missing"),
+         "the step's field: " & Image (Found));
+      Assert
+        (Holds (Found, "data.blocker: required field is missing"),
+         "the outcome's field: " & Image (Found));
+      Assert
+        ((for some Line of Found => Index (Line, "data.extra") > 0),
+         "the undeclared field: " & Image (Found));
+   end A_Declared_Outcome_Gives_Every_Data_Problem;
+
+   procedure A_Result_With_Nothing_Wrong_Has_No_Problems
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Valid : constant Synapse.Core.Text_Lists.Vector :=
+        Result_Problems
+          (Step_With (Item_Data, Step_Outcomes),
+           Result ("Blocked", "{""item"": ""x"", ""blocker"": ""b""}"));
+      Free : constant Synapse.Core.Text_Lists.Vector :=
+        Result_Problems
+          (Step_With, Result ("Anything", "{""anything"": 1}"));
+   begin
+      Assert (Valid.Is_Empty, "a valid result: " & Image (Valid));
+      Assert
+        (Free.Is_Empty,
+         "a step without Outcomes or Data: " & Image (Free));
+   end A_Result_With_Nothing_Wrong_Has_No_Problems;
+
+   procedure Problems_Are_One_Line_Joined (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Two : Synapse.Core.Text_Lists.Vector;
+   begin
+      Assert (In_One_Line (Two) = "", "nothing for no problems");
+      Two.Append (To_Unbounded_String ("first"));
+      Assert (In_One_Line (Two) = "first", "one problem as it is");
+      Two.Append (To_Unbounded_String ("second"));
+      Assert
+        (In_One_Line (Two) = "first; second",
+         "joined: " & In_One_Line (Two));
+   end Problems_Are_One_Line_Joined;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -190,6 +259,18 @@ package body Synapse.Pipeline.Step_Data.Tests is
       Register_Routine
         (T, Data_That_Is_Not_An_Object_Is_A_Problem'Access,
          "data that is not an object is a problem");
+      Register_Routine
+        (T, An_Undeclared_Outcome_Is_The_Only_Problem'Access,
+         "An undeclared outcome is the only problem, whatever the data");
+      Register_Routine
+        (T, A_Declared_Outcome_Gives_Every_Data_Problem'Access,
+         "A declared outcome gives every data problem");
+      Register_Routine
+        (T, A_Result_With_Nothing_Wrong_Has_No_Problems'Access,
+         "A result with nothing wrong has no problems");
+      Register_Routine
+        (T, Problems_Are_One_Line_Joined'Access,
+         "Problems are joined into one line by semicolons");
    end Register_Tests;
 
 end Synapse.Pipeline.Step_Data.Tests;

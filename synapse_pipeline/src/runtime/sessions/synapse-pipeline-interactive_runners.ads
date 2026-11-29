@@ -12,13 +12,16 @@ with Synapse.Pipeline.Terminal_Process;
 --  terminal the pipeline was given. The harness is started with the step's
 --  prompt as its first message and left to work; a person may type to it
 --  whenever they like. The session ends when the agent finishes a turn with a
---  message that is a valid result: the harness is then stopped and the result
---  is what the session came to.
+--  message that is a valid result of the step: a sound envelope, whose outcome
+--  and data are what the step declares. The harness is then stopped and the
+--  result is what the session came to.
 --
 --  The runner reads the result from the transcript the harness writes. A turn
 --  that ends in anything else is the agent handing control back to the
 --  person, which the observer is told of; it is told again when the next
---  turn begins. A harness that ends without a valid result, or runs past the
+--  turn begins. The reason it is given is what the agent said or, for a
+--  message that starts with `{` and so is meant as a result, why that result
+--  is refused. A harness that ends without a valid result, or runs past the
 --  step's time limit, is a failure.
 
 package Synapse.Pipeline.Interactive_Runners is
@@ -26,7 +29,8 @@ package Synapse.Pipeline.Interactive_Runners is
    --  Told when a session starts waiting for a person and when it stops.
    type Attention_Observer is limited interface;
 
-   --  The agent has handed control to the person; Reason is what it said.
+   --  The agent has handed control to the person; Reason is what it said, or
+   --  why its result is refused.
    procedure Waiting
      (O : in out Attention_Observer; Step, Reason : String) is abstract;
 

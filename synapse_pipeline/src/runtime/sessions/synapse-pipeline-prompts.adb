@@ -17,6 +17,19 @@ package body Synapse.Pipeline.Prompts is
      & "holding anything the next step needs, and may be empty. The object "
      & "has no other members.";
 
+   --  The end of the contract: how to make the reply with the program, which
+   --  checks it against the step Step of Pipeline.
+   function Result_Command (Pipeline, Step : String) return String is
+     ("Make that object with this command, with your values filled in, and "
+      & "reply with exactly what it prints:" & LF
+      & "synapse-pipeline result --pipeline " & Pipeline & " --step " & Step
+      & " --outcome <word> --summary '<text>' --data '<JSON object>'" & LF
+      & "`--data -` reads the data from standard input instead, which spares "
+      & "quotes in it from the shell; leave `--data` out when there is no "
+      & "data. When it prints problems instead of the object, correct them "
+      & "and run it again. If you cannot run commands, reply with the object "
+      & "directly.");
+
    --  One line for each outcome: its word and what it means.
    function Listed (Declared : JSON.Value) return String is
       Lines : Unbounded_String;
@@ -174,6 +187,7 @@ package body Synapse.Pipeline.Prompts is
    function Parts
      (Role            : String;
       Assignment      : String;
+      Pipeline        : String;
       Step            : String;
       Initial_Input   : JSON.Value;
       Previous_Output : JSON.Value;
@@ -188,6 +202,7 @@ package body Synapse.Pipeline.Prompts is
       Result   : Part_Vectors.Vector;
       Wanted   : constant String := Data_Contract (Outcomes, Data);
       Refusing : constant String := Refusal (Refused);
+      Command  : constant String := Result_Command (Pipeline, Step);
 
       procedure Paragraph (Kind : Part_Kind; Item : String) is
       begin
@@ -245,7 +260,8 @@ package body Synapse.Pipeline.Prompts is
             & "what actually happened:" & LF & Listed (Outcomes)
             & (if Wanted = "" then "" else LF & Wanted) & LF
             & "The pipeline decides which step runs next from it, so report "
-            & "what is true, not what would be convenient. " & Tail);
+            & "what is true, not what would be convenient. " & Tail
+            & LF & LF & Command);
       else
          Paragraph
            (Contract_Part,
@@ -258,7 +274,8 @@ package body Synapse.Pipeline.Prompts is
             & "empty. The pipeline decides which step runs next from it, so "
             & "report what is true, not what would be convenient. " & Tail
             & (if Wanted = "" then ""
-               else LF & LF & Wanted (Wanted'First .. Wanted'Last - 1)));
+               else LF & LF & Wanted (Wanted'First .. Wanted'Last - 1))
+            & LF & LF & Command);
       end if;
       return Result;
    end Parts;
@@ -275,6 +292,7 @@ package body Synapse.Pipeline.Prompts is
    function Build
      (Role            : String;
       Assignment      : String;
+      Pipeline        : String;
       Step            : String;
       Initial_Input   : JSON.Value;
       Previous_Output : JSON.Value;
@@ -287,7 +305,7 @@ package body Synapse.Pipeline.Prompts is
    is
      (Text_Of
         (Parts
-           (Role, Assignment, Step, Initial_Input, Previous_Output, Outcomes,
-            Interactive, Declared_Input, Data, Refused)));
+           (Role, Assignment, Pipeline, Step, Initial_Input, Previous_Output,
+            Outcomes, Interactive, Declared_Input, Data, Refused)));
 
 end Synapse.Pipeline.Prompts;
