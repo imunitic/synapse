@@ -655,8 +655,7 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       Assert
         (Has (F.Base.Console.Out_Text,
               LF & "synapse-pipeline result --pipeline Develop_Feature "
-              & "--step Review --outcome <word> --summary '<text>' "
-              & "--data '<JSON object>'" & LF),
+              & "--step Review --stdin <<'RESULT'" & LF),
          "the command names both: " & F.Base.Console.Out_Text);
    end Show_Step_Names_The_Pipeline_And_The_Step_In_The_Command;
 

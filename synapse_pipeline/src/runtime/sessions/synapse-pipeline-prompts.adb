@@ -23,12 +23,13 @@ package body Synapse.Pipeline.Prompts is
      ("Make that object with this command, with your values filled in, and "
       & "reply with exactly what it prints:" & LF
       & "synapse-pipeline result --pipeline " & Pipeline & " --step " & Step
-      & " --outcome <word> --summary '<text>' --data '<JSON object>'" & LF
-      & "`--data -` reads the data from standard input instead, which spares "
-      & "quotes in it from the shell; leave `--data` out when there is no "
-      & "data. When it prints problems instead of the object, correct them "
-      & "and run it again. If you cannot run commands, reply with the object "
-      & "directly.");
+      & " --stdin <<'RESULT'" & LF
+      & "{""outcome"": ""<word>"", ""summary"": ""<text>"", ""data"": {}}" & LF
+      & "RESULT" & LF
+      & "The shell takes the lines up to RESULT as they are, so quote only as "
+      & "JSON does; an apostrophe needs nothing. When it prints problems "
+      & "instead of the object, correct them and run it again. If you cannot "
+      & "run the command, reply with the object directly.");
 
    --  One line for each outcome: its word and what it means.
    function Listed (Declared : JSON.Value) return String is

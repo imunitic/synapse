@@ -728,12 +728,14 @@ Environment:
 ### synapse-pipeline result
 
 ```
-usage: synapse-pipeline result --outcome <word> --summary <text> [--data <json>|-] [--pipeline <name> --step <step>]
+usage: synapse-pipeline result (--stdin | --outcome <word> --summary <text> [--data <json>|-]) [--pipeline <name> --step <step>]
 
 Prints the result a step ends with, the JSON object {"outcome", "summary",
 "data"}, on one line of standard output. It only builds the object: it sends
 nothing, writes nothing and talks to no run.
 
+  --stdin            read the whole object from standard input, as a step replies
+                     with it: outcome, summary and data, and nothing else
   --outcome <word>   what happened; not empty
   --summary <text>   what was done, for a person
   --data <json>      the JSON object to hand on, or - to read it from standard

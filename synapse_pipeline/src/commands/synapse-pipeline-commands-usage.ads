@@ -168,13 +168,17 @@ package Synapse.Pipeline.Commands.Usage is
      & "                             without Max_Steps (default 100)" & LF;
 
    Result_Help : constant String :=
-     "usage: synapse-pipeline result --outcome <word> --summary <text> "
-     & "[--data <json>|-] [--pipeline <name> --step <step>]" & LF & LF
+     "usage: synapse-pipeline result (--stdin | --outcome <word> --summary "
+     & "<text> [--data <json>|-]) [--pipeline <name> --step <step>]" & LF & LF
      & "Prints the result a step ends with, the JSON object {""outcome"", "
      & """summary""," & LF
      & """data""}, on one line of standard output. It only builds the object: "
      & "it sends" & LF
      & "nothing, writes nothing and talks to no run." & LF & LF
+     & "  --stdin            read the whole object from standard input, as a "
+     & "step replies" & LF
+     & "                     with it: outcome, summary and data, and "
+     & "nothing else" & LF
      & "  --outcome <word>   what happened; not empty" & LF
      & "  --summary <text>   what was done, for a person" & LF
      & "  --data <json>      the JSON object to hand on, or - to read it "
