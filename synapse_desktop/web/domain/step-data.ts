@@ -15,3 +15,13 @@ export function dataFieldsFor(
   const outcomeFields = declared.outcomes?.find((o) => o.word === outcome)?.data ?? []
   return [...(declared.data?.fields ?? []), ...outcomeFields]
 }
+
+// The declaration of a name among the fields; the last one when several declare it.
+export function fieldNamed(fields: readonly InputField[], name: string): InputField | undefined {
+  return fields.findLast((field) => field.name === name)
+}
+
+// The fields declared for each item of a list; empty when it declares none.
+export function itemFields(field: InputField | undefined): InputField[] {
+  return typeof field?.items === 'object' ? field.items.fields : []
+}

@@ -54,12 +54,14 @@ test('a run without a terminal is followed on its page to its end', async ({ pag
 
   const requested = rows.nth(2)
   await expect(requested).toContainText('Changes_Requested → Develop')
-  await expect(requested.getByLabel('Problems')).toHaveCount(0)
+  const data = requested.getByRole('group', { name: 'Data', exact: true })
+  await expect(data).toHaveCount(0)
   await requested.getByRole('button', { name: 'Outcome', exact: true }).click()
-  const problems = requested.getByLabel('Problems')
-  await expect(problems).toContainText('a.txt')
-  await expect(problems).toContainText('one issue')
-  // The data, as a tree: its first level is open, the entry below it folded.
+  await expect(data.getByRole('term')).toHaveText(['problems', 'file', 'location', 'issue'])
+  await expect(data.getByRole('definition').filter({ hasText: 'a.txt' }).last()).toHaveText('a.txt')
+  await expect(data).toContainText('one issue')
+  // The data, as a tree behind its toggle: its first level is open, the entry below it folded.
+  await requested.getByRole('button', { name: 'JSON', exact: true }).click()
   await expect(requested.locator('.json-tree')).toContainText('problems:')
   await expect(requested.locator('.json-tree')).toContainText('{ 3 }')
 })
@@ -70,12 +72,18 @@ test('the Outcomes card names each data field with its description', async ({ pa
     page.locator('.content').getByText('completed', { exact: true }).first(),
   ).toBeVisible({ timeout: 30_000 })
   const row = page.getByLabel('Outcomes').locator('.trace > div').first()
-  const fields = row.getByLabel('Data fields')
-  await expect(fields).toContainText('task_note')
-  await expect(fields).toContainText('The path of the task note to work on.')
-  await expect(fields).toContainText('reason')
-  await expect(fields).toContainText('Why this note was chosen.')
-  // The data itself is still shown as a tree below the names.
+  const data = row.getByRole('group', { name: 'Data', exact: true })
+  await expect(data.getByRole('term').filter({ hasText: 'task_note' })).toHaveAttribute(
+    'title',
+    'The path of the task note to work on.',
+  )
+  await expect(data.getByRole('term').filter({ hasText: 'reason' })).toHaveAttribute(
+    'title',
+    'Why this note was chosen.',
+  )
+  await expect(row.getByLabel('Data fields')).toHaveCount(0)
+  // The data is also shown as a tree.
+  await row.getByRole('button', { name: 'JSON', exact: true }).click()
   await expect(row.locator('.json-tree')).toContainText('tasks/a.md')
 })
 

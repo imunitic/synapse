@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { RecordedSession } from './activity.ts'
 import { fakeTransport } from './fake-transport.ts'
 import type { Visit } from './progress.ts'
-import { outputPath, problemsOf, readVisitOutput, startsOpen } from './visit-outputs.ts'
+import { outputPath, readVisitOutput, startsOpen } from './visit-outputs.ts'
 
 const paths = { definitionDirs: [], recordsDir: '/w/pipelines' }
 const visit: Visit = { n: 2, step: 'Review', outcome: 'Approved', next: null }
@@ -30,6 +30,17 @@ describe('readVisitOutput', () => {
       status: 'recorded',
       output: OUTPUT,
     })
+  })
+
+  it('keeps the order of the keys of the data and of an object in it', async () => {
+    const text =
+      '{"outcome":"Approved","summary":"x",' +
+      '"data":{"zeta":1,"alpha":{"yak":2,"bee":3},"mid":[{"two":4,"one":5}]}}'
+    const transport = fakeTransport({ paths, files: { [PATH]: text } })
+    const read = await readVisitOutput(transport, 'exec-1', visit, twoTries)
+    if (read.status !== 'recorded') throw new Error('the output was not read')
+    // As text, which unlike an equality of objects tells one order from another.
+    expect(JSON.stringify(read.output)).toBe(text)
   })
 
   it('gives not-recorded for a missing file', async () => {
@@ -72,28 +83,6 @@ describe('readVisitOutput', () => {
       status: 'not-recorded',
     })
     expect(read).toEqual([])
-  })
-})
-
-describe('problemsOf', () => {
-  it('takes file, location and issue from each object entry', () => {
-    const data = {
-      problems: [
-        { file: 'a.txt', location: 12, issue: 'one issue' },
-        { issue: 'no place' },
-        'not an object',
-        null,
-      ],
-    }
-    expect(problemsOf(data)).toEqual([
-      { file: 'a.txt', location: '12', issue: 'one issue' },
-      { file: null, location: null, issue: 'no place' },
-    ])
-  })
-
-  it('is empty when problems is not a list', () => {
-    expect(problemsOf({ problems: 'none' })).toEqual([])
-    expect(problemsOf({})).toEqual([])
   })
 })
 

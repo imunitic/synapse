@@ -406,7 +406,7 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
           </dl>
         </details>
       )}
-      <article className="note-body" ref={article}>
+      <article className="note-body markdown" ref={article}>
         <BodyHeadingsContext value={bodyHeadings}>
           <Markdown
             remarkPlugins={[remarkGfm]}
