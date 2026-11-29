@@ -3729,6 +3729,30 @@ button.activity-file:hover {
   flex: 1 0 100%;
 }
 
+/* The box takes the line, with its buttons after it and what is wrong with the folder under it */
+.folder-bar > form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.folder-bar > form > .folder-input,
+.folder-bar > form > .path-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.folder-confirm {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+}
+
+.folder-bar > form > .folder-error {
+  flex: 1 0 100%;
+}
+
 .folder-added {
   margin: 0;
   padding: 0;

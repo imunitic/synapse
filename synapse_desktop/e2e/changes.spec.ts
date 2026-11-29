@@ -488,10 +488,10 @@ test("a run's folder is changed to a linked worktree, and changed back, writing 
       await expect(folder).toContainText(worktree)
       await expect(sidebar(page)).toContainText('1 file changed')
 
-      // A folder with everything committed.
+      // A folder with everything committed, confirmed with the button.
       await folder.click()
       await input.fill(clean)
-      await input.press('Enter')
+      await sidebar(page).getByRole('button', { name: 'Look at this folder' }).click()
       await expect(folder).toContainText(clean)
       await expect(sidebar(page)).toContainText('Everything is committed.')
 
@@ -905,7 +905,7 @@ test('a repository and a folder that are shut stay shut after another page was s
     await sidebar(page).getByRole('button', { name: 'Add a repository' }).click()
     const input = sidebar(page).getByLabel('Repository to add')
     await input.fill(second)
-    await input.press('Enter')
+    await sidebar(page).getByRole('button', { name: 'Add this repository' }).click()
     await expect(sidebar(page).getByRole('list', { name: 'Repositories added' })).toContainText(
       basename(second),
     )

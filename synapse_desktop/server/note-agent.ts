@@ -14,6 +14,7 @@ import type { SessionPlan } from './inject.ts'
 import { modelArgs } from './harness-args.ts'
 import { HostError } from '../shared/dispatch.ts'
 import type { ErrorCode } from '../shared/protocol.ts'
+import { sendInput } from './stdin.ts'
 
 const TIMEOUT_MS = 10 * 60_000
 const MAX_OUTPUT_BYTES = 1024 * 1024
@@ -393,7 +394,7 @@ export function createNoteSession(plan: (harness: Harness) => Promise<SessionPla
         },
       )
       if (lines !== undefined) child.stdout?.on('data', (chunk) => lines.write(String(chunk)))
-      child.stdin?.end(stdin)
+      sendInput(child.stdin, stdin)
     })
     try {
       return await running

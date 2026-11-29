@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import type { CliResult, GenerateRequest, Harness } from '../shared/transport.ts'
 import { modelArgs } from './harness-args.ts'
+import { sendInput } from './stdin.ts'
 
 const TIMEOUT_MS = 180_000
 const MAX_OUTPUT_BYTES = 1024 * 1024
@@ -119,7 +120,7 @@ export const runAgent: AgentRunner = (run) =>
         else reject(new Error(`${program} could not be run: ${error.message}`))
       },
     )
-    child.stdin?.end(stdin)
+    sendInput(child.stdin, stdin)
   })
 
 // The text of the skill that comes with `synapse-pipeline`: it sits in the
