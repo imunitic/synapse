@@ -133,6 +133,7 @@ Pipeline Name [Description => "..."] {
 | `When` | edge | outcome name or JSON | The guard. |
 | `Max_Iterations` | edge | integer, at least 1 | How many times the edge may fire. |
 | `While_Decreasing` | edge | name of a data field | On an edge from a step to itself, the field that has to be lower each time. See [Loops bounded by progress](#loops-bounded-by-progress). |
+| `Max_Extensions` | edge | integer, 1 to 100 | How many more times the edge may fire on a person's yes, past its own limit. Only on an edge with `Max_Iterations` or `While_Decreasing`. |
 
 - An unknown attribute, an attribute that is not allowed where it is written, and an attribute written
   twice on one node are errors.
@@ -255,8 +256,31 @@ A guard is the `When` of an edge:
 
 After a step finishes, the edges that leave it are tried in the order they were written and the first
 whose guard holds is taken. An edge that has already fired `Max_Iterations` times is passed over
-without its guard being evaluated. When no edge is taken, control moves to the next declared step, and
-from the last step the run is complete.
+without its guard being evaluated, unless it has extensions left. When no edge is taken, control moves
+to the next declared step, and from the last step the run is complete.
+
+`Max_Extensions` lets an edge fire that many more times past its own limit, each time on a person's
+yes:
+
+```
+Review -> Implement [When => Changes_Requested, Max_Iterations => 5, Max_Extensions => 3];
+Review -> End [When => Changes_Requested];
+```
+
+- The edge fires on its own `Max_Iterations` times. After that, when its guard holds, the run asks
+  whether it may fire once more, one extension at a time.
+- A yes takes the edge and counts it as fired. A no passes it over, and the edges written after it are
+  tried on the same result: here `Review -> End` is the "no" path. Without such an edge, the run goes
+  on as when no edge is taken.
+- An edge that has reached its `Max_Iterations` and used all its extensions is passed over without
+  its guard being evaluated, and nothing is asked.
+- A later visit to the same step asks again while extensions are left.
+- A run that is not interactive answers no at once. It takes the route the same pipeline without
+  `Max_Extensions` takes, and never waits. The one difference is the guard of a spent edge with
+  extensions left: it is evaluated, so one that fails there, such as a rule that does not give true or
+  false, fails the step.
+- [An interactive run](synapse-pipeline.md#interactive-runs) asks the person at its terminal and
+  waits for the answer.
 
 ### Loops bounded by progress
 
@@ -276,10 +300,15 @@ Implement -> End [When => More_Remaining];
 - It is only for an edge from a step to itself.
 - The edge fires while its guard holds and the value is zero or more and lower than it was when the
   edge last fired. The first time there is nothing to compare with. Otherwise the edge is passed over,
-  and the edges after it are tried.
+  and the edges after it are tried, unless it has an extension left.
 - The comparison starts afresh when the step is reached from another step.
-- A step run that the edge starts does not count against the run's step ceiling.
+- A step run that the edge starts on its own does not count against the run's step ceiling.
 - `Max_Iterations` may be written beside it, and then both hold.
+- With `Max_Extensions`, with or without `Max_Iterations`, the run also asks when the guard holds and
+  the value does not let the edge fire. After a yes the next value is compared with the one just
+  reported, and the step run the yes starts counts against the step ceiling. An extension does not
+  count toward `Max_Iterations`. An edge that has used all its extensions still fires on its own while
+  the value falls and any `Max_Iterations` is not reached.
 
 ### Declaring outcomes
 
@@ -525,6 +554,7 @@ nothing in the pipeline can catch the failure.
 - that a system does not name a system;
 - that every guard is a rule the evaluator can run, and every back-edge is bounded;
 - that `While_Decreasing` is on an edge from a step to itself and names a required integer field of it;
+- that `Max_Extensions` is on an edge with `Max_Iterations` or `While_Decreasing`;
 - that a step that declares `Outcomes` declares well (words and one-line meanings) and has no edge testing a word it does not declare;
 - that a step's `Data` and its outcomes' `data` use only the known rules, give every field a `description`, and declare no field twice, and that a guard reads no data field the step it leaves does not declare;
 - that a pipeline's `Data` is a field mapping with no `checks`, that a list of names is not empty and names no field twice, that every name a step's `Data` or an outcome's `data` gives is declared by the pipeline, and that no field is written inline under a name the pipeline declares;

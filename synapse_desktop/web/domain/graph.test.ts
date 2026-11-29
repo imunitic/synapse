@@ -68,6 +68,34 @@ describe('layoutGraph', () => {
     })
   })
 
+  it('adds to the label how many more times an edge may be taken on a yes', () => {
+    const description = pipeline(
+      ['A', 'B'],
+      [['B', 'A', { '==': [{ var: 'outcome' }, 'More'] }, 5]],
+    )
+    description.edges[0]!.max_extensions = 3
+    expect(layoutGraph(description, measure).arcs[0]).toMatchObject({
+      label: 'More · max 5 · 3 more on yes',
+    })
+  })
+
+  it('adds it to an edge bounded by progress alone, and nothing where it is null', () => {
+    const description = pipeline(
+      ['A'],
+      [
+        ['A', 'A', { '==': [{ var: 'outcome' }, 'More'] }],
+        ['A', 'End', { '==': [{ var: 'outcome' }, 'Done'] }, 2],
+      ],
+    )
+    description.edges[0]!.while_decreasing = 'remaining'
+    description.edges[0]!.max_extensions = 2
+    description.edges[1]!.max_extensions = null
+    expect(layoutGraph(description, measure).arcs.map((arc) => arc.label)).toEqual([
+      'More · while remaining falls · 2 more on yes',
+      'Done · max 2',
+    ])
+  })
+
   it('draws a forward edge above the row and makes room for it', () => {
     const graph = layoutGraph(
       pipeline(['A', 'B', 'C'], [['A', 'C', { '==': [{ var: 'outcome' }, 'Skip'] }]]),
@@ -117,6 +145,72 @@ describe('layoutGraph', () => {
   it('has no extra height without arcs', () => {
     const plain = layoutGraph(pipeline(['A', 'B'], []), measure)
     expect(plain.height).toBe(24 + NODE_HEIGHT + 24)
+  })
+
+  describe('room for the labels of the arcs', () => {
+    const more = { '==': [{ var: 'outcome' }, 'Changes_Requested'] }
+    // A label is drawn centred on its place: where it starts and ends along the row.
+    const spans = (graph: ReturnType<typeof layoutGraph>) =>
+      graph.arcs.map((arc) => ({
+        from: arc.labelX - measure(arc.label, 'sub') / 2,
+        to: arc.labelX + measure(arc.label, 'sub') / 2,
+      }))
+    function expectInside(graph: ReturnType<typeof layoutGraph>) {
+      for (const span of spans(graph)) {
+        expect(span.from).toBeGreaterThan(graph.left)
+        expect(span.to).toBeLessThan(graph.left + graph.width)
+      }
+    }
+
+    it('starts the drawing early enough for a long label on the first step', () => {
+      const description = pipeline(['Implement', 'Review'], [['Implement', 'Implement', more, 5]])
+      description.edges[0]!.max_extensions = 3
+      const graph = layoutGraph(description, measure)
+      expect(graph.left).toBeLessThan(0)
+      expectInside(graph)
+    })
+
+    it('makes the drawing wide enough on both sides of a pipeline of one step', () => {
+      const description = pipeline(
+        ['Implement'],
+        [['Implement', 'Implement', { '==': [{ var: 'outcome' }, 'More_Remaining'] }]],
+      )
+      description.edges[0]!.while_decreasing = 'remaining'
+      description.edges[0]!.max_extensions = 2
+      expectInside(layoutGraph(description, measure))
+    })
+
+    it('makes the drawing wide enough for a long label on the last step', () => {
+      const description = pipeline(['Implement', 'Review'], [['Review', 'Review', more, 5]])
+      description.edges[0]!.max_extensions = 3
+      const graph = layoutGraph(description, measure)
+      expect(graph.left).toBe(0)
+      expectInside(graph)
+    })
+
+    it('says how many times a run has taken an edge, and makes room for that too', () => {
+      const description = pipeline(
+        ['Implement', 'Review'],
+        [
+          ['Implement', 'Implement', more, 5],
+          ['Review', 'Implement', more, 5],
+        ],
+      )
+      const graph = layoutGraph(description, measure, { 0: 4, 1: 0 })
+      expect(graph.arcs.map((arc) => arc.label)).toEqual([
+        'Changes_Requested · max 5 · taken 4×',
+        'Changes_Requested · max 5',
+      ])
+      expect(graph.left).toBeLessThan(layoutGraph(description, measure).left)
+      expectInside(graph)
+    })
+
+    it('leaves the drawing as wide as the row when every label fits', () => {
+      const graph = layoutGraph(develop, measure)
+      const last = graph.nodes[graph.nodes.length - 1]!
+      expect(graph.left).toBe(0)
+      expect(graph.width).toBe(last.x + last.width + 24)
+    })
   })
 
   describe('the width of a box', () => {

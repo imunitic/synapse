@@ -15,6 +15,8 @@ const ARC_STEP = 20
 const END = 'End'
 // The text is drawn 12 in from a box's left edge, so 12 on each side.
 const NODE_PADDING = 12
+// Beside an arc's label, for the halo drawn around its letters.
+const LABEL_PADDING = 4
 
 // The width in pixels of a text as it is drawn: 'name' is a step's bold title, 'sub' the smaller line below it.
 export type MeasureText = (text: string, kind: 'name' | 'sub') => number
@@ -46,6 +48,8 @@ export interface GraphArc {
 }
 
 export interface Graph {
+  // Where the drawing starts along the row: below zero when a label reaches past the margin there.
+  left: number
   width: number
   height: number
   nodes: GraphNode[]
@@ -53,7 +57,12 @@ export interface Graph {
   arcs: GraphArc[]
 }
 
-export function layoutGraph(description: PipelineDescription, measure: MeasureText): Graph {
+// `taken` says how many times a run has taken each edge, by the edge's index.
+export function layoutGraph(
+  description: PipelineDescription,
+  measure: MeasureText,
+  taken: Record<number, number> = {},
+): Graph {
   const names = description.steps.map((s) => s.name)
   // A box is as wide as its title or its harness, and never narrower than the minimum.
   const widths = description.steps.map((step) =>
@@ -137,10 +146,13 @@ export function layoutGraph(description: PipelineDescription, measure: MeasureTe
 
   const arcs = edges.map((e): GraphArc => {
     const { edge, from, to } = e
+    const count = taken[edge.index] ?? 0
     const parts = [
       guardLabel(edge.guard),
       edge.max_iterations === null ? null : `max ${edge.max_iterations}`,
       edge.while_decreasing ? `while ${edge.while_decreasing} falls` : null,
+      edge.max_extensions ? `${edge.max_extensions} more on yes` : null,
+      count > 0 ? `taken ${count}×` : null,
     ]
     const label = parts.filter((p) => p !== null).join(' · ')
     const lane = lanes.get(edge.index) ?? 0
@@ -173,9 +185,18 @@ export function layoutGraph(description: PipelineDescription, measure: MeasureTe
   })
 
   const lower = arcs.length - upper
+  const rowEnd =
+    names.length === 0 ? 2 * MARGIN : xs[names.length - 1]! + widths[names.length - 1]! + MARGIN
+  // A label is centred on its arc and can be wider than the room the row leaves for it.
+  const labels = arcs.map((arc) => {
+    const half = measure(arc.label, 'sub') / 2 + LABEL_PADDING
+    return { from: arc.labelX - half, to: arc.labelX + half }
+  })
+  const left = Math.floor(Math.min(0, ...labels.map((l) => l.from)))
+  const right = Math.ceil(Math.max(rowEnd, ...labels.map((l) => l.to)))
   return {
-    width:
-      names.length === 0 ? 2 * MARGIN : xs[names.length - 1]! + widths[names.length - 1]! + MARGIN,
+    left,
+    width: right - left,
     height: bottom + (lower === 0 ? MARGIN : ARC_BASE + ARC_STEP * lower + MARGIN),
     nodes,
     flows,

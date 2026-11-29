@@ -44,6 +44,8 @@ An interactive run runs in a terminal on its page, under the diagram. It has no 
 
 When an agent in an interactive step gets stuck, for example on a command it was not allowed to run, it asks in the terminal and waits instead of ending the run. The page then says "Waiting for you.", with what the agent asked, and the run says "needs you" in the panel and on the [Home page](home.md). Answer in the terminal, and the step carries on.
 
+An interactive run also waits between steps, with no agent session open, when an edge with `Max_Extensions` is past its own limit and [asks whether it may be taken once more](../synapse/synapse-pipeline.md#interactive-runs). The page says "Waiting for you.", with the question, and the run says "needs you" the same way. Type `y` or `n` in the run's terminal and press Enter. The app has no buttons for the answer. A long question scrolls in its box above the terminal, and the Home page shows its start.
+
 ## Stop a run
 
 "Stop run" at the top of the page ends a run that goes on. For an interactive run the app asks first, and its terminal closes with it. A run without a terminal can be stopped here only if the app started it, which it does for a pipeline that cannot run in a terminal. Stop one started on the command line there.

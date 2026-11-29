@@ -134,6 +134,39 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       end;
    end Text_Is_The_Same_Information_For_A_Person;
 
+   procedure An_Edge_Shows_Its_Extensions_Only_When_It_Has_Them
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      F.Files.Add_File
+        ("/defs/Rounds.synapse",
+         "Pipeline Rounds {"
+         & " Build [Harness => Claude, Prompt => ""Build it.""];"
+         & " Check [Harness => Claude, Prompt => ""Check it.""];"
+         & " Check -> Build [When => Changes_Requested, "
+         & "Max_Iterations => 5, Max_Extensions => 3];"
+         & " Check -> End [When => Changes_Requested]; }");
+      Assert
+        (Run (Env (F), Args ("Rounds")) = 0,
+         "it can run: " & F.Base.Console.Err_Text);
+      declare
+         Out_Text : constant String := F.Base.Console.Out_Text;
+      begin
+         Assert
+           (Has (Out_Text, "max iterations 5  max extensions 3" & LF),
+            "on the edge that has them: " & Out_Text);
+         Assert
+           (Has (Out_Text,
+                 "  edge 1  Check -> End  guard "
+                 & "{""=="":[{""var"":""outcome""},""Changes_Requested""]}"
+                 & "  max iterations -" & LF),
+            "nothing on the edge without: " & Out_Text);
+      end;
+   end An_Edge_Shows_Its_Extensions_Only_When_It_Has_Them;
+
    procedure A_Pipeline_That_Cannot_Run_Prints_Nothing
      (T : in out Test_Cases_Class)
    is
@@ -951,6 +984,9 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       Register_Routine
         (T, Text_Is_The_Same_Information_For_A_Person'Access,
          "Text is the same information for a person");
+      Register_Routine
+        (T, An_Edge_Shows_Its_Extensions_Only_When_It_Has_Them'Access,
+         "An edge shows its extensions only when it has them");
       Register_Routine
         (T, A_Pipeline_That_Cannot_Run_Prints_Nothing'Access,
          "A pipeline that cannot run prints nothing");

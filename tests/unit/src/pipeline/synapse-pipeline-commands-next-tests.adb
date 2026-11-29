@@ -238,6 +238,37 @@ package body Synapse.Pipeline.Commands.Next.Tests is
       end;
    end Anything_It_Cannot_Use_Is_One_Error_And_No_Output;
 
+   procedure A_Result_For_A_State_That_Is_Asking_Is_Refused
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      F.Files.Add_File
+        ("/state.json",
+         "{""format"":""synapse-pipeline-state/v1"",""pipeline"":""Dev"","
+         & """status"":""asking"",""current_step"":""Review"","
+         & """initial_input"":null,""previous_output"":"
+         & Done ("Changes_Requested", "x") & ",""fired"":[3],"
+         & """steps_run"":8,""asking"":{""edge"":0,""from"":""Review"","
+         & """to"":""Develop"",""extension"":1,""max_extensions"":1},"
+         & """failure"":null}");
+      F.Files.Add_File ("/result.json", Done ("Done", "x"));
+      Assert
+        (Run
+           (Env (F),
+            Args ("Dev", "--state", "/state.json", "--result",
+                  "/result.json")) = 1
+         and then F.Base.Console.Out_Text = "",
+         "refused, with nothing printed");
+      Assert
+        (Has (F.Base.Console.Err_Text,
+              "the run is asking about an edge, so there is no step to give "
+              & "a result for"),
+         "it says why: " & F.Base.Console.Err_Text);
+   end A_Result_For_A_State_That_Is_Asking_Is_Refused;
+
    procedure A_Run_That_Reaches_The_Ceiling_Is_A_Failed_State
      (T : in out Test_Cases_Class)
    is
@@ -499,6 +530,381 @@ package body Synapse.Pipeline.Commands.Next.Tests is
          & To_String (Printed));
    end Next_Accepts_Data_That_Matches_The_Steps_Data;
 
+   --  Review sends the run back to Develop once and twice more on a yes, then
+   --  to Close once and once more on a yes, and else ends it.
+   Bounded_Pipeline : constant String :=
+     "Pipeline Bounded {"
+     & " Develop [Harness => Claude, Prompt => ""Implement.""];"
+     & " Review [Harness => Claude, Prompt => ""Review.""];"
+     & " Close [Harness => Claude, Prompt => ""Close.""];"
+     & " Review -> Develop [When => Changes_Requested, "
+     & "Max_Iterations => 1, Max_Extensions => 2];"
+     & " Review -> Close [When => Changes_Requested, "
+     & "Max_Iterations => 1, Max_Extensions => 1];"
+     & " Review -> End [When => Changes_Requested]; }";
+
+   --  Work repeats while data.left falls, and once more on a yes.
+   Falling_Pipeline : constant String :=
+     "Pipeline Falling { Work [Harness => Claude, Prompt => ""Work."","
+     & " Data => {""fields"": {""left"": {""type"": ""integer"", "
+     & """required"": true, ""description"": ""What is left.""}}}];"
+     & " Work -> Work [While_Decreasing => left, "
+     & "Max_Extensions => 1]; }";
+
+   procedure Add_Bounded (F : in out Fixture) is
+   begin
+      F.Files.Add_File ("/defs/Bounded.synapse", Bounded_Pipeline);
+      F.Files.Add_File ("/defs/Falling.synapse", Falling_Pipeline);
+   end Add_Bounded;
+
+   --  `next` for State with --answer Answer, in a fresh environment, as each
+   --  call is a new process.
+   procedure Answer_By
+     (Pipeline, State, Answer, Max_Steps : String;
+      Printed, Complained : out Ada.Strings.Unbounded.Unbounded_String;
+      Code : out Exit_Code)
+   is
+      use Ada.Strings.Unbounded;
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Add_Bounded (F);
+      if Max_Steps /= "" then
+         F.Base.Vars.Set ("SYNAPSE_PIPELINE_MAX_STEPS", Max_Steps);
+      end if;
+      F.Files.Add_File ("/state.json", State);
+      Code :=
+        Run
+          (Env (F),
+           Args (Pipeline, "--state", "/state.json", "--answer", Answer));
+      Printed := To_Unbounded_String (F.Base.Console.Out_Text);
+      Complained := To_Unbounded_String (F.Base.Console.Err_Text);
+   end Answer_By;
+
+   --  The state printed for State and the answer Answer.
+   function Answered
+     (Pipeline, State, Answer : String; Max_Steps : String := "")
+      return String
+   is
+      use Ada.Strings.Unbounded;
+      Printed, Complained : Unbounded_String;
+      Code                : Exit_Code;
+   begin
+      Answer_By
+        (Pipeline, State, Answer, Max_Steps, Printed, Complained, Code);
+      Assert
+        (Code = 0 and then To_String (Complained) = "",
+         "an answer is taken: " & To_String (Complained));
+      return To_String (Printed);
+   end Answered;
+
+   --  The member Key of State, as JSON; empty when the state has none.
+   function Member_Text (State, Key : String) return String is
+      Document : constant JSON.Value := Parsed (State);
+   begin
+      return
+        (if JSON.Has_Member (Document, Key)
+         then JSON.To_String (JSON.Member_Value (Document, Key)) else "");
+   end Member_Text;
+
+   function Question
+     (Edge : String := "0"; From : String := "Review";
+      To : String := "Develop"; Extension : String := "1";
+      Max : String := "2") return String is
+     ("{""edge"":" & Edge & ",""from"":""" & From & """,""to"":""" & To
+      & """,""extension"":" & Extension & ",""max_extensions"":" & Max & "}");
+
+   --  A state of Bounded asking at Current.
+   function Asking_State
+     (Fired   : String := "[1,0,0]";
+      Asked   : String := Question;
+      Current : String := "Review") return String is
+     ("{""format"":""synapse-pipeline-state/v1"",""pipeline"":""Bounded"","
+      & """status"":""asking"",""current_step"":""" & Current & ""","
+      & """initial_input"":null,""previous_output"":"
+      & Done ("Changes_Requested", "one left") & ",""fired"":" & Fired & ","
+      & """steps_run"":4,""asking"":" & Asked & ",""failure"":null}");
+
+   --  The state `next` prints once Bounded's first edge has fired its own
+   --  time and its guard holds again.
+   function Reached_The_Question return String is
+      use Ada.Strings.Unbounded;
+      Outcomes : constant Lists.Vector :=
+        Args ("Done", "Changes_Requested", "Done", "Changes_Requested");
+      State    : Unbounded_String;
+   begin
+      declare
+         F : aliased Fixture;
+      begin
+         Set_Up (F);
+         Add_Bounded (F);
+         Assert (Run (Env (F), Args ("Bounded")) = 0, "a run starts");
+         State := To_Unbounded_String (F.Base.Console.Out_Text);
+      end;
+      for Outcome of Outcomes loop
+         declare
+            F : aliased Fixture;
+         begin
+            Set_Up (F);
+            Add_Bounded (F);
+            F.Files.Add_File ("/state.json", To_String (State));
+            F.Files.Add_File
+              ("/result.json", Done (To_String (Outcome), "round"));
+            Assert
+              (Run (Env (F),
+                    Args ("Bounded", "--state", "/state.json", "--result",
+                          "/result.json")) = 0,
+               "a step is advanced: " & F.Base.Console.Err_Text);
+            State := To_Unbounded_String (F.Base.Console.Out_Text);
+         end;
+      end loop;
+      return To_String (State);
+   end Reached_The_Question;
+
+   procedure A_Yes_Takes_The_Edge_Asked_About
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Asking : constant String := Reached_The_Question;
+   begin
+      Assert
+        (Member_Text (Asking, "status") = """asking"""
+         and then Member_Text (Asking, "asking") = Question,
+         "a result past the limit prints the question: " & Asking);
+      declare
+         After : constant String := Answered ("Bounded", Asking, "yes");
+      begin
+         Assert
+           (Member_Text (After, "status") = """running"""
+            and then Member_Text (After, "current_step") = """Develop"""
+            and then Member_Text (After, "fired") = "[2,0,0]"
+            and then Member_Text (After, "steps_run") = "4"
+            and then Member_Text (After, "asking") = "",
+            "the edge is taken and counted: " & After);
+      end;
+   end A_Yes_Takes_The_Edge_Asked_About;
+
+   procedure A_No_Goes_On_With_The_Edges_After
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      After : constant String := Answered ("Bounded", Asking_State, "no");
+   begin
+      Assert
+        (Member_Text (After, "status") = """running"""
+         and then Member_Text (After, "current_step") = """Close"""
+         and then Member_Text (After, "fired") = "[1,1,0]",
+         "the next edge is taken: " & After);
+   end A_No_Goes_On_With_The_Edges_After;
+
+   procedure An_Answer_May_Bring_A_Second_Question
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Second : constant String :=
+        Answered ("Bounded", Asking_State (Fired => "[1,1,0]"), "no");
+   begin
+      Assert
+        (Member_Text (Second, "status") = """asking"""
+         and then Member_Text (Second, "current_step") = """Review"""
+         and then Member_Text (Second, "asking") =
+                  Question ("1", To => "Close", Max => "1")
+         and then Member_Text (Second, "fired") = "[1,1,0]",
+         "the later edge is asked about: " & Second);
+      declare
+         Last : constant String := Answered ("Bounded", Second, "no");
+      begin
+         Assert
+           (Member_Text (Last, "status") = """completed"""
+            and then Member_Text (Last, "fired") = "[1,1,1]",
+            "and a second no takes the way to End: " & Last);
+      end;
+   end An_Answer_May_Bring_A_Second_Question;
+
+   procedure An_Answer_Goes_With_A_State_From_Standard_Input
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Add_Bounded (F);
+      F.Base.Console.Set_Stdin (Asking_State);
+      Assert
+        (Run (Env (F),
+              Args ("Bounded", "--state", "-", "--answer", "yes")) = 0
+         and then Has (F.Base.Console.Out_Text,
+                       """current_step"":""Develop"""),
+         "taken: " & F.Base.Console.Err_Text);
+   end An_Answer_Goes_With_A_State_From_Standard_Input;
+
+   procedure A_Yes_Is_Held_To_The_Ceiling (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Stopped : constant String :=
+        Answered ("Bounded", Asking_State, "yes", Max_Steps => "4");
+      Gone_On : constant String :=
+        Answered ("Bounded", Asking_State, "yes", Max_Steps => "5");
+   begin
+      Assert
+        (Member_Text (Stopped, "status") = """failed"""
+         and then Has (Stopped, """kind"":""ceiling_reached"""),
+         "the step a yes starts counts: " & Stopped);
+      Assert
+        (Member_Text (Gone_On, "status") = """running""",
+         "below the ceiling it goes on: " & Gone_On);
+   end A_Yes_Is_Held_To_The_Ceiling;
+
+   procedure An_Answer_That_Cannot_Be_Used_Is_Refused
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use Ada.Strings.Unbounded;
+
+      procedure Refused
+        (State, Said : String; Pipeline : String := "Bounded") is
+      begin
+         for Answer of Args ("yes", "no") loop
+            declare
+               Printed, Complained : Unbounded_String;
+               Code                : Exit_Code;
+            begin
+               Answer_By
+                 (Pipeline, State, To_String (Answer), "", Printed,
+                  Complained, Code);
+               Assert
+                 (Code = 1 and then Length (Printed) = 0
+                  and then Has (To_String (Complained), Said),
+                  Said & ": " & To_String (Complained)
+                  & To_String (Printed));
+            end;
+         end loop;
+      end Refused;
+
+      Unfit : constant String :=
+        "error: --state asks a question that does not fit the pipeline: ";
+      Idle  : constant String :=
+        "error: the run is not asking about an edge, so there is nothing to "
+        & "answer";
+   begin
+      Refused (Started, Idle, Pipeline => "Dev");
+      Refused (Answered ("Bounded", Asking_State, "yes"), Idle);
+      Refused
+        (Answered
+           ("Bounded",
+            Asking_State
+              (Fired => "[1,1,0]",
+               Asked => Question ("1", To => "Close", Max => "1")),
+            "no"),
+         Idle);
+      Refused
+        (Asking_State (Asked => Question ("3")),
+         Unfit & "edge 3 does not leave step 'Review'");
+      Refused
+        (Asking_State (Current => "Develop"),
+         Unfit & "edge 0 does not leave step 'Develop'");
+      Refused
+        (Asking_State (Asked => Question (From => "Develop")),
+         Unfit & "edge 0 starts at 'Review', not at 'Develop'");
+      Refused
+        (Asking_State (Asked => Question (To => "Close")),
+         Unfit & "edge 0 leads to 'Develop', not to 'Close'");
+      Refused
+        (Asking_State (Asked => Question (Extension => "2")),
+         Unfit & "the next extension of edge 0 is 1, not 2");
+      Refused
+        (Asking_State (Fired => "[2,0,0]"),
+         Unfit & "the next extension of edge 0 is 2, not 1");
+      Refused
+        (Asking_State
+           (Fired => "[3,0,0]",
+            Asked => Question (Extension => "3", Max => "3")),
+         Unfit & "extension 3 of edge 0 is over its limit of 2");
+      Refused
+        (Asking_State (Asked => Question (Max => "3")),
+         Unfit & "edge 0 has 2 extensions, not 3");
+      Refused
+        (Asking_State (Asked => Question ("2", To => "End", Max => "1")),
+         Unfit & "extension 1 of edge 2 is over its limit of 0");
+      Refused ("not json", "error: --state is not a run state: ");
+      Refused
+        (Asking_State, "error: --state is a run of 'Bounded', not of 'Dev'",
+         Pipeline => "Dev");
+   end An_Answer_That_Cannot_Be_Used_Is_Refused;
+
+   procedure A_Falling_Edges_Extensions_Are_Those_The_State_Counts
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use Ada.Strings.Unbounded;
+
+      function State (Extensions : String) return String is
+        ("{""format"":""synapse-pipeline-state/v1"",""pipeline"":""Falling"","
+         & """status"":""asking"",""current_step"":""Work"","
+         & """initial_input"":null,""previous_output"":"
+         & "{""outcome"":""Done"",""summary"":""x"",""data"":{""left"":4}},"
+         & """fired"":[5],""steps_run"":6,""last_values"":[4],"
+         & Extensions
+         & """asking"":"
+         & Question ("0", From => "Work", To => "Work", Max => "1")
+         & ",""failure"":null}");
+
+      After : constant String := Answered ("Falling", State (""), "yes");
+      Printed, Complained : Unbounded_String;
+      Code                : Exit_Code;
+   begin
+      Assert
+        (Member_Text (After, "status") = """running"""
+         and then Member_Text (After, "fired") = "[6]"
+         and then Member_Text (After, "extensions") = "[1]",
+         "five firings use no extension, and the yes counts one: " & After);
+      Answer_By
+        ("Falling", State ("""extensions"":[1],"), "yes", "", Printed,
+         Complained, Code);
+      Assert
+        (Code = 1 and then Length (Printed) = 0
+         and then Has (To_String (Complained),
+                       "the next extension of edge 0 is 2, not 1"),
+         "one used is counted: " & To_String (Complained));
+   end A_Falling_Edges_Extensions_Are_Those_The_State_Counts;
+
+   procedure An_Answer_Is_Yes_Or_No_And_Goes_With_A_State_Alone
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+
+      procedure Misused (Given : Lists.Vector; Label : String) is
+      begin
+         Assert (Run (Env (F), Given) = 2, Label);
+      end Misused;
+   begin
+      Set_Up (F);
+      Add_Bounded (F);
+      F.Files.Add_File ("/s", Asking_State);
+      F.Files.Add_File ("/r", Done ("Done", "x"));
+      Misused (Args ("Bounded", "--answer", "yes"), "no state");
+      Misused (Args ("Bounded", "--state", "/s", "--answer"), "no word");
+      Misused
+        (Args ("Bounded", "--state", "/s", "--answer", "yes", "--result",
+               "/r"),
+         "beside a result");
+      Misused
+        (Args ("Bounded", "--state", "/s", "--answer", "yes", "--input",
+               "/r"),
+         "beside an input");
+      Misused
+        (Args ("Bounded", "--state", "/s", "--answer", "yes", "--answer",
+               "no"),
+         "twice");
+      Misused
+        (Args ("Bounded", "--state", "/s", "--answer", "maybe"), "maybe");
+      Misused (Args ("Bounded", "--state", "/s", "--answer", "Yes"), "Yes");
+      Misused (Args ("Bounded", "--state", "/s", "--answer", "y"), "y");
+      Assert
+        (F.Base.Console.Out_Text = "",
+         "nothing is printed: " & F.Base.Console.Out_Text);
+   end An_Answer_Is_Yes_Or_No_And_Goes_With_A_State_Alone;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -526,6 +932,33 @@ package body Synapse.Pipeline.Commands.Next.Tests is
       Register_Routine
         (T, Anything_It_Cannot_Use_Is_One_Error_And_No_Output'Access,
          "Anything it cannot use is one error and no output");
+      Register_Routine
+        (T, A_Result_For_A_State_That_Is_Asking_Is_Refused'Access,
+         "A result for a state that is asking is refused");
+      Register_Routine
+        (T, A_Yes_Takes_The_Edge_Asked_About'Access,
+         "A yes takes the edge asked about");
+      Register_Routine
+        (T, A_No_Goes_On_With_The_Edges_After'Access,
+         "A no goes on with the edges after");
+      Register_Routine
+        (T, An_Answer_May_Bring_A_Second_Question'Access,
+         "An answer may bring a second question");
+      Register_Routine
+        (T, An_Answer_Goes_With_A_State_From_Standard_Input'Access,
+         "An answer goes with a state from standard input");
+      Register_Routine
+        (T, A_Yes_Is_Held_To_The_Ceiling'Access,
+         "A yes is held to the step ceiling");
+      Register_Routine
+        (T, An_Answer_That_Cannot_Be_Used_Is_Refused'Access,
+         "An answer that cannot be used is refused");
+      Register_Routine
+        (T, A_Falling_Edges_Extensions_Are_Those_The_State_Counts'Access,
+         "A falling edge's extensions are those the state counts");
+      Register_Routine
+        (T, An_Answer_Is_Yes_Or_No_And_Goes_With_A_State_Alone'Access,
+         "An answer is yes or no and goes with a state alone");
       Register_Routine
         (T, A_Run_That_Reaches_The_Ceiling_Is_A_Failed_State'Access,
          "A run that reaches the ceiling is a failed state");

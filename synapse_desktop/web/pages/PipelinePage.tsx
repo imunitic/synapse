@@ -63,6 +63,7 @@ function Routes({ description, step }: { description: PipelineDescription; step:
             → {route.to}
             {route.maxIterations !== null && ` · at most ${route.maxIterations} times`}
             {route.whileDecreasing !== null && ` · while ${route.whileDecreasing} decreases`}
+            {route.maxExtensions !== null && ` · up to ${route.maxExtensions} more on a yes`}
           </span>
         </li>
       ))}
@@ -166,6 +167,7 @@ function Edges({ description }: { description: PipelineDescription }) {
               · {guardLabel(edge.guard) ?? 'always'}
               {edge.max_iterations !== null && ` · at most ${edge.max_iterations} times`}
               {edge.while_decreasing && ` · while ${edge.while_decreasing} decreases`}
+              {!!edge.max_extensions && ` · up to ${edge.max_extensions} more on a yes`}
             </span>
           </li>
         ))}

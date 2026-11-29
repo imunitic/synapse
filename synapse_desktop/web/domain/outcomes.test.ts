@@ -32,6 +32,7 @@ describe('routesFrom', () => {
         rule: null,
         maxIterations: 5,
         whileDecreasing: null,
+        maxExtensions: null,
       },
     ])
   })
@@ -51,6 +52,26 @@ describe('routesFrom', () => {
       ],
     }
     expect(routesFrom(description, 'A')).toMatchObject([{ whileDecreasing: 'remaining' }])
+  })
+
+  it('says how many more times an edge may be taken on a yes', () => {
+    const description = {
+      ...develop,
+      edges: [
+        { index: 0, from: 'A', to: 'B', guard: null, max_iterations: 5, max_extensions: 3 },
+        {
+          index: 1,
+          from: 'A',
+          to: 'A',
+          guard: null,
+          max_iterations: null,
+          while_decreasing: 'remaining',
+          max_extensions: 2,
+        },
+        { index: 2, from: 'A', to: 'End', guard: null, max_iterations: 1, max_extensions: null },
+      ],
+    }
+    expect(routesFrom(description, 'A').map((route) => route.maxExtensions)).toEqual([3, 2, null])
   })
 
   it('lists nothing for a step that no edge leaves', () => {

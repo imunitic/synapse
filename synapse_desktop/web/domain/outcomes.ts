@@ -12,6 +12,8 @@ export interface Route {
   maxIterations: number | null
   // The data field that has to be lower each time the edge is taken.
   whileDecreasing: string | null
+  // How many more times the edge may be taken on a person's yes, past its own limit.
+  maxExtensions: number | null
 }
 
 // The edges that leave a step, in the order they are tried.
@@ -28,6 +30,7 @@ export function routesFrom(description: PipelineDescription, step: string): Rout
         rule: hasGuard && outcome === null ? JSON.stringify(edge.guard) : null,
         maxIterations: edge.max_iterations,
         whileDecreasing: edge.while_decreasing ?? null,
+        maxExtensions: edge.max_extensions ?? null,
       }
     })
 }

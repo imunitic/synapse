@@ -49,7 +49,7 @@ package body Synapse.Pipeline.Engine.Tests is
 
    procedure Add_Edge
      (P : in out Resolved.Pipeline; From, To : String; Guard : String := "";
-      Max : Natural := 0)
+      Max : Natural := 0; Extensions : Natural := 0)
    is
       Parsed : constant JSON.Parse_Result :=
         JSON.Parse (if Guard = "" then "null" else Guard);
@@ -58,7 +58,7 @@ package body Synapse.Pipeline.Engine.Tests is
         (Resolved.Edge'
            (From => To_Unbounded_String (From), To => To_Unbounded_String (To),
             Has_Guard => Guard /= "", Guard => Parsed.Item,
-            Max_Iterations => Max,
+            Max_Iterations => Max, Max_Extensions => Extensions,
             While_Decreasing => Null_Unbounded_String));
    end Add_Edge;
 
@@ -932,6 +932,427 @@ package body Synapse.Pipeline.Engine.Tests is
       Assert (Allowed = 1, "a lower one");
    end A_Pipelines_Max_Steps_Takes_The_Place_Of_The_Configurations;
 
+   --  Advances Run with a result of Outcome.
+   procedure Give
+     (P : Resolved.Pipeline; Run : in out States.State; Outcome : String;
+      Summary : String := "ok") is
+   begin
+      Run := Advance (P, Run, JSON.Parse (Done (Outcome, Summary)).Item);
+   end Give;
+
+   --  Where Run has got to: its status, step, and, while asking, the edge
+   --  and extension.
+   function Where_Is (Run : States.State) return String is
+      function Image (N : Natural) return String is
+        (Ada.Strings.Fixed.Trim (Natural'Image (N), Ada.Strings.Left));
+   begin
+      return
+        (case Run.Status is
+           when States.Running   => "at " & To_String (Run.Current_Step),
+           when States.Asking    =>
+             "asking at " & To_String (Run.Current_Step) & " edge "
+             & Image (Run.Asked.Edge) & " " & To_String (Run.Asked.From)
+             & "->" & To_String (Run.Asked.To) & " "
+             & Image (Run.Asked.Extension) & " of "
+             & Image (Run.Asked.Max_Extensions),
+           when States.Completed => "completed",
+           when States.Failed    => "failed");
+   end Where_Is;
+
+   procedure Expect (Run : States.State; Wanted, Label : String) is
+   begin
+      Assert
+        (Where_Is (Run) = Wanted, Label & ": " & Where_Is (Run));
+   end Expect;
+
+   --  Develop, Review and Report, where Review sends the run back to Develop
+   --  once and twice more on a yes, and else ends it.
+   function Extended_Loop return Resolved.Pipeline is
+      P : Resolved.Pipeline;
+   begin
+      Add_Step (P, "Develop");
+      Add_Step (P, "Review");
+      Add_Step (P, "Report");
+      Add_Edge
+        (P, "Review", "Develop", Changes_Requested, Max => 1, Extensions => 2);
+      Add_Edge (P, "Review", "End", Changes_Requested);
+      return P;
+   end Extended_Loop;
+
+   procedure A_Spent_Edge_Asks_One_Extension_At_A_Time
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P   : constant Resolved.Pipeline := Extended_Loop;
+      Run : States.State := Start (P);
+
+      --  Develop, then a Review that asks for changes.
+      procedure Round is
+      begin
+         Give (P, Run, "Done");
+         Give (P, Run, "Changes_Requested");
+      end Round;
+   begin
+      Round;
+      Expect (Run, "at Develop", "the edge's own firing asks nothing");
+      Round;
+      Expect
+        (Run, "asking at Review edge 1 Review->Develop 1 of 2",
+         "past its limit");
+      Assert
+        (Run.Steps_Run = 4 and then Run.Fired (1) = 1
+         and then JSON.As_String
+                    (JSON.Member_Value (Run.Previous_Output, "outcome"))
+                  = "Changes_Requested",
+         "the step has run and holds its result; no edge has fired");
+      Run := Answer_Question (P, Run, Yes => True);
+      Expect (Run, "at Develop", "a yes");
+      Assert
+        (Run.Fired (1) = 2 and then Run.Steps_Run = 4
+         and then Run.Extensions.Is_Empty and then Run.Uncounted_Steps = 0,
+         "the edge has fired; only a decreasing edge counts extensions");
+      Round;
+      Expect
+        (Run, "asking at Review edge 1 Review->Develop 2 of 2",
+         "the second");
+      Run := Answer_Question (P, Run, Yes => True);
+      Round;
+      Expect (Run, "completed", "with none left it goes to End unasked");
+      Assert
+        (Run.Fired (1) = 3 and then Run.Fired (2) = 1,
+         "along the later edge");
+   end A_Spent_Edge_Asks_One_Extension_At_A_Time;
+
+   procedure A_No_Goes_On_With_The_Later_Edges (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P   : Resolved.Pipeline := Extended_Loop;
+      Run : States.State := Start (P);
+   begin
+      Give (P, Run, "Done");
+      Give (P, Run, "Changes_Requested");
+      Give (P, Run, "Done");
+      Give (P, Run, "Done");
+      Expect (Run, "at Report", "a guard that does not hold asks nothing");
+
+      Run := Start (P);
+      for Round in 1 .. 2 loop
+         Give (P, Run, "Done");
+         Give (P, Run, "Changes_Requested");
+      end loop;
+      declare
+         Ended : constant States.State :=
+           Answer_Question (P, Run, Yes => False);
+      begin
+         Expect (Ended, "completed", "no, and the later edge goes to End");
+         Assert
+           (Ended.Fired (1) = 1 and then Ended.Fired (2) = 1
+            and then Ended.Steps_Run = Run.Steps_Run
+            and then Length (Ended.Current_Step) = 0,
+            "the edge asked about has not fired");
+      end;
+
+      --  A second edge that asks, and nothing after it.
+      P.Edges.Clear;
+      Add_Edge
+        (P, "Review", "Develop", Changes_Requested, Max => 1, Extensions => 1);
+      Add_Edge
+        (P, "Review", "Review", Changes_Requested, Max => 1, Extensions => 1);
+      Run := Start (P);
+      Give (P, Run, "Done");
+      Give (P, Run, "Changes_Requested");
+      Give (P, Run, "Done");
+      Give (P, Run, "Changes_Requested");
+      Run := Answer_Question (P, Run, Yes => False);
+      Expect (Run, "at Review", "no, and the later edge fires on its own");
+      Give (P, Run, "Changes_Requested");
+      Expect
+        (Run, "asking at Review edge 1 Review->Develop 1 of 1",
+         "both are spent");
+      Run := Answer_Question (P, Run, Yes => False);
+      Expect
+        (Run, "asking at Review edge 2 Review->Review 1 of 1",
+         "no, and the later edge asks");
+      Run := Answer_Question (P, Run, Yes => False);
+      Expect (Run, "at Report", "no again, so the next step declared");
+      Assert
+        (Run.Fired (1) = 1 and then Run.Fired (2) = 1
+         and then Run.Steps_Run = 5,
+         "nothing more has fired or run");
+
+      --  Report sends the run back, and the question comes again.
+      Add_Edge (P, "Report", "Review");
+      Give (P, Run, "Done");
+      Give (P, Run, "Changes_Requested");
+      Expect
+        (Run, "asking at Review edge 1 Review->Develop 1 of 1",
+         "a later visit asks again");
+   end A_No_Goes_On_With_The_Later_Edges;
+
+   procedure A_No_Can_Fail_On_A_Later_Guard (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      P   : Resolved.Pipeline;
+      Run : States.State;
+   begin
+      Add_Step (P, "A");
+      Add_Edge (P, "A", "A", Max => 1, Extensions => 1);
+      Add_Edge (P, "A", "End", "{""var"": ""outcome""}");
+      Run := Start (P);
+      Give (P, Run, "Done");
+      Give (P, Run, "Done");
+      Expect (Run, "asking at A edge 1 A->A 1 of 1", "spent");
+      declare
+         Failed : constant States.State :=
+           Answer_Question (P, Run, Yes => False);
+      begin
+         Assert
+           (Failed.Status = States.Failed
+            and then Failed.Failure.Kind = Failures.Execution_Error
+            and then Ada.Strings.Fixed.Index
+                       (To_String (Failed.Failure.Message), "edge A -> End")
+                     > 0,
+            "the run fails, naming the edge");
+         Assert
+           (To_String (Failed.Current_Step) = "A"
+            and then Failed.Steps_Run = 2 and then Failed.Fired (1) = 1,
+            "as it was while asking");
+      end;
+   end A_No_Can_Fail_On_A_Later_Guard;
+
+   procedure A_No_That_Fails_Returns_The_Run_As_Before_The_Step
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      --  A, whose edge back to itself is taken Max times, and the edge after
+      --  it, whose guard gives the outcome, which is not true or false.
+      function Loop_Of (Extensions : Natural) return Resolved.Pipeline is
+         P : Resolved.Pipeline;
+      begin
+         Add_Step (P, "A");
+         Add_Edge (P, "A", "A", Max => 1, Extensions => Extensions);
+         Add_Edge (P, "A", "End", "{""var"": ""outcome""}");
+         return P;
+      end Loop_Of;
+
+      Plain    : constant Resolved.Pipeline := Loop_Of (0);
+      Extended : constant Resolved.Pipeline := Loop_Of (1);
+      Without  : States.State := Start (Plain);
+      Before   : States.State := Start (Extended);
+   begin
+      Give (Plain, Without, "Done", "first");
+      Give (Plain, Without, "Done", "second");
+      Give (Extended, Before, "Done", "first");
+      declare
+         Asking : States.State := Before;
+      begin
+         Give (Extended, Asking, "Done", "second");
+         Expect (Asking, "asking at A edge 1 A->A 1 of 1", "spent");
+         declare
+            Failed : constant States.State :=
+              Answer_Question
+                (Extended, Asking, Yes => False, Before => Before);
+         begin
+            Assert
+              (Text_Of (Failed) = Text_Of (Without),
+               "the state is the one without the extensions: "
+               & Text_Of (Failed));
+         end;
+         Assert
+           (Answer_Question
+              (Extended, Asking, Yes => True, Before => Before).Status
+            = States.Running,
+            "a yes is not changed by what came before");
+      end;
+   end A_No_That_Fails_Returns_The_Run_As_Before_The_Step;
+
+   procedure An_Answer_To_A_Question_That_Does_Not_Fit_Fails
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P   : constant Resolved.Pipeline := Extended_Loop;
+      Run : States.State := Start (P);
+
+      procedure Refused (Asked : States.State; Said, Label : String) is
+      begin
+         for Yes in Boolean loop
+            declare
+               After : constant States.State :=
+                 Answer_Question (P, Asked, Yes);
+            begin
+               Assert
+                 (After.Status = States.Failed
+                  and then Ada.Strings.Fixed.Index
+                             (To_String (After.Failure.Message), Said) > 0,
+                  Label);
+            end;
+         end loop;
+      end Refused;
+   begin
+      Run.Status := States.Asking;
+      Run.Asked.Edge := 1;
+      Refused (Run, "does not leave step 'Develop'", "another step's edge");
+      Run.Current_Step := To_Unbounded_String ("Review");
+      Run.Asked.Edge := 3;
+      Refused (Run, "does not leave step 'Review'", "no such edge");
+      Run.Current_Step := To_Unbounded_String ("Elsewhere");
+      Refused (Run, "which the pipeline does not have", "no such step");
+   end An_Answer_To_A_Question_That_Does_Not_Fit_Fails;
+
+   --  Work repeats while data.left decreases, Max times on its own when Max
+   --  is not 0 and twice more on a yes, then goes to Check.
+   function Extended_Progress
+     (Max : Natural := 0) return Resolved.Pipeline
+   is
+      P : Resolved.Pipeline;
+   begin
+      Add_Step (P, "Work");
+      Add_Step (P, "Check");
+      P.Edges.Append
+        (Resolved.Edge'
+           (From => To_Unbounded_String ("Work"),
+            To => To_Unbounded_String ("Work"),
+            Max_Iterations => Max, Max_Extensions => 2,
+            While_Decreasing => To_Unbounded_String ("left"), others => <>));
+      return P;
+   end Extended_Progress;
+
+   procedure Give_Left
+     (P : Resolved.Pipeline; Run : in out States.State; N : Integer) is
+   begin
+      Run := Advance (P, Run, JSON.Parse (Left (N)).Item);
+   end Give_Left;
+
+   procedure A_Yes_On_A_Decreasing_Edge_Compares_With_What_Was_Reported
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P   : constant Resolved.Pipeline := Extended_Progress;
+      Run : States.State := Start (P);
+   begin
+      Give_Left (P, Run, 3);
+      Give_Left (P, Run, 5);
+      Expect (Run, "asking at Work edge 1 Work->Work 1 of 2", "higher");
+      Assert
+        (Run.Last_Values (1).Value = 3,
+         "the value compared with is kept while asking");
+      Run := Answer_Question (P, Run, Yes => True);
+      Expect (Run, "at Work", "a yes");
+      Assert
+        (Run.Fired (1) = 2 and then Run.Extensions (1) = 1
+         and then Run.Last_Values (1).Value = 5
+         and then Run.Uncounted_Steps = 1,
+         "counted, compared with 5, and the step it starts counts");
+      Give_Left (P, Run, 4);
+      Expect (Run, "at Work", "lower than what was reported");
+      Assert (Run.Uncounted_Steps = 2, "on its own, so not counted");
+      Give_Left (P, Run, 4);
+      Expect (Run, "asking at Work edge 1 Work->Work 2 of 2", "no lower");
+      Run := Answer_Question (P, Run, Yes => True);
+      Give_Left (P, Run, 3);
+      Expect (Run, "at Work", "with none left it fires while the value falls");
+      Give_Left (P, Run, 3);
+      Expect (Run, "at Check", "and else is passed over");
+      Assert
+        (Run.Extensions (1) = 2 and then Run.Last_Values.Is_Empty,
+         "nothing is compared at another step");
+
+      Run := Start (P);
+      Give_Left (P, Run, 3);
+      Give_Left (P, Run, 3);
+      Run := Answer_Question (P, Run, Yes => False);
+      Expect (Run, "at Check", "no goes on to the next step");
+      Assert
+        (Run.Extensions.Is_Empty and then Run.Last_Values.Is_Empty
+         and then Run.Fired (1) = 1,
+         "uses no extension and compares afresh later");
+   end A_Yes_On_A_Decreasing_Edge_Compares_With_What_Was_Reported;
+
+   procedure A_No_Keeps_The_Compared_Values_While_The_Step_Is_Asked_About
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P   : Resolved.Pipeline := Extended_Progress;
+      Run : States.State;
+   begin
+      declare
+         Same : constant Resolved.Edge := P.Edges (1);
+      begin
+         P.Edges.Append (Same);
+      end;
+      Run := Start (P);
+      Give_Left (P, Run, 3);
+      Give_Left (P, Run, 5);
+      Run := Answer_Question (P, Run, Yes => False);
+      Expect (Run, "at Work", "no, and the second edge fires on its own");
+      Give_Left (P, Run, 9);
+      Expect (Run, "asking at Work edge 1 Work->Work 1 of 2", "the first");
+      Run := Answer_Question (P, Run, Yes => False);
+      Expect (Run, "asking at Work edge 2 Work->Work 1 of 2", "the second");
+      Assert
+        (Run.Last_Values (1).Value = 3 and then Run.Last_Values (2).Value = 5,
+         "both edges' values are kept");
+      Run := Answer_Question (P, Run, Yes => True);
+      Assert
+        (Run.Last_Values (1).Value = 3 and then Run.Last_Values (2).Value = 9
+         and then Run.Extensions (1) = 0 and then Run.Extensions (2) = 1,
+         "each edge keeps its own");
+   end A_No_Keeps_The_Compared_Values_While_The_Step_Is_Asked_About;
+
+   procedure A_Decreasing_Edge_With_A_Number_Asks_Once_It_Is_Spent
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P   : constant Resolved.Pipeline := Extended_Progress (Max => 1);
+      Run : States.State := Start (P);
+   begin
+      Give_Left (P, Run, 5);
+      Expect (Run, "at Work", "on its own");
+      Give_Left (P, Run, 4);
+      Expect
+        (Run, "asking at Work edge 1 Work->Work 1 of 2",
+         "spent although the value falls");
+      Run := Answer_Question (P, Run, Yes => True);
+      Give_Left (P, Run, 3);
+      Expect
+        (Run, "asking at Work edge 1 Work->Work 2 of 2",
+         "a yes does not give back the number");
+      Run := Answer_Question (P, Run, Yes => True);
+      Give_Left (P, Run, 2);
+      Expect (Run, "at Check", "spent, with none left");
+   end A_Decreasing_Edge_With_A_Number_Asks_Once_It_Is_Spent;
+
+   procedure A_Yes_Counts_Against_The_Step_Ceiling
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P     : constant Resolved.Pipeline := Extended_Progress;
+      Small : Configs.Config;
+      Run   : States.State := Start (P);
+   begin
+      Small.Step_Ceiling := 1;
+      Give_Left (P, Run, 3);
+      Give_Left (P, Run, 3);
+      Expect
+        (Hold_To_Ceiling (P, Run, Small),
+         "asking at Work edge 1 Work->Work 1 of 2",
+         "the ceiling is not applied to a run that is asking");
+      declare
+         Refused : constant States.State :=
+           Hold_To_Ceiling
+             (P, Answer_Question (P, Run, Yes => True), Small);
+      begin
+         Assert
+           (Refused.Status = States.Failed
+            and then Refused.Failure.Kind = Failures.Ceiling_Reached,
+            "the step a yes starts is counted");
+      end;
+      Expect
+        (Hold_To_Ceiling
+           (P, Advance (P, Start (P), JSON.Parse (Left (3)).Item), Small),
+         "at Work", "while a step the edge started on its own is not");
+   end A_Yes_Counts_Against_The_Step_Ceiling;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1020,6 +1441,35 @@ package body Synapse.Pipeline.Engine.Tests is
       Register_Routine
         (T, A_Pipelines_Max_Steps_Takes_The_Place_Of_The_Configurations'Access,
          "A pipeline's Max_Steps takes the place of the configuration's");
+      Register_Routine
+        (T, A_Spent_Edge_Asks_One_Extension_At_A_Time'Access,
+         "A spent edge asks one extension at a time");
+      Register_Routine
+        (T, A_No_Goes_On_With_The_Later_Edges'Access,
+         "A no goes on with the later edges");
+      Register_Routine
+        (T, A_No_Can_Fail_On_A_Later_Guard'Access,
+         "A no can fail on a later guard");
+      Register_Routine
+        (T, A_No_That_Fails_Returns_The_Run_As_Before_The_Step'Access,
+         "A no that fails returns the run as before the step");
+      Register_Routine
+        (T, An_Answer_To_A_Question_That_Does_Not_Fit_Fails'Access,
+         "An answer to a question that does not fit fails the run");
+      Register_Routine
+        (T,
+         A_Yes_On_A_Decreasing_Edge_Compares_With_What_Was_Reported'Access,
+         "A yes on a decreasing edge compares with what was reported");
+      Register_Routine
+        (T,
+         A_No_Keeps_The_Compared_Values_While_The_Step_Is_Asked_About'Access,
+         "A no keeps the compared values while the step is asked about");
+      Register_Routine
+        (T, A_Decreasing_Edge_With_A_Number_Asks_Once_It_Is_Spent'Access,
+         "A decreasing edge with a number asks once it is spent");
+      Register_Routine
+        (T, A_Yes_Counts_Against_The_Step_Ceiling'Access,
+         "A yes counts against the step ceiling");
    end Register_Tests;
 
 end Synapse.Pipeline.Engine.Tests;

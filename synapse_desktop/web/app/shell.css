@@ -3126,12 +3126,28 @@ button.activity-file:hover {
   vertical-align: middle;
 }
 
+/* The reason can be a question of many lines with all that a step reported. The banner keeps
+   its lines and scrolls past its height, so that the terminal under it stays in view. */
 .attention-banner {
+  flex: none;
+  max-height: 10rem;
+  overflow: auto;
   margin: 0 0 10px;
   padding: 8px 12px;
   border: 1px solid var(--caution-deep);
   border-radius: 6px;
   background: rgba(251, 191, 36, 0.1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The row of a waiting run shows the start of the reason. */
+.attention-group[data-group='waiting'] .attention-detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 /* What the program adds to a prompt, apart from what the author wrote. */

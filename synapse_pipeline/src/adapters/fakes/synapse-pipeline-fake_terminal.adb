@@ -57,4 +57,25 @@ package body Synapse.Pipeline.Fake_Terminal is
       T.Stopped := True;
    end Stop;
 
+   overriding
+   procedure Ready_For_Answer (T : in out Fake_Terminal) is
+   begin
+      T.Uses.Append (Readied);
+   end Ready_For_Answer;
+
+   overriding
+   function Read_Line
+     (T : in out Fake_Terminal) return Synapse.Core.Optional_Text.Option is
+   begin
+      T.Uses.Append (Line_Read);
+      if T.Lines.Is_Empty then
+         return Synapse.Core.Optional_Text.None;
+      end if;
+      return Line : constant Synapse.Core.Optional_Text.Option :=
+        Synapse.Core.Optional_Text.Of_Value (T.Lines.First_Element)
+      do
+         T.Lines.Delete_First;
+      end return;
+   end Read_Line;
+
 end Synapse.Pipeline.Fake_Terminal;

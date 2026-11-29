@@ -122,6 +122,24 @@ package body Synapse.Pipeline.States.Tests is
          Assert_Round_Trip (Done, "a completed run");
       end;
       declare
+         Open : State := Running_State;
+      begin
+         Open.Status := Asking;
+         Open.Asked :=
+           (Edge           => 3,
+            From           => To_Unbounded_String ("B"),
+            To             => To_Unbounded_String ("A"),
+            Extension      => 2,
+            Max_Extensions => 3);
+         Open.Extensions.Append (0);
+         Open.Extensions.Append (0);
+         Open.Extensions.Append (1);
+         Assert_Round_Trip (Open, "a run that is asking");
+         Open.Status := Running;
+         Open.Asked := (others => <>);
+         Assert_Round_Trip (Open, "a running run that has used extensions");
+      end;
+      declare
          Broken : State := Running_State;
       begin
          Broken.Status := Failed;
@@ -139,16 +157,18 @@ package body Synapse.Pipeline.States.Tests is
       end;
    end Every_State_Survives_The_Round_Trip;
 
-   procedure Only_A_Running_State_Is_Not_Over (T : in out Test_Cases_Class) is
+   procedure Only_An_Ended_State_Is_Over (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       S : State := Initial (Pipeline, JSON.Null_Value);
    begin
       Assert (not Is_Terminal (S), "running");
+      S.Status := Asking;
+      Assert (not Is_Terminal (S), "asking");
       S.Status := Completed;
       Assert (Is_Terminal (S), "completed");
       S.Status := Failed;
       Assert (Is_Terminal (S), "failed");
-   end Only_A_Running_State_Is_Not_Over;
+   end Only_An_Ended_State_Is_Over;
 
    --  Text must be refused, saying Message.
    procedure Assert_Refused (Text, Message, Label : String) is
@@ -190,7 +210,8 @@ package body Synapse.Pipeline.States.Tests is
         (Altered ("state/v1", "state/v9"), "format: expected", "a format");
       Assert_Refused
         (Altered ("""running""", """paused"""),
-         "document.status: expected 'running', 'completed' or 'failed'",
+         "document.status: expected 'running', 'asking', 'completed' or "
+         & "'failed'",
          "a status");
       Assert_Refused
         (Altered ("""fired"":[0],", ""), "'fired' is missing", "no fired");
@@ -244,6 +265,133 @@ package body Synapse.Pipeline.States.Tests is
          "document.uncounted_steps: more than steps_run", "too many");
    end What_A_Decreasing_Loop_Keeps_Is_Read_Back;
 
+   Question_Text : constant String :=
+     "{""edge"":0,""from"":""A"",""to"":""B"",""extension"":1,"
+     & """max_extensions"":3}";
+
+   --  The sample as a run asking Asked.
+   function Asking_With (Asked : String) return String is
+      Open     : constant String := Altered ("""running""", """asking""");
+      Failure  : constant String := """failure"":null";
+      At_Index : constant Natural := Ada.Strings.Fixed.Index (Open, Failure);
+   begin
+      return Open (Open'First .. At_Index - 1) & """asking"":" & Asked & ","
+        & Open (At_Index .. Open'Last);
+   end Asking_With;
+
+   procedure A_Question_Is_Read_Back (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Kept : constant String := Asking_With (Question_Text);
+      R    : constant State_Results.Result := Parse (Kept);
+   begin
+      Assert (State_Results.Is_Success (R), "accepted");
+      declare
+         S : constant State :=
+           State_Results.Value_Or (R, Initial (Pipeline, Value ("1")));
+      begin
+         Assert
+           (S.Status = Asking and then S.Asked.Edge = 1
+            and then To_String (S.Asked.From) = "A"
+            and then To_String (S.Asked.To) = "B"
+            and then S.Asked.Extension = 1
+            and then S.Asked.Max_Extensions = 3,
+            "the first edge is 0 in the document");
+         Assert (To_Text (S) = Kept, "written as read: " & To_Text (S));
+      end;
+   end A_Question_Is_Read_Back;
+
+   procedure A_Question_That_Is_Wrong_Is_Refused
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      --  The question with Was in it replaced by Now.
+      function Asked (Was, Now : String) return String is
+         At_Index : constant Natural :=
+           Ada.Strings.Fixed.Index (Question_Text, Was);
+      begin
+         Assert (At_Index > 0, "'" & Was & "' is in the question");
+         return Asking_With
+           (Question_Text (Question_Text'First .. At_Index - 1) & Now
+            & Question_Text
+                (At_Index + Was'Length .. Question_Text'Last));
+      end Asked;
+   begin
+      Assert_Refused
+        (Altered ("""running""", """asking"""),
+         "document: 'asking' is missing", "asking with no question");
+      Assert_Refused
+        (Asking_With ("null"), "document.asking: expected an object",
+         "a null question");
+      Assert_Refused
+        (Asked ("""edge"":0,", ""), "document.asking: 'edge' is missing",
+         "no edge");
+      Assert_Refused
+        (Asked ("""edge"":0", """edge"":-1"),
+         "document.asking.edge: expected a whole number, 0 or more",
+         "a negative edge");
+      Assert_Refused
+        (Asked ("""from"":""A"",", ""), "document.asking: 'from' is missing",
+         "no from");
+      Assert_Refused
+        (Asked ("""to"":""B""", """to"":2"),
+         "document.asking.to: expected a string", "a bad to");
+      Assert_Refused
+        (Asked ("""extension"":1,", ""),
+         "document.asking: 'extension' is missing", "no extension");
+      Assert_Refused
+        (Asked ("""extension"":1", """extension"":0"),
+         "document.asking.extension: expected a whole number, 1 or more",
+         "extension zero");
+      Assert_Refused
+        (Asked ("""extension"":1", """extension"":4"),
+         "document.asking.extension: more than max_extensions",
+         "an extension past the last");
+      Assert_Refused
+        (Asked (",""max_extensions"":3", ""),
+         "document.asking: 'max_extensions' is missing", "no limit");
+      Assert_Refused
+        (Asked ("""max_extensions"":3", """max_extensions"":""3"""),
+         "document.asking.max_extensions: expected a whole number",
+         "a limit as text");
+      Assert_Refused
+        (Altered ("""failure"":null",
+                  """asking"":" & Question_Text & ",""failure"":null"),
+         "document.asking: a run that is not asking has none",
+         "a question on a running run");
+      Assert_Refused
+        (Altered ("""failure"":null", """asking"":null,""failure"":null"),
+         "document.asking: a run that is not asking has none",
+         "even a null one");
+   end A_Question_That_Is_Wrong_Is_Refused;
+
+   procedure Used_Extensions_Are_Read_Back (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Kept  : constant String :=
+        Altered
+          ("""steps_run"":0,", """steps_run"":0,""extensions"":[0,2],");
+      R     : constant State_Results.Result := Parse (Kept);
+      Plain : constant State_Results.Result := Parse (Sample);
+      None  : constant State := Initial (Pipeline, Value ("1"));
+   begin
+      Assert (State_Results.Is_Success (R), "accepted");
+      Assert
+        (To_Text (State_Results.Value_Or (R, None)) = Kept,
+         "written as read");
+      Assert
+        (State_Results.Is_Success (Plain)
+         and then State_Results.Value_Or (Plain, None).Extensions.Is_Empty
+         and then To_Text (State_Results.Value_Or (Plain, None)) = Sample,
+         "a state with neither member reads as one that has used none");
+      Assert_Refused
+        (Altered ("""steps_run"":0,", """steps_run"":0,""extensions"":1,"),
+         "document.extensions: expected a list", "not a list");
+      Assert_Refused
+        (Altered
+           ("""steps_run"":0,", """steps_run"":0,""extensions"":[0,-1],"),
+         "document.extensions[2]: expected a whole number", "a bad count");
+   end Used_Extensions_Are_Read_Back;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -265,14 +413,22 @@ package body Synapse.Pipeline.States.Tests is
         (T, Every_State_Survives_The_Round_Trip'Access,
          "Every state survives the round trip");
       Register_Routine
-        (T, Only_A_Running_State_Is_Not_Over'Access,
-         "Only a running state is not over");
+        (T, Only_An_Ended_State_Is_Over'Access,
+         "Only an ended state is over");
       Register_Routine
         (T, A_Document_That_Is_Wrong_Is_Refused_Where'Access,
          "A document that is wrong is refused, saying where");
       Register_Routine
         (T, What_A_Decreasing_Loop_Keeps_Is_Read_Back'Access,
          "What a decreasing loop keeps is read back");
+      Register_Routine
+        (T, A_Question_Is_Read_Back'Access, "A question is read back");
+      Register_Routine
+        (T, A_Question_That_Is_Wrong_Is_Refused'Access,
+         "A question that is wrong is refused");
+      Register_Routine
+        (T, Used_Extensions_Are_Read_Back'Access,
+         "Used extensions are read back");
    end Register_Tests;
 
 end Synapse.Pipeline.States.Tests;

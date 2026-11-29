@@ -1,12 +1,14 @@
 with Ada.Strings.Unbounded;
 
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Session_Process;
 
 --  Running one program for a session on the terminal the caller was given: it
 --  reads the caller's input and writes to the caller's output, so a person
 --  can use it, and it is watched while it runs and stopped when the caller is
---  done with it. Implementations are System_Terminal and, for tests,
---  Fake_Terminal.
+--  done with it. Between programs the caller reads the person's answer to a
+--  question from that terminal. Implementations are System_Terminal and, for
+--  tests, Fake_Terminal.
 
 package Synapse.Pipeline.Terminal_Process is
 
@@ -47,5 +49,17 @@ package Synapse.Pipeline.Terminal_Process is
    --  Asks the program to stop and, if it has not after a grace period, makes
    --  it. Returns when it has ended.
    procedure Stop (T : in out Terminal; Id : Handle) is abstract;
+
+   --  Readies the terminal for an answer, once no program is running on it:
+   --  it gets back the mode it had before the first program was started on
+   --  it, and input that is waiting is discarded. Does nothing when there is
+   --  no terminal.
+   procedure Ready_For_Answer (T : in out Terminal) is abstract;
+
+   --  One line of the input without its line end, or nothing at the end of
+   --  the input. Waits as long as it takes.
+   function Read_Line
+     (T : in out Terminal) return Synapse.Core.Optional_Text.Option
+   is abstract;
 
 end Synapse.Pipeline.Terminal_Process;

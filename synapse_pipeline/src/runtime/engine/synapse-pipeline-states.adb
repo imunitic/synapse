@@ -24,8 +24,13 @@ package body Synapse.Pipeline.States is
    function Status_Name (Item : Run_Status) return String is
      (case Item is
         when Running   => "running",
+        when Asking    => "asking",
         when Completed => "completed",
         when Failed    => "failed");
+
+   function Reported_Status (Item : State) return String is
+     (Status_Name
+        (if Item.Status = Asking then Running else Item.Status));
 
    function Member (Key : String; Item : JSON.Value) return JSON.Member is
      (Key => To_Unbounded_String (Key), Item => Item);
@@ -49,64 +54,84 @@ package body Synapse.Pipeline.States is
          Member ("reset", Optional_JSON (Item.Failure.Reset))]);
    end Failure_JSON;
 
+   function Number (N : Natural) return JSON.Value is
+     (JSON.Make_Integer (Long_Long_Integer (N)));
+
+   function Counts_JSON (Counts : Routing.Count_Vectors.Vector)
+      return JSON.Value
+   is
+      Items : JSON.Value_Array (1 .. Natural (Counts.Length));
+   begin
+      for I in Items'Range loop
+         Items (I) := Number (Counts (I));
+      end loop;
+      return JSON.Make_Array (Items);
+   end Counts_JSON;
+
+   function Question_Members (Item : Question) return JSON.Member_Array is
+     ([Member ("edge", Number (Item.Edge - 1)),
+       Member ("from", JSON.Make_String (To_String (Item.From))),
+       Member ("to", JSON.Make_String (To_String (Item.To))),
+       Member ("extension", Number (Item.Extension)),
+       Member ("max_extensions", Number (Item.Max_Extensions))]);
+
    function To_JSON (Item : State) return JSON.Value is
       use type JSON.Member_Array;
 
-      Fired : JSON.Value_Array (1 .. Natural (Item.Fired.Length));
+      Last : JSON.Value_Array (1 .. Natural (Item.Last_Values.Length));
+
+      --  One member, or none: what is written only by a run that has
+      --  something to say with it.
+      function Written_If
+        (Present : Boolean; Key : String; Value : JSON.Value)
+         return JSON.Member_Array
+      is
+         One : constant JSON.Member_Array (1 .. 1) :=
+           [1 => Member (Key, Value)];
+      begin
+         return One (1 .. (if Present then 1 else 0));
+      end Written_If;
    begin
-      for I in Fired'Range loop
-         Fired (I) := JSON.Make_Integer (Long_Long_Integer (Item.Fired (I)));
+      for I in Last'Range loop
+         Last (I) :=
+           (if Item.Last_Values (I).Found
+            then JSON.Make_Integer (Item.Last_Values (I).Value)
+            else JSON.Null_Value);
       end loop;
       declare
-         Last : JSON.Value_Array (1 .. Natural (Item.Last_Values.Length));
-
-         --  One member, or none: what is written only by a run that has
-         --  something to say with it.
-         function Written_If
-           (Present : Boolean; Key : String; Value : JSON.Value)
-            return JSON.Member_Array
-         is
-            One : constant JSON.Member_Array (1 .. 1) :=
-              [1 => Member (Key, Value)];
-         begin
-            return One (1 .. (if Present then 1 else 0));
-         end Written_If;
+         Head : constant JSON.Member_Array :=
+           [Member ("format", JSON.Make_String (Format)),
+            Member
+              ("pipeline", JSON.Make_String (To_String (Item.Pipeline))),
+            Member
+              ("status", JSON.Make_String (Status_Name (Item.Status))),
+            Member
+              ("current_step",
+               JSON.Make_String (To_String (Item.Current_Step))),
+            Member ("initial_input", Item.Initial_Input),
+            Member ("previous_output", Item.Previous_Output),
+            Member ("fired", Counts_JSON (Item.Fired)),
+            Member ("steps_run", Number (Item.Steps_Run))];
+         Kept : constant JSON.Member_Array :=
+           Written_If
+             (Last'Length > 0, "last_values", JSON.Make_Array (Last));
+         Free : constant JSON.Member_Array :=
+           Written_If
+             (Item.Uncounted_Steps > 0, "uncounted_steps",
+              Number (Item.Uncounted_Steps));
+         Used : constant JSON.Member_Array :=
+           Written_If
+             (not Item.Extensions.Is_Empty, "extensions",
+              Counts_JSON (Item.Extensions));
+         Open : constant JSON.Member_Array :=
+           Written_If
+             (Item.Status = Asking, "asking",
+              JSON.Make_Object (Question_Members (Item.Asked)));
+         Tail : constant JSON.Member_Array (1 .. 1) :=
+           [1 => Member ("failure", Failure_JSON (Item))];
       begin
-         for I in Last'Range loop
-            Last (I) :=
-              (if Item.Last_Values (I).Found
-               then JSON.Make_Integer (Item.Last_Values (I).Value)
-               else JSON.Null_Value);
-         end loop;
-         declare
-            Head : constant JSON.Member_Array :=
-              [Member ("format", JSON.Make_String (Format)),
-               Member
-                 ("pipeline", JSON.Make_String (To_String (Item.Pipeline))),
-               Member
-                 ("status", JSON.Make_String (Status_Name (Item.Status))),
-               Member
-                 ("current_step",
-                  JSON.Make_String (To_String (Item.Current_Step))),
-               Member ("initial_input", Item.Initial_Input),
-               Member ("previous_output", Item.Previous_Output),
-               Member ("fired", JSON.Make_Array (Fired)),
-               Member
-                 ("steps_run",
-                  JSON.Make_Integer (Long_Long_Integer (Item.Steps_Run)))];
-            Kept : constant JSON.Member_Array :=
-              Written_If
-                (Last'Length > 0, "last_values", JSON.Make_Array (Last));
-            Free : constant JSON.Member_Array :=
-              Written_If
-                (Item.Uncounted_Steps > 0, "uncounted_steps",
-                 JSON.Make_Integer
-                   (Long_Long_Integer (Item.Uncounted_Steps)));
-            Tail : constant JSON.Member_Array (1 .. 1) :=
-              [1 => Member ("failure", Failure_JSON (Item))];
-         begin
-            return JSON.Make_Object (Head & Kept & Free & Tail);
-         end;
+         return JSON.Make_Object
+           (Head & Kept & Free & Used & Open & Tail);
       end;
    end To_JSON;
 
@@ -170,6 +195,60 @@ package body Synapse.Pipeline.States is
          return Natural (JSON.As_Integer (Item));
       end Count_Of;
 
+      --  A whole number, 1 or more.
+      function Ordinal_Field
+        (Object : JSON.Value; Key, Where : String) return Positive
+      is
+         Item  : constant JSON.Value := Field (Object, Key, Where);
+         Count : Natural := 0;
+      begin
+         if not Failed_Read then
+            Count := Count_Of (Item, Where & "." & Key);
+         end if;
+         if not Failed_Read and then Count = 0 then
+            Fail (Where & "." & Key, "expected a whole number, 1 or more");
+         end if;
+         return Positive'Max (Count, 1);
+      end Ordinal_Field;
+
+      --  The list Item, of one count per edge, appended to Into.
+      procedure Read_Counts
+        (Item  : JSON.Value;
+         Where : String;
+         Into  : in out Routing.Count_Vectors.Vector) is
+      begin
+         if JSON.Kind_Of (Item) /= JSON.JSON_Array then
+            Fail (Where, "expected a list");
+            return;
+         end if;
+         for I in 1 .. JSON.Length (Item) loop
+            Into.Append
+              (Count_Of
+                 (JSON.Element (Item, I), Where & "[" & Image (I) & "]"));
+            exit when Failed_Read;
+         end loop;
+      end Read_Counts;
+
+      procedure Read_Question (Item : JSON.Value; Into : out Question) is
+         Where : constant String := "document.asking";
+         Index : constant JSON.Value := Field (Item, "edge", Where);
+      begin
+         Into := (others => <>);
+         if not Failed_Read then
+            Into.Edge := Count_Of (Index, Where & ".edge") + 1;
+         end if;
+         Into.From :=
+           To_Unbounded_String (String_Field (Item, "from", Where));
+         Into.To := To_Unbounded_String (String_Field (Item, "to", Where));
+         Into.Extension := Ordinal_Field (Item, "extension", Where);
+         Into.Max_Extensions :=
+           Ordinal_Field (Item, "max_extensions", Where);
+         if not Failed_Read and then Into.Extension > Into.Max_Extensions
+         then
+            Fail (Where & ".extension", "more than max_extensions");
+         end if;
+      end Read_Question;
+
       Status_Text : Unbounded_String;
    begin
       if String_Field (Document, "format", "document") /= Format
@@ -184,6 +263,8 @@ package body Synapse.Pipeline.States is
       if not Failed_Read then
          if To_String (Status_Text) = "running" then
             Result.Status := Running;
+         elsif To_String (Status_Text) = "asking" then
+            Result.Status := Asking;
          elsif To_String (Status_Text) = "completed" then
             Result.Status := Completed;
          elsif To_String (Status_Text) = "failed" then
@@ -191,7 +272,7 @@ package body Synapse.Pipeline.States is
          else
             Fail
               ("document.status",
-               "expected 'running', 'completed' or 'failed'");
+               "expected 'running', 'asking', 'completed' or 'failed'");
          end if;
       end if;
       Result.Current_Step :=
@@ -206,19 +287,30 @@ package body Synapse.Pipeline.States is
       declare
          Fired : constant JSON.Value := Field (Document, "fired", "document");
       begin
-         if not Failed_Read and then JSON.Kind_Of (Fired) /= JSON.JSON_Array
-         then
-            Fail ("document.fired", "expected a list");
-         elsif not Failed_Read then
-            for I in 1 .. JSON.Length (Fired) loop
-               Result.Fired.Append
-                 (Count_Of
-                    (JSON.Element (Fired, I),
-                     "document.fired[" & Image (I) & "]"));
-               exit when Failed_Read;
-            end loop;
+         if not Failed_Read then
+            Read_Counts (Fired, "document.fired", Result.Fired);
          end if;
       end;
+      if not Failed_Read and then JSON.Has_Member (Document, "extensions")
+      then
+         Read_Counts
+           (JSON.Member_Value (Document, "extensions"), "document.extensions",
+            Result.Extensions);
+      end if;
+      if not Failed_Read then
+         if Result.Status = Asking then
+            declare
+               Asked : constant JSON.Value :=
+                 Field (Document, "asking", "document");
+            begin
+               if not Failed_Read then
+                  Read_Question (Asked, Result.Asked);
+               end if;
+            end;
+         elsif JSON.Has_Member (Document, "asking") then
+            Fail ("document.asking", "a run that is not asking has none");
+         end if;
+      end if;
       if not Failed_Read
         and then JSON.Has_Member (Document, "uncounted_steps")
       then

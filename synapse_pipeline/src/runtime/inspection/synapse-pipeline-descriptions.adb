@@ -75,7 +75,11 @@ package body Synapse.Pipeline.Descriptions is
           Member
             ("while_decreasing",
              (if Ada.Strings.Unbounded.Length (Item.While_Decreasing) > 0
-              then Text (Item.While_Decreasing) else JSON.Null_Value))]));
+              then Text (Item.While_Decreasing) else JSON.Null_Value)),
+          Member
+            ("max_extensions",
+             (if Item.Max_Extensions > 0 then Count (Item.Max_Extensions)
+              else JSON.Null_Value))]));
 
    function Member_Or_Null (Item : JSON.Value; Key : String) return JSON.Value
    is

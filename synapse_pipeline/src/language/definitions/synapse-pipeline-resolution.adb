@@ -367,6 +367,8 @@ package body Synapse.Pipeline.Resolution is
            Find (E.Attributes, "Max_Iterations");
          W    : constant Syntax.Attribute_Vectors.Cursor :=
            Find (E.Attributes, "While_Decreasing");
+         X    : constant Syntax.Attribute_Vectors.Cursor :=
+           Find (E.Attributes, "Max_Extensions");
       begin
          Made.From := E.From.Name;
          Made.To := E.To.Name;
@@ -390,6 +392,11 @@ package body Synapse.Pipeline.Resolution is
          if W /= Syntax.Attribute_Vectors.No_Element then
             Made.While_Decreasing :=
               Syntax.Attribute_Vectors.Element (W).Item.Name;
+         end if;
+         if X /= Syntax.Attribute_Vectors.No_Element then
+            Made.Max_Extensions :=
+              Limits.Repeat_Count
+                (Syntax.Attribute_Vectors.Element (X).Item.Number);
          end if;
          return Made;
       end Make_Edge;

@@ -36,6 +36,7 @@ with Synapse.Pipeline.Syntax;
 --    When             edge           a name or a JSON value
 --    Max_Iterations   edge           an integer, from 1 to 100
 --    While_Decreasing  edge          a name, of a data field of the step
+--    Max_Extensions   edge           an integer, from 1 to 100
 
 package Synapse.Pipeline.Attributes is
 

@@ -24,6 +24,7 @@ with Synapse.Pipeline.Scripted_Runners;
 with Synapse.Pipeline.Session_Runner;
 with Synapse.Pipeline.States;
 with Synapse.Pipeline.Commands.Loading;
+with Synapse.Pipeline.Commands.Questions;
 with Synapse.Pipeline.Commands.Usage;
 
 package body Synapse.Pipeline.Commands.Run is
@@ -149,6 +150,55 @@ package body Synapse.Pipeline.Commands.Run is
       Observer  : aliased Recording_Observers.Recording_Observer
         (Recorder'Access);
 
+      --  Answers what the run asks after Step, which was run from Before,
+      --  until it asks nothing. An interactive run waits for the person at
+      --  its terminal, with the run said to be waiting for them; any other
+      --  run answers no at once, and nobody is read from.
+      procedure Answer_Questions (Step : String; Before : States.State) is
+         use type JSON.Member_Array;
+      begin
+         while Run.Status = States.Asking loop
+            declare
+               Asked : constant JSON.Member_Array :=
+                 States.Question_Members (Run.Asked);
+               Yes   : Boolean := False;
+
+               procedure Record_Asked is
+               begin
+                  Recorder.Record_Event
+                    ("edge.asked", Step, JSON.Make_Object (Asked));
+               end Record_Asked;
+            begin
+               if Attended = null then
+                  Record_Asked;
+               else
+                  declare
+                     Question : constant String := Questions.Text (Run);
+                  begin
+                     Recorder.Publish (Run);
+                     Recorder.Attend
+                       (Step, Inspection.Waiting, Question,
+                        In_Session => False);
+                     Record_Asked;
+                     Yes := Questions.Ask (Env, Question);
+                     Recorder.Attend
+                       (Step, Inspection.Running, In_Session => False);
+                  end;
+               end if;
+               Recorder.Record_Event
+                 ("edge.answered", Step,
+                  JSON.Make_Object
+                    (Asked
+                     & JSON.Member_Array'
+                         (1 => Member
+                                 ("answer",
+                                  JSON.Make_String
+                                    (if Yes then "yes" else "no")))));
+               Run := Engine.Answer_Question (Pipeline, Run, Yes, Before);
+            end;
+         end loop;
+      end Answer_Questions;
+
       --  The run itself: every step, with what happens recorded for whoever
       --  asks and a line for whoever is watching.
       procedure Go (Listening : Boolean; Reason : String) is
@@ -166,13 +216,30 @@ package body Synapse.Pipeline.Commands.Run is
                    JSON.Make_String (To_String (Pipeline.Name)))]));
          while not States.Is_Terminal (Run) loop
             declare
-               Step  : constant String := To_String (Run.Current_Step);
+               Before : constant States.State := Run;
+               Step   : constant String := To_String (Run.Current_Step);
                --  The visit's number, as Sessions.Request_For gives it to
                --  the step's sessions.
-               Visit : constant Positive := Run.Steps_Run + 1;
+               Visit  : constant Positive := Run.Steps_Run + 1;
+
+               --  The result the run routes on, kept for whoever looks at
+               --  the visit.
+               procedure Keep_Output is
+               begin
+                  Recorder.Record_Output
+                    (Image (Visit) & "-" & Step & "-"
+                     & Image (Recording.Last_Attempt) & ".json",
+                     JSON.To_String (Run.Previous_Output));
+               end Keep_Output;
             begin
                Recorder.Record_Event ("step.started", Step, JSON.Null_Value);
                Run := Engine.Execute_Step (Pipeline, Run, Settings, Recording);
+               --  A person who is asked can read the result while the run
+               --  waits.
+               if Run.Status = States.Asking and then Attended /= null then
+                  Keep_Output;
+               end if;
+               Answer_Questions (Step, Before);
                --  Kept before the record says the run ended, so whoever reads
                --  that finds it.
                if States.Is_Terminal (Run) then
@@ -201,12 +268,7 @@ package body Synapse.Pipeline.Commands.Run is
                            ("next",
                             JSON.Make_String
                               (To_String (Run.Current_Step)))]));
-                  --  The result the run routed on, kept for whoever looks
-                  --  at the visit later.
-                  Recorder.Record_Output
-                    (Image (Visit) & "-" & Step & "-"
-                     & Image (Recording.Last_Attempt) & ".json",
-                     JSON.To_String (Run.Previous_Output));
+                  Keep_Output;
                   Complain
                     (Env,
                      "step " & Step & ": " & Outcome_Of (Run) & " -> "

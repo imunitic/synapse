@@ -57,6 +57,7 @@ package body Synapse.Pipeline.Descriptions.Tests is
         (Resolved.Edge'
            (From => U ("B"), To => U ("A"), Has_Guard => True,
             Guard => Parsed ("{""=="":[1,1]}"), Max_Iterations => 5,
+            Max_Extensions => 3,
             While_Decreasing =>
               Ada.Strings.Unbounded.Null_Unbounded_String));
       Result.Edges.Append
@@ -232,6 +233,15 @@ package body Synapse.Pipeline.Descriptions.Tests is
         (JSON.Kind_Of (JSON.Member_Value (First, "while_decreasing")) =
          JSON.JSON_Null,
          "an edge that names no field");
+      Assert
+        (JSON.As_Integer (JSON.Member_Value (First, "max_extensions")) = 3,
+         "the extensions an edge has");
+      Assert
+        (JSON.Has_Member (Second, "max_extensions")
+         and then JSON.Kind_Of
+                    (JSON.Member_Value (Second, "max_extensions")) =
+                  JSON.JSON_Null,
+         "an edge without any: the member is there, and null");
       declare
          Progress : Resolved.Pipeline := Sample;
       begin

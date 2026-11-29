@@ -32,6 +32,10 @@ test('a run without a terminal is followed on its page to its end', async ({ pag
   ).toBeVisible({
     timeout: 30_000,
   })
+  // The edge the run went back along says so on the graph.
+  await expect(page.getByRole('region', { name: 'Run graph' })).toContainText(
+    'Changes_Requested · max 5 · taken 1×',
+  )
   await openCard(page, 'Trace')
   const trace = page.getByLabel('Trace')
   await expect(trace).toContainText('Changes_Requested → Develop')

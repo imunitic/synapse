@@ -29,8 +29,10 @@ with Synapse.Ports.Clock;
 --     "interactive": whether a person can answer in the run's terminal}
 --
 --  with one more member, "attention", while an interactive run goes on (see
---  Inspection). "directory" is there when the run was told where its steps
---  work, which is what the patches of its record are the changes of.
+--  Inspection). A run that is asking is "running" here, at the step that has
+--  just finished, while its "state" says "asking". "directory" is there when
+--  the run was told where its steps work, which is what the patches of its
+--  record are the changes of.
 --
 --  and each line of `events.jsonl` is one event as the socket gives it.
 
@@ -78,14 +80,17 @@ package Synapse.Pipeline.Recorders is
       Step   : String;
       Detail : Synapse.Core.JSON.Value);
 
-   --  The run is waiting for a person (Waiting, with what the agent said as
-   --  Reason) or works (Running). Says so in the context, in the summary and,
-   --  when it begins or ends waiting, in an event.
+   --  The run is waiting for a person (Waiting, with what the person is told
+   --  as Reason) or works (Running). Says so in the context and in the
+   --  summary and, when it is a session that begins or ends waiting, in a
+   --  `session.waiting` or `session.resumed` event. In_Session is False for a
+   --  wait with no session open.
    procedure Attend
-     (R      : in out Recorder;
-      Step   : String;
-      State  : Inspection.Attention_State;
-      Reason : String := "");
+     (R          : in out Recorder;
+      Step       : String;
+      State      : Inspection.Attention_State;
+      Reason     : String := "";
+      In_Session : Boolean := True);
 
    --  The summary of a run in the state Item. Ended is empty while it goes.
    function Summary

@@ -81,6 +81,113 @@ package body Synapse.Pipeline.Engine is
         and then Over_Ceiling (Pipeline, Run, Settings)
       then Ceiling_Reached (Run) else Run);
 
+   procedure Count_One
+     (Counts : in out Routing.Count_Vectors.Vector; Edge : Positive) is
+   begin
+      while Counts.Last_Index < Edge loop
+         Counts.Append (0);
+      end loop;
+      Counts.Replace_Element (Edge, Counts (Edge) + 1);
+   end Count_One;
+
+   --  Sends Run to the step called Name, or completes it when Name is End. A
+   --  step reached from another compares afresh.
+   procedure Move_To
+     (Run : in out States.State; Name : Unbounded_String) is
+   begin
+      if Name /= Run.Current_Step then
+         Run.Last_Values.Clear;
+      end if;
+      Run.Asked := (others => <>);
+      if To_String (Name) = Syntax.End_Name then
+         Run.Status := States.Completed;
+         Run.Current_Step := Null_Unbounded_String;
+      else
+         Run.Status := States.Running;
+         Run.Current_Step := Name;
+      end if;
+   end Move_To;
+
+   --  Sends Run along the edge Taken, which has then fired once more. An edge
+   --  with While_Decreasing keeps the value the previous output gives, to
+   --  compare the next with.
+   procedure Follow
+     (Pipeline : Resolved.Pipeline;
+      Run      : in out States.State;
+      Taken    : Positive)
+   is
+      Edge : constant Resolved.Edge := Pipeline.Edges (Taken);
+   begin
+      Count_One (Run.Fired, Taken);
+      if Length (Edge.While_Decreasing) > 0 then
+         while Run.Last_Values.Last_Index < Taken loop
+            Run.Last_Values.Append (Routing.Compared'(Found => False));
+         end loop;
+         Run.Last_Values.Replace_Element
+           (Taken,
+            Routing.Value_Of
+              (Run.Previous_Output, To_String (Edge.While_Decreasing)));
+      end if;
+      Move_To (Run, Edge.To);
+   end Follow;
+
+   --  Run, which holds the result of its step, the one at Index, routed by
+   --  the edges leaving that step and written after the edge After. A guard
+   --  that fails returns Unrouted, marked failed.
+   function Routed
+     (Pipeline : Resolved.Pipeline;
+      Run      : States.State;
+      Index    : Positive;
+      After    : Natural;
+      Unrouted : States.State) return States.State
+   is
+      Name  : constant String := To_String (Run.Current_Step);
+      Route : constant Routing.Route_Results.Result :=
+        Routing.Route_After
+          (Pipeline.Edges, Run.Fired, Run.Last_Values, Run.Extensions, Name,
+           Run.Previous_Output, After);
+      Next  : States.State := Run;
+   begin
+      if not Routing.Route_Results.Is_Success (Route) then
+         return Failed_Run
+           (Unrouted, Failures.Execution_Error, Name,
+            To_String (Routing.Route_Results.Error (Route)));
+      end if;
+      declare
+         Chosen : constant Routing.Route :=
+           Routing.Route_Results.Value (Route);
+      begin
+         case Chosen.Kind is
+            when Routing.Fires =>
+               Follow (Pipeline, Next, Chosen.Edge);
+               if Length (Pipeline.Edges (Chosen.Edge).While_Decreasing) > 0
+               then
+                  Next.Uncounted_Steps := Run.Uncounted_Steps + 1;
+               end if;
+            when Routing.Asks =>
+               declare
+                  Edge : constant Resolved.Edge :=
+                    Pipeline.Edges (Chosen.Asked_Edge);
+               begin
+                  Next.Status := States.Asking;
+                  Next.Asked :=
+                    (Edge           => Chosen.Asked_Edge,
+                     From           => Edge.From,
+                     To             => Edge.To,
+                     Extension      => Chosen.Extension,
+                     Max_Extensions => Edge.Max_Extensions);
+               end;
+            when Routing.No_Edge =>
+               Move_To
+                 (Next,
+                  (if Index < Pipeline.Steps.Last_Index
+                   then Pipeline.Steps (Index + 1).Name
+                   else To_Unbounded_String (Syntax.End_Name)));
+         end case;
+      end;
+      return Next;
+   end Routed;
+
    function Advance
      (Pipeline : Resolved.Pipeline;
       Run      : States.State;
@@ -95,64 +202,109 @@ package body Synapse.Pipeline.Engine is
       declare
          Problems : constant Synapse.Core.Text_Lists.Vector :=
            Step_Data.Result_Problems (Pipeline.Steps (Index), Output);
-         Route    : constant Routing.Route_Results.Result :=
-           Routing.Route_After
-             (Pipeline.Edges, Run.Fired, Run.Last_Values, Name, Output);
-         Next     : States.State := Run;
+         Finished : States.State := Run;
       begin
          if not Problems.Is_Empty then
             return Failed_Run
               (Run, Failures.Result_Contract_Failure, Name,
                Step_Data.In_One_Line (Problems));
-         elsif not Routing.Route_Results.Is_Success (Route) then
-            return Failed_Run
-              (Run, Failures.Execution_Error, Name,
-               To_String (Routing.Route_Results.Error (Route)));
          end if;
+         Finished.Previous_Output := Output;
+         Finished.Steps_Run := Run.Steps_Run + 1;
+         return Routed
+           (Pipeline, Finished, Index, After => 0, Unrouted => Run);
+      end;
+   end Advance;
 
-         Next.Previous_Output := Output;
-         Next.Steps_Run := Run.Steps_Run + 1;
-         if Routing.Route_Results.Value (Route).Fires then
-            declare
-               Taken : constant Positive :=
-                 Routing.Route_Results.Value (Route).Edge;
-            begin
-               while Next.Fired.Last_Index < Taken loop
-                  Next.Fired.Append (0);
-               end loop;
-               Next.Fired.Replace_Element (Taken, Next.Fired (Taken) + 1);
-               if Length (Pipeline.Edges (Taken).While_Decreasing) > 0 then
-                  while Next.Last_Values.Last_Index < Taken loop
-                     Next.Last_Values.Append
-                       (Routing.Compared'(Found => False));
-                  end loop;
-                  Next.Last_Values.Replace_Element
-                    (Taken,
-                     Routing.Value_Of
-                       (Output,
-                        To_String (Pipeline.Edges (Taken).While_Decreasing)));
-                  Next.Uncounted_Steps := Run.Uncounted_Steps + 1;
-               end if;
-               if To_String (Pipeline.Edges (Taken).To) = Syntax.End_Name then
-                  Next.Status := States.Completed;
-                  Next.Current_Step := Null_Unbounded_String;
-               else
-                  Next.Current_Step := Pipeline.Edges (Taken).To;
-               end if;
-            end;
-         elsif Index < Pipeline.Steps.Last_Index then
-            Next.Current_Step := Pipeline.Steps (Index + 1).Name;
-         else
-            Next.Status := States.Completed;
-            Next.Current_Step := Null_Unbounded_String;
+   --  Whether Pipeline has an edge Edge, and it leaves the step called Name.
+   function Leaves
+     (Pipeline : Resolved.Pipeline; Edge : Positive; Name : String)
+      return Boolean is
+     (Edge <= Pipeline.Edges.Last_Index
+      and then To_String (Pipeline.Edges (Edge).From) = Name);
+
+   function Question_Problem
+     (Pipeline : Resolved.Pipeline; Run : States.State) return String
+   is
+      function Image (N : Natural) return String is
+         Text : constant String := Natural'Image (N);
+      begin
+         return Text (Text'First + 1 .. Text'Last);
+      end Image;
+
+      Name  : constant String := To_String (Run.Current_Step);
+      Asked : constant States.Question := Run.Asked;
+
+      --  The edge as a state numbers it, from 0.
+      Number : constant String := Image (Asked.Edge - 1);
+   begin
+      if not Leaves (Pipeline, Asked.Edge, Name) then
+         return "edge " & Number & " does not leave step '" & Name & "'";
+      end if;
+      declare
+         Edge : constant Resolved.Edge := Pipeline.Edges (Asked.Edge);
+         Next : constant Positive :=
+           Routing.Extensions_Used
+             (Edge, Asked.Edge, Run.Fired, Run.Extensions) + 1;
+      begin
+         if Asked.From /= Edge.From then
+            return "edge " & Number & " starts at '" & To_String (Edge.From)
+              & "', not at '" & To_String (Asked.From) & "'";
+         elsif Asked.To /= Edge.To then
+            return "edge " & Number & " leads to '" & To_String (Edge.To)
+              & "', not to '" & To_String (Asked.To) & "'";
+         elsif Asked.Extension > Edge.Max_Extensions then
+            return "extension " & Image (Asked.Extension) & " of edge "
+              & Number & " is over its limit of "
+              & Image (Edge.Max_Extensions);
+         elsif Asked.Extension /= Next then
+            return "the next extension of edge " & Number & " is "
+              & Image (Next) & ", not " & Image (Asked.Extension);
+         elsif Asked.Max_Extensions /= Edge.Max_Extensions then
+            return "edge " & Number & " has " & Image (Edge.Max_Extensions)
+              & " extensions, not " & Image (Asked.Max_Extensions);
          end if;
-         --  A step reached from another compares afresh.
-         if Next.Current_Step /= Run.Current_Step then
-            Next.Last_Values.Clear;
+         return "";
+      end;
+   end Question_Problem;
+
+   function Answer_Question
+     (Pipeline : Resolved.Pipeline;
+      Run      : States.State;
+      Yes      : Boolean) return States.State is
+     (Answer_Question (Pipeline, Run, Yes, Before => Run));
+
+   function Answer_Question
+     (Pipeline : Resolved.Pipeline;
+      Run      : States.State;
+      Yes      : Boolean;
+      Before   : States.State) return States.State
+   is
+      Name  : constant String := To_String (Run.Current_Step);
+      Index : constant Natural := Index_Of (Pipeline, Name);
+      Asked : constant Positive := Run.Asked.Edge;
+   begin
+      if Index = 0 then
+         return Unknown_Step (Run);
+      elsif not Leaves (Pipeline, Asked, Name) then
+         return Failed_Run
+           (Run, Failures.Execution_Error, Name,
+            "the run asks about an edge that does not leave step '" & Name
+            & "'");
+      elsif not Yes then
+         return Routed
+           (Pipeline, Run, Index, After => Asked, Unrouted => Before);
+      end if;
+      declare
+         Next : States.State := Run;
+      begin
+         Follow (Pipeline, Next, Asked);
+         if Length (Pipeline.Edges (Asked).While_Decreasing) > 0 then
+            Count_One (Next.Extensions, Asked);
          end if;
          return Next;
       end;
-   end Advance;
+   end Answer_Question;
 
    function Execute_Step
      (Pipeline : Resolved.Pipeline;

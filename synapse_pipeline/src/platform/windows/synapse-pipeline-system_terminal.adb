@@ -1,6 +1,7 @@
 with Ada.Exceptions;
 with Ada.Strings.Unbounded;
 
+with Synapse.Pipeline.Input_Lines;
 with Synapse.Pipeline.Win32;
 with Synapse.Pipeline.Windows_Programs;
 
@@ -252,5 +253,42 @@ package body Synapse.Pipeline.System_Terminal is
          end if;
       end;
    end Stop;
+
+   --  The console has its modes back as soon as a program ends, so only the
+   --  waiting input is left to discard. The call fails, and changes nothing,
+   --  when the input is not a console.
+   overriding
+   procedure Ready_For_Answer (T : in out System_Terminal) is
+      pragma Unreferenced (T);
+      Ignored : Win32.BOOL;
+   begin
+      Ignored :=
+        Win32.Flush_Console_Input_Buffer
+          (Win32.Get_Std_Handle (Win32.Std_Input_Handle));
+   end Ready_For_Answer;
+
+   overriding
+   function Read_Line
+     (T : in out System_Terminal) return Synapse.Core.Optional_Text.Option
+   is
+      pragma Unreferenced (T);
+      Input : constant Win32.HANDLE :=
+        Win32.Get_Std_Handle (Win32.Std_Input_Handle);
+
+      procedure Next_Byte (Byte : out Character; Got : out Boolean) is
+         Read : aliased Character := ASCII.NUL;
+         Done : aliased Win32.DWORD := 0;
+      begin
+         Got :=
+           Win32.Read_File
+             (Input, Read'Address, 1, Done'Address, System.Null_Address) /= 0
+           and then Done = 1;
+         Byte := Read;
+      end Next_Byte;
+
+      function Line is new Input_Lines (Next_Byte);
+   begin
+      return Line;
+   end Read_Line;
 
 end Synapse.Pipeline.System_Terminal;

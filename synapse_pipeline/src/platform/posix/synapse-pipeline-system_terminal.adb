@@ -5,6 +5,8 @@ with Interfaces.C;
 
 with GNAT.OS_Lib;
 
+with Synapse.Pipeline.Input_Lines;
+
 package body Synapse.Pipeline.System_Terminal is
 
    use Ada.Strings.Unbounded;
@@ -20,6 +22,27 @@ package body Synapse.Pipeline.System_Terminal is
 
    function Signal (Pid : C.int; Number : C.int) return C.int;
    pragma Import (C, Signal, "kill");
+
+   function Get_Modes
+     (Descriptor : C.int; Modes : System.Address) return C.int;
+   pragma Import (C, Get_Modes, "tcgetattr");
+
+   function Set_Modes
+     (Descriptor : C.int; Apply : C.int; Modes : System.Address) return C.int;
+   pragma Import (C, Set_Modes, "tcsetattr");
+
+   --  TCSAFLUSH, the same number on Linux and macOS: the modes are set once
+   --  the output is written, and the input that is waiting is discarded.
+   After_Flush : constant C.int := 2;
+
+   --  What a read fails with when it is to be tried again: EINTR, and EAGAIN
+   --  as Linux (11) and macOS (35) number it. A program that was stopped can
+   --  leave the input not blocking.
+   function Read_Again (Error : Integer) return Boolean is
+     (Error in 4 | 11 | 35);
+
+   --  How long to wait before reading an input that has nothing yet.
+   Again_After : constant Duration := 0.05;
 
    No_Hang : constant C.int := 1;
    Term    : constant C.int := 15;
@@ -60,7 +83,6 @@ package body Synapse.Pipeline.System_Terminal is
       Request : Session_Process.Process_Request)
       return Terminal_Process.Launch
    is
-      pragma Unreferenced (T);
       Program : constant String := To_String (Request.Program);
    begin
       if not Found (Program) then
@@ -89,6 +111,12 @@ package body Synapse.Pipeline.System_Terminal is
             Next := Next + 1;
          end loop;
 
+         --  Kept once: a program stopped hard can leave its own mode set,
+         --  which the next would then start with.
+         if not T.Modes_Kept then
+            T.Modes_Kept :=
+              Get_Modes (C.int (T.Input), T.Modes'Address) = 0;
+         end if;
          Pid :=
            GNAT.OS_Lib.Non_Blocking_Spawn ("/bin/sh", Argv (1 .. Next - 1));
          for A of Argv (1 .. Next - 1) loop
@@ -167,5 +195,53 @@ package body Synapse.Pipeline.System_Terminal is
          T.Ended.Insert (Id, Progress_Of (Status).Exit_Code);
       end if;
    end Stop;
+
+   overriding
+   procedure Ready_For_Answer (T : in out System_Terminal) is
+      Descriptor : constant C.int := C.int (T.Input);
+      Modes      : aliased Terminal_Modes := T.Modes;
+      Ignored    : C.int;
+   begin
+      --  With no modes kept, the ones the terminal has are set again, for
+      --  the discarding that goes with it.
+      if T.Modes_Kept
+        or else Get_Modes (Descriptor, Modes'Address) = 0
+      then
+         Ignored := Set_Modes (Descriptor, After_Flush, Modes'Address);
+      end if;
+   end Ready_For_Answer;
+
+   overriding
+   function Read_Line
+     (T : in out System_Terminal) return Synapse.Core.Optional_Text.Option
+   is
+      procedure Next_Byte (Byte : out Character; Got : out Boolean) is
+         Read : aliased Character := ASCII.NUL;
+      begin
+         loop
+            case GNAT.OS_Lib.Read
+                   (GNAT.OS_Lib.File_Descriptor (T.Input), Read'Address, 1)
+            is
+               when 1 =>
+                  Got := True;
+                  exit;
+               when 0 =>
+                  Got := False;
+                  exit;
+               when others =>
+                  if not Read_Again (GNAT.OS_Lib.Errno) then
+                     Got := False;
+                     exit;
+                  end if;
+                  delay Again_After;
+            end case;
+         end loop;
+         Byte := Read;
+      end Next_Byte;
+
+      function Line is new Input_Lines (Next_Byte);
+   begin
+      return Line;
+   end Read_Line;
 
 end Synapse.Pipeline.System_Terminal;
