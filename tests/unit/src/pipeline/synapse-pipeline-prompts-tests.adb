@@ -28,6 +28,7 @@ package body Synapse.Pipeline.Prompts.Tests is
         Build
           (Role            => "You review.",
            Assignment      => "Review it.",
+           Pipeline        => "P",
            Step            => "Review",
            Initial_Input   => JSON.Parse ("{""n"":1}").Item,
            Previous_Output => JSON.Parse ("{""outcome"":""Done""}").Item);
@@ -56,6 +57,7 @@ package body Synapse.Pipeline.Prompts.Tests is
         Parts
           (Role            => "You review.",
            Assignment      => "Review it.",
+           Pipeline        => "P",
            Step            => "Review",
            Initial_Input   => JSON.Parse ("{""n"":1}").Item,
            Previous_Output => JSON.Parse ("{""outcome"":""Done""}").Item);
@@ -78,6 +80,7 @@ package body Synapse.Pipeline.Prompts.Tests is
          Build
            (Role            => "You review.",
             Assignment      => "Review it.",
+            Pipeline        => "P",
             Step            => "Review",
             Initial_Input   => JSON.Parse ("{""n"":1}").Item,
             Previous_Output => JSON.Parse ("{""outcome"":""Done""}").Item),
@@ -87,6 +90,7 @@ package body Synapse.Pipeline.Prompts.Tests is
            (Parts
               (Role            => "",
                Assignment      => "Do it.",
+               Pipeline        => "P",
                Step            => "A",
                Initial_Input   => JSON.Null_Value,
                Previous_Output => JSON.Null_Value).Length) = 3,
@@ -101,6 +105,7 @@ package body Synapse.Pipeline.Prompts.Tests is
         Build
           (Role            => "You review.",
            Assignment      => "Review it.",
+           Pipeline        => "P",
            Step            => "Review",
            Initial_Input   => JSON.Null_Value,
            Previous_Output => JSON.Null_Value);
@@ -108,6 +113,7 @@ package body Synapse.Pipeline.Prompts.Tests is
         Build
           (Role            => "You review.",
            Assignment      => "Review it.",
+           Pipeline        => "P",
            Step            => "Review",
            Initial_Input   => JSON.Null_Value,
            Previous_Output => JSON.Null_Value,
@@ -148,6 +154,7 @@ package body Synapse.Pipeline.Prompts.Tests is
         Build
           (Role            => "",
            Assignment      => "Review it.",
+           Pipeline        => "P",
            Step            => "Review",
            Initial_Input   => JSON.Null_Value,
            Previous_Output => JSON.Null_Value,
@@ -186,6 +193,7 @@ package body Synapse.Pipeline.Prompts.Tests is
         Parts
           (Role            => "",
            Assignment      => "",
+           Pipeline        => "P",
            Step            => "Implement",
            Initial_Input   => JSON.Parse (Given).Item,
            Previous_Output => JSON.Null_Value,
@@ -207,6 +215,7 @@ package body Synapse.Pipeline.Prompts.Tests is
         Build
           (Role            => "",
            Assignment      => "",
+           Pipeline        => "P",
            Step            => "Implement",
            Initial_Input   => JSON.Parse
              ("{""task_id"": ""synapse-067""}").Item,
@@ -330,6 +339,7 @@ package body Synapse.Pipeline.Prompts.Tests is
         Build
           (Role            => "",
            Assignment      => "Do it.",
+           Pipeline        => "P",
            Step            => "Implement",
            Initial_Input   => JSON.Null_Value,
            Previous_Output => JSON.Null_Value,
@@ -353,6 +363,7 @@ package body Synapse.Pipeline.Prompts.Tests is
            Build
              (Role            => "",
               Assignment      => "Do it.",
+              Pipeline        => "P",
               Step            => "Implement",
               Initial_Input   => JSON.Null_Value,
               Previous_Output => JSON.Null_Value,
@@ -374,6 +385,7 @@ package body Synapse.Pipeline.Prompts.Tests is
         Build
           (Role            => "",
            Assignment      => "Do it.",
+           Pipeline        => "P",
            Step            => "Implement",
            Initial_Input   => JSON.Null_Value,
            Previous_Output => JSON.Null_Value,
@@ -405,6 +417,7 @@ package body Synapse.Pipeline.Prompts.Tests is
            Parts
              (Role            => "",
               Assignment      => "Do it.",
+              Pipeline        => "P",
               Step            => "Implement",
               Initial_Input   => JSON.Null_Value,
               Previous_Output => JSON.Null_Value,
@@ -437,6 +450,7 @@ package body Synapse.Pipeline.Prompts.Tests is
         Build
           (Role            => "",
            Assignment      => "Do it.",
+           Pipeline        => "P",
            Step            => "Implement",
            Initial_Input   => JSON.Null_Value,
            Previous_Output => JSON.Null_Value,
@@ -447,6 +461,7 @@ package body Synapse.Pipeline.Prompts.Tests is
         Build
           (Role            => "",
            Assignment      => "Do it.",
+           Pipeline        => "P",
            Step            => "Implement",
            Initial_Input   => JSON.Null_Value,
            Previous_Output => JSON.Null_Value);
@@ -464,12 +479,82 @@ package body Synapse.Pipeline.Prompts.Tests is
          and then not Has (Text, "refused"),
          "the declared-outcome contract is as before; got: " & Text);
       Assert
-        (Free'Length > 2
-         and then Free (Free'Last - 2 .. Free'Last) = "." & LF & LF
-         and then Has (Free, "The object has no other members." & LF & LF)
+        (Has (Free, "The object has no other members." & LF & LF
+                    & "Make that object with this command")
          and then not Has (Free, "Put these fields"),
-         "the free-word contract is as before; got: " & Free);
+         "the free-word contract adds only the command; got: " & Free);
    end Without_Data_Or_Refused_The_Prompt_Is_Unchanged;
+
+   procedure The_Contract_Ends_With_The_Command_That_Builds_The_Reply
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Command  : constant String :=
+        "Make that object with this command, with your values filled in, "
+        & "and reply with exactly what it prints:" & LF
+        & "synapse-pipeline result --pipeline Develop_Feature --step Review "
+        & "--outcome <word> --summary '<text>' --data '<JSON object>'" & LF
+        & "`--data -` reads the data from standard input instead, which "
+        & "spares quotes in it from the shell; leave `--data` out when there "
+        & "is no data. When it prints problems instead of the object, correct "
+        & "them and run it again. If you cannot run commands, reply with the "
+        & "object directly.";
+      Declared : constant JSON.Value :=
+        JSON.Parse ("{""Done"": ""It is done.""}").Item;
+      Refused  : Synapse.Core.Text_Lists.Vector;
+
+      --  The contract part ends with the command, a blank line before it, and
+      --  keeps the direct reply format.
+      procedure Check
+        (What        : String;
+         Outcomes    : JSON.Value := JSON.Null_Value;
+         Data        : JSON.Value := JSON.Null_Value;
+         Refusals    : Synapse.Core.Text_Lists.Vector :=
+           Synapse.Core.Text_Lists.Vectors.Empty_Vector;
+         Interactive : Boolean := False)
+      is
+         Made     : constant Part_Vectors.Vector :=
+           Parts
+             (Role            => "",
+              Assignment      => "Do it.",
+              Pipeline        => "Develop_Feature",
+              Step            => "Review",
+              Initial_Input   => JSON.Null_Value,
+              Previous_Output => JSON.Null_Value,
+              Outcomes        => Outcomes,
+              Interactive     => Interactive,
+              Data            => Data,
+              Refused         => Refusals);
+         Contract : constant String := To_String (Made.Last_Element.Text);
+         Ending   : constant String := LF & LF & Command;
+      begin
+         Assert
+           (Made.Last_Element.Kind = Contract_Part
+            and then Contract'Length > Ending'Length
+            and then Contract
+                       (Contract'Last - Ending'Length + 1 .. Contract'Last)
+                     = Ending
+            and then Has (Contract, "reply with one JSON object and nothing "
+                                    & "else")
+            and then Has (Contract, "The object has no other members."),
+            What & "; got: " & Contract);
+      end Check;
+   begin
+      Refused.Append (To_Unbounded_String ("data.extra: is not declared"));
+      Check ("declared outcomes", Outcomes => Declared);
+      Check ("a free word");
+      Check
+        ("declared data after the outcome words",
+         Outcomes => Declared, Data => JSON.Parse (Step_Data).Item);
+      Check
+        ("declared data with a free word",
+         Data => JSON.Parse (Step_Data).Item);
+      Check
+        ("a refused retry",
+         Data => JSON.Parse (Step_Data).Item, Refusals => Refused);
+      Check
+        ("an interactive prompt", Outcomes => Declared, Interactive => True);
+   end The_Contract_Ends_With_The_Command_That_Builds_The_Reply;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -520,6 +605,9 @@ package body Synapse.Pipeline.Prompts.Tests is
       Register_Routine
         (T, Without_Data_Or_Refused_The_Prompt_Is_Unchanged'Access,
          "Without Data or Refused the prompt is unchanged");
+      Register_Routine
+        (T, The_Contract_Ends_With_The_Command_That_Builds_The_Reply'Access,
+         "The contract ends with the command that builds the reply");
    end Register_Tests;
 
 end Synapse.Pipeline.Prompts.Tests;

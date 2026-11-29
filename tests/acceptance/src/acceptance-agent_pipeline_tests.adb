@@ -984,6 +984,98 @@ package body Acceptance.Agent_Pipeline_Tests is
    end A_Dead_Runs_Endpoint_Is_Not_Listed;
 
    ---------------------------------------------------------------------------
+   --  result
+   ---------------------------------------------------------------------------
+
+   procedure Result_Builds_A_Result_And_Refuses_What_A_Step_Does_Not_Take
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Set_Up (F);
+      Define
+        (F, "Decide",
+         "Pipeline Decide {" & LF
+         & "   Review [Harness => Claude, Prompt => ""Review it."", "
+         & "Outcomes => {""Approved"": ""Nothing is wrong.""}];" & LF
+         & "}" & LF);
+      declare
+         Built : constant Result :=
+           Run_Pipeline_Stdin
+             (F,
+              "{""note"": ""it's \""quoted\"" and $HOME""}" & LF,
+              "result", "--outcome", "Approved", "--summary", "fine",
+              "--data", "-");
+         Taken : constant Result :=
+           Run_Pipeline
+             (F, "result", "--outcome", "Approved", "--summary", "fine",
+              "--pipeline", "Decide", "--step", "Review");
+         Other : constant Result :=
+           Run_Pipeline
+             (F, "result", "--outcome", "Rejected", "--summary", "no",
+              "--pipeline", "Decide", "--step", "Review");
+      begin
+         Assert_Exit (Built, 0, "data on standard input");
+         Assert
+           (Out_Of (Built) =
+              "{""outcome"":""Approved"",""summary"":""fine"",""data"":"
+              & "{""note"":""it's \""quoted\"" and $HOME""}}" & LF,
+            "one line with the data as given: " & Out_Of (Built));
+         Assert_Exit (Taken, 0, "an outcome the step declares");
+         Assert_Exit (Other, 1, "an outcome it does not declare");
+         Assert_Equal (Out_Of (Other), "", "no object is printed");
+         Assert_Contains
+           (Err_Of (Other), "error: ", "the problem is an error line");
+         Assert_Contains (Err_Of (Other), "Rejected", "and names the word");
+      end;
+   end Result_Builds_A_Result_And_Refuses_What_A_Step_Does_Not_Take;
+
+   procedure The_Execute_Skill_Ends_Its_Contract_As_The_Program_Does
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F     : Fixture;
+      Skill : constant String :=
+        Read_File
+          (Checkout & "/packages/synapse-pipeline/skills/"
+           & "synapse-pipeline-execute/SKILL.md");
+   begin
+      Set_Up (F);
+      Define_Dev (F);
+      declare
+         Shown  : constant Result :=
+           Run_Pipeline (F, "show", "Dev", "--step", "Review");
+         Prompt : constant String := Trim (Out_Of (Shown));
+         Names  : constant String := "--pipeline Dev --step Review";
+         Start  : constant Natural :=
+           Ada.Strings.Fixed.Index (Prompt, "Make that object");
+         Named  : constant Natural := Ada.Strings.Fixed.Index (Prompt, Names);
+      begin
+         Assert_Exit (Shown, 0, "show --step");
+         Assert
+           (Start > 0 and then Named > Start,
+            "the prompt names the step in the command: " & Prompt);
+         declare
+            Wanted : constant String :=
+              Prompt (Start .. Named - 1)
+              & "--pipeline <Pipeline> --step <Step>"
+              & Prompt (Named + Names'Length .. Prompt'Last);
+         begin
+            for Line of Lines (Wanted) loop
+               Assert
+                 (Has_Line (Skill, To_String (Line)),
+                  "the skill has the line: " & To_String (Line));
+            end loop;
+            Assert
+              (Ada.Strings.Fixed.Count
+                 (Skill, LF & LF & Wanted & LF & "```" & LF) = 2,
+               "both forms of the contract end with the paragraph");
+         end;
+      end;
+   end The_Execute_Skill_Ends_Its_Contract_As_The_Program_Does;
+
+   ---------------------------------------------------------------------------
    --  help
    ---------------------------------------------------------------------------
 
@@ -1143,6 +1235,7 @@ package body Acceptance.Agent_Pipeline_Tests is
       Says_Its_Usage ("run");
       Says_Its_Usage ("list");
       Says_Its_Usage ("info");
+      Says_Its_Usage ("result");
       Assert_Exit (Run_Pipeline (F, "--help"), 0, "--help");
       Assert_Exit (Run_Pipeline (F, "frobnicate"), 2, "an unknown subcommand");
    end Every_Help_Needs_No_Environment;
@@ -1215,6 +1308,13 @@ package body Acceptance.Agent_Pipeline_Tests is
       Register_Routine
         (T, Every_Help_Needs_No_Environment'Access,
          "every help needs no environment");
+      Register_Routine
+        (T,
+         Result_Builds_A_Result_And_Refuses_What_A_Step_Does_Not_Take'Access,
+         "result builds a result and refuses what a step does not take");
+      Register_Routine
+        (T, The_Execute_Skill_Ends_Its_Contract_As_The_Program_Does'Access,
+         "the execute skill ends its contract as the program does");
       Register_Routine
         (T, A_Bad_Input_Is_Refused_Before_Anything_Starts'Access,
          "a bad input is refused before anything starts");

@@ -498,9 +498,11 @@ package body Acceptance.Fixtures is
          Repo (F)));
 
    function Run_Pipeline_Stdin
-     (F : Fixture; Stdin : String; A1 : String; A2, A3, A4 : String := "")
-      return Result is
-     (Run (F, Pipeline_Bin, Args (A1, A2, A3, A4), Repo (F), Stdin, True));
+     (F : Fixture; Stdin : String; A1 : String;
+      A2, A3, A4, A5, A6, A7 : String := "") return Result is
+     (Run
+        (F, Pipeline_Bin, Args (A1, A2, A3, A4, A5, A6, A7), Repo (F), Stdin,
+         True));
 
    function Run_Synapse_Outside_Repo
      (F : Fixture; A1 : String; A2, A3, A4, A5, A6 : String := "")

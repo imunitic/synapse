@@ -642,6 +642,24 @@ package body Synapse.Pipeline.Commands.Show.Tests is
          "the words and meanings replace the free word");
    end A_Steps_Prompt_Lists_Its_Outcomes;
 
+   procedure Show_Step_Names_The_Pipeline_And_The_Step_In_The_Command
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Assert
+        (Run (Env (F), Args ("Develop_Feature", "--step", "Review")) = 0,
+         "the step: " & F.Base.Console.Err_Text);
+      Assert
+        (Has (F.Base.Console.Out_Text,
+              LF & "synapse-pipeline result --pipeline Develop_Feature "
+              & "--step Review --outcome <word> --summary '<text>' "
+              & "--data '<JSON object>'" & LF),
+         "the command names both: " & F.Base.Console.Out_Text);
+   end Show_Step_Names_The_Pipeline_And_The_Step_In_The_Command;
+
    --  A pipeline that declares its input: a required task id and optional
    --  instructions.
    procedure Add_A_Pipeline_With_Input (F : in out Fixture) is
@@ -964,6 +982,9 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       Register_Routine
         (T, A_Steps_Prompt_Lists_Its_Outcomes'Access,
          "A step's prompt lists its outcomes");
+      Register_Routine
+        (T, Show_Step_Names_The_Pipeline_And_The_Step_In_The_Command'Access,
+         "show --step names the pipeline and the step in the command");
       Register_Routine
         (T, A_Step_Is_Shown_As_The_Prompt_It_Starts_With'Access,
          "A step is shown as the prompt it starts with");

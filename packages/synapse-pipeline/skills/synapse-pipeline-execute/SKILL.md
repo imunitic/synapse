@@ -46,6 +46,10 @@ Join these, in order, with a blank line between them, leaving out any that are e
 When you are done, reply with one JSON object and nothing else: no text before or after it and no code fence.
 {"outcome": "<one word>", "summary": "<text>", "data": {}}
 `outcome` is one word naming what actually happened, never empty. The pipeline decides which step runs next from it, so report what is true, not what would be convenient. `summary` says what you did, for a person. `data` is an object holding anything the next step needs, and may be empty. The object has no other members.
+
+Make that object with this command, with your values filled in, and reply with exactly what it prints:
+synapse-pipeline result --pipeline <Pipeline> --step <Step> --outcome <word> --summary '<text>' --data '<JSON object>'
+`--data -` reads the data from standard input instead, which spares quotes in it from the shell; leave `--data` out when there is no data. When it prints problems instead of the object, correct them and run it again. If you cannot run commands, reply with the object directly.
 ```
 
 When the step's `outcomes` is a list, the contract is this instead, with one `- <word>: <meaning>` line for each outcome, in the order given, where the example shows one:
@@ -57,9 +61,15 @@ When you are done, reply with one JSON object and nothing else: no text before o
 - <word>: <meaning>
 
 The pipeline decides which step runs next from it, so report what is true, not what would be convenient. `summary` says what you did, for a person. `data` is an object holding anything the next step needs, and may be empty. The object has no other members.
+
+Make that object with this command, with your values filled in, and reply with exactly what it prints:
+synapse-pipeline result --pipeline <Pipeline> --step <Step> --outcome <word> --summary '<text>' --data '<JSON object>'
+`--data -` reads the data from standard input instead, which spares quotes in it from the shell; leave `--data` out when there is no data. When it prints problems instead of the object, correct them and run it again. If you cannot run commands, reply with the object directly.
 ```
 
-When the step declares data, the contract also says what goes in `data`. Put it after the outcome lines and before `The pipeline decides which step runs next`, preceded by a blank line, or, when `outcomes` is null, at the end of the contract after a blank line:
+In both forms, put the pipeline you give `next` in place of `<Pipeline>` and the step's name in place of `<Step>`, and leave the other placeholders for the subagent.
+
+When the step declares data, the contract also says what goes in `data`. Put it after the outcome lines and before `The pipeline decides which step runs next`, preceded by a blank line, or, when `outcomes` is null, after the line that ends `The object has no other members.` and before `Make that object`, with a blank line on each side:
 
 - When the step's `data` is not null: `Put these fields in data:` and one line per field of `data.fields`, `- <name> (<type>, required|optional): <description>`. A `list` gives its type as `list of <items>` when `items` is a type name; when `items` has `fields`, it is `list of items with fields` and each item field follows on its own line, in the same form, indented by two spaces.
 - For each outcome whose `data` is not null, in the order given: `With <word>, also put:` and its fields in the same form.

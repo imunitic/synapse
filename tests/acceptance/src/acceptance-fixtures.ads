@@ -180,8 +180,8 @@ package Acceptance.Fixtures is
 
    --  The same with Stdin as its standard input.
    function Run_Pipeline_Stdin
-     (F : Fixture; Stdin : String; A1 : String; A2, A3, A4 : String := "")
-      return Result;
+     (F : Fixture; Stdin : String; A1 : String;
+      A2, A3, A4, A5, A6, A7 : String := "") return Result;
 
    ---------------------------------------------------------------------------
    --  Git

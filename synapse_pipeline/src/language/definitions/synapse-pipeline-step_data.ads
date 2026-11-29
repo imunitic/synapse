@@ -2,9 +2,9 @@ with Synapse.Core.JSON;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Resolved;
 
---  The data a step's result hands on, and the check of a result's `data`
---  against what the step declares. A step's data is the next step's input;
---  nothing is kept for the whole run.
+--  The data a step's result hands on, and the check of a result against what
+--  the step declares: its outcome and its `data`. A step's data is the next
+--  step's input; nothing is kept for the whole run.
 --
 --  A step declares its data in `Data`, the fields it puts in `data` whatever
 --  its outcome, and in the `data` of an outcome, the fields that hold with
@@ -29,5 +29,16 @@ package Synapse.Pipeline.Step_Data is
    function Problems
      (Item : Resolved.Step; Output : JSON.Value)
       return Synapse.Core.Text_Lists.Vector;
+
+   --  What is wrong with Output, a result of Item whose envelope is sound:
+   --  that its outcome is not one Item declares, alone, else every problem
+   --  with its `data`. Empty when there is nothing wrong.
+   function Result_Problems
+     (Item : Resolved.Step; Output : JSON.Value)
+      return Synapse.Core.Text_Lists.Vector;
+
+   --  The problems as one line, joined by "; ".
+   function In_One_Line
+     (Problems : Synapse.Core.Text_Lists.Vector) return String;
 
 end Synapse.Pipeline.Step_Data;

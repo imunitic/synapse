@@ -113,6 +113,7 @@ package body Synapse.Pipeline.Session_Support is
       return Prompts.Build
         (Role            => Text_Of (Step.Role),
          Assignment      => Text_Of (Step.Assignment),
+         Pipeline        => To_String (Request.Pipeline),
          Step            => To_String (Step.Name),
          Initial_Input   => Request.Initial_Input,
          Previous_Output => Request.Previous_Output,

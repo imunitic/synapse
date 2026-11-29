@@ -226,6 +226,27 @@ role, the assignment, the input and the previous result in its prompt, and `next
 that mode `Harness` is ignored and `Permissions`, `Timeout` and `Retries` are advice to the subagent
 and not enforced; `run` is the way to hold a pipeline to its restrictions.
 
+## Building a result
+
+`synapse-pipeline result` builds the object a step ends with and prints it on one line:
+
+```sh
+synapse-pipeline result --outcome Done --summary 'Added the flag.' --data '{"branch": "feature/verbose"}'
+synapse-pipeline result --outcome Done --summary 'Added the flag.' --data - < data.json \
+  --pipeline Develop_Feature --step Develop
+```
+
+`--data` is a JSON object, or `-` to read it from standard input, and is `{}` when left out.
+`--pipeline` and `--step`, which go together, check the result as `run` does: the outcome against the step's
+`Outcomes` and the data against its declared data. A result that is refused, or a pipeline or step that is not
+there, prints nothing on standard output, `error:` lines on standard error, and exits 1; a usage error exits 2.
+The command only builds the object: it sends nothing, writes nothing and talks to no run.
+
+The program ends every step's prompt, headless or interactive, with the instruction to build the reply with
+this command, the pipeline and the step filled in, and to reply with exactly what it prints. A session that
+cannot run commands replies with the object directly, and the answer is checked either way.
+`show <pipeline> --step <step>` prints the instruction as the step is given it.
+
 ## Inspecting a run
 
 While a run goes, it can be asked about itself from another process. It is read-only: nothing can be
@@ -288,14 +309,18 @@ prompt as its first message, instead of as a background process. A person can wa
 they like, and nothing requires them to. The prompt tells the agent that a person can answer, and asks for the
 same result as in a headless run.
 
-- **A step ends** when the agent finishes a turn with a message that is a valid result. The harness is then
-  stopped and the next step starts a new harness. The result is read from the transcript the harness writes
+- **A step ends** when the agent finishes a turn with a message that is a valid result: its three members and
+  nothing else, an outcome the step declares, and `data` as the step declares it. The harness is then stopped and
+  the next step starts a new harness. The result is read from the transcript the harness writes
   (`~/.claude/projects` for Claude, `~/.codex/sessions` for Codex, `opencode session export` for OpenCode), not
   from what it prints on the terminal.
 - **A person is needed** when the agent finishes a turn with anything else, such as a question. The run's
   `attention` is then `waiting`, with what the agent said as the reason, until the next turn begins. A harness that
   stops on its own permission prompt inside a turn does not end a turn, so that wait shows as `running`; a step's
   `Permissions` are applied to the harness as in a headless run, which keeps such prompts rare.
+- **A result is refused** when a message that starts with `{`, inside a code fence or not, is not a valid result.
+  The session stays open and the reason is `the result was refused: ` followed by every problem, so that a person
+  can ask the agent to correct it.
 - **A step fails** when the harness exits without a valid result, or runs past the step's time limit.
 - **Requirements:** every step's harness must be able to run a step interactively, which `check --interactive`
   reports, and the process runner, not a scripted one.
