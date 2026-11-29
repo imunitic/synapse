@@ -20,12 +20,12 @@ test('a running step is followed on its page and in the Changes sidebar', async 
   await expect(sidebar).toContainText('a.txt', { timeout: 30_000 })
   await expect(card).toBeVisible()
 
-  // Refresh reads them again, and the file is still there.
-  await sidebar.getByRole('button', { name: 'Refresh', exact: true }).click()
+  // Reading the changes again keeps the file there.
+  await sidebar.getByRole('button', { name: 'Read the changes again' }).click()
   await expect(sidebar).toContainText('a.txt')
   await expect(card).toBeVisible()
 
-  // When the step ends the card goes, and the changes stay as the step's recorded patch.
+  // When the step ends the card goes, and the file is still among the changes.
   await expect(card).toHaveCount(0, { timeout: 60_000 })
   await expect(
     page.locator('.content').getByText('completed', { exact: true }).first(),
