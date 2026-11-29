@@ -709,7 +709,7 @@ keeps the state between them. Nothing is run and no harness is needed.
       takes the state last printed and the result of the step it names, a JSON
       object {"outcome", "summary", "data"}, and prints the state that follows
 
-The edges, guards and Max_Iterations are applied, and the step ceiling is held to,
+The edges, guards and their bounds are applied, and the step ceiling is held to,
 exactly as 'run' does. A state is the JSON document a running pipeline answers
 'state' with; a run is over when its status is completed or failed. A failed
 run is data in the state printed and the exit code is 0. A state for another
@@ -719,7 +719,8 @@ and exits 1.
 Environment:
   SYNAPSE_PIPELINE_PATH      directories of .synapse files besides the default
   SYNAPSE_PIPELINE_HARNESS   the harness of a step that names none
-  SYNAPSE_PIPELINE_MAX_STEPS the most steps a run may take (default 50)
+  SYNAPSE_PIPELINE_MAX_STEPS the most steps a run may take, for a pipeline
+                             without Max_Steps (default 100)
 ```
 
 ### synapse-pipeline run
@@ -752,7 +753,8 @@ Environment:
   SYNAPSE_PIPELINE_HARNESS   the harness of a step that names none
   SYNAPSE_PIPELINE_TIMEOUT   the time limit of a session whose step has none,
                              such as 90s or 30m (default 30m)
-  SYNAPSE_PIPELINE_MAX_STEPS the most steps a run may take (default 50)
+  SYNAPSE_PIPELINE_MAX_STEPS the most steps a run may take, for a pipeline
+                             without Max_Steps (default 100)
   SYNAPSE_PIPELINE_RUNNER    process (default), or scripted to answer from a file
   SYNAPSE_PIPELINE_SCRIPT    the file a scripted run answers from
   SYNAPSE_PIPELINE_CHANGES_FILE_LIMIT

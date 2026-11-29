@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Core.Results;
 with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Patches;
+with Synapse.Pipeline.Resolved;
 with Synapse.Ports.Variables;
 
 --  What a run is configured with, settled once before its first session and
@@ -38,7 +39,7 @@ package Synapse.Pipeline.Configs is
      (String, String);
 
    Default_Timeout : constant := 30 * 60;
-   Default_Ceiling : constant := 50;
+   Default_Ceiling : constant := 100;
 
    type Config is record
       --  The variables sessions are started with, by name.
@@ -47,7 +48,8 @@ package Synapse.Pipeline.Configs is
       --  How long a session may take when its step does not say.
       Default_Timeout_Seconds : Positive := Default_Timeout;
 
-      --  How many steps a run may take in all.
+      --  How many steps a run may take in all, when its pipeline does not
+      --  say.
       Step_Ceiling            : Positive := Default_Ceiling;
 
       Runner                  : Runner_Kind := Process_Runner;
@@ -68,6 +70,13 @@ package Synapse.Pipeline.Configs is
 
    package Config_Results is new Synapse.Core.Results
      (Config, Ada.Strings.Unbounded.Unbounded_String);
+
+   --  How many steps a run of Pipeline may take: its Max_Steps, else the
+   --  configuration's.
+   function Ceiling_Of
+     (Settings : Config; Pipeline : Resolved.Pipeline) return Positive is
+     (if Pipeline.Max_Steps > 0 then Pipeline.Max_Steps
+      else Settings.Step_Ceiling);
 
    --  The configuration the variables give, or what is wrong with them. The
    --  timeout is a duration such as `30m`, the ceiling a positive whole

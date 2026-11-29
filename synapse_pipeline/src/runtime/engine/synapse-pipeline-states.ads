@@ -15,7 +15,10 @@ with Synapse.Pipeline.Resolved;
 --     "status": "running" | "completed" | "failed",
 --     "current_step": "Name", "initial_input": ..., "previous_output": ...,
 --     "fired": [n, ...], "steps_run": n,
+--     "last_values": [null | n, ...], "uncounted_steps": n,
 --     "failure": null | {"kind", "step", "message", "reset"}}
+--
+--  `last_values` and `uncounted_steps` are there only when a run has any.
 
 package Synapse.Pipeline.States is
 
@@ -40,8 +43,16 @@ package Synapse.Pipeline.States is
       --  edges.
       Fired           : Routing.Count_Vectors.Vector;
 
-      --  How many steps have run, for the ceiling.
+      --  How many steps have run.
       Steps_Run       : Natural := 0;
+
+      --  The value each edge with While_Decreasing last fired on, while the
+      --  run stays at the edge's step.
+      Last_Values     : Routing.Compared_Vectors.Vector;
+
+      --  How many of the steps run, or about to run, the step ceiling does
+      --  not count: those an edge with While_Decreasing started.
+      Uncounted_Steps : Natural := 0;
 
       --  Why the run failed; meaningful only when Status is Failed.
       Failure         : Failures.Failure;

@@ -58,7 +58,8 @@ package body Synapse.Pipeline.Engine.Tests is
         (Resolved.Edge'
            (From => To_Unbounded_String (From), To => To_Unbounded_String (To),
             Has_Guard => Guard /= "", Guard => Parsed.Item,
-            Max_Iterations => Max));
+            Max_Iterations => Max,
+            While_Decreasing => Null_Unbounded_String));
    end Add_Edge;
 
    Changes_Requested : constant String :=
@@ -523,11 +524,11 @@ package body Synapse.Pipeline.Engine.Tests is
       Small.Step_Ceiling := 2;
       Run.Steps_Run := 1;
       Assert
-        (Text_Of (Hold_To_Ceiling (Run, Small)) = Text_Of (Run),
+        (Text_Of (Hold_To_Ceiling (P, Run, Small)) = Text_Of (Run),
          "below the ceiling the run is unchanged");
       Run.Steps_Run := 2;
       declare
-         Held : constant States.State := Hold_To_Ceiling (Run, Small);
+         Held : constant States.State := Hold_To_Ceiling (P, Run, Small);
       begin
          Assert
            (Held.Status = States.Failed
@@ -538,7 +539,7 @@ package body Synapse.Pipeline.Engine.Tests is
       end;
       Run.Status := States.Completed;
       Assert
-        (Hold_To_Ceiling (Run, Small).Status = States.Completed,
+        (Hold_To_Ceiling (P, Run, Small).Status = States.Completed,
          "a run that is over is left as it is");
    end Hold_To_Ceiling_Fails_Only_A_Run_That_Is_Over;
 
@@ -817,6 +818,120 @@ package body Synapse.Pipeline.Engine.Tests is
       end;
    end A_Step_Without_Data_Is_Not_Checked;
 
+   --  A pipeline of Work and Check: Work repeats while data.left decreases,
+   --  then goes to Check, which may send it back twice.
+   function Progress_Loop return Resolved.Pipeline is
+      P : Resolved.Pipeline;
+   begin
+      Add_Step (P, "Work");
+      Add_Step (P, "Check");
+      P.Edges.Append
+        (Resolved.Edge'
+           (From => To_Unbounded_String ("Work"),
+            To => To_Unbounded_String ("Work"),
+            While_Decreasing => To_Unbounded_String ("left"), others => <>));
+      Add_Edge (P, "Work", "Check");
+      Add_Edge (P, "Check", "Work", Max => 2);
+      return P;
+   end Progress_Loop;
+
+   function Left (N : Integer) return String is
+     ("{""outcome"":""x"",""summary"":""s"",""data"":{""left"":"
+      & Ada.Strings.Fixed.Trim (Integer'Image (N), Ada.Strings.Left)
+      & "}}");
+
+   procedure A_Decreasing_Loop_Starts_Afresh_When_Reached_Again
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P   : constant Resolved.Pipeline := Progress_Loop;
+      Run : States.State := Start (P);
+
+      procedure Step (N : Integer; At_Step, Label : String) is
+      begin
+         Run := Advance (P, Run, JSON.Parse (Left (N)).Item);
+         Assert
+           (To_String (Run.Current_Step) = At_Step,
+            Label & ": at " & To_String (Run.Current_Step));
+      end Step;
+   begin
+      Step (3, "Work", "the first round");
+      Step (2, "Work", "lower");
+      Step (2, "Check", "no lower, so on");
+      Assert (Run.Last_Values.Is_Empty, "nothing is compared elsewhere");
+      Step (0, "Work", "sent back");
+      Step (9, "Work", "a higher value than before, compared afresh");
+      Step (8, "Work", "and then lower");
+      Assert
+        (Run.Fired (1) = 4 and then Run.Uncounted_Steps = 4,
+         "each round the edge started is not counted");
+   end A_Decreasing_Loop_Starts_Afresh_When_Reached_Again;
+
+   procedure Rounds_Of_A_Decreasing_Loop_Are_Not_Held_To_The_Ceiling
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P     : constant Resolved.Pipeline := Progress_Loop;
+      Small : Configs.Config;
+      R     : Scripted_Runners.Scripted_Runner :=
+        Runner_For
+          ("{""Work"":[" & Left (3) & "," & Left (2) & "," & Left (1) & ","
+           & Left (1) & "],""Check"":[" & Left (0) & "]}");
+      Run   : States.State := Start (P);
+   begin
+      Small.Step_Ceiling := 1;
+      for Round in 1 .. 4 loop
+         Run := Execute_Step (P, Run, Small, R);
+         Assert
+           (Run.Status = States.Running,
+            "round" & Integer'Image (Round) & " runs");
+      end loop;
+      Assert
+        (To_String (Run.Current_Step) = "Check" and then Run.Steps_Run = 4,
+         "four rounds under a ceiling of one");
+      Run := Execute_Step (P, Run, Small, R);
+      Assert
+        (Run.Status = States.Failed
+         and then Run.Failure.Kind = Failures.Ceiling_Reached
+         and then Scripted_Runners.Remaining (R, "Check") = 1
+         and then Ada.Strings.Fixed.Index
+                    (To_String (Run.Failure.Message),
+                     "steps that count") > 0,
+         "any other step is held to it");
+   end Rounds_Of_A_Decreasing_Loop_Are_Not_Held_To_The_Ceiling;
+
+   procedure A_Pipelines_Max_Steps_Takes_The_Place_Of_The_Configurations
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P     : Resolved.Pipeline;
+      Small : Configs.Config;
+
+      --  The steps a run of P takes under Small before the ceiling fails it.
+      function Allowed return Natural is
+         Run : States.State := Start (P);
+      begin
+         while Run.Status = States.Running and then Run.Steps_Run < 20 loop
+            Run := Hold_To_Ceiling
+              (P, Advance (P, Run, JSON.Parse (Done ("Done")).Item), Small);
+         end loop;
+         Assert
+           (Run.Status = States.Failed
+            and then Run.Failure.Kind = Failures.Ceiling_Reached,
+            "the ceiling ends it");
+         return Run.Steps_Run;
+      end Allowed;
+   begin
+      Add_Step (P, "A");
+      Add_Edge (P, "A", "A");
+      Small.Step_Ceiling := 3;
+      Assert (Allowed = 3, "the configuration's without one");
+      P.Max_Steps := 5;
+      Assert (Allowed = 5, "a higher one");
+      P.Max_Steps := 1;
+      Assert (Allowed = 1, "a lower one");
+   end A_Pipelines_Max_Steps_Takes_The_Place_Of_The_Configurations;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -896,6 +1011,15 @@ package body Synapse.Pipeline.Engine.Tests is
       Register_Routine
         (T, A_Step_Without_Data_Is_Not_Checked'Access,
          "A step without Data is not checked");
+      Register_Routine
+        (T, A_Decreasing_Loop_Starts_Afresh_When_Reached_Again'Access,
+         "A decreasing loop starts afresh when its step is reached again");
+      Register_Routine
+        (T, Rounds_Of_A_Decreasing_Loop_Are_Not_Held_To_The_Ceiling'Access,
+         "Rounds of a decreasing loop are not held to the ceiling");
+      Register_Routine
+        (T, A_Pipelines_Max_Steps_Takes_The_Place_Of_The_Configurations'Access,
+         "A pipeline's Max_Steps takes the place of the configuration's");
    end Register_Tests;
 
 end Synapse.Pipeline.Engine.Tests;

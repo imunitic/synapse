@@ -143,7 +143,7 @@ package Synapse.Pipeline.Commands.Usage is
      & "names, a JSON" & LF
      & "      object {""outcome"", ""summary"", ""data""}, and prints the "
      & "state that follows" & LF & LF
-     & "The edges, guards and Max_Iterations are applied, and the step "
+     & "The edges, guards and their bounds are applied, and the step "
      & "ceiling is held to," & LF
      & "exactly as 'run' does. A state is the JSON document a running "
      & "pipeline answers" & LF
@@ -159,8 +159,9 @@ package Synapse.Pipeline.Commands.Usage is
      & "the default" & LF
      & "  SYNAPSE_PIPELINE_HARNESS   the harness of a step that names none"
      & LF
-     & "  SYNAPSE_PIPELINE_MAX_STEPS the most steps a run may take (default "
-     & "50)" & LF;
+     & "  SYNAPSE_PIPELINE_MAX_STEPS the most steps a run may take, for a "
+     & "pipeline" & LF
+     & "                             without Max_Steps (default 100)" & LF;
 
    Run_Help : constant String :=
      "usage: synapse-pipeline run <pipeline> [--input <file>|-] "
@@ -202,8 +203,9 @@ package Synapse.Pipeline.Commands.Usage is
      & "  SYNAPSE_PIPELINE_TIMEOUT   the time limit of a session whose step "
      & "has none," & LF
      & "                             such as 90s or 30m (default 30m)" & LF
-     & "  SYNAPSE_PIPELINE_MAX_STEPS the most steps a run may take (default "
-     & "50)" & LF
+     & "  SYNAPSE_PIPELINE_MAX_STEPS the most steps a run may take, for a "
+     & "pipeline" & LF
+     & "                             without Max_Steps (default 100)" & LF
      & "  SYNAPSE_PIPELINE_RUNNER    process (default), or scripted to "
      & "answer from a file" & LF
      & "  SYNAPSE_PIPELINE_SCRIPT    the file a scripted run answers from"

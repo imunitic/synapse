@@ -72,7 +72,8 @@ package body Synapse.Pipeline.Resolution.Tests is
          "Pipeline Lost { A [Harness => Claude, Prompt => Nowhere]; }");
       F.Add_File
         ("/defs/Edges.synapse",
-         "Pipeline Edges { A [Harness => Claude, Prompt => ""x""];"
+         "Pipeline Edges [Max_Steps => 250] {"
+         & " A [Harness => Claude, Prompt => ""x""];"
          & " B [Harness => Claude, Prompt => ""x""];"
          & " A -> B; B -> A [When => Changes_Requested, Max_Iterations => 3];"
          & " A -> A [When => {""=="": [{""var"": ""data.n""}, 1]}, "
@@ -395,6 +396,7 @@ package body Synapse.Pipeline.Resolution.Tests is
       P : constant Resolved.Pipeline := Resolve_OK ("Edges");
    begin
       Assert (Natural (P.Edges.Length) = 3, "three edges, in order");
+      Assert (P.Max_Steps = 250, "the pipeline's step limit");
       Assert
         (To_String (P.Edges (1).From) = "A"
          and then To_String (P.Edges (1).To) = "B"
@@ -414,6 +416,9 @@ package body Synapse.Pipeline.Resolution.Tests is
          JSON.Parse ("{""=="": [{""var"": ""data.n""}, 1]}").Item
          and then P.Edges (3).Max_Iterations = 2,
          "a JSON guard is kept as written");
+      Assert
+        ((for all E of P.Edges => Length (E.While_Decreasing) = 0),
+         "none names a field");
    end Edges_Carry_Their_Guards_And_Bounds;
 
    procedure What_Cannot_Be_Resolved_Is_A_Failure_Not_A_Raise

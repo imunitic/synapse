@@ -50,8 +50,8 @@ package body Synapse.Pipeline.Configs.Tests is
       C : constant Config := Resolved_From (V);
    begin
       Assert
-        (C.Default_Timeout_Seconds = 1800 and then C.Step_Ceiling = 50,
-         "30 minutes and 50 steps");
+        (C.Default_Timeout_Seconds = 1800 and then C.Step_Ceiling = 100,
+         "30 minutes and 100 steps");
       Assert
         (C.Runner = Process_Runner and then Length (C.Script) = 0
          and then not C.Default_Harness.Found,

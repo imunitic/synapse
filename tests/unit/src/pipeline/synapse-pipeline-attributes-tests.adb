@@ -98,6 +98,11 @@ package body Synapse.Pipeline.Attributes.Tests is
         (Edge_Context, Named ("When", A_JSON ("{""=="": [1, 1]}")), "When");
       Assert_Fine
         (Edge_Context, Named ("Max_Iterations", An_Integer (3)), "Max");
+      Assert_Fine
+        (Edge_Context, Named ("While_Decreasing", A_Name ("left")), "While");
+      Assert_Fine
+        (Pipeline_Context, Named ("Max_Steps", An_Integer (10_000)),
+         "Max_Steps");
    end Every_Attribute_Is_Fine_Where_It_Belongs;
 
    procedure An_Attribute_Must_Exist_And_Belong (T : in out Test_Cases_Class)
@@ -188,6 +193,12 @@ package body Synapse.Pipeline.Attributes.Tests is
          9, "'Max_Iterations' is at most 100",
          "iterations past the integer limit");
       Assert_Wrong
+        (Pipeline_Context, Named ("Max_Steps", An_Integer (0)), 9,
+         "'Max_Steps' is at least 1", "no steps");
+      Assert_Wrong
+        (Pipeline_Context, Named ("Max_Steps", An_Integer (10_001)), 9,
+         "'Max_Steps' is at most 10000", "too many steps");
+      Assert_Wrong
         (Edge_Context, Named ("When", A_JSON ("{""frob"": [1]}")), 9,
          "'frob' is not a JsonLogic operator", "an unknown guard operator");
       Assert_Wrong
@@ -195,7 +206,7 @@ package body Synapse.Pipeline.Attributes.Tests is
          "a guard is a single JsonLogic rule", "a list for a guard");
    end Some_Values_Are_Checked_Further;
 
-   procedure Is_Known_Knows_The_Twelve (T : in out Test_Cases_Class) is
+   procedure Is_Known_Knows_The_Attributes (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
    begin
       Assert (Is_Known ("Agent") and then Is_Known ("System"), "Agent System");
@@ -213,12 +224,14 @@ package body Synapse.Pipeline.Attributes.Tests is
       Assert
         (Is_Known ("When") and then Is_Known ("Max_Iterations"),
          "When Max_Iterations");
+      Assert (Is_Known ("While_Decreasing"), "While_Decreasing");
+      Assert (Is_Known ("Max_Steps"), "Max_Steps");
       Assert (Is_Known ("Outcomes"), "Outcomes");
       Assert
         (not Is_Known ("Colour") and then not Is_Known ("")
          and then not Is_Known ("agent") and then not Is_Known ("Skill"),
          "and only those, spelled so");
-   end Is_Known_Knows_The_Twelve;
+   end Is_Known_Knows_The_Attributes;
 
    procedure Outcomes_Belong_To_A_Step_Or_A_System
      (T : in out Test_Cases_Class)
@@ -673,7 +686,7 @@ package body Synapse.Pipeline.Attributes.Tests is
         (T, Some_Values_Are_Checked_Further'Access,
          "Some values are checked further");
       Register_Routine
-        (T, Is_Known_Knows_The_Twelve'Access, "Is_Known knows the twelve");
+        (T, Is_Known_Knows_The_Attributes'Access, "Is_Known knows the attributes");
       Register_Routine
         (T, Outcomes_Belong_To_A_Step_Or_A_System'Access,
          "Outcomes belong to a step or a system");

@@ -214,6 +214,36 @@ package body Synapse.Pipeline.States.Tests is
          "a run that has not failed has none", "a failure on a live run");
    end A_Document_That_Is_Wrong_Is_Refused_Where;
 
+   procedure What_A_Decreasing_Loop_Keeps_Is_Read_Back
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Kept : constant String :=
+        Altered
+          ("""steps_run"":0,",
+           """steps_run"":4,""last_values"":[7,null],"
+           & """uncounted_steps"":3,");
+      R    : constant State_Results.Result := Parse (Kept);
+   begin
+      Assert (State_Results.Is_Success (R), "accepted");
+      Assert
+        (To_Text (State_Results.Value_Or (R, Initial (Pipeline, Value ("1"))))
+         = Kept,
+         "written as read");
+      Assert_Refused
+        (Altered ("""steps_run"":0,", """steps_run"":0,""last_values"":1,"),
+         "document.last_values: expected a list", "not a list");
+      Assert_Refused
+        (Altered
+           ("""steps_run"":0,", """steps_run"":0,""last_values"":[""x""],"),
+         "document.last_values[1]: expected a whole number or null",
+         "a bad value");
+      Assert_Refused
+        (Altered
+           ("""steps_run"":0,", """steps_run"":0,""uncounted_steps"":1,"),
+         "document.uncounted_steps: more than steps_run", "too many");
+   end What_A_Decreasing_Loop_Keeps_Is_Read_Back;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -240,6 +270,9 @@ package body Synapse.Pipeline.States.Tests is
       Register_Routine
         (T, A_Document_That_Is_Wrong_Is_Refused_Where'Access,
          "A document that is wrong is refused, saying where");
+      Register_Routine
+        (T, What_A_Decreasing_Loop_Keeps_Is_Read_Back'Access,
+         "What a decreasing loop keeps is read back");
    end Register_Tests;
 
 end Synapse.Pipeline.States.Tests;

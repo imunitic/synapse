@@ -108,8 +108,9 @@ A step that fails ends the run, except that `Retries` gives an `execution_error`
 `result_contract_failure` more tries. The prompt of a try after a `result_contract_failure` starts its
 contract with "Your last answer was refused:" and one line per problem, such as
 `- data.remaining: required field is missing`, so the session knows what to fix. A
-`quota_exhausted` is never retried. A run is held to
-`SYNAPSE_PIPELINE_MAX_STEPS` steps in all, which catches a loop that never ends. The failures are
+`quota_exhausted` is never retried. A run is held to the pipeline's `Max_Steps` steps in all, else
+`SYNAPSE_PIPELINE_MAX_STEPS`, else 100, which catches a loop that never ends; the rounds of a loop
+bounded by `While_Decreasing` are not counted. The failures are
 listed in [the language reference](synapse-pipeline-language.md#failures).
 
 A failed run prints
@@ -125,7 +126,7 @@ Everything is read from the environment when a run starts.
 | `SYNAPSE_PIPELINE_PATH` | Directories of `.synapse` files, besides the default directory. | |
 | `SYNAPSE_PIPELINE_HARNESS` | The harness of a step that names none: `Claude`, `Codex` or `Opencode`. | |
 | `SYNAPSE_PIPELINE_TIMEOUT` | The time limit of a session whose step has no `Timeout`, such as `90s` or `30m`. | `30m` |
-| `SYNAPSE_PIPELINE_MAX_STEPS` | The most steps one run may take. | `50` |
+| `SYNAPSE_PIPELINE_MAX_STEPS` | The most steps one run may take, for a pipeline without `Max_Steps`. | `100` |
 | `SYNAPSE_PIPELINE_RUNNER` | `process` runs the harnesses; `scripted` answers from a file. | `process` |
 | `SYNAPSE_PIPELINE_SCRIPT` | The file a scripted run answers from. | |
 | `SYNAPSE_PIPELINE_CHANGES_FILE_LIMIT` | The most bytes of a new file that a step's recorded changes keep. | `1000000` |
@@ -212,7 +213,7 @@ synapse-pipeline next Develop_Feature --state state.json --result result.json > 
 The state is the document `state` answers with over the socket (`synapse-pipeline-state/v1`), and
 `status` says whether the run is going, completed or failed. The result is the object
 `{"outcome", "summary", "data"}` a step ends with. `next` checks the result as `run` does, applies the
-edges, guards, `Max_Iterations` and the step ceiling exactly as `run` does, and exits 0 whenever it
+edges, guards, `Max_Iterations`, `While_Decreasing` and the step ceiling exactly as `run` does, and exits 0 whenever it
 prints a state, so a failed run is a state with `status` `failed`. A result that is not valid, including an
 outcome the step does not declare, or a state of another pipeline or of a run that is over, prints
 nothing and exits 1. So does a result whose `data` breaks the step's declared data, with
@@ -449,7 +450,7 @@ fixed names, and a change to them is a new format.
 | `input` | the pipeline's `Input`, or null when it has none: `fields` in the order declared, each with `name`, `type`, `required`, `description`, and `min_length`, `const`, `pattern`, `enum` and `items` when written (`items` is a type name or `{"fields": [...]}` in the same shape); `checks` as written; and `single_text_field`, the field a plain string fills, or null |
 | `data` | the pipeline's `Data`, or null when it has none: `fields` in the order declared, in the shape of `input`'s fields |
 | `steps` | in the order declared: `name`, `harness`, `model`, `effort`, `permissions` (the level in effect), `timeout_seconds` (the limit in effect), `retries`, `data`, `outcomes`, `role`, `assignment`, `origins` |
-| `edges` | in the order declared: `index`, `from`, `to`, `guard` (a JsonLogic rule; null when unconditional), `max_iterations` (null when unbounded) |
+| `edges` | in the order declared: `index`, `from`, `to`, `guard` (a JsonLogic rule; null when unconditional), `max_iterations` (null when no number bounds it), `while_decreasing` (the data field named, or null) |
 | `limits` | `default_timeout_seconds`, `step_ceiling`, `runner` |
 
 `data` is the step's `Data`, or null when it has none: `fields` in the order declared, in the shape

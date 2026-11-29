@@ -365,7 +365,11 @@ package body Synapse.Pipeline.Commands.Show is
               (Result,
                "  edge " & Shown (E, "index") & "  " & Text_Of (E, "from")
                & " -> " & Text_Of (E, "to") & "  guard " & Shown (E, "guard")
-               & "  max iterations " & Shown (E, "max_iterations") & LF);
+               & "  max iterations " & Shown (E, "max_iterations")
+               & (if Text_Of (E, "while_decreasing") = "" then ""
+                  else "  while decreasing "
+                       & Text_Of (E, "while_decreasing"))
+               & LF);
          end;
       end loop;
       Append

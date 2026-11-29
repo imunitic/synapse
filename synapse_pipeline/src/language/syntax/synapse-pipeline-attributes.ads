@@ -32,8 +32,10 @@ with Synapse.Pipeline.Syntax;
 --                                    Input, or a list of the names the
 --                                    pipeline declares, see Data_Shapes;
 --                                    every problem is one error
+--    Max_Steps        pipeline       an integer, from 1 to 10000
 --    When             edge           a name or a JSON value
 --    Max_Iterations   edge           an integer, from 1 to 100
+--    While_Decreasing  edge          a name, of a data field of the step
 
 package Synapse.Pipeline.Attributes is
 

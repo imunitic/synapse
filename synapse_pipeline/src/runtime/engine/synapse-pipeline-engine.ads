@@ -12,7 +12,8 @@ with Synapse.Pipeline.States;
 --
 --  One call takes a run that is still going and runs its current step:
 --    * it fails the run, before starting, when the run has already taken as
---      many steps as the configuration allows;
+--      many steps as the pipeline's Max_Steps, else the configuration,
+--      allows, not counting those an edge with While_Decreasing started;
 --    * the step's session is asked of the runner, and is asked again, up to
 --      the step's `Retries` more times, after an execution error or a result
 --      that failed its checks; a quota that is used up is not asked again,
@@ -53,11 +54,13 @@ package Synapse.Pipeline.Engine is
       Output   : Synapse.Core.JSON.Value) return States.State
    with Pre => Run.Status = States.Running;
 
-   --  The run, failed for having taken as many steps as the configuration
-   --  allows, when it is still going and has; otherwise the run unchanged.
+   --  The run, failed for having taken as many steps as it may,
+   --  when it is still going and has; otherwise the run unchanged.
    --  Execute_Step does this before it starts a session.
    function Hold_To_Ceiling
-     (Run : States.State; Settings : Configs.Config) return States.State;
+     (Pipeline : Resolved.Pipeline;
+      Run      : States.State;
+      Settings : Configs.Config) return States.State;
 
    function Execute_Step
      (Pipeline : Resolved.Pipeline;

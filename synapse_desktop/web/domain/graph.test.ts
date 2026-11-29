@@ -60,6 +60,14 @@ describe('layoutGraph', () => {
     expect(graph.height).toBeGreaterThan(graph.nodes[0]!.y + NODE_HEIGHT)
   })
 
+  it('labels an edge bounded by progress with the field it waits to see fall', () => {
+    const description = pipeline(['A'], [['A', 'A', { '==': [{ var: 'outcome' }, 'More'] }]])
+    description.edges[0]!.while_decreasing = 'remaining'
+    expect(layoutGraph(description, measure).arcs[0]).toMatchObject({
+      label: 'More · while remaining falls',
+    })
+  })
+
   it('draws a forward edge above the row and makes room for it', () => {
     const graph = layoutGraph(
       pipeline(['A', 'B', 'C'], [['A', 'C', { '==': [{ var: 'outcome' }, 'Skip'] }]]),

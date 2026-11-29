@@ -1043,6 +1043,88 @@ package body Synapse.Pipeline.Validation.Tests is
          "the system names both fields");
    end A_Declared_Data_Field_A_System_Names_Is_Not_A_Warning;
 
+   procedure While_Decreasing_Needs_A_Required_Integer_On_A_Self_Edge
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      Whole : constant String :=
+        """left"": {""type"": ""integer"", ""required"": true, "
+        & """description"": ""Left.""}";
+
+      --  The problems of a pipeline P of steps A and B with Body_Text.
+      function Of_Body (Body_Text : String) return Problem_List is
+         F : Fake_Files.Fake_Files;
+      begin
+         Add_Sound_Files (F);
+         F.Add_File ("/defs/P.synapse", "Pipeline P " & Body_Text);
+         return Problems_Of (F, "P");
+      end Of_Body;
+
+      function With_Data (Field_Text : String) return Problem_List is
+        (Of_Body
+           ("{ A [Prompt => ""x"", Data => {""fields"": {" & Field_Text
+            & "}}]; A -> A [While_Decreasing => left]; }"));
+
+      procedure Refused
+        (P : Problem_List; Message, Label : String) is
+      begin
+         Assert_Count (P, 1, Label);
+         Assert_Has (P, "/defs/P.synapse", Message, Label);
+      end Refused;
+
+      function With_Outcome (Word : String) return Problem_List is
+        (Of_Body
+           ("{ A [Prompt => ""x"", Outcomes => {""More"": {""description"": "
+            & """m"", ""data"": {" & Whole & "}}, ""Done"": ""d""}]; "
+            & "A -> A [When => " & Word & ", While_Decreasing => left]; }"));
+   begin
+      Assert_Count (With_Data (Whole), 0, "a field of the step's Data");
+      Assert_Count
+        (Of_Body
+           ("[Data => {""fields"": {" & Whole & "}}] { A [Prompt => ""x"", "
+            & "Data => [""left""]]; A -> A [While_Decreasing => left]; }"),
+         0, "a field the pipeline declares");
+      Assert_Count (With_Outcome ("More"), 0, "a field of the tested outcome");
+      Refused
+        (With_Outcome ("Done"),
+         "step 'A' does not declare the data field 'left' for this edge",
+         "a field of another outcome");
+      Refused
+        (Of_Body
+           ("{ A [Prompt => ""x""]; A -> A [While_Decreasing => left]; }"),
+         "step 'A' does not declare the data field 'left' for this edge",
+         "a step without data");
+      Refused
+        (With_Data
+           ("""left"": {""type"": ""string"", ""required"": true, "
+            & """description"": ""Left.""}"),
+         "'While_Decreasing' needs an integer field, and 'left' is not one",
+         "a text");
+      Refused
+        (With_Data
+           ("""left"": {""type"": ""integer"", ""description"": ""Left.""}"),
+         "'While_Decreasing' needs a required field, and 'left' is not "
+         & "required", "an optional field");
+      Refused
+        (Of_Body
+           ("{ A [Prompt => ""x""]; B [Prompt => ""x"", Data => {""fields"": "
+            & "{" & Whole & "}}]; B -> A [While_Decreasing => left, "
+            & "Max_Iterations => 2]; }"),
+         "'While_Decreasing' is only for an edge from a step to itself",
+         "between two steps");
+      Assert_Has
+        (Of_Body
+           ("{ A [Prompt => ""x""]; B [Prompt => ""x"", Data => {""fields"": "
+            & "{" & Whole & "}}]; B -> A [While_Decreasing => left]; }"),
+         "/defs/P.synapse", "the edge back to 'A' needs Max_Iterations, so",
+         "it bounds no cycle of two steps");
+      Refused
+        (Of_Body ("{ A [Prompt => ""x""]; A -> A; }"),
+         "the edge back to 'A' needs Max_Iterations or While_Decreasing",
+         "a self edge with neither");
+   end While_Decreasing_Needs_A_Required_Integer_On_A_Self_Edge;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1178,6 +1260,9 @@ package body Synapse.Pipeline.Validation.Tests is
       Register_Routine
         (T, A_Declared_Data_Field_A_System_Names_Is_Not_A_Warning'Access,
          "A declared data field a system names is not a warning");
+      Register_Routine
+        (T, While_Decreasing_Needs_A_Required_Integer_On_A_Self_Edge'Access,
+         "While_Decreasing needs a required integer on a self edge");
    end Register_Tests;
 
 end Synapse.Pipeline.Validation.Tests;

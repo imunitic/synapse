@@ -100,8 +100,10 @@ Pipeline Review_Change {
 | `Retries` | step, system | integer: extra tries after an execution error or an invalid result |
 | `Outcomes` | step, system | JSON object from each outcome word to a one-line meaning, or to `{"description": <meaning>, "data": {<fields>}}` for an outcome that hands on data of its own; declare it on every step an edge guard tests (see below) |
 | `Data` | pipeline, step, system | on a pipeline, `{"fields": {...}}` declaring once the fields its steps hand on, without `checks`; on a step or system, JSON object declaring the fields the step puts in `data` whatever its outcome, each with a description, or a list of names the pipeline declares (see "Declaring data") |
+| `Max_Steps` | pipeline | integer, 1 to 10000: the most steps a run may take; without it `SYNAPSE_PIPELINE_MAX_STEPS`, else 100 |
 | `When` | edge | outcome name, or a JsonLogic rule |
 | `Max_Iterations` | edge | integer, at least 1 |
+| `While_Decreasing` | edge from a step to itself | name of a required `integer` data field of the step (or of the tested outcome's `data`) |
 
 How a step is built: its own attributes override its system's; a `Prompt` on the step replaces the system's, whether each is a text or a name; the agent's `Prompt` is the **role** (who the session is) and the step's is the **assignment** (what to do). A step with no harness of its own, from its system or from `SYNAPSE_PIPELINE_HARNESS`, is an error: always give a harness on the step or its system.
 
@@ -141,7 +143,8 @@ Every step ends with one result, `{"outcome": "<Word>", "summary": "<text>", "da
 - `When => {">": [{"var": "data.failing"}, 0]}` is a JsonLogic rule over `outcome`, `summary` and `data` only; a missing field reads as `null`; a `var` path follows object members, not list positions. It must give true or false.
 - After a step, the edges leaving it are tried in written order and the first whose guard holds is taken. An edge with no `When` is always taken when reached. An edge that has fired `Max_Iterations` times is skipped. When none is taken, the next declared step runs; after the last, the run is complete.
 - **To stop a run early, route to `End`**: `Check -> End [When => Discussing]` completes the run at once, successfully (exit code 0), with no session, and the run's result is the result of the step the edge leaves. `End` is not a step: it is reserved, so no step or definition can be called `End`, and nothing can leave it. Without an edge to `End`, a run only completes after its last step, and a step with no edge taken falls to the next declared step.
-- **Every back-edge** (to an earlier step or to itself) **must have `Max_Iterations`.** A run is also held to 50 steps in all (`SYNAPSE_PIPELINE_MAX_STEPS`).
+- **Every back-edge** (to an earlier step or to itself) **must have `Max_Iterations`.** A run is also held to 100 steps in all; a pipeline that needs another number declares `Max_Steps`.
+- **A step that repeats once for each piece of a list** takes `While_Decreasing` instead of a guessed number: `Implement -> Implement [When => More_Remaining, While_Decreasing => remaining];`. The edge fires while the field is zero or more and lower than the time before, the comparison starts afresh when the step is reached from another step, and the rounds it starts do not count against that number.
 - A failed step ends the run; nothing in a pipeline catches a failure. Use `Retries` for steps that may time out or answer badly.
 
 ## Declaring data

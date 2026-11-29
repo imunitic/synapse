@@ -7,8 +7,8 @@
 --  The first form prints the state a run of the pipeline starts in, with the
 --  input handed to its first step (null without one). The second takes the
 --  state a caller was last given and the result of the step that state names,
---  and prints the state that follows: the edges, guards, `Max_Iterations` and
---  the step ceiling are applied exactly as `run` applies them. A state is the
+--  and prints the state that follows: the edges, guards, their bounds and the
+--  step ceiling are applied exactly as `run` applies them. A state is the
 --  `synapse-pipeline-state/v1` document that a running pipeline answers
 --  `state` with.
 --

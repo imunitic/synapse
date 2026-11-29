@@ -288,7 +288,7 @@ package body Synapse.Pipeline.Commands.Next is
                JSON.To_String
                  (States.To_JSON
                     (Engine.Hold_To_Ceiling
-                       (Engine.Advance (Item, Run_State, Output),
+                       (Item, Engine.Advance (Item, Run_State, Output),
                         Configs.Config_Results.Value (Settled)))) & LF);
             return 0;
          end;

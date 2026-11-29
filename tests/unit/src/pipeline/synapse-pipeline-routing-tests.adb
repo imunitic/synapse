@@ -36,7 +36,8 @@ package body Synapse.Pipeline.Routing.Tests is
         (From => To_Unbounded_String (From), To => To_Unbounded_String (To),
          Has_Guard => Guard /= "",
          Guard => (if Guard = "" then JSON.Null_Value else Rule (Guard)),
-         Max_Iterations => Max);
+         Max_Iterations => Max,
+         While_Decreasing => Null_Unbounded_String);
    begin
       Result.Append (Edge ("A", "B"));
       Result.Append
@@ -65,7 +66,8 @@ package body Synapse.Pipeline.Routing.Tests is
       return Natural
    is
       R : constant Route_Results.Result :=
-        Route_After (Edges, Fired, Step, Of_Result);
+        Route_After
+          (Edges, Fired, Compared_Vectors.Empty_Vector, Step, Of_Result);
    begin
       Assert
         (Route_Results.Is_Success (R),
@@ -142,7 +144,9 @@ package body Synapse.Pipeline.Routing.Tests is
             Guard => Rule ("{""var"": ""outcome""}"), others => <>));
       declare
          R : constant Route_Results.Result :=
-           Route_After (Broken, Count_Vectors.Empty_Vector, "A", Result ("x"));
+           Route_After
+             (Broken, Count_Vectors.Empty_Vector, Compared_Vectors.Empty_Vector,
+              "A", Result ("x"));
       begin
          Assert
            (not Route_Results.Is_Success (R)
@@ -153,6 +157,53 @@ package body Synapse.Pipeline.Routing.Tests is
             "it names the edge");
       end;
    end A_Guard_That_Fails_Fails_The_Routing;
+
+   procedure A_Decreasing_Edge_Fires_Only_On_A_Lower_Value
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Loops : Resolved.Edge_Vectors.Vector;
+      Last  : Compared_Vectors.Vector;
+
+      --  The edge that fires from A for a result whose data is Data, or 0.
+      function Taken (Data : String; Outcome : String := "More")
+         return Natural
+      is
+         R : constant Route_Results.Result :=
+           Route_After
+             (Loops, Count_Vectors.Empty_Vector, Last, "A",
+              Result (Outcome, Data));
+      begin
+         Assert (Route_Results.Is_Success (R), "routes");
+         return (if Route_Results.Value (R).Fires
+                 then Route_Results.Value (R).Edge else 0);
+      end Taken;
+   begin
+      Loops.Append
+        (Resolved.Edge'
+           (From => To_Unbounded_String ("A"),
+            To => To_Unbounded_String ("A"), Has_Guard => True,
+            Guard => Rule ("{""=="": [{""var"": ""outcome""}, ""More""]}"),
+            While_Decreasing => To_Unbounded_String ("left"), others => <>));
+      Loops.Append
+        (Resolved.Edge'
+           (From => To_Unbounded_String ("A"),
+            To => To_Unbounded_String ("B"), others => <>));
+
+      Assert (Taken ("{""left"": 900}") = 1, "the first time, any value");
+      Last.Append (Compared'(Found => True, Value => 3));
+      Assert (Taken ("{""left"": 2}") = 1, "lower");
+      Assert (Taken ("{""left"": 0}") = 1, "zero is allowed");
+      Assert (Taken ("{""left"": 3}") = 2, "the same is passed over");
+      Assert (Taken ("{""left"": 4}") = 2, "higher is passed over");
+      Assert (Taken ("{""left"": -1}") = 2, "below zero is passed over");
+      Assert (Taken ("{}") = 2, "no value is passed over");
+      Assert (Taken ("{""left"": ""1""}") = 2, "a text is no value");
+      Assert (Taken ("{""left"": 2}", "Done") = 2, "its guard has to hold");
+
+      Last.Clear;
+      Assert (Taken ("{""left"": -1}") = 2, "below zero the first time too");
+   end A_Decreasing_Edge_Fires_Only_On_A_Lower_Value;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -174,6 +225,9 @@ package body Synapse.Pipeline.Routing.Tests is
       Register_Routine
         (T, A_Guard_That_Fails_Fails_The_Routing'Access,
          "A guard that fails fails the routing");
+      Register_Routine
+        (T, A_Decreasing_Edge_Fires_Only_On_A_Lower_Value'Access,
+         "A decreasing edge fires only on a lower value");
    end Register_Tests;
 
 end Synapse.Pipeline.Routing.Tests;
