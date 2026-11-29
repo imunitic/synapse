@@ -85,7 +85,7 @@ Open the Changes sidebar with the icon at the top right. The number on the icon 
 - Changes: what is not committed in the folder, which is how it differs from its last commit, new files included. A new file is a row that you open to read its content.
 - Git: the commits of the branch the folder is on, newest first. Click a commit to see what it changed.
 
-The bar at the top shows the folder, which at first is the run's folder. A step can move its work elsewhere, such as into a new worktree: click the path and type another folder of a git repository. The sidebar then shows that folder in place of the run's own. Click + and type another repository to show its changes next to it, as a second group; the cross next to it hides it again. This changes only what is shown, not where the run works, and is forgotten when the app quits.
+The bar at the top shows the folder, which at first is the run's folder. A step can move its work elsewhere, such as into a new worktree: click the path, type another folder of a git repository and click the check mark beside it, or press Enter. The sidebar then shows that folder in place of the run's own. Click + and type another repository to show its changes next to it, as a second group; the cross next to it hides it again. This changes only what is shown, not where the run works, and is forgotten when the app quits.
 
 A run that saved nothing, such as one that was killed, is shown in the same way.
 

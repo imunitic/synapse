@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { baseName } from '../domain/changes.ts'
 import { PathInput } from '../components/PathInput.tsx'
-import { CloseIcon, PlusIcon } from '../components/icons.tsx'
+import { CheckIcon, CloseIcon, PlusIcon } from '../components/icons.tsx'
 
 // What the folder bar shows and does. Each of the callbacks that take a typed path answers what is
 // wrong with it, or null when it was done.
@@ -82,6 +82,15 @@ export function FolderBar({
             onChange={setText}
             onFocus={(event) => event.target.select()}
           />
+          {/* A click confirms what a key press may spend on shutting the list of folders. */}
+          <button
+            type="submit"
+            className="secondary folder-confirm"
+            aria-label={typing === 'change' ? 'Look at this folder' : 'Add this repository'}
+            title={typing === 'change' ? 'Look at this folder' : 'Add this repository'}
+          >
+            <CheckIcon />
+          </button>
           <datalist id="folder-bar-known">
             {offered.map((one) => (
               <option key={one} value={one} />
