@@ -101,6 +101,7 @@ test('a note shows its properties and its text', async ({ page }) => {
   await expect(props.locator('dl')).toContainText('p-1')
   // The table, the task list and the code are rendered, and not their text.
   await expect(page.getByRole('table')).toContainText('1')
+  await expect(page.getByRole('table')).toHaveCSS('border-collapse', 'collapse')
   await expect(page.getByRole('checkbox')).toBeVisible()
   await expect(page.locator('pre')).toContainText('[[Kept]]')
   await expect(page.getByRole('link', { name: 'https://example.com/page' })).toHaveAttribute(

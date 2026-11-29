@@ -13,11 +13,11 @@ import {
 import { layoutGraph } from '../domain/graph.ts'
 import type { LiveSession } from '../domain/live.ts'
 import { progressOf, visitsOf, type StepProgress, type Visit } from '../domain/progress.ts'
-import type { InputField, PipelineDescription } from '../domain/pipelines.ts'
+import type { PipelineDescription } from '../domain/pipelines.ts'
 import { describeRun, type RunGraph as RunDescription } from '../domain/run-graph.ts'
 import { canRestart, restartRun } from '../domain/restart.ts'
 import { dataFieldsFor } from '../domain/step-data.ts'
-import { problemsOf, type VisitOutputRead } from '../domain/visit-outputs.ts'
+import type { VisitOutputRead } from '../domain/visit-outputs.ts'
 import { isLiveRun, type Page, type Restart, type TerminalSession } from '../state/state.ts'
 import { transport } from '../transport/index.ts'
 import { ActivityBody, ActivityView } from '../components/ActivityView.tsx'
@@ -25,6 +25,8 @@ import { FoldingCard } from '../components/FoldingCard.tsx'
 import { SourceCard } from './DefinitionPage.tsx'
 import { GraphView } from '../components/GraphView.tsx'
 import { JsonTree } from '../components/JsonTree.tsx'
+import { MarkdownText } from '../components/MarkdownText.tsx'
+import { OutcomeData } from '../components/OutcomeData.tsx'
 import { measureGraphText } from '../components/measure-text.ts'
 import { TerminalView } from '../components/TerminalView.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
@@ -167,21 +169,8 @@ function TraceVisit({
   )
 }
 
-// The fields the step declares for its data that the data holds, so each can be named with its
-// description. Empty without a description of the pipeline.
-function declaredFieldsHeld(
-  description: PipelineDescription | null,
-  visit: Visit,
-  data: unknown,
-): InputField[] {
-  if (description === null || visit.outcome === null) return []
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) return []
-  return dataFieldsFor(description, visit.step, visit.outcome).filter((field) => field.name in data)
-}
-
-// What one visit reported: its summary, the problems it listed, what its declared data fields
-// mean, and its data. A visit that is going on, or that failed, has no outcome and nothing is read
-// for it.
+// What one visit reported: its summary and its data, the declared names of which are described. A
+// visit that is going on, or that failed, has no outcome and nothing is read for it.
 function OutcomeVisit({
   visit,
   status,
@@ -199,9 +188,11 @@ function OutcomeVisit({
 }) {
   const finished = visit.outcome !== null
   const said = visitText(visit, status)
-  const problems = output?.status === 'recorded' ? problemsOf(output.output.data) : []
+  // Empty without a description of the pipeline.
   const fields =
-    output?.status === 'recorded' ? declaredFieldsHeld(description, visit, output.output.data) : []
+    description === null || visit.outcome === null
+      ? []
+      : dataFieldsFor(description, visit.step, visit.outcome)
   return (
     <div>
       <div className="trace-row mono">
@@ -222,35 +213,8 @@ function OutcomeVisit({
             <p className="muted small">not recorded</p>
           ) : (
             <>
-              <p>{output.output.summary}</p>
-              {problems.length > 0 && (
-                <ul className="problems" aria-label="Problems">
-                  {problems.map((problem, i) => (
-                    <li key={i}>
-                      {problem.file !== null && <span className="mono">{problem.file}</span>}
-                      {problem.location !== null && (
-                        <span className="mono muted"> {problem.location}</span>
-                      )}
-                      {problem.issue !== null && (
-                        <span>
-                          {problem.file !== null || problem.location !== null ? ': ' : ''}
-                          {problem.issue}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {fields.length > 0 && (
-                <dl className="data-fields" aria-label="Data fields">
-                  {fields.map((field) => (
-                    <div key={field.name}>
-                      <dt className="mono">{field.name}</dt>
-                      <dd>{field.description}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
+              <MarkdownText text={output.output.summary} />
+              <OutcomeData data={output.output.data} fields={fields} />
               <JsonTree value={output.output.data} />
             </>
           )}
@@ -283,7 +247,7 @@ function useRunDescription(
 
 // What each visit of the run reported, in order. The newest finished visit is open; a row the
 // person opened or closed stays so while the page is shown. The pipeline's description, the one
-// the graph is drawn on, names the data fields each visit declares.
+// the graph is drawn on, describes the data fields each visit declares.
 function Outcomes({
   id,
   description,

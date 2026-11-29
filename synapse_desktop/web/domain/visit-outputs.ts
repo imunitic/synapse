@@ -16,12 +16,6 @@ export interface VisitOutput {
 export type VisitOutputRead =
   { status: 'recorded'; output: VisitOutput } | { status: 'not-recorded' }
 
-export interface Problem {
-  file: string | null
-  location: string | null
-  issue: string | null
-}
-
 const outputSchema = z.object({
   outcome: z.string(),
   summary: z.string(),
@@ -68,28 +62,6 @@ export async function readVisitOutput(
   if (path === null) return NOT_RECORDED
   const text = await transport.readText(path).catch(() => null)
   return text === null ? NOT_RECORDED : parseOutput(text)
-}
-
-function text(value: unknown): string | null {
-  if (typeof value === 'string') return value
-  if (typeof value === 'number') return String(value)
-  return null
-}
-
-// The problems a step listed in `data.problems`; entries that are not objects
-// are left out.
-export function problemsOf(data: Record<string, unknown>): Problem[] {
-  const problems = data.problems
-  if (!Array.isArray(problems)) return []
-  return problems
-    .filter(
-      (p): p is Record<string, unknown> => typeof p === 'object' && p !== null && !Array.isArray(p),
-    )
-    .map((p) => ({
-      file: typeof p.file === 'string' ? p.file : null,
-      location: text(p.location),
-      issue: typeof p.issue === 'string' ? p.issue : null,
-    }))
 }
 
 // An object or array with more entries than this starts folded in the JSON tree.

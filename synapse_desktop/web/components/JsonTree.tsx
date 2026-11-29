@@ -1,4 +1,5 @@
-// A JSON value as a tree whose objects and arrays fold, with a button that copies the whole value.
+// A JSON value behind a toggle, as a tree whose objects and arrays fold, with a button that copies
+// the whole value.
 
 import { useState } from 'react'
 import { startsOpen } from '../domain/visit-outputs.ts'
@@ -54,6 +55,7 @@ function Node({ name, value, depth }: { name: string | null; value: unknown; dep
 }
 
 export function JsonTree({ value }: { value: unknown }) {
+  const [shown, setShown] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   function copy() {
     navigator.clipboard
@@ -64,14 +66,22 @@ export function JsonTree({ value }: { value: unknown }) {
   return (
     <div className="json-tree">
       <div className="json-actions">
+        <button className="secondary" aria-expanded={shown} onClick={() => setShown(!shown)}>
+          <span className="json-arrow" aria-hidden="true">
+            {shown ? '▾' : '▸'}
+          </span>
+          JSON
+        </button>
         <button className="secondary" onClick={copy}>
           Copy JSON
         </button>
         {said !== null && <span className="muted small">{said}</span>}
       </div>
-      <div className="mono">
-        <Node name={null} value={value} depth={0} />
-      </div>
+      {shown && (
+        <div className="mono">
+          <Node name={null} value={value} depth={0} />
+        </div>
+      )}
     </div>
   )
 }

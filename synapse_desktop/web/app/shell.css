@@ -859,30 +859,60 @@
   max-width: 40rem;
 }
 
-.problems {
+/* The data a step reported: names with their values, lists numbered, nested values indented */
+.data-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   margin: 0;
-  padding-left: 18px;
-  font-size: 0.8125rem;
 }
 
-.problems li {
-  margin: 2px 0;
+.data-rows > div {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
 }
 
-.data-fields {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 2px 12px;
+.data-rows dt {
+  max-width: 50%;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+.data-rows dd {
+  flex: 1;
+  min-width: 0;
   margin: 0;
-  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
 }
 
-.data-fields > div {
-  display: contents;
+.data-rows > div[data-nested='true'] {
+  display: block;
 }
 
-.data-fields dd {
+.data-rows > div[data-nested='true'] > dt {
+  max-width: none;
+}
+
+.data-rows > div[data-nested='true'] > dd {
+  padding-left: 1.5em;
+}
+
+.data-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   margin: 0;
+  padding-left: 2.5em;
+}
+
+/* A text in the data starts and ends level with what is beside it. */
+.outcome-data .markdown > :first-child {
+  margin-top: 0;
+}
+
+.outcome-data .markdown > :last-child {
+  margin-bottom: 0;
 }
 
 /* Page header and actions */
@@ -1101,6 +1131,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  margin-top: 12px;
   font-size: 0.8125rem;
 }
 
@@ -2054,38 +2085,39 @@ button.activity-file:hover {
   font-size: 0.75rem;
 }
 
-.note-body {
+/* A text shown as Markdown: a note's body, and what a run reports */
+.markdown {
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
 
-.note-body h1,
-.note-body h2,
-.note-body h3,
-.note-body h4 {
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
   margin: 1.4em 0 0.5em;
   line-height: 1.25;
 }
 
-.note-body h1 {
+.markdown h1 {
   font-size: 1.375rem;
 }
 
-.note-body h2 {
+.markdown h2 {
   font-size: 1.125rem;
 }
 
-.note-body h3 {
+.markdown h3 {
   font-size: 0.9375rem;
 }
 
-.note-body p,
-.note-body ul,
-.note-body ol {
+.markdown p,
+.markdown ul,
+.markdown ol {
   margin: 0.6em 0;
 }
 
-.note-body pre {
+.markdown pre {
   padding: 12px 14px;
   overflow-x: auto;
   background: var(--code-bg);
@@ -2093,41 +2125,41 @@ button.activity-file:hover {
   border-radius: 8px;
 }
 
-.note-body code {
+.markdown code {
   font-family: var(--mono, ui-monospace, 'SF Mono', Menlo, Consolas, monospace);
   font-size: 0.9em;
 }
 
-.note-body :not(pre) > code {
+.markdown :not(pre) > code {
   padding: 1px 5px;
   background: var(--raised);
   border-radius: 4px;
 }
 
-.note-body blockquote {
+.markdown blockquote {
   margin: 0.8em 0;
   padding: 0 14px;
   border-left: 3px solid var(--border-strong);
   color: var(--muted);
 }
 
-.note-body table {
+.markdown table {
   border-collapse: collapse;
   display: block;
   overflow-x: auto;
 }
 
-.note-body th,
-.note-body td {
+.markdown th,
+.markdown td {
   padding: 6px 12px;
   border: 1px solid var(--border);
 }
 
-.note-body a {
+.markdown a {
   color: var(--accent-text);
 }
 
-.note-body li > input[type='checkbox'] {
+.markdown li > input[type='checkbox'] {
   margin-right: 6px;
 }
 
