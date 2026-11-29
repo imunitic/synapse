@@ -233,11 +233,15 @@ and not enforced; `run` is the way to hold a pipeline to its restrictions.
 
 ```sh
 synapse-pipeline result --outcome Done --summary 'Added the flag.' --data '{"branch": "feature/verbose"}'
-synapse-pipeline result --outcome Done --summary 'Added the flag.' --data - < data.json \
-  --pipeline Develop_Feature --step Develop
+synapse-pipeline result --pipeline Develop_Feature --step Develop --stdin <<'RESULT'
+{"outcome": "Done", "summary": "Added the flag; it's off by default.", "data": {"branch": "feature/verbose"}}
+RESULT
 ```
 
-`--data` is a JSON object, or `-` to read it from standard input, and is `{}` when left out.
+`--stdin` reads the whole object from standard input, in place of the other three options: through a here-document
+the shell leaves its text as written, so only JSON's quoting applies. It holds `outcome`, `summary` and `data` and
+nothing else. With the separate options, `--data` is a JSON object, or `-` to read it from standard input, and is
+`{}` when left out.
 `--pipeline` and `--step`, which go together, check the result as `run` does: the outcome against the step's
 `Outcomes` and the data against its declared data. A result that is refused, or a pipeline or step that is not
 there, prints nothing on standard output, `error:` lines on standard error, and exits 1; a usage error exits 2.

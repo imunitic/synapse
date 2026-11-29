@@ -150,6 +150,13 @@ package body Synapse.Pipeline.Commands.Result.Tests is
       end Rejects;
    begin
       Rejects (Args, "nothing");
+      Rejects (Args ("--stdin", "--stdin"), "standard input twice");
+      Rejects
+        (Args ("--stdin", "--outcome", "Done"), "standard input and a word");
+      Rejects
+        (Args ("--stdin", "--summary", "s"), "standard input and a summary");
+      Rejects
+        (Args ("--data", "{}", "--stdin"), "standard input and data");
       Rejects (Args ("--summary", "s"), "no outcome");
       Rejects (Args ("--outcome", "Done"), "no summary");
       Rejects
@@ -234,6 +241,42 @@ package body Synapse.Pipeline.Commands.Result.Tests is
       Assert_Refused (For_Step ("Done", Good_Data, Pipeline => "Absent"), "");
    end A_Result_Is_Checked_Against_The_Step_Named;
 
+   procedure The_Whole_Result_Is_Read_From_Standard_Input
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      F.Base.Console.Set_Stdin
+        ("{""outcome"": ""Done"", ""summary"": ""it's 'done' `now`"","
+         & LF & " ""data"": {""task_note"": ""t's"", ""count"": 2}}" & LF);
+      Assert
+        (Run (Env (F), Args ("--pipeline", "Handing", "--stdin", "--step",
+                             "Work")) = 0,
+         "it succeeds: " & F.Base.Console.Err_Text);
+      Assert
+        (F.Base.Console.Out_Text =
+         "{""outcome"":""Done"",""summary"":""it's 'done' `now`"","
+         & """data"":{""task_note"":""t's"",""count"":2}}" & LF,
+         "the object on one line: " & F.Base.Console.Out_Text);
+
+      Assert_Refused
+        (Args ("--stdin"), "result: not JSON: ", Stdin => "{oops");
+      Assert_Refused
+        (Args ("--stdin"), "result: 'data' is missing",
+         Stdin => "{""outcome"": ""Done"", ""summary"": ""s""}");
+      Assert_Refused
+        (Args ("--stdin"), "result: 'note' is not allowed",
+         Stdin => "{""outcome"": ""Done"", ""summary"": ""s"", "
+         & """data"": {}, ""note"": 1}");
+      Assert_Refused
+        (Args ("--pipeline", "Handing", "--step", "Work", "--stdin"),
+         "data.count: required field is missing",
+         Stdin => "{""outcome"": ""Done"", ""summary"": ""s"", "
+         & """data"": {""task_note"": ""t""}}");
+   end The_Whole_Result_Is_Read_From_Standard_Input;
+
    procedure Nothing_Is_Checked_Without_A_Pipeline
      (T : in out Test_Cases_Class)
    is
@@ -269,6 +312,9 @@ package body Synapse.Pipeline.Commands.Result.Tests is
       Register_Routine
         (T, A_Result_Is_Checked_Against_The_Step_Named'Access,
          "A result is checked against the step named");
+      Register_Routine
+        (T, The_Whole_Result_Is_Read_From_Standard_Input'Access,
+         "The whole result is read from standard input");
       Register_Routine
         (T, Nothing_Is_Checked_Without_A_Pipeline'Access,
          "Nothing is checked without a pipeline");

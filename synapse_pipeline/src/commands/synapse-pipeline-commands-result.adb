@@ -29,6 +29,9 @@ package body Synapse.Pipeline.Commands.Result is
 
    type Option_Values is array (Option_Name) of Optional_Text.Option;
 
+   --  The one option without a value: the whole result is on standard input.
+   Stdin_Flag : constant String := "--stdin";
+
    function Flag (Name : Option_Name) return String is
      (case Name is
         when Outcome_Option  => "--outcome",
@@ -38,18 +41,30 @@ package body Synapse.Pipeline.Commands.Result is
         when Step_Option     => "--step");
 
    --  The options of Args. Ok is False when Args hold anything but options
-   --  with their values, each at most once.
+   --  with their values and Stdin_Flag, each at most once.
    procedure Read_Options
-     (Args : Lists.Vector; Given : out Option_Values; Ok : out Boolean)
+     (Args       : Lists.Vector;
+      Given      : out Option_Values;
+      From_Stdin : out Boolean;
+      Ok         : out Boolean)
    is
       I     : Positive := Args.First_Index;
       Known : Boolean;
    begin
       Given := [others => Optional_Text.None];
+      From_Stdin := False;
       Ok := False;
       while I <= Args.Last_Index loop
          Known := False;
+         if To_String (Args (I)) = Stdin_Flag then
+            if From_Stdin then
+               return;
+            end if;
+            From_Stdin := True;
+            Known := True;
+         end if;
          for Name in Option_Name loop
+            exit when Known;
             if To_String (Args (I)) = Flag (Name) then
                if I = Args.Last_Index or else Given (Name).Found then
                   return;
@@ -117,6 +132,25 @@ package body Synapse.Pipeline.Commands.Result is
       end;
    end Build;
 
+   --  The result on standard input, a JSON object as a step replies with it.
+   --  Problems gets the reason it is none; Item is complete only when it gets
+   --  none.
+   procedure Read_Object
+     (Env      : Environment;
+      Item     : out Envelopes.Envelope;
+      Problems : out Synapse.Core.Text_Lists.Vector)
+   is
+      Read : constant Envelopes.Envelope_Results.Result :=
+        Envelopes.Parse (Env.Console.Read_Stdin);
+   begin
+      if Envelopes.Envelope_Results.Is_Success (Read) then
+         Item := Envelopes.Envelope_Results.Value (Read);
+      else
+         Item := (others => <>);
+         Problems.Append (Envelopes.Envelope_Results.Error (Read));
+      end if;
+   end Read_Object;
+
    --  Reports each of Problems as an error, and the code of a refusal.
    function Refused
      (Env : Environment; Problems : Synapse.Core.Text_Lists.Vector)
@@ -161,20 +195,30 @@ package body Synapse.Pipeline.Commands.Result is
    end Check_Against;
 
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
-      Given    : Option_Values;
-      Ok       : Boolean;
-      Item     : Envelopes.Envelope;
-      Problems : Synapse.Core.Text_Lists.Vector;
+      Given      : Option_Values;
+      From_Stdin : Boolean;
+      Ok         : Boolean;
+      Item       : Envelopes.Envelope;
+      Problems   : Synapse.Core.Text_Lists.Vector;
    begin
-      Read_Options (Args, Given, Ok);
+      Read_Options (Args, Given, From_Stdin, Ok);
       if not Ok
-        or else not Given (Outcome_Option).Found
-        or else not Given (Summary_Option).Found
         or else Given (Pipeline_Option).Found /= Given (Step_Option).Found
+        or else
+          (if From_Stdin
+           then Given (Outcome_Option).Found
+                or else Given (Summary_Option).Found
+                or else Given (Data_Option).Found
+           else not Given (Outcome_Option).Found
+                or else not Given (Summary_Option).Found)
       then
          return Usage_Error (Env, Usage);
       end if;
-      Build (Env, Given, Item, Problems);
+      if From_Stdin then
+         Read_Object (Env, Item, Problems);
+      else
+         Build (Env, Given, Item, Problems);
+      end if;
       if not Problems.Is_Empty then
          return Refused (Env, Problems);
       end if;
