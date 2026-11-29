@@ -3,6 +3,7 @@
 import { execFile } from 'node:child_process'
 import { delimiter } from 'node:path'
 import type { AppConfig, CliBinary, CliResult } from '../shared/transport.ts'
+import { sendInput } from './stdin.ts'
 
 // What `cli` may run. Starting a run is `startRun`, not a subcommand of this.
 const ALLOWED_SUBCOMMANDS: Record<CliBinary, readonly string[]> = {
@@ -224,5 +225,5 @@ export const runCli: CliRunner = ({ binary, args, stdin, config, env: extra, cwd
         }
       },
     )
-    child.stdin?.end(stdin ?? '')
+    sendInput(child.stdin, stdin ?? '')
   })

@@ -9,6 +9,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import type { AppConfig } from '../shared/transport.ts'
 import { cliEnvironment } from './cli.ts'
+import { sendInput } from './stdin.ts'
 
 const POLL_MS = 50
 const FIND_TIMEOUT_MS = 10_000
@@ -98,8 +99,7 @@ export function createRunStarter(
       })
       child.on('error', (error) => (spawnError = error))
       child.on('exit', () => (exited = true))
-      child.stdin.on('error', () => undefined)
-      child.stdin.end(JSON.stringify(input))
+      sendInput(child.stdin, JSON.stringify(input))
 
       // The run makes its record directory as it begins; a run that is refused
       // exits without making it, and says why on standard error.
