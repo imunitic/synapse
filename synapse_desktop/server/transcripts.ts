@@ -9,6 +9,7 @@ import { open, readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import { codexSessionFile } from './history/codex.ts'
 
 export interface Source {
   id: string
@@ -25,8 +26,8 @@ export interface TranscriptEvents {
 const registrationSchema = z.object({
   harness: z.enum(['claude', 'codex', 'opencode']),
   // Claude: the id the run was started or resumed with, which names its file; none for a
-  // session resumed without its id. OpenCode: the id of the session it was started with, which
-  // `opencode session export` takes.
+  // session resumed without its id. Codex: the id of a resumed session. OpenCode: the id of
+  // the session it was started with, which `opencode session export` takes.
   sessionId: z.string().optional(),
   cwd: z.string(),
   // Where the harness keeps its files: the folder of Claude, the home of Codex.
@@ -165,14 +166,15 @@ async function recentDays(sessions: string): Promise<string[]> {
   return days
 }
 
-// The rollout file of a Codex session that started where and when the run did,
-// and that no other run has.
+// Find a resumed session by id. A new session is found by where and when the run started.
 async function codexFile(
   registration: Registration,
   defaultHome: string,
   taken: ReadonlySet<string>,
 ): Promise<string | null> {
   const sessions = join(registration.home ?? join(defaultHome, '.codex'), 'sessions')
+  if (registration.sessionId !== undefined)
+    return codexSessionFile(sessions, registration.sessionId)
   const found: { file: string; time: number }[] = []
   for (const day of await recentDays(sessions)) {
     for (const name of await readdir(day).catch(() => [])) {

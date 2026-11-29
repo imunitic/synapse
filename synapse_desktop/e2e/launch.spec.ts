@@ -282,6 +282,8 @@ test('a resumed session shows what is not committed, since the work of the sessi
 test('resuming a Codex session and an OpenCode session uses their own commands', async ({
   page,
 }) => {
+  // This Codex uses its own home, where the past session is stored.
+  writeFileSync(join(world().home, '.codex', 'hooks.json'), '{"hooks":{},"stub":"synapse-hook"}')
   await open(page)
   await showSessions(page, 'Codex')
   await launchCard(page, 'Codex')
@@ -290,6 +292,10 @@ test('resuming a Codex session and an OpenCode session uses their own commands',
   const terminal = page.locator('.terminal-view:not([hidden]) .terminal-host')
   await expect(terminal).toContainText('resume codex-s1')
   await expect(terminal).toContainText(`cwd: ${folder('gamma')}`)
+  await page.getByRole('button', { name: /^Show or hide the changes/ }).click()
+  const sidebar = page.getByRole('complementary', { name: 'Changes' })
+  await sidebar.getByRole('tab', { name: 'Activity' }).click()
+  await expect(sidebar).toContainText('Review the design')
 
   await page.getByRole('tab', { name: 'New terminal' }).click()
   await showSessions(page, 'OpenCode')

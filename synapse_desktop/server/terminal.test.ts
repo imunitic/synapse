@@ -333,6 +333,19 @@ describe('a session that is resumed', () => {
     expect(await resumed('Claude', 'abc-123')).not.toContain('--session-id')
   })
 
+  it('follows a resumed Codex session by id in the home used to launch it', async () => {
+    const home = join(dir, 'codex-home')
+    login = { CODEX_HOME: home }
+    await resumed('Codex', 'def-456')
+    expect(spawned[0]?.env.CODEX_HOME).toBe(home)
+    expect(watchers[0]?.registered).toEqual([
+      [
+        'def-456',
+        { harness: 'codex', sessionId: 'def-456', cwd: dir, home, startedAt: expect.any(Number) },
+      ],
+    ])
+  })
+
   it('is refused for a shell, for a task, and for an id that could be taken for a flag', async () => {
     const client = connect()
     expect(await refused(begin(client, { kind: 'Shell', resume: 'abc' }))).not.toBeNull()

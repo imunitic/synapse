@@ -313,7 +313,11 @@ fn names_newest_first(dir: &Path) -> Vec<String> {
 
 /// The newest rollout files, found by their folders of year, month and day and their names, which
 /// start with the time.
-fn newest_rollouts(root: &Path, limit: usize) -> Vec<PathBuf> {
+fn newest_rollouts(
+    root: &Path,
+    limit: usize,
+    matches: impl Fn(&str, &Path) -> bool,
+) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for year in names_newest_first(root) {
         for month in names_newest_first(&root.join(&year)) {
@@ -322,7 +326,11 @@ fn newest_rollouts(root: &Path, limit: usize) -> Vec<PathBuf> {
                     if !name.starts_with("rollout-") || !name.ends_with(".jsonl") {
                         continue;
                     }
-                    found.push(root.join(&year).join(&month).join(&day).join(name));
+                    let path = root.join(&year).join(&month).join(&day).join(&name);
+                    if !matches(&name, &path) {
+                        continue;
+                    }
+                    found.push(path);
                     if found.len() >= limit {
                         return found;
                     }
@@ -334,6 +342,19 @@ fn newest_rollouts(root: &Path, limit: usize) -> Vec<PathBuf> {
 }
 
 const CODEX_HEAD_BYTES: usize = 512 * 1024;
+
+pub(crate) fn codex_session_file(sessions: &Path, id: &str) -> Option<PathBuf> {
+    let suffix = format!("-{id}.jsonl");
+    newest_rollouts(sessions, 1, |name, path| {
+        name.ends_with(&suffix)
+            && codex_session_head(&head(path, CODEX_HEAD_BYTES))
+                .0
+                .as_deref()
+                == Some(id)
+    })
+    .into_iter()
+    .next()
+}
 
 fn codex_home(environment: &Environment) -> PathBuf {
     environment
@@ -350,7 +371,7 @@ pub fn codex_workspaces_of(environment: &Environment) -> Vec<Workspace> {
 
 pub fn codex_sessions_of(environment: &Environment) -> Vec<PastSession> {
     let home = codex_home(environment);
-    let read: Vec<PastSession> = newest_rollouts(&home.join("sessions"), CANDIDATES)
+    let read: Vec<PastSession> = newest_rollouts(&home.join("sessions"), CANDIDATES, |_, _| true)
         .into_iter()
         .filter_map(|path| {
             let (id, cwd, title) = codex_session_head(&head(&path, CODEX_HEAD_BYTES));

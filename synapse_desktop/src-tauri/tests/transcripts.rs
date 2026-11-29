@@ -318,6 +318,35 @@ async fn a_codex_session_is_the_rollout_file_that_began_where_and_when_the_run_d
 }
 
 #[tokio::test]
+async fn an_older_resumed_codex_session_is_found_by_id_and_read_from_the_start() {
+    let rig = rig().await;
+    let started = now();
+    let id = "picked-session";
+    let mine = rollout(&rig, "01", &format!("old-{id}"), "/before", started);
+    let first = json!({ "type": "session_meta", "payload": { "id": id, "cwd": "/before" } });
+    let earlier = r#"{"type":"response_item","old":true}"#;
+    let later = r#"{"type":"response_item","old":false}"#;
+    put(&mine, &format!("{first}\n{earlier}\n"));
+    set_file_mtime(&mine, FileTime::from_unix_time(started / 1000 - 600, 0)).unwrap();
+    for day in ["02", "03", "04"] {
+        rollout(&rig, day, &format!("different-{id}"), "/work", started);
+    }
+
+    let mut registration = codex(started);
+    registration["sessionId"] = json!(id);
+    rig.register("codex-resumed.json", registration);
+    rig.watcher.poll().await;
+    assert_eq!(rig.lines_of(id), [first.to_string(), earlier.into()]);
+
+    append(&mine, &format!("{later}\n"));
+    rig.watcher.poll().await;
+    assert_eq!(
+        rig.lines_of(id),
+        [first.to_string(), earlier.into(), later.into()]
+    );
+}
+
+#[tokio::test]
 async fn two_runs_in_one_folder_get_a_file_each_and_a_file_that_is_not_there_yet_is_waited_for() {
     let rig = rig().await;
     let started = now();
