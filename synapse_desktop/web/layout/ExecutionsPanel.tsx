@@ -10,9 +10,16 @@ import {
   type CleanupResult,
   type ExecutionSummary,
 } from '../domain/executions.ts'
+import { canRestart, restartRun } from '../domain/restart.ts'
 import { transport } from '../transport/index.ts'
-import { RefreshIcon, TrashIcon } from '../components/icons.tsx'
-import type { Action, ShellState } from '../state/state.ts'
+import { PlayIcon, RefreshIcon, TrashIcon } from '../components/icons.tsx'
+import {
+  isLiveRun,
+  openRunTerminal,
+  type Action,
+  type Restart,
+  type ShellState,
+} from '../state/state.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { CleanupDialog } from '../components/CleanupDialog.tsx'
 import { useLoad } from '../state/useLoad.ts'
@@ -82,6 +89,32 @@ export function ExecutionsPanel({
     })
   }
 
+  function setRestart(id: string, restart: Restart | null) {
+    dispatch({ type: 'setRestart', id, restart })
+  }
+
+  // Selecting runs closes the confirmations that are open. A start that is under way is kept, so
+  // that it cannot be asked for twice.
+  function startSelecting() {
+    setSelected(new Set())
+    for (const [id, one] of Object.entries(state.restarts)) {
+      if (one.step === 'confirm') setRestart(id, null)
+    }
+  }
+
+  async function restart(id: string) {
+    setRestart(id, { step: 'starting', from: 'row' })
+    try {
+      const started = await restartRun(transport, localStorage, id, (...start) =>
+        dispatch(openRunTerminal(Math.random().toString(36).slice(2, 8), ...start)),
+      )
+      setRestart(id, null)
+      if (started !== null) dispatch({ type: 'openPage', page: { kind: 'execution', id: started } })
+    } catch (error) {
+      setRestart(id, { step: 'failed', error: messageOf(error) })
+    }
+  }
+
   async function remove(ids: string[], runs: ExecutionSummary[]) {
     setProblem(null)
     try {
@@ -101,7 +134,7 @@ export function ExecutionsPanel({
         <div className="row panel-header-actions">
           {!selecting && (
             <>
-              <button className="subtab" onClick={() => setSelected(new Set())}>
+              <button className="subtab" onClick={startSelecting}>
                 Select
               </button>
               <button className="subtab" onClick={() => setCleaning(true)}>
@@ -186,52 +219,108 @@ export function ExecutionsPanel({
         <div className="list">
           {load.data.map((run) => {
             const row = runRow(run)
+            const asked = state.restarts[run.id]
+            const live = state.terminals.some((t) => isLiveRun(t) && t.executionId === run.id)
+            // A running run shows its restart button too, which does nothing until the run ends.
+            // While runs are being selected, the row and its buttons do nothing: the checkbox is
+            // what chooses a run.
+            const going = run.status === 'running' || live
+            const restartable = canRestart(run.status, live)
+            const questioned =
+              asked?.step === 'confirm' || (asked?.step === 'starting' && asked.from === 'row')
             return (
-              <div key={run.id} className="list-row" data-execution={run.id}>
-                {selected !== null && (
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${row.title}`}
-                    disabled={run.status === 'running'}
-                    checked={selected.has(run.id)}
-                    onChange={() => toggle(run.id)}
-                  />
-                )}
-                <button
-                  className="list-item"
-                  title={run.id}
-                  aria-current={state.activeId === `execution:${run.id}` ? 'true' : undefined}
-                  onClick={() => {
-                    if (selected === null)
-                      dispatch({ type: 'openPage', page: { kind: 'execution', id: run.id } })
-                    else if (run.status !== 'running') toggle(run.id)
-                  }}
-                >
-                  <span className="list-line">
-                    <span className="list-name list-name-one-line">{row.title}</span>
-                    {waitingFor(run) !== null ? (
-                      <span className="badge" data-status="waiting">
-                        needs you
-                      </span>
-                    ) : (
-                      <StatusBadge status={run.status} />
-                    )}
-                  </span>
-                  {row.details.length > 0 && (
-                    <span className="list-note list-note-one-line">{row.details.join(' · ')}</span>
+              <div key={run.id} className="list-entry">
+                <div className="list-row" data-execution={run.id}>
+                  {selected !== null && (
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${row.title}`}
+                      disabled={run.status === 'running'}
+                      checked={selected.has(run.id)}
+                      onChange={() => toggle(run.id)}
+                    />
                   )}
-                </button>
-                {selected === null && run.status !== 'running' && (
                   <button
-                    className="icon-button list-action"
-                    aria-label="Delete this run"
-                    title="Delete this run"
-                    onClick={() => {
-                      if (window.confirm(DELETE_ONE_CONFIRM)) void remove([run.id], load.data)
-                    }}
+                    className="list-item"
+                    title={run.id}
+                    aria-current={state.activeId === `execution:${run.id}` ? 'true' : undefined}
+                    disabled={selecting}
+                    onClick={() =>
+                      dispatch({ type: 'openPage', page: { kind: 'execution', id: run.id } })
+                    }
                   >
-                    <TrashIcon />
+                    <span className="list-line">
+                      <span className="list-name list-name-one-line">{row.title}</span>
+                      {waitingFor(run) !== null ? (
+                        <span className="badge" data-status="waiting">
+                          needs you
+                        </span>
+                      ) : (
+                        <StatusBadge status={run.status} />
+                      )}
+                    </span>
+                    {row.details.length > 0 && (
+                      <span className="list-note list-note-one-line">
+                        {row.details.join(' · ')}
+                      </span>
+                    )}
                   </button>
+                  {(going || restartable) && (
+                    <button
+                      className="icon-button list-action list-run"
+                      aria-label="Restart this run"
+                      title="Restart this run"
+                      disabled={selecting || going || asked?.step === 'starting'}
+                      onClick={() => setRestart(run.id, { step: 'confirm' })}
+                    >
+                      <PlayIcon />
+                    </button>
+                  )}
+                  {run.status !== 'running' && (
+                    <button
+                      className="icon-button list-action"
+                      aria-label="Delete this run"
+                      title="Delete this run"
+                      disabled={selecting}
+                      onClick={() => {
+                        if (window.confirm(DELETE_ONE_CONFIRM)) void remove([run.id], load.data)
+                      }}
+                    >
+                      <TrashIcon />
+                    </button>
+                  )}
+                </div>
+                {!selecting && restartable && questioned && (
+                  <div className="confirm" role="alertdialog" aria-label="Are you sure?">
+                    <p className="small">
+                      You are about to restart {runLabel(run).title}. A new run of{' '}
+                      {run.pipeline ?? 'unknown pipeline'} starts with the same input.
+                    </p>
+                    <div className="row">
+                      <button
+                        className="secondary"
+                        disabled={asked?.step === 'starting'}
+                        onClick={() => setRestart(run.id, null)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        className="primary"
+                        disabled={asked?.step === 'starting'}
+                        onClick={() => void restart(run.id)}
+                      >
+                        Restart
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {asked?.step === 'failed' && (
+                  <div className="confirm" role="alert">
+                    <p className="small">Could not restart the run: {asked.error}</p>
+                    <button className="secondary" onClick={() => setRestart(run.id, null)}>
+                      Close
+                    </button>
+                  </div>
                 )}
               </div>
             )

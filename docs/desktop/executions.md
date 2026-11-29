@@ -48,12 +48,26 @@ When an agent in an interactive step gets stuck, for example on a command it was
 
 "Stop run" at the top of the page ends a run that goes on. For an interactive run the app asks first, and its terminal closes with it. A run without a terminal can be stopped here only if the app started it, which it does for a pipeline that cannot run in a terminal. Stop one started on the command line there.
 
+## Restart a run
+
+A restart starts a new run like an earlier one. Only a run that is completed, failed or interrupted can be restarted, in two places:
+
+- Its page: "Restart" at the top, beside "Delete". It starts the new run at once.
+- Its row in the Executions panel: the play button before the bin, "Restart this run". It asks first, under the row. Click "Restart" to start the new run, or "Cancel" to start nothing. The row of a running run shows the button disabled, as does every row while you select runs.
+
+The new run takes the pipeline, the input, the folder and the name of the old one. It runs from the first step with the definitions as they are now, and has an id and a record of its own. Nothing is resumed, and the old run's record stays. It starts as a run from the [run dialog](definitions.md#run-a-pipeline) does: in a terminal when the pipeline can run in one, and without one otherwise. The app then shows the new run.
+
+While a restart is starting, the run's restart buttons are disabled. A run that cannot start says why, and nothing is started. Where the reason shows depends on what refuses the run:
+
+- The check before the start, for example because the pipeline is gone or its input no longer fits it, and anything that refuses a run without a terminal, such as a folder that is gone: the error line at the top of the run's page and a box under the run's row in the panel. The reason is still there when you come back to them later, until you click "Close" under the row or press a restart button again.
+- The start of an interactive run in its terminal, for example because the folder is gone: only the "Starting run" page.
+
 ## Delete runs
 
 Deleting a run removes its record: its transcripts, patches and outcomes. The changes it made in the repository stay. A running run cannot be deleted. The app asks before it deletes anything, and it cannot be undone. When a run cannot be deleted, the app names it and says why: in a line above the list when you deleted from the list, and in the error line at the top of the page when you deleted from the run's page.
 
 - One run: point at its row and click the bin, "Delete this run". Or click "Delete" at the top of its page, which closes the page.
-- Several runs: click "Select" at the top of the panel. Each row gets a box to tick; clicking a row ticks it. A running run cannot be ticked. "Select all" ticks every run that is not running, and clears them all when all are ticked. "Delete N" deletes the ticked runs. "Cancel", or Escape, leaves without deleting.
+- Several runs: click "Select" at the top of the panel. Each row gets a box to tick, which is how you choose a run: meanwhile the rest of the row and its buttons are disabled. A running run cannot be ticked. "Select all" ticks every run that is not running, and clears them all when all are ticked. "Delete N" deletes the ticked runs. "Cancel", or Escape, leaves without deleting.
 - Old runs: click "Clean up" at the top of the panel. Choose "Older than" and a number of days, typed or set with "1 day", "7 days" or "30 days". Or choose "Every finished run"; an interrupted run is kept until it is 30 days old. The dialog lists the runs that will be removed, or says "Nothing to remove.". "Remove" removes them. The app remembers the number of days for the next time.
 
 Tabs of deleted runs close.

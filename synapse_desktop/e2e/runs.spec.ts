@@ -5,7 +5,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   realpathSync,
   rmSync,
   utimesSync,
@@ -16,6 +15,7 @@ import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures.ts'
 import {
+  executions,
   openCard,
   openSection,
   setEditorText,
@@ -240,11 +240,13 @@ test('several runs are deleted in selection mode', async ({ page }) => {
   const panel = sidePanel(page)
   await panel.getByRole('button', { name: 'Select', exact: true }).click()
   await runRow(page, first).getByRole('checkbox').check()
-  // Clicking a row ticks it rather than opening its page.
-  await runRow(page, second).locator('.list-item').click()
-  await expect(runRow(page, second).getByRole('checkbox')).toBeChecked()
+  // A click on a row neither ticks it nor opens its page.
+  await expect(runRow(page, second).locator('.list-item')).toBeDisabled()
+  await runRow(page, second).locator('.list-item').click({ force: true })
+  await expect(runRow(page, second).getByRole('checkbox')).not.toBeChecked()
+  await expect(page.locator('h1.page-title')).toHaveText(first)
+  await runRow(page, second).getByRole('checkbox').check()
   await expect(panel.getByText('2 selected')).toBeVisible()
-  await expect(panel.getByRole('button', { name: 'Delete this run' })).toHaveCount(0)
   let asked = ''
   page.once('dialog', (d) => {
     asked = d.message()
@@ -452,6 +454,25 @@ test('a run works in the folder it was given', async ({ page }) => {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('a run in a folder that is not there says why it did not start', async ({ page }) => {
+  const missing = join(world().root, 'no-such-folder')
+  const before = executions()
+  await page.goto('/')
+  await openSection(page, 'Definitions')
+  await sidePanel(page).getByRole('button', { name: 'Held_Run', exact: true }).click()
+  await page.getByRole('button', { name: 'Run', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel(/Folder its agents work in/).fill(missing)
+  await dialog.getByRole('button', { name: 'Start run' }).click()
+
+  const content = page.locator('.content')
+  await expect(content.getByRole('alert')).toHaveText('The run did not start.')
+  await expect(content.locator('p.error')).toHaveText(`${missing} is not a folder`)
+  expect(executions()).toEqual(before)
+  await content.getByRole('button', { name: 'Close' }).click()
+  await expect(content.getByText('The run did not start.')).toHaveCount(0)
 })
 
 test("a run is started from the definitions list without the pipeline's page", async ({ page }) => {
@@ -776,12 +797,6 @@ async function fillIn(page: Page, description: string) {
   await card.getByLabel('Describe this run').fill(description)
   await card.getByRole('button', { name: 'Fill in' }).click()
   return dialog
-}
-
-// The executions the engine has recorded so far.
-function executions(): string[] {
-  const dir = join(world().work, 'pipelines')
-  return existsSync(dir) ? readdirSync(dir).filter((name) => name.startsWith('exec-')) : []
 }
 
 test('a pipeline with Input has a pencil on the JSON editor', async ({ page }) => {

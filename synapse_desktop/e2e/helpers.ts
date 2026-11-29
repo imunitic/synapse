@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { existsSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { resetSettings, worldAt, type World } from './world.ts'
 
@@ -8,6 +10,12 @@ export function world(): World {
   const root = process.env.E2E_WORLD
   if (root === undefined) throw new Error('E2E_WORLD is not set')
   return worldAt(root)
+}
+
+// The executions the engine has recorded so far.
+export function executions(): string[] {
+  const dir = join(world().work, 'pipelines')
+  return existsSync(dir) ? readdirSync(dir).filter((name) => name.startsWith('exec-')) : []
 }
 
 // A name no other test uses, for a definition a test makes.

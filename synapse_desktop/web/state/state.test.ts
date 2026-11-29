@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   initialState,
+  openRunTerminal,
   pageId,
   pageTitle,
   reduce,
@@ -10,6 +11,7 @@ import {
   tabTitle,
   terminalName,
   type Action,
+  type Restart,
   type ShellState,
   sidebarOf,
 } from './state.ts'
@@ -415,6 +417,30 @@ describe('terminals', () => {
     expect(alone.activeTerminal).toBeNull()
   })
 
+  it('of a pipeline open from one action, with the input and name when there are some', () => {
+    const named = reduce(
+      initialState,
+      openRunTerminal('r', 'Develop', { task: 7 }, '/work', 'Fix login'),
+    )
+    expect(named.activeId).toBe('run-starting:r')
+    expect(named.tabs.map((t) => t.page)).toEqual([{ kind: 'run-starting', session: 'r' }])
+    expect(named.terminals).toEqual([
+      {
+        id: 'r',
+        kind: 'Pipeline',
+        title: 'Develop',
+        cwd: '/work',
+        pipeline: 'Develop',
+        input: { task: 7 },
+        runName: 'Fix login',
+      },
+    ])
+    const bare = reduce(initialState, openRunTerminal('r', 'Develop', undefined, '/work'))
+    expect(bare.terminals).toStrictEqual([
+      { id: 'r', kind: 'Pipeline', title: 'Develop', cwd: '/work', pipeline: 'Develop' },
+    ])
+  })
+
   it('of a pipeline swap their page for the execution page once the run is named', () => {
     const run = reduce(reduce(initialState, { type: 'openPage', page: { kind: 'launch' } }), {
       type: 'openTerminal',
@@ -668,6 +694,18 @@ describe('tabs', () => {
     expect(reduce(ended, { type: 'terminalEnded', id: 'a' })).toBe(ended)
     expect(reduce(state, { type: 'terminalEnded', id: 'nope' })).toBe(state)
   })
+
+  it('keep why the host ended a session when it said why, and have no reason without one', () => {
+    const state = reduce(initialState, { type: 'openTerminal', kind: 'Shell', cwd: '', id: 'a' })
+    const failed = reduce(state, {
+      type: 'terminalEnded',
+      id: 'a',
+      failure: '/gone is not a folder',
+    })
+    expect(failed.terminals[0]).toMatchObject({ ended: true, failure: '/gone is not a folder' })
+    const exited = reduce(state, { type: 'terminalEnded', id: 'a' })
+    expect(exited.terminals[0]).not.toHaveProperty('failure')
+  })
 })
 
 describe('the side panel', () => {
@@ -903,6 +941,33 @@ describe('the run dialog', () => {
     )
     expect(state.runDialog).toBeNull()
     expect(state.tabs).toBe(opened.tabs)
+  })
+})
+
+describe('restarts of runs', () => {
+  const ask = (state: ShellState, id: string, restart: Restart | null) =>
+    reduce(state, { type: 'setRestart', id, restart })
+
+  it('are kept by run, and dropped one at a time', () => {
+    const starting: Restart = { step: 'starting', from: 'row' }
+    const asked = ask(ask(initialState, 'r1', { step: 'confirm' }), 'r2', starting)
+    expect(asked.restarts).toEqual({ r1: { step: 'confirm' }, r2: starting })
+    const failed = ask(asked, 'r2', { step: 'failed', error: 'no folder' })
+    expect(failed.restarts.r2).toEqual({ step: 'failed', error: 'no folder' })
+    expect(ask(failed, 'r1', null).restarts).toStrictEqual({
+      r2: { step: 'failed', error: 'no folder' },
+    })
+  })
+
+  it('outlive the page of the run and the section of the side panel', () => {
+    const opened = reduce(initialState, {
+      type: 'openPage',
+      page: { kind: 'execution', id: 'r1' },
+    })
+    const asked = ask(opened, 'r1', { step: 'starting', from: 'page' })
+    const closed = reduce(asked, { type: 'closeTab', id: 'execution:r1' })
+    const away = reduce(closed, { type: 'selectSection', section: 'definitions' })
+    expect(away.restarts).toEqual({ r1: { step: 'starting', from: 'page' } })
   })
 })
 

@@ -28,6 +28,8 @@ const executionSchema = z.object({
     })
     .optional(),
   state: z.looseObject({
+    // What the run was started with; null, or absent, for no input.
+    initial_input: z.unknown().optional(),
     steps_run: z.number().optional(),
     // How many times each edge has been taken, by the edge's index.
     fired: z.array(z.number()).optional(),
@@ -99,9 +101,8 @@ function incomplete(id: string): ExecutionSummary {
   }
 }
 
-// The summary a record's text holds, with the status the record claims; null
-// when it is not one.
-export function parseExecution(id: string, text: string): ExecutionSummary | null {
+// The record a text holds; null when it is not the record of this run.
+export function parseRecord(id: string, text: string): z.infer<typeof executionSchema> | null {
   let json: unknown
   try {
     json = JSON.parse(text)
@@ -109,8 +110,14 @@ export function parseExecution(id: string, text: string): ExecutionSummary | nul
     return null
   }
   const parsed = executionSchema.safeParse(json)
-  if (!parsed.success || parsed.data.id !== id) return null
-  const { data } = parsed
+  return parsed.success && parsed.data.id === id ? parsed.data : null
+}
+
+// The summary a record's text holds, with the status the record claims; null
+// when it is not one.
+export function parseExecution(id: string, text: string): ExecutionSummary | null {
+  const data = parseRecord(id, text)
+  if (data === null) return null
   return {
     id,
     name: null,
