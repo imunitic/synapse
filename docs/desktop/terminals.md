@@ -44,6 +44,8 @@ Open the Changes sidebar with the icon at the top right. For a harness session i
 - Git: the commits of the branch the folder is on, newest first.
 - Activity: the conversation of the harness, in full: your prompts, its messages and the commands it ran. Click a kind of action, such as Commands, to show only those. "Expand all" opens the output of every command. The files the conversation changed stay at the top while you scroll. Click a file to show only what the conversation did to it; click it again to show everything. The file's current state is in the Changes tab.
 
+To search the Activity tab, click in the sidebar and press Cmd+F on macOS, Ctrl+F elsewhere. The search box works as the [terminal's](#search-a-terminal) does: every match is marked, the newest is shown first, Enter and Shift+Enter move among them, and Escape closes it. It looks in the actions that show, so the kinds and a file you chose narrow it, in each one's title, target and output; a folded action opens when its match is shown. Of more than 1,000 matches the newest are marked.
+
 The Activity tab follows a harness you start from a card, and one you type in a shell. See [Executions](executions.md) for the Changes sidebar in more detail.
 
 A pipeline run that runs in a terminal does not have a tab here: it shows on the run's own page. See [Executions](executions.md).

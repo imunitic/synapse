@@ -1,6 +1,12 @@
 import { useCallback, useState } from 'react'
 import {
-  commonFolder,
+  matchKey,
+  rowTexts,
+  segments,
+  shownActions,
+  type Match,
+} from '../domain/activity-search.ts'
+import {
   readActivity,
   shownPath,
   type Action,
@@ -10,13 +16,10 @@ import {
   kindCounts,
   type ActionKind,
   type FileChange,
-  actionsOnFile,
   samePath,
 } from '../domain/activity.ts'
 import { transport } from '../transport/index.ts'
 import { useLoad } from '../state/useLoad.ts'
-
-const MAX_DETAIL = 20_000
 
 const KIND_LABEL: Record<Action['kind'], string> = {
   read: 'read',
@@ -43,27 +46,71 @@ function statsText(harness: Activity['harness'], stats: SessionStats): string {
   return parts.join(' · ')
 }
 
+// The matches of a search in one row, and the one shown, when it is in that row.
+export interface RowMarks {
+  matches: readonly Match[]
+  active: string | null
+}
+
+const NO_MATCHES: readonly Match[] = []
+
+// A piece of a row's text, with the matches of a search marked in it. `from` is where the piece
+// starts in its part.
+function Marked({
+  text,
+  matches,
+  active,
+  from = 0,
+}: {
+  text: string
+  matches: readonly Match[]
+  active: string | null
+  from?: number
+}) {
+  if (matches.length === 0) return text
+  return segments(text, matches, from).map((piece, i) =>
+    piece.match === null ? (
+      piece.text
+    ) : (
+      <mark
+        key={i}
+        className="search-mark"
+        data-search-active={matchKey(piece.match) === active ? true : undefined}
+      >
+        {piece.text}
+      </mark>
+    ),
+  )
+}
+
 // What came of an action. A change to a file has its added and removed lines
 // colored.
-function Detail({ action }: { action: Action }) {
-  if (action.detail === null || action.detail === '') return null
-  const text =
-    action.detail.length > MAX_DETAIL ? `${action.detail.slice(0, MAX_DETAIL)}\n…` : action.detail
+function Detail({ action, text, marks }: { action: Action; text: string; marks: RowMarks | null }) {
+  const matches = marks?.matches.filter((m) => m.part === 'detail') ?? NO_MATCHES
+  const active = marks?.active ?? null
   const isDiff = action.kind === 'edit' || action.kind === 'write'
+  // Where the line being drawn starts in the text.
+  let from = 0
   return (
     <pre className="activity-detail mono">
-      {isDiff
-        ? text.split('\n').map((line, i) => (
+      {isDiff ? (
+        text.split('\n').map((line, i) => {
+          const at = from
+          from += line.length + 1
+          return (
             <span
               key={i}
               className="diff-line"
               data-change={line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : undefined}
             >
-              {line}
+              <Marked text={line} matches={matches} active={active} from={at} />
               {'\n'}
             </span>
-          ))
-        : text}
+          )
+        })
+      ) : (
+        <Marked text={text} matches={matches} active={active} />
+      )}
     </pre>
   )
 }
@@ -72,23 +119,31 @@ function ActionRow({
   action,
   folder,
   expanded = false,
+  marks = null,
 }: {
   action: Action
   folder: string
   // Every row open, whatever it is by default.
   expanded?: boolean
+  marks?: RowMarks | null
 }) {
+  const texts = rowTexts(action, folder)
+  const marked = (part: 'title' | 'target') => (
+    <Marked
+      text={texts[part]}
+      matches={marks?.matches.filter((m) => m.part === part) ?? NO_MATCHES}
+      active={marks?.active ?? null}
+    />
+  )
   const head = (
     <>
       <span className="activity-kind" data-kind={action.kind}>
         {KIND_LABEL[action.kind]}
       </span>
-      <span>{action.title}</span>
+      <span>{marked('title')}</span>
       {action.target !== null && (
         <span className="mono activity-target" title={action.target}>
-          {action.kind === 'command' || action.kind === 'search'
-            ? action.target
-            : shownPath(action.target, folder)}
+          {marked('target')}
         </span>
       )}
       {action.status !== 'ok' && action.kind !== 'error' && (
@@ -114,7 +169,7 @@ function ActionRow({
       }
     >
       <summary>{head}</summary>
-      <Detail action={action} />
+      <Detail action={action} text={texts.detail} marks={marks} />
     </details>
   )
 }
@@ -243,6 +298,7 @@ export function ActivityBody({
   kinds = null,
   file = null,
   onFile,
+  marks = null,
 }: {
   activity: Activity
   // Said when there is nothing in it.
@@ -256,17 +312,11 @@ export function ActivityBody({
   // One file whose actions alone are shown, opened; and choosing one by its name in the files.
   file?: string | null
   onFile?: (path: string) => void
+  // The matches of a search of the rows shown, by the row they are in.
+  marks?: ReadonlyMap<number, RowMarks> | null
 }) {
   const { actions: all, changes } = activity
-  const filtering = kinds !== null && kinds.size > 0
-  const ofFile = file === null ? all : actionsOnFile(all, file)
-  const actions = filtering ? ofFile.filter((a) => kinds.has(a.kind)) : ofFile
-  const folder = commonFolder([
-    ...changes.map((c) => c.path),
-    ...actions
-      .filter((a) => a.kind === 'read' || a.kind === 'write' || a.kind === 'edit')
-      .flatMap((a) => (a.target === null ? [] : [a.target])),
-  ])
+  const { actions, folder } = shownActions(activity, kinds, file)
   return (
     <>
       {changes.length > 0 && (
@@ -288,6 +338,7 @@ export function ActivityBody({
               action={action}
               folder={folder}
               expanded={expanded || file !== null}
+              marks={marks?.get(i) ?? null}
             />
           ))}
         </div>
