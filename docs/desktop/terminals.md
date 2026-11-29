@@ -22,6 +22,10 @@ The Sessions tab of a harness card lists its past sessions, the newest first, wi
 
 A harness started from the app has Synapse, even one where it is not installed. When you type `claude`, `codex` or `opencode` in a shell of the app, or start a harness from its card, the app loads its own Synapse into that session only. Nothing is installed in your home folder. A harness that has Synapse installed, for example from [Integrations](settings.md), is started as it is. To install Synapse for every session, see [Getting started](getting-started.md#install-synapse-into-your-harnesses).
 
+## Open a link
+
+Cmd-click on macOS, Ctrl-click elsewhere, opens a web address printed in a terminal, or a link shown as other text, in your browser. A plain click opens nothing: it selects and focuses as in any terminal. Only `http` and `https` addresses open. The terminal of a pipeline run on its [execution page](executions.md) works the same way.
+
 ## Work with the terminal tabs
 
 Each session has a tab. Click a tab to show it; the others go on. Double-click a tab to rename it, and the name is kept after the app reloads. Drag a tab, or press Alt with the left or right arrow, to put the tabs in another order. The cross on a tab closes it and ends its session. The plus after the tabs opens another shell.

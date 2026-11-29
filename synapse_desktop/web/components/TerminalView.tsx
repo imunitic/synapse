@@ -1,6 +1,7 @@
 import { registerTerminal, setHarness } from '../state/terminal-input.ts'
 import { setConversations, type FollowedConversation } from '../state/conversations.ts'
 import { FitAddon } from '@xterm/addon-fit'
+import { WebLinksAddon } from '@xterm/addon-web-links'
 import { scaledPixels } from '../domain/text-size.ts'
 import { currentTextSize, onTextSizeChange } from '../state/text-size.ts'
 import { onThemeChange } from '../state/theme.ts'
@@ -11,6 +12,8 @@ import type { TerminalHandle, TerminalTranscript } from '../../shared/transport.
 import { mergeSessionLines } from '../domain/activity.ts'
 import { transport } from '../transport/index.ts'
 import { followHarnessFolder, startSessionFolder } from '../state/session-folders.ts'
+import { openWebAddress } from '../state/open-address.ts'
+import { opensTerminalLink } from '../domain/web-links.ts'
 import { terminalName, type TerminalSession } from '../state/state.ts'
 
 // The kinds of session that run a harness from the start.
@@ -52,7 +55,13 @@ export function TerminalView({
   useEffect(() => {
     const element = host.current
     if (element === null) return
+    // A click that selects text or focuses the terminal opens nothing.
+    const openLink = (event: MouseEvent, address: string) => {
+      if (opensTerminalLink(event, navigator.platform)) openWebAddress(address)
+    }
     const terminal = new Terminal({
+      // For a link that hides its address behind other text (OSC 8).
+      linkHandler: { activate: openLink },
       cursorBlink: true,
       fontSize: scaledPixels(13, currentTextSize()),
       fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
@@ -60,6 +69,8 @@ export function TerminalView({
     })
     const fitter = new FitAddon()
     terminal.loadAddon(fitter)
+    // Makes a web address printed as text a link.
+    terminal.loadAddon(new WebLinksAddon(openLink))
     terminal.open(element)
     term.current = terminal
     fit.current = fitter

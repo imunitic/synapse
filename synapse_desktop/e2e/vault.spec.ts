@@ -131,6 +131,47 @@ test('a link between notes opens the note, a missing one is not a link, and the 
   await expect(page.getByRole('heading', { level: 1, name: 'Talk' })).toBeVisible()
 })
 
+test('a web link of a note opens one new page, and every other address is plain text', async ({
+  page,
+}) => {
+  await page
+    .context()
+    .route('https://example.com/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<title>Answered</title>' }),
+    )
+  writeFileSync(
+    join(vault, 'Index.md'),
+    '# Index\n\nRead [the page](https://example.com/page), [an address](mailto:a@example.com), ' +
+      '[a file](docs/page.md) and [a place](#top).\n',
+  )
+  await openVault(page)
+  await sidePanel(page)
+    .getByLabel('Notes', { exact: true })
+    .getByRole('button', { name: 'Index' })
+    .click()
+  const body = page.locator('.note-body')
+  await expect(body.getByRole('paragraph')).toHaveText(
+    'Read the page, an address, a file and a place.',
+  )
+  // The web link is the only anchor.
+  await expect(body.locator('a')).toHaveText(['the page'])
+  const link = body.getByRole('link', { name: 'the page' })
+  await expect(link).toHaveAttribute('href', 'https://example.com/page')
+  await expect(link).toHaveAttribute('rel', 'noreferrer noopener')
+
+  const before = page.url()
+  const opened = page.waitForEvent('popup')
+  await link.click()
+  const popup = await opened
+  await expect(popup).toHaveURL('https://example.com/page')
+  await expect(popup).toHaveTitle('Answered')
+  expect(page.context().pages()).toEqual([page, popup])
+  expect(page.url()).toBe(before)
+  await expect(page.getByRole('tab', { name: 'Index' })).toHaveAttribute('aria-selected', 'true')
+  await expect(link).toBeVisible()
+  await popup.close()
+})
+
 test('a search says when no note has the words', async ({ page }) => {
   await openVault(page)
   await sidePanel(page).getByRole('searchbox', { name: 'Search the notes' }).fill('zzzzqqqq')

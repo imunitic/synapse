@@ -27,6 +27,7 @@ import {
   wikilinkTarget,
   withoutTitleHeading,
 } from '../domain/notes.ts'
+import { outsideUrl } from '../domain/web-links.ts'
 import { noteSummary } from '../domain/note-summary.ts'
 import { duplicatePaths, noteOutline, pairHeadings } from '../domain/outline.ts'
 import { recordOpened } from '../domain/recent.ts'
@@ -35,14 +36,16 @@ import { transport } from '../transport/index.ts'
 import { RefreshIcon } from '../components/icons.tsx'
 import { EditNote } from '../components/EditNote.tsx'
 import { WideSwitch } from '../components/WideSwitch.tsx'
+import { WebLink } from '../components/WebLink.tsx'
 import type { Page } from '../state/state.ts'
 import { addNoteComment } from '../state/note-reviews.ts'
 import { registerNoteHeadings } from '../state/note-headings.ts'
 import { useLoad } from '../state/useLoad.ts'
 import { useWatch } from '../state/useWatch.ts'
 
-// A link of a note is a web link, a mail address, a link to a note or a place
-// in the page; nothing else, since a note is text someone wrote.
+// An address in a note's text is kept when it is a web address, a mail address, a link to a note
+// or a place in the page; nothing else, since a note is text someone wrote. Of the links, only
+// those to a web address or to a note are anchors.
 function safeUrl(url: string): string {
   return /^(https?:|mailto:|wikilink:|#)/i.test(url) ? url : ''
 }
@@ -434,11 +437,8 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
                     </a>
                   )
                 }
-                return (
-                  <a href={href} target="_blank" rel="noreferrer noopener">
-                    {children}
-                  </a>
-                )
+                const url = outsideUrl(href ?? '')
+                return url === '' ? <>{children}</> : <WebLink href={url}>{children}</WebLink>
               },
             }}
           >

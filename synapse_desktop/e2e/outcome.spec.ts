@@ -92,6 +92,7 @@ test('a web link of the summary opens a new page and leaves the app where it was
   const popup = await opened
   await expect(popup).toHaveURL('https://example.com/page')
   await expect(popup).toHaveTitle('Answered')
+  expect(page.context().pages()).toEqual([page, popup])
   expect(page.url()).toBe(before)
   await expect(link).toBeVisible()
   await popup.close()
@@ -101,10 +102,10 @@ test('a link of the summary that leads nowhere outside the app is plain text', a
   const row = await openReport(page, {
     summary:
       'See [a file](docs/page.md), [a place](#top), [a note](wikilink:Talk), ' +
-      '[a script](javascript:alert(1)) and [[Talk]].',
+      '[an address](mailto:a@example.com), [a script](javascript:alert(1)) and [[Talk]].',
   })
   await expect(row.getByRole('paragraph')).toHaveText(
-    'See a file, a place, a note, a script and [[Talk]].',
+    'See a file, a place, a note, an address, a script and [[Talk]].',
   )
   await expect(row.locator('a')).toHaveCount(0)
 })
