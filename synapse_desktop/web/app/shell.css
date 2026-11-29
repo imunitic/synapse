@@ -1689,7 +1689,7 @@ div.activity-row {
   min-height: 160px;
 }
 
-.terminal-search {
+.search-box {
   position: absolute;
   top: 8px;
   right: 16px;
@@ -1703,7 +1703,7 @@ div.activity-row {
   border-radius: 8px;
 }
 
-.terminal-search input {
+.search-box input {
   width: 14rem;
   max-width: 40vw;
   padding: 4px 8px;
@@ -1714,9 +1714,33 @@ div.activity-row {
   border-radius: 6px;
 }
 
-.terminal-search-count {
+.search-count {
   min-width: 6em;
   text-align: center;
+}
+
+/* The search of the Activity tab has a line of its own above the list, so that it covers none of
+   it */
+.activity-search .search-box {
+  position: static;
+  margin: 0 12px 8px;
+}
+
+.activity-search .search-box input {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+
+.search-mark {
+  color: inherit;
+  background: rgba(124, 111, 214, 0.35);
+  border-radius: 2px;
+}
+
+.search-mark[data-search-active] {
+  background: rgba(217, 164, 0, 0.55);
+  outline: 1px solid #d9a400;
 }
 
 /* The terminal of a run, in a card on its page */

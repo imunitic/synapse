@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { RefreshIcon } from '../components/icons.tsx'
 import { FileChanges, type Shut } from '../components/FileChanges.tsx'
 import { baseName, groupTotals, pathMatches } from '../domain/changes.ts'
@@ -17,6 +17,7 @@ import { addComment } from '../state/reviews.ts'
 import type { FileDiff } from '../domain/unified-diff.ts'
 import { transport } from '../transport/index.ts'
 import { useResizableWidth } from './use-resizable-width.ts'
+import { useWithin } from '../state/use-within.ts'
 import { ResizeHandle } from './ResizeHandle.tsx'
 
 const TAB_NAMES: Record<ChangesTab, string> = {
@@ -147,6 +148,8 @@ export function ChangesSidebar({
   shut: Shut
 }) {
   const { width, handleProps } = useResizableWidth({ ...CHANGES_WIDTH, edge: 'right' })
+  const sidebar = useRef<HTMLElement>(null)
+  const within = useWithin(sidebar)
 
   const groups: ChangeGroup[] = state.status === 'ready' ? state.groups : []
   const single = groups.length === 1 ? groups[0] : undefined
@@ -189,7 +192,7 @@ export function ChangesSidebar({
       : null
 
   return (
-    <aside className="changes" aria-label="Changes" style={{ width }}>
+    <aside ref={sidebar} className="changes" aria-label="Changes" style={{ width }}>
       <ResizeHandle
         className="changes-resize"
         label="Resize the Changes sidebar"
@@ -231,6 +234,7 @@ export function ChangesSidebar({
       {folders !== null && !onActivity && <FolderBar {...folders} />}
       {onActivity && (
         <ActivityTab
+          within={within}
           session={activity.session}
           kinds={activity.kinds}
           onKinds={activity.onKinds}

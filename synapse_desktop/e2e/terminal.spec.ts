@@ -292,6 +292,64 @@ test('the Activity tab shows the kinds of action chosen, and keeps them for the 
   await expect(rows).toHaveCount(3)
 })
 
+test('the Activity tab is searched from the newest match back, opening a folded action', async ({
+  page,
+}) => {
+  await openTerminals(page, world().root)
+  await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
+  await type(page, 'claude fix it')
+  const activity = await showConversation(page)
+  const rows = activity.locator('.activity-row')
+  await expect(rows).toHaveCount(3)
+  const mac = await page.evaluate(() => navigator.platform.startsWith('Mac'))
+  const chord = mac ? 'Meta+f' : 'Control+f'
+  const search = page.getByRole('search', { name: 'Search the activity' })
+  const box = search.getByLabel('Search for')
+  const said = search.getByRole('status')
+
+  // In the terminal the keys do not search the activity.
+  await screen(page).click()
+  await page.keyboard.press(mac ? 'Meta+f' : 'Control+Shift+F')
+  await expect(page.getByRole('search', { name: 'Search the terminal' })).toBeVisible()
+  await expect(search).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  await activity.getByRole('tab', { name: 'Activity' }).click()
+  await page.keyboard.press(chord)
+  await expect(box).toBeFocused()
+  await expect(page.getByRole('search', { name: 'Search the terminal' })).toHaveCount(0)
+
+  // In the prompt, in the command and in its output, which is folded.
+  await box.fill('A')
+  await expect(said).toHaveText(/^(\d+) of \1$/)
+  await box.fill('total 8')
+  await expect(said).toHaveText('1 of 1')
+  await expect(activity.getByText('total 8')).toBeVisible()
+  await expect(activity.locator('mark[data-search-active]')).toHaveText('total 8')
+
+  await box.fill('a.txt')
+  await expect(said).toHaveText('2 of 2')
+  await box.press('Enter')
+  await expect(said).toHaveText('1 of 2')
+  await expect(rows.nth(0).locator('mark[data-search-active]')).toHaveText('a.txt')
+  await box.press('Enter')
+  await expect(said).toHaveText('2 of 2')
+  await search.getByRole('button', { name: 'Previous match' }).click()
+  await expect(said).toHaveText('1 of 2')
+  await box.press('Shift+Enter')
+  await expect(said).toHaveText('2 of 2')
+
+  // Only what shows is searched.
+  await activity.getByRole('button', { name: 'Prompts 1' }).click()
+  await expect(said).toHaveText('1 of 1')
+  await box.fill('nothing like it')
+  await expect(said).toHaveText('No matches')
+
+  await box.press('Escape')
+  await expect(search).toHaveCount(0)
+  await expect(activity.locator('mark')).toHaveCount(0)
+})
+
 test('a claude started in a tab of its own has its conversation followed', async ({ page }) => {
   await startHarness(page, 'Claude Code', world().root)
   const conversation = await showConversation(page)
