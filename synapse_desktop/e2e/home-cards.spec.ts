@@ -1,3 +1,5 @@
+import { readdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test, type Page } from './fixtures.ts'
 import { openSection, resetWorldSettings, world } from './helpers.ts'
 import { failFetchPrs } from './world.ts'
@@ -5,13 +7,27 @@ import { failFetchPrs } from './world.ts'
 // Home cards: a card is added on the Home settings page, runs its pipeline when it is refreshed, and
 // shows the result of the last completed run in the view it names.
 
+// The runs the world had before a test: those a test starts are removed after it, or the failed one
+// would be listed under Needs attention in the tests that come later.
+let runsBefore = new Set<string>()
+
+function runs(): string[] {
+  return readdirSync(join(world().work, 'pipelines'))
+}
+
 test.beforeEach(() => {
   resetWorldSettings()
+  runsBefore = new Set(runs())
 })
 
 test.afterEach(() => {
   failFetchPrs(world(), false)
   resetWorldSettings()
+  for (const run of runs()) {
+    if (!runsBefore.has(run)) {
+      rmSync(join(world().work, 'pipelines', run), { recursive: true, force: true })
+    }
+  }
 })
 
 // Adds a List card of the Open_Prs pipeline on the Home settings page: a row per pull request,
