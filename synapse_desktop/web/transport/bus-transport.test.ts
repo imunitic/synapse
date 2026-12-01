@@ -428,6 +428,7 @@ describe('the Transport over a bus', () => {
     await transport.startRun('Develop', {})
     await transport.stopRun('exec-1')
     await transport.runRequest('exec-1', { command: 'info' })
+    await transport.homeCardFolder('card-1')
     expect(asked.map((a) => a.name)).toEqual([
       'cli',
       'definition.preview',
@@ -440,6 +441,7 @@ describe('the Transport over a bus', () => {
       'run.start',
       'run.stop',
       'run.ask',
+      'home.folder',
     ])
   })
 })

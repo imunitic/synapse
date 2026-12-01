@@ -40,6 +40,39 @@ export interface AppConfig {
   terminalFolder: string | null
   // The folder of the repository a code graph was built from, by namespace.
   graphRepos: Record<string, string>
+  // The Home cards, in the order they show.
+  homeCards: HomeCard[]
+  // How often every Home card is refreshed while the app runs, in hours.
+  homeRefreshHours: number
+}
+
+// How a Home card shows its pipeline's result: rows of a list, counts, or the summary.
+export interface HomeListView {
+  layout: 'list'
+  items: string // a `list` field of the result's data
+  title: string // fields of an item
+  subtitle?: string
+  link?: string
+  badge?: string
+  group?: string
+}
+export interface HomeTilesView {
+  layout: 'tiles'
+  tiles: { field: string; label: string }[] // `integer` fields of the data
+}
+export interface HomeTextView {
+  layout: 'text' // the result's summary, as Markdown
+}
+export type HomeView = HomeListView | HomeTilesView | HomeTextView
+
+// A Home card: the result of a pipeline's last run.
+export interface HomeCard {
+  id: string
+  pipeline: string
+  title: string
+  // The run's input; null when the pipeline declares none.
+  input: unknown
+  view: HomeView
 }
 
 // What a folder that may be a vault holds.
@@ -506,6 +539,9 @@ export interface Transport {
   ): Promise<{ executionId: string }>
   // Only for runs this app started.
   stopRun(executionId: string): Promise<void>
+
+  // The folder a Home card's runs work in, made when it is not there yet.
+  homeCardFolder(card: string): Promise<{ path: string }>
 
   // Looks at a folder, which may be anywhere, and changes nothing.
   inspectVault(path: string): Promise<VaultInfo>

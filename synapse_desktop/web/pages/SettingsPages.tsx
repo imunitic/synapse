@@ -1,6 +1,6 @@
 import { useCapabilities } from '../state/capabilities.ts'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import type { Harness, IntegrationState } from '../../shared/transport.ts'
+import type { Harness, HomeCard, IntegrationState } from '../../shared/transport.ts'
 import {
   loadSettings,
   settingsOf,
@@ -23,6 +23,7 @@ import { THEMES, type ThemeChoice } from '../domain/theme.ts'
 import { useConfig } from '../state/config.tsx'
 import { useDiagnosis, useHarnesses } from '../state/diagnosis.tsx'
 import { EnvCard } from '../components/EnvCard.tsx'
+import { HomeCardForm } from '../components/HomeCardForm.tsx'
 import { ModelPicker } from '../components/ModelPicker.tsx'
 import { EffortPicker } from '../components/EffortPicker.tsx'
 import { Conventions } from './ConventionsPage.tsx'
@@ -396,6 +397,184 @@ function General({ onChanged }: { onChanged: () => void }) {
   )
 }
 
+// How often every Home card is refreshed while the app runs, in whole hours.
+function RefreshCard({ hours }: { hours: number }) {
+  const { save } = useConfig()
+  const [draft, setDraft] = useState(String(hours))
+  const [message, setMessage] = useState<string | null>(null)
+
+  async function submit(event: React.SubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const next = Number(draft)
+    if (!Number.isInteger(next) || next < 1 || next > 168) {
+      setMessage('Not saved: the hours are a whole number from 1 to 168.')
+      return
+    }
+    try {
+      await save({ homeRefreshHours: next })
+      setMessage('Saved.')
+    } catch (error) {
+      setMessage(`Not saved: ${String(error)}`)
+    }
+  }
+
+  return (
+    <form className="card" aria-label="Refresh interval" onSubmit={(event) => void submit(event)}>
+      <h2 className="card-title">Refresh</h2>
+      <p className="muted">
+        While the app runs, every card starts a run of its pipeline this often, unless one is still
+        going. The app starts none when it opens.
+      </p>
+      <label className="field">
+        <span className="muted small">Refresh Home pipelines every (hours)</span>
+        <input
+          type="number"
+          min={1}
+          max={168}
+          step={1}
+          aria-label="Refresh Home pipelines every"
+          value={draft}
+          onChange={(event) => {
+            setDraft(event.target.value)
+            setMessage(null)
+          }}
+        />
+      </label>
+      <div className="row">
+        <button type="submit" className="primary">
+          Save
+        </button>
+        {message !== null && <span role="status">{message}</span>}
+      </div>
+    </form>
+  )
+}
+
+// The Home cards in the order they show, each to change, remove or move, and a form for a new
+// one. Every change saves the whole list.
+function HomeCards({ cards }: { cards: HomeCard[] }) {
+  const { save } = useConfig()
+  // The card in the form: its id, 'new' for a new one, or null when the form is closed.
+  const [editing, setEditing] = useState<string | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  async function change(next: HomeCard[]) {
+    try {
+      await save({ homeCards: next })
+      setFailure(null)
+    } catch (error) {
+      setFailure(`Not saved: ${String(error)}`)
+    }
+  }
+
+  function move(index: number, by: number) {
+    const next = [...cards]
+    const [card] = next.splice(index, 1)
+    if (card === undefined) return
+    next.splice(index + by, 0, card)
+    void change(next)
+  }
+
+  const editedCard = cards.find((c) => c.id === editing) ?? null
+  return (
+    <>
+      <section className="card" aria-label="Pipeline cards">
+        <h2 className="card-title">Pipeline cards</h2>
+        <p className="muted">
+          Each card shows the result of the last run of a pipeline on Home. Its runs work in a
+          folder the app keeps for the card.
+        </p>
+        {cards.length === 0 && <p className="muted">There are no cards yet.</p>}
+        <ul className="env-list">
+          {cards.map((card, index) => (
+            <li key={card.id} className="env-row">
+              <span>
+                {card.title} <span className="muted mono small">{card.pipeline}</span>
+              </span>
+              <span className="row">
+                <button
+                  className="link"
+                  aria-label={`Move ${card.title} up`}
+                  disabled={index === 0}
+                  onClick={() => move(index, -1)}
+                >
+                  Up
+                </button>
+                <button
+                  className="link"
+                  aria-label={`Move ${card.title} down`}
+                  disabled={index === cards.length - 1}
+                  onClick={() => move(index, 1)}
+                >
+                  Down
+                </button>
+                <button
+                  className="link"
+                  aria-label={`Edit ${card.title}`}
+                  onClick={() => setEditing(card.id)}
+                >
+                  Edit
+                </button>
+              </span>
+              <button
+                className="link"
+                aria-label={`Remove ${card.title}`}
+                onClick={() => {
+                  if (editing === card.id) setEditing(null)
+                  void change(cards.filter((c) => c.id !== card.id))
+                }}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+        {editing === null && (
+          <div className="row">
+            <button className="secondary" onClick={() => setEditing('new')}>
+              Add a card
+            </button>
+          </div>
+        )}
+        {failure !== null && (
+          <p className="error" role="alert">
+            {failure}
+          </p>
+        )}
+      </section>
+      {editing !== null && (editing === 'new' || editedCard !== null) && (
+        <HomeCardForm
+          key={editing}
+          card={editedCard}
+          onCancel={() => setEditing(null)}
+          onSave={async (card) => {
+            const next =
+              editedCard === null
+                ? [...cards, card]
+                : cards.map((c) => (c.id === card.id ? card : c))
+            await save({ homeCards: next })
+            setEditing(null)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function Home() {
+  const { state } = useConfig()
+  if (state.status === 'loading') return <p className="muted">Loading the settings…</p>
+  if (state.status === 'failed') {
+    return <p role="alert">The server did not answer: {state.error}</p>
+  }
+  return (
+    <>
+      <RefreshCard key={state.config.homeRefreshHours} hours={state.config.homeRefreshHours} />
+      <HomeCards cards={state.config.homeCards} />
+    </>
+  )
+}
+
 // The settings of Synapse, read again after any change: a vault, a variable or a
 // setting each show up in the others.
 function WithSynapseSettings({
@@ -692,6 +871,7 @@ function Terminals() {
 
 const TITLES: Record<SettingsSection, string> = {
   general: 'General',
+  home: 'Home',
   vault: 'Vault',
   conventions: 'Conventions',
   graph: 'Code graph',
@@ -722,6 +902,7 @@ export function SettingsPage({
     <div className="page">
       <h1 className="page-title">{TITLES[section]}</h1>
       {section === 'general' && <General onChanged={onChanged} />}
+      {section === 'home' && <Home />}
       {section === 'vault' && <Vault />}
       {section === 'conventions' && <Conventions />}
       {section === 'graph' && <Graph />}

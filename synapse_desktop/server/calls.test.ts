@@ -69,6 +69,8 @@ describe('the messages of the host', () => {
       defaultModels: {},
       defaultEfforts: {},
       graphRepos: {},
+      homeCards: [],
+      homeRefreshHours: 2,
     })
   })
 
@@ -163,6 +165,8 @@ describe('the messages of the host', () => {
       defaultModels: {},
       defaultEfforts: {},
       graphRepos: {},
+      homeCards: [],
+      homeRefreshHours: 2,
     })
   })
 

@@ -43,6 +43,8 @@ async fn a_program_named_without_a_folder_is_started_without_forking_the_host() 
         recent_vaults: vec![],
         terminal_folder: None,
         graph_repos: BTreeMap::new(),
+        home_cards: vec![],
+        home_refresh_hours: 2,
     };
     // SAFETY: the handler only adds to an atomic.
     assert_eq!(

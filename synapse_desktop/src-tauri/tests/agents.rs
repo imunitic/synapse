@@ -2083,6 +2083,8 @@ async fn a_note_is_put_back_with_the_program_told_where_the_schemas_are() {
         recent_vaults: vec![],
         terminal_folder: None,
         graph_repos: BTreeMap::new(),
+        home_cards: vec![],
+        home_refresh_hours: 2,
     };
     let (before, after) = (note("1", "old"), note("2", "new"));
     restore_note(
@@ -2296,6 +2298,8 @@ fn plain_config() -> AppConfig {
         recent_vaults: vec![],
         terminal_folder: None,
         graph_repos: BTreeMap::new(),
+        home_cards: vec![],
+        home_refresh_hours: 2,
     }
 }
 

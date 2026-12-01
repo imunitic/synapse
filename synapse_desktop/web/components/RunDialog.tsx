@@ -1,25 +1,17 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react'
-import {
-  checkProblems,
-  fieldReference,
-  sampleInput,
-  takesText,
-} from '../domain/input-declaration.ts'
+import { useEffect, useRef, useState, type SubmitEvent } from 'react'
+import { checkProblems } from '../domain/input-declaration.ts'
 import type { InputDeclaration } from '../domain/pipelines.ts'
 import {
   interactiveProblem,
   previewInput,
   readFolder,
-  runInput,
   writeFolder,
-  type InputMode,
+  type RunInput,
 } from '../domain/run-input.ts'
 import { transport } from '../transport/index.ts'
-import { CodeEditor } from './CodeEditor.tsx'
-import { DescribeRun } from './DescribeRun.tsx'
-import { PencilIcon } from './icons.tsx'
 import { PromptView } from './PromptView.tsx'
 import { PathInput } from './PathInput.tsx'
+import { RunInputEditor } from './RunInputEditor.tsx'
 
 // What a pipeline is to work on, as a sentence or as JSON, and the button that starts it. The
 // settings of the run come before the prompt preview, which is closed until it is asked for, and the
@@ -34,9 +26,6 @@ import { PathInput } from './PathInput.tsx'
 
 // How long the input has to stay the same before it is checked.
 const checkDelayMs = 400
-
-// No problems, and no edits to mark in the editor.
-const noMarks: [] = []
 
 export function RunDialog({
   pipeline,
@@ -65,23 +54,8 @@ export function RunDialog({
   input?: InputDeclaration | null
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [mode, setMode] = useState<InputMode>('text')
-  const [text, setText] = useState('')
-  // The text the JSON editor starts with: a sample of the declared fields, or an empty object.
-  const startJson = useMemo(() => (declared ? sampleInput(declared) : '{}'), [declared])
-  const [json, setJson] = useState(startJson)
-  // The text the JSON editor is given when it is shown: the editor is not there while the Text tab
-  // is, so coming back to it must bring back what was typed, not the sample.
-  const [editorStart, setEditorStart] = useState(startJson)
-  const [startedWith, setStartedWith] = useState(startJson)
-  if (startedWith !== startJson) {
-    setStartedWith(startJson)
-    setJson(startJson)
-    setEditorStart(startJson)
-  }
-  // The describe box is open, and the text an agent wrote, given to the editor as one change.
-  const [describing, setDescribing] = useState(false)
-  const [filled, setFilled] = useState<{ id: number; text: string } | null>(null)
+  // The input as the editor has it now.
+  const [typed, setTyped] = useState<RunInput>({ ok: true, value: undefined })
   // The answer of the last check, for the input it was asked about.
   const [check, setCheck] = useState<{ stdin: string; problems: string[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -112,10 +86,6 @@ export function RunDialog({
   // Until the check has answered it is not known how the run starts, so it cannot be started yet.
   const interactive = checked && problem === null
 
-  // A sentence is offered only when the pipeline takes one; until that is known it is offered.
-  const showText = declared === undefined || takesText(declared)
-  const inputMode: InputMode = showText ? mode : 'json'
-  const typed = runInput(inputMode, text, json)
   const stdin = typed.ok ? JSON.stringify(typed.value ?? null) : null
   const checking = declared !== undefined && declared !== null
 
@@ -152,7 +122,7 @@ export function RunDialog({
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!checked || blocked) return
-    const input = runInput(inputMode, text, json)
+    const input = typed
     if (!input.ok) {
       setError(input.error)
       return
@@ -185,108 +155,15 @@ export function RunDialog({
         <h2 id="run-title" className="card-title">
           Run <span className="mono">{pipeline}</span>
         </h2>
-        {showText && (
-          <div className="subtabs" role="tablist" aria-label="Kind of input">
-            <button
-              type="button"
-              role="tab"
-              className="subtab"
-              aria-selected={mode === 'text'}
-              aria-pressed={mode === 'text'}
-              onClick={() => {
-                // The editor is mounted again on return, and would take the old fill again.
-                setFilled(null)
-                setMode('text')
-              }}
-            >
-              Text
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="subtab"
-              aria-selected={mode === 'json'}
-              aria-pressed={mode === 'json'}
-              onClick={() => {
-                if (mode !== 'json') setEditorStart(json)
-                setMode('json')
-              }}
-            >
-              JSON
-            </button>
-          </div>
-        )}
-        {inputMode === 'text' ? (
-          <>
-            <label htmlFor="run-input" className="muted">
-              What should this pipeline work on?
-            </label>
-            <textarea
-              id="run-input"
-              rows={5}
-              value={text}
-              placeholder="For example: Add a --verbose flag to the command line"
-              onChange={(event) => {
-                setText(event.target.value)
-                setError(null)
-              }}
-            />
-          </>
-        ) : (
-          <>
-            <div className="row">
-              <p className="muted">Input as JSON</p>
-              {declared && (
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label="Fill in with an agent"
-                  title="Fill in with an agent"
-                  aria-expanded={describing}
-                  onClick={() => setDescribing(!describing)}
-                >
-                  <PencilIcon />
-                </button>
-              )}
-            </div>
-            {declared && describing && (
-              <DescribeRun
-                pipeline={pipeline}
-                current={json}
-                onFilled={(value) => {
-                  setJson(value)
-                  setError(null)
-                  setFilled((last) => ({ id: (last?.id ?? 0) + 1, text: value }))
-                }}
-                onClose={() => setDescribing(false)}
-              />
-            )}
-            <CodeEditor
-              initial={editorStart}
-              onChange={(value) => {
-                setJson(value)
-                setError(null)
-              }}
-              marks={noMarks}
-              label="Input as JSON"
-              language="json"
-              replacement={filled}
-            />
-            {declared && (
-              <dl className="facts small" aria-label="Fields of the input">
-                {fieldReference(declared).map((field) => (
-                  <Fragment key={field.name}>
-                    <dt className="mono">{field.name}</dt>
-                    <dd>
-                      {field.type} · {field.required ? 'required' : 'optional'}{' '}
-                      <span className="muted">{field.description}</span>
-                    </dd>
-                  </Fragment>
-                ))}
-              </dl>
-            )}
-          </>
-        )}
+        <RunInputEditor
+          pipeline={pipeline}
+          declaration={declared}
+          value={undefined}
+          onChange={(input) => {
+            setTyped(input)
+            setError(null)
+          }}
+        />
         <div role="status" aria-label="Problems with the input">
           {inputProblems.length > 0 && (
             <ul className="problems">
@@ -332,7 +209,7 @@ export function RunDialog({
           <PromptView
             pipeline={pipeline}
             step={firstStep}
-            input={previewInput(inputMode, text, json)}
+            input={previewInput(typed)}
             label="The prompt of the first step, with this input"
             interactive={interactive}
             openAdded

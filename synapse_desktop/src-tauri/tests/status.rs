@@ -35,6 +35,8 @@ fn config() -> AppConfig {
         recent_vaults: vec![],
         terminal_folder: None,
         graph_repos: BTreeMap::new(),
+        home_cards: vec![],
+        home_refresh_hours: 2,
     }
 }
 

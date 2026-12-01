@@ -257,7 +257,7 @@ jobs:
         working-directory: synapse_desktop
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx playwright install chromium
 
       - name: End-to-end tests
         working-directory: synapse_desktop

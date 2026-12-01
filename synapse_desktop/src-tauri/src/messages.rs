@@ -204,6 +204,52 @@ pub struct AppConfig {
     pub recent_vaults: Vec<String>,
     pub terminal_folder: Option<String>,
     pub graph_repos: BTreeMap<String, String>,
+    /// The Home cards, in the order they show.
+    pub home_cards: Vec<HomeCard>,
+    /// How often every Home card is refreshed while the app runs, in hours.
+    pub home_refresh_hours: u32,
+}
+
+/// A Home card: a pipeline whose last result shows on Home.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeCard {
+    pub id: String,
+    pub pipeline: String,
+    pub title: String,
+    /// The run's input; null when the pipeline declares none.
+    #[serde(default)]
+    pub input: Value,
+    pub view: HomeView,
+}
+
+/// How a card shows its result: a list of a `list` field's items, tiles of `integer` fields, or the
+/// summary as Markdown.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "layout", rename_all = "lowercase")]
+pub enum HomeView {
+    List {
+        items: String,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        badge: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<String>,
+    },
+    Tiles {
+        tiles: Vec<HomeTile>,
+    },
+    Text,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct HomeTile {
+    pub field: String,
+    pub label: String,
 }
 
 /// The settings to change; what is absent stays as it is.
@@ -240,6 +286,10 @@ pub struct AppConfigPatch {
     pub terminal_folder: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph_repos: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_cards: Option<Vec<HomeCard>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_refresh_hours: Option<u32>,
 }
 
 /// A member that may be set to `null`, told apart from one that is absent.
@@ -633,6 +683,16 @@ pub enum DefinitionWriteParams {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct WrittenPath {
     pub path: String,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Home cards
+// ---------------------------------------------------------------------------------------------
+
+/// The Home card whose scratchpad folder is asked for.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct HomeFolderParams {
+    pub card: String,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1170,6 +1230,16 @@ impl Validate for StopRunParams {
     }
 }
 
+impl Validate for HomeFolderParams {
+    fn check(&self) -> Result<(), String> {
+        if is_execution_id(&self.card) {
+            Ok(())
+        } else {
+            Err("a card id is 1 to 64 letters, digits, - or _".into())
+        }
+    }
+}
+
 impl Validate for ExecutionIdParams {
     fn check(&self) -> Result<(), String> {
         named(
@@ -1419,6 +1489,7 @@ messages! {
     "run.start" => RunStartParams, ExecutionId;
     "run.stop" => ExecutionIdParams, ();
     "run.ask" => RunAskParams, RunAnswer;
+    "home.folder" => HomeFolderParams, WrittenPath;
     "changes.snapshot" => ChangesSnapshotParams, SnapshotAnswer;
     "changes.diff" => ChangesDiffParams, FolderChanges;
     "changes.log" => ChangesLogParams, CommitLog;

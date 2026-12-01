@@ -1,0 +1,144 @@
+// A Home card that shows the final result of a pipeline's last completed run, in the view the card
+// names. What it shows is decided in `domain/home-cards.ts`; this only lays it out. It never shows
+// raw JSON.
+
+import { isStale, layOut, type LaidOut } from '../domain/home-cards.ts'
+import { timeAgo } from '../domain/format.ts'
+import type { HomeCardView } from '../state/useHomeCards.ts'
+import type { Page } from '../state/state.ts'
+import { RefreshIcon } from './icons.tsx'
+import { MarkdownText } from './MarkdownText.tsx'
+import { WebLink } from './WebLink.tsx'
+
+export function PipelineResultCard({
+  view,
+  refreshHours,
+  now,
+  onRefresh,
+  onOpen,
+}: {
+  view: HomeCardView
+  refreshHours: number
+  now: Date
+  onRefresh: () => void
+  onOpen: (page: Page) => void
+}) {
+  const { card, runs, result, missing, startError } = view
+  const failed = runs.failedSince
+  const running = runs.running !== null
+  const ended = runs.lastCompleted?.ended ?? null
+  const shown = result === null ? null : layOut(card.view, result)
+  const settings: Page = { kind: 'settings', section: 'home' }
+  return (
+    <section className="card home-result" aria-label={card.title}>
+      <div className="card-head">
+        <h2 className="card-title">{card.title}</h2>
+        {!missing && (
+          <button
+            className="icon-button"
+            aria-label={running ? 'Running' : 'Refresh'}
+            title={running ? 'Running' : 'Refresh'}
+            disabled={running}
+            onClick={onRefresh}
+          >
+            {running ? <span className="small muted">Running</span> : <RefreshIcon />}
+          </button>
+        )}
+      </div>
+      {missing && (
+        <>
+          <p className="muted small">
+            The pipeline <code>{card.pipeline}</code> is no longer defined.
+          </p>
+          <div className="home-result-actions">
+            <button className="secondary" onClick={() => onOpen(settings)}>
+              Edit the card
+            </button>
+            <button className="secondary" onClick={() => onOpen(settings)}>
+              Remove the card
+            </button>
+          </div>
+        </>
+      )}
+      {!missing && ended !== null && (
+        <p className="muted small home-result-age">
+          {timeAgo(ended, now)}
+          {isStale(ended, refreshHours, now) && <span className="home-result-stale">Stale</span>}
+        </p>
+      )}
+      {!missing && runs.lastCompleted === null && !running && (
+        <p className="muted small">It has not run yet. Refresh it to run the pipeline.</p>
+      )}
+      {!missing && runs.lastCompleted === null && running && (
+        <p className="muted small">The first run is going.</p>
+      )}
+      {shown !== null && <ResultBody laidOut={shown.laidOut} />}
+      {shown !== null && shown.misfits.length > 0 && (
+        <p className="muted small">
+          The result does not fit the view in {shown.misfits.join(', ')}.
+        </p>
+      )}
+      {failed !== null && (
+        <p className="small home-result-failed" role="alert">
+          The last refresh failed.{' '}
+          <button className="link" onClick={() => onOpen({ kind: 'execution', id: failed.id })}>
+            Open the run
+          </button>
+        </p>
+      )}
+      {!missing && startError !== null && (
+        <p className="small home-result-failed" role="alert">
+          The run could not start: {startError}
+        </p>
+      )}
+    </section>
+  )
+}
+
+function ResultBody({ laidOut }: { laidOut: LaidOut }) {
+  switch (laidOut.layout) {
+    case 'text':
+      return <MarkdownText text={laidOut.markdown} />
+    case 'tiles':
+      return (
+        <div className="tiles">
+          {laidOut.tiles.map((tile) => (
+            <div key={tile.label} className="tile count">
+              <span className="tile-value">{tile.value}</span>
+              <span className="tile-label">{tile.label}</span>
+            </div>
+          ))}
+        </div>
+      )
+    case 'list':
+      if (laidOut.groups.length === 0) return <p className="muted small">Nothing to show.</p>
+      return (
+        <>
+          {laidOut.groups.map((group, index) => (
+            <div key={group.heading ?? `none-${index}`} className="attention-group">
+              {group.heading !== null && <h3 className="attention-title">{group.heading}</h3>}
+              <ul className="attention-list">
+                {group.rows.map((row, rowIndex) => (
+                  <li key={rowIndex} className="attention-item home-result-row">
+                    <span className="attention-label">
+                      {row.link !== undefined ? (
+                        <WebLink href={row.link}>{row.title}</WebLink>
+                      ) : (
+                        row.title
+                      )}
+                      {row.badge !== undefined && (
+                        <span className="chip-plain home-result-badge">{row.badge}</span>
+                      )}
+                    </span>
+                    {row.subtitle !== undefined && (
+                      <span className="muted small attention-detail">{row.subtitle}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </>
+      )
+  }
+}

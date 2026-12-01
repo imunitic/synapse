@@ -240,9 +240,18 @@ describe('settings pages', () => {
     expect(opened.activeId).toBe('settings:vault')
   })
 
+  it('open the home section as a settings page titled Home', () => {
+    const home = { kind: 'settings', section: 'home' } as const
+    const opened = reduce(initialState, { type: 'openPage', page: home })
+    expect(opened.tabs.map((t) => t.id)).toEqual(['settings:home'])
+    expect(opened.activeId).toBe('settings:home')
+    expect(pageTitle(home)).toBe('Home settings')
+  })
+
   it('have a title and a line about them in the panel for every category', () => {
     expect(SETTINGS_SECTIONS.map((s) => s.section)).toEqual([
       'general',
+      'home',
       'vault',
       'conventions',
       'graph',

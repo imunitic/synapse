@@ -28,6 +28,7 @@ import { clearReview } from '../state/reviews.ts'
 import { useNoteReview } from '../state/note-reviews.ts'
 import { useWaitingRuns } from '../state/useWaitingRuns.ts'
 import { useLiveRun } from '../state/useLiveRun.ts'
+import { HomeCardsProvider } from '../state/useHomeCards.ts'
 import { TabBar } from './TabBar.tsx'
 import '../app/shell.css'
 
@@ -147,237 +148,242 @@ export function Shell() {
   }
 
   return (
-    <div className="shell">
-      <div className="shell-body">
-        <Rail state={state} dispatch={dispatch} />
-        {state.panelOpen && <SidePanel state={state} dispatch={dispatch} />}
-        <main className="main">
-          {sidebar === 'changes' && (
-            <ChangesToggle
-              open={sidebarOpen}
-              count={fileCount(changes.state)}
-              onToggle={() => dispatch({ type: 'toggleChanges' })}
-            />
-          )}
-          {sidebar === 'outline' && (
-            <ChangesToggle
-              open={sidebarOpen}
-              count={noteComments.length}
-              onToggle={() => dispatch({ type: 'toggleChanges' })}
-              label="Show or hide the outline"
-              counted={noteComments.length === 1 ? 'comment' : 'comments'}
-            />
-          )}
-          <TabBar state={state} dispatch={dispatch} waiting={waiting} />
-          {missingWorkDir && (
-            <div className="banner" role="status">
-              <span>
-                There is no home directory to keep Synapse's working files in, so runs leave no
-                record. Set a work directory.
-              </span>
-              <button
-                className="banner-button"
-                onClick={() =>
-                  dispatch({ type: 'openPage', page: { kind: 'settings', section: 'general' } })
-                }
-              >
-                Set work directory
-              </button>
-            </div>
-          )}
-          <div className="content" role="tabpanel">
-            {/* A session goes on while another tab shows, so the terminals stay mounted. */}
-            {state.terminals.some((t) => t.kind !== 'Pipeline') && (
-              <TerminalsPage
-                sessions={state.terminals}
-                activeId={state.activeTerminal}
-                visible={active?.page.kind === 'terminals'}
-                waiting={waiting}
-                onSelect={(id) => dispatch({ type: 'selectTerminal', id })}
-                onClose={(id) => {
-                  // Its review goes with it.
-                  clearReview(id)
-                  dispatch({ type: 'closeTerminal', id })
-                }}
-                onEnded={endTerminal}
-                onClaimed={(id) => dispatch({ type: 'terminalClaimed', id })}
-                onRename={(id, name) => {
-                  storeName(id, name)
-                  dispatch({ type: 'renameTerminal', id, name })
-                }}
-                onMove={(id, to) => dispatch({ type: 'moveTerminal', id, to })}
-                onRun={(id, executionId) => dispatch({ type: 'terminalRun', id, executionId })}
-                onNew={() =>
-                  dispatch({
-                    type: 'openTerminal',
-                    kind: 'Shell',
-                    cwd: '',
-                    id: Math.random().toString(36).slice(2, 8),
-                  })
-                }
+    // The Home cards' state, and the timer that refreshes them whatever page shows.
+    <HomeCardsProvider>
+      <div className="shell">
+        <div className="shell-body">
+          <Rail state={state} dispatch={dispatch} />
+          {state.panelOpen && <SidePanel state={state} dispatch={dispatch} />}
+          <main className="main">
+            {sidebar === 'changes' && (
+              <ChangesToggle
+                open={sidebarOpen}
+                count={fileCount(changes.state)}
+                onToggle={() => dispatch({ type: 'toggleChanges' })}
               />
             )}
-            {/* A run's session starts while its page says "Starting", so its view is mounted out
+            {sidebar === 'outline' && (
+              <ChangesToggle
+                open={sidebarOpen}
+                count={noteComments.length}
+                onToggle={() => dispatch({ type: 'toggleChanges' })}
+                label="Show or hide the outline"
+                counted={noteComments.length === 1 ? 'comment' : 'comments'}
+              />
+            )}
+            <TabBar state={state} dispatch={dispatch} waiting={waiting} />
+            {missingWorkDir && (
+              <div className="banner" role="status">
+                <span>
+                  There is no home directory to keep Synapse's working files in, so runs leave no
+                  record. Set a work directory.
+                </span>
+                <button
+                  className="banner-button"
+                  onClick={() =>
+                    dispatch({ type: 'openPage', page: { kind: 'settings', section: 'general' } })
+                  }
+                >
+                  Set work directory
+                </button>
+              </div>
+            )}
+            <div className="content" role="tabpanel">
+              {/* A session goes on while another tab shows, so the terminals stay mounted. */}
+              {state.terminals.some((t) => t.kind !== 'Pipeline') && (
+                <TerminalsPage
+                  sessions={state.terminals}
+                  activeId={state.activeTerminal}
+                  visible={active?.page.kind === 'terminals'}
+                  waiting={waiting}
+                  onSelect={(id) => dispatch({ type: 'selectTerminal', id })}
+                  onClose={(id) => {
+                    // Its review goes with it.
+                    clearReview(id)
+                    dispatch({ type: 'closeTerminal', id })
+                  }}
+                  onEnded={endTerminal}
+                  onClaimed={(id) => dispatch({ type: 'terminalClaimed', id })}
+                  onRename={(id, name) => {
+                    storeName(id, name)
+                    dispatch({ type: 'renameTerminal', id, name })
+                  }}
+                  onMove={(id, to) => dispatch({ type: 'moveTerminal', id, to })}
+                  onRun={(id, executionId) => dispatch({ type: 'terminalRun', id, executionId })}
+                  onNew={() =>
+                    dispatch({
+                      type: 'openTerminal',
+                      kind: 'Shell',
+                      cwd: '',
+                      id: Math.random().toString(36).slice(2, 8),
+                    })
+                  }
+                />
+              )}
+              {/* A run's session starts while its page says "Starting", so its view is mounted out
                 of sight until the run is named; the page of the run takes it from there. */}
-            {state.terminals
-              .filter((t) => t.kind === 'Pipeline' && t.executionId === undefined)
-              .map((session) => (
-                <div key={session.id} hidden>
-                  <TerminalView
-                    session={session}
-                    visible={false}
-                    onClose={() => {
-                      clearReview(session.id)
-                      dispatch({ type: 'closeTerminal', id: session.id })
-                    }}
-                    onEnded={(failure) => endTerminal(session.id, failure)}
-                    onClaimed={() => dispatch({ type: 'terminalClaimed', id: session.id })}
-                    onRun={(executionId) =>
-                      dispatch({ type: 'terminalRun', id: session.id, executionId })
+              {state.terminals
+                .filter((t) => t.kind === 'Pipeline' && t.executionId === undefined)
+                .map((session) => (
+                  <div key={session.id} hidden>
+                    <TerminalView
+                      session={session}
+                      visible={false}
+                      onClose={() => {
+                        clearReview(session.id)
+                        dispatch({ type: 'closeTerminal', id: session.id })
+                      }}
+                      onEnded={(failure) => endTerminal(session.id, failure)}
+                      onClaimed={() => dispatch({ type: 'terminalClaimed', id: session.id })}
+                      onRun={(executionId) =>
+                        dispatch({ type: 'terminalRun', id: session.id, executionId })
+                      }
+                      waitingFor={null}
+                    />
+                  </div>
+                ))}
+              {active !== undefined && active.page.kind !== 'terminals' && (
+                <PageView
+                  key={active.id}
+                  page={active.page}
+                  onOpen={(page) => dispatch({ type: 'openPage', page })}
+                  terminals={state.terminals}
+                  waiting={waiting}
+                  live={liveRun.live}
+                  activity={liveRun.activity}
+                  onStopTerminal={(session) => {
+                    clearReview(session)
+                    dispatch({ type: 'closeTerminal', id: session })
+                  }}
+                  onTerminalEnded={endTerminal}
+                  onTerminalClaimed={(session) =>
+                    dispatch({ type: 'terminalClaimed', id: session })
+                  }
+                  onTerminalRun={(session, executionId) =>
+                    dispatch({ type: 'terminalRun', id: session, executionId })
+                  }
+                  onExecutionsRemoved={(ids) => dispatch({ type: 'executionsRemoved', ids })}
+                  restarts={state.restarts}
+                  onRestartChange={(id, restart) => dispatch({ type: 'setRestart', id, restart })}
+                  onDismissRun={(session) => {
+                    clearReview(session)
+                    dispatch({ type: 'closeTerminal', id: session })
+                    dispatch({ type: 'closeTab', id: `run-starting:${session}` })
+                  }}
+                  onSelectTerminal={(id) => {
+                    dispatch({ type: 'openPage', page: { kind: 'terminals' } })
+                    dispatch({ type: 'selectTerminal', id })
+                  }}
+                  onShowChanges={(path) =>
+                    dispatch({ type: 'showChanges', ...(path === undefined ? {} : { path }) })
+                  }
+                  onStartTask={(kind, cwd, task) =>
+                    dispatch({
+                      type: 'openTerminal',
+                      kind,
+                      cwd,
+                      task,
+                      id: Math.random().toString(36).slice(2, 8),
+                    })
+                  }
+                  onStartTerminal={(kind) =>
+                    dispatch({
+                      type: 'openTerminal',
+                      kind,
+                      cwd: config.status === 'ready' ? (config.config.terminalFolder ?? '') : '',
+                      id: Math.random().toString(36).slice(2, 8),
+                    })
+                  }
+                  onStartIn={(kind, cwd, resume) =>
+                    dispatch({
+                      type: 'openTerminal',
+                      kind,
+                      cwd,
+                      ...(resume === undefined ? {} : { resume }),
+                      id: Math.random().toString(36).slice(2, 8),
+                    })
+                  }
+                  onStartRun={startRun}
+                  onRunCommand={(command, title) =>
+                    dispatch({
+                      type: 'openTerminal',
+                      kind: 'Shell',
+                      cwd: config.status === 'ready' ? (config.config.terminalFolder ?? '') : '',
+                      command,
+                      title,
+                      id: Math.random().toString(36).slice(2, 8),
+                    })
+                  }
+                  onCreated={(page) =>
+                    dispatch({ type: 'definitionCreated', closeId: active.id, page })
+                  }
+                  onChanged={() => dispatch({ type: 'definitionsChanged' })}
+                  onCancel={() => dispatch({ type: 'closeTab', id: active.id })}
+                />
+              )}
+            </div>
+          </main>
+          {sidebarOpen && notePath !== null && <OutlineSidebar path={notePath} />}
+          {sidebarOpen && sidebar === 'changes' && (
+            <ChangesSidebar
+              state={changes.state}
+              onRefresh={changes.refresh}
+              focusFile={state.changesFile}
+              comments={session}
+              folders={folders}
+              shut={{
+                items: owner === null ? [] : (state.changesShut[owner] ?? []),
+                onToggle: (item) =>
+                  owner !== null && dispatch({ type: 'toggleChangesShut', owner, item }),
+              }}
+              activity={
+                session === null
+                  ? null
+                  : {
+                      session,
+                      kinds: state.activityKinds[session] ?? [],
+                      onKinds: (kinds) => dispatch({ type: 'setActivityKinds', session, kinds }),
+                      file: state.activityFiles[session] ?? null,
+                      onFile: (file) => dispatch({ type: 'setActivityFile', session, file }),
                     }
-                    waitingFor={null}
-                  />
-                </div>
-              ))}
-            {active !== undefined && active.page.kind !== 'terminals' && (
-              <PageView
-                key={active.id}
-                page={active.page}
-                onOpen={(page) => dispatch({ type: 'openPage', page })}
-                terminals={state.terminals}
-                waiting={waiting}
-                live={liveRun.live}
-                activity={liveRun.activity}
-                onStopTerminal={(session) => {
-                  clearReview(session)
-                  dispatch({ type: 'closeTerminal', id: session })
-                }}
-                onTerminalEnded={endTerminal}
-                onTerminalClaimed={(session) => dispatch({ type: 'terminalClaimed', id: session })}
-                onTerminalRun={(session, executionId) =>
-                  dispatch({ type: 'terminalRun', id: session, executionId })
-                }
-                onExecutionsRemoved={(ids) => dispatch({ type: 'executionsRemoved', ids })}
-                restarts={state.restarts}
-                onRestartChange={(id, restart) => dispatch({ type: 'setRestart', id, restart })}
-                onDismissRun={(session) => {
-                  clearReview(session)
-                  dispatch({ type: 'closeTerminal', id: session })
-                  dispatch({ type: 'closeTab', id: `run-starting:${session}` })
-                }}
-                onSelectTerminal={(id) => {
-                  dispatch({ type: 'openPage', page: { kind: 'terminals' } })
-                  dispatch({ type: 'selectTerminal', id })
-                }}
-                onShowChanges={(path) =>
-                  dispatch({ type: 'showChanges', ...(path === undefined ? {} : { path }) })
-                }
-                onStartTask={(kind, cwd, task) =>
-                  dispatch({
-                    type: 'openTerminal',
-                    kind,
-                    cwd,
-                    task,
-                    id: Math.random().toString(36).slice(2, 8),
-                  })
-                }
-                onStartTerminal={(kind) =>
-                  dispatch({
-                    type: 'openTerminal',
-                    kind,
-                    cwd: config.status === 'ready' ? (config.config.terminalFolder ?? '') : '',
-                    id: Math.random().toString(36).slice(2, 8),
-                  })
-                }
-                onStartIn={(kind, cwd, resume) =>
-                  dispatch({
-                    type: 'openTerminal',
-                    kind,
-                    cwd,
-                    ...(resume === undefined ? {} : { resume }),
-                    id: Math.random().toString(36).slice(2, 8),
-                  })
-                }
-                onStartRun={startRun}
-                onRunCommand={(command, title) =>
-                  dispatch({
-                    type: 'openTerminal',
-                    kind: 'Shell',
-                    cwd: config.status === 'ready' ? (config.config.terminalFolder ?? '') : '',
-                    command,
-                    title,
-                    id: Math.random().toString(36).slice(2, 8),
-                  })
-                }
-                onCreated={(page) =>
-                  dispatch({ type: 'definitionCreated', closeId: active.id, page })
-                }
-                onChanged={() => dispatch({ type: 'definitionsChanged' })}
-                onCancel={() => dispatch({ type: 'closeTab', id: active.id })}
-              />
-            )}
-          </div>
-        </main>
-        {sidebarOpen && notePath !== null && <OutlineSidebar path={notePath} />}
-        {sidebarOpen && sidebar === 'changes' && (
-          <ChangesSidebar
-            state={changes.state}
-            onRefresh={changes.refresh}
-            focusFile={state.changesFile}
-            comments={session}
-            folders={folders}
-            shut={{
-              items: owner === null ? [] : (state.changesShut[owner] ?? []),
-              onToggle: (item) =>
-                owner !== null && dispatch({ type: 'toggleChangesShut', owner, item }),
+              }
+              git={
+                owner === null || saved
+                  ? null
+                  : {
+                      tab: changesTab,
+                      onTab: (tab) => dispatch({ type: 'setChangesTab', owner, tab }),
+                      list: commits.list,
+                      view: commits.view,
+                      commit: gitCommit,
+                      readFile: commits.readFile,
+                      onCommit: (commit) => dispatch({ type: 'setGitCommit', owner, commit }),
+                      onLoadMore: commits.loadMore,
+                      onRefresh: commits.refresh,
+                    }
+              }
+            />
+          )}
+        </div>
+        {/* The run dialog opened from the definitions list, over whatever page shows. */}
+        {state.runDialog !== null && (
+          <RunDialogHost
+            key={state.runDialog}
+            pipeline={state.runDialog}
+            onClose={() => dispatch({ type: 'closeRunDialog' })}
+            onStarted={(id) => {
+              dispatch({ type: 'closeRunDialog' })
+              dispatch({ type: 'openPage', page: { kind: 'execution', id } })
             }}
-            activity={
-              session === null
-                ? null
-                : {
-                    session,
-                    kinds: state.activityKinds[session] ?? [],
-                    onKinds: (kinds) => dispatch({ type: 'setActivityKinds', session, kinds }),
-                    file: state.activityFiles[session] ?? null,
-                    onFile: (file) => dispatch({ type: 'setActivityFile', session, file }),
-                  }
-            }
-            git={
-              owner === null || saved
-                ? null
-                : {
-                    tab: changesTab,
-                    onTab: (tab) => dispatch({ type: 'setChangesTab', owner, tab }),
-                    list: commits.list,
-                    view: commits.view,
-                    commit: gitCommit,
-                    readFile: commits.readFile,
-                    onCommit: (commit) => dispatch({ type: 'setGitCommit', owner, commit }),
-                    onLoadMore: commits.loadMore,
-                    onRefresh: commits.refresh,
-                  }
-            }
+            onStartInteractive={(input, folder, runName) => {
+              const pipeline = state.runDialog
+              dispatch({ type: 'closeRunDialog' })
+              if (pipeline !== null) startRun(pipeline, input, folder, runName)
+            }}
           />
         )}
+        <StatusBar />
       </div>
-      {/* The run dialog opened from the definitions list, over whatever page shows. */}
-      {state.runDialog !== null && (
-        <RunDialogHost
-          key={state.runDialog}
-          pipeline={state.runDialog}
-          onClose={() => dispatch({ type: 'closeRunDialog' })}
-          onStarted={(id) => {
-            dispatch({ type: 'closeRunDialog' })
-            dispatch({ type: 'openPage', page: { kind: 'execution', id } })
-          }}
-          onStartInteractive={(input, folder, runName) => {
-            const pipeline = state.runDialog
-            dispatch({ type: 'closeRunDialog' })
-            if (pipeline !== null) startRun(pipeline, input, folder, runName)
-          }}
-        />
-      )}
-      <StatusBar />
-    </div>
+    </HomeCardsProvider>
   )
 }

@@ -19,6 +19,41 @@ export const envNameSchema = z
 // A model as a harness is given it on its command line.
 export const modelSchema = z.string().regex(MODEL_NAME)
 
+// A Home card's id names its scratchpad folder, so it may not hold a separator or a dot.
+export const homeCardIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, 'a card id is 1 to 64 letters, digits, - or _')
+
+const fieldNameSchema = z.string().min(1, 'a field name must not be empty')
+
+const homeViewSchema = z.discriminatedUnion('layout', [
+  z.object({
+    layout: z.literal('list'),
+    items: fieldNameSchema,
+    title: fieldNameSchema,
+    subtitle: fieldNameSchema.optional(),
+    link: fieldNameSchema.optional(),
+    badge: fieldNameSchema.optional(),
+    group: fieldNameSchema.optional(),
+  }),
+  z.object({
+    layout: z.literal('tiles'),
+    tiles: z.array(z.object({ field: fieldNameSchema, label: z.string() })),
+  }),
+  z.object({ layout: z.literal('text') }),
+])
+
+const homeCardSchema = z.object({
+  id: homeCardIdSchema,
+  pipeline: z.string().min(1, 'a card names its pipeline'),
+  title: z
+    .string()
+    .min(1, 'a card title is 1 to 200 characters')
+    .max(200, 'a card title is 1 to 200 characters'),
+  input: z.unknown(),
+  view: homeViewSchema,
+})
+
 const configFields = {
   workDir: z.string().min(1).nullable(),
   definitionPaths: z.array(z.string().min(1)),
@@ -46,6 +81,12 @@ const configFields = {
   graphRepos: z
     .record(namespaceSchema, z.string().min(1).max(4096))
     .refine((repos) => Object.keys(repos).length <= 64, 'at most 64 repositories'),
+  homeCards: z.array(homeCardSchema).max(32, 'at most 32 cards'),
+  homeRefreshHours: z
+    .number()
+    .int('homeRefreshHours is a whole number from 1 to 168')
+    .min(1, 'homeRefreshHours is a whole number from 1 to 168')
+    .max(168, 'homeRefreshHours is a whole number from 1 to 168'),
 }
 
 export const appConfigSchema = z.object(configFields)
@@ -59,6 +100,8 @@ export const storedConfigSchema = z.object({
   defaultModels: configFields.defaultModels.default({}),
   defaultEfforts: configFields.defaultEfforts.default({}),
   graphRepos: configFields.graphRepos.default({}),
+  homeCards: configFields.homeCards.default([]),
+  homeRefreshHours: configFields.homeRefreshHours.default(2),
 })
 
 export const defaultConfig: z.infer<typeof appConfigSchema> = {
@@ -71,6 +114,8 @@ export const defaultConfig: z.infer<typeof appConfigSchema> = {
   recentVaults: [],
   terminalFolder: null,
   graphRepos: {},
+  homeCards: [],
+  homeRefreshHours: 2,
 }
 
 // A run's id names a directory, so it may not hold a separator or a dot.

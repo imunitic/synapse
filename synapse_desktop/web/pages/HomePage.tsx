@@ -25,6 +25,8 @@ import { ItemRow } from '../components/AttentionRows.tsx'
 import { remember } from './graph/namespace.ts'
 import { RefreshIcon } from '../components/icons.tsx'
 import { SetupCheckCard } from '../components/SetupCheckCard.tsx'
+import { PipelineResultCard } from '../components/PipelineResultCard.tsx'
+import { useHomeCards } from '../state/useHomeCards.ts'
 import type { Page, TerminalKind, TerminalSession } from '../state/state.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { useLoad, type LoadState } from '../state/useLoad.ts'
@@ -427,6 +429,9 @@ export function HomePage({
   }, [repos])
   const graphLines = useLoad(loadGraphLines, 120_000)
 
+  const homeCards = useHomeCards()
+  const refreshHours = config.status === 'ready' ? config.config.homeRefreshHours : 2
+
   const now = new Date()
   const inputs: AttentionInputs = {
     config:
@@ -472,6 +477,16 @@ export function HomePage({
           <VaultSummary vault={vault.state} onOpen={onOpen} />
           <PipelinesSummary runs={runs.state} count={count.state} now={now} onOpen={onOpen} />
           <GraphSummary onOpen={onOpen} />
+          {homeCards.cards.map((view) => (
+            <PipelineResultCard
+              key={view.card.id}
+              view={view}
+              refreshHours={refreshHours}
+              now={now}
+              onRefresh={() => void homeCards.refresh(view.card).catch(() => undefined)}
+              onOpen={onOpen}
+            />
+          ))}
         </div>
       </div>
     </div>

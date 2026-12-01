@@ -52,6 +52,7 @@ import { diagnose } from './doctor.ts'
 import { histories, listSessions, listWorkspaces } from './history/history.ts'
 import { createModelStore, modelCacheFile, type ModelStore } from './model-store.ts'
 import { askRun, NotListening, socketPath } from './run-socket.ts'
+import { cardFolder } from './card-folder.ts'
 import type { NoteRunHandle, NoteRuns } from './note-runs.ts'
 import { FolderNotFound, NotStartedHere, RunNotStarted, type RunStarter } from './runs.ts'
 import type { Usage } from './usage.ts'
@@ -535,6 +536,12 @@ const handlers: Handlers = {
         throw new HostError('not_found', 'the run is not listening')
       throw error
     }
+  },
+
+  async 'home.folder'({ card }, context) {
+    const config = await loadConfig(context.configFile, context.environment)
+    const workDir = config.workDir ?? join(context.environment.home, '.cache', 'synapse', 'work')
+    return { path: await cardFolder(workDir, card) }
   },
 
   async 'vault.inspect'({ path: typed }, context) {

@@ -51,7 +51,19 @@ describe('the configuration file', () => {
       defaultModels: {},
       defaultEfforts: {},
       graphRepos: {},
+      homeCards: [],
+      homeRefreshHours: 2,
     })
+  })
+
+  it('a file without home cards reads as none and two hours', async () => {
+    await writeFile(
+      file,
+      JSON.stringify({ ...defaultConfig, homeCards: undefined, homeRefreshHours: undefined }),
+    )
+    const stored = await loadStoredConfig(file)
+    expect(stored.homeCards).toEqual([])
+    expect(stored.homeRefreshHours).toBe(2)
   })
 
   it('is the default when there is no file', async () => {
@@ -106,6 +118,61 @@ describe('setConfig', () => {
       handleMessage('config.set', { patch: { defaultEfforts: { Codex: 'extreme' } } }, context),
     ).rejects.toMatchObject({ code: 'bad_request' })
     expect((await loadStoredConfig(file)).defaultEfforts).toEqual({})
+  })
+
+  it('home cards and the interval are saved and read back', async () => {
+    const context = contextFor()
+    const homeCards = [
+      {
+        id: 'open-prs',
+        pipeline: 'Open_Prs',
+        title: 'Open PRs',
+        input: null,
+        view: { layout: 'list', items: 'prs', title: 'title', link: 'url', group: 'kind' },
+      },
+      {
+        id: 'vault_counts-2',
+        pipeline: 'Vault_Counts',
+        title: 'Vault',
+        input: { repo: 'synapse' },
+        view: { layout: 'tiles', tiles: [{ field: 'notes', label: 'Notes' }] },
+      },
+      {
+        id: 'digest',
+        pipeline: 'Digest',
+        title: 'Digest',
+        input: 'today',
+        view: { layout: 'text' },
+      },
+    ]
+    await handleMessage('config.set', { patch: { homeCards, homeRefreshHours: 5 } }, context)
+    const stored = await loadStoredConfig(file)
+    expect(stored.homeCards).toEqual(homeCards)
+    expect(stored.homeRefreshHours).toBe(5)
+  })
+
+  it('a card with a bad id, or an interval of 0, is refused', async () => {
+    const context = contextFor()
+    const card = (id: string) => ({
+      id,
+      pipeline: 'Open_Prs',
+      title: 'Open PRs',
+      input: null,
+      view: { layout: 'text' },
+    })
+    for (const id of ['', '../x', 'a/b', 'a.b', 'x'.repeat(65)]) {
+      await expect(
+        handleMessage('config.set', { patch: { homeCards: [card(id)] } }, context),
+      ).rejects.toMatchObject({ code: 'bad_request' })
+    }
+    for (const homeRefreshHours of [0, 169, 1.5]) {
+      await expect(
+        handleMessage('config.set', { patch: { homeRefreshHours } }, context),
+      ).rejects.toMatchObject({ code: 'bad_request' })
+    }
+    const stored = await loadStoredConfig(file)
+    expect(stored.homeCards).toEqual([])
+    expect(stored.homeRefreshHours).toBe(2)
   })
 
   it('keeps at most eight recent vaults', async () => {
