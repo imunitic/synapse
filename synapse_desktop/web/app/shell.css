@@ -3272,6 +3272,12 @@ button.activity-file:hover {
   border-bottom: 1px solid var(--border);
 }
 
+.changes-repositories {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
 .changes-folder {
   width: 100%;
   padding: 6px 4px 2px;

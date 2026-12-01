@@ -404,6 +404,18 @@ test('a run that saved nothing shows its folder as a session does, with the Git 
       await expect(added).toContainText('changed before')
       await expect(toggle(page)).toContainText('4')
 
+      // However little room there is, the repositories below the first are reached by scrolling.
+      const size = page.viewportSize()
+      if (size === null) throw new Error('the page has no viewport size')
+      await page.setViewportSize({ width: size.width, height: 360 })
+      await expect(addedHeading).not.toBeInViewport()
+      const box = await sidebar(page).locator('.changes-repositories').boundingBox()
+      if (box === null) throw new Error('the repositories are not shown')
+      await page.mouse.move(box.x + box.width / 2, box.y + 20)
+      await page.mouse.wheel(0, 300)
+      await expect(addedHeading).toBeInViewport()
+      await page.setViewportSize(size)
+
       // The folders are shown as they are now, also after the run.
       writeFileSync(join(other, 'later.txt'), 'after the end\n')
       await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
