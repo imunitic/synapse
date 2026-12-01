@@ -19,10 +19,10 @@ describe('the input of a run', () => {
   })
 
   it('is previewed as JSON text, and not at all while there is nothing to show', () => {
-    expect(previewInput('text', 'fix it', '{}')).toBe('"fix it"')
-    expect(previewInput('text', '', '{}')).toBeUndefined()
-    expect(previewInput('json', '', '{"a":1}')).toBe('{"a":1}')
-    expect(previewInput('json', '', '{')).toBeUndefined()
+    expect(previewInput(runInput('text', 'fix it', '{}'))).toBe('"fix it"')
+    expect(previewInput(runInput('text', '', '{}'))).toBeUndefined()
+    expect(previewInput(runInput('json', '', '{"a":1}'))).toBe('{"a":1}')
+    expect(previewInput(runInput('json', '', '{'))).toBeUndefined()
   })
 })
 

@@ -18,6 +18,20 @@ The settings and what each one means are described in [synapse-config](../synaps
 - Default efforts: how much effort each harness's model is asked to put in when an agent runs from the app. Claude and Codex offer a list; for OpenCode it is a variant of the model, typed by name, and needs a default model. A pipeline step takes its effort from the pipeline.
 - Definition folders: folders of pipeline definitions besides the default one. Their definitions show in the [Definitions](definitions.md) panel.
 
+## Home
+
+The pipeline cards of the [Home page](home.md#read-the-pipeline-cards) and how often they refresh. These settings are kept in this app only and are not written to `synapse.conf`.
+
+- Refresh Home pipelines every: how many hours pass between two runs of each card's pipeline while the app runs, a whole number from 1 to 168. The default is 2. A result older than this is marked "Stale". Click "Save" to keep a new value.
+- Pipeline cards: the cards in the order Home shows them. Each has Up and Down to move it, Edit and Remove. "Add a card" opens the card form.
+
+The card form asks for:
+
+- Pipeline: one of the pipelines in the [Definitions](definitions.md) panel. The app reads it to offer the fields its result declares, so you choose names and do not type them.
+- Title: the card's title on Home. Its runs are named `Home: ` and the title.
+- Show the result as: "A list", "Counts" or "The summary, as text". For a list, choose the list field and which of its fields give a row's title, the line under it, its link, its badge and its group. For counts, choose the whole-number fields to show and a label for each.
+- The input, when the pipeline declares one, in the same editor as the run dialog.
+
 ## Vault
 
 - Vault folder: the vault Synapse reads and writes. Type the path of another folder, or pick one of the recent vaults, and the app says what it finds there: how many notes, whether it has an `Index.md`, and whether it is a git repository. Then use it, add an `Index.md` and use it, or create it, as [Getting started](getting-started.md#choose-the-vault) explains. The path must be absolute.

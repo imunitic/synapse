@@ -99,6 +99,8 @@ const config = (workDir: string | null): AppConfig => ({
   recentVaults: [],
   graphRepos: {},
   terminalFolder: null,
+  homeCards: [],
+  homeRefreshHours: 2,
 })
 
 function run(

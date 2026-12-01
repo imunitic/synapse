@@ -70,6 +70,7 @@ A request has a `name` from the table below, and its `params` are the object tha
 | `note.restore`                                                         | Put a note back as it was before an edit.                                            |
 | `definition.preview`, `definition.write`                               | Check and save a definition.                                                         |
 | `run.start`, `run.stop`, `run.ask`                                     | Start a run of a pipeline, stop it, and ask it about itself.                         |
+| `home.folder`                                                          | The scratchpad folder of a Home card, made when it is not there.                     |
 | `vault.inspect`, `vault.seed`                                          | What a folder holds as a vault, and make it one.                                     |
 | `graph.repo`, `graph.health`, `graph.manage`                           | The code graphs: where they were built from, how they are, and cleaning them.        |
 | `terminal.start`, `terminal.attach`, `terminal.list`, `terminal.close` | The terminal sessions, below.                                                        |

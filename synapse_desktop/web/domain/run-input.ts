@@ -24,8 +24,7 @@ export function runInput(mode: InputMode, text: string, json: string): RunInput 
 
 // The input as the prompt preview asks for it: JSON text, or nothing while there is none or
 // while the JSON is not whole.
-export function previewInput(mode: InputMode, text: string, json: string): string | undefined {
-  const input = runInput(mode, text, json)
+export function previewInput(input: RunInput): string | undefined {
   if (!input.ok || input.value === undefined) return undefined
   return JSON.stringify(input.value)
 }

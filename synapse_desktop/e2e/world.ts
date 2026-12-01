@@ -115,6 +115,19 @@ Pipeline Develop_Feature {
                                            "description": "The path of the task note to work on."}}}];
 }
 `,
+  // The pipeline of a Home card: its one step lists pull requests, each with a title, a
+  // repository, a link and a kind to group them by.
+  'Open_Prs.synapse': `Pipeline Open_Prs {
+   Fetch_Prs [Harness => Claude, Prompt => "List the open pull requests.",
+              Outcomes => {"Done": {"description": "The pull requests are listed.",
+                 "data": {"prs": {"type": "list", "description": "The open pull requests.",
+                    "items": {"fields": {
+                       "title": {"type": "string", "required": true, "description": "The title."},
+                       "repo": {"type": "string", "required": true, "description": "The repository."},
+                       "url": {"type": "string", "required": true, "description": "The link."},
+                       "kind": {"type": "string", "required": true, "description": "Mine or Review."}}}}}}}];
+}
+`,
   // A run that stays running until a test stops it: its one step answers only after two minutes.
   'Held_Run.synapse': `Pipeline Held_Run {
    Hold [Harness => Claude, Prompt => "Take your time."];
@@ -152,6 +165,42 @@ const ANSWERS = {
     },
   ],
   Hold: [{ outcome: 'Done', summary: 'held', data: {}, delay_seconds: 120 }],
+  Fetch_Prs: [
+    {
+      outcome: 'Done',
+      summary: 'two open pull requests',
+      data: {
+        prs: [
+          {
+            title: 'Fix the parser',
+            repo: 'synapse',
+            url: 'https://example.com/pr/1',
+            kind: 'Review',
+          },
+          {
+            title: 'Add the cards',
+            repo: 'desktop',
+            url: 'https://example.com/pr/2',
+            kind: 'Mine',
+          },
+        ],
+      },
+      delay_seconds: 0.1,
+    },
+  ],
+}
+
+// What Fetch_Prs answers instead when a test makes its next run fail. The scripted runner hands out
+// a step's answers in order within one run, and every run begins again at the first, so a later run
+// of the same pipeline fails only when the script says so before it starts.
+const FETCH_PRS_FAILS = [
+  { fail: 'execution_error', message: 'the pull requests could not be read' },
+]
+
+// Makes every Fetch_Prs that starts from now fail, or answer again as the world began.
+export function failFetchPrs(world: World, fail: boolean): void {
+  const answers = fail ? { ...ANSWERS, Fetch_Prs: FETCH_PRS_FAILS } : ANSWERS
+  write(world.script, JSON.stringify(answers, null, 2))
 }
 
 function write(path: string, text: string): void {
@@ -603,6 +652,34 @@ export function buildWorld(root: string, binDirs: readonly string[]): World {
   const end = git(world.project, ['write-tree'], index)
   const patch = git(world.project, ['diff', '--no-color', 'HEAD', end])
   write(join(record, 'patches', 'run.patch'), `${patch}\n`)
+
+  // The last run of a Home card titled Old PRs, which ended three hours ago: past the two hours a
+  // card is refreshed in by default, so the card shows it as stale.
+  const old = 'exec-oldprs1'
+  const oldRun = spawnSync(
+    'synapse-pipeline',
+    ['run', 'Open_Prs', '--id', old, '--name', 'Home: Old PRs'],
+    {
+      cwd: world.root,
+      env: environmentFor(world, binDirs),
+      encoding: 'utf8',
+    },
+  )
+  if (oldRun.status !== 0) {
+    throw new Error(
+      `the Old PRs run failed: ${oldRun.stderr}${oldRun.error ? String(oldRun.error) : ''}`,
+    )
+  }
+  const summary = join(world.work, 'pipelines', old, 'execution.json')
+  const ended = new Date(Date.now() - 3 * 60 * 60 * 1000)
+  const started = new Date(ended.getTime() - 1000)
+  writeFileSync(
+    summary,
+    readFileSync(summary, 'utf8').replace(
+      /"started":"[^"]*","ended":"[^"]*"/,
+      `"started":${JSON.stringify(started.toISOString())},"ended":${JSON.stringify(ended.toISOString())}`,
+    ),
+  )
   return world
 }
 

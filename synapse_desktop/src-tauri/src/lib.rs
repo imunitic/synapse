@@ -15,6 +15,7 @@ pub mod families;
 pub mod graphs;
 pub mod guards;
 pub mod history;
+pub mod home_cards;
 pub mod host;
 pub mod inject;
 pub mod link;

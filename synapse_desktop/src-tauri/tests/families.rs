@@ -67,6 +67,8 @@ async fn config_get_answers_the_default_configuration_and_the_paths() {
             "recentVaults": [],
             "terminalFolder": null,
             "graphRepos": {},
+            "homeCards": [],
+            "homeRefreshHours": 2,
         })
     );
 }
@@ -100,6 +102,8 @@ async fn config_set_keeps_what_it_stores_and_what_another_setting_changes_leaves
             "recentVaults": [],
             "terminalFolder": null,
             "graphRepos": {},
+            "homeCards": [],
+            "homeRefreshHours": 2,
         })
     );
     // A setting set to null is set, and one left out is left.
@@ -109,6 +113,180 @@ async fn config_set_keeps_what_it_stores_and_what_another_setting_changes_leaves
     let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
     assert_eq!(config["defaultHarness"], Value::Null);
     assert_eq!(config["workDir"], "/w");
+}
+
+#[tokio::test]
+async fn config_set_keeps_home_cards_and_the_refresh_interval() {
+    let world = World::new();
+    // A file written before the cards existed reads as no cards and two hours.
+    fs::write(
+        world.path("config.json"),
+        json!({ "workDir": "/w", "definitionPaths": [], "defaultHarness": null }).to_string(),
+    )
+    .unwrap();
+    let mut host = world.host(&[]).await;
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["homeCards"], json!([]));
+    assert_eq!(config["homeRefreshHours"], 2);
+
+    let cards = json!([
+        {
+            "id": "open-prs",
+            "pipeline": "Open_Prs",
+            "title": "Open PRs",
+            "input": null,
+            "view": { "layout": "list", "items": "prs", "title": "title", "link": "url", "group": "kind" },
+        },
+        {
+            "id": "vault_counts-2",
+            "pipeline": "Vault_Counts",
+            "title": "Vault",
+            "input": { "repo": "synapse" },
+            "view": { "layout": "tiles", "tiles": [{ "field": "notes", "label": "Notes" }] },
+        },
+    ]);
+    host.ask(
+        "config.set",
+        json!({ "patch": { "homeCards": cards, "homeRefreshHours": 5 } }),
+    )
+    .await
+    .unwrap();
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["homeCards"], cards);
+    assert_eq!(config["homeRefreshHours"], 5);
+    assert_eq!(config["workDir"], "/w");
+}
+
+#[tokio::test]
+async fn config_set_refuses_a_bad_card_id_and_an_interval_of_zero() {
+    let world = World::new();
+    let mut host = world.host(&[]).await;
+    let card = |id: &str| {
+        json!({
+            "id": id,
+            "pipeline": "Open_Prs",
+            "title": "Open PRs",
+            "input": null,
+            "view": { "layout": "text" },
+        })
+    };
+    let long = "x".repeat(65);
+    for id in ["", "../x", "a/b", "a.b", long.as_str()] {
+        let error = host
+            .ask(
+                "config.set",
+                json!({ "patch": { "homeCards": [card(id)] } }),
+            )
+            .await;
+        assert_eq!(code(error.unwrap_err()), ErrorCode::BadRequest, "{id:?}");
+    }
+    let error = host
+        .ask(
+            "config.set",
+            json!({ "patch": { "homeCards": [card("../x")] } }),
+        )
+        .await;
+    assert!(error
+        .unwrap_err()
+        .1
+        .contains("a card id is 1 to 64 letters, digits, - or _"),);
+    for hours in [json!(0), json!(169), json!(1.5)] {
+        let error = host
+            .ask(
+                "config.set",
+                json!({ "patch": { "homeRefreshHours": hours } }),
+            )
+            .await;
+        assert_eq!(code(error.unwrap_err()), ErrorCode::BadRequest, "{hours}");
+    }
+    let error = host
+        .ask("config.set", json!({ "patch": { "homeRefreshHours": 0 } }))
+        .await;
+    assert!(error
+        .unwrap_err()
+        .1
+        .contains("homeRefreshHours is a whole number from 1 to 168"));
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["homeCards"], json!([]));
+    assert_eq!(config["homeRefreshHours"], 2);
+}
+
+#[tokio::test]
+async fn config_set_counts_a_card_title_in_utf16_units_as_the_node_host_does() {
+    let world = World::new();
+    let mut host = world.host(&[]).await;
+    let card = |title: String| {
+        json!({
+            "id": "c1",
+            "pipeline": "Open_Prs",
+            "title": title,
+            "input": null,
+            "view": { "layout": "text" },
+        })
+    };
+    // 101 emoji are 101 chars but 202 UTF-16 units: over the limit of 200.
+    let error = host
+        .ask(
+            "config.set",
+            json!({ "patch": { "homeCards": [card("\u{1F600}".repeat(101))] } }),
+        )
+        .await;
+    assert!(error
+        .unwrap_err()
+        .1
+        .contains("a card title is 1 to 200 characters"));
+    host.ask(
+        "config.set",
+        json!({ "patch": { "homeCards": [card("\u{1F600}".repeat(100))] } }),
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn home_folder_makes_the_card_folder_under_the_work_dir() {
+    let world = World::new();
+    let mut host = world.host(&[]).await;
+    let answer = host
+        .ask("home.folder", json!({ "card": "card-1" }))
+        .await
+        .unwrap();
+    let folder = world.path(".cache/synapse/work/home/card-1");
+    assert_eq!(answer, json!({ "path": folder }));
+    assert!(Path::new(&folder).is_dir());
+
+    // An existing folder is answered as it is, with what it holds.
+    fs::write(Path::new(&folder).join("kept.txt"), "kept").unwrap();
+    let again = host
+        .ask("home.folder", json!({ "card": "card-1" }))
+        .await
+        .unwrap();
+    assert_eq!(again, json!({ "path": folder }));
+    assert_eq!(
+        fs::read_to_string(Path::new(&folder).join("kept.txt")).unwrap(),
+        "kept"
+    );
+}
+
+#[tokio::test]
+async fn home_folder_refuses_a_card_id_with_a_separator() {
+    let world = World::new();
+    let mut host = world.host(&[]).await;
+    for card in ["../x", "a/b", "a\\b", "a.b", ""] {
+        let error = host
+            .ask("home.folder", json!({ "card": card }))
+            .await
+            .unwrap_err();
+        assert_eq!(error.0, ErrorCode::BadRequest, "{card:?}");
+        assert!(
+            error
+                .1
+                .contains("a card id is 1 to 64 letters, digits, - or _"),
+            "{card:?}: {}",
+            error.1
+        );
+    }
+    assert!(!Path::new(&world.path(".cache/synapse/work/home")).exists());
 }
 
 #[tokio::test]

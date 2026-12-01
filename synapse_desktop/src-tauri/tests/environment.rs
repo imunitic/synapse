@@ -121,6 +121,8 @@ fn the_settings_that_hold_a_folder_have_the_tilde_expanded_and_the_others_stay()
         recent_vaults: vec![],
         terminal_folder: Some("~".into()),
         graph_repos: BTreeMap::from([("a@main".into(), "~/code/a".into())]),
+        home_cards: vec![],
+        home_refresh_hours: 2,
     };
     let expanded = expand_config_paths(config, Path::new("/Users/me"));
     assert_eq!(

@@ -40,6 +40,18 @@ The Running now card lists the pipeline runs that are going, with the step they 
 - Pipelines: how many pipelines are defined, how the runs of the last 7 days went (completed, failed, interrupted, running), and the latest runs. Click a run to open it. See [Executions](executions.md).
 - Code graph: the graphs this machine has local files for. Click one to search it on the [Code graph](code-graph.md) page.
 
+## Read the pipeline cards
+
+Under the code graph card come the pipeline cards you added on the [Home settings page](settings.md#home). Each card shows the result of the last completed run of one pipeline, laid out as you chose: a list of rows, counts as tiles, or the run's summary as text. A row can have a link, a badge and a line under its title, and rows can be grouped under headings. The card never shows raw JSON. When part of the result does not fit the view, for example a field the pipeline no longer writes, a line under the card names those fields.
+
+The line under the title says how long ago the result was made. When it is older than the refresh interval, a "Stale" mark shows next to it.
+
+While the app runs, every card starts a run of its pipeline once per refresh interval, two hours unless you set another. The refresh button in the card's corner starts one now. Neither starts a run while the card's last run is still going; the button then shows "Running". The app starts no run when it opens.
+
+When the latest run failed, the card keeps the rows of the last run that worked and shows "The last refresh failed." with "Open the run", which opens that run's page. A card that never ran says so and has the refresh button. A card whose pipeline is no longer defined says so, with buttons that open the Home settings page to edit or remove the card.
+
+The runs are ordinary pipeline runs named `Home: ` and the card's title, so they also show on the [Executions](executions.md) page. Each card's runs work in a scratchpad folder of their own, which the app keeps under the work directory at `home/<card id>`. Removing a card leaves its folder and its runs.
+
 ## Start something new
 
 The two buttons at the top right start work from Home. "New shell" opens a shell on the [Terminals](terminals.md) page. "New pipeline" opens an empty pipeline definition to fill in; see [Definitions](definitions.md).

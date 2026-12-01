@@ -3,7 +3,7 @@
 use crate::dispatch::HostError;
 use crate::efforts::is_effort_for;
 use crate::environment::{expand_home, Environment};
-use crate::messages::{AppConfig, AppConfigPatch, Harness};
+use crate::messages::{AppConfig, AppConfigPatch, Harness, HomeCard, HomeView};
 use regex::Regex;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -29,7 +29,16 @@ fn default_config() -> AppConfig {
         recent_vaults: vec![],
         terminal_folder: None,
         graph_repos: BTreeMap::new(),
+        home_cards: vec![],
+        home_refresh_hours: DEFAULT_REFRESH_HOURS,
     }
+}
+
+/// How often the Home cards are refreshed when nothing says another.
+const DEFAULT_REFRESH_HOURS: u32 = 2;
+
+fn default_refresh_hours() -> u32 {
+    DEFAULT_REFRESH_HOURS
 }
 
 /// The file as it is read: one written before a setting existed has its default.
@@ -51,6 +60,10 @@ struct Stored {
     terminal_folder: Option<String>,
     #[serde(default)]
     graph_repos: BTreeMap<String, String>,
+    #[serde(default)]
+    home_cards: Vec<HomeCard>,
+    #[serde(default = "default_refresh_hours")]
+    home_refresh_hours: u32,
 }
 
 /// What the file says. A missing file is the default configuration; a file that does not parse is an
@@ -73,6 +86,8 @@ pub fn load_stored(file: &Path) -> Result<AppConfig, HostError> {
         recent_vaults: stored.recent_vaults,
         terminal_folder: stored.terminal_folder,
         graph_repos: stored.graph_repos,
+        home_cards: stored.home_cards,
+        home_refresh_hours: stored.home_refresh_hours,
     })
 }
 
@@ -227,6 +242,56 @@ pub fn problem_with(config: &AppConfig) -> Option<String> {
     if config.graph_repos.len() > 64 {
         return Some("at most 64 repositories".into());
     }
+    if config.home_cards.len() > 32 {
+        return Some("at most 32 cards".into());
+    }
+    if let Some(problem) = config.home_cards.iter().find_map(problem_with_card) {
+        return Some(problem.into());
+    }
+    if !(1..=168).contains(&config.home_refresh_hours) {
+        return Some("homeRefreshHours is a whole number from 1 to 168".into());
+    }
+    None
+}
+
+/// What is wrong with a Home card, or none: the same rules and messages as the Node host.
+fn problem_with_card(card: &HomeCard) -> Option<&'static str> {
+    if !is_execution_id(&card.id) {
+        return Some("a card id is 1 to 64 letters, digits, - or _");
+    }
+    if card.pipeline.is_empty() {
+        return Some("a card names its pipeline");
+    }
+    // UTF-16 code units, as zod's string length counts them on the Node host.
+    if !(1..=200).contains(&card.title.encode_utf16().count()) {
+        return Some("a card title is 1 to 200 characters");
+    }
+    let fields: Vec<&str> = match &card.view {
+        HomeView::List {
+            items,
+            title,
+            subtitle,
+            link,
+            badge,
+            group,
+        } => [
+            Some(items),
+            Some(title),
+            subtitle.as_ref(),
+            link.as_ref(),
+            badge.as_ref(),
+            group.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect(),
+        HomeView::Tiles { tiles } => tiles.iter().map(|t| t.field.as_str()).collect(),
+        HomeView::Text => vec![],
+    };
+    if fields.iter().any(|f| f.is_empty()) {
+        return Some("a field name must not be empty");
+    }
     None
 }
 
@@ -246,6 +311,10 @@ pub fn merged(
         recent_vaults: patch.recent_vaults.unwrap_or(stored.recent_vaults),
         terminal_folder: patch.terminal_folder.unwrap_or(stored.terminal_folder),
         graph_repos: patch.graph_repos.unwrap_or(stored.graph_repos),
+        home_cards: patch.home_cards.unwrap_or(stored.home_cards),
+        home_refresh_hours: patch
+            .home_refresh_hours
+            .unwrap_or(stored.home_refresh_hours),
     };
     if let Some(problem) = problem_with(&config) {
         return Err(HostError::bad_request(format!(

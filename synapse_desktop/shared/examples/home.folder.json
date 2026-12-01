@@ -1,0 +1,9 @@
+{
+  "name": "home.folder",
+  "params": {
+    "card": "card-1"
+  },
+  "result": {
+    "path": "/w/home/card-1"
+  }
+}

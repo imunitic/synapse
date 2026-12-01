@@ -23,7 +23,23 @@
       "terminalFolder": null,
       "graphRepos": {
         "synapse@main": "/r"
-      }
+      },
+      "homeCards": [
+        {
+          "id": "open-prs",
+          "pipeline": "Open_Prs",
+          "title": "Open PRs",
+          "input": null,
+          "view": {
+            "layout": "list",
+            "items": "prs",
+            "title": "title",
+            "link": "url",
+            "group": "kind"
+          }
+        }
+      ],
+      "homeRefreshHours": 2
     },
     "paths": {
       "definitionDirs": ["/defs"],

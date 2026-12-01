@@ -7,7 +7,7 @@ use crate::agents::{
     NoteSessionRun, OnLine,
 };
 use crate::cli::{refuse_cli, CliRun, CliRunner};
-use crate::config::{config_file, load_config, load_stored, merged, save_config};
+use crate::config::{config_file, default_work_dir, load_config, load_stored, merged, save_config};
 use crate::definitions::{preview_draft, write_definition};
 use crate::dispatch::{Handlers, HostError};
 use crate::efforts::{choice_of, RunChoice};
@@ -19,6 +19,7 @@ use crate::graphs::{
     plan_graph_drop, repository_of,
 };
 use crate::history::{list_sessions, list_workspaces};
+use crate::home_cards::card_folder;
 use crate::inject::{injected_dir, InjectDeps};
 use crate::messages::*;
 use crate::models::{model_cache_file, ModelStore, ProgramRunner};
@@ -372,6 +373,8 @@ pub fn next_families(handlers: &mut Handlers, context: Arc<Context>) {
                 recent_vaults: vec![],
                 terminal_folder: None,
                 graph_repos: Default::default(),
+                home_cards: vec![],
+                home_refresh_hours: 2,
             };
             preview_draft(&params.draft, &config, &c.environment, &c.cli, nothing).await
         }
@@ -788,6 +791,26 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
                 }
                 Err(AskError::Unreadable(why)) => Err(HostError::internal(why)),
             }
+        }
+    });
+
+    let c = context.clone();
+    handlers.on::<HomeFolderParams, WrittenPath, _, _>("home.folder", move |params| {
+        let c = c.clone();
+        async move {
+            let work_dir = c
+                .config()?
+                .work_dir
+                .or_else(|| default_work_dir(&c.environment))
+                .ok_or_else(|| HostError::conflict("no work directory is set"))?;
+            let folder = tokio::task::spawn_blocking(move || {
+                card_folder(Path::new(&work_dir), &params.card)
+            })
+            .await
+            .map_err(|e| HostError::internal(e.to_string()))??;
+            Ok(WrittenPath {
+                path: folder.to_string_lossy().to_string(),
+            })
         }
     });
 

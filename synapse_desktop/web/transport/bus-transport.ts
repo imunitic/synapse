@@ -291,6 +291,10 @@ export class BusTransport implements Transport {
     await this.bus.request('run.stop', { executionId })
   }
 
+  homeCardFolder(card: string): Promise<{ path: string }> {
+    return this.bus.request('home.folder', { card })
+  }
+
   watch(place: WatchPlace, onChange: () => void): Unsubscribe {
     return this.bus.subscribe(`files.${place}`, () => onChange())
   }

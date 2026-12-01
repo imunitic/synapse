@@ -1995,6 +1995,40 @@ button.activity-file:hover {
   color: var(--good);
 }
 
+/* A Home card with the result of a pipeline: its age, the stale mark and the failed line. */
+.home-result-age {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.home-result-stale {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--bad);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.home-result-row {
+  padding: 4px 8px;
+}
+
+.home-result-badge {
+  margin-left: 8px;
+}
+
+.home-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.home-result-failed {
+  color: var(--bad);
+}
+
 .note-id {
   margin-right: 8px;
   font-family: var(--mono, ui-monospace, 'SF Mono', Menlo, Consolas, monospace);

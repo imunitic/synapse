@@ -22,6 +22,7 @@ import {
   definitionNameSchema,
   executionIdSchema,
   harnessSchema,
+  homeCardIdSchema,
   modelSchema,
   namespaceSchema,
   runRequestSchema,
@@ -407,6 +408,12 @@ export const messages = {
     result: runAnswerSchema,
   },
 
+  // The scratchpad folder of a Home card, `<work dir>/home/<card id>`, made when it is not there.
+  'home.folder': {
+    params: z.object({ card: homeCardIdSchema }),
+    result: z.object({ path: z.string() }),
+  },
+
   // The folder of a vault.
   'vault.inspect': { params: z.object({ path }), result: vaultInfoSchema },
   'vault.seed': { params: z.object({ path }), result: vaultInfoSchema },
@@ -524,6 +531,7 @@ export const methodHomes = {
   listTerminals: 'terminal.list',
   startRun: 'run.start',
   stopRun: 'run.stop',
+  homeCardFolder: 'home.folder',
   inspectVault: 'vault.inspect',
   getIntegrations: 'integrations',
   checkGraphRepo: 'graph.repo',

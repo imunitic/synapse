@@ -30,7 +30,14 @@ export const DEFINITION_LABELS: Record<DefinitionKind, { singular: string; plura
 
 // The categories of the settings, each with a page of its own.
 export type SettingsSection =
-  'general' | 'vault' | 'conventions' | 'graph' | 'environment' | 'integrations' | 'terminals'
+  | 'general'
+  | 'home'
+  | 'vault'
+  | 'conventions'
+  | 'graph'
+  | 'environment'
+  | 'integrations'
+  | 'terminals'
 
 export const SETTINGS_SECTIONS: readonly {
   section: SettingsSection
@@ -42,6 +49,7 @@ export const SETTINGS_SECTIONS: readonly {
     label: 'General',
     about: 'Work directory, default harness, definition folders',
   },
+  { section: 'home', label: 'Home', about: 'Pipeline cards and how often they refresh' },
   { section: 'vault', label: 'Vault', about: 'The vault and how it is kept' },
   {
     section: 'conventions',
