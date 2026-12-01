@@ -299,18 +299,20 @@ export function ChangesSidebar({
               review={reviewFor(null)}
             />
           )}
-          {state.status === 'ready' &&
-            files.length > 0 &&
-            groups.length > 1 &&
-            groups.map((g) => (
-              <RepositoryGroup
-                key={g.id}
-                group={g}
-                focusFile={changesFocus}
-                shut={shut}
-                review={reviewFor(null, g.name)}
-              />
-            ))}
+          {/* Several repositories scroll together, so the ones below the first can be reached. */}
+          {state.status === 'ready' && files.length > 0 && groups.length > 1 && (
+            <div className="changes-repositories">
+              {groups.map((g) => (
+                <RepositoryGroup
+                  key={g.id}
+                  group={g}
+                  focusFile={changesFocus}
+                  shut={shut}
+                  review={reviewFor(null, g.name)}
+                />
+              ))}
+            </div>
+          )}
         </>
       )}
       {reviewSession !== null && (
