@@ -279,7 +279,8 @@ async fn reading_claude_runs_it_in_the_work_dir_and_reads_what_it_prints() {
                 "/usage".into(),
                 "--output-format".into(),
                 "json".into(),
-                "--no-session-persistence".into()
+                "--no-session-persistence".into(),
+                "--strict-mcp-config".into()
             ],
             PathBuf::from("/work"),
             Duration::from_secs(30),

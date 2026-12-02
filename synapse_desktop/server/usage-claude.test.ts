@@ -153,7 +153,14 @@ describe('reading claude /usage', () => {
     expect(calls).toEqual([
       [
         '/bin/claude',
-        ['-p', '/usage', '--output-format', 'json', '--no-session-persistence'],
+        [
+          '-p',
+          '/usage',
+          '--output-format',
+          'json',
+          '--no-session-persistence',
+          '--strict-mcp-config',
+        ],
         { cwd: '/work', timeoutMs: 30_000 },
       ],
     ])

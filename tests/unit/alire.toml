@@ -20,7 +20,9 @@ aunit = "^26.0.0"
 "*".ada_version = "Ada2022"
 
 [[depends-on]]
-gnatprove = "^16.1.0"
+# Kept on the release line of the gnat_native toolchain CI installs (16.1.0). gnatprove 16.2.0
+# cannot find that toolchain's run-time on Windows: "cannot locate file system.ads".
+gnatprove = "~16.1.0"
 
 [gpr-set-externals.'case(os)']
 windows = { SYNAPSE_OS = "windows" }

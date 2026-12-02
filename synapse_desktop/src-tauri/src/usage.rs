@@ -390,7 +390,7 @@ impl ClaudeUsageDeps for SystemDeps {
         cwd: PathBuf,
         timeout: Duration,
     ) -> Pending<Result<RunOutput, String>> {
-        run_program(program, args, cwd, timeout)
+        run_program(program, args, cwd, self.path.clone(), timeout)
     }
     fn work_dir(&self) -> Pending<PathBuf> {
         self.work_dir_now()
@@ -405,7 +405,7 @@ impl CodexUsageDeps for SystemDeps {
         find_executable(name, &self.path)
     }
     fn spawn(&self, program: PathBuf, args: Vec<String>) -> Result<CodexChild, String> {
-        spawn_codex(program, args)
+        spawn_codex(program, args, self.path.clone())
     }
     fn client_version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_string()
@@ -426,7 +426,7 @@ impl OpencodeUsageDeps for SystemDeps {
         cwd: PathBuf,
         timeout: Duration,
     ) -> Pending<Result<RunOutput, String>> {
-        run_program(program, args, cwd, timeout)
+        run_program(program, args, cwd, self.path.clone(), timeout)
     }
     fn work_dir(&self) -> Pending<PathBuf> {
         self.work_dir_now()

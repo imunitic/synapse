@@ -98,7 +98,12 @@ export function systemProviders(
   environment: Environment,
   configFile: string,
 ): UsageOptions['providers'] {
-  const findProgram = (name: string) => findExecutable(name, environment.env.PATH ?? '')
+  const path = environment.env.PATH ?? ''
+  const findProgram = (name: string) => findExecutable(name, path)
+  // A program is run with the PATH it was found on.
+  const run: typeof runProgram = (program, args, options) =>
+    runProgram(program, args, { ...options, path })
+  const spawnOnPath = (program: string, args: string[]) => spawnCodex(program, args, path)
   const workDir = async () => {
     try {
       const { workDir } = await loadConfig(configFile, environment)
@@ -109,14 +114,14 @@ export function systemProviders(
   }
   const now = () => new Date()
   return [
-    () => readClaudeUsage({ findProgram, run: runProgram, workDir, now }),
+    () => readClaudeUsage({ findProgram, run, workDir, now }),
     () =>
       readCodexUsage({
         findProgram,
-        spawn: spawnCodex,
+        spawn: spawnOnPath,
         clientVersion: process.env.npm_package_version ?? '0.0.0',
         now,
       }),
-    () => readOpencodeUsage({ findProgram, run: runProgram, workDir, now }),
+    () => readOpencodeUsage({ findProgram, run, workDir, now }),
   ]
 }

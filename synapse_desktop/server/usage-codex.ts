@@ -110,9 +110,11 @@ export async function readCodexUsage(deps: CodexUsageDeps): Promise<UsageReading
   })
 }
 
-// Starts `codex app-server` with piped stdio, its stderr ignored.
-export function spawnCodex(program: string, args: string[]): CodexChild {
-  return spawn(program, args, { stdio: ['pipe', 'pipe', 'ignore'] })
+// Starts `codex app-server` with piped stdio, its stderr ignored. With `path`, that is its PATH: the
+// one it was found on.
+export function spawnCodex(program: string, args: string[], path?: string): CodexChild {
+  const env = path === undefined ? process.env : { ...process.env, PATH: path }
+  return spawn(program, args, { stdio: ['pipe', 'pipe', 'ignore'], env })
 }
 
 // The response to `account/rateLimits/read` as windows: `rateLimits.primary` and
