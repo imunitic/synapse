@@ -141,10 +141,16 @@ async fn send(
     stdin.flush().await
 }
 
-/// Starts `codex app-server` with piped stdin and stdout, its stderr ignored.
-pub fn spawn_codex(program: PathBuf, args: Vec<String>) -> Result<CodexChild, String> {
+/// Starts `codex app-server` with piped stdin and stdout, its stderr ignored, and with `path` as
+/// its PATH, the one it was found on.
+pub fn spawn_codex(
+    program: PathBuf,
+    args: Vec<String>,
+    path: String,
+) -> Result<CodexChild, String> {
     let mut child = tokio::process::Command::new(program)
         .args(args)
+        .env("PATH", path)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())

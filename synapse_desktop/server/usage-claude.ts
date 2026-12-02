@@ -22,6 +22,9 @@ export const CLAUDE_USAGE_ARGS = [
   '--output-format',
   'json',
   '--no-session-persistence',
+  // No MCP server is started: the read needs none, and a server that fails to start here is
+  // remembered by Claude for a while and left out of the person's own sessions.
+  '--strict-mcp-config',
 ]
 export const CLAUDE_USAGE_TIMEOUT_MS = 30_000
 
@@ -62,17 +65,19 @@ export async function readClaudeUsage(deps: ClaudeUsageDeps): Promise<UsageReadi
 }
 
 // Runs a program with nothing on stdin, in `cwd`; rejects when it cannot be started or takes
-// longer than `timeoutMs`.
+// longer than `timeoutMs`. With `path`, that is its PATH: the one it was found on, so that what it
+// starts in turn, such as `npx`, is found as well.
 export function runProgram(
   program: string,
   args: string[],
-  options: { cwd: string; timeoutMs: number },
+  options: { cwd: string; timeoutMs: number; path?: string },
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
+    const env = options.path === undefined ? process.env : { ...process.env, PATH: options.path }
     const child = execFile(
       program,
       args,
-      { cwd: options.cwd, timeout: options.timeoutMs, maxBuffer: 4 * 1024 * 1024 },
+      { cwd: options.cwd, env, timeout: options.timeoutMs, maxBuffer: 4 * 1024 * 1024 },
       (error, stdout, stderr) => {
         if (error === null) return resolve({ code: 0, stdout, stderr })
         if (error.killed) {

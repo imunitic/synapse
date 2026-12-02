@@ -34,12 +34,15 @@ const DECIDING: [&str; 2] = ["Current session", "Current week (all models)"];
 /// The arguments Claude is run with, and how long a read may take; one takes about 4 seconds. The
 /// session is not saved: a read every few minutes would otherwise leave a session in Claude's list
 /// each time.
-pub const CLAUDE_USAGE_ARGS: [&str; 5] = [
+pub const CLAUDE_USAGE_ARGS: [&str; 6] = [
     "-p",
     "/usage",
     "--output-format",
     "json",
     "--no-session-persistence",
+    // No MCP server is started: the read needs none, and a server that fails to start here is
+    // remembered by Claude for a while and left out of the person's own sessions.
+    "--strict-mcp-config",
 ];
 pub const CLAUDE_USAGE_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -94,18 +97,22 @@ pub async fn read_claude_usage(deps: &dyn ClaudeUsageDeps) -> UsageReading {
     parse_claude_usage(&output.stdout, deps.now())
 }
 
-/// Runs a program with nothing on stdin, in `cwd`; an error when it cannot be started or takes
-/// longer than `timeout`, and then it is killed.
+/// Runs a program with nothing on stdin, in `cwd` and with `path` as its PATH; an error when it
+/// cannot be started or takes longer than `timeout`, and then it is killed. The PATH is the one the
+/// program was found on: an app opened from Finder or the Dock has only the system's short one, and
+/// what the program starts in turn, such as `npx`, would not be found on it.
 pub fn run_program(
     program: PathBuf,
     args: Vec<String>,
     cwd: PathBuf,
+    path: String,
     timeout: Duration,
 ) -> Pending<Result<RunOutput, String>> {
     Box::pin(async move {
         let mut child = tokio::process::Command::new(program)
             .args(args)
             .current_dir(cwd)
+            .env("PATH", path)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
