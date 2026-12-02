@@ -103,7 +103,7 @@ function ResultBody({ laidOut }: { laidOut: LaidOut }) {
       return (
         <div className="tiles">
           {laidOut.tiles.map((tile) => (
-            <div key={tile.label} className="tile count">
+            <div key={tile.label} className="tile count" data-tone={tile.tone}>
               <span className="tile-value">{tile.value}</span>
               <span className="tile-label">{tile.label}</span>
             </div>
@@ -127,11 +127,18 @@ function ResultBody({ laidOut }: { laidOut: LaidOut }) {
                         row.title
                       )}
                       {row.badge !== undefined && (
-                        <span className="chip-plain home-result-badge">{row.badge}</span>
+                        <span className="chip-plain home-result-badge" data-tone={row.tone}>
+                          {row.badge}
+                        </span>
                       )}
                     </span>
                     {row.subtitle !== undefined && (
                       <span className="muted small attention-detail">{row.subtitle}</span>
+                    )}
+                    {row.link2 !== undefined && (
+                      <span className="small home-result-link2">
+                        <WebLink href={row.link2}>{row.link2Label}</WebLink>
+                      </span>
                     )}
                   </li>
                 ))}

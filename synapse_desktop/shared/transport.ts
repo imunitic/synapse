@@ -54,11 +54,19 @@ export interface HomeListView {
   subtitle?: string
   link?: string
   badge?: string
+  tone?: string // a field of an item: good, bad, warn or neutral
+  link2?: string // a field of an item: a second http(s) link
+  link2Label?: string // 1 to 40 characters, required when link2 is set
   group?: string
+}
+export interface HomeTile {
+  field: string // an `integer` field of the data
+  label: string
+  tone?: string // a `string` field of the data: good, bad, warn or neutral
 }
 export interface HomeTilesView {
   layout: 'tiles'
-  tiles: { field: string; label: string }[] // `integer` fields of the data
+  tiles: HomeTile[]
 }
 export interface HomeTextView {
   layout: 'text' // the result's summary, as Markdown

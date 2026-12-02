@@ -20,7 +20,15 @@ interface ListChoice {
   subtitle: string
   link: string
   badge: string
+  tone: string
+  link2: string
+  link2Label: string
   group: string
+}
+
+interface TileChoice {
+  label: string
+  tone: string
 }
 
 // What the pipeline offers to the form, once it is read.
@@ -30,7 +38,17 @@ type Read =
   | { status: 'failed'; error: string }
   | { status: 'ready'; fields: ViewFields; input: InputDeclaration | null }
 
-const noList: ListChoice = { items: '', title: '', subtitle: '', link: '', badge: '', group: '' }
+const noList: ListChoice = {
+  items: '',
+  title: '',
+  subtitle: '',
+  link: '',
+  badge: '',
+  tone: '',
+  link2: '',
+  link2Label: '',
+  group: '',
+}
 
 function listOf(view: HomeView | undefined): ListChoice {
   if (view?.layout !== 'list') return noList
@@ -40,13 +58,18 @@ function listOf(view: HomeView | undefined): ListChoice {
     subtitle: view.subtitle ?? '',
     link: view.link ?? '',
     badge: view.badge ?? '',
+    tone: view.tone ?? '',
+    link2: view.link2 ?? '',
+    link2Label: view.link2Label ?? '',
     group: view.group ?? '',
   }
 }
 
-function tilesOf(view: HomeView | undefined): Map<string, string> {
+function tilesOf(view: HomeView | undefined): Map<string, TileChoice> {
   if (view?.layout !== 'tiles') return new Map()
-  return new Map(view.tiles.map((tile) => [tile.field, tile.label]))
+  return new Map(
+    view.tiles.map((tile) => [tile.field, { label: tile.label, tone: tile.tone ?? '' }]),
+  )
 }
 
 // The names offered in a choice, with the one chosen now kept even when the pipeline no longer
@@ -107,7 +130,7 @@ export function HomeCardForm({
   const [title, setTitle] = useState(card?.title ?? '')
   const [layout, setLayout] = useState<Layout>(card?.view.layout ?? 'list')
   const [list, setList] = useState<ListChoice>(() => listOf(card?.view))
-  const [tiles, setTiles] = useState<Map<string, string>>(() => tilesOf(card?.view))
+  const [tiles, setTiles] = useState<Map<string, TileChoice>>(() => tilesOf(card?.view))
   const [input, setInput] = useState<RunInput>({ ok: true, value: undefined })
   const [read, setRead] = useState<Read>({ status: 'none' })
   const [failure, setFailure] = useState<string | null>(null)
@@ -142,7 +165,8 @@ export function HomeCardForm({
     }
   }, [pipeline])
 
-  const fields: ViewFields = read.status === 'ready' ? read.fields : { lists: [], integers: [] }
+  const fields: ViewFields =
+    read.status === 'ready' ? read.fields : { lists: [], integers: [], strings: [] }
   const declared = read.status === 'ready' ? read.input : null
   const itemFields = fields.lists.find((l) => l.name === list.items)?.itemFields ?? []
 
@@ -155,14 +179,19 @@ export function HomeCardForm({
     if (layout === 'text') return { layout: 'text' }
     if (layout === 'tiles') {
       if (tiles.size === 0) return 'Choose at least one count to show.'
-      const chosen = [...tiles].map(([field, label]) => ({
+      const chosen = [...tiles].map(([field, { label, tone }]) => ({
         field,
         label: label.trim() === '' ? field : label.trim(),
+        tone: optional(tone),
       }))
       return { layout: 'tiles', tiles: chosen }
     }
     if (list.items === '' || list.title === '') {
       return 'Choose the list and the field that is the title of a row.'
+    }
+    const link2Label = list.link2Label.trim()
+    if (list.link2 !== '' && (link2Label === '' || link2Label.length > 40)) {
+      return 'Give the second link a label of 1 to 40 characters.'
     }
     return {
       layout: 'list',
@@ -171,6 +200,9 @@ export function HomeCardForm({
       subtitle: optional(list.subtitle),
       link: optional(list.link),
       badge: optional(list.badge),
+      tone: optional(list.tone),
+      link2: optional(list.link2),
+      link2Label: list.link2 === '' ? undefined : link2Label,
       group: optional(list.group),
     }
   }
@@ -319,11 +351,38 @@ export function HomeCardForm({
             onChange={(value) => chooseList({ link: value })}
           />
           <FieldChoice
+            label="Second link"
+            names={itemFields}
+            value={list.link2}
+            required={false}
+            onChange={(value) => chooseList({ link2: value })}
+          />
+          {list.link2 !== '' && (
+            <label className="field">
+              <span className="muted small">Label of the second link</span>
+              <input
+                type="text"
+                aria-label="Label of the second link"
+                maxLength={40}
+                value={list.link2Label}
+                placeholder="For example: Build"
+                onChange={(event) => chooseList({ link2Label: event.target.value })}
+              />
+            </label>
+          )}
+          <FieldChoice
             label="Badge"
             names={itemFields}
             value={list.badge}
             required={false}
             onChange={(value) => chooseList({ badge: value })}
+          />
+          <FieldChoice
+            label="Badge colour from"
+            names={itemFields}
+            value={list.tone}
+            required={false}
+            onChange={(value) => chooseList({ tone: value })}
           />
           <FieldChoice
             label="Group rows by"
@@ -340,32 +399,60 @@ export function HomeCardForm({
           {fields.integers.length === 0 && tiles.size === 0 && (
             <p className="muted">The pipeline declares no whole-number fields.</p>
           )}
-          {[...new Set([...fields.integers, ...tiles.keys()])].map((field) => (
-            <div key={field} className="row">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={tiles.has(field)}
-                  onChange={(event) => {
-                    const next = new Map(tiles)
-                    if (event.target.checked) next.set(field, field)
-                    else next.delete(field)
-                    setTiles(next)
-                    setFailure(null)
-                  }}
-                />{' '}
-                <span className="mono">{field}</span>
-              </label>
-              {tiles.has(field) && (
-                <input
-                  type="text"
-                  aria-label={`Label of ${field}`}
-                  value={tiles.get(field) ?? ''}
-                  onChange={(event) => setTiles(new Map(tiles).set(field, event.target.value))}
-                />
-              )}
-            </div>
-          ))}
+          {[...new Set([...fields.integers, ...tiles.keys()])].map((field) => {
+            const chosenTile = tiles.get(field)
+            return (
+              <div key={field} className="row">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={tiles.has(field)}
+                    onChange={(event) => {
+                      const next = new Map(tiles)
+                      if (event.target.checked) next.set(field, { label: field, tone: '' })
+                      else next.delete(field)
+                      setTiles(next)
+                      setFailure(null)
+                    }}
+                  />{' '}
+                  <span className="mono">{field}</span>
+                </label>
+                {chosenTile !== undefined && (
+                  <>
+                    <input
+                      type="text"
+                      aria-label={`Label of ${field}`}
+                      value={chosenTile.label}
+                      onChange={(event) =>
+                        setTiles(
+                          new Map(tiles).set(field, { ...chosenTile, label: event.target.value }),
+                        )
+                      }
+                    />
+                    <label className="field">
+                      <span className="muted small">Colour from</span>
+                      <select
+                        aria-label={`Colour of ${field}`}
+                        value={chosenTile.tone}
+                        onChange={(event) =>
+                          setTiles(
+                            new Map(tiles).set(field, { ...chosenTile, tone: event.target.value }),
+                          )
+                        }
+                      >
+                        <option value="">None</option>
+                        {offered(fields.strings, chosenTile.tone).map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
+              </div>
+            )
+          })}
         </fieldset>
       )}
       {failure !== null && (

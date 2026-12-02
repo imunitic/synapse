@@ -185,6 +185,123 @@ describe('layOut', () => {
     expect(misfits).toEqual(['stale'])
   })
 
+  it('colours a badge from its tone field and ignores an unknown word', () => {
+    const view: HomeView = {
+      layout: 'list',
+      items: 'prs',
+      title: 'title',
+      badge: 'state',
+      tone: 'tone',
+    }
+    const { laidOut, misfits } = layOut(
+      view,
+      result({
+        prs: [
+          { title: 'Fix', state: 'FAILED', tone: 'bad' },
+          { title: 'Add', state: 'OPEN', tone: 'neutral' },
+          { title: 'Bump', state: 'OK', tone: 'purple' },
+          { title: 'Drop', state: 'WAIT', tone: 'warn' },
+        ],
+      }),
+    )
+    expect(misfits).toEqual([])
+    expect(laidOut).toEqual({
+      layout: 'list',
+      groups: [
+        {
+          heading: null,
+          rows: [
+            { title: 'Fix', badge: 'FAILED', tone: 'bad' },
+            { title: 'Add', badge: 'OPEN' },
+            { title: 'Bump', badge: 'OK' },
+            { title: 'Drop', badge: 'WAIT', tone: 'warn' },
+          ],
+        },
+      ],
+    })
+  })
+
+  it('names a tone field with a value that is not text', () => {
+    const view: HomeView = { layout: 'list', items: 'prs', title: 'title', tone: 'tone' }
+    const { laidOut, misfits } = layOut(
+      view,
+      result({ prs: [{ title: 'Fix', tone: { good: 1 } }] }),
+    )
+    expect(misfits).toEqual(['tone'])
+    expect(laidOut).toEqual({
+      layout: 'list',
+      groups: [{ heading: null, rows: [{ title: 'Fix' }] }],
+    })
+  })
+
+  it('adds a second link with its label and drops one that is not http or https', () => {
+    const view: HomeView = {
+      layout: 'list',
+      items: 'prs',
+      title: 'title',
+      link2: 'build',
+      link2Label: 'Build',
+    }
+    const { laidOut, misfits } = layOut(
+      view,
+      result({
+        prs: [
+          { title: 'Fix', build: 'https://example.com/build/1' },
+          { title: 'Add', build: 'javascript:alert(1)' },
+          { title: 'Bump' },
+        ],
+      }),
+    )
+    expect(misfits).toEqual(['build'])
+    expect(laidOut).toEqual({
+      layout: 'list',
+      groups: [
+        {
+          heading: null,
+          rows: [
+            { title: 'Fix', link2: 'https://example.com/build/1', link2Label: 'Build' },
+            { title: 'Add' },
+            { title: 'Bump' },
+          ],
+        },
+      ],
+    })
+  })
+
+  it('colours a tile from a string field of the data and names a tone field that is not a string', () => {
+    const view: HomeView = {
+      layout: 'tiles',
+      tiles: [
+        { field: 'failed', label: 'Failed', tone: 'failed_tone' },
+        { field: 'open', label: 'Open', tone: 'open_tone' },
+        { field: 'stale', label: 'Stale', tone: 'stale_tone' },
+        { field: 'merged', label: 'Merged', tone: 'merged_tone' },
+      ],
+    }
+    const { laidOut, misfits } = layOut(
+      view,
+      result({
+        failed: 2,
+        failed_tone: 'bad',
+        open: 4,
+        open_tone: 'neutral',
+        stale: 1,
+        stale_tone: 3,
+        merged: 5,
+      }),
+    )
+    expect(laidOut).toEqual({
+      layout: 'tiles',
+      tiles: [
+        { label: 'Failed', value: 2, tone: 'bad' },
+        { label: 'Open', value: 4 },
+        { label: 'Stale', value: 1 },
+        { label: 'Merged', value: 5 },
+      ],
+    })
+    expect(misfits).toEqual(['stale_tone'])
+  })
+
   it('shows the summary in a Text card', () => {
     const { laidOut, misfits } = layOut({ layout: 'text' }, result({}, '**Two** open PRs.'))
     expect(laidOut).toEqual({ layout: 'text', markdown: '**Two** open PRs.' })
@@ -257,6 +374,7 @@ describe('viewFields', () => {
     expect(viewFields(described())).toEqual({
       lists: [{ name: 'prs', itemFields: ['title', 'url'] }],
       integers: ['total'],
+      strings: ['note'],
     })
   })
 
@@ -271,6 +389,7 @@ describe('viewFields', () => {
     expect(viewFields(described([toEnd]))).toEqual({
       lists: [{ name: 'prs', itemFields: ['title', 'url'] }],
       integers: ['total', 'draft'],
+      strings: ['note'],
     })
   })
 })

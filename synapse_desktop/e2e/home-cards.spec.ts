@@ -31,7 +31,8 @@ test.afterEach(() => {
 })
 
 // Adds a List card of the Open_Prs pipeline on the Home settings page: a row per pull request,
-// titled by its title, with its repository under it, its link, and grouped by its kind.
+// titled by its title, with its repository under it, its link, its build state as a badge coloured
+// by the build's tone, a second link to the build, and grouped by its kind.
 async function addPrCard(page: Page, title: string) {
   await page.goto('/')
   await openSection(page, 'Settings')
@@ -46,6 +47,10 @@ async function addPrCard(page: Page, title: string) {
   await form.getByLabel('Title of a row').selectOption('title')
   await form.getByLabel('Line under the title').selectOption('repo')
   await form.getByLabel('Link of a row').selectOption('url')
+  await form.getByLabel('Second link').selectOption('build_url')
+  await form.getByLabel('Label of the second link').fill('Build')
+  await form.getByLabel('Badge', { exact: true }).selectOption('build_state')
+  await form.getByLabel('Badge colour from').selectOption('build_tone')
   await form.getByLabel('Group rows by').selectOption('kind')
   await form.getByRole('button', { name: 'Save the card' }).click()
   await expect(form).toHaveCount(0)
@@ -72,6 +77,15 @@ test('a List card shows its rows under their group headings, and keeps them when
   await expect(groups.nth(1)).toContainText('Add the cards')
   await expect(groups.nth(1)).toContainText('desktop')
   await expect(card.getByRole('link', { name: 'Fix the parser' })).toBeVisible()
+  // The badge takes the tone the pipeline gave, and the row has a second link with its label.
+  const parserRow = card.locator('.home-result-row').filter({ hasText: 'Fix the parser' })
+  const badge = parserRow.locator('.home-result-badge')
+  await expect(badge).toHaveText('FAILED')
+  await expect(badge).toHaveAttribute('data-tone', 'bad')
+  await expect(parserRow.getByRole('link', { name: 'Build' })).toHaveAttribute(
+    'href',
+    'https://example.com/build/1',
+  )
   // A result that has just come is not stale.
   await expect(card.getByText('Stale', { exact: true })).toHaveCount(0)
 
