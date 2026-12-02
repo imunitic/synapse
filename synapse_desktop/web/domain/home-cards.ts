@@ -97,22 +97,34 @@ export function cardsToRefresh(
   return cards.filter((card) => !running.has(card.id))
 }
 
+// The colour a pipeline may give a badge or a tile. `neutral`, or any other word, gives none.
+export type Tone = 'good' | 'bad' | 'warn'
+
 export interface ListRow {
   title: string
   subtitle?: string
   link?: string
   badge?: string
+  tone?: Tone
+  link2?: string
+  link2Label?: string
+}
+
+export interface LaidOutTile {
+  label: string
+  value: number
+  tone?: Tone
 }
 
 export type LaidOut =
   | { layout: 'list'; groups: { heading: string | null; rows: ListRow[] }[] }
-  | { layout: 'tiles'; tiles: { label: string; value: number }[] }
+  | { layout: 'tiles'; tiles: LaidOutTile[] }
   | { layout: 'text'; markdown: string }
 
 // The result shown in the card's view. It never fails: a field the view names that the data
 // lacks, or that holds a value of another type, is named in `misfits` and the rest is shown. An
-// item without a subtitle, link, badge or group is shown without it; only a value of the wrong
-// type there is a misfit.
+// item without a subtitle, link, badge, tone, second link or group is shown without it; only a value
+// of the wrong type there is a misfit. A tone that is not `good`, `bad` or `warn` gives no colour.
 export function layOut(
   view: HomeView,
   result: CardResult,
@@ -122,14 +134,24 @@ export function layOut(
     case 'text':
       return { laidOut: { layout: 'text', markdown: result.summary }, misfits: [] }
     case 'tiles': {
-      const tiles: { label: string; value: number }[] = []
+      const tiles: LaidOutTile[] = []
       for (const tile of view.tiles) {
         const value = result.data[tile.field]
-        if (typeof value === 'number' && Number.isInteger(value)) {
-          tiles.push({ label: tile.label, value })
-        } else {
+        if (typeof value !== 'number' || !Number.isInteger(value)) {
           misfits.add(tile.field)
+          continue
         }
+        const shown: LaidOutTile = { label: tile.label, value }
+        if (tile.tone !== undefined) {
+          const word = result.data[tile.tone]
+          if (typeof word === 'string') {
+            const tone = toneOf(word)
+            if (tone !== null) shown.tone = tone
+          } else if (word !== undefined && word !== null) {
+            misfits.add(tile.tone)
+          }
+        }
+        tiles.push(shown)
       }
       return { laidOut: { layout: 'tiles', tiles }, misfits: [...misfits] }
     }
@@ -157,10 +179,24 @@ export function layOut(
         if (subtitle !== null) row.subtitle = subtitle
         const badge = optionalText(fields, view.badge, misfits)
         if (badge !== null) row.badge = badge
+        const tone = optionalText(fields, view.tone, misfits)
+        if (tone !== null) {
+          const known = toneOf(tone)
+          if (known !== null) row.tone = known
+        }
         const link = optionalText(fields, view.link, misfits)
         if (link !== null && view.link !== undefined) {
           if (isWebLink(link)) row.link = link
           else misfits.add(view.link)
+        }
+        const link2 = optionalText(fields, view.link2, misfits)
+        if (link2 !== null && view.link2 !== undefined) {
+          if (isWebLink(link2)) {
+            row.link2 = link2
+            if (view.link2Label !== undefined) row.link2Label = view.link2Label
+          } else {
+            misfits.add(view.link2)
+          }
         }
         const heading = optionalText(fields, view.group, misfits)
         let rows = byHeading.get(heading)
@@ -198,6 +234,11 @@ function optionalText(
   return shown
 }
 
+// The colour a tone word gives, or null for `neutral` and any other word.
+function toneOf(word: string): Tone | null {
+  return word === 'good' || word === 'bad' || word === 'warn' ? word : null
+}
+
 // Whether a link may be opened from a card: an http or https address.
 function isWebLink(link: string): boolean {
   try {
@@ -212,13 +253,14 @@ function isWebLink(link: string): boolean {
 export interface ViewFields {
   lists: { name: string; itemFields: string[] }[]
   integers: string[]
+  strings: string[]
 }
 
 // The fields of the final result, as the steps that may end the run declare them: a step's own
 // `Data` and the data of each of its outcomes. The steps that may end it are the last one, which
 // goes on to the end with no edge written, and every step with an edge to End. Only `list` fields
-// whose items have fields, and `integer` fields, are offered; a name declared by more than one step
-// is offered once.
+// whose items have fields, `integer` fields and `string` fields are offered; a name declared by
+// more than one step is offered once.
 export function viewFields(description: PipelineDescription): ViewFields {
   const finalSteps = new Set(
     description.edges.filter((edge) => edge.to === 'End').map((edge) => edge.from),
@@ -227,9 +269,11 @@ export function viewFields(description: PipelineDescription): ViewFields {
   if (last !== undefined) finalSteps.add(last.name)
   const lists = new Map<string, string[]>()
   const integers = new Set<string>()
+  const strings = new Set<string>()
   const take = (fields: readonly InputField[]): void => {
     for (const field of fields) {
       if (field.type === 'integer') integers.add(field.name)
+      else if (field.type === 'string') strings.add(field.name)
       else if (field.type === 'list' && typeof field.items === 'object' && !lists.has(field.name)) {
         lists.set(
           field.name,
@@ -248,6 +292,7 @@ export function viewFields(description: PipelineDescription): ViewFields {
   return {
     lists: [...lists].map(([name, itemFields]) => ({ name, itemFields })),
     integers: [...integers],
+    strings: [...strings],
   }
 }
 

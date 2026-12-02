@@ -273,24 +273,45 @@ fn problem_with_card(card: &HomeCard) -> Option<&'static str> {
             subtitle,
             link,
             badge,
+            tone,
+            link2,
             group,
+            ..
         } => [
             Some(items),
             Some(title),
             subtitle.as_ref(),
             link.as_ref(),
             badge.as_ref(),
+            tone.as_ref(),
+            link2.as_ref(),
             group.as_ref(),
         ]
         .into_iter()
         .flatten()
         .map(String::as_str)
         .collect(),
-        HomeView::Tiles { tiles } => tiles.iter().map(|t| t.field.as_str()).collect(),
+        HomeView::Tiles { tiles } => tiles
+            .iter()
+            .flat_map(|t| [Some(&t.field), t.tone.as_ref()])
+            .flatten()
+            .map(String::as_str)
+            .collect(),
         HomeView::Text => vec![],
     };
     if fields.iter().any(|f| f.is_empty()) {
         return Some("a field name must not be empty");
+    }
+    if let HomeView::List {
+        link2: Some(_),
+        link2_label,
+        ..
+    } = &card.view
+    {
+        let label_length = link2_label.as_ref().map_or(0, |l| l.encode_utf16().count());
+        if !(1..=40).contains(&label_length) {
+            return Some("a second link needs a label of 1 to 40 characters");
+        }
     }
     None
 }

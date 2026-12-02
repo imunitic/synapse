@@ -27,18 +27,36 @@ export const homeCardIdSchema = z
 const fieldNameSchema = z.string().min(1, 'a field name must not be empty')
 
 const homeViewSchema = z.discriminatedUnion('layout', [
-  z.object({
-    layout: z.literal('list'),
-    items: fieldNameSchema,
-    title: fieldNameSchema,
-    subtitle: fieldNameSchema.optional(),
-    link: fieldNameSchema.optional(),
-    badge: fieldNameSchema.optional(),
-    group: fieldNameSchema.optional(),
-  }),
+  z
+    .object({
+      layout: z.literal('list'),
+      items: fieldNameSchema,
+      title: fieldNameSchema,
+      subtitle: fieldNameSchema.optional(),
+      link: fieldNameSchema.optional(),
+      badge: fieldNameSchema.optional(),
+      tone: fieldNameSchema.optional(),
+      link2: fieldNameSchema.optional(),
+      link2Label: z.string().optional(),
+      group: fieldNameSchema.optional(),
+    })
+    .superRefine((view, ctx) => {
+      // A label without a second link is accepted and ignored.
+      if (view.link2 === undefined) return
+      const length = view.link2Label?.length ?? 0
+      if (length < 1 || length > 40) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['link2Label'],
+          message: 'a second link needs a label of 1 to 40 characters',
+        })
+      }
+    }),
   z.object({
     layout: z.literal('tiles'),
-    tiles: z.array(z.object({ field: fieldNameSchema, label: z.string() })),
+    tiles: z.array(
+      z.object({ field: fieldNameSchema, label: z.string(), tone: fieldNameSchema.optional() }),
+    ),
   }),
   z.object({ layout: z.literal('text') }),
 ])

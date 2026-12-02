@@ -42,7 +42,7 @@ The Running now card lists the pipeline runs that are going, with the step they 
 
 ## Read the pipeline cards
 
-Under the code graph card come the pipeline cards you added on the [Home settings page](settings.md#home). Each card shows the result of the last completed run of one pipeline, laid out as you chose: a list of rows, counts as tiles, or the run's summary as text. A row can have a link, a badge and a line under its title, and rows can be grouped under headings. The card never shows raw JSON. When part of the result does not fit the view, for example a field the pipeline no longer writes, a line under the card names those fields.
+Under the code graph card come the pipeline cards you added on the [Home settings page](settings.md#home). Each card shows the result of the last completed run of one pipeline, laid out as you chose: a list of rows, counts as tiles, or the run's summary as text. A row can have a link, a badge and a line under its title, and rows can be grouped under headings. A row can also have a second, smaller link with a label of its own, for example a link to the build of a pull request. The badge of a row and a count tile can take a colour that the pipeline gives in its result: `good` shows green, `bad` red and `warn` amber. `neutral`, any other word or no value leaves the default colour. The card never shows raw JSON. When part of the result does not fit the view, for example a field the pipeline no longer writes, a line under the card names those fields.
 
 The line under the title says how long ago the result was made. When it is older than the refresh interval, a "Stale" mark shows next to it.
 

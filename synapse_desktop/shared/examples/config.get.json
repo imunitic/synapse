@@ -31,6 +31,9 @@
             "items": "prs",
             "title": "title",
             "link": "url",
+            "tone": "state_tone",
+            "link2": "build_url",
+            "link2Label": "Build",
             "group": "kind"
           }
         }

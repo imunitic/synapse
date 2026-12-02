@@ -116,7 +116,7 @@ Pipeline Develop_Feature {
 }
 `,
   // The pipeline of a Home card: its one step lists pull requests, each with a title, a
-  // repository, a link and a kind to group them by.
+  // repository, a link, a kind to group them by, and the state, tone and link of its build.
   'Open_Prs.synapse': `Pipeline Open_Prs {
    Fetch_Prs [Harness => Claude, Prompt => "List the open pull requests.",
               Outcomes => {"Done": {"description": "The pull requests are listed.",
@@ -125,7 +125,10 @@ Pipeline Develop_Feature {
                        "title": {"type": "string", "required": true, "description": "The title."},
                        "repo": {"type": "string", "required": true, "description": "The repository."},
                        "url": {"type": "string", "required": true, "description": "The link."},
-                       "kind": {"type": "string", "required": true, "description": "Mine or Review."}}}}}}}];
+                       "kind": {"type": "string", "required": true, "description": "Mine or Review."},
+                       "build_state": {"type": "string", "required": true, "description": "The state of the build."},
+                       "build_tone": {"type": "string", "required": true, "description": "good, bad, warn or neutral."},
+                       "build_url": {"type": "string", "required": true, "description": "The link of the build."}}}}}}}];
 }
 `,
   // A run that stays running until a test stops it: its one step answers only after two minutes.
@@ -176,12 +179,18 @@ const ANSWERS = {
             repo: 'synapse',
             url: 'https://example.com/pr/1',
             kind: 'Review',
+            build_state: 'FAILED',
+            build_tone: 'bad',
+            build_url: 'https://example.com/build/1',
           },
           {
             title: 'Add the cards',
             repo: 'desktop',
             url: 'https://example.com/pr/2',
             kind: 'Mine',
+            build_state: 'SUCCESSFUL',
+            build_tone: 'good',
+            build_url: 'https://example.com/build/2',
           },
         ],
       },

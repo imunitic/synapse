@@ -128,14 +128,23 @@ describe('setConfig', () => {
         pipeline: 'Open_Prs',
         title: 'Open PRs',
         input: null,
-        view: { layout: 'list', items: 'prs', title: 'title', link: 'url', group: 'kind' },
+        view: {
+          layout: 'list',
+          items: 'prs',
+          title: 'title',
+          link: 'url',
+          tone: 'state_tone',
+          link2: 'build_url',
+          link2Label: 'Build',
+          group: 'kind',
+        },
       },
       {
         id: 'vault_counts-2',
         pipeline: 'Vault_Counts',
         title: 'Vault',
         input: { repo: 'synapse' },
-        view: { layout: 'tiles', tiles: [{ field: 'notes', label: 'Notes' }] },
+        view: { layout: 'tiles', tiles: [{ field: 'notes', label: 'Notes', tone: 'notes_tone' }] },
       },
       {
         id: 'digest',
@@ -149,6 +158,23 @@ describe('setConfig', () => {
     const stored = await loadStoredConfig(file)
     expect(stored.homeCards).toEqual(homeCards)
     expect(stored.homeRefreshHours).toBe(5)
+  })
+
+  it('a second link without a label, or an empty tone, is refused', async () => {
+    const context = contextFor()
+    const list = { layout: 'list', items: 'prs', title: 'title' }
+    const views = [
+      { ...list, link2: 'build_url' },
+      { ...list, link2: 'build_url', link2Label: 'x'.repeat(41) },
+      { ...list, tone: '' },
+      { layout: 'tiles', tiles: [{ field: 'notes', label: 'Notes', tone: '' }] },
+    ]
+    for (const view of views) {
+      const card = { id: 'open-prs', pipeline: 'Open_Prs', title: 'Open PRs', input: null, view }
+      await expect(
+        handleMessage('config.set', { patch: { homeCards: [card] } }, context),
+      ).rejects.toMatchObject({ code: 'bad_request' })
+    }
   })
 
   it('a card with a bad id, or an interval of 0, is refused', async () => {

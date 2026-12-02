@@ -237,6 +237,19 @@ pub enum HomeView {
         link: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         badge: Option<String>,
+        /// A field of an item: `good`, `bad`, `warn` or `neutral`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<String>,
+        /// A field of an item: a second http(s) link.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link2: Option<String>,
+        /// 1 to 40 characters, required when `link2` is set.
+        #[serde(
+            default,
+            rename = "link2Label",
+            skip_serializing_if = "Option::is_none"
+        )]
+        link2_label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         group: Option<String>,
     },
@@ -250,6 +263,9 @@ pub enum HomeView {
 pub struct HomeTile {
     pub field: String,
     pub label: String,
+    /// A `string` field of the data: `good`, `bad`, `warn` or `neutral`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<String>,
 }
 
 /// The settings to change; what is absent stays as it is.

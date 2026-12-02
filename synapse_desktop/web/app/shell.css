@@ -1995,6 +1995,10 @@ button.activity-file:hover {
   color: var(--good);
 }
 
+.tile[data-tone='warn'] .tile-value {
+  color: var(--caution);
+}
+
 /* A Home card with the result of a pipeline: its age, the stale mark and the failed line. */
 .home-result-age {
   display: flex;
@@ -2011,12 +2015,79 @@ button.activity-file:hover {
   font-weight: 600;
 }
 
-.home-result-row {
-  padding: 4px 8px;
+/* Card content takes the app's look: theme-coloured links, tight rows, a one-line title. */
+.home-result a {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+.home-result a:hover,
+.home-result a:focus-visible {
+  text-decoration: underline;
+}
+
+.home-result .home-result-row {
+  padding: 3px 8px;
+  gap: 1px;
+}
+
+.home-result .attention-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.home-result .attention-label > a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .home-result-badge {
-  margin-left: 8px;
+  flex: none;
+}
+
+/* The colour a pipeline gives a badge or a tile: one of the theme's tones, never a free colour. */
+.home-result-badge[data-tone='good'] {
+  color: var(--good);
+  border-color: var(--good);
+}
+
+.home-result-badge[data-tone='bad'] {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+
+.home-result-badge[data-tone='warn'] {
+  color: var(--caution);
+  border-color: var(--caution);
+}
+
+.home-result .tile[data-tone='good'] {
+  border-color: var(--good);
+}
+
+.home-result .tile[data-tone='bad'] {
+  border-color: var(--bad);
+}
+
+.home-result .tile[data-tone='warn'] {
+  border-color: var(--caution);
+}
+
+.home-result-link2 {
+  font-size: 0.75rem;
+}
+
+.home-result .markdown ul,
+.home-result .markdown ol {
+  padding-left: 1.1em;
+  margin: 4px 0;
+}
+
+.home-result .markdown li {
+  margin: 2px 0;
 }
 
 .home-result-actions {

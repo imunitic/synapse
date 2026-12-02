@@ -135,14 +135,26 @@ async fn config_set_keeps_home_cards_and_the_refresh_interval() {
             "pipeline": "Open_Prs",
             "title": "Open PRs",
             "input": null,
-            "view": { "layout": "list", "items": "prs", "title": "title", "link": "url", "group": "kind" },
+            "view": {
+                "layout": "list",
+                "items": "prs",
+                "title": "title",
+                "link": "url",
+                "tone": "build_tone",
+                "link2": "build_url",
+                "link2Label": "Build",
+                "group": "kind",
+            },
         },
         {
             "id": "vault_counts-2",
             "pipeline": "Vault_Counts",
             "title": "Vault",
             "input": { "repo": "synapse" },
-            "view": { "layout": "tiles", "tiles": [{ "field": "notes", "label": "Notes" }] },
+            "view": {
+                "layout": "tiles",
+                "tiles": [{ "field": "notes", "label": "Notes", "tone": "notes_tone" }],
+            },
         },
     ]);
     host.ask(
@@ -155,6 +167,57 @@ async fn config_set_keeps_home_cards_and_the_refresh_interval() {
     assert_eq!(config["homeCards"], cards);
     assert_eq!(config["homeRefreshHours"], 5);
     assert_eq!(config["workDir"], "/w");
+}
+
+#[tokio::test]
+async fn config_set_refuses_a_second_link_without_a_label_and_an_empty_tone() {
+    let world = World::new();
+    let mut host = world.host(&[]).await;
+    let card = |view: Value| {
+        json!({
+            "id": "open-prs",
+            "pipeline": "Open_Prs",
+            "title": "Open PRs",
+            "input": null,
+            "view": view,
+        })
+    };
+    let list = |extra: Value| {
+        let mut view = json!({ "layout": "list", "items": "prs", "title": "title" });
+        view.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        view
+    };
+    let cases = [
+        (
+            list(json!({ "link2": "build_url" })),
+            "a second link needs a label of 1 to 40 characters",
+        ),
+        (
+            list(json!({ "link2": "build_url", "link2Label": "x".repeat(41) })),
+            "a second link needs a label of 1 to 40 characters",
+        ),
+        (
+            list(json!({ "tone": "" })),
+            "a field name must not be empty",
+        ),
+        (
+            json!({ "layout": "tiles", "tiles": [{ "field": "notes", "label": "Notes", "tone": "" }] }),
+            "a field name must not be empty",
+        ),
+    ];
+    for (view, message) in cases {
+        let error = host
+            .ask(
+                "config.set",
+                json!({ "patch": { "homeCards": [card(view.clone())] } }),
+            )
+            .await
+            .unwrap_err();
+        assert!(error.1.contains(message), "{view}: {}", error.1);
+        assert_eq!(code(error), ErrorCode::BadRequest, "{view}");
+    }
 }
 
 #[tokio::test]
