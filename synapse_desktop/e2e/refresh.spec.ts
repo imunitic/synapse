@@ -58,7 +58,7 @@ test('the refresh of the home page shows a note that needs attention, added afte
   page,
 }) => {
   await page.goto('/')
-  const attention = page.getByLabel('Needs attention')
+  const attention = page.getByLabel('Needs attention', { exact: true })
   await expect(attention.getByText('Nothing needs attention.')).toBeVisible()
   writeFileSync(
     join(vault, 'designs', 'p', 'Later design.md'),

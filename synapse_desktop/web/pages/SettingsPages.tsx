@@ -450,8 +450,8 @@ function RefreshCard({ hours }: { hours: number }) {
   )
 }
 
-// The Home cards in the order they show, each to change, remove or move, and a form for a new
-// one. Every change saves the whole list.
+// The pipeline cards, each to change or remove, and a form for a new one. They are arranged on
+// Home. Every change saves the whole list.
 function HomeCards({ cards }: { cards: HomeCard[] }) {
   const { save } = useConfig()
   // The card in the form: its id, 'new' for a new one, or null when the form is closed.
@@ -467,14 +467,6 @@ function HomeCards({ cards }: { cards: HomeCard[] }) {
     }
   }
 
-  function move(index: number, by: number) {
-    const next = [...cards]
-    const [card] = next.splice(index, 1)
-    if (card === undefined) return
-    next.splice(index + by, 0, card)
-    void change(next)
-  }
-
   const editedCard = cards.find((c) => c.id === editing) ?? null
   return (
     <>
@@ -482,32 +474,16 @@ function HomeCards({ cards }: { cards: HomeCard[] }) {
         <h2 className="card-title">Pipeline cards</h2>
         <p className="muted">
           Each card shows the result of the last run of a pipeline on Home. Its runs work in a
-          folder the app keeps for the card.
+          folder the app keeps for the card. Arrange them on Home by dragging a card's header.
         </p>
         {cards.length === 0 && <p className="muted">There are no cards yet.</p>}
         <ul className="env-list">
-          {cards.map((card, index) => (
+          {cards.map((card) => (
             <li key={card.id} className="env-row">
               <span>
                 {card.title} <span className="muted mono small">{card.pipeline}</span>
               </span>
               <span className="row">
-                <button
-                  className="link"
-                  aria-label={`Move ${card.title} up`}
-                  disabled={index === 0}
-                  onClick={() => move(index, -1)}
-                >
-                  Up
-                </button>
-                <button
-                  className="link"
-                  aria-label={`Move ${card.title} down`}
-                  disabled={index === cards.length - 1}
-                  onClick={() => move(index, 1)}
-                >
-                  Down
-                </button>
                 <button
                   className="link"
                   aria-label={`Edit ${card.title}`}

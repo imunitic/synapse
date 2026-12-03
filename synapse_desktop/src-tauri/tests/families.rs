@@ -68,6 +68,10 @@ async fn config_get_answers_the_default_configuration_and_the_paths() {
             "terminalFolder": null,
             "graphRepos": {},
             "homeCards": [],
+            "homeLayout": {
+                "left": ["needs-attention", "continue"],
+                "right": ["vault", "pipelines", "code-graph"],
+            },
             "homeRefreshHours": 2,
         })
     );
@@ -103,6 +107,10 @@ async fn config_set_keeps_what_it_stores_and_what_another_setting_changes_leaves
             "terminalFolder": null,
             "graphRepos": {},
             "homeCards": [],
+            "homeLayout": {
+                "left": ["needs-attention", "continue"],
+                "right": ["vault", "pipelines", "code-graph"],
+            },
             "homeRefreshHours": 2,
         })
     );
@@ -167,6 +175,67 @@ async fn config_set_keeps_home_cards_and_the_refresh_interval() {
     assert_eq!(config["homeCards"], cards);
     assert_eq!(config["homeRefreshHours"], 5);
     assert_eq!(config["workDir"], "/w");
+}
+
+#[tokio::test]
+async fn config_set_keeps_a_home_layout_with_ids_it_does_not_know() {
+    let world = World::new();
+    let mut host = world.host(&[]).await;
+    // An id no card has, as a newer version may write, is kept.
+    let layout = json!({
+        "left": ["vault", "needs-attention", "from-a-newer-version"],
+        "right": ["continue", "pipelines", "code-graph"],
+    });
+    host.ask("config.set", json!({ "patch": { "homeLayout": layout } }))
+        .await
+        .unwrap();
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["homeLayout"], layout);
+}
+
+#[tokio::test]
+async fn config_set_refuses_a_bad_home_layout_and_a_card_with_a_built_in_id() {
+    let world = World::new();
+    let mut host = world.host(&[]).await;
+    let many: Vec<String> = (0..65).map(|n| format!("card-{n}")).collect();
+    let cases = [
+        (
+            json!({ "homeLayout": { "left": ["vault"], "right": ["vault"] } }),
+            "a card shows once in homeLayout",
+        ),
+        (
+            json!({ "homeLayout": { "left": many, "right": [] } }),
+            "homeLayout holds at most 64 cards",
+        ),
+        (
+            json!({ "homeLayout": { "left": ["no/slash"], "right": [] } }),
+            "a card id is 1 to 64 letters, digits, - or _",
+        ),
+        (
+            json!({ "homeCards": [{
+                "id": "vault",
+                "pipeline": "Vault_Counts",
+                "title": "Vault",
+                "input": null,
+                "view": { "layout": "text" },
+            }] }),
+            "a pipeline card id must not be the id of a built-in card",
+        ),
+    ];
+    for (patch, message) in cases {
+        let error = host
+            .ask("config.set", json!({ "patch": patch }))
+            .await
+            .unwrap_err();
+        assert_eq!(error.0, ErrorCode::BadRequest, "{message}");
+        assert!(error.1.contains(message), "{} lacks {message}", error.1);
+    }
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["homeCards"], json!([]));
+    assert_eq!(
+        config["homeLayout"]["left"],
+        json!(["needs-attention", "continue"])
+    );
 }
 
 #[tokio::test]

@@ -10,7 +10,7 @@ mod support;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use synapse_desktop_host::messages::{AppConfig, RunRequest};
+use synapse_desktop_host::messages::{AppConfig, HomeLayout, RunRequest};
 #[cfg(unix)]
 use synapse_desktop_host::runs::is_private_folder;
 use synapse_desktop_host::runs::{
@@ -31,6 +31,10 @@ fn config(work: Option<&Path>) -> AppConfig {
         terminal_folder: None,
         graph_repos: BTreeMap::new(),
         home_cards: vec![],
+        home_layout: HomeLayout {
+            left: vec![],
+            right: vec![],
+        },
         home_refresh_hours: 2,
     }
 }

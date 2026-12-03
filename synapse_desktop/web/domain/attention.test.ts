@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { defaultHomeLayout } from '../../shared/calls.ts'
 import type { AppConfig, CliResult, Integration, Transport } from '../../shared/transport.ts'
 import {
   attentionFailures,
@@ -100,6 +101,7 @@ const config = (workDir: string | null): AppConfig => ({
   graphRepos: {},
   terminalFolder: null,
   homeCards: [],
+  homeLayout: defaultHomeLayout,
   homeRefreshHours: 2,
 })
 

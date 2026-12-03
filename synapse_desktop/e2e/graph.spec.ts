@@ -223,7 +223,7 @@ test('a stale graph with a repository saved is on the home page, and leads to it
   await expect(page.getByLabel('Repository', { exact: true })).toContainText('on widget@main')
 
   await page.getByRole('button', { name: 'Home', exact: true }).click()
-  const attention = page.getByLabel('Needs attention')
+  const attention = page.getByLabel('Needs attention', { exact: true })
   await expect(attention).toContainText('Code graphs')
   await attention.getByRole('button', { name: /widget@main: 2 nodes are stale/ }).click()
   await expect(page.getByLabel('Namespace', { exact: true })).toHaveValue('widget@main')

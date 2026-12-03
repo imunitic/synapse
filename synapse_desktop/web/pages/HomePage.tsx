@@ -1,5 +1,12 @@
 import { useCapabilities } from '../state/capabilities.ts'
-import { useCallback } from 'react'
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import {
   attentionFailures,
   attentionGroups,
@@ -30,6 +37,15 @@ import { useHomeCards } from '../state/useHomeCards.ts'
 import type { Page, TerminalKind, TerminalSession } from '../state/state.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { useLoad, type LoadState } from '../state/useLoad.ts'
+import {
+  defaultHomeLayout,
+  moveByKey,
+  moveCard,
+  shownLayout,
+  type ArrowKey,
+} from '../domain/home-layout.ts'
+import { useColumnDrag } from '../layout/use-column-drag.ts'
+import type { HomeLayout } from '../../shared/transport.ts'
 
 const REFRESH_MS = 30_000
 
@@ -44,10 +60,12 @@ function NeedsAttention({
   inputs,
   onRefresh,
   onOpen,
+  handle,
 }: {
   inputs: AttentionInputs
   onRefresh: () => void
   onOpen: (page: Page) => void
+  handle?: ReactNode
 }) {
   const groups = attentionGroups(inputs)
   const failures = attentionFailures(inputs)
@@ -55,6 +73,7 @@ function NeedsAttention({
   return (
     <section className="card" aria-label="Needs attention">
       <div className="card-head">
+        {handle}
         <h2 className="card-title">Needs attention</h2>
         <button className="icon-button" aria-label="Refresh" onClick={onRefresh}>
           <RefreshIcon />
@@ -88,7 +107,7 @@ function NeedsAttention({
 
 // Where to pick up: the notes opened in the app lately, and the notes the vault
 // says were updated last.
-function Continue({ onOpen }: { onOpen: (page: Page) => void }) {
+function Continue({ onOpen, handle }: { onOpen: (page: Page) => void; handle?: ReactNode }) {
   const loadUpdated = useCallback(() => recentlyUpdated(transport, 6), [])
   const updated = useLoad(loadUpdated, REFRESH_MS)
   const opened = recentlyOpened(5)
@@ -100,7 +119,10 @@ function Continue({ onOpen }: { onOpen: (page: Page) => void }) {
   const open = (path: string) => onOpen({ kind: 'note', path })
   return (
     <section className="card" aria-label="Continue">
-      <h2 className="card-title">Continue where you left off</h2>
+      <div className="card-head">
+        {handle}
+        <h2 className="card-title">Continue where you left off</h2>
+      </div>
       {opened.length > 0 && (
         <div className="attention-group">
           <h3 className="attention-title">Opened lately</h3>
@@ -143,9 +165,11 @@ function Continue({ onOpen }: { onOpen: (page: Page) => void }) {
 function VaultSummary({
   vault,
   onOpen,
+  handle,
 }: {
   vault: LoadState<VaultAttention>
   onOpen: (page: Page) => void
+  handle?: ReactNode
 }) {
   const path = vault.status === 'ready' && vault.data.configured ? vault.data.vault : null
   const load = useCallback(
@@ -156,6 +180,7 @@ function VaultSummary({
   return (
     <section className="card" aria-label="Vault">
       <div className="card-head">
+        {handle}
         <h2 className="card-title">Vault</h2>
         {vault.status === 'ready' && vault.data.configured && (
           <button className="link" onClick={() => onOpen({ kind: 'vault' })}>
@@ -209,15 +234,20 @@ function PipelinesSummary({
   count,
   now,
   onOpen,
+  handle,
 }: {
   runs: LoadState<ExecutionSummary[]>
   count: LoadState<number>
   now: Date
   onOpen: (page: Page) => void
+  handle?: ReactNode
 }) {
   return (
     <section className="card" aria-label="Pipelines">
-      <h2 className="card-title">Pipelines</h2>
+      <div className="card-head">
+        {handle}
+        <h2 className="card-title">Pipelines</h2>
+      </div>
       {count.status === 'ready' && (
         <p className="muted small">
           {count.data} {count.data === 1 ? 'pipeline' : 'pipelines'} defined · runs of the last 7
@@ -269,12 +299,15 @@ function PipelinesSummary({
 }
 
 // The graphs this machine has local files for: choosing one opens the search of it.
-function GraphSummary({ onOpen }: { onOpen: (page: Page) => void }) {
+function GraphSummary({ onOpen, handle }: { onOpen: (page: Page) => void; handle?: ReactNode }) {
   const loadGraphs = useCallback(() => listGraphs(transport), [])
   const graphs = useLoad(loadGraphs, REFRESH_MS)
   return (
     <section className="card" aria-label="Code graph">
-      <h2 className="card-title">Code graph</h2>
+      <div className="card-head">
+        {handle}
+        <h2 className="card-title">Code graph</h2>
+      </div>
       {graphs.state.status === 'loading' && <p className="muted">Looking…</p>}
       {graphs.state.status === 'failed' && <p className="muted">The graphs could not be read.</p>}
       {graphs.state.status === 'ready' && graphs.state.data.length === 0 && (
@@ -362,6 +395,40 @@ function RunningNow({
   )
 }
 
+// The narrow layout, where the two columns stand as one list; the same width as in `shell.css`.
+const ONE_COLUMN = '(max-width: 1100px)'
+
+// The small handle in an arranged card's header: the arrow keys move the card. The page puts focus
+// back on the moved card's handle, so the next key moves it again. Dragging is done on the header.
+function HomeCardHandle({ title, onKey }: { title: string; onKey: (key: ArrowKey) => void }) {
+  function keyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    const key = event.key
+    if (key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'ArrowLeft' && key !== 'ArrowRight') {
+      return
+    }
+    event.preventDefault()
+    onKey(key)
+  }
+  return (
+    <button
+      type="button"
+      className="icon-button home-card-handle"
+      aria-label={`Move ${title}`}
+      title={`Move ${title}`}
+      onKeyDown={keyDown}
+    >
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill="currentColor">
+        <circle cx="4" cy="2.5" r="1.1" />
+        <circle cx="8" cy="2.5" r="1.1" />
+        <circle cx="4" cy="6" r="1.1" />
+        <circle cx="8" cy="6" r="1.1" />
+        <circle cx="4" cy="9.5" r="1.1" />
+        <circle cx="8" cy="9.5" r="1.1" />
+      </svg>
+    </button>
+  )
+}
+
 function QuickActions({
   onOpen,
   onStartTerminal,
@@ -400,7 +467,7 @@ export function HomePage({
   onSelectTerminal: (id: string) => void
   onStartTerminal: (kind: TerminalKind) => void
 }) {
-  const { state: config } = useConfig()
+  const { state: config, save } = useConfig()
   const loadVault = useCallback(() => loadVaultAttention(transport), [])
   const loadRuns = useCallback(() => listExecutions(transport), [])
   const loadHarnesses = useCallback(async () => (await transport.getIntegrations()).harnesses, [])
@@ -431,6 +498,42 @@ export function HomePage({
 
   const homeCards = useHomeCards()
   const refreshHours = config.status === 'ready' ? config.config.homeRefreshHours : 2
+  // A move is shown at once and saved as a whole layout. Until the save answers, the moved layout is
+  // kept here, so the next move starts from it; a save that fails leaves the layout as the config
+  // has it, unless a later move is still waiting for its own answer.
+  const [pending, setPending] = useState<HomeLayout | null>(null)
+  const layout = shownLayout(
+    pending ?? (config.status === 'ready' ? config.config.homeLayout : defaultHomeLayout),
+    homeCards.cards.map((view) => view.card.id),
+  )
+  // Saves go one after another: two config writes at once can trip over each other in the host.
+  const saving = useRef<Promise<void>>(Promise.resolve())
+  function saveLayout(homeLayout: HomeLayout) {
+    setPending(homeLayout)
+    const settled = () => setPending((current) => (current === homeLayout ? null : current))
+    saving.current = saving.current.then(() => save({ homeLayout }).then(settled, settled))
+  }
+  const grid = useRef<HTMLDivElement>(null)
+  // The card moved with the keys, whose handle gets focus back once the move is drawn: a move to
+  // the other column draws a new handle, and the old one is gone.
+  const focusAfterMove = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const id = focusAfterMove.current
+    if (id === null) return
+    focusAfterMove.current = null
+    grid.current
+      ?.querySelector<HTMLButtonElement>(
+        `.home-slot[data-card="${CSS.escape(id)}"] .home-card-handle`,
+      )
+      ?.focus()
+  })
+  const drag = useColumnDrag({
+    grid,
+    columnSelector: '.home-column',
+    itemSelector: '.home-slot',
+    columns: layout,
+    onMove: (id, column, index) => saveLayout(moveCard(layout, id, column, index)),
+  })
 
   const now = new Date()
   const inputs: AttentionInputs = {
@@ -455,6 +558,59 @@ export function HomePage({
     graphLines.reload()
   }
 
+  function handleOf(id: string, title: string): ReactNode {
+    const onKey = (key: ArrowKey) => {
+      const moved = moveByKey(layout, id, key, window.matchMedia(ONE_COLUMN).matches)
+      if (moved === null) return
+      focusAfterMove.current = id
+      saveLayout(moved)
+    }
+    return <HomeCardHandle title={title} onKey={onKey} />
+  }
+
+  // The card drawn for an id of the layout, or null for one the layout keeps but nothing draws.
+  function cardOf(id: string): ReactNode {
+    switch (id) {
+      case 'needs-attention':
+        return (
+          <NeedsAttention
+            inputs={inputs}
+            onRefresh={refresh}
+            onOpen={onOpen}
+            handle={handleOf(id, 'Needs attention')}
+          />
+        )
+      case 'continue':
+        return <Continue onOpen={onOpen} handle={handleOf(id, 'Continue where you left off')} />
+      case 'vault':
+        return <VaultSummary vault={vault.state} onOpen={onOpen} handle={handleOf(id, 'Vault')} />
+      case 'pipelines':
+        return (
+          <PipelinesSummary
+            runs={runs.state}
+            count={count.state}
+            now={now}
+            onOpen={onOpen}
+            handle={handleOf(id, 'Pipelines')}
+          />
+        )
+      case 'code-graph':
+        return <GraphSummary onOpen={onOpen} handle={handleOf(id, 'Code graph')} />
+    }
+    const view = homeCards.cards.find((candidate) => candidate.card.id === id)
+    if (view === undefined) return null
+    return (
+      <PipelineResultCard
+        view={view}
+        refreshHours={refreshHours}
+        now={now}
+        onRefresh={() => void homeCards.refresh(view.card).catch(() => undefined)}
+        onOpen={onOpen}
+        handle={handleOf(id, view.card.title)}
+      />
+    )
+  }
+
   return (
     <div className="page home">
       <header className="home-head">
@@ -468,26 +624,37 @@ export function HomePage({
         onOpen={onOpen}
         onSelectTerminal={onSelectTerminal}
       />
-      <div className="home-grid">
-        <div className="home-column">
-          <NeedsAttention inputs={inputs} onRefresh={refresh} onOpen={onOpen} />
-          <Continue onOpen={onOpen} />
-        </div>
-        <div className="home-column">
-          <VaultSummary vault={vault.state} onOpen={onOpen} />
-          <PipelinesSummary runs={runs.state} count={count.state} now={now} onOpen={onOpen} />
-          <GraphSummary onOpen={onOpen} />
-          {homeCards.cards.map((view) => (
-            <PipelineResultCard
-              key={view.card.id}
-              view={view}
-              refreshHours={refreshHours}
-              now={now}
-              onRefresh={() => void homeCards.refresh(view.card).catch(() => undefined)}
-              onOpen={onOpen}
-            />
-          ))}
-        </div>
+      <div className="home-grid" ref={grid}>
+        {(['left', 'right'] as const).map((column) => (
+          <div key={column} className="home-column">
+            {layout[column].map((id, index) => {
+              const card = cardOf(id)
+              if (card === null) return null
+              const dragged = drag.dragging === id
+              return (
+                <div
+                  key={id}
+                  className="home-slot"
+                  data-card={id}
+                  data-dragging={dragged ? '' : undefined}
+                  data-drop={drag.markOf(column, index)}
+                  style={
+                    dragged
+                      ? { transform: `translate(${drag.offset.x}px, ${drag.offset.y}px)` }
+                      : undefined
+                  }
+                  onPointerDown={(event) => {
+                    if ((event.target as Element).closest('.card-head') !== null) {
+                      drag.press(event, id)
+                    }
+                  }}
+                >
+                  {card}
+                </div>
+              )
+            })}
+          </div>
+        ))}
       </div>
     </div>
   )

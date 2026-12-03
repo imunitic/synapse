@@ -10,6 +10,7 @@ use synapse_desktop_host::cli::{cli_environment, refuse_cli, CliRun, CliRunner};
 use synapse_desktop_host::messages::{
     AppConfig,
     CliBinary::{Synapse, SynapsePipeline},
+    HomeLayout,
 };
 
 fn args(list: &[&str]) -> Vec<String> {
@@ -44,6 +45,10 @@ fn empty_config() -> AppConfig {
         terminal_folder: None,
         graph_repos: BTreeMap::new(),
         home_cards: vec![],
+        home_layout: HomeLayout {
+            left: vec![],
+            right: vec![],
+        },
         home_refresh_hours: 2,
     }
 }

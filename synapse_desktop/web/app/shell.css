@@ -1940,6 +1940,65 @@ button.activity-file:hover {
   }
 }
 
+/* An arranged Home card: dragged by its header, or moved with the arrow keys on its handle. */
+.home-slot:empty {
+  display: none;
+}
+
+.home-slot .card-head {
+  gap: 4px;
+  cursor: grab;
+  user-select: none;
+}
+
+.home-slot .card-head .card-title {
+  margin-right: auto;
+}
+
+.home-card-handle {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-left: -4px;
+  cursor: grab;
+  opacity: 0;
+}
+
+.home-slot:hover .home-card-handle,
+.home-card-handle:focus-visible {
+  opacity: 1;
+}
+
+.home-slot[data-dragging] {
+  position: relative;
+  z-index: 2;
+  opacity: 0.45;
+}
+
+.home-slot[data-drop] {
+  position: relative;
+}
+
+.home-slot[data-drop]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+/* Half the 20px gap between cards, so the line sits between them and no card moves. */
+.home-slot[data-drop='before']::before {
+  top: -11px;
+}
+
+.home-slot[data-drop='after']::before {
+  bottom: -11px;
+}
+
 .home .card {
   gap: 12px;
 }

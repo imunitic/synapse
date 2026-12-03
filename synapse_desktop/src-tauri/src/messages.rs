@@ -206,8 +206,17 @@ pub struct AppConfig {
     pub graph_repos: BTreeMap<String, String>,
     /// The Home cards, in the order they show.
     pub home_cards: Vec<HomeCard>,
+    /// Where the arranged Home cards show.
+    pub home_layout: HomeLayout,
     /// How often every Home card is refreshed while the app runs, in hours.
     pub home_refresh_hours: u32,
+}
+
+/// Where the arranged Home cards show: ids top to bottom, per column.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct HomeLayout {
+    pub left: Vec<String>,
+    pub right: Vec<String>,
 }
 
 /// A Home card: a pipeline whose last result shows on Home.
@@ -304,6 +313,8 @@ pub struct AppConfigPatch {
     pub graph_repos: Option<BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_cards: Option<Vec<HomeCard>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_layout: Option<HomeLayout>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_refresh_hours: Option<u32>,
 }

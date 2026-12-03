@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Params, Result } from '../shared/messages.ts'
+import { defaultHomeLayout } from '../shared/calls.ts'
 import { handleMessage, type CallMessage, type Context } from './calls.ts'
 import type { CliRun } from './cli.ts'
 import { NotStartedHere, RunNotStarted } from './runs.ts'
@@ -70,6 +71,7 @@ describe('the messages of the host', () => {
       defaultEfforts: {},
       graphRepos: {},
       homeCards: [],
+      homeLayout: defaultHomeLayout,
       homeRefreshHours: 2,
     })
   })
@@ -166,6 +168,7 @@ describe('the messages of the host', () => {
       defaultEfforts: {},
       graphRepos: {},
       homeCards: [],
+      homeLayout: defaultHomeLayout,
       homeRefreshHours: 2,
     })
   })

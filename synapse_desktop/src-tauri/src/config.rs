@@ -3,7 +3,7 @@
 use crate::dispatch::HostError;
 use crate::efforts::is_effort_for;
 use crate::environment::{expand_home, Environment};
-use crate::messages::{AppConfig, AppConfigPatch, Harness, HomeCard, HomeView};
+use crate::messages::{AppConfig, AppConfigPatch, Harness, HomeCard, HomeLayout, HomeView};
 use regex::Regex;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -30,7 +30,25 @@ fn default_config() -> AppConfig {
         terminal_folder: None,
         graph_repos: BTreeMap::new(),
         home_cards: vec![],
+        home_layout: default_home_layout(),
         home_refresh_hours: DEFAULT_REFRESH_HOURS,
+    }
+}
+
+/// The ids of the Home cards the app draws itself, in the order of the Node host.
+const BUILT_IN_HOME_CARDS: [&str; 5] = [
+    "needs-attention",
+    "continue",
+    "vault",
+    "pipelines",
+    "code-graph",
+];
+
+/// The layout of a config without one: the Home page as it was before cards could be arranged.
+fn default_home_layout() -> HomeLayout {
+    HomeLayout {
+        left: vec!["needs-attention".into(), "continue".into()],
+        right: vec!["vault".into(), "pipelines".into(), "code-graph".into()],
     }
 }
 
@@ -62,6 +80,8 @@ struct Stored {
     graph_repos: BTreeMap<String, String>,
     #[serde(default)]
     home_cards: Vec<HomeCard>,
+    #[serde(default = "default_home_layout")]
+    home_layout: HomeLayout,
     #[serde(default = "default_refresh_hours")]
     home_refresh_hours: u32,
 }
@@ -87,6 +107,7 @@ pub fn load_stored(file: &Path) -> Result<AppConfig, HostError> {
         terminal_folder: stored.terminal_folder,
         graph_repos: stored.graph_repos,
         home_cards: stored.home_cards,
+        home_layout: stored.home_layout,
         home_refresh_hours: stored.home_refresh_hours,
     })
 }
@@ -248,8 +269,28 @@ pub fn problem_with(config: &AppConfig) -> Option<String> {
     if let Some(problem) = config.home_cards.iter().find_map(problem_with_card) {
         return Some(problem.into());
     }
+    if let Some(problem) = problem_with_layout(&config.home_layout) {
+        return Some(problem.into());
+    }
     if !(1..=168).contains(&config.home_refresh_hours) {
         return Some("homeRefreshHours is a whole number from 1 to 168".into());
+    }
+    None
+}
+
+/// What is wrong with the Home layout, or none: the same rules and messages as the Node host. Ids
+/// it does not know are accepted, so a layout written by a newer version still loads.
+fn problem_with_layout(layout: &HomeLayout) -> Option<&'static str> {
+    let ids: Vec<&String> = layout.left.iter().chain(&layout.right).collect();
+    if ids.iter().any(|id| !is_execution_id(id)) {
+        return Some("a card id is 1 to 64 letters, digits, - or _");
+    }
+    if ids.len() > 64 {
+        return Some("homeLayout holds at most 64 cards");
+    }
+    let mut seen = std::collections::HashSet::new();
+    if !ids.iter().all(|id| seen.insert(*id)) {
+        return Some("a card shows once in homeLayout");
     }
     None
 }
@@ -258,6 +299,9 @@ pub fn problem_with(config: &AppConfig) -> Option<String> {
 fn problem_with_card(card: &HomeCard) -> Option<&'static str> {
     if !is_execution_id(&card.id) {
         return Some("a card id is 1 to 64 letters, digits, - or _");
+    }
+    if BUILT_IN_HOME_CARDS.contains(&card.id.as_str()) {
+        return Some("a pipeline card id must not be the id of a built-in card");
     }
     if card.pipeline.is_empty() {
         return Some("a card names its pipeline");
@@ -333,6 +377,7 @@ pub fn merged(
         terminal_folder: patch.terminal_folder.unwrap_or(stored.terminal_folder),
         graph_repos: patch.graph_repos.unwrap_or(stored.graph_repos),
         home_cards: patch.home_cards.unwrap_or(stored.home_cards),
+        home_layout: patch.home_layout.unwrap_or(stored.home_layout),
         home_refresh_hours: patch
             .home_refresh_hours
             .unwrap_or(stored.home_refresh_hours),

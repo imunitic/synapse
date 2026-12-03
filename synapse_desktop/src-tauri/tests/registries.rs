@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use support::environment;
 use synapse_desktop_host::cli::{CliRun, CliRunner};
 use synapse_desktop_host::environment::Environment;
-use synapse_desktop_host::messages::{AppConfig, CliResult, ProjectList};
+use synapse_desktop_host::messages::{AppConfig, CliResult, HomeLayout, ProjectList};
 use synapse_desktop_host::messages::{Convention, ConventionEntry, ConventionGroup, Project};
 use synapse_desktop_host::protocol::ErrorCode;
 use synapse_desktop_host::registries::{
@@ -78,6 +78,10 @@ fn config() -> AppConfig {
         terminal_folder: None,
         graph_repos: BTreeMap::new(),
         home_cards: vec![],
+        home_layout: HomeLayout {
+            left: vec![],
+            right: vec![],
+        },
         home_refresh_hours: 2,
     }
 }

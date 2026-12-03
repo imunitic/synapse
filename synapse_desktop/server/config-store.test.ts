@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { defaultConfig } from '../shared/calls.ts'
+import { defaultConfig, defaultHomeLayout } from '../shared/calls.ts'
 import { handleMessage, type Context } from './calls.ts'
 import { loadConfig, loadStoredConfig } from './config-store.ts'
 import { createNoteRuns } from './note-runs.ts'
@@ -52,6 +52,7 @@ describe('the configuration file', () => {
       defaultEfforts: {},
       graphRepos: {},
       homeCards: [],
+      homeLayout: defaultHomeLayout,
       homeRefreshHours: 2,
     })
   })
@@ -59,10 +60,16 @@ describe('the configuration file', () => {
   it('a file without home cards reads as none and two hours', async () => {
     await writeFile(
       file,
-      JSON.stringify({ ...defaultConfig, homeCards: undefined, homeRefreshHours: undefined }),
+      JSON.stringify({
+        ...defaultConfig,
+        homeCards: undefined,
+        homeLayout: undefined,
+        homeRefreshHours: undefined,
+      }),
     )
     const stored = await loadStoredConfig(file)
     expect(stored.homeCards).toEqual([])
+    expect(stored.homeLayout).toEqual(defaultHomeLayout)
     expect(stored.homeRefreshHours).toBe(2)
   })
 
@@ -199,6 +206,47 @@ describe('setConfig', () => {
     const stored = await loadStoredConfig(file)
     expect(stored.homeCards).toEqual([])
     expect(stored.homeRefreshHours).toBe(2)
+  })
+
+  it('a home layout is saved and read back, and keeps ids it does not know', async () => {
+    const context = contextFor()
+    const homeLayout = {
+      left: ['vault', 'needs-attention', 'from-a-newer-version'],
+      right: ['continue', 'pipelines', 'code-graph'],
+    }
+    await handleMessage('config.set', { patch: { homeLayout } }, context)
+    expect((await loadStoredConfig(file)).homeLayout).toEqual(homeLayout)
+  })
+
+  it('a home layout with an id twice, more than 64 ids or a bad id, and a card with a built-in id, are refused', async () => {
+    const context = contextFor()
+    const many = Array.from({ length: 65 }, (_, i) => `card-${i}`)
+    const layouts = [
+      { left: ['vault', 'continue'], right: ['vault'] },
+      { left: ['continue', 'continue'], right: [] },
+      { left: many, right: [] },
+      { left: many.slice(0, 33), right: many.slice(33) },
+      { left: ['a/b'], right: [] },
+      { left: [''], right: [] },
+    ]
+    for (const homeLayout of layouts) {
+      await expect(
+        handleMessage('config.set', { patch: { homeLayout } }, context),
+      ).rejects.toMatchObject({ code: 'bad_request' })
+    }
+    const card = {
+      id: 'vault',
+      pipeline: 'Open_Prs',
+      title: 'Open PRs',
+      input: null,
+      view: { layout: 'text' },
+    }
+    await expect(
+      handleMessage('config.set', { patch: { homeCards: [card] } }, context),
+    ).rejects.toMatchObject({ code: 'bad_request' })
+    const stored = await loadStoredConfig(file)
+    expect(stored.homeLayout).toEqual(defaultHomeLayout)
+    expect(stored.homeCards).toEqual([])
   })
 
   it('keeps at most eight recent vaults', async () => {
