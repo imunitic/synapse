@@ -2135,8 +2135,19 @@ button.activity-file:hover {
   border-color: var(--caution);
 }
 
-.home-result-link2 {
-  font-size: 0.75rem;
+/* The subtitle and the second link on one line, a dot between them when there are both. */
+.home-result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+}
+
+/* A pipeline's group heading is a name it returned, such as a repository: kept as written. */
+.home-result .attention-title {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.8125rem;
 }
 
 .home-result .markdown ul,

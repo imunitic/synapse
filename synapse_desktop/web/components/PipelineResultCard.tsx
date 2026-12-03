@@ -137,12 +137,20 @@ function ResultBody({ laidOut }: { laidOut: LaidOut }) {
                         </span>
                       )}
                     </span>
-                    {row.subtitle !== undefined && (
-                      <span className="muted small attention-detail">{row.subtitle}</span>
-                    )}
-                    {row.link2 !== undefined && (
-                      <span className="small home-result-link2">
-                        <WebLink href={row.link2}>{row.link2Label}</WebLink>
+                    {/* The subtitle and the second link share one line, so a row takes two. */}
+                    {(row.subtitle !== undefined || row.link2 !== undefined) && (
+                      <span className="small home-result-meta">
+                        {row.subtitle !== undefined && (
+                          <span className="muted attention-detail">{row.subtitle}</span>
+                        )}
+                        {row.subtitle !== undefined && row.link2 !== undefined && (
+                          <span className="muted" aria-hidden="true">
+                            ·
+                          </span>
+                        )}
+                        {row.link2 !== undefined && (
+                          <WebLink href={row.link2}>{row.link2Label}</WebLink>
+                        )}
                       </span>
                     )}
                   </li>
