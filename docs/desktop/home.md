@@ -6,6 +6,16 @@ Home is where the app opens. It shows what needs you, what is running now, and a
 
 The page reads its sources again every 30 seconds, so it stays current while it is open.
 
+## Arrange the cards
+
+The cards under Setup check and Running now sit in two columns, and you can put them in any order, in either column. Drag a card by its header to another place: a line shows where it will land, and it stays there when you let go. Press Escape while dragging to leave the card where it was. A click on a button or a link in the header stays a click.
+
+From the keyboard, each card has a small handle at the start of its header. It shows when you point at the card or move to it with Tab. With the handle focused, the up and down arrow keys move the card within its column, and the left and right arrow keys move it to the other column.
+
+Setup check and Running now always stay at the top and cannot be moved. On a narrow window the two columns show as one list, left column first; there the up and down arrow keys move a card through that list, and the left and right arrow keys do nothing.
+
+The app keeps the arrangement in its settings, so it stays after a restart.
+
 ## Fix what is not set up
 
 The Setup check card at the top lists what `synapse doctor` found that is not right on this machine: a harness without Synapse, missing hooks, no vault chosen. Each finding has a label: "Needs doing" for something that stops Synapse from working, and "Worth a look" for a warning.
@@ -42,7 +52,7 @@ The Running now card lists the pipeline runs that are going, with the step they 
 
 ## Read the pipeline cards
 
-Under the code graph card come the pipeline cards you added on the [Home settings page](settings.md#home). Each card shows the result of the last completed run of one pipeline, laid out as you chose: a list of rows, counts as tiles, or the run's summary as text. A row can have a link, a badge and a line under its title, and rows can be grouped under headings. A row can also have a second, smaller link with a label of its own, for example a link to the build of a pull request. The badge of a row and a count tile can take a colour that the pipeline gives in its result: `good` shows green, `bad` red and `warn` amber. `neutral`, any other word or no value leaves the default colour. The card never shows raw JSON. When part of the result does not fit the view, for example a field the pipeline no longer writes, a line under the card names those fields.
+The pipeline cards are the cards you added on the [Home settings page](settings.md#home). A new one shows at the end of the right column, and you can [move it](#arrange-the-cards) like any other card. Each card shows the result of the last completed run of one pipeline, laid out as you chose: a list of rows, counts as tiles, or the run's summary as text. A row can have a link, a badge and a line under its title, and rows can be grouped under headings. A row can also have a second, smaller link with a label of its own, for example a link to the build of a pull request. The badge of a row and a count tile can take a colour that the pipeline gives in its result: `good` shows green, `bad` red and `warn` amber. `neutral`, any other word or no value leaves the default colour. The card never shows raw JSON. When part of the result does not fit the view, for example a field the pipeline no longer writes, a line under the card names those fields.
 
 The line under the title says how long ago the result was made. When it is older than the refresh interval, a "Stale" mark shows next to it.
 

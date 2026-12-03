@@ -75,7 +75,7 @@ test('a long question leaves the terminal in view and is cut short on the home p
   // The row of the home page shows the start of the reason only.
   await page.getByRole('tab', { name: 'Home' }).click()
   const row = page
-    .getByLabel('Needs attention')
+    .getByLabel('Needs attention', { exact: true })
     .getByRole('button', { name: /Fixture_Run is waiting for you/ })
   const detail = row.locator('.attention-detail')
   await expect(detail).toContainText('Step Review asks to take the edge')

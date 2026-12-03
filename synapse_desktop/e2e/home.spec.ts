@@ -11,7 +11,7 @@ test.afterEach(() => {
   resetWorldSettings()
 })
 
-const card = (page: Page) => page.getByLabel('Needs attention')
+const card = (page: Page) => page.getByLabel('Needs attention', { exact: true })
 
 test('the app opens on the home page, and the rail leads back to it', async ({ page }) => {
   await page.goto('/')

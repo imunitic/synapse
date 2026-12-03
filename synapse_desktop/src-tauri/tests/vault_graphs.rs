@@ -16,7 +16,7 @@ use synapse_desktop_host::cli::{CliRun, CliRunner};
 use synapse_desktop_host::graphs::{
     check_graph_repo, find_graph_repos, graph_health, parse_findings, search_roots,
 };
-use synapse_desktop_host::messages::{AppConfig, CliResult, GraphCheck, GraphFinding};
+use synapse_desktop_host::messages::{AppConfig, CliResult, GraphCheck, GraphFinding, HomeLayout};
 use synapse_desktop_host::protocol::ErrorCode;
 use synapse_desktop_host::vault::{inspect_vault, seed_vault};
 use tempfile::tempdir;
@@ -274,6 +274,10 @@ fn config() -> AppConfig {
         terminal_folder: None,
         graph_repos: BTreeMap::new(),
         home_cards: vec![],
+        home_layout: HomeLayout {
+            left: vec![],
+            right: vec![],
+        },
         home_refresh_hours: 2,
     }
 }

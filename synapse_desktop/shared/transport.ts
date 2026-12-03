@@ -42,6 +42,8 @@ export interface AppConfig {
   graphRepos: Record<string, string>
   // The Home cards, in the order they show.
   homeCards: HomeCard[]
+  // Where the arranged Home cards show, per column.
+  homeLayout: HomeLayout
   // How often every Home card is refreshed while the app runs, in hours.
   homeRefreshHours: number
 }
@@ -72,6 +74,12 @@ export interface HomeTextView {
   layout: 'text' // the result's summary, as Markdown
 }
 export type HomeView = HomeListView | HomeTilesView | HomeTextView
+
+// Where the arranged Home cards show: ids top to bottom, per column.
+export interface HomeLayout {
+  left: string[]
+  right: string[]
+}
 
 // A Home card: the result of a pipeline's last run.
 export interface HomeCard {

@@ -23,7 +23,7 @@ The settings and what each one means are described in [synapse-config](../synaps
 The pipeline cards of the [Home page](home.md#read-the-pipeline-cards) and how often they refresh. These settings are kept in this app only and are not written to `synapse.conf`.
 
 - Refresh Home pipelines every: how many hours pass between two runs of each card's pipeline while the app runs, a whole number from 1 to 168. The default is 2. A result older than this is marked "Stale". Click "Save" to keep a new value.
-- Pipeline cards: the cards in the order Home shows them. Each has Up and Down to move it, Edit and Remove. "Add a card" opens the card form.
+- Pipeline cards: the cards you added, each with Edit and Remove. "Add a card" opens the card form. Cards you have not placed yet show on Home at the end of the right column, in the order of this list. To place them, [arrange them on Home](home.md#arrange-the-cards) by dragging a card's header.
 
 The card form asks for:
 

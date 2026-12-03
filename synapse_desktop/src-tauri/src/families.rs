@@ -374,6 +374,10 @@ pub fn next_families(handlers: &mut Handlers, context: Arc<Context>) {
                 terminal_folder: None,
                 graph_repos: Default::default(),
                 home_cards: vec![],
+                home_layout: HomeLayout {
+                    left: vec![],
+                    right: vec![],
+                },
                 home_refresh_hours: 2,
             };
             preview_draft(&params.draft, &config, &c.environment, &c.cli, nothing).await

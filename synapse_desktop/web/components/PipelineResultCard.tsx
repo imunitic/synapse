@@ -9,6 +9,7 @@ import type { Page } from '../state/state.ts'
 import { RefreshIcon } from './icons.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
 import { WebLink } from './WebLink.tsx'
+import type { ReactNode } from 'react'
 
 export function PipelineResultCard({
   view,
@@ -16,12 +17,15 @@ export function PipelineResultCard({
   now,
   onRefresh,
   onOpen,
+  handle,
 }: {
   view: HomeCardView
   refreshHours: number
   now: Date
   onRefresh: () => void
   onOpen: (page: Page) => void
+  // The handle to move the card on Home, shown first in its header.
+  handle?: ReactNode
 }) {
   const { card, runs, result, missing, startError } = view
   const failed = runs.failedSince
@@ -32,6 +36,7 @@ export function PipelineResultCard({
   return (
     <section className="card home-result" aria-label={card.title}>
       <div className="card-head">
+        {handle}
         <h2 className="card-title">{card.title}</h2>
         {!missing && (
           <button

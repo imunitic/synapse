@@ -12,7 +12,9 @@ use std::sync::{Arc, Mutex};
 use support::{environment, Host};
 use synapse_desktop_host::cli::{CliRun, CliRunner};
 use synapse_desktop_host::definitions::{build_sandbox, preview_draft, SandboxInput};
-use synapse_desktop_host::messages::{AppConfig, CliResult, DefinitionDraftKind, DraftDefinition};
+use synapse_desktop_host::messages::{
+    AppConfig, CliResult, DefinitionDraftKind, DraftDefinition, HomeLayout,
+};
 use synapse_desktop_host::protocol::ErrorCode;
 use tempfile::tempdir;
 
@@ -28,6 +30,10 @@ fn config() -> AppConfig {
         terminal_folder: None,
         graph_repos: BTreeMap::new(),
         home_cards: vec![],
+        home_layout: HomeLayout {
+            left: vec![],
+            right: vec![],
+        },
         home_refresh_hours: 2,
     }
 }

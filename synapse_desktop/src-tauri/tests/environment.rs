@@ -14,7 +14,7 @@ use synapse_desktop_host::config::expand_config_paths;
 use synapse_desktop_host::environment::{
     allowed_roots, conf_file, definition_dirs, expand_home, resolve_inside,
 };
-use synapse_desktop_host::messages::AppConfig;
+use synapse_desktop_host::messages::{AppConfig, HomeLayout};
 use synapse_desktop_host::protocol::ErrorCode;
 use tempfile::tempdir;
 
@@ -122,6 +122,10 @@ fn the_settings_that_hold_a_folder_have_the_tilde_expanded_and_the_others_stay()
         terminal_folder: Some("~".into()),
         graph_repos: BTreeMap::from([("a@main".into(), "~/code/a".into())]),
         home_cards: vec![],
+        home_layout: HomeLayout {
+            left: vec![],
+            right: vec![],
+        },
         home_refresh_hours: 2,
     };
     let expanded = expand_config_paths(config, Path::new("/Users/me"));

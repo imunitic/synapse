@@ -181,7 +181,7 @@ test('a search says when no note has the words', async ({ page }) => {
 
 test('the vault items on the home page open their notes', async ({ page }) => {
   await page.goto('/')
-  const attention = page.getByLabel('Needs attention')
+  const attention = page.getByLabel('Needs attention', { exact: true })
   await attention.getByRole('button', { name: /Talk/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Talk' })).toBeVisible()
 })
@@ -190,7 +190,7 @@ test('the home page offers the notes updated lately, newest first, and the notes
   page,
 }) => {
   await page.goto('/')
-  const next = page.getByLabel('Continue')
+  const next = page.getByLabel('Continue', { exact: true })
   const updated = next.locator('.attention-group').filter({ hasText: 'Updated lately' })
   const rows = updated.getByRole('button')
   await expect(rows).toHaveCount(2)
@@ -205,7 +205,7 @@ test('the home page offers the notes updated lately, newest first, and the notes
   await expect(page.getByRole('heading', { level: 1, name: 'Work' })).toBeVisible()
   await page.getByRole('button', { name: 'Home', exact: true }).click()
   const opened = page
-    .getByLabel('Continue')
+    .getByLabel('Continue', { exact: true })
     .locator('.attention-group')
     .filter({ hasText: 'Opened lately' })
   await expect(opened.getByRole('button')).toHaveCount(1)
@@ -218,8 +218,8 @@ test('the home page offers the notes updated lately, newest first, and the notes
 test('with no vault there is nothing to continue from', async ({ page }) => {
   resetWorldSettings()
   await page.goto('/')
-  await expect(page.getByLabel('Needs attention')).toBeVisible()
-  await expect(page.getByLabel('Continue')).toHaveCount(0)
+  await expect(page.getByLabel('Needs attention', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Continue', { exact: true })).toHaveCount(0)
 })
 
 test('the side panel is on the vault again when a note is the page that shows', async ({

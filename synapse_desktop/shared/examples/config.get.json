@@ -38,6 +38,10 @@
           }
         }
       ],
+      "homeLayout": {
+        "left": ["needs-attention", "open-prs", "continue"],
+        "right": ["vault", "pipelines", "code-graph"]
+      },
       "homeRefreshHours": 2
     },
     "paths": {
