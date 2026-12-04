@@ -107,6 +107,12 @@ export interface VaultInfo {
   capped: boolean
 }
 
+// One image of the vault, as base64.
+export interface VaultImage {
+  mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
+  base64: string
+}
+
 // What a running pipeline answers over its socket (a named pipe on Windows):
 // one request, one answer.
 export type RunRequest =
@@ -563,6 +569,9 @@ export interface Transport {
 
   // Looks at a folder, which may be anywhere, and changes nothing.
   inspectVault(path: string): Promise<VaultInfo>
+
+  // One image of the vault, by its vault-relative path, such as `assets/a.png`.
+  readVaultImage(path: string): Promise<VaultImage>
 
   // What each harness has installed of Synapse, and what this app would install.
   getIntegrations(): Promise<Integrations>

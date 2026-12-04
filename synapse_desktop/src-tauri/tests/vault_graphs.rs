@@ -259,6 +259,89 @@ async fn seeding_through_the_host_uses_the_template_of_the_content_the_program_i
 }
 
 // ---------------------------------------------------------------------------------------------
+// One image of the vault. The same cases as the Node host's `vault-image.test.ts`.
+// ---------------------------------------------------------------------------------------------
+
+/// A host over a fake bytes runner, in a folder of its own.
+async fn image_host(dir: &Path) -> Host {
+    Host::new(
+        environment(dir, &[("XDG_CONFIG_HOME", &s(&dir.join("xdg")))]),
+        &dir.join("config.json"),
+    )
+    .await
+}
+
+/// The first bytes of a PNG file.
+const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff];
+
+#[tokio::test]
+async fn vault_image_hands_back_the_bytes_of_a_png_as_base64() {
+    let dir = tempdir().unwrap();
+    let mut host = image_host(dir.path()).await;
+    host.bytes_result.lock().unwrap().stdout = PNG.to_vec();
+    let image = host
+        .ask("vault.image", json!({ "path": "assets/a.png" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        image,
+        json!({ "mime": "image/png", "base64": "iVBORw0KGgoA/w==" })
+    );
+    let calls = host.bytes_calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].args, ["vault-read", "assets/a.png"]);
+}
+
+#[tokio::test]
+async fn vault_image_refuses_a_path_out_of_the_vault_or_not_an_image_without_running() {
+    let dir = tempdir().unwrap();
+    let mut host = image_host(dir.path()).await;
+    for path in ["../a.png", "/a.png", "a\\b.png", "a.svg"] {
+        let refused = host
+            .ask("vault.image", json!({ "path": path }))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.0, ErrorCode::BadRequest, "{path}");
+    }
+    assert!(host.bytes_calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn vault_image_past_the_cap_is_too_large() {
+    let dir = tempdir().unwrap();
+    let mut host = image_host(dir.path()).await;
+    {
+        let mut said = host.bytes_result.lock().unwrap();
+        said.code = -1;
+        said.too_large = true;
+    }
+    let refused = host
+        .ask("vault.image", json!({ "path": "assets/big.jpg" }))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.0, ErrorCode::TooLarge);
+}
+
+#[tokio::test]
+async fn vault_image_that_cannot_be_read_is_not_found_with_what_the_program_said() {
+    let dir = tempdir().unwrap();
+    let mut host = image_host(dir.path()).await;
+    {
+        let mut said = host.bytes_result.lock().unwrap();
+        said.code = 1;
+        said.stderr = "no such note: assets/gone.png\n".into();
+    }
+    let refused = host
+        .ask("vault.image", json!({ "path": "assets/gone.png" }))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused,
+        (ErrorCode::NotFound, "no such note: assets/gone.png".into())
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
 // The code graphs
 // ---------------------------------------------------------------------------------------------
 

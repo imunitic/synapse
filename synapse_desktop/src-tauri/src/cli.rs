@@ -336,22 +336,39 @@ impl CliRunner {
     }
 }
 
-async fn read_capped<R: tokio::io::AsyncRead + Unpin>(mut from: R) -> Result<Vec<u8>, String> {
+/// Reads all of `from`, up to `cap` bytes; the flag says the cap was passed, and the read stopped.
+async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
+    mut from: R,
+    cap: usize,
+) -> Result<(Vec<u8>, bool), String> {
     let mut kept = Vec::new();
     let mut chunk = [0u8; 16 * 1024];
     loop {
         let read = from.read(&mut chunk).await.map_err(|e| e.to_string())?;
         if read == 0 {
-            return Ok(kept);
+            return Ok((kept, false));
         }
         kept.extend_from_slice(&chunk[..read]);
-        if kept.len() > MAX_OUTPUT_BYTES {
-            return Err("the output is too large".into());
+        if kept.len() > cap {
+            return Ok((kept, true));
         }
     }
 }
 
-async fn run_program(base: BTreeMap<String, String>, request: CliRun) -> Result<CliResult, String> {
+/// What a program printed, as bytes. `too_large` says an output passed its cap, and the program was
+/// ended; its code is then -1.
+struct RawRun {
+    code: i32,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    too_large: bool,
+}
+
+async fn run_raw(
+    base: BTreeMap<String, String>,
+    request: CliRun,
+    stdout_cap: usize,
+) -> Result<RawRun, String> {
     let name = name_of(request.binary);
     let mut env = cli_environment(&base, &request.config);
     env.extend(request.env.clone());
@@ -389,20 +406,101 @@ async fn run_program(base: BTreeMap<String, String>, request: CliRun) -> Result<
             let _ = stdin.write_all(input.as_bytes()).await;
             drop(stdin);
         };
-        let (_, out, err) = tokio::join!(write, read_capped(stdout), read_capped(stderr));
+        let (_, out, err) = tokio::join!(
+            write,
+            read_capped(stdout, stdout_cap),
+            read_capped(stderr, MAX_OUTPUT_BYTES)
+        );
+        let ((out, out_over), (err, err_over)) = (out?, err?);
+        if out_over || err_over {
+            let _ = child.kill().await;
+            return Ok::<_, String>((None, out, err));
+        }
         let status = child.wait().await.map_err(|e| e.to_string())?;
-        Ok::<_, String>((status, out?, err?))
+        Ok((Some(status), out, err))
     };
-    let (status, out, err) = match tokio::time::timeout(TIMEOUT, work).await {
+    let (status, stdout, stderr) = match tokio::time::timeout(TIMEOUT, work).await {
         Ok(done) => done.map_err(failed)?,
         Err(_) => return Err(failed("it did not finish in time".into())),
+    };
+    let Some(status) = status else {
+        return Ok(RawRun {
+            code: -1,
+            stdout,
+            stderr,
+            too_large: true,
+        });
     };
     let Some(code) = status.code() else {
         return Err(failed("it was ended by a signal".into()));
     };
-    Ok(CliResult {
+    Ok(RawRun {
         code,
-        stdout: String::from_utf8_lossy(&out).to_string(),
-        stderr: String::from_utf8_lossy(&err).to_string(),
+        stdout,
+        stderr,
+        too_large: false,
     })
+}
+
+async fn run_program(base: BTreeMap<String, String>, request: CliRun) -> Result<CliResult, String> {
+    let name = name_of(request.binary);
+    let raw = run_raw(base, request, MAX_OUTPUT_BYTES).await?;
+    if raw.too_large {
+        return Err(format!("{name} could not be run: the output is too large"));
+    }
+    Ok(CliResult {
+        code: raw.code,
+        stdout: String::from_utf8_lossy(&raw.stdout).to_string(),
+        stderr: String::from_utf8_lossy(&raw.stderr).to_string(),
+    })
+}
+
+/// The most of an image that is read from the vault.
+pub const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+
+/// What a program printed on its standard output, as bytes, and whether it passed the cap of an
+/// image.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CliBytes {
+    pub code: i32,
+    pub stdout: Vec<u8>,
+    pub stderr: String,
+    pub too_large: bool,
+}
+
+type BytesRun = Pin<Box<dyn Future<Output = Result<CliBytes, String>> + Send>>;
+
+/// Runs a program whose output is bytes, such as an image, kept up to `MAX_IMAGE_BYTES`. A failure
+/// to run it at all is an error; a non-zero exit and an output past the cap are results.
+#[derive(Clone)]
+pub struct CliBytesRunner(Arc<dyn Fn(CliRun) -> BytesRun + Send + Sync>);
+
+impl CliBytesRunner {
+    pub fn new<F, Fut>(run: F) -> CliBytesRunner
+    where
+        F: Fn(CliRun) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<CliBytes, String>> + Send + 'static,
+    {
+        CliBytesRunner(Arc::new(move |request| Box::pin(run(request))))
+    }
+
+    pub fn run(&self, request: CliRun) -> BytesRun {
+        (self.0)(request)
+    }
+
+    /// The runner that starts the programs, looked up on the PATH the run has.
+    pub fn system(base: BTreeMap<String, String>) -> CliBytesRunner {
+        CliBytesRunner::new(move |request| {
+            let base = base.clone();
+            async move {
+                let raw = run_raw(base, request, MAX_IMAGE_BYTES).await?;
+                Ok(CliBytes {
+                    code: raw.code,
+                    stdout: raw.stdout,
+                    stderr: String::from_utf8_lossy(&raw.stderr).to_string(),
+                    too_large: raw.too_large,
+                })
+            }
+        })
+    }
 }

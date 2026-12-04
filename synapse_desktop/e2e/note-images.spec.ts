@@ -1,0 +1,73 @@
+import { expect, test } from './fixtures.ts'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { openSection, resetWorldSettings, sidePanel, world } from './helpers.ts'
+
+let vault = ''
+
+// A red PNG of one pixel.
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+  'base64',
+)
+
+const SHOTS = [
+  '---',
+  'title: Shots',
+  'updated: 2026-01-01T00:00:00+00:00',
+  '---',
+  '# Shots',
+  '',
+  '![First shot](../assets/one.png)',
+  '',
+  '![Gone shot](../assets/gone.png)',
+  '',
+  '![Out shot](../../out.png)',
+  '',
+].join('\n')
+
+test.beforeEach(() => {
+  resetWorldSettings()
+  vault = join(world().root, 'note-images-vault')
+  mkdirSync(join(vault, 'work'), { recursive: true })
+  mkdirSync(join(vault, 'assets'), { recursive: true })
+  writeFileSync(join(vault, 'Index.md'), '# Index\n')
+  writeFileSync(join(vault, 'work', 'Shots.md'), SHOTS)
+  writeFileSync(join(vault, 'assets', 'one.png'), PNG)
+  writeFileSync(world().conf, `${readFileSync(world().conf, 'utf8')}SYNAPSE_VAULT_DIR=${vault}\n`)
+})
+
+test.afterEach(() => {
+  rmSync(vault, { recursive: true, force: true })
+  resetWorldSettings()
+})
+
+test('a note shows an image it links into the vault, and a missing one as its alt text', async ({
+  page,
+}) => {
+  const outRequests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('out.png')) outRequests.push(request.url())
+  })
+  await page.goto('/')
+  await openSection(page, 'Vault')
+  const panel = sidePanel(page)
+  await panel.getByRole('button', { name: 'work' }).click()
+  await panel.getByRole('button', { name: 'Shots' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Shots' })).toBeVisible()
+
+  const first = page.getByRole('img', { name: 'First shot' })
+  await expect(first).toBeVisible()
+  await expect(first).toHaveAttribute('src', /^data:image\/png;base64,/)
+  await expect
+    .poll(() => first.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0)
+
+  await expect(page.locator('.note-body')).toContainText('Gone shot image not found')
+  await expect(page.getByRole('img', { name: 'Gone shot' })).toHaveCount(0)
+
+  const out = page.getByRole('img', { name: 'Out shot' })
+  await expect(out).toHaveCount(1)
+  await expect(out).not.toHaveAttribute('src', /.*/)
+  expect(outRequests).toEqual([])
+})

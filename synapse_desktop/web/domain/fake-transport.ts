@@ -124,6 +124,7 @@ export function fakeTransport(world: FakeWorld): FakeTransport {
     addConvention: unavailable,
     removeConvention: unavailable,
     inspectVault: unavailable,
+    readVaultImage: unavailable,
     getIntegrations: unavailable,
     checkGraphRepo: unavailable,
     findGraphRepos: unavailable,

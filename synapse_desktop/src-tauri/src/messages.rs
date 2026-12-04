@@ -813,6 +813,19 @@ pub struct VaultInfo {
     pub capped: bool,
 }
 
+/// One image of the vault, by its vault-relative path.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct VaultImageParams {
+    pub path: String,
+}
+
+/// An image of the vault: its MIME type and its bytes as base64.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct VaultImage {
+    pub mime: String,
+    pub base64: String,
+}
+
 // ---------------------------------------------------------------------------------------------
 // Code graphs
 // ---------------------------------------------------------------------------------------------
@@ -1386,6 +1399,12 @@ impl Validate for VaultPathParams {
     }
 }
 
+impl Validate for VaultImageParams {
+    fn check(&self) -> Result<(), String> {
+        within("the path", &self.path, 1, 4096)
+    }
+}
+
 fn session_ok(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id
@@ -1536,6 +1555,7 @@ messages! {
     "changes.commit" => ChangesCommitParams, FolderChanges;
     "vault.inspect" => VaultPathParams, VaultInfo;
     "vault.seed" => VaultPathParams, VaultInfo;
+    "vault.image" => VaultImageParams, VaultImage;
     "graph.repo" => GraphRepoParams, GraphRepoAnswer;
     "graph.health" => NamespaceParams, GraphHealth;
     "graph.manage" => GraphManageParams, GraphManageAnswer;

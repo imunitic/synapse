@@ -37,6 +37,7 @@ import type {
   TerminalStart,
   Transport,
   Unsubscribe,
+  VaultImage,
   VaultInfo,
   WatchPlace,
   Workspaces,
@@ -219,6 +220,10 @@ export class BusTransport implements Transport {
 
   inspectVault(path: string): Promise<VaultInfo> {
     return this.bus.request('vault.inspect', { path })
+  }
+
+  readVaultImage(path: string): Promise<VaultImage> {
+    return this.bus.request('vault.image', { path })
   }
 
   async checkGraphRepo(path: string): Promise<GraphRepoCheck> {

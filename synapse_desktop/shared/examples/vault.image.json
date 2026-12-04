@@ -1,0 +1,10 @@
+{
+  "name": "vault.image",
+  "params": {
+    "path": "assets/a.png"
+  },
+  "result": {
+    "mime": "image/png",
+    "base64": "iVBORw0KGgo="
+  }
+}

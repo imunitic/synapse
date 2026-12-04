@@ -9,7 +9,13 @@ import { isEffortFor } from '../shared/efforts.ts'
 import { HostError, type Handlers as DispatchHandlers } from '../shared/dispatch.ts'
 import { messages, type MessageName, type Params, type Result } from '../shared/messages.ts'
 import type { AppConfig, AppPaths, CliResult, DirEntry, Harness } from '../shared/transport.ts'
-import { cliEnvironment, refuseCli, type CliRunner } from './cli.ts'
+import {
+  cliEnvironment,
+  refuseCli,
+  runCliBytes,
+  type CliBytesRunner,
+  type CliRunner,
+} from './cli.ts'
 import { findGraphRepos } from './graph-find.ts'
 import { expandConfigPaths, expandHome } from './home.ts'
 import { checkGraphRepo, graphHealth } from './graph-health.ts'
@@ -48,6 +54,7 @@ import {
 } from './conventions.ts'
 import { addProject, listProjects, loadProjects } from './projects.ts'
 import { inspectVault, seedVault } from './vault.ts'
+import { vaultImage } from './vault-image.ts'
 import { diagnose } from './doctor.ts'
 import { histories, listSessions, listWorkspaces } from './history/history.ts'
 import { createModelStore, modelCacheFile, type ModelStore } from './model-store.ts'
@@ -63,6 +70,8 @@ export interface Context {
   environment: Environment
   configFile: string
   runCli: CliRunner
+  // Runs a program and keeps its output as bytes. Without it the system runner is used.
+  runCliBytes?: CliBytesRunner
   runs: RunStarter
   agent: AgentRunner
   // Runs a headless session of a harness with Synapse loaded, to write a note.
@@ -548,6 +557,11 @@ const handlers: Handlers = {
     const path = expandHome(typed, context.environment.home)
     if (!isAbsolute(path)) throw new HostError('bad_request', 'the path must be absolute')
     return { ...(await inspectVault(path)), path }
+  },
+
+  async 'vault.image'({ path }, context) {
+    const config = await loadConfig(context.configFile, context.environment)
+    return vaultImage(path, config, context.runCliBytes ?? runCliBytes)
   },
 
   async 'vault.seed'({ path: typed }, context) {

@@ -417,6 +417,14 @@ export const messages = {
   // The folder of a vault.
   'vault.inspect': { params: z.object({ path }), result: vaultInfoSchema },
   'vault.seed': { params: z.object({ path }), result: vaultInfoSchema },
+  // One image of the vault, by its vault-relative path, as base64.
+  'vault.image': {
+    params: z.object({ path: z.string().min(1).max(4096) }),
+    result: z.object({
+      mime: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp']),
+      base64: z.string(),
+    }),
+  },
 
   // Code graphs: the repository of one, its health, and dropping or cleaning.
   'graph.repo': {
@@ -533,6 +541,7 @@ export const methodHomes = {
   stopRun: 'run.stop',
   homeCardFolder: 'home.folder',
   inspectVault: 'vault.inspect',
+  readVaultImage: 'vault.image',
   getIntegrations: 'integrations',
   checkGraphRepo: 'graph.repo',
   findGraphRepos: 'graph.repo',
