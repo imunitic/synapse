@@ -143,6 +143,8 @@ describe('setConfig', () => {
           tone: 'state_tone',
           link2: 'build_url',
           link2Label: 'Build',
+          details: 'last_comment',
+          detailsLabel: 'Last comment',
           group: 'kind',
         },
       },
@@ -167,12 +169,15 @@ describe('setConfig', () => {
     expect(stored.homeRefreshHours).toBe(5)
   })
 
-  it('a second link without a label, or an empty tone, is refused', async () => {
+  it('a second link or details without a label, or an empty tone, is refused', async () => {
     const context = contextFor()
     const list = { layout: 'list', items: 'prs', title: 'title' }
     const views = [
       { ...list, link2: 'build_url' },
       { ...list, link2: 'build_url', link2Label: 'x'.repeat(41) },
+      { ...list, details: 'last_comment' },
+      { ...list, details: 'last_comment', detailsLabel: 'x'.repeat(41) },
+      { ...list, details: '', detailsLabel: 'Last comment' },
       { ...list, tone: '' },
       { layout: 'tiles', tiles: [{ field: 'notes', label: 'Notes', tone: '' }] },
     ]

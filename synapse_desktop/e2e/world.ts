@@ -116,7 +116,8 @@ Pipeline Develop_Feature {
 }
 `,
   // The pipeline of a Home card: its one step lists pull requests, each with a title, a
-  // repository, a link, a kind to group them by, and the state, tone and link of its build.
+  // repository, a link, a kind to group them by, the state, tone and link of its build, and its
+  // last comment.
   'Open_Prs.synapse': `Pipeline Open_Prs {
    Fetch_Prs [Harness => Claude, Prompt => "List the open pull requests.",
               Outcomes => {"Done": {"description": "The pull requests are listed.",
@@ -128,7 +129,8 @@ Pipeline Develop_Feature {
                        "kind": {"type": "string", "required": true, "description": "Mine or Review."},
                        "build_state": {"type": "string", "required": true, "description": "The state of the build."},
                        "build_tone": {"type": "string", "required": true, "description": "good, bad, warn or neutral."},
-                       "build_url": {"type": "string", "required": true, "description": "The link of the build."}}}}}}}];
+                       "build_url": {"type": "string", "required": true, "description": "The link of the build."},
+                       "last_comment": {"type": "string", "description": "The last comment on the pull request."}}}}}}}];
 }
 `,
   // A run that stays running until a test stops it: its one step answers only after two minutes.
@@ -182,6 +184,7 @@ const ANSWERS = {
             build_state: 'FAILED',
             build_tone: 'bad',
             build_url: 'https://example.com/build/1',
+            last_comment: 'Please add a test.',
           },
           {
             title: 'Add the cards',

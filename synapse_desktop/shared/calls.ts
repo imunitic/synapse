@@ -38,18 +38,26 @@ const homeViewSchema = z.discriminatedUnion('layout', [
       tone: fieldNameSchema.optional(),
       link2: fieldNameSchema.optional(),
       link2Label: z.string().optional(),
+      details: fieldNameSchema.optional(),
+      detailsLabel: z.string().optional(),
       group: fieldNameSchema.optional(),
     })
     .superRefine((view, ctx) => {
-      // A label without a second link is accepted and ignored.
-      if (view.link2 === undefined) return
-      const length = view.link2Label?.length ?? 0
-      if (length < 1 || length > 40) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['link2Label'],
-          message: 'a second link needs a label of 1 to 40 characters',
-        })
+      // A label without its field is accepted and ignored.
+      const labelled = [
+        { field: view.link2, label: view.link2Label, path: 'link2Label', what: 'a second link' },
+        { field: view.details, label: view.detailsLabel, path: 'detailsLabel', what: 'details' },
+      ]
+      for (const { field, label, path, what } of labelled) {
+        if (field === undefined) continue
+        const length = label?.length ?? 0
+        if (length < 1 || length > 40) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [path],
+            message: `${what} needs a label of 1 to 40 characters`,
+          })
+        }
       }
     }),
   z.object({

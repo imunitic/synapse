@@ -23,6 +23,8 @@ interface ListChoice {
   tone: string
   link2: string
   link2Label: string
+  details: string
+  detailsLabel: string
   group: string
 }
 
@@ -47,6 +49,8 @@ const noList: ListChoice = {
   tone: '',
   link2: '',
   link2Label: '',
+  details: '',
+  detailsLabel: '',
   group: '',
 }
 
@@ -61,6 +65,8 @@ function listOf(view: HomeView | undefined): ListChoice {
     tone: view.tone ?? '',
     link2: view.link2 ?? '',
     link2Label: view.link2Label ?? '',
+    details: view.details ?? '',
+    detailsLabel: view.detailsLabel ?? '',
     group: view.group ?? '',
   }
 }
@@ -193,6 +199,10 @@ export function HomeCardForm({
     if (list.link2 !== '' && (link2Label === '' || link2Label.length > 40)) {
       return 'Give the second link a label of 1 to 40 characters.'
     }
+    const detailsLabel = list.detailsLabel.trim()
+    if (list.details !== '' && (detailsLabel === '' || detailsLabel.length > 40)) {
+      return 'Give the details a label of 1 to 40 characters.'
+    }
     return {
       layout: 'list',
       items: list.items,
@@ -203,6 +213,8 @@ export function HomeCardForm({
       tone: optional(list.tone),
       link2: optional(list.link2),
       link2Label: list.link2 === '' ? undefined : link2Label,
+      details: optional(list.details),
+      detailsLabel: list.details === '' ? undefined : detailsLabel,
       group: optional(list.group),
     }
   }
@@ -367,6 +379,26 @@ export function HomeCardForm({
                 value={list.link2Label}
                 placeholder="For example: Build"
                 onChange={(event) => chooseList({ link2Label: event.target.value })}
+              />
+            </label>
+          )}
+          <FieldChoice
+            label="Details, folded"
+            names={itemFields}
+            value={list.details}
+            required={false}
+            onChange={(value) => chooseList({ details: value })}
+          />
+          {list.details !== '' && (
+            <label className="field">
+              <span className="muted small">Label of the details</span>
+              <input
+                type="text"
+                aria-label="Label of the details"
+                maxLength={40}
+                value={list.detailsLabel}
+                placeholder="For example: Last comment"
+                onChange={(event) => chooseList({ detailsLabel: event.target.value })}
               />
             </label>
           )}

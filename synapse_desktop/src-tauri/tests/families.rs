@@ -151,6 +151,8 @@ async fn config_set_keeps_home_cards_and_the_refresh_interval() {
                 "tone": "build_tone",
                 "link2": "build_url",
                 "link2Label": "Build",
+                "details": "last_comment",
+                "detailsLabel": "Last comment",
                 "group": "kind",
             },
         },
@@ -239,7 +241,7 @@ async fn config_set_refuses_a_bad_home_layout_and_a_card_with_a_built_in_id() {
 }
 
 #[tokio::test]
-async fn config_set_refuses_a_second_link_without_a_label_and_an_empty_tone() {
+async fn config_set_refuses_a_second_link_or_details_without_a_label_and_an_empty_tone() {
     let world = World::new();
     let mut host = world.host(&[]).await;
     let card = |view: Value| {
@@ -266,6 +268,18 @@ async fn config_set_refuses_a_second_link_without_a_label_and_an_empty_tone() {
         (
             list(json!({ "link2": "build_url", "link2Label": "x".repeat(41) })),
             "a second link needs a label of 1 to 40 characters",
+        ),
+        (
+            list(json!({ "details": "last_comment" })),
+            "details needs a label of 1 to 40 characters",
+        ),
+        (
+            list(json!({ "details": "last_comment", "detailsLabel": "x".repeat(41) })),
+            "details needs a label of 1 to 40 characters",
+        ),
+        (
+            list(json!({ "details": "", "detailsLabel": "Last comment" })),
+            "a field name must not be empty",
         ),
         (
             list(json!({ "tone": "" })),

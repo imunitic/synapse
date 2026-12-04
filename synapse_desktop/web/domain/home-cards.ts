@@ -108,6 +108,9 @@ export interface ListRow {
   tone?: Tone
   link2?: string
   link2Label?: string
+  // Longer text shown folded under the row, opened by its label.
+  details?: string
+  detailsLabel?: string
 }
 
 export interface LaidOutTile {
@@ -123,8 +126,9 @@ export type LaidOut =
 
 // The result shown in the card's view. It never fails: a field the view names that the data
 // lacks, or that holds a value of another type, is named in `misfits` and the rest is shown. An
-// item without a subtitle, link, badge, tone, second link or group is shown without it; only a value
-// of the wrong type there is a misfit. A tone that is not `good`, `bad` or `warn` gives no colour.
+// item without a subtitle, link, badge, tone, second link, details or group is shown without it;
+// only a value of the wrong type there is a misfit. A tone that is not `good`, `bad` or `warn` gives
+// no colour. Details that are empty or only spaces are shown as none.
 export function layOut(
   view: HomeView,
   result: CardResult,
@@ -197,6 +201,11 @@ export function layOut(
           } else {
             misfits.add(view.link2)
           }
+        }
+        const details = optionalText(fields, view.details, misfits)
+        if (details !== null && details.trim() !== '' && view.detailsLabel !== undefined) {
+          row.details = details
+          row.detailsLabel = view.detailsLabel
         }
         const heading = optionalText(fields, view.group, misfits)
         let rows = byHeading.get(heading)

@@ -319,6 +319,7 @@ fn problem_with_card(card: &HomeCard) -> Option<&'static str> {
             badge,
             tone,
             link2,
+            details,
             group,
             ..
         } => [
@@ -329,6 +330,7 @@ fn problem_with_card(card: &HomeCard) -> Option<&'static str> {
             badge.as_ref(),
             tone.as_ref(),
             link2.as_ref(),
+            details.as_ref(),
             group.as_ref(),
         ]
         .into_iter()
@@ -347,14 +349,31 @@ fn problem_with_card(card: &HomeCard) -> Option<&'static str> {
         return Some("a field name must not be empty");
     }
     if let HomeView::List {
-        link2: Some(_),
+        link2,
         link2_label,
+        details,
+        details_label,
         ..
     } = &card.view
     {
-        let label_length = link2_label.as_ref().map_or(0, |l| l.encode_utf16().count());
-        if !(1..=40).contains(&label_length) {
-            return Some("a second link needs a label of 1 to 40 characters");
+        // A label without its field is accepted and ignored.
+        let labelled = [
+            (
+                link2,
+                link2_label,
+                "a second link needs a label of 1 to 40 characters",
+            ),
+            (
+                details,
+                details_label,
+                "details needs a label of 1 to 40 characters",
+            ),
+        ];
+        for (field, label, problem) in labelled {
+            let label_length = label.as_ref().map_or(0, |l| l.encode_utf16().count());
+            if field.is_some() && !(1..=40).contains(&label_length) {
+                return Some(problem);
+            }
         }
     }
     None

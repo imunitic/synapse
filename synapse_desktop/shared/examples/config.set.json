@@ -38,6 +38,8 @@
             "tone": "state_tone",
             "link2": "build_url",
             "link2Label": "Build",
+            "details": "last_comment",
+            "detailsLabel": "Last comment",
             "group": "kind"
           }
         }

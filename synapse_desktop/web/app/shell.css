@@ -2143,6 +2143,36 @@ button.activity-file:hover {
   gap: 0 6px;
 }
 
+/* A row's details: a small triangle and the label, the text under it once opened. */
+.home-result-details > summary {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.home-result-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.home-result-details > summary::before {
+  content: '\25B8';
+  flex: none;
+}
+
+.home-result-details[open] > summary::before {
+  content: '\25BE';
+}
+
+.home-result-details-text {
+  margin: 2px 0 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* A pipeline's group heading is a name it returned, such as a repository: kept as written. */
 .home-result .attention-title {
   text-transform: none;
