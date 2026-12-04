@@ -16,7 +16,9 @@ import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures.ts'
 import {
   executions,
+  launchCard,
   openCard,
+  openLaunch,
   openSection,
   setEditorText,
   sidePanel,
@@ -510,6 +512,42 @@ test("a run is started from the definitions list without the pipeline's page", a
   page.once('dialog', (d) => void d.accept())
   await page.getByRole('button', { name: 'Stop run' }).click()
   await expect(page.getByRole('region', { name: 'Terminal', exact: true })).toHaveCount(0)
+})
+
+test('the run dialog starts in the folder of the harness on screen', async ({ page }) => {
+  await page.goto('/')
+  await openLaunch(page)
+  const card = launchCard(page, 'Claude Code')
+  await card.getByLabel('Another folder').fill(world().root)
+  await card.getByRole('button', { name: 'Start' }).click()
+  await expect(page.getByRole('tab', { name: 'Claude Code 1' })).toBeVisible()
+
+  await openSection(page, 'Definitions')
+  const row = sidePanel(page).locator('.list-entry', { hasText: 'Develop_Feature' })
+  await row.getByRole('button', { name: 'Run Develop_Feature' }).click()
+
+  const dialog = page.getByRole('dialog')
+  const folder = dialog.getByLabel(/Folder its agents work in/)
+  const from = dialog.getByText('From Claude Code in Claude Code 1')
+  const warning = dialog
+    .getByRole('status')
+    .filter({ hasText: 'Claude Code in Claude Code 1 is working in this folder.' })
+  await expect(folder).toHaveValue(world().root)
+  await expect(from).toBeVisible()
+  await expect(warning).toBeVisible()
+
+  // Another folder: neither where it came from nor the warning is said.
+  await folder.fill(world().home)
+  await expect(from).toHaveCount(0)
+  await expect(warning).toHaveCount(0)
+
+  // The same folder typed again warns again, but it no longer came from the harness.
+  await folder.fill(`${world().root}/`)
+  await expect(warning).toBeVisible()
+  await expect(from).toHaveCount(0)
+
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
 })
 
 test('only pipelines have a run button in the list', async ({ page }) => {

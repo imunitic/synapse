@@ -67,18 +67,24 @@ describe('the folder of a session', () => {
 
   it('is the one a harness works in, once for each of its conversations', async () => {
     startSessionFolder('s1', '/home/me')
-    followHarnessFolder('s1', '/home/me/widget', 'claude-1')
+    followHarnessFolder('s1', '/home/me/widget', 'claude-1', 'Claude')
     expect(sessionFoldersOf('s1')).toEqual({
       folder: '/home/me/widget',
       head: null,
       source: 'claude-1',
+      harness: 'Claude',
     })
     const { transport } = host()
     await followFolder(transport, 's1', '/w/typed')
-    followHarnessFolder('s1', '/home/me/widget', 'claude-1')
+    followHarnessFolder('s1', '/home/me/widget', 'claude-1', 'Claude')
     expect(sessionFoldersOf('s1')?.folder).toBe('/w/typed')
-    followHarnessFolder('s1', '/w/b', 'codex-2')
-    expect(sessionFoldersOf('s1')).toEqual({ folder: '/w/b', head: null, source: 'codex-2' })
+    followHarnessFolder('s1', '/w/b', 'codex-2', 'Codex')
+    expect(sessionFoldersOf('s1')).toEqual({
+      folder: '/w/b',
+      head: null,
+      source: 'codex-2',
+      harness: 'Codex',
+    })
   })
 })
 
@@ -114,6 +120,20 @@ describe('a session moved to a folder a person typed', () => {
     expect(sessionFoldersOf('s1')?.known).toEqual(['/w/b'])
   })
 
+  it('keeps the harness the folder was taken from with its conversation', async () => {
+    startSessionFolder('s1', '/home/me')
+    followHarnessFolder('s1', '/w/a', 'codex-2', 'Codex')
+    const { transport } = host('dev')
+    expect(await followFolder(transport, 's1', '/w/b')).toBeNull()
+    expect(sessionFoldersOf('s1')).toEqual({
+      folder: '/w/b',
+      head: 'dev',
+      source: 'codex-2',
+      harness: 'Codex',
+      known: ['/w/a'],
+    })
+  })
+
   it('says why it did not move, and changes nothing', async () => {
     const { transport } = host('main', ['/plain'])
     expect(await followFolder(transport, 's1', '/w/a')).toMatch(/not known yet/)
@@ -141,7 +161,7 @@ describe('a session moved to a folder a person typed', () => {
     startSessionFolder('s1', '/w/a')
     const transport = {
       snapshotChanges: () => {
-        followHarnessFolder('s1', '/w/harness', 'codex-2')
+        followHarnessFolder('s1', '/w/harness', 'codex-2', 'Codex')
         return Promise.resolve({ tree: TREE, head: 'main', mergeBase: null })
       },
     }

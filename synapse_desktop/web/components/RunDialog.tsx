@@ -6,6 +6,7 @@ import {
   previewInput,
   readFolder,
   writeFolder,
+  type FolderPrefill,
   type RunInput,
 } from '../domain/run-input.ts'
 import { transport } from '../transport/index.ts'
@@ -36,6 +37,8 @@ export function RunDialog({
   onStartInteractive,
   defaultFolder,
   input: declared,
+  prefill,
+  harnessesIn,
 }: {
   pipeline: string
   // The step the input goes to, whose prompt can be looked at with the input in it.
@@ -52,6 +55,10 @@ export function RunDialog({
   // What the pipeline declares as its input: null when it declares none, undefined while the
   // pipeline is still being read.
   input?: InputDeclaration | null
+  // The folder of the harness on screen, which takes the place of the one remembered.
+  prefill?: FolderPrefill | null
+  // The running harnesses that work in a folder, by their labels.
+  harnessesIn?: (folder: string) => string[]
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   // The input as the editor has it now.
@@ -60,7 +67,11 @@ export function RunDialog({
   const [check, setCheck] = useState<{ stdin: string; problems: string[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [folder, setFolder] = useState(() => readFolder(localStorage, pipeline, defaultFolder))
+  const [folder, setFolder] = useState(
+    () => prefill?.folder ?? readFolder(localStorage, pipeline, defaultFolder),
+  )
+  // The folder is still the one of the harness on screen, until it is typed over.
+  const [fromPrefill, setFromPrefill] = useState(prefill != null)
   // The run's name, empty each time the dialog opens: a name belongs to one run.
   const [name, setName] = useState('')
   // Why the pipeline cannot be run interactively, once that is known.
@@ -197,8 +208,17 @@ export function RunDialog({
           className="mono"
           value={folder}
           placeholder="/path/to/a/project"
-          onChange={setFolder}
+          onChange={(value) => {
+            setFolder(value)
+            setFromPrefill(false)
+          }}
         />
+        {fromPrefill && prefill != null && <p className="muted small">From {prefill.source}</p>}
+        {(harnessesIn?.(folder) ?? []).map((label) => (
+          <p key={label} className="warn-line" role="status">
+            {label} is working in this folder. Its changes and the run&apos;s will mix.
+          </p>
+        ))}
         {firstStep === undefined && firstStepPending === true && (
           <details className="prompt-view">
             <summary>The prompt of the first step, with this input</summary>

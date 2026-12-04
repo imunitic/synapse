@@ -3,6 +3,8 @@
 // dialog only has to show it.
 
 import type { CliResult } from '../../shared/transport.ts'
+import type { SessionFolders } from '../state/session-folders.ts'
+import { TERMINAL_LABELS, terminalName, type Page, type TerminalSession } from '../state/state.ts'
 
 // A sentence, which is sent as a JSON string, or JSON for a pipeline that expects an object.
 export type InputMode = 'text' | 'json'
@@ -69,4 +71,72 @@ export function writeFolder(
   } catch {
     // The folder is only a convenience.
   }
+}
+
+// The folders recorded for a terminal session, by its id.
+export type FoldersOf = (session: string) => SessionFolders | null
+
+// The folder a run dialog starts with when a harness is on screen, and which harness it is from.
+export interface FolderPrefill {
+  folder: string
+  source: string
+}
+
+// The folder a terminal's running harness works in, and its label; null when it has none. A shell
+// has one only once a harness's conversation was detected in it.
+function harnessOf(
+  session: TerminalSession,
+  foldersOf: FoldersOf,
+): { folder: string; label: string } | null {
+  if (session.ended === true || session.kind === 'Pipeline') return null
+  const recorded = foldersOf(session.id)
+  const detected = recorded?.source !== undefined ? recorded : null
+  let folder: string
+  let harness: string
+  if (session.kind === 'Shell') {
+    if (detected === null) return null
+    folder = detected.folder
+    harness = detected.harness === undefined ? 'A harness' : TERMINAL_LABELS[detected.harness]
+  } else {
+    folder = detected?.folder ?? session.cwd
+    harness = TERMINAL_LABELS[session.kind]
+  }
+  // The home folder is no folder to prefill or warn of.
+  if (folder.trim() === '') return null
+  return { folder, label: `${harness} in ${terminalName(session)}` }
+}
+
+// The folder of the harness on the Terminals page, when that is the page shown and its tab has one.
+export function folderPrefill(
+  page: Page | undefined,
+  activeTerminal: string | null,
+  terminals: TerminalSession[],
+  foldersOf: FoldersOf,
+): FolderPrefill | null {
+  if (page?.kind !== 'terminals' || activeTerminal === null) return null
+  const session = terminals.find((terminal) => terminal.id === activeTerminal)
+  const harness = session === undefined ? null : harnessOf(session, foldersOf)
+  return harness === null ? null : { folder: harness.folder, source: harness.label }
+}
+
+// The labels of the running harnesses that work in a folder, in the terminals' order.
+export function harnessesInFolder(
+  folder: string,
+  terminals: TerminalSession[],
+  foldersOf: FoldersOf,
+): string[] {
+  if (folder.trim() === '') return []
+  return terminals.flatMap((session) => {
+    const harness = harnessOf(session, foldersOf)
+    return harness !== null && sameFolder(harness.folder, folder) ? [harness.label] : []
+  })
+}
+
+// Whether two folders are the same, whatever the spaces around them and a trailing separator.
+export function sameFolder(a: string, b: string): boolean {
+  const plain = (folder: string) => {
+    const trimmed = folder.trim()
+    return trimmed.length > 1 && /[/\\]$/.test(trimmed) ? trimmed.slice(0, -1) : trimmed
+  }
+  return plain(a) === plain(b)
 }

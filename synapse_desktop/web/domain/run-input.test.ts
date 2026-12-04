@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { interactiveProblem, previewInput, readFolder, runInput, writeFolder } from './run-input.ts'
+import type { SessionFolders } from '../state/session-folders.ts'
+import type { TerminalSession } from '../state/state.ts'
+import {
+  folderPrefill,
+  harnessesInFolder,
+  interactiveProblem,
+  previewInput,
+  readFolder,
+  runInput,
+  sameFolder,
+  writeFolder,
+} from './run-input.ts'
 
 describe('the input of a run', () => {
   it('is the sentence, as a string, in text mode, and none when the box is empty', () => {
@@ -64,5 +75,59 @@ describe('the folder of an interactive run', () => {
     expect(readFolder(s, 'B', '/home/me')).toBe('/home/me')
     writeFolder(s, 'A', '   ')
     expect(readFolder(s, 'A', '/home/me')).toBe('/home/me')
+  })
+})
+
+describe('the folder of the harness on screen', () => {
+  const terminals: TerminalSession[] = [
+    { id: 'c1', kind: 'Claude', title: 'Claude Code 1', cwd: '/work/x' },
+    { id: 's1', kind: 'Shell', title: 'Shell 1', cwd: '/home' },
+    { id: 's2', kind: 'Shell', title: 'Shell 2', cwd: '/work/x' },
+    { id: 'c2', kind: 'Claude', title: 'Claude Code 2', cwd: '/work/x', ended: true },
+    { id: 'p1', kind: 'Pipeline', title: 'Run 1', cwd: '/work/x' },
+  ]
+  const recorded: Record<string, SessionFolders> = {
+    s1: { folder: '/work/y', head: null, source: 'conv-1', harness: 'Codex' },
+  }
+  const foldersOf = (session: string) => recorded[session] ?? null
+  const none = () => null
+  const onTerminals = { kind: 'terminals' } as const
+
+  it('is the folder of a harness tab, and the one recorded once its conversation is', () => {
+    expect(folderPrefill(onTerminals, 'c1', terminals, none)).toEqual({
+      folder: '/work/x',
+      source: 'Claude Code in Claude Code 1',
+    })
+    const moved = () => ({ folder: '/work/z', head: null, source: 'conv-2' })
+    expect(folderPrefill(onTerminals, 'c1', terminals, moved)).toEqual({
+      folder: '/work/z',
+      source: 'Claude Code in Claude Code 1',
+    })
+  })
+
+  it('is the recorded folder of a shell whose harness was detected, and none before', () => {
+    expect(folderPrefill(onTerminals, 's1', terminals, foldersOf)).toEqual({
+      folder: '/work/y',
+      source: 'Codex in Shell 1',
+    })
+    expect(folderPrefill(onTerminals, 's2', terminals, foldersOf)).toBeNull()
+  })
+
+  it('is none for an ended tab, off the Terminals page, and without a tab shown', () => {
+    expect(folderPrefill(onTerminals, 'c2', terminals, none)).toBeNull()
+    expect(folderPrefill({ kind: 'home' }, 'c1', terminals, none)).toBeNull()
+    expect(folderPrefill(onTerminals, null, terminals, none)).toBeNull()
+  })
+
+  it('finds the running harnesses in a folder, and none in the home folder', () => {
+    expect(harnessesInFolder(' /work/x/ ', terminals, foldersOf)).toEqual([
+      'Claude Code in Claude Code 1',
+    ])
+    expect(harnessesInFolder('', terminals, foldersOf)).toEqual([])
+  })
+
+  it('takes the root as itself', () => {
+    expect(sameFolder('/', '/')).toBe(true)
+    expect(sameFolder('/work/x', '/work/x/')).toBe(true)
   })
 })

@@ -14,6 +14,8 @@ export interface SessionFolders {
   // The conversation of a harness in the session that the folder was taken from, when it was: a
   // shell that started in one folder has a harness started in another.
   source?: string
+  // The harness whose conversation `source` is.
+  harness?: 'Claude' | 'Codex' | 'Opencode'
   // The other folders the session has been in or has shown, in the order it came to them.
   known?: string[]
   // The other folders shown next to the current one, in the order they were added.
@@ -70,9 +72,14 @@ export function startSessionFolder(session: string, folder: string): void {
 // Moves a session to the folder a harness started in it works in, when its conversation appears:
 // that is where the changes to look at will be, whatever folder the session began in. Once for each
 // conversation, so a page that is loaded again, and is told of it again, keeps what it has.
-export function followHarnessFolder(session: string, folder: string, source: string): void {
+export function followHarnessFolder(
+  session: string,
+  folder: string,
+  source: string,
+  harness: 'Claude' | 'Codex' | 'Opencode',
+): void {
   if (sessionFoldersOf(session)?.source === source) return
-  keepSessionFolders(session, { folder, head: null, source })
+  keepSessionFolders(session, { folder, head: null, source, harness })
 }
 
 // Follows where HEAD is now in the session's current folder, as a diff answer says. A position of
@@ -142,6 +149,7 @@ export async function followFolder(
         folder,
         head,
         ...(now.source === undefined ? {} : { source: now.source }),
+        ...(now.harness === undefined ? {} : { harness: now.harness }),
         known: [...known, now.folder],
         ...(shown.length === 0 ? {} : { shown }),
       }
