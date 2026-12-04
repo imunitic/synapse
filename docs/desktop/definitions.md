@@ -59,7 +59,11 @@ Click the play button next to a pipeline in the list, or "Run" on its page. "Run
    To have an agent write the input for you, click the pencil on the JSON editor. A box opens, "Describe this run": say in a sentence what the run should work on, for example the task note by its words, choose the harness and model, and press Enter. The agent may only read and search the vault; it changes nothing. The JSON it writes replaces the editor's text as one change, which you can undo. It is checked like anything you type, and the run does not start: you start it with "Start run". When the agent answers with something that is not JSON, the dialog shows what it said and the editor stays as it was.
 2. The run is interactive: it runs in a terminal of the app, where you watch the agents and answer what they ask. A pipeline that cannot run in a terminal says why, and runs without one, so nothing will ask you anything. To start a run without a terminal yourself, use `synapse-pipeline run` on the command line; the app shows it like any other run.
 3. Give the run a name, if you like, in "Name (optional)". The name labels the run in the Executions panel.
-4. Give the folder its agents work in. Leave it empty for your home folder.
+4. Give the folder its agents work in. Leave it empty for your home folder. The field starts with the folder you last used for this pipeline.
+
+   When you open the dialog from the Definitions sidebar while the Terminals page shows a harness that is still running, the field starts with that harness's folder instead. A line under the field says where it came from, for example "From Claude Code in Claude Code 1", until you type in the field. A shell tab gives its folder only once the app has seen a harness's conversation start in it.
+
+   Whatever folder the field names, the dialog warns about each running harness that works in it: "Claude Code in Claude Code 1 is working in this folder. Its changes and the run's will mix." It is only a warning: you can still start the run, for example a review of the work that harness just did.
 5. To see what the first step will get, open "The prompt of the first step, with this input". It follows what you type.
 6. Click "Start run".
 

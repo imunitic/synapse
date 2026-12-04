@@ -190,7 +190,7 @@ export function TerminalView({
             // A harness started in this session works in a folder of its own, which is where its
             // changes are, so that is where they are looked for from now on.
             if (event.kind === 'source' && event.cwd !== '') {
-              followHarnessFolder(session.id, event.cwd, event.id)
+              followHarnessFolder(session.id, event.cwd, event.id, event.harness)
             }
             setFollowed((all) =>
               event.kind === 'source'

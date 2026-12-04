@@ -370,6 +370,9 @@ export function Shell() {
           <RunDialogHost
             key={state.runDialog}
             pipeline={state.runDialog}
+            page={active?.page}
+            terminals={state.terminals}
+            activeTerminal={state.activeTerminal}
             onClose={() => dispatch({ type: 'closeRunDialog' })}
             onStarted={(id) => {
               dispatch({ type: 'closeRunDialog' })
