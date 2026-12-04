@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { BUS_PATH } from '../shared/constants.ts'
 import { ports } from '../shared/ports.ts'
-import { runCli } from './cli.ts'
+import { runCli, runCliBytes } from './cli.ts'
 import { configFile } from './config-store.ts'
 import { attachBus } from './bus.ts'
 import { dropUnclaimedUpgrades } from './upgrade.ts'
@@ -38,6 +38,7 @@ const context = {
   models,
   configFile: configFile(environment),
   runCli,
+  runCliBytes,
   agent: runAgent,
   runs: createRunStarter('synapse-pipeline', process.env),
   noteRuns: createNoteRuns(),

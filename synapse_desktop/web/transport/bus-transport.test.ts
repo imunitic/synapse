@@ -424,6 +424,7 @@ describe('the Transport over a bus', () => {
     await transport.getIntegrations()
     await transport.seedVault('/v')
     await transport.inspectVault('/v')
+    await transport.readVaultImage('assets/a.png')
     await transport.graphHealth('synapse@main')
     await transport.startRun('Develop', {})
     await transport.stopRun('exec-1')
@@ -437,6 +438,7 @@ describe('the Transport over a bus', () => {
       'integrations',
       'vault.seed',
       'vault.inspect',
+      'vault.image',
       'graph.health',
       'run.start',
       'run.stop',

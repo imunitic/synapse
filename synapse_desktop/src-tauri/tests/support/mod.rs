@@ -61,7 +61,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use synapse_desktop_host::cli::{CliRun, CliRunner};
+use synapse_desktop_host::cli::{CliBytes, CliBytesRunner, CliRun, CliRunner};
 use synapse_desktop_host::dispatch::{serve, Handlers, ServeOptions};
 use synapse_desktop_host::environment::Environment;
 use synapse_desktop_host::families::{first_families, last_families, next_families, Context};
@@ -90,6 +90,9 @@ pub struct Host {
     next: u32,
     pub calls: Arc<Mutex<Vec<CliRun>>>,
     pub result: Arc<Mutex<CliResult>>,
+    /// What the fake bytes runner was asked, and what it says.
+    pub bytes_calls: Arc<Mutex<Vec<CliRun>>>,
+    pub bytes_result: Arc<Mutex<CliBytes>>,
     /// The pairs `synapse projects` holds, which the fake program keeps.
     pub pairs: Arc<Mutex<Vec<(String, String)>>>,
     /// What each harness lists as its models, which the store reads.
@@ -161,8 +164,21 @@ impl Host {
         let models = Arc::new(Mutex::new(BTreeMap::<Harness, ModelCatalog>::new()));
         let (kept, said, held, listed) =
             (calls.clone(), result.clone(), pairs.clone(), models.clone());
+        let bytes_calls = Arc::new(Mutex::new(Vec::<CliRun>::new()));
+        let bytes_result = Arc::new(Mutex::new(CliBytes {
+            code: 0,
+            stdout: vec![],
+            stderr: String::new(),
+            too_large: false,
+        }));
+        let (bytes_kept, bytes_said) = (bytes_calls.clone(), bytes_result.clone());
         let context = Context {
             config_file: config_file.to_path_buf(),
+            cli_bytes: CliBytesRunner::new(move |run| {
+                bytes_kept.lock().unwrap().push(run);
+                let said = bytes_said.lock().unwrap().clone();
+                async move { Ok(said) }
+            }),
             cli: CliRunner::new(move |run| {
                 kept.lock().unwrap().push(run.clone());
                 let said = if run.args.first().map(String::as_str) == Some("projects") {
@@ -227,6 +243,8 @@ impl Host {
             next: 0,
             calls,
             result,
+            bytes_calls,
+            bytes_result,
             pairs,
             models,
         }

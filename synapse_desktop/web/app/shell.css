@@ -3832,6 +3832,22 @@ button.activity-file:hover {
   font: inherit;
 }
 
+/* A vault image scales down to the page width and never past its own size. */
+.note-body img {
+  max-width: 100%;
+  height: auto;
+}
+
+.note-image-loading {
+  display: block;
+  min-height: 1lh;
+}
+
+.note-image-missing {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
 /* The tabs of the Changes sidebar for a terminal session: Changes and Git */
 .changes-tabs {
   display: flex;

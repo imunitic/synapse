@@ -6,7 +6,7 @@ use crate::agents::{
     set_note_status, vault_dir_of, Access, AgentChoice, AgentRunner, GenerateRequest, NoteSession,
     NoteSessionRun, OnLine,
 };
-use crate::cli::{refuse_cli, CliRun, CliRunner};
+use crate::cli::{refuse_cli, CliBytesRunner, CliRun, CliRunner};
 use crate::config::{config_file, default_work_dir, load_config, load_stored, merged, save_config};
 use crate::definitions::{preview_draft, write_definition};
 use crate::dispatch::{Handlers, HostError};
@@ -31,7 +31,7 @@ use crate::registries::{
 use crate::runs::{ask_run, socket_path, AskError, RunStarter};
 use crate::status::{diagnose, find_content_root, inspect_integrations, LoginPath, VersionOf};
 use crate::usage::Usage;
-use crate::vault::{inspect_vault, seed_vault};
+use crate::vault::{inspect_vault, seed_vault, vault_image};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
@@ -43,6 +43,8 @@ pub struct Context {
     pub environment: Environment,
     pub config_file: PathBuf,
     pub cli: CliRunner,
+    /// Runs a program whose output is bytes, such as `synapse vault-read` of an image.
+    pub cli_bytes: CliBytesRunner,
     pub login_path: LoginPath,
     pub version_of: VersionOf,
     /// The models of the harnesses, kept between runs.
@@ -69,6 +71,7 @@ impl Context {
         Context {
             config_file: config_file(&environment),
             cli: CliRunner::system(environment.env.clone()),
+            cli_bytes: CliBytesRunner::system(environment.env.clone()),
             models: ModelStore::system(
                 model_cache_file(&environment),
                 ProgramRunner::system(),
@@ -827,6 +830,12 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
                 .await
                 .map_err(|e| HostError::internal(e.to_string()))
         }
+    });
+
+    let c = context.clone();
+    handlers.on::<VaultImageParams, VaultImage, _, _>("vault.image", move |params| {
+        let c = c.clone();
+        async move { vault_image(&params.path, c.config()?, &c.cli_bytes).await }
     });
 
     let c = context.clone();

@@ -32,11 +32,14 @@ import { noteSummary } from '../domain/note-summary.ts'
 import { duplicatePaths, noteOutline, pairHeadings } from '../domain/outline.ts'
 import { recordOpened } from '../domain/recent.ts'
 import { isWide, setWide } from '../domain/wide-notes.ts'
+import { isImageAddress } from '../domain/vault-image.ts'
 import { transport } from '../transport/index.ts'
+import type { VaultImage } from '../../shared/transport.ts'
 import { RefreshIcon } from '../components/icons.tsx'
 import { EditNote } from '../components/EditNote.tsx'
 import { WideSwitch } from '../components/WideSwitch.tsx'
 import { WebLink } from '../components/WebLink.tsx'
+import { NoteImage } from '../components/NoteImage.tsx'
 import type { Page } from '../state/state.ts'
 import { addNoteComment } from '../state/note-reviews.ts'
 import { registerNoteHeadings } from '../state/note-headings.ts'
@@ -45,9 +48,11 @@ import { useWatch } from '../state/useWatch.ts'
 
 // An address in a note's text is kept when it is a web address, a mail address, a link to a note
 // or a place in the page; nothing else, since a note is text someone wrote. Of the links, only
-// those to a web address or to a note are anchors.
-function safeUrl(url: string): string {
-  return /^(https?:|mailto:|wikilink:|#)/i.test(url) ? url : ''
+// those to a web address or to a note are anchors. An image's source may also be a relative
+// address into the vault (see `isImageAddress`).
+function safeUrl(url: string, key: string, node: { tagName?: string }): string {
+  if (/^(https?:|mailto:|wikilink:|#)/i.test(url)) return url
+  return key === 'src' && node.tagName === 'img' && isImageAddress(url) ? url : ''
 }
 
 function Property({ name, value }: { name: string; value: unknown }) {
@@ -245,9 +250,14 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
     [note.state],
   )
 
+  // The images of the note, read once each until the note is read again or another note is shown.
+  const images = useRef(new Map<string, Promise<VaultImage>>())
+  useEffect(() => images.current.clear(), [path])
+
   // The note, the notes it links to and from, and the names links are matched with are read again
   // when the vault changes, since a note can be changed by another program, and on request.
   function readAgain() {
+    images.current.clear()
     note.reload()
     outline.reload()
     links.reload()
@@ -416,6 +426,16 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
             urlTransform={safeUrl}
             components={{
               ...HEADING_COMPONENTS,
+              img({ src, alt }) {
+                return (
+                  <NoteImage
+                    notePath={path}
+                    address={typeof src === 'string' ? src : ''}
+                    alt={alt ?? ''}
+                    cache={images.current}
+                  />
+                )
+              },
               a({ href, children }) {
                 const target = wikilinkTarget(href ?? '')
                 if (target !== null) {

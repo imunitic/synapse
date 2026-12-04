@@ -25,6 +25,7 @@ A note's page shows, from the top:
 - The folder the note is in, and its title.
 - Properties: the note's id, status, when it was updated, and its tags. Click the box to see every property.
 - The text of the note. A link to another note opens that note; a link to a note that does not exist is greyed out. A click on a web link (`http` or `https`) opens it in the browser; any other address is shown as plain text.
+- The images the note links with a relative link into the vault, such as `![alt](../assets/name.png)`: PNG, JPEG, GIF or WebP, up to 10 MB each. An image that is missing shows its alt text and "image not found".
 - Links: the notes this note links to. Linked from: the notes that link to it.
 
 "Wide" lets the note use the full width of the page. Each note keeps its own choice. The refresh button reads the note again; the page also does this by itself when the note changes on disk.

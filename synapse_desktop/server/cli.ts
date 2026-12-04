@@ -227,3 +227,40 @@ export const runCli: CliRunner = ({ binary, args, stdin, config, env: extra, cwd
     )
     sendInput(child.stdin, stdin ?? '')
   })
+
+// The most an image read from the vault may be.
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
+
+export interface CliBytesResult {
+  code: number
+  stdout: Buffer
+  stderr: string
+  // The output passed MAX_IMAGE_BYTES and the program was stopped.
+  tooLarge: boolean
+}
+
+export type CliBytesRunner = (run: Omit<CliRun, 'stdin'>) => Promise<CliBytesResult>
+
+// Like `runCli`, but the output is kept as bytes, for a file that is not text.
+export const runCliBytes: CliBytesRunner = ({ binary, args, config, env: extra, cwd }) =>
+  new Promise((resolve, reject) => {
+    const env = { ...cliEnvironment(process.env, config), ...extra }
+    const child = execFile(
+      binary,
+      [...args],
+      { env, cwd, timeout: TIMEOUT_MS, maxBuffer: MAX_IMAGE_BYTES, encoding: 'buffer' },
+      (error, stdout, stderr) => {
+        const text = stderr.toString('utf8')
+        if (error === null) {
+          resolve({ code: 0, stdout, stderr: text, tooLarge: false })
+        } else if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+          resolve({ code: 1, stdout: Buffer.alloc(0), stderr: text, tooLarge: true })
+        } else if (typeof error.code === 'number') {
+          resolve({ code: error.code, stdout, stderr: text, tooLarge: false })
+        } else {
+          reject(new Error(`${binary} could not be run: ${error.message}`))
+        }
+      },
+    )
+    child.stdin?.end()
+  })
