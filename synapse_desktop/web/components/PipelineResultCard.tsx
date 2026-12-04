@@ -153,6 +153,13 @@ function ResultBody({ laidOut }: { laidOut: LaidOut }) {
                         )}
                       </span>
                     )}
+                    {/* Folded until opened, so a long text does not push the other rows down. */}
+                    {row.details !== undefined && (
+                      <details className="small home-result-details">
+                        <summary className="muted">{row.detailsLabel}</summary>
+                        <p className="home-result-details-text">{row.details}</p>
+                      </details>
+                    )}
                   </li>
                 ))}
               </ul>

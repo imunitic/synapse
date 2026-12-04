@@ -59,6 +59,8 @@ export interface HomeListView {
   tone?: string // a field of an item: good, bad, warn or neutral
   link2?: string // a field of an item: a second http(s) link
   link2Label?: string // 1 to 40 characters, required when link2 is set
+  details?: string // a field of an item: longer text, shown folded under the row
+  detailsLabel?: string // 1 to 40 characters, required when details is set
   group?: string
 }
 export interface HomeTile {

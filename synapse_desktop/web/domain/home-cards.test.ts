@@ -268,6 +268,42 @@ describe('layOut', () => {
     })
   })
 
+  it('adds details with their label, shows empty details as none and names details that are not text', () => {
+    const view: HomeView = {
+      layout: 'list',
+      items: 'tickets',
+      title: 'title',
+      details: 'last_comment',
+      detailsLabel: 'Last comment',
+    }
+    const { laidOut, misfits } = layOut(
+      view,
+      result({
+        tickets: [
+          { title: 'CORE-1', last_comment: 'Merged.\nWaiting for QA.' },
+          { title: 'CORE-2', last_comment: '  ' },
+          { title: 'CORE-3' },
+          { title: 'CORE-4', last_comment: ['not', 'text'] },
+        ],
+      }),
+    )
+    expect(misfits).toEqual(['last_comment'])
+    expect(laidOut).toEqual({
+      layout: 'list',
+      groups: [
+        {
+          heading: null,
+          rows: [
+            { title: 'CORE-1', details: 'Merged.\nWaiting for QA.', detailsLabel: 'Last comment' },
+            { title: 'CORE-2' },
+            { title: 'CORE-3' },
+            { title: 'CORE-4' },
+          ],
+        },
+      ],
+    })
+  })
+
   it('colours a tile from a string field of the data and names a tone field that is not a string', () => {
     const view: HomeView = {
       layout: 'tiles',

@@ -234,6 +234,9 @@ pub struct HomeCard {
 
 /// How a card shows its result: a list of a `list` field's items, tiles of `integer` fields, or the
 /// summary as Markdown.
+// A config value read a few times per refresh: its size does not matter, plain fields keep the
+// serde shape and the pattern matches simple.
+#[allow(clippy::large_enum_variant)]
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "layout", rename_all = "lowercase")]
 pub enum HomeView {
@@ -259,6 +262,16 @@ pub enum HomeView {
             skip_serializing_if = "Option::is_none"
         )]
         link2_label: Option<String>,
+        /// A field of an item: longer text, shown folded under the row.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        details: Option<String>,
+        /// 1 to 40 characters, required when `details` is set.
+        #[serde(
+            default,
+            rename = "detailsLabel",
+            skip_serializing_if = "Option::is_none"
+        )]
+        details_label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         group: Option<String>,
     },
