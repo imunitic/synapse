@@ -459,7 +459,9 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
       Store                   : aliased in out Fake_Registry.Fake_Registry;
       Trees                   :
         aliased in out Fake_Working_Trees.Fake_Working_Trees;
-      Sink                    : access Kept_Warnings := null)
+      Sink                    : access Kept_Warnings := null;
+      Files                   : String := "src/x" & ASCII.LF & "src/new y";
+      Files_Listed            : Boolean := True)
    is
       Clock    : aliased Fixed_Clock;
       Recorder : aliased Recorders.Recorder
@@ -491,8 +493,8 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
       end if;
       Trees.Patch := To_Unbounded_String ("diff --git a/x b/x" & ASCII.LF);
       Trees.Patch_Known := True;
-      Trees.Files := To_Unbounded_String ("src/x" & ASCII.LF & "src/new y");
-      Trees.Files_Known := True;
+      Trees.Files := To_Unbounded_String (Files);
+      Trees.Files_Known := Files_Listed;
       Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
       R.Id := To_Unbounded_String ("exec-1");
       Recorder.Start ("exec-1", Record_It, JSON.Null_Value, Initial_State);
@@ -554,6 +556,37 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
          "{""attempt"":1,""succeeded"":false,""transcript"":""/t.jsonl""}|",
          "and the event says it did not succeed: " & Events_Text (Context));
    end A_Read_Only_Session_That_Changed_Files_Fails;
+
+   procedure A_Changed_Tree_With_No_List_Of_Files_Still_Fails
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      --  A list that cannot be had, or one that names no file.
+      procedure Check (Files_Listed : Boolean; Which : String) is
+         Context : aliased Contexts.Execution_Context;
+         Store   : aliased Fake_Registry.Fake_Registry;
+         Trees   : aliased Fake_Working_Trees.Fake_Working_Trees;
+         Got     : Sessions.Session_Result;
+      begin
+         Run_At
+           ("Read_Only", Succeeds, "t1", "t2", Main_At_One, Main_At_One, True,
+            Got, Context, Store, Trees, Files => "",
+            Files_Listed => Files_Listed);
+         Assert (not Got.Succeeded, Which & ": the session fails");
+         Assert
+           (Has
+              (Got.Failure.Message,
+               "the working tree differs; its changed files could not be "
+               & "listed")
+            and then not Has (Got.Failure.Message, "changed files:"),
+            Which & ": saying the files could not be listed: "
+            & To_String (Got.Failure.Message));
+      end Check;
+   begin
+      Check (False, "no list");
+      Check (True, "an empty list");
+   end A_Changed_Tree_With_No_List_Of_Files_Still_Fails;
 
    procedure A_Read_Only_Session_That_Moved_Head_Fails
      (T : in out Test_Cases_Class)
@@ -876,6 +909,9 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
       Register_Routine
         (T, A_Read_Only_Session_That_Changed_Files_Fails'Access,
          "A read only session that changed files fails");
+      Register_Routine
+        (T, A_Changed_Tree_With_No_List_Of_Files_Still_Fails'Access,
+         "A changed tree with no list of files still fails");
       Register_Routine
         (T, A_Read_Only_Session_That_Moved_Head_Fails'Access,
          "A read only session that moved HEAD fails");

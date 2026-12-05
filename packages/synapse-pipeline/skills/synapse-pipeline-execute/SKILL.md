@@ -84,7 +84,7 @@ When the step declares data, the contract also says what goes in `data`. Put it 
 
 When the step is asked again because `next` refused its result, the contract starts with `Your last answer was refused:` and one `- <problem>` line per problem `next` named, then a blank line.
 
-For a `Read_Only` step add to the end of the prompt: `You must not change any file or run any command that changes anything.`
+For a `Read_Only` step add to the end of the prompt: `Leave the repository as it is: edit none of its files and do not move HEAD, as a commit, a reset or a switch of branch would. You may run commands, and write temporary files outside the repository or ones .gitignore names.`
 
 ## Example run
 

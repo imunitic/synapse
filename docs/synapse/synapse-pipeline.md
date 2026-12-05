@@ -189,8 +189,10 @@ HEAD was branch main at commit <id> and is now branch main at commit <id>
 ```
 
 - `HEAD` is the branch and the commit, so a commit, a reset and a switch of branch each count.
-- Files that `.gitignore` names, such as build output, do not count. Neither does what is staged, nor
-  an edit inside a submodule that leaves its checked-out commit as it was.
+- Files that `.gitignore` names, such as build output, do not count. Neither does what is staged,
+  except staging a file `.gitignore` names, as `git add -f` does, which makes it count.
+- An edit inside a submodule that leaves its checked-out commit as it was does not count, and
+  neither does a new commit in a submodule that `.gitmodules` marks `ignore = all`.
 - A change is reported after it is made. The files and `HEAD` are left as the session left them.
 - Anything else that changes the repository during the session, such as a person's edit or a pull,
   counts as the session's. So do the run's own records when the work directory is inside the
