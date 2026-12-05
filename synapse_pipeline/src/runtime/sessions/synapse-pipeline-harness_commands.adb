@@ -201,19 +201,13 @@ package body Synapse.Pipeline.Harness_Commands is
    end Add;
 
    function Level_Of
-     (Item : Resolved.Step) return Permission_Levels.Level is
+     (Item : Resolved.Step) return Permission_Levels.Level
+   is
+      Named : constant Permission_Levels.Level_Options.Option :=
+        Permission_Levels.Of_Permissions (Item.Permissions);
    begin
-      if Item.Permissions.Found then
-         declare
-            Named : constant Permission_Levels.Level_Options.Option :=
-              Permission_Levels.Find (To_String (Item.Permissions.Value));
-         begin
-            if Named.Found then
-               return Named.Value;
-            end if;
-         end;
-      end if;
-      return Permission_Levels.Default;
+      return
+        (if Named.Found then Named.Value else Permission_Levels.Default);
    end Level_Of;
 
    procedure Add_Claude_Permissions
@@ -221,11 +215,8 @@ package body Synapse.Pipeline.Harness_Commands is
    begin
       Add (Into, "--permission-mode");
       case Level_Of (Step) is
-         when Permission_Levels.Read_Only =>
-            Add (Into, "dontAsk");
-            Add (Into, "--tools");
-            Add (Into, "Read,Grep,Glob");
-         when Permission_Levels.Workspace_Write =>
+         when Permission_Levels.Read_Only
+            | Permission_Levels.Workspace_Write =>
             Add (Into, "auto");
          when Permission_Levels.Full_Access =>
             Add (Into, "bypassPermissions");
@@ -291,8 +282,8 @@ package body Synapse.Pipeline.Harness_Commands is
 
    function Codex_Sandbox (Step : Resolved.Step) return String is
      (case Level_Of (Step) is
-        when Permission_Levels.Read_Only       => "read-only",
-        when Permission_Levels.Workspace_Write => "workspace-write",
+        when Permission_Levels.Read_Only
+           | Permission_Levels.Workspace_Write => "workspace-write",
         when Permission_Levels.Full_Access     => "danger-full-access");
 
    function Codex_Command
@@ -312,8 +303,9 @@ package body Synapse.Pipeline.Harness_Commands is
       return Command_Results.Success (Made);
    end Codex_Command;
 
-   --  What makes a level hold in OpenCode: file tools stay inside the working
-   --  directory, and a read-only session may not edit, run commands or fetch.
+   --  What OpenCode is told of a level: file tools stay inside the working
+   --  directory. A read-only session has the permissions of a workspace-write
+   --  one, and Recording_Runners checks that it left the repository as it was.
    --  Null when the level has no restriction.
    function Opencode_Permission
      (Level : Permission_Levels.Level) return JSON.Value
@@ -322,11 +314,8 @@ package body Synapse.Pipeline.Harness_Commands is
         (Key => To_Unbounded_String (Key), Item => JSON.Make_String ("deny"));
    begin
       case Level is
-         when Permission_Levels.Read_Only =>
-            return JSON.Make_Object
-              ([Deny ("edit"), Deny ("bash"), Deny ("webfetch"),
-                Deny ("external_directory")]);
-         when Permission_Levels.Workspace_Write =>
+         when Permission_Levels.Read_Only
+            | Permission_Levels.Workspace_Write =>
             return JSON.Make_Object ([1 => Deny ("external_directory")]);
          when Permission_Levels.Full_Access =>
             return JSON.Null_Value;

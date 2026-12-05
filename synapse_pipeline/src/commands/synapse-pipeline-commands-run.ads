@@ -24,6 +24,9 @@
 --  meanwhile its record holds the asking state and the step's output, and its
 --  attention is `waiting` with the question as the reason.
 --
+--  A `Read_Only` session that nothing can check (see Recording_Runners) is a
+--  warning on standard error.
+--
 --  When the run completes, its result, the last step's, is written to
 --  standard output and the code is 0. Each step as it finishes is one line on
 --  standard error. When the run fails, the step, the kind of failure and the

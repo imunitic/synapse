@@ -1,10 +1,12 @@
+with Synapse.Core.Optional_Text;
 with Synapse.Core.Options;
 
 --  How much a step's session may do. A closed set: a name in a definition is
 --  checked against it, and each harness adapter says what a level means for
 --  that harness.
 --
---    Read_Only        look at the working directory and nothing else
+--    Read_Only        edit no file of the repository it works in, which the
+--                     engine checks, and run what it needs
 --    Workspace_Write  change files in the working directory
 --    Full_Access      everything the user running the pipeline can do
 
@@ -29,5 +31,11 @@ package Synapse.Pipeline.Permission_Levels is
 
    --  Every name, for saying what was expected.
    function Names return String;
+
+   --  The level a step's Permissions name, or nothing when the step names
+   --  none, or a name that is no level.
+   function Of_Permissions
+     (Permissions : Synapse.Core.Optional_Text.Option)
+      return Level_Options.Option;
 
 end Synapse.Pipeline.Permission_Levels;

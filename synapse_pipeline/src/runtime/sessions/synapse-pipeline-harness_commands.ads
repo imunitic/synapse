@@ -69,8 +69,8 @@ package Synapse.Pipeline.Harness_Commands is
      (Kind : Harnesses.Harness_Kind) return not null access constant
      Headless'Class;
 
-   --  Adds the arguments that give Claude Code the permission level of Step:
-   --  its permission mode and, for a read-only step, the tools that read.
+   --  Adds the arguments that give Claude Code the permission mode for the
+   --  level of Step. A read-only step has the mode of a workspace-write one.
    procedure Add_Claude_Permissions
      (Into : in out Synapse.Core.Text_Lists.Vector; Step : Resolved.Step);
 
@@ -85,7 +85,8 @@ package Synapse.Pipeline.Harness_Commands is
    --  effort when it names one. Only called when Step names a model.
    function Opencode_Model (Step : Resolved.Step) return String;
 
-   --  The name of the sandbox Codex gives Step: the level of its permissions.
+   --  The name of the sandbox Codex gives Step for the level of its
+   --  permissions. A read-only step has the sandbox of a workspace-write one.
    function Codex_Sandbox (Step : Resolved.Step) return String;
 
    --  The configuration an OpenCode session of Step is given in

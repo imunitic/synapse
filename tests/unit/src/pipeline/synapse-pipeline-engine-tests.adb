@@ -282,6 +282,33 @@ package body Synapse.Pipeline.Engine.Tests is
       end;
    end A_Used_Up_Quota_Is_Not_Retried;
 
+   procedure A_Changed_Repository_Is_Not_Retried
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P : Resolved.Pipeline;
+   begin
+      Add_Step (P, "A", Retries => 3);
+      declare
+         R : Scripted_Runners.Scripted_Runner :=
+           Runner_For
+             ("{""A"":[{""fail"":""repository_changed"","
+              & """message"":""a.txt changed""}," & Done ("Done") & "]}");
+         Run : constant States.State :=
+           Execute_Step (P, Start (P), Settings, R);
+      begin
+         Assert
+           (Run.Status = States.Failed
+            and then Run.Failure.Kind = Failures.Repository_Changed
+            and then To_String (Run.Failure.Step) = "A"
+            and then To_String (Run.Failure.Message) = "a.txt changed",
+            "the run fails with the kind and the message");
+         Assert
+           (Scripted_Runners.Remaining (R, "A") = 1,
+            "the runner was asked once, not four times");
+      end;
+   end A_Changed_Repository_Is_Not_Retried;
+
    procedure A_Guard_That_Fails_Fails_The_Run (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       P : Resolved.Pipeline;
@@ -1394,6 +1421,9 @@ package body Synapse.Pipeline.Engine.Tests is
       Register_Routine
         (T, A_Used_Up_Quota_Is_Not_Retried'Access,
          "A used-up quota is not retried");
+      Register_Routine
+        (T, A_Changed_Repository_Is_Not_Retried'Access,
+         "A changed repository is not retried");
       Register_Routine
         (T, A_Guard_That_Fails_Fails_The_Run'Access,
          "A guard that fails fails the run");

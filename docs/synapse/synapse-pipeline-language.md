@@ -124,7 +124,7 @@ Pipeline Name [Description => "..."] {
 | `Harness` | step, system | `Claude`, `Codex` or `Opencode` | What runs the session. |
 | `Model` | step, system | name or string | The model the harness is asked to use. |
 | `Effort` | step, system | name or string | How much effort the model is asked to put in. Claude: low, medium, high, xhigh, max. Codex: none, minimal, low, medium, high, xhigh, max, ultra, persistent. OpenCode: a variant of the model, which needs a Model. |
-| `Permissions` | step, system | `Read_Only`, `Workspace_Write` or `Full_Access` | What the session may do. Default `Workspace_Write`. |
+| `Permissions` | step, system | `Read_Only`, `Workspace_Write` or `Full_Access` | What the session may do. A `Read_Only` step edits no file of the repository it works in and may run what it needs; [`run` fails it](synapse-pipeline.md#read_only) when the tree or `HEAD` differs after its session. Default `Workspace_Write`. |
 | `Timeout` | step, system | duration | The most one session may take. |
 | `Retries` | step, system | integer | Extra tries after an execution error or a result that breaks the contract. |
 | `Outcomes` | step, system | JSON object | The outcomes the step may end with, each with what it means and, optionally, the data it hands on. Optional; see [Declaring outcomes](#declaring-outcomes). |
@@ -542,6 +542,7 @@ nothing in the pipeline can catch the failure.
 | `execution_error` | The session could not be run, ran past its time limit, or failed. Retried as many times as `Retries` says. |
 | `result_contract_failure` | The session ended but its answer is not a valid result, its outcome is not one the step declares, or its `data` breaks the step's declared data. Retried as many times as `Retries` says, each try told what was wrong with the last. |
 | `quota_exhausted` | The harness said a limit was reached. Never retried; the harness's reset time is reported when it gives one. |
+| `repository_changed` | The working tree or `HEAD` differs after the session of a `Read_Only` step. Never retried; the message names the changed files, which are left as they are. See [Read_Only](synapse-pipeline.md#read_only). |
 | `ceiling_reached` | The run took as many steps as it may, the pipeline's `Max_Steps`, else `SYNAPSE_PIPELINE_MAX_STEPS`, else 100, without completing. |
 
 ## What is checked before anything runs

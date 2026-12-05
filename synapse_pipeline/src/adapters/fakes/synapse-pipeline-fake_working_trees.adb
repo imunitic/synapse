@@ -32,4 +32,33 @@ package body Synapse.Pipeline.Fake_Working_Trees is
       return Working_Trees.Maybe_Text'(Found => True, Value => T.Patch);
    end Changes;
 
+   overriding
+   function Head
+     (T : in out Fake_Working_Trees; Directory : String)
+      return Working_Trees.Maybe_Text
+   is
+   begin
+      T.Head_Directories.Append (To_Unbounded_String (Directory));
+      T.Heads_Taken := T.Heads_Taken + 1;
+      if T.Heads_Taken > Natural (T.Heads.Length) then
+         return Working_Trees.Maybe_Text'(Found => False);
+      end if;
+      return Working_Trees.Maybe_Text'
+        (Found => True, Value => T.Heads.Element (T.Heads_Taken));
+   end Head;
+
+   overriding
+   function Changed_Files
+     (T : in out Fake_Working_Trees; Directory, Before, After : String)
+      return Working_Trees.Maybe_Text
+   is
+      pragma Unreferenced (Directory);
+   begin
+      T.Listed.Append (To_Unbounded_String (Before & ".." & After));
+      if not T.Files_Known then
+         return Working_Trees.Maybe_Text'(Found => False);
+      end if;
+      return Working_Trees.Maybe_Text'(Found => True, Value => T.Files);
+   end Changed_Files;
+
 end Synapse.Pipeline.Fake_Working_Trees;

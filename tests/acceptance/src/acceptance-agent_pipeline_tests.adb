@@ -1363,6 +1363,141 @@ package body Acceptance.Agent_Pipeline_Tests is
       Assert_Exit (Run_Pipeline (F, "changes", "exec-nope"), 1, "no such run");
    end A_Step_That_Changes_Nothing_Leaves_No_Patch;
 
+   ---------------------------------------------------------------------------
+   --  Read_Only
+   ---------------------------------------------------------------------------
+
+   --  A repository with a pipeline of one Read_Only step, Look, with a retry,
+   --  whose agent runs Script in the repository and then answers. Each start
+   --  of the agent adds a line to `starts` beside the repository.
+   procedure Look_Pipeline (F : in out Fixture; Script : String) is
+   begin
+      Set_Up (F);
+      Make_Repo (F);
+      Define
+        (F, "Look",
+         "Pipeline Look { Look [Harness => Claude, Prompt => ""Look."", "
+         & "Permissions => Read_Only, Retries => 1]; }" & LF);
+      Install_Claude
+        (F,
+         "echo start >> """ & Root (F) & "/starts""" & LF
+         & Script & LF & Says_Done);
+   end Look_Pipeline;
+
+   procedure A_Read_Only_Step_That_Changes_Files_Fails_The_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Look_Pipeline
+        (F,
+         "printf 'let x = 2\n' > src/foo.aa" & LF
+         & "printf 'one\n' > src/added.aa");
+      declare
+         R : constant Result :=
+           Run_Pipeline (F, "run", "Look", "--id", "exec-ro");
+      begin
+         Assert_Exit (R, 1, "run");
+         Assert_Contains
+           (Err_Of (R), "step Look failed: repository_changed", "the kind");
+         Assert_Contains (Err_Of (R), "src/foo.aa", "the file edited");
+         Assert_Contains (Err_Of (R), "src/added.aa", "and the file added");
+      end;
+      Assert_Equal
+        (Read_File (Root (F) & "/starts"), "start" & LF,
+         "the step is not tried again");
+      Assert_Equal
+        (Read_File (Repo (F) & "/src/foo.aa"), "let x = 2" & LF,
+         "the edit stays");
+      Assert_Equal
+        (Read_File (Repo (F) & "/src/added.aa"), "one" & LF,
+         "and the new file");
+      declare
+         R : constant Result := Run_Pipeline (F, "changes", "exec-ro");
+      begin
+         Assert_Exit (R, 0, "changes");
+         Assert_Contains
+           (Out_Of (R), "-let x = 1" & LF & "+let x = 2", "the patch");
+         Assert_Contains
+           (Out_Of (R), "diff --git a/src/added.aa b/src/added.aa",
+            "with the new file");
+      end;
+   end A_Read_Only_Step_That_Changes_Files_Fails_The_Run;
+
+   procedure A_Read_Only_Step_That_Only_Commits_Fails_The_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Look_Pipeline
+        (F,
+         "git -c user.name=A -c user.email=a@example.com commit -q -m x "
+         & "src/foo.aa");
+      Write_Repo_File (F, "src/foo.aa", "let x = 7" & LF);
+      declare
+         Was : constant String := Git_Output (F, "rev-parse", "HEAD");
+         R   : constant Result := Run_Pipeline (F, "run", "Look");
+         Now : constant String := Git_Output (F, "rev-parse", "HEAD");
+      begin
+         Assert_Exit (R, 1, "run");
+         Assert (Was /= Now, "the commit stays");
+         Assert_Contains
+           (Err_Of (R),
+            "HEAD was branch main at commit " & Was
+            & " and is now branch main at commit " & Now,
+            "what HEAD was and is");
+         Assert
+           (not Contains (Err_Of (R), "changed files"),
+            "and no file differs: " & Err_Of (R));
+      end;
+   end A_Read_Only_Step_That_Only_Commits_Fails_The_Run;
+
+   procedure A_Read_Only_Step_May_Write_Ignored_And_Temporary_Files
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Look_Pipeline
+        (F,
+         "mkdir -p build && echo out > build/out.o" & LF
+         & "tmp=$(mktemp) && echo scratch > ""$tmp"" && rm ""$tmp""" & LF
+         & "echo beside > ../beside.txt");
+      Write_Repo_File (F, ".gitignore", "build/" & LF);
+      Write_Repo_File (F, "src/foo.aa", "let x = 7" & LF);
+      Write_Repo_File (F, "src/untracked.aa", "was here" & LF);
+      Assert_Exit (Run_Pipeline (F, "run", "Look"), 0, "run");
+      Assert_Equal
+        (Read_File (Repo (F) & "/build/out.o"), "out" & LF,
+         "the agent did write there");
+   end A_Read_Only_Step_May_Write_Ignored_And_Temporary_Files;
+
+   procedure A_Read_Only_Step_Outside_A_Repository_Runs_With_A_Warning
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Set_Up (F);
+      Define
+        (F, "Look",
+         "Pipeline Look { Look [Harness => Claude, Prompt => ""Look."", "
+         & "Permissions => Read_Only]; }" & LF);
+      Install_Claude (F, Says_Done);
+      declare
+         R : constant Result := Run_Pipeline (F, "run", "Look");
+      begin
+         Assert_Exit (R, 0, "run");
+         Assert_Contains
+           (Err_Of (R),
+            "warning: step Look is Read_Only, but nothing checks",
+            "the warning names the step");
+         Assert_Contains (Out_Of (R), "did it", "and the answer stands");
+      end;
+   end A_Read_Only_Step_Outside_A_Repository_Runs_With_A_Warning;
+
    procedure Every_Help_Needs_No_Environment (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F : Fixture;
@@ -1456,6 +1591,18 @@ package body Acceptance.Agent_Pipeline_Tests is
       Register_Routine
         (T, A_Step_That_Changes_Nothing_Leaves_No_Patch'Access,
          "a step that changes nothing leaves no patch");
+      Register_Routine
+        (T, A_Read_Only_Step_That_Changes_Files_Fails_The_Run'Access,
+         "a read only step that changes files fails the run");
+      Register_Routine
+        (T, A_Read_Only_Step_That_Only_Commits_Fails_The_Run'Access,
+         "a read only step that only commits fails the run");
+      Register_Routine
+        (T, A_Read_Only_Step_May_Write_Ignored_And_Temporary_Files'Access,
+         "a read only step may write ignored and temporary files");
+      Register_Routine
+        (T, A_Read_Only_Step_Outside_A_Repository_Runs_With_A_Warning'Access,
+         "a read only step outside a repository runs with a warning");
       Register_Routine
         (T, Every_Help_Needs_No_Environment'Access,
          "every help needs no environment");
