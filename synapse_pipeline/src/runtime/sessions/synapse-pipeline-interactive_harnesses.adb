@@ -70,8 +70,8 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       Add (To_String (Session.Id));
       Commands.Add_Claude_Permissions (Made.Arguments, Step);
       Commands.Add_Model_And_Effort (Made.Arguments, Step);
-      --  `--tools` takes any number of values, so the prompt is set apart
-      --  from them.
+      --  A prompt that begins with a dash is read as an option unless it
+      --  follows `--`.
       Add ("--");
       Add (Prompt);
       --  Claude does not keep a session that a Claude session started, and

@@ -194,7 +194,8 @@ Pipeline Build_Task [Data => {"fields": {
 
 ## Choosing settings
 
-- Give a step the least it needs: `Read_Only` for review, analysis and anything that must not change files; `Workspace_Write` for steps that edit; `Full_Access` only when the user asks for it. A session cannot ask anyone to approve something, so what a level forbids is refused.
+- Give a step the least it needs: `Read_Only` for review, analysis and anything that must not change files; `Workspace_Write` for steps that edit; `Full_Access` only when the user asks for it. A session cannot ask anyone to approve something, so what its harness does not allow is refused.
+- A `Read_Only` step's harness is started as a `Workspace_Write` step's is, with a shell, so it can read through commands and run checks. `run` enforces the level afterwards: the step fails as `repository_changed` when the working tree or `HEAD` differs after its session. Files `.gitignore` names and temporary files outside the repository do not count. Outside a git repository, or when git cannot say, the step runs with a warning that nothing is checked.
 - Keep a setup inline in the step unless it is useful beyond this pipeline. Steps of one pipeline that need the same settings just repeat the attributes; a `System` or `Agent` is for what other pipelines will share.
 - Set `Timeout` for steps that could run long and `Retries` for steps that can flake. Leave both out otherwise.
 - Prefer a short inline `Prompt`. For a long or reusable instruction, write a `Prompt` definition.
@@ -228,11 +229,11 @@ The scripted runner answers each step from a JSON file that maps a step name to 
 SYNAPSE_PIPELINE_RUNNER=scripted SYNAPSE_PIPELINE_SCRIPT=answers.json synapse-pipeline run Develop_Feature
 ```
 
-An answer may instead be a failure, `{"fail": "timeout"}` (also `execution_error`, `result_contract_failure`, `quota_exhausted`). A step with no answer left fails the run. Use this to exercise the loops and guards you wrote; it proves the routing, not the prompts.
+An answer may instead be a failure, `{"fail": "timeout"}` (also `execution_error`, `result_contract_failure`, `quota_exhausted`, `repository_changed`). A step with no answer left fails the run. Use this to exercise the loops and guards you wrote; it proves the routing, not the prompts.
 
 ## Running and monitoring
 
-`synapse-pipeline run <Pipeline> [--input <file>|-]` runs the pipeline from its first step in the current directory. It prints one line per finished step to standard error and the last step's result as JSON to standard output; the exit code is 0 when the run completes and 1 when a step fails (the line `error: step <name> failed: <kind>: <message>` says why).
+`synapse-pipeline run <Pipeline> [--input <file>|-]` runs the pipeline from its first step in the current directory. It prints one line per finished step to standard error and the last step's result as JSON to standard output; the exit code is 0 when the run completes and 1 when a step fails (the line `error: step <name> failed: <kind>: <message>` says why). A `repository_changed` failure is never retried and names the changed files, and `HEAD` before and after when it moved. They are left as the session left them, and `synapse-pipeline changes <id>` prints the session's patch. Show them to the user and do not undo them unasked: a change something else made during the session counts too.
 
 `--interactive` runs each step's harness on the terminal of the command, for a person who wants to watch and answer it; it is not for a background job or any other run with no terminal. `synapse-pipeline check <Pipeline> --interactive` says whether every step's harness can. When an edge with `Max_Extensions` is past its own limit, such a run asks on that terminal, after the step's harness has stopped, and waits with no time limit: `y` or `yes` takes the edge; an empty answer, `n` or `no` does not; anything else asks again. It is `waiting` during the question, with the question as `reason`. The answer is the person's: never type it for them. While such a run goes on, `info` has an `attention` member: `state` is `waiting` when the agent has handed control to a person, with what it said as `reason`, and `running` otherwise. A result the step does not take, for its shape, outcome or `data`, leaves the session open and `waiting`, with `the result was refused: ` and every problem as `reason`.
 

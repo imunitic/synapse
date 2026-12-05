@@ -176,8 +176,8 @@ package body Synapse.Pipeline.Interactive_Harnesses.Tests is
       Args : constant String := Joined (Arguments_Of (Made));
    begin
       Assert
-        (Has (Args, "--tools Read,Grep,Glob -- - do it "),
-         "the prompt follows `--` after the options that take lists: " & Args);
+        (Has (Args, "--permission-mode auto -- - do it "),
+         "the prompt follows `--` after the options: " & Args);
    end The_Prompt_Is_Set_Apart_From_The_Options;
 
    procedure Permissions_Are_The_Same_As_Headless (T : in out Test_Cases_Class)
@@ -194,12 +194,36 @@ package body Synapse.Pipeline.Interactive_Harnesses.Tests is
         (Has (Args_Of (""), "--permission-mode auto "),
          "a step with no level is left to the auto mode");
       Assert
-        (Has (Args_Of ("Read_Only"), "--permission-mode dontAsk --tools "),
-         "a read-only one has only the tools that read");
-      Assert
         (Has (Args_Of ("Full_Access"), "--permission-mode bypassPermissions "),
          "a full-access one is not asked");
    end Permissions_Are_The_Same_As_Headless;
+
+   procedure A_Read_Only_Step_Is_Started_As_A_Workspace_Write_One
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      for Kind in Harnesses.Harness_Kind loop
+         declare
+            function Made (Level : String) return Commands.Command is
+              (Command_Of
+                 (For_Harness (Kind).Build
+                    (Step_Of (Permissions => Level, Harness => Kind), "P",
+                     Session_Of)));
+
+            Read  : constant Commands.Command := Made ("Read_Only");
+            Write : constant Commands.Command := Made ("Workspace_Write");
+            Name  : constant String := Harnesses.Name_Of (Kind);
+         begin
+            Assert
+              (Joined (Read.Arguments) = Joined (Write.Arguments),
+               Name & " arguments: " & Joined (Read.Arguments));
+            Assert
+              (Joined (Read.Environment) = Joined (Write.Environment),
+               Name & " environment: " & Joined (Read.Environment));
+         end;
+      end loop;
+   end A_Read_Only_Step_Is_Started_As_A_Workspace_Write_One;
 
    procedure A_Claude_Step_Is_Never_Started_With_Add_Dir
      (T : in out Test_Cases_Class)
@@ -393,11 +417,9 @@ package body Synapse.Pipeline.Interactive_Harnesses.Tests is
         (Has (Codex_Args, "-s workspace-write "),
          "a step with no level is given the workspace: " & Codex_Args);
       Assert
-        (Has (Codex_Args (Permissions => "Read_Only"), "-s read-only ")
-         and then Has
-                    (Codex_Args (Permissions => "Full_Access"),
-                     "-s danger-full-access "),
-         "and the others their own sandbox");
+        (Has (Codex_Args (Permissions => "Full_Access"),
+              "-s danger-full-access "),
+         "a full-access one its own sandbox");
       Assert
         (Has (Codex_Args (Model => "m1"), "-m m1 "), "the model");
       Assert
@@ -591,9 +613,11 @@ package body Synapse.Pipeline.Interactive_Harnesses.Tests is
    begin
       Assert
         (Has (Read, "OPENCODE_CONFIG_CONTENT=")
-         and then Has (Read, """bash"":""deny""")
-         and then Has (Read, """model"":""p/m"""),
-         "a read-only step denies edits and commands, and names its model: "
+         and then Has (Read, """external_directory"":""deny""")
+         and then Has (Read, """model"":""p/m""")
+         and then not Has (Read, """bash""")
+         and then not Has (Read, """edit"""),
+         "a read-only step may edit and run commands, and names its model: "
          & Read);
       Assert
         (Has (Plain, """external_directory"":""deny""")
@@ -844,6 +868,9 @@ package body Synapse.Pipeline.Interactive_Harnesses.Tests is
       Register_Routine
         (T, Permissions_Are_The_Same_As_Headless'Access,
          "Permissions are the same as headless");
+      Register_Routine
+        (T, A_Read_Only_Step_Is_Started_As_A_Workspace_Write_One'Access,
+         "A read-only step is started as a workspace-write one");
       Register_Routine
         (T, A_Claude_Step_Is_Never_Started_With_Add_Dir'Access,
          "A Claude step is never started with --add-dir");

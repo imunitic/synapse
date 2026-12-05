@@ -24,4 +24,14 @@ package Synapse.Pipeline.Git_Working_Trees is
      (T : in out Git_Working_Trees; Directory, Before, After : String)
       return Working_Trees.Maybe_Text;
 
+   overriding
+   function Head
+     (T : in out Git_Working_Trees; Directory : String)
+      return Working_Trees.Maybe_Text;
+
+   overriding
+   function Changed_Files
+     (T : in out Git_Working_Trees; Directory, Before, After : String)
+      return Working_Trees.Maybe_Text;
+
 end Synapse.Pipeline.Git_Working_Trees;

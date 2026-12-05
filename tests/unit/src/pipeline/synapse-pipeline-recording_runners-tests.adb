@@ -49,6 +49,20 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
       return R.Answer;
    end Run_Session;
 
+   --  A sink that keeps the warnings it is told.
+   type Kept_Warnings is limited new Warning_Sink with record
+      Messages : Synapse.Core.Text_Lists.Vector;
+   end record;
+
+   overriding
+   procedure Warn (S : in out Kept_Warnings; Message : String);
+
+   overriding
+   procedure Warn (S : in out Kept_Warnings; Message : String) is
+   begin
+      S.Messages.Append (To_Unbounded_String (Message));
+   end Warn;
+
    function Initial_State return States.State is
       Pipeline : Resolved.Pipeline;
    begin
@@ -430,6 +444,320 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
          & Natural'Image (R.Last_Attempt));
    end The_Last_Attempt_Is_Remembered;
 
+   --  A session of a step at the level Level, in /work, that answers Answer
+   --  while the trees give the two snapshots and the two HEADs. An empty one
+   --  of a pair is not to be had, and then neither is what follows it. Sink is
+   --  told the warnings.
+   procedure Run_At
+     (Level                   : String;
+      Answer                  : Sessions.Session_Result;
+      Before, After           : String;
+      Head_Before, Head_After : String;
+      Record_It               : Boolean;
+      Got                     : out Sessions.Session_Result;
+      Context                 : aliased in out Contexts.Execution_Context;
+      Store                   : aliased in out Fake_Registry.Fake_Registry;
+      Trees                   :
+        aliased in out Fake_Working_Trees.Fake_Working_Trees;
+      Sink                    : access Kept_Warnings := null)
+   is
+      Clock    : aliased Fixed_Clock;
+      Recorder : aliased Recorders.Recorder
+        (Context'Access, Store'Access, Clock'Access);
+      Inner    : aliased Stub_Runner;
+      R        : Recording_Runner
+        (Inner'Access, Recorder'Access, Trees'Access);
+      Request  : Sessions.Session_Request := Request_In_Work (1);
+   begin
+      if Level /= "" then
+         Request.Step.Permissions :=
+           Synapse.Core.Optional_Text.Of_Value (To_Unbounded_String (Level));
+      end if;
+      Inner.Answer := Answer;
+      if Before /= "" then
+         Trees.Snapshots.Append (To_Unbounded_String (Before));
+         if After /= "" then
+            Trees.Snapshots.Append (To_Unbounded_String (After));
+         end if;
+      end if;
+      if Head_Before /= "" then
+         Trees.Heads.Append (To_Unbounded_String (Head_Before));
+         if Head_After /= "" then
+            Trees.Heads.Append (To_Unbounded_String (Head_After));
+         end if;
+      end if;
+      if Sink /= null then
+         R.Warnings := Sink.all'Unchecked_Access;
+      end if;
+      Trees.Patch := To_Unbounded_String ("diff --git a/x b/x" & ASCII.LF);
+      Trees.Patch_Known := True;
+      Trees.Files := To_Unbounded_String ("src/x" & ASCII.LF & "src/new y");
+      Trees.Files_Known := True;
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Id := To_Unbounded_String ("exec-1");
+      Recorder.Start ("exec-1", Record_It, JSON.Null_Value, Initial_State);
+      Got := R.Run_Session (Request);
+   end Run_At;
+
+   Succeeds : constant Sessions.Session_Result :=
+     Sessions.Success
+       (Envelopes.Envelope'(others => <>),
+        Used       =>
+          (Reported => True, Input_Tokens => 7, Output_Tokens => 3,
+           Elapsed_Seconds => 2),
+        Transcript =>
+          Synapse.Core.Optional_Text.Of_Value
+            (To_Unbounded_String ("/t.jsonl")));
+
+   Main_At_One : constant String := "branch main at commit one";
+   Main_At_Two : constant String := "branch main at commit two";
+
+   function Has (Text : Unbounded_String; Part : String) return Boolean is
+     (Index (Text, Part) > 0);
+
+   procedure A_Read_Only_Session_That_Changed_Files_Fails
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use type Failures.Failure_Kind;
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Trees   : aliased Fake_Working_Trees.Fake_Working_Trees;
+      Got     : Sessions.Session_Result;
+   begin
+      Run_At
+        ("Read_Only", Succeeds, "t1", "t2", Main_At_One, Main_At_One, True,
+         Got, Context, Store, Trees);
+      Assert (not Got.Succeeded, "a session that changed the tree fails");
+      Assert
+        (Got.Failure.Kind = Failures.Repository_Changed
+         and then To_String (Got.Failure.Step) = "A",
+         "with the kind for it, in its step");
+      Assert
+        (Has (Got.Failure.Message, "src/x" & ASCII.LF & "src/new y")
+         and then not Has (Got.Failure.Message, "HEAD"),
+         "naming the files, and nothing of an unchanged HEAD: "
+         & To_String (Got.Failure.Message));
+      Assert
+        (Got.Usage.Input_Tokens = 7 and then Got.Transcript.Found
+         and then To_String (Got.Transcript.Value) = "/t.jsonl",
+         "keeping the answer's usage and transcript");
+      Assert
+        (Joined (Trees.Listed) = "t1..t2|"
+         and then Joined (Trees.Head_Directories) = "/work|/work|",
+         "the files are those between the session's snapshots");
+      Assert
+        (Store.Read_Patch ("exec-1", "1-A-1.patch").Found,
+         "the session's patch is kept");
+      Assert
+        (Events_Text (Context) =
+         "{""attempt"":1,""succeeded"":false,""transcript"":""/t.jsonl""}|",
+         "and the event says it did not succeed: " & Events_Text (Context));
+   end A_Read_Only_Session_That_Changed_Files_Fails;
+
+   procedure A_Read_Only_Session_That_Moved_Head_Fails
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use type Failures.Failure_Kind;
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Trees   : aliased Fake_Working_Trees.Fake_Working_Trees;
+      Got     : Sessions.Session_Result;
+   begin
+      Run_At
+        ("Read_Only", Succeeds, "same", "same", Main_At_One, Main_At_Two,
+         True, Got, Context, Store, Trees);
+      Assert
+        (not Got.Succeeded
+         and then Got.Failure.Kind = Failures.Repository_Changed,
+         "a changed HEAD fails a session whose tree is unchanged");
+      Assert
+        (Has
+           (Got.Failure.Message,
+            "HEAD was " & Main_At_One & " and is now " & Main_At_Two)
+         and then Trees.Listed.Is_Empty,
+         "saying what it was and what it is: "
+         & To_String (Got.Failure.Message));
+   end A_Read_Only_Session_That_Moved_Head_Fails;
+
+   procedure A_Failed_Read_Only_Session_That_Changed_Files_Says_So
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use type Failures.Failure_Kind;
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Trees   : aliased Fake_Working_Trees.Fake_Working_Trees;
+      Got     : Sessions.Session_Result;
+   begin
+      Run_At
+        ("Read_Only",
+         Sessions.Failed
+           (Failures.Failure'(Kind => Failures.Quota_Exhausted, others => <>)),
+         "t1", "t2", Main_At_One, Main_At_Two, True, Got, Context, Store,
+         Trees);
+      Assert
+        (not Got.Succeeded
+         and then Got.Failure.Kind = Failures.Repository_Changed
+         and then Has (Got.Failure.Message, "src/x")
+         and then Has (Got.Failure.Message, Main_At_Two),
+         "the change replaces the failure the session had");
+   end A_Failed_Read_Only_Session_That_Changed_Files_Says_So;
+
+   procedure A_Change_Fails_A_Read_Only_Session_Of_A_Run_Not_Recorded
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Trees   : aliased Fake_Working_Trees.Fake_Working_Trees;
+      Got     : Sessions.Session_Result;
+   begin
+      Run_At
+        ("Read_Only", Succeeds, "t1", "t2", Main_At_One, Main_At_One, False,
+         Got, Context, Store, Trees);
+      Assert (not Got.Succeeded, "with no record it fails the same");
+   end A_Change_Fails_A_Read_Only_Session_Of_A_Run_Not_Recorded;
+
+   procedure A_Read_Only_Session_That_Changed_Nothing_Keeps_Its_Answer
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use type Failures.Failure_Kind;
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Trees   : aliased Fake_Working_Trees.Fake_Working_Trees;
+      Got     : Sessions.Session_Result;
+   begin
+      Run_At
+        ("Read_Only",
+         Sessions.Failed
+           (Failures.Failure'(Kind => Failures.Quota_Exhausted, others => <>)),
+         "same", "same", Main_At_One, Main_At_One, True, Got, Context, Store,
+         Trees);
+      Assert
+        (not Got.Succeeded
+         and then Got.Failure.Kind = Failures.Quota_Exhausted,
+         "the inner runner's answer comes back");
+   end A_Read_Only_Session_That_Changed_Nothing_Keeps_Its_Answer;
+
+   procedure Other_Levels_May_Change_The_Repository
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      for Level of Synapse.Core.Text_Lists.Vector'
+        ([To_Unbounded_String ("Workspace_Write"),
+          To_Unbounded_String ("Full_Access"),
+          Null_Unbounded_String])
+      loop
+         declare
+            Context : aliased Contexts.Execution_Context;
+            Store   : aliased Fake_Registry.Fake_Registry;
+            Trees   : aliased Fake_Working_Trees.Fake_Working_Trees;
+            Got     : Sessions.Session_Result;
+         begin
+            Run_At
+              (To_String (Level), Succeeds, "t1", "t2", Main_At_One,
+               Main_At_Two, True, Got, Context, Store, Trees);
+            Assert
+              (Got.Succeeded and then Trees.Heads_Taken = 0,
+               "a step at '" & To_String (Level) & "' may change it");
+         end;
+      end loop;
+   end Other_Levels_May_Change_The_Repository;
+
+   --  A Read_Only session with these snapshots and HEADs keeps its answer and
+   --  is warned about once, by the step's name.
+   procedure Check_Warned
+     (Before, After, Head_Before, Head_After, Missing : String)
+   is
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Trees   : aliased Fake_Working_Trees.Fake_Working_Trees;
+      Sink    : aliased Kept_Warnings;
+      Got     : Sessions.Session_Result;
+   begin
+      Run_At
+        ("Read_Only", Succeeds, Before, After, Head_Before, Head_After, True,
+         Got, Context, Store, Trees, Sink'Access);
+      Assert (Got.Succeeded, "with no " & Missing & " the answer stands");
+      Assert
+        (Natural (Sink.Messages.Length) = 1
+         and then Has (Sink.Messages.First_Element, "step A is Read_Only")
+         and then Has (Sink.Messages.First_Element, "nothing checks"),
+         "with no " & Missing & " one warning names the step: "
+         & Joined (Sink.Messages));
+   end Check_Warned;
+
+   procedure A_Read_Only_Session_With_Nothing_Before_It_Is_Warned_About
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Check_Warned ("", "", Main_At_One, Main_At_One, "snapshot before");
+      Check_Warned ("t1", "t1", "", "", "HEAD before");
+   end A_Read_Only_Session_With_Nothing_Before_It_Is_Warned_About;
+
+   procedure A_Read_Only_Session_With_Nothing_After_It_Is_Warned_About
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Check_Warned ("t1", "", Main_At_One, Main_At_One, "snapshot after");
+      Check_Warned ("t1", "t1", Main_At_One, "", "HEAD after");
+   end A_Read_Only_Session_With_Nothing_After_It_Is_Warned_About;
+
+   procedure A_Change_That_Is_Seen_Is_A_Failure_And_Not_A_Warning
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Trees   : aliased Fake_Working_Trees.Fake_Working_Trees;
+      Sink    : aliased Kept_Warnings;
+      Got     : Sessions.Session_Result;
+   begin
+      Run_At
+        ("Read_Only", Succeeds, "t1", "t2", "", "", True, Got, Context, Store,
+         Trees, Sink'Access);
+      Assert
+        (not Got.Succeeded and then Sink.Messages.Is_Empty,
+         "a changed tree with no HEAD fails and is not called unchecked: "
+         & Joined (Sink.Messages));
+   end A_Change_That_Is_Seen_Is_A_Failure_And_Not_A_Warning;
+
+   procedure Nothing_Is_Warned_About_Checked_Or_Other_Level_Sessions
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Trees   : aliased Fake_Working_Trees.Fake_Working_Trees;
+      Sink    : aliased Kept_Warnings;
+      Got     : Sessions.Session_Result;
+   begin
+      Run_At
+        ("Read_Only", Succeeds, "same", "same", Main_At_One, Main_At_One,
+         True, Got, Context, Store, Trees, Sink'Access);
+      Assert
+        (Sink.Messages.Is_Empty,
+         "a checked session: " & Joined (Sink.Messages));
+      declare
+         Other_Context : aliased Contexts.Execution_Context;
+         Other_Store   : aliased Fake_Registry.Fake_Registry;
+         Other_Trees   : aliased Fake_Working_Trees.Fake_Working_Trees;
+      begin
+         Run_At
+           ("Workspace_Write", Succeeds, "", "", "", "", True, Got,
+            Other_Context, Other_Store, Other_Trees, Sink'Access);
+         Assert
+           (Sink.Messages.Is_Empty,
+            "a session of another level: " & Joined (Sink.Messages));
+      end;
+   end Nothing_Is_Warned_About_Checked_Or_Other_Level_Sessions;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -545,6 +873,40 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
       Register_Routine
         (T, The_Last_Attempt_Is_Remembered'Access,
          "The last attempt is remembered");
+      Register_Routine
+        (T, A_Read_Only_Session_That_Changed_Files_Fails'Access,
+         "A read only session that changed files fails");
+      Register_Routine
+        (T, A_Read_Only_Session_That_Moved_Head_Fails'Access,
+         "A read only session that moved HEAD fails");
+      Register_Routine
+        (T, A_Failed_Read_Only_Session_That_Changed_Files_Says_So'Access,
+         "A failed read only session that changed files says so");
+      Register_Routine
+        (T,
+         A_Change_Fails_A_Read_Only_Session_Of_A_Run_Not_Recorded'Access,
+         "A change fails a read only session of a run not recorded");
+      Register_Routine
+        (T,
+         A_Read_Only_Session_That_Changed_Nothing_Keeps_Its_Answer'Access,
+         "A read only session that changed nothing keeps its answer");
+      Register_Routine
+        (T, Other_Levels_May_Change_The_Repository'Access,
+         "Other levels may change the repository");
+      Register_Routine
+        (T,
+         A_Read_Only_Session_With_Nothing_Before_It_Is_Warned_About'Access,
+         "A read only session with nothing before it is warned about");
+      Register_Routine
+        (T,
+         A_Read_Only_Session_With_Nothing_After_It_Is_Warned_About'Access,
+         "A read only session with nothing after it is warned about");
+      Register_Routine
+        (T, A_Change_That_Is_Seen_Is_A_Failure_And_Not_A_Warning'Access,
+         "A change that is seen is a failure and not a warning");
+      Register_Routine
+        (T, Nothing_Is_Warned_About_Checked_Or_Other_Level_Sessions'Access,
+         "Nothing is warned about checked or other level sessions");
    end Register_Tests;
 
 end Synapse.Pipeline.Recording_Runners.Tests;

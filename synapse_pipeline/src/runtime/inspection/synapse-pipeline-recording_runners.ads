@@ -28,11 +28,28 @@ with Synapse.Pipeline.Working_Trees;
 --  An empty one says the run changed nothing. Nothing refers to the first
 --  snapshot's objects, so a `git gc` that prunes them during the run leaves
 --  no patch.
+--
+--  A session of a step whose level is `Read_Only` must leave the repository as
+--  it was. HEAD is taken with the snapshot before it and after it, and when
+--  the working tree or HEAD differs, the answer is a `repository_changed`
+--  failure, whatever the inner runner answered, with that answer's usage and
+--  transcript. Its message names the changed files and, when HEAD differs,
+--  says what it was and what it is. The files and HEAD are left as the session
+--  left them. This holds whether or not the run is recorded.
+--
+--  When the snapshot or HEAD cannot be had before such a session or after it,
+--  and nothing that could be compared differs, the inner runner's answer
+--  stands and Warnings is told that nothing checks the session.
 
 package Synapse.Pipeline.Recording_Runners is
 
    --  The name of the patch of the whole run in its record.
    Run_Patch : constant String := "run.patch";
+
+   --  Told what a runner has to warn the person about.
+   type Warning_Sink is limited interface;
+
+   procedure Warn (S : in out Warning_Sink; Message : String) is abstract;
 
    type Recording_Runner
      (Inner    : not null access Session_Runner.Runner'Class;
@@ -41,6 +58,9 @@ package Synapse.Pipeline.Recording_Runners is
    is limited new Session_Runner.Runner with record
       --  The execution the sessions belong to.
       Id      : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  Told of a session nothing checks; nothing when null.
+      Warnings : access Warning_Sink'Class;
 
       --  The most bytes of a new file a patch keeps.
       Largest : Natural := Patches.Default_Largest;

@@ -23,6 +23,7 @@ with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.Scripted_Runners;
 with Synapse.Pipeline.Session_Runner;
 with Synapse.Pipeline.States;
+with Synapse.Ports.Console;
 with Synapse.Pipeline.Commands.Loading;
 with Synapse.Pipeline.Commands.Questions;
 with Synapse.Pipeline.Commands.Usage;
@@ -126,6 +127,20 @@ package body Synapse.Pipeline.Commands.Run is
       end case;
    end Claim_Id;
 
+   --  Puts the warnings of the run's sessions on standard error.
+   type Error_Warnings
+     (Console : not null access Synapse.Ports.Console.Console'Class)
+   is limited new Recording_Runners.Warning_Sink with null record;
+
+   overriding
+   procedure Warn (S : in out Error_Warnings; Message : String);
+
+   overriding
+   procedure Warn (S : in out Error_Warnings; Message : String) is
+   begin
+      S.Console.Write_Err ("warning: " & Message & LF);
+   end Warn;
+
    --  Runs the pipeline from its first step with Runner, and says how it
    --  ended. While it goes on, the run can be asked about from outside, where
    --  the transport can listen; whether it can never changes the run.
@@ -149,6 +164,7 @@ package body Synapse.Pipeline.Commands.Run is
         (Runner'Access, Recorder'Access, Env.Trees);
       Observer  : aliased Recording_Observers.Recording_Observer
         (Recorder'Access);
+      Warnings  : aliased Error_Warnings (Env.Console);
 
       --  Answers what the run asks after Step, which was run from Before,
       --  until it asks nothing. An interactive run waits for the person at
@@ -288,6 +304,7 @@ package body Synapse.Pipeline.Commands.Run is
    begin
       Recording.Id := To_Unbounded_String (Id);
       Recording.Largest := Settings.Changes_File_Limit;
+      Recording.Warnings := Warnings'Unchecked_Access;
       Recorder.Start
         (Id, Claimed.Registered, Descriptions.Describe (Pipeline, Settings),
          Run, To_String (Settings.Working_Directory), Attended /= null);

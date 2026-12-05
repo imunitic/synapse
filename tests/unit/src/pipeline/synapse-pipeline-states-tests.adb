@@ -154,6 +154,8 @@ package body Synapse.Pipeline.States.Tests is
          Broken.Failure.Kind := Failures.Execution_Error;
          Broken.Failure.Reset := Synapse.Core.Optional_Text.None;
          Assert_Round_Trip (Broken, "a run that failed with no reset time");
+         Broken.Failure.Kind := Failures.Repository_Changed;
+         Assert_Round_Trip (Broken, "a run that changed its repository");
       end;
    end Every_State_Survives_The_Round_Trip;
 

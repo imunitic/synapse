@@ -27,4 +27,20 @@ package Synapse.Pipeline.Working_Trees is
       return Maybe_Text
    is abstract;
 
+   --  What HEAD of the repository of Directory is: the branch it is on, if
+   --  any, and the commit, if any, in words a person can read. Nothing when
+   --  git cannot say. The repository is not changed.
+   function Head
+     (T : in out Working_Tree; Directory : String) return Maybe_Text
+   is abstract;
+
+   --  The paths that differ between two snapshots of Directory, one to a line
+   --  with no line break after the last, or nothing when they cannot be had.
+   --  A renamed file is named by both its paths. An empty text is no change.
+   --  The repository is not changed.
+   function Changed_Files
+     (T : in out Working_Tree; Directory, Before, After : String)
+      return Maybe_Text
+   is abstract;
+
 end Synapse.Pipeline.Working_Trees;

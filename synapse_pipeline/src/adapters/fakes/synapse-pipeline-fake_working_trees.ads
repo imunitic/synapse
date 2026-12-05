@@ -3,8 +3,9 @@ with Ada.Strings.Unbounded;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Working_Trees;
 
---  Working trees that are told what to answer: the snapshots in order, and
---  the one patch every comparison gives. It records what it was asked.
+--  Working trees that are told what to answer: the snapshots and the HEADs in
+--  order, and the one patch and list of files every comparison gives. It
+--  records what it was asked.
 
 package Synapse.Pipeline.Fake_Working_Trees is
 
@@ -25,6 +26,22 @@ package Synapse.Pipeline.Fake_Working_Trees is
 
       --  What comparisons were asked for, each as `before..after`.
       Compared    : Synapse.Core.Text_Lists.Vector;
+
+      --  Handed out one to each HEAD asked for; one asked for past the last
+      --  gets nothing.
+      Heads            : Synapse.Core.Text_Lists.Vector;
+      Heads_Taken      : Natural := 0;
+
+      --  The directory of each HEAD asked for.
+      Head_Directories : Synapse.Core.Text_Lists.Vector;
+
+      --  What a list of changed files answers when Files_Known; nothing
+      --  otherwise.
+      Files       : Ada.Strings.Unbounded.Unbounded_String;
+      Files_Known : Boolean := False;
+
+      --  What lists of changed files were asked for, each as `before..after`.
+      Listed      : Synapse.Core.Text_Lists.Vector;
    end record;
 
    overriding
@@ -34,6 +51,16 @@ package Synapse.Pipeline.Fake_Working_Trees is
 
    overriding
    function Changes
+     (T : in out Fake_Working_Trees; Directory, Before, After : String)
+      return Working_Trees.Maybe_Text;
+
+   overriding
+   function Head
+     (T : in out Fake_Working_Trees; Directory : String)
+      return Working_Trees.Maybe_Text;
+
+   overriding
+   function Changed_Files
      (T : in out Fake_Working_Trees; Directory, Before, After : String)
       return Working_Trees.Maybe_Text;
 

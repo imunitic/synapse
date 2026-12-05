@@ -124,11 +124,6 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
       pragma Unreferenced (T);
       Default : constant String :=
         Joined (Command_Of (Harnesses.Claude, Step_Of).Arguments);
-      Read    : constant String :=
-        Joined
-          (Command_Of
-             (Harnesses.Claude, Step_Of (Permissions => "Read_Only"))
-             .Arguments);
       Full    : constant String :=
         Joined
           (Command_Of
@@ -139,10 +134,6 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
         (Has (Default, "--permission-mode auto")
          and then not Has (Default, "--tools"),
          "a step with no level is left to Claude's auto mode: " & Default);
-      Assert
-        (Has (Read, "--permission-mode dontAsk")
-         and then Has (Read, "--tools Read,Grep,Glob"),
-         "a read-only one has only the tools that read: " & Read);
       Assert
         (Has (Full, "--permission-mode bypassPermissions"),
          "a full-access one is not asked: " & Full);
@@ -177,10 +168,6 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
    is
       pragma Unreferenced (T);
       Default : constant Command := Command_Of (Harnesses.Codex, Step_Of);
-      Read    : constant String :=
-        Joined
-          (Command_Of
-             (Harnesses.Codex, Step_Of (Permissions => "Read_Only")).Arguments);
       Full    : constant String :=
         Joined
           (Command_Of
@@ -193,7 +180,6 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
         (Has (Args, "exec --json --ephemeral --skip-git-repo-check -s "
               & "workspace-write"),
          "a step with no level may edit the working directory: " & Args);
-      Assert (Has (Read, "-s read-only"), "read only");
       Assert (Has (Full, "-s danger-full-access"), "full access");
       Assert (To_String (Default.Standard_Input) = "PROMPT", "prompt on stdin");
    end Codex_Is_Run_In_A_Sandbox_That_Matches_The_Level;
@@ -203,9 +189,6 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
    is
       pragma Unreferenced (T);
       Default : constant Command := Command_Of (Harnesses.Opencode, Step_Of);
-      Read    : constant Command :=
-        Command_Of
-          (Harnesses.Opencode, Step_Of (Permissions => "Read_Only"));
       Full    : constant Command :=
         Command_Of
           (Harnesses.Opencode, Step_Of (Permissions => "Full_Access"));
@@ -220,15 +203,31 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
          & J ("{'permission':{'external_directory':'deny'}} "),
          "file tools stay in the working directory: "
          & Joined (Default.Environment));
-      Assert
-        (Has (Joined (Read.Environment), """edit"":""deny"""),
-         "a read-only one may not edit: " & Joined (Read.Environment));
-      Assert
-        (Has (Joined (Read.Environment), """bash"":""deny""")
-         and then Has (Joined (Read.Environment), """webfetch"":""deny"""),
-         "or run commands or fetch");
       Assert (Full.Environment.Is_Empty, "full access adds no settings");
    end OpenCode_Is_Run_Alone_With_Its_Permissions_In_The_Environment;
+
+   procedure A_Read_Only_Step_Is_Started_As_A_Workspace_Write_One
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      for Harness in Harnesses.Harness_Kind loop
+         declare
+            Read  : constant Command :=
+              Command_Of (Harness, Step_Of (Permissions => "Read_Only"));
+            Write : constant Command :=
+              Command_Of (Harness, Step_Of (Permissions => "Workspace_Write"));
+            Name  : constant String := Harnesses.Name_Of (Harness);
+         begin
+            Assert
+              (Joined (Read.Arguments) = Joined (Write.Arguments),
+               Name & " arguments: " & Joined (Read.Arguments));
+            Assert
+              (Joined (Read.Environment) = Joined (Write.Environment),
+               Name & " environment: " & Joined (Read.Environment));
+         end;
+      end loop;
+   end A_Read_Only_Step_Is_Started_As_A_Workspace_Write_One;
 
    ---------------------------------------------------------------------------
    --  Model and effort
@@ -622,6 +621,9 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
         (T,
          OpenCode_Is_Run_Alone_With_Its_Permissions_In_The_Environment'Access,
          "OpenCode is run alone with its permissions in the environment");
+      Register_Routine
+        (T, A_Read_Only_Step_Is_Started_As_A_Workspace_Write_One'Access,
+         "A read-only step is started as a workspace-write one");
       Register_Routine
         (T, Claude_Passes_Model_And_Effort'Access,
          "Claude: a step with a model and an effort passes both");

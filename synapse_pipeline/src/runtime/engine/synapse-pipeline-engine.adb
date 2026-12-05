@@ -361,7 +361,9 @@ package body Synapse.Pipeline.Engine is
                end;
             end if;
             exit when Answer.Succeeded
-              or else Answer.Failure.Kind = Failures.Quota_Exhausted;
+              or else Answer.Failure.Kind in
+                        Failures.Quota_Exhausted
+                        | Failures.Repository_Changed;
          end loop;
 
          if not Answer.Succeeded then

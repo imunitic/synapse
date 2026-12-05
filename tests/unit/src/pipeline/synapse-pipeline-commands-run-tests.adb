@@ -1552,6 +1552,26 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       return AUnit.Format ("Synapse.Pipeline.Commands.Run");
    end Name;
 
+   procedure A_Read_Only_Run_Nothing_Can_Check_Warns_On_Standard_Error
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F, "{""Look"":[" & Done ("Done", "seen") & "]}");
+      F.Files.Add_File
+        ("/defs/Look.synapse",
+         "Pipeline Look { Look [Harness => Claude, Prompt => ""Look."", "
+         & "Permissions => Read_Only]; }");
+      Assert (Run (Env (F), Args ("Look")) = 0, "it completes");
+      Assert
+        (Has
+           (F.Base.Console.Err_Text,
+            "warning: step Look is Read_Only, but nothing checks")
+         and then not Has (F.Base.Console.Out_Text, "warning"),
+         "the warning is on standard error: " & F.Base.Console.Err_Text);
+   end A_Read_Only_Run_Nothing_Can_Check_Warns_On_Standard_Error;
+
    overriding
    procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
@@ -1559,6 +1579,9 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Register_Routine
         (T, A_Pipeline_Is_Run_To_Its_End'Access,
          "A pipeline is run to its end");
+      Register_Routine
+        (T, A_Read_Only_Run_Nothing_Can_Check_Warns_On_Standard_Error'Access,
+         "A read only run nothing can check warns on standard error");
       Register_Routine
         (T, A_Failed_Run_Says_Where_And_Why'Access,
          "A failed run says where and why");

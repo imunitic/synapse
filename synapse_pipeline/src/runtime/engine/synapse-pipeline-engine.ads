@@ -18,7 +18,9 @@ with Synapse.Pipeline.States;
 --    * the step's session is asked of the runner, and is asked again, up to
 --      the step's `Retries` more times, after an execution error or a result
 --      that failed its checks; a quota that is used up is not asked again,
---      since asking at once fails the same way;
+--      since asking at once fails the same way, and neither is a session
+--      that changed a repository it had to leave alone, since another would
+--      start from what it left;
 --    * a result's checks are its outcome, which must be one the step
 --      declares, and its `data`, which must match what the step declares
 --      (see Synapse.Pipeline.Step_Data); a result that fails them is a

@@ -20,11 +20,12 @@ with Synapse.Pipeline.Sessions;
 --     "Test":   [{"fail": "quota_exhausted", "reset": "09:00"}]}
 --
 --  An answer is a result, checked as every result is, or a failure: `fail` is
---  `timeout`, `execution_error`, `result_contract_failure` or
---  `quota_exhausted`, with an optional `message` and an optional `reset`. Any
---  answer may have a `delay_seconds`, how long its session takes before it
---  comes back, so that a run can be watched from outside. A step with no
---  answer left fails with an execution error that says so.
+--  `timeout`, `execution_error`, `result_contract_failure`,
+--  `quota_exhausted` or `repository_changed`, with an optional `message` and
+--  an optional `reset`. Any answer may have a `delay_seconds`, how long its
+--  session takes before it comes back, so that a run can be watched from
+--  outside. A step with no answer left fails with an execution error that
+--  says so.
 
 package Synapse.Pipeline.Scripted_Runners is
 

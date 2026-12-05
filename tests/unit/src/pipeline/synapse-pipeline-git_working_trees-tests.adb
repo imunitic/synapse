@@ -1,3 +1,4 @@
+with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
@@ -317,6 +318,200 @@ package body Synapse.Pipeline.Git_Working_Trees.Tests is
          raise;
    end A_File_Changed_In_The_Second_It_Was_Staged_Is_In_The_Snapshot;
 
+   procedure Write_File (Directory, Name, Text : String) is
+      File : Ada.Text_IO.File_Type;
+   begin
+      Ada.Text_IO.Create
+        (File, Ada.Text_IO.Out_File, Directory & "/" & Name);
+      Ada.Text_IO.Put_Line (File, Text);
+      Ada.Text_IO.Close (File);
+   end Write_File;
+
+   procedure Head_Tells_Commits_And_Branches_Apart
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Scratch : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make;
+      Process : aliased System_Process.System_Process;
+      Trees   : Git_Working_Trees (Process'Access);
+      Dir     : constant String := Synapse.Test_Scratch.Path (Scratch);
+
+      function Head_Now return String is
+         Answer : constant Working_Trees.Maybe_Text := Trees.Head (Dir);
+      begin
+         Assert (Answer.Found, "a repository has a HEAD to tell of");
+         return To_String (Answer.Value);
+      end Head_Now;
+   begin
+      Synapse.Test_Scratch.Init_Repo (Dir);
+      declare
+         Unborn : constant String := Head_Now;
+      begin
+         Write_File (Dir, "a.txt", "one");
+         Synapse.Test_Scratch.Git (Dir, "add", "-A");
+         Synapse.Test_Scratch.Git (Dir, "commit", "-q", "-m", "first");
+         declare
+            First : constant String := Head_Now;
+         begin
+            Assert (First /= Unborn, "the first commit changes HEAD");
+            Assert (Head_Now = First, "HEAD stays when nothing happens");
+            Synapse.Test_Scratch.Git
+              (Dir, "commit", "-q", "--allow-empty", "-m", "second");
+            declare
+               Second : constant String := Head_Now;
+               Commit : constant String :=
+                 Synapse.Test_Scratch.Git (Dir, "rev-parse", "HEAD");
+            begin
+               Assert
+                 (Second /= First,
+                  "a commit that leaves the tree as it was changes HEAD");
+               Assert (Contains (Second, Commit), "HEAD names the commit");
+               Synapse.Test_Scratch.Git (Dir, "switch", "-q", "-c", "other");
+               declare
+                  Other : constant String := Head_Now;
+               begin
+                  Assert
+                    (Other /= Second,
+                     "a switch to a new branch at the same commit changes "
+                     & "HEAD");
+                  Assert
+                    (Contains (Other, "branch other")
+                     and then Contains (Other, Commit),
+                     "HEAD names the branch and the commit");
+                  Synapse.Test_Scratch.Git
+                    (Dir, "switch", "-q", "--detach");
+                  declare
+                     Detached : constant String := Head_Now;
+                  begin
+                     Assert
+                       (Detached /= Other and then Contains (Detached, Commit),
+                        "leaving the branch changes HEAD, which still names "
+                        & "the commit");
+                  end;
+               end;
+            end;
+         end;
+      end;
+      Synapse.Test_Scratch.Remove (Scratch);
+   exception
+      when others =>
+         Synapse.Test_Scratch.Remove (Scratch);
+         raise;
+   end Head_Tells_Commits_And_Branches_Apart;
+
+   procedure A_Folder_Outside_A_Repository_Has_No_Head
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Scratch : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make_Outside_Git;
+      Process : aliased System_Process.System_Process;
+      Trees   : Git_Working_Trees (Process'Access);
+   begin
+      Assert
+        (not Trees.Head (Synapse.Test_Scratch.Path (Scratch)).Found,
+         "a folder that is not in a repository has no HEAD");
+      Synapse.Test_Scratch.Remove (Scratch);
+   exception
+      when others =>
+         Synapse.Test_Scratch.Remove (Scratch);
+         raise;
+   end A_Folder_Outside_A_Repository_Has_No_Head;
+
+   procedure A_Git_That_Cannot_Be_Run_Has_No_Head
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process : aliased Fake_Process.Fake_Process;
+      Trees   : Git_Working_Trees (Process'Access);
+   begin
+      Assert
+        (not Trees.Head ("/work").Found,
+         "there is no HEAD when git cannot be started");
+      Process.Outcomes.Append
+        (Fake_Process.Exited ("refs/heads/main" & ASCII.LF));
+      Process.Outcomes.Append (Fake_Process.Exited ("", 128, "fatal: bad"));
+      Assert
+        (not Trees.Head ("/work").Found,
+         "nor when git fails to say what the commit is");
+   end A_Git_That_Cannot_Be_Run_Has_No_Head;
+
+   procedure Changed_Files_Names_Every_Path_That_Differs
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Scratch : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make;
+      Process : aliased System_Process.System_Process;
+      Trees   : Git_Working_Trees (Process'Access);
+      Dir     : constant String := Synapse.Test_Scratch.Path (Scratch);
+   begin
+      Synapse.Test_Scratch.Init_Repo (Dir);
+      Write_File (Dir, "edited.txt", "one");
+      Write_File (Dir, "removed.txt", "two");
+      Write_File (Dir, "old name.txt", "a file that only moves");
+      Write_File (Dir, "kept.txt", "four");
+      Synapse.Test_Scratch.Git (Dir, "add", "-A");
+      Synapse.Test_Scratch.Git (Dir, "commit", "-q", "-m", "first");
+      declare
+         Before : constant Working_Trees.Maybe_Text :=
+           Trees.Snapshot (Dir, "names-before");
+      begin
+         Write_File (Dir, "edited.txt", "changed");
+         Write_File (Dir, "new.txt", "five");
+         Ada.Directories.Delete_File (Dir & "/removed.txt");
+         Ada.Directories.Rename (Dir & "/old name.txt", Dir & "/moved.txt");
+         declare
+            After : constant Working_Trees.Maybe_Text :=
+              Trees.Snapshot (Dir, "names-after");
+         begin
+            Assert (Before.Found and After.Found, "both snapshots are had");
+            declare
+               Names : constant Working_Trees.Maybe_Text :=
+                 Trees.Changed_Files
+                   (Dir, To_String (Before.Value), To_String (After.Value));
+               LF    : constant Character := ASCII.LF;
+            begin
+               Assert
+                 (Names.Found
+                  and then To_String (Names.Value)
+                           = "edited.txt" & LF & "moved.txt" & LF & "new.txt"
+                             & LF & "old name.txt" & LF & "removed.txt",
+                  "the edited, the new, the removed and both paths of the "
+                  & "renamed file, one to a line");
+            end;
+            declare
+               None : constant Working_Trees.Maybe_Text :=
+                 Trees.Changed_Files
+                   (Dir, To_String (After.Value), To_String (After.Value));
+            begin
+               Assert
+                 (None.Found and then Length (None.Value) = 0,
+                  "a snapshot differs from itself in no file");
+            end;
+         end;
+      end;
+      Synapse.Test_Scratch.Remove (Scratch);
+   exception
+      when others =>
+         Synapse.Test_Scratch.Remove (Scratch);
+         raise;
+   end Changed_Files_Names_Every_Path_That_Differs;
+
+   procedure Changed_Files_That_Git_Cannot_Give_Are_None
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process : aliased Fake_Process.Fake_Process;
+      Trees   : Git_Working_Trees (Process'Access);
+   begin
+      Process.Outcomes.Append (Fake_Process.Exited ("", 128, "bad object"));
+      Assert
+        (not Trees.Changed_Files ("/work", "aaa", "bbb").Found,
+         "a list that failed is not an empty one");
+   end Changed_Files_That_Git_Cannot_Give_Are_None;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -354,6 +549,21 @@ package body Synapse.Pipeline.Git_Working_Trees.Tests is
         (T,
          A_Tracked_File_An_Ignore_Rule_Matches_Stays_In_The_Snapshot'Access,
          "A tracked file an ignore rule matches stays in the snapshot");
+      Register_Routine
+        (T, Head_Tells_Commits_And_Branches_Apart'Access,
+         "HEAD tells commits and branches apart");
+      Register_Routine
+        (T, A_Folder_Outside_A_Repository_Has_No_Head'Access,
+         "A folder outside a repository has no HEAD");
+      Register_Routine
+        (T, A_Git_That_Cannot_Be_Run_Has_No_Head'Access,
+         "A git that cannot be run has no HEAD");
+      Register_Routine
+        (T, Changed_Files_Names_Every_Path_That_Differs'Access,
+         "Changed files names every path that differs");
+      Register_Routine
+        (T, Changed_Files_That_Git_Cannot_Give_Are_None'Access,
+         "Changed files that git cannot give are none");
    end Register_Tests;
 
 end Synapse.Pipeline.Git_Working_Trees.Tests;

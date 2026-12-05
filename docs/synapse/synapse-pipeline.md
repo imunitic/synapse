@@ -111,7 +111,7 @@ A step that fails ends the run, except that `Retries` gives an `execution_error`
 `result_contract_failure` more tries. The prompt of a try after a `result_contract_failure` starts its
 contract with "Your last answer was refused:" and one line per problem, such as
 `- data.remaining: required field is missing`, so the session knows what to fix. A
-`quota_exhausted` is never retried. A run is held to the pipeline's `Max_Steps` steps in all, else
+`quota_exhausted` and a [`repository_changed`](#read_only) are never retried. A run is held to the pipeline's `Max_Steps` steps in all, else
 `SYNAPSE_PIPELINE_MAX_STEPS`, else 100, which catches a loop that never ends; the rounds a
 `While_Decreasing` edge starts on its own are not counted. The failures are
 listed in [the language reference](synapse-pipeline-language.md#failures).
@@ -158,18 +158,48 @@ answer wrapped in a code fence is accepted with the fence removed.
 
 ### Permissions
 
-`Permissions` has three levels and is enforced by the harness, not by this program. A step with none
-is `Workspace_Write`.
+`Permissions` has three levels. A step with none is `Workspace_Write`. The harness holds a session to
+`Workspace_Write` and `Full_Access`. It starts a `Read_Only` session as it starts a `Workspace_Write`
+one, and [this program checks](#read_only) that the session left the repository as it was.
 
 | Level | Claude | Codex | OpenCode |
 |---|---|---|---|
-| `Read_Only` | only the tools that read; nothing else is asked about or run | `read-only` sandbox | editing, commands and fetching denied |
+| `Read_Only` | as `Workspace_Write` | as `Workspace_Write` | as `Workspace_Write` |
 | `Workspace_Write` | Claude's `auto` mode: edits and ordinary commands go ahead and what it refuses is for Claude to decide | `workspace-write` sandbox | files outside the working directory denied |
 | `Full_Access` | no permission checks | `danger-full-access` sandbox | no restriction |
 
 A session cannot ask anyone to approve anything, so a tool the level does not allow is refused
 rather than waited for. OpenCode's restrictions apply to its file tools; a command it runs is not
 confined to the working directory.
+
+#### Read_Only
+
+A `Read_Only` step edits no file of the repository it works in. It has a shell, and may write
+temporary files and run whatever leaves the repository's files and `HEAD` alone. The program takes a
+snapshot of the working tree (see [recorded changes](#inspecting-a-run)) and reads `HEAD` before and
+after each of the step's sessions, with or without a run record. When either differs, the step fails
+as `repository_changed`, whatever the session answered. It is not tried again under `Retries`, so the
+run fails, naming every changed file and, when `HEAD` differs, what it was and what it is:
+
+```
+error: step Review failed: repository_changed: the repository changed during a Read_Only session
+changed files:
+notes.txt
+HEAD was branch main at commit <id> and is now branch main at commit <id>
+```
+
+- `HEAD` is the branch and the commit, so a commit, a reset and a switch of branch each count.
+- Files that `.gitignore` names, such as build output, do not count. Neither does what is staged, nor
+  an edit inside a submodule that leaves its checked-out commit as it was.
+- A change is reported after it is made. The files and `HEAD` are left as the session left them.
+- Anything else that changes the repository during the session, such as a person's edit or a pull,
+  counts as the session's. So do the run's own records when the work directory is inside the
+  repository and not ignored.
+- Interactive and headless runs behave the same, as does a scripted one.
+- Where the tree or `HEAD` cannot be read both before and after a session, as outside a git
+  repository or when git fails or is not installed, the step runs and its answer stands unless what
+  could be compared differs. A line on standard error then says so:
+  `warning: step <name> is Read_Only, but nothing checks that its session left the files as they were: the working tree and HEAD could not be read both before and after it`.
 
 ### Quota
 
@@ -194,7 +224,7 @@ its answers, used in order across the step's tries and its trips round a loop:
 ```
 
 An answer is a result, checked as every result is, or a failure: `{"fail": "timeout"}` (also
-`execution_error`, `result_contract_failure` and `quota_exhausted`), with an optional `"message"` and,
+`execution_error`, `result_contract_failure`, `quota_exhausted` and `repository_changed`), with an optional `"message"` and,
 for a quota, `"reset"`. Any answer may have `"delay_seconds"`, from 0 to 3600, which is how long the
 session takes before it answers; it lets a run be watched from outside. A step with no answer left
 fails the run.
@@ -248,7 +278,8 @@ The `synapse-pipeline-execute` skill, installed by `synapse-pipeline-setup confi
 the skill for writing pipelines, tells the agent to do this: one fresh subagent per step, with the
 role, the assignment, the input and the previous result in its prompt, and `next` between steps. In
 that mode `Harness` is ignored and `Permissions`, `Timeout` and `Retries` are advice to the subagent
-and not enforced; `run` is the way to hold a pipeline to its restrictions.
+and not enforced: a `Read_Only` step is only told to change nothing. `run` is the way to hold a
+pipeline to its restrictions.
 
 ## Building a result
 

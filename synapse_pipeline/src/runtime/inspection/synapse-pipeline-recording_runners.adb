@@ -1,11 +1,16 @@
 with Ada.Strings.Fixed;
 
 with Synapse.Core.JSON;
+with Synapse.Pipeline.Failures;
+with Synapse.Pipeline.Permission_Levels;
 with Synapse.Pipeline.Session_Support;
 
 package body Synapse.Pipeline.Recording_Runners is
 
    use Ada.Strings.Unbounded;
+   use type Permission_Levels.Level;
+
+   LF : constant Character := Character'Val (10);
 
    package JSON renames Synapse.Core.JSON;
 
@@ -29,52 +34,125 @@ package body Synapse.Pipeline.Recording_Runners is
       return Text;
    end Label;
 
+   --  Whether both are there to compare, and are not the same.
+   function Differ (Before, After : Working_Trees.Maybe_Text) return Boolean is
+     (Before.Found and then After.Found
+      and then Before.Value /= After.Value);
+
    --  Keeps what the session changed, when there is something to keep.
    procedure Keep_Changes
-     (R         : in out Recording_Runner;
-      Request   : Sessions.Session_Request;
-      Directory : String;
-      Name      : String;
-      Before    : Working_Trees.Maybe_Text)
+     (R             : in out Recording_Runner;
+      Request       : Sessions.Session_Request;
+      Directory     : String;
+      Before, After : Working_Trees.Maybe_Text)
    is
    begin
-      if R.Trees = null or else not Before.Found then
+      if not Differ (Before, After) then
          return;
       end if;
       declare
-         After : constant Working_Trees.Maybe_Text :=
-           R.Trees.Snapshot (Directory, Name & "-after");
+         Diff : constant Working_Trees.Maybe_Text :=
+           R.Trees.Changes
+             (Directory, To_String (Before.Value), To_String (After.Value));
       begin
-         if not After.Found or else After.Value = Before.Value then
-            return;
+         if Diff.Found and then Length (Diff.Value) > 0 then
+            R.Recorder.Record_Patch
+              (Image (Request.Visit) & "-" & To_String (Request.Step.Name)
+               & "-" & Image (Request.Attempt) & ".patch",
+               Patches.Capped (To_String (Diff.Value), R.Largest));
          end if;
-         declare
-            Diff : constant Working_Trees.Maybe_Text :=
-              R.Trees.Changes
-                (Directory, To_String (Before.Value), To_String (After.Value));
-         begin
-            if Diff.Found and then Length (Diff.Value) > 0 then
-               R.Recorder.Record_Patch
-                 (Image (Request.Visit) & "-" & To_String (Request.Step.Name)
-                  & "-" & Image (Request.Attempt) & ".patch",
-                  Patches.Capped (To_String (Diff.Value), R.Largest));
-            end if;
-         end;
       end;
    end Keep_Changes;
+
+   --  The lines that say which files differ between two snapshots.
+   function Files_Between
+     (R             : in out Recording_Runner;
+      Directory     : String;
+      Before, After : String) return String
+   is
+      Files : constant Working_Trees.Maybe_Text :=
+        R.Trees.Changed_Files (Directory, Before, After);
+   begin
+      if not Files.Found or else Length (Files.Value) = 0 then
+         return LF & "the working tree differs; its changed files could not "
+           & "be listed";
+      end if;
+      return LF & "changed files:" & LF & To_String (Files.Value);
+   end Files_Between;
+
+   --  Answer, unless the repository of Directory is seen to differ after the
+   --  session from before it: then the failure that says how, with Answer's
+   --  usage and transcript.
+   function Unless_Changed
+     (R                       : in out Recording_Runner;
+      Request                 : Sessions.Session_Request;
+      Directory               : String;
+      Before, After           : Working_Trees.Maybe_Text;
+      Head_Before, Head_After : Working_Trees.Maybe_Text;
+      Answer                  : Sessions.Session_Result)
+      return Sessions.Session_Result
+   is
+      How : Unbounded_String;
+   begin
+      if Differ (Before, After) then
+         Append
+           (How,
+            Files_Between
+              (R, Directory, To_String (Before.Value),
+               To_String (After.Value)));
+      end if;
+      if Differ (Head_Before, Head_After) then
+         Append
+           (How,
+            LF & "HEAD was " & To_String (Head_Before.Value)
+            & " and is now " & To_String (Head_After.Value));
+      end if;
+      if Length (How) = 0 then
+         return Answer;
+      end if;
+      return Session_Support.With_Transcript
+        (Session_Support.Failed_Session
+           (Request, Failures.Repository_Changed,
+            "the repository changed during a Read_Only session"
+            & To_String (How),
+            Answer.Usage),
+         Answer.Transcript);
+   end Unless_Changed;
+
+   --  Says that nothing checks what the session of Request left behind.
+   procedure Warn_Unchecked
+     (R : in out Recording_Runner; Request : Sessions.Session_Request) is
+   begin
+      if R.Warnings /= null then
+         R.Warnings.Warn
+           ("step " & To_String (Request.Step.Name) & " is Read_Only, but "
+            & "nothing checks that its session left the files as they were: "
+            & "the working tree and HEAD could not be read both before and "
+            & "after it");
+      end if;
+   end Warn_Unchecked;
 
    overriding
    function Run_Session
      (R       : in out Recording_Runner;
       Request : Sessions.Session_Request) return Sessions.Session_Result
    is
-      Stamped   : Sessions.Session_Request := Request;
-      Directory : constant String :=
+      Stamped     : Sessions.Session_Request := Request;
+      Directory   : constant String :=
         To_String (Request.Settings.Working_Directory);
-      Name      : constant String := Label (To_String (R.Id), Request);
-      Before    : constant Working_Trees.Maybe_Text :=
-        (if R.Trees = null then Working_Trees.Maybe_Text'(Found => False)
+      Name        : constant String := Label (To_String (R.Id), Request);
+      Named       : constant Permission_Levels.Level_Options.Option :=
+        Permission_Levels.Of_Permissions (Request.Step.Permissions);
+      --  A step with no level runs as Workspace_Write, which is not checked.
+      Read_Only   : constant Boolean :=
+        Named.Found and then Named.Value = Permission_Levels.Read_Only;
+      Nothing     : constant Working_Trees.Maybe_Text := (Found => False);
+      Before      : constant Working_Trees.Maybe_Text :=
+        (if R.Trees = null then Nothing
          else R.Trees.Snapshot (Directory, Name & "-before"));
+      Head_Before : constant Working_Trees.Maybe_Text :=
+        (if R.Trees = null or else not Read_Only then Nothing
+         else R.Trees.Head (Directory));
    begin
       --  After Engine.Execute_Step succeeds, this is the attempt the run
       --  routed on: the engine's retry loop stops at the first attempt it
@@ -105,10 +183,28 @@ package body Synapse.Pipeline.Recording_Runners is
                 then JSON.Make_String (To_String (Before.Value))
                 else JSON.Null_Value))]));
       declare
-         Answer : constant Sessions.Session_Result :=
+         Given      : constant Sessions.Session_Result :=
            R.Inner.Run_Session (Stamped);
+         After      : constant Working_Trees.Maybe_Text :=
+           (if Before.Found then R.Trees.Snapshot (Directory, Name & "-after")
+            else Nothing);
+         Head_After : constant Working_Trees.Maybe_Text :=
+           (if Head_Before.Found then R.Trees.Head (Directory) else Nothing);
+         Answer     : constant Sessions.Session_Result :=
+           (if Read_Only
+            then Unless_Changed
+                   (R, Request, Directory, Before, After, Head_Before,
+                    Head_After, Given)
+            else Given);
       begin
-         Keep_Changes (R, Request, Directory, Name, Before);
+         if Read_Only
+           and then not (After.Found and then Head_After.Found)
+           and then not Differ (Before, After)
+           and then not Differ (Head_Before, Head_After)
+         then
+            Warn_Unchecked (R, Request);
+         end if;
+         Keep_Changes (R, Request, Directory, Before, After);
          R.Recorder.Record_Event
            ("session.finished", To_String (Request.Step.Name),
             JSON.Make_Object
