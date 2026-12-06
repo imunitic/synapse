@@ -336,8 +336,10 @@
 }
 
 .content > .terminals-page {
-  padding: 24px;
-  box-sizing: border-box;
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  margin: 24px;
 }
 
 /* Pages */

@@ -9,7 +9,7 @@ export type LoadState<T> =
 // `refreshMs` when given, and when `reloadKey` changes. `load` must be the same
 // function on every render.
 // A reload keeps the data on screen until the new data arrives.
-// While the page is hidden a tick is only recorded; the reload runs once when the page shows.
+// While the page is hidden it does not reload; it reloads once when the page shows.
 export function useLoad<T>(
   load: () => Promise<T>,
   refreshMs?: number,
@@ -24,6 +24,8 @@ export function useLoad<T>(
   useEffect(() => {
     showing.current = visible
     reads.setVisible(visible)
+    // What was read before the page was hidden may have changed elsewhere, so it reads once on show.
+    if (!visible) reads.change()
   }, [reads, visible])
 
   useEffect(() => {

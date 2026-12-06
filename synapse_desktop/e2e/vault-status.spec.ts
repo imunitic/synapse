@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures.ts'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { resetWorldSettings, world } from './helpers.ts'
+import { resetWorldSettings, showingPage, world } from './helpers.ts'
 
 test.beforeEach(() => {
   resetWorldSettings()
@@ -51,7 +51,7 @@ test('the vault page says what needs a decision, and a click opens the note', as
     const progress = page.getByLabel('In progress (unchecked items)')
     await expect(progress).toContainText('p-2')
     await expect(progress).toContainText('2 unchecked')
-    await expect(page.getByText(vault)).toBeVisible()
+    await expect(showingPage(page).getByText(vault)).toBeVisible()
 
     await discussing.getByRole('button', { name: /Talk/ }).click()
     await expect(page.getByRole('tab', { name: 'Talk' })).toBeVisible()
