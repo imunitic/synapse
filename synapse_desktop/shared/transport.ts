@@ -2,7 +2,7 @@
 // local Node server in the web phase, Tauri commands later. The UI and the
 // domain layer depend on this interface only.
 
-import type { CommitLog, FolderChanges, Snapshot } from './changes.ts'
+import type { ChangedFileBytes, CommitLog, FolderChanges, Snapshot } from './changes.ts'
 import type { NoteStatus } from './messages.ts'
 import type { TerminalInfo } from './terminal.ts'
 import type { UsageEvent } from './usage.ts'
@@ -507,6 +507,20 @@ export interface Transport {
   // The commits of the branch the folder is on, a page at a time, and what one of them changed.
   listCommits(folder: string, before?: string): Promise<CommitLog>
   commitChanges(folder: string, commit: string, path?: string): Promise<FolderChanges>
+  // One version of an image file, named from the root of the repository: the file on disk, or the
+  // one in the commit or tree `at`, or with `parent` in its first parent.
+  readChangedFile(
+    folder: string,
+    path: string,
+    version?: { at: string; parent?: boolean },
+  ): Promise<ChangedFileBytes>
+  // Opens a version of a PNG, JPEG, GIF or WebP file, named as for `readChangedFile`, in the
+  // system's default application for it.
+  openChangedFile(
+    folder: string,
+    path: string,
+    version?: { at: string; parent?: boolean },
+  ): Promise<void>
   generateDefinition(request: GenerateRequest): Promise<{ text: string }>
   // Has an agent write a note of the vault; the note's path when it is written.
   createNote(request: NoteRequest): Promise<{ path: string }>

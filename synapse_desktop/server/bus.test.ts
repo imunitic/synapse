@@ -56,6 +56,7 @@ beforeEach(async () => {
       agent: () => Promise.reject(new Error('not used')),
       noteSession: () => Promise.reject(new Error('not used')),
       noteRuns: createNoteRuns(),
+      openFile: () => Promise.reject(new Error('not used')),
       runCli: () => Promise.resolve({ code: 0, stdout: 'ok', stderr: '' }),
     },
     report: () => undefined,

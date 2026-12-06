@@ -107,6 +107,26 @@ pub struct ChangesCommitParams {
     pub path: Option<String>,
 }
 
+/// One version of an image file, which `path` names from the root of the repository: with `at`, a
+/// commit or a tree, the one in it, and with `parent` too the one in its first parent; without `at`,
+/// the file on disk. It is what is read, and what is opened outside the app.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ChangesFileParams {
+    pub folder: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<bool>,
+}
+
+/// One version of a file: its size, and its bytes as base64, which are null when it is over the limit.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ChangedFileBytes {
+    pub size: u64,
+    pub base64: Option<String>,
+}
+
 /// A commit of the branch a session is on, as the Git tab lists it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Commit {
@@ -1368,6 +1388,17 @@ impl Validate for ChangesCommitParams {
     }
 }
 
+impl Validate for ChangesFileParams {
+    fn check(&self) -> Result<(), String> {
+        within("the folder", &self.folder, 1, 4096)?;
+        within("the path", &self.path, 1, 4096)?;
+        match &self.at {
+            Some(at) => named("commit", is_commit_id(at), at),
+            None => Ok(()),
+        }
+    }
+}
+
 /// A git tree id: 40 hexadecimal digits, or 64 for a repository that uses SHA-256.
 fn is_tree_id(id: &str) -> bool {
     (id.len() == 40 || id.len() == 64)
@@ -1553,6 +1584,8 @@ messages! {
     "changes.diff" => ChangesDiffParams, FolderChanges;
     "changes.log" => ChangesLogParams, CommitLog;
     "changes.commit" => ChangesCommitParams, FolderChanges;
+    "changes.file" => ChangesFileParams, ChangedFileBytes;
+    "changes.open" => ChangesFileParams, ();
     "vault.inspect" => VaultPathParams, VaultInfo;
     "vault.seed" => VaultPathParams, VaultInfo;
     "vault.image" => VaultImageParams, VaultImage;

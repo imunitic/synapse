@@ -71,3 +71,26 @@ test('a note shows an image it links into the vault, and a missing one as its al
   await expect(out).not.toHaveAttribute('src', /.*/)
   expect(outRequests).toEqual([])
 })
+
+test('an image of a note opens in a viewer, which Escape closes', async ({ page }) => {
+  await page.goto('/')
+  await openSection(page, 'Vault')
+  const panel = sidePanel(page)
+  await panel.getByRole('button', { name: 'work' }).click()
+  await panel.getByRole('button', { name: 'Shots' }).click()
+
+  const first = page.locator('.note-body').getByRole('img', { name: 'First shot' })
+  const viewer = page.getByRole('dialog', { name: 'First shot' })
+  await first.click()
+  await expect(viewer.getByRole('img', { name: 'First shot' })).toBeVisible()
+  // A picture that fits has no other size to switch to, and a single one nothing to switch between.
+  await expect(viewer.getByRole('button')).toHaveText(['Close'])
+  await page.keyboard.press('Escape')
+  // Gone from the page, not only closed: a closed dialog has no role before it is removed.
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await expect(first).toBeFocused()
+
+  await page.keyboard.press('Enter')
+  await viewer.getByRole('button', { name: 'Close' }).click()
+  await expect(viewer).toHaveCount(0)
+})

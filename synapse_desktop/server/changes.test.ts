@@ -1,9 +1,21 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  truncate,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { MAX_FILE_BYTES } from '../shared/changes.ts'
 import {
+  changedFile,
   changesSince,
   commitChanges,
   commitLog,
@@ -454,5 +466,194 @@ describe('commitChanges', () => {
     } finally {
       await rm(plain, { recursive: true, force: true })
     }
+  })
+})
+
+describe('changedFile', () => {
+  // Every byte value, the NUL and what is no UTF-8 among them.
+  const bytes = (first: number) =>
+    Buffer.from(Array.from({ length: 512 }, (_, i) => (i + first) % 256))
+  const OLD = bytes(0)
+  const NEW = bytes(7)
+
+  async function putBytes(name: string, content: Buffer): Promise<void> {
+    await mkdir(join(dir, name, '..'), { recursive: true })
+    await writeFile(join(dir, name), content)
+  }
+
+  function commit(): string {
+    git('add', '-A')
+    git('commit', '-q', '-m', 'image')
+    return git('rev-parse', 'HEAD').trim()
+  }
+
+  const read = async (...args: Parameters<typeof changedFile>) => {
+    const file = await changedFile(...args)
+    expect(file.base64).not.toBeNull()
+    const content = Buffer.from(file.base64!, 'base64')
+    expect(file.size).toBe(content.length)
+    return content
+  }
+
+  // Every file of the git directory with its content.
+  async function gitDirectory(): Promise<string[]> {
+    const root = join(dir, '.git')
+    const entries = await readdir(root, { recursive: true, withFileTypes: true })
+    const files = entries.filter((entry) => entry.isFile())
+    const found = await Promise.all(
+      files.map(async (entry) => {
+        const name = join(entry.parentPath, entry.name)
+        return `${name} ${(await readFile(name)).toString('base64')}`
+      }),
+    )
+    return found.sort()
+  }
+
+  it('gives the bytes on disk, of a commit, of its tree and of its first parent', async () => {
+    await putBytes('pictures/a.png', OLD)
+    const first = commit()
+    await putBytes('pictures/a.png', NEW)
+    const second = commit()
+    const onDisk = bytes(99)
+    await putBytes('pictures/a.png', onDisk)
+    expect(await read(dir, 'pictures/a.png')).toEqual(onDisk)
+    expect(await read(dir, 'pictures/a.png', second)).toEqual(NEW)
+    expect(await read(dir, 'pictures/a.png', second.slice(0, 7))).toEqual(NEW)
+    expect(await read(dir, 'pictures/a.png', git('rev-parse', `${first}^{tree}`).trim())).toEqual(
+      OLD,
+    )
+    expect(await read(dir, 'pictures/a.png', second, true)).toEqual(OLD)
+  })
+
+  it('names the file from the root of the repository, also from a folder inside it', async () => {
+    await putBytes('pictures/a.PNG', OLD)
+    const first = commit()
+    await put('sub/inner.txt', 'x\n')
+    const inside = join(dir, 'sub')
+    expect(await read(inside, 'pictures/a.PNG')).toEqual(OLD)
+    expect(await read(inside, 'pictures/a.PNG', first)).toEqual(OLD)
+  })
+
+  it('takes a name as a name and not as a pattern', async () => {
+    await putBytes('a1.png', OLD)
+    const first = commit()
+    await expect(changedFile(dir, 'a*.png', first)).rejects.toMatchObject({ code: 'not_found' })
+    await putBytes('[x] é.png', NEW)
+    expect(await read(dir, '[x] é.png', commit())).toEqual(NEW)
+  })
+
+  it('gives a version of exactly 5 MB, and only the size of one byte more', async () => {
+    await putBytes('full.png', Buffer.alloc(MAX_FILE_BYTES, 1))
+    await putBytes('over.png', Buffer.alloc(MAX_FILE_BYTES + 1, 2))
+    const hash = commit()
+    for (const at of [undefined, hash]) {
+      expect((await read(dir, 'full.png', at)).length).toBe(5 * 1024 * 1024)
+      expect(await changedFile(dir, 'over.png', at)).toEqual({
+        size: 5 * 1024 * 1024 + 1,
+        base64: null,
+      })
+    }
+  })
+
+  // Windows would write the whole file out.
+  it.skipIf(process.platform === 'win32')(
+    'does not read a file over the limit into memory',
+    async () => {
+      // A sparse file larger than the most one buffer can be read from a file.
+      await putBytes('huge.png', Buffer.alloc(0))
+      await truncate(join(dir, 'huge.png'), 3 * 1024 ** 3)
+      expect(await changedFile(dir, 'huge.png')).toEqual({ size: 3 * 1024 ** 3, base64: null })
+    },
+  )
+
+  it.each(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'])('reads a %s, in any case', async (end) => {
+    await putBytes(`a.${end}`, OLD)
+    await putBytes(`b.${end.toUpperCase()}`, NEW)
+    expect(await read(dir, `a.${end}`)).toEqual(OLD)
+    expect(await read(dir, `b.${end.toUpperCase()}`)).toEqual(NEW)
+  })
+
+  it.each([
+    ['', undefined, undefined],
+    ['/etc/a.png', undefined, undefined],
+    ['C:/a.png', undefined, undefined],
+    ['../a.png', undefined, undefined],
+    ['pictures/../a.png', undefined, undefined],
+    ['pictures\\a.png', undefined, undefined],
+    ['a\0.png', undefined, undefined],
+    ['a.txt', undefined, undefined],
+    ['a.bmp', undefined, undefined],
+    ['png', undefined, undefined],
+    ['a.png', undefined, true],
+    ['a.png', 'HEAD', undefined],
+    ['a.png', '--all', undefined],
+  ])('refuses %j at %s with parent %s before anything is read', async (path, at, parent) => {
+    // The folder is not there, so a refusal that came after looking would be another one.
+    await expect(changedFile(join(dir, 'nope'), path, at, parent)).rejects.toMatchObject({
+      code: 'bad_request',
+    })
+  })
+
+  // Making a symbolic link needs a privilege on Windows.
+  it.skipIf(process.platform === 'win32')(
+    'refuses a symbolic link on disk, and a folder that leads out of the repository',
+    async () => {
+      const outside = await mkdtemp(join(tmpdir(), 'synapse-outside-'))
+      try {
+        await writeFile(join(outside, 'secret.png'), OLD)
+        await putBytes('real.png', OLD)
+        await symlink(join(dir, 'real.png'), join(dir, 'link.png'))
+        await symlink(outside, join(dir, 'out'))
+        await expect(changedFile(dir, 'link.png')).rejects.toMatchObject({ code: 'forbidden' })
+        await expect(changedFile(dir, 'out/secret.png')).rejects.toMatchObject({
+          code: 'forbidden',
+        })
+      } finally {
+        await rm(outside, { recursive: true, force: true })
+      }
+    },
+  )
+
+  it('says not found for a missing file, object, parent or repository', async () => {
+    await putBytes('folder.png/inner.png', OLD)
+    const hash = commit()
+    const first = git('rev-list', '--max-parents=0', 'HEAD').trim()
+    const plain = await mkdtemp(join(tmpdir(), 'synapse-plain-'))
+    try {
+      await writeFile(join(plain, 'a.png'), OLD)
+      for (const args of [
+        [dir, 'nope.png'],
+        [dir, 'a.txt/nope.png'],
+        [dir, 'folder.png'],
+        [dir, 'nope.png', hash],
+        [dir, 'folder.png', hash],
+        [dir, 'folder.png/inner.png', 'abcdef0'],
+        [dir, 'folder.png/inner.png', hash, true],
+        [dir, 'folder.png/inner.png', first, true],
+        [join(dir, 'nope'), 'a.png'],
+        [plain, 'a.png'],
+      ] as Parameters<typeof changedFile>[]) {
+        await expect(changedFile(...args), args.join(' ')).rejects.toMatchObject({
+          code: 'not_found',
+        })
+      }
+    } finally {
+      await rm(plain, { recursive: true, force: true })
+    }
+  })
+
+  it('leaves the index, the refs and the objects as they were', async () => {
+    await putBytes('a.png', OLD)
+    const hash = commit()
+    await putBytes('a.png', NEW)
+    await putBytes('new.png', NEW)
+    const before = await gitDirectory()
+    await read(dir, 'a.png')
+    await read(dir, 'new.png')
+    await read(dir, 'a.png', hash)
+    await expect(changedFile(dir, 'new.png', hash, true)).rejects.toMatchObject({
+      code: 'not_found',
+    })
+    expect(await gitDirectory()).toEqual(before)
   })
 })

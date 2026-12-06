@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Commit } from '../../shared/changes.ts'
+import { imageFiles as filesOfImages, type ImageFiles } from '../domain/change-image.ts'
 import { changeSet, type ChangeSet } from '../domain/changes.ts'
 import { parseUnifiedDiff, type FileDiff } from '../domain/unified-diff.ts'
 import { transport } from '../transport/index.ts'
@@ -39,6 +40,8 @@ export function useCommits(
   view: CommitViewState
   // The folder the commits are of, for reading a new file of one.
   readFile: ((path: string) => Promise<FileDiff | null>) | null
+  // The versions of a changed image of the commit shown; none while no commit is.
+  imageFiles: ImageFiles | null
   refresh: () => void
   loadMore: () => void
 } {
@@ -158,11 +161,22 @@ export function useCommits(
     [folder, commit],
   )
 
+  // Both versions come from the commit, whatever the files on disk hold: the new one as it has it,
+  // the old one as its first parent has it. Named by the commit whose files are on screen.
+  const viewed = view.status === 'ready' ? view.hash : null
+  const imageFiles = useMemo(
+    () =>
+      folder === null || viewed === null
+        ? null
+        : filesOfImages(transport, folder, { commit: viewed }),
+    [folder, viewed],
+  )
+
   const refresh = useCallback(() => {
     void readList(false)
     // A commit does not change, but a page that could not read it tries again.
     if (commit !== null && folder !== null) setTick((n) => n + 1)
   }, [readList, commit, folder])
 
-  return { list, view, readFile, refresh, loadMore }
+  return { list, view, readFile, imageFiles, refresh, loadMore }
 }

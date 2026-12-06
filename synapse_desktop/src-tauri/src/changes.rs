@@ -3,9 +3,13 @@
 //! the real index is left alone; the changes are the difference between a commit's tree and that one.
 
 use crate::dispatch::HostError;
-use crate::messages::{is_commit_id, AddedFile, Commit, CommitLog, FolderChanges};
+use crate::messages::{
+    is_commit_id, AddedFile, ChangedFileBytes, Commit, CommitLog, FolderChanges,
+};
 use crate::protocol::ErrorCode;
-use std::path::Path;
+use crate::vault::base64;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
@@ -13,6 +17,8 @@ use tokio::process::Command;
 
 /// The most a patch may hold: a change larger than this is refused, not cut.
 pub const MAX_PATCH_BYTES: usize = 4 * 1024 * 1024;
+/// The most bytes of one version of a file that are sent to the page.
+pub const MAX_FILE_BYTES: usize = 5 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The words every git command of the host starts with: no pager, paths as they are, no
@@ -26,17 +32,25 @@ pub const GIT_BASE_ARGS: [&str; 6] = [
     "--literal-pathspecs",
 ];
 
-struct Git {
+struct Git<Out = String> {
     ok: bool,
-    stdout: String,
+    stdout: Out,
     stderr: String,
 }
 
-/// Runs git in `folder`. A non-zero exit is a result. The variables that point git at another
-/// repository are not passed on, and the user's configuration of external diff programs and text
-/// conversions is not used: the diff is git's own.
+/// Runs git in `folder` for text, at most a patch's worth of it.
 async fn git(folder: &Path, args: &[&str], index: Option<&Path>) -> Result<Git, HostError> {
-    let failed = |why: String| HostError::unavailable(format!("git could not be run: {why}"));
+    let out = git_bytes(folder, args, index, MAX_PATCH_BYTES).await?;
+    Ok(Git {
+        ok: out.ok,
+        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
+        stderr: out.stderr,
+    })
+}
+
+/// A git command run in `folder`. The variables that point git at another repository are not passed
+/// on.
+fn git_command(folder: &Path, args: &[&str]) -> Command {
     let mut command = Command::new("git");
     command
         .args(GIT_BASE_ARGS)
@@ -48,9 +62,23 @@ async fn git(folder: &Path, args: &[&str], index: Option<&Path>) -> Result<Git, 
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    command
+}
+
+/// Runs git in `folder`, refusing more than `limit` bytes of output. A non-zero exit is a result.
+/// The user's configuration of external diff programs and text conversions is not used: the diff is
+/// git's own.
+async fn git_bytes(
+    folder: &Path,
+    args: &[&str],
+    index: Option<&Path>,
+    limit: usize,
+) -> Result<Git<Vec<u8>>, HostError> {
+    let failed = |why: String| HostError::unavailable(format!("git could not be run: {why}"));
+    let mut command = git_command(folder, args);
+    command.stdout(Stdio::piped());
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
     }
@@ -71,11 +99,11 @@ async fn git(folder: &Path, args: &[&str], index: Option<&Path>) -> Result<Git, 
     let work = async {
         let mut out = Vec::new();
         (&mut stdout)
-            .take(MAX_PATCH_BYTES as u64 + 1)
+            .take(limit as u64 + 1)
             .read_to_end(&mut out)
             .await
             .map_err(|e| failed(e.to_string()))?;
-        if out.len() > MAX_PATCH_BYTES {
+        if out.len() > limit {
             let _ = child.kill().await;
             return Err(HostError::new(
                 ErrorCode::TooLarge,
@@ -91,7 +119,7 @@ async fn git(folder: &Path, args: &[&str], index: Option<&Path>) -> Result<Git, 
     let err = errors.await.unwrap_or_default();
     Ok(Git {
         ok,
-        stdout: String::from_utf8_lossy(&out).to_string(),
+        stdout: out,
         stderr: String::from_utf8_lossy(&err).to_string(),
     })
 }
@@ -510,4 +538,249 @@ pub async fn commit_changes(
         added,
         head: head_position(folder).await?,
     })
+}
+
+/// The reason a version of a file is refused, or none when it may be read. The same rules and
+/// messages as the Node host's `refuseVersion`.
+fn refuse_version(path: &str, at: Option<&str>, parent: bool) -> Option<&'static str> {
+    let bytes = path.as_bytes();
+    if path.is_empty() {
+        return Some("the path is empty");
+    }
+    if path.starts_with('/')
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+    {
+        return Some("the path must be relative");
+    }
+    if path.contains('\\') || path.contains('\0') {
+        return Some("the path holds a backslash or a NUL");
+    }
+    if path.split('/').any(|part| part == "..") {
+        return Some("the path must stay inside the repository");
+    }
+    let image = path.rsplit_once('.').is_some_and(|(_, end)| {
+        matches!(
+            end.to_ascii_lowercase().as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg"
+        )
+    });
+    if !image {
+        return Some("only a PNG, JPEG, GIF, WebP or SVG image can be read");
+    }
+    if parent && at.is_none() {
+        return Some("only a commit has a parent");
+    }
+    None
+}
+
+/// The root of the working tree the folder is in; refused when there is none.
+async fn repository_root(folder: &Path) -> Result<PathBuf, HostError> {
+    if !in_repository(folder).await? {
+        return Err(HostError::not_found(
+            "the folder is not in a git repository",
+        ));
+    }
+    let top = git(folder, &["rev-parse", "--show-toplevel"], None).await?;
+    if !top.ok {
+        return Err(HostError::unavailable(format!(
+            "git rev-parse failed: {}",
+            top.stderr.trim()
+        )));
+    }
+    // Only the line's end is dropped: the name of a folder may end in a space.
+    let line = top.stdout.strip_suffix('\n').unwrap_or(&top.stdout);
+    Ok(PathBuf::from(line.strip_suffix('\r').unwrap_or(line)))
+}
+
+fn too_large(size: u64) -> ChangedFileBytes {
+    ChangedFileBytes { size, base64: None }
+}
+
+fn whole(bytes: &[u8]) -> ChangedFileBytes {
+    let size = bytes.len() as u64;
+    if bytes.len() > MAX_FILE_BYTES {
+        return too_large(size);
+    }
+    ChangedFileBytes {
+        size,
+        base64: Some(base64(bytes)),
+    }
+}
+
+/// One version of a file that is there to be read: the file on disk, or the blob of a repository.
+pub(crate) enum FileVersion {
+    Disk {
+        size: u64,
+        file: PathBuf,
+    },
+    Object {
+        size: u64,
+        root: PathBuf,
+        blob: String,
+    },
+}
+
+fn no_file(path: &str) -> HostError {
+    HostError::not_found(format!("there is no file {path}"))
+}
+
+fn missing_file(path: &str, error: io::Error) -> HostError {
+    match error.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => no_file(path),
+        _ => HostError::internal(error.to_string()),
+    }
+}
+
+/// A file of the working tree. A symbolic link is not followed, and neither is a folder on the way
+/// that leads out of the repository.
+async fn file_on_disk(root: &Path, path: &str) -> Result<FileVersion, HostError> {
+    let missing = |error| missing_file(path, error);
+    let named = root.join(path);
+    let info = tokio::fs::symlink_metadata(&named).await.map_err(missing)?;
+    if info.is_symlink() {
+        return Err(HostError::forbidden(format!("{path} is a symbolic link")));
+    }
+    let real = tokio::fs::canonicalize(&named).await.map_err(missing)?;
+    if !real.starts_with(tokio::fs::canonicalize(root).await.map_err(missing)?) {
+        return Err(HostError::forbidden(format!(
+            "{path} is outside the repository"
+        )));
+    }
+    if !info.is_file() {
+        return Err(no_file(path));
+    }
+    Ok(FileVersion::Disk {
+        size: info.len(),
+        file: real,
+    })
+}
+
+/// A file as a commit or a tree holds it, or as the first parent of a commit does.
+async fn file_in_object(
+    root: &Path,
+    path: &str,
+    at: &str,
+    parent: bool,
+) -> Result<FileVersion, HostError> {
+    let name = if parent {
+        format!("{at}^1")
+    } else {
+        at.to_string()
+    };
+    let tree = git(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{name}^{{tree}}"),
+        ],
+        None,
+    )
+    .await?;
+    if !tree.ok {
+        return Err(HostError::not_found(format!(
+            "there is no {name} in this repository"
+        )));
+    }
+    // `<mode> <type> <id> <size><TAB><path>`, or nothing when the tree has no such path.
+    let entry = git(
+        root,
+        &["ls-tree", "-z", "--long", tree.stdout.trim(), "--", path],
+        None,
+    )
+    .await?;
+    if !entry.ok {
+        return Err(HostError::unavailable(format!(
+            "git ls-tree failed: {}",
+            entry.stderr.trim()
+        )));
+    }
+    let fields = entry.stdout.split('\t').next().unwrap_or("");
+    let mut fields = fields.split_whitespace().skip(1);
+    let (Some("blob"), Some(id), Some(size)) = (fields.next(), fields.next(), fields.next()) else {
+        return Err(HostError::not_found(format!(
+            "there is no file {path} in {name}"
+        )));
+    };
+    let size: u64 = size
+        .parse()
+        .map_err(|_| HostError::unavailable(format!("git ls-tree gave no size for {path}")))?;
+    Ok(FileVersion::Object {
+        size,
+        root: root.to_path_buf(),
+        blob: id.to_string(),
+    })
+}
+
+/// Where one version of an image file is: the one on disk, or with `at` the one in that commit or
+/// tree, or with `parent` too the one in its first parent. Nothing of its content is read.
+pub(crate) async fn find_version(
+    folder: &Path,
+    path: &str,
+    at: Option<&str>,
+    parent: bool,
+) -> Result<FileVersion, HostError> {
+    if let Some(refusal) = refuse_version(path, at, parent) {
+        return Err(HostError::bad_request(refusal));
+    }
+    if let Some(at) = at {
+        check_commit_id(at)?;
+    }
+    let root = repository_root(folder).await?;
+    match at {
+        None => file_on_disk(&root, path).await,
+        Some(at) => file_in_object(&root, path, at, parent).await,
+    }
+}
+
+/// Writes a blob, of any size, to a file that is not there yet.
+pub(crate) async fn write_blob(root: &Path, blob: &str, target: &Path) -> Result<(), HostError> {
+    let file = std::fs::File::create_new(target).map_err(|e| HostError::internal(e.to_string()))?;
+    let failed = |e: io::Error| HostError::unavailable(format!("git could not be run: {e}"));
+    let mut command = git_command(root, &["cat-file", "blob", blob]);
+    // Spawned, since `output` would take the standard output back from the file.
+    let child = command.stdout(file).spawn().map_err(failed)?;
+    let out = tokio::time::timeout(TIMEOUT, child.wait_with_output())
+        .await
+        .map_err(|_| HostError::unavailable("git took too long"))?
+        .map_err(failed)?;
+    if !out.status.success() {
+        return Err(HostError::unavailable(format!(
+            "git cat-file failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    Ok(())
+}
+
+/// The bytes of one version of an image file. A version over the limit has its size only.
+pub async fn changed_file(
+    folder: &Path,
+    path: &str,
+    at: Option<&str>,
+    parent: bool,
+) -> Result<ChangedFileBytes, HostError> {
+    match find_version(folder, path, at, parent).await? {
+        FileVersion::Disk { size, .. } | FileVersion::Object { size, .. }
+            if size > MAX_FILE_BYTES as u64 =>
+        {
+            Ok(too_large(size))
+        }
+        FileVersion::Disk { file, .. } => {
+            let bytes = tokio::fs::read(&file).await;
+            Ok(whole(&bytes.map_err(|e| missing_file(path, e))?))
+        }
+        FileVersion::Object { root, blob, .. } => {
+            let args = ["cat-file", "blob", &blob];
+            let out = git_bytes(&root, &args, None, MAX_FILE_BYTES).await?;
+            if !out.ok {
+                return Err(HostError::unavailable(format!(
+                    "git cat-file failed: {}",
+                    out.stderr.trim()
+                )));
+            }
+            Ok(whole(&out.stdout))
+        }
+    }
 }

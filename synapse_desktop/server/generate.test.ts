@@ -194,6 +194,7 @@ describe('generateDefinition', () => {
       },
       agent,
       noteRuns: createNoteRuns(),
+      openFile: () => Promise.reject(new Error('not used')),
       noteSession: () => Promise.reject(new Error('not used')),
     }
   }

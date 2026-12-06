@@ -106,6 +106,8 @@ export function fakeTransport(world: FakeWorld): FakeTransport {
     diffChanges: unavailable,
     listCommits: unavailable,
     commitChanges: unavailable,
+    readChangedFile: unavailable,
+    openChangedFile: unavailable,
     generateDefinition: unavailable,
     createNote: unavailable,
     editNote: unavailable,

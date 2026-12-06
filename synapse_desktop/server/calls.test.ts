@@ -32,6 +32,7 @@ beforeEach(async () => {
     agent: () => Promise.reject(new Error('not used')),
     noteSession: () => Promise.reject(new Error('not used')),
     noteRuns: createNoteRuns(),
+    openFile: () => Promise.reject(new Error('not used')),
     runCli: (run) => {
       cliCalls.push(run)
       return Promise.resolve(cliResult)
@@ -203,6 +204,18 @@ describe('the messages of the host', () => {
 
   it('refuses parameters that are not those of the message', async () => {
     expect((await failure(handleMessage('fs.read', { path: 5 }, context))).code).toBe('bad_request')
+  })
+
+  it('refuses to read a changed file of a folder that is not absolute', async () => {
+    const refused = await failure(ask('changes.file', { folder: '.', path: 'a.png' }))
+    expect(refused.code).toBe('bad_request')
+    expect(refused.message).toBe('the folder must be absolute')
+  })
+
+  it('refuses to open a changed file of a folder that is not absolute', async () => {
+    const refused = await failure(ask('changes.open', { folder: '.', path: 'a.png' }))
+    expect(refused.code).toBe('bad_request')
+    expect(refused.message).toBe('the folder must be absolute')
   })
 
   it('reads a definition file and refuses any other file', async () => {

@@ -277,3 +277,18 @@ fn the_topic_of_the_lines_of_an_agent_run_names_a_run_id() {
         assert!(Topic::parse(topic).is_none(), "{topic}");
     }
 }
+
+#[test]
+fn a_changed_file_is_named_and_read_or_opened_at_a_commit_or_a_tree_only() {
+    for name in ["changes.file", "changes.open"] {
+        allowed(name, "at", json!("abcdef0"));
+        allowed(name, "at", json!("a".repeat(64)));
+        refused(name, "folder", json!(""));
+        refused(name, "folder", json!("x".repeat(4097)));
+        refused(name, "path", json!(""));
+        refused(name, "path", json!("x".repeat(4097)));
+        for at in ["--all", "HEAD", "", "abcdef", "ABCDEF0", &"a".repeat(65)] {
+            refused(name, "at", json!(at));
+        }
+    }
+}

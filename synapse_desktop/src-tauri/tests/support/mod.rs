@@ -188,6 +188,9 @@ impl Host {
                 };
                 async move { Ok(said) }
             }),
+            open_file: synapse_desktop_host::open_file::Opener::new(|_| async {
+                Err("not used".to_string())
+            }),
             login_path: LoginPath::new(|| async { None }),
             version_of: VersionOf::new(|_| async { None }),
             models: ModelStore::new(

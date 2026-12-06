@@ -1,5 +1,6 @@
 // Changes what the host answers a page, by the name of the message: the page's bus is let through to
-// the real host, and the reply to the messages named here is replaced, or held back.
+// the real host, and the reply to the messages named here is replaced, or held back. A message may
+// also be answered without the host being asked at all.
 
 import type { Page } from '@playwright/test'
 import type { Capabilities } from '../shared/protocol.ts'
@@ -11,6 +12,8 @@ export type Override = (real: unknown, params: unknown) => Reply | Promise<Reply
 export interface BusOptions {
   // What the host says it can do, over what it says.
   capabilities?: Partial<Capabilities>
+  // Messages answered here, by name: the host never gets them.
+  answers?: Record<string, (params: unknown) => Reply>
 }
 
 export async function overrideBus(
@@ -25,6 +28,14 @@ export async function overrideBus(
     page_.onMessage((raw) => {
       const message = JSON.parse(String(raw)) as { kind: string; id?: string; name?: string }
       if (message.kind === 'request' && message.id !== undefined && message.name !== undefined) {
+        const answer = options.answers?.[message.name]
+        if (answer !== undefined) {
+          const reply = answer((message as { params?: unknown }).params)
+          if (reply !== 'never') {
+            page_.send(JSON.stringify({ kind: 'reply', id: message.id, ...reply }))
+          }
+          return
+        }
         asked.set(message.id, {
           name: message.name,
           params: (message as { params?: unknown }).params,

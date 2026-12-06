@@ -39,6 +39,7 @@ import { RefreshIcon } from '../components/icons.tsx'
 import { EditNote } from '../components/EditNote.tsx'
 import { WideSwitch } from '../components/WideSwitch.tsx'
 import { WebLink } from '../components/WebLink.tsx'
+import { PictureViewing } from '../components/ImageViewer.tsx'
 import { NoteImage } from '../components/NoteImage.tsx'
 import type { Page } from '../state/state.ts'
 import { addNoteComment } from '../state/note-reviews.ts'
@@ -419,53 +420,55 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
           </dl>
         </details>
       )}
-      <article className="note-body markdown" ref={article}>
-        <BodyHeadingsContext value={bodyHeadings}>
-          <Markdown
-            remarkPlugins={[remarkGfm]}
-            urlTransform={safeUrl}
-            components={{
-              ...HEADING_COMPONENTS,
-              img({ src, alt }) {
-                return (
-                  <NoteImage
-                    notePath={path}
-                    address={typeof src === 'string' ? src : ''}
-                    alt={alt ?? ''}
-                    cache={images.current}
-                  />
-                )
-              },
-              a({ href, children }) {
-                const target = wikilinkTarget(href ?? '')
-                if (target !== null) {
-                  const where = resolveLink(index, target, linked)
-                  return where === null ? (
-                    <span className="muted" title="There is no such note">
-                      {children}
-                    </span>
-                  ) : (
-                    <a
-                      href={`#${where}`}
-                      className="wikilink"
-                      onClick={(event) => {
-                        event.preventDefault()
-                        onOpen({ kind: 'note', path: where })
-                      }}
-                    >
-                      {children}
-                    </a>
+      <PictureViewing>
+        <article className="note-body markdown" ref={article}>
+          <BodyHeadingsContext value={bodyHeadings}>
+            <Markdown
+              remarkPlugins={[remarkGfm]}
+              urlTransform={safeUrl}
+              components={{
+                ...HEADING_COMPONENTS,
+                img({ src, alt }) {
+                  return (
+                    <NoteImage
+                      notePath={path}
+                      address={typeof src === 'string' ? src : ''}
+                      alt={alt ?? ''}
+                      cache={images.current}
+                    />
                   )
-                }
-                const url = outsideUrl(href ?? '')
-                return url === '' ? <>{children}</> : <WebLink href={url}>{children}</WebLink>
-              },
-            }}
-          >
-            {body}
-          </Markdown>
-        </BodyHeadingsContext>
-      </article>
+                },
+                a({ href, children }) {
+                  const target = wikilinkTarget(href ?? '')
+                  if (target !== null) {
+                    const where = resolveLink(index, target, linked)
+                    return where === null ? (
+                      <span className="muted" title="There is no such note">
+                        {children}
+                      </span>
+                    ) : (
+                      <a
+                        href={`#${where}`}
+                        className="wikilink"
+                        onClick={(event) => {
+                          event.preventDefault()
+                          onOpen({ kind: 'note', path: where })
+                        }}
+                      >
+                        {children}
+                      </a>
+                    )
+                  }
+                  const url = outsideUrl(href ?? '')
+                  return url === '' ? <>{children}</> : <WebLink href={url}>{children}</WebLink>
+                },
+              }}
+            >
+              {body}
+            </Markdown>
+          </BodyHeadingsContext>
+        </article>
+      </PictureViewing>
       <div className="note-links">
         {links.state.status === 'ready' && links.state.data.length > 0 && (
           <section aria-label="Links">

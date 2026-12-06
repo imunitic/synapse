@@ -1374,6 +1374,9 @@ impl Rig {
             cli_bytes: synapse_desktop_host::cli::CliBytesRunner::new(|_| async {
                 Err("not used".to_string())
             }),
+            open_file: synapse_desktop_host::open_file::Opener::new(|_| async {
+                Err("not used".to_string())
+            }),
             login_path: LoginPath::new(|| async { None }),
             version_of: VersionOf::new(|_| async { None }),
             models: ModelStore::new(dir.path().join("models.json"), Arc::new(|| 0), |_| async {

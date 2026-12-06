@@ -3572,6 +3572,122 @@ button.activity-file:hover {
   overflow-wrap: anywhere;
 }
 
+/* The versions of a changed image, side by side in equal columns. */
+.image-diff {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 0 12px 12px;
+}
+
+.image-diff-version {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.image-diff-version p {
+  margin: 4px 0 0;
+}
+
+.image-diff-open {
+  margin-left: 8px;
+}
+
+/* A picture scales down to its column and never past its own size. */
+.image-diff-picture {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-top: 4px;
+  border: 1px solid var(--border);
+}
+
+/* An image that opens the viewer. */
+img.viewable {
+  cursor: zoom-in;
+}
+
+a img.viewable {
+  cursor: pointer;
+}
+
+/* The image viewer: the whole window, a bar above the picture. */
+.image-viewer {
+  width: 96vw;
+  height: 94vh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+}
+
+.image-viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.image-viewer::backdrop {
+  background: rgba(0, 0, 0, 0.75);
+}
+
+.image-viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.image-viewer-bar button[aria-pressed='true'] {
+  border-color: var(--text);
+}
+
+.image-viewer-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Fitted: the picture scales down to the stage and never past its own size. */
+.image-viewer-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.image-viewer-stage img {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.image-viewer-stage img[data-resizable='true'] {
+  cursor: zoom-in;
+}
+
+/* At full size: centred while it fits, and scrolled from its corner when it does not. */
+.image-viewer-stage[data-full='true'] {
+  display: flex;
+  overflow: auto;
+}
+
+.image-viewer-stage[data-full='true'] img {
+  flex: none;
+  margin: auto;
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+}
+
 .diff-header {
   padding: 4px 12px;
   background: var(--raised);
