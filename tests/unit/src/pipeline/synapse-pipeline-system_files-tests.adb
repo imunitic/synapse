@@ -173,6 +173,69 @@ package body Synapse.Pipeline.System_Files.Tests is
       Synapse.Test_Scratch.Remove (S);
    end The_End_Of_A_File_Of_Any_Size_Is_Read;
 
+   procedure A_File_Of_Any_Size_Is_Read_Whole
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      S    : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make;
+      F    : System_Files;
+      Path : constant String := Synapse.Test_Scratch.Path (S, "whole.jsonl");
+      Text : constant String :=
+        "first" & Character'Val (10)
+        & [1 .. File_System.Max_File_Size + 100 => 'x']
+        & "end" & Character'Val (10);
+   begin
+      Write (Path, Text);
+      Assert (not F.Read (Path).Found, "Read refuses the file");
+      Assert
+        (F.Read_All (Path).Found
+         and then To_String (F.Read_All (Path).Value) = Text,
+         "Read_All returns it byte for byte");
+      Assert
+        (not F.Read_All (Synapse.Test_Scratch.Path (S, "none")).Found,
+         "a file that is not there is not found");
+      Synapse.Test_Scratch.Remove (S);
+   end A_File_Of_Any_Size_Is_Read_Whole;
+
+   procedure A_File_Far_Larger_Than_The_Stack_Is_Read_Whole
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      S     : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make;
+      F     : System_Files;
+      Path  : constant String :=
+        Synapse.Test_Scratch.Path (S, "huge.jsonl");
+      Block : constant String := [1 .. 1_048_576 => 'x'];
+      Count : constant := 64;
+      File  : Ada.Streams.Stream_IO.File_Type;
+   begin
+      Ada.Streams.Stream_IO.Create
+        (File, Ada.Streams.Stream_IO.Out_File, Path);
+      String'Write (Ada.Streams.Stream_IO.Stream (File), "head");
+      for I in 1 .. Count loop
+         String'Write (Ada.Streams.Stream_IO.Stream (File), Block);
+      end loop;
+      String'Write (Ada.Streams.Stream_IO.Stream (File), "tail");
+      Ada.Streams.Stream_IO.Close (File);
+      declare
+         Result : constant File_System.Maybe_Content := F.Read_All (Path);
+      begin
+         Assert (Result.Found, "a 64 MiB file is found");
+         Assert
+           (Length (Result.Value) = Count * Block'Length + 8,
+            "every byte is returned");
+         Assert
+           (Slice (Result.Value, 1, 4) = "head"
+            and then Slice
+              (Result.Value, Length (Result.Value) - 3,
+               Length (Result.Value)) = "tail",
+            "the start and the end are intact");
+      end;
+      Synapse.Test_Scratch.Remove (S);
+   end A_File_Far_Larger_Than_The_Stack_Is_Read_Whole;
+
    procedure Definitions_Load_From_A_Real_Directory
      (T : in out Test_Cases_Class)
    is
@@ -223,6 +286,12 @@ package body Synapse.Pipeline.System_Files.Tests is
       Register_Routine
         (T, The_End_Of_A_File_Of_Any_Size_Is_Read'Access,
          "The end of a file of any size is read");
+      Register_Routine
+        (T, A_File_Of_Any_Size_Is_Read_Whole'Access,
+         "A file of any size is read whole");
+      Register_Routine
+        (T, A_File_Far_Larger_Than_The_Stack_Is_Read_Whole'Access,
+         "A file far larger than the stack is read whole");
       Register_Routine
         (T, Definitions_Load_From_A_Real_Directory'Access,
          "Definitions load from a real directory");

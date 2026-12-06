@@ -10,6 +10,7 @@ with Synapse.Pipeline.Fake_Process;
 with Synapse.Pipeline.Fake_Registry;
 with Synapse.Pipeline.Fake_Terminal;
 with Synapse.Pipeline.Harnesses;
+with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Resolved;
 with Synapse.Ports.Variables;
 
@@ -18,6 +19,7 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
    use AUnit.Assertions;
    use Ada.Strings.Unbounded;
    use type Failures.Failure_Kind;
+   use type Registry_Store.Create_Result;
 
    package JSON renames Synapse.Core.JSON;
 
@@ -382,6 +384,99 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
       end;
    end A_Session_Past_Its_Limit_Is_Stopped;
 
+   type Ending_Kind is (Succeeds, Ends_Without_Result, Times_Out);
+
+   --  A session of Claude whose transcript is longer than the tail that is
+   --  watched for the result. Returns what was saved as the step's
+   --  transcript, and sets Whole to the file as the harness wrote it.
+   function Saved_Transcript_Of_Long_Session
+     (Ending : Ending_Kind; Whole : out Unbounded_String;
+      Whole_Unreadable : Boolean := False) return String
+   is
+      W        : World;
+      Terminal : aliased Fake_Terminal.Fake_Terminal;
+      Runner   : Interactive_Runner
+        (W.Process'Access, Terminal'Access, W.Files'Access,
+         W.Registry'Access);
+      Request  : Sessions.Session_Request := Request_Of (Step_Of, 1);
+      Filler   : constant String := [1 .. 1024 * 1024 + 4096 => 'x'];
+   begin
+      Assert (W.Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Request.Execution_Id := To_Unbounded_String ("exec-1");
+      Terminal.Files := W.Files'Unchecked_Access;
+      Runner.Home := To_Unbounded_String ("/home/u");
+      Runner.Session_Id := To_Unbounded_String ("u-1");
+      Runner.Poll := (if Ending = Times_Out then 0.2 else 0.0);
+      if Whole_Unreadable then
+         W.Files.Unreadable_Whole.Include (Transcript);
+      end if;
+      Terminal.Ticks.Append
+        (Tick (Transcript, Asked ("go") & Said ("m1", Filler, "tool_use")));
+      case Ending is
+         when Succeeds =>
+            Terminal.Ticks.Append
+              (Tick (Transcript, Result_Said ("m2", "Done")));
+         when Ends_Without_Result =>
+            Terminal.Ticks.Append (Tick ("", "", Ends => True));
+         when Times_Out =>
+            null;
+      end case;
+      declare
+         Got : constant Sessions.Session_Result := Runner.Run_Session (Request);
+      begin
+         Assert (Got.Succeeded = (Ending = Succeeds), "the session's outcome");
+         Assert (Got.Transcript.Found, "a transcript was kept");
+      end;
+      Whole := To_Unbounded_String (W.Files.Files.Element (Transcript));
+      return W.Registry.Held.Element ("exec-1").Transcripts.First_Element;
+   end Saved_Transcript_Of_Long_Session;
+
+   procedure A_Long_Transcript_Is_Saved_Whole (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Whole : Unbounded_String;
+   begin
+      for Ending in Ending_Kind loop
+         declare
+            Saved : constant String :=
+              Saved_Transcript_Of_Long_Session (Ending, Whole);
+         begin
+            Assert
+              (Length (Whole) > 1024 * 1024,
+               Ending_Kind'Image (Ending) & ": the transcript is long");
+            Assert
+              (Saved = To_String (Whole),
+               Ending_Kind'Image (Ending) & ": the saved transcript is whole");
+            Assert
+              (Saved (Saved'First .. Saved'First + Asked ("go")'Length - 1) =
+               Asked ("go"),
+               Ending_Kind'Image (Ending) & ": it begins with the first line");
+         end;
+      end loop;
+   end A_Long_Transcript_Is_Saved_Whole;
+
+   procedure The_Last_Tail_Is_Kept_When_The_Whole_Cannot_Be_Read
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Whole : Unbounded_String;
+   begin
+      for Ending in Ending_Kind loop
+         declare
+            Saved : constant String :=
+              Saved_Transcript_Of_Long_Session
+                (Ending, Whole, Whole_Unreadable => True);
+         begin
+            Assert
+              (Saved'Length = 1024 * 1024,
+               Ending_Kind'Image (Ending) & ": the last tail read is kept");
+            Assert
+              (Saved = To_String (Whole)
+                         (Length (Whole) - 1024 * 1024 + 1 .. Length (Whole)),
+               Ending_Kind'Image (Ending) & ": it is the end of the file");
+         end;
+      end loop;
+   end The_Last_Tail_Is_Kept_When_The_Whole_Cannot_Be_Read;
+
    procedure A_Harness_That_Cannot_Be_Started_Fails
      (T : in out Test_Cases_Class)
    is
@@ -427,19 +522,27 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
            & "\""data\"":{}}'}]}");
       Idle     : constant String :=
         J ("{'type':'idle','outcome':'succeeded'}");
+      Request  : Sessions.Session_Request :=
+        Request_Of (Step_Of (Harnesses.Opencode));
    begin
       Terminal.Files := W.Files'Unchecked_Access;
       Runner.Session_Id := To_Unbounded_String ("x1");
       Runner.Poll := 0.0;
+      Request.Execution_Id := To_Unbounded_String ("exec-1");
+      Assert (W.Registry.Create ("exec-1") = Registry_Store.Created, "made");
       W.Process.Outcomes.Append (Fake_Process.Exited (Export ("")));
       W.Process.Outcomes.Append (Fake_Process.Exited (Export (Asked_It)));
       W.Process.Outcomes.Append
         (Fake_Process.Exited (Export (Asked_It & "," & Answer & "," & Idle)));
       declare
          Got : constant Sessions.Session_Result :=
-           Runner.Run_Session (Request_Of (Step_Of (Harnesses.Opencode)));
+           Runner.Run_Session (Request);
       begin
          Assert (Got.Succeeded, "the session succeeded");
+         Assert
+           (W.Registry.Held.Element ("exec-1").Transcripts.First_Element =
+            Export (Asked_It & "," & Answer & "," & Idle),
+            "the saved transcript is the final export");
          Assert
            (Natural (W.Process.Requests.Length) = 3,
             "each look ran a command");
@@ -658,6 +761,12 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
       Register_Routine
         (T, A_Session_Past_Its_Limit_Is_Stopped'Access,
          "A session past its limit is stopped");
+      Register_Routine
+        (T, A_Long_Transcript_Is_Saved_Whole'Access,
+         "A long transcript is saved whole");
+      Register_Routine
+        (T, The_Last_Tail_Is_Kept_When_The_Whole_Cannot_Be_Read'Access,
+         "The last tail is kept when the whole cannot be read");
       Register_Routine
         (T, A_Harness_That_Cannot_Be_Started_Fails'Access,
          "A harness that cannot be started fails");

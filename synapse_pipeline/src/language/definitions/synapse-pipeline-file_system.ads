@@ -32,6 +32,11 @@ package Synapse.Pipeline.File_System is
    function Read (F : File_System; Path : String) return Maybe_Content
    is abstract;
 
+   --  The whole content of the file at Path whatever its size, or nothing
+   --  when it is missing or cannot be read.
+   function Read_All (F : File_System; Path : String) return Maybe_Content
+   is abstract;
+
    --  The last Maximum bytes of the file at Path, all of it when it is
    --  shorter, or nothing when it is missing or cannot be read. Unlike Read,
    --  a file of any size has an end. The first line of the answer may be cut

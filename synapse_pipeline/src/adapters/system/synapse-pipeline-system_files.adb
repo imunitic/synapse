@@ -112,6 +112,46 @@ package body Synapse.Pipeline.System_Files is
    end Read;
 
    overriding
+   function Read_All
+     (F : System_Files; Path : String) return File_System.Maybe_Content
+   is
+      File : Ada.Streams.Stream_IO.File_Type;
+   begin
+      if not Is_File (F, Path) then
+         return (Found => False);
+      end if;
+      Ada.Streams.Stream_IO.Open
+        (File, Ada.Streams.Stream_IO.In_File, Path);
+      declare
+         use type Ada.Streams.Stream_IO.Count;
+         Chunk_Size : constant := 65_536;
+         Remaining  : Ada.Streams.Stream_IO.Count :=
+           Ada.Streams.Stream_IO.Size (File);
+         Result     : Ada.Strings.Unbounded.Unbounded_String;
+      begin
+         while Remaining > 0 loop
+            declare
+               Length : constant Natural :=
+                 Natural'Min (Chunk_Size, Natural (Remaining));
+               Text   : String (1 .. Length);
+            begin
+               String'Read (Ada.Streams.Stream_IO.Stream (File), Text);
+               Ada.Strings.Unbounded.Append (Result, Text);
+               Remaining := Remaining - Ada.Streams.Stream_IO.Count (Length);
+            end;
+         end loop;
+         Ada.Streams.Stream_IO.Close (File);
+         return (Found => True, Value => Result);
+      end;
+   exception
+      when others =>
+         if Ada.Streams.Stream_IO.Is_Open (File) then
+            Ada.Streams.Stream_IO.Close (File);
+         end if;
+         return (Found => False);
+   end Read_All;
+
+   overriding
    function Read_End
      (F : System_Files; Path : String; Maximum : Positive)
       return File_System.Maybe_Content

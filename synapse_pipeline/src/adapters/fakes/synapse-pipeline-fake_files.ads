@@ -22,6 +22,9 @@ package Synapse.Pipeline.Fake_Files is
       --  Paths that exist but cannot be read.
       Unreadable  : Names.Set;
 
+      --  Paths whose end can be read but not the whole file.
+      Unreadable_Whole : Names.Set;
+
       --  What Current_Directory says.
       Here        : Ada.Strings.Unbounded.Unbounded_String :=
         Ada.Strings.Unbounded.To_Unbounded_String ("/work");
@@ -48,6 +51,10 @@ package Synapse.Pipeline.Fake_Files is
 
    overriding
    function Read
+     (F : Fake_Files; Path : String) return File_System.Maybe_Content;
+
+   overriding
+   function Read_All
      (F : Fake_Files; Path : String) return File_System.Maybe_Content;
 
    overriding

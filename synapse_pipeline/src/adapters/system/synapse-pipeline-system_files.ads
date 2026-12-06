@@ -26,6 +26,10 @@ package Synapse.Pipeline.System_Files is
      (F : System_Files; Path : String) return File_System.Maybe_Content;
 
    overriding
+   function Read_All
+     (F : System_Files; Path : String) return File_System.Maybe_Content;
+
+   overriding
    function Read_End
      (F : System_Files; Path : String; Maximum : Positive)
       return File_System.Maybe_Content;
