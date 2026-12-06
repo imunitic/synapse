@@ -75,6 +75,11 @@ describe('the messages of the host', () => {
       homeCards: [],
       homeLayout: defaultHomeLayout,
       homeRefreshHours: 2,
+      appFont: null,
+      terminalFont: null,
+      appFontSize: 18,
+      terminalFontSize: 15,
+      fontScale: 100,
     })
   })
 
@@ -172,7 +177,83 @@ describe('the messages of the host', () => {
       homeCards: [],
       homeLayout: defaultHomeLayout,
       homeRefreshHours: 2,
+      appFont: null,
+      terminalFont: null,
+      appFontSize: 18,
+      terminalFontSize: 15,
+      fontScale: 100,
     })
+  })
+
+  it('accepts a font list or null and refuses what could end a CSS declaration', async () => {
+    await ask('config.set', {
+      patch: { appFont: '"Fira Code", Menlo', terminalFont: 'Menlo' },
+    })
+    expect((await ask('config.get', {})).config).toMatchObject({
+      appFont: '"Fira Code", Menlo',
+      terminalFont: 'Menlo',
+    })
+    await ask('config.set', { patch: { appFont: null, terminalFont: null } })
+    expect((await ask('config.get', {})).config).toMatchObject({
+      appFont: null,
+      terminalFont: null,
+    })
+
+    const message =
+      'a font is a CSS font list of 1 to 200 characters, without ; { } < > ( ) or a backslash'
+    const refused = [
+      'x;',
+      'x{',
+      'x}',
+      'x<',
+      'x>',
+      'x(',
+      'x)',
+      'x\\',
+      'x\n',
+      'x\u007f',
+      '',
+      'a'.repeat(201),
+    ]
+    for (const appFont of refused) {
+      const error = await failure(ask('config.set', { patch: { appFont } }))
+      expect(error.code).toBe('bad_request')
+      expect(error.message).toContain(message)
+    }
+    expect((await ask('config.get', {})).config).toMatchObject({ appFont: null })
+  })
+
+  it('reads a config file written before the font settings as null fonts and the default sizes', async () => {
+    await writeFile(
+      join(dir, 'config.json'),
+      JSON.stringify({ workDir: '/w', definitionPaths: [], defaultHarness: null }),
+    )
+    expect((await ask('config.get', {})).config).toMatchObject({
+      appFont: null,
+      terminalFont: null,
+      appFontSize: 18,
+      terminalFontSize: 15,
+      fontScale: 100,
+    })
+  })
+
+  it('accepts each size and the scale at both ends and refuses outside them', async () => {
+    const ranges = [
+      ['appFontSize', 10, 32],
+      ['terminalFontSize', 8, 40],
+      ['fontScale', 50, 300],
+    ] as const
+    for (const [name, min, max] of ranges) {
+      for (const value of [min, max]) {
+        await ask('config.set', { patch: { [name]: value } })
+        expect((await ask('config.get', {})).config).toMatchObject({ [name]: value })
+      }
+      for (const value of [min - 1, max + 1, min + 0.5]) {
+        const error = await failure(ask('config.set', { patch: { [name]: value } }))
+        expect(error.message).toContain(`${name} is a whole number from ${min} to ${max}`)
+      }
+      expect((await ask('config.get', {})).config).toMatchObject({ [name]: max })
+    }
   })
 
   it('an effort the harness does not offer is refused', async () => {

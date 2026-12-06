@@ -32,6 +32,11 @@ fn default_config() -> AppConfig {
         home_cards: vec![],
         home_layout: default_home_layout(),
         home_refresh_hours: DEFAULT_REFRESH_HOURS,
+        app_font: None,
+        terminal_font: None,
+        app_font_size: DEFAULT_APP_FONT_SIZE,
+        terminal_font_size: DEFAULT_TERMINAL_FONT_SIZE,
+        font_scale: DEFAULT_FONT_SCALE,
     }
 }
 
@@ -59,6 +64,22 @@ fn default_refresh_hours() -> u32 {
     DEFAULT_REFRESH_HOURS
 }
 
+const DEFAULT_APP_FONT_SIZE: u32 = 18;
+const DEFAULT_TERMINAL_FONT_SIZE: u32 = 15;
+const DEFAULT_FONT_SCALE: u32 = 100;
+
+fn default_app_font_size() -> u32 {
+    DEFAULT_APP_FONT_SIZE
+}
+
+fn default_terminal_font_size() -> u32 {
+    DEFAULT_TERMINAL_FONT_SIZE
+}
+
+fn default_font_scale() -> u32 {
+    DEFAULT_FONT_SCALE
+}
+
 /// The file as it is read: one written before a setting existed has its default.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,6 +105,16 @@ struct Stored {
     home_layout: HomeLayout,
     #[serde(default = "default_refresh_hours")]
     home_refresh_hours: u32,
+    #[serde(default)]
+    app_font: Option<String>,
+    #[serde(default)]
+    terminal_font: Option<String>,
+    #[serde(default = "default_app_font_size")]
+    app_font_size: u32,
+    #[serde(default = "default_terminal_font_size")]
+    terminal_font_size: u32,
+    #[serde(default = "default_font_scale")]
+    font_scale: u32,
 }
 
 /// What the file says. A missing file is the default configuration; a file that does not parse is an
@@ -109,6 +140,11 @@ pub fn load_stored(file: &Path) -> Result<AppConfig, HostError> {
         home_cards: stored.home_cards,
         home_layout: stored.home_layout,
         home_refresh_hours: stored.home_refresh_hours,
+        app_font: stored.app_font,
+        terminal_font: stored.terminal_font,
+        app_font_size: stored.app_font_size,
+        terminal_font_size: stored.terminal_font_size,
+        font_scale: stored.font_scale,
     })
 }
 
@@ -275,7 +311,35 @@ pub fn problem_with(config: &AppConfig) -> Option<String> {
     if !(1..=168).contains(&config.home_refresh_hours) {
         return Some("homeRefreshHours is a whole number from 1 to 168".into());
     }
+    if [&config.app_font, &config.terminal_font]
+        .into_iter()
+        .flatten()
+        .any(|font| !is_font(font))
+    {
+        return Some(
+            "a font is a CSS font list of 1 to 200 characters, without ; { } < > ( ) or a backslash"
+                .into(),
+        );
+    }
+    if !(10..=32).contains(&config.app_font_size) {
+        return Some("appFontSize is a whole number from 10 to 32".into());
+    }
+    if !(8..=40).contains(&config.terminal_font_size) {
+        return Some("terminalFontSize is a whole number from 8 to 40".into());
+    }
+    if !(50..=300).contains(&config.font_scale) {
+        return Some("fontScale is a whole number from 50 to 300".into());
+    }
     None
+}
+
+/// A font list is written into a CSS property, so it holds font names and nothing that could end
+/// the declaration or open a function.
+fn is_font(font: &str) -> bool {
+    (1..=200).contains(&font.encode_utf16().count())
+        && !font
+            .chars()
+            .any(|c| c <= '\u{1f}' || c == '\u{7f}' || ";{}<>()\\".contains(c))
 }
 
 /// What is wrong with the Home layout, or none: the same rules and messages as the Node host. Ids
@@ -400,6 +464,13 @@ pub fn merged(
         home_refresh_hours: patch
             .home_refresh_hours
             .unwrap_or(stored.home_refresh_hours),
+        app_font: patch.app_font.unwrap_or(stored.app_font),
+        terminal_font: patch.terminal_font.unwrap_or(stored.terminal_font),
+        app_font_size: patch.app_font_size.unwrap_or(stored.app_font_size),
+        terminal_font_size: patch
+            .terminal_font_size
+            .unwrap_or(stored.terminal_font_size),
+        font_scale: patch.font_scale.unwrap_or(stored.font_scale),
     };
     if let Some(problem) = problem_with(&config) {
         return Err(HostError::bad_request(format!(

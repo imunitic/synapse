@@ -41,6 +41,11 @@ fn config() -> AppConfig {
             right: vec![],
         },
         home_refresh_hours: 2,
+        app_font: None,
+        terminal_font: None,
+        app_font_size: 18,
+        terminal_font_size: 15,
+        font_scale: 100,
     }
 }
 

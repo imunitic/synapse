@@ -5,7 +5,7 @@
 import type { MeasureText } from '../domain/graph.ts'
 
 // The sizes of .graph-name and .graph-sub in shell.css, in rem. Both follow
-// the root font size, which the Text size setting changes.
+// the root font size, which the app font size and the scale set.
 const FONT_REM = { name: 0.875, sub: 0.75 } as const
 
 // The CSS font a text of this kind is drawn in.

@@ -16,9 +16,15 @@ import {
   type InstallOffer,
 } from '../domain/integrations.ts'
 import { isAbsolutePath } from '../domain/vaults.ts'
+import {
+  BUILT_IN_FONT,
+  BUILT_IN_MONO,
+  appRootPixels,
+  fontStack,
+  terminalPixels,
+} from '../domain/fonts.ts'
 import { PathInput } from '../components/PathInput.tsx'
 import { transport } from '../transport/index.ts'
-import { TEXT_SIZES } from '../domain/text-size.ts'
 import { THEMES, type ThemeChoice } from '../domain/theme.ts'
 import { useConfig } from '../state/config.tsx'
 import { useDiagnosis, useHarnesses } from '../state/diagnosis.tsx'
@@ -29,7 +35,6 @@ import { EffortPicker } from '../components/EffortPicker.tsx'
 import { Conventions } from './ConventionsPage.tsx'
 import { SettingsForm } from '../components/SettingsForm.tsx'
 import type { SettingsSection } from '../state/state.ts'
-import { currentTextSize, setTextSize } from '../state/text-size.ts'
 import { currentThemeChoice, setTheme } from '../state/theme.ts'
 import { useLoad } from '../state/useLoad.ts'
 import { VaultCard } from '../components/VaultCard.tsx'
@@ -312,35 +317,6 @@ function DefinitionFoldersCard({ onChanged }: { onChanged: () => void }) {
   )
 }
 
-// How big the text of the app is, which is kept in this browser and takes effect at once.
-function TextSizeCard() {
-  const [percent, setPercent] = useState(currentTextSize())
-  return (
-    <section className="card" aria-label="Text size">
-      <h2 className="card-title">Text size</h2>
-      <p className="muted">
-        How big the text is, in the whole app. Wide screens show it smaller than it is, so the
-        default is a little over the browser&apos;s own size. This is kept in this browser.
-      </p>
-      <select
-        aria-label="Text size"
-        value={percent}
-        onChange={(event) => {
-          const next = Number(event.target.value)
-          setTextSize(next)
-          setPercent(next)
-        }}
-      >
-        {TEXT_SIZES.map((size) => (
-          <option key={size.percent} value={size.percent}>
-            {size.label} ({size.percent}%)
-          </option>
-        ))}
-      </select>
-    </section>
-  )
-}
-
 // Dark, light, or what the computer is set to, which is kept in this browser and takes effect at
 // once.
 function ThemeCard() {
@@ -371,6 +347,154 @@ function ThemeCard() {
   )
 }
 
+// A few lines of aligned columns: a font that is not monospaced shows them misaligned.
+const TERMINAL_SAMPLE = [
+  'name     size  state',
+  'alpha    1024  ready',
+  'beta       88  failed',
+].join('\n')
+
+// The font, size and scale of the app and of the terminal. A sample under each font shows the
+// typed values before they are saved.
+function FontsCard() {
+  const { state, save } = useConfig()
+  const config = state.status === 'ready' ? state.config : null
+  const [scale, setScale] = useState(String(config?.fontScale ?? 100))
+  const [appFont, setAppFont] = useState(config?.appFont ?? '')
+  const [appSize, setAppSize] = useState(String(config?.appFontSize ?? 18))
+  const [terminalFont, setTerminalFont] = useState(config?.terminalFont ?? '')
+  const [terminalSize, setTerminalSize] = useState(String(config?.terminalFontSize ?? 15))
+  const [message, setMessage] = useState<string | null>(null)
+
+  async function submit(event: React.SubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    try {
+      await save({
+        fontScale: Number(scale),
+        appFont: appFont.trim() === '' ? null : appFont.trim(),
+        appFontSize: Number(appSize),
+        terminalFont: terminalFont.trim() === '' ? null : terminalFont.trim(),
+        terminalFontSize: Number(terminalSize),
+      })
+      setMessage('Saved.')
+    } catch (error) {
+      setMessage(`Not saved: ${String(error)}`)
+    }
+  }
+
+  function edit(set: (value: string) => void) {
+    return (event: React.ChangeEvent<HTMLInputElement>) => {
+      set(event.target.value)
+      setMessage(null)
+    }
+  }
+
+  // The pixel size a sample is drawn at; a draft that is not a number draws at the saved size.
+  const scaleNumber = Number(scale) > 0 ? Number(scale) : (config?.fontScale ?? 100)
+  const appPixels = appRootPixels(Number(appSize) > 0 ? Number(appSize) : 18, scaleNumber)
+  const terminalSamplePixels = terminalPixels(
+    Number(terminalSize) > 0 ? Number(terminalSize) : 15,
+    scaleNumber,
+  )
+
+  return (
+    <form className="card" aria-label="Fonts" onSubmit={(event) => void submit(event)}>
+      <h2 className="card-title">Fonts</h2>
+      <p className="muted">
+        A font is a CSS font list such as &quot;Fira Code&quot;, Menlo, used as typed and followed
+        by the built-in fonts. The scale multiplies both sizes.
+      </p>
+      <label className="field">
+        <span className="muted small">Scale (percent, 50 to 300)</span>
+        <input
+          type="number"
+          min={50}
+          max={300}
+          step={1}
+          aria-label="Font scale"
+          value={scale}
+          onChange={edit(setScale)}
+        />
+      </label>
+      <label className="field">
+        <span className="muted small">App font</span>
+        <span className="row">
+          <input
+            type="text"
+            aria-label="App font"
+            placeholder={BUILT_IN_FONT}
+            value={appFont}
+            onChange={edit(setAppFont)}
+          />
+          <button type="button" className="link" onClick={() => setAppFont('')}>
+            Clear app font
+          </button>
+        </span>
+      </label>
+      <label className="field">
+        <span className="muted small">App font size (pixels, 10 to 32)</span>
+        <input
+          type="number"
+          min={10}
+          max={32}
+          step={1}
+          aria-label="App font size"
+          value={appSize}
+          onChange={edit(setAppSize)}
+        />
+      </label>
+      <p
+        aria-label="App font sample"
+        style={{ fontFamily: fontStack(appFont, BUILT_IN_FONT), fontSize: `${appPixels}px` }}
+      >
+        The quick brown fox jumps over the lazy dog 0123456789
+      </p>
+      <label className="field">
+        <span className="muted small">Terminal font</span>
+        <span className="row">
+          <input
+            type="text"
+            aria-label="Terminal font"
+            placeholder={BUILT_IN_MONO}
+            value={terminalFont}
+            onChange={edit(setTerminalFont)}
+          />
+          <button type="button" className="link" onClick={() => setTerminalFont('')}>
+            Clear terminal font
+          </button>
+        </span>
+      </label>
+      <label className="field">
+        <span className="muted small">Terminal font size (pixels, 8 to 40)</span>
+        <input
+          type="number"
+          min={8}
+          max={40}
+          step={1}
+          aria-label="Terminal font size"
+          value={terminalSize}
+          onChange={edit(setTerminalSize)}
+        />
+      </label>
+      <pre
+        aria-label="Terminal font sample"
+        style={{
+          fontFamily: fontStack(terminalFont, BUILT_IN_MONO),
+          fontSize: `${terminalSamplePixels}px`,
+        }}
+      >
+        {TERMINAL_SAMPLE}
+      </pre>
+      <div className="row">
+        <button type="submit" className="primary">
+          Save
+        </button>
+        {message !== null && <span role="status">{message}</span>}
+      </div>
+    </form>
+  )
+}
+
 function General({ onChanged }: { onChanged: () => void }) {
   const { state, save } = useConfig()
   return (
@@ -388,7 +512,7 @@ function General({ onChanged }: { onChanged: () => void }) {
         />
       )}
       <ThemeCard />
-      <TextSizeCard />
+      {state.status === 'ready' && <FontsCard />}
       <DefaultHarnessCard />
       <DefaultModelsCard />
       <DefaultEffortsCard />

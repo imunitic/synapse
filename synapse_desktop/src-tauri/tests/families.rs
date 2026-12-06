@@ -73,6 +73,11 @@ async fn config_get_answers_the_default_configuration_and_the_paths() {
                 "right": ["vault", "pipelines", "code-graph"],
             },
             "homeRefreshHours": 2,
+            "appFont": null,
+            "terminalFont": null,
+            "appFontSize": 18,
+            "terminalFontSize": 15,
+            "fontScale": 100,
         })
     );
 }
@@ -112,6 +117,11 @@ async fn config_set_keeps_what_it_stores_and_what_another_setting_changes_leaves
                 "right": ["vault", "pipelines", "code-graph"],
             },
             "homeRefreshHours": 2,
+            "appFont": null,
+            "terminalFont": null,
+            "appFontSize": 18,
+            "terminalFontSize": 15,
+            "fontScale": 100,
         })
     );
     // A setting set to null is set, and one left out is left.
@@ -355,6 +365,140 @@ async fn config_set_refuses_a_bad_card_id_and_an_interval_of_zero() {
     let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
     assert_eq!(config["homeCards"], json!([]));
     assert_eq!(config["homeRefreshHours"], 2);
+}
+
+#[tokio::test]
+async fn config_set_saves_and_clears_the_fonts_and_saves_the_sizes_and_the_scale() {
+    let world = World::new();
+    // A file written before the fonts existed reads as no fonts and the default sizes.
+    fs::write(
+        world.path("config.json"),
+        json!({ "workDir": "/w", "definitionPaths": [], "defaultHarness": null }).to_string(),
+    )
+    .unwrap();
+    let mut host = world.host(&[]).await;
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["appFont"], Value::Null);
+    assert_eq!(config["terminalFont"], Value::Null);
+    assert_eq!(config["appFontSize"], 18);
+    assert_eq!(config["terminalFontSize"], 15);
+    assert_eq!(config["fontScale"], 100);
+
+    host.ask(
+        "config.set",
+        json!({ "patch": {
+            "appFont": "\"Fira Code\", Menlo",
+            "terminalFont": "Menlo",
+            "appFontSize": 10,
+            "terminalFontSize": 40,
+            "fontScale": 300,
+        } }),
+    )
+    .await
+    .unwrap();
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["appFont"], "\"Fira Code\", Menlo");
+    assert_eq!(config["terminalFont"], "Menlo");
+    assert_eq!(config["appFontSize"], 10);
+    assert_eq!(config["terminalFontSize"], 40);
+    assert_eq!(config["fontScale"], 300);
+
+    // The other ends of the ranges; one font cleared, the other left.
+    host.ask(
+        "config.set",
+        json!({ "patch": {
+            "appFont": null,
+            "appFontSize": 32,
+            "terminalFontSize": 8,
+            "fontScale": 50,
+        } }),
+    )
+    .await
+    .unwrap();
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["appFont"], Value::Null);
+    assert_eq!(config["terminalFont"], "Menlo");
+    assert_eq!(config["appFontSize"], 32);
+    assert_eq!(config["terminalFontSize"], 8);
+    assert_eq!(config["fontScale"], 50);
+}
+
+#[tokio::test]
+async fn config_set_refuses_a_bad_font_size_or_scale_and_changes_nothing() {
+    let world = World::new();
+    let mut host = world.host(&[]).await;
+    let font_message =
+        "a font is a CSS font list of 1 to 200 characters, without ; { } < > ( ) or a backslash";
+    let long = "a".repeat(201);
+    let mut bad: Vec<(&str, Value, &str)> = vec![];
+    for font in [
+        "",
+        "a;b",
+        "a{b",
+        "a}b",
+        "a<b",
+        "a>b",
+        "a(b",
+        "a)b",
+        "a\\b",
+        "a\nb",
+        "a\u{7f}b",
+        long.as_str(),
+    ] {
+        bad.push(("appFont", json!(font), font_message));
+        bad.push(("terminalFont", json!(font), font_message));
+    }
+    for (key, value, message) in [
+        (
+            "appFontSize",
+            json!(9),
+            "appFontSize is a whole number from 10 to 32",
+        ),
+        (
+            "appFontSize",
+            json!(33),
+            "appFontSize is a whole number from 10 to 32",
+        ),
+        ("appFontSize", json!(18.5), ""),
+        (
+            "terminalFontSize",
+            json!(7),
+            "terminalFontSize is a whole number from 8 to 40",
+        ),
+        (
+            "terminalFontSize",
+            json!(41),
+            "terminalFontSize is a whole number from 8 to 40",
+        ),
+        ("terminalFontSize", json!(15.5), ""),
+        (
+            "fontScale",
+            json!(49),
+            "fontScale is a whole number from 50 to 300",
+        ),
+        (
+            "fontScale",
+            json!(301),
+            "fontScale is a whole number from 50 to 300",
+        ),
+        ("fontScale", json!(100.5), ""),
+    ] {
+        bad.push((key, value, message));
+    }
+    for (key, value, message) in bad {
+        let error = host
+            .ask("config.set", json!({ "patch": { key: value.clone() } }))
+            .await
+            .unwrap_err();
+        assert_eq!(code(error.clone()), ErrorCode::BadRequest, "{key} {value}");
+        assert!(error.1.contains(message), "{key} {value}: {}", error.1);
+    }
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["appFont"], Value::Null);
+    assert_eq!(config["terminalFont"], Value::Null);
+    assert_eq!(config["appFontSize"], 18);
+    assert_eq!(config["terminalFontSize"], 15);
+    assert_eq!(config["fontScale"], 100);
 }
 
 #[tokio::test]

@@ -237,6 +237,16 @@ pub struct AppConfig {
     pub home_layout: HomeLayout,
     /// How often every Home card is refreshed while the app runs, in hours.
     pub home_refresh_hours: u32,
+    /// A CSS font list for the app's text, or none for the built-in one.
+    pub app_font: Option<String>,
+    /// A CSS font list for the terminals, or none for the built-in one.
+    pub terminal_font: Option<String>,
+    /// The app's text size in pixels before the scale.
+    pub app_font_size: u32,
+    /// The terminals' text size in pixels before the scale.
+    pub terminal_font_size: u32,
+    /// A percentage over both sizes.
+    pub font_scale: u32,
 }
 
 /// Where the arranged Home cards show: ids top to bottom, per column.
@@ -357,6 +367,24 @@ pub struct AppConfigPatch {
     pub home_layout: Option<HomeLayout>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_refresh_hours: Option<u32>,
+    #[serde(
+        default,
+        deserialize_with = "some",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub app_font: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "some",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub terminal_font: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_font_size: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_font_size: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_scale: Option<u32>,
 }
 
 /// A member that may be set to `null`, told apart from one that is absent.

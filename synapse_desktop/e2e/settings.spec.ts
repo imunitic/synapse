@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from './fixtures.ts'
-import { openLaunch, openSection, resetWorldSettings, world } from './helpers.ts'
+import { launchCard, openLaunch, openSection, resetWorldSettings, world } from './helpers.ts'
 
 // Each test begins from the settings the world began with.
 test.beforeEach(() => {
@@ -168,4 +168,96 @@ test('the Default efforts card says it applies to runs started from the app', as
   )
   await expect(card.getByLabel('Default effort of OpenCode')).toBeDisabled()
   await expect(card).toContainText('Choose a model first')
+})
+
+const BUILT_IN_APP_FONT =
+  readFileSync(join(import.meta.dirname, '..', 'web', 'app', 'index.css'), 'utf8')
+    .match(/--font:\s*([^;]+);/)?.[1]
+    ?.trim() ?? ''
+
+// What the page draws with: the `--font` property and the font size of the document.
+async function appLook(page: Page) {
+  return page.evaluate(() => ({
+    font: document.documentElement.style.getPropertyValue('--font'),
+    size: parseFloat(getComputedStyle(document.documentElement).fontSize),
+  }))
+}
+
+test('an app font is set on the page after the saved value and cleared back to the default', async ({
+  page,
+}) => {
+  expect(BUILT_IN_APP_FONT).not.toBe('')
+  await openSettings(page, 'General')
+  const card = page.getByRole('form', { name: 'Fonts' })
+  expect((await appLook(page)).font).toBe('')
+
+  await card.getByLabel('App font', { exact: true }).fill('"Fira Code", Menlo')
+  await card.getByRole('button', { name: 'Save' }).click()
+  await expect(card.getByRole('status')).toHaveText('Saved.')
+  await expect
+    .poll(async () => (await appLook(page)).font)
+    .toBe(`"Fira Code", Menlo, ${BUILT_IN_APP_FONT}`)
+
+  await card.getByRole('button', { name: 'Clear app font' }).click()
+  await card.getByRole('button', { name: 'Save' }).click()
+  await expect(card.getByRole('status')).toHaveText('Saved.')
+  await expect.poll(async () => (await appLook(page)).font).toBe('')
+})
+
+test('the app size and the scale set the font size of the document', async ({ page }) => {
+  await openSettings(page, 'General')
+  const card = page.getByRole('form', { name: 'Fonts' })
+  await expect.poll(async () => (await appLook(page)).size).toBe(18)
+
+  await card.getByLabel('App font size').fill('20')
+  await card.getByRole('button', { name: 'Save' }).click()
+  await expect(card.getByRole('status')).toHaveText('Saved.')
+  await expect.poll(async () => (await appLook(page)).size).toBe(20)
+
+  await card.getByLabel('Font scale').fill('150')
+  await card.getByRole('button', { name: 'Save' }).click()
+  await expect(card.getByRole('status')).toHaveText('Saved.')
+  await expect.poll(async () => (await appLook(page)).size).toBe(30)
+})
+
+test('a font with a semicolon is refused with the host message and nothing changes', async ({
+  page,
+}) => {
+  await openSettings(page, 'General')
+  const card = page.getByRole('form', { name: 'Fonts' })
+  await card.getByLabel('App font', { exact: true }).fill('Menlo; color: red')
+  await card.getByRole('button', { name: 'Save' }).click()
+  await expect(card.getByRole('status')).toContainText(
+    'a font is a CSS font list of 1 to 200 characters',
+  )
+  expect(await appLook(page)).toEqual({ font: '', size: 18 })
+  await page.reload()
+  await expect.poll(async () => (await appLook(page)).font).toBe('')
+})
+
+test('an open terminal follows the terminal font, size and scale', async ({ page }) => {
+  await page.goto('/')
+  await openLaunch(page)
+  await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
+  await expect(page.getByRole('tab', { name: 'Shell 1' })).toBeVisible()
+  // The browser's own functions are named in strings, since the tests are not typed for a page.
+  const rows = (property: string): Promise<string | null> =>
+    page.evaluate(
+      `(document.querySelector('.terminal-view:not([hidden]) .xterm-rows') && getComputedStyle(document.querySelector('.terminal-view:not([hidden]) .xterm-rows')).${property})`,
+    )
+  await expect.poll(() => rows('fontSize')).toBe('15px')
+
+  await openSection(page, 'Settings')
+  await openCategory(page, 'General')
+  const card = page.getByRole('form', { name: 'Fonts' })
+  await card.getByLabel('Terminal font', { exact: true }).fill('Courier New')
+  await card.getByLabel('Terminal font size').fill('20')
+  await card.getByLabel('Font scale').fill('150')
+  await card.getByRole('button', { name: 'Save' }).click()
+  await expect(card.getByRole('status')).toHaveText('Saved.')
+
+  // The terminals are kept while another page shows; the page is reopened to see them.
+  await page.getByRole('tab', { name: 'Terminals' }).click()
+  await expect.poll(() => rows('fontSize')).toBe('30px')
+  await expect.poll(async () => (await rows('fontFamily')) ?? '').toMatch(/^"?Courier New"?,/)
 })

@@ -103,6 +103,11 @@ const config = (workDir: string | null): AppConfig => ({
   homeCards: [],
   homeLayout: defaultHomeLayout,
   homeRefreshHours: 2,
+  appFont: null,
+  terminalFont: null,
+  appFontSize: 18,
+  terminalFontSize: 15,
+  fontScale: 100,
 })
 
 function run(

@@ -116,10 +116,10 @@
   box-sizing: border-box;
 }
 
-/* Every size of the text is in rem, so this one value scales the app; the Text size setting
-   replaces it. */
+/* Every size of the text is in rem, so this one value scales the app; the app font size and
+   the font scale settings replace it once the config is loaded. */
 html {
-  font-size: 112.5%;
+  font-size: 18px;
 }
 
 html,

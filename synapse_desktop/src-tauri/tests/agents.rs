@@ -2095,6 +2095,11 @@ async fn a_note_is_put_back_with_the_program_told_where_the_schemas_are() {
             right: vec![],
         },
         home_refresh_hours: 2,
+        app_font: None,
+        terminal_font: None,
+        app_font_size: 18,
+        terminal_font_size: 15,
+        font_scale: 100,
     };
     let (before, after) = (note("1", "old"), note("2", "new"));
     restore_note(
@@ -2314,6 +2319,11 @@ fn plain_config() -> AppConfig {
             right: vec![],
         },
         home_refresh_hours: 2,
+        app_font: None,
+        terminal_font: None,
+        app_font_size: 18,
+        terminal_font_size: 15,
+        font_scale: 100,
     }
 }
 

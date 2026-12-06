@@ -2,7 +2,7 @@
 
 Settings is where you tell the app and Synapse where things are and how to work. Open it with the settings icon at the bottom of the rail. The side panel lists the settings pages, each with a line on what it sets. Click one to open it.
 
-![The General settings page, with the work directory, the theme and the text size](img/settings.png)
+![The General settings page, with the work directory, the theme and the fonts](img/settings.png)
 
 Most settings are written to `synapse.conf`, the same file the Synapse commands read in a terminal, so a change here holds there too. A setting is saved when you leave its field or press Enter. A value that does not fit is refused, with the reason under the field; Esc puts back what the file says. "Reset" removes the setting from the file, and the default applies again. Under each setting the page says where its value comes from now: the file, the environment, or the default.
 
@@ -12,7 +12,7 @@ The settings and what each one means are described in [synapse-config](../synaps
 
 - Work directory: where Synapse keeps its working files. The code graph has a folder in it for each repository and branch, and runs are recorded under it. Without a choice it is `~/.cache/synapse/work`. The `SYNAPSE_WORK_DIR` variable, when it is set, wins over what is saved here. Running a pipeline from its page needs a work directory; see [Definitions](definitions.md#run-a-pipeline).
 - Theme: light, dark, or System, which follows the computer's setting. It is kept in this app only.
-- Text size: how big the text is in the whole app. It is kept in this app only.
+- Fonts: the font and the size of the app's text and of the terminals' text, and a scale over both sizes. A font is a list of font names as in CSS, such as `"Fira Code", Menlo`; the first the computer has is used, and the built-in fonts follow it for a character it lacks. Leave it empty, or press the button next to it, for the built-in one. A size is a whole number of pixels: 10 to 32 for the app (18 by default) and 8 to 40 for the terminals (15 by default). The scale, from 50% to 300%, multiplies both, so one number makes everything bigger. Under each font a sample shows the result; the terminal's has aligned columns, so a font that is not monospaced shows as misaligned. A name that holds `;`, braces, `<`, `>`, parentheses or a backslash is refused.
 - Default harness: the harness (Claude Code, Codex or OpenCode) that writes a definition or a note when you ask an agent to.
 - Default models: the model each harness is asked to use when an agent writes a definition or a note for you. Without one, the harness uses its own. A step of a pipeline names its own model in its definition.
 - Default efforts: how much effort each harness's model is asked to put in when an agent runs from the app. Claude and Codex offer a list; for OpenCode it is a variant of the model, typed by name, and needs a default model. A pipeline step takes its effort from the pipeline.
