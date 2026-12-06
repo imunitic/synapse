@@ -92,6 +92,16 @@ package body Synapse.Pipeline.Fake_Files is
    end Read;
 
    overriding
+   function Read_All
+     (F : Fake_Files; Path : String) return File_System.Maybe_Content is
+   begin
+      if F.Unreadable_Whole.Contains (Path) then
+         return (Found => False);
+      end if;
+      return F.Read (Path);
+   end Read_All;
+
+   overriding
    function Read_End
      (F : Fake_Files; Path : String; Maximum : Positive)
       return File_System.Maybe_Content is

@@ -153,6 +153,32 @@ package body Synapse.Pipeline.Interactive_Runners is
       end case;
    end Transcript_Of;
 
+   --  The transcript to keep when the session is over: the whole file for a
+   --  harness that writes one, or Last, what polling read, when the file is
+   --  gone or unreadable and for a harness whose transcript a command prints.
+   function Whole_Transcript_Of
+     (R       : Interactive_Runner;
+      Adapter : Interactive.Interactive'Class;
+      Session : Interactive.Session_Handle;
+      Last    : String) return String
+   is
+      use type Interactive.Source_Kind;
+      Source : constant Interactive.Transcript_Source :=
+        Adapter.Locate (Session, R.Files.all);
+   begin
+      if Source.Kind = Interactive.From_File then
+         declare
+            Read : constant File_System.Maybe_Content :=
+              R.Files.Read_All (To_String (Source.Path));
+         begin
+            if Read.Found then
+               return To_String (Read.Value);
+            end if;
+         end;
+      end if;
+      return Last;
+   end Whole_Transcript_Of;
+
    function Home_Of
      (V : Synapse.Ports.Variables.Variables'Class)
       return Ada.Strings.Unbounded.Unbounded_String
@@ -238,7 +264,9 @@ package body Synapse.Pipeline.Interactive_Runners is
 
                   function Kept return Synapse.Core.Optional_Text.Option is
                     (Support.Keep_Transcript
-                       (R.Registry.all, Request, To_String (Heard)));
+                       (R.Registry.all, Request,
+                        Whole_Transcript_Of
+                          (R, Adapter.all, Session, To_String (Heard))));
 
                   --  The session is over, however it ended.
                   procedure Settle is
@@ -265,7 +293,9 @@ package body Synapse.Pipeline.Interactive_Runners is
                         Turn     : constant Interactive.Turn_State :=
                           Adapter.Read_Turns (Text);
                      begin
-                        Heard := To_Unbounded_String (Text);
+                        if Text /= "" then
+                           Heard := To_Unbounded_String (Text);
+                        end if;
                         if Turn.Finished then
                            declare
                               Final    : constant String :=
