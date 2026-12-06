@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { hiddenReads } from '../domain/hidden-reads.ts'
+import { usePageVisible } from './page-visible.tsx'
 
 export type LoadState<T> =
   { status: 'loading' } | { status: 'ready'; data: T } | { status: 'failed'; error: string }
@@ -7,6 +9,7 @@ export type LoadState<T> =
 // `refreshMs` when given, and when `reloadKey` changes. `load` must be the same
 // function on every render.
 // A reload keeps the data on screen until the new data arrives.
+// While the page is hidden it does not reload; it reloads once when the page shows.
 export function useLoad<T>(
   load: () => Promise<T>,
   refreshMs?: number,
@@ -14,6 +17,16 @@ export function useLoad<T>(
 ): { state: LoadState<T>; reload: () => void } {
   const [state, setState] = useState<LoadState<T>>({ status: 'loading' })
   const [version, setVersion] = useState(0)
+  const visible = usePageVisible()
+  const showing = useRef(visible)
+  const [reads] = useState(() => hiddenReads(() => setVersion((v) => v + 1)))
+
+  useEffect(() => {
+    showing.current = visible
+    reads.setVisible(visible)
+    // What was read before the page was hidden may have changed elsewhere, so it reads once on show.
+    if (!visible) reads.change()
+  }, [reads, visible])
 
   useEffect(() => {
     let current = true
@@ -27,9 +40,12 @@ export function useLoad<T>(
 
   useEffect(() => {
     if (refreshMs === undefined) return
-    const timer = setInterval(() => setVersion((v) => v + 1), refreshMs)
+    const timer = setInterval(() => {
+      if (showing.current) setVersion((v) => v + 1)
+      else reads.change()
+    }, refreshMs)
     return () => clearInterval(timer)
-  }, [refreshMs])
+  }, [refreshMs, reads])
 
   const reload = useCallback(() => setVersion((v) => v + 1), [])
   return { state, reload }

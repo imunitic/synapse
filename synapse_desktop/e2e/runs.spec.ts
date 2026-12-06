@@ -23,14 +23,13 @@ import {
   sidePanel,
   startRunWithoutTerminal,
   world,
+  showingPage,
 } from './helpers.ts'
 
 test('a run without a terminal is followed on its page to its end', async ({ page }) => {
   // The page of the execution, which goes through the loop once.
   await startRunWithoutTerminal(page, 'Develop_Feature')
-  await expect(
-    page.locator('.content').getByText('completed', { exact: true }).first(),
-  ).toBeVisible({
+  await expect(showingPage(page).getByText('completed', { exact: true }).first()).toBeVisible({
     timeout: 30_000,
   })
   // The edge the run went back along says so on the graph.
@@ -76,9 +75,9 @@ test('a run without a terminal is followed on its page to its end', async ({ pag
 
 test('the Outcomes card names each data field with its description', async ({ page }) => {
   await startRunWithoutTerminal(page, 'Data_Run')
-  await expect(
-    page.locator('.content').getByText('completed', { exact: true }).first(),
-  ).toBeVisible({ timeout: 30_000 })
+  await expect(showingPage(page).getByText('completed', { exact: true }).first()).toBeVisible({
+    timeout: 30_000,
+  })
   const row = page.getByLabel('Outcomes').locator('.trace > div').first()
   const data = row.getByRole('group', { name: 'Data', exact: true })
   await expect(data.getByRole('term').filter({ hasText: 'task_note' })).toHaveAttribute(
@@ -107,8 +106,10 @@ test('a run started with a name shows the name', async ({ page }) => {
 
   // The run starts in a terminal; once it has an id the page's title is the name, and the id is
   // under it.
-  await expect(page.locator('h1.page-title')).toHaveText('Fix login', { timeout: 30_000 })
-  const id = (await page.locator('.page-head p.mono').innerText()).trim()
+  await expect(showingPage(page).locator('h1.page-title')).toHaveText('Fix login', {
+    timeout: 30_000,
+  })
+  const id = (await showingPage(page).locator('.page-head p.mono').innerText()).trim()
 
   // The engine recorded the name of the run the dialog started, trimmed.
   const info = spawnSync('synapse-pipeline', ['info', id], {
@@ -130,9 +131,9 @@ test('a run started with a name shows the name', async ({ page }) => {
 // Starts a run of Develop_Feature without a terminal and waits for it to complete; returns its id.
 async function runToCompletion(page: Page): Promise<string> {
   const id = await startRunWithoutTerminal(page, 'Develop_Feature')
-  await expect(
-    page.locator('.content').getByText('completed', { exact: true }).first(),
-  ).toBeVisible({ timeout: 30_000 })
+  await expect(showingPage(page).getByText('completed', { exact: true }).first()).toBeVisible({
+    timeout: 30_000,
+  })
   return id
 }
 
@@ -183,8 +184,8 @@ test('a run is renamed from its page', async ({ page }) => {
   await field.fill('Second try')
   await field.press('Enter')
 
-  await expect(page.locator('h1.page-title')).toHaveText('Second try')
-  await expect(page.locator('.page-head p.mono')).toHaveText(id)
+  await expect(showingPage(page).locator('h1.page-title')).toHaveText('Second try')
+  await expect(showingPage(page).locator('.page-head p.mono')).toHaveText(id)
   await expect(runRow(page, id).locator('.list-name')).toHaveText('Second try')
   const line = listAll()
     .split('\n')
@@ -200,7 +201,7 @@ test('Escape cancels a rename', async ({ page }) => {
   await field.press('Escape')
 
   await expect(field).toHaveCount(0)
-  await expect(page.locator('h1.page-title')).toHaveText(id)
+  await expect(showingPage(page).locator('h1.page-title')).toHaveText(id)
   expect(existsSync(join(world().work, 'pipelines', id, 'name'))).toBe(false)
 })
 
@@ -251,7 +252,7 @@ test('several runs are deleted in selection mode', async ({ page }) => {
   const secondTab = await selectedTab.innerText()
   // Both runs' pages are open.
   await runRow(page, first).locator('.list-item').click()
-  await expect(page.locator('h1.page-title')).toHaveText(first)
+  await expect(showingPage(page).locator('h1.page-title')).toHaveText(first)
   const firstTab = await selectedTab.innerText()
   const panel = sidePanel(page)
   await panel.getByRole('button', { name: 'Select', exact: true }).click()
@@ -260,7 +261,7 @@ test('several runs are deleted in selection mode', async ({ page }) => {
   await expect(runRow(page, second).locator('.list-item')).toBeDisabled()
   await runRow(page, second).locator('.list-item').click({ force: true })
   await expect(runRow(page, second).getByRole('checkbox')).not.toBeChecked()
-  await expect(page.locator('h1.page-title')).toHaveText(first)
+  await expect(showingPage(page).locator('h1.page-title')).toHaveText(first)
   await runRow(page, second).getByRole('checkbox').check()
   await expect(panel.getByText('2 selected')).toBeVisible()
   let asked = ''
@@ -487,7 +488,7 @@ test('a run in a folder that is not there says why it did not start', async ({ p
   await dialog.getByLabel(/Folder its agents work in/).fill(missing)
   await dialog.getByRole('button', { name: 'Start run' }).click()
 
-  const content = page.locator('.content')
+  const content = showingPage(page)
   await expect(content.getByRole('alert')).toHaveText('The run did not start.')
   await expect(content.locator('p.error')).toHaveText(`${missing} is not a folder`)
   expect(executions()).toEqual(before)
@@ -605,7 +606,7 @@ test('the outcomes come first, and the events are folded until opened, on every 
   // Below the summary come the definitions, then the outcomes and the events. The
   // definitions are read on their own and can show after the rest, so the order is asked again
   // until it settles.
-  const cards = page.locator('.content section.card')
+  const cards = showingPage(page).locator('section.card')
   await expect
     .poll(async () => {
       const labels = await cards.evaluateAll((all) => all.map((c) => c.getAttribute('aria-label')))

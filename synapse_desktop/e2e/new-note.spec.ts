@@ -17,7 +17,10 @@ test.beforeEach(() => {
   writeFileSync(projectsFile(), 'synapse=sb\neon=ecs\n')
 })
 
+const release = () => join(world().home, 'hold-release')
+
 test.afterEach(() => {
+  rmSync(release(), { force: true })
   rmSync(vault, { recursive: true, force: true })
   rmSync(projectsFile(), { force: true })
   resetWorldSettings()
@@ -204,4 +207,23 @@ test('a new project is made on the page, saved to the projects file and chosen',
     'thing (tg)',
   ])
   expect(readFileSync(projectsFile(), 'utf8')).toBe('synapse=sb\neon=ecs\nthing=tg\n')
+})
+
+test('the agent goes on while another tab shows, and the note opens when it is done', async ({
+  page,
+}) => {
+  await openNewNote(page)
+  await page.getByLabel('Describe the note').fill('HOLDCASE a held note')
+  await page.getByRole('button', { name: 'Write the note' }).click()
+  const line = page.getByRole('status').filter({ hasText: 'is writing the note' })
+  await expect(line).toContainText('Claude Code is writing the note')
+
+  await page.getByRole('tab', { name: 'Home', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  await page.getByRole('tab', { name: 'New note', exact: true }).click()
+  await expect(line).toContainText('Claude Code is writing the note')
+
+  writeFileSync(release(), '')
+  await expect(page.getByRole('tab', { name: /Stub note/ })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Stub note' })).toBeVisible()
 })

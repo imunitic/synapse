@@ -30,6 +30,8 @@ The app opens on its Home page. The rail on the left leads to every area: Home, 
 
 Each page opens in a tab, marked on its left with the icon of its area. Terminals, runs and notes have a sidebar on the right, opened with the icon at the top right: the changes of the session or the run, or the outline of the note. Each tab keeps its own sidebar open or shut, until the tab is closed or the app restarts. Other pages have no sidebar there.
 
+A tab also keeps its page until it is closed: what you typed and any agent the page started are still there when you come back. A page that is not showing does not re-read while it is hidden; it reads once, when its tab shows, so what changed elsewhere is there.
+
 On a new machine Home says "No vault is chosen." The next step fixes that.
 
 ### Usage in the status bar

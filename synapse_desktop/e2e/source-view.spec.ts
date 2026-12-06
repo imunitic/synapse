@@ -1,7 +1,14 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from './fixtures.ts'
-import { openSection, sidePanel, startRunWithoutTerminal, uniqueName, world } from './helpers.ts'
+import {
+  openSection,
+  sidePanel,
+  startRunWithoutTerminal,
+  uniqueName,
+  world,
+  showingPage,
+} from './helpers.ts'
 
 // A prompt definition of the given name, as its file holds it: short enough that every line of it
 // is in view, which is all the editor renders.
@@ -362,9 +369,9 @@ test('a recorded definition of a run is shown read-only, scrolling a wide line i
 
 test('choosing another recorded definition shows the text of that file', async ({ page }) => {
   const id = await startRunWithoutTerminal(page, 'Develop_Feature')
-  await expect(
-    page.locator('.content').getByText('completed', { exact: true }).first(),
-  ).toBeVisible({ timeout: 30_000 })
+  await expect(showingPage(page).getByText('completed', { exact: true }).first()).toBeVisible({
+    timeout: 30_000,
+  })
   // The page reads the recorded files once, when it appears.
   const recorded = await openRecorded(page, id)
   const card = sourceCard(page)

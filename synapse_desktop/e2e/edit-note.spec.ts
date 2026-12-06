@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './fixtures.ts'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openSection, resetWorldSettings, sidePanel, world } from './helpers.ts'
+import { openSection, resetWorldSettings, sidePanel, world, showingPage } from './helpers.ts'
 
 let vault = ''
 
@@ -25,7 +25,10 @@ test.beforeEach(() => {
   writeFileSync(world().conf, `${readFileSync(world().conf, 'utf8')}SYNAPSE_VAULT_DIR=${vault}\n`)
 })
 
+const release = () => join(world().home, 'hold-release')
+
 test.afterEach(() => {
+  rmSync(release(), { force: true })
   rmSync(vault, { recursive: true, force: true })
   resetWorldSettings()
 })
@@ -96,7 +99,9 @@ test('the agent changes the note, which is read again, and what it did is shown'
   await change(page, 'Add a line about the change')
   const result = page.getByRole('region', { name: 'What the change did' })
   await expect(result).toContainText('The note is changed: 2 lines added and 0 removed.')
-  await expect(page.locator('.note-body')).toContainText('Stub edit: Add a line about the change')
+  await expect(showingPage(page).locator('.note-body')).toContainText(
+    'Stub edit: Add a line about the change',
+  )
   // The box closes and is empty for the next change.
   await expect(page.getByLabel('What should change?')).toHaveCount(0)
 
@@ -251,7 +256,9 @@ test.describe('in a wide window', () => {
   test.use({ viewport: { width: 1600, height: 900 } })
 
   const bodyWidth = (page: Page): Promise<number> =>
-    page.locator('.note-body').evaluate((element) => element.getBoundingClientRect().width)
+    showingPage(page)
+      .locator('.note-body')
+      .evaluate((element) => element.getBoundingClientRect().width)
 
   test('a note is narrow until its Wide switch is on, and the choice is its own and kept', async ({
     page,
@@ -285,5 +292,39 @@ test.describe('in a wide window', () => {
 
     await page.getByRole('switch', { name: 'Wide note' }).click()
     expect(await bodyWidth(page)).toBe(narrow)
+  })
+})
+
+test.describe('with another tab showing', () => {
+  const back = async (page: Page) => {
+    await page.getByRole('tab', { name: 'Home', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+    await page.getByRole('tab', { name: 'Target', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Target' })).toBeVisible()
+  }
+
+  test('an agent edit goes on, and shows its result when the note is shown again', async ({
+    page,
+  }) => {
+    await openTarget(page)
+    await change(page, 'Add a line, HOLDCASE')
+    await expect(workingLine(page)).toContainText('Running synapse vault-read')
+
+    await back(page)
+    await expect(workingLine(page)).toContainText('Claude Code is changing the note')
+
+    writeFileSync(release(), '')
+    const result = page.getByRole('region', { name: 'What the change did' })
+    await expect(result).toContainText('The note is changed')
+    await expect(workingLine(page)).toHaveCount(0)
+  })
+
+  test('what was typed in the prompt is still there', async ({ page }) => {
+    await openTarget(page)
+    await page.getByRole('button', { name: 'Edit with an agent' }).click()
+    await page.getByLabel('What should change?').fill('Half of a request')
+
+    await back(page)
+    await expect(page.getByLabel('What should change?')).toHaveValue('Half of a request')
   })
 })

@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.ts'
-import { startRunWithoutTerminal } from './helpers.ts'
+import { showingPage, startRunWithoutTerminal } from './helpers.ts'
 
 // A headless run of Live_Run: its step says something, edits a.txt and then takes about twelve
 // seconds before it answers. The test looks at the page while the step runs.
@@ -29,9 +29,9 @@ test('a running step is followed in the Activity tab and in the Changes sidebar'
   await expect(sidebar).toContainText('a.txt')
 
   // When the step ends the file is still among the changes, and the tab still shows the activity.
-  await expect(
-    page.locator('.content').getByText('completed', { exact: true }).first(),
-  ).toBeVisible({ timeout: 60_000 })
+  await expect(showingPage(page).getByText('completed', { exact: true }).first()).toBeVisible({
+    timeout: 60_000,
+  })
   await expect(sidebar).toContainText('a.txt')
   await sidebar.getByRole('tab', { name: 'Activity' }).click()
   const ended = sidebar.getByRole('region', { name: 'Work 1' })

@@ -319,8 +319,27 @@
 .content {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Each open page scrolls on its own, so it keeps its position while another tab shows. */
+.page-slot {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 24px;
+}
+
+.page-slot[hidden] {
+  display: none;
+}
+
+.content > .terminals-page {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  margin: 24px;
 }
 
 /* Pages */
