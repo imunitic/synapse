@@ -86,6 +86,20 @@ A request has a `name` from the table below, and its `params` are the object tha
 
 The first page also has `named`, when the query names a commit as a commit-ish: a full or short hash, a branch, a tag or an expression such as `HEAD~3`, from anywhere in the repository. That commit is not among `commits` on any page. Nothing in a query is read as an option, a revision range or a pattern.
 
+### Fonts
+
+`config.get` answers, and `config.set` takes, five settings of the text:
+
+| Setting            | Value                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| `appFont`          | A CSS font list of 1 to 200 characters, or `null` for the built-in one.              |
+| `terminalFont`     | The same, for the terminals.                                                         |
+| `appFontSize`      | The app's root font size in pixels, a whole number from 10 to 32. The default is 18. |
+| `terminalFontSize` | A terminal's font size in pixels, a whole number from 8 to 40. The default is 15.    |
+| `fontScale`        | A percentage over both sizes, a whole number from 50 to 300. The default is 100.     |
+
+A font has none of `;`, `{`, `}`, `<`, `>`, `(`, `)`, a backslash or a control character, so it is only ever font names. It is used as typed, followed by the built-in stack. A value outside these is refused with `bad_request`, and nothing is saved.
+
 ### Errors
 
 An error is `{ "code", "message" }`. The code says what went wrong without saying what carried the message:

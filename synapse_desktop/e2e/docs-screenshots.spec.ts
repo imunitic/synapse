@@ -315,5 +315,6 @@ test('what a run changed, in the Changes sidebar', async ({ page }) => {
 
 test('the settings', async ({ page }) => {
   await openSettings(page, 'General')
+  await expect(page.getByRole('heading', { name: 'Fonts' })).toBeVisible()
   await shot(page, 'settings')
 })

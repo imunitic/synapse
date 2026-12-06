@@ -39,7 +39,7 @@ function useWindowWidth(): number {
   return width
 }
 
-// The root font size in pixels, which the Text size setting changes.
+// The root font size in pixels, which the app font size and the scale set.
 function remPx(): number {
   return parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
 }

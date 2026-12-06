@@ -110,6 +110,24 @@ const homeCardSchema = z.object({
   view: homeViewSchema,
 })
 
+function wholeNumber(name: string, min: number, max: number) {
+  const message = `${name} is a whole number from ${min} to ${max}`
+  return z.number().int(message).min(min, message).max(max, message)
+}
+
+const fontMessage =
+  'a font is a CSS font list of 1 to 200 characters, without ; { } < > ( ) or a backslash'
+
+// A font list is written into a CSS property, so it holds font names and nothing that
+// could end the declaration or open a function.
+const fontSchema = z
+  .string()
+  .min(1, fontMessage)
+  .max(200, fontMessage)
+  // eslint-disable-next-line no-control-regex
+  .regex(/^[^;{}<>()\\\u0000-\u001f\u007f]*$/, fontMessage)
+  .nullable()
+
 const configFields = {
   workDir: z.string().min(1).nullable(),
   definitionPaths: z.array(z.string().min(1)),
@@ -144,6 +162,11 @@ const configFields = {
     .int('homeRefreshHours is a whole number from 1 to 168')
     .min(1, 'homeRefreshHours is a whole number from 1 to 168')
     .max(168, 'homeRefreshHours is a whole number from 1 to 168'),
+  appFont: fontSchema,
+  terminalFont: fontSchema,
+  appFontSize: wholeNumber('appFontSize', 10, 32),
+  terminalFontSize: wholeNumber('terminalFontSize', 8, 40),
+  fontScale: wholeNumber('fontScale', 50, 300),
 }
 
 export const appConfigSchema = z.object(configFields)
@@ -160,6 +183,11 @@ export const storedConfigSchema = z.object({
   homeCards: configFields.homeCards.default([]),
   homeLayout: configFields.homeLayout.default(defaultHomeLayout),
   homeRefreshHours: configFields.homeRefreshHours.default(2),
+  appFont: configFields.appFont.default(null),
+  terminalFont: configFields.terminalFont.default(null),
+  appFontSize: configFields.appFontSize.default(18),
+  terminalFontSize: configFields.terminalFontSize.default(15),
+  fontScale: configFields.fontScale.default(100),
 })
 
 export const defaultConfig: z.infer<typeof appConfigSchema> = {
@@ -175,6 +203,11 @@ export const defaultConfig: z.infer<typeof appConfigSchema> = {
   homeCards: [],
   homeLayout: defaultHomeLayout,
   homeRefreshHours: 2,
+  appFont: null,
+  terminalFont: null,
+  appFontSize: 18,
+  terminalFontSize: 15,
+  fontScale: 100,
 }
 
 // A run's id names a directory, so it may not hold a separator or a dot.

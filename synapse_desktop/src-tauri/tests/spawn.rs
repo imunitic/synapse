@@ -49,6 +49,11 @@ async fn a_program_named_without_a_folder_is_started_without_forking_the_host() 
             right: vec![],
         },
         home_refresh_hours: 2,
+        app_font: None,
+        terminal_font: None,
+        app_font_size: 18,
+        terminal_font_size: 15,
+        font_scale: 100,
     };
     // SAFETY: the handler only adds to an atomic.
     assert_eq!(

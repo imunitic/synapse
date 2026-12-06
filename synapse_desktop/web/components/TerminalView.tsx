@@ -4,8 +4,8 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
-import { scaledPixels } from '../domain/text-size.ts'
-import { currentTextSize, onTextSizeChange } from '../state/text-size.ts'
+import { BUILT_IN_MONO, fontStack, terminalPixels } from '../domain/fonts.ts'
+import { useConfig } from '../state/config.tsx'
 import { onThemeChange } from '../state/theme.ts'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
@@ -58,6 +58,14 @@ export function TerminalView({
   const [followed, setFollowed] = useState<FollowedConversation[]>([])
   // The search, while it is open, and how often it has been asked for.
   const [search, setSearch] = useState<{ addon: SearchAddon; asked: number } | null>(null)
+  // The font, size and scale of the terminals, as the settings have them.
+  const { state: configState } = useConfig()
+  const settings = configState.status === 'ready' ? configState.config : null
+  const terminalFont = settings?.terminalFont ?? null
+  const terminalFontSize = settings?.terminalFontSize ?? 15
+  const fontScale = settings?.fontScale ?? 100
+  const latestFont = useRef({ terminalFont, terminalFontSize, fontScale })
+  latestFont.current = { terminalFont, terminalFontSize, fontScale }
 
   useEffect(() => {
     const element = host.current
@@ -72,8 +80,8 @@ export function TerminalView({
       // For a link that hides its address behind other text (OSC 8).
       linkHandler: { activate: openLink },
       cursorBlink: true,
-      fontSize: scaledPixels(13, currentTextSize()),
-      fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+      fontSize: terminalPixels(latestFont.current.terminalFontSize, latestFont.current.fontScale),
+      fontFamily: fontStack(latestFont.current.terminalFont, BUILT_IN_MONO),
       theme: terminalColours(),
     })
     const fitter = new FitAddon()
@@ -130,13 +138,9 @@ export function TerminalView({
       if (element.offsetParent !== null) fitter.fit()
     })
     observer.observe(element)
-    // A terminal draws its own text, so it is told when the size of the text changes.
+    // A terminal draws its own text, so it is told when the colours change.
     const unlistenTheme = onThemeChange(() => {
       terminal.options.theme = terminalColours()
-    })
-    const unlisten = onTextSizeChange((percent) => {
-      terminal.options.fontSize = scaledPixels(13, percent)
-      if (element.offsetParent !== null) fitter.fit()
     })
 
     // The terminal has a size once it is on the page: ask for the session then.
@@ -213,7 +217,6 @@ export function TerminalView({
       gone = true
       cancelAnimationFrame(frame)
       observer.disconnect()
-      unlisten()
       unlistenTheme()
       handle?.detach()
       unregister()
@@ -234,6 +237,15 @@ export function TerminalView({
   useEffect(() => {
     setHarness(session.id, HARNESS_KINDS.has(session.kind) || followed.length > 0)
   }, [session.id, session.kind, followed.length])
+
+  // A terminal draws its own text, so it is told when the font, its size or the scale changes.
+  useEffect(() => {
+    const terminal = term.current
+    if (terminal === null) return
+    terminal.options.fontFamily = fontStack(terminalFont, BUILT_IN_MONO)
+    terminal.options.fontSize = terminalPixels(terminalFontSize, fontScale)
+    if (host.current?.offsetParent != null) fit.current?.fit()
+  }, [terminalFont, terminalFontSize, fontScale])
 
   useEffect(() => {
     if (visible) {

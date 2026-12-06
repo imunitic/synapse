@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -55,6 +55,11 @@ describe('the configuration file', () => {
       homeCards: [],
       homeLayout: defaultHomeLayout,
       homeRefreshHours: 2,
+      appFont: null,
+      terminalFont: null,
+      appFontSize: 18,
+      terminalFontSize: 15,
+      fontScale: 100,
     })
   })
 
@@ -261,6 +266,72 @@ describe('setConfig', () => {
     await expect(
       handleMessage('config.set', { patch: { recentVaults: nine } }, context),
     ).rejects.toMatchObject({ code: 'bad_request' })
+  })
+
+  it('fonts are saved, read back and cleared', async () => {
+    const context = contextFor()
+    await handleMessage(
+      'config.set',
+      { patch: { appFont: '"Fira Code", Menlo', terminalFont: 'Iosevka' } },
+      context,
+    )
+    expect(await loadStoredConfig(file)).toMatchObject({
+      appFont: '"Fira Code", Menlo',
+      terminalFont: 'Iosevka',
+    })
+    await handleMessage('config.set', { patch: { appFont: null } }, context)
+    expect(await loadStoredConfig(file)).toMatchObject({ appFont: null, terminalFont: 'Iosevka' })
+    await handleMessage('config.set', { patch: { terminalFont: null } }, context)
+    expect(await loadStoredConfig(file)).toMatchObject({ appFont: null, terminalFont: null })
+  })
+
+  it('the sizes and the scale are saved and read back', async () => {
+    const context = contextFor()
+    await handleMessage(
+      'config.set',
+      { patch: { appFontSize: 20, terminalFontSize: 12, fontScale: 150 } },
+      context,
+    )
+    expect(await loadStoredConfig(file)).toMatchObject({
+      appFontSize: 20,
+      terminalFontSize: 12,
+      fontScale: 150,
+    })
+  })
+
+  it('an invalid font setting is refused and the file is left as it was', async () => {
+    const context = contextFor()
+    await handleMessage('config.set', { patch: { appFont: 'Menlo', fontScale: 120 } }, context)
+    const before = await readFile(file, 'utf8')
+    const patches = [
+      { appFont: 'a;b' },
+      { terminalFont: 'url(x)' },
+      { appFont: '' },
+      { appFontSize: 9 },
+      { terminalFontSize: 41 },
+      { fontScale: 49 },
+      { fontScale: 100.5 },
+    ]
+    for (const patch of patches) {
+      await expect(handleMessage('config.set', { patch }, context)).rejects.toMatchObject({
+        code: 'bad_request',
+      })
+    }
+    expect(await readFile(file, 'utf8')).toBe(before)
+  })
+
+  it('a file written before the fonts existed reads as the defaults', async () => {
+    const old = { ...defaultConfig } as Record<string, unknown>
+    for (const key of ['appFont', 'terminalFont', 'appFontSize', 'terminalFontSize', 'fontScale'])
+      delete old[key]
+    await writeFile(file, JSON.stringify(old))
+    expect(await loadStoredConfig(file)).toMatchObject({
+      appFont: null,
+      terminalFont: null,
+      appFontSize: 18,
+      terminalFontSize: 15,
+      fontScale: 100,
+    })
   })
 })
 

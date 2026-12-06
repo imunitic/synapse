@@ -44,7 +44,12 @@
         "left": ["needs-attention", "open-prs", "continue"],
         "right": ["vault", "pipelines", "code-graph"]
       },
-      "homeRefreshHours": 2
+      "homeRefreshHours": 2,
+      "appFont": null,
+      "terminalFont": "\"Fira Code\", Menlo",
+      "appFontSize": 18,
+      "terminalFontSize": 15,
+      "fontScale": 100
     },
     "paths": {
       "definitionDirs": ["/defs"],

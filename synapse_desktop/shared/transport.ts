@@ -46,6 +46,14 @@ export interface AppConfig {
   homeLayout: HomeLayout
   // How often every Home card is refreshed while the app runs, in hours.
   homeRefreshHours: number
+  // CSS font-family lists put before the built-in stack; null uses the built-in stack alone.
+  appFont: string | null
+  terminalFont: string | null
+  // Sizes in pixels at a scale of 100.
+  appFontSize: number
+  terminalFontSize: number
+  // A percentage that multiplies both sizes.
+  fontScale: number
 }
 
 // How a Home card shows its pipeline's result: rows of a list, counts, or the summary.
