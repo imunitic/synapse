@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { listRecordedDefinitions } from '../domain/definitions.ts'
-import { sessionsByVisit, type Activity, type RecordedSession } from '../domain/activity.ts'
+import { sessionsByVisit, type RecordedSession } from '../domain/activity.ts'
 import {
   DELETE_ONE_CONFIRM,
   keptReasonText,
@@ -11,16 +11,15 @@ import {
   type ExecutionRecord,
 } from '../domain/executions.ts'
 import { layoutGraph } from '../domain/graph.ts'
-import type { LiveSession } from '../domain/live.ts'
 import { progressOf, visitsOf, type StepProgress, type Visit } from '../domain/progress.ts'
 import type { PipelineDescription } from '../domain/pipelines.ts'
 import { describeRun, type RunGraph as RunDescription } from '../domain/run-graph.ts'
+import { visitText } from '../domain/run-activity.ts'
 import { canRestart, restartRun } from '../domain/restart.ts'
 import { dataFieldsFor } from '../domain/step-data.ts'
 import type { VisitOutputRead } from '../domain/visit-outputs.ts'
 import { isLiveRun, type Page, type Restart, type TerminalSession } from '../state/state.ts'
 import { transport } from '../transport/index.ts'
-import { ActivityBody, ActivityView } from '../components/ActivityView.tsx'
 import { FoldingCard } from '../components/FoldingCard.tsx'
 import { SourceCard } from './DefinitionPage.tsx'
 import { GraphView } from '../components/GraphView.tsx'
@@ -112,61 +111,6 @@ function subtitle(step: StepProgress): string {
     case 'idle':
       return 'not reached'
   }
-}
-
-// How a step visit ended, in words. A visit with no outcome is going on only
-// while the run is; a run that failed or died ended it.
-function visitText(visit: Visit, status: ExecutionRecord['summary']['status']): string {
-  if (visit.outcome !== null) return `${visit.outcome} → ${visit.next ?? 'the run completes'}`
-  if (status === 'failed') return 'failed'
-  if (status === 'interrupted') return 'interrupted'
-  return 'going on'
-}
-
-// A visit to a step, with what the agent did in it once its session has ended.
-function TraceVisit({
-  visit,
-  status,
-  sessions,
-  onShowChange,
-}: {
-  visit: Visit
-  status: ExecutionRecord['summary']['status']
-  sessions: RecordedSession[]
-  // A file the activity changed is shown in the sidebar, among the run's changes.
-  onShowChange: (path: string) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const written = sessions.filter(
-    (s): s is RecordedSession & { transcript: string } => s.transcript !== null,
-  )
-  return (
-    <div>
-      <div className="trace-row">
-        <span className="muted">{visit.n}</span>
-        <span>{visit.step}</span>
-        <span className="muted">{visitText(visit, status)}</span>
-        {written.length > 0 ? (
-          <button className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? 'Hide activity' : 'Activity'}
-          </button>
-        ) : (
-          sessions.length > 0 && <span className="muted small">no transcript</span>
-        )}
-      </div>
-      {open &&
-        written.map((session) => (
-          <div key={session.transcript} className="trace-session">
-            {written.length > 1 && (
-              <p className="muted small">
-                Try {session.attempt}: {session.succeeded ? 'ended well' : 'failed'}
-              </p>
-            )}
-            <ActivityView path={session.transcript} onShowChange={onShowChange} />
-          </div>
-        ))}
-    </div>
-  )
 }
 
 // What one visit reported: its summary and its data, the declared names of which are described. A
@@ -362,38 +306,6 @@ function RunGraph({
   )
 }
 
-// The step that is running now and what it has done so far, read from the transcript as it grows.
-// It stays at the bottom while new actions come, unless the person has scrolled up.
-function LiveCard({ live, activity }: { live: LiveSession; activity: Activity | null }) {
-  const body = useRef<HTMLDivElement>(null)
-  const atBottom = useRef(true)
-  useEffect(() => {
-    const element = body.current
-    if (element !== null && atBottom.current) element.scrollTop = element.scrollHeight
-  }, [activity])
-  return (
-    <section className="card" aria-label="Live step">
-      <h2 className="card-title">
-        Running: {live.step} <span className="muted small">attempt {live.attempt}</span>
-      </h2>
-      <div
-        ref={body}
-        className="live-card-body"
-        onScroll={(event) => {
-          const e = event.currentTarget
-          atBottom.current = e.scrollHeight - e.scrollTop - e.clientHeight < 24
-        }}
-      >
-        {activity === null || activity.actions.length === 0 ? (
-          <p className="muted small">Nothing has been said yet.</p>
-        ) : (
-          <ActivityBody activity={activity} empty="Nothing has been said yet." />
-        )}
-      </div>
-    </section>
-  )
-}
-
 // The definition files the run's record keeps, as they were when it began. A
 // record made before it kept them has none, and shows nothing here.
 function RecordedFiles({ id }: { id: string }) {
@@ -431,13 +343,10 @@ export function ExecutionPage({
   id,
   terminals,
   waiting,
-  live,
-  activity,
   onStopTerminal,
   onTerminalEnded,
   onTerminalClaimed,
   onTerminalRun,
-  onShowChanges,
   onExecutionsRemoved,
   onOpen,
   onStartRun,
@@ -449,16 +358,11 @@ export function ExecutionPage({
   terminals: readonly TerminalSession[]
   // What the agent of each interactive run that waits for a person said, by execution.
   waiting: ReadonlyMap<string, string>
-  // The running session of a run without a terminal and what it has done so far.
-  live: LiveSession | null
-  activity: Activity | null
   // A session is closed: it ends, and so does the run in it if it is going on.
   onStopTerminal: (session: string) => void
   onTerminalEnded: (session: string, failure?: string) => void
   onTerminalClaimed: (session: string) => void
   onTerminalRun: (session: string, executionId: string) => void
-  // The Changes sidebar is opened on the run's changes, at a file when one is named.
-  onShowChanges: (path?: string) => void
   // Runs whose records were deleted; their pages, this one among them, are closed.
   onExecutionsRemoved: (ids: string[]) => void
   onOpen: (page: Page) => void
@@ -624,7 +528,6 @@ export function ExecutionPage({
         </div>
       )}
       <RunGraph record={record} state={described} />
-      {live !== null && terminal === undefined && <LiveCard live={live} activity={activity} />}
       {terminal !== undefined && (
         <section className="card terminal-card" aria-label="Terminal">
           <div className="terminal-card-head">
@@ -674,25 +577,6 @@ export function ExecutionPage({
         sessions={sessions}
         status={summary.status}
       />
-      <FoldingCard
-        label="Trace"
-        count={visits.length === 1 ? '1 visit' : `${visits.length} visits`}
-        storageKey="trace"
-        openByDefault={false}
-      >
-        {visits.length === 0 && <p className="muted">No step has started.</p>}
-        <div className="trace mono">
-          {visits.map((visit) => (
-            <TraceVisit
-              key={visit.n}
-              visit={visit}
-              status={summary.status}
-              sessions={sessions[visit.n - 1] ?? []}
-              onShowChange={(path) => onShowChanges(path)}
-            />
-          ))}
-        </div>
-      </FoldingCard>
       <FoldingCard
         label="Events"
         count={String(events.length)}

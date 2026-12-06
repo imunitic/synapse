@@ -1756,12 +1756,6 @@ div.activity-row {
   height: 28rem;
 }
 
-/* The live step of a run on its page: bounded, so it scrolls */
-.live-card-body {
-  max-height: 24rem;
-  overflow: auto;
-}
-
 /* The Activity tab of the Changes sidebar: a terminal session's followed conversation */
 .activity-tab-head {
   display: flex;
@@ -1791,6 +1785,36 @@ div.activity-row {
 .activity-kinds .chip {
   padding: 2px 8px;
   font-size: 0.6875rem;
+}
+
+/* A run's visits in the Activity tab: folding sections */
+.run-visit {
+  border-bottom: 1px solid var(--border);
+  padding: 4px 0;
+}
+
+.run-visit-title {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: normal;
+}
+
+.run-visit-fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.run-visit-session {
+  margin: 4px 0 8px 18px;
 }
 
 /* The files a conversation changed: one line each, the name and then the folder, cut to fit. The

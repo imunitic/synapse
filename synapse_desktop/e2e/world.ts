@@ -134,6 +134,12 @@ Pipeline Develop_Feature {
 }
 `,
   // A run that stays running until a test stops it: its one step answers only after two minutes.
+  // A run of two steps, each visited once.
+  'Two_Visits.synapse': `Pipeline Two_Visits {
+   Work  [Harness => Claude, Prompt => "Read notes.txt, write result.txt and list the folder."];
+   Check [Harness => Claude, Prompt => "Check the result."];
+}
+`,
   'Held_Run.synapse': `Pipeline Held_Run {
    Hold [Harness => Claude, Prompt => "Take your time."];
 }
@@ -161,6 +167,7 @@ const ANSWERS = {
     { outcome: 'Approved', summary: 'looks good', data: {}, delay_seconds: 0.3 },
   ],
   Work: [{ outcome: 'Done', summary: 'worked', data: {}, delay_seconds: 0.1 }],
+  Check: [{ outcome: 'Done', summary: 'checked', data: {}, delay_seconds: 0.1 }],
   Note: [
     {
       outcome: 'Done',
@@ -664,6 +671,32 @@ export function buildWorld(root: string, binDirs: readonly string[]): World {
   const end = git(world.project, ['write-tree'], index)
   const patch = git(world.project, ['diff', '--no-color', 'HEAD', end])
   write(join(record, 'patches', 'run.patch'), `${patch}\n`)
+
+  // A finished run of two steps, each with a transcript put in its record.
+  const two = 'exec-twovisit1'
+  const twoRun = spawnSync('synapse-pipeline', ['run', 'Two_Visits', '--id', two], {
+    cwd: world.project,
+    env: environmentFor(world, binDirs),
+    encoding: 'utf8',
+  })
+  if (twoRun.status !== 0) {
+    throw new Error(
+      `the two-visit run failed: ${twoRun.stderr}${twoRun.error ? String(twoRun.error) : ''}`,
+    )
+  }
+  const twoRecord = join(world.work, 'pipelines', two)
+  const twoEvents = join(twoRecord, 'events.jsonl')
+  let twoText = readFileSync(twoEvents, 'utf8')
+  const spoken = claudeTranscript(world.project)
+  for (const [name, text] of [
+    ['1-Work-1.jsonl', spoken],
+    ['2-Check-1.jsonl', spoken.replace('Wrote the word.', 'Checked the word.')],
+  ] as const) {
+    const file = join(twoRecord, 'transcripts', name)
+    write(file, text)
+    twoText = twoText.replace('"transcript":null', `"transcript":${JSON.stringify(file)}`)
+  }
+  writeFileSync(twoEvents, twoText)
 
   // The last run of a Home card titled Old PRs, which ended three hours ago: past the two hours a
   // card is refreshed in by default, so the card shows it as stale.

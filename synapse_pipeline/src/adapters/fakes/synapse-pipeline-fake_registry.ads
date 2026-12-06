@@ -1,5 +1,6 @@
 with Ada.Calendar;
 with Ada.Containers.Indefinite_Ordered_Maps;
+with Ada.Containers.Indefinite_Vectors;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.Text_Lists;
@@ -36,10 +37,15 @@ package Synapse.Pipeline.Fake_Registry is
    package Executions is new Ada.Containers.Indefinite_Ordered_Maps
      (String, Execution);
 
+   package Texts is new Ada.Containers.Indefinite_Vectors (Positive, String);
+
    type Counts is array (Operation) of Natural;
 
    type Fake_Registry is limited new Registry_Store.Store with record
       Held     : Executions.Map;
+
+      --  The content of each transcript write that was accepted, in order.
+      Transcript_Writes : Texts.Vector;
 
       --  What Open was last told.
       Work     : Ada.Strings.Unbounded.Unbounded_String;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Action, Activity } from './activity.ts'
 import type { RunEvent } from './executions.ts'
+import { readActivity, readRecordedSession } from './activity.ts'
 import { changingCalls, liveSession } from './live.ts'
 
 function event(sequence: number, kind: string, step: string | null, detail: unknown): RunEvent {
@@ -17,7 +18,7 @@ const started = (n: number, step: string, attempt = 1, visit = 1): RunEvent =>
 const finished = (n: number, step: string): RunEvent =>
   event(n, 'session.finished', step, { attempt: 1, succeeded: true, transcript: null })
 
-const running = { status: 'running', interactive: false } as const
+const running = { status: 'running' } as const
 
 describe('liveSession', () => {
   it('is the session that started and has not finished', () => {
@@ -48,14 +49,14 @@ describe('liveSession', () => {
 
   it('is none for a run that is not running', () => {
     for (const status of ['completed', 'failed', 'interrupted', 'incomplete'] as const) {
-      expect(liveSession([started(1, 'Develop')], { status, interactive: false })).toBeNull()
+      expect(liveSession([started(1, 'Develop')], { status })).toBeNull()
     }
   })
 
-  it('is none for an interactive run', () => {
-    expect(
-      liveSession([started(1, 'Develop')], { status: 'running', interactive: true }),
-    ).toBeNull()
+  it('is the open session of an interactive run, and none once it finished', () => {
+    const interactive = { status: 'running', interactive: true } as const
+    expect(liveSession([started(1, 'Develop')], interactive)).toMatchObject({ step: 'Develop' })
+    expect(liveSession([started(1, 'Develop'), finished(2, 'Develop')], interactive)).toBeNull()
   })
 
   it('gives null fields for a detail it cannot read, without throwing', () => {
@@ -110,5 +111,35 @@ describe('changingCalls', () => {
   it('goes up when a pending command finishes', () => {
     expect(changingCalls(activity({ kind: 'command', status: 'pending' }))).toBe(0)
     expect(changingCalls(activity({ kind: 'command', status: 'ok' }))).toBe(1)
+  })
+})
+
+describe('the actions counted from a recorded interactive transcript', () => {
+  const rollout = [
+    { type: 'session_meta', payload: { id: 'x', cwd: '/w' } },
+    {
+      type: 'response_item',
+      payload: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: '{"command":["bash","-lc","touch a.txt"]}',
+        call_id: 'c1',
+      },
+    },
+    {
+      type: 'response_item',
+      payload: {
+        type: 'function_call_output',
+        call_id: 'c1',
+        output: '{"output":"","metadata":{"exit_code":0}}',
+      },
+    },
+  ]
+    .map((line) => JSON.stringify(line))
+    .join('\n')
+
+  it('counts a command in a Codex rollout, which a headless read finds no action in', () => {
+    expect(changingCalls(readActivity(rollout))).toBe(0)
+    expect(changingCalls(readRecordedSession(rollout))).toBe(1)
   })
 })

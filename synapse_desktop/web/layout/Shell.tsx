@@ -267,8 +267,6 @@ export function Shell() {
                   onOpen={(page) => dispatch({ type: 'openPage', page })}
                   terminals={state.terminals}
                   waiting={waiting}
-                  live={liveRun.live}
-                  activity={liveRun.activity}
                   onStopTerminal={(session) => {
                     clearReview(session)
                     dispatch({ type: 'closeTerminal', id: session })
@@ -292,9 +290,6 @@ export function Shell() {
                     dispatch({ type: 'openPage', page: { kind: 'terminals' } })
                     dispatch({ type: 'selectTerminal', id })
                   }}
-                  onShowChanges={(path) =>
-                    dispatch({ type: 'showChanges', ...(path === undefined ? {} : { path }) })
-                  }
                   onStartTask={(kind, cwd, task) =>
                     dispatch({
                       type: 'openTerminal',
@@ -365,12 +360,26 @@ export function Shell() {
                       onFile: (file) => dispatch({ type: 'setActivityFile', session, file }),
                     }
               }
-              git={
-                owner === null || saved
+              runActivity={
+                changesSource?.kind === 'run'
+                  ? {
+                      executionId: changesSource.executionId,
+                      onShowChange: (path) => dispatch({ type: 'showChanges', path }),
+                    }
+                  : null
+              }
+              tabs={
+                owner === null
                   ? null
                   : {
                       tab: changesTab,
                       onTab: (tab) => dispatch({ type: 'setChangesTab', owner, tab }),
+                    }
+              }
+              git={
+                owner === null || saved
+                  ? null
+                  : {
                       list: commits.list,
                       view: commits.view,
                       commit: gitCommit,

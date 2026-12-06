@@ -9,6 +9,7 @@ import type { CommitListState, CommitViewState } from '../state/useCommits.ts'
 import type { ChangeGroup, ChangesState } from '../state/useChanges.ts'
 import { GitTab } from './GitTab.tsx'
 import { ActivityTab } from './ActivityTab.tsx'
+import { RunActivityTab } from './RunActivityTab.tsx'
 import type { ActionKind } from '../domain/activity.ts'
 import { FolderBar, type FolderBarProps } from './FolderBar.tsx'
 import { ReviewBar, useReview } from './ReviewBar.tsx'
@@ -45,10 +46,21 @@ export interface SessionActivity {
   onFile: (file: string | null) => void
 }
 
-// The commits of the chosen repository, the folder shown or one added to it: the Git tab.
-export interface SessionGit {
+// What the sidebar has of a run's step activity: its Activity tab, and showing a file an activity
+// named among the run's changes.
+export interface RunActivity {
+  executionId: string
+  onShowChange: (path: string) => void
+}
+
+// The tab the sidebar shows and choosing another, for what has more than the changes to show.
+export interface SidebarTabs {
   tab: ChangesTab
   onTab: (tab: ChangesTab) => void
+}
+
+// The commits of the chosen repository, the folder shown or one added to it: the Git tab.
+export interface SessionGit {
   list: CommitListState
   view: CommitViewState
   commit: string | null
@@ -148,17 +160,22 @@ export function ChangesSidebar({
   state,
   onRefresh,
   focusFile,
+  tabs,
   git,
   comments: reviewSession,
   folders,
   activity,
+  runActivity,
   shut,
 }: {
   state: ChangesState
   onRefresh: () => void
   // The file an activity asked for, by the whole path it names it with.
   focusFile: string | null
-  // The Git tab; none when nothing with a folder is looked at.
+  // The tabs and the one shown; none when there is only the changes to show.
+  tabs: SidebarTabs | null
+  // The Git tab's commits; none when nothing with a folder is looked at, or the run's changes are
+  // saved.
   git: SessionGit | null
   // The terminal session whose diffs can be commented on and sent to its agent; none for a run.
   comments: string | null
@@ -167,6 +184,8 @@ export function ChangesSidebar({
   // The Activity tab of a terminal session: the kinds of action it shows, and showing a file the
   // conversation changed; none on a run's page.
   activity: SessionActivity | null
+  // The Activity tab of a run; none on a terminal session's.
+  runActivity: RunActivity | null
   // The repositories and folders shut in the lists of the session or the run shown.
   shut: Shut
 }) {
@@ -190,8 +209,15 @@ export function ChangesSidebar({
     [images, singleOrigin],
   )
 
-  const onGit = git !== null && git.tab === 'git'
-  const onActivity = git !== null && git.tab === 'activity' && activity !== null
+  const hasActivity = activity !== null || runActivity !== null
+  // A tab that this page has not is the changes: a run's saved changes have no Git tab.
+  const chosen = tabs === null ? 'changes' : tabs.tab
+  const tab =
+    (chosen === 'git' && git === null) || (chosen === 'activity' && !hasActivity)
+      ? 'changes'
+      : chosen
+  const onGit = git !== null && tab === 'git'
+  const onActivity = hasActivity && tab === 'activity'
   const comments = useReview(reviewSession)
   // The file of a comment chosen in the review bar, shown in the tab it was written in.
   const [shown, setShown] = useState<{ path: string; commit: string | null } | null>(null)
@@ -230,8 +256,8 @@ export function ChangesSidebar({
       folders.onChoose(folder)
     }
     setShown({ path: comment.path, commit: comment.commit })
-    if (git === null) return
-    git.onTab(comment.commit === null ? 'changes' : 'git')
+    if (tabs === null || git === null) return
+    tabs.onTab(comment.commit === null ? 'changes' : 'git')
     if (comment.commit !== null) git.onCommit(comment.commit)
   }
   const changesFocus = focusFile ?? (shown?.commit === null ? shown.path : null)
@@ -250,24 +276,25 @@ export function ChangesSidebar({
         handleProps={handleProps}
       />
       <div className="panel-header">
-        {git === null ? (
+        {tabs === null ? (
           <h2 className="panel-title">Changes</h2>
         ) : (
           <div className="changes-tabs" role="tablist" aria-label="What the sidebar shows">
-            {(activity === null
-              ? (['changes', 'git'] as const)
-              : (['changes', 'git', 'activity'] as const)
-            ).map((tab) => (
-              <button
-                key={tab}
-                className="changes-tab"
-                role="tab"
-                aria-selected={git.tab === tab}
-                onClick={() => git.onTab(tab)}
-              >
-                {TAB_NAMES[tab]}
-              </button>
-            ))}
+            {(['changes', 'git', 'activity'] as const)
+              .filter((name) =>
+                name === 'git' ? git !== null : name !== 'activity' || hasActivity,
+              )
+              .map((name) => (
+                <button
+                  key={name}
+                  className="changes-tab"
+                  role="tab"
+                  aria-selected={tab === name}
+                  onClick={() => tabs.onTab(name)}
+                >
+                  {TAB_NAMES[name]}
+                </button>
+              ))}
           </div>
         )}
         {/* The activity follows as it goes: there is nothing to read again. */}
@@ -283,7 +310,13 @@ export function ChangesSidebar({
         )}
       </div>
       {folders !== null && !onActivity && <FolderBar {...folders} selecting={onGit} />}
-      {onActivity && (
+      {onActivity && runActivity !== null && (
+        <RunActivityTab
+          executionId={runActivity.executionId}
+          onShowChange={runActivity.onShowChange}
+        />
+      )}
+      {onActivity && activity !== null && (
         <ActivityTab
           within={within}
           session={activity.session}

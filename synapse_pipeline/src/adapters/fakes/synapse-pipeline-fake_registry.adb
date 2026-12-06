@@ -136,6 +136,9 @@ package body Synapse.Pipeline.Fake_Registry is
          return False;
       end if;
       Update (F, Id, Change'Access, Found);
+      if Found then
+         F.Transcript_Writes.Append (Content);
+      end if;
       return Found;
    end Write_Transcript;
 

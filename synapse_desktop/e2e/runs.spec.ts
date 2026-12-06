@@ -17,7 +17,6 @@ import { expect, test } from './fixtures.ts'
 import {
   executions,
   launchCard,
-  openCard,
   openLaunch,
   openSection,
   setEditorText,
@@ -38,12 +37,15 @@ test('a run without a terminal is followed on its page to its end', async ({ pag
   await expect(page.getByRole('region', { name: 'Run graph' })).toContainText(
     'Changes_Requested · max 5 · taken 1×',
   )
-  await openCard(page, 'Trace')
-  const trace = page.getByLabel('Trace')
-  await expect(trace).toContainText('Changes_Requested → Develop')
-  await expect(trace).toContainText('Approved → the run completes')
-  // A scripted run has no session, and says so.
-  await expect(trace.getByText('no transcript').first()).toBeVisible()
+  // The Activity tab lists each visit with its outcome; a scripted run has no session, and says so.
+  await page.getByRole('button', { name: /^Show or hide the changes/ }).click()
+  const changes = page.getByRole('complementary', { name: 'Changes' })
+  await changes.getByRole('tab', { name: 'Activity' }).click()
+  await expect(changes).toContainText('Changes_Requested → Develop')
+  await expect(changes).toContainText('Approved → the run completes')
+  const first = changes.locator('.run-visit').first()
+  await first.locator('.run-visit-fold').click()
+  await expect(first).toContainText('no transcript')
 
   // What each visit reported: the newest is open, the others open on a click.
   const outcomes = page.getByLabel('Outcomes')
@@ -326,17 +328,21 @@ test('Escape leaves selection mode and deletes nothing', async ({ page }) => {
   expect(existsSync(join(world().work, 'pipelines', id))).toBe(true)
 })
 
-// The world's finished fixture run, which later tests read, is put back as it was after a test that
-// removes every run: its record.
+// The world's finished fixture runs, which later tests read, are put back as they were after a test
+// that removes every run: their records.
 function keepFixtureRun(): () => void {
-  const id = 'exec-fixture1'
-  const record = join(world().work, 'pipelines', id)
-  const saved = mkdtempSync(join(tmpdir(), 'sd-fixture-run-'))
-  cpSync(record, saved, { recursive: true, preserveTimestamps: true })
+  const kept = ['exec-fixture1', 'exec-twovisit1'].map((id) => {
+    const record = join(world().work, 'pipelines', id)
+    const saved = mkdtempSync(join(tmpdir(), 'sd-fixture-run-'))
+    cpSync(record, saved, { recursive: true, preserveTimestamps: true })
+    return { record, saved }
+  })
   return () => {
-    rmSync(record, { recursive: true, force: true })
-    cpSync(saved, record, { recursive: true, preserveTimestamps: true })
-    rmSync(saved, { recursive: true, force: true })
+    for (const { record, saved } of kept) {
+      rmSync(record, { recursive: true, force: true })
+      cpSync(saved, record, { recursive: true, preserveTimestamps: true })
+      rmSync(saved, { recursive: true, force: true })
+    }
   }
 }
 
@@ -563,11 +569,13 @@ test('what an agent did in a step is read from its transcript', async ({ page })
   await page.goto('/')
   await openSection(page, 'Executions')
   await runRow(page, 'exec-fixture1').locator('.list-item').click()
-  await openCard(page, 'Trace')
-  await page.getByRole('button', { name: 'Activity' }).click()
+  await page.getByRole('button', { name: /^Show or hide the changes/ }).click()
+  const changes = page.getByRole('complementary', { name: 'Changes' })
+  await changes.getByRole('tab', { name: 'Activity' }).click()
+  const visit = changes.getByRole('region', { name: 'Work 1' })
+  await visit.locator('.run-visit-fold').click()
 
-  const activity = page.getByLabel('Trace')
-  await expect(activity).toContainText('Claude · 3 turns · 5.0 s · $0.12')
+  const activity = visit
   await expect(activity.getByLabel('Files changed')).toContainText('+ result.txt')
   // Each action is a title and what it was done to, with paths shown without
   // the folder the session worked in.
@@ -579,11 +587,11 @@ test('what an agent did in a step is read from its transcript', async ({ page })
   await expect(actions.nth(1).locator('.activity-target')).toHaveText('result.txt')
   await expect(actions.nth(2).locator('.activity-target')).toHaveText('ls')
   await expect(actions.nth(3)).toContainText('Wrote the word.')
-  await page.getByRole('button', { name: 'Hide activity' }).click()
+  await visit.locator('.run-visit-fold').click()
   await expect(actions).toHaveCount(0)
 })
 
-test('the outcomes come first, and the trace and events are folded until opened, on every run', async ({
+test('the outcomes come first, and the events are folded until opened, on every run', async ({
   page,
 }) => {
   const open = async () => {
@@ -594,7 +602,7 @@ test('the outcomes come first, and the trace and events are folded until opened,
   await page.goto('/')
   await open()
 
-  // Below the summary come the definitions, then the outcomes, the trace and the events. The
+  // Below the summary come the definitions, then the outcomes and the events. The
   // definitions are read on their own and can show after the rest, so the order is asked again
   // until it settles.
   const cards = page.locator('.content section.card')
@@ -603,27 +611,21 @@ test('the outcomes come first, and the trace and events are folded until opened,
       const labels = await cards.evaluateAll((all) => all.map((c) => c.getAttribute('aria-label')))
       return labels.slice(labels.indexOf('Summary') + 1)
     })
-    .toEqual(['Definitions it ran', 'Outcomes', 'Trace', 'Events'])
+    .toEqual(['Definitions it ran', 'Outcomes', 'Events'])
 
-  // The outcomes are open, the trace and the events folded, with how many rows each has.
+  // The outcomes are open and the events folded, with how many rows each has.
   const fold = (name: string) => page.getByLabel(name, { exact: true }).locator('.card-fold')
   await expect(fold('Outcomes')).toHaveAttribute('aria-expanded', 'true')
   await expect(page.getByLabel('Outcomes').locator('.trace > div').first()).toBeVisible()
-  await expect(fold('Trace')).toHaveText(/^Trace · \d+ visits?$/)
   await expect(fold('Events')).toHaveText(/^Events · \d+$/)
-  await expect(fold('Trace')).toHaveAttribute('aria-expanded', 'false')
   await expect(fold('Events')).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByLabel('Trace').locator('.trace > div')).toHaveCount(0)
   await expect(page.getByLabel('Events').locator('.event')).toHaveCount(0)
 
-  // The trace opens from the keyboard, and its rows have no link to the changes.
-  await fold('Trace').focus()
+  // The events open from the keyboard.
+  await fold('Events').focus()
   await page.keyboard.press('Enter')
-  await expect(fold('Trace')).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByLabel('Trace').locator('.trace > div').first()).toBeVisible()
-  await expect(
-    page.getByLabel('Trace').getByRole('button', { name: 'Changes', exact: true }),
-  ).toHaveCount(0)
+  await expect(fold('Events')).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByLabel('Events').locator('.event').first()).toBeVisible()
 
   // The outcomes fold, and their rows go.
   await fold('Outcomes').click()
@@ -633,7 +635,7 @@ test('the outcomes come first, and the trace and events are folded until opened,
   // The choice is kept for the next time a run is opened.
   await page.reload()
   await open()
-  await expect(fold('Trace')).toHaveAttribute('aria-expanded', 'true')
+  await expect(fold('Events')).toHaveAttribute('aria-expanded', 'true')
   await expect(fold('Outcomes')).toHaveAttribute('aria-expanded', 'false')
 })
 

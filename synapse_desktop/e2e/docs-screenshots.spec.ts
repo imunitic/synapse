@@ -274,7 +274,12 @@ test('the executions', async ({ page }) => {
 
 test('the page of a run', async ({ page }) => {
   await openFixtureRun(page)
-  await expect(page.getByLabel('Trace')).toBeVisible()
+  await expect(page.getByLabel('Outcomes')).toBeVisible()
+  await page.getByRole('button', { name: /^Show or hide the changes/ }).click()
+  const sidebar = page.getByRole('complementary', { name: 'Changes' })
+  await sidebar.getByRole('tab', { name: 'Activity' }).click()
+  await sidebar.getByRole('region', { name: 'Work 1' }).locator('.run-visit-fold').click()
+  await expect(sidebar.locator('.activity-row').first()).toBeVisible()
   await shot(page, 'execution-page')
 })
 

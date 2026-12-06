@@ -443,8 +443,9 @@ goes, and a rename there could be lost. A run that was never named has no `name`
 A transcript is what the harness printed, one JSON event per
 line: Claude's session events ending with its `result`, Codex's `--json` events and OpenCode's `--format json`
 events. They hold the tool calls and file changes as well as the messages. A process runner writes the
-transcript while the step runs, so the file grows; a runner that writes none leaves it missing until the
-session ends, or for good. `session.started` has the `attempt`, the `visit`, the `transcript` path and the
+transcript while the step runs, so the file grows. An interactive runner also writes it while the step
+runs, from the harness's transcript as far as it is read, and replaces it with the whole transcript when
+the session ends; a runner that writes none leaves it missing until the session ends, or for good. `session.started` has the `attempt`, the `visit`, the `transcript` path and the
 `before` tree id, or null when no snapshot was made.
 
 A step's `patches/` entry is what its session changed in the working tree of the folder the run worked in,

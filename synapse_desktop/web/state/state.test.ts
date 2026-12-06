@@ -899,6 +899,21 @@ describe('the Changes sidebar', () => {
     expect(state.changesTabs).toEqual({})
   })
 
+  it('keeps the tab chosen for a run, and lets it go with the run’s page', () => {
+    let state = run(
+      [
+        { type: 'openPage', page: { kind: 'execution', id: 'exec-1' } },
+        { type: 'setChangesTab', owner: 'exec-1', tab: 'activity' },
+      ],
+      startState,
+    )
+    expect(state.changesTabs).toEqual({ 'exec-1': 'activity' })
+    state = reduce(state, { type: 'activateTab', id: 'home' })
+    expect(state.changesTabs).toEqual({ 'exec-1': 'activity' })
+    state = reduce(state, { type: 'closeTab', id: 'execution:exec-1' })
+    expect(state.changesTabs).toEqual({})
+  })
+
   it('lets go of what it showed of a run with the run’s page', () => {
     const state = run(
       [
