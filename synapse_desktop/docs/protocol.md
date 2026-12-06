@@ -75,9 +75,16 @@ A request has a `name` from the table below, and its `params` are the object tha
 | `vault.image`                                                          | One image of the vault, as base64.                                                   |
 | `graph.repo`, `graph.health`, `graph.manage`                           | The code graphs: where they were built from, how they are, and cleaning them.        |
 | `terminal.start`, `terminal.attach`, `terminal.list`, `terminal.close` | The terminal sessions, below.                                                        |
+| `changes.log`                                                          | The commits of a branch, a page at a time, or a search of them, below.               |
 | `changes.file`                                                         | One version of a changed image file, as base64.                                      |
 | `changes.open`                                                         | Open one version of a raster image in the system's default application.              |
 | `diagnose`, `integrations`                                             | What is set up on this machine, and what Synapse is installed into.                  |
+
+### Searching commits
+
+`changes.log` with a `query` of 1 to 200 characters, on one line, answers the first parents of HEAD whose message, author (name or email) or a changed file's path contains it, newest first, `limit` at a time with `before` and `more` as without it. Case is ignored, in paths for ASCII letters only. A commit's line counts are those of the whole commit.
+
+The first page also has `named`, when the query names a commit as a commit-ish: a full or short hash, a branch, a tag or an expression such as `HEAD~3`, from anywhere in the repository. That commit is not among `commits` on any page. Nothing in a query is read as an option, a revision range or a pattern.
 
 ### Errors
 

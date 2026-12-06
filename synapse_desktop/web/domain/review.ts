@@ -2,6 +2,7 @@
 // gathered and sent to the agent as one prompt, which the person submits. Nothing here is stored in
 // the repository.
 
+import { repositoryName } from './changes.ts'
 import type { PatchLine } from './unified-diff.ts'
 
 export interface ReviewComment {
@@ -10,9 +11,8 @@ export interface ReviewComment {
   path: string
   // The commit the lines are of, for a comment written in the Git tab; none in the Changes tab.
   commit: string | null
-  // The name of the repository's folder, when the sidebar shows more than one; none when it shows
-  // one, and for a comment kept from before repositories were named.
-  repository?: string | null
+  // The repository's folder; none for a comment on a commit of the session's own folder.
+  folder?: string
   // Which file's numbers the range is in: a removed line has only the old one.
   side: 'new' | 'old'
   start: number
@@ -22,6 +22,39 @@ export interface ReviewComment {
   // How many lines of the range were past those quoted.
   more: number
   text: string
+}
+
+// A comment with what its repository is called, where it has to be said.
+export interface NamedComment extends ReviewComment {
+  repository?: string
+}
+
+// The comments with their repositories named among the folders shown. None is named while the one
+// folder shown is its own. A repository that is no longer shown is told from those that are, and
+// from the others that are gone.
+export function nameComments(
+  comments: readonly ReviewComment[],
+  shown: readonly string[],
+): NamedComment[] {
+  const gone = comments.flatMap(({ folder }) =>
+    folder === undefined || shown.includes(folder) ? [] : [folder],
+  )
+  return comments.map((comment) => {
+    const { folder } = comment
+    if (folder === undefined || (shown.length === 1 && shown[0] === folder)) return comment
+    const among = shown.includes(folder) ? shown : [...shown, ...gone]
+    return { ...comment, repository: repositoryName(folder, among) }
+  })
+}
+
+// Whether a comment on a commit is of the repository in `folder`, in a session whose own folder is
+// `own`.
+export function isOfRepository(
+  comment: Pick<ReviewComment, 'folder'>,
+  folder: string,
+  own: string,
+): boolean {
+  return (comment.folder ?? own) === folder
 }
 
 // The most lines a comment quotes: enough to place it, little enough to keep a review short.
@@ -43,14 +76,12 @@ export function quoteOf(lines: readonly PatchLine[]): { quote: string[]; more: n
 // Where a comment is: `src/foo.ts:42-48`, `src/foo.ts:12` for one line, `(removed)` after lines
 // that are only in the old file, and `api/src/foo.ts:42` when it names its repository.
 export function placeOf(
-  comment: Pick<ReviewComment, 'path' | 'side' | 'start' | 'end' | 'repository'>,
+  comment: Pick<NamedComment, 'path' | 'side' | 'start' | 'end' | 'repository'>,
 ): string {
   const lines =
     comment.start === comment.end ? `${comment.start}` : `${comment.start}-${comment.end}`
   const path =
-    comment.repository === undefined || comment.repository === null
-      ? comment.path
-      : `${comment.repository}/${comment.path}`
+    comment.repository === undefined ? comment.path : `${comment.repository}/${comment.path}`
   return `${path}:${lines}${comment.side === 'old' ? ' (removed)' : ''}`
 }
 
@@ -58,7 +89,7 @@ const OPENING = 'Review of your changes. Please address each comment.'
 
 // The prompt a review is sent as: each comment numbered, with its place, the lines it is on and
 // what was said of them.
-export function composeReview(comments: readonly ReviewComment[]): string {
+export function composeReview(comments: readonly NamedComment[]): string {
   const parts = comments.map((comment, index) => {
     const place =
       comment.commit === null

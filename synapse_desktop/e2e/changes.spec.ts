@@ -916,6 +916,122 @@ test('the folder of the Changes sidebar is moved by typing the path of another o
   }
 })
 
+// Adds a repository to the folder bar with the +.
+async function addRepository(page: Page, folder: string) {
+  await sidebar(page).getByRole('button', { name: 'Add a repository' }).click()
+  const input = sidebar(page).getByLabel('Repository to add')
+  await input.fill(folder)
+  await input.press('Enter')
+  await expect(input).toHaveCount(0)
+}
+
+const addedRows = (page: Page) =>
+  sidebar(page).getByRole('list', { name: 'Repositories added' }).getByRole('listitem')
+const sessionFolder = (page: Page) =>
+  sidebar(page).getByRole('button', { name: /^Folder: .* Change it$/ })
+const addedFolder = (page: Page, folder: string) =>
+  sidebar(page).getByRole('button', { name: `Added folder: ${folder}. Change it` })
+
+test('a folder is typed in the row it concerns, and the other rows stay in sight', async ({
+  page,
+}) => {
+  const [first, second, third, fourth] = [repository(), repository(), repository(), repository()]
+  try {
+    await startShellIn(page, first)
+    await toggle(page).click()
+
+    // With one repository, the box for another folder has the bar to itself.
+    await sessionFolder(page).click()
+    await expect(sidebar(page).getByLabel('Folder to look at')).toHaveValue(first)
+    await expect(sidebar(page).getByRole('button', { name: 'Add a repository' })).toHaveCount(0)
+    await expect(sidebar(page).getByRole('list', { name: 'Repositories added' })).toHaveCount(0)
+    await sidebar(page).getByLabel('Folder to look at').press('Escape')
+
+    await addRepository(page, second)
+    await addRepository(page, third)
+    await expect(addedRows(page)).toHaveText([second, third])
+
+    // Adding puts the box on a new row below the last, and Escape takes the row away.
+    await sidebar(page).getByRole('button', { name: 'Add a repository' }).click()
+    await expect(addedRows(page)).toHaveCount(3)
+    await expect(addedRows(page).last().getByLabel('Repository to add')).toBeFocused()
+    await expect(sessionFolder(page)).toContainText(first)
+    await expect(addedFolder(page, second)).toBeVisible()
+    await expect(addedFolder(page, third)).toBeVisible()
+    await sidebar(page).getByLabel('Repository to add').press('Escape')
+    await expect(addedRows(page)).toHaveText([second, third])
+
+    // The session's folder is changed in the first row.
+    await sessionFolder(page).click()
+    await expect(sidebar(page).getByLabel('Folder to look at')).toHaveValue(first)
+    await expect(sessionFolder(page)).toHaveCount(0)
+    await expect(addedRows(page)).toHaveText([second, third])
+    await sidebar(page).getByLabel('Folder to look at').press('Escape')
+    await expect(sessionFolder(page)).toContainText(first)
+
+    // An added folder is changed in its own row, and keeps its place.
+    await addedFolder(page, second).click()
+    const input = addedRows(page).first().getByLabel('Folder to look at')
+    await expect(input).toHaveValue(second)
+    await expect(sessionFolder(page)).toContainText(first)
+    await expect(addedFolder(page, third)).toBeVisible()
+    await input.press('Escape')
+    await expect(addedRows(page)).toHaveText([second, third])
+
+    await addedFolder(page, second).click()
+    await input.fill(third)
+    await input.press('Enter')
+    await expect(sidebar(page).getByRole('alert')).toContainText('shown already')
+    await input.fill(fourth)
+    await sidebar(page).getByRole('button', { name: 'Look at this folder' }).click()
+    await expect(addedRows(page)).toHaveText([fourth, third])
+    await expect(sessionFolder(page)).toContainText(first)
+  } finally {
+    for (const dir of [first, second, third, fourth]) rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('added folders that end alike show their whole paths, and the Git tab selects one', async ({
+  page,
+}) => {
+  const first = repository()
+  const parents = [repositoryWith(['one']), repositoryWith(['two'])]
+  const mains = parents.map((parent) => join(realpathSync(parent), 'main'))
+  try {
+    for (const main of mains) {
+      mkdirSync(main)
+      execFileSync('git', ['init', '-q'], { cwd: main })
+    }
+    await startShellIn(page, first)
+    await toggle(page).click()
+    const selects = sidebar(page).getByRole('button', { name: /^Show the commits of / })
+
+    // With one repository there is nothing to select.
+    await gitTab(page).click()
+    await expect(sessionFolder(page)).toBeVisible()
+    await expect(selects).toHaveCount(0)
+
+    for (const main of mains) await addRepository(page, main)
+    await expect(addedRows(page)).toHaveText(mains)
+
+    // Each row has its select button; the session's folder is chosen until another is.
+    const select = (folder: string) =>
+      sidebar(page).getByRole('button', { name: `Show the commits of ${folder}` })
+    await expect(selects).toHaveCount(3)
+    await expect(selects.first()).toHaveAttribute('aria-pressed', 'true')
+    await select(mains[1]!).click()
+    await expect(select(mains[1]!)).toHaveAttribute('aria-pressed', 'true')
+    await expect(selects.first()).toHaveAttribute('aria-pressed', 'false')
+    await expect(select(mains[0]!)).toHaveAttribute('aria-pressed', 'false')
+
+    await sidebar(page).getByRole('tab', { name: 'Changes' }).click()
+    await expect(addedRows(page)).toHaveCount(2)
+    await expect(selects).toHaveCount(0)
+  } finally {
+    for (const dir of [first, ...parents]) rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('a repository and a folder that are shut stay shut after another page was shown', async ({
   page,
 }) => {
@@ -996,6 +1112,547 @@ test('in a terminal session a second repository is added with the +, and a comme
   } finally {
     rmSync(first, { recursive: true, force: true })
     rmSync(second, { recursive: true, force: true })
+  }
+})
+
+test('repositories that end alike are named apart, and a comment stays with its own as others come and go', async ({
+  page,
+}) => {
+  const first = repository()
+  const parents = [repository(), repository(), repository()]
+  const mains = parents.map((parent) => join(realpathSync(parent), 'main'))
+  const [one, two, three] = mains as [string, string, string]
+  // A folder's name with its parent's, which is what tells these apart.
+  const named = (folder: string) => `${basename(join(folder, '..'))}/main`
+  try {
+    for (const main of mains) {
+      mkdirSync(main)
+      const git = (...args: string[]) =>
+        execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+          cwd: main,
+        })
+      git('init', '-q')
+      writeFileSync(join(main, 'a.txt'), 'one\ntwo\nthree\n')
+      git('add', '-A')
+      git('commit', '-q', '-m', 'first')
+    }
+    await startShellIn(page, first)
+    await toggle(page).click()
+    await addRepository(page, one)
+    writeFileSync(join(one, 'a.txt'), 'one\nTWO\nthree\n')
+    await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
+    const group = (name: string) => sidebar(page).getByRole('region', { name, exact: true })
+    const marked = (name: string) => group(name).locator('.diff-row[data-commented="true"]')
+    // With no other folder of its name, its own name is enough.
+    await commentOnLines(page, 'Use lower case.')
+    await reviewBar(page).getByRole('button', { name: '1 comment' }).click()
+    await expect(reviewBar(page)).toContainText('main/a.txt:2-3')
+    await expect(reviewBar(page)).not.toContainText(named(one))
+    await expect(marked('main')).toHaveCount(2)
+
+    await addRepository(page, two)
+    writeFileSync(join(two, 'a.txt'), 'one\nTWO\nthree\n')
+    await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
+    await expect(group(named(one))).toBeVisible()
+    await expect(group(named(two))).toBeVisible()
+    await expect(group(basename(first))).toBeVisible()
+    await expect(reviewBar(page)).toContainText(`${named(one)}/a.txt:2-3`)
+    await expect(marked(named(one))).toHaveCount(2)
+    await expect(marked(named(two))).toHaveCount(0)
+
+    await addRepository(page, three)
+    writeFileSync(join(three, 'a.txt'), 'one\nTWO\nthree\n')
+    await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
+    await expect(group(named(three))).toBeVisible()
+    await expect(reviewBar(page)).toContainText(`${named(one)}/a.txt:2-3`)
+    await expect(marked(named(one))).toHaveCount(2)
+    await expect(marked(named(three))).toHaveCount(0)
+
+    // With the others gone the name is short again, and the lines are still marked.
+    for (const other of [two, three])
+      await sidebar(page)
+        .getByRole('button', { name: `Remove ${other}` })
+        .click()
+    await expect(marked('main')).toHaveCount(2)
+    await expect(reviewBar(page)).toContainText('main/a.txt:2-3')
+    await expect(reviewBar(page)).not.toContainText(named(one))
+  } finally {
+    for (const dir of [first, ...parents]) rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// A repository whose second commit makes line 2 of a.txt the message it is committed under.
+function repositoryChanging(message: string): string {
+  const dir = repository()
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+      cwd: dir,
+    })
+  writeFileSync(join(dir, 'a.txt'), `one\n${message}\nthree\n`)
+  git('commit', '-q', '-a', '-m', message)
+  return dir
+}
+
+const selectRepository = (page: Page, folder: string) =>
+  sidebar(page).getByRole('button', { name: `Show the commits of ${folder}` })
+
+test('the Git tab follows the repository chosen, and returns to the first when it is removed', async ({
+  page,
+}) => {
+  const first = repositoryChanging('in the first')
+  const second = repositoryOfImages()
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+      cwd: second,
+    })
+  writeFileSync(join(second, 'big.png'), largePng())
+  writeFileSync(join(second, 'new.txt'), 'written in the second\n')
+  git('add', 'big.png', 'new.txt')
+  git('commit', '-q', '-m', 'more files')
+  const asked: unknown[] = []
+  await overrideBus(
+    page,
+    {},
+    {
+      answers: {
+        'changes.open': (params) => {
+          asked.push(params)
+          return { error: { code: 'unavailable', message: 'not opened here' } }
+        },
+      },
+    },
+  )
+  try {
+    await startShellIn(page, first)
+    await toggle(page).click()
+    await addRepository(page, second)
+    await gitTab(page).click()
+    const rows = commitList(page).locator('.git-commit')
+    await expect(rows).toHaveCount(2)
+    await expect(rows.first()).toContainText('in the first')
+
+    // The other repository's log, and what one of its commits changed: images, a new file, and a
+    // large image opened from it.
+    await selectRepository(page, second).click()
+    await expect(rows).toHaveCount(4)
+    await expect(commitList(page)).not.toContainText('in the first')
+    await openCommit(page, 'changed images')
+    await fileRow(page, 'a.png').click()
+    await expectPicture(changesIn(page, 'a.png'), 'Old', 2, 3, png(2, 3).length)
+    await expectPicture(changesIn(page, 'a.png'), 'New', 5, 4, png(5, 4).length)
+    await sidebar(page).getByRole('button', { name: '← Commits' }).click()
+    await openCommit(page, 'more files')
+    await fileRow(page, 'new.txt').click()
+    await expect(changesIn(page, 'new.txt')).toContainText('written in the second')
+    await fileRow(page, 'big.png').click()
+    await openButton(version(changesIn(page, 'big.png'), 'New')).click()
+    await expect(version(changesIn(page, 'big.png'), 'New').getByRole('alert')).toHaveText(
+      'not opened here',
+    )
+    expect(asked).toHaveLength(1)
+    expect(realpathSync((asked[0] as { folder: string }).folder)).toBe(realpathSync(second))
+
+    // Choosing the repository that is chosen leaves the commit open; another one closes it.
+    await selectRepository(page, second).click()
+    await expect(sidebar(page).getByRole('button', { name: '← Commits' })).toBeVisible()
+    await selectRepository(page, first).click()
+    await expect(rows).toHaveCount(2)
+    await expect(sidebar(page).getByRole('button', { name: '← Commits' })).toHaveCount(0)
+
+    // Reading again reads the chosen one.
+    await selectRepository(page, second).click()
+    await expect(rows).toHaveCount(4)
+    git('commit', '-q', '--allow-empty', '-m', 'made meanwhile')
+    await sidebar(page).getByRole('button', { name: 'Read the commits again' }).click()
+    await expect(rows).toHaveCount(5)
+    await expect(rows.first()).toContainText('made meanwhile')
+
+    // Removing the chosen one closes its commit and returns to the session's folder.
+    await openCommit(page, 'changed images')
+    await sidebar(page)
+      .getByRole('button', { name: `Remove ${second}` })
+      .click()
+    await expect(sidebar(page).getByRole('button', { name: '← Commits' })).toHaveCount(0)
+    await expect(rows).toHaveCount(2)
+    await expect(rows.first()).toContainText('in the first')
+  } finally {
+    rmSync(first, { recursive: true, force: true })
+    rmSync(second, { recursive: true, force: true })
+  }
+})
+
+test('changing the chosen repository closes its commit, and the Git tab shows the new one', async ({
+  page,
+}) => {
+  const [first, second, third] = ['in the first', 'in the second', 'in the third'].map(
+    repositoryChanging,
+  ) as [string, string, string]
+  try {
+    await startShellIn(page, first)
+    await toggle(page).click()
+    await addRepository(page, second)
+    await gitTab(page).click()
+    await selectRepository(page, second).click()
+    await openCommit(page, 'in the second')
+
+    await addedFolder(page, second).click()
+    const input = sidebar(page).getByLabel('Folder to look at')
+    await input.fill(third)
+    await input.press('Enter')
+    await expect(sidebar(page).getByRole('button', { name: '← Commits' })).toHaveCount(0)
+    await expect(commitList(page)).toContainText('in the third')
+    await expect(selectRepository(page, third)).toHaveAttribute('aria-pressed', 'true')
+  } finally {
+    for (const dir of [first, second, third]) rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a comment on a commit of an added repository names it, and choosing it chooses its repository', async ({
+  page,
+}) => {
+  const first = repositoryChanging('in the first')
+  const second = repositoryChanging('in the second')
+  try {
+    await startShellIn(page, first)
+    await toggle(page).click()
+    await addRepository(page, second)
+    const marked = sidebar(page).locator('.diff-row[data-commented="true"]')
+    await gitTab(page).click()
+    await selectRepository(page, second).click()
+    await openCommit(page, 'in the second')
+    await commentOnLines(page, 'On the second.')
+    await expect(marked).toHaveCount(2)
+    await reviewBar(page).getByRole('button', { name: '1 comment' }).click()
+    const place = reviewBar(page).getByRole('button', {
+      name: new RegExp(`${basename(second)}/a\\.txt:2-3`),
+    })
+    await expect(place).toBeVisible()
+
+    // A comment on the session folder's commit names no repository, and each commit marks its own.
+    await selectRepository(page, first).click()
+    await openCommit(page, 'in the first')
+    await expect(sidebar(page).getByRole('region', { name: 'Changes in a.txt' })).toBeVisible()
+    await expect(marked).toHaveCount(0)
+    await commentOnLines(page, 'On the first.')
+    await expect(marked).toHaveCount(2)
+    await expect(reviewBar(page)).toContainText('2 comments')
+    await expect(reviewBar(page)).not.toContainText(`${basename(first)}/a.txt`)
+
+    // Choosing a comment chooses its repository and opens its commit.
+    await place.click()
+    await expect(selectRepository(page, second)).toHaveAttribute('aria-pressed', 'true')
+    await expect(sidebar(page).locator('.git-title')).toContainText('in the second')
+    await expect(marked).toHaveCount(2)
+    await reviewBar(page)
+      .getByRole('button', { name: /· a\.txt:2-3/ })
+      .click()
+    await expect(selectRepository(page, first)).toHaveAttribute('aria-pressed', 'true')
+    await expect(sidebar(page).locator('.git-title')).toContainText('in the first')
+    await expect(marked).toHaveCount(2)
+
+    // With its repository gone, its commit cannot be shown: choosing it changes nothing.
+    await sidebar(page)
+      .getByRole('button', { name: `Remove ${second}` })
+      .click()
+    await place.click()
+    await expect(sidebar(page).locator('.git-title')).toContainText('in the first')
+    await expect(place).toBeVisible()
+  } finally {
+    rmSync(first, { recursive: true, force: true })
+    rmSync(second, { recursive: true, force: true })
+  }
+})
+
+test("a run's page chooses which repository its Git tab shows", async ({ page }) => {
+  const putBack = takeSavedChanges()
+  const other = repositoryChanging('in the other')
+  try {
+    await openFixtureChanges(page)
+    await addRepository(page, other)
+    await gitTab(page).click()
+    await expect(commitList(page)).toBeVisible()
+    await expect(commitList(page)).not.toContainText('in the other')
+    await selectRepository(page, other).click()
+    await openCommit(page, 'in the other')
+    await expect(sidebar(page).getByRole('region', { name: 'Changes in a.txt' })).toContainText(
+      'in the other',
+    )
+  } finally {
+    rmSync(other, { recursive: true, force: true })
+    putBack()
+  }
+})
+
+const searchBox = (page: Page) =>
+  sidebar(page).getByRole('searchbox', { name: 'Search the commits' })
+
+async function searchCommits(page: Page, text: string) {
+  await searchBox(page).fill(text)
+  await searchBox(page).press('Enter')
+}
+
+// A repository of three commits, with a branch `side` of one more commit that the current branch
+// does not have; one of the three says `side` too.
+function repositoryWithSide(): string {
+  const dir = repositoryWith(['alpha', 'beta beside', 'gamma'])
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+      cwd: dir,
+    })
+  git('checkout', '-q', '-b', 'side')
+  writeFileSync(join(dir, 'off.txt'), 'off\n')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'off the branch')
+  git('checkout', '-q', 'main')
+  return dir
+}
+
+test('a search of the Git tab shows the commit it names before the matches, and each opens with its heading', async ({
+  page,
+}) => {
+  const dir = repositoryWithSide()
+  try {
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await gitTab(page).click()
+    const rows = commitList(page).locator('.git-commit')
+    await expect(rows).toHaveCount(3)
+
+    await searchCommits(page, 'side')
+    await expect(rows).toHaveCount(2)
+    await expect(rows.nth(0)).toContainText('off the branch')
+    await expect(rows.nth(0)).toContainText('Named commit')
+    await expect(rows.nth(1)).toContainText('beta beside')
+    await expect(rows.nth(1)).not.toContainText('Named commit')
+
+    // The named commit, which is not on the branch, and a match: each with subject and time, and the
+    // search is there on the way back.
+    const heading = sidebar(page).locator('.git-title')
+    for (const [row, subject] of [
+      [0, 'off the branch'],
+      [1, 'beta beside'],
+    ] as const) {
+      await rows.nth(row).click()
+      await expect(heading).toContainText(subject)
+      await expect(heading.locator('.muted')).toHaveText(/ago|now/)
+      await expect(sidebar(page).getByRole('group', { name: 'Changed files' })).toBeVisible()
+      await sidebar(page).getByRole('button', { name: '← Commits' }).click()
+      await expect(searchBox(page)).toHaveValue('side')
+      await expect(rows).toHaveCount(2)
+    }
+
+    // Emptying the box brings the list back, with nothing to press.
+    await searchBox(page).fill('')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(0)).toContainText('gamma')
+    await expect(commitList(page)).not.toContainText('Named commit')
+
+    await searchCommits(page, 'nowhere to be found')
+    await expect(sidebar(page)).toContainText('No commit matches.')
+    await expect(commitList(page)).toHaveCount(0)
+
+    // A commit named whose text nothing has is the whole result.
+    await searchCommits(page, 'side~0')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('Named commit')
+    await expect(sidebar(page)).not.toContainText('No commit matches.')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the matches of a search come fifty at a time, after the commit it names', async ({
+  page,
+}) => {
+  const dir = repositoryWith(Array.from({ length: 55 }, (_, i) => `change ${i + 1}`))
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+      cwd: dir,
+    })
+  try {
+    git('checkout', '-q', '-b', 'change')
+    git('commit', '-q', '--allow-empty', '-m', 'elsewhere')
+    git('checkout', '-q', 'main')
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await gitTab(page).click()
+    const rows = commitList(page).locator('.git-commit')
+    await expect(rows).toHaveCount(50)
+    // The branch is named `change`, and the messages hold the word too.
+    await searchCommits(page, 'change')
+    await expect(rows.first()).toContainText('elsewhere')
+    await expect(rows).toHaveCount(51)
+    await commitList(page).getByRole('button', { name: 'Load more' }).click()
+    await expect(rows).toHaveCount(56)
+    await expect(rows.first()).toContainText('elsewhere')
+    await expect(rows.last()).toContainText('change 1')
+    await expect(commitList(page).getByRole('button', { name: 'Load more' })).toHaveCount(0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the answer to an earlier search is let go', async ({ page }) => {
+  const dir = repositoryWith(['alpha', 'beta'])
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let answered = false
+  await overrideBus(page, {
+    'changes.log': async (real, params) => {
+      if ((params as { query?: string }).query === 'alpha') {
+        await held
+        answered = true
+      }
+      return { result: real }
+    },
+  })
+  try {
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await gitTab(page).click()
+    const rows = commitList(page).locator('.git-commit')
+    await expect(rows).toHaveCount(2)
+    await searchCommits(page, 'alpha')
+    await expect(sidebar(page)).toContainText('Searching the commits…')
+    await searchCommits(page, 'beta')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('beta')
+    release()
+    await expect.poll(() => answered).toBe(true)
+    // Time for the page to take the late reply, were it to.
+    await page.waitForTimeout(500)
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('beta')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('choosing another repository clears the search of the Git tab', async ({ page }) => {
+  const [first, second, third] = ['in the first', 'in the second', 'in the third'].map(
+    repositoryChanging,
+  ) as [string, string, string]
+  try {
+    await startShellIn(page, first)
+    await toggle(page).click()
+    await addRepository(page, second)
+    await gitTab(page).click()
+    const rows = commitList(page).locator('.git-commit')
+    await searchCommits(page, 'in the')
+    await expect(rows).toHaveCount(1)
+
+    // The chosen one chosen again, and a look at the other tab, keep the search.
+    await selectRepository(page, first).click()
+    await sidebar(page).getByRole('tab', { name: 'Changes' }).click()
+    await gitTab(page).click()
+    await expect(searchBox(page)).toHaveValue('in the')
+    await expect(rows).toHaveCount(1)
+
+    await selectRepository(page, second).click()
+    await expect(searchBox(page)).toHaveValue('')
+    await expect(rows).toHaveCount(2)
+
+    // What is typed and not yet searched for goes too.
+    await searchBox(page).fill('half typed')
+    await selectRepository(page, first).click()
+    await expect(searchBox(page)).toHaveValue('')
+
+    // Another folder in the chosen row, and removing it, are other repositories too.
+    await selectRepository(page, second).click()
+    await searchCommits(page, 'in the')
+    await addedFolder(page, second).click()
+    const input = sidebar(page).getByLabel('Folder to look at')
+    await input.fill(third)
+    await input.press('Enter')
+    await expect(searchBox(page)).toHaveValue('')
+    await expect(rows).toHaveCount(2)
+    await searchCommits(page, 'third')
+    await expect(rows).toHaveCount(1)
+    await sidebar(page)
+      .getByRole('button', { name: `Remove ${third}` })
+      .click()
+    await expect(searchBox(page)).toHaveValue('')
+    await expect(rows).toHaveCount(2)
+    await expect(rows.first()).toContainText('in the first')
+  } finally {
+    for (const dir of [first, second, third]) rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("typing another folder in the first row closes the commit and clears the search only while the session's folder is chosen", async ({
+  page,
+}) => {
+  const [first, second, third, fourth] = [
+    'in the first',
+    'in the second',
+    'in the third',
+    'in the fourth',
+  ].map(repositoryChanging) as [string, string, string, string]
+  const back = sidebar(page).getByRole('button', { name: '← Commits' })
+  const moveSessionFolder = async (folder: string) => {
+    await sessionFolder(page).click()
+    const input = sidebar(page).getByLabel('Folder to look at')
+    await input.fill(folder)
+    await input.press('Enter')
+    await expect(input).toHaveCount(0)
+  }
+  try {
+    await startShellIn(page, first)
+    await toggle(page).click()
+    await gitTab(page).click()
+    const rows = commitList(page).locator('.git-commit')
+    await searchCommits(page, 'in the')
+    await expect(rows).toHaveCount(1)
+    await openCommit(page, 'in the first')
+    await moveSessionFolder(second)
+    await expect(back).toHaveCount(0)
+    await expect(searchBox(page)).toHaveValue('')
+    await expect(rows).toHaveCount(2)
+    await expect(rows.first()).toContainText('in the second')
+
+    // With an added repository chosen, the tab stays where it is.
+    await addRepository(page, third)
+    await selectRepository(page, third).click()
+    await searchCommits(page, 'in the')
+    await openCommit(page, 'in the third')
+    await moveSessionFolder(fourth)
+    await expect(sidebar(page).locator('.git-title')).toContainText('in the third')
+    await back.click()
+    await expect(searchBox(page)).toHaveValue('in the')
+    await expect(rows).toHaveCount(1)
+  } finally {
+    for (const dir of [first, second, third, fourth]) rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a harness that drops the chosen repository closes its commit and clears the search', async ({
+  page,
+}) => {
+  const [first, second] = ['in the first', 'in the second'].map(repositoryChanging) as [
+    string,
+    string,
+  ]
+  try {
+    await startShellIn(page, first)
+    await toggle(page).click()
+    await addRepository(page, second)
+    await gitTab(page).click()
+    await selectRepository(page, second).click()
+    await searchCommits(page, 'in the')
+    await openCommit(page, 'in the second')
+
+    const terminal = page.locator('.terminal-view:not([hidden]) .terminal-host')
+    await terminal.click()
+    await page.keyboard.type('claude fix it')
+    await page.keyboard.press('Enter')
+    await expect(addedRows(page)).toHaveCount(0)
+    await expect(sidebar(page).getByRole('button', { name: '← Commits' })).toHaveCount(0)
+    await expect(searchBox(page)).toHaveValue('')
+    const rows = commitList(page).locator('.git-commit')
+    await expect(rows).toHaveCount(2)
+    await expect(rows.first()).toContainText('in the first')
+  } finally {
+    for (const dir of [first, second]) rmSync(dir, { recursive: true, force: true })
   }
 })
 

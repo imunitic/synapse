@@ -96,8 +96,9 @@ async function git(
   folder: string,
   args: readonly string[],
   env: Record<string, string> = {},
+  maxBuffer = MAX_PATCH_BYTES + 1024,
 ): Promise<GitResult> {
-  const result = await gitBytes(folder, args, env, MAX_PATCH_BYTES + 1024)
+  const result = await gitBytes(folder, args, env, maxBuffer)
   return { ...result, stdout: result.stdout.toString() }
 }
 
@@ -265,16 +266,143 @@ function shortstat(text: string): { added: number; removed: number } {
   return { added: count(/(\d+) insertions?\(\+\)/), removed: count(/(\d+) deletions?\(-\)/) }
 }
 
+// The commits in what `git log` printed with `LOG_FORMAT`.
+function parseCommits(output: string): Commit[] {
+  return output
+    .split('\x1e')
+    .filter((record) => record.trim() !== '')
+    .map((record) => {
+      const newline = record.indexOf('\n')
+      const fields = newline === -1 ? record : record.slice(0, newline)
+      const stat = newline === -1 ? '' : record.slice(newline + 1)
+      const [hash = '', subject = '', author = '', time = ''] = fields.split('\x1f')
+      return { hash, subject, author, time, ...shortstat(stat) }
+    })
+}
+
+function noCommit(name: string): HostError {
+  return new HostError('not_found', `there is no commit ${name} in this repository`)
+}
+
+// The full id of the commit a name stands for, or null when it stands for none.
+async function resolveCommit(folder: string, name: string): Promise<string | null> {
+  const found = await git(folder, ['rev-parse', '--verify', '--quiet', `${name}^{commit}`])
+  const id = found.stdout.trim()
+  return found.code === 0 && /^[0-9a-f]+$/.test(id) ? id : null
+}
+
+// The commit a query names as a commit-ish. What git would read as an option, an excluded revision
+// or a search of messages by pattern names none.
+async function namedCommit(folder: string, query: string): Promise<string | null> {
+  if (/^[-^:]/.test(query) || query.includes('^{/')) return null
+  return resolveCommit(folder, query)
+}
+
+// Git ignores the case of letters outside ASCII in messages and authors only in a UTF-8 locale.
+const SEARCH_LOCALE = { LC_ALL: 'C.UTF-8' }
+
+// The first parents of `start`, newest first, whose message, whose author, or a path they changed
+// contains the query: at most `count` of each of the three, in no order between them. git matches
+// all of `--grep` and `--author` given together, so each is a search of its own.
+async function matchingCommits(
+  folder: string,
+  query: string,
+  start: string,
+  count: number,
+): Promise<Set<string>> {
+  const walk = ['log', '--first-parent', '--no-follow', '--format=%H', '-n', String(count)]
+  const text = ['--no-notes', '--no-mailmap', '--regexp-ignore-case', '--fixed-strings']
+  // A path is searched by a pattern, so the query's own pattern characters are escaped. `top`
+  // takes it from the root of the repository, and as it is written. Only ASCII letters match
+  // in either case.
+  const pattern = `:(top,icase)*${query.replace(/[*?[\\]/g, '\\$&')}*`
+  const searches = await Promise.all([
+    git(folder, [...walk, ...text, `--grep=${query}`, start, '--'], SEARCH_LOCALE),
+    git(folder, [...walk, ...text, `--author=${query}`, start, '--'], SEARCH_LOCALE),
+    git(folder, ['--no-literal-pathspecs', ...walk, start, '--', pattern]),
+  ])
+  const failed = searches.find((search) => search.code !== 0)
+  if (failed !== undefined) {
+    throw new HostError('unavailable', `git log failed: ${failed.stderr.trim()}`)
+  }
+  return new Set(searches.flatMap((search) => search.stdout.split('\n').filter(Boolean)))
+}
+
+// The most the list of the first parents of a branch may hold, a hash on each line.
+const MAX_CHAIN_BYTES = 128 * 1024 * 1024
+
+// The commits of a set of first parents of `start`, newest first: their order along the branch,
+// which their times need not follow.
+async function alongBranch(folder: string, start: string, set: Set<string>): Promise<string[]> {
+  if (set.size === 0) return []
+  const args = ['rev-list', '--first-parent', start, '--']
+  const chain = await git(folder, args, {}, MAX_CHAIN_BYTES)
+  if (chain.code !== 0) {
+    throw new HostError('unavailable', `git rev-list failed: ${chain.stderr.trim()}`)
+  }
+  return chain.stdout.split('\n').filter((id) => set.has(id))
+}
+
+// The commits with these ids, in this order, each with the lines of the whole commit.
+async function readCommits(folder: string, ids: readonly string[]): Promise<Commit[]> {
+  if (ids.length === 0) return []
+  const log = await git(folder, [
+    'log',
+    '--no-walk=unsorted',
+    '--first-parent',
+    '--diff-merges=first-parent',
+    '--shortstat',
+    '--no-color',
+    LOG_FORMAT,
+    ...ids,
+    '--',
+  ])
+  if (log.code !== 0) throw new HostError('unavailable', `git log failed: ${log.stderr.trim()}`)
+  return parseCommits(log.stdout)
+}
+
+// A page of the commits of HEAD that match a query, as `commitLog` pages them, and on the first
+// page the commit the query names, which is not among the matches on any page.
+async function searchCommits(
+  folder: string,
+  query: string,
+  limit: number,
+  before?: string,
+): Promise<CommitLog> {
+  const named = await namedCommit(folder, query)
+  const start = await resolveCommit(folder, before ?? 'HEAD')
+  if (start === null && before !== undefined) throw noCommit(before)
+  let matches: string[] = []
+  if (start !== null) {
+    // One more than asked for says whether there are more, and two are for those left out.
+    const found = await matchingCommits(folder, query, start, limit + 3)
+    if (before !== undefined) found.delete(start)
+    if (named !== null) found.delete(named)
+    matches = await alongBranch(folder, start, found)
+  }
+  const first = before === undefined && named !== null ? [named] : []
+  const read = await readCommits(folder, [...first, ...matches.slice(0, limit)])
+  const log = { repository: true, commits: read.slice(first.length), more: matches.length > limit }
+  const [head] = read
+  return first.length === 0 || head === undefined ? log : { ...log, named: head }
+}
+
 // The commits of HEAD, newest first along the first parent, at most `limit`; with `before`, those
 // after that one. A merge is one commit of the branch; what it brought in is not listed, and its
-// lines are counted against its first parent.
+// lines are counted against its first parent. With `query`, only those that match it.
 export async function commitLog(
   folder: string,
   limit: number,
   before?: string,
+  query?: string,
 ): Promise<CommitLog> {
   if (before !== undefined) checkCommitId(before)
+  // git reads each line of a pattern as a pattern of its own, so a query is one line.
+  if (query !== undefined && /[\0\r\n]/.test(query)) {
+    throw new HostError('bad_request', 'the query holds a NUL or a line break')
+  }
   if (!(await inRepository(folder))) return { repository: false, commits: [], more: false }
+  if (query !== undefined) return searchCommits(folder, query, limit, before)
   const head = await git(folder, ['rev-parse', '--verify', '--quiet', 'HEAD'])
   if (head.code !== 0) return { repository: true, commits: [], more: false }
   // One more than asked for says whether there are more; `before` itself comes first and is dropped.
@@ -291,19 +419,8 @@ export async function commitLog(
     before ?? 'HEAD',
     '--',
   ])
-  if (log.code !== 0) {
-    throw new HostError('not_found', `there is no commit ${before ?? 'HEAD'} in this repository`)
-  }
-  const commits: Commit[] = log.stdout
-    .split('\x1e')
-    .filter((record) => record.trim() !== '')
-    .map((record) => {
-      const newline = record.indexOf('\n')
-      const fields = newline === -1 ? record : record.slice(0, newline)
-      const stat = newline === -1 ? '' : record.slice(newline + 1)
-      const [hash = '', subject = '', author = '', time = ''] = fields.split('\x1f')
-      return { hash, subject, author, time, ...shortstat(stat) }
-    })
+  if (log.code !== 0) throw noCommit(before ?? 'HEAD')
+  const commits = parseCommits(log.stdout)
   const listed = before === undefined ? commits : commits.slice(1)
   return { repository: true, commits: listed.slice(0, limit), more: listed.length > limit }
 }

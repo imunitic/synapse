@@ -442,6 +442,12 @@ describe('the Transport over a bus', () => {
       { folder: '/w', path: 'a.png' },
       { folder: '/w', path: 'a.png', at: 'abcdef0', parent: true },
     ])
+    await transport.listCommits('/w')
+    await transport.listCommits('/w', 'abcdef0', 'socket')
+    expect(asked.slice(-2).map((a) => a.params)).toEqual([
+      { folder: '/w', limit: 50 },
+      { folder: '/w', limit: 50, before: 'abcdef0', query: 'socket' },
+    ])
     expect(asked.map((a) => a.name)).toEqual([
       'cli',
       'definition.preview',
@@ -460,6 +466,8 @@ describe('the Transport over a bus', () => {
       'changes.file',
       'changes.open',
       'changes.open',
+      'changes.log',
+      'changes.log',
     ])
   })
 })

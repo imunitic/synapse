@@ -6,6 +6,7 @@ import {
   groupByFolder,
   groupTotals,
   pathMatches,
+  repositoryName,
 } from './changes.ts'
 
 const PATCH = `diff --git a/src/a.txt b/src/a.txt
@@ -119,5 +120,34 @@ describe('groupTotals', () => {
 
   it('is all nought for no changes', () => {
     expect(groupTotals(changeSet('', []))).toEqual({ files: 0, added: 0, removed: 0 })
+  })
+})
+
+describe('repositoryName', () => {
+  const names = (...folders: string[]) => folders.map((folder) => repositoryName(folder, folders))
+
+  it('is the own name of a single repository', () => {
+    expect(names('/home/dev/widget/main')).toEqual(['main'])
+  })
+
+  it('takes as much of the end of the path as tells folders of the same name apart', () => {
+    expect(names('/src/widget/main', '/src/gadget/main', '/src/tool')).toEqual([
+      'widget/main',
+      'gadget/main',
+      'tool',
+    ])
+    expect(names('/one/widget/main', '/two/widget/main')).toEqual([
+      'one/widget/main',
+      'two/widget/main',
+    ])
+  })
+
+  it('is the whole path of a folder that another one ends with', () => {
+    expect(names('/widget/main', '/old/widget/main')).toEqual(['/widget/main', 'old/widget/main'])
+  })
+
+  it('splits only at a folder, in either direction of slash, with or without one at the end', () => {
+    expect(names('/src/main', '/src/domain')).toEqual(['main', 'domain'])
+    expect(names('C:\\one\\main', 'C:\\two\\main\\')).toEqual(['one/main', 'two/main'])
   })
 })

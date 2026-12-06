@@ -8,6 +8,7 @@ use crate::messages::{
 };
 use crate::protocol::ErrorCode;
 use crate::vault::base64;
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -40,12 +41,17 @@ struct Git<Out = String> {
 
 /// Runs git in `folder` for text, at most a patch's worth of it.
 async fn git(folder: &Path, args: &[&str], index: Option<&Path>) -> Result<Git, HostError> {
-    let out = git_bytes(folder, args, index, MAX_PATCH_BYTES).await?;
-    Ok(Git {
+    Ok(as_text(
+        git_bytes(folder, args, index, MAX_PATCH_BYTES).await?,
+    ))
+}
+
+fn as_text(out: Git<Vec<u8>>) -> Git {
+    Git {
         ok: out.ok,
         stdout: String::from_utf8_lossy(&out.stdout).to_string(),
         stderr: out.stderr,
-    })
+    }
 }
 
 /// A git command run in `folder`. The variables that point git at another repository are not passed
@@ -76,12 +82,17 @@ async fn git_bytes(
     index: Option<&Path>,
     limit: usize,
 ) -> Result<Git<Vec<u8>>, HostError> {
-    let failed = |why: String| HostError::unavailable(format!("git could not be run: {why}"));
     let mut command = git_command(folder, args);
-    command.stdout(Stdio::piped());
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
     }
+    run(command, limit).await
+}
+
+/// Runs a git command made by `git_command`, as `git_bytes` does.
+async fn run(mut command: Command, limit: usize) -> Result<Git<Vec<u8>>, HostError> {
+    let failed = |why: String| HostError::unavailable(format!("git could not be run: {why}"));
+    command.stdout(Stdio::piped());
     let mut child = command.spawn().map_err(|e| failed(e.to_string()))?;
     let mut stdout = child
         .stdout
@@ -395,24 +406,259 @@ fn shortstat(text: &str) -> (u64, u64) {
     (added, removed)
 }
 
+/// The commits in what `git log` printed with `LOG_FORMAT`.
+fn parse_commits(output: &str) -> Vec<Commit> {
+    output
+        .split('\u{1e}')
+        .filter(|record| !record.trim().is_empty())
+        .map(|record| {
+            let (fields, stat) = record.split_once('\n').unwrap_or((record, ""));
+            let mut fields = fields.split('\u{1f}');
+            let mut next = || fields.next().unwrap_or("").to_string();
+            let (hash, subject, author, time) = (next(), next(), next(), next());
+            let (added, removed) = shortstat(stat);
+            Commit {
+                hash,
+                subject,
+                author,
+                time,
+                added,
+                removed,
+            }
+        })
+        .collect()
+}
+
+fn no_commit(name: &str) -> HostError {
+    HostError::not_found(format!("there is no commit {name} in this repository"))
+}
+
+/// The full id of the commit a name stands for, or None when it stands for none.
+async fn resolve_commit(folder: &Path, name: &str) -> Result<Option<String>, HostError> {
+    let found = git(
+        folder,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{name}^{{commit}}"),
+        ],
+        None,
+    )
+    .await?;
+    let id = found.stdout.trim();
+    let hex = !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    Ok((found.ok && hex).then(|| id.to_string()))
+}
+
+/// The commit a query names as a commit-ish. What git would read as an option, an excluded revision
+/// or a search of messages by pattern names none.
+async fn named_commit(folder: &Path, query: &str) -> Result<Option<String>, HostError> {
+    if query.starts_with(['-', '^', ':']) || query.contains("^{/") {
+        return Ok(None);
+    }
+    resolve_commit(folder, query).await
+}
+
+/// A search of messages or authors. Git ignores the case of letters outside ASCII in them only in a
+/// UTF-8 locale.
+async fn search_text(folder: &Path, args: &[&str]) -> Result<Git, HostError> {
+    let mut command = git_command(folder, args);
+    command.env("LC_ALL", "C.UTF-8");
+    Ok(as_text(run(command, MAX_PATCH_BYTES).await?))
+}
+
+/// The first parents of `start`, newest first, whose message, whose author, or a path they changed
+/// contains the query: at most `count` of each of the three, in no order between them. git matches
+/// all of `--grep` and `--author` given together, so each is a search of its own.
+async fn matching_commits(
+    folder: &Path,
+    query: &str,
+    start: &str,
+    count: usize,
+) -> Result<HashSet<String>, HostError> {
+    let count = count.to_string();
+    let walk = [
+        "log",
+        "--first-parent",
+        "--no-follow",
+        "--format=%H",
+        "-n",
+        &count,
+    ];
+    let text = [
+        "--no-notes",
+        "--no-mailmap",
+        "--regexp-ignore-case",
+        "--fixed-strings",
+    ];
+    let grep = format!("--grep={query}");
+    let author = format!("--author={query}");
+    // A path is searched by a pattern, so the query's own pattern characters are escaped. `top`
+    // takes it from the root of the repository, and as it is written. Only ASCII letters match
+    // in either case.
+    let mut pattern = String::from(":(top,icase)*");
+    for c in query.chars() {
+        if matches!(c, '*' | '?' | '[' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    pattern.push('*');
+    let messages = [&walk[..], &text, &[&grep, start, "--"]].concat();
+    let authors = [&walk[..], &text, &[&author, start, "--"]].concat();
+    let paths = [
+        &["--no-literal-pathspecs"][..],
+        &walk,
+        &[start, "--", &pattern],
+    ]
+    .concat();
+    let (messages, authors, paths) = tokio::join!(
+        search_text(folder, &messages),
+        search_text(folder, &authors),
+        git(folder, &paths, None)
+    );
+    let mut found = HashSet::new();
+    for search in [messages?, authors?, paths?] {
+        if !search.ok {
+            return Err(HostError::unavailable(format!(
+                "git log failed: {}",
+                search.stderr.trim()
+            )));
+        }
+        found.extend(search.stdout.lines().map(str::to_string));
+    }
+    Ok(found)
+}
+
+/// The most the list of the first parents of a branch may hold, a hash on each line.
+const MAX_CHAIN_BYTES: usize = 128 * 1024 * 1024;
+
+/// The commits of a set of first parents of `start`, newest first: their order along the branch,
+/// which their times need not follow.
+async fn along_branch(
+    folder: &Path,
+    start: &str,
+    set: &HashSet<String>,
+) -> Result<Vec<String>, HostError> {
+    if set.is_empty() {
+        return Ok(vec![]);
+    }
+    let args = ["rev-list", "--first-parent", start, "--"];
+    let chain = as_text(git_bytes(folder, &args, None, MAX_CHAIN_BYTES).await?);
+    if !chain.ok {
+        return Err(HostError::unavailable(format!(
+            "git rev-list failed: {}",
+            chain.stderr.trim()
+        )));
+    }
+    Ok(chain
+        .stdout
+        .lines()
+        .filter(|id| set.contains(*id))
+        .map(str::to_string)
+        .collect())
+}
+
+/// The commits with these ids, in this order, each with the lines of the whole commit.
+async fn read_commits(folder: &Path, ids: &[&str]) -> Result<Vec<Commit>, HostError> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let options = [
+        "log",
+        "--no-walk=unsorted",
+        "--first-parent",
+        "--diff-merges=first-parent",
+        "--shortstat",
+        "--no-color",
+        LOG_FORMAT,
+    ];
+    let args = [&options[..], ids, &["--"]].concat();
+    let log = git(folder, &args, None).await?;
+    if !log.ok {
+        return Err(HostError::unavailable(format!(
+            "git log failed: {}",
+            log.stderr.trim()
+        )));
+    }
+    Ok(parse_commits(&log.stdout))
+}
+
+/// A page of the commits of HEAD that match a query, as `commit_log` pages them, and on the first
+/// page the commit the query names, which is not among the matches on any page.
+async fn search_commits(
+    folder: &Path,
+    query: &str,
+    limit: usize,
+    before: Option<&str>,
+) -> Result<CommitLog, HostError> {
+    let named = named_commit(folder, query).await?;
+    let start = resolve_commit(folder, before.unwrap_or("HEAD")).await?;
+    let matches = match &start {
+        Some(start) => {
+            // One more than asked for says whether there are more, and two are for those left out.
+            let mut found = matching_commits(folder, query, start, limit + 3).await?;
+            if before.is_some() {
+                found.remove(start);
+            }
+            if let Some(named) = &named {
+                found.remove(named);
+            }
+            along_branch(folder, start, &found).await?
+        }
+        None => match before {
+            Some(before) => return Err(no_commit(before)),
+            None => vec![],
+        },
+    };
+    let first = named.as_deref().filter(|_| before.is_none());
+    let ids: Vec<&str> = first
+        .into_iter()
+        .chain(matches.iter().take(limit).map(String::as_str))
+        .collect();
+    let mut commits = read_commits(folder, &ids).await?;
+    let named = (first.is_some() && !commits.is_empty()).then(|| commits.remove(0));
+    Ok(CommitLog {
+        repository: true,
+        commits,
+        more: matches.len() > limit,
+        named,
+    })
+}
+
 /// The commits of HEAD, newest first along the first parent, at most `limit`; with `before`, those
 /// after that one. A merge is one commit of the branch; what it brought in is not listed, and its
-/// lines are counted against its first parent.
+/// lines are counted against its first parent. With `query`, only those that match it.
 pub async fn commit_log(
     folder: &Path,
     limit: usize,
     before: Option<&str>,
+    query: Option<&str>,
 ) -> Result<CommitLog, HostError> {
     if let Some(before) = before {
         check_commit_id(before)?;
+    }
+    // git reads each line of a pattern as a pattern of its own, so a query is one line.
+    if query.is_some_and(|q| q.contains(['\0', '\r', '\n'])) {
+        return Err(HostError::bad_request(
+            "the query holds a NUL or a line break",
+        ));
     }
     let none = |repository| CommitLog {
         repository,
         commits: vec![],
         more: false,
+        named: None,
     };
     if !in_repository(folder).await? {
         return Ok(none(false));
+    }
+    if let Some(query) = query {
+        return search_commits(folder, query, limit, before).await;
     }
     let head = git(folder, &["rev-parse", "--verify", "--quiet", "HEAD"], None).await?;
     if !head.ok {
@@ -439,30 +685,9 @@ pub async fn commit_log(
     )
     .await?;
     if !log.ok {
-        return Err(HostError::not_found(format!(
-            "there is no commit {from} in this repository"
-        )));
+        return Err(no_commit(from));
     }
-    let mut commits: Vec<Commit> = log
-        .stdout
-        .split('\u{1e}')
-        .filter(|record| !record.trim().is_empty())
-        .map(|record| {
-            let (fields, stat) = record.split_once('\n').unwrap_or((record, ""));
-            let mut fields = fields.split('\u{1f}');
-            let mut next = || fields.next().unwrap_or("").to_string();
-            let (hash, subject, author, time) = (next(), next(), next(), next());
-            let (added, removed) = shortstat(stat);
-            Commit {
-                hash,
-                subject,
-                author,
-                time,
-                added,
-                removed,
-            }
-        })
-        .collect();
+    let mut commits = parse_commits(&log.stdout);
     if before.is_some() && !commits.is_empty() {
         commits.remove(0);
     }
@@ -472,6 +697,7 @@ pub async fn commit_log(
         repository: true,
         commits,
         more,
+        named: None,
     })
 }
 

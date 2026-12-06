@@ -1,6 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { baseName } from '../domain/changes.ts'
 import { PathInput } from '../components/PathInput.tsx'
 import { CheckIcon, CloseIcon, PlusIcon } from '../components/icons.tsx'
 
@@ -14,10 +13,15 @@ export interface FolderBarProps {
   known: string[]
   // The other repositories shown next to the folder, in the order they were added.
   added: string[]
+  // The repository the Git tab shows: the folder or one of those added.
+  chosen: string
   // Moves to another folder.
   onChange: (typed: string) => Promise<string | null>
   onAdd: (typed: string) => Promise<string | null>
+  // Changes an added repository to another one.
+  onChangeAdded: (folder: string, typed: string) => Promise<string | null>
   onRemove: (folder: string) => void
+  onChoose: (folder: string) => void
 }
 
 // The box is right-to-left so that a long path loses its start, not its end; the path inside keeps
@@ -30,114 +34,201 @@ function FolderPath({ path }: { path: string }) {
   )
 }
 
+// The row a path is being typed in: the folder's, an added repository's, or a new one below the
+// last.
+type Typing = { row: 'folder' } | { row: 'added'; folder: string } | { row: 'new' }
+
+// The box a path is typed in, which takes the place of a row.
+function FolderForm({
+  adding,
+  start,
+  offered,
+  onSubmit,
+  onClose,
+}: {
+  adding: boolean
+  start: string
+  offered: string[]
+  onSubmit: (typed: string) => Promise<string | null>
+  onClose: () => void
+}) {
+  const [text, setText] = useState(start)
+  const [error, setError] = useState<string | null>(null)
+  // An answer that comes after the box is gone does not shut the one opened since.
+  const here = useRef(false)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
+  const confirm = adding ? 'Add this repository' : 'Look at this folder'
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    void onSubmit(text).then((problem) => {
+      if (!here.current) return
+      if (problem === null) onClose()
+      else setError(problem)
+    })
+  }
+  const keys = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') onClose()
+  }
+
+  return (
+    <form className="folder-form" onSubmit={submit} onKeyDown={keys}>
+      <PathInput
+        className="folder-input"
+        aria-label={adding ? 'Repository to add' : 'Folder to look at'}
+        placeholder="Absolute path of a folder in a git repository"
+        list="folder-bar-known"
+        value={text}
+        autoFocus
+        onChange={setText}
+        onFocus={(event) => event.target.select()}
+      />
+      {/* A click confirms what a key press may spend on shutting the list of folders. */}
+      <button
+        type="submit"
+        className="secondary folder-confirm"
+        aria-label={confirm}
+        title={confirm}
+      >
+        <CheckIcon />
+      </button>
+      <datalist id="folder-bar-known">
+        {offered.map((one) => (
+          <option key={one} value={one} />
+        ))}
+      </datalist>
+      {error !== null && (
+        <p className="folder-error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  )
+}
+
+// Chooses the repository of a row for the Git tab. The chosen one is told by aria-pressed and its
+// highlight: the check mark is also what confirms a typed folder.
+function SelectButton({
+  folder,
+  chosen,
+  onChoose,
+}: {
+  folder: string
+  chosen: string
+  onChoose: (folder: string) => void
+}) {
+  return (
+    <button
+      className="icon-button folder-select"
+      aria-pressed={folder === chosen}
+      aria-label={`Show the commits of ${folder}`}
+      title={`Show the commits of ${folder}`}
+      onClick={() => onChoose(folder)}
+    >
+      <CheckIcon />
+    </button>
+  )
+}
+
 // The folder a terminal session's or a run's changes are of, and the other repositories shown next
-// to it. The folder can be moved to another one: work done in a worktree of its own is looked at by
-// typing that folder's path. The + adds a repository, typed the same way.
+// to it, a row each. Clicking a row's path changes it: work done in a worktree of its own is looked
+// at by typing that folder's path. The + adds a repository, typed the same way. When selecting, each
+// of several rows can be chosen as the one the Git tab shows.
 export function FolderBar({
   folder,
   head,
   known,
   added,
+  chosen,
+  selecting,
   onChange,
   onAdd,
+  onChangeAdded,
   onRemove,
-}: FolderBarProps) {
-  const [typing, setTyping] = useState<'change' | 'add' | null>(null)
-  const [text, setText] = useState('')
-  const [error, setError] = useState<string | null>(null)
-
-  const open = (what: 'change' | 'add') => {
-    setText(what === 'change' ? folder : '')
-    setError(null)
-    setTyping(what)
-  }
-  const close = () => {
-    setTyping(null)
-    setError(null)
-  }
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    const act = typing === 'change' ? onChange : onAdd
-    void act(text).then((problem) => {
-      if (problem === null) close()
-      else setError(problem)
-    })
-  }
-  const keys = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') close()
-  }
+  onChoose,
+}: FolderBarProps & { selecting: boolean }) {
+  const [typing, setTyping] = useState<Typing | null>(null)
+  const close = () => setTyping(null)
   const offered = known.filter((one) => one !== folder && !added.includes(one))
+  const choosing = selecting && added.length > 0
 
   return (
     <div className="folder-bar">
-      {typing !== null ? (
-        <form onSubmit={submit} onKeyDown={keys}>
-          <PathInput
-            className="folder-input"
-            aria-label={typing === 'change' ? 'Folder to look at' : 'Repository to add'}
-            placeholder="Absolute path of a folder in a git repository"
-            list="folder-bar-known"
-            value={text}
-            autoFocus
-            onChange={setText}
-            onFocus={(event) => event.target.select()}
-          />
-          {/* A click confirms what a key press may spend on shutting the list of folders. */}
-          <button
-            type="submit"
-            className="secondary folder-confirm"
-            aria-label={typing === 'change' ? 'Look at this folder' : 'Add this repository'}
-            title={typing === 'change' ? 'Look at this folder' : 'Add this repository'}
-          >
-            <CheckIcon />
-          </button>
-          <datalist id="folder-bar-known">
-            {offered.map((one) => (
-              <option key={one} value={one} />
-            ))}
-          </datalist>
-          {error !== null && (
-            <p className="folder-error" role="alert">
-              {error}
-            </p>
-          )}
-        </form>
+      {typing?.row === 'folder' ? (
+        <FolderForm
+          adding={false}
+          start={folder}
+          offered={offered}
+          onSubmit={onChange}
+          onClose={close}
+        />
       ) : (
         <>
           <button
             className="folder-current"
             title={`${folder}: click to look at another folder`}
             aria-label={`Folder: ${folder}. Change it`}
-            onClick={() => open('change')}
+            onClick={() => setTyping({ row: 'folder' })}
           >
             <FolderPath path={folder} />
             {head !== null && <span className="folder-head">{head}</span>}
           </button>
+          {choosing && <SelectButton folder={folder} chosen={chosen} onChoose={onChoose} />}
           <button
             className="icon-button"
             aria-label="Add a repository"
             title="Add a repository"
-            onClick={() => open('add')}
+            onClick={() => setTyping({ row: 'new' })}
           >
             <PlusIcon />
           </button>
         </>
       )}
-      {typing === null && added.length > 0 && (
+      {(added.length > 0 || typing?.row === 'new') && (
         <ul className="folder-added" aria-label="Repositories added">
           {added.map((one) => (
-            <li key={one} className="folder-current" title={one}>
-              <FolderPath path={baseName(one)} />
-              <button
-                className="icon-button"
-                aria-label={`Remove ${one}`}
-                title={`Remove ${one}`}
-                onClick={() => onRemove(one)}
-              >
-                <CloseIcon />
-              </button>
+            <li key={one} className="folder-row">
+              {typing?.row === 'added' && typing.folder === one ? (
+                <FolderForm
+                  adding={false}
+                  start={one}
+                  offered={offered}
+                  onSubmit={(typed) => onChangeAdded(one, typed)}
+                  onClose={close}
+                />
+              ) : (
+                <>
+                  <button
+                    className="folder-current"
+                    title={`${one}: click to look at another folder`}
+                    aria-label={`Added folder: ${one}. Change it`}
+                    onClick={() => setTyping({ row: 'added', folder: one })}
+                  >
+                    <FolderPath path={one} />
+                  </button>
+                  {choosing && <SelectButton folder={one} chosen={chosen} onChoose={onChoose} />}
+                  <button
+                    className="icon-button"
+                    aria-label={`Remove ${one}`}
+                    title={`Remove ${one}`}
+                    onClick={() => onRemove(one)}
+                  >
+                    <CloseIcon />
+                  </button>
+                </>
+              )}
             </li>
           ))}
+          {typing?.row === 'new' && (
+            <li className="folder-row">
+              <FolderForm adding start="" offered={offered} onSubmit={onAdd} onClose={close} />
+            </li>
+          )}
         </ul>
       )}
     </div>

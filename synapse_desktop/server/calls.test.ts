@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -216,6 +217,20 @@ describe('the messages of the host', () => {
     const refused = await failure(ask('changes.open', { folder: '.', path: 'a.png' }))
     expect(refused.code).toBe('bad_request')
     expect(refused.message).toBe('the folder must be absolute')
+  })
+
+  it('searches the commits of a folder with the query of changes.log', async () => {
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+        cwd: dir,
+      })
+    git('init', '-q')
+    git('commit', '-q', '--allow-empty', '-m', 'mend the socket')
+    git('commit', '-q', '--allow-empty', '-m', 'other')
+    const log = await ask('changes.log', { folder: dir, limit: 5, query: 'socket' })
+    expect(log.commits.map((c) => c.subject)).toEqual(['mend the socket'])
+    const long = ask('changes.log', { folder: dir, limit: 5, query: 'x'.repeat(201) })
+    expect((await failure(long)).code).toBe('bad_request')
   })
 
   it('reads a definition file and refuses any other file', async () => {

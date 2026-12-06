@@ -15,9 +15,13 @@ import { TerminalView } from '../components/TerminalView.tsx'
 import { storedName, storeName } from '../domain/terminal-names.ts'
 import {
   sessionFoldersOf,
+  changeShown,
+  chooseRepository,
+  chosenRepository,
   followFolder,
   hideFolder,
   keepSessionFolders,
+  onRepositoryChange,
   onSessionFoldersChange,
   showFolder,
 } from '../state/session-folders.ts'
@@ -113,6 +117,16 @@ export function Shell() {
   // The folder bar is drawn again when the folders kept change.
   const [, setFoldersTick] = useState(0)
   useEffect(() => onSessionFoldersChange(() => setFoldersTick((n) => n + 1)), [])
+  // An open commit and a search are of the repository the Git tab was on, so the commit is closed
+  // and the search cleared when the tab goes to another.
+  useEffect(
+    () =>
+      onRepositoryChange((id) => {
+        dispatch({ type: 'setGitCommit', owner: id, commit: null })
+        dispatch({ type: 'setGitQuery', owner: id, query: '' })
+      }),
+    [],
+  )
   // An ended run's saved changes come from its record: it has no folder to move and no Git tab.
   const saved = owner !== null && changes.state.status === 'ready' && changes.state.saved === owner
   // Whose repository the sidebar reads.
@@ -128,13 +142,17 @@ export function Shell() {
           head: kept.head,
           known: kept.known ?? [],
           added: kept.shown ?? [],
+          chosen: chosenRepository(kept),
           onChange: (typed) => followFolder(transport, owner, typed),
           onAdd: (typed) => showFolder(transport, owner, typed),
+          onChangeAdded: (folder, typed) => changeShown(transport, owner, folder, typed),
           onRemove: (folder) => hideFolder(owner, folder),
+          onChoose: (folder) => chooseRepository(owner, folder),
         }
   const changesTab = owner === null ? 'changes' : (state.changesTabs[owner] ?? 'changes')
   const gitCommit = owner === null ? null : (state.gitCommits[owner] ?? null)
-  const commits = useCommits(reading, sidebarOpen && changesTab === 'git', gitCommit)
+  const gitQuery = owner === null ? '' : (state.gitQueries[owner] ?? '')
+  const commits = useCommits(reading, sidebarOpen && changesTab === 'git', gitCommit, gitQuery)
   // On a note page the sidebar is the note's outline, with its review comments.
   const notePath = active?.page.kind === 'note' ? active.page.path : null
   const noteComments = useNoteReview(notePath)
@@ -359,6 +377,9 @@ export function Shell() {
                       readFile: commits.readFile,
                       imageFiles: commits.imageFiles,
                       onCommit: (commit) => dispatch({ type: 'setGitCommit', owner, commit }),
+                      query: gitQuery,
+                      searchKey: `${owner}|${folders?.chosen ?? ''}`,
+                      onSearch: (query) => dispatch({ type: 'setGitQuery', owner, query }),
                       onLoadMore: commits.loadMore,
                       onRefresh: commits.refresh,
                     }
