@@ -190,7 +190,13 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
 
     handlers.on::<ChangesLogParams, CommitLog, _, _>("changes.log", |params| async move {
         let folder = absolute_folder(&params.folder)?;
-        crate::changes::commit_log(&folder, params.limit as usize, params.before.as_deref()).await
+        crate::changes::commit_log(
+            &folder,
+            params.limit as usize,
+            params.before.as_deref(),
+            params.query.as_deref(),
+        )
+        .await
     });
 
     handlers.on::<ChangesCommitParams, FolderChanges, _, _>(

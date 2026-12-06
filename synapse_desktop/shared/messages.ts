@@ -482,12 +482,16 @@ export const messages = {
     result: folderChangesSchema,
   },
   // The commits of the branch a folder is on, newest first along the first parent, `limit` at a
-  // time; `before` is the last one already listed, and the answer starts after it. Read-only.
+  // time; `before` is the last one already listed, and the answer starts after it. With `query`,
+  // only those whose message, author or a changed file's path contains it, ignoring case; the first
+  // page also has `named`, the commit the query names as a commit-ish, on the branch or not.
+  // Read-only.
   'changes.log': {
     params: z.object({
       folder: path,
       limit: z.number().int().min(1).max(200),
       before: commitIdSchema.optional(),
+      query: z.string().min(1).max(200).optional(),
     }),
     result: commitLogSchema,
   },

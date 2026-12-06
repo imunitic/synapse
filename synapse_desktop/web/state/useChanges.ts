@@ -5,7 +5,7 @@
 // repository asked.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { baseName, changeSet, type ChangeSet } from '../domain/changes.ts'
+import { changeSet, type ChangeSet } from '../domain/changes.ts'
 import { readRunPatch, readSummary } from '../domain/executions.ts'
 import { transport } from '../transport/index.ts'
 import {
@@ -22,10 +22,8 @@ export type ChangesSource =
 
 // The changes of one repository of what is looked at.
 export interface ChangeGroup {
-  // The folder, which names the group; the run's id for its saved changes.
+  // The folder, which tells the group from the others; the run's id for its saved changes.
   id: string
-  // The folder's own name, for its heading.
-  name: string
   folder: string
   set: ChangeSet
   // The commit's tree the changes are from, for reading a file's content: from it to the working
@@ -87,7 +85,6 @@ async function folderGroup(
   follow(answer.head)
   return {
     id: folder,
-    name: baseName(folder),
     folder,
     set: changeSet(answer.patch, answer.added),
     origin: { folder, before: last },
@@ -130,7 +127,7 @@ async function readSaved(run: string): Promise<ReadyState | null> {
     const patch = await readRunPatch(transport, run)
     if (patch === null) return null
     const set = changeSet(patch, [])
-    const group = { id: run, name: '', folder: '', set, origin: null }
+    const group = { id: run, folder: '', set, origin: null }
     return { status: 'ready', groups: [group], saved: run }
   } catch (error) {
     if ((error as { code?: unknown }).code === 'too_large')

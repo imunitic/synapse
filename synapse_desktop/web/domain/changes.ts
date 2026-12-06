@@ -92,6 +92,21 @@ export function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1)
 }
 
+// What a repository's folder is called among those shown: as much of the end of its path as no
+// other of them ends with, which is its own name where that is enough. A folder whose whole path is
+// the end of another's is called by that path.
+export function repositoryName(folder: string, shown: readonly string[]): string {
+  const parts = folder.replaceAll('\\', '/').split('/').filter(Boolean)
+  const others = shown
+    .filter((other) => other !== folder)
+    .map((other) => other.replace(/[/\\]+$/, ''))
+  for (let count = 1; count <= parts.length; count += 1) {
+    const end = parts.slice(-count).join('/')
+    if (!others.some((other) => pathMatches(other, end))) return end
+  }
+  return folder
+}
+
 // Whether a file an activity names, by its whole path, is the file of a change, which is named
 // from the root of the repository: the path ends with it, at a folder.
 export function pathMatches(absolute: string, relative: string): boolean {

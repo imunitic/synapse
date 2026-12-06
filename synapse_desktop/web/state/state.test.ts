@@ -852,11 +852,14 @@ describe('the Changes sidebar', () => {
     expect(reduce(state, { type: 'setGitCommit', owner: 's1', commit: null }).gitCommits).toEqual({
       s1: null,
     })
+    state = reduce(state, { type: 'setGitQuery', owner: 's1', query: 'fix' })
+    expect(state.gitQueries).toEqual({ s1: 'fix' })
     state = reduce(state, { type: 'setActivityKinds', session: 's1', kinds: ['edit', 'write'] })
     expect(state.activityKinds).toEqual({ s1: ['edit', 'write'] })
     const closed = reduce(state, { type: 'closeTerminal', id: 's1' })
     expect(closed.changesTabs).toEqual({ s2: 'changes' })
     expect(closed.gitCommits).toEqual({})
+    expect(closed.gitQueries).toEqual({})
     expect(closed.activityKinds).toEqual({})
   })
 
@@ -902,12 +905,14 @@ describe('the Changes sidebar', () => {
         { type: 'openPage', page: { kind: 'execution', id: 'exec-1' } },
         { type: 'setChangesTab', owner: 'exec-1', tab: 'git' },
         { type: 'setGitCommit', owner: 'exec-1', commit: 'abc1234' },
+        { type: 'setGitQuery', owner: 'exec-1', query: 'fix' },
         { type: 'closeTab', id: 'execution:exec-1' },
       ],
       startState,
     )
     expect(state.changesTabs).toEqual({})
     expect(state.gitCommits).toEqual({})
+    expect(state.gitQueries).toEqual({})
   })
 
   it('is opened at a file when an activity names it, and asking for all of them lets it go', () => {

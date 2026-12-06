@@ -292,3 +292,16 @@ fn a_changed_file_is_named_and_read_or_opened_at_a_commit_or_a_tree_only() {
         }
     }
 }
+
+#[test]
+fn a_query_of_the_commit_log_is_1_to_200_utf16_units() {
+    allowed("changes.log", "query", json!("x"));
+    allowed("changes.log", "query", json!("x".repeat(200)));
+    allowed("changes.log", "query", json!("é".repeat(200)));
+    // A character outside the first plane is two units.
+    allowed("changes.log", "query", json!("\u{1f600}".repeat(100)));
+    for query in [String::new(), "x".repeat(201), "\u{1f600}".repeat(101)] {
+        refused("changes.log", "query", json!(query));
+    }
+    refused("changes.log", "query", json!(42));
+}

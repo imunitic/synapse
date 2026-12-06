@@ -89,13 +89,16 @@ pub struct ChangesDiffParams {
     pub path: Option<String>,
 }
 
-/// The commits of the branch a folder is on, `limit` at a time, after `before` when it is given.
+/// The commits of the branch a folder is on, `limit` at a time, after `before` when it is given; with
+/// `query`, only those that match it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ChangesLogParams {
     pub folder: String,
     pub limit: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
 }
 
 /// What a commit changed, or one file of it.
@@ -127,7 +130,7 @@ pub struct ChangedFileBytes {
     pub base64: Option<String>,
 }
 
-/// A commit of the branch a session is on, as the Git tab lists it.
+/// A commit, as the Git tab lists it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Commit {
     /// The full hash.
@@ -142,11 +145,15 @@ pub struct Commit {
 }
 
 /// A page of the commits of HEAD, newest first along the first parent, and whether there are more.
+/// For a search the commits are those that match, and `named` is the commit the query names, which
+/// is not among them.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CommitLog {
     pub repository: bool,
     pub commits: Vec<Commit>,
     pub more: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named: Option<Commit>,
 }
 
 /// A file that is new, by its path and its number of lines, none for a binary file.
@@ -1369,6 +1376,12 @@ impl Validate for ChangesLogParams {
         within("the folder", &self.folder, 1, 4096)?;
         if !(1..=200).contains(&self.limit) {
             return Err(format!("{} is not a limit from 1 to 200", self.limit));
+        }
+        if let Some(query) = &self.query {
+            // Counted in UTF-16 units, as the page and the Node host count.
+            if !(1..=200).contains(&query.encode_utf16().count()) {
+                return Err("the query is 1 to 200 characters".into());
+            }
         }
         match &self.before {
             Some(before) => named("commit", is_commit_id(before), before),

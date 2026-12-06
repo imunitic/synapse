@@ -3989,7 +3989,7 @@ a img.viewable {
   border-bottom-color: var(--strong);
 }
 
-/* The Git tab: the commits of a session's branch, and one commit */
+/* The Git tab: the commits of a repository's branch, and one commit */
 .git-commits {
   flex: 1;
   min-height: 0;
@@ -4038,6 +4038,16 @@ a img.viewable {
   margin: 8px 6px;
 }
 
+/* The commit a search names, set off from the commits that match it */
+.git-commit-named {
+  background: var(--raised);
+  margin-bottom: 6px;
+}
+
+.git-named {
+  color: var(--strong);
+}
+
 .git-heading {
   padding: 0 12px 8px;
 }
@@ -4067,7 +4077,8 @@ a img.viewable {
   color: var(--bad-text);
 }
 
-/* The folder and the + share a line; the form and the added repositories take a line each. */
+/* The folder and its buttons share a line; a form in their place and the added repositories take a
+   line each. */
 .folder-bar {
   display: flex;
   flex-wrap: wrap;
@@ -4083,21 +4094,23 @@ a img.viewable {
   width: auto;
 }
 
-.folder-bar > form,
+.folder-bar > .folder-form,
 .folder-added {
   flex: 1 0 100%;
 }
 
 /* The box takes the line, with its buttons after it and what is wrong with the folder under it */
-.folder-bar > form {
+.folder-form {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: stretch;
   gap: 6px;
 }
 
-.folder-bar > form > .folder-input,
-.folder-bar > form > .path-input {
+.folder-form > .folder-input,
+.folder-form > .path-input {
   flex: 1;
   min-width: 0;
 }
@@ -4108,7 +4121,7 @@ a img.viewable {
   padding: 0 10px;
 }
 
-.folder-bar > form > .folder-error {
+.folder-form > .folder-error {
   flex: 1 0 100%;
 }
 
@@ -4118,9 +4131,21 @@ a img.viewable {
   list-style: none;
 }
 
-.folder-added .folder-current {
+.folder-row {
+  display: flex;
   align-items: center;
-  cursor: default;
+  column-gap: 0.25rem;
+}
+
+.folder-row > .folder-current {
+  flex: 1;
+  min-width: 0;
+}
+
+.folder-select[aria-pressed='true'],
+.folder-select[aria-pressed='true']:hover {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .folder-current {

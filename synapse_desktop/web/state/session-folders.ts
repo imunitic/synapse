@@ -20,6 +20,8 @@ export interface SessionFolders {
   known?: string[]
   // The other folders shown next to the current one, in the order they were added.
   shown?: string[]
+  // The added folder the Git tab shows; none for the session's folder.
+  git?: string
 }
 
 const KEY = 'synapse-desktop.session-folders'
@@ -39,12 +41,14 @@ function readAll(): Record<string, SessionFolders> {
 // Kept for the session of the browser; storage may be missing or full, and then it is kept here.
 const kept = new Map<string, SessionFolders>()
 const listeners = new Set<() => void>()
+const moveListeners = new Set<(session: string) => void>()
 
 export function sessionFoldersOf(session: string): SessionFolders | null {
   return kept.get(session) ?? readAll()[session] ?? null
 }
 
 export function keepSessionFolders(session: string, folders: SessionFolders | null): void {
+  const before = sessionFoldersOf(session)
   if (folders === null) kept.delete(session)
   else kept.set(session, folders)
   try {
@@ -56,12 +60,22 @@ export function keepSessionFolders(session: string, folders: SessionFolders | nu
     // Not kept beyond this page.
   }
   for (const listener of listeners) listener()
+  if (before === null || folders === null) return
+  if (chosenRepository(before) === chosenRepository(folders)) return
+  for (const listener of moveListeners) listener(session)
 }
 
 // Told when a session's folders are kept or dropped; the way to stop is what this returns.
 export function onSessionFoldersChange(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
+}
+
+// Told the session or run whose Git tab goes to another repository, whatever put it there; the way
+// to stop is what this returns.
+export function onRepositoryChange(listener: (session: string) => void): () => void {
+  moveListeners.add(listener)
+  return () => moveListeners.delete(listener)
 }
 
 // Takes the folder a session or a run works in, unless it has one.
@@ -122,6 +136,9 @@ async function takeTyped(
     // Let go when the folder was changed meanwhile.
     const now = sessionFoldersOf(session)
     if (now?.folder !== start.folder) return 'The folder was changed meanwhile.'
+    // A folder may have been removed meanwhile.
+    const since = check(now, folder)
+    if (since !== null) return since === 'done' ? null : since
     keepSessionFolders(session, change(now, folder, head))
     return null
   } catch (error) {
@@ -152,9 +169,23 @@ export async function followFolder(
         ...(now.harness === undefined ? {} : { harness: now.harness }),
         known: [...known, now.folder],
         ...(shown.length === 0 ? {} : { shown }),
+        // The folder moved to is no longer an added one.
+        ...(now.git === undefined || now.git === folder ? {} : { git: now.git }),
       }
     },
   )
+}
+
+// The folders with one more that has been in them or has been shown.
+function knowing(folders: SessionFolders, folder: string): string[] {
+  const known = folders.known ?? []
+  return known.includes(folder) ? known : [...known, folder]
+}
+
+// Why a folder cannot be added to those shown, if it cannot.
+function shownAlready(folders: SessionFolders, folder: string): string | null {
+  if (folders.folder === folder) return 'That is the folder shown already.'
+  return folders.shown?.includes(folder) === true ? 'That folder is shown already.' : null
 }
 
 // Shows another folder next to the session's current one.
@@ -163,30 +194,62 @@ export async function showFolder(
   session: string,
   typed: string,
 ): Promise<string | null> {
+  return takeTyped(transport, session, typed, shownAlready, (now, folder) => ({
+    ...now,
+    known: knowing(now, folder),
+    shown: [...(now.shown ?? []), folder],
+  }))
+}
+
+// Changes an added folder to one a person typed, in its place in the list; the Git tab keeps
+// showing it if it did. The folder it leaves stays known.
+export async function changeShown(
+  transport: Pick<Transport, 'snapshotChanges'>,
+  session: string,
+  folder: string,
+  typed: string,
+): Promise<string | null> {
   return takeTyped(
     transport,
     session,
     typed,
-    (start, folder) => {
-      if (start.folder === folder) return 'That is the folder shown already.'
-      return start.shown?.includes(folder) === true ? 'That folder is shown already.' : null
+    (start, next) => {
+      if (start.shown?.includes(folder) !== true) return 'That folder is no longer shown.'
+      return next === folder ? 'done' : shownAlready(start, next)
     },
-    (now, folder) => {
-      const known = now.known ?? []
-      return {
-        ...now,
-        known: known.includes(folder) ? known : [...known, folder],
-        shown: [...(now.shown ?? []), folder],
-      }
-    },
+    (now, next) => ({
+      ...now,
+      known: knowing(now, next),
+      shown: (now.shown ?? []).map((one) => (one === folder ? next : one)),
+      ...(now.git === folder ? { git: next } : {}),
+    }),
   )
+}
+
+// The folder of the repository the Git tab shows.
+export function chosenRepository(folders: SessionFolders): string {
+  return folders.git ?? folders.folder
+}
+
+// Chooses the repository the Git tab shows: the session's folder or one added to it.
+export function chooseRepository(session: string, folder: string): void {
+  const now = sessionFoldersOf(session)
+  if (now === null) return
+  if (folder !== now.folder && now.shown?.includes(folder) !== true) return
+  const git = folder === now.folder ? undefined : folder
+  if (now.git === git) return
+  const next: SessionFolders = { ...now }
+  if (git === undefined) delete next.git
+  else next.git = git
+  keepSessionFolders(session, next)
 }
 
 // Stops showing a folder next to the session's current one; it stays known.
 export function hideFolder(session: string, folder: string): void {
   const now = sessionFoldersOf(session)
   if (now?.shown?.includes(folder) !== true) return
-  const { shown, ...rest } = now
+  const { shown, git, ...others } = now
+  const rest = git === undefined || git === folder ? others : { ...others, git }
   const stillShown = shown.filter((one) => one !== folder)
   keepSessionFolders(session, stillShown.length === 0 ? rest : { ...rest, shown: stillShown })
 }

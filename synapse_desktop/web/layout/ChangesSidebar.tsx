@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { RefreshIcon } from '../components/icons.tsx'
 import { FileChanges, type Shut } from '../components/FileChanges.tsx'
 import { imageFiles, type ImageFiles } from '../domain/change-image.ts'
-import { baseName, groupTotals, pathMatches } from '../domain/changes.ts'
+import { baseName, groupTotals, pathMatches, repositoryName } from '../domain/changes.ts'
 import { parseUnifiedDiff } from '../domain/unified-diff.ts'
 import type { ChangesTab } from '../state/state.ts'
 import type { CommitListState, CommitViewState } from '../state/useCommits.ts'
@@ -13,7 +13,7 @@ import type { ActionKind } from '../domain/activity.ts'
 import { FolderBar, type FolderBarProps } from './FolderBar.tsx'
 import { ReviewBar, useReview } from './ReviewBar.tsx'
 import type { DiffReview } from '../components/FileChanges.tsx'
-import type { ReviewComment } from '../domain/review.ts'
+import { isOfRepository, nameComments, type ReviewComment } from '../domain/review.ts'
 import { addComment } from '../state/reviews.ts'
 import type { FileDiff } from '../domain/unified-diff.ts'
 import { transport } from '../transport/index.ts'
@@ -45,7 +45,7 @@ export interface SessionActivity {
   onFile: (file: string | null) => void
 }
 
-// The commits of the folder shown: the Git tab.
+// The commits of the chosen repository, the folder shown or one added to it: the Git tab.
 export interface SessionGit {
   tab: ChangesTab
   onTab: (tab: ChangesTab) => void
@@ -55,6 +55,10 @@ export interface SessionGit {
   readFile: ((path: string) => Promise<FileDiff | null>) | null
   imageFiles: ImageFiles | null
   onCommit: (commit: string | null) => void
+  // What the commits are searched for, empty for no search, and whose commits they are.
+  query: string
+  searchKey: string
+  onSearch: (query: string) => void
   onLoadMore: () => void
   onRefresh: () => void
 }
@@ -76,16 +80,18 @@ function groupImages(origin: NonNullable<ChangeGroup['origin']>): ImageFiles {
   return imageFiles(transport, origin.folder, { before: origin.before })
 }
 
-// One repository's changes when several are shown: a heading with its folder's name and its totals,
-// which opens and shuts the list below it.
+// One repository's changes when several are shown: a heading with its name and its totals, which
+// opens and shuts the list below it.
 function RepositoryGroup({
   group,
+  name,
   focusFile,
   shut,
   review,
   images,
 }: {
   group: ChangeGroup
+  name: string
   focusFile: string | null
   shut: Shut
   review: DiffReview | null
@@ -103,14 +109,14 @@ function RepositoryGroup({
   )
   const totals = groupTotals(group.set)
   return (
-    <section className="changes-repository" aria-label={group.name}>
+    <section className="changes-repository" aria-label={name}>
       <button
         className="changes-folder"
         aria-expanded={open}
         title={group.folder}
         onClick={() => shut.onToggle(group.id)}
       >
-        <span aria-hidden="true">{open ? '▾' : '▸'}</span> <strong>{group.name}</strong>{' '}
+        <span aria-hidden="true">{open ? '▾' : '▸'}</span> <strong>{name}</strong>{' '}
         <span className="muted small">
           {totals.files} {totals.files === 1 ? 'file' : 'files'}
         </span>{' '}
@@ -135,8 +141,9 @@ function RepositoryGroup({
 
 // The changes of what is being looked at, one group for each repository: a list of the files, and
 // the diff of the one chosen. A file that is new is a row that is opened to be read. The Git tab has
-// the commits of the folder's branch. A terminal session also has the Activity tab, and its diffs
-// can be commented on. Each of these is there only when its prop is given.
+// the commits of the chosen repository, the session's folder or one added to it. A terminal session
+// also has the Activity tab, and its diffs can be commented on. Each of these is there only when its
+// prop is given.
 export function ChangesSidebar({
   state,
   onRefresh,
@@ -188,18 +195,40 @@ export function ChangesSidebar({
   const comments = useReview(reviewSession)
   // The file of a comment chosen in the review bar, shown in the tab it was written in.
   const [shown, setShown] = useState<{ path: string; commit: string | null } | null>(null)
-  // With several repositories shown, a comment in the Changes tab names its repository, and each
-  // group marks only the lines of its own comments.
-  const reviewFor = (commit: string | null, repository: string | null = null): DiffReview | null =>
+  // The folders the repositories are named among.
+  const shownFolders = folders === null ? [] : [folders.folder, ...folders.added]
+  // Each repository's diff marks only the lines of its own comments, and a new comment keeps the
+  // folder given.
+  const reviewFor = (
+    commit: string | null,
+    mine: (comment: ReviewComment) => boolean,
+    folder: string | undefined,
+  ): DiffReview | null =>
     reviewSession === null
       ? null
       : {
           commit,
-          comments: comments.filter((c) => (c.repository ?? null) === repository),
+          comments: comments.filter(mine),
           onComment: (comment) =>
-            addComment(reviewSession, repository === null ? comment : { ...comment, repository }),
+            addComment(reviewSession, folder === undefined ? comment : { ...comment, folder }),
         }
+  const changesReview = (folder: string) => reviewFor(null, (c) => c.folder === folder, folder)
+  // A comment on a commit keeps a folder only when the repository is an added one.
+  const commitReview = (commit: string | null) =>
+    folders === null
+      ? null
+      : reviewFor(
+          commit,
+          (c) => isOfRepository(c, folders.chosen, folders.folder),
+          folders.chosen === folders.folder ? undefined : folders.chosen,
+        )
   const showComment = (comment: ReviewComment) => {
+    if (comment.commit !== null && folders !== null) {
+      const folder = comment.folder ?? folders.folder
+      // A commit cannot be shown once its repository is not.
+      if (!shownFolders.includes(folder)) return
+      folders.onChoose(folder)
+    }
     setShown({ path: comment.path, commit: comment.commit })
     if (git === null) return
     git.onTab(comment.commit === null ? 'changes' : 'git')
@@ -253,7 +282,7 @@ export function ChangesSidebar({
           </button>
         )}
       </div>
-      {folders !== null && !onActivity && <FolderBar {...folders} />}
+      {folders !== null && !onActivity && <FolderBar {...folders} selecting={onGit} />}
       {onActivity && (
         <ActivityTab
           within={within}
@@ -272,8 +301,11 @@ export function ChangesSidebar({
           readFile={git.readFile}
           imageFiles={images ? git.imageFiles : null}
           onCommit={git.onCommit}
+          query={git.query}
+          searchKey={git.searchKey}
+          onSearch={git.onSearch}
           onLoadMore={git.onLoadMore}
-          review={reviewFor(git.commit)}
+          review={commitReview(git.commit)}
           shut={shut}
           focusFile={shown !== null && shown.commit === git.commit ? shown.path : null}
         />
@@ -319,7 +351,7 @@ export function ChangesSidebar({
               readFile={readFile}
               shut={shut}
               scope={single.id}
-              review={reviewFor(null)}
+              review={changesReview(single.folder)}
               imageFiles={pictures}
             />
           )}
@@ -330,9 +362,10 @@ export function ChangesSidebar({
                 <RepositoryGroup
                   key={g.id}
                   group={g}
+                  name={repositoryName(g.folder, shownFolders)}
                   focusFile={changesFocus}
                   shut={shut}
-                  review={reviewFor(null, g.name)}
+                  review={changesReview(g.folder)}
                   images={images}
                 />
               ))}
@@ -341,7 +374,11 @@ export function ChangesSidebar({
         </>
       )}
       {reviewSession !== null && (
-        <ReviewBar session={reviewSession} comments={comments} onShow={showComment} />
+        <ReviewBar
+          session={reviewSession}
+          comments={nameComments(comments, shownFolders)}
+          onShow={showComment}
+        />
       )}
     </aside>
   )

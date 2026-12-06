@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react'
 import { MAX_INPUT_BYTES } from '../../shared/terminal.ts'
-import { composeReview, placeOf, type ReviewComment } from '../domain/review.ts'
+import { composeReview, placeOf, type NamedComment, type ReviewComment } from '../domain/review.ts'
 import {
   clearReview,
   editComment,
@@ -39,7 +39,7 @@ function CommentItem({
   onShow,
 }: {
   session: string
-  comment: ReviewComment
+  comment: NamedComment
   onShow: (comment: ReviewComment) => void
 }) {
   const [editing, setEditing] = useState<string | null>(null)
@@ -98,7 +98,7 @@ export function ReviewBar({
   onShow,
 }: {
   session: string
-  comments: readonly ReviewComment[]
+  comments: readonly NamedComment[]
   // A comment's file is shown in the tab, and commit, it was written on.
   onShow: (comment: ReviewComment) => void
 }) {

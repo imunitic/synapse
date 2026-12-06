@@ -1,7 +1,8 @@
 // The commits the Git tab of the Changes sidebar shows for a terminal session or a run: those of the
-// branch checked out in the folder its changes are taken from, and what one of them changed. Read
-// when the tab is shown, when the window comes back into use, and when the folders kept change,
-// which a branch switch does; not polled. Read-only.
+// branch checked out in the repository chosen among the folders its changes are taken from, or those
+// a search of them matches, and what one commit changed. Read when the tab is shown, when the window
+// comes back into use, and when the search or the folders kept change, which choosing a repository
+// and a branch switch in the session's folder do; not polled. Read-only.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Commit } from '../../shared/changes.ts'
@@ -9,7 +10,7 @@ import { imageFiles as filesOfImages, type ImageFiles } from '../domain/change-i
 import { changeSet, type ChangeSet } from '../domain/changes.ts'
 import { parseUnifiedDiff, type FileDiff } from '../domain/unified-diff.ts'
 import { transport } from '../transport/index.ts'
-import { onSessionFoldersChange, sessionFoldersOf } from './session-folders.ts'
+import { chosenRepository, onSessionFoldersChange, sessionFoldersOf } from './session-folders.ts'
 
 export type CommitListState =
   // Nothing with a folder, or the sidebar or the tab is not shown.
@@ -19,7 +20,16 @@ export type CommitListState =
   | { status: 'loading' }
   | { status: 'no-repository' }
   | { status: 'failed'; error: string }
-  | { status: 'ready'; commits: Commit[]; more: boolean; loadingMore: boolean }
+  // `query` is what the commits were searched for, empty for the list; `named` is the commit it
+  // names, which is not among them.
+  | {
+      status: 'ready'
+      query: string
+      named?: Commit
+      commits: Commit[]
+      more: boolean
+      loadingMore: boolean
+    }
 
 export type CommitViewState =
   | { status: 'none' }
@@ -35,6 +45,7 @@ export function useCommits(
   session: string | null,
   shown: boolean,
   commit: string | null,
+  query: string,
 ): {
   list: CommitListState
   view: CommitViewState
@@ -47,14 +58,16 @@ export function useCommits(
 } {
   const [list, setList] = useState<CommitListState>({ status: 'none' })
   const [view, setView] = useState<CommitViewState>({ status: 'none' })
-  // Changes when the folders kept do, which is when the folder or its branch may have.
+  // Changes when the folders kept do, which is when the repository or its branch may have.
   const [tick, setTick] = useState(0)
   useEffect(() => onSessionFoldersChange(() => setTick((n) => n + 1)), [])
-  const folder = session === null ? null : (sessionFoldersOf(session)?.folder ?? null)
-  // What is looked at, so that an answer for another is let go.
-  const latest = useRef('')
-  const key = `${session ?? ''}|${folder ?? ''}`
-  latest.current = key
+  const kept = session === null ? null : sessionFoldersOf(session)
+  const folder = kept === null ? null : chosenRepository(kept)
+  // What is looked at, a new object each time it changes, so that an answer for what was looked at
+  // before is let go, even when the same is looked at again.
+  const looked = useMemo(() => ({ session, folder, query }), [session, folder, query])
+  const latest = useRef(looked)
+  latest.current = looked
 
   const readList = useCallback(
     async (first: boolean) => {
@@ -66,24 +79,32 @@ export function useCommits(
         setList({ status: 'waiting' })
         return
       }
-      const asked = key
+      const asked = looked
       if (first) setList({ status: 'loading' })
       try {
-        const answer = await transport.listCommits(folder)
+        const answer = await transport.listCommits(folder, undefined, query || undefined)
         if (latest.current !== asked) return
         setList(
           answer.repository
-            ? { status: 'ready', commits: answer.commits, more: answer.more, loadingMore: false }
+            ? {
+                status: 'ready',
+                query,
+                ...(answer.named === undefined ? {} : { named: answer.named }),
+                commits: answer.commits,
+                more: answer.more,
+                loadingMore: false,
+              }
             : { status: 'no-repository' },
         )
       } catch (error) {
         if (latest.current === asked) setList({ status: 'failed', error: messageOf(error) })
       }
     },
-    [session, shown, folder, key],
+    [session, shown, folder, query, looked],
   )
 
-  // Another session, its folders changing, or the tab being shown, reads the list from the start.
+  // Another session or search, the folders changing, or the tab being shown, reads the list from the
+  // start.
   useEffect(() => {
     void readList(true)
   }, [readList, tick])
@@ -106,16 +127,16 @@ export function useCommits(
     if (list.status !== 'ready' || !list.more || list.loadingMore || folder === null) return
     const last = list.commits[list.commits.length - 1]
     if (last === undefined) return
-    const asked = key
+    const asked = looked
     setList({ ...list, loadingMore: true })
     transport
-      .listCommits(folder, last.hash)
+      .listCommits(folder, last.hash, query || undefined)
       .then((answer) => {
         if (latest.current !== asked) return
         setList((before) =>
           before.status === 'ready'
             ? {
-                status: 'ready',
+                ...before,
                 commits: [...before.commits, ...answer.commits],
                 more: answer.more,
                 loadingMore: false,
@@ -126,7 +147,7 @@ export function useCommits(
       .catch((error: unknown) => {
         if (latest.current === asked) setList({ status: 'failed', error: messageOf(error) })
       })
-  }, [list, folder, key])
+  }, [list, folder, query, looked])
 
   // The commit that is shown, read when it is chosen.
   useEffect(() => {

@@ -53,7 +53,7 @@ export const changedFileBytesSchema = z.object({
 
 export type ChangedFileBytes = z.infer<typeof changedFileBytesSchema>
 
-// A commit of the branch a session is on, as the Git tab lists it.
+// A commit, as the Git tab lists it.
 export const commitSchema = z.object({
   // The full hash.
   hash: z.string(),
@@ -67,11 +67,13 @@ export const commitSchema = z.object({
 })
 
 // The commits of HEAD, newest first, along the first parent: one page of them, and whether there
-// are more. A folder that is not in a git repository has none.
+// are more. A folder that is not in a git repository has none. For a search the commits are those
+// that match, and `named` is the commit the query names, which is not among them.
 export const commitLogSchema = z.object({
   repository: z.boolean(),
   commits: z.array(commitSchema),
   more: z.boolean(),
+  named: commitSchema.optional(),
 })
 
 export type Commit = z.infer<typeof commitSchema>

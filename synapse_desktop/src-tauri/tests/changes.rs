@@ -10,7 +10,7 @@ use synapse_desktop_host::changes::{
     changed_file, changes_since, commit_changes, commit_log, head_position, head_tree,
     snapshot_tree, GIT_BASE_ARGS, MAX_FILE_BYTES,
 };
-use synapse_desktop_host::messages::AddedFile;
+use synapse_desktop_host::messages::{AddedFile, CommitLog};
 use synapse_desktop_host::open_file::{
     open_changed_file, open_command, run_opener, OpenCommand, Opener,
 };
@@ -20,6 +20,7 @@ use tempfile::{tempdir, TempDir};
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
+        .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
         .args(args)
         .current_dir(dir)
         .env("GIT_AUTHOR_NAME", "A")
@@ -359,7 +360,7 @@ fn commit_of(dir: &Path, message: &str, files: &[(&str, &str)]) -> String {
     git(dir, &["rev-parse", "HEAD"]).trim().to_string()
 }
 
-fn subjects(log: &synapse_desktop_host::messages::CommitLog) -> Vec<&str> {
+fn subjects(log: &CommitLog) -> Vec<&str> {
     log.commits.iter().map(|c| c.subject.as_str()).collect()
 }
 
@@ -368,7 +369,7 @@ async fn the_log_is_the_commits_of_head_newest_first_with_who_made_them_and_when
     let dir = repository();
     commit_of(dir.path(), "second", &[("b.txt", "b\n")]);
     commit_of(dir.path(), "third", &[("c.txt", "c\n")]);
-    let log = commit_log(dir.path(), 10, None).await.unwrap();
+    let log = commit_log(dir.path(), 10, None, None).await.unwrap();
     assert!(log.repository);
     assert!(!log.more);
     assert_eq!(subjects(&log), vec!["third", "second", "first"]);
@@ -399,7 +400,7 @@ async fn the_log_counts_the_lines_of_each_commit_a_merge_against_its_first_paren
         dir.path(),
         &["merge", "-q", "--no-ff", "-m", "merge side", "side"],
     );
-    let log = commit_log(dir.path(), 10, None).await.unwrap();
+    let log = commit_log(dir.path(), 10, None, None).await.unwrap();
     let counts: Vec<(&str, u64, u64)> = log
         .commits
         .iter()
@@ -421,10 +422,10 @@ async fn the_log_is_given_a_page_at_a_time_from_the_one_after_the_last_listed() 
     let dir = repository();
     commit_of(dir.path(), "second", &[("b.txt", "b\n")]);
     commit_of(dir.path(), "third", &[("c.txt", "c\n")]);
-    let first = commit_log(dir.path(), 2, None).await.unwrap();
+    let first = commit_log(dir.path(), 2, None, None).await.unwrap();
     assert_eq!(subjects(&first), vec!["third", "second"]);
     assert!(first.more);
-    let next = commit_log(dir.path(), 2, Some(&first.commits[1].hash))
+    let next = commit_log(dir.path(), 2, Some(&first.commits[1].hash), None)
         .await
         .unwrap();
     assert_eq!(subjects(&next), vec!["first"]);
@@ -444,7 +445,7 @@ async fn the_log_follows_the_first_parent_so_a_merge_is_one_commit() {
         dir.path(),
         &["merge", "-q", "--no-ff", "-m", "merge side", "side"],
     );
-    let log = commit_log(dir.path(), 10, None).await.unwrap();
+    let log = commit_log(dir.path(), 10, None, None).await.unwrap();
     assert_eq!(subjects(&log), vec!["merge side", "first"]);
     // And the merge is shown against the branch it was merged into.
     let merge = commit_changes(dir.path(), &log.commits[0].hash, None)
@@ -464,7 +465,7 @@ async fn a_subject_with_a_tab_is_kept_and_one_of_two_lines_is_given_as_one() {
     let dir = repository();
     commit_of(dir.path(), "a\tb", &[("b.txt", "b\n")]);
     commit_of(dir.path(), "line one\nline two", &[("c.txt", "c\n")]);
-    let log = commit_log(dir.path(), 10, None).await.unwrap();
+    let log = commit_log(dir.path(), 10, None, None).await.unwrap();
     assert_eq!(subjects(&log), vec!["line one line two", "a\tb", "first"]);
 }
 
@@ -472,10 +473,10 @@ async fn a_subject_with_a_tab_is_kept_and_one_of_two_lines_is_given_as_one() {
 async fn there_are_no_commits_before_the_first_and_no_repository_outside_one() {
     let fresh = tempdir().unwrap();
     git(fresh.path(), &["init", "-q"]);
-    let log = commit_log(fresh.path(), 10, None).await.unwrap();
+    let log = commit_log(fresh.path(), 10, None, None).await.unwrap();
     assert!(log.repository && log.commits.is_empty() && !log.more);
     let plain = tempdir().unwrap();
-    let outside = commit_log(plain.path(), 10, None).await.unwrap();
+    let outside = commit_log(plain.path(), 10, None, None).await.unwrap();
     assert!(!outside.repository && outside.commits.is_empty());
 }
 
@@ -483,12 +484,14 @@ async fn there_are_no_commits_before_the_first_and_no_repository_outside_one() {
 async fn a_cursor_or_commit_that_is_not_a_hash_or_not_there_is_refused() {
     let dir = repository();
     for bad in ["--all", "HEAD"] {
-        let refused = commit_log(dir.path(), 10, Some(bad)).await.unwrap_err();
+        let refused = commit_log(dir.path(), 10, Some(bad), None)
+            .await
+            .unwrap_err();
         assert_eq!(refused.code, ErrorCode::BadRequest);
         let refused = commit_changes(dir.path(), bad, None).await.unwrap_err();
         assert_eq!(refused.code, ErrorCode::BadRequest);
     }
-    let missing = commit_log(dir.path(), 10, Some("abcdef0"))
+    let missing = commit_log(dir.path(), 10, Some("abcdef0"), None)
         .await
         .unwrap_err();
     assert_eq!(missing.code, ErrorCode::NotFound);
@@ -501,6 +504,288 @@ async fn a_cursor_or_commit_that_is_not_a_hash_or_not_there_is_refused() {
         .await
         .unwrap_err();
     assert_eq!(nul.code, ErrorCode::BadRequest);
+}
+
+async fn search(dir: &Path, query: &str) -> CommitLog {
+    commit_log(dir, 10, None, Some(query)).await.unwrap()
+}
+
+async fn found(dir: &Path, query: &str) -> Vec<String> {
+    let log = search(dir, query).await;
+    log.commits.into_iter().map(|c| c.subject).collect()
+}
+
+/// Commits nothing under a message, as the author given.
+fn commit_as(dir: &Path, author: &str, message: &str) {
+    let author = format!("--author={author} <p@example.org>");
+    git(
+        dir,
+        &["commit", "-q", "--allow-empty", &author, "-m", message],
+    );
+}
+
+fn nothing_found(repository: bool) -> CommitLog {
+    CommitLog {
+        repository,
+        commits: vec![],
+        more: false,
+        named: None,
+    }
+}
+
+#[tokio::test]
+async fn a_search_finds_a_commit_by_its_message_its_author_or_the_path_of_a_file_it_changed() {
+    let dir = repository();
+    commit_of(dir.path(), "Mend the socket", &[("b.txt", "b\n")]);
+    commit_as(dir.path(), "Wilma Quill", "second");
+    let files = [("src/deep/gadget.txt", "x\ny\n"), ("c.txt", "c\n")];
+    commit_of(dir.path(), "third", &files);
+    assert_eq!(found(dir.path(), "socket").await, ["Mend the socket"]);
+    assert_eq!(found(dir.path(), "Quill").await, ["second"]);
+    assert_eq!(found(dir.path(), "p@example.org").await, ["second"]);
+    assert_eq!(found(dir.path(), "deep/gad").await, ["third"]);
+    let log = search(dir.path(), "gadget").await;
+    // The lines are those of the whole commit.
+    assert_eq!(subjects(&log), ["third"]);
+    assert_eq!((log.commits[0].added, log.commits[0].removed), (3, 0));
+    assert!(log.repository && !log.more && log.named.is_none());
+}
+
+#[tokio::test]
+async fn a_search_reads_the_message_below_the_subject_and_a_path_a_commit_renamed() {
+    let dir = repository();
+    commit_of(
+        dir.path(),
+        "subject\n\nbody says marmalade",
+        &[("b.txt", "b\n")],
+    );
+    git(dir.path(), &["mv", "gone.txt", "kept.txt"]);
+    git(dir.path(), &["commit", "-q", "-m", "rename"]);
+    assert_eq!(found(dir.path(), "marmalade").await, ["subject"]);
+    assert_eq!(found(dir.path(), "gone.txt").await, ["rename", "first"]);
+}
+
+#[tokio::test]
+async fn a_commit_that_matches_in_more_than_one_way_is_listed_once_in_the_order_of_the_branch() {
+    let dir = repository();
+    commit_of(dir.path(), "widget one", &[("widget.txt", "1\n")]);
+    commit_as(dir.path(), "Widget Maker", "two");
+    // A time before that of its parent does not move it down the list.
+    let old = Command::new("git")
+        .args(["commit", "-q", "--allow-empty", "-m", "widget three"])
+        .current_dir(dir.path())
+        .env("GIT_AUTHOR_NAME", "A")
+        .env("GIT_AUTHOR_EMAIL", "a@example.com")
+        .env("GIT_COMMITTER_NAME", "A")
+        .env("GIT_COMMITTER_EMAIL", "a@example.com")
+        .env("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z")
+        .status()
+        .unwrap();
+    assert!(old.success());
+    assert_eq!(
+        found(dir.path(), "widget").await,
+        ["widget three", "two", "widget one"]
+    );
+}
+
+#[tokio::test]
+async fn a_search_ignores_case_outside_ascii_too_in_a_message_and_an_author() {
+    let dir = repository();
+    commit_as(dir.path(), "Zoë Ünger", "Écrire the Manual");
+    commit_of(dir.path(), "other", &[("Docs/ReadMe.md", "r\n")]);
+    for query in ["MANUAL", "écrire", "ZOË ünger"] {
+        assert_eq!(
+            found(dir.path(), query).await,
+            ["Écrire the Manual"],
+            "{query}"
+        );
+    }
+    assert_eq!(found(dir.path(), "docs/readme").await, ["other"]);
+}
+
+#[tokio::test]
+async fn pattern_characters_are_taken_literally_in_a_message_an_author_and_a_path() {
+    let dir = repository();
+    commit_of(dir.path(), "plain", &[("abc.txt", "x\n")]);
+    for (i, text) in ["a*c", "a?c", "a[b]c", "a\\c", "a.c"].iter().enumerate() {
+        let file = format!("m{i}");
+        commit_of(dir.path(), &format!("message {text}"), &[(&file, "x\n")]);
+        commit_as(dir.path(), &format!("author {text}"), &format!("by {text}"));
+        let mut expected = vec![format!("by {text}"), format!("message {text}")];
+        // Windows has no file with `*`, `?` or a backslash in its name.
+        if !(cfg!(windows) && text.contains(['*', '?', '\\'])) {
+            let path = format!("p/{text}");
+            commit_of(dir.path(), &format!("path {i}"), &[(&path, "x\n")]);
+            expected.insert(0, format!("path {i}"));
+        }
+        assert_eq!(found(dir.path(), text).await, expected, "{text}");
+    }
+}
+
+#[tokio::test]
+async fn a_query_that_starts_with_a_dash_and_a_pattern_of_paths_are_text() {
+    let dir = repository();
+    commit_of(dir.path(), "add --all and -n", &[("b.txt", "b\n")]);
+    assert_eq!(found(dir.path(), "--all").await, ["add --all and -n"]);
+    assert_eq!(found(dir.path(), "-n").await, ["add --all and -n"]);
+    for query in ["--output=made", ":(exclude)b", "nowhere/../b.txt"] {
+        assert!(found(dir.path(), query).await.is_empty(), "{query}");
+    }
+    assert!(!dir.path().join("made").exists());
+}
+
+#[tokio::test]
+async fn a_search_from_a_folder_inside_the_repository_is_of_the_whole_repository() {
+    let dir = repository();
+    commit_of(dir.path(), "deep", &[("src/inner.txt", "x\n")]);
+    commit_of(dir.path(), "outer", &[("outer.txt", "x\n")]);
+    assert_eq!(found(&dir.path().join("src"), "outer.txt").await, ["outer"]);
+}
+
+#[tokio::test]
+async fn the_commit_a_commit_ish_stands_for_is_named_and_listed_only_there() {
+    let dir = repository();
+    let second = commit_of(dir.path(), "second", &[("b.txt", "b\n")]);
+    git(dir.path(), &["tag", "-a", "-m", "a tag", "v1"]);
+    commit_of(dir.path(), "third", &[("c.txt", "c\n")]);
+    let main = branch(dir.path());
+    git(dir.path(), &["checkout", "-q", "-b", "side", &second]);
+    let side = commit_of(dir.path(), "on side", &[("s.txt", "s1\ns2\n")]);
+    git(dir.path(), &["checkout", "-q", &main]);
+    let parent = format!("{main}^");
+    for query in [&second, &second[..7], "v1", "HEAD~1", &parent] {
+        let log = search(dir.path(), query).await;
+        assert_eq!(log.named.unwrap().hash, second, "{query}");
+        assert!(log.commits.is_empty(), "{query}");
+    }
+    // One off the branch, with its own lines.
+    for query in ["side", &side[..10]] {
+        let log = search(dir.path(), query).await;
+        let named = log.named.unwrap();
+        assert_eq!(
+            (&named.hash, named.subject.as_str(), named.added),
+            (&side, "on side", 2),
+            "{query}"
+        );
+        assert!(log.commits.is_empty(), "{query}");
+    }
+}
+
+#[tokio::test]
+async fn a_name_that_is_a_branch_and_text_gives_both() {
+    let dir = repository();
+    commit_of(dir.path(), "release notes", &[("b.txt", "b\n")]);
+    git(dir.path(), &["branch", "release", "HEAD~1"]);
+    commit_of(dir.path(), "after the release", &[("c.txt", "c\n")]);
+    let log = search(dir.path(), "release").await;
+    assert_eq!(subjects(&log), ["after the release", "release notes"]);
+    assert_eq!(log.named.unwrap().subject, "first");
+}
+
+#[tokio::test]
+async fn a_range_an_excluded_revision_and_a_search_by_pattern_are_no_commit_ish() {
+    let dir = repository();
+    commit_of(dir.path(), "second", &[("b.txt", "b\n")]);
+    for query in [
+        "HEAD~1..HEAD",
+        "HEAD...HEAD~1",
+        "^HEAD",
+        "HEAD^!",
+        "HEAD^@",
+        ":/sec.nd",
+        "HEAD^{/sec.nd}",
+        "HEAD:b.txt",
+    ] {
+        assert_eq!(
+            search(dir.path(), query).await,
+            nothing_found(true),
+            "{query}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn matches_are_paged_and_the_named_commit_is_on_the_first_page_only_and_in_none() {
+    let dir = repository();
+    commit_of(dir.path(), "page one", &[("b.txt", "1\n")]);
+    let two = commit_of(dir.path(), "page two", &[("b.txt", "2\n")]);
+    commit_of(dir.path(), "between", &[("c.txt", "c\n")]);
+    commit_of(dir.path(), "page three", &[("b.txt", "3\n")]);
+    commit_of(dir.path(), "page four", &[("b.txt", "4\n")]);
+    commit_of(dir.path(), "page five", &[("b.txt", "5\n")]);
+    git(dir.path(), &["branch", "page", &two]);
+    let first = commit_log(dir.path(), 2, None, Some("page")).await.unwrap();
+    assert_eq!(subjects(&first), ["page five", "page four"]);
+    assert!(first.more);
+    assert_eq!(first.named.as_ref().unwrap().hash, two);
+    let last = &first.commits[1].hash[..12];
+    let next = commit_log(dir.path(), 2, Some(last), Some("page"))
+        .await
+        .unwrap();
+    assert_eq!(subjects(&next), ["page three", "page one"]);
+    assert!(!next.more && next.named.is_none());
+    let exact = commit_log(dir.path(), 4, None, Some("page")).await.unwrap();
+    assert_eq!(exact.commits.len(), 4);
+    assert!(!exact.more);
+}
+
+#[tokio::test]
+async fn a_search_follows_the_first_parent_so_what_a_merge_brought_in_is_found_only_by_name() {
+    let dir = repository();
+    let main = branch(dir.path());
+    git(dir.path(), &["checkout", "-q", "-b", "side"]);
+    let side = commit_of(dir.path(), "on side", &[("brought.txt", "s\n")]);
+    git(dir.path(), &["checkout", "-q", &main]);
+    git(
+        dir.path(),
+        &["merge", "-q", "--no-ff", "-m", "merge", "side"],
+    );
+    assert_eq!(found(dir.path(), "brought").await, ["merge"]);
+    assert!(found(dir.path(), "on side").await.is_empty());
+    let log = search(dir.path(), &side).await;
+    assert_eq!(log.named.unwrap().subject, "on side");
+}
+
+#[tokio::test]
+async fn a_commit_is_named_before_the_first_of_a_branch_and_nothing_outside_a_repository() {
+    let dir = repository();
+    let first = git(dir.path(), &["rev-parse", "HEAD"]).trim().to_string();
+    git(dir.path(), &["checkout", "-q", "--orphan", "empty"]);
+    let log = search(dir.path(), &first).await;
+    assert!(log.repository && log.commits.is_empty() && !log.more);
+    assert_eq!(log.named.unwrap().hash, first);
+    let plain = tempdir().unwrap();
+    assert_eq!(search(plain.path(), "x").await, nothing_found(false));
+}
+
+#[tokio::test]
+async fn a_query_of_two_lines_or_with_a_nul_and_a_cursor_that_is_not_there_are_refused() {
+    let dir = repository();
+    for query in ["a\nfirst", "a\rb", "a\0b"] {
+        let refused = commit_log(dir.path(), 10, None, Some(query))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::BadRequest, "{query:?}");
+        assert_eq!(refused.message, "the query holds a NUL or a line break");
+    }
+    let missing = commit_log(dir.path(), 10, Some("abcdef0"), Some("x"))
+        .await
+        .unwrap_err();
+    assert_eq!(missing.code, ErrorCode::NotFound);
+}
+
+#[tokio::test]
+async fn a_search_leaves_the_repository_as_it_was() {
+    let dir = repository();
+    put(dir.path(), "a.txt", "changed\n");
+    let before = git_directory(dir.path());
+    search(dir.path(), "first").await;
+    search(dir.path(), "HEAD").await;
+    assert_eq!(git_directory(dir.path()), before);
+    assert_eq!(
+        fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+        "changed\n"
+    );
 }
 
 #[tokio::test]

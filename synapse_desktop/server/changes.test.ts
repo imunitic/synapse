@@ -408,6 +408,212 @@ describe('commitLog', () => {
   })
 })
 
+describe('commitLog with a query', () => {
+  const subjects = async (query: string, folder = dir) =>
+    (await commitLog(folder, 10, undefined, query)).commits.map((c) => c.subject)
+
+  // Commits a file under a message, as the author given.
+  function commitAs(author: string, message: string): void {
+    git('commit', '-q', '--allow-empty', `--author=${author} <p@example.org>`, '-m', message)
+  }
+
+  it('finds a commit by its message, its author, or the path of a file it changed', async () => {
+    await commitOf('Mend the socket', { 'b.txt': 'b\n' })
+    commitAs('Wilma Quill', 'second')
+    await commitOf('third', { 'src/deep/gadget.txt': 'x\ny\n', 'c.txt': 'c\n' })
+    expect(await subjects('socket')).toEqual(['Mend the socket'])
+    expect(await subjects('Quill')).toEqual(['second'])
+    expect(await subjects('p@example.org')).toEqual(['second'])
+    expect(await subjects('deep/gad')).toEqual(['third'])
+    const log = await commitLog(dir, 10, undefined, 'gadget')
+    // The lines are those of the whole commit.
+    expect(log.commits.map((c) => [c.subject, c.added, c.removed])).toEqual([['third', 3, 0]])
+    expect(log).toMatchObject({ repository: true, more: false })
+    expect(log).not.toHaveProperty('named')
+  })
+
+  it('searches the message below the subject, and a path a commit removed or renamed', async () => {
+    await commitOf('subject\n\nbody says marmalade', { 'b.txt': 'b\n' })
+    git('mv', 'gone.txt', 'kept.txt')
+    git('commit', '-q', '-m', 'rename')
+    expect(await subjects('marmalade')).toEqual(['subject'])
+    expect(await subjects('gone.txt')).toEqual(['rename', 'first'])
+  })
+
+  it('lists a commit that matches in more than one way once, newest first along the branch', async () => {
+    await commitOf('widget one', { 'widget.txt': '1\n' })
+    commitAs('Widget Maker', 'two')
+    // A time before that of its parent does not move it down the list.
+    execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'widget three'], {
+      cwd: dir,
+      env: { ...process.env, ...IDENTITY, GIT_COMMITTER_DATE: '2001-01-01T00:00:00Z' },
+    })
+    expect(await subjects('widget')).toEqual(['widget three', 'two', 'widget one'])
+  })
+
+  it('ignores case, outside ASCII too in a message and an author', async () => {
+    commitAs('Zoë Ünger', 'Écrire the Manual')
+    await commitOf('other', { 'Docs/ReadMe.md': 'r\n' })
+    expect(await subjects('MANUAL')).toEqual(['Écrire the Manual'])
+    expect(await subjects('écrire')).toEqual(['Écrire the Manual'])
+    expect(await subjects('ZOË ünger')).toEqual(['Écrire the Manual'])
+    expect(await subjects('docs/readme')).toEqual(['other'])
+  })
+
+  it('takes pattern characters literally in a message, an author and a path', async () => {
+    await commitOf('plain', { 'abc.txt': 'x\n' })
+    for (const [i, text] of ['a*c', 'a?c', 'a[b]c', 'a\\c', 'a.c'].entries()) {
+      await commitOf(`message ${text}`, { [`m${String(i)}`]: 'x\n' })
+      commitAs(`author ${text}`, `by ${text}`)
+      await commitOf(`path ${String(i)}`, { [`p/${text}`]: 'x\n' })
+      expect(await subjects(text), text).toEqual([
+        `path ${String(i)}`,
+        `by ${text}`,
+        `message ${text}`,
+      ])
+    }
+  })
+
+  it('reads a query that starts with a dash as text, and a pattern of paths as text', async () => {
+    await commitOf('add --all and -n', { 'b.txt': 'b\n' })
+    expect(await subjects('--all')).toEqual(['add --all and -n'])
+    expect(await subjects('-n')).toEqual(['add --all and -n'])
+    expect(await subjects('--output=made')).toEqual([])
+    await expect(stat(join(dir, 'made'))).rejects.toThrow()
+    expect(await subjects(':(exclude)b')).toEqual([])
+    expect(await subjects('nowhere/../b.txt')).toEqual([])
+  })
+
+  it('searches the whole repository from a folder inside it', async () => {
+    await commitOf('deep', { 'src/inner.txt': 'x\n' })
+    await commitOf('outer', { 'outer.txt': 'x\n' })
+    expect(await subjects('outer.txt', join(dir, 'src'))).toEqual(['outer'])
+  })
+
+  it('names the commit a commit-ish stands for, and lists it only there', async () => {
+    const second = await commitOf('second', { 'b.txt': 'b\n' })
+    git('tag', '-a', '-m', 'a tag', 'v1')
+    await commitOf('third', { 'c.txt': 'c\n' })
+    const main = branch()
+    git('checkout', '-q', '-b', 'side', second)
+    const side = await commitOf('on side', { 's.txt': 's1\ns2\n' })
+    git('checkout', '-q', main)
+    for (const query of [second, second.slice(0, 7), 'v1', 'HEAD~1', `${main}^`]) {
+      const log = await commitLog(dir, 10, undefined, query)
+      expect(log.named?.hash, query).toBe(second)
+      expect(log.commits, query).toEqual([])
+    }
+    // One off the branch, with its own lines.
+    for (const query of ['side', side.slice(0, 10)]) {
+      const log = await commitLog(dir, 10, undefined, query)
+      expect(log.named, query).toMatchObject({ hash: side, subject: 'on side', added: 2 })
+      expect(log.commits, query).toEqual([])
+    }
+  })
+
+  it('gives both the branch of a name and the commits that hold it as text', async () => {
+    await commitOf('release notes', { 'b.txt': 'b\n' })
+    git('branch', 'release', 'HEAD~1')
+    await commitOf('after the release', { 'c.txt': 'c\n' })
+    const log = await commitLog(dir, 10, undefined, 'release')
+    expect(log.named?.subject).toBe('first')
+    expect(log.commits.map((c) => c.subject)).toEqual(['after the release', 'release notes'])
+  })
+
+  it('reads no range, excluded revision or search by pattern as a commit-ish', async () => {
+    await commitOf('second', { 'b.txt': 'b\n' })
+    for (const query of [
+      'HEAD~1..HEAD',
+      'HEAD...HEAD~1',
+      '^HEAD',
+      'HEAD^!',
+      'HEAD^@',
+      ':/sec.nd',
+      'HEAD^{/sec.nd}',
+      'HEAD:b.txt',
+    ]) {
+      expect(await commitLog(dir, 10, undefined, query), query).toEqual({
+        repository: true,
+        commits: [],
+        more: false,
+      })
+    }
+  })
+
+  it('pages the matches, with the named commit on the first page only and in none of them', async () => {
+    await commitOf('page one', { 'b.txt': '1\n' })
+    const two = await commitOf('page two', { 'b.txt': '2\n' })
+    await commitOf('between', { 'c.txt': 'c\n' })
+    await commitOf('page three', { 'b.txt': '3\n' })
+    await commitOf('page four', { 'b.txt': '4\n' })
+    await commitOf('page five', { 'b.txt': '5\n' })
+    git('branch', 'page', two)
+    const first = await commitLog(dir, 2, undefined, 'page')
+    expect(first.named?.hash).toBe(two)
+    expect(first.commits.map((c) => c.subject)).toEqual(['page five', 'page four'])
+    expect(first.more).toBe(true)
+    const next = await commitLog(dir, 2, first.commits[1]?.hash.slice(0, 12), 'page')
+    expect(next).not.toHaveProperty('named')
+    expect(next.commits.map((c) => c.subject)).toEqual(['page three', 'page one'])
+    expect(next.more).toBe(false)
+    const exact = await commitLog(dir, 4, undefined, 'page')
+    expect(exact.commits).toHaveLength(4)
+    expect(exact.more).toBe(false)
+  })
+
+  it('follows the first parent, so what a merge brought in is found only by its name', async () => {
+    const main = branch()
+    git('checkout', '-q', '-b', 'side')
+    const side = await commitOf('on side', { 'brought.txt': 's\n' })
+    git('checkout', '-q', main)
+    git('merge', '-q', '--no-ff', '-m', 'merge', 'side')
+    expect(await subjects('brought')).toEqual(['merge'])
+    expect(await subjects('on side')).toEqual([])
+    expect((await commitLog(dir, 10, undefined, side)).named?.subject).toBe('on side')
+  })
+
+  it('names a commit of another branch before the first commit of this one, and outside a repository nothing', async () => {
+    const first = git('rev-parse', 'HEAD').trim()
+    git('checkout', '-q', '--orphan', 'empty')
+    const log = await commitLog(dir, 10, undefined, first)
+    expect(log).toMatchObject({ repository: true, commits: [], more: false })
+    expect(log.named?.hash).toBe(first)
+    const plain = await mkdtemp(join(tmpdir(), 'synapse-plain-'))
+    try {
+      expect(await commitLog(plain, 10, undefined, 'x')).toEqual({
+        repository: false,
+        commits: [],
+        more: false,
+      })
+    } finally {
+      await rm(plain, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses a query of two lines or with a NUL, and a cursor that is not in the repository', async () => {
+    for (const query of ['a\nfirst', 'a\rb', 'a\0b']) {
+      await expect(commitLog(dir, 10, undefined, query)).rejects.toMatchObject({
+        code: 'bad_request',
+      })
+    }
+    await expect(commitLog(dir, 10, 'abcdef0', 'x')).rejects.toMatchObject({ code: 'not_found' })
+  })
+
+  it('leaves the repository as it was', async () => {
+    await put('a.txt', 'changed\n')
+    const state = async () => ({
+      refs: git('for-each-ref'),
+      objects: git('count-objects', '-v'),
+      index: await readFile(join(dir, '.git', 'index')),
+      file: await readFile(join(dir, 'a.txt'), 'utf8'),
+    })
+    const before = await state()
+    await commitLog(dir, 10, undefined, 'first')
+    await commitLog(dir, 10, undefined, 'HEAD')
+    expect(await state()).toEqual(before)
+  })
+})
+
 describe('commitChanges', () => {
   it('is what a commit changed against its parent: a changed file in the patch, a new one listed', async () => {
     const hash = await commitOf('change', { 'a.txt': 'one\nTWO\nthree\n', 'src/new.txt': 'x\ny\n' })

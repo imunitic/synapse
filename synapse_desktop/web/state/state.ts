@@ -15,8 +15,8 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
 }
 
-// The tabs of the Changes sidebar for a terminal session: its changes, the commits of its branch,
-// and what its harness did.
+// The tabs of the Changes sidebar for a terminal session: its changes, the commits of a
+// repository's branch, and what its harness did.
 export type ChangesTab = 'changes' | 'git' | 'activity'
 
 export const DEFINITION_KINDS: readonly DefinitionKind[] = ['pipeline', 'system', 'agent', 'prompt']
@@ -164,6 +164,8 @@ export interface ShellState {
   changesTabs: Record<string, ChangesTab>
   // The commit the Git tab of a session or a run shows, by its hash; none is the list of commits.
   gitCommits: Record<string, string | null>
+  // What the Git tab of a session or a run searches its commits for; none or empty is no search.
+  gitQueries: Record<string, string>
   // The kinds of action each session's Activity tab shows; none is all.
   activityKinds: Record<string, ActionKind[]>
   // The file each session's Activity tab shows the actions on; none is every file.
@@ -201,6 +203,7 @@ export const initialState: ShellState = {
   changesFile: null,
   changesTabs: {},
   gitCommits: {},
+  gitQueries: {},
   activityKinds: {},
   activityFiles: {},
   changesShut: {},
@@ -231,6 +234,8 @@ export type Action =
   | { type: 'setChangesTab'; owner: string; tab: ChangesTab }
   // A commit of a session's or a run's Git tab is shown, or, with none, its list.
   | { type: 'setGitCommit'; owner: string; commit: string | null }
+  // The commits of a session's or a run's Git tab are searched for a text; empty ends the search.
+  | { type: 'setGitQuery'; owner: string; query: string }
   | { type: 'setActivityKinds'; session: string; kinds: ActionKind[] }
   | { type: 'setActivityFile'; session: string; file: string | null }
   // A repository or a folder of a session's or a run's lists is shut, or opened again.
@@ -454,6 +459,9 @@ function step(state: ShellState, action: Action): ShellState {
 
     case 'setGitCommit':
       return { ...state, gitCommits: { ...state.gitCommits, [action.owner]: action.commit } }
+
+    case 'setGitQuery':
+      return { ...state, gitQueries: { ...state.gitQueries, [action.owner]: action.query } }
 
     case 'setActivityKinds':
       return {
@@ -683,6 +691,7 @@ function step(state: ShellState, action: Action): ShellState {
         activeTerminal,
         changesTabs: without(state.changesTabs, action.id),
         gitCommits: without(state.gitCommits, action.id),
+        gitQueries: without(state.gitQueries, action.id),
         activityKinds: without(state.activityKinds, action.id),
         activityFiles: without(state.activityFiles, action.id),
         changesShut: without(state.changesShut, action.id),
@@ -755,6 +764,7 @@ function step(state: ShellState, action: Action): ShellState {
           sidebarsOpen,
           changesTabs: without(state.changesTabs, closing.id),
           gitCommits: without(state.gitCommits, closing.id),
+          gitQueries: without(state.gitQueries, closing.id),
           changesShut: without(state.changesShut, closing.id),
         }
       // Closing the terminals page ends the sessions in it, except an interactive run that is going

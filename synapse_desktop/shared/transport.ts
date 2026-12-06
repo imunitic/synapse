@@ -504,8 +504,9 @@ export interface Transport {
   // not in a git repository, and the changes since a tree. Nothing in the repository is touched.
   snapshotChanges(folder: string): Promise<Snapshot>
   diffChanges(folder: string, before: string, path?: string): Promise<FolderChanges>
-  // The commits of the branch the folder is on, a page at a time, and what one of them changed.
-  listCommits(folder: string, before?: string): Promise<CommitLog>
+  // The commits of the branch the folder is on, a page at a time, or with `query` those that match
+  // it; and what one of them changed.
+  listCommits(folder: string, before?: string, query?: string): Promise<CommitLog>
   commitChanges(folder: string, commit: string, path?: string): Promise<FolderChanges>
   // One version of an image file, named from the root of the repository: the file on disk, or the
   // one in the commit or tree `at`, or with `parent` in its first parent.

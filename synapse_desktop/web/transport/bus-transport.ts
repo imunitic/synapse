@@ -104,11 +104,12 @@ export class BusTransport implements Transport {
   }
 
   // A page of the Git tab: as many commits as it shows at a time.
-  listCommits(folder: string, before?: string): Promise<CommitLog> {
+  listCommits(folder: string, before?: string, query?: string): Promise<CommitLog> {
     return this.bus.request('changes.log', {
       folder,
       limit: COMMIT_PAGE,
       ...(before === undefined ? {} : { before }),
+      ...(query === undefined ? {} : { query }),
     })
   }
 

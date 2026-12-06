@@ -511,9 +511,9 @@ const handlers: Handlers = {
     return changesSince(folder, before, path)
   },
 
-  async 'changes.log'({ folder, limit, before }) {
+  async 'changes.log'({ folder, limit, before, query }) {
     if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
-    return commitLog(folder, limit, before)
+    return commitLog(folder, limit, before, query)
   },
 
   async 'changes.commit'({ folder, commit, path }) {
