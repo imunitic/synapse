@@ -2,13 +2,25 @@
 // made into a tree object from a temporary index, so nothing is committed, stashed or staged and the
 // real index is left alone; the changes are the difference between a commit's tree and that one.
 
-import { execFile } from 'node:child_process'
-import { copyFile, mkdtemp, rm, stat, utimes } from 'node:fs/promises'
+import { execFile, spawn } from 'node:child_process'
+import {
+  copyFile,
+  lstat,
+  mkdtemp,
+  open,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  utimes,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { HostError } from '../shared/dispatch.ts'
 import {
+  MAX_FILE_BYTES,
   MAX_PATCH_BYTES,
+  type ChangedFileBytes,
   type Commit,
   type CommitLog,
   type FolderChanges,
@@ -38,29 +50,36 @@ export const GIT_BASE_ARGS = [
   '--literal-pathspecs',
 ] as const
 
-function git(
+function gitEnvironment(env: Record<string, string>): NodeJS.ProcessEnv {
+  return {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !REPOSITORY_VARIABLES.includes(name)),
+    ),
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_TERMINAL_PROMPT: '0',
+    ...env,
+  }
+}
+
+function gitBytes(
   folder: string,
   args: readonly string[],
-  env: Record<string, string> = {},
-): Promise<GitResult> {
+  env: Record<string, string>,
+  maxBuffer: number,
+): Promise<{ code: number; stdout: Buffer; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = execFile(
       'git',
       [...GIT_BASE_ARGS, ...args],
       {
         cwd: folder,
-        env: {
-          ...Object.fromEntries(
-            Object.entries(process.env).filter(([name]) => !REPOSITORY_VARIABLES.includes(name)),
-          ),
-          GIT_OPTIONAL_LOCKS: '0',
-          GIT_TERMINAL_PROMPT: '0',
-          ...env,
-        },
+        env: gitEnvironment(env),
         timeout: TIMEOUT_MS,
-        maxBuffer: MAX_PATCH_BYTES + 1024,
+        maxBuffer,
+        encoding: 'buffer',
       },
-      (error, stdout, stderr) => {
+      (error, stdout, errors) => {
+        const stderr = errors.toString()
         if (error === null) resolve({ code: 0, stdout, stderr })
         else if (typeof error.code === 'number') resolve({ code: error.code, stdout, stderr })
         else if ('code' in error && error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
@@ -71,6 +90,15 @@ function git(
     // Git is given nothing to read, and never waits for it.
     child.stdin?.end()
   })
+}
+
+async function git(
+  folder: string,
+  args: readonly string[],
+  env: Record<string, string> = {},
+): Promise<GitResult> {
+  const result = await gitBytes(folder, args, env, MAX_PATCH_BYTES + 1024)
+  return { ...result, stdout: result.stdout.toString() }
 }
 
 // The temporary index starts as a copy of the real one, so that only what changed is read again. It
@@ -305,4 +333,148 @@ export async function commitChanges(
   }
   const changes = await diffTrees(folder, before, tree.stdout.trim(), path)
   return { repository: true, ...changes, head: await headPosition(folder) }
+}
+
+const IMAGE_PATH = /\.(png|jpe?g|gif|webp|svg)$/i
+
+// The reason a version of a file is refused, or null when it may be read. `path` is named from the
+// root of the repository.
+function refuseVersion(path: string, at: string | undefined, parent: boolean): string | null {
+  if (path === '') return 'the path is empty'
+  if (path.startsWith('/') || /^[A-Za-z]:/.test(path)) return 'the path must be relative'
+  if (path.includes('\\') || path.includes('\0')) return 'the path holds a backslash or a NUL'
+  if (path.split('/').includes('..')) return 'the path must stay inside the repository'
+  if (!IMAGE_PATH.test(path)) return 'only a PNG, JPEG, GIF, WebP or SVG image can be read'
+  if (parent && at === undefined) return 'only a commit has a parent'
+  return null
+}
+
+// The root of the working tree the folder is in; refused when there is none.
+async function repositoryRoot(folder: string): Promise<string> {
+  if (!(await inRepository(folder))) {
+    throw new HostError('not_found', 'the folder is not in a git repository')
+  }
+  const top = await git(folder, ['rev-parse', '--show-toplevel'])
+  if (top.code !== 0)
+    throw new HostError('unavailable', `git rev-parse failed: ${top.stderr.trim()}`)
+  // Only the line's end is dropped: the name of a folder may end in a space.
+  return top.stdout.replace(/\r?\n$/, '')
+}
+
+function tooLarge(size: number): ChangedFileBytes {
+  return { size, base64: null }
+}
+
+function whole(bytes: Buffer): ChangedFileBytes {
+  if (bytes.length > MAX_FILE_BYTES) return tooLarge(bytes.length)
+  return { size: bytes.length, base64: bytes.toString('base64') }
+}
+
+// One version of a file that is there to be read: the file on disk, or the blob of a repository.
+export type FileVersion = { size: number } & ({ file: string } | { root: string; blob: string })
+
+function missingFile(path: string): (error: unknown) => never {
+  return (error) => {
+    const { code } = error as NodeJS.ErrnoException
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      throw new HostError('not_found', `there is no file ${path}`)
+    }
+    throw error
+  }
+}
+
+// A file of the working tree. A symbolic link is not followed, and neither is a folder on the way
+// that leads out of the repository.
+async function fileOnDisk(root: string, path: string): Promise<FileVersion> {
+  const missing = missingFile(path)
+  const named = join(root, path)
+  const info = await lstat(named).catch(missing)
+  if (info.isSymbolicLink()) throw new HostError('forbidden', `${path} is a symbolic link`)
+  const real = await realpath(named).catch(missing)
+  if (!real.startsWith(join(await realpath(root), sep))) {
+    throw new HostError('forbidden', `${path} is outside the repository`)
+  }
+  if (!info.isFile()) throw new HostError('not_found', `there is no file ${path}`)
+  return { size: info.size, file: real }
+}
+
+// A file as a commit or a tree holds it, or as the first parent of a commit does.
+async function fileInObject(
+  root: string,
+  path: string,
+  at: string,
+  parent: boolean,
+): Promise<FileVersion> {
+  const name = parent ? `${at}^1` : at
+  const tree = await git(root, ['rev-parse', '--verify', '--quiet', `${name}^{tree}`])
+  if (tree.code !== 0) throw new HostError('not_found', `there is no ${name} in this repository`)
+  // `<mode> <type> <id> <size><TAB><path>`, or nothing when the tree has no such path.
+  const entry = await git(root, ['ls-tree', '-z', '--long', tree.stdout.trim(), '--', path])
+  if (entry.code !== 0) {
+    throw new HostError('unavailable', `git ls-tree failed: ${entry.stderr.trim()}`)
+  }
+  const [, type, blob, size] = (entry.stdout.split('\t')[0] ?? '').split(/ +/)
+  if (type !== 'blob' || blob === undefined) {
+    throw new HostError('not_found', `there is no file ${path} in ${name}`)
+  }
+  return { size: Number(size), root, blob }
+}
+
+// Where one version of an image file is: the one on disk, or with `at` the one in that commit or
+// tree, or with `parent` too the one in its first parent. Nothing of its content is read.
+export async function findVersion(
+  folder: string,
+  path: string,
+  at?: string,
+  parent = false,
+): Promise<FileVersion> {
+  const refusal = refuseVersion(path, at, parent)
+  if (refusal !== null) throw new HostError('bad_request', refusal)
+  if (at !== undefined) checkCommitId(at)
+  const root = await repositoryRoot(folder)
+  return at === undefined ? fileOnDisk(root, path) : fileInObject(root, path, at, parent)
+}
+
+// Writes a blob, of any size, to a file that is not there yet.
+export async function writeBlob(root: string, blob: string, target: string): Promise<void> {
+  const file = await open(target, 'wx')
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn('git', [...GIT_BASE_ARGS, 'cat-file', 'blob', blob], {
+        cwd: root,
+        env: gitEnvironment({}),
+        timeout: TIMEOUT_MS,
+        stdio: ['ignore', file.fd, 'pipe'],
+      })
+      let errors = ''
+      child.stderr?.on('data', (chunk: Buffer) => (errors += chunk.toString()))
+      child.on('error', (error) => {
+        reject(new HostError('unavailable', `git could not be run: ${error.message}`))
+      })
+      child.on('close', (code) => {
+        if (code === 0) resolve()
+        else reject(new HostError('unavailable', `git cat-file failed: ${errors.trim()}`))
+      })
+    })
+  } finally {
+    await file.close()
+  }
+}
+
+// The bytes of one version of an image file. A version over the limit has its size only.
+export async function changedFile(
+  folder: string,
+  path: string,
+  at?: string,
+  parent = false,
+): Promise<ChangedFileBytes> {
+  const version = await findVersion(folder, path, at, parent)
+  if (version.size > MAX_FILE_BYTES) return tooLarge(version.size)
+  if ('file' in version) return whole(await readFile(version.file).catch(missingFile(path)))
+  const args = ['cat-file', 'blob', version.blob]
+  const blob = await gitBytes(version.root, args, {}, MAX_FILE_BYTES + 1024)
+  if (blob.code !== 0) {
+    throw new HostError('unavailable', `git cat-file failed: ${blob.stderr.trim()}`)
+  }
+  return whole(blob.stdout)
 }

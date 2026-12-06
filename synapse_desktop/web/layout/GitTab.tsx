@@ -4,6 +4,7 @@
 
 import type { Commit } from '../../shared/changes.ts'
 import { Counts, FileChanges, type DiffReview, type Shut } from '../components/FileChanges.tsx'
+import type { ImageFiles } from '../domain/change-image.ts'
 import { timeAgo } from '../domain/format.ts'
 import type { FileDiff } from '../domain/unified-diff.ts'
 import type { CommitListState, CommitViewState } from '../state/useCommits.ts'
@@ -34,6 +35,7 @@ export function GitTab({
   view,
   commit,
   readFile,
+  imageFiles,
   onCommit,
   onLoadMore,
   review,
@@ -45,6 +47,8 @@ export function GitTab({
   // The commit shown, by its hash; none shows the list.
   commit: string | null
   readFile: ((path: string) => Promise<FileDiff | null>) | null
+  // The versions of a changed image of the shown commit; none where it does not show as pictures.
+  imageFiles: ImageFiles | null
   onCommit: (commit: string | null) => void
   onLoadMore: () => void
   // How the shown commit's diff is commented on, for a session's review; null for a run.
@@ -90,6 +94,7 @@ export function GitTab({
             focusFile={focusFile}
             resetKey={`${view.hash}|${focusFile ?? ''}`}
             readFile={readFile}
+            imageFiles={imageFiles}
             shut={shut}
             scope={view.hash}
             review={review}

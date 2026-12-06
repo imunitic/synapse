@@ -42,6 +42,17 @@ export type Snapshot = z.infer<typeof snapshotSchema>
 // A commit named by the page: 7 to 64 hexadecimal digits, so that git never reads it as an option.
 export const commitIdSchema = z.string().regex(/^[0-9a-f]{7,64}$/)
 
+// A commit or a tree whose files are read, named by the page the way a commit is.
+export const objectIdSchema = commitIdSchema
+
+// One version of a file: its size, and its bytes as base64, which are null when it is over the limit.
+export const changedFileBytesSchema = z.object({
+  size: z.number().int().nonnegative(),
+  base64: z.string().nullable(),
+})
+
+export type ChangedFileBytes = z.infer<typeof changedFileBytesSchema>
+
 // A commit of the branch a session is on, as the Git tab lists it.
 export const commitSchema = z.object({
   // The full hash.
@@ -71,3 +82,6 @@ export type FolderChanges = z.infer<typeof folderChangesSchema>
 
 // The most a patch may hold: a change larger than this is refused, not cut.
 export const MAX_PATCH_BYTES = 4 * 1024 * 1024
+
+// The most bytes of one version of a file that are sent to the page.
+export const MAX_FILE_BYTES = 5 * 1024 * 1024

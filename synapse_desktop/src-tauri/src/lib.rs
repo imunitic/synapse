@@ -22,6 +22,7 @@ pub mod link;
 pub mod messages;
 pub mod models;
 pub mod note_runs;
+pub mod open_file;
 pub mod protocol;
 pub mod pty;
 pub mod registries;

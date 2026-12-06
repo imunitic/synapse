@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { VaultImage } from '../../shared/transport.ts'
 import { isImageAddress, resolveImagePath } from '../domain/vault-image.ts'
 import { transport } from '../transport/index.ts'
+import { useShowPicture, viewable } from './ImageViewer.tsx'
 
 type Shown =
   | { status: 'loading' }
@@ -36,6 +37,15 @@ export function NoteImage({
     const pending = path === null ? undefined : cache.get(path)
     return (pending && settled.get(pending)) ?? { status: 'loading' }
   })
+
+  const show = useShowPicture()
+  const picture = (src: string | undefined) => (
+    <img
+      {...(src === undefined ? {} : viewable(() => show({ label: alt, src, alt })))}
+      src={src}
+      alt={alt}
+    />
+  )
 
   useEffect(() => {
     if (path === null) return
@@ -71,7 +81,7 @@ export function NoteImage({
 
   if (path === null) {
     const src = address === '' || isImageAddress(address) ? undefined : address
-    return <img src={src} alt={alt} />
+    return picture(src)
   }
   if (shown.status === 'loading') {
     return (
@@ -87,5 +97,5 @@ export function NoteImage({
       </span>
     )
   }
-  return <img src={`data:${shown.image.mime};base64,${shown.image.base64}`} alt={alt} />
+  return picture(`data:${shown.image.mime};base64,${shown.image.base64}`)
 }

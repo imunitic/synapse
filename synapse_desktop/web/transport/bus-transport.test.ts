@@ -430,6 +430,18 @@ describe('the Transport over a bus', () => {
     await transport.stopRun('exec-1')
     await transport.runRequest('exec-1', { command: 'info' })
     await transport.homeCardFolder('card-1')
+    await transport.readChangedFile('/w', 'a.png')
+    await transport.readChangedFile('/w', 'a.png', { at: 'abcdef0', parent: true })
+    expect(asked.slice(-2).map((a) => a.params)).toEqual([
+      { folder: '/w', path: 'a.png' },
+      { folder: '/w', path: 'a.png', at: 'abcdef0', parent: true },
+    ])
+    await transport.openChangedFile('/w', 'a.png')
+    await transport.openChangedFile('/w', 'a.png', { at: 'abcdef0', parent: true })
+    expect(asked.slice(-2).map((a) => a.params)).toEqual([
+      { folder: '/w', path: 'a.png' },
+      { folder: '/w', path: 'a.png', at: 'abcdef0', parent: true },
+    ])
     expect(asked.map((a) => a.name)).toEqual([
       'cli',
       'definition.preview',
@@ -444,6 +456,10 @@ describe('the Transport over a bus', () => {
       'run.stop',
       'run.ask',
       'home.folder',
+      'changes.file',
+      'changes.file',
+      'changes.open',
+      'changes.open',
     ])
   })
 })

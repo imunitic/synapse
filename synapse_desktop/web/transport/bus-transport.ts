@@ -2,7 +2,7 @@
 // The pages keep the interface they had; what changed is what is behind it.
 
 import type { Bus } from '../../shared/bus.ts'
-import type { CommitLog, FolderChanges, Snapshot } from '../../shared/changes.ts'
+import type { ChangedFileBytes, CommitLog, FolderChanges, Snapshot } from '../../shared/changes.ts'
 import type { NoteStatus, Params } from '../../shared/messages.ts'
 import type {
   AppConfig,
@@ -118,6 +118,22 @@ export class BusTransport implements Transport {
       commit,
       ...(path === undefined ? {} : { path }),
     })
+  }
+
+  readChangedFile(
+    folder: string,
+    path: string,
+    version?: { at: string; parent?: boolean },
+  ): Promise<ChangedFileBytes> {
+    return this.bus.request('changes.file', { folder, path, ...version })
+  }
+
+  async openChangedFile(
+    folder: string,
+    path: string,
+    version?: { at: string; parent?: boolean },
+  ): Promise<void> {
+    await this.bus.request('changes.open', { folder, path, ...version })
   }
 
   async generateDefinition(request: GenerateRequest): Promise<{ text: string }> {

@@ -33,6 +33,7 @@ beforeEach(async () => {
     agent: () => Promise.reject(new Error('not used')),
     noteSession: () => Promise.reject(new Error('not used')),
     noteRuns: createNoteRuns(),
+    openFile: () => Promise.reject(new Error('not used')),
     runs: {
       start: () => Promise.reject(new Error('not used')),
       stop: () => undefined,

@@ -10,8 +10,10 @@ import {
   type ChangedFile,
   type ChangeSet,
 } from '../domain/changes.ts'
+import { imageVersions, type ImageFiles } from '../domain/change-image.ts'
 import { quoteOf, type ReviewComment } from '../domain/review.ts'
 import type { FileDiff, PatchLine } from '../domain/unified-diff.ts'
+import { ImageDiff } from './ImageDiff.tsx'
 
 // A file with more lines than this shows the first of them, so that the page stays quick.
 const MOST_LINES = 3000
@@ -203,11 +205,18 @@ function DiffView({
   file,
   diff,
   review,
+  imageFiles,
+  scope,
+  readOn,
 }: {
   file: ChangedFile
   diff: FileDiff | null
   review: DiffReview | null
+  imageFiles: ImageFiles | null
+  scope: string
+  readOn: ChangeSet
 }) {
+  const images = imageFiles === null ? null : imageVersions(file)
   const [choice, setChoice] = useState<Choice | null>(null)
   // The comment being written on the chosen lines; a new choice starts it again, extending keeps it.
   const [draft, setDraft] = useState('')
@@ -230,7 +239,19 @@ function DiffView({
         {file.oldPath !== null && <span className="muted">{file.oldPath} → </span>}
         {file.path}
       </h3>
-      {file.binary && <p className="muted small">A binary file: there are no lines to show.</p>}
+      {images !== null && imageFiles !== null && (
+        <ImageDiff
+          // Pictures of a file of the same name in another list are not this one's.
+          key={scope}
+          file={file.path}
+          versions={images}
+          files={imageFiles}
+          readOn={readOn}
+        />
+      )}
+      {file.binary && images === null && (
+        <p className="muted small">A binary file: there are no lines to show.</p>
+      )}
       {!file.binary && diff === null && file.deferred && (
         <p className="muted small">Reading the file…</p>
       )}
@@ -324,6 +345,7 @@ export function FileChanges({
   shut,
   scope,
   review = null,
+  imageFiles = null,
 }: {
   set: ChangeSet
   // The file an activity asked for, by the whole path it names it with.
@@ -337,6 +359,8 @@ export function FileChanges({
   scope: string
   // How the diff is commented on; none where it cannot be.
   review?: DiffReview | null
+  // The versions of a changed image, which then shows as pictures; none where it does not.
+  imageFiles?: ImageFiles | null
 }) {
   const [selection, setSelection] = useState<{ key: string; path: string } | null>(null)
   const [opened, setOpened] = useState<{ path: string; diff: FileDiff | null } | null>(null)
@@ -412,7 +436,15 @@ export function FileChanges({
         })}
       </div>
       {current !== null && (
-        <DiffView key={current.path} file={current} diff={diff} review={review} />
+        <DiffView
+          key={current.path}
+          file={current}
+          diff={diff}
+          review={review}
+          imageFiles={imageFiles}
+          scope={scope}
+          readOn={set}
+        />
       )}
     </>
   )

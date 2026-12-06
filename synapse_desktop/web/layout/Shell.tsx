@@ -357,6 +357,7 @@ export function Shell() {
                       view: commits.view,
                       commit: gitCommit,
                       readFile: commits.readFile,
+                      imageFiles: commits.imageFiles,
                       onCommit: (commit) => dispatch({ type: 'setGitCommit', owner, commit }),
                       onLoadMore: commits.loadMore,
                       onRefresh: commits.refresh,

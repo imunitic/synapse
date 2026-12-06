@@ -42,7 +42,15 @@ import {
   vaultDirOf,
   type NoteSession,
 } from './note-agent.ts'
-import { changesSince, commitChanges, commitLog, headPosition, headTree } from './changes.ts'
+import {
+  changedFile,
+  changesSince,
+  commitChanges,
+  commitLog,
+  headPosition,
+  headTree,
+} from './changes.ts'
+import { openChangedFile, type Opener } from './open-file.ts'
 import { previewDraft } from './preview.ts'
 import { fillRunInput } from './run-input.ts'
 import { editNote, restoreNote, setNoteStatus } from './note-edit.ts'
@@ -72,6 +80,8 @@ export interface Context {
   runCli: CliRunner
   // Runs a program and keeps its output as bytes. Without it the system runner is used.
   runCliBytes?: CliBytesRunner
+  // Opens a file in the system's default application for it.
+  openFile: Opener
   runs: RunStarter
   agent: AgentRunner
   // Runs a headless session of a harness with Synapse loaded, to write a note.
@@ -509,6 +519,17 @@ const handlers: Handlers = {
   async 'changes.commit'({ folder, commit, path }) {
     if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
     return commitChanges(folder, commit, path)
+  },
+
+  async 'changes.file'({ folder, path, at, parent }) {
+    if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
+    return changedFile(folder, path, at, parent)
+  },
+
+  async 'changes.open'({ folder, path, at, parent }, context) {
+    if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
+    await openChangedFile(context.openFile, folder, path, at, parent)
+    return null
   },
 
   async 'run.start'({ pipeline, input, folder, runName }, context) {

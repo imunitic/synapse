@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { RefreshIcon } from '../components/icons.tsx'
 import { FileChanges, type Shut } from '../components/FileChanges.tsx'
+import { imageFiles, type ImageFiles } from '../domain/change-image.ts'
 import { baseName, groupTotals, pathMatches } from '../domain/changes.ts'
 import { parseUnifiedDiff } from '../domain/unified-diff.ts'
 import type { ChangesTab } from '../state/state.ts'
@@ -52,6 +53,7 @@ export interface SessionGit {
   view: CommitViewState
   commit: string | null
   readFile: ((path: string) => Promise<FileDiff | null>) | null
+  imageFiles: ImageFiles | null
   onCommit: (commit: string | null) => void
   onLoadMore: () => void
   onRefresh: () => void
@@ -68,6 +70,12 @@ function fileReader(
       .then((answer) => parseUnifiedDiff(answer.patch)[0] ?? null)
 }
 
+// The versions of a group's changed images: the old ones in the group's commit, the new ones in the
+// working tree.
+function groupImages(origin: NonNullable<ChangeGroup['origin']>): ImageFiles {
+  return imageFiles(transport, origin.folder, { before: origin.before })
+}
+
 // One repository's changes when several are shown: a heading with its folder's name and its totals,
 // which opens and shuts the list below it.
 function RepositoryGroup({
@@ -75,16 +83,23 @@ function RepositoryGroup({
   focusFile,
   shut,
   review,
+  images,
 }: {
   group: ChangeGroup
   focusFile: string | null
   shut: Shut
   review: DiffReview | null
+  // Whether changed images show as pictures.
+  images: boolean
 }) {
   const open = !shut.items.includes(group.id)
   const readFile = useMemo(
     () => (group.origin === null ? null : fileReader(group.origin)),
     [group.origin],
+  )
+  const pictures = useMemo(
+    () => (!images || group.origin === null ? null : groupImages(group.origin)),
+    [images, group.origin],
   )
   const totals = groupTotals(group.set)
   return (
@@ -111,6 +126,7 @@ function RepositoryGroup({
           shut={shut}
           scope={group.id}
           review={review}
+          imageFiles={pictures}
         />
       )}
     </section>
@@ -159,6 +175,12 @@ export function ChangesSidebar({
   const readFile = useMemo(
     () => (singleOrigin == null ? null : fileReader(singleOrigin)),
     [singleOrigin],
+  )
+  // Changed images show as pictures in a terminal session only.
+  const images = reviewSession !== null
+  const pictures = useMemo(
+    () => (!images || singleOrigin == null ? null : groupImages(singleOrigin)),
+    [images, singleOrigin],
   )
 
   const onGit = git !== null && git.tab === 'git'
@@ -248,6 +270,7 @@ export function ChangesSidebar({
           view={git.view}
           commit={git.commit}
           readFile={git.readFile}
+          imageFiles={images ? git.imageFiles : null}
           onCommit={git.onCommit}
           onLoadMore={git.onLoadMore}
           review={reviewFor(git.commit)}
@@ -297,6 +320,7 @@ export function ChangesSidebar({
               shut={shut}
               scope={single.id}
               review={reviewFor(null)}
+              imageFiles={pictures}
             />
           )}
           {/* Several repositories scroll together, so the ones below the first can be reached. */}
@@ -309,6 +333,7 @@ export function ChangesSidebar({
                   focusFile={changesFocus}
                   shut={shut}
                   review={reviewFor(null, g.name)}
+                  images={images}
                 />
               ))}
             </div>

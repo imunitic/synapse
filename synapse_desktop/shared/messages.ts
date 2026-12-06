@@ -5,9 +5,11 @@
 import { z } from 'zod'
 import { runIdSchema } from './protocol.ts'
 import {
+  changedFileBytesSchema,
   commitIdSchema,
   commitLogSchema,
   folderChangesSchema,
+  objectIdSchema,
   snapshotSchema,
   treeIdSchema,
 } from './changes.ts'
@@ -217,6 +219,14 @@ interface Message {
   params: z.ZodType
   result: z.ZodType
 }
+
+// One version of a file of a repository.
+const fileVersionParams = z.object({
+  folder: path,
+  path,
+  at: objectIdSchema.optional(),
+  parent: z.boolean().optional(),
+})
 
 export const messages = {
   // Files, within the folders the host allows.
@@ -487,6 +497,13 @@ export const messages = {
     params: z.object({ folder: path, commit: commitIdSchema, path: path.optional() }),
     result: folderChangesSchema,
   },
+  // The bytes of one version of an image file, which `path` names from the root of the repository.
+  // With `at`, a commit or a tree, they are that object's, and with `parent` too those of its first
+  // parent; without `at`, those of the file on disk. Read-only.
+  'changes.file': { params: fileVersionParams, result: changedFileBytesSchema },
+  // Opens one version of a PNG, JPEG, GIF or WebP file, named as for `changes.file`, in the
+  // system's default application for it. A version in a commit is opened from a temporary file.
+  'changes.open': { params: fileVersionParams, result: nullResult },
 
   // The host itself.
   diagnose: { params: z.object({}), result: diagnosisSchema },
@@ -535,6 +552,8 @@ export const methodHomes = {
   removeConvention: 'registry.remove',
   snapshotChanges: 'changes.snapshot',
   diffChanges: 'changes.diff',
+  readChangedFile: 'changes.file',
+  openChangedFile: 'changes.open',
   openTerminal: 'terminal.start',
   listTerminals: 'terminal.list',
   startRun: 'run.start',

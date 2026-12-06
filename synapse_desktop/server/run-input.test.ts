@@ -117,6 +117,7 @@ function contextFor(input: unknown, answers: CliResult[], checks: CliResult[] = 
     },
     agent: () => Promise.reject(new Error('not used')),
     noteRuns: createNoteRuns(),
+    openFile: () => Promise.reject(new Error('not used')),
     noteSession: (run) => {
       sessions.push(run)
       return Promise.resolve(answers.shift() ?? ok(''))

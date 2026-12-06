@@ -1,8 +1,18 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { expect, test, type Page } from './fixtures.ts'
+import { crc32, deflateSync } from 'node:zlib'
+import { overrideBus } from './bus.ts'
+import { expect, test, type Locator, type Page } from './fixtures.ts'
 import { launchCard, openCard, openLaunch, openSection, sidePanel, world } from './helpers.ts'
 
 // A repository with one commit, which a terminal is started in.
@@ -986,5 +996,498 @@ test('in a terminal session a second repository is added with the +, and a comme
   } finally {
     rmSync(first, { recursive: true, force: true })
     rmSync(second, { recursive: true, force: true })
+  }
+})
+
+// A grey PNG of the size asked for.
+function png(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+    const out = Buffer.alloc(body.length + 8)
+    out.writeUInt32BE(data.length, 0)
+    body.copy(out, 4)
+    out.writeUInt32BE(crc32(body), body.length + 4)
+    return out
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  // Eight bits of grey; each row starts with its filter byte.
+  header[8] = 8
+  const rows = Buffer.alloc((width + 1) * height, 0x80)
+  for (let row = 0; row < height; row += 1) rows[row * (width + 1)] = 0
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+const svg = (width: number) =>
+  [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="10">`,
+    `  <rect id="svg-marker" width="${width}" height="10"/>`,
+    '  <script id="svg-script">window.top.svgRan = true</script>',
+    '</svg>',
+    '',
+  ].join('\n')
+
+// A repository whose last commit holds the files.
+function repositoryHolding(files: Record<string, string | Buffer>): string {
+  const dir = repository()
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+      cwd: dir,
+    })
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content)
+  git('add', '-A')
+  git('commit', '-q', '-m', 'files')
+  return dir
+}
+
+// The requests the page sends from now on that read a version of a changed file.
+function fileReads(page: Page): string[] {
+  const sent: string[] = []
+  page.on('websocket', (socket) =>
+    socket.on('framesent', ({ payload }) => {
+      if (String(payload).includes('changes.file')) sent.push(String(payload))
+    }),
+  )
+  return sent
+}
+
+const fileRow = (page: Page, name: string) =>
+  sidebar(page).getByRole('group', { name: 'Changed files' }).getByRole('button', { name })
+const changesIn = (page: Page, path: string) =>
+  sidebar(page).getByRole('region', { name: `Changes in ${path}` })
+const version = (diff: Locator, side: 'Old' | 'New') =>
+  diff.getByRole('figure', { name: `${side} version` })
+
+// The version shows a picture the browser has drawn, of this size, and says its dimensions and the
+// size of its file.
+async function expectPicture(
+  diff: Locator,
+  side: 'Old' | 'New',
+  width: number,
+  height: number,
+  bytes: number,
+) {
+  const shown = version(diff, side)
+  await expect(shown).toContainText(`${width} × ${height}`)
+  await expect(shown).toContainText(`${bytes} bytes`)
+  await expect(shown.getByRole('img')).toHaveJSProperty('naturalWidth', width)
+  await expect(shown.getByRole('img')).toHaveAttribute('src', /^data:image\//)
+}
+
+test('in a terminal session a changed image shows its old and new pictures', async ({ page }) => {
+  const dir = repositoryHolding({
+    'a.png': png(2, 3),
+    'gone.png': png(4, 4),
+    'icon.svg': svg(20),
+    'data.bin': Buffer.from([0, 1, 2]),
+  })
+  const sent = fileReads(page)
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'a.png'), png(5, 4))
+    writeFileSync(join(dir, 'new.png'), png(6, 2))
+    rmSync(join(dir, 'gone.png'))
+    writeFileSync(join(dir, 'icon.svg'), svg(30))
+    writeFileSync(join(dir, 'data.bin'), Buffer.from([0, 3, 4]))
+    await toggle(page).click()
+
+    await fileRow(page, 'a.png').click()
+    const modified = changesIn(page, 'a.png')
+    await expectPicture(modified, 'Old', 2, 3, png(2, 3).length)
+    await expectPicture(modified, 'New', 5, 4, png(5, 4).length)
+    await expect(modified).not.toContainText('A binary file')
+    expect(sent).not.toHaveLength(0)
+
+    await fileRow(page, 'new.png').click()
+    const added = changesIn(page, 'new.png')
+    await expectPicture(added, 'New', 6, 2, png(6, 2).length)
+    await expect(added.getByRole('figure')).toHaveCount(1)
+    await expect(added).not.toContainText('A binary file')
+
+    await fileRow(page, 'gone.png').click()
+    const deleted = changesIn(page, 'gone.png')
+    await expectPicture(deleted, 'Old', 4, 4, png(4, 4).length)
+    await expect(deleted.getByRole('figure')).toHaveCount(1)
+
+    // An SVG is a picture and keeps its text diff; nothing of the file is part of the page.
+    await fileRow(page, 'icon.svg').click()
+    const vector = changesIn(page, 'icon.svg')
+    await expectPicture(vector, 'Old', 20, 10, svg(20).length)
+    await expectPicture(vector, 'New', 30, 10, svg(30).length)
+    await expect(vector.locator('.diff-row[data-kind="add"]').first()).toContainText('width="30"')
+    await expect(page.locator('#svg-marker, #svg-script')).toHaveCount(0)
+    expect(await page.evaluate(() => 'svgRan' in window)).toBe(false)
+
+    await fileRow(page, 'data.bin').click()
+    const binary = changesIn(page, 'data.bin')
+    await expect(binary).toContainText('A binary file: there are no lines to show.')
+    await expect(binary.getByRole('figure')).toHaveCount(0)
+
+    // The pictures are read again when the changes are.
+    await fileRow(page, 'a.png').click()
+    await expectPicture(modified, 'New', 5, 4, png(5, 4).length)
+    writeFileSync(join(dir, 'a.png'), png(7, 9))
+    await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
+    await expectPicture(modified, 'New', 7, 9, png(7, 9).length)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a version of a changed image that cannot be shown says so', async ({ page }) => {
+  // Making a symbolic link needs a privilege on Windows.
+  test.skip(process.platform === 'win32')
+  const dir = repositoryHolding({ 'broken.png': png(2, 3) })
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'broken.png'), 'no picture')
+    symlinkSync('a.txt', join(dir, 'link.png'))
+    await toggle(page).click()
+
+    // Bytes that are read and are no picture.
+    await fileRow(page, 'broken.png').click()
+    const broken = changesIn(page, 'broken.png')
+    await expectPicture(broken, 'Old', 2, 3, png(2, 3).length)
+    await expect(version(broken, 'New')).toContainText('This picture cannot be shown.')
+    await expect(version(broken, 'Old')).not.toContainText('This picture cannot be shown.')
+
+    // A version the host refuses to read.
+    await fileRow(page, 'link.png').click()
+    const linked = version(changesIn(page, 'link.png'), 'New')
+    await expect(linked.getByRole('alert')).toHaveText(
+      'The picture could not be read: link.png is a symbolic link',
+    )
+    await expect(linked.getByRole('img')).toHaveCount(0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a changed image of an added repository shows its pictures', async ({ page }) => {
+  const first = repository()
+  const second = repositoryHolding({ 'b.png': png(3, 3) })
+  try {
+    await startShellIn(page, first)
+    await toggle(page).click()
+    await sidebar(page).getByRole('button', { name: 'Add a repository' }).click()
+    const input = sidebar(page).getByLabel('Repository to add')
+    await input.fill(second)
+    await input.press('Enter')
+    writeFileSync(join(first, 'a.txt'), 'changed\n')
+    writeFileSync(join(second, 'b.png'), png(8, 5))
+    await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
+
+    const added = sidebar(page).getByRole('region', { name: basename(second), exact: true })
+    const diff = added.getByRole('region', { name: 'Changes in b.png' })
+    await expectPicture(diff, 'Old', 3, 3, png(3, 3).length)
+    await expectPicture(diff, 'New', 8, 5, png(8, 5).length)
+  } finally {
+    rmSync(first, { recursive: true, force: true })
+    rmSync(second, { recursive: true, force: true })
+  }
+})
+
+test("a run's sidebar says a changed image is binary, and reads none of it", async ({ page }) => {
+  const putBack = takeSavedChanges()
+  const other = repositoryHolding({ 'b.png': png(3, 3) })
+  const sent = fileReads(page)
+  try {
+    writeFileSync(join(other, 'b.png'), png(8, 5))
+    await openFixtureChanges(page)
+    await sidebar(page).getByRole('button', { name: 'Add a repository' }).click()
+    const input = sidebar(page).getByLabel('Repository to add')
+    await input.fill(other)
+    await input.press('Enter')
+    const added = sidebar(page).getByRole('region', { name: basename(other), exact: true })
+    const diff = added.getByRole('region', { name: 'Changes in b.png' })
+    await expect(diff).toContainText('A binary file: there are no lines to show.')
+    await expect(diff.getByRole('img')).toHaveCount(0)
+    expect(sent).toHaveLength(0)
+  } finally {
+    rmSync(other, { recursive: true, force: true })
+    putBack()
+  }
+})
+
+// Shows the files of the commit with this message, from the list of the Git tab.
+async function openCommit(page: Page, message: string) {
+  await gitTab(page).click()
+  await commitList(page)
+    .getByRole('button', { name: new RegExp(message) })
+    .click()
+}
+
+// A repository of two commits of images: the first adds one, the second changes it and adds another.
+// The file on disk then differs from both.
+function repositoryOfImages(): string {
+  const dir = repositoryHolding({ 'a.png': png(2, 3) })
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+      cwd: dir,
+    })
+  writeFileSync(join(dir, 'a.png'), png(5, 4))
+  writeFileSync(join(dir, 'new.png'), png(6, 2))
+  git('add', '-A')
+  git('commit', '-q', '-m', 'changed images')
+  writeFileSync(join(dir, 'a.png'), png(7, 9))
+  return dir
+}
+
+test("a commit's changed image shows its committed old and new pictures", async ({ page }) => {
+  const dir = repositoryOfImages()
+  try {
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await openCommit(page, 'changed images')
+
+    await fileRow(page, 'a.png').click()
+    const modified = changesIn(page, 'a.png')
+    await expectPicture(modified, 'Old', 2, 3, png(2, 3).length)
+    await expectPicture(modified, 'New', 5, 4, png(5, 4).length)
+    await expect(modified).not.toContainText('A binary file')
+
+    await fileRow(page, 'new.png').click()
+    const added = changesIn(page, 'new.png')
+    await expectPicture(added, 'New', 6, 2, png(6, 2).length)
+    await expect(added.getByRole('figure')).toHaveCount(1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('an image added by the first commit of a repository shows its picture', async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sd-git-'))
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+      cwd: dir,
+    })
+  try {
+    git('init', '-q')
+    writeFileSync(join(dir, 'a.png'), png(4, 6))
+    git('add', '-A')
+    git('commit', '-q', '-m', 'only')
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await openCommit(page, 'only')
+
+    await fileRow(page, 'a.png').click()
+    const diff = changesIn(page, 'a.png')
+    await expectPicture(diff, 'New', 4, 6, png(4, 6).length)
+    await expect(diff.getByRole('figure')).toHaveCount(1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the Git tab of a run says a commit's changed image is binary, and reads none of it", async ({
+  page,
+}) => {
+  const putBack = takeSavedChanges()
+  const other = repositoryOfImages()
+  const sent = fileReads(page)
+  try {
+    await openFixtureChanges(page)
+    await sidebar(page)
+      .getByRole('button', { name: /^Folder: .* Change it$/ })
+      .click()
+    const input = sidebar(page).getByLabel('Folder to look at')
+    await input.fill(other)
+    await input.press('Enter')
+    await openCommit(page, 'changed images')
+
+    await fileRow(page, 'a.png').click()
+    const diff = changesIn(page, 'a.png')
+    await expect(diff).toContainText('A binary file: there are no lines to show.')
+    await expect(diff.getByRole('img')).toHaveCount(0)
+    expect(sent).toHaveLength(0)
+  } finally {
+    rmSync(other, { recursive: true, force: true })
+    putBack()
+  }
+})
+
+// A PNG too large to be shown: a picture with more after its end.
+const largePng = () => Buffer.concat([png(2, 2), Buffer.alloc(5 * 1024 * 1024)])
+
+// An SVG too large to be shown, most of it a comment of long lines.
+const largeSvg = (width: number) =>
+  `${svg(width)}<!--\n${`${'x'.repeat(4095)}\n`.repeat(1300)}-->\n`
+
+// The version says its size and shows no picture.
+async function expectTooLarge(diff: Locator, side: 'Old' | 'New') {
+  const shown = version(diff, side)
+  await expect(shown).toContainText(/5(\.\d)? MB/)
+  await expect(shown).toContainText('Too large to show.')
+  await expect(shown.getByRole('img')).toHaveCount(0)
+}
+
+const openButton = (within: Locator) => within.getByRole('button', { name: 'Open', exact: true })
+
+test('a PNG over 5 MB shows its size and an Open button, in both tabs', async ({ page }) => {
+  const dir = repositoryHolding({ 'a.png': png(2, 3) })
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+      cwd: dir,
+    })
+  try {
+    writeFileSync(join(dir, 'a.png'), largePng())
+    git('commit', '-q', '-a', '-m', 'grown image')
+    writeFileSync(join(dir, 'a.png'), png(3, 3))
+    await startShellIn(page, dir)
+    await toggle(page).click()
+
+    await fileRow(page, 'a.png').click()
+    const diff = changesIn(page, 'a.png')
+    await expectTooLarge(diff, 'Old')
+    await expect(openButton(version(diff, 'Old'))).toBeVisible()
+    await expectPicture(diff, 'New', 3, 3, png(3, 3).length)
+    await expect(openButton(version(diff, 'New'))).toHaveCount(0)
+
+    await openCommit(page, 'grown image')
+    await fileRow(page, 'a.png').click()
+    await expectTooLarge(diff, 'New')
+    await expect(openButton(version(diff, 'New'))).toBeVisible()
+    await expectPicture(diff, 'Old', 2, 3, png(2, 3).length)
+    await expect(openButton(version(diff, 'Old'))).toHaveCount(0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// The request to open is answered in the page and never reaches the host, which would start an
+// application.
+test('Open asks for its own version, in both tabs, and says beside it why that failed', async ({
+  page,
+}) => {
+  const dir = repositoryHolding({ 'a.png': largePng() })
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+    }).trim()
+  const asked: unknown[] = []
+  const failure = 'the file could not be opened: no application'
+  await overrideBus(
+    page,
+    {},
+    {
+      answers: {
+        'changes.open': (params) => {
+          asked.push(params)
+          return { error: { code: 'unavailable', message: failure } }
+        },
+      },
+    },
+  )
+  try {
+    writeFileSync(join(dir, 'a.png'), Buffer.concat([largePng(), Buffer.from('2')]))
+    git('commit', '-q', '-a', '-m', 'grown image')
+    writeFileSync(join(dir, 'a.png'), Buffer.concat([largePng(), Buffer.from('33')]))
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    const folder = git('rev-parse', '--show-toplevel')
+    const commit = git('rev-parse', 'HEAD')
+    const tree = git('rev-parse', 'HEAD^{tree}')
+
+    await fileRow(page, 'a.png').click()
+    const diff = changesIn(page, 'a.png')
+    const press = async (side: 'Old' | 'New') => {
+      const shown = version(diff, side)
+      await openButton(shown).click()
+      await expect(shown.getByRole('alert')).toHaveText(failure)
+    }
+    await press('Old')
+    await expect(version(diff, 'New').getByRole('alert')).toHaveCount(0)
+    await press('New')
+    expect(asked).toEqual([
+      { folder: expect.any(String), path: 'a.png', at: tree },
+      { folder: expect.any(String), path: 'a.png' },
+    ])
+
+    asked.length = 0
+    await openCommit(page, 'grown image')
+    await fileRow(page, 'a.png').click()
+    await press('Old')
+    await press('New')
+    expect(asked).toEqual([
+      { folder: expect.any(String), path: 'a.png', at: commit, parent: true },
+      { folder: expect.any(String), path: 'a.png', at: commit, parent: false },
+    ])
+    for (const params of asked) {
+      expect(realpathSync((params as { folder: string }).folder)).toBe(realpathSync(folder))
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('an SVG over 5 MB shows its size and no Open button, and keeps its text diff', async ({
+  page,
+}) => {
+  const dir = repositoryHolding({ 'big.svg': largeSvg(20) })
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'big.svg'), largeSvg(30))
+    await toggle(page).click()
+
+    await fileRow(page, 'big.svg').click()
+    const diff = changesIn(page, 'big.svg')
+    await expectTooLarge(diff, 'Old')
+    await expectTooLarge(diff, 'New')
+    await expect(openButton(diff)).toHaveCount(0)
+    await expect(diff.locator('.diff-row[data-kind="add"]').first()).toContainText('width="30"')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a picture of a diff opens in a viewer, which switches between old and new', async ({
+  page,
+}) => {
+  const dir = repositoryHolding({ 'a.png': png(40, 30) })
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'a.png'), png(3000, 2000))
+    await toggle(page).click()
+    await fileRow(page, 'a.png').click()
+    const diff = changesIn(page, 'a.png')
+
+    await version(diff, 'New').getByRole('img').click()
+    const viewer = page.getByRole('dialog', { name: /version of a\.png/ })
+    const picture = viewer.getByRole('img')
+    const width = () => picture.evaluate((image: HTMLImageElement) => image.clientWidth)
+    const window = page.viewportSize()!
+
+    // Too large for the window: fitted into it with its proportions, then at its own size.
+    await expect(viewer.getByRole('button', { name: 'Full size' })).toBeVisible()
+    const fitted = (await picture.boundingBox())!
+    expect(fitted.width).toBeLessThan(window.width)
+    expect(fitted.height).toBeLessThan(window.height)
+    expect(fitted.width / fitted.height).toBeCloseTo(1.5, 1)
+    await picture.click()
+    await expect.poll(width).toBe(3000)
+    await viewer.getByRole('button', { name: 'Fit' }).click()
+    await expect.poll(width).toBeLessThan(window.width)
+
+    // The other version, in the same place and never enlarged.
+    await page.keyboard.press('ArrowLeft')
+    await expect(picture).toHaveAccessibleName('Old version of a.png')
+    await expect.poll(width).toBe(40)
+    await expect(viewer.getByRole('button', { name: 'Full size' })).toHaveCount(0)
+    await viewer.getByRole('button', { name: 'New', exact: true }).click()
+    await expect(picture).toHaveAccessibleName('New version of a.png')
+
+    // A click beside the picture closes it, and the sidebar is as it was.
+    await viewer.locator('.image-viewer-stage').click({ position: { x: 3, y: 3 } })
+    await expect(viewer).toHaveCount(0)
+    await expect(diff.getByRole('img')).toHaveCount(2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })

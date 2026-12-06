@@ -24,6 +24,7 @@ use crate::inject::{injected_dir, InjectDeps};
 use crate::messages::*;
 use crate::models::{model_cache_file, ModelStore, ProgramRunner};
 use crate::note_runs::{NoteRunHandle, NoteRuns};
+use crate::open_file::Opener;
 use crate::registries::{
     add_convention, add_project, list_conventions, load_projects, remove_convention, split_project,
     Projects,
@@ -45,6 +46,8 @@ pub struct Context {
     pub cli: CliRunner,
     /// Runs a program whose output is bytes, such as `synapse vault-read` of an image.
     pub cli_bytes: CliBytesRunner,
+    /// Opens a file in the system's default application for it.
+    pub open_file: Opener,
     pub login_path: LoginPath,
     pub version_of: VersionOf,
     /// The models of the harnesses, kept between runs.
@@ -72,6 +75,7 @@ impl Context {
             config_file: config_file(&environment),
             cli: CliRunner::system(environment.env.clone()),
             cli_bytes: CliBytesRunner::system(environment.env.clone()),
+            open_file: Opener::system(environment.env.clone()),
             models: ModelStore::system(
                 model_cache_file(&environment),
                 ProgramRunner::system(),
@@ -196,6 +200,33 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
             crate::changes::commit_changes(&folder, &params.commit, params.path.as_deref()).await
         },
     );
+
+    handlers.on::<ChangesFileParams, ChangedFileBytes, _, _>("changes.file", |params| async move {
+        let folder = absolute_folder(&params.folder)?;
+        crate::changes::changed_file(
+            &folder,
+            &params.path,
+            params.at.as_deref(),
+            params.parent.unwrap_or(false),
+        )
+        .await
+    });
+
+    let c = context.clone();
+    handlers.on::<ChangesFileParams, (), _, _>("changes.open", move |params| {
+        let c = c.clone();
+        async move {
+            let folder = absolute_folder(&params.folder)?;
+            crate::open_file::open_changed_file(
+                &c.open_file,
+                &folder,
+                &params.path,
+                params.at.as_deref(),
+                params.parent.unwrap_or(false),
+            )
+            .await
+        }
+    });
 
     let c = context.clone();
     handlers.on::<PathParams, Entries, _, _>("fs.list", move |params| {

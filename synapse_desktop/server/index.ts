@@ -13,6 +13,7 @@ import { runAgent } from './generate.ts'
 import { createModelStore, modelCacheFile } from './model-store.ts'
 import { createNoteSession } from './note-agent.ts'
 import { createNoteRuns } from './note-runs.ts'
+import { systemOpener } from './open-file.ts'
 import { createRunStarter } from './runs.ts'
 import { defaultPlan, sessionsRoot, spawnPty } from './terminal.ts'
 import { createSessions } from './terminal-sessions.ts'
@@ -39,6 +40,7 @@ const context = {
   configFile: configFile(environment),
   runCli,
   runCliBytes,
+  openFile: systemOpener(process.platform, process.env),
   agent: runAgent,
   runs: createRunStarter('synapse-pipeline', process.env),
   noteRuns: createNoteRuns(),
