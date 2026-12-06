@@ -255,6 +255,12 @@ package body Synapse.Pipeline.Interactive_Runners is
                   Waiting : Boolean := False;
                   Said    : Unbounded_String;
 
+                  --  The record's file exists from the start, so a page can
+                  --  follow the session.
+                  Begun   : constant String :=
+                    Support.Begin_Transcript (R.Registry.all, Request);
+                  pragma Unreferenced (Begun);
+
                   function Elapsed return Duration is
                     (Ada.Calendar."-" (Ada.Calendar.Clock, Began));
 
@@ -267,6 +273,17 @@ package body Synapse.Pipeline.Interactive_Runners is
                        (R.Registry.all, Request,
                         Whole_Transcript_Of
                           (R, Adapter.all, Session, To_String (Heard))));
+
+                  --  Keeps Text in the record while the session goes on. A
+                  --  write that fails changes nothing: the final save is
+                  --  made when the session ends.
+                  procedure Follow (Text : String) is
+                     Ignored : constant Synapse.Core.Optional_Text.Option :=
+                       Support.Keep_Transcript
+                         (R.Registry.all, Request, Text);
+                  begin
+                     null;
+                  end Follow;
 
                   --  The session is over, however it ended.
                   procedure Settle is
@@ -293,8 +310,9 @@ package body Synapse.Pipeline.Interactive_Runners is
                         Turn     : constant Interactive.Turn_State :=
                           Adapter.Read_Turns (Text);
                      begin
-                        if Text /= "" then
+                        if Text /= "" and then Text /= Heard then
                            Heard := To_Unbounded_String (Text);
+                           Follow (Text);
                         end if;
                         if Turn.Finished then
                            declare

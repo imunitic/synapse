@@ -27,16 +27,21 @@ The page shows, from the top:
 - Summary: when the run started and ended, the step it is on and how many steps it ran.
 - Definitions it ran: the pipeline and the files it used, as they were when the run began. Click one to read it. The files may have changed since.
 - Outcomes: one row per visit, with its outcome and the step that came next. Open a row to read what the step reported, from the top: its summary, shown as Markdown; its data; and a "JSON" toggle. Each value of the data is shown by its shape: a text as Markdown; a number, `true`, `false` or `null` as it is; a list as a numbered list; and an object as rows of name and value. A click on a web link (`http` or `https`) in the summary or in a text of the data opens it in the browser; any other address is shown as plain text. Where the pipeline describes a field of the data, point at its name to read the description. Click "JSON" to open the data as a tree whose objects and lists fold; "Copy JSON" beside it copies all of the data, whether the tree is open or not. The newest visit's row is open. A run recorded by an older version of synapse-pipeline shows "not recorded".
-- Trace: each visit to a step, in order, with its outcome and the step that came next. "Activity" opens what the agent did in that visit: its messages and the commands it ran.
 - Events: everything the run recorded, in order.
 
-Outcomes, Trace and Events fold and open with a click on their title. Their titles show how many rows they have. Outcomes starts open, and Trace and Events start folded. The app remembers which ones you opened, on every run.
+Definitions it ran, Outcomes and Events fold and open with a click on their title. Their titles show how many rows they have. Outcomes starts open, and the others start folded. The app remembers which ones you opened, on every run.
 
 The page reads the run again while it goes on, so it stays current.
 
-## Follow a running step
+## Follow what the steps did
 
-A run without a terminal shows a "Running:" card with the step that runs now. The card shows what the agent has done so far and follows it as it goes; scroll up to read back, and it stops following until you scroll down again. When the step ends, the card goes, and the step is in the Trace.
+The Activity tab of the Changes sidebar shows what the agent did in each step of the run. Open the sidebar with the icon at the top right and click "Activity".
+
+The tab has one section per visit to a step, in order, with the step's name and its outcome. A step the run came back to is marked "visit 2", "visit 3" and so on. Click a section's title to open it: it shows the agent's messages and the commands it ran, as the Activity tab of a [terminal session](terminals.md#follow-what-the-agent-does) does, and a section of a step that tried more than once shows each try. A visit without a transcript says "no transcript". A section is read when it is opened.
+
+The step that runs now starts open, shows what the agent has done so far and follows it as it goes; scroll up to read back, and it stops following until you scroll down again. A section you folded stays folded. When the step ends, its section is read once more with the whole of the transcript.
+
+A file named in a section opens in the Changes tab of the sidebar, at that file. The tab is there for a run that has ended as well, also when its folder is gone.
 
 ## Answer an interactive step
 
@@ -76,7 +81,7 @@ Tabs of deleted runs close.
 
 ## Review what a run changed
 
-Open the Changes sidebar with the icon at the top right. The number on the icon is how many files changed. A file named in a visit's Activity opens the sidebar at that file.
+Open the Changes sidebar with the icon at the top right. The number on the icon is how many files changed. A file named in the [Activity tab](#follow-what-the-steps-did) opens the sidebar at that file.
 
 ![The Changes sidebar, showing the files a run changed and the diff of one of them](img/changes-sidebar.png)
 

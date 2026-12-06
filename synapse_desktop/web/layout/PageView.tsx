@@ -14,8 +14,6 @@ import { RunStartingPage } from '../pages/RunStartingPage.tsx'
 import { PipelinePage } from '../pages/PipelinePage.tsx'
 import { VaultPage } from '../pages/VaultPage.tsx'
 import { SettingsPage } from '../pages/SettingsPages.tsx'
-import type { Activity } from '../domain/activity.ts'
-import type { LiveSession } from '../domain/live.ts'
 import type { Page, Restart, TerminalKind, TerminalSession, TerminalTask } from '../state/state.ts'
 
 // A definition's page, which turns into its editor while it is edited. After a
@@ -88,7 +86,6 @@ export function PageView({
   onCancel,
   terminals,
   onSelectTerminal,
-  onShowChanges,
   onStartTerminal,
   onStartTask,
   onStartIn,
@@ -96,8 +93,6 @@ export function PageView({
   onStartRun,
   onDismissRun,
   waiting,
-  live,
-  activity,
   onStopTerminal,
   onTerminalEnded,
   onTerminalClaimed,
@@ -111,8 +106,6 @@ export function PageView({
   // The home page shows the terminals that are open and can start one.
   terminals: readonly TerminalSession[]
   onSelectTerminal: (id: string) => void
-  // The Changes sidebar is opened on a run's changes, at a file when one is named.
-  onShowChanges: (path?: string) => void
   onStartTerminal: (kind: TerminalKind) => void
   // A harness is started in a folder for a task.
   onStartTask: (kind: TerminalKind, cwd: string, task: TerminalTask) => void
@@ -126,9 +119,6 @@ export function PageView({
   onDismissRun: (session: string) => void
   // What the agent of each interactive run that waits for a person said, by execution.
   waiting: ReadonlyMap<string, string>
-  // The running session of this page's run and what it has done so far; the execution page shows them.
-  live: LiveSession | null
-  activity: Activity | null
   // The terminal of a run, shown on its page: closed, ended, held by the host, and named a run.
   onStopTerminal: (session: string) => void
   onTerminalEnded: (session: string, failure?: string) => void
@@ -188,13 +178,10 @@ export function PageView({
           id={page.id}
           terminals={terminals}
           waiting={waiting}
-          live={live}
-          activity={activity}
           onStopTerminal={onStopTerminal}
           onTerminalEnded={onTerminalEnded}
           onTerminalClaimed={onTerminalClaimed}
           onTerminalRun={onTerminalRun}
-          onShowChanges={onShowChanges}
           onExecutionsRemoved={onExecutionsRemoved}
           onOpen={onOpen}
           onStartRun={onStartRun}

@@ -22,13 +22,13 @@ function count(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
-// The session that has started and not finished, for a run that is running and has no terminal.
-// A `session.started` with a detail that cannot be read still counts, with empty fields.
+// The session that has started and not finished, for a run that is running, headless or
+// interactive. A `session.started` with a detail that cannot be read still counts, with empty fields.
 export function liveSession(
   events: readonly RunEvent[],
-  summary: Pick<ExecutionSummary, 'status' | 'interactive'>,
+  summary: Pick<ExecutionSummary, 'status'>,
 ): LiveSession | null {
-  if (summary.status !== 'running' || summary.interactive === true) return null
+  if (summary.status !== 'running') return null
   const started = events.findLastIndex((e) => e.kind === 'session.started' && e.step !== null)
   if (started < 0) return null
   const event = events[started]

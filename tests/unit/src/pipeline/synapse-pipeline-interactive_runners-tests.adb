@@ -431,6 +431,119 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
       return W.Registry.Held.Element ("exec-1").Transcripts.First_Element;
    end Saved_Transcript_Of_Long_Session;
 
+   --  What the record holds of the transcript, write by write, while a
+   --  session of Claude goes on and when it ends as Ending says.
+   procedure A_Running_Session_Keeps_Its_Transcript_In_The_Record
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      First  : constant String :=
+        Asked ("go") & Said ("m1", "One.", "tool_use");
+      Second : constant String := Said ("m2", "Two.", "tool_use");
+      Last   : constant String := Result_Said ("m3", "Done");
+   begin
+      for Ending in Ending_Kind loop
+         declare
+            W        : World;
+            Terminal : aliased Fake_Terminal.Fake_Terminal;
+            Runner   : Interactive_Runner
+              (W.Process'Access, Terminal'Access, W.Files'Access,
+               W.Registry'Access);
+            Request  : Sessions.Session_Request := Request_Of (Step_Of, 1);
+            Whole    : Unbounded_String :=
+              To_Unbounded_String (First & Second);
+         begin
+            Assert
+              (W.Registry.Create ("exec-1") = Registry_Store.Created, "made");
+            Request.Execution_Id := To_Unbounded_String ("exec-1");
+            Terminal.Files := W.Files'Unchecked_Access;
+            Runner.Home := To_Unbounded_String ("/home/u");
+            Runner.Session_Id := To_Unbounded_String ("u-1");
+            Runner.Poll := (if Ending = Times_Out then 0.2 else 0.0);
+            Terminal.Ticks.Append (Tick (Transcript, First));
+            Terminal.Ticks.Append (Tick (Transcript, Second));
+            case Ending is
+               when Succeeds =>
+                  Terminal.Ticks.Append (Tick (Transcript, Last));
+                  Append (Whole, Last);
+               when Ends_Without_Result =>
+                  Terminal.Ticks.Append (Tick ("", "", Ends => True));
+               when Times_Out =>
+                  null;
+            end case;
+            declare
+               Got    : constant Sessions.Session_Result :=
+                 Runner.Run_Session (Request);
+               Writes : Fake_Registry.Texts.Vector renames
+                 W.Registry.Transcript_Writes;
+               Name   : constant String := Ending_Kind'Image (Ending);
+            begin
+               Assert
+                 (Got.Succeeded = (Ending = Succeeds), Name & ": outcome");
+               Assert
+                 (Got.Transcript.Found, Name & ": a transcript was kept");
+               Assert
+                 (Natural (Writes.Length) >= 4,
+                  Name & ": the record was written to");
+               Assert (Writes (1) = "", Name & ": it starts empty");
+               Assert
+                 (Writes (2) = First,
+                  Name & ": then holds what the first look read");
+               Assert
+                 (Writes (3) = First & Second,
+                  Name & ": and grows with the session");
+               Assert
+                 (Writes (Writes.Last_Index) = To_String (Whole),
+                  Name & ": it ends as the whole transcript");
+            end;
+         end;
+      end loop;
+   end A_Running_Session_Keeps_Its_Transcript_In_The_Record;
+
+   --  A record that refuses the writes made while the session goes on does
+   --  not change how the step ends, and the final save is still made.
+   procedure A_Record_That_Refuses_Writes_Does_Not_Change_The_Step
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      First    : constant String :=
+        Asked ("go") & Said ("m1", "Working.", "tool_use");
+      Last     : constant String := Result_Said ("m2", "Done");
+      W        : World;
+      Terminal : aliased Fake_Terminal.Fake_Terminal;
+      Runner   : Interactive_Runner
+        (W.Process'Access, Terminal'Access, W.Files'Access,
+         W.Registry'Access);
+      Request  : Sessions.Session_Request := Request_Of (Step_Of, 1);
+   begin
+      Assert (W.Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Request.Execution_Id := To_Unbounded_String ("exec-1");
+      Terminal.Files := W.Files'Unchecked_Access;
+      Runner.Home := To_Unbounded_String ("/home/u");
+      Runner.Session_Id := To_Unbounded_String ("u-1");
+      Runner.Poll := 0.0;
+      Terminal.Ticks.Append (Tick (Transcript, First));
+      Terminal.Ticks.Append (Tick (Transcript, Last));
+      --  The start of the file and the two polls that read text.
+      W.Registry.Fail (Fake_Registry.Transcript_Op, 3);
+      declare
+         Got    : constant Sessions.Session_Result :=
+           Runner.Run_Session (Request);
+         Writes : Fake_Registry.Texts.Vector renames
+           W.Registry.Transcript_Writes;
+      begin
+         Assert (Got.Succeeded, "the step succeeded");
+         Assert
+           (To_String (Got.Result.Outcome) = "Done",
+            "with the outcome the agent gave");
+         Assert (Got.Transcript.Found, "the final save was made");
+         Assert
+           (Natural (Writes.Length) = 1
+            and then Writes (1) = First & Last,
+            "it is the only write the record accepted");
+      end;
+   end A_Record_That_Refuses_Writes_Does_Not_Change_The_Step;
+
    procedure A_Long_Transcript_Is_Saved_Whole (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Whole : Unbounded_String;
@@ -531,6 +644,7 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
       Request.Execution_Id := To_Unbounded_String ("exec-1");
       Assert (W.Registry.Create ("exec-1") = Registry_Store.Created, "made");
       W.Process.Outcomes.Append (Fake_Process.Exited (Export ("")));
+      W.Process.Outcomes.Append (Fake_Process.Exited ("", Code => 1));
       W.Process.Outcomes.Append (Fake_Process.Exited (Export (Asked_It)));
       W.Process.Outcomes.Append
         (Fake_Process.Exited (Export (Asked_It & "," & Answer & "," & Idle)));
@@ -544,8 +658,24 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
             Export (Asked_It & "," & Answer & "," & Idle),
             "the saved transcript is the final export");
          Assert
-           (Natural (W.Process.Requests.Length) = 3,
+           (Natural (W.Process.Requests.Length) = 4,
             "each look ran a command");
+         declare
+            Writes : Fake_Registry.Texts.Vector renames
+              W.Registry.Transcript_Writes;
+         begin
+            Assert (Writes (1) = "", "the record starts empty");
+            Assert
+              (Writes (2) = Export (""),
+               "then holds the export of the first look");
+            Assert
+              (Writes (3) = Export (Asked_It),
+               "a look whose command failed left the record as it was");
+            Assert
+              (Writes (Writes.Last_Index) =
+                 Export (Asked_It & "," & Answer & "," & Idle),
+               "and it ends as the final export");
+         end;
          declare
             First : constant Session_Process.Process_Request :=
               W.Process.Requests (1);
@@ -770,6 +900,12 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
       Register_Routine
         (T, A_Harness_That_Cannot_Be_Started_Fails'Access,
          "A harness that cannot be started fails");
+      Register_Routine
+        (T, A_Running_Session_Keeps_Its_Transcript_In_The_Record'Access,
+         "A running session keeps its transcript in the record");
+      Register_Routine
+        (T, A_Record_That_Refuses_Writes_Does_Not_Change_The_Step'Access,
+         "A record that refuses writes does not change the step");
       Register_Routine
         (T, The_Transcript_Of_OpenCode_Is_The_Output_Of_A_Command'Access,
          "The transcript of OpenCode is the output of a command");

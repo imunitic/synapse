@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
-import { readActivity, type Activity } from '../domain/activity.ts'
+import { readRecordedSession } from '../domain/activity.ts'
 import { readExecution } from '../domain/executions.ts'
-import { changingCalls, liveSession, type LiveSession } from '../domain/live.ts'
+import { changingCalls, liveSession } from '../domain/live.ts'
 import { transport } from '../transport/index.ts'
 import { useLoad } from './useLoad.ts'
 import { useWatch } from './useWatch.ts'
@@ -17,16 +17,14 @@ const REFRESH_MS = 2000
 const TRANSCRIPT_MS = 2000
 
 export interface LiveRun {
-  live: LiveSession | null
-  // What the running session has done so far, or null before its transcript can be read.
-  activity: Activity | null
   // How many finished actions can have changed files: it goes up when the changes are worth asking.
   calls: number
 }
 
-const NONE: LiveRun = { live: null, activity: null, calls: 0 }
+const NONE: LiveRun = { calls: 0 }
 
-// The session of a headless run that is going on, and its transcript as it grows. Reads nothing
+// The actions that can have changed files in the session of a run that is going on, counted from its
+// transcript as it grows. Reads nothing
 // when there is no run; a transcript that is not there yet is no activity, not an error.
 export function useLiveRun(executionId: string | null): LiveRun {
   // Whether the last read of the record showed the run going on: only then is there anything to poll.
@@ -66,7 +64,10 @@ export function useLiveRun(executionId: string | null): LiveRun {
   const loadTranscript = useCallback(async () => {
     if (transcript === null) return null
     try {
-      return { path: transcript, activity: readActivity(await transport.readText(transcript)) }
+      return {
+        path: transcript,
+        activity: readRecordedSession(await transport.readText(transcript)),
+      }
     } catch {
       return null
     }
@@ -80,5 +81,5 @@ export function useLiveRun(executionId: string | null): LiveRun {
   // What was read for another session, such as the one before, is not this one's.
   const seen = read.status === 'ready' && read.data?.path === transcript ? read.data.activity : null
   if (live === null) return NONE
-  return { live, activity: seen, calls: seen === null ? 0 : changingCalls(seen) }
+  return { calls: seen === null ? 0 : changingCalls(seen) }
 }

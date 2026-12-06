@@ -65,13 +65,6 @@ export function resetWorldSettings(): void {
   resetSettings(world())
 }
 
-// Opens a folding card of the execution page, if it is folded, so its rows can be read.
-export async function openCard(page: Page, name: 'Outcomes' | 'Trace' | 'Events'): Promise<void> {
-  const button = page.getByLabel(name, { exact: true }).locator('.card-fold')
-  if ((await button.getAttribute('aria-expanded')) === 'false') await button.click()
-  await expect(button).toHaveAttribute('aria-expanded', 'true')
-}
-
 // Starts a run without a terminal from the command line, as the run dialog does not, and opens its
 // page from the Executions panel. The engine answers with the world's script, so the run goes on in
 // the background and ends by itself; its id is returned.

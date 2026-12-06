@@ -5,6 +5,7 @@ import {
   harnessOf,
   mergeSessionLines,
   readActivity,
+  readRecordedSession,
   readSessionLog,
   replacementDiff,
   sessionsByVisit,
@@ -843,6 +844,90 @@ describe('the conversation of an OpenCode session export', () => {
 
   it('finds nothing in lines that are not messages', () => {
     expect(readSessionLog('Opencode', 'nope\n{"id":1}\n\n').actions).toEqual([])
+  })
+})
+
+describe('the transcript an interactive step recorded', () => {
+  // A read of the end of a transcript while it is written: the first line is cut at its start
+  // and the last at its end.
+  const cut = (text: string) => {
+    const all = text.split('\n')
+    const first = all[0] ?? ''
+    const last = all[all.length - 1] ?? ''
+    return [first.slice(Math.floor(first.length / 2)), ...all.slice(1, -1), last.slice(0, 10)].join(
+      '\n',
+    )
+  }
+  const opencodeExport = jsonl(
+    { id: 'msg_1', type: 'user', text: 'Read hello.txt', files: [] },
+    {
+      id: 'msg_2',
+      type: 'assistant',
+      content: [
+        {
+          type: 'tool',
+          id: 'call-1',
+          name: 'read',
+          state: { status: 'completed', input: { path: 'hello.txt' }, content: [] },
+        },
+      ],
+      tokens: { input: 1, output: 1 },
+    },
+    { id: 'msg_3', type: 'assistant', content: [{ type: 'text', text: 'Done.' }] },
+    { id: 'msg_4', type: 'idle', outcome: 'succeeded' },
+  )
+
+  it('gives the actions of a Claude Code session file, with what was typed and thought', () => {
+    const activity = readRecordedSession(cut(claudeSession))
+    expect(activity.actions.map((a) => a.kind)).toEqual([
+      'prompt',
+      'thinking',
+      'message',
+      'read',
+      'edit',
+      'prompt',
+      'command',
+    ])
+    expect(activity.actions[3]?.target).toBe('/w/a.txt')
+  })
+
+  it('gives the actions of a Codex rollout', () => {
+    const activity = readRecordedSession(cut(codexRollout))
+    expect(activity.harness).toBe('Codex')
+    expect(activity.actions.map((a) => a.kind)).toEqual([
+      'prompt',
+      'thinking',
+      'command',
+      'command',
+      'write',
+      'search',
+    ])
+  })
+
+  it('gives the actions of an OpenCode export, which is not read as Claude', () => {
+    const activity = readRecordedSession(cut(opencodeExport))
+    expect(activity.harness).toBe('Opencode')
+    expect(activity.actions.map((a) => [a.kind, a.target])).toEqual([
+      ['read', 'hello.txt'],
+      ['message', null],
+    ])
+  })
+
+  it('reads a transcript of no recorded form as what a headless step printed', () => {
+    expect(readRecordedSession(claude).actions).toEqual(readActivity(claude).actions)
+    expect(readRecordedSession('').actions).toEqual([])
+  })
+
+  it('reads what a headless Claude step printed with thinking left out, as a headless step does', () => {
+    const printed = jsonl(
+      { type: 'system', subtype: 'init', tools: [] },
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'thinking', thinking: 'Let me look.' }] },
+      },
+    )
+    expect(readRecordedSession(printed).actions).toEqual(readActivity(printed).actions)
+    expect(readRecordedSession(printed).actions).toEqual([])
   })
 })
 

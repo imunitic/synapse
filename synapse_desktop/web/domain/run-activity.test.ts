@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest'
+import type { RunEvent } from './executions.ts'
+import { runVisits } from './run-activity.ts'
+
+function event(sequence: number, kind: string, step: string | null, detail: unknown): RunEvent {
+  return { sequence, kind, step, detail }
+}
+
+const begin = (n: number, step: string): RunEvent => event(n, 'step.started', step, null)
+const end = (n: number, step: string, outcome: string, next: string): RunEvent =>
+  event(n, 'step.finished', step, { outcome, next })
+const open = (n: number, step: string, attempt: number, transcript: string | null): RunEvent =>
+  event(n, 'session.started', step, { attempt, visit: 1, transcript, before: 'abc' })
+const close = (
+  n: number,
+  step: string,
+  attempt: number,
+  succeeded: boolean,
+  transcript: string | null,
+): RunEvent => event(n, 'session.finished', step, { attempt, succeeded, transcript })
+
+const running = { status: 'running' } as const
+
+describe('runVisits', () => {
+  it('has no visits for a run with no steps', () => {
+    expect(runVisits([], running)).toEqual([])
+  })
+
+  it('lists a running headless visit with its session from session.started', () => {
+    expect(runVisits([begin(1, 'Develop'), open(2, 'Develop', 1, '/w/1.jsonl')], running)).toEqual([
+      {
+        n: 1,
+        step: 'Develop',
+        repeated: false,
+        outcome: 'going on',
+        running: true,
+        sessions: [{ attempt: 1, succeeded: null, transcript: '/w/1.jsonl' }],
+      },
+    ])
+  })
+
+  it('lists a running interactive visit the same way', () => {
+    const visits = runVisits([begin(1, 'Plan'), open(2, 'Plan', 1, '/w/session.jsonl')], {
+      status: 'running',
+    })
+    expect(visits[0]?.running).toBe(true)
+    expect(visits[0]?.sessions).toEqual([
+      { attempt: 1, succeeded: null, transcript: '/w/session.jsonl' },
+    ])
+  })
+
+  it('takes an ended session from session.finished', () => {
+    const visits = runVisits(
+      [
+        begin(1, 'Develop'),
+        open(2, 'Develop', 1, '/w/started.jsonl'),
+        close(3, 'Develop', 1, true, '/w/finished.jsonl'),
+        end(4, 'Develop', 'Done', 'Test'),
+      ],
+      { status: 'completed' },
+    )
+    expect(visits[0]).toEqual({
+      n: 1,
+      step: 'Develop',
+      repeated: false,
+      outcome: 'Done → Test',
+      running: false,
+      sessions: [{ attempt: 1, succeeded: true, transcript: '/w/finished.jsonl' }],
+    })
+  })
+
+  it('marks a step that ran twice as repeated, with its own sessions per visit', () => {
+    const visits = runVisits(
+      [
+        begin(1, 'Develop'),
+        close(2, 'Develop', 1, true, '/w/a.jsonl'),
+        end(3, 'Develop', 'Done', 'Review'),
+        begin(4, 'Review'),
+        close(5, 'Review', 1, true, '/w/b.jsonl'),
+        end(6, 'Review', 'Changes_Requested', 'Develop'),
+        begin(7, 'Develop'),
+        close(8, 'Develop', 1, true, '/w/c.jsonl'),
+        end(9, 'Develop', 'Done', 'Review'),
+      ],
+      running,
+    )
+    expect(visits.map((v) => [v.n, v.step, v.repeated])).toEqual([
+      [1, 'Develop', true],
+      [2, 'Review', false],
+      [3, 'Develop', true],
+    ])
+    expect(visits.map((v) => v.sessions[0]?.transcript)).toEqual([
+      '/w/a.jsonl',
+      '/w/b.jsonl',
+      '/w/c.jsonl',
+    ])
+    expect(visits.some((v) => v.running)).toBe(false)
+  })
+
+  it('lists the tries of one visit in order', () => {
+    const visits = runVisits(
+      [
+        begin(1, 'Develop'),
+        close(2, 'Develop', 1, false, '/w/1.jsonl'),
+        close(3, 'Develop', 2, true, '/w/2.jsonl'),
+        end(4, 'Develop', 'Done', ''),
+      ],
+      { status: 'completed' },
+    )
+    expect(visits[0]?.outcome).toBe('Done → the run completes')
+    expect(visits[0]?.sessions).toEqual([
+      { attempt: 1, succeeded: false, transcript: '/w/1.jsonl' },
+      { attempt: 2, succeeded: true, transcript: '/w/2.jsonl' },
+    ])
+  })
+
+  it('gives a second try its own entry while the first has ended', () => {
+    const visits = runVisits(
+      [
+        begin(1, 'Develop'),
+        open(2, 'Develop', 1, '/w/1.jsonl'),
+        close(3, 'Develop', 1, false, '/w/1.jsonl'),
+        open(4, 'Develop', 2, '/w/2.jsonl'),
+      ],
+      running,
+    )
+    expect(visits[0]?.sessions).toEqual([
+      { attempt: 1, succeeded: false, transcript: '/w/1.jsonl' },
+      { attempt: 2, succeeded: null, transcript: '/w/2.jsonl' },
+    ])
+  })
+
+  it('keeps a visit with no transcript', () => {
+    const visits = runVisits(
+      [begin(1, 'Test'), close(2, 'Test', 1, true, null), end(3, 'Test', 'Done', '')],
+      { status: 'completed' },
+    )
+    expect(visits[0]?.sessions).toEqual([{ attempt: 1, succeeded: true, transcript: null }])
+  })
+
+  it('has no running visit in a failed run', () => {
+    const visits = runVisits([begin(1, 'Test'), close(2, 'Test', 1, false, '/w/t.jsonl')], {
+      status: 'failed',
+    })
+    expect(visits[0]).toMatchObject({ outcome: 'failed', running: false })
+  })
+
+  it('has no running visit in an interrupted run', () => {
+    const visits = runVisits([begin(1, 'Test'), open(2, 'Test', 1, '/w/t.jsonl')], {
+      status: 'interrupted',
+    })
+    expect(visits[0]).toMatchObject({ outcome: 'interrupted', running: false })
+  })
+})

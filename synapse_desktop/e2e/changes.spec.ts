@@ -13,7 +13,7 @@ import { basename, join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { overrideBus } from './bus.ts'
 import { expect, test, type Locator, type Page } from './fixtures.ts'
-import { launchCard, openCard, openLaunch, openSection, sidePanel, world } from './helpers.ts'
+import { launchCard, openLaunch, openSection, sidePanel, world } from './helpers.ts'
 
 // A repository with one commit, which a terminal is started in.
 function repository(): string {
@@ -380,9 +380,9 @@ test('a run that saved nothing shows its folder as a session does, with the Git 
       await openFixtureChanges(page)
       await expect(sidebar(page)).toContainText('3 files changed')
       await expect(toggle(page)).toContainText('3')
-      // A run has the changes and the commits: there is no Activity tab, and its lines cannot be
-      // chosen for a review, since it has no session to send one to.
-      await expect(sidebar(page).getByRole('tab')).toHaveText(['Changes', 'Git'])
+      // A run has the changes, the commits and its steps' activity, and its lines cannot be chosen
+      // for a review, since it has no session to send one to.
+      await expect(sidebar(page).getByRole('tab')).toHaveText(['Changes', 'Git', 'Activity'])
       await expect(sidebar(page).locator('.diff-pick')).toHaveCount(0)
       await expect(reviewBar(page)).toHaveCount(0)
       // Its folder is shown, and is the one the run works in until another one is typed.
@@ -546,10 +546,10 @@ test('an ended run shows the changes it saved, whatever its folder holds now', a
     await expect(sidebar(page)).toContainText('3 files changed')
     await expect(toggle(page)).toContainText('3')
     await expect(sidebar(page)).not.toContainText('later.txt')
-    // It is read from the record: there is no folder to move, no tab, nothing to read again and no
-    // line to comment on.
+    // It is read from the record: there is no folder to move, no Git tab, nothing to read again
+    // and no line to comment on.
     await expect(sidebar(page).getByRole('button', { name: /^Folder: / })).toHaveCount(0)
-    await expect(sidebar(page).getByRole('tab')).toHaveCount(0)
+    await expect(sidebar(page).getByRole('tab')).toHaveText(['Changes', 'Activity'])
     await expect(sidebar(page).getByRole('button', { name: /again/ })).toHaveCount(0)
     await expect(sidebar(page).locator('.diff-pick')).toHaveCount(0)
     const diff = sidebar(page).getByRole('region', { name: 'Changes in src/render.adb' })
@@ -573,16 +573,20 @@ test('a file an activity says was changed opens its diff in the sidebar, and a f
   await page.goto('/')
   await openSection(page, 'Executions')
   await sidePanel(page).locator('.list-row[data-execution="exec-fixture1"] .list-item').click()
-  await openCard(page, 'Trace')
-  await page.getByRole('button', { name: 'Activity' }).click()
   await expect(sidebar(page)).toHaveCount(0)
+  await page.getByRole('button', { name: /^Show or hide the changes/ }).click()
+  await sidebar(page).getByRole('tab', { name: 'Activity' }).click()
+  await sidebar(page).getByRole('region', { name: 'Work 1' }).locator('.run-visit-fold').click()
 
   // The file in the activity is the file among the changes, though one has its whole path.
-  await page
+  await sidebar(page)
     .getByLabel('Files changed')
     .getByRole('button', { name: /result\.txt/ })
     .click()
-  await expect(sidebar(page)).toBeVisible()
+  await expect(sidebar(page).getByRole('tab', { name: 'Changes' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
   await expect(sidebar(page).getByRole('region', { name: 'Changes in result.txt' })).toContainText(
     'pineapple',
   )

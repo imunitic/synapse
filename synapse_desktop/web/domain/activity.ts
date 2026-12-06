@@ -895,6 +895,33 @@ export function readSessionLog(harness: FollowedHarness, text: string): Activity
   return harness === 'Claude' ? readClaude(events, true) : readCodexRollout(events)
 }
 
+// The activity in the transcript an interactive step recorded: the harness's own session file,
+// or OpenCode's export, read with the reader of the harness its lines show. A transcript read
+// while it is written can start and end mid-line; those lines are skipped. Any other
+// transcript is read as what a headless step printed.
+export function readRecordedSession(text: string): Activity {
+  const events = lines(text)
+  const rollout = ['session_meta', 'response_item', 'turn_context', 'event_msg', 'compacted']
+  if (events.some((event) => rollout.includes(str(event.type) ?? ''))) {
+    return readCodexRollout(events)
+  }
+  const exported = events.some((event) => {
+    const type = str(event.type)
+    return (
+      type === 'idle' ||
+      (type === 'user' && typeof event.text === 'string') ||
+      (type === 'assistant' && Array.isArray(event.content))
+    )
+  })
+  if (exported) return readOpencodeSession(events)
+  // A headless Claude step prints an init line first; a session file has none.
+  const printed = events.some((e) => str(e.type) === 'system' && str(e.subtype) === 'init')
+  if (!printed && events.some((event) => obj(event.message) !== null)) {
+    return readClaude(events, true)
+  }
+  return readActivity(text)
+}
+
 // What a conversation's lines are after more have come. A session file only grows, so its
 // lines are added. OpenCode sends a message again each time it changes, whole, and the
 // new one takes the place of the one it replaces, so that a message that is written word by
