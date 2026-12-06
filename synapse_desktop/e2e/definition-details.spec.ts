@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './fixtures.ts'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openSection, setEditorText, sidePanel, world } from './helpers.ts'
+import { openSection, setEditorText, sidePanel, world, showingPage } from './helpers.ts'
 
 async function openDefinition(
   page: Page,
@@ -47,7 +47,7 @@ test('a prompt page shows its description and text, and the steps and systems th
   page,
 }) => {
   await openDefinition(page, 'Prompts', 'Test_Feature')
-  await expect(page.locator('.page-head')).toContainText(
+  await expect(showingPage(page).locator('.page-head')).toContainText(
     'Run the tests for a feature and report which ones fail.',
   )
   await expect(page.getByLabel('Attributes')).toContainText("Run the project's tests")

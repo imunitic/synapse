@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react'
 import { useConfig } from '../state/config.tsx'
 import { transport } from '../transport/index.ts'
 import { PageView } from './PageView.tsx'
+import { PageVisibleProvider } from '../state/page-visible.tsx'
 import { ChangesSidebar } from './ChangesSidebar.tsx'
 import type { FolderBarProps } from './FolderBar.tsx'
 import { ChangesToggle } from './ChangesToggle.tsx'
@@ -260,80 +261,91 @@ export function Shell() {
                     />
                   </div>
                 ))}
-              {active !== undefined && active.page.kind !== 'terminals' && (
-                <PageView
-                  key={active.id}
-                  page={active.page}
-                  onOpen={(page) => dispatch({ type: 'openPage', page })}
-                  terminals={state.terminals}
-                  waiting={waiting}
-                  onStopTerminal={(session) => {
-                    clearReview(session)
-                    dispatch({ type: 'closeTerminal', id: session })
-                  }}
-                  onTerminalEnded={endTerminal}
-                  onTerminalClaimed={(session) =>
-                    dispatch({ type: 'terminalClaimed', id: session })
-                  }
-                  onTerminalRun={(session, executionId) =>
-                    dispatch({ type: 'terminalRun', id: session, executionId })
-                  }
-                  onExecutionsRemoved={(ids) => dispatch({ type: 'executionsRemoved', ids })}
-                  restarts={state.restarts}
-                  onRestartChange={(id, restart) => dispatch({ type: 'setRestart', id, restart })}
-                  onDismissRun={(session) => {
-                    clearReview(session)
-                    dispatch({ type: 'closeTerminal', id: session })
-                    dispatch({ type: 'closeTab', id: `run-starting:${session}` })
-                  }}
-                  onSelectTerminal={(id) => {
-                    dispatch({ type: 'openPage', page: { kind: 'terminals' } })
-                    dispatch({ type: 'selectTerminal', id })
-                  }}
-                  onStartTask={(kind, cwd, task) =>
-                    dispatch({
-                      type: 'openTerminal',
-                      kind,
-                      cwd,
-                      task,
-                      id: Math.random().toString(36).slice(2, 8),
-                    })
-                  }
-                  onStartTerminal={(kind) =>
-                    dispatch({
-                      type: 'openTerminal',
-                      kind,
-                      cwd: config.status === 'ready' ? (config.config.terminalFolder ?? '') : '',
-                      id: Math.random().toString(36).slice(2, 8),
-                    })
-                  }
-                  onStartIn={(kind, cwd, resume) =>
-                    dispatch({
-                      type: 'openTerminal',
-                      kind,
-                      cwd,
-                      ...(resume === undefined ? {} : { resume }),
-                      id: Math.random().toString(36).slice(2, 8),
-                    })
-                  }
-                  onStartRun={startRun}
-                  onRunCommand={(command, title) =>
-                    dispatch({
-                      type: 'openTerminal',
-                      kind: 'Shell',
-                      cwd: config.status === 'ready' ? (config.config.terminalFolder ?? '') : '',
-                      command,
-                      title,
-                      id: Math.random().toString(36).slice(2, 8),
-                    })
-                  }
-                  onCreated={(page) =>
-                    dispatch({ type: 'definitionCreated', closeId: active.id, page })
-                  }
-                  onChanged={() => dispatch({ type: 'definitionsChanged' })}
-                  onCancel={() => dispatch({ type: 'closeTab', id: active.id })}
-                />
-              )}
+              {/* Every open tab keeps its page mounted, so what was typed and any agent it started stay
+                until the tab is closed; the pages of the tabs that are not showing are hidden. */}
+              {state.tabs
+                .filter((tab) => tab.page.kind !== 'terminals')
+                .map((tab) => (
+                  <div key={tab.id} className="page-slot" hidden={tab.id !== state.activeId}>
+                    <PageVisibleProvider visible={tab.id === state.activeId}>
+                      <PageView
+                        page={tab.page}
+                        onOpen={(page) => dispatch({ type: 'openPage', page })}
+                        terminals={state.terminals}
+                        waiting={waiting}
+                        onStopTerminal={(session) => {
+                          clearReview(session)
+                          dispatch({ type: 'closeTerminal', id: session })
+                        }}
+                        onTerminalEnded={endTerminal}
+                        onTerminalClaimed={(session) =>
+                          dispatch({ type: 'terminalClaimed', id: session })
+                        }
+                        onTerminalRun={(session, executionId) =>
+                          dispatch({ type: 'terminalRun', id: session, executionId })
+                        }
+                        onExecutionsRemoved={(ids) => dispatch({ type: 'executionsRemoved', ids })}
+                        restarts={state.restarts}
+                        onRestartChange={(id, restart) =>
+                          dispatch({ type: 'setRestart', id, restart })
+                        }
+                        onDismissRun={(session) => {
+                          clearReview(session)
+                          dispatch({ type: 'closeTerminal', id: session })
+                          dispatch({ type: 'closeTab', id: `run-starting:${session}` })
+                        }}
+                        onSelectTerminal={(id) => {
+                          dispatch({ type: 'openPage', page: { kind: 'terminals' } })
+                          dispatch({ type: 'selectTerminal', id })
+                        }}
+                        onStartTask={(kind, cwd, task) =>
+                          dispatch({
+                            type: 'openTerminal',
+                            kind,
+                            cwd,
+                            task,
+                            id: Math.random().toString(36).slice(2, 8),
+                          })
+                        }
+                        onStartTerminal={(kind) =>
+                          dispatch({
+                            type: 'openTerminal',
+                            kind,
+                            cwd:
+                              config.status === 'ready' ? (config.config.terminalFolder ?? '') : '',
+                            id: Math.random().toString(36).slice(2, 8),
+                          })
+                        }
+                        onStartIn={(kind, cwd, resume) =>
+                          dispatch({
+                            type: 'openTerminal',
+                            kind,
+                            cwd,
+                            ...(resume === undefined ? {} : { resume }),
+                            id: Math.random().toString(36).slice(2, 8),
+                          })
+                        }
+                        onStartRun={startRun}
+                        onRunCommand={(command, title) =>
+                          dispatch({
+                            type: 'openTerminal',
+                            kind: 'Shell',
+                            cwd:
+                              config.status === 'ready' ? (config.config.terminalFolder ?? '') : '',
+                            command,
+                            title,
+                            id: Math.random().toString(36).slice(2, 8),
+                          })
+                        }
+                        onCreated={(page) =>
+                          dispatch({ type: 'definitionCreated', closeId: tab.id, page })
+                        }
+                        onChanged={() => dispatch({ type: 'definitionsChanged' })}
+                        onCancel={() => dispatch({ type: 'closeTab', id: tab.id })}
+                      />
+                    </PageVisibleProvider>
+                  </div>
+                ))}
             </div>
           </main>
           {sidebarOpen && notePath !== null && <OutlineSidebar path={notePath} />}

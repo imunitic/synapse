@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures.ts'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openSection, resetWorldSettings, sidePanel, world } from './helpers.ts'
+import { openSection, resetWorldSettings, sidePanel, world, showingPage } from './helpers.ts'
 
 test.beforeEach(() => {
   resetWorldSettings()
@@ -54,10 +54,12 @@ test('a note changed on disk shows on its page without a refresh', async ({ page
       .getByLabel('Notes', { exact: true })
       .getByRole('button', { name: 'Note' })
       .click()
-    await expect(page.locator('.note-body')).toContainText('Before the change.')
+    await expect(showingPage(page).locator('.note-body')).toContainText('Before the change.')
 
     writeFileSync(join(vault, 'Note.md'), '---\ntitle: Note\n---\nAfter the change.\n')
-    await expect(page.locator('.note-body')).toContainText('After the change.', { timeout: 5000 })
+    await expect(showingPage(page).locator('.note-body')).toContainText('After the change.', {
+      timeout: 5000,
+    })
   } finally {
     rmSync(vault, { recursive: true, force: true })
   }

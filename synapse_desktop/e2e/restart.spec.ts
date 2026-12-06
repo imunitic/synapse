@@ -14,6 +14,7 @@ import {
   sidePanel,
   startRunWithoutTerminal,
   world,
+  showingPage,
 } from './helpers.ts'
 
 const recordDir = (id: string) => join(world().work, 'pipelines', id)
@@ -43,7 +44,7 @@ const restartButton = (page: Page) =>
   page.locator('.head-actions').getByRole('button', { name: 'Restart', exact: true })
 
 // The id of a named run, which its page shows under the name.
-const shownId = (page: Page) => page.locator('.page-head p.mono')
+const shownId = (page: Page) => showingPage(page).locator('.page-head p.mono')
 
 // Stops the interactive run whose page shows.
 async function stopRun(page: Page) {
@@ -104,9 +105,7 @@ test('a completed run offers Restart before Delete', async ({ page }) => {
   test.setTimeout(120_000)
   await startRunWithoutTerminal(page, 'Develop_Feature')
   await expect(restartButton(page)).toBeVisible({ timeout: 30_000 })
-  await expect(
-    page.locator('.content').getByText('completed', { exact: true }).first(),
-  ).toBeVisible()
+  await expect(showingPage(page).getByText('completed', { exact: true }).first()).toBeVisible()
   await expect(page.locator('.head-actions button')).toHaveText(['Restart', 'Delete'])
 })
 
@@ -176,7 +175,7 @@ const REFUSED = [
 for (const { what, why, ...run } of REFUSED) {
   test(`a run ${what} says why it cannot be restarted`, async ({ page }) => {
     await restartFailedRun(page, { ...run, directory: world().root }, async (before) => {
-      const error = page.locator('.content p.error')
+      const error = showingPage(page).locator('p.error')
       await expect(error).toContainText('Could not restart the run: ')
       await expect(error).toContainText(why)
       // Still on the page of the run, which can be asked again.
@@ -191,7 +190,7 @@ test('a run whose folder is gone says why the new run did not start', async ({ p
   const missing = join(world().root, 'gone-folder')
   const run = { id: 'exec-restart-folder', pipeline: 'Held_Run', directory: missing, input: {} }
   await restartFailedRun(page, run, async (before) => {
-    const content = page.locator('.content')
+    const content = showingPage(page)
     await expect(content.getByRole('alert')).toHaveText('The run did not start.')
     await expect(content.locator('p.error')).toHaveText(`${missing} is not a folder`)
     expect(executions()).toEqual(before)
@@ -238,9 +237,9 @@ for (const from of ['page', 'row'] as const) {
       await expect(page.getByRole('region', { name: 'Terminal', exact: true })).toHaveCount(0)
       await expect.poll(() => startedWith(id)).toEqual(startedWith(old))
       // The run ends by itself, so that nothing of it goes on after the test.
-      await expect(
-        page.locator('.content').getByText('completed', { exact: true }).first(),
-      ).toBeVisible({ timeout: 60_000 })
+      await expect(showingPage(page).getByText('completed', { exact: true }).first()).toBeVisible({
+        timeout: 60_000,
+      })
     } finally {
       rmSync(recordDir(old), { recursive: true, force: true })
     }
@@ -555,7 +554,7 @@ test('leaving the page of a run keeps its restart under way, and why it failed',
     release()
     await expect(entry(page, id).getByRole('alert')).toContainText(why)
     await run.click()
-    const error = page.locator('.content p.error')
+    const error = showingPage(page).locator('p.error')
     await expect(error).toContainText('Could not restart the run: ')
     await expect(error).toContainText(why)
     await expect(restartButton(page)).toBeEnabled()
@@ -589,7 +588,7 @@ test('leaving the Executions sidebar keeps a restart under way, and why it faile
     // It fails while the sidebar shows something else.
     await openSection(page, 'Definitions')
     release()
-    await expect(page.locator('.content p.error')).toContainText(why)
+    await expect(showingPage(page).locator('p.error')).toContainText(why)
     await openSection(page, 'Executions')
     const failure = entry(page, id).getByRole('alert')
     await expect(failure).toContainText('Could not restart the run: ')
@@ -599,7 +598,7 @@ test('leaving the Executions sidebar keeps a restart under way, and why it faile
 
     // Closed under the row, it is gone from the page too.
     await failure.getByRole('button', { name: 'Close' }).click()
-    await expect(page.locator('.content p.error')).toHaveCount(0)
+    await expect(showingPage(page).locator('p.error')).toHaveCount(0)
   } finally {
     rmSync(recordDir(id), { recursive: true, force: true })
   }

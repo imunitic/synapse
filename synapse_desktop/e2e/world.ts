@@ -345,6 +345,8 @@ export function resetSettings(world: World): void {
 // stream-json` the stub prints events the way Claude Code does: first an action, and at the end
 // its result and the final `result` line. Otherwise it prints plain text as before. A prompt with
 // SLOWCASE waits 30 seconds after the first event, so a test can see the action and then stop it.
+// A prompt with HOLDCASE waits there until the file `hold-release` exists in the home of the
+// world, so a test decides when the run ends.
 const STREAM_SH = String.raw`
 ev_start() {
   if [ "$STUB_STREAM" = 1 ]; then
@@ -352,7 +354,10 @@ ev_start() {
   fi
 }
 ev_slow() {
-  case "$1" in *SLOWCASE*) sleep 30 ;; esac
+  case "$1" in
+    *SLOWCASE*) sleep 30 ;;
+    *HOLDCASE*) while [ ! -e "$HOME/hold-release" ]; do sleep 0.2; done ;;
+  esac
 }
 ev_end() {
   if [ "$STUB_STREAM" = 1 ]; then

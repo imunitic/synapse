@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './fixtures.ts'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openSection, resetWorldSettings, sidePanel, world } from './helpers.ts'
+import { openSection, resetWorldSettings, showingPage, sidePanel, world } from './helpers.ts'
 
 let vault = ''
 
@@ -67,14 +67,14 @@ test('a person marks a task note as done from its page, and can undo it', async 
   await openNote(page, ['tasks', 'p'], 'Make the widget')
   const mark = page.getByRole('button', { name: 'Mark as done' })
   await expect(mark).toBeVisible()
-  await expect(page.getByLabel('Properties')).toContainText('REVIEW')
+  await expect(showingPage(page).getByLabel('Properties')).toContainText('REVIEW')
 
   await mark.click()
   // The check is filled, and pressing it again undoes it.
   const undo = page.getByRole('button', { name: 'Undo marking as done' })
   await expect(undo).toBeVisible()
   await expect(undo).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByLabel('Properties')).toContainText('DONE')
+  await expect(showingPage(page).getByLabel('Properties')).toContainText('DONE')
   await expect(mark).toHaveCount(0)
   // Only the status and the time it was updated are changed.
   expect(onDisk()).toContain('status: DONE')
@@ -82,7 +82,7 @@ test('a person marks a task note as done from its page, and can undo it', async 
   expect(onDisk()).toContain('Done by hand.')
 
   await undo.click()
-  await expect(page.getByLabel('Properties')).toContainText('REVIEW')
+  await expect(showingPage(page).getByLabel('Properties')).toContainText('REVIEW')
   await expect(mark).toBeVisible()
   expect(onDisk()).toContain('status: REVIEW')
 })

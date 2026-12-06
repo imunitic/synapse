@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, test, type Page } from './fixtures.ts'
-import { launchCard, openLaunch, startRunWithoutTerminal, world } from './helpers.ts'
+import { launchCard, openLaunch, startRunWithoutTerminal, world, showingPage } from './helpers.ts'
 
 const bar = (page: Page) => page.getByRole('tablist', { name: 'Open pages' })
 const order = async (page: Page) => bar(page).getByRole('tab').allInnerTexts()
@@ -216,9 +216,7 @@ test('asks first for the page of a run that is going on, and says it goes on', a
 
     // Once it has finished nothing is asked.
     // In the page of the run, and not the badges of the finished ones in the panel beside it.
-    await expect(
-      page.locator('.content').getByText('completed', { exact: true }).first(),
-    ).toBeVisible({
+    await expect(showingPage(page).getByText('completed', { exact: true }).first()).toBeVisible({
       timeout: 30_000,
     })
     await run.click({ button: 'middle' })
@@ -227,4 +225,59 @@ test('asks first for the page of a run that is going on, and says it goes on', a
   } finally {
     writeFileSync(world().script, answers)
   }
+})
+
+test.describe('a page that is not showing', () => {
+  // The Vault settings page, which has a form, in a window too low to show all of it.
+  async function openVaultSettings(page: Page) {
+    await page.setViewportSize({ width: 1100, height: 320 })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page
+      .locator('.settings-item')
+      .filter({ hasText: /^Vault/ })
+      .click()
+    await expect(page.getByRole('tab', { name: 'Vault settings', exact: true })).toBeVisible()
+  }
+
+  const field = (page: Page) => page.getByLabel('SYNAPSE_VAULT_PUSH_EVERY')
+
+  test('keeps what was typed and its scroll while another tab shows', async ({ page }) => {
+    await openVaultSettings(page)
+    // A value that is refused, so that nothing is written to the settings file.
+    await field(page).fill('many')
+    const scrolled = await showingPage(page).evaluate((slot) => {
+      slot.scrollTop = 60
+      return { room: slot.scrollHeight - slot.clientHeight, top: slot.scrollTop }
+    })
+    expect(scrolled.room).toBeGreaterThan(0)
+    expect(scrolled.top).toBeGreaterThan(0)
+
+    await page.getByRole('tab', { name: 'Home', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+    await expect(field(page)).toBeHidden()
+
+    await page.getByRole('tab', { name: 'Vault settings', exact: true }).click()
+    await expect(field(page)).toHaveValue('many')
+    expect(await showingPage(page).evaluate((slot) => slot.scrollTop)).toBe(scrolled.top)
+  })
+
+  test('is dropped with its tab, and the page opened again is as it was at first', async ({
+    page,
+  }) => {
+    await openVaultSettings(page)
+    await field(page).fill('many')
+    await page.getByRole('tab', { name: 'Home', exact: true }).click()
+
+    await page.getByRole('button', { name: 'Close Vault settings' }).click()
+    await expect(page.getByRole('tab', { name: 'Vault settings', exact: true })).toHaveCount(0)
+    // Nothing of it is left mounted.
+    await expect(page.locator('.page-slot')).toHaveCount(1)
+
+    await page
+      .locator('.settings-item')
+      .filter({ hasText: /^Vault/ })
+      .click()
+    await expect(field(page)).toHaveValue('7')
+  })
 })

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from './fixtures.ts'
-import { openSection, setEditorText, uniqueName, world } from './helpers.ts'
+import { openSection, setEditorText, uniqueName, world, showingPage } from './helpers.ts'
 
 async function openDefinition(
   page: import('@playwright/test').Page,
@@ -56,7 +56,7 @@ test('a prompt is edited in place, and its page shows the new text', async ({ pa
 
   await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible()
   await expect(page.getByLabel('Attributes')).toContainText('Two.')
-  await expect(page.locator('.page-head')).toContainText('Counts.')
+  await expect(showingPage(page).locator('.page-head')).toContainText('Counts.')
   expect(readFileSync(file, 'utf8')).toContain('Prompt => "Two."')
 })
 

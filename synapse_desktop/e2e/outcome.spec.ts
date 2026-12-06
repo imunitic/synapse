@@ -5,7 +5,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures.ts'
-import { openSection, sidePanel, startRunWithoutTerminal, world } from './helpers.ts'
+import { openSection, sidePanel, startRunWithoutTerminal, world, showingPage } from './helpers.ts'
 
 // Runs Data_Run to its end, puts the report in place of the output of its one visit and opens the
 // run's page again, after `change` has had the folder of the run's record. Answers the row of that
@@ -16,9 +16,9 @@ async function openReport(
   change: (record: string) => void = () => {},
 ): Promise<Locator> {
   const id = await startRunWithoutTerminal(page, 'Data_Run')
-  await expect(
-    page.locator('.content').getByText('completed', { exact: true }).first(),
-  ).toBeVisible({ timeout: 30_000 })
+  await expect(showingPage(page).getByText('completed', { exact: true }).first()).toBeVisible({
+    timeout: 30_000,
+  })
   const record = join(world().work, 'pipelines', id)
   writeFileSync(
     join(record, 'outputs', '1-Note-1.json'),
@@ -63,7 +63,7 @@ test('the summary is shown as Markdown', async ({ page }) => {
   // The styles of a note's body apply, and the page has no note on it.
   await expect(table).toHaveCSS('border-collapse', 'collapse')
   await expect(table.getByRole('cell').first()).toHaveCSS('border-top-width', '1px')
-  await expect(page.locator('.note-body')).toHaveCount(0)
+  await expect(showingPage(page).locator('.note-body')).toHaveCount(0)
 })
 
 test('raw HTML in the summary creates no element', async ({ page }) => {

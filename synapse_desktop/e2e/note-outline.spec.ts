@@ -9,6 +9,7 @@ import {
   resetWorldSettings,
   sidePanel,
   world,
+  showingPage,
 } from './helpers.ts'
 
 let vault = ''
@@ -85,7 +86,7 @@ async function writeComment(page: Page, box: string, text: string) {
 async function commentThree(page: Page) {
   await headings(page).getByRole('button', { name: 'Comment on Evidence' }).click()
   await writeComment(page, 'Comment on Target::Evidence', 'Say where it was seen')
-  await page
+  await showingPage(page)
     .locator('.note-heading[data-section="Target::Fix"]')
     .getByRole('button', { name: 'Comment' })
     .click()
@@ -208,7 +209,7 @@ test('two sibling headings with the same title are both listed but offer no comm
   await expect(fixes).toHaveCount(2)
   await expect(headings(page).getByRole('button', { name: 'Comment on Fix' })).toHaveCount(0)
   await expect(headings(page).getByRole('button', { name: 'Comment on Evidence' })).toBeVisible()
-  const bodyFixes = page.locator('.note-heading[data-section="Target::Fix"]')
+  const bodyFixes = showingPage(page).locator('.note-heading[data-section="Target::Fix"]')
   await expect(bodyFixes).toHaveCount(2)
   await expect(bodyFixes.getByRole('button', { name: 'Comment' })).toHaveCount(0)
 })
@@ -226,7 +227,9 @@ test('a heading with inline markdown can be commented on from the outline and fr
   await expect(row).toBeVisible()
 
   // From the outline: the heading scrolls the note to it, and Comment opens the box under it.
-  const body = page.locator('.note-heading').filter({ hasText: 'Use vault-doc-map and care' })
+  const body = showingPage(page)
+    .locator('.note-heading')
+    .filter({ hasText: 'Use vault-doc-map and care' })
   await expect(body).toHaveAttribute('data-section', section)
   await row.getByRole('button', { name: 'Use vault-doc-map and care', exact: true }).click()
   await expect(body).toBeInViewport()
@@ -262,7 +265,7 @@ test('a node of a code graph shows its outline but offers no comments', async ({
 
   await expect(headings(page).getByRole('button', { name: 'Purpose', exact: true })).toBeVisible()
   await expect(outline(page).getByRole('button', { name: /^Comment/ })).toHaveCount(0)
-  await expect(page.locator('.note-heading-comment')).toHaveCount(0)
+  await expect(showingPage(page).locator('.note-heading-comment')).toHaveCount(0)
   await expect(bar(page)).toHaveCount(0)
 })
 

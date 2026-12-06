@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures.ts'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openSection, resetWorldSettings, sidePanel, world } from './helpers.ts'
+import { openSection, resetWorldSettings, sidePanel, world, showingPage } from './helpers.ts'
 
 let vault = ''
 
@@ -63,7 +63,7 @@ test('a note shows an image it links into the vault, and a missing one as its al
     .poll(() => first.evaluate((image: HTMLImageElement) => image.naturalWidth))
     .toBeGreaterThan(0)
 
-  await expect(page.locator('.note-body')).toContainText('Gone shot image not found')
+  await expect(showingPage(page).locator('.note-body')).toContainText('Gone shot image not found')
   await expect(page.getByRole('img', { name: 'Gone shot' })).toHaveCount(0)
 
   const out = page.getByRole('img', { name: 'Out shot' })
@@ -79,7 +79,7 @@ test('an image of a note opens in a viewer, which Escape closes', async ({ page 
   await panel.getByRole('button', { name: 'work' }).click()
   await panel.getByRole('button', { name: 'Shots' }).click()
 
-  const first = page.locator('.note-body').getByRole('img', { name: 'First shot' })
+  const first = showingPage(page).locator('.note-body').getByRole('img', { name: 'First shot' })
   const viewer = page.getByRole('dialog', { name: 'First shot' })
   await first.click()
   await expect(viewer.getByRole('img', { name: 'First shot' })).toBeVisible()

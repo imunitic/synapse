@@ -82,3 +82,9 @@ export async function startRunWithoutTerminal(page: Page, pipeline: string): Pro
   await expect(page.getByRole('heading', { level: 1, name: id })).toBeVisible()
   return id
 }
+
+// The page of the tab that is showing. Every tab's page stays mounted, so an unscoped locator can
+// match a hidden page of another tab.
+export function showingPage(page: Page): Locator {
+  return page.locator('.content .page-slot:not([hidden])')
+}

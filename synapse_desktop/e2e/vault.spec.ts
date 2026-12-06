@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './fixtures.ts'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openSection, resetWorldSettings, sidePanel, world } from './helpers.ts'
+import { openSection, resetWorldSettings, sidePanel, world, showingPage } from './helpers.ts'
 
 let vault = ''
 
@@ -91,7 +91,7 @@ test('a note shows its properties and its text', async ({ page }) => {
   })
 
   // A line says what the note is, and the properties are there when they are opened.
-  const props = page.getByLabel('Properties')
+  const props = showingPage(page).getByLabel('Properties')
   await expect(props.locator('summary')).toContainText('p-1')
   await expect(props.locator('summary').getByText('alpha', { exact: true })).toBeVisible()
   await expect(props.locator('summary').getByText('beta', { exact: true })).toBeVisible()
@@ -118,16 +118,18 @@ test('a link between notes opens the note, a missing one is not a link, and the 
   await page.keyboard.press('Enter')
   await sidePanel(page).getByLabel('Search results').getByRole('button', { name: /Talk/ }).click()
 
-  const body = page.locator('.note-body')
+  const body = showingPage(page).locator('.note-body')
   await expect(body.getByRole('link', { name: 'Nope' })).toHaveCount(0)
   await expect(body.getByText('Nope')).toBeVisible()
   await body.getByRole('link', { name: 'Work' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Work' })).toBeVisible()
-  await expect(page.getByLabel('Properties').locator('summary')).toContainText('IN-PROGRESS')
+  await expect(showingPage(page).getByLabel('Properties').locator('summary')).toContainText(
+    'IN-PROGRESS',
+  )
 
   // Work links back to Talk, and Talk links to Work.
-  await expect(page.getByLabel('Linked from')).toContainText('Talk')
-  await page.getByLabel('Links').getByRole('button', { name: /Talk/ }).click()
+  await expect(showingPage(page).getByLabel('Linked from')).toContainText('Talk')
+  await showingPage(page).getByLabel('Links').getByRole('button', { name: /Talk/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Talk' })).toBeVisible()
 })
 
@@ -149,7 +151,7 @@ test('a web link of a note opens one new page, and every other address is plain 
     .getByLabel('Notes', { exact: true })
     .getByRole('button', { name: 'Index' })
     .click()
-  const body = page.locator('.note-body')
+  const body = showingPage(page).locator('.note-body')
   await expect(body.getByRole('paragraph')).toHaveText(
     'Read the page, an address, a file and a place.',
   )
