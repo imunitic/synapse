@@ -9,6 +9,8 @@ export interface FolderBarProps {
   // The folder the changes are of, and where its HEAD is when that is known.
   folder: string
   head: string | null
+  // Where HEAD is in each added repository, by its folder, when that is known.
+  heads: Record<string, string>
   // Folders looked at before, offered while typing.
   known: string[]
   // The other repositories shown next to the folder, in the order they were added.
@@ -142,6 +144,7 @@ function SelectButton({
 export function FolderBar({
   folder,
   head,
+  heads,
   known,
   added,
   chosen,
@@ -210,6 +213,7 @@ export function FolderBar({
                     onClick={() => setTyping({ row: 'added', folder: one })}
                   >
                     <FolderPath path={one} />
+                    {heads[one] !== undefined && <span className="folder-head">{heads[one]}</span>}
                   </button>
                   {choosing && <SelectButton folder={one} chosen={chosen} onChoose={onChoose} />}
                   <button

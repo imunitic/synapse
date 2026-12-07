@@ -22,6 +22,8 @@ export interface SessionFolders {
   shown?: string[]
   // The added folder the Git tab shows; none for the session's folder.
   git?: string
+  // Where HEAD is in each added folder, by the folder, once its changes have been read.
+  heads?: Record<string, string>
 }
 
 const KEY = 'synapse-desktop.session-folders'
@@ -104,6 +106,22 @@ export function followHead(session: string, head: string | null): void {
   keepSessionFolders(session, { ...now, head })
 }
 
+// Follows where HEAD is now in a folder shown next to the session's current one, as a diff answer
+// says. A position of null, or a folder no longer shown, changes nothing.
+export function followShownHead(session: string, folder: string, head: string | null): void {
+  const now = sessionFoldersOf(session)
+  if (now?.shown?.includes(folder) !== true || head === null || now.heads?.[folder] === head) return
+  keepSessionFolders(session, { ...now, heads: { ...now.heads, [folder]: head } })
+}
+
+// The folders with the HEAD positions of only the folders still shown.
+function withShownHeads(folders: SessionFolders): SessionFolders {
+  if (folders.heads === undefined) return folders
+  const { heads, ...rest } = folders
+  const kept = Object.entries(heads).filter(([one]) => folders.shown?.includes(one) === true)
+  return kept.length === 0 ? rest : { ...rest, heads: Object.fromEntries(kept) }
+}
+
 // The sessions whose folders are being changed, so that one is changed at a time.
 const changing = new Set<string>()
 
@@ -162,7 +180,7 @@ export async function followFolder(
     (now, folder, head) => {
       const known = (now.known ?? []).filter((one) => one !== folder && one !== now.folder)
       const shown = (now.shown ?? []).filter((one) => one !== folder)
-      return {
+      return withShownHeads({
         folder,
         head,
         ...(now.source === undefined ? {} : { source: now.source }),
@@ -171,7 +189,8 @@ export async function followFolder(
         ...(shown.length === 0 ? {} : { shown }),
         // The folder moved to is no longer an added one.
         ...(now.git === undefined || now.git === folder ? {} : { git: now.git }),
-      }
+        ...(now.heads === undefined ? {} : { heads: now.heads }),
+      })
     },
   )
 }
@@ -217,12 +236,13 @@ export async function changeShown(
       if (start.shown?.includes(folder) !== true) return 'That folder is no longer shown.'
       return next === folder ? 'done' : shownAlready(start, next)
     },
-    (now, next) => ({
-      ...now,
-      known: knowing(now, next),
-      shown: (now.shown ?? []).map((one) => (one === folder ? next : one)),
-      ...(now.git === folder ? { git: next } : {}),
-    }),
+    (now, next) =>
+      withShownHeads({
+        ...now,
+        known: knowing(now, next),
+        shown: (now.shown ?? []).map((one) => (one === folder ? next : one)),
+        ...(now.git === folder ? { git: next } : {}),
+      }),
   )
 }
 
@@ -251,5 +271,8 @@ export function hideFolder(session: string, folder: string): void {
   const { shown, git, ...others } = now
   const rest = git === undefined || git === folder ? others : { ...others, git }
   const stillShown = shown.filter((one) => one !== folder)
-  keepSessionFolders(session, stillShown.length === 0 ? rest : { ...rest, shown: stillShown })
+  keepSessionFolders(
+    session,
+    withShownHeads(stillShown.length === 0 ? rest : { ...rest, shown: stillShown }),
+  )
 }

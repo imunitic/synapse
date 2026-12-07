@@ -931,6 +931,11 @@ async function addRepository(page: Page, folder: string) {
 
 const addedRows = (page: Page) =>
   sidebar(page).getByRole('list', { name: 'Repositories added' }).getByRole('listitem')
+// The paths of the added rows, without the branch each shows beside its path.
+const addedPaths = (page: Page) => addedRows(page).locator('.folder-path')
+// The branch checked out in a folder.
+const branchOf = (folder: string) =>
+  execFileSync('git', ['branch', '--show-current'], { cwd: folder }).toString().trim()
 const sessionFolder = (page: Page) =>
   sidebar(page).getByRole('button', { name: /^Folder: .* Change it$/ })
 const addedFolder = (page: Page, folder: string) =>
@@ -951,9 +956,15 @@ test('a folder is typed in the row it concerns, and the other rows stay in sight
     await expect(sidebar(page).getByRole('list', { name: 'Repositories added' })).toHaveCount(0)
     await sidebar(page).getByLabel('Folder to look at').press('Escape')
 
+    execFileSync('git', ['checkout', '-q', '-b', 'fix/other'], { cwd: third })
     await addRepository(page, second)
     await addRepository(page, third)
-    await expect(addedRows(page)).toHaveText([second, third])
+    await expect(addedPaths(page)).toHaveText([second, third])
+    // Each added row shows the branch its repository is on, as the session's folder does.
+    await expect(addedRows(page).locator('.folder-head')).toHaveText([
+      branchOf(second),
+      'fix/other',
+    ])
 
     // Adding puts the box on a new row below the last, and Escape takes the row away.
     await sidebar(page).getByRole('button', { name: 'Add a repository' }).click()
@@ -963,13 +974,13 @@ test('a folder is typed in the row it concerns, and the other rows stay in sight
     await expect(addedFolder(page, second)).toBeVisible()
     await expect(addedFolder(page, third)).toBeVisible()
     await sidebar(page).getByLabel('Repository to add').press('Escape')
-    await expect(addedRows(page)).toHaveText([second, third])
+    await expect(addedPaths(page)).toHaveText([second, third])
 
     // The session's folder is changed in the first row.
     await sessionFolder(page).click()
     await expect(sidebar(page).getByLabel('Folder to look at')).toHaveValue(first)
     await expect(sessionFolder(page)).toHaveCount(0)
-    await expect(addedRows(page)).toHaveText([second, third])
+    await expect(addedPaths(page)).toHaveText([second, third])
     await sidebar(page).getByLabel('Folder to look at').press('Escape')
     await expect(sessionFolder(page)).toContainText(first)
 
@@ -980,7 +991,7 @@ test('a folder is typed in the row it concerns, and the other rows stay in sight
     await expect(sessionFolder(page)).toContainText(first)
     await expect(addedFolder(page, third)).toBeVisible()
     await input.press('Escape')
-    await expect(addedRows(page)).toHaveText([second, third])
+    await expect(addedPaths(page)).toHaveText([second, third])
 
     await addedFolder(page, second).click()
     await input.fill(third)
@@ -988,7 +999,7 @@ test('a folder is typed in the row it concerns, and the other rows stay in sight
     await expect(sidebar(page).getByRole('alert')).toContainText('shown already')
     await input.fill(fourth)
     await sidebar(page).getByRole('button', { name: 'Look at this folder' }).click()
-    await expect(addedRows(page)).toHaveText([fourth, third])
+    await expect(addedPaths(page)).toHaveText([fourth, third])
     await expect(sessionFolder(page)).toContainText(first)
   } finally {
     for (const dir of [first, second, third, fourth]) rmSync(dir, { recursive: true, force: true })
@@ -1016,7 +1027,7 @@ test('added folders that end alike show their whole paths, and the Git tab selec
     await expect(selects).toHaveCount(0)
 
     for (const main of mains) await addRepository(page, main)
-    await expect(addedRows(page)).toHaveText(mains)
+    await expect(addedPaths(page)).toHaveText(mains)
 
     // Each row has its select button; the session's folder is chosen until another is.
     const select = (folder: string) =>
