@@ -8,6 +8,7 @@ import {
   followFolder,
   followHarnessFolder,
   followHead,
+  followShownHead,
   hideFolder,
   keepSessionFolders,
   onRepositoryChange,
@@ -105,6 +106,39 @@ describe('where HEAD is in the folder of a session', () => {
     expect(sessionFoldersOf('s1')).toEqual({ folder: '/w', head: 'main' })
     expect(sessionFoldersOf('s2')).toBeNull()
     expect(told).toBe(1)
+  })
+})
+
+describe('where HEAD is in a folder shown next to the current one', () => {
+  it('is followed for each folder shown, and told only when it moves', async () => {
+    startSessionFolder('s1', '/w/a')
+    const { transport } = host()
+    await showFolder(transport, 's1', '/w/b')
+    await showFolder(transport, 's1', '/w/c')
+    let told = 0
+    const stop = onSessionFoldersChange(() => (told += 1))
+    followShownHead('s1', '/w/b', 'main')
+    followShownHead('s1', '/w/b', 'main')
+    followShownHead('s1', '/w/b', null)
+    followShownHead('s1', '/w/c', 'fix/x')
+    followShownHead('s1', '/w/d', 'main')
+    stop()
+    expect(sessionFoldersOf('s1')?.heads).toEqual({ '/w/b': 'main', '/w/c': 'fix/x' })
+    expect(told).toBe(2)
+  })
+
+  it('is dropped with the folder, when it is removed, changed or moved to', async () => {
+    startSessionFolder('s1', '/w/a')
+    const { transport } = host()
+    for (const folder of ['/w/b', '/w/c', '/w/d']) {
+      await showFolder(transport, 's1', folder)
+      followShownHead('s1', folder, 'main')
+    }
+    hideFolder('s1', '/w/b')
+    expect(await changeShown(transport, 's1', '/w/c', '/w/e')).toBeNull()
+    expect(sessionFoldersOf('s1')?.heads).toEqual({ '/w/d': 'main' })
+    expect(await followFolder(transport, 's1', '/w/d')).toBeNull()
+    expect(sessionFoldersOf('s1')?.heads).toBeUndefined()
   })
 })
 

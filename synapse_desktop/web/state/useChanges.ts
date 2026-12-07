@@ -10,6 +10,7 @@ import { readRunPatch, readSummary } from '../domain/executions.ts'
 import { transport } from '../transport/index.ts'
 import {
   followHead,
+  followShownHead,
   onSessionFoldersChange,
   sessionFoldersOf,
   startSessionFolder,
@@ -115,7 +116,9 @@ async function readFolders(
   if (own === null) return { status: 'no-repository' }
   const groups = [own]
   for (const other of shown ?? []) {
-    const group = await folderGroup(other)
+    const group = await folderGroup(other, (head) => {
+      if (current()) followShownHead(owner, other, head)
+    })
     if (group !== null) groups.push(group)
   }
   return { status: 'ready', groups, saved: null }

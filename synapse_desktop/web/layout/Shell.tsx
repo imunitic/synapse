@@ -141,6 +141,7 @@ export function Shell() {
       : {
           folder: kept.folder,
           head: kept.head,
+          heads: kept.heads ?? {},
           known: kept.known ?? [],
           added: kept.shown ?? [],
           chosen: chosenRepository(kept),
