@@ -73,18 +73,20 @@ mod tests {
 
     #[test]
     fn only_a_card_folder_directly_under_home_records_is_a_card_records_folder() {
-        let work = Path::new("/w");
-        assert!(is_card_records(work, Path::new("/w/home-records/card-1")));
-        for other in [
-            "/w/home-records",
-            "/w/home-records/a/b",
-            "/w/home-records/../x",
-            "/w/home/card-1",
-            "/w/pipelines",
-            "/x/home-records/card-1",
-            "home-records/card-1",
-        ] {
-            assert!(!is_card_records(work, Path::new(other)), "{other}");
+        let work = std::env::temp_dir().join("w");
+        let records = work.join("home-records");
+        assert!(is_card_records(&work, &records.join("card-1")));
+        let others = [
+            records.clone(),
+            records.join("a").join("b"),
+            records.join("..").join("x"),
+            work.join("home").join("card-1"),
+            work.join("pipelines"),
+            std::env::temp_dir().join("x").join("home-records").join("card-1"),
+            PathBuf::from("home-records").join("card-1"),
+        ];
+        for other in &others {
+            assert!(!is_card_records(&work, other), "{}", other.display());
         }
     }
 }
