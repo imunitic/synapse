@@ -91,7 +91,9 @@ describe('restarting a run', () => {
     const w = world()
     const before = { ...w.files }
     await expect(w.restart()).resolves.toBeNull()
-    expect(w.startInteractive.mock.calls).toEqual([['P', input, '/work/repo', 'Fix login']])
+    expect(w.startInteractive.mock.calls).toEqual([
+      ['P', input, '/work/repo', 'Fix login', undefined],
+    ])
     expect(w.startRun).not.toHaveBeenCalled()
     expect(w.cli.mock.calls).toEqual([
       ['synapse-pipeline', ['check', 'P', '--input', '-'], { stdin: JSON.stringify(input) }],
@@ -101,10 +103,46 @@ describe('restarting a run', () => {
     expect(w.files).toEqual(before)
   })
 
+  it('restarts with the selection of the record, in a terminal, and checks with its flags', async () => {
+    const selection = { harness: 'Codex', model: 'm', effort: 'high' }
+    const w = world({ files: { [record]: recordText({ selection }) } })
+    await expect(w.restart()).resolves.toBeNull()
+    expect(w.startInteractive.mock.calls).toEqual([
+      ['P', input, '/work/repo', undefined, selection],
+    ])
+    const flags = ['--harness', 'codex', '--model', 'm', '--effort', 'high']
+    expect(w.cli.mock.calls.map((call) => call[1])).toEqual([
+      ['check', 'P', '--input', '-', ...flags],
+      ['check', 'P', '--interactive', ...flags],
+    ])
+  })
+
+  it('restarts with the selection of the record without a terminal', async () => {
+    const selection = { harness: 'Claude' }
+    const w = world({
+      files: { [record]: recordText({ selection }) },
+      interactiveCheck: noTerminal,
+    })
+    await expect(w.restart()).resolves.toBe('exec-new')
+    expect(w.startRun.mock.calls).toEqual([['P', input, '/work/repo', undefined, selection]])
+    expect(w.cli.mock.calls[0]?.[1]).toEqual(['check', 'P', '--input', '-', '--harness', 'claude'])
+  })
+
+  it('restarts with no selection when the record has none or an unreadable one', async () => {
+    for (const selection of [undefined, { harness: 'Nope' }]) {
+      const w = world({ files: { [record]: recordText({ selection }) } })
+      await w.restart()
+      expect(w.startInteractive.mock.calls).toEqual([
+        ['P', input, '/work/repo', undefined, undefined],
+      ])
+      expect(w.cli.mock.calls[0]?.[1]).toEqual(['check', 'P', '--input', '-'])
+    }
+  })
+
   it('starts a pipeline that cannot run in a terminal without one, and gives its id', async () => {
     const w = world({ interactiveCheck: noTerminal })
     await expect(w.restart()).resolves.toBe('exec-new')
-    expect(w.startRun.mock.calls).toEqual([['P', input, '/work/repo', 'Fix login']])
+    expect(w.startRun.mock.calls).toEqual([['P', input, '/work/repo', 'Fix login', undefined]])
     expect(w.startInteractive).not.toHaveBeenCalled()
     expect([...w.held]).toEqual([['run-folder:P', '/work/repo']])
   })
@@ -124,13 +162,13 @@ describe('restarting a run', () => {
     const inTerminal = world({ files })
     await inTerminal.restart()
     expect(inTerminal.startInteractive.mock.calls).toEqual([
-      ['P', undefined, '/work/repo', undefined],
+      ['P', undefined, '/work/repo', undefined, undefined],
     ])
     expect(inTerminal.cli.mock.calls[0]?.[2]).toEqual({ stdin: 'null' })
 
     const without = world({ files, interactiveCheck: noTerminal })
     await without.restart()
-    expect(without.startRun.mock.calls).toEqual([['P', null, '/work/repo', undefined]])
+    expect(without.startRun.mock.calls).toEqual([['P', null, '/work/repo', undefined, undefined]])
   })
 
   it('passes on an input that is false as it is', async () => {

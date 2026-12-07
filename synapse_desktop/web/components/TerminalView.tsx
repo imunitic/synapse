@@ -159,6 +159,7 @@ export function TerminalView({
           ...(session.pipeline === undefined ? {} : { pipeline: session.pipeline }),
           ...(session.input === undefined ? {} : { input: session.input }),
           ...(session.runName === undefined ? {} : { runName: session.runName }),
+          ...(session.selection === undefined ? {} : { selection: session.selection }),
           cols: terminal.cols,
           rows: terminal.rows,
         },

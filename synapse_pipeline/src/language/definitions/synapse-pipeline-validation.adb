@@ -173,7 +173,8 @@ package body Synapse.Pipeline.Validation is
    function Validate
      (Defs            : Namespaces.Namespace;
       Name            : String;
-      Default_Harness : Harnesses.Kind_Options.Option)
+      Default_Harness : Harnesses.Kind_Options.Option;
+      Selection       : Selections.Selection)
       return Definitions.Problem_Vectors.Vector
    is
       Problems : Definitions.Problem_Vectors.Vector;
@@ -691,7 +692,8 @@ package body Synapse.Pipeline.Validation is
                Follow
                  (File, S.Attributes, "Agent", Syntax.Agent_Definition,
                   Resolved, Instructed);
-               if Resolved and then not Default_Harness.Found
+               if Resolved and then not Selection.Chosen
+                 and then not Default_Harness.Found
                  and then not Has_Attribute (S.Attributes, "Harness")
                  and then not System_Has_Harness (S.Attributes)
                then

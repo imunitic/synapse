@@ -2,6 +2,7 @@ with Synapse.Core.Results;
 with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Namespaces;
 with Synapse.Pipeline.Resolved;
+with Synapse.Pipeline.Selections;
 with Synapse.Pipeline.Source_Errors;
 
 --  A pipeline definition and the systems, agents and prompts it names, made
@@ -18,9 +19,12 @@ with Synapse.Pipeline.Source_Errors;
 --  the Prompt definition it names. Each Prompt definition a step uses is one
 --  of its origins, listed once.
 --  A step with no harness of its own or from its system takes the default
---  one. The guard of a bare name such as `Changes_Requested` becomes the
---  JsonLogic test `outcome == "Changes_Requested"`; a guard written as JSON is
---  kept as it is.
+--  one. A chosen Selection replaces that: every step gets the selection's
+--  harness, model and effort, empty where the selection has none, whatever
+--  the step or its system declares.
+--  The guard of a bare name such as `Changes_Requested` becomes the JsonLogic
+--  test `outcome == "Changes_Requested"`; a guard written as JSON is kept as
+--  it is.
 --
 --  This is for a pipeline that validation passed. Anything missing that it
 --  would have caught is reported as a failure, not raised.
@@ -33,7 +37,8 @@ package Synapse.Pipeline.Resolution is
    function Resolve
      (Defs            : Namespaces.Namespace;
       Name            : String;
-      Default_Harness : Harnesses.Kind_Options.Option)
+      Default_Harness : Harnesses.Kind_Options.Option;
+      Selection       : Selections.Selection)
       return Resolve_Results.Result;
 
 end Synapse.Pipeline.Resolution;

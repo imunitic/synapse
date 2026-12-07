@@ -166,6 +166,7 @@ export const DSL_RULES: Record<DslKind, readonly string[]> = {
     'An edge back to an earlier step, or to itself, needs `Max_Iterations`; one from a step to itself may have `While_Decreasing` instead.',
     'A step gives its whole setup, or names a `System` and overrides what it likes. Its own Prompt replaces the system’s, whether each is a text or a name.',
     'The harness comes from the step, else its system, else the `SYNAPSE_PIPELINE_HARNESS` variable. A step with none is an error.',
+    'A run can replace the harness, model and effort of every step: `synapse-pipeline run --harness H --model M --effort E`, or the run dialog. A model or an effort needs a harness; fields left out are the harness’s own default.',
     'A field several steps hand on is declared once in the pipeline’s `Data` and named in each step: `Data => ["task_note"]`. A name means one thing in the whole pipeline.',
   ],
   system: [

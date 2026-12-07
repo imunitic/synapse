@@ -35,6 +35,17 @@ describe('the Transport over a bus', () => {
     expect(Object.keys(asked[1]?.params as object)).not.toContain('folder')
   })
 
+  it('sends the selection of a run only when it is given', async () => {
+    const { transport, asked } = host()
+    const selection = { harness: 'Codex', model: 'm', effort: 'high' } as const
+    await transport.startRun('P', null, undefined, undefined, selection)
+    await transport.startRun('P', null)
+    expect(asked.map((a) => a.params)).toEqual([
+      { pipeline: 'P', input: null, selection },
+      { pipeline: 'P', input: null },
+    ])
+  })
+
   it('reads and lists files through fs.read and fs.list', async () => {
     const { transport, asked } = host()
     expect(await transport.readText('/w/a.json')).toBe('{}')
@@ -359,6 +370,30 @@ describe('the Transport over a bus', () => {
           input: 'go',
           runName: 'Fix the login',
         }),
+      })
+    })
+
+    it('starts an interactive run with its selection', async () => {
+      const { asked, connect } = terminalHost()
+      const { bus } = connect()
+      const { listener: l } = listener()
+      const selection = { harness: 'Opencode', model: 'm', effort: 'high' } as const
+      new BusTransport(bus).openTerminal(
+        {
+          session: 'r2',
+          title: 'Develop',
+          kind: 'Pipeline',
+          pipeline: 'Develop',
+          selection,
+          cols: 80,
+          rows: 24,
+        },
+        l,
+      )
+      await tick()
+      expect(asked[0]).toEqual({
+        name: 'terminal.start',
+        params: expect.objectContaining({ selection }),
       })
     })
 

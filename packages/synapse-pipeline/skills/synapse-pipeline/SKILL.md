@@ -200,6 +200,10 @@ Pipeline Build_Task [Data => {"fields": {
 - Set `Timeout` for steps that could run long and `Retries` for steps that can flake. Leave both out otherwise.
 - Prefer a short inline `Prompt`. For a long or reusable instruction, write a `Prompt` definition.
 
+## Running with another harness or model
+
+To run a pipeline with another harness, model or effort without editing its definitions, give `run`, `check` or `show` `--harness <claude|codex|opencode>`, with `--model <text>` and `--effort <text>` when wanted. They replace the harness, model and effort of every step for that run and its restarts; `--model` and `--effort` need `--harness`, and a field left out is left to the harness's own default. `check` and `show` print what each step will run with, and the run record keeps the selection.
+
 ## Reusable prompts
 
 A step, a system or an agent can use `Prompt => Name` to take its instructions from a `Prompt` definition, a file of its own in the same directory as the other definitions:
@@ -263,10 +267,10 @@ To run a pipeline inside the current session instead, with each step a subagent 
 
 ## Commands
 
-- `synapse-pipeline check <pipeline> [--interactive] [--input <file>|-]`: validate; nothing is run. With `--interactive`, also check that every step's harness can run a step interactively. With `--input`, also check that input against the pipeline's `Input` (exit code 2 and every problem when refused).
-- `synapse-pipeline show <name> [--format json|text] [--step <step> [--input <file>|-]]`: describe a pipeline's steps, settings and edges, or a system, an agent or a prompt with the definitions that use it; with `--step`, print the prompt that step is started with.
+- `synapse-pipeline check <pipeline> [--interactive] [--input <file>|-] [--harness <h> [--model <m>] [--effort <e>]]`: validate; nothing is run. With `--interactive`, also check that every step's harness can run a step interactively. With `--input`, also check that input against the pipeline's `Input` (exit code 2 and every problem when refused).
+- `synapse-pipeline show <name> [--format json|text] [--step <step> [--input <file>|-]] [--harness <h> [--model <m>] [--effort <e>]]`: describe a pipeline's steps, settings and edges, or a system, an agent or a prompt with the definitions that use it; with `--step`, print the prompt that step is started with.
 - `synapse-pipeline definitions [--format json|text]`: every pipeline, system, agent and prompt there is, with its file and description, and the files that did not load.
 - `synapse-pipeline next <pipeline> [--input <file>|-] | --state <file>|- (--result <file>|- | --answer yes|no)`: the state a run starts in, or the state after a step's result or after the answer to a question; for running a pipeline in a session (see `synapse-pipeline-execute`).
 - `synapse-pipeline result (--stdin | --outcome <word> --summary <text> [--data <json>|-]) [--pipeline <name> --step <step>]`: print the result object a step ends with. `--stdin` reads the whole object from standard input, which spares its text from the shell's quoting. With `--pipeline` and `--step`, check the outcome and `data` against what that step declares; input that is refused prints the problems on standard error and exits 1. It sends and writes nothing.
-- `synapse-pipeline run <pipeline> [--input <file>|-] [--id <execution-id>] [--interactive]`: run it; `--id` names the execution instead of drawing an id; `--interactive` runs each step's harness on the terminal.
+- `synapse-pipeline run <pipeline> [--input <file>|-] [--id <execution-id>] [--interactive] [--harness <h> [--model <m>] [--effort <e>]]`: run it; `--id` names the execution instead of drawing an id; `--interactive` runs each step's harness on the terminal; `--harness`, `--model` and `--effort` select them for every step.
 - `synapse-pipeline list`, `synapse-pipeline info <execution-id> [--format json|text] [--query <rule>]`: inspect runs in progress.

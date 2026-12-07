@@ -444,6 +444,23 @@ describe('terminals', () => {
         runName: 'Fix login',
       },
     ])
+    const chosen = reduce(
+      initialState,
+      openRunTerminal('r', 'Develop', undefined, '/work', undefined, {
+        harness: 'Codex',
+        model: 'm',
+      }),
+    )
+    expect(chosen.terminals).toStrictEqual([
+      {
+        id: 'r',
+        kind: 'Pipeline',
+        title: 'Develop',
+        cwd: '/work',
+        pipeline: 'Develop',
+        selection: { harness: 'Codex', model: 'm' },
+      },
+    ])
     const bare = reduce(initialState, openRunTerminal('r', 'Develop', undefined, '/work'))
     expect(bare.terminals).toStrictEqual([
       { id: 'r', kind: 'Pipeline', title: 'Develop', cwd: '/work', pipeline: 'Develop' },

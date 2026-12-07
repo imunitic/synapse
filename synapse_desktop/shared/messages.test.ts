@@ -196,6 +196,30 @@ describe('the folder of a run', () => {
   })
 })
 
+describe('the selection of a run', () => {
+  const params = { pipeline: 'Develop', input: null }
+
+  it('run.start accepts a harness with a model and an effort', () => {
+    const start = messages['run.start'].params
+    expect(start.safeParse({ ...params, selection: { harness: 'Codex' } }).success).toBe(true)
+    expect(
+      start.safeParse({
+        ...params,
+        selection: { harness: 'Claude', model: 'sonnet[1m]', effort: 'high' },
+      }).success,
+    ).toBe(true)
+  })
+
+  it('run.start refuses a model or an effort without a harness, and an effort the harness lacks', () => {
+    const start = messages['run.start'].params
+    expect(start.safeParse({ ...params, selection: { model: 'm' } }).success).toBe(false)
+    expect(start.safeParse({ ...params, selection: { effort: 'high' } }).success).toBe(false)
+    expect(
+      start.safeParse({ ...params, selection: { harness: 'Claude', effort: 'ultra' } }).success,
+    ).toBe(false)
+  })
+})
+
 describe('the name of a run', () => {
   const params = { pipeline: 'Develop', input: null }
 

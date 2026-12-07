@@ -15,6 +15,14 @@ export type WatchPlace = 'work' | 'definitions' | 'vault'
 
 export type Harness = 'Claude' | 'Codex' | 'Opencode'
 
+// The harness, and optionally the model and effort, that one run uses for every step instead of
+// what its definitions say. A model or an effort is only given with the harness it is for.
+export interface RunSelection {
+  harness: Harness
+  model?: string
+  effort?: string
+}
+
 export interface DirEntry {
   name: string
   isDir: boolean
@@ -351,6 +359,8 @@ export interface TerminalStart {
   pipeline?: string
   input?: unknown
   runName?: string
+  // The harness, model and effort the run uses for every step.
+  selection?: RunSelection
   // The id of a session of that harness to continue, as `listSessions` gives it.
   resume?: string
   cols: number
@@ -583,6 +593,7 @@ export interface Transport {
     input: unknown,
     folder?: string,
     runName?: string,
+    selection?: RunSelection,
   ): Promise<{ executionId: string }>
   // Only for runs this app started.
   stopRun(executionId: string): Promise<void>

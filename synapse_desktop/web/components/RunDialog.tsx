@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type SubmitEvent } from 'react'
+import { selectionArgs } from '../../shared/selection.ts'
+import type { Harness, RunSelection } from '../../shared/transport.ts'
 import { checkProblems } from '../domain/input-declaration.ts'
 import type { InputDeclaration } from '../domain/pipelines.ts'
 import {
@@ -9,6 +11,15 @@ import {
   type FolderPrefill,
   type RunInput,
 } from '../domain/run-input.ts'
+import {
+  chooseHarness,
+  chooseModel,
+  noSelection,
+  selectionFields,
+  selectionOf,
+  selectionProblem,
+  type SelectionDraft,
+} from '../domain/run-selection.ts'
 import { transport } from '../transport/index.ts'
 import { PromptView } from './PromptView.tsx'
 import { PathInput } from './PathInput.tsx'
@@ -24,9 +35,19 @@ import { RunInputEditor } from './RunInputEditor.tsx'
 // are typed; it starts only once there are none. Its JSON editor also has a pencil: a sentence that
 // describes the run, from which an agent writes the JSON. That goes into the editor as one change
 // that undo takes back, and is checked like anything typed; the agent never starts the run.
+// The harness, model and effort every step of the run uses can be chosen instead of what the
+// definitions say; the choice starts empty each time the dialog opens, a model and an effort can only
+// be given once a harness is chosen, and the check of the pipeline is made with the choice, so a
+// refusal shows before the run starts.
 
 // How long the input has to stay the same before it is checked.
 const checkDelayMs = 400
+
+const HARNESS_CHOICES: [Harness, string][] = [
+  ['Claude', 'Claude Code'],
+  ['Codex', 'Codex'],
+  ['Opencode', 'OpenCode'],
+]
 
 export function RunDialog({
   pipeline,
@@ -48,8 +69,13 @@ export function RunDialog({
   onClose: () => void
   onStarted: (executionId: string) => void
   // An interactive run is started with this input, none when there is none, in this folder, with
-  // this name when it was given one.
-  onStartInteractive: (input: unknown, folder: string, runName?: string) => void
+  // this name and this harness, model and effort when it was given them.
+  onStartInteractive: (
+    input: unknown,
+    folder: string,
+    runName?: string,
+    selection?: RunSelection,
+  ) => void
   // Where a run works unless it was told otherwise; empty is the home folder.
   defaultFolder: string
   // What the pipeline declares as its input: null when it declares none, undefined while the
@@ -74,6 +100,13 @@ export function RunDialog({
   const [fromPrefill, setFromPrefill] = useState(prefill != null)
   // The run's name, empty each time the dialog opens: a name belongs to one run.
   const [name, setName] = useState('')
+  // The harness, model and effort of the run, empty each time the dialog opens too.
+  const [draft, setDraft] = useState<SelectionDraft>(noSelection)
+  const fields = selectionFields(draft)
+  const selectionIssue = selectionProblem(draft)
+  const selection = selectionIssue === null ? selectionOf(draft) : undefined
+  // The flags the checks are made with, as text that stays the same while the choice does.
+  const flags = JSON.stringify(selectionArgs(selection))
   // Why the pipeline cannot be run interactively, once that is known.
   const [problem, setProblem] = useState<string | null>(null)
   const [checked, setChecked] = useState(false)
@@ -84,15 +117,17 @@ export function RunDialog({
 
   useEffect(() => {
     let current = true
+    setChecked(false)
+    const args = ['check', pipeline, '--interactive', ...(JSON.parse(flags) as string[])]
     transport
-      .cli('synapse-pipeline', ['check', pipeline, '--interactive'])
+      .cli('synapse-pipeline', args)
       .then((result) => current && setProblem(interactiveProblem(result)))
       .catch((failure: unknown) => current && setProblem(String(failure)))
       .finally(() => current && setChecked(true))
     return () => {
       current = false
     }
-  }, [pipeline])
+  }, [pipeline, flags])
 
   // Until the check has answered it is not known how the run starts, so it cannot be started yet.
   const interactive = checked && problem === null
@@ -105,7 +140,13 @@ export function RunDialog({
     let current = true
     const timer = setTimeout(() => {
       transport
-        .cli('synapse-pipeline', ['check', pipeline, '--input', '-'], { stdin })
+        .cli(
+          'synapse-pipeline',
+          ['check', pipeline, '--input', '-', ...(JSON.parse(flags) as string[])],
+          {
+            stdin,
+          },
+        )
         .then((result) => current && setCheck({ stdin, problems: checkProblems(result) }))
         .catch(
           (failure: unknown) =>
@@ -117,7 +158,7 @@ export function RunDialog({
       current = false
       clearTimeout(timer)
     }
-  }, [checking, pipeline, stdin])
+  }, [checking, pipeline, stdin, flags])
 
   // What is wrong with the input as it is now; a check of an earlier input does not count.
   const pending = checking && stdin !== null && check?.stdin !== stdin
@@ -128,7 +169,7 @@ export function RunDialog({
       : check?.stdin === stdin
         ? check.problems
         : []
-  const blocked = checking && (pending || inputProblems.length > 0)
+  const blocked = (checking && (pending || inputProblems.length > 0)) || selectionIssue !== null
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -141,7 +182,7 @@ export function RunDialog({
     writeFolder(localStorage, pipeline, folder)
     const runName = name.trim() === '' ? undefined : name.trim()
     if (interactive) {
-      onStartInteractive(input.value, folder.trim(), runName)
+      onStartInteractive(input.value, folder.trim(), runName, selection)
       return
     }
     setBusy(true)
@@ -152,6 +193,7 @@ export function RunDialog({
         input.value ?? null,
         folder.trim(),
         runName,
+        selection,
       )
       onStarted(executionId)
     } catch (startError) {
@@ -189,6 +231,73 @@ export function RunDialog({
             This pipeline runs without a terminal, so nothing will ask you anything: {problem}
           </p>
         )}
+        <fieldset className="run-selection">
+          <legend className="muted">Harness, model and effort of every step</legend>
+          <label htmlFor="run-harness" className="muted">
+            Harness
+          </label>
+          <select
+            id="run-harness"
+            value={draft.harness ?? ''}
+            onChange={(event) =>
+              setDraft(
+                chooseHarness(event.target.value === '' ? null : (event.target.value as Harness)),
+              )
+            }
+          >
+            <option value="">As the definitions say</option>
+            {HARNESS_CHOICES.map(([harness, label]) => (
+              <option key={harness} value={harness}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <label htmlFor="run-model" className="muted">
+            Model (optional)
+          </label>
+          <input
+            id="run-model"
+            type="text"
+            className="mono"
+            disabled={!fields.modelEnabled}
+            value={draft.model}
+            placeholder={fields.modelEnabled ? "The harness's own default" : ''}
+            onChange={(event) => setDraft(chooseModel(draft, event.target.value))}
+          />
+          <label htmlFor="run-effort" className="muted">
+            Effort (optional)
+          </label>
+          {fields.efforts === null ? (
+            <input
+              id="run-effort"
+              type="text"
+              className="mono"
+              disabled={!fields.effortEnabled}
+              value={draft.effort}
+              placeholder={draft.harness === 'Opencode' ? 'A variant of the model' : ''}
+              onChange={(event) => setDraft({ ...draft, effort: event.target.value })}
+            />
+          ) : (
+            <select
+              id="run-effort"
+              disabled={!fields.effortEnabled}
+              value={draft.effort}
+              onChange={(event) => setDraft({ ...draft, effort: event.target.value })}
+            >
+              <option value="">The harness&apos;s own default</option>
+              {fields.efforts.map((effort) => (
+                <option key={effort} value={effort}>
+                  {effort}
+                </option>
+              ))}
+            </select>
+          )}
+          {selectionIssue !== null && (
+            <p className="error" role="alert">
+              {selectionIssue}
+            </p>
+          )}
+        </fieldset>
         <label htmlFor="run-name" className="muted">
           Name (optional)
         </label>

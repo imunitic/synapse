@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with AUnit.Assertions;
 
 with Synapse.Core.JSON;
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Fake_Registry;
 with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Inspection;
@@ -185,6 +186,68 @@ package body Synapse.Pipeline.Recorders.Tests is
         (not JSON.Has_Member (Summary_Of (Store, "exec-1"), "directory"),
          "a summary of a run told no folder has none");
    end A_Run_Told_No_Folder_Records_None;
+
+   procedure A_Run_Records_The_Selection_Chosen_For_It
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      package Option renames Synapse.Core.Optional_Text;
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Clock   : aliased Counting_Clock;
+      R       : Recorder (Context'Access, Store'Access, Clock'Access);
+      Only_Context : aliased Contexts.Execution_Context;
+      Only_Store   : aliased Fake_Registry.Fake_Registry;
+      Only         : Recorder
+        (Only_Context'Access, Only_Store'Access, Clock'Access);
+      Plain_Context : aliased Contexts.Execution_Context;
+      Plain_Store   : aliased Fake_Registry.Fake_Registry;
+      Plain         : Recorder
+        (Plain_Context'Access, Plain_Store'Access, Clock'Access);
+   begin
+      Ticks := 0;
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Start
+        ("exec-1", True, JSON.Null_Value, Initial_State,
+         Selection =>
+           (Chosen  => True, Harness => Harnesses.Codex,
+            Model   => Option.Of_Value (To_Unbounded_String ("m")),
+            Effort  => Option.Of_Value (To_Unbounded_String ("high"))));
+      R.Publish (Initial_State);
+      declare
+         Held : constant JSON.Value :=
+           JSON.Member_Value (Summary_Of (Store, "exec-1"), "selection");
+      begin
+         Assert (Text (Held, "harness") = "Codex", "the harness");
+         Assert (Text (Held, "model") = "m", "the model");
+         Assert (Text (Held, "effort") = "high", "the effort");
+      end;
+
+      Assert
+        (Only_Store.Create ("exec-2") = Registry_Store.Created, "made");
+      Only.Start
+        ("exec-2", True, JSON.Null_Value, Initial_State,
+         Selection =>
+           (Chosen => True, Harness => Harnesses.Claude,
+            Model  => Option.None, Effort => Option.None));
+      declare
+         Held : constant JSON.Value :=
+           JSON.Member_Value (Summary_Of (Only_Store, "exec-2"), "selection");
+      begin
+         Assert (Text (Held, "harness") = "Claude", "a harness alone");
+         Assert
+           (not JSON.Has_Member (Held, "model")
+            and then not JSON.Has_Member (Held, "effort"),
+            "has neither a model nor an effort");
+      end;
+
+      Assert
+        (Plain_Store.Create ("exec-3") = Registry_Store.Created, "made");
+      Plain.Start ("exec-3", True, JSON.Null_Value, Initial_State);
+      Assert
+        (not JSON.Has_Member (Summary_Of (Plain_Store, "exec-3"), "selection"),
+         "a run with no selection has no member");
+   end A_Run_Records_The_Selection_Chosen_For_It;
 
    procedure A_Patch_Is_Kept_Only_For_A_Run_That_Is_Recorded
      (T : in out Test_Cases_Class)
@@ -570,6 +633,9 @@ package body Synapse.Pipeline.Recorders.Tests is
       Register_Routine
         (T, A_Run_Records_The_Folder_Its_Steps_Work_In'Access,
          "A run records the folder its steps work in");
+      Register_Routine
+        (T, A_Run_Records_The_Selection_Chosen_For_It'Access,
+         "A run records the selection chosen for it");
       Register_Routine
         (T, A_Run_Records_Whether_It_Is_Interactive'Access,
          "A run records whether it is interactive");

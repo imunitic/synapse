@@ -2,7 +2,7 @@
 // and which pages are open in tabs. Pure, so it is tested without a browser.
 
 import type { ActionKind } from '../domain/activity.ts'
-import type { TerminalInfo, TerminalTask } from '../../shared/transport.ts'
+import type { RunSelection, TerminalInfo, TerminalTask } from '../../shared/transport.ts'
 import { titleOf } from '../domain/notes.ts'
 import { clampIndex } from '../domain/tabs.ts'
 
@@ -102,6 +102,8 @@ export interface TerminalSession {
   pipeline?: string
   input?: unknown
   runName?: string
+  // The harness, model and effort every step of the run uses.
+  selection?: RunSelection
   // The id of the run it started, once the server has said.
   executionId?: string
   // Set when its program has ended, which leaves the tab for the person to read and close.
@@ -263,6 +265,7 @@ export type Action =
       pipeline?: string
       input?: unknown
       runName?: string
+      selection?: RunSelection
     }
   // Sessions the host held when the page began, which are attached to.
   | { type: 'adoptTerminals'; sessions: TerminalInfo[] }
@@ -298,6 +301,7 @@ export function openRunTerminal(
   input: unknown,
   folder: string,
   runName?: string,
+  selection?: RunSelection,
 ): Action {
   return {
     type: 'openTerminal',
@@ -308,6 +312,7 @@ export function openRunTerminal(
     pipeline,
     ...(input === undefined ? {} : { input }),
     ...(runName === undefined ? {} : { runName }),
+    ...(selection === undefined ? {} : { selection }),
   }
 }
 
@@ -533,6 +538,7 @@ function step(state: ShellState, action: Action): ShellState {
         ...(action.pipeline === undefined ? {} : { pipeline: action.pipeline }),
         ...(action.input === undefined ? {} : { input: action.input }),
         ...(action.runName === undefined ? {} : { runName: action.runName }),
+        ...(action.selection === undefined ? {} : { selection: action.selection }),
       }
       // A run is shown on its own page, until it is named, and not among the terminals.
       if (action.kind === 'Pipeline') {

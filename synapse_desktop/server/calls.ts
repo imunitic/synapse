@@ -532,10 +532,10 @@ const handlers: Handlers = {
     return null
   },
 
-  async 'run.start'({ pipeline, input, folder, runName }, context) {
+  async 'run.start'({ pipeline, input, folder, runName, selection }, context) {
     const config = await loadConfig(context.configFile, context.environment)
     try {
-      return await context.runs.start(pipeline, input, config, folder, runName)
+      return await context.runs.start(pipeline, input, config, folder, runName, selection)
     } catch (error) {
       if (error instanceof FolderNotFound) throw new HostError('bad_request', error.message)
       if (error instanceof RunNotStarted) {

@@ -223,6 +223,30 @@ describe.skipIf(process.platform === 'win32')('createRunStarter', () => {
     starter.stop(executionId)
   })
 
+  it('a run given a selection is started with its harness, model and effort', async () => {
+    const starter = createRunStarter(await script('stub', STUB), process.env)
+    const { executionId } = await starter.start('P', {}, config(), undefined, undefined, {
+      harness: 'Opencode',
+      model: 'm/x',
+      effort: 'high',
+    })
+    const args = await readWhenWritten(join(work, 'pipelines', executionId, 'args'))
+    expect(args.trim()).toBe(
+      `run P --input - --id ${executionId} --harness opencode --model m/x --effort high`,
+    )
+    starter.stop(executionId)
+  })
+
+  it('a selection of a harness alone gives only --harness', async () => {
+    const starter = createRunStarter(await script('stub', STUB), process.env)
+    const { executionId } = await starter.start('P', {}, config(), undefined, undefined, {
+      harness: 'Claude',
+    })
+    const args = await readWhenWritten(join(work, 'pipelines', executionId, 'args'))
+    expect(args.trim()).toBe(`run P --input - --id ${executionId} --harness claude`)
+    starter.stop(executionId)
+  })
+
   it('reports a binary that cannot be run', async () => {
     const starter = createRunStarter(join(dir, 'missing'), process.env)
     await expect(starter.start('P', {}, config())).rejects.toBeInstanceOf(RunNotStarted)

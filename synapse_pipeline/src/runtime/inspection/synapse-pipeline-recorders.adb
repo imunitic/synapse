@@ -1,3 +1,5 @@
+with Synapse.Pipeline.Harnesses;
+
 package body Synapse.Pipeline.Recorders is
 
    use Ada.Strings.Unbounded;
@@ -7,12 +9,36 @@ package body Synapse.Pipeline.Recorders is
    function Member (Key : String; Item : JSON.Value) return JSON.Member is
      (Key => To_Unbounded_String (Key), Item => Item);
 
+   --  The "selection" member: the harness, with the model and the effort that
+   --  were chosen.
+   function Selection_JSON (Item : Selections.Selection) return JSON.Value is
+      use type JSON.Member_Array;
+      Harness : constant JSON.Member_Array :=
+        [Member
+           ("harness", JSON.Make_String (Harnesses.Name_Of (Item.Harness)))];
+      Model   : constant JSON.Member_Array :=
+        (if Item.Model.Found
+         then
+           [Member
+              ("model", JSON.Make_String (To_String (Item.Model.Value)))]
+         else JSON.Member_Array'(1 .. 0 => <>));
+      Effort  : constant JSON.Member_Array :=
+        (if Item.Effort.Found
+         then
+           [Member
+              ("effort", JSON.Make_String (To_String (Item.Effort.Value)))]
+         else JSON.Member_Array'(1 .. 0 => <>));
+   begin
+      return JSON.Make_Object (Harness & Model & Effort);
+   end Selection_JSON;
+
    function Summary
      (Id, Started, Ended : String;
       Item               : States.State;
       Attention          : Inspection.Attention := (others => <>);
       Directory          : String := "";
-      Interactive        : Boolean := False)
+      Interactive        : Boolean := False;
+      Selection          : Selections.Selection := Selections.No_Selection)
       return JSON.Value
    is
       use type Inspection.Attention_State;
@@ -25,6 +51,10 @@ package body Synapse.Pipeline.Recorders is
         (if Directory = ""
          then JSON.Member_Array'(1 .. 0 => <>)
          else [Member ("directory", JSON.Make_String (Directory))]);
+      Chosen  : constant JSON.Member_Array :=
+        (if not Selection.Chosen
+         then JSON.Member_Array'(1 .. 0 => <>)
+         else [Member ("selection", Selection_JSON (Selection))]);
       Tail    : constant JSON.Member_Array :=
         [Member ("started", JSON.Make_String (Started)),
          Member
@@ -40,7 +70,7 @@ package body Synapse.Pipeline.Recorders is
          Member ("state", States.To_JSON (Item)),
          Member ("interactive", JSON.Make_Boolean (Interactive)),
          Member ("attention", Inspection.Attention_JSON (Attention))];
-      Members : constant JSON.Member_Array := Head & Where & Tail;
+      Members : constant JSON.Member_Array := Head & Where & Chosen & Tail;
    begin
       return JSON.Make_Object
         (if Attention.State = Inspection.Absent
@@ -60,7 +90,7 @@ package body Synapse.Pipeline.Recorders is
              (Summary
                 (To_String (R.Id), To_String (R.Started), Ended, Item,
                  R.Context.Current.Attention, To_String (R.Directory),
-                 R.Interactive)));
+                 R.Interactive, R.Selection)));
       pragma Unreferenced (Written);
    begin
       null;
@@ -73,9 +103,11 @@ package body Synapse.Pipeline.Recorders is
       Description : JSON.Value;
       Initial     : States.State;
       Directory   : String := "";
-      Interactive : Boolean := False) is
+      Interactive : Boolean := False;
+      Selection   : Selections.Selection := Selections.No_Selection) is
    begin
       R.Interactive := Interactive;
+      R.Selection := Selection;
       R.Id := To_Unbounded_String (Id);
       R.Directory := To_Unbounded_String (Directory);
       R.Registered := Registered;

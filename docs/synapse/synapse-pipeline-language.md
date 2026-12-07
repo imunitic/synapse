@@ -156,6 +156,9 @@ The values a session runs with come from the step, its system and its agent:
 - A session's time limit is the step's `Timeout`, else `SYNAPSE_PIPELINE_TIMEOUT`, else 30 minutes.
 - The effort comes from the step's `Effort`, else its system's. A step with neither passes none, and
   the harness uses its own default. `check` refuses an effort the step's harness does not offer.
+- A run started with `--harness`, `--model` and `--effort` replaces the harness, model and effort of
+  every step, so the step's, its system's and `SYNAPSE_PIPELINE_HARNESS` are not used and a step needs
+  no harness of its own. See [Choosing a run's harness, model and effort](synapse-pipeline.md#choosing-a-runs-harness-model-and-effort).
 
 ## Prompts
 

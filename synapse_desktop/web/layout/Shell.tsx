@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { useConfig } from '../state/config.tsx'
+import type { RunSelection } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'
 import { PageView } from './PageView.tsx'
 import { PageVisibleProvider } from '../state/page-visible.tsx'
@@ -161,9 +162,15 @@ export function Shell() {
   const endTerminal = (id: string, failure?: string) =>
     dispatch({ type: 'terminalEnded', id, ...(failure === undefined ? {} : { failure }) })
   // An interactive run starts in a terminal of its own.
-  const startRun = (pipeline: string, input: unknown, folder: string, runName?: string) => {
+  const startRun = (
+    pipeline: string,
+    input: unknown,
+    folder: string,
+    runName?: string,
+    selection?: RunSelection,
+  ) => {
     const id = Math.random().toString(36).slice(2, 8)
-    dispatch(openRunTerminal(id, pipeline, input, folder, runName))
+    dispatch(openRunTerminal(id, pipeline, input, folder, runName, selection))
   }
 
   return (
@@ -421,10 +428,10 @@ export function Shell() {
               dispatch({ type: 'closeRunDialog' })
               dispatch({ type: 'openPage', page: { kind: 'execution', id } })
             }}
-            onStartInteractive={(input, folder, runName) => {
+            onStartInteractive={(input, folder, runName, selection) => {
               const pipeline = state.runDialog
               dispatch({ type: 'closeRunDialog' })
-              if (pipeline !== null) startRun(pipeline, input, folder, runName)
+              if (pipeline !== null) startRun(pipeline, input, folder, runName, selection)
             }}
           />
         )}

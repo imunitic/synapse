@@ -3,6 +3,7 @@
 // session's id. Both ends check what they receive against these.
 
 import { z } from 'zod'
+import { runSelectionSchema } from './calls.ts'
 
 export const MAX_INPUT_BYTES = 64 * 1024
 
@@ -40,6 +41,8 @@ export const terminalStartSchema = z.object({
   input: z.unknown().optional(),
   // The run's name, only for a pipeline run; the engine checks it (`run --name`).
   runName: z.string().min(1).max(480).optional(),
+  // The harness, model and effort every step of a pipeline run uses (`run --harness`).
+  selection: runSelectionSchema.optional(),
   // The id of a session of that harness to continue, as the harness lists it.
   resume: z
     .string()

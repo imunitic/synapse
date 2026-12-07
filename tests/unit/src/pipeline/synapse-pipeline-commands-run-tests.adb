@@ -5,6 +5,7 @@ with AUnit.Assertions;
 
 with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
+with Synapse.Pipeline.Commands.Usage;
 with Synapse.Pipeline.Fake_Process;
 with Synapse.Pipeline.Fake_Registry;
 with Synapse.Pipeline.Fake_Terminal;
@@ -695,9 +696,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Set_Up (F, Round_Once);
       Assert (Run (Env (F), Args) = 2, "no pipeline");
       Assert
-        (F.Base.Console.Err_Text =
-         "usage: synapse-pipeline run <pipeline> [--input <file>|-] "
-         & "[--id <execution-id>] [--name <text>] [--interactive]" & LF,
+        (F.Base.Console.Err_Text = Usage.Synopsis (Usage.Run_Help),
          "says how");
       Assert (Run (Env (F), Args ("A", "B")) = 2, "two pipelines");
       Assert (Run (Env (F), Args ("Dev", "--input")) = 2, "--input alone");
@@ -874,6 +873,80 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          "it says what a name may be, and nothing ran or was recorded: "
          & F.Base.Console.Err_Text);
    end A_Name_That_Is_Too_Long_Is_A_Usage_Error;
+
+   procedure A_Selection_Starts_Every_Step_With_Its_Choices
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      G : aliased Fixture;
+
+      function Has_Argument
+        (Request : Session_Process.Process_Request; Argument : String)
+         return Boolean is
+      begin
+         for A of Request.Arguments loop
+            if To_String (A) = Argument then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Has_Argument;
+   begin
+      Set_Up (F, Round_Once);
+      F.Base.Vars.Set ("SYNAPSE_PIPELINE_RUNNER", "process");
+      Assert
+        (Run
+           (Env (F),
+            Args ("Dev", "--harness", "codex", "--model", "m", "--effort",
+                  "high")) = 1,
+         "no harness answers");
+      Assert
+        (Natural (F.Sessions.Requests.Length) = 1
+         and then To_String (F.Sessions.Requests (1).Program) = "codex"
+         and then Has_Argument (F.Sessions.Requests (1), "m")
+         and then Has_Argument
+                    (F.Sessions.Requests (1),
+                     "model_reasoning_effort=""high""")
+         and then Has (F.Base.Console.Err_Text, "cannot run Codex"),
+         "the first step, declared for Claude, was started as Codex with the "
+         & "choices: " & F.Base.Console.Err_Text);
+
+      Set_Up (G, Round_Once);
+      G.Base.Vars.Set ("SYNAPSE_PIPELINE_RUNNER", "process");
+      Assert (Run (Env (G), Args ("Dev")) = 1, "no harness answers");
+      Assert
+        (Natural (G.Sessions.Requests.Length) = 1
+         and then To_String (G.Sessions.Requests (1).Program) = "claude"
+         and then not Has_Argument (G.Sessions.Requests (1), "--model"),
+         "without flags the step runs as it declares");
+   end A_Selection_Starts_Every_Step_With_Its_Choices;
+
+   procedure A_Selection_That_Is_Refused_Starts_Nothing
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F, Round_Once);
+      F.Base.Vars.Set ("SYNAPSE_PIPELINE_RUNNER", "process");
+      Assert
+        (Run (Env (F), Args ("Dev", "--model", "m")) = 2
+         and then Has (F.Base.Console.Err_Text, "a model needs a harness")
+         and then F.Sessions.Requests.Is_Empty,
+         "a model without a harness: " & F.Base.Console.Err_Text);
+      Assert
+        (Run (Env (F), Args ("Dev", "--harness", "claude", "--effort", "huge"))
+         = 2
+         and then Run (Env (F), Args ("Dev", "--harness")) = 2
+         and then Run
+                    (Env (F),
+                     Args ("Dev", "--harness", "claude", "--harness", "codex"))
+                  = 2
+         and then F.Sessions.Requests.Is_Empty,
+         "an effort the harness does not offer, a flag without a value or "
+         & "twice");
+   end A_Selection_That_Is_Refused_Starts_Nothing;
 
    procedure A_Name_Given_Twice_Is_A_Usage_Error (T : in out Test_Cases_Class)
    is
@@ -1665,6 +1738,12 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Register_Routine
         (T, A_Name_That_Is_Too_Long_Is_A_Usage_Error'Access,
          "A name that is too long is a usage error and nothing runs");
+      Register_Routine
+        (T, A_Selection_Starts_Every_Step_With_Its_Choices'Access,
+         "a selection starts every step with its choices");
+      Register_Routine
+        (T, A_Selection_That_Is_Refused_Starts_Nothing'Access,
+         "a selection that is refused starts nothing");
       Register_Routine
         (T, A_Name_Given_Twice_Is_A_Usage_Error'Access,
          "--name given twice is a usage error");

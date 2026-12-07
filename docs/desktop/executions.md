@@ -62,7 +62,7 @@ A restart starts a new run like an earlier one. Only a run that is completed, fa
 - Its page: "Restart" at the top, beside "Delete". It starts the new run at once.
 - Its row in the Executions panel: the play button before the bin, "Restart this run". It asks first, under the row. Click "Restart" to start the new run, or "Cancel" to start nothing. The row of a running run shows the button disabled, as does every row while you select runs.
 
-The new run takes the pipeline, the input, the folder and the name of the old one. It runs from the first step with the definitions as they are now, and has an id and a record of its own. Nothing is resumed, and the old run's record stays. It starts as a run from the [run dialog](definitions.md#run-a-pipeline) does: in a terminal when the pipeline can run in one, and without one otherwise. The app then shows the new run.
+The new run takes the pipeline, the input, the folder, the name and the harness, model and effort chosen in the run dialog, if any, of the old one. It runs from the first step with the definitions as they are now, and has an id and a record of its own. Nothing is resumed, and the old run's record stays. It starts as a run from the [run dialog](definitions.md#run-a-pipeline) does: in a terminal when the pipeline can run in one, and without one otherwise. The app then shows the new run.
 
 While a restart is starting, the run's restart buttons are disabled. A run that cannot start says why, and nothing is started. Where the reason shows depends on what refuses the run:
 
