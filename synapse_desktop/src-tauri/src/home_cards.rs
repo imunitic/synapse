@@ -82,7 +82,10 @@ mod tests {
             records.join("..").join("x"),
             work.join("home").join("card-1"),
             work.join("pipelines"),
-            std::env::temp_dir().join("x").join("home-records").join("card-1"),
+            std::env::temp_dir()
+                .join("x")
+                .join("home-records")
+                .join("card-1"),
             PathBuf::from("home-records").join("card-1"),
         ];
         for other in &others {
