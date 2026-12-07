@@ -50,6 +50,7 @@ export interface SessionActivity {
 // named among the run's changes.
 export interface RunActivity {
   executionId: string
+  records?: string
   onShowChange: (path: string) => void
 }
 
@@ -313,6 +314,7 @@ export function ChangesSidebar({
       {onActivity && runActivity !== null && (
         <RunActivityTab
           executionId={runActivity.executionId}
+          records={runActivity.records}
           onShowChange={runActivity.onShowChange}
         />
       )}

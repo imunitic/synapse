@@ -389,6 +389,18 @@ package body Synapse.Pipeline.Commands.Cleanup.Tests is
       return AUnit.Format ("Synapse.Pipeline.Commands.Cleanup");
    end Name;
 
+   procedure Cleanup_Reads_The_Records_Root (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      F.Base.Vars.Set ("SYNAPSE_PIPELINE_WORK_DIR", "/records");
+      Assert (Run (Env (F), Args) = 0, "it succeeds");
+      Assert
+        (To_String (F.Registry.Work) = "/records",
+         "it looked in the records root: " & To_String (F.Registry.Work));
+   end Cleanup_Reads_The_Records_Root;
+
    overriding
    procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
@@ -439,6 +451,9 @@ package body Synapse.Pipeline.Commands.Cleanup.Tests is
       Register_Routine
         (T, An_Unknown_Format_Is_A_Usage_Error'Access,
          "an unknown format is a usage error");
+      Register_Routine
+        (T, Cleanup_Reads_The_Records_Root'Access,
+         "cleanup reads the records root");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Cleanup.Tests;

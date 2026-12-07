@@ -19,7 +19,7 @@ use crate::graphs::{
     plan_graph_drop, repository_of,
 };
 use crate::history::{list_sessions, list_workspaces};
-use crate::home_cards::card_folder;
+use crate::home_cards::{card_folder, card_records, is_card_records};
 use crate::inject::{injected_dir, InjectDeps};
 use crate::messages::*;
 use crate::models::{model_cache_file, ModelStore, ProgramRunner};
@@ -792,6 +792,13 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
             c.runs
                 .folder(folder)
                 .map_err(|error| HostError::bad_request(error.0))?;
+            if let (Some(records), Some(work_dir)) = (&params.records, &config.work_dir) {
+                if !is_card_records(Path::new(work_dir), Path::new(records)) {
+                    return Err(HostError::bad_request(format!(
+                        "{records} is not a card's records folder"
+                    )));
+                }
+            }
             match c
                 .runs
                 .start(
@@ -800,6 +807,7 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
                     &config,
                     folder,
                     params.run_name.as_deref(),
+                    params.records.as_deref(),
                 )
                 .await
             {
@@ -828,8 +836,19 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
                 .config()?
                 .work_dir
                 .ok_or_else(|| HostError::conflict("no work directory is set"))?;
+            let records = match &params.records {
+                None => PathBuf::from(&work_dir),
+                Some(records) => {
+                    if !is_card_records(Path::new(&work_dir), Path::new(records)) {
+                        return Err(HostError::bad_request(format!(
+                            "{records} is not a card's records folder"
+                        )));
+                    }
+                    PathBuf::from(records)
+                }
+            };
             let path = socket_path(
-                &Path::new(&work_dir).join("pipelines"),
+                &records.join("pipelines"),
                 &params.execution_id,
                 cfg!(windows),
             );
@@ -844,7 +863,7 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
     });
 
     let c = context.clone();
-    handlers.on::<HomeFolderParams, WrittenPath, _, _>("home.folder", move |params| {
+    handlers.on::<HomeFolderParams, CardFolders, _, _>("home.folder", move |params| {
         let c = c.clone();
         async move {
             let work_dir = c
@@ -852,13 +871,18 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
                 .work_dir
                 .or_else(|| default_work_dir(&c.environment))
                 .ok_or_else(|| HostError::conflict("no work directory is set"))?;
-            let folder = tokio::task::spawn_blocking(move || {
-                card_folder(Path::new(&work_dir), &params.card)
+            let (folder, records) = tokio::task::spawn_blocking(move || {
+                let work_dir = Path::new(&work_dir);
+                Ok::<_, HostError>((
+                    card_folder(work_dir, &params.card)?,
+                    card_records(work_dir, &params.card)?,
+                ))
             })
             .await
             .map_err(|e| HostError::internal(e.to_string()))??;
-            Ok(WrittenPath {
+            Ok(CardFolders {
                 path: folder.to_string_lossy().to_string(),
+                records: records.to_string_lossy().to_string(),
             })
         }
     });

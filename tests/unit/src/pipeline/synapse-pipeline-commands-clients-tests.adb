@@ -480,6 +480,30 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       return AUnit.Format ("Synapse.Pipeline.Commands.Clients");
    end Name;
 
+   procedure List_Reads_The_Records_Root (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Listen (F);
+      F.Base.Vars.Set ("SYNAPSE_PIPELINE_WORK_DIR", "/records");
+      Assert (List.Run (Env (F), Args) = 0, "list succeeds");
+      Assert
+        (To_String (F.Registry.Work) = "/records",
+         "it looked in the records root: " & To_String (F.Registry.Work));
+   end List_Reads_The_Records_Root;
+
+   procedure Info_Reads_The_Records_Root (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Listen (F);
+      F.Base.Vars.Set ("SYNAPSE_PIPELINE_WORK_DIR", "/records");
+      Assert (Info.Run (Env (F), Args ("exec-1")) /= 99, "info ran");
+      Assert
+        (To_String (F.Registry.Work) = "/records",
+         "it looked in the records root: " & To_String (F.Registry.Work));
+   end Info_Reads_The_Records_Root;
+
    overriding
    procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
@@ -532,6 +556,12 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Register_Routine
         (T, Info_Prints_No_Name_Line_For_A_Run_Without_One'Access,
          "info prints no name line for a run without one");
+      Register_Routine
+        (T, List_Reads_The_Records_Root'Access,
+         "list reads the records root");
+      Register_Routine
+        (T, Info_Reads_The_Records_Root'Access,
+         "info reads the records root");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Clients.Tests;

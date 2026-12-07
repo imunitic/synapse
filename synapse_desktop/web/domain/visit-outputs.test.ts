@@ -32,6 +32,17 @@ describe('readVisitOutput', () => {
     })
   })
 
+  it("reads the file of a card's run from its records folder", async () => {
+    const card = '/w/home-records/card/pipelines/exec-1/outputs/2-Review-2.json'
+    const transport = fakeTransport({ paths, files: { [card]: JSON.stringify(OUTPUT) } })
+    expect(
+      await readVisitOutput(transport, 'exec-1', visit, twoTries, '/w/home-records/card'),
+    ).toEqual({ status: 'recorded', output: OUTPUT })
+    expect(await readVisitOutput(transport, 'exec-1', visit, twoTries)).toEqual({
+      status: 'not-recorded',
+    })
+  })
+
   it('keeps the order of the keys of the data and of an object in it', async () => {
     const text =
       '{"outcome":"Approved","summary":"x",' +

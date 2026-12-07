@@ -1,8 +1,8 @@
-import { readdirSync, rmSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from './fixtures.ts'
-import { openSection, resetWorldSettings, world } from './helpers.ts'
-import { failFetchPrs } from './world.ts'
+import { openSection, resetWorldSettings, sidePanel, world } from './helpers.ts'
+import { OLD_PRS_CARD, failFetchPrs } from './world.ts'
 
 // Home cards: a card is added on the Home settings page, runs its pipeline when it is refreshed, and
 // shows the result of the last completed run in the view it names.
@@ -109,15 +109,83 @@ test('a List card shows its rows under their group headings, and keeps them when
   await card.getByRole('button', { name: 'Open the run' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Home: My PRs' })).toBeVisible()
   await expect(page.getByText('the pull requests could not be read').first()).toBeVisible()
+  // The CLI's rename and delete look in the work directory, so a card's run offers neither.
+  await expect(page.getByRole('button', { name: 'Rename this run' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
+  // What the record keeps beside its events is read from the card's folder too.
+  await expect(page.getByRole('region', { name: 'Definitions it ran' })).toContainText(
+    'pipeline Open_Prs',
+  )
+  await expect(page.getByRole('region', { name: 'Outcomes' })).toBeVisible()
 })
 
 test('a card whose last result is older than the refresh interval is marked stale', async ({
   page,
 }) => {
-  // The world has a run of this card that ended three hours ago, and the default interval is two.
-  const card = await addPrCard(page, 'Old PRs')
+  // The world has a run of this card, recorded under the card's own records folder, that ended three
+  // hours ago, and the default interval is two. The card is saved in the settings with its id.
+  const settings = join(world().xdg, 'synapse-desktop', 'config.json')
+  writeFileSync(
+    settings,
+    JSON.stringify({
+      ...JSON.parse(readFileSync(settings, 'utf8')),
+      homeCards: [
+        {
+          id: OLD_PRS_CARD,
+          pipeline: 'Open_Prs',
+          title: 'Old PRs',
+          input: null,
+          view: {
+            layout: 'list',
+            items: 'prs',
+            title: 'title',
+            subtitle: 'repo',
+            link: 'url',
+            badge: 'build_state',
+            tone: 'build_tone',
+            group: 'kind',
+          },
+        },
+      ],
+    }),
+  )
+  await page.goto('/')
+  const card = page.getByRole('region', { name: 'Old PRs' })
   await expect(card.getByText('Stale', { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(card).toContainText('3 hours ago')
   await expect(card).toContainText('Fix the parser')
   await expect(card).toContainText('Add the cards')
+})
+
+test('a running card shows one line of what its run does, and the run is not among the others', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await openSection(page, 'Settings')
+  await page.locator('.settings-item').filter({ hasText: /^Home/ }).click()
+  await page.getByRole('button', { name: 'Add a card' }).click()
+  const form = page.getByRole('form', { name: 'New card' })
+  await form.getByLabel('Pipeline').selectOption('Held_Run')
+  await form.getByLabel('Title', { exact: true }).fill('Held card')
+  await form.getByLabel('Show the result as').selectOption('text')
+  await form.getByRole('button', { name: 'Save the card' }).click()
+  await expect(form).toHaveCount(0)
+  await page.getByRole('button', { name: 'Home', exact: true }).click()
+  const card = page.getByRole('region', { name: 'Held card' })
+
+  await card.getByRole('button', { name: 'Refresh' }).click()
+  // The line names who works, for how long, and the step the run is on.
+  const line = card.getByRole('status')
+  await expect(line).toContainText('refreshing', { timeout: 30_000 })
+  await expect(line).toContainText('Hold')
+
+  // The run is recorded under the card, so the Pipelines card does not count it and Running now
+  // does not list it.
+  await expect(page.getByRole('region', { name: 'Running now' })).toHaveCount(0)
+  await openSection(page, 'Executions')
+  await expect(sidePanel(page).getByText('Home: Held card')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Home', exact: true }).click()
+
+  await card.getByRole('button', { name: 'Stop' }).click()
+  await expect(card.getByRole('status')).toHaveCount(0, { timeout: 30_000 })
 })

@@ -292,8 +292,12 @@ export class BusTransport implements Transport {
     return (await this.bus.request('config.set', { patch })).config
   }
 
-  runRequest(executionId: string, request: RunRequest): Promise<RunAnswer> {
-    return this.bus.request('run.ask', { executionId, request })
+  runRequest(executionId: string, request: RunRequest, records?: string): Promise<RunAnswer> {
+    return this.bus.request('run.ask', {
+      executionId,
+      request,
+      ...(records === undefined ? {} : { records }),
+    })
   }
 
   startRun(
@@ -302,6 +306,7 @@ export class BusTransport implements Transport {
     folder?: string,
     runName?: string,
     selection?: RunSelection,
+    records?: string,
   ): Promise<{ executionId: string }> {
     return this.bus.request('run.start', {
       pipeline,
@@ -309,6 +314,7 @@ export class BusTransport implements Transport {
       ...(folder === undefined ? {} : { folder }),
       ...(runName === undefined ? {} : { runName }),
       ...(selection === undefined ? {} : { selection }),
+      ...(records === undefined ? {} : { records }),
     })
   }
 
@@ -316,7 +322,7 @@ export class BusTransport implements Transport {
     await this.bus.request('run.stop', { executionId })
   }
 
-  homeCardFolder(card: string): Promise<{ path: string }> {
+  homeCardFolder(card: string): Promise<{ path: string; records: string }> {
     return this.bus.request('home.folder', { card })
   }
 

@@ -42,7 +42,8 @@ function messageOf(error: unknown): string {
 }
 
 // The run's title: its name, or its id when it has none. A click turns it into a field that names
-// the run on Enter; Escape or leaving the field keeps the name as it was.
+// the run on Enter; Escape or leaving the field keeps the name as it was. Without `onRename` the
+// title is only shown.
 function RunTitle({
   id,
   name,
@@ -50,10 +51,10 @@ function RunTitle({
 }: {
   id: string
   name: string | null
-  onRename: (name: string) => void
+  onRename?: (name: string) => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
-  if (draft !== null) {
+  if (draft !== null && onRename !== undefined) {
     return (
       <input
         className="page-title"
@@ -78,13 +79,17 @@ function RunTitle({
     <>
       {/* The heading is named by what it shows: without this its name would be its button's. */}
       <h1 className={name === null ? 'page-title mono' : 'page-title'} aria-label={name ?? id}>
-        <button
-          aria-label="Rename this run"
-          title="Rename this run"
-          onClick={() => setDraft(name ?? '')}
-        >
-          {name ?? id}
-        </button>
+        {onRename === undefined ? (
+          (name ?? id)
+        ) : (
+          <button
+            aria-label="Rename this run"
+            title="Rename this run"
+            onClick={() => setDraft(name ?? '')}
+          >
+            {name ?? id}
+          </button>
+        )}
       </h1>
       {name !== null && <p className="muted mono small">{id}</p>}
     </>
@@ -177,6 +182,7 @@ function useRunDescription(
   read: boolean,
   pipeline: string | null,
   going: boolean,
+  records?: string,
 ): LoadState<RunDescription | null> {
   const load = useCallback(
     (): Promise<RunDescription | null> =>
@@ -184,8 +190,8 @@ function useRunDescription(
         ? new Promise<never>(() => {})
         : pipeline === null
           ? Promise.resolve(null)
-          : describeRun(transport, id, pipeline, going),
-    [id, read, pipeline, going],
+          : describeRun(transport, id, pipeline, going, records),
+    [id, read, pipeline, going, records],
   )
   return useLoad(load).state
 }
@@ -195,18 +201,20 @@ function useRunDescription(
 // the graph is drawn on, describes the data fields each visit declares.
 function Outcomes({
   id,
+  records,
   description,
   visits,
   sessions,
   status,
 }: {
   id: string
+  records?: string
   description: PipelineDescription | null
   visits: Visit[]
   sessions: RecordedSession[][]
   status: ExecutionRecord['summary']['status']
 }) {
-  const { outputs, read } = useVisitOutputs(id, visits, sessions)
+  const { outputs, read } = useVisitOutputs(id, visits, sessions, records)
   const [chosen, setChosen] = useState<ReadonlyMap<number, boolean>>(new Map())
   useEffect(() => setChosen(new Map()), [id])
   const newest = visits.findLast((v) => v.outcome !== null)?.n
@@ -309,8 +317,8 @@ function RunGraph({
 
 // The definition files the run's record keeps, as they were when it began. A
 // record made before it kept them has none, and shows nothing here.
-function RecordedFiles({ id }: { id: string }) {
-  const load = useCallback(() => listRecordedDefinitions(transport, id), [id])
+function RecordedFiles({ id, records }: { id: string; records?: string }) {
+  const load = useCallback(() => listRecordedDefinitions(transport, id, records), [id, records])
   const { state } = useLoad(load)
   const [open, setOpen] = useState<string | null>(null)
   if (state.status !== 'ready') return null
@@ -342,6 +350,7 @@ function RecordedFiles({ id }: { id: string }) {
 // and the events of its record.
 export function ExecutionPage({
   id,
+  records,
   terminals,
   waiting,
   onStopTerminal,
@@ -355,6 +364,9 @@ export function ExecutionPage({
   onRestartChange,
 }: {
   id: string
+  // The records folder of the Home card whose run this is; none for a run in the work directory.
+  // Rename, Delete and Restart run against the work directory, so a card's run has none of them.
+  records?: string
   // The sessions of the terminals, one of which may be an interactive run of this execution.
   terminals: readonly TerminalSession[]
   // What the agent of each interactive run that waits for a person said, by execution.
@@ -380,7 +392,7 @@ export function ExecutionPage({
   onRestartChange: (restart: Restart | null) => void
 }) {
   const terminal = terminals.find((t) => t.kind === 'Pipeline' && t.executionId === id)
-  const load = useCallback(() => readExecution(transport, id), [id])
+  const load = useCallback(() => readExecution(transport, id, records), [id, records])
   const { state, reload } = useLoad(load, REFRESH_MS)
   useWatch('work', reload)
   const described = useRunDescription(
@@ -388,6 +400,7 @@ export function ExecutionPage({
     state.status === 'ready',
     state.status === 'ready' ? state.data.summary.pipeline : null,
     state.status === 'ready' && state.data.summary.status === 'running',
+    records,
   )
   // What went wrong when the run was stopped, renamed, restarted or deleted.
   const [actionError, setActionError] = useState<string | null>(null)
@@ -459,7 +472,11 @@ export function ExecutionPage({
       <div className="page-head run-head">
         <div>
           <p className="eyebrow">Execution</p>
-          <RunTitle id={summary.id} name={summary.name} onRename={(name) => void rename(name)} />
+          <RunTitle
+            id={summary.id}
+            name={summary.name}
+            onRename={records === undefined ? (name) => void rename(name) : undefined}
+          />
         </div>
         {terminal !== undefined && terminalLive && (
           <div className="head-actions">
@@ -488,7 +505,7 @@ export function ExecutionPage({
         )}
         {summary.status !== 'running' && !terminalLive && (
           <div className="head-actions">
-            {canRestart(summary.status, terminalLive) && (
+            {records === undefined && canRestart(summary.status, terminalLive) && (
               <button
                 className="secondary"
                 disabled={restart?.step === 'starting'}
@@ -497,14 +514,16 @@ export function ExecutionPage({
                 Restart
               </button>
             )}
-            <button
-              className="danger"
-              onClick={() => {
-                if (window.confirm(DELETE_ONE_CONFIRM)) void remove()
-              }}
-            >
-              Delete
-            </button>
+            {records === undefined && (
+              <button
+                className="danger"
+                onClick={() => {
+                  if (window.confirm(DELETE_ONE_CONFIRM)) void remove()
+                }}
+              >
+                Delete
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -572,9 +591,10 @@ export function ExecutionPage({
           <dd>{summary.stepsRun ?? '—'}</dd>
         </dl>
       </section>
-      <RecordedFiles id={id} />
+      <RecordedFiles id={id} records={records} />
       <Outcomes
         id={id}
+        records={records}
         description={
           described.status === 'ready' && described.data?.ok === true
             ? described.data.description

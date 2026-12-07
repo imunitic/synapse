@@ -33,7 +33,9 @@ export function TabBar({
 }) {
   const ids = state.tabs.map((t) => t.id)
   const runNames = useRunNames(
-    state.tabs.flatMap((t) => (t.page.kind === 'execution' ? [t.page.id] : [])),
+    state.tabs.flatMap((t) =>
+      t.page.kind === 'execution' ? [{ id: t.page.id, records: t.page.records }] : [],
+    ),
   )
   const [asking, setAsking] = useState<Asking | null>(null)
   const bar = useRef<HTMLDivElement>(null)

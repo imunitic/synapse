@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig } from '../shared/calls.ts'
-import { createRunStarter, FolderNotFound, NotStartedHere, RunNotStarted } from './runs.ts'
+import {
+  createRunStarter,
+  FolderNotFound,
+  NotStartedHere,
+  RecordsRefused,
+  RunNotStarted,
+} from './runs.ts'
 
 // A stand-in for the synapse-pipeline of an npm install: a shim that runs the
 // real thing as its child. It does what `run --id` does: makes the record
@@ -18,7 +24,7 @@ while [ $# -gt 0 ]; do
   if [ "$1" = "--id" ]; then id="$2"; fi
   shift
 done
-dir="$SYNAPSE_WORK_DIR/pipelines/$id"
+dir="\${SYNAPSE_PIPELINE_WORK_DIR:-$SYNAPSE_WORK_DIR}/pipelines/$id"
 if [ -d "$dir" ]; then
   echo "error: execution $id already exists" >&2
   exit 1
@@ -213,6 +219,111 @@ describe.skipIf(process.platform === 'win32')('createRunStarter', () => {
     const args = await readWhenWritten(join(work, 'pipelines', executionId, 'args'))
     expect(args.trim()).toBe(`run P --input - --id ${executionId} --name Fix login`)
     starter.stop(executionId)
+  })
+
+  it('a run given a card records folder is recorded there, and one without is recorded as before', async () => {
+    const starter = createRunStarter(await script('stub', STUB), process.env)
+    const records = join(work, 'home-records', 'card-1')
+    await mkdir(records, { recursive: true })
+    const card = await starter.start('P', {}, config(), undefined, undefined, undefined, records)
+    await readWhenWritten(join(records, 'pipelines', card.executionId, 'args'))
+    expect(await readdir(join(work, 'pipelines'))).toEqual([])
+    const plain = await starter.start('P', {}, config())
+    await readWhenWritten(join(work, 'pipelines', plain.executionId, 'args'))
+    expect(await readdir(join(records, 'pipelines'))).toEqual([card.executionId])
+    starter.stop(card.executionId)
+    starter.stop(plain.executionId)
+  })
+
+  describe('a card keeps its last completed run', () => {
+    // The stub ends with this status as soon as it has made the record.
+    const ending = (status: number) =>
+      STUB.replace('sleep 30 &\necho $! > "$dir/child.pid"\nwait\n', `exit ${status}\n`)
+
+    async function oldRun(records: string): Promise<void> {
+      await recordOf(records, 'old-run', 'completed')
+    }
+
+    async function recordOf(records: string, id: string, status: string): Promise<void> {
+      await mkdir(join(records, 'pipelines', id), { recursive: true })
+      await writeFile(join(records, 'pipelines', id, 'execution.json'), JSON.stringify({ status }))
+    }
+
+    async function settled(folder: string, names: string[]): Promise<string[]> {
+      const deadline = Date.now() + 5000
+      for (;;) {
+        const now = (await readdir(folder)).sort()
+        if (now.join() === names.join() || Date.now() > deadline) return now
+        await new Promise((r) => setTimeout(r, 20))
+      }
+    }
+
+    it('removes the other runs of the card when the run completes, and nothing outside it', async () => {
+      const starter = createRunStarter(await script('stub', ending(0)), process.env)
+      const records = join(work, 'home-records', 'card-1')
+      const other = join(work, 'home-records', 'card-2')
+      await oldRun(records)
+      await mkdir(other, { recursive: true })
+      await writeFile(join(other, 'keep'), 'x')
+      await mkdir(join(work, 'pipelines', 'default-run'), { recursive: true })
+      const card = await starter.start('P', {}, config(), undefined, undefined, undefined, records)
+      expect(await settled(join(records, 'pipelines'), [card.executionId])).toEqual([
+        card.executionId,
+      ])
+      expect(await readdir(other)).toEqual(['keep'])
+      expect(await readdir(join(work, 'pipelines'))).toEqual(['default-run'])
+    })
+
+    it('leaves a run of the card that is still going when another run completes', async () => {
+      const starter = createRunStarter(await script('stub', ending(0)), process.env)
+      const records = join(work, 'home-records', 'card-1')
+      await oldRun(records)
+      await recordOf(records, 'going-run', 'running')
+      const card = await starter.start('P', {}, config(), undefined, undefined, undefined, records)
+      expect(
+        await settled(join(records, 'pipelines'), ['going-run', card.executionId].sort()),
+      ).toEqual(['going-run', card.executionId].sort())
+    })
+
+    it('keeps the last completed run while the new run goes and when it fails', async () => {
+      const records = join(work, 'home-records', 'card-1')
+      await oldRun(records)
+      const going = createRunStarter(await script('going', STUB), process.env)
+      const run = await going.start('P', {}, config(), undefined, undefined, undefined, records)
+      await readWhenWritten(join(records, 'pipelines', run.executionId, 'args'))
+      expect((await readdir(join(records, 'pipelines'))).sort()).toEqual(
+        ['old-run', run.executionId].sort(),
+      )
+      going.stop(run.executionId)
+      const failing = createRunStarter(await script('failing', ending(1)), process.env)
+      const failed = await failing.start(
+        'P',
+        {},
+        config(),
+        undefined,
+        undefined,
+        undefined,
+        records,
+      )
+      await new Promise((r) => setTimeout(r, 300))
+      expect(await readdir(join(records, 'pipelines'))).toContain('old-run')
+      expect(await readdir(join(records, 'pipelines'))).toContain(failed.executionId)
+    })
+  })
+
+  it('refuses a records folder that is not a card of the work directory, and leaves no record', async () => {
+    const starter = createRunStarter(await script('stub', STUB), process.env)
+    for (const records of [
+      join(dir, 'elsewhere'),
+      join(work, 'home-records', '..', 'x'),
+      join(work, 'home-records', 'a', 'b'),
+      join(work, 'pipelines'),
+      'home-records/card-1',
+    ]) {
+      const started = starter.start('P', {}, config(), undefined, undefined, undefined, records)
+      await expect(started, records).rejects.toBeInstanceOf(RecordsRefused)
+    }
+    expect(await readdir(join(work, 'pipelines'))).toEqual([])
   })
 
   it('a run without a name has no --name', async () => {

@@ -120,9 +120,12 @@ function VisitSection({
 
 export function RunActivityTab({
   executionId,
+  records,
   onShowChange,
 }: {
   executionId: string
+  // The records folder of the Home card whose run it is.
+  records?: string
   // A file named in an activity is to be shown among the run's changes.
   onShowChange: (path: string) => void
 }) {
@@ -130,11 +133,11 @@ export function RunActivityTab({
   const [going, setGoing] = useState(false)
   const loadRecord = useCallback(
     () =>
-      readExecution(transport, executionId).then((record) => {
+      readExecution(transport, executionId, records).then((record) => {
         setGoing(record.summary.status === 'running')
         return { id: executionId, record }
       }),
-    [executionId],
+    [executionId, records],
   )
   const { state } = useLoad(loadRecord, going ? REFRESH_MS : undefined)
   const body = useRef<HTMLDivElement>(null)

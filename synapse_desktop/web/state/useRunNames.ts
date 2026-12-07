@@ -3,11 +3,23 @@ import { readRunName } from '../domain/executions.ts'
 import { transport } from '../transport/index.ts'
 import { useWatch } from './useWatch.ts'
 
-// The names of the runs among `ids` that have one, by id. Read again when something in the work
+// A run to read the name of; `records` is the records folder of the Home card it is a run of.
+export interface NamedRun {
+  id: string
+  records?: string
+}
+
+// The names of the runs among `runs` that have one, by id. Read again when something in the work
 // directory changes, so a rename shows without the page being opened again.
-export function useRunNames(ids: readonly string[]): ReadonlyMap<string, string> {
-  const key = ids.join(',')
-  const wanted = useMemo(() => (key === '' ? [] : key.split(',')), [key])
+export function useRunNames(runs: readonly NamedRun[]): ReadonlyMap<string, string> {
+  const key = JSON.stringify(runs.map((run) => [run.id, run.records ?? null]))
+  const wanted = useMemo(
+    () =>
+      (JSON.parse(key) as [string, string | null][]).map(([id, records]): NamedRun =>
+        records === null ? { id } : { id, records },
+      ),
+    [key],
+  )
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map())
   const [version, setVersion] = useState(0)
   const reread = useCallback(() => setVersion((v) => v + 1), [])
@@ -20,7 +32,10 @@ export function useRunNames(ids: readonly string[]): ReadonlyMap<string, string>
     }
     let current = true
     void Promise.all(
-      wanted.map(async (id) => [id, await readRunName(transport, id).catch(() => null)] as const),
+      wanted.map(
+        async ({ id, records }) =>
+          [id, await readRunName(transport, id, records).catch(() => null)] as const,
+      ),
     ).then((read) => {
       if (!current) return
       const found = new Map<string, string>()

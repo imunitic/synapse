@@ -175,19 +175,25 @@ export function parseEvents(text: string): RunEvent[] {
 
 // A run that is going answers on its socket; one whose record still says
 // running and does not has died.
-async function isListening(transport: Transport, id: string): Promise<boolean> {
+async function isListening(
+  transport: Transport,
+  id: string,
+  records: string | undefined,
+): Promise<boolean> {
   try {
-    const answer = await transport.runRequest(id, { command: 'info' })
+    const answer = await transport.runRequest(id, { command: 'info' }, records)
     return answer.ok
   } catch {
     return false
   }
 }
 
+// `records` is a Home card's records folder when the run is the card's, where its socket is.
 export async function summarize(
   transport: Transport,
   recordsDir: string,
   id: string,
+  records?: string,
 ): Promise<ExecutionSummary> {
   const [text, name] = await Promise.all([
     transport.readText(`${recordsDir}/${id}/execution.json`).catch(() => null),
@@ -196,7 +202,10 @@ export async function summarize(
   const parsed = text === null ? null : parseExecution(id, text)
   const summary = parsed === null ? incomplete(id) : { ...parsed, name }
   if (summary.status !== 'running') return summary
-  return { ...summary, status: (await isListening(transport, id)) ? 'running' : 'interrupted' }
+  return {
+    ...summary,
+    status: (await isListening(transport, id, records)) ? 'running' : 'interrupted',
+  }
 }
 
 // The run's name from its `name` file: a run with no file, or an empty one, has none.
@@ -354,16 +363,31 @@ export async function runCleanup(
   )
 }
 
+// The folder holding the records of runs: a Home card's own when `records` is its records folder,
+// else the work directory's; null when there is no work directory.
+export async function runsFolder(transport: Transport, records?: string): Promise<string | null> {
+  if (records !== undefined) return `${records}/pipelines`
+  return (await transport.getPaths()).recordsDir
+}
+
 // One run's name, from its record, or null when it has none or there is no work directory.
-export async function readRunName(transport: Transport, id: string): Promise<string | null> {
-  const { recordsDir } = await transport.getPaths()
+export async function readRunName(
+  transport: Transport,
+  id: string,
+  records?: string,
+): Promise<string | null> {
+  const recordsDir = await runsFolder(transport, records)
   return recordsDir === null ? null : readName(transport, recordsDir, id)
 }
 
 // The patch a run saved, when it ended, of what it changed in its folder; null while it has none: it
 // goes on, it was killed, or its folder was in no repository.
-export async function readRunPatch(transport: Transport, id: string): Promise<string | null> {
-  const { recordsDir } = await transport.getPaths()
+export async function readRunPatch(
+  transport: Transport,
+  id: string,
+  records?: string,
+): Promise<string | null> {
+  const recordsDir = await runsFolder(transport, records)
   if (recordsDir === null) return null
   const patches = `${recordsDir}/${id}/patches`
   // A record with no patch yet has no folder of them.
@@ -373,19 +397,40 @@ export async function readRunPatch(transport: Transport, id: string): Promise<st
 }
 
 // One run's summary, from its record, with the status it really has.
-export async function readSummary(transport: Transport, id: string): Promise<ExecutionSummary> {
-  const { recordsDir } = await transport.getPaths()
+export async function readSummary(
+  transport: Transport,
+  id: string,
+  records?: string,
+): Promise<ExecutionSummary> {
+  const recordsDir = await runsFolder(transport, records)
   if (recordsDir === null) return incomplete(id)
-  return summarize(transport, recordsDir, id)
+  return summarize(transport, recordsDir, id, records)
 }
 
 // Every run, newest first; one with no readable summary goes last.
 export async function listExecutions(transport: Transport): Promise<ExecutionSummary[]> {
   const { recordsDir } = await transport.getPaths()
   if (recordsDir === null) return []
+  return listIn(transport, recordsDir)
+}
+
+// The runs recorded in a Home card's records folder, newest first. A folder with no run yet is
+// empty.
+export async function listCardExecutions(
+  transport: Transport,
+  records: string,
+): Promise<ExecutionSummary[]> {
+  return listIn(transport, `${records}/pipelines`, records).catch(() => [])
+}
+
+async function listIn(
+  transport: Transport,
+  recordsDir: string,
+  records?: string,
+): Promise<ExecutionSummary[]> {
   const entries = await transport.readDir(recordsDir)
   const summaries = await Promise.all(
-    entries.filter((e) => e.isDir).map((e) => summarize(transport, recordsDir, e.name)),
+    entries.filter((e) => e.isDir).map((e) => summarize(transport, recordsDir, e.name, records)),
   )
   return summaries.sort((a, b) => (b.started ?? '').localeCompare(a.started ?? ''))
 }
@@ -395,12 +440,17 @@ export interface ExecutionRecord {
   events: RunEvent[]
 }
 
-// One run's summary and its events, from its record.
-export async function readExecution(transport: Transport, id: string): Promise<ExecutionRecord> {
-  const { recordsDir } = await transport.getPaths()
+// One run's summary and its events, from its record. `records` is a Home card's records folder
+// when the run is the card's; the record is then read from it and not from the default folder.
+export async function readExecution(
+  transport: Transport,
+  id: string,
+  records?: string,
+): Promise<ExecutionRecord> {
+  const recordsDir = await runsFolder(transport, records)
   if (recordsDir === null) throw new Error('there is no work directory')
   const [summary, events] = await Promise.all([
-    summarize(transport, recordsDir, id),
+    summarize(transport, recordsDir, id, records),
     transport
       .readText(`${recordsDir}/${id}/events.jsonl`)
       .then(parseEvents)

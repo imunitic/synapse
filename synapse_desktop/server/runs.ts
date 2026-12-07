@@ -4,12 +4,13 @@
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { stat } from 'node:fs/promises'
+import { readdir, readFile, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import type { AppConfig, RunSelection } from '../shared/transport.ts'
 import { cliEnvironment } from './cli.ts'
 import { selectionArgs } from '../shared/selection.ts'
+import { isCardRecords } from './card-folder.ts'
 import { sendInput } from './stdin.ts'
 
 const POLL_MS = 50
@@ -20,6 +21,8 @@ export class NotStartedHere extends Error {}
 export class RunNotStarted extends Error {}
 // The folder the run was to work in is not an absolute path, or not a directory.
 export class FolderNotFound extends RunNotStarted {}
+// The records folder the run was to be recorded in is not a card's records folder of the work directory.
+export class RecordsRefused extends RunNotStarted {}
 
 // An id in the form the program draws its own, so that the app's runs and the
 // others look alike.
@@ -50,8 +53,39 @@ function killTree(child: ChildProcess): void {
   }
 }
 
+// Whether a run's record says it has ended; a record that is missing, unreadable or still
+// `running` is not ended.
+async function hasEnded(record: string): Promise<boolean> {
+  try {
+    const status = (
+      JSON.parse(await readFile(join(record, 'execution.json'), 'utf8')) as {
+        status?: unknown
+      }
+    ).status
+    return status === 'completed' || status === 'failed'
+  } catch {
+    return false
+  }
+}
+
+// Removes the ended runs in `<records>/pipelines` except the run `keep`; a missing folder holds
+// none, and a run that is going on is left alone.
+async function removeOtherRuns(records: string, keep: string): Promise<void> {
+  const folder = join(records, 'pipelines')
+  const entries = await readdir(folder).catch(() => [])
+  await Promise.all(
+    entries
+      .filter((name) => name !== keep)
+      .map(async (name) => {
+        const record = join(folder, name)
+        if (await hasEnded(record)) await rm(record, { recursive: true, force: true })
+      }),
+  )
+}
+
 export interface RunStarter {
-  // A missing or blank folder is the user's home folder.
+  // A missing or blank folder is the user's home folder. `records` is a card's records folder, where
+  // the run is recorded instead of in the work directory.
   start(
     pipeline: string,
     input: unknown,
@@ -59,6 +93,7 @@ export interface RunStarter {
     folder?: string,
     runName?: string,
     selection?: RunSelection,
+    records?: string,
   ): Promise<{ executionId: string }>
   stop(executionId: string): void
   // Stops every run this host started, and what each started.
@@ -75,21 +110,26 @@ export function createRunStarter(
   const children = new Map<string, ChildProcess>()
 
   return {
-    async start(pipeline, input, config, folder, runName, selection) {
+    async start(pipeline, input, config, folder, runName, selection, records) {
       if (config.workDir === null) throw new RunNotStarted('no work directory is set')
       const cwd = folder === undefined || folder.trim() === '' ? home : folder
       // A relative folder would resolve against this process's own folder.
       if (!isAbsolute(cwd)) throw new FolderNotFound(`the folder ${cwd} is not an absolute path`)
       if (!(await isDirectory(cwd))) throw new FolderNotFound(`the folder ${cwd} does not exist`)
+      if (records !== undefined && !isCardRecords(config.workDir, records))
+        throw new RecordsRefused(`${records} is not a card's records folder`)
       const id = drawId()
-      const record = join(config.workDir, 'pipelines', id)
+      const record = join(records ?? config.workDir, 'pipelines', id)
 
       const args = ['run', pipeline, '--input', '-', '--id', id]
       if (runName !== undefined) args.push('--name', runName)
       args.push(...selectionArgs(selection))
       const child = spawn(binary, args, {
         cwd,
-        env: cliEnvironment(baseEnv, config),
+        env:
+          records === undefined
+            ? cliEnvironment(baseEnv, config)
+            : { ...cliEnvironment(baseEnv, config), SYNAPSE_PIPELINE_WORK_DIR: records },
         stdio: ['pipe', 'ignore', 'pipe'],
         // Its own process group, so that stop can end the whole tree.
         detached: process.platform !== 'win32',
@@ -101,7 +141,11 @@ export function createRunStarter(
         if (stderr.length < MAX_STDERR_BYTES) stderr += chunk.toString()
       })
       child.on('error', (error) => (spawnError = error))
-      child.on('exit', () => (exited = true))
+      child.on('exit', (code) => {
+        exited = true
+        // A card keeps only its last completed run: the run that ended well replaces the others.
+        if (code === 0 && records !== undefined) void removeOtherRuns(records, id)
+      })
       sendInput(child.stdin, JSON.stringify(input))
 
       // The run makes its record directory as it begins; a run that is refused

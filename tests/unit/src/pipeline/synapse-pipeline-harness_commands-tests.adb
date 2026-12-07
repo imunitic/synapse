@@ -195,7 +195,7 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
       Args    : constant String := Joined (Default.Arguments);
    begin
       Assert
-        (Has (Args, "run --standalone --format json --auto PROMPT"),
+        (Has (Args, "run --standalone --format json --auto --archived PROMPT"),
          "a private server that reads this environment: " & Args);
       Assert
         (Joined (Default.Environment) =

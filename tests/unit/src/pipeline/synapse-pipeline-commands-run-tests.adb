@@ -750,6 +750,27 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          "no session ran and the taken id was left as it was");
    end An_Id_That_Is_Taken_Is_An_Error_And_Nothing_Runs;
 
+   procedure A_Run_Is_Recorded_Under_The_Records_Root
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F, Round_Once);
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      F.Base.Vars.Set ("SYNAPSE_PIPELINE_WORK_DIR", "/records");
+      Assert
+        (Run (Env (F), Args ("Dev", "--id", "card-1")) = 0, "it completes");
+      Assert
+        (To_String (F.Registry.Work) = "/records"
+         and then F.Registry.Held.Contains ("card-1"),
+         "it claims and records its id under the records root: "
+         & To_String (F.Registry.Work));
+      Assert
+        (Has (To_String (F.Inspector.Endpoint), "/records/pipelines/card-1"),
+         "and listens there: " & To_String (F.Inspector.Endpoint));
+   end A_Run_Is_Recorded_Under_The_Records_Root;
+
    procedure An_Id_Needs_A_Work_Directory (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F : aliased Fixture;
@@ -1720,6 +1741,9 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Register_Routine
         (T, An_Id_That_Is_Taken_Is_An_Error_And_Nothing_Runs'Access,
          "An id that is taken is an error and nothing runs");
+      Register_Routine
+        (T, A_Run_Is_Recorded_Under_The_Records_Root'Access,
+         "A run is recorded under the records root");
       Register_Routine
         (T, An_Id_Needs_A_Work_Directory'Access,
          "An id needs a work directory");

@@ -133,7 +133,8 @@ Everything is read from the environment when a run starts.
 | `SYNAPSE_PIPELINE_RUNNER` | `process` runs the harnesses; `scripted` answers from a file. | `process` |
 | `SYNAPSE_PIPELINE_SCRIPT` | The file a scripted run answers from. | |
 | `SYNAPSE_PIPELINE_CHANGES_FILE_LIMIT` | The most bytes of a new file that a step's recorded changes keep. | `1000000` |
-| `SYNAPSE_WORK_DIR` | The root of Synapse's working files: runs are recorded in `pipelines/` under it, and the code graph keeps a folder in it for each namespace. Also given to every session. | `~/.cache/synapse/work` |
+| `SYNAPSE_WORK_DIR` | The root of Synapse's working files: runs are recorded in `pipelines/` under it unless `SYNAPSE_PIPELINE_WORK_DIR` names another place, and the code graph keeps a folder in it for each namespace. Also given to every session. | `~/.cache/synapse/work` |
+| `SYNAPSE_PIPELINE_WORK_DIR` | Where runs are recorded, in `pipelines/` under it, and where `list`, `info`, `changes`, `cleanup` and `name` read them from. Only `synapse-pipeline` reads it. Also given to every session, so a pipeline a step starts records in the same place; the session's own `SYNAPSE_WORK_DIR` is unchanged. | the work directory |
 | `SYNAPSE_VAULT_DIR`, `SYNAPSE_CONTENT_ROOT` | Given to every session, so that it works in the same vault. | |
 
 `run` rejects a value that is wrong before it does anything, and says which variable it came from. Each of
@@ -430,7 +431,7 @@ synapse-pipeline info <execution-id> --query '{"var": "attention.state"}'    # r
 
 ### The record of a run
 
-Each execution keeps a record in a directory of its own, `$SYNAPSE_WORK_DIR/pipelines/<execution-id>/`,
+Each execution keeps a record in a directory of its own, `$SYNAPSE_WORK_DIR/pipelines/<execution-id>/` (under `$SYNAPSE_PIPELINE_WORK_DIR` instead when it is set),
 which only the user can enter and which stays after the run has ended:
 
 ```

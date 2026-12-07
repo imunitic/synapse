@@ -4,12 +4,14 @@ import type { CliBinary, CliResult } from '../../shared/transport.ts'
 import {
   type ExecutionSummary,
   keptReasonText,
+  listCardExecutions,
   listExecutions,
   parseEvents,
   parseExecution,
   parseRecord,
   planCleanup,
   readExecution,
+  readRunName,
   readRunPatch,
   readSummary,
   removeExecutions,
@@ -214,6 +216,20 @@ describe('listExecutions', () => {
     ])
   })
 
+  it('does not list the runs recorded under a card records folder', async () => {
+    const transport = fakeTransport({
+      paths,
+      files: {
+        '/w/pipelines/exec-04b1adfc/execution.json': COMPLETED,
+        '/w/home-records/c1/pipelines/exec-card/execution.json': COMPLETED.replace(
+          'exec-04b1adfc',
+          'exec-card',
+        ),
+      },
+    })
+    expect((await listExecutions(transport)).map((e) => e.id)).toEqual(['exec-04b1adfc'])
+  })
+
   it('treats a record directory with no summary as incomplete', async () => {
     const transport = fakeTransport({
       paths,
@@ -223,6 +239,46 @@ describe('listExecutions', () => {
       id: 'exec-new',
       status: 'incomplete',
     })
+  })
+})
+
+describe('listCardExecutions', () => {
+  it('lists the runs of a card records folder, asking the socket there, and is empty without one', async () => {
+    const transport = fakeTransport({
+      paths,
+      listeningIn: ['/w/home-records/c1/exec-live'],
+      files: {
+        '/w/home-records/c1/pipelines/exec-live/execution.json': running(
+          'exec-live',
+          '2026-11-07T08:00:00+01:00',
+        ),
+        '/w/home-records/c1/pipelines/exec-done/execution.json': COMPLETED.replace(
+          'exec-04b1adfc',
+          'exec-done',
+        ),
+      },
+    })
+    const list = await listCardExecutions(transport, '/w/home-records/c1')
+    expect(list.map((e) => [e.id, e.status])).toEqual([
+      ['exec-live', 'running'],
+      ['exec-done', 'completed'],
+    ])
+    expect(await listCardExecutions(transport, '/w/home-records/none')).toEqual([])
+  })
+
+  it('does not take the socket of the default folder for a card run', async () => {
+    const transport = fakeTransport({
+      paths,
+      listening: ['exec-live'],
+      files: {
+        '/w/home-records/c1/pipelines/exec-live/execution.json': running(
+          'exec-live',
+          '2026-11-07T08:00:00+01:00',
+        ),
+      },
+    })
+    const list = await listCardExecutions(transport, '/w/home-records/c1')
+    expect(list[0]?.status).toBe('interrupted')
   })
 })
 
@@ -247,6 +303,21 @@ describe('readExecution', () => {
       files: { '/w/pipelines/exec-04b1adfc/execution.json': COMPLETED },
     })
     expect((await readExecution(transport, 'exec-04b1adfc')).events).toEqual([])
+  })
+
+  it('reads a card run from its records folder and not from the default one', async () => {
+    const transport = fakeTransport({
+      paths,
+      files: {
+        '/w/home-records/card/pipelines/exec-04b1adfc/execution.json': COMPLETED,
+        '/w/home-records/card/pipelines/exec-04b1adfc/events.jsonl':
+          '{"sequence":1,"kind":"run.started","step":"Develop","detail":null}\n',
+      },
+    })
+    const record = await readExecution(transport, 'exec-04b1adfc', '/w/home-records/card')
+    expect(record.summary.status).toBe('completed')
+    expect(record.events).toHaveLength(1)
+    expect((await readExecution(transport, 'exec-04b1adfc')).summary.status).not.toBe('completed')
   })
 })
 
@@ -438,5 +509,32 @@ describe('readRunPatch', () => {
   it('is null while the run has saved none, whatever its steps have', async () => {
     expect(await read({ '/w/pipelines/exec-1/patches/1-Work-1.patch': 'diff' })).toBeNull()
     expect(await read({ '/w/pipelines/exec-1/execution.json': '{}' })).toBeNull()
+  })
+})
+
+describe("a card's run records", () => {
+  const records = '/w/home-records/card'
+  const run = `${records}/pipelines/exec-04b1adfc`
+  const transport = fakeTransport({
+    paths,
+    files: {
+      [`${run}/execution.json`]: COMPLETED,
+      [`${run}/name`]: 'Card run\n',
+      [`${run}/patches/run.patch`]: 'diff',
+    },
+  })
+
+  it('has its name read from the card folder, and none from the default one', async () => {
+    expect(await readRunName(transport, 'exec-04b1adfc', records)).toBe('Card run')
+    expect(await readRunName(transport, 'exec-04b1adfc')).toBeNull()
+  })
+
+  it('has its saved changes read from the card folder, and none from the default one', async () => {
+    expect(await readRunPatch(transport, 'exec-04b1adfc', records)).toBe('diff')
+    expect(await readRunPatch(transport, 'exec-04b1adfc')).toBeNull()
+  })
+
+  it('has its summary read from the card folder', async () => {
+    expect((await readSummary(transport, 'exec-04b1adfc', records)).status).toBe('completed')
   })
 })

@@ -129,6 +129,7 @@ pub fn allowed_roots(
     let mut roots = definition_dirs(definition_paths, environment);
     if let Some(work_dir) = work_dir {
         roots.push(Path::new(work_dir).join("pipelines"));
+        roots.push(Path::new(work_dir).join("home-records"));
     }
     roots
 }

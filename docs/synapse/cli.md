@@ -835,6 +835,10 @@ Environment:
                              recorded in pipelines/ under it (default 
                              ~/.cache/synapse/work, also given to every
                              session)
+  SYNAPSE_PIPELINE_WORK_DIR  where runs are recorded instead of the work directory,
+                             and where list, info and the other commands
+                             read them; only synapse-pipeline reads it and
+                             it is also given to every session
   SYNAPSE_VAULT_DIR, SYNAPSE_CONTENT_ROOT
                              given to every session
 ```
@@ -857,6 +861,9 @@ there is none.
 Environment:
   SYNAPSE_WORK_DIR  the work directory runs are recorded under (default
                     ~/.cache/synapse/work)
+  SYNAPSE_PIPELINE_WORK_DIR
+                    where the runs are recorded instead, when set (default:
+                    the work directory)
 ```
 
 ### synapse-pipeline info
@@ -882,6 +889,9 @@ Nothing can be started, stopped or changed this way.
 Environment:
   SYNAPSE_WORK_DIR  the work directory the run was recorded under (default
                     ~/.cache/synapse/work)
+  SYNAPSE_PIPELINE_WORK_DIR
+                    where the runs are recorded instead, when set (default:
+                    the work directory)
 ```
 
 ### synapse-pipeline name
@@ -898,6 +908,9 @@ when it succeeds; an execution the work directory does not hold is an error.
 Environment:
   SYNAPSE_WORK_DIR  the work directory the run was recorded under (default
                     ~/.cache/synapse/work)
+  SYNAPSE_PIPELINE_WORK_DIR
+                    where the runs are recorded instead, when set (default:
+                    the work directory)
 ```
 
 ### synapse-pipeline changes
@@ -924,6 +937,9 @@ path and the number of its lines, and says the content was not kept.
 Environment:
   SYNAPSE_WORK_DIR  the work directory the run was recorded under (default
                     ~/.cache/synapse/work)
+  SYNAPSE_PIPELINE_WORK_DIR
+                    where the runs are recorded instead, when set (default:
+                    the work directory)
   SYNAPSE_PIPELINE_CHANGES_FILE_LIMIT
                     the most bytes of a new file a run keeps, 1000000 when not set;
                     read when the run is made, not by this command
@@ -957,6 +973,9 @@ is 1.
 Environment:
   SYNAPSE_WORK_DIR  the work directory the runs were recorded under (default
                     ~/.cache/synapse/work)
+  SYNAPSE_PIPELINE_WORK_DIR
+                    where the runs are recorded instead, when set (default:
+                    the work directory)
 ```
 
 ### synapse-pipeline configure

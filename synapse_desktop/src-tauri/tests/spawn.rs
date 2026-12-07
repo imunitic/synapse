@@ -82,7 +82,7 @@ async fn a_program_named_without_a_folder_is_started_without_forking_the_host() 
     assert_eq!(answer.stdout, "ran\n");
 
     RunStarter::new("synapse-pipeline", base)
-        .start("Widget", &Value::Null, &config, Some(&here), None)
+        .start("Widget", &Value::Null, &config, Some(&here), None, None)
         .await
         .unwrap();
 

@@ -780,6 +780,13 @@ pub struct WrittenPath {
     pub path: String,
 }
 
+/// The folders of a Home card: the one its runs work in and the one they are recorded in.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CardFolders {
+    pub path: String,
+    pub records: String,
+}
+
 // ---------------------------------------------------------------------------------------------
 // Home cards
 // ---------------------------------------------------------------------------------------------
@@ -804,6 +811,9 @@ pub struct RunStartParams {
     /// The run's name; the engine checks it.
     #[serde(default, rename = "runName", skip_serializing_if = "Option::is_none")]
     pub run_name: Option<String>,
+    /// A Home card's records folder: the run is recorded under it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub records: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -833,6 +843,9 @@ pub enum RunRequest {
 pub struct RunAskParams {
     pub execution_id: String,
     pub request: RunRequest,
+    /// The records folder of a Home card whose run this is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub records: Option<String>,
 }
 
 /// What the run answered: `ok` with a result, or not with why.
@@ -1620,7 +1633,7 @@ messages! {
     "run.start" => RunStartParams, ExecutionId;
     "run.stop" => ExecutionIdParams, ();
     "run.ask" => RunAskParams, RunAnswer;
-    "home.folder" => HomeFolderParams, WrittenPath;
+    "home.folder" => HomeFolderParams, CardFolders;
     "changes.snapshot" => ChangesSnapshotParams, SnapshotAnswer;
     "changes.diff" => ChangesDiffParams, FolderChanges;
     "changes.log" => ChangesLogParams, CommitLog;

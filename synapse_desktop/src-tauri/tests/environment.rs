@@ -84,10 +84,11 @@ fn the_definition_folders_are_the_variable_the_default_and_the_configured() {
 }
 
 #[test]
-fn only_the_pipelines_folder_of_the_work_directory_is_reached() {
+fn only_the_pipelines_and_home_records_folders_of_the_work_directory_are_reached() {
     let environment = environment(Path::new("/home/u"), &[]);
     let roots = allowed_roots(&[], Some("/work"), &environment);
     assert!(roots.contains(&PathBuf::from("/work/pipelines")));
+    assert!(roots.contains(&PathBuf::from("/work/home-records")));
     assert!(!roots.contains(&PathBuf::from("/work")));
 }
 

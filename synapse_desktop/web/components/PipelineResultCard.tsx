@@ -9,7 +9,9 @@ import type { Page } from '../state/state.ts'
 import { RefreshIcon } from './icons.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
 import { WebLink } from './WebLink.tsx'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { transport } from '../transport/index.ts'
+import { WorkingLine } from './WorkingLine.tsx'
 
 export function PipelineResultCard({
   view,
@@ -27,12 +29,18 @@ export function PipelineResultCard({
   // The handle to move the card on Home, shown first in its header.
   handle?: ReactNode
 }) {
-  const { card, runs, result, missing, startError } = view
+  const { card, runs, result, work, missing, startError } = view
+  const [stopping, setStopping] = useState<string | null>(null)
   const failed = runs.failedSince
   const running = runs.running !== null
   const ended = runs.lastCompleted?.ended ?? null
   const shown = result === null ? null : layOut(card.view, result)
   const settings: Page = { kind: 'settings', section: 'home' }
+  // The run is recorded in the card's own records folder, which its page reads.
+  const openRun = (id: string) =>
+    void transport
+      .homeCardFolder(card.id)
+      .then(({ records }) => onOpen({ kind: 'execution', id, records }))
   return (
     <section className="card home-result" aria-label={card.title}>
       <div className="card-head">
@@ -71,6 +79,21 @@ export function PipelineResultCard({
           {isStale(ended, refreshHours, now) && <span className="home-result-stale">Stale</span>}
         </p>
       )}
+      {!missing && runs.running !== null && work !== null && (
+        <WorkingLine
+          harness={work.harness}
+          startedAt={startedAt(runs.running.started)}
+          doing="refreshing"
+          action={work.line}
+          stopping={stopping === runs.running.id}
+          onStop={() => {
+            const id = runs.running?.id
+            if (id === undefined) return
+            setStopping(id)
+            transport.stopRun(id).catch(() => setStopping(null))
+          }}
+        />
+      )}
       {!missing && runs.lastCompleted === null && !running && (
         <p className="muted small">It has not run yet. Refresh it to run the pipeline.</p>
       )}
@@ -86,7 +109,7 @@ export function PipelineResultCard({
       {failed !== null && (
         <p className="small home-result-failed" role="alert">
           The last refresh failed.{' '}
-          <button className="link" onClick={() => onOpen({ kind: 'execution', id: failed.id })}>
+          <button className="link" onClick={() => openRun(failed.id)}>
             Open the run
           </button>
         </p>
@@ -98,6 +121,12 @@ export function PipelineResultCard({
       )}
     </section>
   )
+}
+
+// When a run began, in milliseconds; now when the record does not say.
+function startedAt(started: string | null): number {
+  const time = started === null ? Number.NaN : Date.parse(started)
+  return Number.isNaN(time) ? Date.now() : time
 }
 
 function ResultBody({ laidOut }: { laidOut: LaidOut }) {

@@ -80,10 +80,8 @@ package body Synapse.Pipeline.Commands.Run is
      (Env : Environment; Settings : Configs.Config; Wanted : String)
       return Claiming
    is
-      Work : constant Configs.Environment_Maps.Cursor :=
-        Settings.Environment.Find (Configs.Work_Dir_Key);
    begin
-      if not Configs.Environment_Maps.Has_Element (Work) then
+      if Length (Settings.Records_Root) = 0 then
          if Wanted /= "" then
             return
               (Claimed => <>,
@@ -98,7 +96,7 @@ package body Synapse.Pipeline.Commands.Run is
                Registered => False),
             Refusal => Null_Unbounded_String);
       end if;
-      Env.Registry.Open (Configs.Environment_Maps.Element (Work));
+      Env.Registry.Open (To_String (Settings.Records_Root));
       if Wanted = "" then
          return
            (Claimed =>
@@ -301,9 +299,6 @@ package body Synapse.Pipeline.Commands.Run is
             end;
          end loop;
       end Go;
-
-      Work : constant Configs.Environment_Maps.Cursor :=
-        Settings.Environment.Find (Configs.Work_Dir_Key);
    begin
       Recording.Id := To_Unbounded_String (Id);
       Recording.Largest := Settings.Changes_File_Limit;
@@ -320,11 +315,11 @@ package body Synapse.Pipeline.Commands.Run is
          Attended.Observer := Observer'Unchecked_Access;
          Recorder.Attend (To_String (Run.Current_Step), Inspection.Running);
       end if;
-      if Configs.Environment_Maps.Has_Element (Work) then
+      if Length (Settings.Records_Root) > 0 then
          Inspectors.Serve_While
            (Env.Inspector.all,
             Env.Inspector.Endpoint_For
-              (Configs.Environment_Maps.Element (Work), Id),
+              (To_String (Settings.Records_Root), Id),
             Context, Go'Access);
       else
          Go (False, "");

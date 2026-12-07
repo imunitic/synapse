@@ -54,7 +54,8 @@ export function WorkingLine({
   stopping,
   onStop,
 }: {
-  harness: Harness
+  // Null when the harness is not known: the line then names the pipeline.
+  harness: Harness | null
   startedAt: number
   // "changing the note", "writing the note", "writing the text"
   doing: string
@@ -72,7 +73,8 @@ export function WorkingLine({
     <div className="working-line" role="status">
       <span className="spinner" aria-hidden="true" />
       <span>
-        {TERMINAL_LABELS[harness]} is {doing} · {formatElapsed(Math.max(0, now - startedAt))}
+        {harness === null ? 'The pipeline' : TERMINAL_LABELS[harness]} is {doing} ·{' '}
+        {formatElapsed(Math.max(0, now - startedAt))}
       </span>
       {action !== null && <span className="muted small working-action">{action}</span>}
       <button type="button" className="secondary" disabled={stopping} onClick={onStop}>

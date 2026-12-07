@@ -30,18 +30,15 @@ package body Synapse.Pipeline.Commands.Clients is
       declare
          Settings : constant Configs.Config :=
            Configs.Config_Results.Value (Settled);
-         Place    : constant Configs.Environment_Maps.Cursor :=
-           Settings.Environment.Find (Configs.Work_Dir_Key);
       begin
-         if not Configs.Environment_Maps.Has_Element (Place) then
+         if Length (Settings.Records_Root) = 0 then
             Complain
               (Env,
                "error: there is no work directory; set "
                & Configs.Work_Dir_Key & LF);
             return;
          end if;
-         Directory :=
-           To_Unbounded_String (Configs.Environment_Maps.Element (Place));
+         Directory := Settings.Records_Root;
          Found := True;
       end;
    end Work_Directory;

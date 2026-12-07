@@ -137,7 +137,9 @@ export type Page =
   | { kind: 'new-note' }
   // A definition's .synapse file.
   | { kind: 'definition'; definition: DefinitionKind; name: string; path: string }
-  | { kind: 'execution'; id: string }
+  // `records` is the records folder of the Home card whose run it is; none for a run recorded in the
+  // work directory.
+  | { kind: 'execution'; id: string; records?: string }
   // An interactive run that has started and is not named yet; it gives way to its execution page.
   | { kind: 'run-starting'; session: string }
   // A note of the vault, by its path.

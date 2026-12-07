@@ -1,5 +1,5 @@
-// The directories the file primitives may reach: the work directory's records
-// and the places definitions are looked for.
+// The directories the file primitives may reach: the work directory's records, the Home cards'
+// records and the places definitions are looked for.
 
 import { realpath, stat } from 'node:fs/promises'
 import { delimiter, isAbsolute, join, sep } from 'node:path'
@@ -25,7 +25,9 @@ export function definitionDirs(config: AppConfig, environment: Environment): str
 
 export function allowedRoots(config: AppConfig, environment: Environment): string[] {
   const roots = definitionDirs(config, environment)
-  if (config.workDir !== null) roots.push(join(config.workDir, 'pipelines'))
+  if (config.workDir !== null) {
+    roots.push(join(config.workDir, 'pipelines'), join(config.workDir, 'home-records'))
+  }
   return roots
 }
 

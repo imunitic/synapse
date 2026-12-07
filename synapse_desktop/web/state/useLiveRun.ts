@@ -26,18 +26,18 @@ const NONE: LiveRun = { calls: 0 }
 // The actions that can have changed files in the session of a run that is going on, counted from its
 // transcript as it grows. Reads nothing
 // when there is no run; a transcript that is not there yet is no activity, not an error.
-export function useLiveRun(executionId: string | null): LiveRun {
+export function useLiveRun(executionId: string | null, records?: string): LiveRun {
   // Whether the last read of the record showed the run going on: only then is there anything to poll.
   const [running, setRunning] = useState(false)
   const loadRecord = useCallback(
     () =>
       executionId === null
         ? Promise.resolve(null)
-        : readExecution(transport, executionId).then((record) => {
+        : readExecution(transport, executionId, records).then((record) => {
             setRunning(record.summary.status === 'running')
             return { id: executionId, record }
           }),
-    [executionId],
+    [executionId, records],
   )
   const { state, reload } = useLoad(
     loadRecord,

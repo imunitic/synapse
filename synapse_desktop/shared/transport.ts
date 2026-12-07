@@ -497,7 +497,8 @@ export interface Transport {
   // How much of each harness's limit is used: the last reading at once, then each new one.
   watchUsage(onEvent: (event: UsageEvent) => void): Unsubscribe
 
-  runRequest(executionId: string, request: RunRequest): Promise<RunAnswer>
+  // `records` is the card's records folder when the run is a Home card's.
+  runRequest(executionId: string, request: RunRequest, records?: string): Promise<RunAnswer>
 
   // A typed allowlist of binaries and subcommands, never a generic exec.
   cli(binary: CliBinary, args: string[], options?: CliOptions): Promise<CliResult>
@@ -594,12 +595,14 @@ export interface Transport {
     folder?: string,
     runName?: string,
     selection?: RunSelection,
+    records?: string,
   ): Promise<{ executionId: string }>
   // Only for runs this app started.
   stopRun(executionId: string): Promise<void>
 
-  // The folder a Home card's runs work in, made when it is not there yet.
-  homeCardFolder(card: string): Promise<{ path: string }>
+  // The folder a Home card's runs work in and the folder they are recorded in, each made when it is
+  // not there yet.
+  homeCardFolder(card: string): Promise<{ path: string; records: string }>
 
   // Looks at a folder, which may be anywhere, and changes nothing.
   inspectVault(path: string): Promise<VaultInfo>

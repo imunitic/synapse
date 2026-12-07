@@ -3,6 +3,7 @@
 
 import { z } from 'zod'
 import type { Transport } from '../../shared/transport.ts'
+import { runsFolder } from './executions.ts'
 
 export type DefinitionKind = 'pipeline' | 'system' | 'agent' | 'prompt'
 
@@ -126,8 +127,9 @@ export interface RecordedDefinitions {
 export async function listRecordedDefinitions(
   transport: Transport,
   executionId: string,
+  records?: string,
 ): Promise<RecordedDefinitions> {
-  const { recordsDir } = await transport.getPaths()
+  const recordsDir = await runsFolder(transport, records)
   if (recordsDir === null) return { definitions: [] }
   const dir = `${recordsDir}/${executionId}/definitions/synapse-pipeline`
   const definitions = await readDefinitionDir(transport, dir).catch(() => [])

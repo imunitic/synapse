@@ -578,6 +578,7 @@ package body Synapse.Pipeline.Interactive_Harnesses.Tests is
          & "OpenCode takes one, without dashes: " & Args);
       Assert
         (not Has (Args, "run ") and then not Has (Args, "--auto")
+         and then not Has (Args, "--archived")
          and then not Has (Args, "--format"),
          "interactive, and the person is asked what is not decided: " & Args);
       Assert
