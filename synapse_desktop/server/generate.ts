@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import type { CliResult, GenerateRequest, Harness } from '../shared/transport.ts'
 import { modelArgs } from './harness-args.ts'
+import { lineSplitter, streamText } from './note-agent.ts'
 import { sendInput } from './stdin.ts'
 
 const TIMEOUT_MS = 180_000
@@ -26,6 +27,9 @@ export interface AgentRun {
   prompt: string
   // Ends the session when aborted; the result is then code 143.
   signal?: AbortSignal
+  // Called with each line the session prints, as it prints it. The session then prints its events
+  // as JSON lines, and the stdout of the result is the final text.
+  onLine?: (line: string) => void
 }
 
 export type AgentRunner = (run: AgentRun) => Promise<CliResult>
@@ -43,7 +47,14 @@ export interface AgentCommand {
 // The headless session of a harness that can read and answer but not change
 // anything or run anything. Codex and OpenCode have no flag for added
 // instructions, so those go in front of the prompt.
-export function agentCommand({ harness, model, effort, system, prompt }: AgentRun): AgentCommand {
+export function agentCommand({
+  harness,
+  model,
+  effort,
+  system,
+  prompt,
+  onLine,
+}: AgentRun): AgentCommand {
   const together = `${system}\n\n${prompt}`
   switch (harness) {
     case 'Claude':
@@ -52,7 +63,8 @@ export function agentCommand({ harness, model, effort, system, prompt }: AgentRu
         args: [
           '-p',
           '--output-format',
-          'text',
+          onLine === undefined ? 'text' : 'stream-json',
+          ...(onLine === undefined ? [] : ['--verbose']),
           '--no-session-persistence',
           '--permission-mode',
           'dontAsk',
@@ -70,6 +82,7 @@ export function agentCommand({ harness, model, effort, system, prompt }: AgentRu
         program: 'codex',
         args: [
           'exec',
+          ...(onLine === undefined ? [] : ['--json']),
           '--ephemeral',
           '--skip-git-repo-check',
           '-s',
@@ -82,7 +95,14 @@ export function agentCommand({ harness, model, effort, system, prompt }: AgentRu
     case 'Opencode':
       return {
         program: 'opencode',
-        args: ['run', '--standalone', '--auto', ...modelArgs(harness, model, effort), together],
+        args: [
+          'run',
+          '--standalone',
+          ...(onLine === undefined ? [] : ['--format', 'json']),
+          '--auto',
+          ...modelArgs(harness, model, effort),
+          together,
+        ],
         env: {
           OPENCODE_CONFIG_CONTENT: JSON.stringify({
             permission: {
@@ -103,6 +123,7 @@ export function agentCommand({ harness, model, effort, system, prompt }: AgentRu
 export const runAgent: AgentRunner = (run) =>
   new Promise((resolve, reject) => {
     const { program, args, env, stdin } = agentCommand(run)
+    const lines = run.onLine === undefined ? undefined : lineSplitter(run.onLine)
     const child = execFile(
       program,
       args,
@@ -114,12 +135,14 @@ export const runAgent: AgentRunner = (run) =>
         ...(run.signal === undefined ? {} : { signal: run.signal }),
       },
       (error, stdout, stderr) => {
+        lines?.end()
         if (error === null) resolve({ code: 0, stdout, stderr })
         else if (error.name === 'AbortError') resolve({ code: 143, stdout, stderr })
         else if (typeof error.code === 'number') resolve({ code: error.code, stdout, stderr })
         else reject(new Error(`${program} could not be run: ${error.message}`))
       },
     )
+    if (lines !== undefined) child.stdout?.on('data', (chunk) => lines.write(String(chunk)))
     sendInput(child.stdin, stdin)
   })
 
@@ -211,6 +234,7 @@ export async function generateText(
     effort?: string
     env: Record<string, string>
     signal?: AbortSignal
+    onLine?: (line: string) => void
   },
 ): Promise<string> {
   const skill = await findPipelineSkill(deps.pathVariable)
@@ -222,6 +246,7 @@ export async function generateText(
     system: systemFor(request, skill),
     prompt: promptFor(request),
     ...(deps.signal === undefined ? {} : { signal: deps.signal }),
+    ...(deps.onLine === undefined ? {} : { onLine: deps.onLine }),
   })
   if (result.code === 143 && deps.signal?.aborted === true) {
     throw new GenerationFailed('the run was stopped')
@@ -230,7 +255,9 @@ export async function generateText(
     const reason = result.stderr.trim().split('\n').pop() ?? ''
     throw new GenerationFailed(`the agent failed${reason === '' ? '' : `: ${reason}`}`)
   }
-  const text = textOf(result.stdout)
+  const text = textOf(
+    deps.onLine === undefined ? result.stdout : streamText(deps.harness, result.stdout),
+  )
   if (text.trim() === '') throw new GenerationFailed('the agent answered with nothing')
   return text
 }

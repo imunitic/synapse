@@ -77,6 +77,7 @@ async fn a_program_named_without_a_folder_is_started_without_forking_the_host() 
         system: String::new(),
         prompt: String::new(),
         stop: None,
+        on_line: None,
     };
     let answer = AgentRunner::system(base.clone()).run(agent).await.unwrap();
     assert_eq!(answer.stdout, "ran\n");

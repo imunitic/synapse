@@ -234,4 +234,29 @@ describe('filling in the input of a run', () => {
     ])
     expect(sessions[0]?.prompt).not.toContain('Run one command in each Bash call')
   })
+
+  it('gives every harness a line handler that publishes to the run', async () => {
+    for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
+      const { context } = contextFor(declaration, [])
+      const lines: string[] = []
+      context.noteRuns.subscribe('r1', undefined, (data) =>
+        lines.push((data as { line: string }).line),
+      )
+      const seen: NoteSessionRun[] = []
+      context.noteSession = (run) => {
+        seen.push(run)
+        run.onLine?.('{"type":"system"}')
+        return Promise.resolve(ok('{"task_id":"synapse-1"}'))
+      }
+      await fill(context, { harness, run: 'r1' })
+      expect(seen[0]?.onLine).toBeDefined()
+      expect(lines).toEqual(['{"type":"system"}'])
+    }
+  })
+
+  it('gives a request without a run id no line handler', async () => {
+    const { context, sessions } = contextFor(declaration, [ok('{"task_id":"synapse-1"}')])
+    await fill(context, { harness: 'Claude' })
+    expect(sessions[0]?.onLine).toBeUndefined()
+  })
 })

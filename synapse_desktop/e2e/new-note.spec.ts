@@ -116,6 +116,7 @@ test('a running agent shows a working line with Stop, which ends it with no note
   const line = page.getByRole('status').filter({ hasText: 'is writing the note' })
   await expect(line).toContainText('Claude Code is writing the note')
   await expect(line).toContainText(/· 0:0[2-9]/)
+  await expect(line).toContainText('Running synapse vault-read')
   await expect(page.getByRole('button', { name: 'Show activity' })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Stop' }).click()
@@ -125,6 +126,25 @@ test('a running agent shows a working line with Stop, which ends it with no note
   await expect(page.getByRole('button', { name: 'Write the note' })).toBeEnabled()
   expect(existsSync(join(vault, 'research', 'Stub note.md'))).toBe(false)
 })
+
+for (const [harness, label] of [
+  ['Codex', 'Codex'],
+  ['Opencode', 'OpenCode'],
+] as const) {
+  test(`with ${label} the working line shows the action too`, async ({ page }) => {
+    const file = join(world().xdg, 'synapse-desktop', 'config.json')
+    const stored = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+    writeFileSync(file, JSON.stringify({ ...stored, defaultHarness: harness }))
+    await openNewNote(page)
+    await page.getByLabel('Describe the note').fill('SLOWCASE a slow note')
+    await page.getByRole('button', { name: 'Write the note' }).click()
+    const line = page.getByRole('status').filter({ hasText: 'is writing the note' })
+    await expect(line).toContainText(`${label} is writing the note`)
+    await expect(line).toContainText('Running synapse vault-read')
+    await page.getByRole('button', { name: 'Stop' }).click()
+    await expect(page.getByRole('alert')).toContainText('The run was stopped. No note was written.')
+  })
+}
 
 test('a task or design note asks for its project, a plain note does not', async ({ page }) => {
   await openNewNote(page)

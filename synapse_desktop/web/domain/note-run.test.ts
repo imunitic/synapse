@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Action, ActionKind, Activity } from './activity.ts'
-import { activityOfRun, claudeLines, formatElapsed, latestAction } from './note-run.ts'
+import { actionOf, activityOfRun, eventLines, formatElapsed, latestAction } from './note-run.ts'
 
 const line = (event: unknown) => JSON.stringify(event)
 
@@ -55,14 +55,14 @@ describe('formatElapsed', () => {
   })
 })
 
-describe('claudeLines', () => {
+describe('eventLines', () => {
   it('keeps the messages and drops system and result lines', () => {
-    const kept = claudeLines([init, toolUse, toolResult, text, result])
+    const kept = eventLines([init, toolUse, toolResult, text, result])
     expect(kept.split('\n')).toEqual([toolUse, toolResult, text])
   })
 
   it('drops lines that are not JSON', () => {
-    expect(claudeLines(['not json', '', '{"type":', '[1,2]', 'null'])).toBe('')
+    expect(eventLines(['not json', '', '{"type":', '[1,2]', 'null'])).toBe('')
   })
 
   it('reads as a Claude transcript', () => {
@@ -111,5 +111,51 @@ describe('latestAction', () => {
     expect(latestAction(activityOfRun([init, toolUse]))).toBe(
       'Running synapse vault-read research/Target.md',
     )
+  })
+})
+
+describe('actionOf', () => {
+  it('names the latest action of the stream lines', () => {
+    expect(actionOf([init, toolUse, toolResult])).toBe(
+      'Running synapse vault-read research/Target.md',
+    )
+  })
+
+  it('is null for no lines', () => {
+    expect(actionOf([])).toBeNull()
+  })
+
+  it('names the latest action of Codex events', () => {
+    const codex = [
+      line({ type: 'thread.started', thread_id: 't' }),
+      line({ type: 'turn.started' }),
+      line({
+        type: 'item.started',
+        item: { id: 'i1', type: 'command_execution', command: '/bin/zsh -lc "ls -la"' },
+      }),
+    ]
+    expect(actionOf(codex)).toBe('Running ls -la')
+    expect(activityOfRun(codex).harness).toBe('Codex')
+  })
+
+  it('names the latest action of OpenCode events', () => {
+    const opencode = [
+      line({ type: 'step_start', sessionID: 's', part: { messageID: 'm1', type: 'step-start' } }),
+      line({
+        type: 'tool_use',
+        sessionID: 's',
+        part: {
+          messageID: 'm1',
+          tool: 'read',
+          state: { status: 'completed', input: { filePath: '/v/research/Target.md' } },
+        },
+      }),
+    ]
+    expect(actionOf(opencode)).toBe('Reading Target.md')
+    expect(activityOfRun(opencode).harness).toBe('Opencode')
+  })
+
+  it('does not read a Claude result line as an action', () => {
+    expect(actionOf([init, result])).toBeNull()
   })
 })

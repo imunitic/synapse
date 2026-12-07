@@ -199,6 +199,9 @@ pub struct AgentRun {
     pub prompt: String,
     /// Fires when the person stops the run.
     pub stop: Option<oneshot::Receiver<()>>,
+    /// Handed each line the session prints, as it prints it. The harness then prints its events as
+    /// JSON lines, and `stdout` holds them; the text of the answer is in them.
+    pub on_line: Option<OnLine>,
 }
 
 type Running = Pin<Box<dyn Future<Output = Result<CliResult, String>> + Send>>;
@@ -230,13 +233,14 @@ impl AgentRunner {
                 let mut env = base;
                 env.extend(run.env.clone());
                 env.extend(command.env.clone());
+                let on_line = run.on_line.take();
                 run_command(
                     command,
                     env,
                     AGENT_TIMEOUT,
                     &std::env::temp_dir(),
                     run.stop.take(),
-                    None,
+                    on_line,
                 )
                 .await
             }
@@ -258,7 +262,18 @@ pub fn agent_command(run: &AgentRun) -> Command {
                 strings(&[
                     "-p",
                     "--output-format",
-                    "text",
+                    if run.on_line.is_some() {
+                        "stream-json"
+                    } else {
+                        "text"
+                    },
+                ]),
+                if run.on_line.is_some() {
+                    strings(&["--verbose"])
+                } else {
+                    Vec::new()
+                },
+                strings(&[
                     "--no-session-persistence",
                     "--permission-mode",
                     "dontAsk",
@@ -276,7 +291,13 @@ pub fn agent_command(run: &AgentRun) -> Command {
         Harness::Codex => Command {
             program: "codex".into(),
             args: [
-                strings(&["exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only"]),
+                strings(&["exec"]),
+                if run.on_line.is_some() {
+                    strings(&["--json"])
+                } else {
+                    Vec::new()
+                },
+                strings(&["--ephemeral", "--skip-git-repo-check", "-s", "read-only"]),
                 model_and_effort(),
             ]
             .concat(),
@@ -285,7 +306,18 @@ pub fn agent_command(run: &AgentRun) -> Command {
         },
         Harness::Opencode => Command {
             program: "opencode".into(),
-            args: [strings(&["run", "--standalone", "--auto"]), model_and_effort(), vec![together]].concat(),
+            args: [
+                strings(&["run", "--standalone"]),
+                if run.on_line.is_some() {
+                    strings(&["--format", "json"])
+                } else {
+                    Vec::new()
+                },
+                strings(&["--auto"]),
+                model_and_effort(),
+                vec![together],
+            ]
+            .concat(),
             env: BTreeMap::from([(
                 "OPENCODE_CONFIG_CONTENT".to_string(),
                 json!({ "permission": {
@@ -444,6 +476,8 @@ pub struct AgentChoice {
 }
 
 /// Asks the agent for the text of a definition.
+// The choice of agent, the run's stop signal and line handler, and the stop check are the caller's own.
+#[allow(clippy::too_many_arguments)]
 pub async fn generate_text(
     request: &GenerateRequest<'_>,
     environment: &Environment,
@@ -451,6 +485,7 @@ pub async fn generate_text(
     agent: &AgentRunner,
     choice: AgentChoice,
     stop: Option<oneshot::Receiver<()>>,
+    on_line: Option<OnLine>,
     stopped: impl Fn() -> bool,
 ) -> Result<String, HostError> {
     let AgentChoice {
@@ -460,6 +495,7 @@ pub async fn generate_text(
         env,
     } = choice;
     let skill = find_pipeline_skill(environment, bundled)?;
+    let streamed = on_line.is_some();
     let result = agent
         .run(AgentRun {
             env,
@@ -469,6 +505,7 @@ pub async fn generate_text(
             system: system_for(request, &skill)?,
             prompt: prompt_for(request),
             stop,
+            on_line,
         })
         .await
         .map_err(HostError::unavailable)?;
@@ -490,7 +527,11 @@ pub async fn generate_text(
         };
         return Err(HostError::unavailable(format!("the agent failed{tail}")));
     }
-    let text = text_of(&result.stdout);
+    let text = text_of(&if streamed {
+        stream_text(harness, &result.stdout)
+    } else {
+        result.stdout
+    });
     if text.trim().is_empty() {
         return Err(HostError::unavailable("the agent answered with nothing"));
     }
@@ -724,7 +765,7 @@ pub fn session_prompt(prompt: &str, folder: &Path) -> String {
 /// The headless session of a harness for a note, with what the session plan adds to load Synapse.
 /// Claude Code and OpenCode are held to the commands above. Codex runs in its sandbox, which writes
 /// only to its working folder and the folders in `writable`, where the vault and the skills' files are,
-/// and has no network. With `stream` Claude Code prints each event as a line; the other two ignore it.
+/// and has no network. With `stream` the harness prints each event as a JSON line.
 /// A read session is held to the commands that read and search the vault, and Codex to its read-only
 /// sandbox.
 // Each argument is a separate choice of the caller; the server's noteCommand takes the same list.
@@ -780,8 +821,13 @@ pub fn note_command(
         Harness::Codex => Command {
             program: plan.command.clone(),
             args: [
+                strings(&["exec"]),
+                if stream {
+                    strings(&["--json"])
+                } else {
+                    Vec::new()
+                },
                 strings(&[
-                    "exec",
                     "--ephemeral",
                     "--skip-git-repo-check",
                     "-s",
@@ -812,7 +858,13 @@ pub fn note_command(
         Harness::Opencode => Command {
             program: plan.command.clone(),
             args: [
-                strings(&["run", "--standalone", "--auto"]),
+                strings(&["run", "--standalone"]),
+                if stream {
+                    strings(&["--format", "json"])
+                } else {
+                    Vec::new()
+                },
+                strings(&["--auto"]),
                 plan.args.clone(),
                 model_and_effort(),
                 vec![prompt.to_string()],
@@ -850,7 +902,7 @@ pub struct NoteSessionRun {
     pub stop: Option<oneshot::Receiver<()>>,
     /// Handed each line the session prints, as it prints it.
     pub on_line: Option<OnLine>,
-    /// Whether Claude Code prints its events as lines; `stdout` is then its final result.
+    /// Whether the harness prints its events as JSON lines; `stdout` is then its final text.
     pub stream: bool,
     /// Whether the session writes notes or only reads the vault.
     pub access: Access,
@@ -908,7 +960,6 @@ impl NoteSession {
                 let mut env = run.env.clone();
                 env.extend(session.env.clone());
                 env.extend(command.env.clone());
-                let streaming = run.stream && run.harness == Harness::Claude;
                 let mut result = run_command(
                     command,
                     env,
@@ -918,8 +969,8 @@ impl NoteSession {
                     run.on_line.take(),
                 )
                 .await?;
-                if streaming {
-                    result.stdout = stream_result(&result.stdout);
+                if run.stream {
+                    result.stdout = stream_text(run.harness, &result.stdout);
                 }
                 Ok(result)
             }
@@ -927,21 +978,44 @@ impl NoteSession {
     }
 }
 
-/// The text of the final `result` event of a stream-json transcript, empty when there is none.
-pub fn stream_result(stdout: &str) -> String {
-    for line in stdout.lines().rev() {
-        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
-        };
-        if event.get("type").and_then(|t| t.as_str()) == Some("result") {
-            return event
-                .get("result")
-                .and_then(|r| r.as_str())
-                .unwrap_or("")
-                .to_string();
+/// The final text of a session that printed its events as JSON lines, empty when there is none: for
+/// Claude the text of the last `result` event; for Codex the text of the last completed
+/// `agent_message` item; for OpenCode the `text` parts of the last message, joined.
+pub fn stream_text(harness: Harness, stdout: &str) -> String {
+    let events: Vec<serde_json::Value> = stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|event| event.is_object())
+        .collect();
+    let text_of = |value: Option<&serde_json::Value>| {
+        value.and_then(|v| v.as_str()).unwrap_or("").to_string()
+    };
+    match harness {
+        Harness::Claude => events
+            .iter()
+            .rev()
+            .find(|e| e["type"] == "result")
+            .map(|e| text_of(e.get("result")))
+            .unwrap_or_default(),
+        Harness::Codex => events
+            .iter()
+            .rev()
+            .find(|e| e["type"] == "item.completed" && e["item"]["type"] == "agent_message")
+            .map(|e| text_of(e["item"].get("text")))
+            .unwrap_or_default(),
+        Harness::Opencode => {
+            let mut message = serde_json::Value::Null;
+            let mut answer = String::new();
+            for event in events.iter().filter(|e| e["type"] == "text") {
+                if event["part"]["messageID"] != message {
+                    message = event["part"]["messageID"].clone();
+                    answer.clear();
+                }
+                answer.push_str(&text_of(event["part"].get("text")));
+            }
+            answer
         }
     }
-    String::new()
 }
 
 fn last_line(text: &str) -> String {

@@ -150,6 +150,36 @@ describe('agentCommand', () => {
   })
 })
 
+describe('agentCommand with a line handler', () => {
+  const run = { system: 'RULES', prompt: 'ASK' }
+  const onLine = (): void => undefined
+
+  it('has Claude print stream-json, with --verbose, only when given a line handler', () => {
+    const streaming = agentCommand({ ...run, harness: 'Claude', onLine }).args
+    expect(streaming).toEqual(
+      expect.arrayContaining(['--output-format', 'stream-json', '--verbose']),
+    )
+    const plain = agentCommand({ ...run, harness: 'Claude' }).args
+    expect(plain).toEqual(expect.arrayContaining(['--output-format', 'text']))
+    expect(plain).not.toContain('--verbose')
+  })
+
+  it('has Codex print JSON events after exec, and OpenCode with --format json, only when given one', () => {
+    const codex = agentCommand({ ...run, harness: 'Codex', onLine }).args
+    expect(codex.slice(0, 2)).toEqual(['exec', '--json'])
+    const plainCodex = agentCommand({ ...run, harness: 'Codex' }).args
+    expect(plainCodex).not.toContain('--json')
+    expect(codex.filter((arg) => arg !== '--json')).toEqual(plainCodex)
+
+    const opencode = agentCommand({ ...run, harness: 'Opencode', onLine }).args
+    const at = opencode.indexOf('--format')
+    expect(opencode.slice(at, at + 2)).toEqual(['--format', 'json'])
+    const plainOpencode = agentCommand({ ...run, harness: 'Opencode' }).args
+    expect(plainOpencode).not.toContain('--format')
+    expect(opencode.filter((_, i) => i !== at && i !== at + 1)).toEqual(plainOpencode)
+  })
+})
+
 describe('textOf', () => {
   it('takes a code fence off a reply that has one', () => {
     expect(textOf('```synapse\nAgent A [Prompt => "x"];\n```\n')).toBe('Agent A [Prompt => "x"];\n')
@@ -343,6 +373,73 @@ describe('generateDefinition', () => {
     const refused = await running
     expect(seen[0]?.aborted).toBe(true)
     expect(refused).toMatchObject({ code: 'unavailable', message: 'the run was stopped' })
+  })
+
+  it('delivers the lines a Claude agent prints to a subscriber of the run id, and the final text is the result', async () => {
+    const lines = [
+      '{"type":"assistant","message":{"content":[{"type":"text","text":"Pipeline"}]}}',
+      '{"type":"result","result":"Pipeline P {}"}',
+    ]
+    const context = contextWith(
+      (run) => {
+        for (const line of lines) run.onLine?.(line)
+        return Promise.resolve({ code: 0, stdout: lines.join('\n'), stderr: '' })
+      },
+      await pathWithSkill(),
+    )
+    const got: unknown[] = []
+    context.noteRuns.subscribe('g2', undefined, (data) => got.push(data))
+    const answer = await define({ ...request, run: 'g2' }, context)
+    expect(answer).toEqual({ kind: 'definition', text: 'Pipeline P {}\n' })
+    expect(got).toEqual(lines.map((line) => ({ line })))
+  })
+
+  it('gives Codex and OpenCode runs a line handler too, and reads their text from the events', async () => {
+    const codex = [
+      JSON.stringify({ type: 'thread.started', thread_id: 't' }),
+      JSON.stringify({
+        type: 'item.completed',
+        item: { id: 'i1', type: 'agent_message', text: 'Pipeline P {}' },
+      }),
+    ]
+    const opencode = [
+      JSON.stringify({
+        type: 'text',
+        sessionID: 's',
+        part: { messageID: 'm1', text: 'Pipeline P {}' },
+      }),
+    ]
+    for (const [harness, lines] of [
+      ['Codex', codex],
+      ['Opencode', opencode],
+    ] as const) {
+      const context = contextWith(
+        (run) => {
+          for (const line of lines) run.onLine?.(line)
+          return Promise.resolve({ code: 0, stdout: lines.join('\n'), stderr: '' })
+        },
+        await pathWithSkill(),
+      )
+      const got: unknown[] = []
+      context.noteRuns.subscribe(`g-${harness}`, undefined, (data) => got.push(data))
+      const answer = await define({ ...request, harness, run: `g-${harness}` }, context)
+      expect(answer).toEqual({ kind: 'definition', text: 'Pipeline P {}\n' })
+      expect(got).toEqual(lines.map((line) => ({ line })))
+    }
+  })
+
+  it('gives a request without a run id no line handler', async () => {
+    const seen: (((line: string) => void) | undefined)[] = []
+    const context = contextWith(
+      (run) => {
+        seen.push(run.onLine)
+        return Promise.resolve({ code: 0, stdout: 'Pipeline P {}', stderr: '' })
+      },
+      await pathWithSkill(),
+    )
+    await define({ ...request, harness: 'Codex' }, context)
+    await define(request, context)
+    expect(seen).toEqual([undefined, undefined])
   })
 
   it('answers 502 when the agent fails or says nothing', async () => {

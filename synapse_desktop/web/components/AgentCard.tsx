@@ -96,6 +96,7 @@ export function AgentCard({
           harness={harness}
           startedAt={run.startedAt}
           doing="writing the text"
+          action={run.action}
           stopping={run.stopping}
           onStop={run.stop}
         />

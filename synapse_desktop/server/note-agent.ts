@@ -247,6 +247,7 @@ export function noteCommand(
       return {
         args: [
           'exec',
+          ...(stream ? ['--json'] : []),
           '--ephemeral',
           '--skip-git-repo-check',
           '-s',
@@ -266,6 +267,7 @@ export function noteCommand(
         args: [
           'run',
           '--standalone',
+          ...(stream ? ['--format', 'json'] : []),
           '--auto',
           ...plan.args,
           ...modelArgs(harness, model, effort),
@@ -297,8 +299,8 @@ export interface NoteSessionRun {
   access?: Access
   // Ends the session when aborted; the result is then code 143.
   signal?: AbortSignal
-  // Called with each line the session prints, as it prints it. For Claude the session
-  // prints its events as stream-json, and the stdout of the result is the final text.
+  // Called with each line the session prints, as it prints it. The session then prints its events
+  // as JSON lines, and the stdout of the result is the final text.
   onLine?: (line: string) => void
 }
 
@@ -319,20 +321,62 @@ export function sessionPrompt(prompt: string, folder: string): string {
   return `${folderSentence(folder)}\n\n${prompt}`
 }
 
-// The text of the final `result` event of a stream-json transcript, '' when there is none.
-export function streamResult(stdout: string): string {
-  const lines = stdout.split('\n')
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
+type Event = Record<string, unknown>
+
+function member(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null ? (value as Event)[key] : undefined
+}
+
+// The JSON objects among the lines of a transcript, in order; any other line is skipped.
+function eventsOf(stdout: string): Event[] {
+  const events: Event[] = []
+  for (const line of stdout.split('\n')) {
     try {
-      const event = JSON.parse(lines[index] ?? '') as { type?: unknown; result?: unknown }
-      if (event !== null && typeof event === 'object' && event.type === 'result') {
-        return typeof event.result === 'string' ? event.result : ''
+      const event: unknown = JSON.parse(line)
+      if (typeof event === 'object' && event !== null && !Array.isArray(event)) {
+        events.push(event as Event)
       }
     } catch {
       // Not an event: the line is skipped.
     }
   }
-  return ''
+  return events
+}
+
+// The final text of a session that printed its events as JSON lines, '' when there is none: for
+// Claude the text of the last `result` event; for Codex the text of the last completed
+// `agent_message` item; for OpenCode the `text` parts of the last message, joined.
+export function streamText(harness: Harness, stdout: string): string {
+  const events = eventsOf(stdout)
+  switch (harness) {
+    case 'Claude': {
+      const result = events.findLast((event) => event.type === 'result')
+      return typeof result?.result === 'string' ? result.result : ''
+    }
+    case 'Codex': {
+      const done = events.findLast(
+        (event) =>
+          event.type === 'item.completed' && member(event.item, 'type') === 'agent_message',
+      )
+      const text = member(done?.item, 'text')
+      return typeof text === 'string' ? text : ''
+    }
+    case 'Opencode': {
+      let message: unknown = null
+      let answer = ''
+      for (const event of events) {
+        if (event.type !== 'text') continue
+        const from = member(event.part, 'messageID')
+        if (from !== message) {
+          message = from
+          answer = ''
+        }
+        const text = member(event.part, 'text')
+        if (typeof text === 'string') answer += text
+      }
+      return answer
+    }
+  }
 }
 
 // Hands over each complete non-empty line of the chunks written to it, and the last line,
@@ -367,10 +411,10 @@ export function createNoteSession(plan: (harness: Harness) => Promise<SessionPla
       run.writable,
       run.model,
       run.effort,
-      run.onLine !== undefined && run.harness === 'Claude',
+      run.onLine !== undefined,
       run.access,
     )
-    const streaming = run.onLine !== undefined && run.harness === 'Claude'
+    const streaming = run.onLine !== undefined
     const lines = run.onLine === undefined ? undefined : lineSplitter(run.onLine)
     const running = new Promise<CliResult>((resolve, reject) => {
       const child = execFile(
@@ -385,7 +429,7 @@ export function createNoteSession(plan: (harness: Harness) => Promise<SessionPla
         },
         (error, stdout, stderr) => {
           lines?.end()
-          const text = streaming ? streamResult(stdout) : stdout
+          const text = streaming ? streamText(run.harness, stdout) : stdout
           if (error === null) resolve({ code: 0, stdout: text, stderr })
           else if (error.name === 'AbortError') resolve({ code: 143, stdout: text, stderr })
           else if (typeof error.code === 'number') {

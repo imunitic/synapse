@@ -528,6 +528,7 @@ async fn create_note(
     context: &Context,
     config: &AppConfig,
     request: &AgentRunParams,
+    handle: Option<&Arc<NoteRunHandle>>,
     stop: Option<oneshot::Receiver<()>>,
     stopped: impl Fn() -> bool,
 ) -> Result<String, HostError> {
@@ -545,7 +546,9 @@ async fn create_note(
     };
     let choice = choice_of(*harness, model.as_ref(), effort.as_ref(), config)?;
     let harness = choice.harness;
-    let session = note_session_of(context, config, choice, stop, None, false).await?;
+    let on_line = line_publisher(handle);
+    let streaming = on_line.is_some();
+    let session = note_session_of(context, config, choice, stop, on_line, streaming).await?;
     // A task or design note belongs to a project, which a request names or the agent matches from the
     // ones there are.
     let projects = load_projects(&context.cli, config).await?.projects;
@@ -603,6 +606,15 @@ fn run_of(request: &AgentRunParams) -> Option<&str> {
     }
 }
 
+/// What publishes the lines a session prints to whoever watches the run: a run that has an entry in
+/// the registry prints its events, which the page reads as actions.
+pub fn line_publisher(handle: Option<&Arc<NoteRunHandle>>) -> Option<OnLine> {
+    handle.map(|h| {
+        let h = h.clone();
+        Arc::new(move |line: String| h.publish(line)) as OnLine
+    })
+}
+
 /// What an agent run does for one request. `handle` is the run's entry in the registry, when the client
 /// gave an id: it says when the person stopped the run and takes the lines of a streaming session.
 async fn run_agent(
@@ -647,13 +659,14 @@ async fn run_agent(
                     env: config.env.clone(),
                 },
                 stop,
+                line_publisher(handle),
                 stopped,
             )
             .await?;
             Ok(AgentRunAnswer::Definition { text })
         }
         AgentRunParams::Note { .. } => Ok(AgentRunAnswer::Note {
-            path: create_note(c, config, request, stop, stopped).await?,
+            path: create_note(c, config, request, handle, stop, stopped).await?,
         }),
         AgentRunParams::NoteEdit {
             path,
@@ -665,21 +678,15 @@ async fn run_agent(
         } => {
             let choice = choice_of(*harness, model.as_ref(), effort.as_ref(), config)?;
             let harness = choice.harness;
-            // Only a Claude edit prints its events, which the page reads as actions.
-            let streaming = harness == Harness::Claude && handle.is_some();
-            let on_line: Option<OnLine> = match handle {
-                Some(h) if streaming => {
-                    let h = h.clone();
-                    Some(Arc::new(move |line| h.publish(line)))
-                }
-                _ => None,
-            };
+            let on_line = line_publisher(handle);
+            let streaming = on_line.is_some();
             let session = note_session_of(c, config, choice, stop, on_line, streaming).await?;
             let edit = edit_note(&c.cli, config, harness, session, path, prompt, stopped).await?;
             Ok(AgentRunAnswer::NoteEdit { edit })
         }
         AgentRunParams::RunInput { .. } => Ok(AgentRunAnswer::RunInput {
-            text: crate::run_input::fill_run_input(c, config, request, stop, stopped).await?,
+            text: crate::run_input::fill_run_input(c, config, request, handle, stop, stopped)
+                .await?,
         }),
     }
 }

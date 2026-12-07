@@ -372,6 +372,7 @@ const handlers: Handlers = {
               pathVariable: context.environment.env.PATH ?? '',
               agent: context.agent,
               ...(handle === undefined ? {} : { signal: handle.signal }),
+              ...(handle === undefined ? {} : { onLine: handle.publish }),
             },
           )
           return { kind: 'definition', text }
@@ -400,9 +401,7 @@ const handlers: Handlers = {
               session: (prompt) =>
                 session(prompt, {
                   ...(handle === undefined ? {} : { signal: handle.signal }),
-                  ...(handle === undefined || harness !== 'Claude'
-                    ? {}
-                    : { onLine: handle.publish }),
+                  ...(handle === undefined ? {} : { onLine: handle.publish }),
                 }),
               ...(handle === undefined ? {} : { stopped: handle.stopped }),
             },
@@ -440,6 +439,7 @@ const handlers: Handlers = {
                 ...(model === undefined ? {} : { model }),
                 ...(effort === undefined ? {} : { effort }),
                 ...(handle === undefined ? {} : { signal: handle.signal }),
+                ...(handle === undefined ? {} : { onLine: handle.publish }),
               }),
             ...(handle === undefined ? {} : { stopped: handle.stopped }),
           })
@@ -694,7 +694,7 @@ async function createNoteFrom(
   try {
     run = await session(
       notePrompt(request.what, request.prompt, harness, projects, chosen),
-      handle === undefined ? undefined : { signal: handle.signal },
+      handle === undefined ? undefined : { signal: handle.signal, onLine: handle.publish },
     )
   } finally {
     handle?.finish()
