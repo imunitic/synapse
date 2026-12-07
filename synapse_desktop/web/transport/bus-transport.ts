@@ -31,6 +31,7 @@ import type {
   RunAnswer,
   RunInputRequest,
   RunRequest,
+  RunSelection,
   TerminalHandle,
   TerminalInfo,
   TerminalListener,
@@ -300,12 +301,14 @@ export class BusTransport implements Transport {
     input: unknown,
     folder?: string,
     runName?: string,
+    selection?: RunSelection,
   ): Promise<{ executionId: string }> {
     return this.bus.request('run.start', {
       pipeline,
       input,
       ...(folder === undefined ? {} : { folder }),
       ...(runName === undefined ? {} : { runName }),
+      ...(selection === undefined ? {} : { selection }),
     })
   }
 
@@ -409,6 +412,7 @@ export class BusTransport implements Transport {
             ...(start.pipeline === undefined ? {} : { pipeline: start.pipeline }),
             ...(start.input === undefined ? {} : { input: start.input }),
             ...(start.runName === undefined ? {} : { runName: start.runName }),
+            ...(start.selection === undefined ? {} : { selection: start.selection }),
             ...(start.resume === undefined ? {} : { resume: start.resume }),
             ...size,
           })

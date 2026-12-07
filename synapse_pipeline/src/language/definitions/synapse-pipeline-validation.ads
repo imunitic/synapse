@@ -1,6 +1,7 @@
 with Synapse.Pipeline.Definitions;
 with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Namespaces;
+with Synapse.Pipeline.Selections;
 
 --  Whether a pipeline can run: everything about it and what it refers to
 --  that can be known before a session starts. Nothing is stopped at the
@@ -27,11 +28,13 @@ package Synapse.Pipeline.Validation is
 
    --  What is wrong with the pipeline called Name, which is empty when it can
    --  run. Default_Harness is the harness a step uses when neither it nor its
-   --  system names one, nothing when there is none.
+   --  system names one, nothing when there is none. A chosen Selection gives
+   --  every step its harness, so no step needs one of its own.
    function Validate
      (Defs            : Namespaces.Namespace;
       Name            : String;
-      Default_Harness : Harnesses.Kind_Options.Option)
+      Default_Harness : Harnesses.Kind_Options.Option;
+      Selection       : Selections.Selection)
       return Definitions.Problem_Vectors.Vector;
 
    --  What is worth saying about the pipeline called Name that does not stop

@@ -10,6 +10,7 @@ import {
   type PipelineStep,
   type Problem,
 } from '../domain/pipelines.ts'
+import type { RunSelection } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'
 import { useConfig } from '../state/config.tsx'
 import { RunDialog } from '../components/RunDialog.tsx'
@@ -195,7 +196,12 @@ export function PipelinePage({
   onOpen: (page: Page) => void
   onEdit: () => void
   // An interactive run of this pipeline is started in the terminals, with this input and name.
-  onStartInteractive: (input: unknown, folder: string, runName?: string) => void
+  onStartInteractive: (
+    input: unknown,
+    folder: string,
+    runName?: string,
+    selection?: RunSelection,
+  ) => void
 }) {
   const load = useCallback(
     async () => ({ described: await describePipeline(transport, name) }),
@@ -248,9 +254,9 @@ export function PipelinePage({
             setRunning(false)
             onOpen({ kind: 'execution', id })
           }}
-          onStartInteractive={(input, folder, runName) => {
+          onStartInteractive={(input, folder, runName, selection) => {
             setRunning(false)
-            onStartInteractive(input, folder, runName)
+            onStartInteractive(input, folder, runName, selection)
           }}
           defaultFolder={config.status === 'ready' ? (config.config.terminalFolder ?? '') : ''}
         />

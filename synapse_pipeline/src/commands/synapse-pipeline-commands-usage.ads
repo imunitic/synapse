@@ -10,10 +10,13 @@ package Synapse.Pipeline.Commands.Usage is
    --  The subcommand listing.
    Text : constant String :=
      "usage: synapse-pipeline <subcommand> [args]" & LF & LF
-     & "  check <pipeline> [--interactive] [--input <file>|-]" & LF
+     & "  check <pipeline> [--interactive] [--input <file>|-] "
+     & "[--harness <claude|codex|opencode> [--model <text>] "
+     & "[--effort <text>]]" & LF
      & "         validate a pipeline and show what it would run" & LF
      & "  show <name> [--format json|text] [--step <step> [--input <file>|-] "
-     & "[--interactive]]" & LF
+     & "[--interactive]] [--harness <claude|codex|opencode> [--model <text>] "
+     & "[--effort <text>]]" & LF
      & "         describe a pipeline (its steps, settings, edges and limits), "
      & "a system, an agent or a prompt" & LF
      & "  definitions [--format json|text]" & LF
@@ -28,7 +31,8 @@ package Synapse.Pipeline.Commands.Usage is
      & "         build a step's result, checked against the step when one is "
      & "named" & LF
      & "  run <pipeline> [--input <file>|-] [--id <execution-id>] "
-     & "[--name <text>] [--interactive]" & LF
+     & "[--name <text>] [--interactive] [--harness <claude|codex|opencode> "
+     & "[--model <text>] [--effort <text>]]" & LF
      & "         run a pipeline to its end" & LF
      & "  list [--all]   the pipelines running now, or all that were run" & LF
      & "  info <execution-id> [--format json|text] [--query <rule>] | "
@@ -48,9 +52,26 @@ package Synapse.Pipeline.Commands.Usage is
      & "'synapse-pipeline <subcommand> --help' says more." & LF
      & "'synapse-pipeline --version' says which version this is." & LF;
 
+   --  The three options that choose a run's harness, model and effort, as
+   --  the help of `check`, `show` and `run` describe them.
+   Selection_Help : constant String :=
+     "  --harness <claude|codex|opencode>" & LF
+     & "                   run every step with this harness instead of the "
+     & "one its" & LF
+     & "                   definition names" & LF
+     & "  --model <text>   the model every step runs with; needs --harness. "
+     & "Without it" & LF
+     & "                   the harness chooses" & LF
+     & "  --effort <text>  the effort every step runs with; needs --harness "
+     & "and an" & LF
+     & "                   effort that harness offers, and for opencode a "
+     & "--model." & LF
+     & "                   Without it the harness chooses" & LF;
+
    Check_Help : constant String :=
      "usage: synapse-pipeline check <pipeline> [--interactive] "
-     & "[--input <file>|-]" & LF & LF
+     & "[--input <file>|-] [--harness <claude|codex|opencode> "
+     & "[--model <text>] [--effort <text>]]" & LF & LF
      & "Loads every definition, validates the pipeline and everything it "
      & "refers to," & LF
      & "and prints its file and each step with its harness, and the files its "
@@ -69,7 +90,8 @@ package Synapse.Pipeline.Commands.Usage is
      & "pipeline's Input;" & LF
      & "                  '-' reads it from standard input. Every problem is "
      & "an error," & LF
-     & "                  and the exit code is 2" & LF & LF
+     & "                  and the exit code is 2" & LF
+     & Selection_Help & LF
      & "Environment:" & LF
      & "  SYNAPSE_PIPELINE_PATH     directories of .synapse files besides "
      & "the default," & LF
@@ -81,7 +103,9 @@ package Synapse.Pipeline.Commands.Usage is
 
    Show_Help : constant String :=
      "usage: synapse-pipeline show <name> [--format json|text] "
-     & "[--step <step> [--input <file>|-] [--interactive]]" & LF & LF
+     & "[--step <step> [--input <file>|-] [--interactive]] "
+     & "[--harness <claude|codex|opencode> [--model <text>] "
+     & "[--effort <text>]]" & LF & LF
      & "Describes a pipeline that is not running the way a running one "
      & "describes itself:" & LF
      & "its steps with the settings each will run with, the edges between "
@@ -120,8 +144,8 @@ package Synapse.Pipeline.Commands.Usage is
      & "                  standard input" & LF
      & "  --interactive   with --step, the prompt of a step run by 'run "
      & "--interactive'," & LF
-     & "                  which tells the agent that a person can answer"
-     & LF & LF
+     & "                  which tells the agent that a person can answer" & LF
+     & Selection_Help & LF
      & "Environment:" & LF
      & "  SYNAPSE_PIPELINE_PATH     directories of .synapse files besides "
      & "the default" & LF
@@ -215,7 +239,9 @@ package Synapse.Pipeline.Commands.Usage is
 
    Run_Help : constant String :=
      "usage: synapse-pipeline run <pipeline> [--input <file>|-] "
-     & "[--id <execution-id>] [--name <text>] [--interactive]" & LF & LF
+     & "[--id <execution-id>] [--name <text>] [--interactive] "
+     & "[--harness <claude|codex|opencode> [--model <text>] "
+     & "[--effort <text>]]" & LF & LF
      & "Runs the pipeline from its first step, one agent session per step, "
      & "and prints" & LF
      & "the last step's result as JSON on standard output. One line per step "
@@ -250,7 +276,8 @@ package Synapse.Pipeline.Commands.Usage is
      & "agent gives" & LF
      & "                   its result. Every step's harness must be able to "
      & "('check" & LF
-     & "                   --interactive' says)" & LF & LF
+     & "                   --interactive' says)" & LF
+     & Selection_Help & LF
      & "While it runs, the run can be inspected with 'list' and 'info' when "
      & "a work" & LF
      & "directory is set." & LF & LF

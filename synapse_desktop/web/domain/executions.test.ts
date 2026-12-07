@@ -7,6 +7,7 @@ import {
   listExecutions,
   parseEvents,
   parseExecution,
+  parseRecord,
   planCleanup,
   readExecution,
   readRunPatch,
@@ -65,6 +66,23 @@ describe('parseExecution', () => {
     const text = JSON.stringify({ ...record, directory: '/work/widget' })
     expect(parseExecution('exec-04b1adfc', text)?.directory).toBe('/work/widget')
     expect(parseExecution('exec-04b1adfc', COMPLETED)?.directory).toBeNull()
+  })
+
+  it('reads the selection of a record, and ignores one that cannot be read', () => {
+    const record = JSON.parse(COMPLETED)
+    const parse = (selection: unknown) =>
+      parseRecord('exec-04b1adfc', JSON.stringify({ ...record, selection }))
+    const chosen = { harness: 'Codex', model: 'm', effort: 'high' }
+    expect(parse(chosen)?.selection).toEqual(chosen)
+    expect(parse({ harness: 'Claude' })?.selection).toEqual({ harness: 'Claude' })
+    expect(parse(undefined)?.selection).toBeUndefined()
+    // A harness nobody knows, and an effort the harness does not offer: the run is still listed.
+    expect(parse({ harness: 'Nope' })).not.toBeNull()
+    expect(parse({ harness: 'Nope' })?.selection).toBeUndefined()
+    expect(parse({ harness: 'Claude', effort: 'bogus' })?.selection).toBeUndefined()
+    expect(
+      parseExecution('exec-04b1adfc', JSON.stringify({ ...record, selection: 5 })),
+    ).not.toBeNull()
   })
 
   it('reads whether a run is interactive, and null when the record does not say', () => {

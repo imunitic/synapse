@@ -7,8 +7,9 @@ import { randomBytes } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import type { AppConfig } from '../shared/transport.ts'
+import type { AppConfig, RunSelection } from '../shared/transport.ts'
 import { cliEnvironment } from './cli.ts'
+import { selectionArgs } from '../shared/selection.ts'
 import { sendInput } from './stdin.ts'
 
 const POLL_MS = 50
@@ -57,6 +58,7 @@ export interface RunStarter {
     config: AppConfig,
     folder?: string,
     runName?: string,
+    selection?: RunSelection,
   ): Promise<{ executionId: string }>
   stop(executionId: string): void
   // Stops every run this host started, and what each started.
@@ -73,7 +75,7 @@ export function createRunStarter(
   const children = new Map<string, ChildProcess>()
 
   return {
-    async start(pipeline, input, config, folder, runName) {
+    async start(pipeline, input, config, folder, runName, selection) {
       if (config.workDir === null) throw new RunNotStarted('no work directory is set')
       const cwd = folder === undefined || folder.trim() === '' ? home : folder
       // A relative folder would resolve against this process's own folder.
@@ -84,6 +86,7 @@ export function createRunStarter(
 
       const args = ['run', pipeline, '--input', '-', '--id', id]
       if (runName !== undefined) args.push('--name', runName)
+      args.push(...selectionArgs(selection))
       const child = spawn(binary, args, {
         cwd,
         env: cliEnvironment(baseEnv, config),

@@ -298,6 +298,28 @@ describe('an interactive run of a pipeline', () => {
     expect(args.slice(4, 8)).toEqual(['--id', info.executionId, '--name', 'Fix login'])
   })
 
+  it('an interactive run given a selection is started with its flags, and none gives none', async () => {
+    await begin(connect(), run({ pipeline: 'Dev' }))
+    expect(spawned[0]?.args).not.toContain('--harness')
+    await begin(
+      connect(),
+      run({
+        session: 's2',
+        pipeline: 'Dev',
+        selection: { harness: 'Codex', model: 'm', effort: 'high' },
+      }),
+    )
+    const args = spawned[1]?.args ?? []
+    expect(args.slice(args.indexOf('--harness'))).toEqual([
+      '--harness',
+      'codex',
+      '--model',
+      'm',
+      '--effort',
+      'high',
+    ])
+  })
+
   it('is refused without a pipeline, with a task, and for any other kind', async () => {
     for (const [fields, message] of [
       [run({}), 'an interactive run needs a pipeline'],

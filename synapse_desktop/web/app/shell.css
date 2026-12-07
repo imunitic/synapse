@@ -1019,6 +1019,16 @@
   gap: 12px;
 }
 
+.dialog .run-selection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+
 /* Pinned to the bottom edge of the dialog, over its padding, so that nothing shows below it. */
 .dialog-actions {
   position: sticky;

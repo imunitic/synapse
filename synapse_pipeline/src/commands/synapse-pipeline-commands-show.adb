@@ -11,12 +11,14 @@ with Synapse.Pipeline.Descriptions;
 with Synapse.Pipeline.Inputs;
 with Synapse.Pipeline.Prompts;
 with Synapse.Pipeline.Resolved;
+with Synapse.Pipeline.Selections;
 with Synapse.Pipeline.Search_Paths;
 
 package body Synapse.Pipeline.Commands.Show is
 
    use Ada.Strings.Unbounded;
    use type Synapse.Core.JSON.Kind;
+   use type Loading.Flag_Status;
 
    package JSON renames Synapse.Core.JSON;
 
@@ -311,7 +313,8 @@ package body Synapse.Pipeline.Commands.Show is
               (Result,
                "  step " & Text_Of (S, "name") & "  harness "
                & Text_Of (S, "harness") & "  model " & Shown (S, "model")
-               & "  permissions " & Text_Of (S, "permissions") & "  timeout "
+               & "  effort " & Shown (S, "effort") & "  permissions "
+               & Text_Of (S, "permissions") & "  timeout "
                & Shown (S, "timeout_seconds") & "s  retries "
                & Shown (S, "retries") & LF
                & "    role " & Instruction_Line (S, "role") & LF
@@ -558,13 +561,22 @@ package body Synapse.Pipeline.Commands.Show is
       Step       : Unbounded_String;
       Input_Path : Unbounded_String;
       Interactive : Boolean := False;
+      Flags      : Loading.Selection_Flags;
+      Picked     : Selections.Selection;
+      Chosen     : Boolean;
       I          : Positive := Args.First_Index;
    begin
       while I <= Args.Last_Index loop
          declare
-            Arg : constant String := To_String (Args (I));
+            Arg    : constant String := To_String (Args (I));
+            Status : constant Loading.Flag_Status :=
+              Loading.Take_Flag (Args, I, Flags);
          begin
-            if Arg = "--interactive" then
+            if Status = Loading.Refused then
+               return Usage_Error (Env, Usage);
+            elsif Status = Loading.Taken then
+               null;
+            elsif Arg = "--interactive" then
                if Interactive then
                   return Usage_Error (Env, Usage);
                end if;
@@ -609,7 +621,13 @@ package body Synapse.Pipeline.Commands.Show is
          return Usage_Error (Env, Usage);
       end if;
 
+      Picked := Loading.Selection_Of (Env, Flags, Chosen);
+      if not Chosen then
+         return Usage_Error (Env, Usage);
+      end if;
+
       if Length (Step) = 0
+        and then not Picked.Chosen
         and then Print_Definition (Env, To_String (Name), To_String (Format))
       then
          return 0;
@@ -629,7 +647,8 @@ package body Synapse.Pipeline.Commands.Show is
                & LF);
             return 1;
          end if;
-         Loading.Load (Env, To_String (Name), Ok, Item, File);
+         Loading.Load
+           (Env, To_String (Name), Ok, Item, File, Selection => Picked);
          if not Ok then
             return 1;
          end if;

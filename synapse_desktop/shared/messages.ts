@@ -28,6 +28,7 @@ import {
   modelSchema,
   namespaceSchema,
   runRequestSchema,
+  runSelectionSchema,
 } from './calls.ts'
 import { effortSchema } from './efforts.ts'
 
@@ -409,6 +410,7 @@ export const messages = {
       folder: z.string().optional(),
       // The run's name; the engine checks it (`run --name`).
       runName: z.string().min(1).max(480).optional(),
+      selection: runSelectionSchema.optional(),
     }),
     result: z.object({ executionId: z.string() }),
   },

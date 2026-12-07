@@ -19,6 +19,24 @@ export const envNameSchema = z
 // A model as a harness is given it on its command line.
 export const modelSchema = z.string().regex(MODEL_NAME)
 
+// A run's selection: the harness every step uses, and optionally its model and effort, which are
+// only given with the harness they are for.
+export const runSelectionSchema = z
+  .object({
+    harness: harnessSchema,
+    model: modelSchema.optional(),
+    effort: effortSchema.optional(),
+  })
+  .superRefine((selection, ctx) => {
+    if (selection.effort !== undefined && !isEffortFor(selection.harness, selection.effort)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['effort'],
+        message: `${selection.harness} does not offer effort '${selection.effort}'`,
+      })
+    }
+  })
+
 // A Home card's id names its scratchpad folder, so it may not hold a separator or a dot.
 export const homeCardIdSchema = z
   .string()

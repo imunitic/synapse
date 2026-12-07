@@ -113,6 +113,7 @@ with Synapse.Pipeline.Git_Working_Trees.Tests;
 with Synapse.Pipeline.Patches.Tests;
 with Synapse.Pipeline.Recording_Runners.Tests;
 with Synapse.Pipeline.Resolution.Tests;
+with Synapse.Pipeline.Selections.Tests;
 with Synapse.Pipeline.Retrying_Registry.Tests;
 with Synapse.Pipeline.Guards.Tests;
 with Synapse.Pipeline.Step_Data.Tests;
@@ -387,6 +388,8 @@ package body Test_Suites is
      aliased Synapse.Pipeline.Recording_Runners.Tests.Test_Case;
    Pipeline_Resolution_Tests :
      aliased Synapse.Pipeline.Resolution.Tests.Test_Case;
+   Pipeline_Selections_Tests :
+     aliased Synapse.Pipeline.Selections.Tests.Test_Case;
    Pipeline_Retrying_Registry_Tests :
      aliased Synapse.Pipeline.Retrying_Registry.Tests.Test_Case;
    Pipeline_Guards_Tests : aliased Synapse.Pipeline.Guards.Tests.Test_Case;
@@ -584,6 +587,7 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Patches_Tests'Access);
       Result.Add_Test (Pipeline_Recording_Runners_Tests'Access);
       Result.Add_Test (Pipeline_Resolution_Tests'Access);
+      Result.Add_Test (Pipeline_Selections_Tests'Access);
       Result.Add_Test (Pipeline_Retrying_Registry_Tests'Access);
       Result.Add_Test (Pipeline_Guards_Tests'Access);
       Result.Add_Test (Pipeline_Step_Data_Tests'Access);

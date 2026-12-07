@@ -584,9 +584,9 @@ usage: synapse-hook <hook>
 ```
 usage: synapse-pipeline <subcommand> [args]
 
-  check <pipeline> [--interactive] [--input <file>|-]
+  check <pipeline> [--interactive] [--input <file>|-] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
          validate a pipeline and show what it would run
-  show <name> [--format json|text] [--step <step> [--input <file>|-] [--interactive]]
+  show <name> [--format json|text] [--step <step> [--input <file>|-] [--interactive]] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
          describe a pipeline (its steps, settings, edges and limits), a system, an agent or a prompt
   definitions [--format json|text]
          every pipeline, system, agent and prompt there is, and what is wrong with a file
@@ -594,7 +594,7 @@ usage: synapse-pipeline <subcommand> [args]
          the state a run starts in, or the state after a step's result or an answer
   result --outcome <word> --summary <text> [--data <json>|-] [--pipeline <name> --step <step>]
          build a step's result, checked against the step when one is named
-  run <pipeline> [--input <file>|-] [--id <execution-id>] [--name <text>] [--interactive]
+  run <pipeline> [--input <file>|-] [--id <execution-id>] [--name <text>] [--interactive] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
          run a pipeline to its end
   list [--all]   the pipelines running now, or all that were run
   info <execution-id> [--format json|text] [--query <rule>] | --events
@@ -616,7 +616,7 @@ usage: synapse-pipeline <subcommand> [args]
 ### synapse-pipeline check
 
 ```
-usage: synapse-pipeline check <pipeline> [--interactive] [--input <file>|-]
+usage: synapse-pipeline check <pipeline> [--interactive] [--input <file>|-] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
 
 Loads every definition, validates the pipeline and everything it refers to,
 and prints its file and each step with its harness, and the files its system,
@@ -630,6 +630,14 @@ only a warning.
   --input <file>  also check this JSON input against the pipeline's Input;
                   '-' reads it from standard input. Every problem is an error,
                   and the exit code is 2
+  --harness <claude|codex|opencode>
+                   run every step with this harness instead of the one its
+                   definition names
+  --model <text>   the model every step runs with; needs --harness. Without it
+                   the harness chooses
+  --effort <text>  the effort every step runs with; needs --harness and an
+                   effort that harness offers, and for opencode a --model.
+                   Without it the harness chooses
 
 Environment:
   SYNAPSE_PIPELINE_PATH     directories of .synapse files besides the default,
@@ -641,7 +649,7 @@ Environment:
 ### synapse-pipeline show
 
 ```
-usage: synapse-pipeline show <name> [--format json|text] [--step <step> [--input <file>|-] [--interactive]]
+usage: synapse-pipeline show <name> [--format json|text] [--step <step> [--input <file>|-] [--interactive]] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
 
 Describes a pipeline that is not running the way a running one describes itself:
 its steps with the settings each will run with, the edges between them and
@@ -667,6 +675,14 @@ file and the definitions that use it, a pipeline with the steps that name it.
                   standard input
   --interactive   with --step, the prompt of a step run by 'run --interactive',
                   which tells the agent that a person can answer
+  --harness <claude|codex|opencode>
+                   run every step with this harness instead of the one its
+                   definition names
+  --model <text>   the model every step runs with; needs --harness. Without it
+                   the harness chooses
+  --effort <text>  the effort every step runs with; needs --harness and an
+                   effort that harness offers, and for opencode a --model.
+                   Without it the harness chooses
 
 Environment:
   SYNAPSE_PIPELINE_PATH     directories of .synapse files besides the default
@@ -766,7 +782,7 @@ Environment:
 ### synapse-pipeline run
 
 ```
-usage: synapse-pipeline run <pipeline> [--input <file>|-] [--id <execution-id>] [--name <text>] [--interactive]
+usage: synapse-pipeline run <pipeline> [--input <file>|-] [--id <execution-id>] [--name <text>] [--interactive] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
 
 Runs the pipeline from its first step, one agent session per step, and prints
 the last step's result as JSON on standard output. One line per step goes to
@@ -790,6 +806,14 @@ the end of the input do not; anything else asks again.
                    watch it and answer it; the step ends when the agent gives
                    its result. Every step's harness must be able to ('check
                    --interactive' says)
+  --harness <claude|codex|opencode>
+                   run every step with this harness instead of the one its
+                   definition names
+  --model <text>   the model every step runs with; needs --harness. Without it
+                   the harness chooses
+  --effort <text>  the effort every step runs with; needs --harness and an
+                   effort that harness offers, and for opencode a --model.
+                   Without it the harness chooses
 
 While it runs, the run can be inspected with 'list' and 'info' when a work
 directory is set.

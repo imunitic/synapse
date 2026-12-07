@@ -11,6 +11,7 @@ import { HostError } from '../shared/dispatch.ts'
 import type { TerminalStartParams } from '../shared/terminal.ts'
 import type { TerminalKind } from '../shared/transport.ts'
 import { cliEnvironment } from './cli.ts'
+import { selectionArgs } from '../shared/selection.ts'
 import { harnessEnvironment, readLoginEnvironment } from './doctor.ts'
 import { expandHome } from './home.ts'
 import { taskArgs } from './tasks.ts'
@@ -233,6 +234,7 @@ export async function prepare(
     executionId = drawRunId()
     args = [...args, 'run', message.pipeline, '--interactive', '--id', executionId]
     if (message.runName !== undefined) args = [...args, '--name', message.runName]
+    args = [...args, ...selectionArgs(message.selection)]
     // The terminal is the harness's, so the input goes in a file of this connection's own.
     if (message.input !== undefined) {
       const file = join(sessionsDir, 'input.json')

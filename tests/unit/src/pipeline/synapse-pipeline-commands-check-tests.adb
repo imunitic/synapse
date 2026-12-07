@@ -50,9 +50,7 @@ package body Synapse.Pipeline.Commands.Check.Tests is
    begin
       Assert (Run (Env (F), Args) = 2, "none");
       Assert
-        (F.Base.Console.Err_Text =
-         "usage: synapse-pipeline check <pipeline> [--interactive] "
-         & "[--input <file>|-]" & LF,
+        (F.Base.Console.Err_Text = Usage.Synopsis (Usage.Check_Help),
          "says how");
       Assert (Run (Env (F), Args ("A", "B")) = 2, "two");
       Assert
@@ -72,15 +70,49 @@ package body Synapse.Pipeline.Commands.Check.Tests is
       Assert
         (F.Base.Console.Out_Text =
          "pipeline Develop_Feature  /defs/Develop_Feature.synapse" & LF
-         & "  step Develop  harness Claude" & LF
-         & "  step Test  harness Claude" & LF
+         & "  step Develop  harness Claude  model -  effort -" & LF
+         & "  step Test  harness Claude  model -  effort -" & LF
          & "    prompt Test_Feature  /defs/Test_Feature.synapse" & LF
-         & "  step Review  harness Codex" & LF
+         & "  step Review  harness Codex  model -  effort -" & LF
          & "    system Strict_Reviewer  /defs/Strict_Reviewer.synapse" & LF
          & "    agent Reviewer  /defs/Reviewer.synapse" & LF,
          "what it would run with: " & F.Base.Console.Out_Text);
       Assert (F.Base.Console.Err_Text = "", "nothing to complain of");
    end A_Sound_Pipeline_Is_Shown_With_Where_Things_Came_From;
+
+   procedure Check_Shows_The_Model_And_Effort_Of_Every_Step
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      F.Files.Add_File
+        ("/defs/Tuned.synapse",
+         "Pipeline Tuned {"
+         & " A [Harness => Claude, Model => ""m1"", Effort => ""high"", "
+         & "Prompt => ""Go.""];"
+         & " B [Harness => Claude, Prompt => ""Go.""]; }");
+      Assert
+        (Run (Env (F), Args ("Tuned")) = 0
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     "step A  harness Claude  model m1  effort high")
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     "step B  harness Claude  model -  effort -"),
+         "as declared: " & F.Base.Console.Out_Text & F.Base.Console.Err_Text);
+      F.Base.Console.Clear;
+      Assert
+        (Run (Env (F), Args ("Tuned", "--harness", "codex", "--model", "g")) = 0
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     "step A  harness Codex  model g  effort -")
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     "step B  harness Codex  model g  effort -"),
+         "as selected: " & F.Base.Console.Out_Text & F.Base.Console.Err_Text);
+   end Check_Shows_The_Model_And_Effort_Of_Every_Step;
 
    procedure Check_Lists_A_Prompt_The_Pipeline_Uses_With_Its_File
      (T : in out Test_Cases_Class)
@@ -414,6 +446,83 @@ package body Synapse.Pipeline.Commands.Check.Tests is
          "a missing path");
    end Check_Input_Twice_Is_A_Usage_Error;
 
+   procedure A_Selected_Harness_Is_Every_Steps_Harness
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Assert
+        (Run
+           (Env (F),
+            Args ("Develop_Feature", "--harness", "codex", "--model", "m",
+                  "--effort", "high")) = 0,
+         "it can run: " & F.Base.Console.Err_Text);
+      Assert
+        (Has (F.Base.Console.Out_Text, "step Develop  harness Codex")
+         and then Has (F.Base.Console.Out_Text, "step Test  harness Codex")
+         and then Has (F.Base.Console.Out_Text, "step Review  harness Codex")
+         and then not Has (F.Base.Console.Out_Text, "harness Claude"),
+         "every step, those that declare another harness too: "
+         & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert
+        (Run (Env (F), Args ("Develop_Feature", "--harness", "Opencode")) = 0
+         and then Has
+                    (F.Base.Console.Out_Text, "step Review  harness Opencode"),
+         "the name in any case");
+   end A_Selected_Harness_Is_Every_Steps_Harness;
+
+   procedure A_Selection_That_Is_Refused_Is_A_Usage_Error
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+
+      procedure Refused (Given : Lists.Vector; Message : String) is
+      begin
+         F.Base.Console.Clear;
+         Assert
+           (Run (Env (F), Given) = 2 and then F.Base.Console.Out_Text = "",
+            Message & " is refused: " & F.Base.Console.Err_Text);
+      end Refused;
+   begin
+      Set_Up (F);
+      Refused (Args ("Develop_Feature", "--model", "m"), "a model alone");
+      Assert
+        (Has (F.Base.Console.Err_Text, "a model needs a harness")
+         and then Has
+                    (F.Base.Console.Err_Text, "usage: synapse-pipeline check"),
+         "names the missing harness: " & F.Base.Console.Err_Text);
+      Refused
+        (Args ("Develop_Feature", "--effort", "high"), "an effort alone");
+      Refused
+        (Args ("Develop_Feature", "--harness", "claude", "--effort", "huge"),
+         "an effort the harness does not offer");
+      Assert
+        (Has (F.Base.Console.Err_Text, "huge"),
+         "names the effort: " & F.Base.Console.Err_Text);
+      Refused
+        (Args
+           ("Develop_Feature", "--harness", "opencode", "--effort", "high"),
+         "an OpenCode effort without a model");
+      Refused
+        (Args ("Develop_Feature", "--harness", "gemini"), "another harness");
+      Refused
+        (Args
+           ("Develop_Feature", "--harness", "claude", "--harness", "codex"),
+         "a harness twice");
+      Refused
+        (Args ("Develop_Feature", "--harness"), "a harness without value");
+      Refused
+        (Args ("Develop_Feature", "--harness", "claude", "--model"),
+         "a model without value");
+      Refused
+        (Args ("Develop_Feature", "--harness", "claude", "--effort"),
+         "an effort without value");
+   end A_Selection_That_Is_Refused_Is_A_Usage_Error;
+
    procedure Check_Input_On_A_Pipeline_Without_Input_Accepts_Anything
      (T : in out Test_Cases_Class)
    is
@@ -487,6 +596,15 @@ package body Synapse.Pipeline.Commands.Check.Tests is
       Register_Routine
         (T, Check_Input_Twice_Is_A_Usage_Error'Access,
          "check --input twice is a usage error");
+      Register_Routine
+        (T, Check_Shows_The_Model_And_Effort_Of_Every_Step'Access,
+         "check shows the model and effort of every step");
+      Register_Routine
+        (T, A_Selected_Harness_Is_Every_Steps_Harness'Access,
+         "a selected harness is every step's harness");
+      Register_Routine
+        (T, A_Selection_That_Is_Refused_Is_A_Usage_Error'Access,
+         "a selection that is refused is a usage error");
       Register_Routine
         (T, Check_Input_On_A_Pipeline_Without_Input_Accepts_Anything'Access,
          "check --input on a pipeline without Input accepts anything");

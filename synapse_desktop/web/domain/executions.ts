@@ -3,6 +3,7 @@
 
 import { z } from 'zod'
 import type { CliResult, Transport } from '../../shared/transport.ts'
+import { runSelectionSchema } from '../../shared/calls.ts'
 import { formatStartTime } from './format.ts'
 
 // `execution.json`, as the pipeline writes it. The state is the run's own
@@ -13,6 +14,8 @@ const executionSchema = z.object({
   pipeline: z.string(),
   // The folder the steps work in, when the run was told it.
   directory: z.string().optional(),
+  // The harness, model and effort the run used for every step; one that cannot be read counts as none.
+  selection: runSelectionSchema.optional().catch(undefined),
   started: z.string(),
   ended: z.string().nullable(),
   status: z.enum(['running', 'completed', 'failed']),

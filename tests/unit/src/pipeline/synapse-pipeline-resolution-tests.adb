@@ -176,9 +176,32 @@ package body Synapse.Pipeline.Resolution.Tests is
       return Definitions.Load (F, Roots).Definitions;
    end Defs_Of;
 
+   --  The selection of the harness, model and effort given; empty text is
+   --  none.
+   function Chosen
+     (Harness : Harnesses.Harness_Kind; Model, Effort : String := "")
+      return Selections.Selection
+   is
+      function Optional (Value : String)
+         return Synapse.Core.Optional_Text.Option is
+        (if Value = "" then Synapse.Core.Optional_Text.None
+         else Synapse.Core.Optional_Text.Of_Value
+                (To_Unbounded_String (Value)));
+      R : constant Selections.Selection_Results.Result :=
+        Selections.Make
+          (Harnesses.Kind_Options.Of_Value (Harness),
+           Optional (Model), Optional (Effort));
+   begin
+      Assert
+        (Selections.Selection_Results.Is_Success (R), "the selection is made");
+      return Selections.Selection_Results.Value (R);
+   end Chosen;
+
    --  The resolved pipeline called Name, which must resolve.
    function Resolve_OK
-     (Name : String; Default : Harnesses.Kind_Options.Option := No_Default)
+     (Name      : String;
+      Default   : Harnesses.Kind_Options.Option := No_Default;
+      Selection : Selections.Selection := Selections.No_Selection)
       return Resolved.Pipeline
    is
       F : Fake_Files.Fake_Files;
@@ -186,7 +209,7 @@ package body Synapse.Pipeline.Resolution.Tests is
       Add_Definitions (F);
       declare
          R : constant Resolve_Results.Result :=
-           Resolve (Defs_Of (F), Name, Default);
+           Resolve (Defs_Of (F), Name, Default, Selection);
       begin
          Assert
            (Resolve_Results.Is_Success (R),
@@ -379,7 +402,7 @@ package body Synapse.Pipeline.Resolution.Tests is
          "the default");
       declare
          R : constant Resolve_Results.Result :=
-           Resolve (Defs_Of (F), "Bare", No_Default);
+           Resolve (Defs_Of (F), "Bare", No_Default, Selections.No_Selection);
       begin
          Assert
            (not Resolve_Results.Is_Success (R)
@@ -436,15 +459,15 @@ package body Synapse.Pipeline.Resolution.Tests is
       declare
          Defs : constant Namespaces.Namespace := Defs_Of (F);
          Unknown : constant Resolve_Results.Result :=
-           Resolve (Defs, "Nope", No_Default);
+           Resolve (Defs, "Nope", No_Default, Selections.No_Selection);
          Not_One : constant Resolve_Results.Result :=
-           Resolve (Defs, "Reviewer", No_Default);
+           Resolve (Defs, "Reviewer", No_Default, Selections.No_Selection);
          Ghost   : constant Resolve_Results.Result :=
-           Resolve (Defs, "Ghosts", No_Default);
+           Resolve (Defs, "Ghosts", No_Default, Selections.No_Selection);
          Typo    : constant Resolve_Results.Result :=
-           Resolve (Defs, "Misspelt", No_Default);
+           Resolve (Defs, "Misspelt", No_Default, Selections.No_Selection);
          Lost    : constant Resolve_Results.Result :=
-           Resolve (Defs, "Lost", No_Default);
+           Resolve (Defs, "Lost", No_Default, Selections.No_Selection);
       begin
          Assert
            (not Resolve_Results.Is_Success (Unknown)
@@ -711,7 +734,9 @@ package body Synapse.Pipeline.Resolution.Tests is
    --  The message of the failure that resolving Name ends with; empty when
    --  it resolves.
    function Failure_Of
-     (Name : String; Default : Harnesses.Kind_Options.Option := No_Default)
+     (Name      : String;
+      Default   : Harnesses.Kind_Options.Option := No_Default;
+      Selection : Selections.Selection := Selections.No_Selection)
       return String
    is
       F : Fake_Files.Fake_Files;
@@ -719,7 +744,7 @@ package body Synapse.Pipeline.Resolution.Tests is
       Add_Definitions (F);
       declare
          R : constant Resolve_Results.Result :=
-           Resolve (Defs_Of (F), Name, Default);
+           Resolve (Defs_Of (F), Name, Default, Selection);
       begin
          return
            (if Resolve_Results.Is_Success (R) then ""
@@ -846,6 +871,76 @@ package body Synapse.Pipeline.Resolution.Tests is
          "Claude, the default, does not");
    end The_Effort_Is_Checked_Against_The_Default_Harness;
 
+   procedure A_Selection_Replaces_Every_Steps_Harness_Model_And_Effort
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P : constant Resolved.Pipeline :=
+        Resolve_OK
+          ("Efforted", Selection => Chosen (Harnesses.Codex, "m", "low"));
+   begin
+      for S of P.Steps loop
+         Assert
+           (S.Harness = Harnesses.Codex and then Text_Of (S.Model) = "m"
+            and then Text_Of (S.Effort) = "low",
+            "step " & To_String (S.Name) & " runs with the selection");
+      end loop;
+   end A_Selection_Replaces_Every_Steps_Harness_Model_And_Effort;
+
+   procedure A_Selection_Of_Only_A_Harness_Leaves_Model_And_Effort_Empty
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Inherited : constant Resolved.Step :=
+        Resolve_OK ("Inherits", Selection => Chosen (Harnesses.Claude))
+          .Steps (1);
+      Efforted  : constant Resolved.Pipeline :=
+        Resolve_OK ("Efforted", Selection => Chosen (Harnesses.Claude));
+   begin
+      Assert
+        (Inherited.Harness = Harnesses.Claude
+         and then not Inherited.Model.Found,
+         "the system's Codex and model are replaced, not merged");
+      for S of Efforted.Steps loop
+         Assert
+           (not S.Effort.Found and then not S.Model.Found,
+            "step " & To_String (S.Name) & " declared an effort; none is "
+            & "kept");
+      end loop;
+   end A_Selection_Of_Only_A_Harness_Leaves_Model_And_Effort_Empty;
+
+   procedure A_Step_Declaring_The_Selected_Harness_Is_Set_From_It
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      S : constant Resolved.Step :=
+        Resolve_OK ("Plain", Selection => Chosen (Harnesses.Claude, "Haiku"))
+          .Steps (1);
+   begin
+      Assert
+        (S.Harness = Harnesses.Claude and then Text_Of (S.Model) = "Haiku",
+         "the step's own Opus gives way to the selection's model");
+   end A_Step_Declaring_The_Selected_Harness_Is_Set_From_It;
+
+   procedure A_Selection_Stands_In_For_A_Missing_Or_Misfitting_Harness
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Selection : constant Selections.Selection :=
+        Chosen (Harnesses.Opencode, "p/m", "deep");
+   begin
+      Assert
+        (Resolve_OK ("Bare", Selection => Selection).Steps (1).Harness =
+           Harnesses.Opencode,
+         "a step with no harness and no default");
+      Assert
+        (Failure_Of ("Too_Little", Selection => Selection) = "",
+         "an effort the step's own harness does not offer is not used");
+      Assert
+        (Failure_Of ("Misspelt", Selection => Selection) = "",
+         "nor is a harness that does not exist");
+   end A_Selection_Stands_In_For_A_Missing_Or_Misfitting_Harness;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -960,6 +1055,19 @@ package body Synapse.Pipeline.Resolution.Tests is
         (T, The_Effort_Is_Checked_Against_The_Default_Harness'Access,
          "The effort is checked against the default harness when the step "
          & "names none");
+      Register_Routine
+        (T, A_Selection_Replaces_Every_Steps_Harness_Model_And_Effort'Access,
+         "A selection replaces every step's harness, model and effort");
+      Register_Routine
+        (T,
+         A_Selection_Of_Only_A_Harness_Leaves_Model_And_Effort_Empty'Access,
+         "A selection of only a harness leaves model and effort empty");
+      Register_Routine
+        (T, A_Step_Declaring_The_Selected_Harness_Is_Set_From_It'Access,
+         "A step declaring the selected harness is set from the selection");
+      Register_Routine
+        (T, A_Selection_Stands_In_For_A_Missing_Or_Misfitting_Harness'Access,
+         "A selection stands in for a missing or misfitting harness");
    end Register_Tests;
 
 end Synapse.Pipeline.Resolution.Tests;

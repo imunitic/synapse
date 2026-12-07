@@ -156,6 +156,27 @@ step starts, so a harness that is not installed fails that step and names the ha
 Every answer is checked against the result schema here as well, whatever the harness checked. An
 answer wrapped in a code fence is accepted with the fence removed.
 
+### Choosing a run's harness, model and effort
+
+`run`, `check` and `show <pipeline>` take `--harness <claude|codex|opencode>`, `--model <text>` and
+`--effort <text>`, each at most once:
+
+```
+synapse-pipeline run Design_To_Implementation --harness codex --model gpt-5 --effort high --input input.json
+```
+
+- A selection replaces the harness, model and effort of every step for that run and for its
+  restarts, whatever the step or its system declares, even a step that declares the same harness.
+  Nothing is merged: a step's own model and effort are dropped.
+- `--model` and `--effort` need `--harness`. A field left out is left to the harness, which uses its
+  own default; no model or effort is passed to it.
+- An effort the chosen harness does not offer is refused, and an OpenCode effort needs a model.
+- With a selection, a step needs no harness of its own, and its own `Model` and `Effort` are not
+  checked.
+- `check` and `show` print each step with the harness, model and effort it will run with, `-` for
+  none.
+- The run record keeps the selection as the `selection` member of `execution.json` (see [the record of a run](#the-record-of-a-run)).
+
 ### Permissions
 
 `Permissions` has three levels. A step with none is `Workspace_Write`. The harness holds a session to
@@ -438,7 +459,9 @@ goes, and a rename there could be lost. A run that was never named has no `name`
 
 `execution.json` has `format` `synapse-pipeline-execution/v1`, the execution's `id` and `pipeline`, the
 `directory` the steps worked in, when it `started` and `ended`, its `status` (`running`, `completed` or `failed`), its `current_step` and the run's
-`state`, and `attention` while an interactive run goes on. Each try of a step has a transcript of its own, named for the run's step count, the step and the try, and a
+`state`, `attention` while an interactive run goes on, and `selection` when the run was started with
+`--harness`: an object with the `harness` (`Claude`, `Codex` or `Opencode`) and, when chosen, the `model` and
+`effort`. Each try of a step has a transcript of its own, named for the run's step count, the step and the try, and a
 `session.started` event, recorded before the session runs, and a `session.finished` event that say where it is.
 A transcript is what the harness printed, one JSON event per
 line: Claude's session events ending with its `result`, Codex's `--json` events and OpenCode's `--format json`

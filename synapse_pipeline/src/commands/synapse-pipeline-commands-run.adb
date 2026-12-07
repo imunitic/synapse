@@ -21,6 +21,7 @@ with Synapse.Pipeline.Recording_Runners;
 with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.Scripted_Runners;
+with Synapse.Pipeline.Selections;
 with Synapse.Pipeline.Session_Runner;
 with Synapse.Pipeline.States;
 with Synapse.Ports.Console;
@@ -31,6 +32,7 @@ with Synapse.Pipeline.Commands.Usage;
 package body Synapse.Pipeline.Commands.Run is
 
    use Ada.Strings.Unbounded;
+   use type Loading.Flag_Status;
    use type Configs.Runner_Kind;
    use type States.Run_Status;
    use type Synapse.Core.JSON.Kind;
@@ -152,6 +154,7 @@ package body Synapse.Pipeline.Commands.Run is
       Copies   : Definition_Copies.Copy_Vectors.Vector;
       Claimed  : Id_Claims.Claim;
       Runner   : in out Session_Runner.Runner'Class;
+      Selection : Selections.Selection;
       Attended : access Interactive_Runners.Interactive_Runner := null)
       return Exit_Code
    is
@@ -307,7 +310,8 @@ package body Synapse.Pipeline.Commands.Run is
       Recording.Warnings := Warnings'Unchecked_Access;
       Recorder.Start
         (Id, Claimed.Registered, Descriptions.Describe (Pipeline, Settings),
-         Run, To_String (Settings.Working_Directory), Attended /= null);
+         Run, To_String (Settings.Working_Directory), Attended /= null,
+         Selection);
       for Item of Copies loop
          Recorder.Record_Definition
            (To_String (Item.Path), To_String (Item.Content));
@@ -345,6 +349,7 @@ package body Synapse.Pipeline.Commands.Run is
       Wanted   : String;
       Run_Name : String;
       Runner   : in out Session_Runner.Runner'Class;
+      Selection : Selections.Selection;
       Attended : access Interactive_Runners.Interactive_Runner := null)
       return Exit_Code
    is
@@ -367,7 +372,7 @@ package body Synapse.Pipeline.Commands.Run is
       end if;
       return Run_Claimed
         (Env, Pipeline, Settings, Input, Copies, Taken.Claimed, Runner,
-         Attended);
+         Selection, Attended);
    end Run_To_The_End;
 
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
@@ -379,13 +384,22 @@ package body Synapse.Pipeline.Commands.Run is
       Run_Name   : Unbounded_String;
       Has_Name   : Boolean := False;
       Interactive : Boolean := False;
+      Flags      : Loading.Selection_Flags;
+      Picked     : Selections.Selection;
+      Chosen     : Boolean;
       I          : Positive := Args.First_Index;
    begin
       while I <= Args.Last_Index loop
          declare
-            Arg : constant String := To_String (Args (I));
+            Arg    : constant String := To_String (Args (I));
+            Status : constant Loading.Flag_Status :=
+              Loading.Take_Flag (Args, I, Flags);
          begin
-            if Arg = "--input" then
+            if Status = Loading.Refused then
+               return Usage_Error (Env, Usage);
+            elsif Status = Loading.Taken then
+               null;
+            elsif Arg = "--input" then
                if Has_Input or else I = Args.Last_Index then
                   return Usage_Error (Env, Usage);
                end if;
@@ -424,6 +438,10 @@ package body Synapse.Pipeline.Commands.Run is
          I := I + 1;
       end loop;
       if Length (Name) = 0 then
+         return Usage_Error (Env, Usage);
+      end if;
+      Picked := Loading.Selection_Of (Env, Flags, Chosen);
+      if not Chosen then
          return Usage_Error (Env, Usage);
       end if;
       if Has_Id and then not Id_Claims.Is_Valid (To_String (Wanted_Id)) then
@@ -477,7 +495,8 @@ package body Synapse.Pipeline.Commands.Run is
                Pipeline : Resolved.Pipeline;
                File     : Unbounded_String;
             begin
-               Loading.Load (Env, Wanted, Loaded, Pipeline, File);
+               Loading.Load
+                 (Env, Wanted, Loaded, Pipeline, File, Selection => Picked);
                if not Loaded then
                   return 1;
                end if;
@@ -530,8 +549,7 @@ package body Synapse.Pipeline.Commands.Run is
                         return Run_To_The_End
                           (Env, Pipeline, Settings, Input, Copies,
                            To_String (Wanted_Id), To_String (Run_Name),
-                           Runner,
-                           Runner'Unchecked_Access);
+                           Runner, Picked, Runner'Unchecked_Access);
                      end;
                   end if;
                   if Settings.Runner = Configs.Process_Runner then
@@ -542,7 +560,7 @@ package body Synapse.Pipeline.Commands.Run is
                         return Run_To_The_End
                           (Env, Pipeline, Settings, Input, Copies,
                              To_String (Wanted_Id), To_String (Run_Name),
-                             Runner);
+                             Runner, Picked);
                      end;
                   end if;
                   declare
@@ -569,7 +587,7 @@ package body Synapse.Pipeline.Commands.Run is
                         return Run_To_The_End
                           (Env, Pipeline, Settings, Input, Copies,
                              To_String (Wanted_Id), To_String (Run_Name),
-                             Runner);
+                             Runner, Picked);
                      end;
                   end;
                end;

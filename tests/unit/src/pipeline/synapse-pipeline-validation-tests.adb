@@ -3,6 +3,7 @@ with Ada.Strings.Unbounded;
 
 with AUnit.Assertions;
 
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Fake_Files;
 with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Search_Paths;
@@ -57,13 +58,14 @@ package body Synapse.Pipeline.Validation.Tests is
    function Problems_Of
      (F : Fake_Files.Fake_Files; Name : String;
       Default_Harness : Harnesses.Kind_Options.Option :=
-        Harnesses.Kind_Options.Of_Value (Harnesses.Claude))
+        Harnesses.Kind_Options.Of_Value (Harnesses.Claude);
+      Selection : Selections.Selection := Selections.No_Selection)
       return Problem_List
    is
       Report : constant Definitions.Load_Report :=
         Definitions.Load (F, Defs_Roots);
    begin
-      return Validate (Report.Definitions, Name, Default_Harness);
+      return Validate (Report.Definitions, Name, Default_Harness, Selection);
    end Problems_Of;
 
    function Count_With (P : Problem_List; Message : String) return Natural is
@@ -462,6 +464,20 @@ package body Synapse.Pipeline.Validation.Tests is
             Default_Harness => Harnesses.Kind_Options.Of_Value
                                  (Harnesses.Codex)),
          0, "a default harness settles them");
+      declare
+         Made : constant Selections.Selection_Results.Result :=
+           Selections.Make
+             (Harnesses.Kind_Options.Of_Value (Harnesses.Opencode),
+              Synapse.Core.Optional_Text.None,
+              Synapse.Core.Optional_Text.None);
+      begin
+         Assert_Count
+           (Problems_Of
+              (F, "Harnessed",
+               Default_Harness => Harnesses.Kind_Options.None,
+               Selection       => Selections.Selection_Results.Value (Made)),
+            0, "a selected harness settles them");
+      end;
       F.Add_File
         ("/defs/Misspelt.synapse",
          "Pipeline Misspelt { A [Prompt => ""x"", Harness => Cluade]; }");

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { RunSelection } from '../../shared/transport.ts'
 import { listRecordedDefinitions } from '../domain/definitions.ts'
 import { sessionsByVisit, type RecordedSession } from '../domain/activity.ts'
 import {
@@ -367,7 +368,13 @@ export function ExecutionPage({
   onExecutionsRemoved: (ids: string[]) => void
   onOpen: (page: Page) => void
   // An interactive run of a pipeline is started in the terminals, with this input.
-  onStartRun: (pipeline: string, input: unknown, folder: string, runName?: string) => void
+  onStartRun: (
+    pipeline: string,
+    input: unknown,
+    folder: string,
+    runName?: string,
+    selection?: RunSelection,
+  ) => void
   // Where restarting this run has got to, when it was asked for here or on its row.
   restart: Restart | undefined
   onRestartChange: (restart: Restart | null) => void

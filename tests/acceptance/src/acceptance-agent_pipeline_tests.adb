@@ -829,6 +829,85 @@ package body Acceptance.Agent_Pipeline_Tests is
       end;
    end First_Id;
 
+   --  A `codex` that logs its arguments, one line a session, and answers
+   --  as the real one prints.
+   procedure Install_Codex (F : in out Fixture) is
+      Path : constant String := Root (F) & "/bin/codex";
+   begin
+      Write_File
+        (Path,
+         "#!/bin/sh" & LF & "cat > /dev/null" & LF
+         & "echo ""$@"" >> """ & Root (F) & "/codex.log""" & LF
+         & "printf '%s\n' "
+         & "'{""type"":""item.completed"",""item"":{""type"":"
+         & """agent_message"",""text"":""{\""outcome\"":\""Done\"","
+         & "\""summary\"":\""did it\"",\""data\"":{}}""}}' "
+         & "'{""type"":""turn.completed"",""usage"":{""input_tokens"":1,"
+         & """output_tokens"":1}}'" & LF);
+      Make_Executable (Path);
+      Set_Env (F, "PATH", Root (F) & "/bin:/usr/bin:/bin");
+   end Install_Codex;
+
+   procedure A_Chosen_Harness_Model_And_Effort_Replace_Every_Steps
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Set_Up (F);
+      Define
+        (F, "Pair",
+         "Pipeline Pair {" & LF
+         & "   First [Harness => Claude, Model => ""declared"", "
+         & "Prompt => ""One.""];" & LF
+         & "   Second [Harness => Claude, Prompt => ""Two.""];" & LF
+         & "}" & LF);
+      Install_Codex (F);
+      declare
+         Checked : constant Result :=
+           Run_Pipeline
+             (F, "check", "Pair", "--harness", "codex", "--model", "m",
+              "--effort", "high");
+         R       : constant Result :=
+           Run_Pipeline
+             (F, "run", "Pair", "--harness", "codex", "--model", "m",
+              "--effort", "high");
+         Seen    : constant String := Read_File (Root (F) & "/codex.log");
+         Id      : constant String :=
+           First_Id (Out_Of (Run_Pipeline (F, "list", "--all")));
+      begin
+         Assert_Exit (Checked, 0, "check");
+         Assert_Contains
+           (Out_Of (Checked),
+            "step First  harness Codex  model m  effort high",
+            "check names the selection for the first step");
+         Assert_Contains
+           (Out_Of (Checked),
+            "step Second  harness Codex  model m  effort high",
+            "and for the second");
+         Assert_Exit (R, 0, "run");
+         Assert_Equal
+           (Natural'Image (Ada.Strings.Fixed.Count (Seen, "exec --json")),
+            " 2", "Codex was started for each step");
+         Assert_Equal
+           (Natural'Image (Ada.Strings.Fixed.Count (Seen, "-m m ")),
+            " 2", "with the chosen model");
+         Assert_Equal
+           (Natural'Image
+              (Ada.Strings.Fixed.Count
+                 (Seen, "model_reasoning_effort=""high""")),
+            " 2", "and the chosen effort");
+         Assert
+           (not Contains (Seen, "declared"),
+            "and not the model the step declared");
+         Assert_Contains
+           (Read_File (Work (F) & "/pipelines/" & Id & "/execution.json"),
+            """selection"":{""harness"":""Codex"",""model"":""m"","
+            & """effort"":""high""}",
+            "the record names the selection");
+      end;
+   end A_Chosen_Harness_Model_And_Effort_Replace_Every_Steps;
+
    function Holds (Names : Synapse.Core.Text_Lists.Vector; Name : String)
       return Boolean is
    begin
@@ -1623,6 +1702,9 @@ package body Acceptance.Agent_Pipeline_Tests is
         (T, Data_That_Breaks_A_Steps_Data_Fails_The_Run'Access,
          "data that breaks a step's Data fails the run with "
          & "result_contract_failure");
+      Register_Routine
+        (T, A_Chosen_Harness_Model_And_Effort_Replace_Every_Steps'Access,
+         "a chosen harness, model and effort replace every step's");
       Register_Routine
         (T, Check_Refuses_A_Guard_That_Reads_An_Undeclared_Data_Field'Access,
          "check refuses a guard that reads an undeclared data field");

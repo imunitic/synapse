@@ -4,6 +4,7 @@ with Synapse.Core.JSON;
 with Synapse.Pipeline.Contexts;
 with Synapse.Pipeline.Inspection;
 with Synapse.Pipeline.Registry_Store;
+with Synapse.Pipeline.Selections;
 with Synapse.Pipeline.States;
 with Synapse.Ports.Clock;
 
@@ -32,7 +33,12 @@ with Synapse.Ports.Clock;
 --  Inspection). A run that is asking is "running" here, at the step that has
 --  just finished, while its "state" says "asking". "directory" is there when
 --  the run was told where its steps work, which is what the patches of its
---  record are the changes of.
+--  record are the changes of. "selection" is there when the run's harness,
+--  model and effort were chosen for it:
+--
+--    "selection": {"harness": "Codex", "model": "m", "effort": "high"}
+--
+--  with "model" and "effort" left out where none was chosen.
 --
 --  and each line of `events.jsonl` is one event as the socket gives it.
 
@@ -55,7 +61,8 @@ package Synapse.Pipeline.Recorders is
       Description : Synapse.Core.JSON.Value;
       Initial     : States.State;
       Directory   : String := "";
-      Interactive : Boolean := False);
+      Interactive : Boolean := False;
+      Selection   : Selections.Selection := Selections.No_Selection);
 
    --  Keeps the definition file Path of the run, as the store lays them out.
    --  Written when the run is recorded and left out when it is not.
@@ -98,7 +105,8 @@ package Synapse.Pipeline.Recorders is
       Item               : States.State;
       Attention          : Inspection.Attention := (others => <>);
       Directory          : String := "";
-      Interactive        : Boolean := False)
+      Interactive        : Boolean := False;
+      Selection          : Selections.Selection := Selections.No_Selection)
       return Synapse.Core.JSON.Value;
 
 private
@@ -113,6 +121,7 @@ private
       Started     : Ada.Strings.Unbounded.Unbounded_String;
       Directory   : Ada.Strings.Unbounded.Unbounded_String;
       Interactive : Boolean := False;
+      Selection   : Selections.Selection;
    end record;
 
 end Synapse.Pipeline.Recorders;

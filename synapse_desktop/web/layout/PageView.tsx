@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import type { RunSelection } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'
 import { useLoad } from '../state/useLoad.ts'
 import { useWatch } from '../state/useWatch.ts'
@@ -27,7 +28,13 @@ function DefinitionView({
   page: Extract<Page, { kind: 'definition' }>
   onOpen: (page: Page) => void
   onChanged: () => void
-  onStartRun: (pipeline: string, input: unknown, folder: string, runName?: string) => void
+  onStartRun: (
+    pipeline: string,
+    input: unknown,
+    folder: string,
+    runName?: string,
+    selection?: RunSelection,
+  ) => void
 }) {
   const [editing, setEditing] = useState(false)
   const [version, setVersion] = useState(0)
@@ -64,7 +71,9 @@ function DefinitionView({
       path={page.path}
       onOpen={onOpen}
       onEdit={edit}
-      onStartInteractive={(input, folder, runName) => onStartRun(page.name, input, folder, runName)}
+      onStartInteractive={(input, folder, runName, selection) =>
+        onStartRun(page.name, input, folder, runName, selection)
+      }
     />
   ) : (
     <DefinitionPage
@@ -114,7 +123,13 @@ export function PageView({
   // A shell tab is opened, and runs the command; its tab is called the title.
   onRunCommand: (command: string, title: string) => void
   // An interactive run of a pipeline is started in the terminals, with this input.
-  onStartRun: (pipeline: string, input: unknown, folder: string, runName?: string) => void
+  onStartRun: (
+    pipeline: string,
+    input: unknown,
+    folder: string,
+    runName?: string,
+    selection?: RunSelection,
+  ) => void
   // A run that did not start is let go: its session and its page.
   onDismissRun: (session: string) => void
   // What the agent of each interactive run that waits for a person said, by execution.

@@ -1,7 +1,8 @@
 // Starting a run again: a new run with the pipeline, input, folder and name of an earlier run's
 // record, started the way the run dialog starts one. The earlier record is only read.
 
-import type { Transport } from '../../shared/transport.ts'
+import { selectionArgs } from '../../shared/selection.ts'
+import type { RunSelection, Transport } from '../../shared/transport.ts'
 import { parseRecord, readRunName, type ExecutionStatus } from './executions.ts'
 import { checkProblems } from './input-declaration.ts'
 import { interactiveProblem, writeFolder } from './run-input.ts'
@@ -25,6 +26,7 @@ async function readStart(transport: Transport, id: string) {
   return {
     pipeline: record.pipeline,
     folder,
+    selection: record.selection,
     // No input is null, or absent, in the record.
     input: record.state.initial_input ?? undefined,
     name: (await readRunName(transport, id)) ?? undefined,
@@ -33,10 +35,19 @@ async function readStart(transport: Transport, id: string) {
 
 // Why the pipeline cannot be run interactively, or null when it can. A check that failed counts as
 // a reason.
-async function whyNoTerminal(transport: Transport, pipeline: string): Promise<string | null> {
+async function whyNoTerminal(
+  transport: Transport,
+  pipeline: string,
+  selection: RunSelection | undefined,
+): Promise<string | null> {
   try {
     return interactiveProblem(
-      await transport.cli('synapse-pipeline', ['check', pipeline, '--interactive']),
+      await transport.cli('synapse-pipeline', [
+        'check',
+        pipeline,
+        '--interactive',
+        ...selectionArgs(selection),
+      ]),
     )
   } catch (failure) {
     return String(failure)
@@ -49,19 +60,29 @@ export async function restartRun(
   transport: Transport,
   storage: Pick<Storage, 'setItem' | 'removeItem'>,
   id: string,
-  startInteractive: (pipeline: string, input: unknown, folder: string, runName?: string) => void,
+  startInteractive: (
+    pipeline: string,
+    input: unknown,
+    folder: string,
+    runName?: string,
+    selection?: RunSelection,
+  ) => void,
 ): Promise<string | null> {
-  const { pipeline, folder, input, name } = await readStart(transport, id)
+  const { pipeline, folder, input, name, selection } = await readStart(transport, id)
   // The pipeline may be gone, or take another input than it did.
-  const checked = await transport.cli('synapse-pipeline', ['check', pipeline, '--input', '-'], {
-    stdin: JSON.stringify(input ?? null),
-  })
+  const checked = await transport.cli(
+    'synapse-pipeline',
+    ['check', pipeline, '--input', '-', ...selectionArgs(selection)],
+    {
+      stdin: JSON.stringify(input ?? null),
+    },
+  )
   if (checked.code !== 0) throw new Error(checkProblems(checked).join(' '))
-  const interactive = (await whyNoTerminal(transport, pipeline)) === null
+  const interactive = (await whyNoTerminal(transport, pipeline, selection)) === null
   writeFolder(storage, pipeline, folder)
   if (interactive) {
-    startInteractive(pipeline, input, folder, name)
+    startInteractive(pipeline, input, folder, name, selection)
     return null
   }
-  return (await transport.startRun(pipeline, input ?? null, folder, name)).executionId
+  return (await transport.startRun(pipeline, input ?? null, folder, name, selection)).executionId
 }

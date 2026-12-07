@@ -5,6 +5,7 @@ import { transport } from '../transport/index.ts'
 import { useConfig } from '../state/config.tsx'
 import { useLoad } from '../state/useLoad.ts'
 import { onSessionFoldersChange, sessionFoldersOf } from '../state/session-folders.ts'
+import type { RunSelection } from '../../shared/transport.ts'
 import type { Page, TerminalSession } from '../state/state.ts'
 import { RunDialog } from '../components/RunDialog.tsx'
 
@@ -24,7 +25,12 @@ export function RunDialogHost({
   pipeline: string
   onClose: () => void
   onStarted: (executionId: string) => void
-  onStartInteractive: (input: unknown, folder: string, runName?: string) => void
+  onStartInteractive: (
+    input: unknown,
+    folder: string,
+    runName?: string,
+    selection?: RunSelection,
+  ) => void
   // The page the dialog opens over.
   page: Page | undefined
   terminals: TerminalSession[]

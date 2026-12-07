@@ -48,7 +48,8 @@ package body Synapse.Pipeline.Resolution is
    function Resolve
      (Defs            : Namespaces.Namespace;
       Name            : String;
-      Default_Harness : Harnesses.Kind_Options.Option)
+      Default_Harness : Harnesses.Kind_Options.Option;
+      Selection       : Selections.Selection)
       return Resolve_Results.Result
    is
       Result : Resolved.Pipeline;
@@ -220,7 +221,11 @@ package body Synapse.Pipeline.Resolution is
             end;
          end if;
 
-         if Given ("Harness") then
+         if Selection.Chosen then
+            Made.Harness := Selection.Harness;
+            Made.Model := Selection.Model;
+            Made.Effort := Selection.Effort;
+         elsif Given ("Harness") then
             declare
                Found : constant Harnesses.Kind_Options.Option :=
                  Harnesses.Find (Text_Of (Picked ("Harness")));
@@ -284,12 +289,12 @@ package body Synapse.Pipeline.Resolution is
             return No_Prompt;
          end if;
 
-         if Given ("Model") then
+         if not Selection.Chosen and then Given ("Model") then
             Made.Model :=
               Synapse.Core.Optional_Text.Of_Value
                 (To_Unbounded_String (Text_Of (Picked ("Model"))));
          end if;
-         if Given ("Effort") then
+         if not Selection.Chosen and then Given ("Effort") then
             declare
                Value   : constant String := Text_Of (Picked ("Effort"));
                Harness : constant String := Harnesses.Name_Of (Made.Harness);

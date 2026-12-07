@@ -1,0 +1,114 @@
+// Choosing the harness, model and effort of a run in the run dialog: the fields wait for a harness,
+// the check of the pipeline is made with the choice, and the run is started with it.
+
+import { overrideBus } from './bus.ts'
+import { expect, test } from './fixtures.ts'
+import { openSection, sidePanel } from './helpers.ts'
+
+test('the run dialog starts a run with the harness, model and effort that were chosen', async ({
+  page,
+}) => {
+  const checks: string[][] = []
+  const starts: unknown[] = []
+  await overrideBus(
+    page,
+    {
+      cli: (real, params) => {
+        checks.push((params as { args: string[] }).args)
+        return { result: real }
+      },
+    },
+    {
+      answers: {
+        'terminal.start': (params) => {
+          starts.push(params)
+          return { error: { code: 'unavailable', message: 'not started here' } }
+        },
+      },
+    },
+  )
+  await page.goto('/')
+  await openSection(page, 'Definitions')
+  await sidePanel(page).getByRole('button', { name: 'Run Develop_Feature' }).click()
+  const dialog = page.getByRole('dialog')
+  const harness = dialog.getByLabel('Harness', { exact: true })
+  const model = dialog.getByLabel('Model (optional)')
+  const effort = dialog.getByLabel('Effort (optional)')
+  await expect(dialog.getByRole('button', { name: 'Start run' })).toBeEnabled()
+
+  // Nothing is chosen, so the model and the effort wait for a harness.
+  await expect(harness).toHaveValue('')
+  await expect(model).toBeDisabled()
+  await expect(effort).toBeDisabled()
+
+  await harness.selectOption('Codex')
+  await expect(model).toBeEnabled()
+  await expect(effort).toBeEnabled()
+  await expect(effort.locator('option')).toHaveText([
+    "The harness's own default",
+    'none',
+    'minimal',
+    'low',
+    'medium',
+    'high',
+    'xhigh',
+    'max',
+    'ultra',
+    'persistent',
+  ])
+
+  // OpenCode types its variant, which needs a model.
+  await harness.selectOption('Opencode')
+  await expect(effort).toBeDisabled()
+  await model.fill('prov/model')
+  await expect(effort).toBeEnabled()
+  await effort.fill('high')
+
+  await harness.selectOption('Codex')
+  await expect(model).toHaveValue('')
+  await model.fill('gpt-x')
+  await effort.selectOption('high')
+  // The check of the pipeline is made with the choice.
+  await expect
+    .poll(() =>
+      checks.some((args) =>
+        ['--interactive', '--harness', 'codex', '--model', 'gpt-x', '--effort', 'high'].every((a) =>
+          args.includes(a),
+        ),
+      ),
+    )
+    .toBe(true)
+
+  await dialog.getByRole('button', { name: 'Start run' }).click()
+  await expect.poll(() => starts.length).toBe(1)
+  expect(starts[0]).toMatchObject({
+    pipeline: 'Develop_Feature',
+    selection: { harness: 'Codex', model: 'gpt-x', effort: 'high' },
+  })
+})
+
+test('the run dialog starts a run with no selection when no harness is chosen', async ({
+  page,
+}) => {
+  const starts: unknown[] = []
+  await overrideBus(
+    page,
+    {},
+    {
+      answers: {
+        'terminal.start': (params) => {
+          starts.push(params)
+          return { error: { code: 'unavailable', message: 'not started here' } }
+        },
+      },
+    },
+  )
+  await page.goto('/')
+  await openSection(page, 'Definitions')
+  await sidePanel(page).getByRole('button', { name: 'Run Develop_Feature' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('button', { name: 'Start run' })).toBeEnabled()
+  await dialog.getByRole('button', { name: 'Start run' }).click()
+  await expect.poll(() => starts.length).toBe(1)
+  expect(starts[0]).not.toHaveProperty('selection')
+})

@@ -51,9 +51,7 @@ package body Synapse.Pipeline.Commands.Show.Tests is
    begin
       Assert (Run (Env (F), Args) = 2, "none");
       Assert
-        (F.Base.Console.Err_Text =
-         "usage: synapse-pipeline show <name> [--format json|text] "
-         & "[--step <step> [--input <file>|-] [--interactive]]" & LF,
+        (F.Base.Console.Err_Text = Usage.Synopsis (Usage.Show_Help),
          "says how");
       Assert (Run (Env (F), Args ("A", "B")) = 2, "two");
       Assert (Run (Env (F), Args ("A", "--format", "yaml")) = 2, "a format");
@@ -65,6 +63,85 @@ package body Synapse.Pipeline.Commands.Show.Tests is
         (Run (Env (F), Args ("A", "--step", "B", "--step", "C")) = 2,
          "two steps");
    end It_Takes_One_Pipeline_And_A_Known_Format;
+
+   procedure A_Selection_Replaces_Every_Steps_Settings
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Assert
+        (Run
+           (Env (F),
+            Args ("Develop_Feature", "--harness", "codex", "--model", "m",
+                  "--effort", "high", "--format", "json")) = 0,
+         "it can run: " & F.Base.Console.Err_Text);
+      declare
+         Parsed : constant JSON.Parse_Result :=
+           JSON.Parse (F.Base.Console.Out_Text);
+         Steps  : constant JSON.Value :=
+           JSON.Member_Value (Parsed.Item, "steps");
+      begin
+         Assert (Parsed.Ok and then JSON.Length (Steps) = 2, "two steps");
+         for I in 1 .. 2 loop
+            declare
+               S : constant JSON.Value := JSON.Element (Steps, I);
+            begin
+               Assert
+                 (JSON.As_String (JSON.Member_Value (S, "harness")) = "Codex"
+                  and then JSON.As_String (JSON.Member_Value (S, "model"))
+                           = "m"
+                  and then JSON.As_String (JSON.Member_Value (S, "effort"))
+                           = "high",
+                  "the selection on step" & Integer'Image (I));
+            end;
+         end loop;
+      end;
+      F.Base.Console.Clear;
+      Assert
+        (Run (Env (F), Args ("Develop_Feature", "--harness", "opencode")) = 0
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     "step Develop  harness Opencode  model -  effort -")
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     "step Review  harness Opencode  model -  effort -"),
+         "a harness alone leaves model and effort to it: "
+         & F.Base.Console.Out_Text);
+   end A_Selection_Replaces_Every_Steps_Settings;
+
+   procedure A_Selection_That_Is_Refused_Is_A_Usage_Error
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Assert
+        (Run (Env (F), Args ("Develop_Feature", "--model", "m")) = 2
+         and then Has (F.Base.Console.Err_Text, "a model needs a harness")
+         and then F.Base.Console.Out_Text = "",
+         "a model without a harness: " & F.Base.Console.Err_Text);
+      Assert
+        (Run
+           (Env (F),
+            Args ("Develop_Feature", "--harness", "claude", "--effort",
+                  "huge")) = 2,
+         "an effort the harness does not offer");
+      Assert
+        (Run
+           (Env (F),
+            Args ("Develop_Feature", "--harness", "claude", "--harness",
+                  "codex")) = 2
+         and then Run (Env (F), Args ("Develop_Feature", "--model")) = 2,
+         "a flag twice, a flag without value");
+      F.Base.Console.Clear;
+      Assert
+        (Run (Env (F), Args ("Strict_Reviewer", "--harness", "claude")) = 1
+         and then F.Base.Console.Out_Text = "",
+         "a system takes no selection: " & F.Base.Console.Err_Text);
+   end A_Selection_That_Is_Refused_Is_A_Usage_Error;
 
    procedure Json_Is_The_Description_Of_The_Resolved_Pipeline
      (T : in out Test_Cases_Class)
@@ -978,6 +1055,12 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       Register_Routine
         (T, It_Takes_One_Pipeline_And_A_Known_Format'Access,
          "It takes one pipeline and a known format");
+      Register_Routine
+        (T, A_Selection_Replaces_Every_Steps_Settings'Access,
+         "a selection replaces every step's settings");
+      Register_Routine
+        (T, A_Selection_That_Is_Refused_Is_A_Usage_Error'Access,
+         "a selection that is refused is a usage error");
       Register_Routine
         (T, Json_Is_The_Description_Of_The_Resolved_Pipeline'Access,
          "Json is the description of the resolved pipeline");

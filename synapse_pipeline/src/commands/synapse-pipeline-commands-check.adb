@@ -2,19 +2,26 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
 with Synapse.Core.Text_Lists;
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Inputs;
 with Synapse.Pipeline.Interactive_Harnesses;
 with Synapse.Pipeline.Resolved;
+with Synapse.Pipeline.Selections;
 with Synapse.Pipeline.Commands.Loading;
 with Synapse.Pipeline.Commands.Usage;
 
 package body Synapse.Pipeline.Commands.Check is
 
    use Ada.Strings.Unbounded;
+   use type Loading.Flag_Status;
 
    Usage : constant String :=
      Commands.Usage.Synopsis (Commands.Usage.Check_Help);
+
+   --  A model or an effort as it is shown, `-` when there is none.
+   function Shown (Item : Synapse.Core.Optional_Text.Option) return String is
+     (if Item.Found then To_String (Item.Value) else "-");
 
    --  What the pipeline would run with, one step after another.
    function Describe
@@ -30,7 +37,8 @@ package body Synapse.Pipeline.Commands.Check is
          Append
            (Result,
             "  step " & To_String (S.Name) & "  harness "
-            & Harnesses.Name_Of (S.Harness) & LF);
+            & Harnesses.Name_Of (S.Harness) & "  model " & Shown (S.Model)
+            & "  effort " & Shown (S.Effort) & LF);
          for O of S.Origins loop
             Append
               (Result,
@@ -54,10 +62,17 @@ package body Synapse.Pipeline.Commands.Check is
       Named       : Boolean := False;
       Input_Path  : Unbounded_String;
       Has_Input   : Boolean := False;
+      Flags       : Loading.Selection_Flags;
+      Status      : Loading.Flag_Status;
       I           : Positive := Args.First_Index;
    begin
       while I <= Args.Last_Index loop
-         if To_String (Args (I)) = "--interactive" then
+         Status := Loading.Take_Flag (Args, I, Flags);
+         if Status = Loading.Refused then
+            return Usage_Error (Env, Usage);
+         elsif Status = Loading.Taken then
+            null;
+         elsif To_String (Args (I)) = "--interactive" then
             if Interactive then
                return Usage_Error (Env, Usage);
             end if;
@@ -80,8 +95,17 @@ package body Synapse.Pipeline.Commands.Check is
       if not Named then
          return Usage_Error (Env, Usage);
       end if;
-      Loading.Load
-        (Env, To_String (Name), Ok, Item, File, Advise => True);
+      declare
+         Selection : constant Selections.Selection :=
+           Loading.Selection_Of (Env, Flags, Ok);
+      begin
+         if not Ok then
+            return Usage_Error (Env, Usage);
+         end if;
+         Loading.Load
+           (Env, To_String (Name), Ok, Item, File, Advise => True,
+            Selection => Selection);
+      end;
       if not Ok then
          return 1;
       end if;
