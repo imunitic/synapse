@@ -4,6 +4,7 @@
 import { z } from 'zod'
 import type { Transport } from '../../shared/transport.ts'
 import type { RecordedSession } from './activity.ts'
+import { runsFolder } from './executions.ts'
 import type { Visit } from './progress.ts'
 
 export interface VisitOutput {
@@ -54,9 +55,10 @@ export async function readVisitOutput(
   id: string,
   visit: Visit,
   sessions: readonly RecordedSession[],
+  records?: string,
 ): Promise<VisitOutputRead> {
   if (sessions.length === 0) return NOT_RECORDED
-  const { recordsDir } = await transport.getPaths()
+  const recordsDir = await runsFolder(transport, records)
   if (recordsDir === null) return NOT_RECORDED
   const path = outputPath(recordsDir, id, visit, sessions)
   if (path === null) return NOT_RECORDED

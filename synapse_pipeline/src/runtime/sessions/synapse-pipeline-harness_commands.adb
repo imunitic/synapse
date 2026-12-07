@@ -358,6 +358,7 @@ package body Synapse.Pipeline.Harness_Commands is
       Add (Made.Arguments, "--format");
       Add (Made.Arguments, "json");
       Add (Made.Arguments, "--auto");
+      Add (Made.Arguments, "--archived");
       Add_Model_And_Effort (Made.Arguments, Item);
       Add (Made.Arguments, Prompt);
       if Settings /= "" then

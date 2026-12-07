@@ -539,6 +539,9 @@ done
 exec "$real" "$@"
 `
 
+// The id of the Home card titled Old PRs: its last run is recorded under this card's records folder.
+export const OLD_PRS_CARD = 'old-prs'
+
 export function buildWorld(root: string, binDirs: readonly string[]): World {
   const world = worldAt(root)
   mkdirSync(world.home, { recursive: true })
@@ -706,12 +709,14 @@ export function buildWorld(root: string, binDirs: readonly string[]): World {
   // The last run of a Home card titled Old PRs, which ended three hours ago: past the two hours a
   // card is refreshed in by default, so the card shows it as stale.
   const old = 'exec-oldprs1'
+  const oldRecords = join(world.work, 'home-records', OLD_PRS_CARD)
+  mkdirSync(oldRecords, { recursive: true })
   const oldRun = spawnSync(
     'synapse-pipeline',
     ['run', 'Open_Prs', '--id', old, '--name', 'Home: Old PRs'],
     {
       cwd: world.root,
-      env: environmentFor(world, binDirs),
+      env: { ...environmentFor(world, binDirs), SYNAPSE_PIPELINE_WORK_DIR: oldRecords },
       encoding: 'utf8',
     },
   )
@@ -720,7 +725,7 @@ export function buildWorld(root: string, binDirs: readonly string[]): World {
       `the Old PRs run failed: ${oldRun.stderr}${oldRun.error ? String(oldRun.error) : ''}`,
     )
   }
-  const summary = join(world.work, 'pipelines', old, 'execution.json')
+  const summary = join(oldRecords, 'pipelines', old, 'execution.json')
   const ended = new Date(Date.now() - 3 * 60 * 60 * 1000)
   const started = new Date(ended.getTime() - 1000)
   writeFileSync(

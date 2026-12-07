@@ -12,6 +12,7 @@ export function useVisitOutputs(
   id: string,
   visits: readonly Visit[],
   sessions: readonly (readonly RecordedSession[])[],
+  records?: string,
 ): { outputs: ReadonlyMap<number, VisitOutputRead>; read: (visit: Visit) => void } {
   const [outputs, setOutputs] = useState<ReadonlyMap<number, VisitOutputRead>>(new Map())
   // The visits asked for, of the run in `current`.
@@ -32,14 +33,14 @@ export function useVisitOutputs(
     (visit: Visit) => {
       if (asked.current.has(visit.n)) return
       asked.current.add(visit.n)
-      readVisitOutput(transport, id, visit, sessionsRef.current[visit.n - 1] ?? [])
+      readVisitOutput(transport, id, visit, sessionsRef.current[visit.n - 1] ?? [], records)
         .catch((): VisitOutputRead => ({ status: 'not-recorded' }))
         .then((result) => {
           if (current.current !== id) return
           setOutputs((before) => new Map(before).set(visit.n, result))
         })
     },
-    [id],
+    [id, records],
   )
 
   // The newest finished visit is read when it first appears.

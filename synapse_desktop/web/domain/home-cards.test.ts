@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import type { HomeCard, HomeView } from '../../shared/transport.ts'
-import type { ExecutionSummary } from './executions.ts'
+import { describe, expect, it, vi } from 'vitest'
+import { fakeTransport } from './fake-transport.ts'
+import type { HomeCard, HomeView, Transport } from '../../shared/transport.ts'
+import type { ExecutionSummary, RunEvent } from './executions.ts'
+import { readRecordedSession } from './activity.ts'
 import {
   cardInputToSave,
   cardRunName,
@@ -9,6 +11,10 @@ import {
   cardsToRefresh,
   isStale,
   layOut,
+  cardStep,
+  cardWork,
+  readCardRuns,
+  startCardRun,
   readFinalResult,
   viewFields,
   type CardResult,
@@ -462,5 +468,158 @@ describe('cardInputToSave', () => {
       ok: true,
       input: null,
     })
+  })
+})
+
+describe('readCardRuns', () => {
+  const record = (id: string, status: string, summary: string, name = 'Home: Open PRs') =>
+    JSON.stringify({
+      format: 'synapse-pipeline-execution/v1',
+      id,
+      pipeline: 'Open_Prs',
+      started: '2026-11-07T08:00:00+01:00',
+      ended: status === 'running' ? null : '2026-11-07T08:01:00+01:00',
+      status,
+      current_step: null,
+      state: { previous_output: { outcome: 'Done', summary, data: {} } },
+      name,
+    })
+
+  it('reads the runs and the last result from the card records folder, not the default one', async () => {
+    const transport = fakeTransport({
+      paths: { definitionDirs: [], recordsDir: '/w/pipelines' },
+      cardRecords: { c1: '/w/home-records/c1' },
+      files: {
+        '/w/home-records/c1/pipelines/exec-a/execution.json': record('exec-a', 'completed', 'own'),
+        '/w/home-records/c1/pipelines/exec-a/name': 'Home: Open PRs',
+        '/w/pipelines/exec-b/execution.json': record('exec-b', 'completed', 'default'),
+        '/w/pipelines/exec-b/name': 'Home: Open PRs',
+      },
+    })
+    const read = await readCardRuns(transport, card('c1'))
+    expect(read.runs.lastCompleted?.id).toBe('exec-a')
+    expect(read.result?.summary).toBe('own')
+  })
+
+  it('has no run and no result for a card whose folder holds none', async () => {
+    const transport = fakeTransport({
+      paths: { definitionDirs: [], recordsDir: '/w/pipelines' },
+      cardRecords: { c1: '/w/home-records/c1' },
+      files: {
+        '/w/pipelines/exec-b/execution.json': record('exec-b', 'completed', 'default'),
+        '/w/pipelines/exec-b/name': 'Home: Open PRs',
+      },
+    })
+    const read = await readCardRuns(transport, card('c1'))
+    expect(read.runs).toEqual({ running: null, lastCompleted: null, failedSince: null })
+    expect(read.result).toBeNull()
+  })
+})
+
+describe('startCardRun', () => {
+  it("starts the run in the card's folder with the card's records folder", async () => {
+    const startRun = vi.fn<Transport['startRun']>(() => Promise.resolve({ executionId: 'exec-1' }))
+    const transport = fakeTransport({
+      paths: { definitionDirs: [], recordsDir: '/w/pipelines' },
+      files: {},
+      cardRecords: { c1: '/w/home-records/c1' },
+      startRun,
+    })
+    const id = await startCardRun(transport, card('c1'))
+    expect(id).toBe('exec-1')
+    expect(startRun).toHaveBeenCalledWith(
+      'Open_Prs',
+      null,
+      '/w/home-records/c1/folder',
+      'Home: Open PRs',
+      undefined,
+      '/w/home-records/c1',
+    )
+  })
+})
+
+describe('what a running card shows', () => {
+  const event = (
+    sequence: number,
+    kind: string,
+    step: string | null,
+    detail: unknown = {},
+  ): RunEvent => ({ sequence, kind, step, detail })
+  const running = { status: 'running' as const, currentStep: 'Plan' }
+  const reading = (file: string) =>
+    JSON.stringify({
+      type: 'assistant',
+      message: {
+        content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: file } }],
+      },
+    })
+  const sessionStarted = (sequence: number, step: string, transcript: string) =>
+    event(sequence, 'session.started', step, { attempt: 1, visit: 1, transcript })
+
+  it('names the step while its session has no action', () => {
+    const events = [event(1, 'step.started', 'Plan'), sessionStarted(2, 'Plan', '/t/plan.jsonl')]
+    const { step, transcript } = cardStep(events, running)
+    expect(transcript).toBe('/t/plan.jsonl')
+    expect(cardWork(step, readRecordedSession(''))).toEqual({ line: 'Plan', harness: null })
+  })
+
+  it("replaces the line with the session's newest action", () => {
+    const first = readRecordedSession(reading('/w/a.md'))
+    const second = readRecordedSession([reading('/w/a.md'), reading('/w/b.md')].join('\n'))
+    expect(cardWork('Plan', first).line).toBe('Reading a.md')
+    expect(cardWork('Plan', second)).toEqual({ line: 'Reading b.md', harness: 'Claude' })
+  })
+
+  it('gives way to the next visit once a session has finished', () => {
+    const events = [
+      event(1, 'step.started', 'Plan'),
+      sessionStarted(2, 'Plan', '/t/plan.jsonl'),
+      event(3, 'session.finished', 'Plan', { attempt: 1, succeeded: true }),
+      event(4, 'step.finished', 'Plan'),
+      event(5, 'step.started', 'Build'),
+    ]
+    expect(cardStep(events, running)).toEqual({ step: 'Build', transcript: null })
+    const next = [...events, sessionStarted(6, 'Build', '/t/build.jsonl')]
+    expect(cardStep(next, running)).toEqual({ step: 'Build', transcript: '/t/build.jsonl' })
+  })
+
+  it('reads the line of a running card from its records folder', async () => {
+    const record = JSON.stringify({
+      format: 'synapse-pipeline-execution/v1',
+      id: 'exec-a',
+      pipeline: 'Open_Prs',
+      started: '2026-11-07T08:00:00+01:00',
+      ended: null,
+      status: 'running',
+      current_step: 'Plan',
+      state: {},
+    })
+    const events = [event(1, 'step.started', 'Plan'), sessionStarted(2, 'Plan', '/t/plan.jsonl')]
+    const transport = fakeTransport({
+      paths: { definitionDirs: [], recordsDir: '/w/pipelines' },
+      cardRecords: { c1: '/w/home-records/c1' },
+      listeningIn: ['/w/home-records/c1/exec-a'],
+      files: {
+        '/w/home-records/c1/pipelines/exec-a/execution.json': record,
+        '/w/home-records/c1/pipelines/exec-a/name': 'Home: Open PRs',
+        '/w/home-records/c1/pipelines/exec-a/events.jsonl': events
+          .map((e) => JSON.stringify(e))
+          .join('\n')
+          .concat('\n'),
+        '/t/plan.jsonl': reading('/w/notes/Target.md'),
+      },
+    })
+    const read = await readCardRuns(transport, card('c1'))
+    expect(read.runs.running?.id).toBe('exec-a')
+    expect(read.work).toEqual({ line: 'Reading Target.md', harness: 'Claude' })
+  })
+
+  it('has no line for a card with no running run', async () => {
+    const transport = fakeTransport({
+      paths: { definitionDirs: [], recordsDir: '/w/pipelines' },
+      cardRecords: { c1: '/w/home-records/c1' },
+      files: {},
+    })
+    expect((await readCardRuns(transport, card('c1'))).work).toBeNull()
   })
 })

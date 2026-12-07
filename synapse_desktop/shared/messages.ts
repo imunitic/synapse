@@ -411,19 +411,27 @@ export const messages = {
       // The run's name; the engine checks it (`run --name`).
       runName: z.string().min(1).max(480).optional(),
       selection: runSelectionSchema.optional(),
+      // A Home card's records folder, `<work dir>/home-records/<card id>`: the run is recorded under it.
+      records: z.string().min(1).max(4096).optional(),
     }),
     result: z.object({ executionId: z.string() }),
   },
   'run.stop': { params: z.object({ executionId: executionIdSchema }), result: nullResult },
   'run.ask': {
-    params: z.object({ executionId: executionIdSchema, request: runRequestSchema }),
+    params: z.object({
+      executionId: executionIdSchema,
+      request: runRequestSchema,
+      // The records folder of a Home card whose run this is, as `home.folder` gave it.
+      records: z.string().min(1).max(4096).optional(),
+    }),
     result: runAnswerSchema,
   },
 
-  // The scratchpad folder of a Home card, `<work dir>/home/<card id>`, made when it is not there.
+  // The scratchpad folder of a Home card, `<work dir>/home/<card id>`, and the folder its runs are
+  // recorded in, `<work dir>/home-records/<card id>`, each made when it is not there.
   'home.folder': {
     params: z.object({ card: homeCardIdSchema }),
-    result: z.object({ path: z.string() }),
+    result: z.object({ path: z.string(), records: z.string() }),
   },
 
   // The folder of a vault.

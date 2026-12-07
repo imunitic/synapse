@@ -169,6 +169,40 @@ package body Synapse.Pipeline.Configs.Tests is
          "a variable is the root when there is one");
    end The_Work_Directory_Has_A_Default_Under_The_Home;
 
+   procedure The_Records_Root_Is_Its_Variable_Else_The_Work_Directory
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      V : Synapse.Adapters.Fake_Variables.Fake_Variables;
+   begin
+      Assert
+        (Length (Resolved_From (V).Records_Root) = 0,
+         "neither: no records root");
+      V.Set (Work_Dir_Key, "/work");
+      declare
+         C : constant Config := Resolved_From (V);
+      begin
+         Assert
+           (To_String (C.Records_Root) = "/work",
+            "unset: the work directory");
+         Assert
+           (not C.Environment.Contains (Records_Root_Variable),
+            "unset: sessions are not given it");
+      end;
+      V.Set (Records_Root_Variable, "/records");
+      declare
+         C : constant Config := Resolved_From (V);
+      begin
+         Assert (To_String (C.Records_Root) = "/records", "set: its value");
+         Assert
+           (C.Environment.Element (Records_Root_Variable) = "/records",
+            "set: sessions are given it");
+         Assert
+           (C.Environment.Element (Work_Dir_Key) = "/work",
+            "set: the work directory is unchanged");
+      end;
+   end The_Records_Root_Is_Its_Variable_Else_The_Work_Directory;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -191,6 +225,9 @@ package body Synapse.Pipeline.Configs.Tests is
       Register_Routine
         (T, The_Work_Directory_Has_A_Default_Under_The_Home'Access,
          "The work directory has a default under the home");
+      Register_Routine
+        (T, The_Records_Root_Is_Its_Variable_Else_The_Work_Directory'Access,
+         "The records root is its variable, else the work directory");
    end Register_Tests;
 
 end Synapse.Pipeline.Configs.Tests;

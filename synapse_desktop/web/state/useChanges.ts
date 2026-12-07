@@ -19,7 +19,7 @@ import {
 
 // What is being looked at.
 export type ChangesSource =
-  { kind: 'session'; session: string } | { kind: 'run'; executionId: string }
+  { kind: 'session'; session: string } | { kind: 'run'; executionId: string; records?: string }
 
 // The changes of one repository of what is looked at.
 export interface ChangeGroup {
@@ -98,7 +98,7 @@ async function foldersOf(source: ChangesSource): Promise<SessionFolders | null> 
   const owner = ownerOf(source)
   const held = sessionFoldersOf(owner)
   if (held !== null || source.kind === 'session') return held
-  const { directory } = await readSummary(transport, owner)
+  const { directory } = await readSummary(transport, owner, source.records)
   if (directory === null) return null
   startSessionFolder(owner, directory)
   return sessionFoldersOf(owner)
@@ -125,9 +125,9 @@ async function readFolders(
 }
 
 // The saved changes of a run, or null while it has saved none.
-async function readSaved(run: string): Promise<ReadyState | null> {
+async function readSaved(run: string, records?: string): Promise<ReadyState | null> {
   try {
-    const patch = await readRunPatch(transport, run)
+    const patch = await readRunPatch(transport, run, records)
     if (patch === null) return null
     const set = changeSet(patch, [])
     const group = { id: run, folder: '', set, origin: null }
@@ -179,7 +179,7 @@ export function useChanges(
     asking.current = true
     if (first) setState({ status: 'loading' })
     try {
-      const ended = what.kind === 'run' ? await readSaved(what.executionId) : null
+      const ended = what.kind === 'run' ? await readSaved(what.executionId, what.records) : null
       let next: ChangesState
       if (ended !== null) {
         saved.current = ended

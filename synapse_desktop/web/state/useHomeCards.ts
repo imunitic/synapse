@@ -16,25 +16,30 @@ import {
 } from 'react'
 import type { HomeCard } from '../../shared/transport.ts'
 import { listDefinitions } from '../domain/definitions.ts'
-import { listExecutions } from '../domain/executions.ts'
 import {
-  cardRunName,
   cardState,
   cardsToRefresh,
-  readFinalResult,
+  readCardRuns,
+  startCardRun,
   type CardResult,
   type CardRuns,
+  type CardWork,
 } from '../domain/home-cards.ts'
 import { transport } from '../transport/index.ts'
 import { useConfig } from './config.tsx'
 import { useWatch } from './useWatch.ts'
 
 const HOUR_MS = 60 * 60 * 1000
+// How often the cards are read again while one has a run: the card's records folder is not
+// watched, so its run's end is found by reading.
+const RUNNING_POLL_MS = 3000
 
 export interface HomeCardView {
   card: HomeCard
   runs: CardRuns
   result: CardResult | null
+  // What the running run is doing; null while no run goes.
+  work: CardWork | null
   // The pipeline is no longer among the definitions.
   missing: boolean
   // Why the last refresh could not start a run, or null when it started or none was asked for.
@@ -81,6 +86,13 @@ export function HomeCardsProvider({ children }: { children: ReactNode }): JSX.El
     }
   }, [homeCards, version])
 
+  const anyRunning = read.some((view) => view.runs.running !== null)
+  useEffect(() => {
+    if (!anyRunning) return
+    const timer = setInterval(reread, RUNNING_POLL_MS)
+    return () => clearInterval(timer)
+  }, [anyRunning, reread])
+
   // The cards whose run is being started, so a second press does not start another before the
   // first run shows among the runs.
   const starting = useRef(new Set<string>())
@@ -103,8 +115,7 @@ export function HomeCardsProvider({ children }: { children: ReactNode }): JSX.El
           return next
         })
       try {
-        const { path } = await transport.homeCardFolder(card.id)
-        await transport.startRun(card.pipeline, card.input, path, cardRunName(card))
+        await startCardRun(transport, card)
         startError(null)
       } catch (error) {
         startError(error instanceof Error ? error.message : String(error))
@@ -146,30 +157,21 @@ export function useHomeCards(): HomeCardsApi {
 
 // Every card with its runs, its last completed run's result, and whether its pipeline is gone.
 async function readCards(cards: readonly HomeCard[]): Promise<Omit<HomeCardView, 'startError'>[]> {
-  const [runs, definitions, paths] = await Promise.all([
-    listExecutions(transport).catch(() => []),
-    listDefinitions(transport).catch(() => null),
-    transport.getPaths().catch(() => null),
-  ])
+  const definitions = await listDefinitions(transport).catch(() => null)
   const pipelines =
     definitions === null
       ? null
       : new Set(definitions.filter((d) => d.kind === 'pipeline').map((d) => d.name))
-  const recordsDir = paths?.recordsDir ?? null
   return Promise.all(
     cards.map(async (card) => {
-      const state = cardState(runs, card)
-      const completed = state.lastCompleted
-      const result =
-        completed === null || recordsDir === null
-          ? null
-          : await transport
-              .readText(`${recordsDir}/${completed.id}/execution.json`)
-              .then(readFinalResult)
-              .catch(() => null)
+      const { runs, result, work } = await readCardRuns(transport, card).catch(() => ({
+        runs: cardState([], card),
+        result: null,
+        work: null,
+      }))
       // When the definitions cannot be read, a card is not said to be missing its pipeline.
       const missing = pipelines !== null && !pipelines.has(card.pipeline)
-      return { card, runs: state, result, missing }
+      return { card, runs, result, work, missing }
     }),
   )
 }

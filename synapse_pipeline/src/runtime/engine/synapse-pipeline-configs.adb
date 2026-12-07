@@ -48,6 +48,19 @@ package body Synapse.Pipeline.Configs is
             Result.Environment.Include (Key, To_String (Found.Value));
          end if;
       end Capture;
+
+      --  Sets the records root, and gives sessions the records variable when
+      --  it is set.
+      procedure Capture_Records (Work_Root : String) is
+         Text : constant String := Setting (V, Records_Root_Variable);
+      begin
+         if Text /= "" then
+            Result.Environment.Include (Records_Root_Variable, Text);
+            Result.Records_Root := To_Unbounded_String (Text);
+         else
+            Result.Records_Root := To_Unbounded_String (Work_Root);
+         end if;
+      end Capture_Records;
    begin
       Result.Working_Directory := To_Unbounded_String (Working_Directory);
 
@@ -129,6 +142,7 @@ package body Synapse.Pipeline.Configs is
          if Root /= "" then
             Result.Environment.Include (Work_Dir_Key, Root);
          end if;
+         Capture_Records (Root);
       end;
       Capture (Content_Root_Key);
       return Config_Results.Success (Result);

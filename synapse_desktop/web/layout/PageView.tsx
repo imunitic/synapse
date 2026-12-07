@@ -191,6 +191,7 @@ export function PageView({
       return (
         <ExecutionPage
           id={page.id}
+          records={page.records}
           terminals={terminals}
           waiting={waiting}
           onStopTerminal={onStopTerminal}

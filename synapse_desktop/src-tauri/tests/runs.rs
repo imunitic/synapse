@@ -163,7 +163,7 @@ while [ $# -gt 0 ]; do
   if [ "$1" = "--id" ]; then id="$2"; fi
   shift
 done
-dir="$SYNAPSE_WORK_DIR/pipelines/$id"
+dir="${SYNAPSE_PIPELINE_WORK_DIR:-$SYNAPSE_WORK_DIR}/pipelines/$id"
 if [ -d "$dir" ]; then
   echo "error: execution $id already exists" >&2
   exit 1
@@ -242,6 +242,7 @@ wait
                 &config(Some(&work)),
                 None,
                 None,
+                None,
             )
             .await
             .unwrap();
@@ -271,11 +272,12 @@ wait
                 &config(Some(&work)),
                 None,
                 Some("Fix login"),
+                None,
             )
             .await
             .unwrap();
         let unnamed = starter
-            .start("P", &json!({}), &config(Some(&work)), None, None)
+            .start("P", &json!({}), &config(Some(&work)), None, None, None)
             .await
             .unwrap();
         let args = |id: &str| work.join("pipelines").join(id).join("args");
@@ -291,6 +293,216 @@ wait
     }
 
     #[tokio::test]
+    async fn a_run_given_a_card_records_folder_is_recorded_there_with_the_variable_set_and_one_without_is_not(
+    ) {
+        let (dir, work) = setup();
+        let starter = RunStarter::new(
+            &script(dir.path(), "stub", STUB),
+            std::env::vars().collect(),
+        );
+        let records = work.join("home-records").join("card-1");
+        std::fs::create_dir_all(&records).unwrap();
+        let cfg = config(Some(&work));
+        let card = starter
+            .start(
+                "P",
+                &json!({}),
+                &cfg,
+                None,
+                None,
+                Some(&records.to_string_lossy()),
+            )
+            .await
+            .unwrap();
+        assert!(records.join("pipelines").join(&card).is_dir());
+        assert!(!work.join("pipelines").join(&card).exists());
+        let plain = starter
+            .start("P", &json!({}), &cfg, None, None, None)
+            .await
+            .unwrap();
+        assert!(work.join("pipelines").join(&plain).is_dir());
+        assert!(!records.join("pipelines").join(&plain).exists());
+        starter.stop(&card).unwrap();
+        starter.stop(&plain).unwrap();
+    }
+
+    /// The stub, ending with `status` as soon as it has made the record.
+    fn ending(status: i32) -> String {
+        STUB.replace(
+            "sleep 30 &\necho $! > \"$dir/child.pid\"\nwait\n",
+            &format!("exit {status}\n"),
+        )
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn old_run(records: &Path) {
+        record_of(records, "old-run", "completed");
+    }
+
+    fn record_of(records: &Path, id: &str, status: &str) {
+        let dir = records.join("pipelines").join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("execution.json"),
+            format!("{{\"status\":\"{status}\"}}"),
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_completed_card_run_removes_the_other_runs_of_the_card_and_nothing_outside_it() {
+        let (dir, work) = setup();
+        let starter = RunStarter::new(
+            &script(dir.path(), "stub", &ending(0)),
+            std::env::vars().collect(),
+        );
+        let records = work.join("home-records").join("card-1");
+        let other = work.join("home-records").join("card-2");
+        old_run(&records);
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("keep"), "x").unwrap();
+        std::fs::create_dir_all(work.join("pipelines").join("default-run")).unwrap();
+        let card = starter
+            .start(
+                "P",
+                &json!({}),
+                &config(Some(&work)),
+                None,
+                None,
+                Some(&records.to_string_lossy()),
+            )
+            .await
+            .unwrap();
+        for _ in 0..250 {
+            if names(&records.join("pipelines")) == std::slice::from_ref(&card) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            names(&records.join("pipelines")),
+            std::slice::from_ref(&card)
+        );
+        assert_eq!(names(&other), ["keep"]);
+        assert_eq!(names(&work.join("pipelines")), ["default-run"]);
+    }
+
+    #[tokio::test]
+    async fn a_completed_card_run_leaves_a_run_of_the_card_that_is_still_going() {
+        let (dir, work) = setup();
+        let starter = RunStarter::new(
+            &script(dir.path(), "stub", &ending(0)),
+            std::env::vars().collect(),
+        );
+        let records = work.join("home-records").join("card-1");
+        old_run(&records);
+        record_of(&records, "going-run", "running");
+        let card = starter
+            .start(
+                "P",
+                &json!({}),
+                &config(Some(&work)),
+                None,
+                None,
+                Some(&records.to_string_lossy()),
+            )
+            .await
+            .unwrap();
+        let mut expected = vec!["going-run".to_string(), card.clone()];
+        expected.sort();
+        for _ in 0..250 {
+            if names(&records.join("pipelines")) == expected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(names(&records.join("pipelines")), expected);
+    }
+
+    #[tokio::test]
+    async fn a_card_keeps_its_last_completed_run_while_the_new_one_goes_and_when_it_fails() {
+        let (dir, work) = setup();
+        let records = work.join("home-records").join("card-1");
+        old_run(&records);
+        let going = RunStarter::new(
+            &script(dir.path(), "going", STUB),
+            std::env::vars().collect(),
+        );
+        let run = going
+            .start(
+                "P",
+                &json!({}),
+                &config(Some(&work)),
+                None,
+                None,
+                Some(&records.to_string_lossy()),
+            )
+            .await
+            .unwrap();
+        assert!(names(&records.join("pipelines")).contains(&"old-run".to_string()));
+        going.stop(&run).unwrap();
+        let failing = RunStarter::new(
+            &script(dir.path(), "failing", &ending(1)),
+            std::env::vars().collect(),
+        );
+        let failed = failing
+            .start(
+                "P",
+                &json!({}),
+                &config(Some(&work)),
+                None,
+                None,
+                Some(&records.to_string_lossy()),
+            )
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let kept = names(&records.join("pipelines"));
+        assert!(kept.contains(&"old-run".to_string()));
+        assert!(kept.contains(&failed));
+    }
+
+    #[tokio::test]
+    async fn a_records_folder_that_is_not_a_card_of_the_work_directory_is_refused() {
+        let (dir, work) = setup();
+        let starter = RunStarter::new(
+            &script(dir.path(), "stub", STUB),
+            std::env::vars().collect(),
+        );
+        let cfg = config(Some(&work));
+        let elsewhere = dir.path().join("elsewhere");
+        let outside = work.join("home-records").join("..").join("x");
+        let nested = work.join("home-records").join("a").join("b");
+        let pipelines = work.join("pipelines");
+        for records in [&elsewhere, &outside, &nested, &pipelines] {
+            let error = starter
+                .start(
+                    "P",
+                    &json!({}),
+                    &cfg,
+                    None,
+                    None,
+                    Some(&records.to_string_lossy()),
+                )
+                .await
+                .unwrap_err();
+            assert!(error.0.contains("records folder"), "{}", error.0);
+        }
+        assert_eq!(
+            std::fs::read_dir(work.join("pipelines")).unwrap().count(),
+            0
+        );
+    }
+
+    #[tokio::test]
     async fn stopping_a_run_stops_what_it_started() {
         let (dir, work) = setup();
         let starter = RunStarter::new(
@@ -298,7 +510,7 @@ wait
             std::env::vars().collect(),
         );
         let id = starter
-            .start("P", &json!({}), &config(Some(&work)), None, None)
+            .start("P", &json!({}), &config(Some(&work)), None, None, None)
             .await
             .unwrap();
         let (pid, child) = pids_of(&work, &id).await;
@@ -325,11 +537,11 @@ wait
         );
         let cfg = config(Some(&work));
         let first = starter
-            .start("P", &json!({ "task": "one" }), &cfg, None, None)
+            .start("P", &json!({ "task": "one" }), &cfg, None, None, None)
             .await
             .unwrap();
         let second = starter
-            .start("P", &json!({ "task": "two" }), &cfg, None, None)
+            .start("P", &json!({ "task": "two" }), &cfg, None, None, None)
             .await
             .unwrap();
         let a = pids_of(&work, &first).await;
@@ -361,8 +573,8 @@ wait
         let cfg = config(Some(&work));
         let input = json!({ "task": "same" });
         let (first, second) = tokio::join!(
-            starter.start("P", &input, &cfg, None, None),
-            starter.start("P", &input, &cfg, None, None)
+            starter.start("P", &input, &cfg, None, None, None),
+            starter.start("P", &input, &cfg, None, None, None)
         );
         let (first, second) = (first.unwrap(), second.unwrap());
         assert_ne!(first, second);
@@ -398,7 +610,7 @@ wait
             std::env::vars().collect(),
         );
         let error = starter
-            .start("P", &json!({}), &config(Some(&work)), None, None)
+            .start("P", &json!({}), &config(Some(&work)), None, None, None)
             .await
             .unwrap_err();
         assert!(
@@ -417,7 +629,7 @@ wait
         );
         assert_eq!(
             starter
-                .start("P", &json!({}), &config(None), None, None)
+                .start("P", &json!({}), &config(None), None, None, None)
                 .await,
             Err(RunNotStarted("no work directory is set".into()))
         );
@@ -426,7 +638,7 @@ wait
             std::env::vars().collect(),
         );
         let error = missing
-            .start("P", &json!({}), &config(Some(&work)), None, None)
+            .start("P", &json!({}), &config(Some(&work)), None, None, None)
             .await
             .unwrap_err();
         assert!(error.0.contains("could not be run"));
@@ -455,6 +667,7 @@ wait
                 &config(Some(&work)),
                 Some(&folder.to_string_lossy()),
                 None,
+                None,
             )
             .await
             .unwrap();
@@ -473,7 +686,7 @@ wait
         let starter = RunStarter::new(&script(dir.path(), "stub", STUB), env);
         for folder in [None, Some("  ")] {
             let id = starter
-                .start("P", &json!({}), &config(Some(&work)), folder, None)
+                .start("P", &json!({}), &config(Some(&work)), folder, None, None)
                 .await
                 .unwrap();
             let ran = read_when_written(&work.join("pipelines").join(&id).join("folder")).await;
@@ -492,7 +705,14 @@ wait
         for folder in ["project", "."] {
             assert_eq!(
                 starter
-                    .start("P", &json!({}), &config(Some(&work)), Some(folder), None)
+                    .start(
+                        "P",
+                        &json!({}),
+                        &config(Some(&work)),
+                        Some(folder),
+                        None,
+                        None
+                    )
                     .await,
                 Err(RunNotStarted(format!(
                     "the folder {folder} is not an absolute path"
@@ -515,7 +735,14 @@ wait
         );
         assert_eq!(
             starter
-                .start("P", &json!({}), &config(Some(&work)), Some(&missing), None)
+                .start(
+                    "P",
+                    &json!({}),
+                    &config(Some(&work)),
+                    Some(&missing),
+                    None,
+                    None
+                )
                 .await,
             Err(RunNotStarted(format!(
                 "the folder {missing} does not exist"
@@ -720,4 +947,77 @@ async fn through_the_host_a_run_that_cannot_start_is_unavailable_and_one_not_sta
         .await
         .unwrap_err();
     assert_eq!(bad.0, ErrorCode::BadRequest);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn through_the_host_a_run_is_asked_in_the_records_folder_of_its_card_and_only_there() {
+    use support::{environment, Host};
+    use synapse_desktop_host::protocol::ErrorCode;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::UnixListener;
+    // A Unix socket path is limited to about 100 characters.
+    let dir = tempfile::Builder::new()
+        .prefix("sd-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let mut host = Host::new(
+        environment(
+            dir.path(),
+            &[("XDG_CONFIG_HOME", &dir.path().join("xdg").to_string_lossy())],
+        ),
+        &dir.path().join("config.json"),
+    )
+    .await;
+    let work = dir.path().join("work");
+    host.ask("config.set", json!({ "patch": { "workDir": work } }))
+        .await
+        .unwrap();
+    let records = work.join("home-records/card-1");
+    let folder = records.join("pipelines/exec-1");
+    std::fs::create_dir_all(&folder).unwrap();
+    let listener = UnixListener::bind(folder.join("execution.sock")).unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut chunk = [0u8; 1024];
+                let _ = stream.read(&mut chunk).await;
+                let _ = stream
+                    .write_all(
+                        json!({ "ok": true, "result": "card" })
+                            .to_string()
+                            .as_bytes(),
+                    )
+                    .await;
+            });
+        }
+    });
+    let info = json!({ "command": "info" });
+    let answer = host
+        .ask(
+            "run.ask",
+            json!({ "executionId": "exec-1", "request": info, "records": records }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(answer, json!({ "ok": true, "result": "card" }));
+    // Without the card's folder, the default one has no such run.
+    let default = host
+        .ask(
+            "run.ask",
+            json!({ "executionId": "exec-1", "request": info }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(default.0, ErrorCode::NotFound);
+    for outside in [work.join("pipelines"), work.join("home-records")] {
+        let refused = host
+            .ask(
+                "run.ask",
+                json!({ "executionId": "exec-1", "request": info, "records": outside }),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(refused.0, ErrorCode::BadRequest);
+    }
 }

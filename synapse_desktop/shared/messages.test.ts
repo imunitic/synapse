@@ -196,6 +196,23 @@ describe('the folder of a run', () => {
   })
 })
 
+describe('the records folder of a run', () => {
+  const params = { pipeline: 'Develop', input: null }
+
+  it('run.start may be given one, and refuses an empty one', () => {
+    const start = messages['run.start'].params
+    expect(start.safeParse({ ...params, records: '/w/home-records/card-1' }).success).toBe(true)
+    expect(start.safeParse(params).success).toBe(true)
+    expect(start.safeParse({ ...params, records: '' }).success).toBe(false)
+  })
+
+  it('home.folder answers the folder and the records folder', () => {
+    const result = messages['home.folder'].result
+    expect(result.safeParse({ path: '/a', records: '/b' }).success).toBe(true)
+    expect(result.safeParse({ path: '/a' }).success).toBe(false)
+  })
+})
+
 describe('the selection of a run', () => {
   const params = { pipeline: 'Develop', input: null }
 

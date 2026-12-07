@@ -309,6 +309,13 @@ package Synapse.Pipeline.Commands.Usage is
      & "                             ~/.cache/synapse/work, also given to "
      & "every" & LF
      & "                             session)" & LF
+     & "  SYNAPSE_PIPELINE_WORK_DIR  where runs are recorded instead of the work "
+     & "directory," & LF
+     & "                             and where list, info and the other "
+     & "commands" & LF
+     & "                             read them; only synapse-pipeline reads it "
+     & "and" & LF
+     & "                             it is also given to every session" & LF
      & "  SYNAPSE_VAULT_DIR, SYNAPSE_CONTENT_ROOT" & LF
      & "                             given to every session" & LF;
 
@@ -354,7 +361,11 @@ package Synapse.Pipeline.Commands.Usage is
      & "Environment:" & LF
      & "  SYNAPSE_WORK_DIR  the work directory runs are recorded under "
      & "(default" & LF
-     & "                    ~/.cache/synapse/work)" & LF;
+     & "                    ~/.cache/synapse/work)" & LF
+     & "  SYNAPSE_PIPELINE_WORK_DIR" & LF
+     & "                    where the runs are recorded instead, when set "
+     & "(default:" & LF
+     & "                    the work directory)" & LF;
 
    Info_Help : constant String :=
      "usage: synapse-pipeline info <execution-id> [--format json|text] "
@@ -385,7 +396,11 @@ package Synapse.Pipeline.Commands.Usage is
      & "Environment:" & LF
      & "  SYNAPSE_WORK_DIR  the work directory the run was recorded under "
      & "(default" & LF
-     & "                    ~/.cache/synapse/work)" & LF;
+     & "                    ~/.cache/synapse/work)" & LF
+     & "  SYNAPSE_PIPELINE_WORK_DIR" & LF
+     & "                    where the runs are recorded instead, when set "
+     & "(default:" & LF
+     & "                    the work directory)" & LF;
 
    Name_Help : constant String :=
      "usage: synapse-pipeline name <execution-id> [<text>]" & LF & LF
@@ -402,7 +417,11 @@ package Synapse.Pipeline.Commands.Usage is
      & "Environment:" & LF
      & "  SYNAPSE_WORK_DIR  the work directory the run was recorded under "
      & "(default" & LF
-     & "                    ~/.cache/synapse/work)" & LF;
+     & "                    ~/.cache/synapse/work)" & LF
+     & "  SYNAPSE_PIPELINE_WORK_DIR" & LF
+     & "                    where the runs are recorded instead, when set "
+     & "(default:" & LF
+     & "                    the work directory)" & LF;
 
    Changes_Help : constant String :=
      "usage: synapse-pipeline changes <execution-id> [--step <name>] "
@@ -434,6 +453,10 @@ package Synapse.Pipeline.Commands.Usage is
      & "  SYNAPSE_WORK_DIR  the work directory the run was recorded under "
      & "(default" & LF
      & "                    ~/.cache/synapse/work)" & LF
+     & "  SYNAPSE_PIPELINE_WORK_DIR" & LF
+     & "                    where the runs are recorded instead, when set "
+     & "(default:" & LF
+     & "                    the work directory)" & LF
      & "  SYNAPSE_PIPELINE_CHANGES_FILE_LIMIT" & LF
      & "                    the most bytes of a new file a run keeps, 1000000 "
      & "when not set;" & LF
@@ -478,7 +501,11 @@ package Synapse.Pipeline.Commands.Usage is
      & "Environment:" & LF
      & "  SYNAPSE_WORK_DIR  the work directory the runs were recorded under "
      & "(default" & LF
-     & "                    ~/.cache/synapse/work)" & LF;
+     & "                    ~/.cache/synapse/work)" & LF
+     & "  SYNAPSE_PIPELINE_WORK_DIR" & LF
+     & "                    where the runs are recorded instead, when set "
+     & "(default:" & LF
+     & "                    the work directory)" & LF;
 
    Configure_Help : constant String :=
      "usage: synapse-pipeline configure <claude|codex|opencode>" & LF & LF

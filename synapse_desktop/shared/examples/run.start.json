@@ -5,7 +5,8 @@
     "input": {
       "task": "x"
     },
-    "folder": "/home/me/project"
+    "folder": "/w/home/card-1",
+    "records": "/w/home-records/card-1"
   },
   "result": {
     "executionId": "exec-0a1b2c3d"

@@ -4,6 +4,7 @@
 // has none, and its run is drawn on the definition as it is now.
 
 import type { Transport } from '../../shared/transport.ts'
+import { runsFolder } from './executions.ts'
 import {
   describePipeline,
   parseDescription,
@@ -25,9 +26,10 @@ export type RunGraph =
 async function readRecordedDescription(
   transport: Transport,
   executionId: string,
+  records?: string,
 ): Promise<PipelineDescription | null> {
   try {
-    const { recordsDir } = await transport.getPaths()
+    const recordsDir = await runsFolder(transport, records)
     if (recordsDir === null) return null
     const text = await transport.readText(`${recordsDir}/${executionId}/description.json`)
     return parseDescription(JSON.parse(text))
@@ -43,17 +45,18 @@ export async function describeRun(
   executionId: string,
   pipeline: string,
   going: boolean,
+  records?: string,
 ): Promise<RunGraph> {
   if (going) {
     try {
-      const answer = await transport.runRequest(executionId, { command: 'pipeline' })
+      const answer = await transport.runRequest(executionId, { command: 'pipeline' }, records)
       const description = answer.ok ? parseDescription(answer.result) : null
       if (description !== null) return { ok: true, description, exact: true }
     } catch {
       // Nothing answers: the run died.
     }
   }
-  const recorded = await readRecordedDescription(transport, executionId)
+  const recorded = await readRecordedDescription(transport, executionId, records)
   if (recorded !== null) return { ok: true, description: recorded, exact: true }
   const described = await describePipeline(transport, pipeline)
   return described.ok

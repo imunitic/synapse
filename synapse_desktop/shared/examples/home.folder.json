@@ -4,6 +4,7 @@
     "card": "card-1"
   },
   "result": {
-    "path": "/w/home/card-1"
+    "path": "/w/home/card-1",
+    "records": "/w/home-records/card-1"
   }
 }

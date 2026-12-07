@@ -24,6 +24,11 @@ package Synapse.Pipeline.Configs is
    Changes_Variable : constant String :=
      "SYNAPSE_PIPELINE_CHANGES_FILE_LIMIT";
 
+   --  The root runs are recorded under and read back from, when it is not the
+   --  work directory. It is passed on to sessions, so a pipeline a step starts
+   --  records in the same place.
+   Records_Root_Variable : constant String := "SYNAPSE_PIPELINE_WORK_DIR";
+
    --  Synapse's own settings that a session is given, so that it works in the
    --  same vault and work directory as the run that started it. Each is the
    --  variable of that name or else the setting the configuration files give;
@@ -59,6 +64,10 @@ package Synapse.Pipeline.Configs is
 
       --  The harness for a step that has none of its own.
       Default_Harness         : Harnesses.Kind_Options.Option;
+
+      --  The directory the run registry lives under: the records variable,
+      --  else the work directory. Empty when there is neither.
+      Records_Root            : Ada.Strings.Unbounded.Unbounded_String;
 
       --  Where sessions run.
       Working_Directory       : Ada.Strings.Unbounded.Unbounded_String;

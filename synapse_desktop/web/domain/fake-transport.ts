@@ -17,6 +17,10 @@ export interface FakeWorld {
   paths: AppPaths
   // Ids of the runs that answer on their socket.
   listening?: string[]
+  // The runs that answer on the socket of a Home card's records folder, as `<records>/<id>`.
+  listeningIn?: string[]
+  // The records folder of each Home card, by card id.
+  cardRecords?: Record<string, string>
   // What the CLI answers, for a test that runs it.
   cli?: (binary: CliBinary, args: readonly string[], options?: CliOptions) => CliResult
   // What starting a run without a terminal answers, for a test that starts one.
@@ -87,8 +91,12 @@ export function fakeTransport(world: FakeWorld): FakeTransport {
     },
     readDir,
     getPaths: () => Promise.resolve(world.paths),
-    runRequest(id): Promise<RunAnswer> {
-      return world.listening?.includes(id)
+    runRequest(id, _request, records): Promise<RunAnswer> {
+      const listening =
+        records === undefined
+          ? world.listening?.includes(id)
+          : world.listeningIn?.includes(`${records}/${id}`)
+      return listening
         ? Promise.resolve({ ok: true, result: {} })
         : Promise.reject(new Error('the run is not listening'))
     },
@@ -97,7 +105,12 @@ export function fakeTransport(world: FakeWorld): FakeTransport {
       world.cli === undefined ? unavailable() : Promise.resolve(world.cli(binary, args, options)),
     startRun: world.startRun ?? unavailable,
     stopRun: unavailable,
-    homeCardFolder: unavailable,
+    homeCardFolder(card) {
+      const records = world.cardRecords?.[card]
+      return records === undefined
+        ? Promise.reject(new Error('not used by the tests'))
+        : Promise.resolve({ path: `${records}/folder`, records })
+    },
     previewDraft: unavailable,
     writeDefinition: unavailable,
     saveDefinition: unavailable,

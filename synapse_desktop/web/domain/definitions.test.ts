@@ -156,6 +156,19 @@ describe('listRecordedDefinitions', () => {
     expect(await listRecordedDefinitions(none, 'exec-1')).toEqual({ definitions: [] })
   })
 
+  it("lists the files of a card's run from its records folder", async () => {
+    const transport = fakeTransport({
+      paths,
+      files: {
+        '/w/home-records/card/pipelines/exec-1/definitions/synapse-pipeline/Dev.synapse':
+          'Pipeline Dev {}',
+      },
+    })
+    const kept = await listRecordedDefinitions(transport, 'exec-1', '/w/home-records/card')
+    expect(kept.definitions.map((d) => d.name)).toEqual(['Dev'])
+    expect(await listRecordedDefinitions(transport, 'exec-1')).toEqual({ definitions: [] })
+  })
+
   it('does not mix the files of two runs', async () => {
     const transport = fakeTransport({
       paths,

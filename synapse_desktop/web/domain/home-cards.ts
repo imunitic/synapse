@@ -3,8 +3,16 @@
 // components only show what these functions return.
 
 import { z } from 'zod'
-import type { HomeCard, HomeView } from '../../shared/transport.ts'
-import type { ExecutionSummary } from './executions.ts'
+import type { Harness, HomeCard, HomeView, Transport } from '../../shared/transport.ts'
+import { readRecordedSession, type Activity } from './activity.ts'
+import {
+  listCardExecutions,
+  parseEvents,
+  type ExecutionSummary,
+  type RunEvent,
+} from './executions.ts'
+import { liveSession } from './live.ts'
+import { latestAction } from './note-run.ts'
 import type { InputField, PipelineDescription } from './pipelines.ts'
 import type { RunInput } from './run-input.ts'
 
@@ -45,6 +53,90 @@ export function cardState(runs: readonly ExecutionSummary[], card: HomeCard): Ca
   const failedSince =
     newer.find((run) => run.status === 'failed' || run.status === 'interrupted') ?? null
   return { running, lastCompleted, failedSince }
+}
+
+// Starts the card's run in its own folder, recording into its own records folder; answers the new
+// run's id.
+export async function startCardRun(transport: Transport, card: HomeCard): Promise<string> {
+  const { path, records } = await transport.homeCardFolder(card.id)
+  const { executionId } = await transport.startRun(
+    card.pipeline,
+    card.input,
+    path,
+    cardRunName(card),
+    undefined,
+    records,
+  )
+  return executionId
+}
+
+// What a running card shows: the one line of what its run is doing, and the harness of the session
+// that does it, when a session is open and its transcript says which.
+export interface CardWork {
+  line: string | null
+  harness: Harness | null
+}
+
+// The step a running card's run is on, and the transcript of the session open in it. A visit whose
+// session has finished has no transcript; the step is the newest one started.
+export function cardStep(
+  events: readonly RunEvent[],
+  run: Pick<ExecutionSummary, 'status' | 'currentStep'>,
+): { step: string | null; transcript: string | null } {
+  const live = liveSession(events, run)
+  if (live !== null) return { step: live.step, transcript: live.transcript }
+  const started = events.findLast((event) => event.kind === 'step.started')
+  return { step: started?.step ?? run.currentStep, transcript: null }
+}
+
+// The line of a running card: the newest action of the open session, or the step's name while
+// the session has none.
+export function cardWork(step: string | null, activity: Activity | null): CardWork {
+  const action = activity === null ? null : latestAction(activity)
+  const harness = activity === null || activity.harness === 'unknown' ? null : activity.harness
+  return { line: action ?? step, harness }
+}
+
+// A card's runs and the result of its last completed run, read from the card's own records
+// folder, and what its running run is doing. A card with no folder yet, or no run, has none.
+export async function readCardRuns(
+  transport: Transport,
+  card: HomeCard,
+): Promise<{ runs: CardRuns; result: CardResult | null; work: CardWork | null }> {
+  const { records } = await transport.homeCardFolder(card.id)
+  const runs = cardState(await listCardExecutions(transport, records), card)
+  const work = runs.running === null ? null : await readCardWork(transport, records, runs.running)
+  const completed = runs.lastCompleted
+  const result =
+    completed === null
+      ? null
+      : await transport
+          .readText(`${records}/pipelines/${completed.id}/execution.json`)
+          .then(readFinalResult)
+          .catch(() => null)
+  return { runs, result, work }
+}
+
+// What a running run of a card is doing, from its record's events and the open session's
+// transcript. A record or transcript that cannot be read yet leaves the line to the step's name.
+async function readCardWork(
+  transport: Transport,
+  records: string,
+  run: ExecutionSummary,
+): Promise<CardWork> {
+  const events = await transport
+    .readText(`${records}/pipelines/${run.id}/events.jsonl`)
+    .then(parseEvents)
+    .catch(() => [])
+  const { step, transcript } = cardStep(events, run)
+  const activity =
+    transcript === null
+      ? null
+      : await transport
+          .readText(transcript)
+          .then(readRecordedSession)
+          .catch(() => null)
+  return cardWork(step, activity)
 }
 
 // The final result of a completed run.

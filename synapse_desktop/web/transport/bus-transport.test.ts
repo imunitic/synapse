@@ -462,8 +462,20 @@ describe('the Transport over a bus', () => {
     await transport.readVaultImage('assets/a.png')
     await transport.graphHealth('synapse@main')
     await transport.startRun('Develop', {})
+    await transport.startRun('Develop', {}, undefined, undefined, undefined, '/w/home-records/c')
+    expect(asked.at(-1)?.params).toEqual({
+      pipeline: 'Develop',
+      input: {},
+      records: '/w/home-records/c',
+    })
     await transport.stopRun('exec-1')
     await transport.runRequest('exec-1', { command: 'info' })
+    await transport.runRequest('exec-1', { command: 'info' }, '/w/home-records/c')
+    expect(asked.at(-1)?.params).toEqual({
+      executionId: 'exec-1',
+      request: { command: 'info' },
+      records: '/w/home-records/c',
+    })
     await transport.homeCardFolder('card-1')
     await transport.readChangedFile('/w', 'a.png')
     await transport.readChangedFile('/w', 'a.png', { at: 'abcdef0', parent: true })
@@ -494,7 +506,9 @@ describe('the Transport over a bus', () => {
       'vault.image',
       'graph.health',
       'run.start',
+      'run.start',
       'run.stop',
+      'run.ask',
       'run.ask',
       'home.folder',
       'changes.file',

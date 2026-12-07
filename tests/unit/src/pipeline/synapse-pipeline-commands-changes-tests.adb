@@ -345,6 +345,18 @@ package body Synapse.Pipeline.Commands.Changes.Tests is
       return AUnit.Format ("Synapse.Pipeline.Commands.Changes");
    end Name;
 
+   procedure Changes_Reads_The_Records_Root (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      F.Base.Vars.Set ("SYNAPSE_PIPELINE_WORK_DIR", "/records");
+      Assert (Run (Env (F), Args ("exec-1")) = 0, "it succeeds");
+      Assert
+        (To_String (F.Registry.Work) = "/records",
+         "it looked in the records root: " & To_String (F.Registry.Work));
+   end Changes_Reads_The_Records_Root;
+
    overriding
    procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
@@ -372,6 +384,9 @@ package body Synapse.Pipeline.Commands.Changes.Tests is
       Register_Routine
         (T, A_Wrong_Use_Is_A_Usage_Error'Access,
          "A wrong use is a usage error");
+      Register_Routine
+        (T, Changes_Reads_The_Records_Root'Access,
+         "changes reads the records root");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Changes.Tests;

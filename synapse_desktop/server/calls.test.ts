@@ -1,15 +1,17 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { createServer, type Server } from 'node:net'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Params, Result } from '../shared/messages.ts'
 import { defaultHomeLayout } from '../shared/calls.ts'
 import { handleMessage, type CallMessage, type Context } from './calls.ts'
 import type { CliRun } from './cli.ts'
-import { NotStartedHere, RunNotStarted } from './runs.ts'
+import { NotStartedHere, RecordsRefused, RunNotStarted } from './runs.ts'
 import { HostError } from '../shared/dispatch.ts'
 import { createNoteRuns } from './note-runs.ts'
+import { shortSocketFolder, socketPath } from './run-socket.ts'
 
 let dir: string
 let context: Context
@@ -360,12 +362,73 @@ describe('the messages of the host', () => {
     })
   })
 
+  it('home.folder answers the card folder and its records folder, both made, and refuses a bad id', async () => {
+    await ask('config.set', { patch: { workDir: join(dir, 'work') } })
+    expect(await ask('home.folder', { card: 'card-1' })).toEqual({
+      path: join(dir, 'work', 'home', 'card-1'),
+      records: join(dir, 'work', 'home-records', 'card-1'),
+    })
+    expect((await stat(join(dir, 'work', 'home-records', 'card-1'))).isDirectory()).toBe(true)
+    const error = await failure(handleMessage('home.folder', { card: '../x' }, context))
+    expect(error.code).toBe('bad_request')
+  })
+
+  it('run.start passes records to the starter, and answers a refused one as a bad request', async () => {
+    const seen: unknown[] = []
+    context.runs.start = (...args: unknown[]) => {
+      seen.push(args[6])
+      return args[6] === 'bad'
+        ? Promise.reject(new RecordsRefused('bad'))
+        : Promise.resolve({ executionId: 'exec-1' })
+    }
+    await ask('run.start', { pipeline: 'P', input: null, records: '/r' })
+    await ask('run.start', { pipeline: 'P', input: null })
+    expect(seen).toEqual(['/r', undefined])
+    const error = await failure(ask('run.start', { pipeline: 'P', input: null, records: 'bad' }))
+    expect(error.code).toBe('bad_request')
+  })
+
   it('refuses a run id that would leave the records directory', async () => {
     await ask('config.set', { patch: { workDir: join(dir, 'work') } })
     const error = await failure(
       handleMessage('run.ask', { executionId: '../x', request: { command: 'info' } }, context),
     )
     expect(error.code).toBe('bad_request')
+  })
+
+  it("asks the run recorded in a card's records folder, and without it the default one", async () => {
+    const work = join(dir, 'work')
+    await ask('config.set', { patch: { workDir: work } })
+    const records = join(work, 'home-records', 'card-1')
+    await mkdir(join(records, 'pipelines', 'exec-1'), { recursive: true })
+    const path = socketPath(join(records, 'pipelines'), 'exec-1', process.platform)
+    if (dirname(path) === shortSocketFolder(process.getuid?.() ?? 0)) {
+      await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+    }
+    const socket: Server = createServer((connection) => {
+      connection.on('data', () =>
+        connection.end(JSON.stringify({ ok: true, result: 'card' }) + '\n'),
+      )
+    })
+    await new Promise<void>((resolve) => socket.listen(path, resolve))
+    try {
+      const info = { executionId: 'exec-1', request: { command: 'info' } } as const
+      expect(await ask('run.ask', { ...info, records })).toEqual({ ok: true, result: 'card' })
+      expect((await failure(ask('run.ask', info))).code).toBe('not_found')
+    } finally {
+      socket.close()
+    }
+  })
+
+  it("refuses records that are not a card's records folder", async () => {
+    const work = join(dir, 'work')
+    await ask('config.set', { patch: { workDir: work } })
+    for (const records of [join(work, 'pipelines'), join(work, 'home-records'), 'relative']) {
+      const error = await failure(
+        ask('run.ask', { executionId: 'exec-1', request: { command: 'info' }, records }),
+      )
+      expect(error.code, records).toBe('bad_request')
+    }
   })
 
   it('reports a run that is not listening, in the work directory there is by default', async () => {

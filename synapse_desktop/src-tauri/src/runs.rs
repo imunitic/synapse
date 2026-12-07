@@ -4,6 +4,7 @@
 
 use crate::cli::cli_environment;
 use crate::environment::program_path;
+use crate::home_cards::is_card_records;
 use crate::messages::{AppConfig, RunAnswer, RunRequest};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -24,6 +25,31 @@ pub struct NotStartedHere;
 /// The run did not start, with why.
 #[derive(Debug, PartialEq)]
 pub struct RunNotStarted(pub String);
+
+/// Whether a run's record says it has ended; a record that is missing, unreadable or still
+/// `running` has not.
+fn has_ended(record: &Path) -> bool {
+    std::fs::read_to_string(record.join("execution.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|json| json.get("status")?.as_str().map(str::to_owned))
+        .is_some_and(|status| status == "completed" || status == "failed")
+}
+
+/// Removes the ended runs in `<records>/pipelines` except the run `keep`; a missing folder holds
+/// none, and a run that is going on is left alone.
+fn remove_other_runs(records: &Path, keep: &str) {
+    let Ok(entries) = std::fs::read_dir(records.join("pipelines")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if entry.file_name() == keep || !path.is_dir() || path.is_symlink() || !has_ended(&path) {
+            continue;
+        }
+        let _ = std::fs::remove_dir_all(&path);
+    }
+}
 
 fn draw_id() -> String {
     let mut bytes = [0u8; 4];
@@ -113,16 +139,29 @@ impl RunStarter {
         config: &AppConfig,
         folder: Option<&str>,
         run_name: Option<&str>,
+        records: Option<&str>,
     ) -> Result<String, RunNotStarted> {
         let work_dir = config
             .work_dir
             .as_ref()
             .ok_or_else(|| RunNotStarted("no work directory is set".into()))?;
         let folder = self.folder(folder)?;
+        if let Some(records) = records {
+            if !is_card_records(Path::new(work_dir), Path::new(records)) {
+                return Err(RunNotStarted(format!(
+                    "{records} is not a card's records folder"
+                )));
+            }
+        }
         let id = draw_id();
-        let record = Path::new(work_dir).join("pipelines").join(&id);
+        let record = Path::new(records.unwrap_or(work_dir))
+            .join("pipelines")
+            .join(&id);
 
-        let env = cli_environment(&self.base_env, config);
+        let mut env = cli_environment(&self.base_env, config);
+        if let Some(records) = records {
+            env.insert("SYNAPSE_PIPELINE_WORK_DIR".into(), records.into());
+        }
         let mut command = tokio::process::Command::new(program_path(&self.binary, &env));
         command
             .args(["run", pipeline, "--input", "-", "--id", &id])
@@ -168,8 +207,16 @@ impl RunStarter {
         }
         let exited = Arc::new(AtomicBool::new(false));
         let (done, children, run_id) = (exited.clone(), self.children.clone(), id.clone());
+        let card_records = records.map(PathBuf::from);
+        let kept = id.clone();
         tokio::spawn(async move {
-            let _ = child.wait().await;
+            let status = child.wait().await;
+            // A card keeps only its last completed run: the run that ended well replaces the others.
+            if let (Ok(status), Some(records)) = (status, card_records) {
+                if status.success() {
+                    remove_other_runs(&records, &kept);
+                }
+            }
             done.store(true, Ordering::SeqCst);
             children.lock().unwrap().remove(&run_id);
         });

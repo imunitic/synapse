@@ -92,6 +92,24 @@ describe('describeRun', () => {
     expect(graph).toMatchObject({ ok: true, exact: true })
   })
 
+  it("reads the description of a card's run from its records folder", async () => {
+    const files = {
+      '/w/home-records/card/pipelines/exec-1/description.json': DEVELOP_FEATURE_SHOW,
+    }
+    const failed: CliResult = { code: 1, stdout: '', stderr: 'must not be asked' }
+    const graph = await describeRun(
+      finishedRun(files, failed),
+      'exec-1',
+      'Develop_Feature',
+      false,
+      '/w/home-records/card',
+    )
+    expect(graph).toMatchObject({ ok: true, exact: true })
+    expect(
+      await describeRun(finishedRun(files, failed), 'exec-1', 'Develop_Feature', false),
+    ).toMatchObject({ ok: false })
+  })
+
   it('prefers the record to the definition, which may have changed', async () => {
     const changed = JSON.parse(DEVELOP_FEATURE_SHOW) as { steps: { name: string }[] }
     changed.steps = changed.steps.slice(0, 1)

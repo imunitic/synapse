@@ -67,9 +67,15 @@ import { diagnose } from './doctor.ts'
 import { histories, listSessions, listWorkspaces } from './history/history.ts'
 import { createModelStore, modelCacheFile, type ModelStore } from './model-store.ts'
 import { askRun, NotListening, socketPath } from './run-socket.ts'
-import { cardFolder } from './card-folder.ts'
+import { cardFolder, cardRecords, isCardRecords } from './card-folder.ts'
 import type { NoteRunHandle, NoteRuns } from './note-runs.ts'
-import { FolderNotFound, NotStartedHere, RunNotStarted, type RunStarter } from './runs.ts'
+import {
+  FolderNotFound,
+  NotStartedHere,
+  RecordsRefused,
+  RunNotStarted,
+  type RunStarter,
+} from './runs.ts'
 import type { Usage } from './usage.ts'
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024
@@ -532,12 +538,13 @@ const handlers: Handlers = {
     return null
   },
 
-  async 'run.start'({ pipeline, input, folder, runName, selection }, context) {
+  async 'run.start'({ pipeline, input, folder, runName, selection, records }, context) {
     const config = await loadConfig(context.configFile, context.environment)
     try {
-      return await context.runs.start(pipeline, input, config, folder, runName, selection)
+      return await context.runs.start(pipeline, input, config, folder, runName, selection, records)
     } catch (error) {
-      if (error instanceof FolderNotFound) throw new HostError('bad_request', error.message)
+      if (error instanceof FolderNotFound || error instanceof RecordsRefused)
+        throw new HostError('bad_request', error.message)
       if (error instanceof RunNotStarted) {
         throw new HostError(config.workDir === null ? 'conflict' : 'unavailable', error.message)
       }
@@ -555,10 +562,12 @@ const handlers: Handlers = {
     return null
   },
 
-  async 'run.ask'({ executionId, request }, context) {
+  async 'run.ask'({ executionId, request, records }, context) {
     const { workDir } = await loadConfig(context.configFile, context.environment)
     if (workDir === null) throw new HostError('conflict', 'no work directory is set')
-    const path = socketPath(join(workDir, 'pipelines'), executionId, process.platform)
+    if (records !== undefined && !isCardRecords(workDir, records))
+      throw new HostError('bad_request', `${records} is not a card's records folder`)
+    const path = socketPath(join(records ?? workDir, 'pipelines'), executionId, process.platform)
     try {
       return await askRun(path, request)
     } catch (error) {
@@ -571,7 +580,7 @@ const handlers: Handlers = {
   async 'home.folder'({ card }, context) {
     const config = await loadConfig(context.configFile, context.environment)
     const workDir = config.workDir ?? join(context.environment.home, '.cache', 'synapse', 'work')
-    return { path: await cardFolder(workDir, card) }
+    return { path: await cardFolder(workDir, card), records: await cardRecords(workDir, card) }
   },
 
   async 'vault.inspect'({ path: typed }, context) {

@@ -79,9 +79,10 @@ describe('allowedRoots', () => {
     expect(definitionDirs(defaultConfig, env)).toEqual(['/xdg/synapse-pipeline'])
   })
 
-  it('reaches only the pipelines folder of the work directory', () => {
+  it('reaches only the pipelines and Home records folders of the work directory', () => {
     const config = { ...defaultConfig, workDir: '/work' }
     expect(allowedRoots(config, { env: {}, home: '/home/u' })).toContain('/work/pipelines')
+    expect(allowedRoots(config, { env: {}, home: '/home/u' })).toContain('/work/home-records')
     expect(allowedRoots(config, { env: {}, home: '/home/u' })).not.toContain('/work')
   })
 })

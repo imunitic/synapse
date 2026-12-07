@@ -103,14 +103,17 @@ export function Shell() {
     active?.page.kind === 'terminals' && activeSession !== undefined
       ? { kind: 'session', session: activeSession.id }
       : active?.page.kind === 'execution'
-        ? { kind: 'run', executionId: active.page.id }
+        ? { kind: 'run', executionId: active.page.id, records: active.page.records }
         : null
   // Whose folders the sidebar shows, and by which what is chosen and shut in it is kept.
   const owner = changesSource === null ? null : ownerOf(changesSource)
   // The terminal session that is looked at, which alone has the Activity tab and a review.
   const session = changesSource?.kind === 'session' ? changesSource.session : null
   // The running session of the run whose page shows, followed through its transcript.
-  const liveRun = useLiveRun(active?.page.kind === 'execution' ? active.page.id : null)
+  const liveRun = useLiveRun(
+    active?.page.kind === 'execution' ? active.page.id : null,
+    active?.page.kind === 'execution' ? active.page.records : undefined,
+  )
   // The sidebar on the right is the showing tab's own, when its page has one.
   const sidebar = active === undefined ? null : sidebarOf(active.page)
   const sidebarOpen =
@@ -384,6 +387,7 @@ export function Shell() {
                 changesSource?.kind === 'run'
                   ? {
                       executionId: changesSource.executionId,
+                      records: changesSource.records,
                       onShowChange: (path) => dispatch({ type: 'showChanges', path }),
                     }
                   : null

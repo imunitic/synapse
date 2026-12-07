@@ -542,8 +542,10 @@ async fn home_folder_makes_the_card_folder_under_the_work_dir() {
         .await
         .unwrap();
     let folder = world.path(".cache/synapse/work/home/card-1");
-    assert_eq!(answer, json!({ "path": folder }));
+    let records = world.path(".cache/synapse/work/home-records/card-1");
+    assert_eq!(answer, json!({ "path": folder, "records": records }));
     assert!(Path::new(&folder).is_dir());
+    assert!(Path::new(&records).is_dir());
 
     // An existing folder is answered as it is, with what it holds.
     fs::write(Path::new(&folder).join("kept.txt"), "kept").unwrap();
@@ -551,7 +553,7 @@ async fn home_folder_makes_the_card_folder_under_the_work_dir() {
         .ask("home.folder", json!({ "card": "card-1" }))
         .await
         .unwrap();
-    assert_eq!(again, json!({ "path": folder }));
+    assert_eq!(again, json!({ "path": folder, "records": records }));
     assert_eq!(
         fs::read_to_string(Path::new(&folder).join("kept.txt")).unwrap(),
         "kept"
