@@ -342,15 +342,24 @@ export function resetSettings(world: World): void {
 }
 
 // The shell functions both stubs use to answer a headless run. Started with `--output-format
-// stream-json` the stub prints events the way Claude Code does: first an action, and at the end
-// its result and the final `result` line. Otherwise it prints plain text as before. A prompt with
+// stream-json` (Claude Code), `exec --json` (Codex) or `run --format json` (OpenCode) the stub
+// prints events the way its harness does: first an action, and at the end the final text. Otherwise
+// it prints plain text. A prompt with
 // SLOWCASE waits 30 seconds after the first event, so a test can see the action and then stop it.
 // A prompt with HOLDCASE waits there until the file `hold-release` exists in the home of the
 // world, so a test decides when the run ends.
 const STREAM_SH = String.raw`
 ev_start() {
   if [ "$STUB_STREAM" = 1 ]; then
-    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s1","name":"Bash","input":{"command":"synapse vault-read research/Target.md"}}]}}'
+    case "$name" in
+      codex)
+        printf '%s\n' '{"type":"thread.started","thread_id":"t1"}'
+        printf '%s\n' '{"type":"item.started","item":{"id":"s1","type":"command_execution","command":"synapse vault-read research/Target.md"}}' ;;
+      opencode)
+        printf '%s\n' '{"type":"tool_use","sessionID":"s1","part":{"messageID":"m1","tool":"bash","state":{"status":"running","input":{"command":"synapse vault-read research/Target.md"}}}}' ;;
+      *)
+        printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s1","name":"Bash","input":{"command":"synapse vault-read research/Target.md"}}]}}' ;;
+    esac
   fi
 }
 ev_slow() {
@@ -359,13 +368,32 @@ ev_slow() {
     *HOLDCASE*) while [ ! -e "$HOME/hold-release" ]; do sleep 0.2; done ;;
   esac
 }
-ev_end() {
+ev_text() {
   if [ "$STUB_STREAM" = 1 ]; then
-    printf '%s\n' '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"read"}]}}'
-    printf '{"type":"result","subtype":"success","result":"%s"}\n' "$1"
+    esc=$(printf '%s' "$1" | sed 's/"/\\"/g')
+    case "$name" in
+      codex)
+        printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"%s"}}\n' "$esc"
+        printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}' ;;
+      opencode)
+        printf '{"type":"text","sessionID":"s1","part":{"messageID":"m2","text":"%s"}}\n' "$esc"
+        printf '%s\n' '{"type":"step_finish","sessionID":"s1","part":{"messageID":"m2","tokens":{"input":1,"output":1}}}' ;;
+      *)
+        printf '{"type":"result","subtype":"success","result":"%s"}\n' "$esc" ;;
+    esac
   else
     printf '%s\n' "$1"
   fi
+}
+ev_end() {
+  if [ "$STUB_STREAM" = 1 ]; then
+    case "$name" in
+      codex) printf '%s\n' '{"type":"item.completed","item":{"id":"s1","type":"command_execution","command":"synapse vault-read research/Target.md","exit_code":0}}' ;;
+      opencode) ;;
+      *) printf '%s\n' '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"read"}]}}' ;;
+    esac
+  fi
+  ev_text "$1"
 }
 `
 
@@ -380,7 +408,8 @@ const stubScript = (claudeUsage: string): string =>
     STREAM_SH,
     'STUB_STREAM=0',
     'case "$*" in *stream-json*) STUB_STREAM=1 ;; esac',
-    'export STUB_STREAM',
+    'case "$name $*" in "codex "*" --json "*|"opencode "*"--format json"*) STUB_STREAM=1 ;; esac',
+    'export STUB_STREAM name',
     // Asked for its version, as `synapse doctor` does, it says one and touches nothing.
     '[ "$1" = "--version" ] && { echo "$name 0.0.0-stub"; exit 0; }',
     // Asked for its usage, as the status bar does, Claude Code prints the JSON of a real run.
@@ -414,14 +443,14 @@ const stubScript = (claudeUsage: string): string =>
     '    *FAILCASE*) ev_end "FAILED: the stub was asked to fail"; exit 0 ;;',
     '    *LIVECASE*) exec "$(dirname "$0")/stub-live" ;;',
     '    *"Change one note that already exists"*) exec "$(dirname "$0")/stub-edit" "$prompt" ;;',
-    // Asked to fill in the input of a run, which never streams, it answers in plain text: the
-    // JSON of a task id, or with NOTJSONCASE a sentence instead.
+    // Asked to fill in the input of a run, it answers with text and nothing before it: the JSON of a
+    // task id, or with NOTJSONCASE a sentence instead. Streaming, the text is the `result` event.
     '    *"Fill in the input of the pipeline"*)',
-    '      case "$prompt" in *NOTJSONCASE*) echo "I could not find that note."; exit 0 ;; esac',
+    '      case "$prompt" in *NOTJSONCASE*) ev_text "I could not find that note."; exit 0 ;; esac',
     // With SLOWCASE it answers only after 8 seconds, and notes that it did, so a test can see a
     // stopped run never answered.
     '      case "$prompt" in *SLOWCASE*) sleep 8; [ -n "$SYNAPSE_STUB_LOG" ] && echo "answered $prompt" >> "$SYNAPSE_STUB_LOG" ;; esac',
-    `      printf '%s\\n' '{"task_id": "synapse-1"}'; exit 0 ;;`,
+    `      ev_text '{"task_id": "synapse-1"}'; exit 0 ;;`,
     '  esac',
     '  ev_start; ev_slow "$prompt"',
     `  printf '%s\\n' "# Stub note" "" "Written by $name" "$prompt" | synapse vault-write "research/Stub note.md"`,

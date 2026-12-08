@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import type { EditNoteRequest, Harness, NoteEdit } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'
+import { followRun } from './run-lines.ts'
 
 export interface NoteEditState {
   // Whether an agent is changing the note now.
@@ -56,10 +57,10 @@ export function startNoteEdit(
     stopping: false,
     lines: [],
   })
-  // Watched before the request is sent, so no line is missed.
-  const unwatch = transport.watchNoteRun(run, (line) => {
+  // Followed before the request is sent, so no line is missed.
+  const unwatch = followRun(run, (lines) => {
     const state = noteEditOf(path)
-    if (state.run === run) set(path, { ...state, lines: [...state.lines, line] })
+    if (state.run === run) set(path, { ...state, lines })
   })
   transport.editNote({ ...request, run }).then(
     (edit) => {

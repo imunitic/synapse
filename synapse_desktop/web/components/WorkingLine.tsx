@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Harness } from '../../shared/transport.ts'
-import { formatElapsed } from '../domain/note-run.ts'
+import { actionOf, formatElapsed } from '../domain/note-run.ts'
+import { followRun } from '../state/run-lines.ts'
 import { TERMINAL_LABELS } from '../state/state.ts'
 import { transport } from '../transport/index.ts'
 
@@ -9,7 +10,9 @@ export interface RunHandle {
   run: string | null
   startedAt: number | null
   stopping: boolean
-  // Makes the id and the start time; the id goes on the request.
+  // The latest thing the agent did, from the run's stream lines; null while there is none.
+  action: string | null
+  // Makes the id and the start time and follows the run's lines; the id goes on the request.
   begin(): string
   // Asks the host to end the run.
   stop(): void
@@ -23,9 +26,21 @@ export function useRun(): RunHandle {
     startedAt: number | null
     stopping: boolean
   }>({ run: null, startedAt: null, stopping: false })
+  const [lines, setLines] = useState<readonly string[]>([])
+  const unfollow = useRef<(() => void) | null>(null)
+
+  function unfollowRun() {
+    unfollow.current?.()
+    unfollow.current = null
+  }
+
+  useEffect(() => unfollowRun, [])
 
   function begin(): string {
     const run = crypto.randomUUID()
+    unfollowRun()
+    unfollow.current = followRun(run, setLines)
+    setLines([])
     setState({ run, startedAt: Date.now(), stopping: false })
     return run
   }
@@ -39,10 +54,12 @@ export function useRun(): RunHandle {
   }
 
   function end() {
+    unfollowRun()
+    setLines([])
     setState({ run: null, startedAt: null, stopping: false })
   }
 
-  return { ...state, begin, stop, end }
+  return { ...state, action: actionOf(lines), begin, stop, end }
 }
 
 // The line that shows an agent at work: who, doing what, for how long, and a way to stop it.

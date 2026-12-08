@@ -14,7 +14,7 @@ use synapse_desktop_host::agents::{
     agent_command, created_path, edit_note, edit_prompt, failure_of, find_pipeline_skill,
     folder_sentence, generate_text, note_command, note_path_problem, note_prompt, note_tools,
     opencode_permission, opencode_read_permission, paths_of, prompt_for, read_tools, reason_of,
-    reference_from, restore_note, session_prompt, stream_result, system_for, text_of,
+    reference_from, restore_note, session_prompt, stream_text, system_for, text_of,
     touched_elsewhere, vault_dir_of, Access, AgentChoice, AgentRun, AgentRunner, GenerateRequest,
     NoteSession, NoteSessionRun, Seen,
 };
@@ -156,7 +156,23 @@ fn run_with(harness: Harness, model: Option<&str>, effort: Option<&str>) -> Agen
         system: "RULES".into(),
         prompt: "ASK".into(),
         stop: None,
+        on_line: None,
     }
+}
+
+#[test]
+fn claude_prints_stream_json_only_when_it_is_given_a_line_handler() {
+    let plain = agent_command(&run(Harness::Claude, None)).args;
+    let at = plain.iter().position(|a| a == "--output-format").unwrap();
+    assert_eq!(plain[at + 1], "text");
+    assert!(!plain.contains(&"--verbose".to_string()));
+
+    let mut streaming = run(Harness::Claude, None);
+    streaming.on_line = Some(Arc::new(|_| {}));
+    let args = agent_command(&streaming).args;
+    let at = args.iter().position(|a| a == "--output-format").unwrap();
+    assert_eq!(args[at + 1], "stream-json");
+    assert!(args.contains(&"--verbose".to_string()));
 }
 
 #[test]
@@ -1194,6 +1210,8 @@ struct Rig {
     hold: Arc<AtomicBool>,
     /// The lines a fake note session prints through `on_line`, when it was given one.
     session_lines: Arc<Mutex<Vec<String>>>,
+    /// The lines a fake agent prints through `on_line`, when it was given one.
+    agent_lines: Arc<Mutex<Vec<String>>>,
     /// The registry of the host's runs.
     runs: NoteRuns,
 }
@@ -1309,8 +1327,15 @@ impl Rig {
         let (kept, answer) = (agent_runs.clone(), agent_answer.clone());
         let hold = Arc::new(AtomicBool::new(false));
         let agent_hold = hold.clone();
+        let agent_lines = Arc::new(Mutex::new(Vec::<String>::new()));
+        let agent_printed = agent_lines.clone();
         let agent = AgentRunner::new(move |mut run| {
             let stop = run.stop.take();
+            if let Some(on_line) = &run.on_line {
+                for line in agent_printed.lock().unwrap().iter() {
+                    on_line(line.clone());
+                }
+            }
             kept.lock().unwrap().push(run);
             let answer = answer.lock().unwrap().clone();
             let held = agent_hold.load(Ordering::SeqCst);
@@ -1427,6 +1452,7 @@ impl Rig {
             session_effect,
             hold,
             session_lines,
+            agent_lines,
             runs,
         }
     }
@@ -2258,48 +2284,102 @@ fn claude_streams_events_in_place_of_text_and_keeps_every_other_flag() {
 }
 
 #[test]
-fn codex_and_opencode_ignore_the_stream_flag() {
-    for (harness, program) in [(Harness::Codex, "codex"), (Harness::Opencode, "opencode")] {
-        let p = plan(program, &[], &[]);
-        let a = note_command(
+fn codex_and_opencode_print_json_events_only_when_streaming() {
+    let command = |harness, program: &str, stream| {
+        note_command(
             harness,
-            &p,
+            &plan(program, &[], &[]),
             "p",
             &["/v".into()],
             None,
             None,
-            false,
+            stream,
             Access::Write,
-        );
-        let b = note_command(
-            harness,
-            &p,
-            "p",
-            &["/v".into()],
-            None,
-            None,
-            true,
-            Access::Write,
-        );
-        assert_eq!(a, b);
+        )
+        .args
+    };
+    let plain = command(Harness::Codex, "codex", false);
+    let streamed = command(Harness::Codex, "codex", true);
+    assert_eq!(streamed[..2], ["exec", "--json"]);
+    assert!(!plain.contains(&"--json".to_string()));
+    let without: Vec<String> = streamed
+        .iter()
+        .filter(|a| *a != "--json")
+        .cloned()
+        .collect();
+    assert_eq!(without, plain);
+
+    let plain = command(Harness::Opencode, "opencode", false);
+    let streamed = command(Harness::Opencode, "opencode", true);
+    let at = streamed.iter().position(|a| a == "--format").unwrap();
+    assert_eq!(streamed[at..at + 2], ["--format", "json"]);
+    assert!(!plain.contains(&"--format".to_string()));
+    let mut without = streamed.clone();
+    without.drain(at..at + 2);
+    assert_eq!(without, plain);
+}
+
+#[test]
+fn an_agent_command_prints_json_events_only_with_a_line_handler() {
+    for (harness, flag) in [(Harness::Codex, "--json"), (Harness::Opencode, "--format")] {
+        let plain = agent_command(&run(harness, None)).args;
+        assert!(!plain.contains(&flag.to_string()));
+        let mut streaming = run(harness, None);
+        streaming.on_line = Some(Arc::new(|_| {}));
+        assert!(agent_command(&streaming).args.contains(&flag.to_string()));
     }
 }
 
 #[test]
-fn the_result_of_a_stream_is_the_text_of_its_last_result_event() {
+fn the_text_of_a_stream_is_in_its_events() {
     let transcript = [
         r#"{"type":"system","subtype":"init"}"#,
         r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}"#,
         r#"{"type":"result","subtype":"success","result":"EDITED"}"#,
     ]
     .join("\n");
-    assert_eq!(stream_result(&transcript), "EDITED");
+    let claude = |text: &str| stream_text(Harness::Claude, text);
+    assert_eq!(claude(&transcript), "EDITED");
     let none = r#"{"type":"assistant"}"#;
-    assert_eq!(stream_result(none), "");
+    assert_eq!(claude(none), "");
     let failed = r#"{"type":"result","result":"I tried.\nFAILED: why"}"#;
-    assert_eq!(failure_of(&stream_result(failed)).as_deref(), Some("why"));
-    assert_eq!(stream_result("not json\nstill not\n"), "");
-    assert_eq!(stream_result(r#"{"type":"result","result":5}"#), "");
+    assert_eq!(failure_of(&claude(failed)).as_deref(), Some("why"));
+    assert_eq!(claude("not json\nstill not\n"), "");
+    assert_eq!(claude(r#"{"type":"result","result":5}"#), "");
+}
+
+#[test]
+fn the_text_of_a_codex_stream_is_its_last_completed_agent_message() {
+    let transcript = [
+        r#"{"type":"thread.started","thread_id":"t"}"#,
+        r#"{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"first"}}"#,
+        r#"{"type":"item.completed","item":{"id":"i2","type":"command_execution","command":"ls"}}"#,
+        r#"{"type":"item.completed","item":{"id":"i3","type":"agent_message","text":"EDITED"}}"#,
+        r#"{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}"#,
+    ]
+    .join("\n");
+    assert_eq!(stream_text(Harness::Codex, &transcript), "EDITED");
+    assert_eq!(
+        stream_text(Harness::Codex, r#"{"type":"thread.started"}"#),
+        ""
+    );
+}
+
+#[test]
+fn the_text_of_an_opencode_stream_is_the_text_parts_of_its_last_message() {
+    let transcript = [
+        r#"{"type":"text","sessionID":"s","part":{"messageID":"m1","text":"earlier"}}"#,
+        r#"{"type":"tool_use","sessionID":"s","part":{"messageID":"m2","tool":"bash"}}"#,
+        r#"{"type":"text","sessionID":"s","part":{"messageID":"m2","text":"EDI"}}"#,
+        r#"{"type":"text","sessionID":"s","part":{"messageID":"m2","text":"TED"}}"#,
+        r#"{"type":"step_finish","sessionID":"s","part":{"messageID":"m2"}}"#,
+    ]
+    .join("\n");
+    assert_eq!(stream_text(Harness::Opencode, &transcript), "EDITED");
+    assert_eq!(
+        stream_text(Harness::Opencode, r#"{"type":"step_finish"}"#),
+        ""
+    );
 }
 
 fn plain_config() -> AppConfig {
@@ -2460,6 +2540,7 @@ async fn a_definition_run_that_was_stopped_says_the_run_was_stopped() {
                     env: BTreeMap::new(),
                 },
                 None,
+                None,
                 move || stopped,
             )
             .await
@@ -2549,7 +2630,7 @@ async fn stopping_a_new_note_and_a_definition_says_so() {
 }
 
 #[tokio::test]
-async fn a_claude_edit_publishes_the_lines_it_prints_and_the_others_are_not_streamed() {
+async fn an_edit_publishes_the_lines_it_prints_for_every_harness_and_a_run_without_an_id_none() {
     let mut rig = Rig::new(vault_of(&[("a.md", note("1", "old"))])).await;
     *rig.session_lines.lock().unwrap() = vec!["one".into(), "two".into()];
     *rig.session_effect.lock().unwrap() = Some(Box::new(|v: &mut Vault| {
@@ -2579,7 +2660,7 @@ async fn a_claude_edit_publishes_the_lines_it_prints_and_the_others_are_not_stre
         ]
     );
 
-    // Without an id, and for Codex, nothing is streamed.
+    // Without an id nothing is streamed; with Codex it is.
     *rig.session_effect.lock().unwrap() = Some(Box::new(|v: &mut Vault| {
         v.files.insert("a.md".into(), note("3", "newer"));
     }));
@@ -2593,7 +2674,101 @@ async fn a_claude_edit_publishes_the_lines_it_prints_and_the_others_are_not_stre
     rig.ask("agent.run", codex).await.unwrap();
     let sessions = rig.sessions.lock().unwrap();
     assert!(!sessions[1].stream && sessions[1].on_line.is_none());
-    assert!(!sessions[2].stream && sessions[2].on_line.is_none());
+    assert!(sessions[2].stream && sessions[2].on_line.is_some());
+}
+
+#[tokio::test]
+async fn a_definition_publishes_the_lines_it_prints_for_every_harness_and_a_run_without_an_id_none()
+{
+    let dir = tempdir().unwrap();
+    let mut rig = Rig::with_path(Vault::default(), &pipeline_path(dir.path())).await;
+    *rig.agent_lines.lock().unwrap() = vec!["one".into(), "two".into()];
+    *rig.agent_answer.lock().unwrap() = ok(&format!(
+        "{}\n{}",
+        json!({ "type": "assistant" }),
+        json!({ "type": "result", "result": "Pipeline P {}" })
+    ));
+    let answer = rig
+        .ask("agent.run", define(json!({ "run": "r-7" })))
+        .await
+        .unwrap();
+    assert_eq!(
+        answer,
+        json!({ "kind": "definition", "text": "Pipeline P {}\n" })
+    );
+    type Seen = Arc<Mutex<Vec<(Value, Option<u64>)>>>;
+    let seen: Seen = Arc::new(Mutex::new(vec![]));
+    let sink = seen.clone();
+    let _unsubscribe = rig.runs.subscribe(
+        "r-7",
+        None,
+        Arc::new(move |data, cursor| sink.lock().unwrap().push((data, cursor))),
+    );
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![
+            (json!({ "line": "one" }), Some(0)),
+            (json!({ "line": "two" }), Some(1))
+        ]
+    );
+
+    // Without an id nothing is streamed; with Codex it is, and its text is in its events.
+    *rig.agent_answer.lock().unwrap() = ok(
+        r#"{"type":"item.completed","item":{"id":"i","type":"agent_message","text":"Pipeline P {}"}}"#,
+    );
+    rig.ask("agent.run", define(json!({}))).await.unwrap();
+    rig.ask(
+        "agent.run",
+        define(json!({ "run": "r-8", "harness": "Codex" })),
+    )
+    .await
+    .unwrap();
+    let runs = rig.agent_runs.lock().unwrap();
+    assert!(runs[0].on_line.is_some());
+    assert!(runs[1].on_line.is_none());
+    assert!(runs[2].on_line.is_some());
+}
+
+#[tokio::test]
+async fn a_note_and_an_input_run_stream_their_session_for_every_harness_and_without_an_id_not() {
+    let mut rig = Rig::new(vault_of(&[])).await;
+    let note = json!({ "kind": "note", "what": "note", "prompt": "x" });
+    let mut with_run = note.clone();
+    with_run["run"] = json!("r-9");
+    let mut codex = note.clone();
+    codex["run"] = json!("r-10");
+    codex["harness"] = json!("Codex");
+    // No note is written, so each run ends with an error; the sessions are what is looked at.
+    for request in [with_run, note, codex] {
+        let _ = rig.ask("agent.run", request).await;
+    }
+    {
+        let sessions = rig.sessions.lock().unwrap();
+        assert!(sessions[0].stream && sessions[0].on_line.is_some());
+        assert!(!sessions[1].stream && sessions[1].on_line.is_none());
+        assert!(sessions[2].stream && sessions[2].on_line.is_some());
+    }
+
+    let valid = ok("{\"task_note\": \"tasks/a.md\"}");
+    let mut rig = Rig::new(declaring(
+        task_input(),
+        &[valid.clone(), valid.clone(), valid],
+    ))
+    .await;
+    rig.ask("agent.run", fill(json!({ "run": "r-11" })))
+        .await
+        .unwrap();
+    rig.ask("agent.run", fill(json!({}))).await.unwrap();
+    rig.ask(
+        "agent.run",
+        fill(json!({ "run": "r-12", "harness": "Codex" })),
+    )
+    .await
+    .unwrap();
+    let sessions = rig.sessions.lock().unwrap();
+    assert!(sessions[0].stream && sessions[0].on_line.is_some());
+    assert!(!sessions[1].stream && sessions[1].on_line.is_none());
+    assert!(sessions[2].stream && sessions[2].on_line.is_some());
 }
 
 #[tokio::test]

@@ -14,7 +14,7 @@ import {
   READ_TOOLS,
   reasonOf,
   sessionPrompt,
-  streamResult,
+  streamText,
   vaultDirOf,
 } from './note-agent.ts'
 
@@ -423,16 +423,23 @@ describe('the stream of a Claude note session', () => {
     expect(plain).not.toContain('--verbose')
   })
 
-  it('leaves the Codex and OpenCode commands as they are', () => {
-    for (const harness of ['Codex', 'Opencode'] as const) {
-      expect(noteCommand(harness, plan, 'p', ['/v'], undefined, undefined, true)).toEqual(
-        noteCommand(harness, plan, 'p', ['/v']),
-      )
-    }
+  it('has Codex print JSON events after exec, and OpenCode with --format json, only when streaming', () => {
+    const codex = noteCommand('Codex', plan, 'p', ['/v'], undefined, undefined, true).args
+    expect(codex.slice(0, 2)).toEqual(['exec', '--json'])
+    const plainCodex = noteCommand('Codex', plan, 'p', ['/v']).args
+    expect(plainCodex).not.toContain('--json')
+    expect(codex.filter((arg) => arg !== '--json')).toEqual(plainCodex)
+
+    const opencode = noteCommand('Opencode', plan, 'p', ['/v'], undefined, undefined, true).args
+    const at = opencode.indexOf('--format')
+    expect(opencode.slice(at, at + 2)).toEqual(['--format', 'json'])
+    const plainOpencode = noteCommand('Opencode', plan, 'p', ['/v']).args
+    expect(plainOpencode).not.toContain('--format')
+    expect(opencode.filter((_, i) => i !== at && i !== at + 1)).toEqual(plainOpencode)
   })
 })
 
-describe('the result of a stream', () => {
+describe('the text of a stream', () => {
   const event = (value: object) => JSON.stringify(value)
 
   it('is the text of the last result event', () => {
@@ -442,22 +449,53 @@ describe('the result of a stream', () => {
       event({ type: 'result', result: 'first' }),
       event({ type: 'result', result: 'EDITED' }),
     ].join('\n')
-    expect(streamResult(transcript)).toBe('EDITED')
+    expect(streamText('Claude', transcript)).toBe('EDITED')
   })
 
   it('is empty without a result event', () => {
-    expect(streamResult(event({ type: 'assistant' }))).toBe('')
-    expect(streamResult('')).toBe('')
+    expect(streamText('Claude', event({ type: 'assistant' }))).toBe('')
+    expect(streamText('Claude', '')).toBe('')
   })
 
   it('keeps the reason of a failed run readable', () => {
     const transcript = `${event({ type: 'assistant' })}\n${event({ type: 'result', result: 'tried\nFAILED: no such note' })}\n`
-    expect(failureOf(streamResult(transcript))).toBe('no such note')
+    expect(failureOf(streamText('Claude', transcript))).toBe('no such note')
   })
 
   it('skips lines that are not JSON', () => {
-    expect(streamResult(`oops\n${event({ type: 'result', result: 'ok' })}\n{broken`)).toBe('ok')
-    expect(streamResult('plain\ntext')).toBe('')
+    expect(streamText('Claude', `oops\n${event({ type: 'result', result: 'ok' })}\n{broken`)).toBe(
+      'ok',
+    )
+    expect(streamText('Claude', 'plain\ntext')).toBe('')
+  })
+
+  it('is, for Codex, the text of the last completed agent message', () => {
+    const transcript = [
+      event({ type: 'thread.started', thread_id: 't' }),
+      event({ type: 'item.completed', item: { id: 'i1', type: 'agent_message', text: 'first' } }),
+      event({
+        type: 'item.completed',
+        item: { id: 'i2', type: 'command_execution', command: 'ls', exit_code: 0 },
+      }),
+      event({ type: 'item.completed', item: { id: 'i3', type: 'agent_message', text: 'EDITED' } }),
+      event({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } }),
+    ].join('\n')
+    expect(streamText('Codex', transcript)).toBe('EDITED')
+    expect(streamText('Codex', event({ type: 'thread.started' }))).toBe('')
+  })
+
+  it('is, for OpenCode, the text parts of the last message, joined', () => {
+    const part = (messageID: string, text: string) =>
+      event({ type: 'text', sessionID: 's', part: { messageID, text } })
+    const transcript = [
+      part('m1', 'earlier'),
+      event({ type: 'tool_use', sessionID: 's', part: { messageID: 'm2', tool: 'bash' } }),
+      part('m2', 'EDI'),
+      part('m2', 'TED'),
+      event({ type: 'step_finish', sessionID: 's', part: { messageID: 'm2' } }),
+    ].join('\n')
+    expect(streamText('Opencode', transcript)).toBe('EDITED')
+    expect(streamText('Opencode', event({ type: 'step_finish' }))).toBe('')
   })
 })
 

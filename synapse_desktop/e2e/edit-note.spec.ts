@@ -238,15 +238,15 @@ for (const [harness, label] of [
   ['Codex', 'Codex'],
   ['Opencode', 'OpenCode'],
 ] as const) {
-  test(`with ${label} the line shows the harness and the time, and no action`, async ({ page }) => {
+  test(`with ${label} the line shows the harness, the time and the action`, async ({ page }) => {
     useDefaultHarness(harness)
     await openTarget(page)
     await change(page, 'Add a line, SLOWCASE')
     const line = workingLine(page)
     await expect(line).toContainText(`${label} is changing the note`)
     await expect(line).toContainText(/· 0:0[2-9]/)
-    await expect(line.locator('.working-action')).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Show activity' })).toHaveCount(0)
+    await expect(line).toContainText('Running synapse vault-read research/Target.md')
+    await expect(page.getByRole('button', { name: 'Show activity' })).toBeVisible()
     await page.getByRole('button', { name: 'Stop' }).click()
     await expect(page.getByRole('alert')).toContainText('The run was stopped')
   })

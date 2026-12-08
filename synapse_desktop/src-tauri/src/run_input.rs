@@ -8,10 +8,12 @@ use crate::agents::{reason_of, Access, NoteSessionRun};
 use crate::cli::{cli_environment, CliRun};
 use crate::dispatch::HostError;
 use crate::efforts::{choice_of, RunChoice};
-use crate::families::Context;
+use crate::families::{line_publisher, Context};
 use crate::messages::{AgentRunParams, AppConfig, CliBinary, CliResult, Harness};
+use crate::note_runs::NoteRunHandle;
 use regex::Regex;
 use serde_json::Value;
+use std::sync::Arc;
 use tokio::sync::oneshot;
 
 /// How the agent may reach the vault: only through the commands that read and search it.
@@ -176,6 +178,7 @@ pub async fn fill_run_input(
     context: &Context,
     config: &AppConfig,
     request: &AgentRunParams,
+    handle: Option<&Arc<NoteRunHandle>>,
     stop: Option<oneshot::Receiver<()>>,
     stopped: impl Fn() -> bool,
 ) -> Result<String, HostError> {
@@ -196,6 +199,7 @@ pub async fn fill_run_input(
         model,
         effort,
     } = choice_of(*harness, model.as_ref(), effort.as_ref(), config)?;
+    let on_line = line_publisher(handle);
     let declaration = declaration_of(context, config, pipeline)
         .await?
         .ok_or_else(|| HostError::conflict(format!("{pipeline} declares no input")))?;
@@ -219,8 +223,8 @@ pub async fn fill_run_input(
             env: env.clone(),
             writable: vec![],
             stop,
-            on_line: None,
-            stream: false,
+            on_line: on_line.clone(),
+            stream: on_line.is_some(),
             access: Access::Read,
         })
     };

@@ -114,6 +114,7 @@ export function DescribeRun({
           harness={harness}
           startedAt={run.startedAt}
           doing="filling in the input"
+          action={run.action}
           stopping={run.stopping}
           onStop={run.stop}
         />

@@ -166,6 +166,29 @@ describe('writing a note with an agent', () => {
     expect(listed.map((run) => run.args)).toEqual([['vault-list'], ['vault-list']])
   })
 
+  it('gives every harness a line handler that publishes to the run', async () => {
+    for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
+      const { context, sessions } = contextFor(['Index.md\n', 'Index.md\na.md\n'], ok('a.md\n'))
+      const lines: string[] = []
+      context.noteRuns.subscribe('r1', undefined, (data) =>
+        lines.push((data as { line: string }).line),
+      )
+      context.noteSession = (run) => {
+        sessions.push(run)
+        run.onLine?.('{"type":"system"}')
+        return Promise.resolve(ok('a.md\n'))
+      }
+      await handleMessage(
+        'agent.run',
+        { kind: 'note', what: 'note', prompt: 'x', harness, run: 'r1' },
+        context,
+      )
+      expect(sessions[0]?.signal).toBeDefined()
+      expect(sessions[0]?.onLine).toBeDefined()
+      expect(lines).toEqual(['{"type":"system"}'])
+    }
+  })
+
   it('says why when the agent gave up, and when no note is new', async () => {
     const gave = contextFor(['Index.md\n', 'Index.md\n'], ok('FAILED: no project prefix\n'))
     const first = await failure(
@@ -415,8 +438,8 @@ describe('the run of a note edit', () => {
   const edit = (context: Context, extra: object = {}) =>
     handleMessage('agent.run', { kind: 'note-edit', path: 'a.md', prompt: 'x', ...extra }, context)
 
-  it('gives Claude a signal and a line handler that publishes to the run, and Codex only the signal', async () => {
-    for (const harness of ['Claude', 'Codex'] as const) {
+  it('gives every harness a signal and a line handler that publishes to the run', async () => {
+    for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
       const { context, sessions } = editContext(false)
       const lines: string[] = []
       context.noteRuns.subscribe('r2', undefined, (data) =>
@@ -429,13 +452,8 @@ describe('the run of a note edit', () => {
       }
       await failure(edit(context, { harness, run: 'r2' }))
       expect(sessions[0]?.signal).toBeDefined()
-      if (harness === 'Claude') {
-        expect(sessions[0]?.onLine).toBeDefined()
-        expect(lines).toEqual(['{"type":"system"}'])
-      } else {
-        expect(sessions[0]?.onLine).toBeUndefined()
-        expect(lines).toEqual([])
-      }
+      expect(sessions[0]?.onLine).toBeDefined()
+      expect(lines).toEqual(['{"type":"system"}'])
     }
   })
 

@@ -175,6 +175,7 @@ export function NewNotePage({ onCreated }: { onCreated: (page: Page) => void }) 
             harness={harness}
             startedAt={run.startedAt}
             doing="writing the note"
+            action={run.action}
             stopping={run.stopping}
             onStop={run.stop}
           />

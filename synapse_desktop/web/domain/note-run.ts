@@ -14,16 +14,20 @@ export function formatElapsed(ms: number): string {
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`
 }
 
-// The lines that are the messages of a Claude transcript, as one text that `readActivity` reads.
-// The `system` and `result` lines and anything that is not JSON are left out.
-export function claudeLines(lines: readonly string[]): string {
+// Claude's events that are not messages: what `readActivity` reads is the others.
+const CLAUDE_NOT_MESSAGES = new Set(['system', 'result', 'rate_limit_event'])
+
+// The lines that are events of a session, of any harness, as one text that `readActivity` reads.
+// Claude's `system`, `result` and `rate_limit_event` lines and anything that is not a JSON object
+// are left out.
+export function eventLines(lines: readonly string[]): string {
   return lines
     .filter((line) => {
       try {
         const event: unknown = JSON.parse(line)
-        const type =
-          typeof event === 'object' && event !== null ? (event as { type?: unknown }).type : null
-        return type === 'assistant' || type === 'user'
+        if (typeof event !== 'object' || event === null || Array.isArray(event)) return false
+        const type = (event as { type?: unknown }).type
+        return typeof type !== 'string' || !CLAUDE_NOT_MESSAGES.has(type)
       } catch {
         return false
       }
@@ -32,7 +36,12 @@ export function claudeLines(lines: readonly string[]): string {
 }
 
 export function activityOfRun(lines: readonly string[]): Activity {
-  return readActivity(claudeLines(lines))
+  return readActivity(eventLines(lines))
+}
+
+// The latest action in a run's stream lines as a sentence, or null when there is none.
+export function actionOf(lines: readonly string[]): string | null {
+  return latestAction(activityOfRun(lines))
 }
 
 const COMMAND_LIMIT = 60
