@@ -30,6 +30,8 @@ A note's page shows, from the top:
 
 "Wide" lets the note use the full width of the page. Each note keeps its own choice. The refresh button reads the note again; the page also does this by itself when the note changes on disk.
 
+To search a note, press Cmd+F on macOS, Ctrl+F elsewhere. A search box opens at the top of the page and stays there as you scroll. Type to mark every match, whatever its case, in all the text the page shows. The first match on screen or below it is shown first, and the box says which of how many it is. Enter, or the down arrow, goes to the next match; Shift+Enter, or the up arrow, to the one before. A match in the folded properties opens them. Escape closes the box.
+
 A task note has a check beside its title, "Mark as done". Only a person sets a task to DONE: an agent that changes a note is told never to do it. Press the check again to put back the status it had.
 
 ## Jump to a section with the Outline

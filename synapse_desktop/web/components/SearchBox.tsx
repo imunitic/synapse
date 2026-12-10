@@ -11,6 +11,7 @@ export function SearchBox({
   said,
   asked,
   opens,
+  enterGoesDown = false,
   onQuery,
   onOlder,
   onNewer,
@@ -24,6 +25,9 @@ export function SearchBox({
   asked: number
   // Whether a key is the one that opens this search.
   opens: (key: SearchKey, platform: string) => boolean
+  // Whether Enter moves to the next match down and Shift+Enter up, as in a text read from the top;
+  // otherwise the other way round, as in a log read from the newest line.
+  enterGoesDown?: boolean
   onQuery: (query: string) => void
   onOlder: () => void
   onNewer: () => void
@@ -48,7 +52,7 @@ export function SearchBox({
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return
           if (event.key === 'Escape') onClose()
-          else if (event.key === 'Enter') (event.shiftKey ? onNewer : onOlder)()
+          else if (event.key === 'Enter') (event.shiftKey !== enterGoesDown ? onNewer : onOlder)()
           else if (opens(event, navigator.platform)) event.currentTarget.select()
           else return
           event.preventDefault()
@@ -60,7 +64,7 @@ export function SearchBox({
       <button
         className="icon-button"
         aria-label="Previous match"
-        title="Previous match (Enter)"
+        title={`Previous match (${enterGoesDown ? 'Shift+Enter' : 'Enter'})`}
         onClick={onOlder}
       >
         <ArrowUpIcon />
@@ -68,7 +72,7 @@ export function SearchBox({
       <button
         className="icon-button"
         aria-label="Next match"
-        title="Next match (Shift+Enter)"
+        title={`Next match (${enterGoesDown ? 'Enter' : 'Shift+Enter'})`}
         onClick={onNewer}
       >
         <ArrowDownIcon />

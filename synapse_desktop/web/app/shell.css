@@ -1772,6 +1772,30 @@ div.activity-row {
   outline: 1px solid #d9a400;
 }
 
+/* The search of a note has a line of its own at the top of the page, which stays in view as the
+   page scrolls; only the box takes the pointer, so the text beside it can still be selected */
+.note-search {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.note-search .search-box {
+  position: static;
+  pointer-events: auto;
+}
+
+::highlight(note-search) {
+  background-color: rgba(124, 111, 214, 0.35);
+}
+
+::highlight(note-search-shown) {
+  background-color: rgba(217, 164, 0, 0.55);
+}
+
 /* The terminal of a run, in a card on its page */
 .terminal-card-head {
   display: flex;
