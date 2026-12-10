@@ -18,6 +18,7 @@ import {
   selectionFields,
   selectionOf,
   selectionProblem,
+  selectionSummary,
   type SelectionDraft,
 } from '../domain/run-selection.ts'
 import { transport } from '../transport/index.ts'
@@ -36,7 +37,8 @@ import { RunInputEditor } from './RunInputEditor.tsx'
 // describes the run, from which an agent writes the JSON. That goes into the editor as one change
 // that undo takes back, and is checked like anything typed; the agent never starts the run.
 // The harness, model and effort every step of the run uses can be chosen instead of what the
-// definitions say; the choice starts empty each time the dialog opens, a model and an effort can only
+// definitions say, in a folded line below the name and the folder, since it is seldom changed; the
+// line says what is chosen, so a choice is never out of sight; the choice starts empty each time the dialog opens, a model and an effort can only
 // be given once a harness is chosen, and the check of the pipeline is made with the choice, so a
 // refusal shows before the run starts.
 
@@ -48,6 +50,9 @@ const HARNESS_CHOICES: [Harness, string][] = [
   ['Codex', 'Codex'],
   ['Opencode', 'OpenCode'],
 ]
+
+const harnessLabel = (harness: Harness): string =>
+  HARNESS_CHOICES.find(([h]) => h === harness)?.[1] ?? harness
 
 export function RunDialog({
   pipeline,
@@ -231,73 +236,6 @@ export function RunDialog({
             This pipeline runs without a terminal, so nothing will ask you anything: {problem}
           </p>
         )}
-        <fieldset className="run-selection">
-          <legend className="muted">Harness, model and effort of every step</legend>
-          <label htmlFor="run-harness" className="muted">
-            Harness
-          </label>
-          <select
-            id="run-harness"
-            value={draft.harness ?? ''}
-            onChange={(event) =>
-              setDraft(
-                chooseHarness(event.target.value === '' ? null : (event.target.value as Harness)),
-              )
-            }
-          >
-            <option value="">As the definitions say</option>
-            {HARNESS_CHOICES.map(([harness, label]) => (
-              <option key={harness} value={harness}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <label htmlFor="run-model" className="muted">
-            Model (optional)
-          </label>
-          <input
-            id="run-model"
-            type="text"
-            className="mono"
-            disabled={!fields.modelEnabled}
-            value={draft.model}
-            placeholder={fields.modelEnabled ? "The harness's own default" : ''}
-            onChange={(event) => setDraft(chooseModel(draft, event.target.value))}
-          />
-          <label htmlFor="run-effort" className="muted">
-            Effort (optional)
-          </label>
-          {fields.efforts === null ? (
-            <input
-              id="run-effort"
-              type="text"
-              className="mono"
-              disabled={!fields.effortEnabled}
-              value={draft.effort}
-              placeholder={draft.harness === 'Opencode' ? 'A variant of the model' : ''}
-              onChange={(event) => setDraft({ ...draft, effort: event.target.value })}
-            />
-          ) : (
-            <select
-              id="run-effort"
-              disabled={!fields.effortEnabled}
-              value={draft.effort}
-              onChange={(event) => setDraft({ ...draft, effort: event.target.value })}
-            >
-              <option value="">The harness&apos;s own default</option>
-              {fields.efforts.map((effort) => (
-                <option key={effort} value={effort}>
-                  {effort}
-                </option>
-              ))}
-            </select>
-          )}
-          {selectionIssue !== null && (
-            <p className="error" role="alert">
-              {selectionIssue}
-            </p>
-          )}
-        </fieldset>
         <label htmlFor="run-name" className="muted">
           Name (optional)
         </label>
@@ -328,6 +266,86 @@ export function RunDialog({
             {label} is working in this folder. Its changes and the run&apos;s will mix.
           </p>
         ))}
+        <details className="run-selection">
+          <summary>
+            Harness, model and effort:{' '}
+            <span className="muted">{selectionSummary(draft, harnessLabel)}</span>
+          </summary>
+          <div className="run-selection-row">
+            <div className="run-selection-part">
+              <label htmlFor="run-harness" className="muted small">
+                Harness
+              </label>
+              <select
+                id="run-harness"
+                value={draft.harness ?? ''}
+                onChange={(event) =>
+                  setDraft(
+                    chooseHarness(
+                      event.target.value === '' ? null : (event.target.value as Harness),
+                    ),
+                  )
+                }
+              >
+                <option value="">As the definitions say</option>
+                {HARNESS_CHOICES.map(([harness, label]) => (
+                  <option key={harness} value={harness}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="run-selection-part">
+              <label htmlFor="run-model" className="muted small">
+                Model
+              </label>
+              <input
+                id="run-model"
+                type="text"
+                className="mono"
+                disabled={!fields.modelEnabled}
+                value={draft.model}
+                placeholder={fields.modelEnabled ? 'Its default' : ''}
+                onChange={(event) => setDraft(chooseModel(draft, event.target.value))}
+              />
+            </div>
+            <div className="run-selection-part">
+              <label htmlFor="run-effort" className="muted small">
+                Effort
+              </label>
+              {fields.efforts === null ? (
+                <input
+                  id="run-effort"
+                  type="text"
+                  className="mono"
+                  disabled={!fields.effortEnabled}
+                  value={draft.effort}
+                  placeholder={draft.harness === 'Opencode' ? 'A variant' : ''}
+                  onChange={(event) => setDraft({ ...draft, effort: event.target.value })}
+                />
+              ) : (
+                <select
+                  id="run-effort"
+                  disabled={!fields.effortEnabled}
+                  value={draft.effort}
+                  onChange={(event) => setDraft({ ...draft, effort: event.target.value })}
+                >
+                  <option value="">Its default</option>
+                  {fields.efforts.map((effort) => (
+                    <option key={effort} value={effort}>
+                      {effort}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </div>
+        </details>
+        {selectionIssue !== null && (
+          <p className="error" role="alert">
+            {selectionIssue}
+          </p>
+        )}
         {firstStep === undefined && firstStepPending === true && (
           <details className="prompt-view">
             <summary>The prompt of the first step, with this input</summary>

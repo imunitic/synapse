@@ -1019,14 +1019,31 @@
   gap: 12px;
 }
 
-.dialog .run-selection {
+/* The harness, model and effort of a run: folded, since they are seldom changed, and when open
+   one row of three, each with its label above it */
+.dialog .run-selection > summary {
+  cursor: pointer;
+}
+
+.run-selection-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.run-selection-part {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 8px 12px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.run-selection-part input,
+.run-selection-part select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
 }
 
 /* Pinned to the bottom edge of the dialog, over its padding, so that nothing shows below it. */

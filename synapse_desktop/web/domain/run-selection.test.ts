@@ -7,6 +7,7 @@ import {
   selectionFields,
   selectionOf,
   selectionProblem,
+  selectionSummary,
 } from './run-selection.ts'
 
 describe('the fields of a run selection', () => {
@@ -69,5 +70,22 @@ describe('the selection of a draft', () => {
       /needs a model/,
     )
     expect(selectionProblem({ harness: 'Opencode', model: 'p/m', effort: 'fast' })).toBeNull()
+  })
+})
+
+describe('selectionSummary', () => {
+  const label = (harness: string) => `${harness} label`
+
+  it('says the definitions decide while no harness is chosen', () => {
+    expect(selectionSummary(noSelection, label)).toBe('as the definitions say')
+  })
+
+  it('names the harness, and the model and effort only when they are given', () => {
+    expect(selectionSummary({ harness: 'Codex', model: ' ', effort: '' }, label)).toBe(
+      'Codex label',
+    )
+    expect(selectionSummary({ harness: 'Codex', model: 'gpt-x', effort: 'high' }, label)).toBe(
+      'Codex label · gpt-x · high',
+    )
   })
 })

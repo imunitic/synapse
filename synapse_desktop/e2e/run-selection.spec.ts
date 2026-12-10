@@ -32,9 +32,19 @@ test('the run dialog starts a run with the harness, model and effort that were c
   await sidePanel(page).getByRole('button', { name: 'Run Develop_Feature' }).click()
   const dialog = page.getByRole('dialog')
   const harness = dialog.getByLabel('Harness', { exact: true })
-  const model = dialog.getByLabel('Model (optional)')
-  const effort = dialog.getByLabel('Effort (optional)')
+  const model = dialog.getByLabel('Model', { exact: true })
+  const effort = dialog.getByLabel('Effort', { exact: true })
+  const folded = dialog.locator('details.run-selection > summary')
   await expect(dialog.getByRole('button', { name: 'Start run' })).toBeEnabled()
+
+  // Folded, and saying what is chosen; open, the three are in one row.
+  await expect(folded).toHaveText('Harness, model and effort: as the definitions say')
+  await expect(harness).toBeHidden()
+  await folded.click()
+  const rows = await Promise.all(
+    [harness, model, effort].map(async (c) => (await c.boundingBox())!.y),
+  )
+  expect(Math.max(...rows) - Math.min(...rows)).toBeLessThanOrEqual(1)
 
   // Nothing is chosen, so the model and the effort wait for a harness.
   await expect(harness).toHaveValue('')
@@ -45,7 +55,7 @@ test('the run dialog starts a run with the harness, model and effort that were c
   await expect(model).toBeEnabled()
   await expect(effort).toBeEnabled()
   await expect(effort.locator('option')).toHaveText([
-    "The harness's own default",
+    'Its default',
     'none',
     'minimal',
     'low',
@@ -68,6 +78,7 @@ test('the run dialog starts a run with the harness, model and effort that were c
   await expect(model).toHaveValue('')
   await model.fill('gpt-x')
   await effort.selectOption('high')
+  await expect(folded).toHaveText('Harness, model and effort: Codex · gpt-x · high')
   // The check of the pipeline is made with the choice.
   await expect
     .poll(() =>
