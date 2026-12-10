@@ -67,3 +67,15 @@ export function selectionOf(draft: SelectionDraft): RunSelection | undefined {
     ...(effort === '' ? {} : { effort }),
   }
 }
+
+// What the folded line of the dialog says is chosen: the definitions, or the harness with its model
+// and effort, each left out while it is the harness's default.
+export function selectionSummary(
+  draft: SelectionDraft,
+  label: (harness: Harness) => string,
+): string {
+  if (draft.harness === null) return 'as the definitions say'
+  return [label(draft.harness), draft.model.trim(), draft.effort.trim()]
+    .filter((part) => part !== '')
+    .join(' · ')
+}
