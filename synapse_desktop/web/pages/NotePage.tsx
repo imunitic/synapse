@@ -41,6 +41,9 @@ import { WideSwitch } from '../components/WideSwitch.tsx'
 import { WebLink } from '../components/WebLink.tsx'
 import { PictureViewing } from '../components/ImageViewer.tsx'
 import { NoteImage } from '../components/NoteImage.tsx'
+import { NoteSearch } from '../components/NoteSearch.tsx'
+import { opensNoteSearch } from '../domain/note-search.ts'
+import { usePageVisible } from '../state/page-visible.tsx'
 import type { Page } from '../state/state.ts'
 import { addNoteComment } from '../state/note-reviews.ts'
 import { registerNoteHeadings } from '../state/note-headings.ts'
@@ -337,6 +340,22 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
     [path, commentable, shared],
   )
 
+  // The search, while it is open: how often it has been asked for, 0 when it is closed. Its keys
+  // open it on the page that shows, unless something on the page took them for a search of its
+  // own, as the Activity tab does.
+  const visible = usePageVisible()
+  const [searchAsked, setSearchAsked] = useState(0)
+  useEffect(() => {
+    if (!visible) return
+    function onKey(event: globalThis.KeyboardEvent) {
+      if (event.defaultPrevented || !opensNoteSearch(event, navigator.platform)) return
+      event.preventDefault()
+      setSearchAsked((asked) => asked + 1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [visible])
+
   if (note.state.status === 'loading') return <p className="muted">Loading…</p>
   if (note.state.status === 'failed') {
     return <p role="alert">Could not read the note: {note.state.error}</p>
@@ -352,6 +371,11 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
 
   return (
     <div ref={page} className={wide ? 'page note wide' : 'page note'}>
+      {searchAsked > 0 && (
+        <div className="note-search">
+          <NoteSearch root={page} asked={searchAsked} onClose={() => setSearchAsked(0)} />
+        </div>
+      )}
       <p className="eyebrow">
         {path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : 'Vault'}
       </p>
