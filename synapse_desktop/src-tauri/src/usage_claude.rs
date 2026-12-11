@@ -18,11 +18,13 @@ use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 use tokio::io::AsyncReadExt;
 
-/// Claude may put more between the percent and the reset, such as `· 4h 37m of 5h` or
-/// `· day 7 of 7`.
-static WINDOW_LINE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(.+?): (\d+(?:\.\d+)?)% used(?: · .+?)? · resets (.+) \(([^)]+)\)$").unwrap()
-});
+/// A limit line is read by its parts, split on ` · `: it starts with `Name: N% used`, and one of
+/// the other parts is `resets <time> (<zone>)`. Any other part, such as `4h 37m of 5h`, is left
+/// out, so Claude can add or move parts without breaking the read.
+static LIMIT_START: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(\S.*?): (\d+(?:\.\d+)?)% used$").unwrap());
+static RESET_PART: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^resets (.+) \(([^)]+)\)$").unwrap());
 static RESET_TEXT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:([A-Z][a-z]{2}) (\d{1,2}) at )?(\d{1,2})(?::(\d{2}))?(am|pm)$").unwrap()
 });
@@ -156,12 +158,16 @@ pub fn parse_claude_usage(json: &str, now: SystemTime) -> UsageReading {
 
     let windows: Vec<UsageWindow> = result
         .lines()
-        .filter_map(|line| WINDOW_LINE.captures(line))
-        .filter_map(|found| {
-            let name = found[1].to_string();
-            let percent = found[2].parse::<f64>().ok()?;
+        .filter_map(|line| {
+            let mut parts = line.split(" · ");
+            let start = LIMIT_START.captures(parts.next()?)?;
+            let name = start[1].to_string();
+            let percent = start[2].parse::<f64>().ok()?;
+            let resets_at = parts
+                .find_map(|part| RESET_PART.captures(part))
+                .and_then(|reset| reset_time(&reset[1], &reset[2], now));
             Some(UsageWindow {
-                resets_at: reset_time(&found[3], &found[4], now),
+                resets_at,
                 decides: DECIDING.contains(&name.as_str()),
                 name,
                 percent,

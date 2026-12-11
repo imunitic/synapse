@@ -76,6 +76,19 @@ describe('the text of claude /usage', () => {
     ])
   })
 
+  it('reads the reset wherever it is among the parts, and a line without one has no reset', () => {
+    const json = JSON.stringify({
+      result: [
+        'Current session: 18% used · resets Dec 11 at 6:50pm (Europe/Zagreb) · 4h 37m of 5h',
+        'Current week (all models): 14% used · day 7 of 7',
+      ].join('\n'),
+    })
+    expect(parseClaudeUsage(json, new Date('2026-12-11T13:00:00.000Z')).windows).toEqual([
+      { name: 'Current session', percent: 18, resetsAt: '2026-12-11T17:50:00.000Z', decides: true },
+      { name: 'Current week (all models)', percent: 14, resetsAt: null, decides: true },
+    ])
+  })
+
   it('is unavailable when only windows that do not decide are read', () => {
     const json = JSON.stringify({
       result: 'Current week (Fable): 0% used · resets Dec 12 at 6pm (Europe/Zagreb)',

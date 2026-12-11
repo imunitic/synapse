@@ -133,6 +133,27 @@ fn a_claude_limit_line_with_more_between_the_percent_and_the_reset_is_read() {
 }
 
 #[test]
+fn a_claude_reset_is_read_wherever_it_is_among_the_parts() {
+    let json = serde_json::json!({
+        "result": "Current session: 18% used · resets Dec 11 at 6:50pm (Europe/Zagreb) · 4h 37m of 5h\nCurrent week (all models): 14% used · day 7 of 7"
+    })
+    .to_string();
+    let reading = parse_claude_usage(&json, at("2026-12-11T13:00:00.000Z"));
+    assert_eq!(
+        reading.windows,
+        vec![
+            window(
+                "Current session",
+                18.0,
+                Some("2026-12-11T17:50:00.000Z"),
+                true
+            ),
+            window("Current week (all models)", 14.0, None, true),
+        ]
+    );
+}
+
+#[test]
 fn claude_output_with_only_windows_that_do_not_decide_is_unavailable() {
     let json = serde_json::json!({
         "result": "Current week (Fable): 0% used · resets Dec 12 at 6pm (Europe/Zagreb)"
