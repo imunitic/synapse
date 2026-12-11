@@ -58,8 +58,13 @@ package Synapse.Pipeline.Interactive_Harnesses is
    --  finished when the agent has stopped to hand control back, not while it
    --  is still working or waiting on a tool.
    type Turn_State is record
-      Finished : Boolean := False;
-      Final    : Ada.Strings.Unbounded.Unbounded_String;
+      Finished       : Boolean := False;
+      Final          : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  How many turns the agent has finished in the transcript, so that a
+      --  session that is reopened can tell a turn it finishes from the ones
+      --  that were there before.
+      Finished_Turns : Natural := 0;
    end record;
 
    type Interactive is interface;
@@ -83,6 +88,17 @@ package Synapse.Pipeline.Interactive_Harnesses is
       Session : Session_Handle;
       Files   : File_System.File_System'Class)
       return Transcript_Source is abstract;
+
+   --  The command that reopens Session, which ended with a result, with
+   --  Instructions as the person's next message; a failure when the harness
+   --  cannot reopen a session, and the runner then starts a new one.
+   function Resume
+     (Item         : Interactive;
+      Step         : Resolved.Step;
+      Instructions : String;
+      Session      : Session_Handle;
+      Files        : File_System.File_System'Class)
+      return Harness_Commands.Command_Results.Result is abstract;
 
    --  What Transcript, the text of that source as read so far, says about
    --  the latest turn. A last line still being written is ignored.

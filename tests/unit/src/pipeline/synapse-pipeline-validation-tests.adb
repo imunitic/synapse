@@ -1200,6 +1200,52 @@ package body Synapse.Pipeline.Validation.Tests is
          "'Max_Extensions' is at most 100", "its value is checked");
    end Max_Extensions_Needs_A_Limit_On_The_Same_Edge;
 
+   procedure Ask_And_Max_Extensions_Are_Not_On_The_Same_Edge
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      --  The text of a pipeline P of steps Implement and Review, with the
+      --  edges Edges.
+      function Text_Of (Edges : String) return String is
+        ("Pipeline P { Implement [Prompt => ""x""]; Review [Prompt => "
+         & """x""]; " & Edges & " }");
+
+      function With_Edges (Edges : String) return Problem_List is
+         F : Fake_Files.Fake_Files;
+      begin
+         Add_Sound_Files (F);
+         F.Add_File ("/defs/P.synapse", Text_Of (Edges));
+         return Problems_Of (F, "P");
+      end With_Edges;
+
+      Both : constant String :=
+        "Implement -> Review; Review -> Implement [When => "
+        & "Changes_Requested, Max_Iterations => 2, Max_Extensions => 1, "
+        & "Ask => True];";
+      Message : constant String :=
+        "'Ask' and 'Max_Extensions' cannot be on the same edge: each asks a "
+        & "person about the edge";
+   begin
+      Assert_Count
+        (With_Edges ("Implement -> End [When => Blocked, Ask => True];"),
+         0, "an Ask edge with When");
+      Assert_Count
+        (With_Edges ("Implement -> Review [Ask => True];"), 0,
+         "an Ask edge without When");
+      declare
+         P : constant Problem_List := With_Edges (Both);
+      begin
+         Assert_Count (P, 1, "Ask with Max_Extensions");
+         Assert_Has (P, "/defs/P.synapse", Message, "Ask with Max_Extensions");
+         Assert
+           (P.First_Element.Line = 1
+            and then P.First_Element.Column =
+                       Ada.Strings.Fixed.Index (Text_Of (Both), "Ask =>"),
+            "at the Ask attribute's name: " & Describe (P));
+      end;
+   end Ask_And_Max_Extensions_Are_Not_On_The_Same_Edge;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1341,6 +1387,9 @@ package body Synapse.Pipeline.Validation.Tests is
       Register_Routine
         (T, Max_Extensions_Needs_A_Limit_On_The_Same_Edge'Access,
          "Max_Extensions needs a limit on the same edge");
+      Register_Routine
+        (T, Ask_And_Max_Extensions_Are_Not_On_The_Same_Edge'Access,
+         "Ask and Max_Extensions are not on the same edge");
    end Register_Tests;
 
 end Synapse.Pipeline.Validation.Tests;

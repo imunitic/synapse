@@ -23,7 +23,7 @@ package Synapse.Pipeline.Commands.Usage is
      & "         every pipeline, system, agent and prompt there is, and what "
      & "is wrong with a file" & LF
      & "  next <pipeline> [--input <file>|-] | --state <file>|- (--result "
-     & "<file>|- | --answer yes|no)" & LF
+     & "<file>|- | --answer yes|no|take | --instructions <text>)" & LF
      & "         the state a run starts in, or the state after a step's "
      & "result or an answer" & LF
      & "  result --outcome <word> --summary <text> [--data <json>|-] "
@@ -157,7 +157,8 @@ package Synapse.Pipeline.Commands.Usage is
 
    Next_Help : constant String :=
      "usage: synapse-pipeline next <pipeline> [--input <file>|-] | --state "
-     & "<file>|- (--result <file>|- | --answer yes|no)" & LF & LF
+     & "<file>|- (--result <file>|- | --answer yes|no|take | --instructions "
+     & "<text>)" & LF & LF
      & "One step of a run at a time, for a caller that runs the sessions "
      & "itself and" & LF
      & "keeps the state between them. Nothing is run and no harness is "
@@ -171,10 +172,15 @@ package Synapse.Pipeline.Commands.Usage is
      & "names, a JSON" & LF
      & "      object {""outcome"", ""summary"", ""data""}, and prints the "
      & "state that follows" & LF
-     & "  next <pipeline> --state <file>|- --answer yes|no" & LF
+     & "  next <pipeline> --state <file>|- --answer yes|no|take" & LF
      & "      takes a state that is asking and the answer to its question, "
      & "and prints" & LF
-     & "      the state that follows" & LF & LF
+     & "      the state that follows" & LF
+     & "  next <pipeline> --state <file>|- --instructions <text>" & LF
+     & "      takes a state that asks whether to take an edge with Ask, and "
+     & "prints the" & LF
+     & "      state in which its step goes on with a person's instructions"
+     & LF & LF
      & "The edges, guards and their bounds are applied, and the step "
      & "ceiling is held to," & LF
      & "exactly as 'run' does. A state is the JSON document a running "
@@ -183,18 +189,29 @@ package Synapse.Pipeline.Commands.Usage is
      & "Its status is" & LF
      & "asking when an edge with Max_Extensions that is past its own limit "
      & "may be taken" & LF
-     & "once more, as the state's asking member names it. This command asks "
-     & "nobody: the" & LF
-     & "caller gets the answer and passes it with --answer, and the state "
-     & "printed then may" & LF
-     & "be asking again." & LF & LF
+     & "once more, or before an edge with Ask is taken, as the state's "
+     & "asking member" & LF
+     & "names it; for an edge with Ask that member has ""ask"": true. This "
+     & "command asks" & LF
+     & "nobody: the caller gets the answer and passes it. An extension is "
+     & "answered with" & LF
+     & "--answer yes or no. An edge with Ask is answered with --answer take, "
+     & "which takes" & LF
+     & "it, or with --instructions: the state printed is running at the same "
+     & "step, the" & LF
+     & "caller gives the text to that step's session so it goes on, and "
+     & "passes its next" & LF
+     & "result with --result as for any step. Instructions count against "
+     & "the step" & LF
+     & "ceiling. The state printed may be asking again." & LF & LF
      & "A failed run is data in the state printed and the exit code is 0. A "
      & "state for" & LF
      & "another pipeline, a result for a run that is over or asking, a result "
      & "that is not" & LF
-     & "valid, an answer for a run that is not asking, or a question that "
-     & "does not fit the" & LF
-     & "pipeline prints nothing and exits 1." & LF & LF
+     & "valid, an answer for a run that is not asking, an answer its "
+     & "question does not" & LF
+     & "take, or a question that does not fit the pipeline prints nothing "
+     & "and exits 1." & LF & LF
      & "Environment:" & LF
      & "  SYNAPSE_PIPELINE_PATH      directories of .synapse files besides "
      & "the default" & LF
@@ -258,6 +275,15 @@ package Synapse.Pipeline.Commands.Usage is
      & "waits, with no time limit: y or yes takes the edge; an empty answer, "
      & "n, no and" & LF
      & "the end of the input do not; anything else asks again." & LF & LF
+     & "An edge with Ask asks before it is taken. A run that is not "
+     & "interactive takes" & LF
+     & "it without asking. An interactive run asks on its terminal, showing "
+     & "the step's" & LF
+     & "result, and waits, with no time limit: Enter or the end of the "
+     & "input takes the" & LF
+     & "edge; any text is instructions for the step's agent, and the step "
+     & "goes on in" & LF
+     & "the same visit, counted against the step ceiling." & LF & LF
      & "  --input <file>   JSON handed to the first step; '-' reads it from "
      & "standard" & LF
      & "                   input" & LF

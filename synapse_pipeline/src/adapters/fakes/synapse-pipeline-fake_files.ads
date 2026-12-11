@@ -58,6 +58,11 @@ package Synapse.Pipeline.Fake_Files is
      (F : Fake_Files; Path : String) return File_System.Maybe_Content;
 
    overriding
+   function Read_From
+     (F : Fake_Files; Path : String; Offset : Natural)
+      return File_System.Maybe_Content;
+
+   overriding
    function Read_End
      (F : Fake_Files; Path : String; Maximum : Positive)
       return File_System.Maybe_Content;

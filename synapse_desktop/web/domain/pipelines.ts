@@ -90,6 +90,8 @@ const edgeSchema = z.object({
   while_decreasing: z.string().nullish(),
   // How many more times the edge may be taken on a person's yes, past its own limit.
   max_extensions: z.number().nullish(),
+  // An interactive run asks the person before it takes the edge.
+  ask: z.boolean().nullish(),
 })
 
 // What a pipeline declares it is started with. `single_text_field` is the field a plain

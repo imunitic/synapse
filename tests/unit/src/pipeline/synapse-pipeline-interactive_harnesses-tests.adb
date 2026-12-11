@@ -790,6 +790,140 @@ package body Synapse.Pipeline.Interactive_Harnesses.Tests is
    end Nothing_Is_Reported_When_Every_Harness_Can;
 
    ---------------------------------------------------------------------------
+   --  Reopening a session, and counting its finished turns
+   ---------------------------------------------------------------------------
+
+   procedure Claude_Resumes_The_Session_With_The_Instructions
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Made : constant Commands_Result :=
+        Claude.Resume
+          (Step_Of (Model => "m1"), "use the branch", Session_Of (Id => "abc"),
+           No_Files);
+   begin
+      Assert (Command_Results_Ok (Made), "the command is built");
+      Assert
+        (To_String (Command_Of (Made).Program) = "claude", "the program");
+      Assert
+        (Joined (Arguments_Of (Made))
+         = "--resume abc --permission-mode auto --model m1 -- use the branch ",
+         "the same session, permissions and model as the first session, then "
+         & "the instructions: " & Joined (Arguments_Of (Made)));
+      Assert
+        (Joined (Command_Of (Made).Environment)
+         = "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 ",
+         "and the session is kept as the first one was");
+   end Claude_Resumes_The_Session_With_The_Instructions;
+
+   procedure Instructions_That_Begin_With_A_Dash_Follow_The_Options
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Args : constant String :=
+        Joined
+          (Arguments_Of
+             (Claude.Resume
+                (Step_Of, "-rebase first", Session_Of (Id => "abc"),
+                 No_Files)));
+   begin
+      Assert
+        (Has (Args, "--permission-mode auto -- -rebase first "),
+         "the instructions follow `--`: " & Args);
+   end Instructions_That_Begin_With_A_Dash_Follow_The_Options;
+
+   procedure Codex_And_OpenCode_Cannot_Reopen_A_Session
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Check (Harness : Harnesses.Harness_Kind) is
+         Made : constant Commands_Result :=
+           For_Harness (Harness).Resume
+             (Step_Of (Harness => Harness), "go on", Session_Of, No_Files);
+      begin
+         Assert
+           (not Command_Results_Ok (Made)
+            and then To_String (Commands.Command_Results.Error (Made))
+                     = "cannot reopen a session",
+            Harnesses.Name_Of (Harness)
+            & " was not checked, so the runner starts a new session");
+      end Check;
+   begin
+      Check (Harnesses.Codex);
+      Check (Harnesses.Opencode);
+   end Codex_And_OpenCode_Cannot_Reopen_A_Session;
+
+   procedure Claude_Counts_Its_Finished_Turns (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      First  : constant String :=
+        Prompt ("go") & Block ("m1", Thinking, "end_turn")
+        & Block ("m1", Text ("Done."), "end_turn")
+        & Block ("m1", Text (" Really."), "end_turn");
+      Second : constant String :=
+        Prompt ("again") & Block ("m2", Tool_Use, "tool_use") & Tool_Result
+        & Block ("a1", Text ("Sub."), "end_turn", Aside => True)
+        & Block ("m3", Text ("Again."), "end_turn");
+   begin
+      Assert (Turns_Of ("").Finished_Turns = 0, "an empty transcript");
+      Assert
+        (Turns_Of (Prompt ("go") & Block ("m1", Thinking, "end_turn"))
+           .Finished_Turns = 0,
+         "a message that has said nothing has not finished a turn");
+      Assert
+        (Turns_Of (First).Finished_Turns = 1,
+         "a message written as several records is one turn");
+      Assert
+        (Turns_Of (First & Prompt ("again")).Finished_Turns = 1,
+         "a new prompt keeps the count");
+      Assert
+        (Turns_Of (First & Second).Finished_Turns = 2,
+         "a second finished turn, and a subagent's message is none");
+   end Claude_Counts_Its_Finished_Turns;
+
+   procedure Codex_Counts_Its_Finished_Turns (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      First : constant String :=
+        Event ("task_started")
+        & Event ("task_complete", "'last_agent_message':'Done.'");
+   begin
+      Assert (Codex.Read_Turns ("").Finished_Turns = 0, "an empty rollout");
+      Assert
+        (Codex.Read_Turns (Event ("task_started")).Finished_Turns = 0,
+         "a turn that has begun");
+      Assert
+        (Codex.Read_Turns (First).Finished_Turns = 1, "one finished turn");
+      Assert
+        (Codex.Read_Turns (First & Event ("task_started")).Finished_Turns = 1,
+         "a new turn keeps the count");
+      Assert
+        (Codex.Read_Turns (First & First).Finished_Turns = 2,
+         "a second finished turn");
+   end Codex_Counts_Its_Finished_Turns;
+
+   procedure OpenCode_Counts_Its_Finished_Turns
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      First : constant String :=
+        Asked ("go") & "," & Answered (Text ("Done.")) & "," & Idle;
+   begin
+      Assert (Opencode.Read_Turns ("").Finished_Turns = 0, "nothing yet");
+      Assert
+        (Opencode.Read_Turns (Export (Asked ("go"))).Finished_Turns = 0,
+         "a turn that has begun");
+      Assert
+        (Opencode.Read_Turns (Export (First)).Finished_Turns = 1,
+         "one finished turn");
+      Assert
+        (Opencode.Read_Turns (Export (First & "," & Idle)).Finished_Turns = 1,
+         "a second idle record with nothing between is the same turn");
+      Assert
+        (Opencode.Read_Turns (Export (First & "," & First)).Finished_Turns = 2,
+         "a second finished turn");
+   end OpenCode_Counts_Its_Finished_Turns;
+
+   ---------------------------------------------------------------------------
    --  Effort
    ---------------------------------------------------------------------------
 
@@ -947,6 +1081,24 @@ package body Synapse.Pipeline.Interactive_Harnesses.Tests is
       Register_Routine
         (T, An_Export_That_Is_Not_Whole_Is_Not_Read'Access,
          "An export that is not whole is not read");
+      Register_Routine
+        (T, Claude_Resumes_The_Session_With_The_Instructions'Access,
+         "Claude resumes the session with the instructions");
+      Register_Routine
+        (T, Instructions_That_Begin_With_A_Dash_Follow_The_Options'Access,
+         "Instructions that begin with a dash follow the options");
+      Register_Routine
+        (T, Codex_And_OpenCode_Cannot_Reopen_A_Session'Access,
+         "Codex and OpenCode cannot reopen a session");
+      Register_Routine
+        (T, Claude_Counts_Its_Finished_Turns'Access,
+         "Claude counts its finished turns");
+      Register_Routine
+        (T, Codex_Counts_Its_Finished_Turns'Access,
+         "Codex counts its finished turns");
+      Register_Routine
+        (T, OpenCode_Counts_Its_Finished_Turns'Access,
+         "OpenCode counts its finished turns");
       Register_Routine
         (T, The_Interactive_Claude_Session_Gets_Effort'Access,
          "the interactive Claude session gets --effort");

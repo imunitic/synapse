@@ -37,6 +37,14 @@ package Synapse.Pipeline.File_System is
    function Read_All (F : File_System; Path : String) return Maybe_Content
    is abstract;
 
+   --  What the file at Path holds after its first Offset bytes, whatever its
+   --  size: empty when it is no longer than Offset, nothing when it is
+   --  missing or cannot be read. The first line of the answer may be cut
+   --  short.
+   function Read_From
+     (F : File_System; Path : String; Offset : Natural) return Maybe_Content
+   is abstract;
+
    --  The last Maximum bytes of the file at Path, all of it when it is
    --  shorter, or nothing when it is missing or cannot be read. Unlike Read,
    --  a file of any size has an end. The first line of the answer may be cut

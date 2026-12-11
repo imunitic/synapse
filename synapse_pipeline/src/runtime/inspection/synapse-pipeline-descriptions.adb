@@ -79,7 +79,8 @@ package body Synapse.Pipeline.Descriptions is
           Member
             ("max_extensions",
              (if Item.Max_Extensions > 0 then Count (Item.Max_Extensions)
-              else JSON.Null_Value))]));
+              else JSON.Null_Value)),
+          Member ("ask", JSON.Make_Boolean (Item.Ask))]));
 
    function Member_Or_Null (Item : JSON.Value; Key : String) return JSON.Value
    is

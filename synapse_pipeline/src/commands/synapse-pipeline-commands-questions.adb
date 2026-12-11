@@ -4,7 +4,6 @@ with Ada.Strings.Maps;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
-with Synapse.Core.Optional_Text;
 
 package body Synapse.Pipeline.Commands.Questions is
 
@@ -14,6 +13,10 @@ package body Synapse.Pipeline.Commands.Questions is
 
    LF  : constant Character := Character'Val (10);
    Tab : constant Character := Character'Val (9);
+
+   --  The blanks trimmed around an answer.
+   Blanks : constant Ada.Strings.Maps.Character_Set :=
+     Ada.Strings.Maps.To_Set (' ' & Tab & Character'Val (13));
 
    --  N as text, without the leading space.
    function Image (N : Natural) return String is
@@ -51,21 +54,27 @@ package body Synapse.Pipeline.Commands.Questions is
    function Text (Run : States.State) return String is
       function Part (Key : String) return JSON.Value is
         (JSON.Member_Value (Run.Previous_Output, Key));
+      Edge   : constant String :=
+        To_String (Run.Asked.From) & " -> " & To_String (Run.Asked.To);
+      Result : constant String :=
+        "outcome: " & Shown (JSON.As_String (Part ("outcome"))) & LF
+        & "summary: " & Shown (JSON.As_String (Part ("summary"))) & LF
+        & "data: " & Shown (JSON.To_String (Part ("data"))) & LF;
    begin
+      if Run.Asked.Ask then
+         return
+           "Step " & To_String (Run.Current_Step)
+           & " ended and would take the edge " & Edge & "." & LF & Result
+           & "Press Enter to take it, or type instructions for the agent: ";
+      end if;
       return
         "Step " & To_String (Run.Current_Step) & " asks to take the edge "
-        & To_String (Run.Asked.From) & " -> " & To_String (Run.Asked.To)
-        & " once more: extension " & Image (Run.Asked.Extension) & " of "
-        & Image (Run.Asked.Max_Extensions) & "." & LF
-        & "outcome: " & Shown (JSON.As_String (Part ("outcome"))) & LF
-        & "summary: " & Shown (JSON.As_String (Part ("summary"))) & LF
-        & "data: " & Shown (JSON.To_String (Part ("data"))) & LF
+        & Edge & " once more: extension " & Image (Run.Asked.Extension)
+        & " of " & Image (Run.Asked.Max_Extensions) & "." & LF & Result
         & "Take it? [y/N] ";
    end Text;
 
    function Ask (Env : Environment; Question : String) return Boolean is
-      Blanks : constant Ada.Strings.Maps.Character_Set :=
-        Ada.Strings.Maps.To_Set (' ' & Tab & Character'Val (13));
    begin
       loop
          Env.Terminal.Ready_For_Answer;
@@ -94,5 +103,34 @@ package body Synapse.Pipeline.Commands.Questions is
          end;
       end loop;
    end Ask;
+
+   function Read_Instructions
+     (Env : Environment; Question : String)
+      return Synapse.Core.Optional_Text.Option
+   is
+   begin
+      Env.Terminal.Ready_For_Answer;
+      Complain (Env, Question);
+      declare
+         Line : constant Synapse.Core.Optional_Text.Option :=
+           Env.Terminal.Read_Line;
+      begin
+         if not Line.Found then
+            --  Nothing typed ended the question's line.
+            Complain (Env, [1 => LF]);
+            return Synapse.Core.Optional_Text.None;
+         end if;
+         declare
+            Typed : constant String :=
+              Ada.Strings.Fixed.Trim (To_String (Line.Value), Blanks, Blanks);
+         begin
+            if Typed = "" then
+               return Synapse.Core.Optional_Text.None;
+            end if;
+            return Synapse.Core.Optional_Text.Of_Value
+              (To_Unbounded_String (Typed));
+         end;
+      end;
+   end Read_Instructions;
 
 end Synapse.Pipeline.Commands.Questions;

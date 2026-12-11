@@ -130,7 +130,8 @@ package body Synapse.Pipeline.States.Tests is
             From           => To_Unbounded_String ("B"),
             To             => To_Unbounded_String ("A"),
             Extension      => 2,
-            Max_Extensions => 3);
+            Max_Extensions => 3,
+            Ask            => False);
          Open.Extensions.Append (0);
          Open.Extensions.Append (0);
          Open.Extensions.Append (1);
@@ -394,6 +395,64 @@ package body Synapse.Pipeline.States.Tests is
          "document.extensions[2]: expected a whole number", "a bad count");
    end Used_Extensions_Are_Read_Back;
 
+   procedure A_Question_About_An_Ask_Edge_Is_Read_Back
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Open : State := Initial (Pipeline, Value ("1"));
+   begin
+      Open.Status := Asking;
+      Open.Steps_Run := 2;
+      Open.Asked :=
+        (Edge   => 2,
+         From   => To_Unbounded_String ("B"),
+         To     => To_Unbounded_String ("A"),
+         Ask    => True,
+         others => <>);
+      Assert_Round_Trip (Open, "a run asking about an Ask edge");
+      declare
+         Asked : constant JSON.Value :=
+           JSON.Member_Value (To_JSON (Open), "asking");
+      begin
+         Assert
+           (JSON.To_String (Asked)
+            = "{""edge"":1,""from"":""B"",""to"":""A"",""ask"":true}",
+            "exactly the four members: " & JSON.To_String (Asked));
+      end;
+      Assert_Refused
+        (Asking_With
+           ("{""edge"":0,""from"":""A"",""to"":""B"",""ask"":true,"
+            & """extension"":1}"),
+         "document.asking: a question about an edge with Ask has no "
+         & "extension",
+         "ask with an extension");
+      Assert_Refused
+        (Asking_With
+           ("{""edge"":0,""from"":""A"",""to"":""B"",""ask"":false}"),
+         "document.asking.ask: expected true", "ask false");
+   end A_Question_About_An_Ask_Edge_Is_Read_Back;
+
+   procedure Instructions_Given_Are_Counted (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Told : State := Initial (Pipeline, Value ("1"));
+   begin
+      Assert
+        (not JSON.Has_Member (To_JSON (Told), "instructed"),
+         "a run with none has no instructed member");
+      Told.Steps_Run := 3;
+      Told.Instructed := 2;
+      Assert_Round_Trip (Told, "a run given instructions twice");
+      Assert
+        (JSON.Has_Member (To_JSON (Told), "instructed")
+         and then JSON.As_Integer
+           (JSON.Member_Value (To_JSON (Told), "instructed")) = 2,
+         "instructed is written");
+      Assert_Refused
+        (Altered ("""steps_run"":0,", """steps_run"":0,""instructed"":-1,"),
+         "document.instructed: expected a whole number, 0 or more",
+         "a negative instructed");
+   end Instructions_Given_Are_Counted;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -431,6 +490,12 @@ package body Synapse.Pipeline.States.Tests is
       Register_Routine
         (T, Used_Extensions_Are_Read_Back'Access,
          "Used extensions are read back");
+      Register_Routine
+        (T, A_Question_About_An_Ask_Edge_Is_Read_Back'Access,
+         "A question about an Ask edge is read back");
+      Register_Routine
+        (T, Instructions_Given_Are_Counted'Access,
+         "Instructions given are counted");
    end Register_Tests;
 
 end Synapse.Pipeline.States.Tests;

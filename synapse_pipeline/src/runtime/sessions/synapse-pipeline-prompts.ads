@@ -13,10 +13,12 @@ package Synapse.Pipeline.Prompts is
    --  What a prompt is made of. The role and the assignment are the author's
    --  words; the rest is added to every step: the line saying
    --  which step it is and whether a person can answer, what the run was
-   --  started with, what the step before reported, and how to report.
+   --  started with, what the step before reported, the step's last result
+   --  and a person's instructions when the session continues the step, and
+   --  how to report.
    type Part_Kind is
      (Role_Part, Assignment_Part, Protocol_Part, Input_Part, Previous_Part,
-      Contract_Part);
+      Continue_Part, Contract_Part);
 
    --  The name of a kind in the description of a prompt.
    function Name_Of (Kind : Part_Kind) return String is
@@ -26,6 +28,7 @@ package Synapse.Pipeline.Prompts is
         when Protocol_Part   => "protocol",
         when Input_Part      => "input",
         when Previous_Part   => "previous",
+        when Continue_Part   => "continue",
         when Contract_Part   => "contract");
 
    type Part is record
@@ -63,6 +66,12 @@ package Synapse.Pipeline.Prompts is
    --  agent to build its reply with `synapse-pipeline result` for Pipeline
    --  and Step, or to reply with the object directly when it cannot run
    --  commands.
+   --  Instructions is what a person told the step to do after its last
+   --  result, Last_Result, when the session continues the step; "" for an
+   --  ordinary session, which has no continue part. With instructions, the
+   --  continue part is a heading line, the `outcome:`, `summary:` and
+   --  `data:` lines of Last_Result (data as compact JSON), a blank line and
+   --  the instructions as they were typed.
    --  The parts of the prompt, in order, without the ones that are empty.
    function Parts
      (Role            : String;
@@ -79,7 +88,10 @@ package Synapse.Pipeline.Prompts is
       Data            : Synapse.Core.JSON.Value :=
         Synapse.Core.JSON.Null_Value;
       Refused         : Synapse.Core.Text_Lists.Vector :=
-        Synapse.Core.Text_Lists.Vectors.Empty_Vector)
+        Synapse.Core.Text_Lists.Vectors.Empty_Vector;
+      Instructions    : String := "";
+      Last_Result     : Synapse.Core.JSON.Value :=
+        Synapse.Core.JSON.Null_Value)
       return Part_Vectors.Vector;
 
    --  The prompt the parts make: each followed by a blank line.
@@ -101,6 +113,9 @@ package Synapse.Pipeline.Prompts is
       Data            : Synapse.Core.JSON.Value :=
         Synapse.Core.JSON.Null_Value;
       Refused         : Synapse.Core.Text_Lists.Vector :=
-        Synapse.Core.Text_Lists.Vectors.Empty_Vector) return String;
+        Synapse.Core.Text_Lists.Vectors.Empty_Vector;
+      Instructions    : String := "";
+      Last_Result     : Synapse.Core.JSON.Value :=
+        Synapse.Core.JSON.Null_Value) return String;
 
 end Synapse.Pipeline.Prompts;

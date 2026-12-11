@@ -69,11 +69,18 @@ package body Synapse.Pipeline.States is
    end Counts_JSON;
 
    function Question_Members (Item : Question) return JSON.Member_Array is
-     ([Member ("edge", Number (Item.Edge - 1)),
-       Member ("from", JSON.Make_String (To_String (Item.From))),
-       Member ("to", JSON.Make_String (To_String (Item.To))),
-       Member ("extension", Number (Item.Extension)),
-       Member ("max_extensions", Number (Item.Max_Extensions))]);
+     (if Item.Ask
+      then
+        [Member ("edge", Number (Item.Edge - 1)),
+         Member ("from", JSON.Make_String (To_String (Item.From))),
+         Member ("to", JSON.Make_String (To_String (Item.To))),
+         Member ("ask", JSON.Make_Boolean (True))]
+      else
+        [Member ("edge", Number (Item.Edge - 1)),
+         Member ("from", JSON.Make_String (To_String (Item.From))),
+         Member ("to", JSON.Make_String (To_String (Item.To))),
+         Member ("extension", Number (Item.Extension)),
+         Member ("max_extensions", Number (Item.Max_Extensions))]);
 
    function To_JSON (Item : State) return JSON.Value is
       use type JSON.Member_Array;
@@ -123,6 +130,9 @@ package body Synapse.Pipeline.States is
            Written_If
              (not Item.Extensions.Is_Empty, "extensions",
               Counts_JSON (Item.Extensions));
+         Told : constant JSON.Member_Array :=
+           Written_If
+             (Item.Instructed > 0, "instructed", Number (Item.Instructed));
          Open : constant JSON.Member_Array :=
            Written_If
              (Item.Status = Asking, "asking",
@@ -131,7 +141,7 @@ package body Synapse.Pipeline.States is
            [1 => Member ("failure", Failure_JSON (Item))];
       begin
          return JSON.Make_Object
-           (Head & Kept & Free & Used & Open & Tail);
+           (Head & Kept & Free & Used & Told & Open & Tail);
       end;
    end To_JSON;
 
@@ -240,6 +250,26 @@ package body Synapse.Pipeline.States is
          Into.From :=
            To_Unbounded_String (String_Field (Item, "from", Where));
          Into.To := To_Unbounded_String (String_Field (Item, "to", Where));
+         if not Failed_Read and then JSON.Has_Member (Item, "ask") then
+            declare
+               Ask : constant JSON.Value := JSON.Member_Value (Item, "ask");
+            begin
+               if JSON.Kind_Of (Ask) /= JSON.JSON_Boolean
+                 or else not JSON.As_Boolean (Ask)
+               then
+                  Fail (Where & ".ask", "expected true");
+               elsif JSON.Has_Member (Item, "extension")
+                 or else JSON.Has_Member (Item, "max_extensions")
+               then
+                  Fail
+                    (Where,
+                     "a question about an edge with Ask has no extension");
+               else
+                  Into.Ask := True;
+               end if;
+            end;
+            return;
+         end if;
          Into.Extension := Ordinal_Field (Item, "extension", Where);
          Into.Max_Extensions :=
            Ordinal_Field (Item, "max_extensions", Where);
@@ -296,6 +326,12 @@ package body Synapse.Pipeline.States is
          Read_Counts
            (JSON.Member_Value (Document, "extensions"), "document.extensions",
             Result.Extensions);
+      end if;
+      if not Failed_Read and then JSON.Has_Member (Document, "instructed")
+      then
+         Result.Instructed :=
+           Count_Of (JSON.Member_Value (Document, "instructed"),
+                     "document.instructed");
       end if;
       if not Failed_Read then
          if Result.Status = Asking then

@@ -147,13 +147,23 @@ package body Synapse.Pipeline.Recording_Runners is
       Read_Only   : constant Boolean :=
         Named.Found and then Named.Value = Permission_Levels.Read_Only;
       Nothing     : constant Working_Trees.Maybe_Text := (Found => False);
+      --  A continued session of the visit and attempt the last one had is
+      --  compared with what was there before the visit's first session.
+      Continued   : constant Boolean := Request.Instructions.Found;
+      Same_Visit  : constant Boolean :=
+        Continued and then To_String (R.Visit_Label) = Name;
       Before      : constant Working_Trees.Maybe_Text :=
-        (if R.Trees = null then Nothing
+        (if Same_Visit then R.Visit_Before
+         elsif R.Trees = null then Nothing
          else R.Trees.Snapshot (Directory, Name & "-before"));
       Head_Before : constant Working_Trees.Maybe_Text :=
-        (if R.Trees = null or else not Read_Only then Nothing
+        (if Same_Visit then R.Visit_Head
+         elsif R.Trees = null or else not Read_Only then Nothing
          else R.Trees.Head (Directory));
    begin
+      R.Visit_Label := To_Unbounded_String (Name);
+      R.Visit_Before := Before;
+      R.Visit_Head := Head_Before;
       --  After Engine.Execute_Step succeeds, this is the attempt the run
       --  routed on: the engine's retry loop stops at the first attempt it
       --  accepts, so no later session runs for that step.
@@ -162,12 +172,12 @@ package body Synapse.Pipeline.Recording_Runners is
       if Before.Found and then Length (R.Start) = 0 then
          R.Start := Before.Value;
       end if;
-      R.Recorder.Record_Event
-        ("session.started", To_String (Request.Step.Name),
-         JSON.Make_Object
-           ([Member
-               ("attempt",
-                JSON.Make_Integer (Long_Long_Integer (Request.Attempt))),
+      declare
+         use type JSON.Member_Array;
+         Members : constant JSON.Member_Array :=
+           [Member
+              ("attempt",
+               JSON.Make_Integer (Long_Long_Integer (Request.Attempt))),
             Member
               ("visit",
                JSON.Make_Integer (Long_Long_Integer (Request.Visit))),
@@ -181,7 +191,16 @@ package body Synapse.Pipeline.Recording_Runners is
               ("before",
                (if Before.Found
                 then JSON.Make_String (To_String (Before.Value))
-                else JSON.Null_Value))]));
+                else JSON.Null_Value))];
+      begin
+         R.Recorder.Record_Event
+           ("session.started", To_String (Request.Step.Name),
+            JSON.Make_Object
+              (if Continued
+               then Members
+                    & Member ("continued", JSON.Make_Boolean (True))
+               else Members));
+      end;
       declare
          Given      : constant Sessions.Session_Result :=
            R.Inner.Run_Session (Stamped);

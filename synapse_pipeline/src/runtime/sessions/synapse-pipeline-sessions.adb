@@ -22,7 +22,9 @@ package body Synapse.Pipeline.Sessions is
          else Settings.Default_Timeout_Seconds),
       Attempt         => Attempt,
       Visit           => Run.Steps_Run + 1,
-      Execution_Id    => <>);
+      Execution_Id    => <>,
+      Instructions    => <>,
+      Last_Result     => <>);
 
    function Success
      (Item       : Envelopes.Envelope;

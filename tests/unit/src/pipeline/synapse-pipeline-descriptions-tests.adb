@@ -57,7 +57,7 @@ package body Synapse.Pipeline.Descriptions.Tests is
         (Resolved.Edge'
            (From => U ("B"), To => U ("A"), Has_Guard => True,
             Guard => Parsed ("{""=="":[1,1]}"), Max_Iterations => 5,
-            Max_Extensions => 3,
+            Max_Extensions => 3, Ask => False,
             While_Decreasing =>
               Ada.Strings.Unbounded.Null_Unbounded_String));
       Result.Edges.Append
@@ -242,9 +242,22 @@ package body Synapse.Pipeline.Descriptions.Tests is
                     (JSON.Member_Value (Second, "max_extensions")) =
                   JSON.JSON_Null,
          "an edge without any: the member is there, and null");
+      Assert
+        (JSON.Has_Member (Second, "ask")
+         and then not JSON.As_Boolean (JSON.Member_Value (Second, "ask")),
+         "an edge without Ask: ask is false");
       declare
          Progress : Resolved.Pipeline := Sample;
       begin
+         Progress.Edges (2).Ask := True;
+         Assert
+           (JSON.As_Boolean
+              (JSON.Member_Value
+                 (JSON.Element
+                    (JSON.Member_Value
+                       (Describe (Progress, Settings), "edges"), 2),
+                  "ask")),
+            "an edge with Ask: ask is true");
          Progress.Edges (1).While_Decreasing :=
            Ada.Strings.Unbounded.To_Unbounded_String ("left");
          Assert

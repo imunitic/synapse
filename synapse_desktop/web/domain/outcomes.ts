@@ -14,6 +14,8 @@ export interface Route {
   whileDecreasing: string | null
   // How many more times the edge may be taken on a person's yes, past its own limit.
   maxExtensions: number | null
+  // An interactive run asks the person before it takes the edge.
+  ask: boolean
 }
 
 // The edges that leave a step, in the order they are tried.
@@ -31,6 +33,7 @@ export function routesFrom(description: PipelineDescription, step: string): Rout
         maxIterations: edge.max_iterations,
         whileDecreasing: edge.while_decreasing ?? null,
         maxExtensions: edge.max_extensions ?? null,
+        ask: edge.ask ?? false,
       }
     })
 }

@@ -36,7 +36,7 @@ package body Synapse.Pipeline.Routing.Tests is
         (From => To_Unbounded_String (From), To => To_Unbounded_String (To),
          Has_Guard => Guard /= "",
          Guard => (if Guard = "" then JSON.Null_Value else Rule (Guard)),
-         Max_Iterations => Max, Max_Extensions => 0,
+         Max_Iterations => Max, Max_Extensions => 0, Ask => False,
          While_Decreasing => Null_Unbounded_String);
    begin
       Result.Append (Edge ("A", "B"));
@@ -207,7 +207,8 @@ package body Synapse.Pipeline.Routing.Tests is
    end A_Decreasing_Edge_Fires_Only_On_A_Lower_Value;
 
    --  What routing from A comes to, in words: "fires N", "asks N X" for the
-   --  edge N and its extension X, "none", or "failed".
+   --  edge N and its extension X, "asks N X ask" when the edge has Ask,
+   --  "none", or "failed".
    function Said
      (Edges  : Resolved.Edge_Vectors.Vector;
       Fired  : Count_Vectors.Vector;
@@ -234,7 +235,8 @@ package body Synapse.Pipeline.Routing.Tests is
               when Fires   => "fires " & Image (Chosen.Edge),
               when Asks    =>
                 "asks " & Image (Chosen.Asked_Edge) & " "
-                & Image (Chosen.Extension));
+                & Image (Chosen.Extension)
+                & (if Chosen.Ask_Edge then " ask" else ""));
       end;
    end Said;
 
@@ -256,7 +258,7 @@ package body Synapse.Pipeline.Routing.Tests is
         Rule (if Guarded
               then "{""=="": [{""var"": ""outcome""}, ""More""]}"
               else "{""var"": ""outcome""}"),
-      Max_Iterations => Max, Max_Extensions => Extensions,
+      Max_Iterations => Max, Max_Extensions => Extensions, Ask => False,
       While_Decreasing => To_Unbounded_String (Field));
 
    function Only (Item : Resolved.Edge) return Resolved.Edge_Vectors.Vector is
@@ -387,6 +389,41 @@ package body Synapse.Pipeline.Routing.Tests is
       Assert (From_After (3) = "none", "none is left");
    end Routing_Can_Start_After_An_Edge;
 
+   procedure An_Ask_Edge_Asks_Before_It_Fires (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      More : constant JSON.Value := Result ("More");
+
+      --  An edge from A to End with Ask, guarded by the outcome More.
+      Asking : constant Resolved.Edge :=
+        (From => To_Unbounded_String ("A"), To => To_Unbounded_String ("End"),
+         Has_Guard => True,
+         Guard => Rule ("{""=="": [{""var"": ""outcome""}, ""More""]}"),
+         Max_Iterations => 1, Max_Extensions => 0, Ask => True,
+         While_Decreasing => Null_Unbounded_String);
+      Edges : Resolved.Edge_Vectors.Vector := Only (Asking);
+      Fired : Count_Vectors.Vector := One (0);
+      None  : Count_Vectors.Vector;
+   begin
+      Edges.Append
+        ((Asking with delta
+            To => To_Unbounded_String ("B"), Has_Guard => False,
+            Guard => JSON.Null_Value, Max_Iterations => 0, Ask => False));
+      Fired.Append (0);
+      Assert
+        (Said (Edges, Fired, None, More) = "asks 1 1 ask",
+         "its guard holds, so it asks with Ask_Edge");
+      Assert
+        (Said (Edges, Fired, None, Result ("Done")) = "fires 2",
+         "its guard does not hold, so the next edge fires");
+      Fired.Replace_Element (1, 1);
+      Assert
+        (Said (Edges, Fired, None, More) = "fires 2",
+         "fired its one iteration, so it is passed over");
+      Assert
+        (Said (Only (Extended (1, 1)), One (1), None, More) = "asks 1 1",
+         "an extension route has Ask_Edge false");
+   end An_Ask_Edge_Asks_Before_It_Fires;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -423,6 +460,9 @@ package body Synapse.Pipeline.Routing.Tests is
       Register_Routine
         (T, Routing_Can_Start_After_An_Edge'Access,
          "Routing can start after an edge");
+      Register_Routine
+        (T, An_Ask_Edge_Asks_Before_It_Fires'Access,
+         "An Ask edge asks before it fires");
    end Register_Tests;
 
 end Synapse.Pipeline.Routing.Tests;

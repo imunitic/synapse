@@ -691,6 +691,42 @@ package body Synapse.Pipeline.Attributes.Tests is
          "'Effort' is empty", "an empty string on a system");
    end An_Empty_Effort_Is_An_Error;
 
+   procedure Ask_Is_Accepted_On_An_Edge (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Assert_Fine (Edge_Context, Named ("Ask", A_Name ("True")), "Ask");
+      Assert (Is_Known ("Ask"), "Ask is known");
+   end Ask_Is_Accepted_On_An_Edge;
+
+   procedure Ask_Is_Not_An_Attribute_Of_A_Step_Or_A_Pipeline
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert_Wrong
+        (Step_Context, Named ("Ask", A_Name ("True")), 1,
+         "'Ask' is not an attribute of a step", "Ask on a step");
+      Assert_Wrong
+        (Pipeline_Context, Named ("Ask", A_Name ("True")), 1,
+         "'Ask' is not an attribute of a pipeline", "Ask on a pipeline");
+   end Ask_Is_Not_An_Attribute_Of_A_Step_Or_A_Pipeline;
+
+   procedure Ask_Takes_Only_True (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Message : constant String :=
+        "'Ask' takes only True; leave it out for no question";
+   begin
+      Assert_Wrong
+        (Edge_Context, Named ("Ask", A_Name ("False")), 9, Message,
+         "Ask => False");
+      Assert_Wrong
+        (Edge_Context, Named ("Ask", A_Name ("Yes")), 9, Message,
+         "Ask => Yes");
+      Assert_Wrong
+        (Edge_Context, Named ("Ask", A_String ("True")), 9, Message,
+         "Ask => ""True""");
+   end Ask_Takes_Only_True;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -805,6 +841,13 @@ package body Synapse.Pipeline.Attributes.Tests is
          "Effort takes a name or a string, not an integer");
       Register_Routine
         (T, An_Empty_Effort_Is_An_Error'Access, "an empty Effort is an error");
+      Register_Routine
+        (T, Ask_Is_Accepted_On_An_Edge'Access, "Ask is accepted on an edge");
+      Register_Routine
+        (T, Ask_Is_Not_An_Attribute_Of_A_Step_Or_A_Pipeline'Access,
+         "Ask is not an attribute of a step or a pipeline");
+      Register_Routine
+        (T, Ask_Takes_Only_True'Access, "Ask takes only True");
    end Register_Tests;
 
 end Synapse.Pipeline.Attributes.Tests;

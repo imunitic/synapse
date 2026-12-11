@@ -54,11 +54,12 @@ package body Synapse.Pipeline.Engine is
          & "have");
    end Unknown_Step;
 
-   --  The steps the ceiling counts; none when more are uncounted than run,
-   --  which a step about to run for the first time can make so.
+   --  The steps the ceiling counts, each set of instructions a person gave
+   --  a step that had ended among them; none when more are uncounted than
+   --  run, which a step about to run for the first time can make so.
    function Counted (Run : States.State) return Natural is
-     (if Run.Steps_Run > Run.Uncounted_Steps
-      then Run.Steps_Run - Run.Uncounted_Steps else 0);
+     (if Run.Steps_Run + Run.Instructed > Run.Uncounted_Steps
+      then Run.Steps_Run + Run.Instructed - Run.Uncounted_Steps else 0);
 
    function Over_Ceiling
      (Pipeline : Resolved.Pipeline;
@@ -131,6 +132,20 @@ package body Synapse.Pipeline.Engine is
       Move_To (Run, Edge.To);
    end Follow;
 
+   --  Follows the edge Taken, which the routing chose or a person said to
+   --  take. The step an edge with While_Decreasing starts is not counted
+   --  against the ceiling.
+   procedure Take
+     (Pipeline : Resolved.Pipeline;
+      Run      : in out States.State;
+      Taken    : Positive) is
+   begin
+      Follow (Pipeline, Run, Taken);
+      if Length (Pipeline.Edges (Taken).While_Decreasing) > 0 then
+         Run.Uncounted_Steps := Run.Uncounted_Steps + 1;
+      end if;
+   end Take;
+
    --  Run, which holds the result of its step, the one at Index, routed by
    --  the edges leaving that step and written after the edge After. A guard
    --  that fails returns Unrouted, marked failed.
@@ -159,11 +174,7 @@ package body Synapse.Pipeline.Engine is
       begin
          case Chosen.Kind is
             when Routing.Fires =>
-               Follow (Pipeline, Next, Chosen.Edge);
-               if Length (Pipeline.Edges (Chosen.Edge).While_Decreasing) > 0
-               then
-                  Next.Uncounted_Steps := Run.Uncounted_Steps + 1;
-               end if;
+               Take (Pipeline, Next, Chosen.Edge);
             when Routing.Asks =>
                declare
                   Edge : constant Resolved.Edge :=
@@ -175,7 +186,9 @@ package body Synapse.Pipeline.Engine is
                      From           => Edge.From,
                      To             => Edge.To,
                      Extension      => Chosen.Extension,
-                     Max_Extensions => Edge.Max_Extensions);
+                     Max_Extensions =>
+                       (if Chosen.Ask_Edge then 1 else Edge.Max_Extensions),
+                     Ask            => Chosen.Ask_Edge);
                end;
             when Routing.No_Edge =>
                Move_To
@@ -241,13 +254,32 @@ package body Synapse.Pipeline.Engine is
       if not Leaves (Pipeline, Asked.Edge, Name) then
          return "edge " & Number & " does not leave step '" & Name & "'";
       end if;
+      if Asked.Ask then
+         declare
+            Edge : constant Resolved.Edge := Pipeline.Edges (Asked.Edge);
+         begin
+            if not Edge.Ask then
+               return "edge " & Number & " does not have Ask";
+            elsif Asked.From /= Edge.From then
+               return "edge " & Number & " starts at '"
+                 & To_String (Edge.From) & "', not at '"
+                 & To_String (Asked.From) & "'";
+            elsif Asked.To /= Edge.To then
+               return "edge " & Number & " leads to '" & To_String (Edge.To)
+                 & "', not to '" & To_String (Asked.To) & "'";
+            end if;
+            return "";
+         end;
+      end if;
       declare
          Edge : constant Resolved.Edge := Pipeline.Edges (Asked.Edge);
          Next : constant Positive :=
            Routing.Extensions_Used
              (Edge, Asked.Edge, Run.Fired, Run.Extensions) + 1;
       begin
-         if Asked.From /= Edge.From then
+         if Edge.Ask then
+            return "edge " & Number & " has Ask, so it has no extensions";
+         elsif Asked.From /= Edge.From then
             return "edge " & Number & " starts at '" & To_String (Edge.From)
               & "', not at '" & To_String (Asked.From) & "'";
          elsif Asked.To /= Edge.To then
@@ -291,6 +323,11 @@ package body Synapse.Pipeline.Engine is
            (Run, Failures.Execution_Error, Name,
             "the run asks about an edge that does not leave step '" & Name
             & "'");
+      elsif Run.Asked.Ask and then not Yes then
+         return Failed_Run
+           (Run, Failures.Execution_Error, Name,
+            "an Ask question is answered by taking the edge or with "
+            & "instructions");
       elsif not Yes then
          return Routed
            (Pipeline, Run, Index, After => Asked, Unrouted => Before);
@@ -298,6 +335,10 @@ package body Synapse.Pipeline.Engine is
       declare
          Next : States.State := Run;
       begin
+         if Run.Asked.Ask then
+            Take (Pipeline, Next, Asked);
+            return Next;
+         end if;
          Follow (Pipeline, Next, Asked);
          if Length (Pipeline.Edges (Asked).While_Decreasing) > 0 then
             Count_One (Next.Extensions, Asked);
@@ -305,6 +346,98 @@ package body Synapse.Pipeline.Engine is
          return Next;
       end;
    end Answer_Question;
+
+   function Instruct
+     (Pipeline : Resolved.Pipeline; Run : States.State) return States.State
+   is
+      pragma Unreferenced (Pipeline);
+      Instructed : States.State := Run;
+   begin
+      Instructed.Status := States.Running;
+      Instructed.Asked := (others => <>);
+      Instructed.Steps_Run :=
+        (if Run.Steps_Run > 0 then Run.Steps_Run - 1 else 0);
+      Instructed.Instructed := Run.Instructed + 1;
+      return Instructed;
+   end Instruct;
+
+   --  Before, marked failed for what Answer, a session of Step that gave no
+   --  result, says went wrong.
+   function Session_Failed
+     (Before : States.State;
+      Answer : Sessions.Session_Result;
+      Step   : Resolved.Step) return States.State
+   with Pre => not Answer.Succeeded
+   is
+      Cause : Failures.Failure := Answer.Failure;
+   begin
+      if Length (Cause.Step) = 0 then
+         Cause.Step := Step.Name;
+      end if;
+      return Failed_Run (Before, Cause);
+   end Session_Failed;
+
+   function Continue_Step
+     (Pipeline     : Resolved.Pipeline;
+      Run          : States.State;
+      Before       : States.State;
+      Instructions : String;
+      Attempt      : Positive;
+      Settings     : Configs.Config;
+      Runner       : in out Session_Runner.Runner'Class) return States.State
+   is
+      Instructed : constant States.State := Instruct (Pipeline, Run);
+      Name       : constant String := To_String (Run.Current_Step);
+      Index      : constant Natural := Index_Of (Pipeline, Name);
+   begin
+      if Index = 0 then
+         return Unknown_Step (Run);
+      elsif Over_Ceiling (Pipeline, Instructed, Settings) then
+         return Ceiling_Reached (Instructed);
+      end if;
+
+      declare
+         Step    : constant Resolved.Step := Pipeline.Steps (Index);
+         Request : Sessions.Session_Request :=
+           Sessions.Request_For
+             (Step, Instructed, Settings, Attempt, Pipeline.Input);
+      begin
+         Request.Previous_Output := Before.Previous_Output;
+         Request.Instructions :=
+           Synapse.Core.Optional_Text.Of_Value
+             (To_Unbounded_String (Instructions));
+         Request.Last_Result := Run.Previous_Output;
+         declare
+            Answer : constant Sessions.Session_Result :=
+              Runner.Run_Session (Request);
+         begin
+            if not Answer.Succeeded then
+               return Session_Failed (Before, Answer, Step);
+            end if;
+            declare
+               Output   : constant Synapse.Core.JSON.Value :=
+                 Envelopes.To_JSON (Answer.Result);
+               Problems : constant Synapse.Core.Text_Lists.Vector :=
+                 Step_Data.Result_Problems (Step, Output);
+            begin
+               if not Problems.Is_Empty then
+                  return Failed_Run
+                    (Before, Failures.Result_Contract_Failure, Name,
+                     Step_Data.In_One_Line (Problems));
+               end if;
+               declare
+                  Finished : States.State := Instructed;
+               begin
+                  Finished.Previous_Output := Output;
+                  Finished.Steps_Run := Instructed.Steps_Run + 1;
+                  return Routed
+                    (Pipeline, Finished, Index, After => 0,
+                     Unrouted => Before);
+               end;
+            end;
+         end;
+      end;
+   end Continue_Step;
 
    function Execute_Step
      (Pipeline : Resolved.Pipeline;
@@ -367,14 +500,7 @@ package body Synapse.Pipeline.Engine is
          end loop;
 
          if not Answer.Succeeded then
-            declare
-               Cause : Failures.Failure := Answer.Failure;
-            begin
-               if Length (Cause.Step) = 0 then
-                  Cause.Step := Step.Name;
-               end if;
-               return Failed_Run (Run, Cause);
-            end;
+            return Session_Failed (Run, Answer, Step);
          end if;
 
          return Advance (Pipeline, Run, Envelopes.To_JSON (Answer.Result));

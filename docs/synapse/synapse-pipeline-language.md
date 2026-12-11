@@ -134,6 +134,7 @@ Pipeline Name [Description => "..."] {
 | `Max_Iterations` | edge | integer, at least 1 | How many times the edge may fire. |
 | `While_Decreasing` | edge | name of a data field | On an edge from a step to itself, the field that has to be lower each time. See [Loops bounded by progress](#loops-bounded-by-progress). |
 | `Max_Extensions` | edge | integer, 1 to 100 | How many more times the edge may fire on a person's yes, past its own limit. Only on an edge with `Max_Iterations` or `While_Decreasing`. |
+| `Ask` | edge | `True` | An interactive run asks the person before it takes the edge. See [Asking before an edge](#asking-before-an-edge). |
 
 - An unknown attribute, an attribute that is not allowed where it is written, and an attribute written
   twice on one node are errors.
@@ -284,6 +285,27 @@ Review -> End [When => Changes_Requested];
   false, fails the step.
 - [An interactive run](synapse-pipeline.md#interactive-runs) asks the person at its terminal and
   waits for the answer.
+
+### Asking before an edge
+
+`Ask => True` makes an interactive run stop before it takes the edge and ask the person at its
+terminal:
+
+```
+Implement -> End [When => Blocked, Ask => True];
+```
+
+- `Ask` can be on any edge. Its guard is evaluated as on any other edge, and the run asks only when
+  the edge would be taken.
+- Enter with nothing typed takes the edge, exactly as without `Ask`.
+- Any text is an instruction to the agent. The step's session is opened again with the text as its
+  next message, and the step goes on in the same visit. Its new result is routed again, so a second
+  `Blocked` here asks again.
+- Each time a person gives instructions, the step counts once more against the run's step ceiling,
+  `Max_Steps`.
+- A run that is not interactive takes the edge without asking.
+- `Ask` and `Max_Extensions` are not allowed on the same edge.
+- `Ask` takes only `True`. To have no question, leave it out.
 
 ### Loops bounded by progress
 
@@ -559,6 +581,7 @@ nothing in the pipeline can catch the failure.
 - that every guard is a rule the evaluator can run, and every back-edge is bounded;
 - that `While_Decreasing` is on an edge from a step to itself and names a required integer field of it;
 - that `Max_Extensions` is on an edge with `Max_Iterations` or `While_Decreasing`;
+- that `Ask` and `Max_Extensions` are not on the same edge;
 - that a step that declares `Outcomes` declares well (words and one-line meanings) and has no edge testing a word it does not declare;
 - that a step's `Data` and its outcomes' `data` use only the known rules, give every field a `description`, and declare no field twice, and that a guard reads no data field the step it leaves does not declare;
 - that a pipeline's `Data` is a field mapping with no `checks`, that a list of names is not empty and names no field twice, that every name a step's `Data` or an outcome's `data` gives is declared by the pipeline, and that no field is written inline under a name the pipeline declares;

@@ -96,6 +96,14 @@ describe('layoutGraph', () => {
     ])
   })
 
+  it('labels an edge that asks first', () => {
+    const description = pipeline(['A'], [['A', 'End', { '==': [{ var: 'outcome' }, 'Blocked'] }]])
+    description.edges[0]!.ask = true
+    expect(layoutGraph(description, measure).arcs[0]).toMatchObject({
+      label: 'Blocked · asks first',
+    })
+  })
+
   it('draws a forward edge above the row and makes room for it', () => {
     const graph = layoutGraph(
       pipeline(['A', 'B', 'C'], [['A', 'C', { '==': [{ var: 'outcome' }, 'Skip'] }]]),

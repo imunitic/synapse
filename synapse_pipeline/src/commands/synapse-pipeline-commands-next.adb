@@ -1,3 +1,4 @@
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
@@ -76,18 +77,22 @@ package body Synapse.Pipeline.Commands.Next is
       Has_State  : Boolean := False;
       Has_Result : Boolean := False;
       Has_Answer : Boolean := False;
+      Has_Instructions : Boolean := False;
       I          : Positive := Args.First_Index;
    begin
       while I <= Args.Last_Index loop
          declare
             Arg : constant String := To_String (Args (I));
          begin
-            if Arg in "--input" | "--state" | "--result" | "--answer" then
+            if Arg in "--input" | "--state" | "--result" | "--answer"
+                 | "--instructions"
+            then
                if I = Args.Last_Index
                  or else (Arg = "--input" and then Has_Input)
                  or else (Arg = "--state" and then Has_State)
                  or else (Arg = "--result" and then Has_Result)
                  or else (Arg = "--answer" and then Has_Answer)
+                 or else (Arg = "--instructions" and then Has_Instructions)
                then
                   return Usage_Error (Env, Usage);
                end if;
@@ -101,9 +106,13 @@ package body Synapse.Pipeline.Commands.Next is
                elsif Arg = "--result" then
                   Has_Result := True;
                   Result_Path := Args (I);
-               else
+               elsif Arg = "--answer" then
                   Has_Answer := True;
                   Answer := Args (I);
+               else
+                  --  The text is for the step's agent, which the caller
+                  --  runs; the state only counts that it was given.
+                  Has_Instructions := True;
                end if;
             elsif Arg'Length >= 2
               and then Arg (Arg'First .. Arg'First + 1) = "--"
@@ -118,9 +127,11 @@ package body Synapse.Pipeline.Commands.Next is
          I := I + 1;
       end loop;
       if Length (Name) = 0
-        or else Has_State /= (Has_Result or Has_Answer)
+        or else Has_State /= (Has_Result or Has_Answer or Has_Instructions)
         or else (Has_Result and then Has_Answer)
-        or else (Has_Answer and then To_String (Answer) not in "yes" | "no")
+        or else (Has_Instructions and then (Has_Result or Has_Answer))
+        or else (Has_Answer
+                 and then To_String (Answer) not in "yes" | "no" | "take")
         or else (Has_State and then Has_Input)
         or else (Has_State and then State_Path = Result_Path
                  and then State_Path = "-")
@@ -221,7 +232,7 @@ package body Synapse.Pipeline.Commands.Next is
                return 1;
             end if;
 
-            if Has_Answer then
+            if Has_Answer or Has_Instructions then
                if Run_State.Status /= States.Asking then
                   Complain
                     (Env,
@@ -241,9 +252,41 @@ package body Synapse.Pipeline.Commands.Next is
                      return 1;
                   end if;
                end;
-               Say_Following
-                 (Engine.Answer_Question
-                    (Item, Run_State, Yes => To_String (Answer) = "yes"));
+               declare
+                  Word   : constant String := To_String (Answer);
+                  Number : constant String :=
+                    Ada.Strings.Fixed.Trim
+                      (Natural'Image (Run_State.Asked.Edge - 1),
+                       Ada.Strings.Left);
+               begin
+                  if Run_State.Asked.Ask then
+                     if Has_Answer and then Word /= "take" then
+                        Complain
+                          (Env,
+                           "error: the run asks whether to take edge "
+                           & Number & "; answer it with --answer take or "
+                           & "--instructions <text>" & LF);
+                        return 1;
+                     end if;
+                     Say_Following
+                       (if Has_Instructions
+                        then Engine.Instruct (Item, Run_State)
+                        else Engine.Answer_Question
+                               (Item, Run_State, Yes => True));
+                  else
+                     if Has_Instructions or else Word = "take" then
+                        Complain
+                          (Env,
+                           "error: the run asks about an extension of edge "
+                           & Number & "; answer it with --answer yes or no"
+                           & LF);
+                        return 1;
+                     end if;
+                     Say_Following
+                       (Engine.Answer_Question
+                          (Item, Run_State, Yes => Word = "yes"));
+                  end if;
+               end;
                return 0;
             end if;
 

@@ -113,7 +113,13 @@ package body Synapse.Pipeline.System_Files is
 
    overriding
    function Read_All
-     (F : System_Files; Path : String) return File_System.Maybe_Content
+     (F : System_Files; Path : String) return File_System.Maybe_Content is
+     (Read_From (F, Path, 0));
+
+   overriding
+   function Read_From
+     (F : System_Files; Path : String; Offset : Natural)
+      return File_System.Maybe_Content
    is
       File : Ada.Streams.Stream_IO.File_Type;
    begin
@@ -125,10 +131,17 @@ package body Synapse.Pipeline.System_Files is
       declare
          use type Ada.Streams.Stream_IO.Count;
          Chunk_Size : constant := 65_536;
-         Remaining  : Ada.Streams.Stream_IO.Count :=
+         Size       : constant Ada.Streams.Stream_IO.Count :=
            Ada.Streams.Stream_IO.Size (File);
+         Skipped    : constant Ada.Streams.Stream_IO.Count :=
+           Ada.Streams.Stream_IO.Count (Offset);
+         Remaining  : Ada.Streams.Stream_IO.Count :=
+           (if Size > Skipped then Size - Skipped else 0);
          Result     : Ada.Strings.Unbounded.Unbounded_String;
       begin
+         if Remaining > 0 then
+            Ada.Streams.Stream_IO.Set_Index (File, Skipped + 1);
+         end if;
          while Remaining > 0 loop
             declare
                Length : constant Natural :=
@@ -149,7 +162,7 @@ package body Synapse.Pipeline.System_Files is
             Ada.Streams.Stream_IO.Close (File);
          end if;
          return (Found => False);
-   end Read_All;
+   end Read_From;
 
    overriding
    function Read_End

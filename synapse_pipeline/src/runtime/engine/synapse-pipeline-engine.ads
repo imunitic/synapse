@@ -4,17 +4,19 @@ with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.Session_Runner;
 with Synapse.Pipeline.States;
 
---  The state machine: where a pipeline goes next. Advance and Answer_Question
---  are the operations that understand a transition, and Execute_Step runs a
---  session and ends with Advance. Everything else, running to the end or doing
---  one step at a time for a caller that keeps the state, only decides whether
---  to ask for another.
+--  The state machine: where a pipeline goes next. Advance, Answer_Question
+--  and Instruct are the operations that understand a transition, and
+--  Execute_Step and Continue_Step run a session and route its result as
+--  Advance does. Everything else, running to the end or doing one step at a
+--  time for a caller that keeps the state, only decides whether to ask for
+--  another.
 --
 --  One call takes a run whose status is Running and runs its current step:
 --    * it fails the run, before starting, when the run has already taken as
 --      many steps as the pipeline's Max_Steps, else the configuration,
 --      allows, not counting those an edge with While_Decreasing started on
---      its own;
+--      its own, and counting each set of instructions a person gave a step
+--      that had ended;
 --    * the step's session is asked of the runner, and is asked again, up to
 --      the step's `Retries` more times, after an execution error or a result
 --      that failed its checks; a quota that is used up is not asked again,
@@ -30,6 +32,11 @@ with Synapse.Pipeline.States;
 --      and the first to ask leaves the run asking, at the step it has just
 --      finished; when none does either, the run goes on to the next step
 --      declared, and past the last one it is completed.
+--
+--  An edge with Ask asks before it is taken at all. The answer is to take
+--  it, or instructions for the step's agent: Continue_Step then runs one
+--  more session of the same visit, which is told the instructions and its
+--  last result, and its new result is routed as any other.
 --
 --  A failure of any kind returns the run as it was, marked failed and saying
 --  why, with nothing taken from the session that failed: the step it
@@ -63,8 +70,10 @@ package Synapse.Pipeline.Engine is
 
    --  Why what Run asks is not a question Pipeline can have put to it; empty
    --  when it is one. The edge asked about leaves the run's step and has the
-   --  ends and the `Max_Extensions` the question gives, and the extension is
-   --  the one after those the edge has used, within that number.
+   --  ends the question gives. For an Ask question the edge has Ask. For an
+   --  extension question it has no Ask, it has the `Max_Extensions` the
+   --  question gives, and the extension is the one after those the edge has
+   --  used, within that number.
    function Question_Problem
      (Pipeline : Resolved.Pipeline; Run : States.State) return String
    with Pre => Run.Status = States.Asking;
@@ -75,6 +84,11 @@ package Synapse.Pipeline.Engine is
    --  `Fired`, and in `Extensions` when it has `While_Decreasing`; its next
    --  value is compared with the one in the previous output. The step run
    --  this starts counts against the step ceiling.
+   --
+   --  Yes to an Ask question takes the edge as the routing would have: an
+   --  edge with `While_Decreasing` is counted in `Uncounted_Steps`, not in
+   --  `Extensions`. An Ask question is not answered with no; that returns
+   --  the run failed. Its other answer is instructions: see Instruct.
    --
    --  No: the routing goes on, over the same previous output, with the edges
    --  written after the one asked about, so the run may go along one, ask
@@ -101,6 +115,29 @@ package Synapse.Pipeline.Engine is
       Yes      : Boolean;
       Before   : States.State) return States.State
    with Pre => Run.Status = States.Asking;
+
+   --  Run, which asks whether to take an Ask edge, as it goes on at the same
+   --  step after a person gave the step instructions: running, the step's
+   --  visit not yet counted again, and one more set of instructions counted.
+   function Instruct
+     (Pipeline : Resolved.Pipeline; Run : States.State) return States.State
+   with Pre => Run.Status = States.Asking and then Run.Asked.Ask;
+
+   --  Instruct, then one session that continues the step with Instructions,
+   --  routed as Execute_Step routes. Before is the state the step was run
+   --  from, Attempt the attempt the run routed on. The instructed run is
+   --  held to the ceiling first. The session is not retried: a failure, a
+   --  result that fails its checks, or a guard that fails on the result,
+   --  returns Before, marked failed.
+   function Continue_Step
+     (Pipeline     : Resolved.Pipeline;
+      Run          : States.State;
+      Before       : States.State;
+      Instructions : String;
+      Attempt      : Positive;
+      Settings     : Configs.Config;
+      Runner       : in out Session_Runner.Runner'Class) return States.State
+   with Pre => Run.Status = States.Asking and then Run.Asked.Ask;
 
    --  The run, failed for having taken as many steps as it may,
    --  when its status is Running and it has; otherwise the run unchanged.

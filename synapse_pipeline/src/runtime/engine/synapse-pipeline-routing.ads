@@ -52,8 +52,13 @@ package Synapse.Pipeline.Routing is
          when Asks =>
             Asked_Edge : Positive;
 
-            --  Which of the edge's extensions this would be, counted from 1.
+            --  Which of the edge's extensions this would be, counted from 1;
+            --  1 when Ask_Edge.
             Extension  : Positive;
+
+            --  Whether the edge has Ask, so the question is whether to take
+            --  it at all, not whether to take it once more.
+            Ask_Edge   : Boolean := False;
       end case;
    end record;
 
@@ -80,6 +85,7 @@ package Synapse.Pipeline.Routing is
    --  Otherwise, when the guard holds:
    --    * the edge fires if it is not spent and, with `While_Decreasing`, the
    --      field it names is zero or more and lower than the value in Last;
+   --      an edge with `Ask` asks instead, with Ask_Edge, whether to take it;
    --    * else it asks if it has an extension left;
    --    * else it is passed over.
    --

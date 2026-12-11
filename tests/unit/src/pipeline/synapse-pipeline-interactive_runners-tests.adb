@@ -839,6 +839,183 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
          "the last problem is named: " & Told);
    end A_Long_Refusal_Is_Not_Cut;
 
+   ---------------------------------------------------------------------------
+   --  Continued sessions
+   ---------------------------------------------------------------------------
+
+   Heading : constant String :=
+     "Your previous attempt ended with this result. A person has looked at "
+     & "it and gives you these instructions:";
+
+   --  The request that continues Step with Instructions after its last
+   --  result, which ended Blocked.
+   function Instructed
+     (Step : Resolved.Step; Instructions : String)
+      return Sessions.Session_Request
+   is
+      Result : Sessions.Session_Request := Request_Of (Step);
+   begin
+      Result.Instructions :=
+        Synapse.Core.Optional_Text.Of_Value
+          (To_Unbounded_String (Instructions));
+      Result.Last_Result :=
+        Parsed ("{'outcome':'Blocked','summary':'did it','data':{}}");
+      return Result;
+   end Instructed;
+
+   --  Readies Terminal for the next session, which does what Ticks say.
+   procedure Next_Session (Terminal : in out Fake_Terminal.Fake_Terminal) is
+   begin
+      Terminal.Stopped := False;
+      Terminal.Looks := 0;
+      Terminal.Ticks.Clear;
+   end Next_Session;
+
+   function Arguments_Of (Request : Session_Process.Process_Request)
+      return String
+   is
+      Result : Unbounded_String;
+   begin
+      for A of Request.Arguments loop
+         Append (Result, To_String (A) & " ");
+      end loop;
+      return To_String (Result);
+   end Arguments_Of;
+
+   procedure Instructions_Reopen_The_Session_Of_The_Visit
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      W        : World;
+      Terminal : aliased Fake_Terminal.Fake_Terminal;
+      Runner   : Interactive_Runner
+        (W.Process'Access, Terminal'Access, W.Files'Access,
+         W.Registry'Access);
+      First    : constant String :=
+        Asked ("go") & Result_Said ("m1", "Blocked");
+      Second   : constant String :=
+        Asked ("use the branch") & Result_Said ("m2", "Done");
+      Request  : Sessions.Session_Request :=
+        Instructed (Step_Of, "use the branch");
+      Opening  : Sessions.Session_Request := Request_Of (Step_Of);
+   begin
+      Assert (W.Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Opening.Execution_Id := To_Unbounded_String ("exec-1");
+      Request.Execution_Id := To_Unbounded_String ("exec-1");
+      Terminal.Files := W.Files'Unchecked_Access;
+      Runner.Home := To_Unbounded_String ("/home/u");
+      Runner.Session_Id := To_Unbounded_String ("u-1");
+      Runner.Poll := 0.0;
+      Terminal.Ticks.Append (Tick (Transcript, First));
+      Assert
+        (To_String (Runner.Run_Session (Opening).Result.Outcome) = "Blocked",
+         "the first session ended Blocked");
+
+      Next_Session (Terminal);
+      --  The first look sees the old result still last in the transcript.
+      Terminal.Ticks.Append (Tick ("", ""));
+      Terminal.Ticks.Append (Tick (Transcript, Asked ("use the branch")));
+      Terminal.Ticks.Append (Tick (Transcript, Result_Said ("m2", "Done")));
+      declare
+         Got     : constant Sessions.Session_Result :=
+           Runner.Run_Session (Request);
+         Started : constant Session_Process.Process_Request :=
+           Terminal.Requests.Last_Element;
+      begin
+         Assert
+           (Natural (Terminal.Requests.Length) = 2
+            and then To_String (Started.Program) = "claude"
+            and then To_String (Started.Arguments (1)) = "--resume"
+            and then To_String (Started.Arguments (2)) = "u-1"
+            and then To_String (Started.Arguments.Last_Element) =
+                     "use the branch",
+            "claude reopened the same session with the instructions: "
+            & Arguments_Of (Started));
+         Assert
+           (Got.Succeeded and then To_String (Got.Result.Outcome) = "Done",
+            "the old result was not taken; the new one was");
+         Assert (Terminal.Looks = 3, "it came at the third look");
+         Assert
+           (W.Registry.Held.Element ("exec-1").Transcripts.First_Element =
+            First & Second,
+            "the kept transcript holds both sessions");
+      end;
+   end Instructions_Reopen_The_Session_Of_The_Visit;
+
+   procedure A_Session_That_Cannot_Be_Reopened_Starts_Anew
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      W        : World;
+      Terminal : aliased Fake_Terminal.Fake_Terminal;
+      Runner   : Interactive_Runner
+        (W.Process'Access, Terminal'Access, W.Files'Access,
+         W.Registry'Access);
+
+      function Export (Messages : String) return String is
+        (J ("{'info':{},'messages':[" & Messages & "]}"));
+
+      function Answer (Outcome : String) return String is
+        (J ("{'type':'assistant','content':[{'type':'text','text':"
+            & "'{\""outcome\"":\""" & Outcome & "\"",\""summary\"":"
+            & "\""s\"",\""data\"":{}}'}]}"));
+
+      Asked_It : constant String :=
+        J ("{'type':'user','text':'go','files':[]}");
+      Idle     : constant String :=
+        J ("{'type':'idle','outcome':'succeeded'}");
+      Step     : constant Resolved.Step := Step_Of (Harnesses.Opencode);
+      Opening  : Sessions.Session_Request := Request_Of (Step);
+      Request  : Sessions.Session_Request :=
+        Instructed (Step, "use the branch");
+      First    : constant String :=
+        Export (Asked_It & "," & Answer ("Blocked") & "," & Idle);
+      Second   : constant String :=
+        Export (Asked_It & "," & Answer ("Done") & "," & Idle);
+   begin
+      Assert (W.Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Opening.Execution_Id := To_Unbounded_String ("exec-1");
+      Request.Execution_Id := To_Unbounded_String ("exec-1");
+      Terminal.Files := W.Files'Unchecked_Access;
+      Runner.Session_Id := To_Unbounded_String ("x1");
+      Runner.Poll := 0.0;
+      W.Process.Outcomes.Append (Fake_Process.Exited (First));
+      Assert
+        (To_String (Runner.Run_Session (Opening).Result.Outcome) = "Blocked",
+         "the first session ended Blocked");
+
+      Next_Session (Terminal);
+      W.Process.Outcomes.Append (Fake_Process.Exited (Second));
+      declare
+         Got     : constant Sessions.Session_Result :=
+           Runner.Run_Session (Request);
+         Started : constant String :=
+           Arguments_Of (Terminal.Requests.Last_Element);
+         Exports : Fake_Process.Request_Vectors.Vector renames
+           W.Process.Requests;
+      begin
+         Assert
+           (Natural (Terminal.Requests.Length) = 2
+            and then To_String (Terminal.Requests.Last_Element.Program) =
+                     "opencode",
+            "a new session of OpenCode was started");
+         Assert
+           (Has (Started, Heading) and then Has (Started, "use the branch"),
+            "its prompt holds the heading and the instructions: " & Started);
+         Assert
+           (Natural (Exports.Length) = 2
+            and then Arguments_Of (Exports (1)) /= Arguments_Of (Exports (2)),
+            "under a new id");
+         Assert
+           (Got.Succeeded and then To_String (Got.Result.Outcome) = "Done",
+            "it came to the new result");
+         Assert
+           (W.Registry.Held.Element ("exec-1").Transcripts.First_Element =
+            First & Second,
+            "the kept transcript holds the earlier session, then the new one");
+      end;
+   end A_Session_That_Cannot_Be_Reopened_Starts_Anew;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -909,6 +1086,12 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
       Register_Routine
         (T, The_Transcript_Of_OpenCode_Is_The_Output_Of_A_Command'Access,
          "The transcript of OpenCode is the output of a command");
+      Register_Routine
+        (T, Instructions_Reopen_The_Session_Of_The_Visit'Access,
+         "Instructions reopen the session of the visit");
+      Register_Routine
+        (T, A_Session_That_Cannot_Be_Reopened_Starts_Anew'Access,
+         "A session that cannot be reopened starts anew");
    end Register_Tests;
 
 end Synapse.Pipeline.Interactive_Runners.Tests;

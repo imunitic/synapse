@@ -374,6 +374,8 @@ package body Synapse.Pipeline.Resolution is
            Find (E.Attributes, "While_Decreasing");
          X    : constant Syntax.Attribute_Vectors.Cursor :=
            Find (E.Attributes, "Max_Extensions");
+         Q    : constant Syntax.Attribute_Vectors.Cursor :=
+           Find (E.Attributes, "Ask");
       begin
          Made.From := E.From.Name;
          Made.To := E.To.Name;
@@ -403,6 +405,8 @@ package body Synapse.Pipeline.Resolution is
               Limits.Repeat_Count
                 (Syntax.Attribute_Vectors.Element (X).Item.Number);
          end if;
+         --  Validation has already held the value to True.
+         Made.Ask := Q /= Syntax.Attribute_Vectors.No_Element;
          return Made;
       end Make_Edge;
    begin

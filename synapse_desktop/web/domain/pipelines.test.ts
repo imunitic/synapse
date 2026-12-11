@@ -92,6 +92,14 @@ describe('parseDescription', () => {
     expect(edge).toMatchObject({ from: 'Review', max_iterations: 5 })
     expect(edge?.max_extensions).toBeUndefined()
   })
+
+  it('keeps an edge that asks first, and reads one that does not say', () => {
+    const json = JSON.parse(DEVELOP_FEATURE_SHOW) as { edges: Record<string, unknown>[] }
+    json.edges[0]!.ask = true
+    expect(parseDescription(json)?.edges[0]?.ask).toBe(true)
+    const plain = JSON.parse(DEVELOP_FEATURE_SHOW) as { edges: Record<string, unknown>[] }
+    expect(parseDescription(plain)?.edges[0]?.ask).toBeUndefined()
+  })
 })
 
 describe('parseProblems', () => {

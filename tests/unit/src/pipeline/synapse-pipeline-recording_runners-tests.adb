@@ -866,6 +866,158 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
          "a folder that is not in a repository has no run patch");
    end A_Run_With_No_Snapshot_Keeps_No_Run_Patch;
 
+   --  Request_In_Work (Visit) with instructions from a person.
+   function Instructed_In_Work (Visit : Positive)
+      return Sessions.Session_Request
+   is
+      Result : Sessions.Session_Request := Request_In_Work (Visit);
+   begin
+      Result.Instructions :=
+        Synapse.Core.Optional_Text.Of_Value
+          (To_Unbounded_String ("use the branch"));
+      return Result;
+   end Instructed_In_Work;
+
+   procedure A_Continued_Session_Keeps_One_Patch_For_The_Visit
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context  : aliased Contexts.Execution_Context;
+      Store    : aliased Fake_Registry.Fake_Registry;
+      Clock    : aliased Fixed_Clock;
+      Recorder : aliased Recorders.Recorder
+        (Context'Access, Store'Access, Clock'Access);
+      Inner    : aliased Stub_Runner;
+      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
+      R        : Recording_Runner
+        (Inner'Access, Recorder'Access, Trees'Access);
+      Both     : constant String :=
+        "diff --git a/x b/x" & ASCII.LF & "diff --git a/y b/y" & ASCII.LF;
+   begin
+      Inner.Answer := Sessions.Success (Envelopes.Envelope'(others => <>));
+      Trees.Snapshots.Append (To_Unbounded_String ("t0"));
+      Trees.Snapshots.Append (To_Unbounded_String ("t1"));
+      Trees.Snapshots.Append (To_Unbounded_String ("t2"));
+      Trees.Patch := To_Unbounded_String ("diff --git a/x b/x" & ASCII.LF);
+      Trees.Patch_Known := True;
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Id := To_Unbounded_String ("exec-1");
+      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
+      Assert (R.Run_Session (Request_In_Work (2)).Succeeded, "the first ran");
+      Trees.Patch := To_Unbounded_String (Both);
+      Assert
+        (R.Run_Session (Instructed_In_Work (2)).Succeeded,
+         "the continued session ran");
+      Assert
+        (Joined (Trees.Names) =
+         "exec-1-2-1-before|exec-1-2-1-after|exec-1-2-1-after|",
+         "no new snapshot is taken before the continued session: "
+         & Joined (Trees.Names));
+      Assert
+        (Joined (Trees.Compared) = "t0..t1|t0..t2|",
+         "it is compared with the snapshot before the visit's first session: "
+         & Joined (Trees.Compared));
+      Assert
+        (Store.Read_Patch ("exec-1", "2-A-1.patch").Found
+         and then To_String (Store.Read_Patch ("exec-1", "2-A-1.patch").Value)
+                  = Both,
+         "the visit's one patch holds what both sessions changed");
+   end A_Continued_Session_Keeps_One_Patch_For_The_Visit;
+
+   procedure A_Continued_Session_Starts_With_Continued
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context  : aliased Contexts.Execution_Context;
+      Store    : aliased Fake_Registry.Fake_Registry;
+      Clock    : aliased Fixed_Clock;
+      Recorder : aliased Recorders.Recorder
+        (Context'Access, Store'Access, Clock'Access);
+      Inner    : aliased Stub_Runner;
+      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
+      R        : Recording_Runner
+        (Inner'Access, Recorder'Access, Trees'Access);
+   begin
+      Inner.Answer := Sessions.Success (Envelopes.Envelope'(others => <>));
+      Trees.Snapshots.Append (To_Unbounded_String ("t0"));
+      Trees.Snapshots.Append (To_Unbounded_String ("t0"));
+      Trees.Snapshots.Append (To_Unbounded_String ("t0"));
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Id := To_Unbounded_String ("exec-1");
+      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
+      Assert (R.Run_Session (Request_In_Work (2)).Succeeded, "the first ran");
+      Assert
+        (R.Run_Session (Instructed_In_Work (2)).Succeeded,
+         "the continued session ran");
+      Assert
+        (Kinds_And_Details (Context) =
+         "session.started {""attempt"":1,""visit"":2,"
+         & """transcript"":""memory:exec-1/transcripts/2-A-1.jsonl"","
+         & """before"":""t0""}|"
+         & "session.finished {""attempt"":1,""succeeded"":true,"
+         & """transcript"":null}|"
+         & "session.started {""attempt"":1,""visit"":2,"
+         & """transcript"":""memory:exec-1/transcripts/2-A-1.jsonl"","
+         & """before"":""t0"",""continued"":true}|"
+         & "session.finished {""attempt"":1,""succeeded"":true,"
+         & """transcript"":null}|",
+         "only the continued session's start says it continues: "
+         & Kinds_And_Details (Context));
+   end A_Continued_Session_Starts_With_Continued;
+
+   procedure A_Read_Only_Change_Of_An_Earlier_Session_Still_Fails
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use type Failures.Failure_Kind;
+      Context  : aliased Contexts.Execution_Context;
+      Store    : aliased Fake_Registry.Fake_Registry;
+      Clock    : aliased Fixed_Clock;
+      Recorder : aliased Recorders.Recorder
+        (Context'Access, Store'Access, Clock'Access);
+      Inner    : aliased Stub_Runner;
+      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
+      R        : Recording_Runner
+        (Inner'Access, Recorder'Access, Trees'Access);
+      First    : Sessions.Session_Request := Request_In_Work (1);
+      Second   : Sessions.Session_Request := Instructed_In_Work (1);
+   begin
+      First.Step.Permissions :=
+        Synapse.Core.Optional_Text.Of_Value
+          (To_Unbounded_String ("Read_Only"));
+      Second.Step.Permissions := First.Step.Permissions;
+      Inner.Answer := Succeeds;
+      Trees.Snapshots.Append (To_Unbounded_String ("t0"));
+      Trees.Snapshots.Append (To_Unbounded_String ("t1"));
+      Trees.Snapshots.Append (To_Unbounded_String ("t1"));
+      Trees.Heads.Append (To_Unbounded_String (Main_At_One));
+      Trees.Heads.Append (To_Unbounded_String (Main_At_One));
+      Trees.Heads.Append (To_Unbounded_String (Main_At_One));
+      Trees.Patch := To_Unbounded_String ("diff --git a/x b/x" & ASCII.LF);
+      Trees.Patch_Known := True;
+      Trees.Files := To_Unbounded_String ("src/x");
+      Trees.Files_Known := True;
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Id := To_Unbounded_String ("exec-1");
+      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
+      Assert
+        (not R.Run_Session (First).Succeeded,
+         "the first session changed a file");
+      declare
+         Got : constant Sessions.Session_Result := R.Run_Session (Second);
+      begin
+         Assert
+           (not Got.Succeeded
+            and then Got.Failure.Kind = Failures.Repository_Changed,
+            "the continued session that changed nothing itself still fails");
+      end;
+      Assert
+        (Joined (Trees.Listed) = "t0..t1|t0..t1|"
+         and then Natural (Trees.Head_Directories.Length) = 3,
+         "both are compared with what was there before the first: "
+         & Joined (Trees.Listed));
+   end A_Read_Only_Change_Of_An_Earlier_Session_Still_Fails;
+
    overriding
    procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
@@ -943,6 +1095,15 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
       Register_Routine
         (T, Nothing_Is_Warned_About_Checked_Or_Other_Level_Sessions'Access,
          "Nothing is warned about checked or other level sessions");
+      Register_Routine
+        (T, A_Continued_Session_Keeps_One_Patch_For_The_Visit'Access,
+         "A continued session keeps one patch for the visit");
+      Register_Routine
+        (T, A_Continued_Session_Starts_With_Continued'Access,
+         "A continued session starts with continued");
+      Register_Routine
+        (T, A_Read_Only_Change_Of_An_Earlier_Session_Still_Fails'Access,
+         "A read only change of an earlier session still fails");
    end Register_Tests;
 
 end Synapse.Pipeline.Recording_Runners.Tests;

@@ -98,7 +98,7 @@ package body Synapse.Pipeline.Attributes is
          return
            (True, [Edge_Context => True, others => False],
             [Syntax.Integer_Value => True, others => False]);
-      elsif Name = "While_Decreasing" then
+      elsif Name = "While_Decreasing" or else Name = "Ask" then
          return
            (True, [Edge_Context => True, others => False],
             [Syntax.Name_Value => True, others => False]);
@@ -179,6 +179,12 @@ package body Synapse.Pipeline.Attributes is
       elsif not Spec.Contexts (Where) then
          return At_Name
            (Item, "'" & Name & "' is not an attribute of " & Noun (Where));
+      elsif Name = "Ask"
+        and then (Item.Item.Kind /= Syntax.Name_Value
+                  or else To_String (Item.Item.Name) /= "True")
+      then
+         return At_Value
+           (Item, "'Ask' takes only True; leave it out for no question");
       elsif not Spec.Values (Item.Item.Kind) then
          return At_Value
            (Item,
