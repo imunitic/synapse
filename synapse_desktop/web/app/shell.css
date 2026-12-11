@@ -1590,6 +1590,16 @@ div.activity-row {
   max-width: none;
 }
 
+/* Every part of an execution page takes the width of the page, as its graph does. Text written as
+   Markdown, a step's summary and the text in its data, keeps a reading width inside it. */
+.page.full.execution-page > * {
+  max-width: none;
+}
+
+.execution-page .markdown {
+  max-width: 90ch;
+}
+
 /* The tabs of the terminals page */
 .terminals-page {
   height: 100%;
@@ -1822,8 +1832,9 @@ div.activity-row {
   margin-bottom: 8px;
 }
 
+/* Most of the window's height, so a session's work fits without scrolling; never shorter than 28rem. */
 .terminal-card .terminal-view {
-  height: 28rem;
+  height: max(28rem, 70vh);
 }
 
 /* The Activity tab of the Changes sidebar: a terminal session's followed conversation */
