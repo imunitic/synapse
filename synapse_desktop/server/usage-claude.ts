@@ -6,7 +6,8 @@
 import { execFile } from 'node:child_process'
 import type { UsageReading, UsageWindow } from '../shared/usage.ts'
 
-const WINDOW_LINE = /^(.+?): (\d+(?:\.\d+)?)% used · resets (.+) \(([^)]+)\)$/
+// Claude may put more between the percent and the reset, such as `· 4h 37m of 5h` or `· day 7 of 7`.
+const WINDOW_LINE = /^(.+?): (\d+(?:\.\d+)?)% used(?: · .+?)? · resets (.+) \(([^)]+)\)$/
 const RESET_TEXT = /^(?:([A-Z][a-z]{2}) (\d{1,2}) at )?(\d{1,2})(?::(\d{2}))?(am|pm)$/
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -117,6 +118,10 @@ export function parseClaudeUsage(json: string, now: Date): UsageReading {
     })
   }
   if (windows.length === 0) return unavailable(firstLine ?? 'claude /usage printed no limits')
+  // Without a deciding window the bar would show a figure from the others, which is wrong.
+  if (!windows.some((window) => window.decides)) {
+    return unavailable('claude /usage printed neither the session nor the weekly limit')
+  }
   return {
     harness: 'Claude',
     kind: 'limit',

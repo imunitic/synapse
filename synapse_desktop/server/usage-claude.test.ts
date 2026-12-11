@@ -21,6 +21,7 @@ function fixture(path: string): string {
 }
 const seen = fixture('../shared/examples/_usage-claude.json')
 const noMatch = fixture('../shared/examples/_usage-claude-nomatch.json')
+const segments = fixture('../shared/examples/_usage-claude-segments.json')
 
 describe('the text of claude /usage', () => {
   it('gives every limit line of the seen output as a window', () => {
@@ -52,6 +53,37 @@ describe('the text of claude /usage', () => {
       observedAt: '2026-11-25T16:00:00.000Z',
       state: 'ok',
       reason: null,
+    })
+  })
+
+  it('reads a limit line with more between the percent and the reset', () => {
+    const reading = parseClaudeUsage(segments, new Date('2026-12-11T13:00:00.000Z'))
+    expect(reading.state).toBe('ok')
+    expect(reading.windows).toEqual([
+      { name: 'Current session', percent: 18, resetsAt: '2026-12-11T17:50:00.000Z', decides: true },
+      {
+        name: 'Current week (all models)',
+        percent: 14,
+        resetsAt: '2026-12-12T17:00:00.000Z',
+        decides: true,
+      },
+      {
+        name: 'Current week (Fable)',
+        percent: 0,
+        resetsAt: '2026-12-12T17:00:00.000Z',
+        decides: false,
+      },
+    ])
+  })
+
+  it('is unavailable when only windows that do not decide are read', () => {
+    const json = JSON.stringify({
+      result: 'Current week (Fable): 0% used · resets Dec 12 at 6pm (Europe/Zagreb)',
+    })
+    expect(parseClaudeUsage(json, new Date('2026-12-11T13:00:00.000Z'))).toMatchObject({
+      state: 'unavailable',
+      windows: [],
+      reason: 'claude /usage printed neither the session nor the weekly limit',
     })
   })
 

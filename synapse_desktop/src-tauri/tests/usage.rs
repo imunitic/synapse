@@ -101,6 +101,53 @@ fn every_limit_line_of_the_seen_claude_output_is_a_window() {
 }
 
 #[test]
+fn a_claude_limit_line_with_more_between_the_percent_and_the_reset_is_read() {
+    let reading = parse_claude_usage(
+        &fixture("_usage-claude-segments.json"),
+        at("2026-12-11T13:00:00.000Z"),
+    );
+    assert_eq!(reading.state, UsageState::Ok);
+    assert_eq!(
+        reading.windows,
+        vec![
+            window(
+                "Current session",
+                18.0,
+                Some("2026-12-11T17:50:00.000Z"),
+                true
+            ),
+            window(
+                "Current week (all models)",
+                14.0,
+                Some("2026-12-12T17:00:00.000Z"),
+                true
+            ),
+            window(
+                "Current week (Fable)",
+                0.0,
+                Some("2026-12-12T17:00:00.000Z"),
+                false
+            ),
+        ]
+    );
+}
+
+#[test]
+fn claude_output_with_only_windows_that_do_not_decide_is_unavailable() {
+    let json = serde_json::json!({
+        "result": "Current week (Fable): 0% used · resets Dec 12 at 6pm (Europe/Zagreb)"
+    })
+    .to_string();
+    let reading = parse_claude_usage(&json, at("2026-12-11T13:00:00.000Z"));
+    assert_eq!(reading.state, UsageState::Unavailable);
+    assert!(reading.windows.is_empty());
+    assert_eq!(
+        reading.reason.as_deref(),
+        Some("claude /usage printed neither the session nor the weekly limit")
+    );
+}
+
+#[test]
 fn claude_output_with_no_limit_line_is_unavailable_with_its_first_line() {
     let reading = parse_claude_usage(
         &fixture("_usage-claude-nomatch.json"),
