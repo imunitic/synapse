@@ -1832,8 +1832,9 @@ div.activity-row {
   margin-bottom: 8px;
 }
 
+/* Most of the window's height, so a session's work fits without scrolling; never shorter than 28rem. */
 .terminal-card .terminal-view {
-  height: 28rem;
+  height: max(28rem, 70vh);
 }
 
 /* The Activity tab of the Changes sidebar: a terminal session's followed conversation */
