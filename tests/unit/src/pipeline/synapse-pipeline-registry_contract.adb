@@ -1,4 +1,5 @@
 with Ada.Directories;
+with Ada.IO_Exceptions;
 with Ada.Streams.Stream_IO;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
@@ -191,6 +192,17 @@ package body Synapse.Pipeline.Registry_Contract is
       declare
          Path : constant String :=
            S.Output_Path (A, "1-Build-1-child-input.json");
+
+         --  Whether Path names a file. A store that keeps its outputs in
+         --  memory gives a path such as "memory:x-a/...", which Windows
+         --  refuses as a file name rather than reporting it absent.
+         function Is_File return Boolean is
+         begin
+            return Ada.Directories.Exists (Path);
+         exception
+            when Ada.IO_Exceptions.Name_Error =>
+               return False;
+         end Is_File;
       begin
          Assert
            (Path'Length > 27
@@ -201,7 +213,7 @@ package body Synapse.Pipeline.Registry_Contract is
             "an output has a path of its own: " & Path);
          --  A store that keeps its outputs in files: the file at the path
          --  holds what was written.
-         if Ada.Directories.Exists (Path) then
+         if Is_File then
             Assert
               (File_Text (Path) = "{""x"": 1}",
                "the file at the output's path holds it: " & File_Text (Path));
