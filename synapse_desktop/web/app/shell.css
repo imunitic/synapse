@@ -1590,6 +1590,16 @@ div.activity-row {
   max-width: none;
 }
 
+/* Every part of an execution page takes the width of the page, as its graph does. Text written as
+   Markdown, a step's summary and the text in its data, keeps a reading width inside it. */
+.page.full.execution-page > * {
+  max-width: none;
+}
+
+.execution-page .markdown {
+  max-width: 90ch;
+}
+
 /* The tabs of the terminals page */
 .terminals-page {
   height: 100%;

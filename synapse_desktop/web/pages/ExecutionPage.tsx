@@ -468,7 +468,7 @@ export function ExecutionPage({
   const open = terminalOpen ?? (terminalLive || summary.status === 'running')
   const waitingText = waitingFor(summary)
   return (
-    <div className="page full">
+    <div className="page full execution-page">
       <div className="page-head run-head">
         <div>
           <p className="eyebrow">Execution</p>
