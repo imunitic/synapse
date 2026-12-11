@@ -6,7 +6,11 @@
 import { execFile } from 'node:child_process'
 import type { UsageReading, UsageWindow } from '../shared/usage.ts'
 
-const WINDOW_LINE = /^(.+?): (\d+(?:\.\d+)?)% used · resets (.+) \(([^)]+)\)$/
+// A limit line is read by its parts, split on ` · `: it starts with `Name: N% used`, and one of the
+// other parts is `resets <time> (<zone>)`. Any other part, such as `4h 37m of 5h`, is left out, so
+// Claude can add or move parts without breaking the read.
+const LIMIT_START = /^(\S.*?): (\d+(?:\.\d+)?)% used$/
+const RESET_PART = /^resets (.+) \(([^)]+)\)$/
 const RESET_TEXT = /^(?:([A-Z][a-z]{2}) (\d{1,2}) at )?(\d{1,2})(?::(\d{2}))?(am|pm)$/
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -106,17 +110,23 @@ export function parseClaudeUsage(json: string, now: Date): UsageReading {
 
   const windows: UsageWindow[] = []
   for (const line of lines) {
-    const match = WINDOW_LINE.exec(line)
-    if (!match) continue
-    const [, name = '', percent = '', reset = '', zone = ''] = match
+    const [first = '', ...rest] = line.split(' · ')
+    const start = LIMIT_START.exec(first)
+    if (!start) continue
+    const [, name = '', percent = ''] = start
+    const reset = rest.map((part) => RESET_PART.exec(part)).find((match) => match !== null)
     windows.push({
       name,
       percent: Number(percent),
-      resetsAt: resetTime(reset, zone, now),
+      resetsAt: reset ? resetTime(reset[1] ?? '', reset[2] ?? '', now) : null,
       decides: DECIDING.has(name),
     })
   }
   if (windows.length === 0) return unavailable(firstLine ?? 'claude /usage printed no limits')
+  // Without a deciding window the bar would show a figure from the others, which is wrong.
+  if (!windows.some((window) => window.decides)) {
+    return unavailable('claude /usage printed neither the session nor the weekly limit')
+  }
   return {
     harness: 'Claude',
     kind: 'limit',
