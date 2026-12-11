@@ -125,7 +125,9 @@ contract with "Your last answer was refused:" and one line per problem, such as
 `quota_exhausted` and a [`repository_changed`](#read_only) are never retried. A run is held to the pipeline's `Max_Steps` steps in all, else
 `SYNAPSE_PIPELINE_MAX_STEPS`, else 100, which catches a loop that never ends; the rounds a
 `While_Decreasing` edge starts on its own are not counted. The failures are
-listed in [the language reference](synapse-pipeline-language.md#failures).
+listed in [the language reference](synapse-pipeline-language.md#failures). A step with a
+[handler](synapse-pipeline-language.md#when-a-step-fails-handlers) does not end the run when it fails:
+the run goes on at the handler, and prints `step <name> failed: <kind>: <message> -> <handler>`.
 
 A failed run prints
 `error: step <name> failed: <kind>: <message>` and, for a quota, when the harness says it resets.
@@ -285,6 +287,7 @@ synapse-pipeline next Develop_Feature --state state.json --result result.json > 
 synapse-pipeline next Develop_Feature --state next.json --answer yes > after.json   # next.json is asking
 synapse-pipeline next Develop_Feature --state next.json --answer take > after.json  # asking about an Ask edge
 synapse-pipeline next Develop_Feature --state next.json --instructions "use the branch" > after.json
+synapse-pipeline next Develop_Feature --state state.json --failure failure.json > next.json  # the step failed
 ```
 
 The state is the document `state` answers with over the socket (`synapse-pipeline-state/v1`), and
@@ -331,6 +334,22 @@ gives the text to the step's agent, and passes the step's new result with `--res
 state counts the instructions given in `instructed`, which is written only when it is above 0; they
 count against the step ceiling. `yes` or `no` on an `Ask` question, and `take` or `--instructions`
 on an extension question, print an error that names what the question accepts and exit 1.
+
+A step that fails is reported with `--failure <file>|-`, which goes with `--state` alone and takes a
+JSON object `{"kind", "message"}`, with an optional `"child"`, the id of a failed child run. `kind` is
+one of the [failures](synapse-pipeline-language.md#failures). The state printed is `running` at the
+step's [handler](synapse-pipeline-language.md#when-a-step-fails-handlers) when one catches the
+failure, and `failed` otherwise. A state at a handler has a `caught` member, the failure it caught:
+
+```json
+{"kind": "execution_error", "step": "Implement", "visit": 3, "message": "...", "child": null}
+```
+
+`visit` is the failed step's visit, counted as `steps_run` counts, and `child` the failed child run's
+id or null. `previous_output` is still the result the failed step was given, and the handler's prompt
+holds both. A failure that is not valid, such as one of no known kind, prints nothing and exits 1, with
+`error: --failure is not a failure: ` and what is wrong on standard error. So does a failure for a run
+that is over or asking.
 
 The `synapse-pipeline-execute` skill, installed by `synapse-pipeline-setup configure <harness>` with
 the skill for writing pipelines, tells the agent to do this: one fresh subagent per step, with the
@@ -639,7 +658,7 @@ its text. `origins` lists the system, the agent and the prompts a step was built
 The configuration's environment values are not part of it.
 
 Events are `run.started`, `step.started`, `session.started`, `session.finished`, `edge.asked`, `edge.answered`,
-`child.started`, `child.finished`, `step.finished`, `run.completed` and `run.failed`, each with a sequence number,
+`child.started`, `child.finished`, `failure.caught`, `step.finished`, `run.completed` and `run.failed`, each with a sequence number,
 the step and a detail object; the last 200 are kept.
 `child.started` is recorded when a pipeline step starts its child run, and `child.finished` when the child has
 ended. The detail of both has the `pipeline` the child runs, its execution id as `child`, and the step's `visit`
@@ -647,6 +666,10 @@ and `attempt`. That of `child.finished` also has `status`: `completed` with the 
 with the failure's `kind`, the `step` it failed at (empty when it failed before its first step) and the
 `message`. A child that is refused before it would start, such as one whose input is refused or that would be nested too
 deep, records neither.
+`failure.caught` is recorded in place of `step.finished` when a step fails and a handler catches the failure. Its
+step is the step that failed, and its detail has the failure's `kind` and `message`, the `handler` the run goes on at,
+the failed `visit`, and `child`, the failed child run's id or null. The failed visit keeps its failure in the record,
+and the run's status stays `running`.
 `edge.asked` is a question about taking an edge past its limit and `edge.answered` its answer. The detail of both has the
 `edge` (counted from 0, as an edge's `index`), `from`, `to`, `extension` and `max_extensions`, and that of the answer
 also `answer`, `yes` or `no`. For an edge with `Ask`, the detail of both has `edge`, `from`, `to` and `ask: true`

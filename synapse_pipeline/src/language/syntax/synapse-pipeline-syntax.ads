@@ -105,9 +105,14 @@ package Synapse.Pipeline.Syntax is
    --  completes the run, and nothing can leave it.
    End_Name : constant String := "End";
 
-   --  Whether a name is one of the keywords, or the end of a run, which no
-   --  step may be called.
+   --  The value of On_Fail that hands a failed child run to the step's own
+   --  session. It is not a step, so no step may be called that either.
+   Continue_Name : constant String := "Continue";
+
+   --  Whether a name is one of the keywords, the end of a run, or Continue,
+   --  which no step may be called.
    function Is_Reserved (Name : String) return Boolean is
-     (Name in "Pipeline" | "System" | "Agent" | "Prompt" | End_Name);
+     (Name in "Pipeline" | "System" | "Agent" | "Prompt" | End_Name
+              | Continue_Name);
 
 end Synapse.Pipeline.Syntax;

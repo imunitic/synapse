@@ -93,12 +93,14 @@ package body Synapse.Pipeline.Engine is
    end Count_One;
 
    --  Sends Run to the step called Name, or completes it when Name is End. A
-   --  step reached from another compares afresh.
+   --  step reached from another compares afresh, and a handler left behind
+   --  no longer holds the failure it caught.
    procedure Move_To
      (Run : in out States.State; Name : Unbounded_String) is
    begin
       if Name /= Run.Current_Step then
          Run.Last_Values.Clear;
+         Run.Caught := (Present => False);
       end if;
       Run.Asked := (others => <>);
       if To_String (Name) = Syntax.End_Name then
@@ -147,9 +149,24 @@ package body Synapse.Pipeline.Engine is
       end if;
    end Take;
 
+   --  The name of the first step after the one at Index that is not a
+   --  handler, or End when there is none.
+   function Next_Declared
+     (Pipeline : Resolved.Pipeline; Index : Positive) return Unbounded_String
+   is
+   begin
+      for I in Index + 1 .. Pipeline.Steps.Last_Index loop
+         if not Pipeline.Steps (I).Is_Handler then
+            return Pipeline.Steps (I).Name;
+         end if;
+      end loop;
+      return To_Unbounded_String (Syntax.End_Name);
+   end Next_Declared;
+
    --  Run, which holds the result of its step, the one at Index, routed by
    --  the edges leaving that step and written after the edge After. A guard
-   --  that fails returns Unrouted, marked failed.
+   --  that fails returns Unrouted, marked failed, and so does a handler that
+   --  takes none of its edges, with the failure it caught.
    function Routed
      (Pipeline : Resolved.Pipeline;
       Run      : States.State;
@@ -192,11 +209,15 @@ package body Synapse.Pipeline.Engine is
                      Ask            => Chosen.Ask_Edge);
                end;
             when Routing.No_Edge =>
-               Move_To
-                 (Next,
-                  (if Index < Pipeline.Steps.Last_Index
-                   then Pipeline.Steps (Index + 1).Name
-                   else To_Unbounded_String (Syntax.End_Name)));
+               if not Pipeline.Steps (Index).Is_Handler then
+                  Move_To (Next, Next_Declared (Pipeline, Index));
+               elsif Run.Caught.Present then
+                  return Failed_Run (Unrouted, Run.Caught.Failure);
+               else
+                  return Failed_Run
+                    (Unrouted, Failures.Execution_Error, Name,
+                     "the handler '" & Name & "' took none of its edges");
+               end if;
          end case;
       end;
       return Next;
@@ -362,6 +383,58 @@ package body Synapse.Pipeline.Engine is
       return Instructed;
    end Instruct;
 
+   function Catch
+     (Pipeline : Resolved.Pipeline;
+      Run      : States.State;
+      Child    : String := "") return States.State
+   is
+      Index : constant Natural :=
+        Index_Of (Pipeline, To_String (Run.Current_Step));
+   begin
+      if Run.Failure.Kind not in Failures.Execution_Error
+                                 | Failures.Result_Contract_Failure
+                                 | Failures.Repository_Changed
+        or else Index = 0
+        or else Pipeline.Steps (Index).Is_Handler
+      then
+         return Run;
+      end if;
+      declare
+         Step    : constant Resolved.Step := Pipeline.Steps (Index);
+         Handler : constant Unbounded_String :=
+           (if Length (Step.On_Fail) > 0 then Step.On_Fail
+            else Pipeline.On_Fail);
+         Caught  : States.State := Run;
+         None    : Failures.Failure;
+      begin
+         if Length (Handler) = 0
+           or else Index_Of (Pipeline, To_String (Handler)) = 0
+         then
+            return Run;
+         end if;
+         Caught.Status := States.Running;
+         Caught.Current_Step := Handler;
+         Caught.Caught :=
+           (Present => True,
+            Failure => Run.Failure,
+            Visit   => Run.Steps_Run + 1,
+            Child   => To_Unbounded_String (Child));
+         Caught.Steps_Run := Run.Steps_Run + 1;
+         Caught.Failure := None;
+         Caught.Asked := (others => <>);
+         Caught.Last_Values.Clear;
+         return Caught;
+      end;
+   end Catch;
+
+   --  Run, caught by Catch when it failed; otherwise unchanged.
+   function Caught_If_Failed
+     (Pipeline : Resolved.Pipeline;
+      Run      : States.State;
+      Child    : String := "") return States.State is
+     (if Run.Status = States.Failed then Catch (Pipeline, Run, Child)
+      else Run);
+
    --  Before, marked failed for what Answer, a session of Step that gave no
    --  result, says went wrong.
    function Session_Failed
@@ -418,7 +491,7 @@ package body Synapse.Pipeline.Engine is
               Runner.Run_Session (Request);
          begin
             if not Answer.Succeeded then
-               return Session_Failed (Before, Answer, Step);
+               return Catch (Pipeline, Session_Failed (Before, Answer, Step));
             end if;
             declare
                Output   : constant Synapse.Core.JSON.Value :=
@@ -427,18 +500,22 @@ package body Synapse.Pipeline.Engine is
                  Step_Data.Result_Problems (Step, Output);
             begin
                if not Problems.Is_Empty then
-                  return Failed_Run
-                    (Before, Failures.Result_Contract_Failure, Name,
-                     Step_Data.In_One_Line (Problems));
+                  return Catch
+                    (Pipeline,
+                     Failed_Run
+                       (Before, Failures.Result_Contract_Failure, Name,
+                        Step_Data.In_One_Line (Problems)));
                end if;
                declare
                   Finished : States.State := Instructed;
                begin
                   Finished.Previous_Output := Output;
                   Finished.Steps_Run := Instructed.Steps_Run + 1;
-                  return Routed
-                    (Pipeline, Finished, Index, After => 0,
-                     Unrouted => Before);
+                  return Caught_If_Failed
+                    (Pipeline,
+                     Routed
+                       (Pipeline, Finished, Index, After => 0,
+                        Unrouted => Before));
                end;
             end;
          end;
@@ -526,9 +603,11 @@ package body Synapse.Pipeline.Engine is
             begin
                if Runs_Child and then not Kept.Present then
                   if Children = null then
-                     return Failed_Run
-                       (Run, Failures.Execution_Error, Name,
-                        "this run cannot start a child run");
+                     return Catch
+                       (Pipeline,
+                        Failed_Run
+                          (Run, Failures.Execution_Error, Name,
+                           "this run cannot start a child run"));
                   end if;
                   declare
                      Ended : constant Child_Runs.Child_Result :=
@@ -559,10 +638,13 @@ package body Synapse.Pipeline.Engine is
                               --  The next attempt starts a new child run.
                               null;
                            elsif not Step.On_Fail_Continue then
-                              return Failed_Run
-                                (Run, Failures.Execution_Error, Name,
-                                 Child_Failure_Message
-                                   (To_String (Step.Pipeline), Ended));
+                              return Catch
+                                (Pipeline,
+                                 Failed_Run
+                                   (Run, Failures.Execution_Error, Name,
+                                    Child_Failure_Message
+                                      (To_String (Step.Pipeline), Ended)),
+                                 Child => To_String (Ended.Execution_Id));
                            else
                               Report := (Present => True, Ended => Ended);
                            end if;
@@ -601,10 +683,12 @@ package body Synapse.Pipeline.Engine is
          end loop;
 
          if not Answer.Succeeded then
-            return Session_Failed (Run, Answer, Step);
+            return Catch (Pipeline, Session_Failed (Run, Answer, Step));
          end if;
 
-         return Advance (Pipeline, Run, Envelopes.To_JSON (Answer.Result));
+         return Caught_If_Failed
+           (Pipeline,
+            Advance (Pipeline, Run, Envelopes.To_JSON (Answer.Result)));
       end;
    end Execute_Step;
 

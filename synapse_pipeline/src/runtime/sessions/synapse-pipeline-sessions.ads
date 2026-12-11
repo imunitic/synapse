@@ -88,6 +88,10 @@ package Synapse.Pipeline.Sessions is
       --  prompt reports on it in place of the previous step's result. Not
       --  present for an ordinary session.
       Child           : Child_Report;
+
+      --  The failure the step caught, when the step is a handler the run
+      --  was sent to: the prompt reports it. Not present otherwise.
+      Caught          : States.Caught_Failure;
    end record;
 
    --  The request to run Item as the next session of the run in State, for

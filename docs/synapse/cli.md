@@ -716,7 +716,7 @@ Environment:
 ### synapse-pipeline next
 
 ```
-usage: synapse-pipeline next <pipeline> [--input <file>|-] | --state <file>|- (--result <file>|- | --answer yes|no|take | --instructions <text>)
+usage: synapse-pipeline next <pipeline> [--input <file>|-] | --state <file>|- (--result <file>|- | --answer yes|no|take | --instructions <text> | --failure <file>|-)
 
 One step of a run at a time, for a caller that runs the sessions itself and
 keeps the state between them. Nothing is run and no harness is needed.
@@ -733,6 +733,11 @@ keeps the state between them. Nothing is run and no harness is needed.
   next <pipeline> --state <file>|- --instructions <text>
       takes a state that asks whether to take an edge with Ask, and prints the
       state in which its step goes on with a person's instructions
+  next <pipeline> --state <file>|- --failure <file>|-
+      takes the state last printed and how the step it names failed, a JSON
+      object {"kind", "message"} with an optional "child" (a failed child run's
+      id), and prints the state that follows: running at the step's handler, or
+      failed when no handler catches the failure
 
 The edges, guards and their bounds are applied, and the step ceiling is held to,
 exactly as 'run' does. A state is the JSON document a running pipeline answers
@@ -748,9 +753,10 @@ result with --result as for any step. Instructions count against the step
 ceiling. The state printed may be asking again.
 
 A failed run is data in the state printed and the exit code is 0. A state for
-another pipeline, a result for a run that is over or asking, a result that is not
-valid, an answer for a run that is not asking, an answer its question does not
-take, or a question that does not fit the pipeline prints nothing and exits 1.
+another pipeline, a result or a failure for a run that is over or asking, a result
+that is not valid, a failure of no known kind, an answer for a run that is not
+asking, an answer its question does not take, or a question that does not fit the
+pipeline prints nothing and exits 1.
 
 Environment:
   SYNAPSE_PIPELINE_PATH      directories of .synapse files besides the default

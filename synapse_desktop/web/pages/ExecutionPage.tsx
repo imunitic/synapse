@@ -141,7 +141,8 @@ function subtitle(step: StepProgress): string {
 }
 
 // What one visit reported: its summary and its data, the declared names of which are described. A
-// visit that is going on, or that failed, has no outcome and nothing is read for it.
+// visit that is going on, or that failed, has no outcome and nothing is read for it; a failure a
+// handler caught is shown with the handler that caught it.
 function OutcomeVisit({
   visit,
   child,
@@ -183,6 +184,14 @@ function OutcomeVisit({
           </button>
         )}
       </div>
+      {visit.failure !== null && (
+        <p className="small">
+          <span className="mono">
+            {visit.failure.kind}: {visit.failure.message}
+          </span>{' '}
+          <span className="muted">caught by {visit.failure.handler}</span>
+        </p>
+      )}
       {child !== undefined && (
         <p className="small">
           <button className="link" onClick={() => onOpenRun(child.child)}>
@@ -315,7 +324,7 @@ function RunGraph({
     () =>
       drawn === null || progress === null
         ? null
-        : layoutGraph(drawn.description, measureGraphText, progress.arcCounts),
+        : layoutGraph(drawn.description, measureGraphText, progress.arcCounts, progress.caughtBy),
     [drawn, progress],
   )
 
@@ -376,6 +385,7 @@ function RunGraph({
           states={states}
           arcCounts={progress.arcCounts}
           flowCounts={progress.flowCounts}
+          caughtBy={progress.caughtBy}
         />
       </section>
     </>

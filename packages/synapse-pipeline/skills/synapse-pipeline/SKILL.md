@@ -99,7 +99,7 @@ Pipeline Review_Change {
 | `Timeout` | step, system | quoted duration: `"90s"`, `"30m"`, `"2h"` (default 30 minutes) |
 | `Retries` | step, system | integer: extra tries after an execution error or an invalid result |
 | `Pipeline` | step | pipeline name: the step first runs that pipeline as a child run, then its own session with the child's result (see "Reusing a pipeline") |
-| `On_Fail` | step with `Pipeline` | `Continue`: a failed child run goes to the step's session instead of failing the step; needs two or more `Outcomes` |
+| `On_Fail` | step, pipeline | name of a handler step: a failure of the step (on the pipeline, of any step without its own `On_Fail`) goes to that step instead of failing the run; or, on a step with `Pipeline`, `Continue`: a failed child run goes to the step's session instead of failing the step; needs two or more `Outcomes` (see "When a step fails") |
 | `Outcomes` | step, system | JSON object from each outcome word to a one-line meaning, or to `{"description": <meaning>, "data": {<fields>}}` for an outcome that hands on data of its own; declare it on every step an edge guard tests (see below) |
 | `Data` | pipeline, step, system | on a pipeline, `{"fields": {...}}` declaring once the fields its steps hand on, without `checks`; on a step or system, JSON object declaring the fields the step puts in `data` whatever its outcome, each with a description, or a list of names the pipeline declares (see "Declaring data") |
 | `Max_Steps` | pipeline | integer, 1 to 10000: the most steps a run may take; without it `SYNAPSE_PIPELINE_MAX_STEPS`, else 100 |
@@ -209,6 +209,12 @@ Pipeline Build_Task [Data => {"fields": {
 - When part of a workflow is already a pipeline, run it from a step with `Pipeline => Name` instead of copying its steps. The named pipeline runs as a child run with its own record, its input taken from the `data` the step is given (or the run's input for a first step), and is still runnable on its own.
 - The step keeps its own contract: give it a harness, a short prompt and `Outcomes` (and `Data` when it hands data on) that map the child's result to what this pipeline routes on. Its session starts once the child has ended, with the child's result and execution id in place of the previous step's result. The edges test the step's outcomes, never the child's words.
 - A failed child fails the step by default. When a failed child should be handled by an edge instead, add `On_Fail => Continue` and an outcome for it, such as `Child_Failed`, and route that outcome: back to the step to try again with `Max_Iterations`, or to `End` with `Ask => True` so a person decides.
+
+## When a step fails
+
+- Give a long pipeline a handler: `Pipeline P [On_Fail => Diagnose] { ... }`, with a `Diagnose` step that finds out why the step failed and fixes the cause if it can. It gets the failure and the result the failed step was given. Lead it back into the run with `Max_Iterations`, such as `Diagnose -> Implement [When => Fixed, Max_Iterations => 2];`, or to `End` with `Ask => True` so a person decides.
+- A handler runs only on a failure: the declared step order skips it, and no edge may lead into it. A handler that takes none of its edges fails the run with the original failure; a handler that fails fails the run with its own failure.
+- A step's own `On_Fail` comes before the pipeline's. `Retries` comes first: only the last try's failure goes to the handler. `quota_exhausted` and `ceiling_reached` are never caught.
 
 ## Running with another harness or model
 

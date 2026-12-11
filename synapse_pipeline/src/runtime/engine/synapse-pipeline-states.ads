@@ -20,11 +20,13 @@ with Synapse.Pipeline.Resolved;
 --     "asking": {"edge": n, "from": "Name", "to": "Name",
 --                "extension": n, "max_extensions": n}
 --             | {"edge": n, "from": "Name", "to": "Name", "ask": true},
---     "failure": null | {"kind", "step", "message", "reset"}}
+--     "failure": null | {"kind", "step", "message", "reset"},
+--     "caught": {"kind", "step", "visit", "message", "child": null | "id"}}
 --
 --  `last_values`, `uncounted_steps`, `extensions` and `instructed` are there
---  only when a run has any, and `asking` exactly when the status is
---  `asking`. `asking.edge` counts the pipeline's edges from 0. A question
+--  only when a run has any, `asking` exactly when the status is `asking`,
+--  and `caught` only while the run is at the handler of a failure it
+--  caught. `asking.edge` counts the pipeline's edges from 0. A question
 --  about an edge with Ask has `"ask": true` and no extension members; one
 --  about an extension has no `ask`.
 
@@ -53,6 +55,26 @@ package Synapse.Pipeline.States is
 
       --  Whether the edge has Ask, so the question is whether to take it.
       Ask            : Boolean := False;
+   end record;
+
+   --  A failure a handler caught: the run went on at the handler instead of
+   --  failing.
+   type Caught_Failure (Present : Boolean := False) is record
+      case Present is
+         when True =>
+            --  Failure.Step is the step that failed.
+            Failure : Failures.Failure;
+
+            --  The failed step's visit: the run's count of steps run,
+            --  counting the failed one.
+            Visit   : Positive;
+
+            --  The id of the failed child run of a pipeline step; empty
+            --  when there is none.
+            Child   : Ada.Strings.Unbounded.Unbounded_String;
+         when False =>
+            null;
+      end case;
    end record;
 
    type State is record
@@ -98,12 +120,17 @@ package Synapse.Pipeline.States is
 
       --  Why the run failed; meaningful only when Status is Failed.
       Failure         : Failures.Failure;
+
+      --  The failure the run is at the handler of; meaningful while the run
+      --  is at that handler, running or asking there.
+      Caught          : Caught_Failure;
    end record;
 
-   --  The state a run starts in: at the first step, nothing yet fired.
+   --  The state a run starts in: at the first step that is not a handler,
+   --  nothing yet fired.
    function Initial
      (Item : Resolved.Pipeline; Input : Synapse.Core.JSON.Value) return State
-   with Pre => not Item.Steps.Is_Empty;
+   with Pre => (for some S of Item.Steps => not S.Is_Handler);
 
    function Is_Terminal (Item : State) return Boolean is
      (Item.Status in Completed | Failed);

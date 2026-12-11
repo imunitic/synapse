@@ -161,7 +161,7 @@ package Synapse.Pipeline.Commands.Usage is
    Next_Help : constant String :=
      "usage: synapse-pipeline next <pipeline> [--input <file>|-] | --state "
      & "<file>|- (--result <file>|- | --answer yes|no|take | --instructions "
-     & "<text>)" & LF & LF
+     & "<text> | --failure <file>|-)" & LF & LF
      & "One step of a run at a time, for a caller that runs the sessions "
      & "itself and" & LF
      & "keeps the state between them. Nothing is run and no harness is "
@@ -183,7 +183,15 @@ package Synapse.Pipeline.Commands.Usage is
      & "      takes a state that asks whether to take an edge with Ask, and "
      & "prints the" & LF
      & "      state in which its step goes on with a person's instructions"
-     & LF & LF
+     & LF
+     & "  next <pipeline> --state <file>|- --failure <file>|-" & LF
+     & "      takes the state last printed and how the step it names "
+     & "failed, a JSON" & LF
+     & "      object {""kind"", ""message""} with an optional ""child"" (a "
+     & "failed child run's" & LF
+     & "      id), and prints the state that follows: running at the step's "
+     & "handler, or" & LF
+     & "      failed when no handler catches the failure" & LF & LF
      & "The edges, guards and their bounds are applied, and the step "
      & "ceiling is held to," & LF
      & "exactly as 'run' does. A state is the JSON document a running "
@@ -209,12 +217,13 @@ package Synapse.Pipeline.Commands.Usage is
      & "ceiling. The state printed may be asking again." & LF & LF
      & "A failed run is data in the state printed and the exit code is 0. A "
      & "state for" & LF
-     & "another pipeline, a result for a run that is over or asking, a result "
+     & "another pipeline, a result or a failure for a run that is over or "
+     & "asking, a result" & LF
+     & "that is not valid, a failure of no known kind, an answer for a run "
      & "that is not" & LF
-     & "valid, an answer for a run that is not asking, an answer its "
-     & "question does not" & LF
-     & "take, or a question that does not fit the pipeline prints nothing "
-     & "and exits 1." & LF & LF
+     & "asking, an answer its question does not take, or a question that "
+     & "does not fit the" & LF
+     & "pipeline prints nothing and exits 1." & LF & LF
      & "Environment:" & LF
      & "  SYNAPSE_PIPELINE_PATH      directories of .synapse files besides "
      & "the default" & LF

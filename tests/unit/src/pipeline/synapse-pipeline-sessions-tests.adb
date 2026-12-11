@@ -192,6 +192,45 @@ package body Synapse.Pipeline.Sessions.Tests is
          "a failure comes back as one, and the runner is asked again");
    end A_Runner_Is_Used_Through_The_Port;
 
+   procedure A_Handler_s_Request_Holds_The_Caught_Failure
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Settings : Configs.Config;
+      Caught   : States.State := Run_At_A;
+   begin
+      Assert
+        (not Request_For (Step_With (0), Run_At_A, Settings).Caught.Present,
+         "an ordinary session has no caught failure");
+      Caught.Caught :=
+        (Present => True,
+         Failure =>
+           (Kind    => Failures.Execution_Error,
+            Step    => To_Unbounded_String ("B"),
+            Message => To_Unbounded_String ("it broke"),
+            Reset   => <>),
+         Visit   => 1,
+         Child   => To_Unbounded_String ("exec-1"));
+      declare
+         Asked : constant Session_Request :=
+           Request_For (Step_With (0), Caught, Settings);
+      begin
+         Assert
+           (Asked.Caught.Present
+            and then To_String (Asked.Caught.Failure.Step) = "B"
+            and then To_String (Asked.Caught.Failure.Message) = "it broke"
+            and then Asked.Caught.Visit = 1
+            and then To_String (Asked.Caught.Child) = "exec-1",
+            "the run's caught failure, as it is");
+         Assert
+           (Ada.Strings.Fixed.Index
+              (Session_Support.Prompt_Of (Asked, Interactive => False),
+               "The step B failed in visit 1 with execution_error: it broke")
+            > 0,
+            "which the prompt of the session reports");
+      end;
+   end A_Handler_s_Request_Holds_The_Caught_Failure;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -215,6 +254,9 @@ package body Synapse.Pipeline.Sessions.Tests is
       Register_Routine
         (T, A_Runner_Is_Used_Through_The_Port'Access,
          "A runner is used through the port");
+      Register_Routine
+        (T, A_Handler_s_Request_Holds_The_Caught_Failure'Access,
+         "A handler's request holds the caught failure");
    end Register_Tests;
 
 end Synapse.Pipeline.Sessions.Tests;

@@ -260,11 +260,28 @@ describe('a step that runs another pipeline', () => {
     expect(steps?.[2]?.pipeline).toBeUndefined()
     expect(steps?.[2]?.on_fail).toBeUndefined()
   })
+})
 
-  it('refuses an on_fail it does not know', () => {
-    const description = JSON.parse(DEVELOP_FEATURE_SHOW) as { steps: Record<string, unknown>[] }
-    description.steps[0]!.on_fail = 'ask'
-    expect(parseDescription(description)).toBeNull()
+describe('a pipeline with handler steps', () => {
+  it('keeps the handler a step names, the handler mark and the pipeline on_fail', () => {
+    const description = JSON.parse(DEVELOP_FEATURE_SHOW) as Record<string, unknown> & {
+      steps: Record<string, unknown>[]
+    }
+    description.steps[0]!.on_fail = 'Diagnose'
+    description.steps[0]!.handler = false
+    description.steps[2]!.on_fail = null
+    description.steps[2]!.handler = true
+    description.on_fail = 'Review'
+    const parsed = parseDescription(description)
+    expect(parsed?.steps[0]).toMatchObject({ on_fail: 'Diagnose', handler: false })
+    expect(parsed?.steps[2]).toMatchObject({ on_fail: null, handler: true })
+    expect(parsed?.on_fail).toBe('Review')
+  })
+
+  it('reads a description without them', () => {
+    const parsed = parseDescription(JSON.parse(DEVELOP_FEATURE_SHOW))
+    expect(parsed?.steps[0]?.handler).toBeUndefined()
+    expect(parsed?.on_fail).toBeUndefined()
   })
 })
 

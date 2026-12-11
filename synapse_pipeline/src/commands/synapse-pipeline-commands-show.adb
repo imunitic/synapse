@@ -297,9 +297,10 @@ package body Synapse.Pipeline.Commands.Show is
       else "    data:" & LF
            & Field_Lines (JSON.Member_Value (Declared, "fields"), "      "));
 
-   --  What a step that runs a pipeline adds to its line: the pipeline, and
+   --  What a step adds to its line for a child run and a failure: the
+   --  pipeline it runs, and `on_fail <value>` when it names a handler, or
    --  `on_fail continue` when a failed child run goes on to the step's own
-   --  session; nothing for an ordinary step.
+   --  session; nothing for a step with neither.
    function Child_Run (Step : JSON.Value) return String is
      ((if JSON.Kind_Of (JSON.Member_Value (Step, "pipeline")) =
           JSON.JSON_Null
@@ -308,6 +309,13 @@ package body Synapse.Pipeline.Commands.Show is
             JSON.JSON_Null
          then "" else "  on_fail " & Text_Of (Step, "on_fail")));
 
+   --  `  handler` on the line of a step that some On_Fail names.
+   function Handler_Mark (Step : JSON.Value) return String is
+     (if JSON.Kind_Of (JSON.Member_Value (Step, "handler")) =
+           JSON.JSON_Boolean
+         and then JSON.As_Boolean (JSON.Member_Value (Step, "handler"))
+      then "  handler" else "");
+
    --  The description for a person.
    function Layout (Document : JSON.Value) return String is
       Steps  : constant JSON.Value := JSON.Member_Value (Document, "steps");
@@ -315,7 +323,13 @@ package body Synapse.Pipeline.Commands.Show is
       Limits : constant JSON.Value := JSON.Member_Value (Document, "limits");
       Result : Unbounded_String;
    begin
-      Append (Result, "pipeline " & Text_Of (Document, "name") & LF);
+      Append
+        (Result,
+         "pipeline " & Text_Of (Document, "name")
+         & (if JSON.Kind_Of (JSON.Member_Value (Document, "on_fail")) =
+               JSON.JSON_String
+            then "  on_fail " & Text_Of (Document, "on_fail") else "")
+         & LF);
       for I in 1 .. JSON.Length (Steps) loop
          declare
             S : constant JSON.Value := JSON.Element (Steps, I);
@@ -327,7 +341,7 @@ package body Synapse.Pipeline.Commands.Show is
                & "  effort " & Shown (S, "effort") & "  permissions "
                & Text_Of (S, "permissions") & "  timeout "
                & Shown (S, "timeout_seconds") & "s  retries "
-               & Shown (S, "retries") & Child_Run (S) & LF
+               & Shown (S, "retries") & Child_Run (S) & Handler_Mark (S) & LF
                & "    role " & Instruction_Line (S, "role") & LF
                & "    assignment " & Instruction_Line (S, "assignment") & LF
                & Data_Lines (JSON.Member_Value (S, "data")));

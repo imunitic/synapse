@@ -340,7 +340,13 @@ package body Synapse.Pipeline.Resolution is
             Made.Pipeline :=
               To_Unbounded_String (Text_Of (Picked ("Pipeline")));
          end if;
-         Made.On_Fail_Continue := Given ("On_Fail");
+         if Given ("On_Fail") then
+            if To_String (Picked ("On_Fail").Name) = Syntax.Continue_Name then
+               Made.On_Fail_Continue := True;
+            else
+               Made.On_Fail := Picked ("On_Fail").Name;
+            end if;
+         end if;
          if Given ("Data") then
             Took (Data_Shapes.Names_Of (Picked ("Data").Json));
             Made.Data :=
@@ -445,6 +451,11 @@ package body Synapse.Pipeline.Resolution is
                 (Syntax.Attribute_Vectors.Element
                    (Find (Loaded.Item.Attributes, "Max_Steps")).Item.Number);
          end if;
+         if Has (Loaded.Item.Attributes, "On_Fail") then
+            Result.On_Fail :=
+              Syntax.Attribute_Vectors.Element
+                (Find (Loaded.Item.Attributes, "On_Fail")).Item.Name;
+         end if;
          for S of Loaded.Item.Steps loop
             declare
                Made   : Resolved.Step :=
@@ -452,7 +463,8 @@ package body Synapse.Pipeline.Resolution is
                   Assignment => <>, Model => <>, Effort => <>,
                   Permissions => <>,
                   Timeout_Seconds => 0, Retries => 0,
-                  Pipeline => <>, On_Fail_Continue => False, Outcomes => <>,
+                  Pipeline => <>, On_Fail_Continue => False, On_Fail => <>,
+                  Is_Handler => False, Outcomes => <>,
                   Data => <>, Named_Fields => <>, Origins => <>);
                Merged : constant Resolve_Results.Result :=
                  Merge_Step (S, File, Made);
@@ -465,6 +477,13 @@ package body Synapse.Pipeline.Resolution is
          end loop;
          for E of Loaded.Item.Edges loop
             Result.Edges.Append (Make_Edge (E));
+         end loop;
+         --  A step that the pipeline's or a step's On_Fail names is a
+         --  handler.
+         for Handler of Result.Steps loop
+            Handler.Is_Handler :=
+              Handler.Name = Result.On_Fail
+              or else (for some S of Result.Steps => S.On_Fail = Handler.Name);
          end loop;
       end;
       return Resolve_Results.Success (Result);

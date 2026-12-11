@@ -25,7 +25,8 @@ package body Synapse.Pipeline.Sessions is
       Execution_Id    => <>,
       Instructions    => <>,
       Last_Result     => <>,
-      Child           => <>);
+      Child           => <>,
+      Caught          => Run.Caught);
 
    function Success
      (Item       : Envelopes.Envelope;

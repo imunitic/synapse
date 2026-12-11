@@ -20,10 +20,12 @@ export interface RunVisit {
 
 type Status = ExecutionSummary['status']
 
-// How a step visit ended, in words. A visit with no outcome is going on only
-// while the run is; a run that failed or died ended it.
+// How a step visit ended, in words. A visit a handler caught failed whatever the run did after;
+// any other visit with no outcome is going on only while the run is; a run that failed or died
+// ended it.
 export function visitText(visit: Visit, status: Status): string {
   if (visit.outcome !== null) return `${visit.outcome} → ${visit.next ?? 'the run completes'}`
+  if (visit.failure !== null) return `failed, caught by ${visit.failure.handler}`
   if (status === 'failed') return 'failed'
   if (status === 'interrupted') return 'interrupted'
   return 'going on'
@@ -81,7 +83,7 @@ export function runVisits(
     step: visit.step,
     repeated: (counts.get(visit.step) ?? 0) > 1,
     outcome: visitText(visit, summary.status),
-    running: visit.outcome === null && summary.status === 'running',
+    running: visit.outcome === null && visit.failure === null && summary.status === 'running',
     sessions: sessions[i] ?? [],
   }))
 }

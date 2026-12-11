@@ -453,6 +453,88 @@ package body Synapse.Pipeline.States.Tests is
          "a negative instructed");
    end Instructions_Given_Are_Counted;
 
+   procedure A_Caught_Failure_Is_Kept (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Held : State := Initial (Pipeline, Value ("1"));
+      Kept : constant String :=
+        """caught"":{""kind"":""execution_error"",""step"":""A"","
+        & """visit"":1,""message"":""m"",""child"":null}";
+
+      --  The sample with Caught after its failure.
+      function With_Caught (Caught : String) return String is
+        (Altered ("""failure"":null", """failure"":null," & Caught));
+   begin
+      Assert
+        (not JSON.Has_Member (To_JSON (Held), "caught"),
+         "a run that caught nothing has no caught member");
+      Held.Current_Step := To_Unbounded_String ("B");
+      Held.Steps_Run := 3;
+      Held.Previous_Output := Value ("{""outcome"":""Done""}");
+      Held.Caught :=
+        (Present => True,
+         Failure =>
+           (Kind    => Failures.Result_Contract_Failure,
+            Step    => To_Unbounded_String ("A"),
+            Message => To_Unbounded_String ("no outcome"),
+            Reset   => Synapse.Core.Optional_Text.None),
+         Visit   => 3,
+         Child   => Null_Unbounded_String);
+      Assert_Round_Trip (Held, "a run at the handler");
+      Assert
+        (JSON.To_String (JSON.Member_Value (To_JSON (Held), "caught"))
+         = "{""kind"":""result_contract_failure"",""step"":""A"","
+           & """visit"":3,""message"":""no outcome"",""child"":null}",
+         "the caught member: "
+         & JSON.To_String (JSON.Member_Value (To_JSON (Held), "caught")));
+      Held.Caught.Child := To_Unbounded_String ("exec-child");
+      Assert_Round_Trip (Held, "a run at the handler of a failed child");
+      Held.Status := Asking;
+      Held.Asked := (Edge => 1, Ask => True, others => <>);
+      Assert_Round_Trip (Held, "a run asking at the handler");
+
+      Assert
+        (To_Text
+           (State_Results.Value_Or
+              (Parse (With_Caught (Kept)), Initial (Pipeline, Value ("1"))))
+         = With_Caught (Kept),
+         "written as read");
+      Assert_Refused
+        (With_Caught
+           ("""caught"":{""kind"":""nope"",""step"":""A"",""visit"":1,"
+            & """message"":""m"",""child"":null}"),
+         "document.caught.kind: 'nope' is not a kind of failure",
+         "an unknown kind");
+      Assert_Refused
+        (With_Caught
+           ("""caught"":{""kind"":""execution_error"",""step"":""A"","
+            & """message"":""m"",""child"":null}"),
+         "document.caught: 'visit' is missing", "no visit");
+      Assert_Refused
+        (With_Caught
+           ("""caught"":{""kind"":""execution_error"",""step"":""A"","
+            & """visit"":0,""message"":""m"",""child"":null}"),
+         "document.caught.visit: expected a whole number, 1 or more",
+         "visit zero");
+      Assert_Refused
+        (With_Caught
+           ("""caught"":{""kind"":""execution_error"",""step"":""A"","
+            & """visit"":1,""message"":""m"",""child"":3}"),
+         "document.caught.child: expected a string or null", "a bad child");
+      Assert_Refused
+        (With_Caught ("""caught"":null"),
+         "document.caught: expected an object", "a null caught");
+   end A_Caught_Failure_Is_Kept;
+
+   procedure A_Run_Starts_Past_A_Handler (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Guarded : Resolved.Pipeline := Pipeline;
+   begin
+      Guarded.Steps (1).Is_Handler := True;
+      Assert
+        (To_String (Initial (Guarded, Value ("1")).Current_Step) = "B",
+         "a first step that is a handler is passed over");
+   end A_Run_Starts_Past_A_Handler;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -496,6 +578,11 @@ package body Synapse.Pipeline.States.Tests is
       Register_Routine
         (T, Instructions_Given_Are_Counted'Access,
          "Instructions given are counted");
+      Register_Routine
+        (T, A_Caught_Failure_Is_Kept'Access, "A caught failure is kept");
+      Register_Routine
+        (T, A_Run_Starts_Past_A_Handler'Access,
+         "A run starts past a handler");
    end Register_Tests;
 
 end Synapse.Pipeline.States.Tests;

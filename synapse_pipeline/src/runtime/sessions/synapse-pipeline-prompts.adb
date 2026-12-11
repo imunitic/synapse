@@ -1,3 +1,5 @@
+with Ada.Strings.Fixed;
+
 with Synapse.Pipeline.Child_Runs;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Outcomes;
@@ -247,6 +249,26 @@ package body Synapse.Pipeline.Prompts is
       end;
    end Child_Report_Of;
 
+   --  The failure part: the failure Caught holds, at which visit of its
+   --  step, and where the failed child run's record is when there was one.
+   function Failure_Report_Of (Caught : States.Caught_Failure) return String
+   is
+      Step  : constant String := To_String (Caught.Failure.Step);
+      Visit : constant String :=
+        Ada.Strings.Fixed.Trim
+          (Positive'Image (Caught.Visit), Ada.Strings.Left);
+      Child : constant String := To_String (Caught.Child);
+   begin
+      return
+        "The step " & Step & " failed in visit " & Visit & " with "
+        & Failures.Name_Of (Caught.Failure.Kind) & ": "
+        & To_String (Caught.Failure.Message)
+        & (if Child = "" then ""
+           else LF & "Its child run was " & Child
+                & "; read its record with synapse-pipeline info " & Child
+                & ".");
+   end Failure_Report_Of;
+
    function Parts
      (Role            : String;
       Assignment      : String;
@@ -262,7 +284,8 @@ package body Synapse.Pipeline.Prompts is
         Synapse.Core.Text_Lists.Vectors.Empty_Vector;
       Instructions    : String := "";
       Last_Result     : JSON.Value := JSON.Null_Value;
-      Child           : Sessions.Child_Report := (Present => False))
+      Child           : Sessions.Child_Report := (Present => False);
+      Caught          : States.Caught_Failure := (Present => False))
       return Part_Vectors.Vector
    is
       Result   : Part_Vectors.Vector;
@@ -308,13 +331,19 @@ package body Synapse.Pipeline.Prompts is
             "The pipeline was started with this input:" & LF
             & JSON.To_String (Initial_Input));
       end if;
+      if Caught.Present then
+         Paragraph (Failure_Part, Failure_Report_Of (Caught));
+      end if;
       if Child.Present then
          Paragraph (Child_Part, Child_Report_Of (Child.Ended));
       elsif JSON.Kind_Of (Previous_Output) /= JSON.JSON_Null then
          Paragraph
            (Previous_Part,
-            "The step before yours reported this result:" & LF
-            & JSON.To_String (Previous_Output));
+            (if Caught.Present
+             then "The step " & To_String (Caught.Failure.Step)
+                  & " was given this result:"
+             else "The step before yours reported this result:")
+            & LF & JSON.To_String (Previous_Output));
       end if;
       if Instructions'Length > 0 then
          Paragraph
@@ -376,13 +405,14 @@ package body Synapse.Pipeline.Prompts is
         Synapse.Core.Text_Lists.Vectors.Empty_Vector;
       Instructions    : String := "";
       Last_Result     : JSON.Value := JSON.Null_Value;
-      Child           : Sessions.Child_Report := (Present => False))
+      Child           : Sessions.Child_Report := (Present => False);
+      Caught          : States.Caught_Failure := (Present => False))
       return String
    is
      (Text_Of
         (Parts
            (Role, Assignment, Pipeline, Step, Initial_Input, Previous_Output,
             Outcomes, Interactive, Declared_Input, Data, Refused,
-            Instructions, Last_Result, Child)));
+            Instructions, Last_Result, Child, Caught)));
 
 end Synapse.Pipeline.Prompts;

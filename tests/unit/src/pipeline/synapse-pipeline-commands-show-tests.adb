@@ -317,6 +317,87 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       end;
    end A_Pipeline_Step_Shows_Its_Pipeline_And_On_Fail;
 
+   procedure Handlers_Are_Shown_With_On_Fail (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      F.Files.Add_File
+        ("/defs/Guarded.synapse",
+         "Pipeline Guarded [On_Fail => Diagnose] {"
+         & " Build [Harness => Claude, Prompt => ""Build it."","
+         & " On_Fail => Repair];"
+         & " Check [Harness => Claude, Prompt => ""Check it.""];"
+         & " Repair [Harness => Claude, Prompt => ""Repair it.""];"
+         & " Diagnose [Harness => Claude, Prompt => ""Say why.""]; }");
+      Assert
+        (Run (Env (F), Args ("Guarded")) = 0,
+         "it can run: " & F.Base.Console.Err_Text);
+      declare
+         Out_Text : constant String := F.Base.Console.Out_Text;
+      begin
+         Assert
+           (Has (Out_Text, "pipeline Guarded  on_fail Diagnose" & LF),
+            "the header names the pipeline's handler: " & Out_Text);
+         Assert
+           (Has (Out_Text, "  on_fail Repair" & LF),
+            "the step's line ends with its handler: " & Out_Text);
+         Assert
+           (Has (Out_Text, "  step Repair  ")
+            and then Has (Out_Text, "retries 0  handler" & LF),
+            "a handler's line ends with handler: " & Out_Text);
+         declare
+            At_Check : constant Natural :=
+              Ada.Strings.Fixed.Index (Out_Text, "  step Check  ");
+            Line_End : constant Natural :=
+              Ada.Strings.Fixed.Index (Out_Text, (1 => LF), At_Check);
+         begin
+            Assert
+              (At_Check > 0
+               and then Ada.Strings.Fixed.Index
+                          (Out_Text (At_Check .. Line_End), "on_fail") = 0
+               and then Ada.Strings.Fixed.Index
+                          (Out_Text (At_Check .. Line_End), "handler") = 0,
+               "an ordinary step's line has neither: " & Out_Text);
+         end;
+      end;
+   end Handlers_Are_Shown_With_On_Fail;
+
+   procedure Without_On_Fail_The_Json_Has_Null_And_No_Handler
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Assert
+        (Run (Env (F), Args ("Develop_Feature", "--format", "json")) = 0,
+         "it can run: " & F.Base.Console.Err_Text);
+      declare
+         Parsed : constant JSON.Parse_Result :=
+           JSON.Parse (F.Base.Console.Out_Text);
+         Steps  : JSON.Value;
+      begin
+         Assert (Parsed.Ok, "JSON: " & F.Base.Console.Out_Text);
+         Assert
+           (JSON.Kind_Of (JSON.Member_Value (Parsed.Item, "on_fail")) =
+              JSON.JSON_Null,
+            "the pipeline's on_fail is null");
+         Steps := JSON.Member_Value (Parsed.Item, "steps");
+         for I in 1 .. JSON.Length (Steps) loop
+            Assert
+              (JSON.Kind_Of
+                 (JSON.Member_Value (JSON.Element (Steps, I), "handler")) =
+                 JSON.JSON_Boolean
+               and then not JSON.As_Boolean
+                              (JSON.Member_Value
+                                 (JSON.Element (Steps, I), "handler")),
+               "every step has handler false");
+         end loop;
+      end;
+   end Without_On_Fail_The_Json_Has_Null_And_No_Handler;
+
    procedure A_Pipeline_That_Cannot_Run_Prints_Nothing
      (T : in out Test_Cases_Class)
    is
@@ -1148,6 +1229,13 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       Register_Routine
         (T, A_Pipeline_Step_Shows_Its_Pipeline_And_On_Fail'Access,
          "A pipeline step shows its pipeline and On_Fail on its line");
+      Register_Routine
+        (T, Handlers_Are_Shown_With_On_Fail'Access,
+         "Handlers are shown with On_Fail: the header, the step and the "
+         & "handler's line");
+      Register_Routine
+        (T, Without_On_Fail_The_Json_Has_Null_And_No_Handler'Access,
+         "Without On_Fail the JSON has a null on_fail and no handler");
       Register_Routine
         (T, A_Pipeline_That_Cannot_Run_Prints_Nothing'Access,
          "A pipeline that cannot run prints nothing");

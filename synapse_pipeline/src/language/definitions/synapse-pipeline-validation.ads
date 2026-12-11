@@ -17,8 +17,12 @@ with Synapse.Pipeline.Selections;
 --      to load, in which case the reason is given;
 --    * no pipeline runs itself through its steps' `Pipeline`, directly or
 --      through other pipelines; each such cycle is reported once;
---    * a step with `On_Fail` has a `Pipeline` and at least two declared
---      outcomes, its own or its system's;
+--    * a step with `On_Fail => Continue` has a `Pipeline` and at least two
+--      declared outcomes, its own or its system's;
+--    * every other `On_Fail`, on a step or on the pipeline, names a step of
+--      the pipeline: a handler. A handler has no `On_Fail` of its own, no
+--      edge leads to it, every edge from it to a step has
+--      `Max_Iterations`, and at least one step is not a handler;
 --    * every step ends up with instructions, from itself, its system or its
 --      agent, and with a harness, from itself, its system or the default
 --      harness;

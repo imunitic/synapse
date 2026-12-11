@@ -174,6 +174,17 @@ package body Synapse.Pipeline.Resolution.Tests is
          "Pipeline Parent { A [Harness => Claude, Prompt => ""x"", "
          & "Pipeline => Child, On_Fail => Continue];"
          & " B [Harness => Claude, Prompt => ""x""]; }");
+      F.Add_File
+        ("/defs/Handled.synapse",
+         "Pipeline Handled { Build [Harness => Claude, Prompt => ""x"", "
+         & "On_Fail => Diagnose];"
+         & " Test [Harness => Claude, Prompt => ""x""];"
+         & " Diagnose [Harness => Claude, Prompt => ""x""]; }");
+      F.Add_File
+        ("/defs/Caught.synapse",
+         "Pipeline Caught [On_Fail => Diagnose] {"
+         & " Build [Harness => Claude, Prompt => ""x""];"
+         & " Diagnose [Harness => Claude, Prompt => ""x""]; }");
    end Add_Definitions;
 
    function Defs_Of (F : Fake_Files.Fake_Files) return Namespaces.Namespace is
@@ -978,10 +989,58 @@ package body Synapse.Pipeline.Resolution.Tests is
          "an ordinary step runs no pipeline and does not continue");
    end A_Step_Carries_The_Pipeline_It_Runs_And_On_Fail;
 
+   procedure A_Steps_On_Fail_Names_Its_Handler (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      P : constant Resolved.Pipeline := Resolve_OK ("Handled");
+   begin
+      Assert
+        (To_String (P.Steps (1).On_Fail) = "Diagnose",
+         "the step names its handler");
+      Assert
+        (not P.Steps (1).On_Fail_Continue,
+         "a step name is not On_Fail => Continue");
+      Assert (P.Steps (3).Is_Handler, "the step On_Fail names is a handler");
+      Assert
+        (not P.Steps (1).Is_Handler and then not P.Steps (2).Is_Handler,
+         "a step no On_Fail names is not a handler");
+      Assert
+        (To_String (P.Steps (2).On_Fail) = "",
+         "a step without On_Fail names no handler");
+      Assert
+        (To_String (P.On_Fail) = "",
+         "the pipeline names no handler of its own");
+      Assert
+        (To_String (Resolve_OK ("Parent").Steps (1).On_Fail) = "",
+         "On_Fail => Continue names no handler");
+   end A_Steps_On_Fail_Names_Its_Handler;
+
+   procedure A_Pipelines_On_Fail_Names_Its_Handler
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P : constant Resolved.Pipeline := Resolve_OK ("Caught");
+   begin
+      Assert
+        (To_String (P.On_Fail) = "Diagnose",
+         "the pipeline names its handler");
+      Assert
+        (P.Steps (2).Is_Handler, "the step the pipeline names is a handler");
+      Assert
+        (not P.Steps (1).Is_Handler
+         and then To_String (P.Steps (1).On_Fail) = "",
+         "the other step is not a handler and names none");
+   end A_Pipelines_On_Fail_Names_Its_Handler;
+
    overriding
    procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
+      Register_Routine
+        (T, A_Steps_On_Fail_Names_Its_Handler'Access,
+         "A step's On_Fail names its handler");
+      Register_Routine
+        (T, A_Pipelines_On_Fail_Names_Its_Handler'Access,
+         "A pipeline's On_Fail names its handler");
       Register_Routine
         (T, A_Pipelines_Input_Is_Resolved_As_Declared'Access,
          "A pipeline's Input is resolved as declared");

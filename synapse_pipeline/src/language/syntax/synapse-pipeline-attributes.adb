@@ -72,8 +72,13 @@ package body Synapse.Pipeline.Attributes is
       elsif Name = "Retries" then
          return
            (True, Both, [Syntax.Integer_Value => True, others => False]);
-      elsif Name = "Pipeline" or else Name = "On_Fail" then
+      elsif Name = "Pipeline" then
          return (True, [Step_Context => True, others => False], Name_Only);
+      elsif Name = "On_Fail" then
+         return
+           (True,
+            [Step_Context | Pipeline_Context => True, others => False],
+            Name_Only);
       elsif Name = "When" then
          return
            (True, [Edge_Context => True, others => False],
@@ -187,16 +192,18 @@ package body Synapse.Pipeline.Attributes is
       then
          return At_Value
            (Item, "'Ask' takes only True; leave it out for no question");
-      elsif Name = "On_Fail"
-        and then (Item.Item.Kind /= Syntax.Name_Value
-                  or else To_String (Item.Item.Name) /= "Continue")
-      then
-         return At_Value (Item, "'On_Fail' takes only Continue");
       elsif not Spec.Values (Item.Item.Kind) then
          return At_Value
            (Item,
             "'" & Name & "' takes " & Accepts (Spec.Values) & ", not "
             & Describe (Item.Item.Kind));
+      elsif Name = "On_Fail" and then Where = Pipeline_Context
+        and then To_String (Item.Item.Name) = Syntax.Continue_Name
+      then
+         return At_Value
+           (Item,
+            "'On_Fail' on a pipeline names a step; Continue is only for a "
+            & "step with Pipeline");
       end if;
       if Name = "Data" and then Where = Pipeline_Context
         and then Data_Shapes.Is_Named (Item.Item.Json)

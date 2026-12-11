@@ -193,6 +193,52 @@ package body Synapse.Pipeline.Descriptions.Tests is
       end;
    end A_Pipeline_Step_Names_Its_Pipeline_And_On_Fail;
 
+   procedure A_Handler_Is_Named_By_On_Fail_And_Marked
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Settings : Configs.Config;
+      Item     : Resolved.Pipeline := Sample;
+   begin
+      Item.Steps (1).On_Fail := U ("Diagnose");
+      Item.Steps.Append
+        (Resolved.Step'
+           (Name => U ("Diagnose"), Harness => Harnesses.Claude,
+            Is_Handler => True, others => <>));
+      declare
+         Document : constant JSON.Value := Describe (Item, Settings);
+         Steps    : constant JSON.Value :=
+           JSON.Member_Value (Document, "steps");
+         A        : constant JSON.Value := JSON.Element (Steps, 1);
+         B        : constant JSON.Value := JSON.Element (Steps, 2);
+         Handler  : constant JSON.Value := JSON.Element (Steps, 3);
+      begin
+         Assert
+           (JSON.As_String (JSON.Member_Value (A, "on_fail")) = "Diagnose"
+            and then not JSON.As_Boolean (JSON.Member_Value (A, "handler")),
+            "a step with On_Fail => Diagnose names its handler");
+         Assert
+           (JSON.As_Boolean (JSON.Member_Value (Handler, "handler")),
+            "the handler is marked");
+         Assert
+           (JSON.Kind_Of (JSON.Member_Value (B, "on_fail")) = JSON.JSON_Null
+            and then JSON.Kind_Of (JSON.Member_Value (B, "handler")) =
+                     JSON.JSON_Boolean
+            and then not JSON.As_Boolean (JSON.Member_Value (B, "handler")),
+            "an ordinary step has a null on_fail and is no handler");
+         Assert
+           (JSON.Kind_Of (JSON.Member_Value (Document, "on_fail")) =
+              JSON.JSON_Null,
+            "a pipeline without On_Fail has a null on_fail");
+      end;
+      Item.On_Fail := U ("Diagnose");
+      Assert
+        (JSON.As_String
+           (JSON.Member_Value (Describe (Item, Settings), "on_fail")) =
+           "Diagnose",
+         "the pipeline's On_Fail is its handler's name");
+   end A_Handler_Is_Named_By_On_Fail_And_Marked;
+
    procedure A_Named_Prompt_Is_Described_By_Its_Text_And_Listed_As_Origin
      (T : in out Test_Cases_Class)
    is
@@ -688,6 +734,10 @@ package body Synapse.Pipeline.Descriptions.Tests is
         (T, A_Pipeline_Step_Names_Its_Pipeline_And_On_Fail'Access,
          "A pipeline step names its pipeline and On_Fail, an ordinary step "
          & "has both null");
+      Register_Routine
+        (T, A_Handler_Is_Named_By_On_Fail_And_Marked'Access,
+         "A handler is named by On_Fail and marked, the pipeline's On_Fail "
+         & "is its name or null");
       Register_Routine
         (T,
          A_Named_Prompt_Is_Described_By_Its_Text_And_Listed_As_Origin'Access,
