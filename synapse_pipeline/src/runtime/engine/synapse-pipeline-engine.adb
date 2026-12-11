@@ -5,14 +5,15 @@ with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Routing;
-with Synapse.Pipeline.Sessions;
 with Synapse.Pipeline.Step_Data;
 with Synapse.Pipeline.Syntax;
 
 package body Synapse.Pipeline.Engine is
 
    use Ada.Strings.Unbounded;
+   use type Child_Runs.Child_Ending;
    use type Failures.Failure_Kind;
+   use type Synapse.Core.JSON.Kind;
 
    --  The position of the step called Name, or 0.
    function Index_Of (Pipeline : Resolved.Pipeline; Name : String)
@@ -384,8 +385,12 @@ package body Synapse.Pipeline.Engine is
       Instructions : String;
       Attempt      : Positive;
       Settings     : Configs.Config;
-      Runner       : in out Session_Runner.Runner'Class) return States.State
+      Runner       : in out Session_Runner.Runner'Class;
+      Child        : Sessions.Child_Report := (Present => False);
+      Children     : access Child_Runs.Child_Runner'Class := null)
+      return States.State
    is
+      pragma Unreferenced (Children);
       Instructed : constant States.State := Instruct (Pipeline, Run);
       Name       : constant String := To_String (Run.Current_Step);
       Index      : constant Natural := Index_Of (Pipeline, Name);
@@ -407,6 +412,7 @@ package body Synapse.Pipeline.Engine is
            Synapse.Core.Optional_Text.Of_Value
              (To_Unbounded_String (Instructions));
          Request.Last_Result := Run.Previous_Output;
+         Request.Child := Child;
          declare
             Answer : constant Sessions.Session_Result :=
               Runner.Run_Session (Request);
@@ -439,11 +445,43 @@ package body Synapse.Pipeline.Engine is
       end;
    end Continue_Step;
 
+   --  The data a pipeline step's child input is filled from: the data of
+   --  the result the step is given, or the run's input for a first step.
+   function Child_Data (Run : States.State) return Synapse.Core.JSON.Value is
+     (if Synapse.Core.JSON.Kind_Of (Run.Previous_Output)
+           = Synapse.Core.JSON.JSON_Null
+      then Run.Initial_Input
+      elsif Synapse.Core.JSON.Kind_Of (Run.Previous_Output)
+              = Synapse.Core.JSON.JSON_Object
+        and then Synapse.Core.JSON.Has_Member (Run.Previous_Output, "data")
+      then Synapse.Core.JSON.Member_Value (Run.Previous_Output, "data")
+      else Synapse.Core.JSON.Null_Value);
+
+   --  What a failed child run says about itself, for the step it failed.
+   function Child_Failure_Message
+     (Pipeline : String; Ended : Child_Runs.Child_Result) return String
+   with Pre => Ended.Ending = Child_Runs.Child_Failed
+   is
+      Id      : constant String := To_String (Ended.Execution_Id);
+      Step    : constant String := To_String (Ended.Failure.Step);
+      Message : constant String := To_String (Ended.Failure.Message);
+   begin
+      if Id = "" then
+         return "child run of " & Pipeline & " did not start: " & Message;
+      end if;
+      return "child run " & Id & " of " & Pipeline
+        & (if Step = "" then " failed before its first step: "
+           else " failed at step " & Step & ": ")
+        & Failures.Name_Of (Ended.Failure.Kind) & ": " & Message;
+   end Child_Failure_Message;
+
    function Execute_Step
      (Pipeline : Resolved.Pipeline;
       Run      : States.State;
       Settings : Configs.Config;
-      Runner   : in out Session_Runner.Runner'Class) return States.State
+      Runner   : in out Session_Runner.Runner'Class;
+      Children : access Child_Runs.Child_Runner'Class := null)
+      return States.State
    is
       Name  : constant String := To_String (Run.Current_Step);
       Index : constant Natural := Index_Of (Pipeline, Name);
@@ -457,6 +495,12 @@ package body Synapse.Pipeline.Engine is
       declare
          Step    : constant Resolved.Step := Pipeline.Steps (Index);
          Answer  : Sessions.Session_Result;
+
+         --  Whether the step first runs a pipeline as a child run.
+         Runs_Child : constant Boolean := Length (Step.Pipeline) > 0;
+
+         --  The child run that completed, kept for the session's retries.
+         Kept    : Sessions.Child_Report := (Present => False);
 
          --  What was wrong with the previous attempt's answer, for the next.
          Refused : Synapse.Core.Text_Lists.Vector;
@@ -476,27 +520,84 @@ package body Synapse.Pipeline.Engine is
          end Refuse;
       begin
          for Attempt in 1 .. Step.Retries + 1 loop
-            Answer :=
-              Runner.Run_Session
-                (Sessions.Request_For
-                   (Step, Run, Settings, Attempt, Pipeline.Input,
-                    Refused));
-            Refused.Clear;
-            if Answer.Succeeded then
-               declare
-                  Problems : constant Synapse.Core.Text_Lists.Vector :=
-                    Step_Data.Result_Problems
-                      (Step, Envelopes.To_JSON (Answer.Result));
-               begin
-                  if not Problems.Is_Empty then
-                     Refuse (Problems);
+            declare
+               --  The child run this attempt's session reports on.
+               Report : Sessions.Child_Report := Kept;
+            begin
+               if Runs_Child and then not Kept.Present then
+                  if Children = null then
+                     return Failed_Run
+                       (Run, Failures.Execution_Error, Name,
+                        "this run cannot start a child run");
                   end if;
-               end;
-            end if;
-            exit when Answer.Succeeded
-              or else Answer.Failure.Kind in
-                        Failures.Quota_Exhausted
-                        | Failures.Repository_Changed;
+                  declare
+                     Ended : constant Child_Runs.Child_Result :=
+                       Children.Run_Child
+                         ((Pipeline => Step.Pipeline,
+                           Step     => Step.Name,
+                           Visit    => Run.Steps_Run + 1,
+                           Attempt  => Attempt,
+                           Data     => Child_Data (Run)));
+                  begin
+                     case Ended.Ending is
+                        when Child_Runs.Child_Completed =>
+                           Kept := (Present => True, Ended => Ended);
+                           Report := Kept;
+                        when Child_Runs.Child_Failed =>
+                           if Ended.Failure.Kind = Failures.Quota_Exhausted
+                           then
+                              return Failed_Run
+                                (Run,
+                                 (Kind    => Failures.Quota_Exhausted,
+                                  Step    => Step.Name,
+                                  Message =>
+                                    To_Unbounded_String
+                                      (Child_Failure_Message
+                                         (To_String (Step.Pipeline), Ended)),
+                                  Reset   => Ended.Failure.Reset));
+                           elsif Attempt <= Step.Retries then
+                              --  The next attempt starts a new child run.
+                              null;
+                           elsif not Step.On_Fail_Continue then
+                              return Failed_Run
+                                (Run, Failures.Execution_Error, Name,
+                                 Child_Failure_Message
+                                   (To_String (Step.Pipeline), Ended));
+                           else
+                              Report := (Present => True, Ended => Ended);
+                           end if;
+                     end case;
+                  end;
+               end if;
+
+               if not Runs_Child or else Report.Present then
+                  declare
+                     Request : Sessions.Session_Request :=
+                       Sessions.Request_For
+                         (Step, Run, Settings, Attempt, Pipeline.Input,
+                          Refused);
+                  begin
+                     Request.Child := Report;
+                     Answer := Runner.Run_Session (Request);
+                  end;
+                  Refused.Clear;
+                  if Answer.Succeeded then
+                     declare
+                        Problems : constant Synapse.Core.Text_Lists.Vector :=
+                          Step_Data.Result_Problems
+                            (Step, Envelopes.To_JSON (Answer.Result));
+                     begin
+                        if not Problems.Is_Empty then
+                           Refuse (Problems);
+                        end if;
+                     end;
+                  end if;
+                  exit when Answer.Succeeded
+                    or else Answer.Failure.Kind in
+                              Failures.Quota_Exhausted
+                              | Failures.Repository_Changed;
+               end if;
+            end;
          end loop;
 
          if not Answer.Succeeded then

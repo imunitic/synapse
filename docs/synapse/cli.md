@@ -594,9 +594,10 @@ usage: synapse-pipeline <subcommand> [args]
          the state a run starts in, or the state after a step's result or an answer
   result --outcome <word> --summary <text> [--data <json>|-] [--pipeline <name> --step <step>]
          build a step's result, checked against the step when one is named
-  run <pipeline> [--input <file>|-] [--id <execution-id>] [--name <text>] [--interactive] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
+  run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
          run a pipeline to its end
-  list [--all]   the pipelines running now, or all that were run
+  list [--all] [--top-level]
+         the pipelines running now, or all that were run
   info <execution-id> [--format json|text] [--query <rule>] | --events
          what a pipeline says about itself, running or not
   name <execution-id> [<text>]
@@ -790,7 +791,7 @@ Environment:
 ### synapse-pipeline run
 
 ```
-usage: synapse-pipeline run <pipeline> [--input <file>|-] [--id <execution-id>] [--name <text>] [--interactive] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
+usage: synapse-pipeline run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
 
 Runs the pipeline from its first step, one agent session per step, and prints
 the last step's result as JSON on standard output. One line per step goes to
@@ -809,8 +810,18 @@ result, and waits, with no time limit: Enter or the end of the input takes the
 edge; any text is instructions for the step's agent, and the step goes on in
 the same visit, counted against the step ceiling.
 
+A step with Pipeline first runs that pipeline as a child run: this program
+started again, with its own execution id and record, in the same working
+directory and, for an interactive run, on the same terminal. The run waits for
+it; then the step's own session starts with the child's result. 'list' shows
+the child under its parent, and stopping the parent stops it. Runs nest at most
+5 levels deep.
+
   --input <file>   JSON handed to the first step; '-' reads it from standard
                    input
+  --data <file>    a JSON object the input is taken from: the members the
+                   pipeline's Input declares, or all of it without one; '-'
+                   reads it from standard input. Not with --input
   --id <id>        the id of the execution, 1 to 64 letters, digits, '_' and
                    '-', instead of one drawn; it needs a work directory, and
                    an id that is taken is an error
@@ -820,6 +831,10 @@ the same visit, counted against the step ceiling.
                    watch it and answer it; the step ends when the agent gives
                    its result. Every step's harness must be able to ('check
                    --interactive' says)
+  --parent <execution-id>/<step>/<visit>
+                   the run that started this one as a child run, its step and
+                   that step's visit; kept in the record
+  --depth <n>      how deep this run is nested, 1 to 5 (default 1)
   --harness <claude|codex|opencode>
                    run every step with this harness instead of the one its
                    definition names
@@ -860,17 +875,20 @@ Environment:
 ### synapse-pipeline list
 
 ```
-usage: synapse-pipeline list [--all]
+usage: synapse-pipeline list [--all] [--top-level]
 
 Lists the runs in progress that were started with the same work directory, one
-line each: its execution id, name, pipeline, status and current step. The name
-is empty for a run that has none. A run that has
-ended, or that died without cleaning up, is not listed. Nothing is printed when
-there is none.
+line each: its execution id, name, pipeline, status, current step and parent.
+The name is empty for a run that has none. The parent is <execution-id>/<step>
+for a child run, one that a pipeline step started, and empty for any other. A
+run that has ended, or that died without cleaning up, is not listed. Nothing is
+printed when there is none.
 
-  --all   also list the executions that are over and the ones whose record is
-          kept, with the status they ended in: completed, failed, or
-          interrupted when the record says running and nothing answers
+  --all         also list the executions that are over and the ones whose
+                record is kept, with the status they ended in: completed,
+                failed, or interrupted when the record says running and
+                nothing answers
+  --top-level   leave child runs out
 
 Environment:
   SYNAPSE_WORK_DIR  the work directory runs are recorded under (default
@@ -888,10 +906,11 @@ usage: synapse-pipeline info <execution-id> [--format json|text] [--query <rule>
 Asks a run in progress about itself, or reads the record of one that is over.
 Without --query it prints the run in brief:
 execution id, name, pipeline, status, current step, steps run and the failure
-if there is one. The name line is left out for a run that has none, and
---format json does not carry it. With --query it prints the answer to a
-JsonLogic rule that the run evaluates over its brief, its state under 'state'
-and its events under 'events'.
+if there is one. A child run, one that a pipeline step started, also has a line
+'parent <execution-id> step <step> visit <n>'. The name line is left out for a
+run that has none, and --format json does not carry it. With --query it prints
+the answer to a JsonLogic rule that the run evaluates over its brief, its state
+under 'state' and its events under 'events'.
 Nothing can be started, stopped or changed this way.
 
   --format text   for a person (the default); a string answer is printed bare

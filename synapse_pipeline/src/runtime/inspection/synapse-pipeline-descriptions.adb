@@ -300,6 +300,14 @@ package body Synapse.Pipeline.Descriptions is
                (if Item.Timeout_Seconds > 0 then Item.Timeout_Seconds
                 else Settings.Default_Timeout_Seconds)),
           Member ("retries", Count (Item.Retries)),
+          Member
+            ("pipeline",
+             (if Length (Item.Pipeline) > 0 then Text (Item.Pipeline)
+              else JSON.Null_Value)),
+          Member
+            ("on_fail",
+             (if Item.On_Fail_Continue then JSON.Make_String ("continue")
+              else JSON.Null_Value)),
           Member ("data", Data_JSON (Item.Data, Item.Named_Fields)),
           Member
             ("outcomes", Outcomes_JSON (Item.Outcomes, Item.Named_Fields)),

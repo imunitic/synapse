@@ -115,6 +115,10 @@ package Synapse.Pipeline.Retrying_Registry is
      (R : Retrying_Registry; Id, Name : String) return String;
 
    overriding
+   function Output_Path
+     (R : Retrying_Registry; Id, Name : String) return String;
+
+   overriding
    function Transcript_Names
      (R : Retrying_Registry; Id : String)
       return Synapse.Core.Text_Lists.Vector;

@@ -8,6 +8,7 @@ import { ActivityBody } from '../components/ActivityView.tsx'
 import { ChevronIcon } from '../components/icons.tsx'
 import { readRecordedSession } from '../domain/activity.ts'
 import { readExecution } from '../domain/executions.ts'
+import { childRunsOf, visitsOf, type ChildRun } from '../domain/progress.ts'
 import { runVisits, type RunVisit } from '../domain/run-activity.ts'
 import { transport } from '../transport/index.ts'
 import { useLoad } from '../state/useLoad.ts'
@@ -58,12 +59,17 @@ function SessionActivity({
 
 function VisitSection({
   visit,
+  child,
   onShowChange,
   onGrew,
+  onOpenRun,
 }: {
   visit: RunVisit
+  // The child run a pipeline step started in this visit, the last one when it retried.
+  child: ChildRun | undefined
   onShowChange: (path: string) => void
   onGrew: () => void
+  onOpenRun: (executionId: string) => void
 }) {
   // The visit that is going on is open when it appears; what the person chooses after is kept.
   const [open, setOpen] = useState(visit.running)
@@ -88,7 +94,15 @@ function VisitSection({
           </span>
         </button>
       </h3>
-      {open && written.length === 0 && (
+      {/* While the child runs, the step has no session of its own yet. */}
+      {open && child !== undefined && child.ended === null && (
+        <p className="small">
+          <button type="button" className="link" onClick={() => onOpenRun(child.child)}>
+            Running {child.pipeline}
+          </button>
+        </p>
+      )}
+      {open && written.length === 0 && (child === undefined || child.ended !== null) && (
         <p className="muted small">
           {visit.sessions.length === 0 ? 'No session ran in this visit.' : 'no transcript'}
         </p>
@@ -122,12 +136,15 @@ export function RunActivityTab({
   executionId,
   records,
   onShowChange,
+  onOpenRun,
 }: {
   executionId: string
   // The records folder of the Home card whose run it is.
   records?: string
   // A file named in an activity is to be shown among the run's changes.
   onShowChange: (path: string) => void
+  // A child run is to be opened on its page.
+  onOpenRun: (executionId: string) => void
 }) {
   // Whether the last read of the record showed the run going on: only then is it read again.
   const [going, setGoing] = useState(false)
@@ -158,6 +175,14 @@ export function RunActivityTab({
   }
   const { record } = state.data
   const visits = runVisits(record.events, record.summary)
+  const children = childRunsOf(record.events)
+  // The child run of each visit, by the visit's number.
+  const childOf = new Map(
+    visitsOf(record.events).flatMap((v) => {
+      const child = children.findLast((c) => c.child === v.child)
+      return child === undefined ? [] : [[v.n, child] as const]
+    }),
+  )
   return (
     <div
       ref={body}
@@ -175,8 +200,10 @@ export function RunActivityTab({
           <VisitSection
             key={`${executionId}:${visit.n}`}
             visit={visit}
+            child={childOf.get(visit.n)}
             onShowChange={onShowChange}
             onGrew={onGrew}
+            onOpenRun={onOpenRun}
           />
         ))
       )}

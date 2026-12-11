@@ -156,6 +156,54 @@ package body Synapse.Pipeline.Inputs.Tests is
          "checked as {}: " & Problem_List (Result));
    end A_Null_Input_With_A_Required_Field_Is_Refused;
 
+   Task_Only : constant String :=
+     "{""fields"": {""task"": {""type"": ""string"", ""required"": true,"
+     & " ""description"": ""The task.""}}}";
+
+   procedure Data_Keeps_Only_The_Declared_Fields
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Declared : constant JSON.Value := Parsed (Task_Only);
+      Input    : constant JSON.Value :=
+        From_Data (Declared, Parsed ("{""task"": ""x"", ""extra"": 1}"));
+      Result   : constant Acceptance := Accept_Input (Declared, Input);
+   begin
+      Assert (Input = Parsed ("{""task"": ""x""}"), "extra is dropped");
+      Assert (Result.Accepted, "the input is accepted");
+      Assert
+        (Result.Input = Parsed ("{""task"": ""x""}"), "as it was given");
+   end Data_Keeps_Only_The_Declared_Fields;
+
+   procedure Data_Without_A_Required_Field_Is_Refused
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Declared : constant JSON.Value := Parsed (Task_Only);
+      Result   : constant Acceptance :=
+        Accept_Input (Declared, From_Data (Declared, Parsed ("{}")));
+   begin
+      Assert (not Result.Accepted, "refused");
+      Assert
+        (Problem_List (Result) =
+           "input.task: required field is missing" & ASCII.LF,
+         "as run reports it: " & Problem_List (Result));
+   end Data_Without_A_Required_Field_Is_Refused;
+
+   procedure Data_Without_A_Declaration_Comes_Back_Whole
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Data : constant JSON.Value :=
+        Parsed ("{""task"": ""x"", ""extra"": [1, 2]}");
+   begin
+      Assert
+        (From_Data (JSON.Null_Value, Data) = Data, "the data as it is");
+      Assert
+        (From_Data (JSON.Null_Value, JSON.Null_Value) = Parsed ("{}"),
+         "null data is {}");
+   end Data_Without_A_Declaration_Comes_Back_Whole;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -184,6 +232,15 @@ package body Synapse.Pipeline.Inputs.Tests is
       Register_Routine
         (T, A_Null_Input_With_A_Required_Field_Is_Refused'Access,
          "A null input with a required field is refused");
+      Register_Routine
+        (T, Data_Keeps_Only_The_Declared_Fields'Access,
+         "Data keeps only the declared fields");
+      Register_Routine
+        (T, Data_Without_A_Required_Field_Is_Refused'Access,
+         "Data without a required field is refused");
+      Register_Routine
+        (T, Data_Without_A_Declaration_Comes_Back_Whole'Access,
+         "Data without a declaration comes back whole");
    end Register_Tests;
 
 end Synapse.Pipeline.Inputs.Tests;

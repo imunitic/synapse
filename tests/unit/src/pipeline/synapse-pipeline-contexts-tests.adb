@@ -44,6 +44,28 @@ package body Synapse.Pipeline.Contexts.Tests is
       end;
    end A_Context_Holds_The_Run_It_Was_Started_With;
 
+   procedure A_Context_Holds_The_Parent_It_Was_Started_With
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context : Execution_Context;
+   begin
+      Context.Start
+        ("exec-7", Synapse.Core.JSON.Null_Value, Initial_State,
+         (Execution => To_Unbounded_String ("exec-0"),
+          Step      => To_Unbounded_String ("Build"),
+          Visit     => 2));
+      declare
+         Seen : constant Inspection.Snapshot := Context.Current;
+      begin
+         Assert
+           (To_String (Seen.Parent.Execution) = "exec-0"
+            and then To_String (Seen.Parent.Step) = "Build"
+            and then Seen.Parent.Visit = 2,
+            "the parent's run, step and visit");
+      end;
+   end A_Context_Holds_The_Parent_It_Was_Started_With;
+
    procedure A_Published_State_Replaces_The_Last (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -140,6 +162,9 @@ package body Synapse.Pipeline.Contexts.Tests is
       Register_Routine
         (T, A_Context_Holds_The_Run_It_Was_Started_With'Access,
          "A context holds the run it was started with");
+      Register_Routine
+        (T, A_Context_Holds_The_Parent_It_Was_Started_With'Access,
+         "A context holds the parent it was started with");
       Register_Routine
         (T, A_Published_State_Replaces_The_Last'Access,
          "A published state replaces the last");

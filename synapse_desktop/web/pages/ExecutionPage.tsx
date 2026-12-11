@@ -11,8 +11,23 @@ import {
   waitingFor,
   type ExecutionRecord,
 } from '../domain/executions.ts'
+import {
+  childLine,
+  childOutcomeLine,
+  lastChildByStep,
+  partOfLine,
+  terminalFor,
+} from '../domain/child-runs.ts'
+import type { ExecutionSummary } from '../domain/executions.ts'
 import { layoutGraph } from '../domain/graph.ts'
-import { progressOf, visitsOf, type StepProgress, type Visit } from '../domain/progress.ts'
+import {
+  childRunsOf,
+  progressOf,
+  visitsOf,
+  type ChildRun,
+  type StepProgress,
+  type Visit,
+} from '../domain/progress.ts'
 import type { PipelineDescription } from '../domain/pipelines.ts'
 import { describeRun, type RunGraph as RunDescription } from '../domain/run-graph.ts'
 import { visitText } from '../domain/run-activity.ts'
@@ -30,6 +45,7 @@ import { OutcomeData } from '../components/OutcomeData.tsx'
 import { measureGraphText } from '../components/measure-text.ts'
 import { TerminalView } from '../components/TerminalView.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
+import { useChildRuns } from '../state/useChildRuns.ts'
 import { useLoad, type LoadState } from '../state/useLoad.ts'
 import { useVisitOutputs } from '../state/useVisitOutputs.ts'
 import { useWatch } from '../state/useWatch.ts'
@@ -96,6 +112,11 @@ function RunTitle({
   )
 }
 
+// How a run is named in a line about it: its name, or its id.
+function runName(id: string, summary: ExecutionSummary | undefined): string {
+  return summary?.name ?? id
+}
+
 function formatTime(iso: string | null): string {
   if (iso === null) return '—'
   const date = new Date(iso)
@@ -123,6 +144,9 @@ function subtitle(step: StepProgress): string {
 // visit that is going on, or that failed, has no outcome and nothing is read for it.
 function OutcomeVisit({
   visit,
+  child,
+  childSummary,
+  onOpenRun,
   status,
   output,
   description,
@@ -130,6 +154,10 @@ function OutcomeVisit({
   onToggle,
 }: {
   visit: Visit
+  // The child run a pipeline step started in this visit, and its summary once read.
+  child: ChildRun | undefined
+  childSummary: ExecutionSummary | undefined
+  onOpenRun: (executionId: string) => void
   status: ExecutionRecord['summary']['status']
   output: VisitOutputRead | undefined
   description: PipelineDescription | null
@@ -155,6 +183,13 @@ function OutcomeVisit({
           </button>
         )}
       </div>
+      {child !== undefined && (
+        <p className="small">
+          <button className="link" onClick={() => onOpenRun(child.child)}>
+            {childOutcomeLine(child, runName(child.child, childSummary))}
+          </button>
+        </p>
+      )}
       {finished && open && (
         <div className="trace-session">
           {output === undefined ? (
@@ -206,6 +241,9 @@ function Outcomes({
   visits,
   sessions,
   status,
+  children,
+  childSummaries,
+  onOpenRun,
 }: {
   id: string
   records?: string
@@ -213,6 +251,9 @@ function Outcomes({
   visits: Visit[]
   sessions: RecordedSession[][]
   status: ExecutionRecord['summary']['status']
+  children: readonly ChildRun[]
+  childSummaries: ReadonlyMap<string, ExecutionSummary>
+  onOpenRun: (executionId: string) => void
 }) {
   const { outputs, read } = useVisitOutputs(id, visits, sessions, records)
   const [chosen, setChosen] = useState<ReadonlyMap<number, boolean>>(new Map())
@@ -224,10 +265,15 @@ function Outcomes({
       <div className="trace">
         {visits.map((visit) => {
           const open = chosen.get(visit.n) ?? visit.n === newest
+          const child =
+            visit.child === null ? undefined : children.findLast((c) => c.child === visit.child)
           return (
             <OutcomeVisit
               key={visit.n}
               visit={visit}
+              child={child}
+              childSummary={child === undefined ? undefined : childSummaries.get(child.child)}
+              onOpenRun={onOpenRun}
               status={status}
               output={outputs.get(visit.n)}
               description={description}
@@ -248,9 +294,16 @@ function Outcomes({
 function RunGraph({
   record,
   state,
+  childByStep,
+  childSummaries,
+  onOpenRun,
 }: {
   record: ExecutionRecord
   state: LoadState<RunDescription | null>
+  // The child run each pipeline step started last, and the summaries of the child runs read.
+  childByStep: Record<string, ChildRun>
+  childSummaries: ReadonlyMap<string, ExecutionSummary>
+  onOpenRun: (executionId: string) => void
 }) {
   const pipeline = record.summary.pipeline
   const drawn = state.status === 'ready' && state.data?.ok ? state.data : null
@@ -281,8 +334,20 @@ function RunGraph({
   if (drawn === null || graph === null || progress === null) return null
 
   const states = Object.fromEntries(Object.entries(progress.steps).map(([k, v]) => [k, v.state]))
+  // A pipeline step that has started a child run says where the child is, and links to it.
   const subtitles = Object.fromEntries(
-    Object.entries(progress.steps).map(([k, v]) => [k, subtitle(v)]),
+    Object.entries(progress.steps).map(([k, v]) => {
+      const child = childByStep[k]
+      return [
+        k,
+        child === undefined
+          ? subtitle(v)
+          : childLine(child, childSummaries.get(child.child) ?? null),
+      ]
+    }),
+  )
+  const subtitleLinks = Object.fromEntries(
+    Object.entries(childByStep).map(([step, child]) => [step, child.child]),
   )
   if (graph.nodes.some((n) => n.isEnd)) {
     states['End'] = progress.endReached ? 'done' : 'idle'
@@ -306,6 +371,8 @@ function RunGraph({
         <GraphView
           graph={graph}
           subtitles={subtitles}
+          subtitleLinks={subtitleLinks}
+          onSubtitleSelect={onOpenRun}
           states={states}
           arcCounts={progress.arcCounts}
           flowCounts={progress.flowCounts}
@@ -357,6 +424,8 @@ export function ExecutionPage({
   onTerminalEnded,
   onTerminalClaimed,
   onTerminalRun,
+  onAttachTerminal,
+  onReturnTerminal,
   onExecutionsRemoved,
   onOpen,
   onStartRun,
@@ -376,6 +445,9 @@ export function ExecutionPage({
   onTerminalEnded: (session: string, failure?: string) => void
   onTerminalClaimed: (session: string) => void
   onTerminalRun: (session: string, executionId: string) => void
+  // The page of a child run takes the terminal of the run it runs in, or gives it back.
+  onAttachTerminal: (session: string, executionId: string) => void
+  onReturnTerminal: (session: string) => void
   // Runs whose records were deleted; their pages, this one among them, are closed.
   onExecutionsRemoved: (ids: string[]) => void
   onOpen: (page: Page) => void
@@ -391,7 +463,6 @@ export function ExecutionPage({
   restart: Restart | undefined
   onRestartChange: (restart: Restart | null) => void
 }) {
-  const terminal = terminals.find((t) => t.kind === 'Pipeline' && t.executionId === id)
   const load = useCallback(() => readExecution(transport, id, records), [id, records])
   const { state, reload } = useLoad(load, REFRESH_MS)
   useWatch('work', reload)
@@ -407,6 +478,50 @@ export function ExecutionPage({
   // Whether the person opened or closed the card of the terminal; until then it is open while the
   // run goes on.
   const [terminalOpen, setTerminalOpen] = useState<boolean | null>(null)
+  const readEvents = state.status === 'ready' ? state.data.events : null
+  const children = useMemo(() => (readEvents === null ? [] : childRunsOf(readEvents)), [readEvents])
+  // A child that cannot be read is read again only until the parent records it as ended.
+  const childSummaries = useChildRuns(
+    useMemo(() => [...new Set(children.map((c) => c.child))], [children]),
+    records,
+    useMemo(() => children.filter((c) => c.ended === null).map((c) => c.child), [children]),
+  )
+  // The runs up the line from this one, when it is a child run: read for the name of its parent
+  // and to find the terminal of the interactive run it runs in.
+  const ownSummary = state.status === 'ready' ? state.data.summary : null
+  const [ancestorIds, setAncestorIds] = useState<readonly string[]>([])
+  // A run up the line recorded before this one started, so one that cannot be read is not waited for.
+  const ancestors = useChildRuns(ancestorIds, records, [])
+  useEffect(() => {
+    const line: string[] = []
+    let up = ownSummary?.parent ?? null
+    while (up !== null && up.execution !== id && !line.includes(up.execution)) {
+      line.push(up.execution)
+      up = ancestors.get(up.execution)?.parent ?? null
+    }
+    setAncestorIds((now) => (now.join(',') === line.join(',') ? now : line))
+  }, [id, ownSummary, ancestors])
+  // The session of the terminal this run runs in: its own, or that of the run up the line that
+  // was started in a terminal. Its view is on the page of its holder, one page at a time.
+  const session = terminalFor(
+    terminals,
+    id,
+    ownSummary === null ? ancestors : new Map([...ancestors, [id, ownSummary]]),
+  )
+  // The session when this run started it.
+  const terminal = session?.executionId === id ? session : undefined
+  const holder = session === undefined ? null : (session.holder ?? session.executionId ?? null)
+  const holds = session !== undefined && holder === id
+  const heldRuns = useChildRuns(holder === null || holder === id ? [] : [holder], records)
+  const held = holder === null ? undefined : holder === id ? ownSummary : heldRuns.get(holder)
+  // The terminal goes back to the run that started it once the run that took it has ended.
+  const heldStatus = held?.status
+  useEffect(() => {
+    if (session === undefined || session.holder === undefined || !isLiveRun(session)) return
+    if (heldStatus !== undefined && heldStatus !== 'running') onReturnTerminal(session.id)
+  }, [session, heldStatus, onReturnTerminal])
+  const openRun = (executionId: string) =>
+    onOpen({ kind: 'execution', id: executionId, ...(records === undefined ? {} : { records }) })
 
   async function stop() {
     try {
@@ -462,11 +577,27 @@ export function ExecutionPage({
   const record = state.data
   const { summary, events } = record
   const visits = visitsOf(events)
+  const childByStep = lastChildByStep(visits, children)
+  // The child run a failed step started last, named with the failure.
+  const failedChild = summary.failureStep === null ? undefined : childByStep[summary.failureStep]
   const sessions = sessionsByVisit(events)
   const terminalLive = terminal !== undefined && isLiveRun(terminal)
   // A run is read before its record is complete, so a live session also counts as going on.
   const open = terminalOpen ?? (terminalLive || summary.status === 'running')
   const waitingText = waitingFor(summary)
+  // The run whose page has the terminal, when it is not this one, and what it waits for.
+  const heldElsewhere = session !== undefined && holder !== null && !holds ? holder : null
+  const heldLabel =
+    heldElsewhere === null
+      ? ''
+      : runName(
+          heldElsewhere,
+          heldElsewhere === session?.executionId
+            ? ancestors.get(heldElsewhere)
+            : (held ?? undefined),
+        )
+  const heldWaiting =
+    heldElsewhere === null || held === undefined || held === null ? null : waitingFor(held)
   return (
     <div className="page full">
       <div className="page-head run-head">
@@ -477,6 +608,16 @@ export function ExecutionPage({
             name={summary.name}
             onRename={records === undefined ? (name) => void rename(name) : undefined}
           />
+          {summary.parent !== null && (
+            <p className="small">
+              <button className="link" onClick={() => openRun(summary.parent!.execution)}>
+                {partOfLine(
+                  summary.parent,
+                  runName(summary.parent.execution, ancestors.get(summary.parent.execution)),
+                )}
+              </button>
+            </p>
+          )}
         </div>
         {terminal !== undefined && terminalLive && (
           <div className="head-actions">
@@ -500,7 +641,9 @@ export function ExecutionPage({
             <button className="danger" onClick={() => void stop()}>
               Stop run
             </button>
-            <span className="muted small">Only for runs started from this app.</span>
+            {session === undefined && (
+              <span className="muted small">Only for runs started from this app.</span>
+            )}
           </div>
         )}
         {summary.status !== 'running' && !terminalLive && (
@@ -538,10 +681,19 @@ export function ExecutionPage({
         </p>
       )}
       {/* A run with its terminal open says it there, in the view of the terminal. */}
-      {waitingText !== null && (terminal === undefined || !open) && (
+      {waitingText !== null && (!holds || !open) && (
         <p className="attention-banner" role="status">
           <strong>Waiting for you.</strong>
           {waitingText !== '' && <span> {waitingText}</span>}
+        </p>
+      )}
+      {/* The run that has the terminal waits, on its own page. */}
+      {heldWaiting !== null && heldElsewhere !== null && (
+        <p className="attention-banner" role="status">
+          <strong>Waiting for you.</strong>{' '}
+          <button className="link" onClick={() => openRun(heldElsewhere)}>
+            Open {heldLabel}
+          </button>
         </p>
       )}
       <div className="row">
@@ -551,31 +703,76 @@ export function ExecutionPage({
       {summary.failure !== null && (
         <div className="alert" role="alert">
           {summary.failure}
+          {failedChild !== undefined && (
+            <>
+              {' '}
+              <button className="link" onClick={() => openRun(failedChild.child)}>
+                Open the child run{' '}
+                {runName(failedChild.child, childSummaries.get(failedChild.child))}
+              </button>
+            </>
+          )}
         </div>
       )}
-      <RunGraph record={record} state={described} />
-      {terminal !== undefined && (
+      <RunGraph
+        record={record}
+        state={described}
+        childByStep={childByStep}
+        childSummaries={childSummaries}
+        onOpenRun={openRun}
+      />
+      {session !== undefined && (
         <section className="card terminal-card" aria-label="Terminal">
           <div className="terminal-card-head">
             <h2 className="card-title">Terminal</h2>
-            <button
-              className="secondary"
-              aria-expanded={open}
-              onClick={() => setTerminalOpen(!open)}
-            >
-              {open ? 'Hide terminal' : 'Show terminal'}
-            </button>
+            {holds && (
+              <button
+                className="secondary"
+                aria-expanded={open}
+                onClick={() => setTerminalOpen(!open)}
+              >
+                {open ? 'Hide terminal' : 'Show terminal'}
+              </button>
+            )}
+            {/* A child run's page takes the terminal from the run that started it. */}
+            {!holds && heldElsewhere === session.executionId && isLiveRun(session) && (
+              <button className="secondary" onClick={() => onAttachTerminal(session.id, id)}>
+                Attach terminal
+              </button>
+            )}
           </div>
-          {/* Hidden, the view stays mounted, so that the session stays attached. */}
-          <TerminalView
-            session={terminal}
-            visible={open}
-            onClose={() => onStopTerminal(terminal.id)}
-            onEnded={(failure) => onTerminalEnded(terminal.id, failure)}
-            onClaimed={() => onTerminalClaimed(terminal.id)}
-            onRun={(executionId) => onTerminalRun(terminal.id, executionId)}
-            waitingFor={waiting.get(id) ?? null}
-          />
+          {/* Hidden, the view stays mounted, so that the session stays attached. A child run's
+            page attaches to the session, and the host shows what came before. */}
+          {holds && (
+            <TerminalView
+              session={terminal ?? { ...session, attach: true }}
+              visible={open}
+              onClose={() => onStopTerminal(session.id)}
+              onEnded={(failure) => onTerminalEnded(session.id, failure)}
+              onClaimed={() => onTerminalClaimed(session.id)}
+              onRun={(executionId) => onTerminalRun(session.id, executionId)}
+              waitingFor={waiting.get(id) ?? null}
+            />
+          )}
+          {heldElsewhere !== null && heldElsewhere !== session.executionId && (
+            <p className="row">
+              <span>The terminal is with the child run {heldLabel}</span>
+              <button className="secondary" onClick={() => openRun(heldElsewhere)}>
+                Open
+              </button>
+              <button className="secondary" onClick={() => onAttachTerminal(session.id, id)}>
+                Bring back
+              </button>
+            </p>
+          )}
+          {heldElsewhere !== null && heldElsewhere === session.executionId && (
+            <p className="muted">
+              The terminal is on the page of{' '}
+              <button className="link" onClick={() => openRun(heldElsewhere)}>
+                {heldLabel}
+              </button>
+            </p>
+          )}
         </section>
       )}
       <section className="card" aria-label="Summary">
@@ -603,6 +800,9 @@ export function ExecutionPage({
         visits={visits}
         sessions={sessions}
         status={summary.status}
+        children={children}
+        childSummaries={childSummaries}
+        onOpenRun={openRun}
       />
       <FoldingCard
         label="Events"

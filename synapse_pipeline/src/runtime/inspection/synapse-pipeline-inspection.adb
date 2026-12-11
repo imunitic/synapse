@@ -54,6 +54,17 @@ package body Synapse.Pipeline.Inspection is
               else JSON.Null_Value)),
           Member ("since", JSON.Make_String (To_String (Item.Since)))]));
 
+   function Has_Parent (Item : Parent_Link) return Boolean is
+     (Length (Item.Execution) > 0);
+
+   function Parent_JSON (Item : Parent_Link) return JSON.Value is
+     (if not Has_Parent (Item) then JSON.Null_Value
+      else JSON.Make_Object
+        ([Member ("execution", JSON.Make_String (To_String (Item.Execution))),
+          Member ("step", JSON.Make_String (To_String (Item.Step))),
+          Member
+            ("visit", JSON.Make_Integer (Long_Long_Integer (Item.Visit)))]));
+
    function Info (Seen : Snapshot) return JSON.Value is
       Document : constant JSON.Value := States.To_JSON (Seen.Run);
       Brief    : constant JSON.Member_Array :=
@@ -67,6 +78,7 @@ package body Synapse.Pipeline.Inspection is
            ("current_step", JSON.Member_Value (Document, "current_step")),
          Member ("steps_run", JSON.Member_Value (Document, "steps_run")),
          Member ("failure", JSON.Member_Value (Document, "failure")),
+         Member ("parent", Parent_JSON (Seen.Parent)),
          Member ("attention", Attention_JSON (Seen.Attention))];
    begin
       return JSON.Make_Object

@@ -8,13 +8,17 @@ with Synapse.Pipeline.Selections;
 --  first problem; every one is returned, each in the file it is in, so that
 --  one pass says all that is wrong.
 --
---  Checked, for the pipeline and for each system, agent and prompt it
---  reaches:
+--  Checked, for the pipeline and for each pipeline, system, agent and prompt
+--  it reaches:
 --    * every attribute is a real one, in a place it may be, holding what it
 --      may hold, and none is given twice;
---    * every `System =>`, `Agent =>` and `Prompt =>` that names a definition
---      names one of that kind, and not one that failed to load, in which
---      case the reason is given;
+--    * every `Pipeline =>`, `System =>`, `Agent =>` and `Prompt =>` that
+--      names a definition names one of that kind, and not one that failed
+--      to load, in which case the reason is given;
+--    * no pipeline runs itself through its steps' `Pipeline`, directly or
+--      through other pipelines; each such cycle is reported once;
+--    * a step with `On_Fail` has a `Pipeline` and at least two declared
+--      outcomes, its own or its system's;
 --    * every step ends up with instructions, from itself, its system or its
 --      agent, and with a harness, from itself, its system or the default
 --      harness;

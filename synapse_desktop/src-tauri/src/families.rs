@@ -29,7 +29,7 @@ use crate::registries::{
     add_convention, add_project, list_conventions, load_projects, remove_convention, split_project,
     Projects,
 };
-use crate::runs::{ask_run, socket_path, AskError, RunStarter};
+use crate::runs::{ask_run, runs_folders, socket_path, stop_child_run, AskError, RunStarter};
 use crate::status::{diagnose, find_content_root, inspect_integrations, LoginPath, VersionOf};
 use crate::usage::Usage;
 use crate::vault::{inspect_vault, seed_vault, vault_image};
@@ -829,8 +829,18 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
     handlers.on::<ExecutionIdParams, (), _, _>("run.stop", move |params| {
         let c = c.clone();
         async move {
-            c.runs
-                .stop(&params.execution_id)
+            // A run this host started is stopped as it is; only for one it did not start is the
+            // work directory read, to find it as a child run there or in a Home card's records.
+            if c.runs.stop(&params.execution_id).is_ok() {
+                return Ok(());
+            }
+            let folders = c
+                .config()?
+                .work_dir
+                .map(|work_dir| runs_folders(Path::new(&work_dir)))
+                .unwrap_or_default();
+            stop_child_run(&params.execution_id, &folders)
+                .await
                 .map_err(|_| HostError::not_found("this run was not started by this app"))
         }
     });

@@ -1,7 +1,9 @@
 with Synapse.Core.JSON;
+with Synapse.Pipeline.Child_Runs;
 with Synapse.Pipeline.Configs;
 with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.Session_Runner;
+with Synapse.Pipeline.Sessions;
 with Synapse.Pipeline.States;
 
 --  The state machine: where a pipeline goes next. Advance, Answer_Question
@@ -32,6 +34,18 @@ with Synapse.Pipeline.States;
 --      and the first to ask leaves the run asking, at the step it has just
 --      finished; when none does either, the run goes on to the next step
 --      declared, and past the last one it is completed.
+--
+--  A step with `Pipeline` runs in two phases. It first asks the child
+--  runner to run that pipeline as a child run of its own, and waits for it;
+--  then its own session, the conversion session, is told how the child
+--  ended in place of the previous step's result, and ends with one of the
+--  step's own outcomes, routed as any other. A child that failed is run
+--  again in the next attempt while the step has attempts left; on the last
+--  one it fails the step, unless the step has `On_Fail => Continue`, when
+--  the conversion session is told the failure instead. A child that used up
+--  its quota fails the step at once. A child that completed is kept: a
+--  conversion session that fails, or gives a result that fails its checks,
+--  is asked again with the same child, as an ordinary step's session is.
 --
 --  An edge with Ask asks before it is taken at all. The answer is to take
 --  it, or instructions for the step's agent: Continue_Step then runs one
@@ -128,7 +142,9 @@ package Synapse.Pipeline.Engine is
    --  from, Attempt the attempt the run routed on. The instructed run is
    --  held to the ceiling first. The session is not retried: a failure, a
    --  result that fails its checks, or a guard that fails on the result,
-   --  returns Before, marked failed.
+   --  returns Before, marked failed. Child is the child run a pipeline
+   --  step's session reported on, so the continued session keeps it; no
+   --  child run is started again, so Children is not used.
    function Continue_Step
      (Pipeline     : Resolved.Pipeline;
       Run          : States.State;
@@ -136,7 +152,10 @@ package Synapse.Pipeline.Engine is
       Instructions : String;
       Attempt      : Positive;
       Settings     : Configs.Config;
-      Runner       : in out Session_Runner.Runner'Class) return States.State
+      Runner       : in out Session_Runner.Runner'Class;
+      Child        : Sessions.Child_Report := (Present => False);
+      Children     : access Child_Runs.Child_Runner'Class := null)
+      return States.State
    with Pre => Run.Status = States.Asking and then Run.Asked.Ask;
 
    --  The run, failed for having taken as many steps as it may,
@@ -147,11 +166,18 @@ package Synapse.Pipeline.Engine is
       Run      : States.State;
       Settings : Configs.Config) return States.State;
 
+   --  Runs the run's current step, as the package comment says, and routes
+   --  its result as Advance does. Children runs the child run of a step with
+   --  `Pipeline`, whose request has the step, its visit, the attempt and the
+   --  data its input is filled from; without one, such a step fails with an
+   --  execution error. A step without `Pipeline` never uses it.
    function Execute_Step
      (Pipeline : Resolved.Pipeline;
       Run      : States.State;
       Settings : Configs.Config;
-      Runner   : in out Session_Runner.Runner'Class) return States.State
+      Runner   : in out Session_Runner.Runner'Class;
+      Children : access Child_Runs.Child_Runner'Class := null)
+      return States.State
    with Pre => Run.Status = States.Running;
 
 end Synapse.Pipeline.Engine;

@@ -1,13 +1,17 @@
 import type { KeyboardEvent } from 'react'
-import { NODE_HEIGHT, type Graph } from '../domain/graph.ts'
+import { NODE_HEIGHT, PIPELINE_ICON_ROOM, type Graph } from '../domain/graph.ts'
+import { PipelineIcon } from './icons.tsx'
 
 // The steps and edges of a pipeline. A step can be chosen; `subtitles` gives
-// each step a second line.
+// each step a second line, and `subtitleLinks` makes a step's second line a link to a run, the
+// child run of a pipeline step. A pipeline step's box has the pipeline icon before its title.
 export function GraphView({
   graph,
   selected,
   onSelect,
   subtitles,
+  subtitleLinks,
+  onSubtitleSelect,
   states,
   arcCounts,
   flowCounts,
@@ -16,6 +20,9 @@ export function GraphView({
   selected?: string
   onSelect?: (name: string) => void
   subtitles?: Record<string, string>
+  // The execution id each linked subtitle opens, by step; `onSubtitleSelect` is given it.
+  subtitleLinks?: Record<string, string>
+  onSubtitleSelect?: (executionId: string) => void
   // Progress of a run: the state of each step, how many times each edge was
   // taken (by the edge's index) and how many times control fell through from
   // each step to the next. The state is also in the step's subtitle, because a
@@ -28,6 +35,14 @@ export function GraphView({
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
       onSelect?.(name)
+    }
+  }
+
+  function onLinkKey(event: KeyboardEvent, executionId: string) {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      event.stopPropagation()
+      onSubtitleSelect?.(executionId)
     }
   }
 
@@ -96,14 +111,43 @@ export function GraphView({
             onKeyDown={(event) => onKey(event, node.name)}
           >
             <rect x={node.x} y={node.y} width={node.width} height={NODE_HEIGHT} rx={8} />
-            <text className="graph-name" x={node.x + 12} y={node.y + 26}>
+            {node.pipeline !== null && (
+              <g transform={`translate(${node.x + 12} ${node.y + 14})`}>
+                <title>{`Runs the pipeline ${node.pipeline}`}</title>
+                <PipelineIcon />
+              </g>
+            )}
+            <text
+              className="graph-name"
+              x={node.x + 12 + (node.pipeline === null ? 0 : PIPELINE_ICON_ROOM)}
+              y={node.y + 26}
+            >
               {node.name}
             </text>
-            {subtitles?.[node.name] !== undefined && (
-              <text className="graph-sub" x={node.x + 12} y={node.y + 45}>
-                {subtitles[node.name]}
-              </text>
-            )}
+            {subtitles?.[node.name] !== undefined &&
+              (subtitleLinks?.[node.name] === undefined || onSubtitleSelect === undefined ? (
+                <text className="graph-sub" x={node.x + 12} y={node.y + 45}>
+                  {subtitles[node.name]}
+                </text>
+              ) : (
+                <text
+                  className="graph-sub"
+                  x={node.x + 12}
+                  y={node.y + 45}
+                  role="link"
+                  tabIndex={0}
+                  textDecoration="underline"
+                  style={{ cursor: 'pointer' }}
+                  aria-label={`Open the child run: ${subtitles[node.name]}`}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onSubtitleSelect(subtitleLinks[node.name]!)
+                  }}
+                  onKeyDown={(event) => onLinkKey(event, subtitleLinks[node.name]!)}
+                >
+                  {subtitles[node.name]}
+                </text>
+              ))}
           </g>
         ),
       )}

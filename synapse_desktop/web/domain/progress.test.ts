@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseEvents } from './executions.ts'
 import { DEVELOP_FEATURE_SHOW, FAILED_EVENTS, LOOP_EVENTS } from './fixtures.ts'
-import { progressOf, visitsOf } from './progress.ts'
+import { childRunsOf, progressOf, visitsOf } from './progress.ts'
 import type { PipelineDescription } from './pipelines.ts'
 
 const develop = JSON.parse(DEVELOP_FEATURE_SHOW) as PipelineDescription
@@ -111,15 +111,22 @@ describe('visitsOf', () => {
       step: 'Review',
       outcome: 'Changes_Requested',
       next: 'Develop',
+      child: null,
     })
-    expect(visits[5]).toEqual({ n: 6, step: 'Review', outcome: 'Approved', next: null })
+    expect(visits[5]).toEqual({
+      n: 6,
+      step: 'Review',
+      outcome: 'Approved',
+      next: null,
+      child: null,
+    })
   })
 
   it('leaves the visit that is going on without an outcome', () => {
     const visits = visitsOf(
       parseEvents('{"sequence":1,"kind":"step.started","step":"Develop","detail":null}\n'),
     )
-    expect(visits).toEqual([{ n: 1, step: 'Develop', outcome: null, next: null }])
+    expect(visits).toEqual([{ n: 1, step: 'Develop', outcome: null, next: null, child: null }])
   })
 })
 
@@ -147,5 +154,92 @@ describe('a session.started event', () => {
       progressOf(develop, parseEvents(text(false)), summary),
     )
     expect(visitsOf(parseEvents(text(true)))).toEqual(visitsOf(parseEvents(text(false))))
+  })
+})
+
+// The events of a run whose step Build ran the pipeline Compile as a child run.
+function childEvents(lines: readonly object[]): string {
+  return lines.map((line, i) => JSON.stringify({ sequence: i + 1, ...line })).join('\n') + '\n'
+}
+
+const started = (child: string, attempt: number) => ({
+  kind: 'child.started',
+  step: 'Build',
+  detail: { pipeline: 'Compile', child, visit: 2, attempt },
+})
+
+const STEPS = [
+  { kind: 'step.started', step: 'Plan', detail: null },
+  { kind: 'step.finished', step: 'Plan', detail: { outcome: 'Done', next: 'Build' } },
+  { kind: 'step.started', step: 'Build', detail: null },
+]
+
+describe('childRunsOf', () => {
+  it('gives a child run that started and finished, with how it ended', () => {
+    const events = parseEvents(
+      childEvents([
+        ...STEPS,
+        started('exec-c1', 1),
+        {
+          kind: 'child.finished',
+          step: 'Build',
+          detail: { ...started('exec-c1', 1).detail, status: 'completed', outcome: 'Approved' },
+        },
+      ]),
+    )
+    expect(childRunsOf(events)).toEqual([
+      {
+        visit: 2,
+        attempt: 1,
+        child: 'exec-c1',
+        pipeline: 'Compile',
+        ended: { status: 'completed', outcome: 'Approved' },
+      },
+    ])
+  })
+
+  it('gives a child run that goes on without an ending', () => {
+    const events = parseEvents(childEvents([...STEPS, started('exec-c1', 1)]))
+    expect(childRunsOf(events)).toEqual([
+      { visit: 2, attempt: 1, child: 'exec-c1', pipeline: 'Compile', ended: null },
+    ])
+  })
+
+  it('gives each attempt its own child run, a failed one with where and why', () => {
+    const failed = {
+      status: 'failed',
+      kind: 'execution_error',
+      step: 'Link',
+      message: 'the session ran past its limit',
+    }
+    const events = parseEvents(
+      childEvents([
+        ...STEPS,
+        started('exec-c1', 1),
+        {
+          kind: 'child.finished',
+          step: 'Build',
+          detail: { ...started('exec-c1', 1).detail, ...failed },
+        },
+        started('exec-c2', 2),
+      ]),
+    )
+    expect(childRunsOf(events)).toEqual([
+      { visit: 2, attempt: 1, child: 'exec-c1', pipeline: 'Compile', ended: failed },
+      { visit: 2, attempt: 2, child: 'exec-c2', pipeline: 'Compile', ended: null },
+    ])
+  })
+
+  it('gives none for a run without pipeline steps', () => {
+    expect(childRunsOf(parseEvents(LOOP_EVENTS))).toEqual([])
+  })
+})
+
+describe('visitsOf a run with a pipeline step', () => {
+  it('gives the visit the last child run it started', () => {
+    const events = parseEvents(
+      childEvents([...STEPS, started('exec-c1', 1), started('exec-c2', 2)]),
+    )
+    expect(visitsOf(events).map((v) => v.child)).toEqual([null, 'exec-c2'])
   })
 })

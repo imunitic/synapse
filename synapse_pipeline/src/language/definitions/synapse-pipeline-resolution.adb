@@ -336,6 +336,11 @@ package body Synapse.Pipeline.Resolution is
          if Given ("Retries") then
             Made.Retries := Limits.Repeat_Count (Picked ("Retries").Number);
          end if;
+         if Given ("Pipeline") then
+            Made.Pipeline :=
+              To_Unbounded_String (Text_Of (Picked ("Pipeline")));
+         end if;
+         Made.On_Fail_Continue := Given ("On_Fail");
          if Given ("Data") then
             Took (Data_Shapes.Names_Of (Picked ("Data").Json));
             Made.Data :=
@@ -446,7 +451,8 @@ package body Synapse.Pipeline.Resolution is
                  (Name => <>, Harness => Harnesses.Claude, Role => <>,
                   Assignment => <>, Model => <>, Effort => <>,
                   Permissions => <>,
-                  Timeout_Seconds => 0, Retries => 0, Outcomes => <>,
+                  Timeout_Seconds => 0, Retries => 0,
+                  Pipeline => <>, On_Fail_Continue => False, Outcomes => <>,
                   Data => <>, Named_Fields => <>, Origins => <>);
                Merged : constant Resolve_Results.Result :=
                  Merge_Step (S, File, Made);

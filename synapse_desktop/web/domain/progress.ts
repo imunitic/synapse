@@ -112,6 +112,8 @@ export interface Visit {
   // Null while the visit is going on.
   outcome: string | null
   next: string | null
+  // The last child run a pipeline step started in this visit; null when it started none.
+  child: string | null
 }
 
 // The steps the run has been in, in order, with how each ended.
@@ -120,7 +122,19 @@ export function visitsOf(events: readonly RunEvent[]): Visit[] {
   for (const event of events) {
     if (event.step === null) continue
     if (event.kind === 'step.started') {
-      visits.push({ n: visits.length + 1, step: event.step, outcome: null, next: null })
+      visits.push({
+        n: visits.length + 1,
+        step: event.step,
+        outcome: null,
+        next: null,
+        child: null,
+      })
+    } else if (event.kind === 'child.started') {
+      const started = childStartedSchema.safeParse(event.detail)
+      // A child event names the visit by the run's count of steps, as `n` counts them.
+      if (!started.success) continue
+      const visit = visits.find((v) => v.n === started.data.visit && v.step === event.step)
+      if (visit !== undefined) visit.child = started.data.child
     } else if (event.kind === 'step.finished') {
       const finished = finishedSchema.safeParse(event.detail)
       const open = visits.findLast((v) => v.step === event.step && v.outcome === null)
@@ -131,4 +145,64 @@ export function visitsOf(events: readonly RunEvent[]): Visit[] {
     }
   }
   return visits
+}
+
+const childStartedSchema = z.object({
+  pipeline: z.string(),
+  child: z.string(),
+  visit: z.number(),
+  attempt: z.number(),
+})
+
+const childFinishedSchema = childStartedSchema.extend({
+  status: z.enum(['completed', 'failed']),
+  outcome: z.string().optional(),
+  kind: z.string().optional(),
+  step: z.string().optional(),
+  message: z.string().optional(),
+})
+
+// How a child run ended: its outcome when it completed, or how and where it failed.
+export interface ChildEnding {
+  status: 'completed' | 'failed'
+  outcome?: string
+  kind?: string
+  step?: string
+  message?: string
+}
+
+export interface ChildRun {
+  visit: number
+  attempt: number
+  child: string
+  pipeline: string
+  // Null while the child run goes on.
+  ended: ChildEnding | null
+}
+
+// The child runs the pipeline steps of a run started, in order, each with how it ended.
+export function childRunsOf(events: readonly RunEvent[]): ChildRun[] {
+  const runs: ChildRun[] = []
+  for (const event of events) {
+    if (event.kind === 'child.started') {
+      const started = childStartedSchema.safeParse(event.detail)
+      if (!started.success) continue
+      const { visit, attempt, child, pipeline } = started.data
+      runs.push({ visit, attempt, child, pipeline, ended: null })
+    } else if (event.kind === 'child.finished') {
+      const finished = childFinishedSchema.safeParse(event.detail)
+      if (!finished.success) continue
+      const run = runs.findLast((r) => r.child === finished.data.child && r.ended === null)
+      if (run === undefined) continue
+      const { status, outcome, kind, step, message } = finished.data
+      run.ended = {
+        status,
+        ...(outcome === undefined ? {} : { outcome }),
+        ...(kind === undefined ? {} : { kind }),
+        ...(step === undefined ? {} : { step }),
+        ...(message === undefined ? {} : { message }),
+      }
+    }
+  }
+  return runs
 }

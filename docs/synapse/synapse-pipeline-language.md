@@ -129,6 +129,8 @@ Pipeline Name [Description => "..."] {
 | `Retries` | step, system | integer | Extra tries after an execution error or a result that breaks the contract. |
 | `Outcomes` | step, system | JSON object | The outcomes the step may end with, each with what it means and, optionally, the data it hands on. Optional; see [Declaring outcomes](#declaring-outcomes). |
 | `Data` | pipeline, step, system | JSON object; on a step or system also a list of names | On a pipeline, the shapes of the fields its steps hand on, declared once. On a step, the fields it puts in `data` whatever its outcome, each with what it means, or the names of fields the pipeline declares. Optional; see [Declaring data](#declaring-data). |
+| `Pipeline` | step | name of a pipeline | The step first runs this pipeline as a child run of its own and waits for it; its session then gets the child's result and ends with one of the step's own outcomes. |
+| `On_Fail` | step | `Continue` | With `Pipeline`, a failed child run goes to the step's session to report, instead of failing the step. Needs two or more declared outcomes. |
 | `Max_Steps` | pipeline | integer, 1 to 10000 | The most steps a run may take. Without it, `SYNAPSE_PIPELINE_MAX_STEPS`, else 100. |
 | `When` | edge | outcome name or JSON | The guard. |
 | `Max_Iterations` | edge | integer, at least 1 | How many times the edge may fire. |
@@ -557,10 +559,80 @@ Pipeline Build_Ready_Note {
 }
 ```
 
+## Running another pipeline
+
+A step with `Pipeline` runs another pipeline as one of its steps. That other pipeline runs as a child
+run: a run of its own, with its own execution id and its own record, that the step starts and waits
+for.
+
+```
+Build [Pipeline => Build_Task, Harness => Claude,
+       Prompt => "Report whether the task was built.",
+       Outcomes => {"Built": "...", "Blocked": {...}}];
+```
+
+- **Any pipeline.** Any pipeline can be named. It needs no marking and declares no outcomes of its
+  own, and it can still be run on its own as before.
+- **The step's contract.** The step is an ordinary agent step otherwise: it has a harness, model,
+  effort, permissions, prompt, `Outcomes`, `Data` and `Retries`. The edges route on the step's own
+  `Outcomes` and `Data`, checked as for any step, not on the words the child returns.
+- **Two phases.** First the child run, with no session of the step open. When the child has
+  completed, the step's own session starts. Its prompt holds the child's result and execution id
+  where a step normally gets the previous step's result. The agent can read the child's record with
+  `synapse-pipeline info` when the result is not enough, and ends with one of the step's outcomes.
+- **The child's input.** It is taken from the `data` of the result the step is given, matched by
+  field name, or from the run's input for a first step. Fields the child's `Input` does not declare
+  are left out. A required field that is missing fails the step before the child starts, with the
+  errors `run` gives for a wrong input. A pipeline without `Input` gets the whole `data` object.
+- **A failed child.** Without `On_Fail`, the step fails with `execution_error`, and the message names
+  the child run and its failure. No session of the step starts.
+- **Retries.** After a failed child, each try that `Retries` gives starts a new child run. A
+  `result_contract_failure` of the step's session retries only the session, not the child.
+- **Quota.** A child that stopped on `quota_exhausted` fails the step with `quota_exhausted`, which
+  is never retried.
+- **What the child shares with its parent.** It works in the parent's working directory. An
+  interactive parent starts an interactive child on its own terminal, and takes the terminal back
+  for the step's session. A run's `--harness`, `--model` and `--effort` apply to the child too.
+- **Steps.** The child counts its steps against its own `Max_Steps`. In the parent, the step counts
+  once.
+- **Nesting.** A run started from the command line or the app is level 1, and runs nest at most 5
+  levels deep. A step whose child would be level 6 fails with `execution_error` before the child
+  starts. This stops a cycle that `check` cannot see.
+- **The work directory.** A child run needs a work directory to keep its record in, and a step with
+  `Pipeline` in a run without one fails. There is one unless there is no home directory either.
+
+### When the child fails: `On_Fail => Continue`
+
+`On_Fail => Continue` turns a failed child run into an outcome of the step, instead of a failure of
+the step:
+
+```
+Build [Pipeline => Build_Task, On_Fail => Continue, Harness => Claude,
+       Prompt => "Report whether the task was built.",
+       Outcomes => {"Built": "...", "Child_Failed": {...}}];
+Build -> Build [When => Child_Failed, Max_Iterations => 2];
+Build -> End [When => Child_Failed, Ask => True];
+```
+
+- When the child fails, the step's session still starts. Its prompt holds the child's failure (its
+  kind, the step it failed at and the message) and the child's execution id, in place of a result.
+  The agent ends with one of the step's own outcomes, which the edges route as any other.
+- An edge back to the same step starts a new child run. An `Ask => True` edge asks the person in an
+  interactive run, as described in [Asking before an edge](#asking-before-an-edge).
+- It covers a child that failed with `execution_error`, `result_contract_failure` or
+  `ceiling_reached`, a child that was stopped, and a child that would be nested deeper than the
+  limit. A child that failed with `quota_exhausted` still fails the step, since the step's session
+  would most likely reach the same limit.
+- `Retries` comes first: each try starts a new child run, and only the failure of the last one goes
+  to the session.
+- `Continue` is the only value. `On_Fail` needs `Pipeline` on the same step, and the step must
+  declare at least two outcomes, so the agent has one to report the failure with.
+
 ## Failures
 
 A step that cannot produce a result fails the run at that step. A failed run does not move on, and
-nothing in the pipeline can catch the failure.
+nothing in the pipeline can catch the failure, except a failed child run under
+[`On_Fail => Continue`](#when-the-child-fails-on_fail--continue).
 
 | Failure | Meaning |
 |---|---|
@@ -576,6 +648,8 @@ nothing in the pipeline can catch the failure.
 
 - the grammar, with the file, line and column of every error;
 - that every step, edge, system, agent and prompt that is named exists, and is of the right kind (an edge may also lead to `End`);
+- that every pipeline a step's `Pipeline` names exists and passes these checks itself, and that no pipeline runs itself through its steps, directly or through others; the error names the whole cycle, such as `pipeline 'A' runs itself: A -> B -> A`;
+- that `On_Fail` is only on a step with `Pipeline`, and only on a step that declares at least two outcomes;
 - that every step has a harness, a known permission level and a well-formed duration;
 - that a system does not name a system;
 - that every guard is a rule the evaluator can run, and every back-edge is bounded;

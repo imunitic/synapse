@@ -30,11 +30,14 @@ package Synapse.Pipeline.Commands.Usage is
      & "[--pipeline <name> --step <step>]" & LF
      & "         build a step's result, checked against the step when one is "
      & "named" & LF
-     & "  run <pipeline> [--input <file>|-] [--id <execution-id>] "
-     & "[--name <text>] [--interactive] [--harness <claude|codex|opencode> "
-     & "[--model <text>] [--effort <text>]]" & LF
+     & "  run <pipeline> [--input <file>|- | --data <file>|-] "
+     & "[--id <execution-id>] [--name <text>] [--interactive] "
+     & "[--parent <execution-id>/<step>/<visit>] [--depth <n>] "
+     & "[--harness <claude|codex|opencode> [--model <text>] "
+     & "[--effort <text>]]" & LF
      & "         run a pipeline to its end" & LF
-     & "  list [--all]   the pipelines running now, or all that were run" & LF
+     & "  list [--all] [--top-level]" & LF
+     & "         the pipelines running now, or all that were run" & LF
      & "  info <execution-id> [--format json|text] [--query <rule>] | "
      & "--events" & LF
      & "         what a pipeline says about itself, running or not" & LF
@@ -255,9 +258,10 @@ package Synapse.Pipeline.Commands.Usage is
      & "                            none" & LF;
 
    Run_Help : constant String :=
-     "usage: synapse-pipeline run <pipeline> [--input <file>|-] "
-     & "[--id <execution-id>] [--name <text>] [--interactive] "
-     & "[--harness <claude|codex|opencode> [--model <text>] "
+     "usage: synapse-pipeline run <pipeline> [--input <file>|- | "
+     & "--data <file>|-] [--id <execution-id>] [--name <text>] "
+     & "[--interactive] [--parent <execution-id>/<step>/<visit>] "
+     & "[--depth <n>] [--harness <claude|codex|opencode> [--model <text>] "
      & "[--effort <text>]]" & LF & LF
      & "Runs the pipeline from its first step, one agent session per step, "
      & "and prints" & LF
@@ -284,9 +288,25 @@ package Synapse.Pipeline.Commands.Usage is
      & "edge; any text is instructions for the step's agent, and the step "
      & "goes on in" & LF
      & "the same visit, counted against the step ceiling." & LF & LF
+     & "A step with Pipeline first runs that pipeline as a child run: this "
+     & "program" & LF
+     & "started again, with its own execution id and record, in the same "
+     & "working" & LF
+     & "directory and, for an interactive run, on the same terminal. The run "
+     & "waits for" & LF
+     & "it; then the step's own session starts with the child's result. "
+     & "'list' shows" & LF
+     & "the child under its parent, and stopping the parent stops it. Runs "
+     & "nest at most" & LF
+     & "5 levels deep." & LF & LF
      & "  --input <file>   JSON handed to the first step; '-' reads it from "
      & "standard" & LF
      & "                   input" & LF
+     & "  --data <file>    a JSON object the input is taken from: the members "
+     & "the" & LF
+     & "                   pipeline's Input declares, or all of it without "
+     & "one; '-'" & LF
+     & "                   reads it from standard input. Not with --input" & LF
      & "  --id <id>        the id of the execution, 1 to 64 letters, digits, "
      & "'_' and" & LF
      & "                   '-', instead of one drawn; it needs a work "
@@ -303,6 +323,12 @@ package Synapse.Pipeline.Commands.Usage is
      & "                   its result. Every step's harness must be able to "
      & "('check" & LF
      & "                   --interactive' says)" & LF
+     & "  --parent <execution-id>/<step>/<visit>" & LF
+     & "                   the run that started this one as a child run, its "
+     & "step and" & LF
+     & "                   that step's visit; kept in the record" & LF
+     & "  --depth <n>      how deep this run is nested, 1 to 5 (default 1)"
+     & LF
      & Selection_Help & LF
      & "While it runs, the run can be inspected with 'list' and 'info' when "
      & "a work" & LF
@@ -369,21 +395,26 @@ package Synapse.Pipeline.Commands.Usage is
      & "the default" & LF;
 
    List_Help : constant String :=
-     "usage: synapse-pipeline list [--all]" & LF & LF
+     "usage: synapse-pipeline list [--all] [--top-level]" & LF & LF
      & "Lists the runs in progress that were started with the same work "
      & "directory, one" & LF
-     & "line each: its execution id, name, pipeline, status and current step. "
-     & "The name" & LF
-     & "is empty for a run that has none. A run that has" & LF
-     & "ended, or that died without cleaning up, is not listed. Nothing is "
-     & "printed when" & LF
-     & "there is none." & LF & LF
-     & "  --all   also list the executions that are over and the ones whose "
-     & "record is" & LF
-     & "          kept, with the status they ended in: completed, failed, "
-     & "or" & LF
-     & "          interrupted when the record says running and nothing "
-     & "answers" & LF & LF
+     & "line each: its execution id, name, pipeline, status, current step "
+     & "and parent." & LF
+     & "The name is empty for a run that has none. The parent is "
+     & "<execution-id>/<step>" & LF
+     & "for a child run, one that a pipeline step started, and empty for "
+     & "any other. A" & LF
+     & "run that has ended, or that died without cleaning up, is not listed. "
+     & "Nothing is" & LF
+     & "printed when there is none." & LF & LF
+     & "  --all         also list the executions that are over and the ones "
+     & "whose" & LF
+     & "                record is kept, with the status they ended in: "
+     & "completed," & LF
+     & "                failed, or interrupted when the record says running "
+     & "and" & LF
+     & "                nothing answers" & LF
+     & "  --top-level   leave child runs out" & LF & LF
      & "Environment:" & LF
      & "  SYNAPSE_WORK_DIR  the work directory runs are recorded under "
      & "(default" & LF
@@ -402,13 +433,15 @@ package Synapse.Pipeline.Commands.Usage is
      & "run in brief:" & LF
      & "execution id, name, pipeline, status, current step, steps run and "
      & "the failure" & LF
-     & "if there is one. The name line is left out for a run that has none, "
-     & "and" & LF
-     & "--format json does not carry it. With --query it prints the answer "
-     & "to a" & LF
-     & "JsonLogic rule that the run evaluates over its brief, its state "
-     & "under 'state'" & LF
-     & "and its events under 'events'." & LF
+     & "if there is one. A child run, one that a pipeline step started, also "
+     & "has a line" & LF
+     & "'parent <execution-id> step <step> visit <n>'. The name line is "
+     & "left out for a" & LF
+     & "run that has none, and --format json does not carry it. With --query "
+     & "it prints" & LF
+     & "the answer to a JsonLogic rule that the run evaluates over its brief, "
+     & "its state" & LF
+     & "under 'state' and its events under 'events'." & LF
      & "Nothing can be started, stopped or changed this way." & LF & LF
      & "  --format text   for a person (the default); a string answer is "
      & "printed bare" & LF

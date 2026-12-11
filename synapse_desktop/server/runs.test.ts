@@ -1,6 +1,8 @@
+import { spawn, type ChildProcess } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { createServer, type Server } from 'node:net'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig } from '../shared/calls.ts'
 import {
@@ -9,7 +11,10 @@ import {
   NotStartedHere,
   RecordsRefused,
   RunNotStarted,
+  runsFolders,
+  stopChildRun,
 } from './runs.ts'
+import { socketPath } from './run-socket.ts'
 
 // A stand-in for the synapse-pipeline of an npm install: a shim that runs the
 // real thing as its child. It does what `run --id` does: makes the record
@@ -162,6 +167,131 @@ describe.skipIf(process.platform === 'win32')('createRunStarter', () => {
     expect(() => starter.stop('exec-unknown')).toThrow(NotStartedHere)
   })
 
+  describe('a child run it did not start', () => {
+    const parent = { execution: 'exec-parent', step: 'Build', visit: 1 }
+    const servers: Server[] = []
+
+    afterEach(async () => {
+      await Promise.all(servers.map((s) => new Promise((resolve) => s.close(resolve))))
+      servers.length = 0
+    })
+
+    // A process of the test's own standing in for a child run, with a process of its own below
+    // it standing in for the child's agent; answers both ids.
+    async function spawnRun(): Promise<{ run: ChildProcess; pid: number; agent: number }> {
+      const run = spawn('sh', ['-c', 'sleep 30 & echo $!; wait'], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+      const agent = await new Promise<number>((resolve) =>
+        run.stdout?.once('data', (chunk: Buffer) => resolve(Number(chunk.toString().trim()))),
+      )
+      return { run, pid: run.pid as number, agent }
+    }
+
+    async function record(folder: string, id: string, json: object): Promise<void> {
+      await mkdir(join(folder, id), { recursive: true })
+      await writeFile(join(folder, id, 'execution.json'), JSON.stringify(json))
+    }
+
+    // Answers on the run's socket as a run that is going does, with `reply`; counts the requests.
+    async function answering(folder: string, id: string, reply = { ok: true, result: {} }) {
+      const path = socketPath(folder, id, process.platform)
+      await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+      const asked = { count: 0 }
+      const server = createServer((connection) => {
+        connection.once('data', () => {
+          asked.count++
+          connection.end(JSON.stringify(reply))
+        })
+      })
+      servers.push(server)
+      await new Promise<void>((resolve) => server.listen(path, resolve))
+      return asked
+    }
+
+    async function gone(...pids: number[]): Promise<boolean> {
+      for (let i = 0; i < 40 && pids.some(alive); i++) await new Promise((r) => setTimeout(r, 50))
+      return !pids.some(alive)
+    }
+
+    it('is stopped with the processes below it when its record says it is running and it answers', async () => {
+      const { run, pid, agent } = await spawnRun()
+      try {
+        const pipelines = join(work, 'pipelines')
+        await record(pipelines, 'exec-child', { status: 'running', pid, parent })
+        await answering(pipelines, 'exec-child')
+        await stopChildRun('exec-child', [pipelines])
+        // The agent goes with it, although the run leads no process group of its own.
+        expect(await gone(pid, agent)).toBe(true)
+      } finally {
+        run.kill('SIGKILL')
+        if (alive(agent)) process.kill(agent, 'SIGKILL')
+      }
+    })
+
+    it('is found in the records folder of a Home card', async () => {
+      const { run, pid, agent } = await spawnRun()
+      try {
+        const card = join(work, 'home-records', 'card-1', 'pipelines')
+        await mkdir(join(work, 'home-records', 'not a card'), { recursive: true })
+        await record(card, 'exec-child', { status: 'running', pid, parent })
+        expect(await runsFolders(work)).toEqual([join(work, 'pipelines'), card])
+        await answering(card, 'exec-child')
+        await stopChildRun('exec-child', await runsFolders(work))
+        expect(await gone(pid, agent)).toBe(true)
+      } finally {
+        run.kill('SIGKILL')
+        if (alive(agent)) process.kill(agent, 'SIGKILL')
+      }
+    })
+
+    it('is not stopped when nothing answers on its socket, as for a record a killed run left', async () => {
+      const { run, pid, agent } = await spawnRun()
+      try {
+        const pipelines = join(work, 'pipelines')
+        await record(pipelines, 'exec-stale', { status: 'running', pid, parent })
+        await record(pipelines, 'exec-refused', { status: 'running', pid, parent })
+        await answering(pipelines, 'exec-refused', { ok: false, result: {} })
+        await expect(stopChildRun('exec-stale', [pipelines])).rejects.toThrow(NotStartedHere)
+        await expect(stopChildRun('exec-refused', [pipelines])).rejects.toThrow(NotStartedHere)
+        expect(alive(pid) && alive(agent)).toBe(true)
+      } finally {
+        run.kill('SIGKILL')
+        process.kill(agent, 'SIGKILL')
+      }
+    })
+
+    it('is not stopped without a parent object, a process id above 1 or the status running', async () => {
+      const { run, pid, agent } = await spawnRun()
+      try {
+        const pipelines = join(work, 'pipelines')
+        const records: Record<string, object> = {
+          'exec-top': { status: 'running', pid, parent: null },
+          'exec-array': { status: 'running', pid, parent: ['exec-parent'] },
+          'exec-ended': { status: 'completed', pid, parent },
+          'exec-zero': { status: 'running', pid: 0, parent },
+          'exec-one': { status: 'running', pid: 1, parent },
+          'exec-negative': { status: 'running', pid: -pid, parent },
+        }
+        // Each answers, though refusing, so that a record let through would be seen asking.
+        const asked = []
+        for (const [id, json] of Object.entries(records)) {
+          await record(pipelines, id, json)
+          asked.push(await answering(pipelines, id, { ok: false, result: {} }))
+        }
+        for (const id of [...Object.keys(records), 'exec-missing']) {
+          await expect(stopChildRun(id, [pipelines])).rejects.toThrow(NotStartedHere)
+        }
+        await expect(stopChildRun('exec-top', [])).rejects.toThrow(NotStartedHere)
+        expect(asked.map((a) => a.count)).toEqual([0, 0, 0, 0, 0, 0])
+        expect(alive(pid) && alive(agent)).toBe(true)
+      } finally {
+        run.kill('SIGKILL')
+        process.kill(agent, 'SIGKILL')
+      }
+    })
+  })
+
   it('reports what the binary printed when the run is refused and leaves no record', async () => {
     const starter = createRunStarter(await script('failing', FAILING_STUB), process.env)
     await expect(starter.start('P', {}, config())).rejects.toThrow(/step Develop has no harness/)
@@ -272,6 +402,32 @@ describe.skipIf(process.platform === 'win32')('createRunStarter', () => {
       ])
       expect(await readdir(other)).toEqual(['keep'])
       expect(await readdir(join(work, 'pipelines'))).toEqual(['default-run'])
+    })
+
+    it('keeps the child runs below the completed run and removes those of the other runs', async () => {
+      // Before it ends, the run records a child and the child a grandchild, as a run with a
+      // pipeline step does in the card's folder.
+      const childOf = (id: string, parent: string) =>
+        `mkdir -p "$dir/../${id}"\n` +
+        `echo "{\\"status\\":\\"completed\\",\\"parent\\":{\\"execution\\":\\"${parent}\\",\\"step\\":\\"Build\\",\\"visit\\":1}}" > "$dir/../${id}/execution.json"\n`
+      const stub = ending(0).replace(
+        'exit 0\n',
+        childOf('exec-child', '$id') + childOf('exec-grandchild', 'exec-child') + 'exit 0\n',
+      )
+      const starter = createRunStarter(await script('stub', stub), process.env)
+      const records = join(work, 'home-records', 'card-1')
+      await oldRun(records)
+      await mkdir(join(records, 'pipelines', 'old-child'), { recursive: true })
+      await writeFile(
+        join(records, 'pipelines', 'old-child', 'execution.json'),
+        JSON.stringify({
+          status: 'completed',
+          parent: { execution: 'old-run', step: 'B', visit: 1 },
+        }),
+      )
+      const card = await starter.start('P', {}, config(), undefined, undefined, undefined, records)
+      const expected = [card.executionId, 'exec-child', 'exec-grandchild'].sort()
+      expect(await settled(join(records, 'pipelines'), expected)).toEqual(expected)
     })
 
     it('leaves a run of the card that is still going when another run completes', async () => {

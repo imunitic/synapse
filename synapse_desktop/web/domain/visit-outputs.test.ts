@@ -5,7 +5,7 @@ import type { Visit } from './progress.ts'
 import { outputPath, readVisitOutput, startsOpen } from './visit-outputs.ts'
 
 const paths = { definitionDirs: [], recordsDir: '/w/pipelines' }
-const visit: Visit = { n: 2, step: 'Review', outcome: 'Approved', next: null }
+const visit: Visit = { n: 2, step: 'Review', outcome: 'Approved', next: null, child: null }
 const twoTries: RecordedSession[] = [
   { attempt: 1, succeeded: false, transcript: null },
   { attempt: 2, succeeded: true, transcript: null },

@@ -3,6 +3,7 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
 with Synapse.Core.Text_Lists;
+with Synapse.Pipeline.Sessions;
 
 --  The text a session is started with: who the agent is, what it is to do,
 --  what the pipeline has handed it so far, and how to report. The same for
@@ -13,12 +14,14 @@ package Synapse.Pipeline.Prompts is
    --  What a prompt is made of. The role and the assignment are the author's
    --  words; the rest is added to every step: the line saying
    --  which step it is and whether a person can answer, what the run was
-   --  started with, what the step before reported, the step's last result
+   --  started with, what the step before reported or, for a pipeline
+   --  step's conversion session, how its child run ended, the step's last
+   --  result
    --  and a person's instructions when the session continues the step, and
    --  how to report.
    type Part_Kind is
-     (Role_Part, Assignment_Part, Protocol_Part, Input_Part, Previous_Part,
-      Continue_Part, Contract_Part);
+     (Role_Part, Assignment_Part, Protocol_Part, Input_Part, Child_Part,
+      Previous_Part, Continue_Part, Contract_Part);
 
    --  The name of a kind in the description of a prompt.
    function Name_Of (Kind : Part_Kind) return String is
@@ -27,6 +30,7 @@ package Synapse.Pipeline.Prompts is
         when Assignment_Part => "assignment",
         when Protocol_Part   => "protocol",
         when Input_Part      => "input",
+        when Child_Part      => "child",
         when Previous_Part   => "previous",
         when Continue_Part   => "continue",
         when Contract_Part   => "contract");
@@ -72,6 +76,14 @@ package Synapse.Pipeline.Prompts is
    --  continue part is a heading line, the `outcome:`, `summary:` and
    --  `data:` lines of Last_Result (data as compact JSON), a blank line and
    --  the instructions as they were typed.
+   --  Child is the child run of a pipeline step, present for its conversion
+   --  session only. With one there is no previous part: the child part takes
+   --  its place. For a completed child it says which pipeline ran as which
+   --  child run, gives the child's result as JSON on the next line and ends
+   --  with a line pointing at `synapse-pipeline info <id>`. For a failed
+   --  child it names the step it failed at (or that it failed before its
+   --  first step), the failure's kind and message, and the same `info` line;
+   --  a child that did not start has no id, so only its message is given.
    --  The parts of the prompt, in order, without the ones that are empty.
    function Parts
      (Role            : String;
@@ -91,7 +103,8 @@ package Synapse.Pipeline.Prompts is
         Synapse.Core.Text_Lists.Vectors.Empty_Vector;
       Instructions    : String := "";
       Last_Result     : Synapse.Core.JSON.Value :=
-        Synapse.Core.JSON.Null_Value)
+        Synapse.Core.JSON.Null_Value;
+      Child           : Sessions.Child_Report := (Present => False))
       return Part_Vectors.Vector;
 
    --  The prompt the parts make: each followed by a blank line.
@@ -116,6 +129,8 @@ package Synapse.Pipeline.Prompts is
         Synapse.Core.Text_Lists.Vectors.Empty_Vector;
       Instructions    : String := "";
       Last_Result     : Synapse.Core.JSON.Value :=
-        Synapse.Core.JSON.Null_Value) return String;
+        Synapse.Core.JSON.Null_Value;
+      Child           : Sessions.Child_Report := (Present => False))
+      return String;
 
 end Synapse.Pipeline.Prompts;

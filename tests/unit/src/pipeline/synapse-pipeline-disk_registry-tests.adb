@@ -78,6 +78,36 @@ package body Synapse.Pipeline.Disk_Registry.Tests is
       Registry_Contract.Check (R, "exec-x");
    end It_Meets_The_Contract;
 
+   procedure An_Output_Path_Is_The_File_In_The_Execution_Directory
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Scratch : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make;
+      R    : Disk_Registry;
+      Dir  : constant String :=
+        Synapse.Test_Scratch.Path (Scratch, "work") & "/pipelines/exec-1";
+      Name : constant String := "1-Build-1-child-input.json";
+   begin
+      R.Open (Synapse.Test_Scratch.Path (Scratch, "work"));
+      Assert (R.Create ("exec-1") = Registry_Store.Created, "made");
+      Assert (R.Write_Output ("exec-1", Name, "{""x"": 1}"), "written");
+      declare
+         Path : constant String := R.Output_Path ("exec-1", Name);
+      begin
+         Assert
+           (Path'Length > Dir'Length
+            and then Path (Path'First .. Path'First + Dir'Length)
+                     = Dir & "/",
+            "the path is inside the execution's directory: " & Path);
+         Assert
+           (Ada.Directories.Exists (Path)
+            and then Natural (Ada.Directories.Size (Path)) = 8,
+            "and the output is the file there: " & Path);
+      end;
+      Synapse.Test_Scratch.Remove (Scratch);
+   end An_Output_Path_Is_The_File_In_The_Execution_Directory;
+
    procedure A_Summary_Is_Replaced_Without_Leaving_A_Temporary_File
      (T : in out Test_Cases_Class)
    is
@@ -272,6 +302,9 @@ package body Synapse.Pipeline.Disk_Registry.Tests is
    begin
       Register_Routine
         (T, It_Meets_The_Contract'Access, "It meets the registry contract");
+      Register_Routine
+        (T, An_Output_Path_Is_The_File_In_The_Execution_Directory'Access,
+         "An output path is the file in the execution directory");
       Register_Routine
         (T, A_Summary_Is_Replaced_Without_Leaving_A_Temporary_File'Access,
          "A summary is replaced without leaving a temporary file");

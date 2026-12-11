@@ -125,7 +125,8 @@ package body Synapse.Pipeline.Session_Support is
          Instructions    =>
            (if Request.Instructions.Found
             then To_String (Request.Instructions.Value) else ""),
-         Last_Result     => Request.Last_Result);
+         Last_Result     => Request.Last_Result,
+         Child           => Request.Child);
    end Prompt_Of;
 
    procedure Add_Settings

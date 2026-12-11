@@ -114,6 +114,9 @@ export interface TerminalSession {
   attach?: boolean
   // The name the person gave it, shown instead of its title.
   name?: string
+  // The run whose page shows it, when that is a child run of the run it started; absent, the
+  // page of the run it started shows it.
+  holder?: string
 }
 
 // What a session's tab and lists show: the name it was given, else its title.
@@ -278,6 +281,9 @@ export type Action =
   | { type: 'terminalEnded'; id: string; failure?: string }
   // The host holds the session now: a view that is made again for it attaches, and starts none.
   | { type: 'terminalClaimed'; id: string }
+  // The page of a child run of the session's run takes the terminal, or gives it back.
+  | { type: 'attachTerminal'; id: string; executionId: string }
+  | { type: 'returnTerminal'; id: string }
   // The person named a session; a blank name gives it back its title.
   | { type: 'renameTerminal'; id: string; name: string }
   // A tab is put at `to`, its index in the list of tabs once it is taken out. The Home tab stays
@@ -642,6 +648,35 @@ function step(state: ShellState, action: Action): ShellState {
             ),
           }
         : state
+
+    case 'attachTerminal': {
+      const session = state.terminals.find((t) => t.id === action.id)
+      if (session === undefined) return state
+      // The run the session started takes it back by having no holder.
+      if (action.executionId === session.executionId) {
+        return reduce(state, { type: 'returnTerminal', id: action.id })
+      }
+      if (session.holder === action.executionId) return state
+      return {
+        ...state,
+        terminals: state.terminals.map((t) =>
+          t.id === action.id ? { ...t, holder: action.executionId } : t,
+        ),
+      }
+    }
+
+    case 'returnTerminal': {
+      if (!state.terminals.some((t) => t.id === action.id && t.holder !== undefined)) return state
+      return {
+        ...state,
+        terminals: state.terminals.map((t) => {
+          if (t.id !== action.id) return t
+          const returned = { ...t }
+          delete returned.holder
+          return returned
+        }),
+      }
+    }
 
     case 'terminalEnded': {
       if (!state.terminals.some((t) => t.id === action.id && t.ended !== true)) return state

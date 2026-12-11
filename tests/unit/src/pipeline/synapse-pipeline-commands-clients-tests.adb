@@ -70,7 +70,7 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args) = 0, "it succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME  PIPELINE  STATUS   STEP" & LF
+         "EXECUTION  NAME  PIPELINE  STATUS   STEP  PARENT" & LF
          & "exec-1           Dev       running  B" & LF
          & "exec-2           Release   running  B" & LF,
          "each run, in order, with its step: " & F.Base.Console.Out_Text);
@@ -140,7 +140,8 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
      (F      : in out Fixture;
       Id     : String;
       Status : States.Run_Status;
-      Events : String := "")
+      Events : String := "";
+      Parent : Inspection.Parent_Link := (others => <>))
    is
       Item  : States.State := Run_Of (Id, "Dev").Run;
       Wrote : Boolean;
@@ -158,7 +159,8 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
            JSON.To_String
              (Recorders.Summary
                 (Id, "2026-11-04T10:00:00+00:00",
-                 (if Closed then "2026-11-04T10:05:00+00:00" else ""), Item)));
+                 (if Closed then "2026-11-04T10:05:00+00:00" else ""), Item,
+                 Parent => Parent)));
       if Events /= "" then
          Wrote := F.Registry.Append_Event (Id, Events);
       end if;
@@ -178,7 +180,7 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args ("--all")) = 0, "it succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME  PIPELINE  STATUS       STEP" & LF
+         "EXECUTION  NAME  PIPELINE  STATUS       STEP  PARENT" & LF
          & "exec-0           Dev       completed    " & LF
          & "exec-1           Dev       running      B" & LF
          & "exec-2           Release   running      B" & LF
@@ -410,7 +412,7 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args) = 0, "list succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME       PIPELINE  STATUS   STEP" & LF
+         "EXECUTION  NAME       PIPELINE  STATUS   STEP  PARENT" & LF
          & "exec-1     Fix login  Dev       running  B" & LF
          & "exec-2                Release   running  B" & LF,
          "a live run with its name, one without an empty name: "
@@ -472,6 +474,127 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
         (not Has (F.Base.Console.Out_Text, "name "),
          "a recorded run: " & F.Base.Console.Out_Text);
    end Info_Prints_No_Name_Line_For_A_Run_Without_One;
+
+   --  The parent of a child run: visit 2 of step Build of exec-a.
+   Child_Of_A : constant Inspection.Parent_Link :=
+     (Execution => To_Unbounded_String ("exec-a"),
+      Step      => To_Unbounded_String ("Build"),
+      Visit     => 2);
+
+   --  Listen, with a live child run exec-3 and a finished one exec-4 kept,
+   --  next to a finished top-level run exec-0.
+   procedure Listen_With_Children (F : in out Fixture) is
+      Child : Inspection.Snapshot := Run_Of ("exec-3", "Build_Task");
+   begin
+      Listen (F);
+      Child.Parent := Child_Of_A;
+      F.Inspector.Runs.Include ("exec-3", Child);
+      Keep (F, "exec-0", States.Completed);
+      Keep (F, "exec-4", States.Completed, Parent => Child_Of_A);
+   end Listen_With_Children;
+
+   procedure List_Marks_Child_Runs (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Listen_With_Children (F);
+      Assert (List.Run (Env (F), Args) = 0, "list succeeds");
+      Assert
+        (F.Base.Console.Out_Text =
+         "EXECUTION  NAME  PIPELINE    STATUS   STEP  PARENT" & LF
+         & "exec-1           Dev         running  B" & LF
+         & "exec-2           Release     running  B" & LF
+         & "exec-3           Build_Task  running  B     exec-a/Build" & LF,
+         "a child run names its parent and step, a top-level run nothing: "
+         & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert (List.Run (Env (F), Args ("--all")) = 0, "list --all succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text, "completed        exec-a/Build")
+         and then Has (F.Base.Console.Out_Text, "exec-4"),
+         "a recorded child run names its parent too: "
+         & F.Base.Console.Out_Text);
+   end List_Marks_Child_Runs;
+
+   procedure List_Top_Level_Leaves_Child_Runs_Out
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Listen_With_Children (F);
+      Assert
+        (List.Run (Env (F), Args ("--top-level")) = 0,
+         "list --top-level succeeds");
+      Assert
+        (not Has (F.Base.Console.Out_Text, "exec-3")
+         and then Has (F.Base.Console.Out_Text, "exec-1")
+         and then Has (F.Base.Console.Out_Text, "exec-2"),
+         "the live child is left out: " & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert
+        (List.Run (Env (F), Args ("--all", "--top-level")) = 0
+         and then List.Run (Env (F), Args ("--top-level", "--all")) = 0,
+         "with --all, in either order, it succeeds");
+      Assert
+        (not Has (F.Base.Console.Out_Text, "exec-3")
+         and then not Has (F.Base.Console.Out_Text, "exec-4")
+         and then Has (F.Base.Console.Out_Text, "exec-0"),
+         "the recorded child is left out too, a recorded top-level run kept: "
+         & F.Base.Console.Out_Text);
+      Assert
+        (List.Run (Env (F), Args ("--top-level", "--top-level")) = 2,
+         "--top-level twice is a usage error");
+   end List_Top_Level_Leaves_Child_Runs_Out;
+
+   procedure Info_Shows_The_Parent_Of_A_Child_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Listen_With_Children (F);
+      Assert (Info.Run (Env (F), Args ("exec-3")) = 0, "it succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text,
+              "step       B" & LF & "parent     exec-a step Build visit 2"
+              & LF),
+         "a live child run: " & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert (Info.Run (Env (F), Args ("exec-4")) = 0, "it succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text,
+              "parent     exec-a step Build visit 2" & LF),
+         "a recorded child run: " & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert (Info.Run (Env (F), Args ("exec-0")) = 0, "it succeeds");
+      Assert
+        (not Has (F.Base.Console.Out_Text, "parent"),
+         "a top-level run has no parent line: " & F.Base.Console.Out_Text);
+   end Info_Shows_The_Parent_Of_A_Child_Run;
+
+   procedure A_Recorded_Brief_Keeps_The_Parent (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F     : aliased Fixture;
+      Found : Boolean;
+      Brief : JSON.Value;
+   begin
+      Listen_With_Children (F);
+      Recorded_Brief (Env (F), "/work", "exec-4", Found, Brief);
+      Assert (Found, "the finished child is recorded");
+      Assert
+        (JSON.Has_Member (Brief, "parent")
+         and then JSON.To_String (JSON.Member_Value (Brief, "parent")) =
+                  "{""execution"":""exec-a"",""step"":""Build"",""visit"":2}",
+         "its brief keeps the parent: " & JSON.To_String (Brief));
+      Assert
+        (Info.Run (Env (F), Args ("exec-4", "--format", "json")) = 0
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     """parent"":{""execution"":""exec-a"",""step"":""Build"","
+                     & """visit"":2}"),
+         "and info's JSON has it: " & F.Base.Console.Out_Text);
+   end A_Recorded_Brief_Keeps_The_Parent;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -562,6 +685,17 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Register_Routine
         (T, Info_Reads_The_Records_Root'Access,
          "info reads the records root");
+      Register_Routine
+        (T, List_Marks_Child_Runs'Access, "list marks child runs");
+      Register_Routine
+        (T, List_Top_Level_Leaves_Child_Runs_Out'Access,
+         "list --top-level leaves child runs out");
+      Register_Routine
+        (T, Info_Shows_The_Parent_Of_A_Child_Run'Access,
+         "info shows the parent of a child run");
+      Register_Routine
+        (T, A_Recorded_Brief_Keeps_The_Parent'Access,
+         "A recorded brief keeps the parent");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Clients.Tests;

@@ -74,6 +74,8 @@ import {
   NotStartedHere,
   RecordsRefused,
   RunNotStarted,
+  runsFolders,
+  stopChildRun,
   type RunStarter,
 } from './runs.ts'
 import type { Usage } from './usage.ts'
@@ -552,9 +554,18 @@ const handlers: Handlers = {
     }
   },
 
+  // A run this host started is stopped as it is; only for one it did not start is the work
+  // directory read, to find it as a child run there or in a Home card's records folder.
   async 'run.stop'({ executionId }, context) {
     try {
       context.runs.stop(executionId)
+      return null
+    } catch (error) {
+      if (!(error instanceof NotStartedHere)) throw error
+    }
+    try {
+      const { workDir } = await loadConfig(context.configFile, context.environment)
+      await stopChildRun(executionId, workDir === null ? [] : await runsFolders(workDir))
     } catch (error) {
       if (error instanceof NotStartedHere) throw new HostError('not_found', error.message)
       throw error

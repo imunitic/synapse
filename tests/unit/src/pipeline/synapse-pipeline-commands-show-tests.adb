@@ -274,6 +274,49 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       end;
    end An_Ask_Edge_Asks_First;
 
+   procedure A_Pipeline_Step_Shows_Its_Pipeline_And_On_Fail
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      F.Files.Add_File
+        ("/defs/Child.synapse",
+         "Pipeline Child {"
+         & " Build [Harness => Claude, Prompt => ""Build it.""]; }");
+      F.Files.Add_File
+        ("/defs/Parent.synapse",
+         "Pipeline Parent {"
+         & " Delegate [Harness => Claude, Prompt => ""Convert it."","
+         & " Pipeline => Child, On_Fail => Continue,"
+         & " Outcomes => {""Done"": ""it worked"","
+         & " ""Failed"": ""it did not""}];"
+         & " Check [Harness => Claude, Prompt => ""Check it.""]; }");
+      Assert
+        (Run (Env (F), Args ("Parent")) = 0,
+         "it can run: " & F.Base.Console.Err_Text);
+      declare
+         Out_Text : constant String := F.Base.Console.Out_Text;
+      begin
+         Assert
+           (Has (Out_Text, "  pipeline Child  on_fail continue" & LF),
+            "the pipeline step's line ends with both: " & Out_Text);
+         declare
+            At_Check : constant Natural :=
+              Ada.Strings.Fixed.Index (Out_Text, "  step Check  ");
+            Line_End : constant Natural :=
+              Ada.Strings.Fixed.Index (Out_Text, (1 => LF), At_Check);
+         begin
+            Assert
+              (At_Check > 0
+               and then Ada.Strings.Fixed.Index
+                          (Out_Text (At_Check .. Line_End), "pipeline") = 0,
+               "an ordinary step's line has neither: " & Out_Text);
+         end;
+      end;
+   end A_Pipeline_Step_Shows_Its_Pipeline_And_On_Fail;
+
    procedure A_Pipeline_That_Cannot_Run_Prints_Nothing
      (T : in out Test_Cases_Class)
    is
@@ -1102,6 +1145,9 @@ package body Synapse.Pipeline.Commands.Show.Tests is
          "An edge shows its extensions only when it has them");
       Register_Routine
         (T, An_Ask_Edge_Asks_First'Access, "An Ask edge asks first");
+      Register_Routine
+        (T, A_Pipeline_Step_Shows_Its_Pipeline_And_On_Fail'Access,
+         "A pipeline step shows its pipeline and On_Fail on its line");
       Register_Routine
         (T, A_Pipeline_That_Cannot_Run_Prints_Nothing'Access,
          "A pipeline that cannot run prints nothing");

@@ -14,8 +14,8 @@ use synapse_desktop_host::messages::{AppConfig, HomeLayout, RunRequest};
 #[cfg(unix)]
 use synapse_desktop_host::runs::is_private_folder;
 use synapse_desktop_host::runs::{
-    ask_run, fnv1a_64_hex, socket_endpoint, socket_path, AskError, NotStartedHere, RunNotStarted,
-    RunStarter, MAX_SOCKET_PATH,
+    ask_run, fnv1a_64_hex, runs_folders, socket_endpoint, socket_path, stop_child_run, AskError,
+    NotStartedHere, RunNotStarted, RunStarter, MAX_SOCKET_PATH,
 };
 use tempfile::tempdir;
 
@@ -396,6 +396,63 @@ wait
     }
 
     #[tokio::test]
+    async fn a_completed_card_run_keeps_its_child_runs_and_removes_those_of_the_other_runs() {
+        // Before it ends, the run records a child and the child a grandchild, as a run with a
+        // pipeline step does in the card's folder.
+        fn child_of(id: &str, parent: &str) -> String {
+            format!(
+                "mkdir -p \"$dir/../{id}\"\necho \"{{\\\"status\\\":\\\"completed\\\",\\\"parent\\\":{{\\\"execution\\\":\\\"{parent}\\\",\\\"step\\\":\\\"Build\\\",\\\"visit\\\":1}}}}\" > \"$dir/../{id}/execution.json\"\n"
+            )
+        }
+        let (dir, work) = setup();
+        let stub = ending(0).replace(
+            "exit 0\n",
+            &format!(
+                "{}{}exit 0\n",
+                child_of("exec-child", "$id"),
+                child_of("exec-grandchild", "exec-child")
+            ),
+        );
+        let starter = RunStarter::new(
+            &script(dir.path(), "stub", &stub),
+            std::env::vars().collect(),
+        );
+        let records = work.join("home-records").join("card-1");
+        old_run(&records);
+        let old_child = records.join("pipelines").join("old-child");
+        std::fs::create_dir_all(&old_child).unwrap();
+        std::fs::write(
+            old_child.join("execution.json"),
+            r#"{"status":"completed","parent":{"execution":"old-run","step":"B","visit":1}}"#,
+        )
+        .unwrap();
+        let card = starter
+            .start(
+                "P",
+                &json!({}),
+                &config(Some(&work)),
+                None,
+                None,
+                Some(&records.to_string_lossy()),
+            )
+            .await
+            .unwrap();
+        let mut expected = vec![
+            card.clone(),
+            "exec-child".to_string(),
+            "exec-grandchild".to_string(),
+        ];
+        expected.sort();
+        for _ in 0..250 {
+            if names(&records.join("pipelines")) == expected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(names(&records.join("pipelines")), expected);
+    }
+
+    #[tokio::test]
     async fn a_completed_card_run_leaves_a_run_of_the_card_that_is_still_going() {
         let (dir, work) = setup();
         let starter = RunStarter::new(
@@ -600,6 +657,213 @@ wait
             std::env::vars().collect(),
         );
         assert_eq!(starter.stop("exec-unknown"), Err(NotStartedHere));
+    }
+
+    fn parent() -> serde_json::Value {
+        json!({ "execution": "exec-parent", "step": "Build", "visit": 1 })
+    }
+
+    /// The record of a run another run started, in the folder of runs' records `folder`.
+    fn child_record(folder: &Path, id: &str, json: serde_json::Value) {
+        let record = folder.join(id);
+        std::fs::create_dir_all(&record).unwrap();
+        std::fs::write(record.join("execution.json"), json.to_string()).unwrap();
+    }
+
+    /// A process of the test's own standing in for a child run, with a process of its own below it
+    /// standing in for the child's agent: the run, its id and the agent's id.
+    fn spawn_run() -> (std::process::Child, u32, i32) {
+        use std::io::BufRead;
+        let mut run = std::process::Command::new("sh")
+            .args(["-c", "sleep 30 & echo $!; wait"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(run.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let pid = run.id();
+        (run, pid, line.trim().parse().unwrap())
+    }
+
+    fn end(mut run: std::process::Child, agent: i32) {
+        let _ = run.kill();
+        let _ = run.wait();
+        // SAFETY: `kill` takes no pointers.
+        unsafe {
+            libc::kill(agent, libc::SIGKILL);
+        }
+    }
+
+    /// Whether the run has ended, reaped here as it is the test's own child, and the agent with it.
+    async fn gone(run: &mut std::process::Child, agent: i32) -> bool {
+        for _ in 0..40 {
+            if matches!(run.try_wait(), Ok(Some(_))) && !alive(agent) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+
+    /// Answers on the run's socket as a run that is going does, with `ok`; counts the requests.
+    fn answering(
+        folder: &Path,
+        id: &str,
+        ok: bool,
+    ) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+        use std::os::unix::fs::DirBuilderExt;
+        let path = socket_path(folder, id, false);
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path.parent().unwrap())
+            .unwrap();
+        let listener = UnixListener::bind(&path).unwrap();
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut chunk = [0u8; 1024];
+                let _ = stream.read(&mut chunk).await;
+                let answer = json!({ "ok": ok, "result": {} }).to_string();
+                let _ = stream.write_all(answer.as_bytes()).await;
+            }
+        });
+        asked
+    }
+
+    #[tokio::test]
+    async fn a_child_run_not_started_here_is_stopped_with_what_is_below_it_while_it_says_running_and_answers(
+    ) {
+        let (_dir, work) = setup();
+        let (mut run, pid, agent) = spawn_run();
+        let pipelines = work.join("pipelines");
+        child_record(
+            &pipelines,
+            "exec-child",
+            json!({ "status": "running", "pid": pid, "parent": parent() }),
+        );
+        let _asked = answering(&pipelines, "exec-child", true);
+        stop_child_run("exec-child", &[pipelines]).await.unwrap();
+        // The agent goes with it, although the run leads no process group of its own.
+        let stopped = gone(&mut run, agent).await;
+        end(run, agent);
+        assert!(stopped);
+    }
+
+    #[tokio::test]
+    async fn a_child_run_of_a_home_card_is_found_in_the_cards_records_folder() {
+        let (_dir, work) = setup();
+        let (mut run, pid, agent) = spawn_run();
+        let card = work.join("home-records").join("card-1").join("pipelines");
+        std::fs::create_dir_all(work.join("home-records").join("not a card")).unwrap();
+        child_record(
+            &card,
+            "exec-child",
+            json!({ "status": "running", "pid": pid, "parent": parent() }),
+        );
+        assert_eq!(
+            runs_folders(&work),
+            vec![work.join("pipelines"), card.clone()]
+        );
+        let _asked = answering(&card, "exec-child", true);
+        stop_child_run("exec-child", &runs_folders(&work))
+            .await
+            .unwrap();
+        let stopped = gone(&mut run, agent).await;
+        end(run, agent);
+        assert!(stopped);
+    }
+
+    #[tokio::test]
+    async fn a_child_run_that_does_not_answer_on_its_socket_is_not_stopped() {
+        let (_dir, work) = setup();
+        let (run, pid, agent) = spawn_run();
+        let pipelines = work.join("pipelines");
+        for id in ["exec-stale", "exec-refused"] {
+            child_record(
+                &pipelines,
+                id,
+                json!({ "status": "running", "pid": pid, "parent": parent() }),
+            );
+        }
+        let _asked = answering(&pipelines, "exec-refused", false);
+        let folders = [pipelines];
+        assert_eq!(
+            stop_child_run("exec-stale", &folders).await,
+            Err(NotStartedHere)
+        );
+        assert_eq!(
+            stop_child_run("exec-refused", &folders).await,
+            Err(NotStartedHere)
+        );
+        let left = alive(pid as i32) && alive(agent);
+        end(run, agent);
+        assert!(left);
+    }
+
+    #[tokio::test]
+    async fn a_run_without_a_parent_object_a_process_id_above_1_or_the_status_running_is_not_stopped(
+    ) {
+        let (_dir, work) = setup();
+        let (run, pid, agent) = spawn_run();
+        let pipelines = work.join("pipelines");
+        let records = [
+            (
+                "exec-top",
+                json!({ "status": "running", "pid": pid, "parent": null }),
+            ),
+            (
+                "exec-array",
+                json!({ "status": "running", "pid": pid, "parent": ["exec-parent"] }),
+            ),
+            (
+                "exec-ended",
+                json!({ "status": "completed", "pid": pid, "parent": parent() }),
+            ),
+            (
+                "exec-zero",
+                json!({ "status": "running", "pid": 0, "parent": parent() }),
+            ),
+            (
+                "exec-one",
+                json!({ "status": "running", "pid": 1, "parent": parent() }),
+            ),
+            (
+                "exec-negative",
+                json!({ "status": "running", "pid": -(pid as i64), "parent": parent() }),
+            ),
+        ];
+        // Each answers, though refusing, so that a record let through would be seen asking.
+        let mut asked = Vec::new();
+        for (id, json) in &records {
+            child_record(&pipelines, id, json.clone());
+            asked.push(answering(&pipelines, id, false));
+        }
+        let folders = [pipelines];
+        for (id, _) in &records {
+            assert_eq!(
+                stop_child_run(id, &folders).await,
+                Err(NotStartedHere),
+                "{id}"
+            );
+        }
+        assert_eq!(
+            stop_child_run("exec-missing", &folders).await,
+            Err(NotStartedHere)
+        );
+        assert_eq!(stop_child_run("exec-top", &[]).await, Err(NotStartedHere));
+        let counts: Vec<usize> = asked
+            .iter()
+            .map(|a| a.load(std::sync::atomic::Ordering::SeqCst))
+            .collect();
+        let left = alive(pid as i32) && alive(agent);
+        end(run, agent);
+        assert_eq!(counts, vec![0; 6]);
+        assert!(left);
     }
 
     #[tokio::test]

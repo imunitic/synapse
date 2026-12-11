@@ -99,6 +99,20 @@ export const DSL_ATTRIBUTES: readonly DslAttribute[] = [
     meaning:
       'The most steps a run may take. Without it, `SYNAPSE_PIPELINE_MAX_STEPS`, else 100. Optional.',
   },
+  {
+    name: 'Pipeline',
+    on: ['step'],
+    value: 'a pipeline name',
+    meaning:
+      "The step first runs this pipeline as a child run of its own and waits for it; its session then gets the child's result and ends with one of the step's own outcomes.",
+  },
+  {
+    name: 'On_Fail',
+    on: ['step'],
+    value: 'Continue',
+    meaning:
+      "With Pipeline, a failed child run goes to the step's session to report, instead of failing the step. Needs two or more declared outcomes.",
+  },
   { name: 'When', on: ['edge'], value: 'outcome name or JSON', meaning: 'The guard of the edge.' },
   {
     name: 'Max_Iterations',
@@ -174,6 +188,7 @@ export const DSL_RULES: Record<DslKind, readonly string[]> = {
     'A step gives its whole setup, or names a `System` and overrides what it likes. Its own Prompt replaces the system’s, whether each is a text or a name.',
     'The harness comes from the step, else its system, else the `SYNAPSE_PIPELINE_HARNESS` variable. A step with none is an error.',
     'A run can replace the harness, model and effort of every step: `synapse-pipeline run --harness H --model M --effort E`, or the run dialog. A model or an effort needs a harness; fields left out are the harness’s own default.',
+    'A pipeline may not run itself through its steps: a `Pipeline` attribute that leads back to the pipeline, directly or through other pipelines, is an error.',
     'A field several steps hand on is declared once in the pipeline’s `Data` and named in each step: `Data => ["task_note"]`. A name means one thing in the whole pipeline.',
   ],
   system: [

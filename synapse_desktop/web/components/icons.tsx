@@ -186,3 +186,12 @@ export const RefreshIcon = () => (
     <path d="M20 4v5h-5" />
   </Icon>
 )
+
+// A pipeline step's mark in the diagram: three boxes in a row, the pipeline it runs.
+export const PipelineIcon = () => (
+  <Icon size={14}>
+    <rect x="2" y="9" width="5" height="6" rx="1" />
+    <rect x="9.5" y="9" width="5" height="6" rx="1" />
+    <rect x="17" y="9" width="5" height="6" rx="1" />
+  </Icon>
+)

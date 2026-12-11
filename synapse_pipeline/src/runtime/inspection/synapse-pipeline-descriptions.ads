@@ -21,7 +21,9 @@ with Synapse.Pipeline.Resolved;
 --    steps    in the order declared: name, harness, model, effort (null
 --             when the step asks for none), permissions (the level in
 --             effect), timeout_seconds (the limit in effect), retries,
---             data, outcomes, role, assignment, origins
+--             pipeline (the pipeline the step runs as a child run, or
+--             null), on_fail ("continue", or null), data, outcomes, role,
+--             assignment, origins
 --    edges    in the order declared: index, from, to, guard, max_iterations,
 --             while_decreasing, max_extensions, ask
 --    limits   default_timeout_seconds, step_ceiling, runner

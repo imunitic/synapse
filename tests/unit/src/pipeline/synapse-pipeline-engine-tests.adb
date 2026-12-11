@@ -5,7 +5,10 @@ with Ada.Strings.Unbounded;
 with AUnit.Assertions;
 
 with Synapse.Core.JSON;
+with Synapse.Core.Optional_Text;
+with Synapse.Pipeline.Child_Runs;
 with Synapse.Pipeline.Failures;
+with Synapse.Pipeline.Fake_Children;
 with Synapse.Pipeline.Routing;
 with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Scripted_Runners;
@@ -22,6 +25,7 @@ package body Synapse.Pipeline.Engine.Tests is
 
    package JSON renames Synapse.Core.JSON;
 
+   use type Child_Runs.Child_Ending;
    use type JSON.Kind;
    use type Routing.Count_Vectors.Vector;
 
@@ -1627,6 +1631,303 @@ package body Synapse.Pipeline.Engine.Tests is
          "taken as the routing takes it: the step it starts is not counted");
    end A_Yes_On_A_Decreasing_Ask_Edge_Is_Not_Counted;
 
+   --  A pipeline whose step Build runs the pipeline Build_Task as a child
+   --  run, then Report.
+   Built_Outcomes : constant String :=
+     "{""Built"": ""The child built it."", "
+     & """Child_Failed"": ""The child failed.""}";
+
+   function Child_Pipeline
+     (Retries : Natural := 0; On_Fail_Continue : Boolean := False)
+      return Resolved.Pipeline
+   is
+      P : Resolved.Pipeline;
+   begin
+      Add_Step (P, "Build", Retries => Retries, Outcomes => Built_Outcomes);
+      P.Steps (1).Pipeline := To_Unbounded_String ("Build_Task");
+      P.Steps (1).On_Fail_Continue := On_Fail_Continue;
+      Add_Step (P, "Report");
+      Add_Edge
+        (P, "Build", "End",
+         "{""=="": [{""var"": ""outcome""}, ""Child_Failed""]}");
+      return P;
+   end Child_Pipeline;
+
+   function Completed_Child (Id : String) return Child_Runs.Child_Result is
+     (Ending       => Child_Runs.Child_Completed,
+      Pipeline     => To_Unbounded_String ("Build_Task"),
+      Execution_Id => To_Unbounded_String (Id),
+      Output       => JSON.Parse (Done ("All_Implemented", "built")).Item);
+
+   function Failed_Child
+     (Id   : String; Step : String := "Review";
+      Kind : Failures.Failure_Kind := Failures.Execution_Error;
+      Message : String := "it took too long";
+      Reset : Synapse.Core.Optional_Text.Option :=
+        Synapse.Core.Optional_Text.None)
+      return Child_Runs.Child_Result is
+     (Ending       => Child_Runs.Child_Failed,
+      Pipeline     => To_Unbounded_String ("Build_Task"),
+      Execution_Id => To_Unbounded_String (Id),
+      Failure      =>
+        (Kind    => Kind, Step => To_Unbounded_String (Step),
+         Message => To_Unbounded_String (Message), Reset => Reset));
+
+   function Recording (Script : String) return Recording_Runner is
+     (Inner => Runner_For (Script), Seen => <>);
+
+   procedure A_Completed_Child_Goes_To_The_Conversion_Session
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P        : constant Resolved.Pipeline := Child_Pipeline;
+      R        : Recording_Runner :=
+        Recording ("{""Build"":[" & Done ("Built", "mapped") & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Before   : States.State := Start (P);
+   begin
+      Children.Results.Append (Completed_Child ("exec-c"));
+      Before.Previous_Output :=
+        JSON.Parse
+          ("{""outcome"":""Done"",""summary"":""s"","
+           & """data"":{""task"":""from before""}}").Item;
+      declare
+         Run : constant States.State :=
+           Execute_Step (P, Before, Settings, R, Children'Access);
+      begin
+         Expect (Run, "at Report", "the conversion session's result routes");
+         Assert
+           (Summary_Of (Run.Previous_Output) = "mapped",
+            "the run holds the conversion session's result");
+      end;
+      Assert
+        (Natural (Children.Requests.Length) = 1,
+         "one child run is asked for");
+      declare
+         Asked : constant Child_Runs.Child_Request := Children.Requests (1);
+      begin
+         Assert
+           (To_String (Asked.Pipeline) = "Build_Task"
+            and then To_String (Asked.Step) = "Build"
+            and then Asked.Visit = 1 and then Asked.Attempt = 1,
+            "the child request has the pipeline, step, visit and attempt");
+         Assert
+           (JSON.As_String (JSON.Member_Value (Asked.Data, "task"))
+            = "from before",
+            "and the data of the previous output");
+      end;
+      Assert
+        (Natural (R.Seen.Length) = 1 and then R.Seen (1).Child.Present,
+         "one session is asked, with the child");
+      declare
+         Ended : constant Child_Runs.Child_Result := R.Seen (1).Child.Ended;
+      begin
+         Assert
+           (Ended.Ending = Child_Runs.Child_Completed
+            and then To_String (Ended.Execution_Id) = "exec-c"
+            and then Summary_Of (Ended.Output) = "built",
+            "the session is told the child's id and output");
+      end;
+   end A_Completed_Child_Goes_To_The_Conversion_Session;
+
+   procedure A_First_Steps_Child_Gets_The_Runs_Input
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P        : constant Resolved.Pipeline := Child_Pipeline;
+      R        : Recording_Runner :=
+        Recording ("{""Build"":[" & Done ("Built") & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Run      : States.State;
+   begin
+      Children.Results.Append (Completed_Child ("exec-c"));
+      Run := Execute_Step (P, Start (P), Settings, R, Children'Access);
+      Expect (Run, "at Report", "the step routes on");
+      Assert
+        (JSON.As_String
+           (JSON.Member_Value (Children.Requests (1).Data, "task")) = "x",
+         "the child's data is the run's input");
+   end A_First_Steps_Child_Gets_The_Runs_Input;
+
+   procedure A_Failed_Child_Fails_The_Step (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      P        : constant Resolved.Pipeline := Child_Pipeline;
+      R        : Recording_Runner :=
+        Recording ("{""Build"":[" & Done ("Built") & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Run      : States.State;
+   begin
+      Children.Results.Append (Failed_Child ("exec-c"));
+      Run := Execute_Step (P, Start (P), Settings, R, Children'Access);
+      Assert
+        (Run.Status = States.Failed
+         and then Run.Failure.Kind = Failures.Execution_Error
+         and then To_String (Run.Failure.Step) = "Build"
+         and then To_String (Run.Failure.Message) =
+                  "child run exec-c of Build_Task failed at step Review: "
+                  & "execution_error: it took too long",
+         "the step fails naming the child: "
+         & To_String (Run.Failure.Message));
+      Assert (R.Seen.Is_Empty, "and no session is asked");
+
+      Children.Results.Clear;
+      Children.Results.Append
+        (Failed_Child ("", Step => "", Kind => Failures.Execution_Error,
+         Message => "input refused"));
+      Run := Execute_Step (P, Start (P), Settings, R, Children'Access);
+      Assert
+        (To_String (Run.Failure.Message) =
+           "child run of Build_Task did not start: input refused",
+         "a child that did not start says so: "
+         & To_String (Run.Failure.Message));
+   end A_Failed_Child_Fails_The_Step;
+
+   procedure A_Retry_Starts_A_New_Child_Run (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      P        : constant Resolved.Pipeline := Child_Pipeline (Retries => 1);
+      R        : Recording_Runner :=
+        Recording ("{""Build"":[" & Done ("Built") & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Run      : States.State;
+   begin
+      Children.Results.Append (Failed_Child ("exec-1"));
+      Children.Results.Append (Completed_Child ("exec-2"));
+      Run := Execute_Step (P, Start (P), Settings, R, Children'Access);
+      Expect (Run, "at Report", "the second child completes");
+      Assert
+        (Natural (Children.Requests.Length) = 2
+         and then Children.Requests (2).Attempt = 2,
+         "two child runs, the second in attempt 2");
+      Assert
+        (Natural (R.Seen.Length) = 1
+         and then To_String (R.Seen (1).Child.Ended.Execution_Id) = "exec-2",
+         "one session, told of the second child");
+   end A_Retry_Starts_A_New_Child_Run;
+
+   procedure A_Retried_Conversion_Session_Keeps_The_Child
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P        : constant Resolved.Pipeline := Child_Pipeline (Retries => 1);
+      R        : Recording_Runner :=
+        Recording
+          ("{""Build"":[" & Done ("Undeclared") & "," & Done ("Built")
+           & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Run      : States.State;
+   begin
+      Children.Results.Append (Completed_Child ("exec-c"));
+      Run := Execute_Step (P, Start (P), Settings, R, Children'Access);
+      Expect (Run, "at Report", "the second session's result routes");
+      Assert
+        (Natural (Children.Requests.Length) = 1,
+         "one child run is asked for");
+      Assert
+        (Natural (R.Seen.Length) = 2
+         and then R.Seen (2).Child.Present
+         and then To_String (R.Seen (2).Child.Ended.Execution_Id) = "exec-c"
+         and then not R.Seen (2).Refused.Is_Empty,
+         "two sessions, the second with the same child and the problems");
+   end A_Retried_Conversion_Session_Keeps_The_Child;
+
+   procedure A_Child_Out_Of_Quota_Is_Not_Retried (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P        : constant Resolved.Pipeline := Child_Pipeline (Retries => 1);
+      R        : Recording_Runner :=
+        Recording ("{""Build"":[" & Done ("Built") & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Run      : States.State;
+   begin
+      Children.Results.Append
+        (Failed_Child ("exec-c", Kind => Failures.Quota_Exhausted,
+         Message => "quota used up",
+         Reset => Synapse.Core.Optional_Text.Of_Value
+                    (To_Unbounded_String ("2026-12-11T21:00:00Z"))));
+      Run := Execute_Step (P, Start (P), Settings, R, Children'Access);
+      Assert
+        (Run.Status = States.Failed
+         and then Run.Failure.Kind = Failures.Quota_Exhausted
+         and then To_String (Run.Failure.Step) = "Build",
+         "the step fails with quota_exhausted");
+      Assert
+        (Run.Failure.Reset.Found
+         and then To_String (Run.Failure.Reset.Value)
+                  = "2026-12-11T21:00:00Z",
+         "with the child's reset");
+      Assert
+        (Natural (Children.Requests.Length) = 1 and then R.Seen.Is_Empty,
+         "without another child run or a session");
+   end A_Child_Out_Of_Quota_Is_Not_Retried;
+
+   procedure On_Fail_Continue_Sends_A_Failed_Child_To_The_Session
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P        : constant Resolved.Pipeline :=
+        Child_Pipeline (On_Fail_Continue => True);
+      R        : Recording_Runner :=
+        Recording ("{""Build"":[" & Done ("Child_Failed") & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Run      : States.State;
+   begin
+      Children.Results.Append (Failed_Child ("exec-c"));
+      Run := Execute_Step (P, Start (P), Settings, R, Children'Access);
+      Assert
+        (Run.Status = States.Completed and then Run.Fired (1) = 1,
+         "the session's Child_Failed takes its edge to End: "
+         & Where_Is (Run));
+      Assert
+        (Natural (R.Seen.Length) = 1
+         and then R.Seen (1).Child.Present
+         and then R.Seen (1).Child.Ended.Ending = Child_Runs.Child_Failed
+         and then To_String (R.Seen (1).Child.Ended.Failure.Step) = "Review",
+         "the session is told the failure");
+   end On_Fail_Continue_Sends_A_Failed_Child_To_The_Session;
+
+   procedure A_Pipeline_Step_Needs_A_Child_Runner
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P   : constant Resolved.Pipeline := Child_Pipeline;
+      R   : Recording_Runner :=
+        Recording ("{""Build"":[" & Done ("Built") & "]}");
+      Run : constant States.State := Execute_Step (P, Start (P), Settings, R);
+   begin
+      Assert
+        (Run.Status = States.Failed
+         and then Run.Failure.Kind = Failures.Execution_Error
+         and then To_String (Run.Failure.Message) =
+                  "this run cannot start a child run",
+         "without a child runner the step fails: "
+         & To_String (Run.Failure.Message));
+      Assert (R.Seen.Is_Empty, "and no session is asked");
+   end A_Pipeline_Step_Needs_A_Child_Runner;
+
+   procedure A_Continued_Step_Keeps_Its_Child (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P      : constant Resolved.Pipeline := Ask_Pipeline;
+      R      : Recording_Runner :=
+        Recording
+          ("{""Implement"":[" & Done ("Blocked", "stuck") & ","
+           & Done ("Done", "done") & "]}");
+      Before : constant States.State := Start (P);
+      Run    : States.State := Execute_Step (P, Before, Settings, R);
+   begin
+      Run :=
+        Continue_Step
+          (P, Run, Before, "go on", 1, Settings, R,
+           Child => (Present => True, Ended => Completed_Child ("exec-c")));
+      Expect (Run, "at Report", "the continued step routes on");
+      Assert
+        (Natural (R.Seen.Length) = 2
+         and then not R.Seen (1).Child.Present
+         and then R.Seen (2).Child.Present
+         and then To_String (R.Seen (2).Child.Ended.Execution_Id) = "exec-c",
+         "the continued session's request has the child");
+   end A_Continued_Step_Keeps_Its_Child;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1765,6 +2066,33 @@ package body Synapse.Pipeline.Engine.Tests is
       Register_Routine
         (T, A_Yes_On_A_Decreasing_Ask_Edge_Is_Not_Counted'Access,
          "A yes on a decreasing Ask edge is not counted");
+      Register_Routine
+        (T, A_Completed_Child_Goes_To_The_Conversion_Session'Access,
+         "A completed child goes to the conversion session");
+      Register_Routine
+        (T, A_First_Steps_Child_Gets_The_Runs_Input'Access,
+         "A first step's child gets the run's input");
+      Register_Routine
+        (T, A_Failed_Child_Fails_The_Step'Access,
+         "A failed child fails the step");
+      Register_Routine
+        (T, A_Retry_Starts_A_New_Child_Run'Access,
+         "A retry starts a new child run");
+      Register_Routine
+        (T, A_Retried_Conversion_Session_Keeps_The_Child'Access,
+         "A retried conversion session keeps the child");
+      Register_Routine
+        (T, A_Child_Out_Of_Quota_Is_Not_Retried'Access,
+         "A child out of quota is not retried");
+      Register_Routine
+        (T, On_Fail_Continue_Sends_A_Failed_Child_To_The_Session'Access,
+         "On_Fail => Continue sends a failed child to the session");
+      Register_Routine
+        (T, A_Pipeline_Step_Needs_A_Child_Runner'Access,
+         "A pipeline step needs a child runner");
+      Register_Routine
+        (T, A_Continued_Step_Keeps_Its_Child'Access,
+         "A continued step keeps its child");
    end Register_Tests;
 
 end Synapse.Pipeline.Engine.Tests;

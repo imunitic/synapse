@@ -1,3 +1,6 @@
+with Ada.Directories;
+with Ada.Streams.Stream_IO;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
 with AUnit.Assertions;
@@ -26,6 +29,21 @@ package body Synapse.Pipeline.Registry_Contract is
       end loop;
       return False;
    end Has_Id;
+
+   --  The whole of the file at Path.
+   function File_Text (Path : String) return String is
+      File : Ada.Streams.Stream_IO.File_Type;
+   begin
+      Ada.Streams.Stream_IO.Open
+        (File, Ada.Streams.Stream_IO.In_File, Path);
+      declare
+         Text : String (1 .. Natural (Ada.Streams.Stream_IO.Size (File)));
+      begin
+         String'Read (Ada.Streams.Stream_IO.Stream (File), Text);
+         Ada.Streams.Stream_IO.Close (File);
+         return Text;
+      end;
+   end File_Text;
 
    --  Whether the store turns the path of a definition away.
    function Refuses
@@ -167,6 +185,28 @@ package body Synapse.Pipeline.Registry_Contract is
          and then not S.Write_Output (A, "a/b.json", "x")
          and then not S.Read_Output (A, "../execution.json").Found,
          "an output name that could leave the directory is refused");
+      Assert
+        (S.Write_Output (A, "1-Build-1-child-input.json", "{""x"": 1}"),
+         "a child's input is written as an output");
+      declare
+         Path : constant String :=
+           S.Output_Path (A, "1-Build-1-child-input.json");
+      begin
+         Assert
+           (Path'Length > 27
+            and then Ada.Strings.Fixed.Tail (Path, 27)
+                     = "/1-Build-1-child-input.json"
+            and then Path /= S.Output_Path (A, "1-Step-1.json")
+            and then Path /= S.Output_Path (B, "1-Build-1-child-input.json"),
+            "an output has a path of its own: " & Path);
+         --  A store that keeps its outputs in files: the file at the path
+         --  holds what was written.
+         if Ada.Directories.Exists (Path) then
+            Assert
+              (File_Text (Path) = "{""x"": 1}",
+               "the file at the output's path holds it: " & File_Text (Path));
+         end if;
+      end;
       Assert
         (Refuses (S, A, "../x") and then Refuses (S, A, "/x")
          and then Refuses (S, A, "a//b") and then Refuses (S, A, ".hidden")

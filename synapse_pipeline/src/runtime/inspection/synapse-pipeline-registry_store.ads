@@ -164,6 +164,11 @@ package Synapse.Pipeline.Registry_Store is
    function Transcript_Path
      (S : Store; Id, Name : String) return String is abstract;
 
+   --  Where the result called Name of the execution is kept, whether or not
+   --  it has been written.
+   function Output_Path (S : Store; Id, Name : String) return String
+   is abstract;
+
    --  The names of the execution's transcripts, in alphabetical order.
    function Transcript_Names
      (S : Store; Id : String) return Synapse.Core.Text_Lists.Vector

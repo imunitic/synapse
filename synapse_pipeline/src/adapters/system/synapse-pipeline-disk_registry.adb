@@ -501,6 +501,13 @@ package body Synapse.Pipeline.Disk_Registry is
    end Transcript_Path;
 
    overriding
+   function Output_Path
+     (R : Disk_Registry; Id, Name : String) return String is
+   begin
+      return Directory_Of (R, Id) & "/" & Outputs & "/" & Name;
+   end Output_Path;
+
+   overriding
    function Transcript_Names
      (R : Disk_Registry; Id : String) return Synapse.Core.Text_Lists.Vector
    is

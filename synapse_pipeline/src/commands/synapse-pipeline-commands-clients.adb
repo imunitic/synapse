@@ -117,7 +117,8 @@ package body Synapse.Pipeline.Commands.Clients is
                     ("current_step",
                      Text_Or_Empty (Of_Item (Summary, "current_step"))),
                   Member ("steps_run", Of_Item (State, "steps_run")),
-                  Member ("failure", Of_Item (State, "failure"))]);
+                  Member ("failure", Of_Item (State, "failure")),
+                  Member ("parent", Of_Item (Summary, "parent"))]);
          end;
       end;
    end Recorded_Brief;

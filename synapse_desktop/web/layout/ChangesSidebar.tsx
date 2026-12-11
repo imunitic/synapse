@@ -52,6 +52,8 @@ export interface RunActivity {
   executionId: string
   records?: string
   onShowChange: (path: string) => void
+  // A child run named in the activity is to be opened on its page.
+  onOpenRun: (executionId: string) => void
 }
 
 // The tab the sidebar shows and choosing another, for what has more than the changes to show.
@@ -316,6 +318,7 @@ export function ChangesSidebar({
           executionId={runActivity.executionId}
           records={runActivity.records}
           onShowChange={runActivity.onShowChange}
+          onOpenRun={runActivity.onOpenRun}
         />
       )}
       {onActivity && activity !== null && (

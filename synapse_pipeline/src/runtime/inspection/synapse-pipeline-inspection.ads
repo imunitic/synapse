@@ -27,6 +27,10 @@ with Synapse.Pipeline.States;
 --  more, with the question as the reason, and running when it works. A run
 --  that is not interactive, or is over, has none.
 --
+--  The brief also has `parent`: `{"execution": id, "step": name, "visit": n}`
+--  for a child run, the run, step and visit that started it, and null for a
+--  run started from the command line or the app.
+--
 --  Every command reads and none changes anything: there is no command that
 --  runs, advances, retries or cancels, and a name that is not one of the five
 --  is an error. A query is evaluated over the info members, the state under
@@ -55,8 +59,8 @@ package Synapse.Pipeline.Inspection is
 
       --  `run.started`, `step.started`, `session.started`,
       --  `session.waiting`, `session.resumed`, `session.finished`,
-      --  `edge.asked`, `edge.answered`, `step.finished`, `run.completed` or
-      --  `run.failed`.
+      --  `edge.asked`, `edge.answered`, `child.started`, `child.finished`,
+      --  `step.finished`, `run.completed` or `run.failed`.
       Kind     : Ada.Strings.Unbounded.Unbounded_String;
       Step     : Ada.Strings.Unbounded.Unbounded_String;
       Detail   : JSON.Value;
@@ -82,6 +86,22 @@ package Synapse.Pipeline.Inspection is
    --  The attention as the brief gives it; null when absent.
    function Attention_JSON (Item : Attention) return JSON.Value;
 
+   --  The run a child run was started by: its execution, the step that
+   --  started the child and that step's visit. Empty for a run started from
+   --  the command line or the app.
+   type Parent_Link is record
+      Execution : Ada.Strings.Unbounded.Unbounded_String;
+      Step      : Ada.Strings.Unbounded.Unbounded_String;
+      Visit     : Natural := 0;
+   end record;
+
+   --  Whether the run has a parent.
+   function Has_Parent (Item : Parent_Link) return Boolean;
+
+   --  The parent as the brief and the summary give it; null when there is
+   --  none.
+   function Parent_JSON (Item : Parent_Link) return JSON.Value;
+
    --  The run as it was at one moment.
    type Snapshot is record
       Execution_Id : Ada.Strings.Unbounded.Unbounded_String;
@@ -92,6 +112,9 @@ package Synapse.Pipeline.Inspection is
       Run          : States.State;
       Events       : Event_Vectors.Vector;
       Attention    : Inspection.Attention;
+
+      --  The run that started this one; empty when none did.
+      Parent       : Parent_Link;
    end record;
 
    function Event_JSON (Item : Event) return JSON.Value;

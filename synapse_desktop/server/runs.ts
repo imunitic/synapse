@@ -2,8 +2,9 @@
 // to `synapse-pipeline run --id`, so the run is known by its id from the start:
 // its record directory, named by the id, is made as the run begins.
 
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { readdir, readFile, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
@@ -11,6 +12,7 @@ import type { AppConfig, RunSelection } from '../shared/transport.ts'
 import { cliEnvironment } from './cli.ts'
 import { selectionArgs } from '../shared/selection.ts'
 import { isCardRecords } from './card-folder.ts'
+import { askRun, socketPath } from './run-socket.ts'
 import { sendInput } from './stdin.ts'
 
 const POLL_MS = 50
@@ -40,46 +42,159 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 // on PATH after an npm install is a shim that runs the real binary as its
 // child and passes no signal on, so killing the shim alone leaves the run going.
 function killTree(child: ChildProcess): void {
-  const { pid } = child
-  if (pid === undefined) return
+  if (child.pid !== undefined) killTreeOf(child.pid)
+}
+
+// The same for a process given by its id. One that is not a process group's leader, such as a
+// child run in its parent's group, is ended with every process below it, read from `ps`, so that
+// its agent does not go on alone. An id of 1 or less is never signalled: -1 would reach every
+// process of the user, and 0 this app's own group.
+function killTreeOf(pid: number): void {
+  if (!Number.isInteger(pid) || pid <= 1) return
   if (process.platform === 'win32') {
     spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' })
     return
   }
   try {
     process.kill(-pid, 'SIGTERM')
+    return
   } catch {
-    child.kill('SIGTERM')
+    // Not a group's leader.
+  }
+  // Read before the process ends, as its children are then no longer its own.
+  for (const each of [pid, ...descendantsOf(pid)]) {
+    try {
+      process.kill(each, 'SIGTERM')
+    } catch {
+      // Already gone.
+    }
   }
 }
 
-// Whether a run's record says it has ended; a record that is missing, unreadable or still
-// `running` is not ended.
-async function hasEnded(record: string): Promise<boolean> {
+// The processes below `pid`, its children and theirs, from `ps`; none when `ps` cannot be read.
+function descendantsOf(pid: number): number[] {
+  const listed = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' })
+  if (listed.status !== 0 || typeof listed.stdout !== 'string') return []
+  const childrenOf = new Map<number, number[]>()
+  for (const line of listed.stdout.split('\n')) {
+    const [child, parent] = line.trim().split(/\s+/).map(Number)
+    if (child === undefined || parent === undefined) continue
+    if (!Number.isInteger(child) || !Number.isInteger(parent)) continue
+    childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), child])
+  }
+  const found: number[] = []
+  const queue = [pid]
+  while (queue.length > 0) {
+    for (const child of childrenOf.get(queue.shift() as number) ?? []) {
+      if (child <= 1 || child === pid || found.includes(child)) continue
+      found.push(child)
+      queue.push(child)
+    }
+  }
+  return found
+}
+
+// The process id of a child run that its record says is still going: a record
+// with a `parent` object, a `pid` above 1 and the status `running`. Any other
+// run, a top-level one included, has none, so it is never stopped by its
+// process id.
+function runningChildPid(record: string): number | null {
   try {
-    const status = (
-      JSON.parse(await readFile(join(record, 'execution.json'), 'utf8')) as {
-        status?: unknown
-      }
-    ).status
-    return status === 'completed' || status === 'failed'
+    const json = JSON.parse(readFileSync(join(record, 'execution.json'), 'utf8')) as {
+      parent?: unknown
+      pid?: unknown
+      status?: unknown
+    }
+    const { parent, pid, status } = json
+    if (parent === null || typeof parent !== 'object' || Array.isArray(parent)) return null
+    if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 1) return null
+    return status === 'running' ? pid : null
   } catch {
-    return false
+    return null
   }
 }
 
-// Removes the ended runs in `<records>/pipelines` except the run `keep`; a missing folder holds
-// none, and a run that is going on is left alone.
+// The folders of the runs' records in the work directory: its own `pipelines` and the `pipelines`
+// of each Home card's records folder, where a card's run and its child runs are recorded.
+export async function runsFolders(workDir: string): Promise<string[]> {
+  const cards = join(workDir, 'home-records')
+  const names = await readdir(cards).catch(() => [])
+  return [
+    join(workDir, 'pipelines'),
+    ...names
+      .map((name) => join(cards, name))
+      .filter((records) => isCardRecords(workDir, records))
+      .map((records) => join(records, 'pipelines')),
+  ]
+}
+
+// Stops a child run this host did not start, one another run started for a pipeline step: the
+// first of `folders` (folders of runs' records) that holds its record is read, and the run is
+// stopped only when the record has a parent, a process id and says it is running, and the run
+// answers on its socket. A record a run left behind when it was killed can name an id the system
+// has since given to another process, which is then left alone. Otherwise NotStartedHere.
+export async function stopChildRun(executionId: string, folders: readonly string[]): Promise<void> {
+  for (const folder of folders) {
+    const pid = runningChildPid(join(folder, executionId))
+    if (pid === null) continue
+    const listening = await askRun(socketPath(folder, executionId, process.platform), {
+      command: 'info',
+    }).then(
+      (answer) => answer.ok,
+      () => false,
+    )
+    if (!listening) break
+    killTreeOf(pid)
+    return
+  }
+  throw new NotStartedHere('this run was not started by this app')
+}
+
+// What a run's record says: whether it has ended, and the execution id of the run that started it.
+// A record that is missing, unreadable or still `running` has not ended.
+async function recordOf(record: string): Promise<{ ended: boolean; parent: string | null }> {
+  try {
+    const json = JSON.parse(await readFile(join(record, 'execution.json'), 'utf8')) as {
+      status?: unknown
+      parent?: unknown
+    }
+    const parent = json.parent as { execution?: unknown } | null | undefined
+    return {
+      ended: json.status === 'completed' || json.status === 'failed',
+      parent:
+        parent !== null && typeof parent === 'object' && typeof parent.execution === 'string'
+          ? parent.execution
+          : null,
+    }
+  } catch {
+    return { ended: false, parent: null }
+  }
+}
+
+// Removes the ended runs in `<records>/pipelines` except the run `keep` and the child runs below
+// it (a run whose parent, followed up the line, is `keep`), so that the kept run's links to its
+// children still open. A missing folder holds none, and a run that is going on is left alone.
 async function removeOtherRuns(records: string, keep: string): Promise<void> {
   const folder = join(records, 'pipelines')
   const entries = await readdir(folder).catch(() => [])
+  const found = new Map(
+    await Promise.all(
+      entries.map(async (name) => [name, await recordOf(join(folder, name))] as const),
+    ),
+  )
+  const below = (name: string): boolean => {
+    const seen = new Set<string>()
+    for (let at: string | null = name; at !== null && !seen.has(at);) {
+      if (at === keep) return true
+      seen.add(at)
+      at = found.get(at)?.parent ?? null
+    }
+    return false
+  }
   await Promise.all(
     entries
-      .filter((name) => name !== keep)
-      .map(async (name) => {
-        const record = join(folder, name)
-        if (await hasEnded(record)) await rm(record, { recursive: true, force: true })
-      }),
+      .filter((name) => found.get(name)?.ended === true && !below(name))
+      .map((name) => rm(join(folder, name), { recursive: true, force: true })),
   )
 }
 
@@ -95,6 +210,7 @@ export interface RunStarter {
     selection?: RunSelection,
     records?: string,
   ): Promise<{ executionId: string }>
+  // Stops a run this host started; a run it did not start is NotStartedHere (see stopChildRun).
   stop(executionId: string): void
   // Stops every run this host started, and what each started.
   stopAll(): void

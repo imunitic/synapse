@@ -30,6 +30,10 @@ const executionSchema = z.object({
       since: z.string(),
     })
     .optional(),
+  // The run whose pipeline step started this one; absent, or null, for a run started on its own.
+  parent: z.object({ execution: z.string(), step: z.string(), visit: z.number() }).nullish(),
+  // The process id of the run's program; absent from records written before the field existed.
+  pid: z.number().nullish(),
   state: z.looseObject({
     // What the run was started with; null, or absent, for no input.
     initial_input: z.unknown().optional(),
@@ -77,6 +81,14 @@ export interface ExecutionSummary {
   attention: Attention | null
   // Whether the run was started with a terminal; null when the record does not say.
   interactive: boolean | null
+  // The run, step and visit that started this run as a child run; null for a run started on its own.
+  parent: ParentLink | null
+}
+
+export interface ParentLink {
+  execution: string
+  step: string
+  visit: number
 }
 
 export interface Attention {
@@ -101,6 +113,7 @@ function incomplete(id: string): ExecutionSummary {
     fired: [],
     attention: null,
     interactive: null,
+    parent: null,
   }
 }
 
@@ -143,6 +156,7 @@ export function parseExecution(id: string, text: string): ExecutionSummary | nul
             since: data.attention.since,
           },
     interactive: data.interactive ?? null,
+    parent: data.parent ?? null,
   }
 }
 
@@ -231,7 +245,7 @@ export function runLabel(run: ExecutionSummary): { title: string; note: string |
 
 // A run's row in the Executions sidebar: a title kept to one line, the name or else the pipeline,
 // and the details under it, in this order: the pipeline when the title is a name, the start time,
-// whether it runs in a terminal, and the step it is on.
+// whether it runs in a terminal, the step it is on, and the run it is part of when it is a child run.
 export function runRow(run: ExecutionSummary): { title: string; details: string[] } {
   const pipeline = run.pipeline ?? 'unknown pipeline'
   const details = [
@@ -239,6 +253,7 @@ export function runRow(run: ExecutionSummary): { title: string; details: string[
     run.started === null ? null : formatStartTime(run.started),
     run.interactive === null ? null : run.interactive ? 'interactive' : 'autonomous',
     run.currentStep,
+    run.parent === null ? null : `part of ${run.parent.execution} · ${run.parent.step}`,
   ].filter((detail): detail is string => detail !== null)
   return { title: run.name ?? pipeline, details }
 }

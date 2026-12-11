@@ -61,6 +61,14 @@ package Synapse.Pipeline.Resolved is
       Timeout_Seconds : Durations.Timeout_Seconds := 0;
       Retries     : Limits.Repeat_Count := 0;
 
+      --  The pipeline the step runs as a child run before its own session;
+      --  empty for an ordinary step.
+      Pipeline         : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  Whether a failed child run goes to the step's session as something to
+      --  report (On_Fail => Continue) instead of failing the step.
+      On_Fail_Continue : Boolean := False;
+
       --  The outcomes the step may end with, an object from each word to its
       --  meaning; null when the step declares none and may end with any word.
       --  An outcome's `data` that names fields the pipeline declares holds

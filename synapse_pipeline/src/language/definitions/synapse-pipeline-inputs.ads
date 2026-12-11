@@ -36,4 +36,11 @@ package Synapse.Pipeline.Inputs is
    function Single_Text_Field
      (Declared : JSON.Value) return Synapse.Core.Optional_Text.Option;
 
+   --  The input a child run of a pipeline declaring Declared is given, from
+   --  Data, the data of the result its parent's step was given: the members
+   --  of Data the declaration names, or Data whole when there is none. Data
+   --  that is not an object is taken as `{}`. The result still goes through
+   --  `Accept_Input`, so a missing required field is reported as for `run`.
+   function From_Data (Declared, Data : JSON.Value) return JSON.Value;
+
 end Synapse.Pipeline.Inputs;

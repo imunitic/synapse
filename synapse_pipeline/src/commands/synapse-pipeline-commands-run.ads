@@ -16,6 +16,15 @@
 --  not load is a warning; a pipeline that cannot run is reported, with every
 --  problem, before any session is started.
 --
+--  With `--data` the input is taken from a JSON object instead: the members
+--  the pipeline's Input declares, or the object whole without one, then
+--  checked as any input is. A pipeline step's child run is started so, by
+--  Commands.Children, with `--parent <execution-id>/<step>/<visit>`, which its
+--  record keeps, and `--depth`, its level: 1 for a run started from the
+--  command line or the app, at most 5. Every run's record keeps its process
+--  id. A pipeline step's child is otherwise an ordinary run; its parent runs
+--  the step's conversion session with how it ended.
+--
 --  Each question whether an edge may be taken again is recorded as an
 --  `edge.asked` event, and its answer as `edge.answered`, whose detail is that
 --  of the first with the `answer`. A run that is not interactive answers no at
