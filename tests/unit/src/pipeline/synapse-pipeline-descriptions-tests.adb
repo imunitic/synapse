@@ -159,6 +159,40 @@ package body Synapse.Pipeline.Descriptions.Tests is
          "the member is there, and null");
    end A_Step_Without_Effort_Has_A_Null_Effort;
 
+   procedure A_Pipeline_Step_Names_Its_Pipeline_And_On_Fail
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Settings : Configs.Config;
+      Item     : Resolved.Pipeline := Sample;
+   begin
+      Item.Steps.Append
+        (Resolved.Step'
+           (Name => U ("C"), Harness => Harnesses.Claude,
+            Pipeline => U ("Child"), On_Fail_Continue => True,
+            others => <>));
+      declare
+         Steps : constant JSON.Value :=
+           JSON.Member_Value (Describe (Item, Settings), "steps");
+         A     : constant JSON.Value := JSON.Element (Steps, 1);
+         C     : constant JSON.Value := JSON.Element (Steps, 3);
+      begin
+         Assert
+           (JSON.As_String (JSON.Member_Value (C, "pipeline")) = "Child"
+            and then JSON.As_String (JSON.Member_Value (C, "on_fail")) =
+                     "continue",
+            "the pipeline step names its pipeline and On_Fail");
+         Assert
+           (JSON.Has_Member (A, "pipeline")
+            and then JSON.Kind_Of (JSON.Member_Value (A, "pipeline")) =
+                     JSON.JSON_Null
+            and then JSON.Has_Member (A, "on_fail")
+            and then JSON.Kind_Of (JSON.Member_Value (A, "on_fail")) =
+                     JSON.JSON_Null,
+            "an ordinary step has both, null");
+      end;
+   end A_Pipeline_Step_Names_Its_Pipeline_And_On_Fail;
+
    procedure A_Named_Prompt_Is_Described_By_Its_Text_And_Listed_As_Origin
      (T : in out Test_Cases_Class)
    is
@@ -650,6 +684,10 @@ package body Synapse.Pipeline.Descriptions.Tests is
       Register_Routine
         (T, A_Step_Without_Effort_Has_A_Null_Effort'Access,
          "A step without effort has a null effort");
+      Register_Routine
+        (T, A_Pipeline_Step_Names_Its_Pipeline_And_On_Fail'Access,
+         "A pipeline step names its pipeline and On_Fail, an ordinary step "
+         & "has both null");
       Register_Routine
         (T,
          A_Named_Prompt_Is_Described_By_Its_Text_And_Listed_As_Origin'Access,

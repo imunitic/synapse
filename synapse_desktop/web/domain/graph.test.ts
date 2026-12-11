@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEVELOP_FEATURE_SHOW } from './fixtures.ts'
 import type { MeasureText } from './graph.ts'
-import { layoutGraph, NODE_HEIGHT, NODE_MIN_WIDTH } from './graph.ts'
+import { layoutGraph, NODE_HEIGHT, NODE_MIN_WIDTH, PIPELINE_ICON_ROOM } from './graph.ts'
 import type { PipelineDescription } from './pipelines.ts'
 
 // Eight pixels a character, whatever the kind of text.
@@ -153,6 +153,18 @@ describe('layoutGraph', () => {
   it('has no extra height without arcs', () => {
     const plain = layoutGraph(pipeline(['A', 'B'], []), measure)
     expect(plain.height).toBe(24 + NODE_HEIGHT + 24)
+  })
+
+  it('gives a pipeline step its pipeline and room for the icon before its title', () => {
+    // A title wide enough that the box is not held at the minimum width.
+    const name = 'Build_The_Whole_Task'
+    const plain = layoutGraph(pipeline([name], []), measure).nodes[0]!
+    const described = pipeline([name], [])
+    described.steps[0]!.pipeline = 'Build_Task'
+    const runs = layoutGraph(described, measure).nodes[0]!
+    expect(plain.pipeline).toBeNull()
+    expect(runs.pipeline).toBe('Build_Task')
+    expect(runs.width).toBe(plain.width + PIPELINE_ICON_ROOM)
   })
 
   describe('room for the labels of the arcs', () => {

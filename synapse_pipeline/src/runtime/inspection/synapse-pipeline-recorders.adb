@@ -38,7 +38,9 @@ package body Synapse.Pipeline.Recorders is
       Attention          : Inspection.Attention := (others => <>);
       Directory          : String := "";
       Interactive        : Boolean := False;
-      Selection          : Selections.Selection := Selections.No_Selection)
+      Selection          : Selections.Selection := Selections.No_Selection;
+      Parent             : Inspection.Parent_Link := (others => <>);
+      Pid                : Natural := 0)
       return JSON.Value
    is
       use type Inspection.Attention_State;
@@ -68,13 +70,23 @@ package body Synapse.Pipeline.Recorders is
             (if States.Is_Terminal (Item) then JSON.Null_Value
              else JSON.Make_String (To_String (Item.Current_Step)))),
          Member ("state", States.To_JSON (Item)),
-         Member ("interactive", JSON.Make_Boolean (Interactive)),
-         Member ("attention", Inspection.Attention_JSON (Attention))];
-      Members : constant JSON.Member_Array := Head & Where & Chosen & Tail;
-   begin
-      return JSON.Make_Object
+         Member ("interactive", JSON.Make_Boolean (Interactive))];
+      Process : constant JSON.Member_Array :=
+        (if Pid = 0
+         then JSON.Member_Array'(1 .. 0 => <>)
+         else [Member ("pid", JSON.Make_Integer (Long_Long_Integer (Pid)))]);
+      Started_By : constant JSON.Member_Array :=
+        (if not Inspection.Has_Parent (Parent)
+         then JSON.Member_Array'(1 .. 0 => <>)
+         else [Member ("parent", Inspection.Parent_JSON (Parent))]);
+      Attending : constant JSON.Member_Array :=
         (if Attention.State = Inspection.Absent
-         then Members (Members'First .. Members'Last - 1) else Members);
+         then JSON.Member_Array'(1 .. 0 => <>)
+         else [Member ("attention", Inspection.Attention_JSON (Attention))]);
+      Members : constant JSON.Member_Array :=
+        Head & Where & Chosen & Tail & Process & Started_By & Attending;
+   begin
+      return JSON.Make_Object (Members);
    end Summary;
 
    --  Writes the summary of the run in state Item.
@@ -90,7 +102,7 @@ package body Synapse.Pipeline.Recorders is
              (Summary
                 (To_String (R.Id), To_String (R.Started), Ended, Item,
                  R.Context.Current.Attention, To_String (R.Directory),
-                 R.Interactive, R.Selection)));
+                 R.Interactive, R.Selection, R.Parent, R.Pid)));
       pragma Unreferenced (Written);
    begin
       null;
@@ -104,15 +116,19 @@ package body Synapse.Pipeline.Recorders is
       Initial     : States.State;
       Directory   : String := "";
       Interactive : Boolean := False;
-      Selection   : Selections.Selection := Selections.No_Selection) is
+      Selection   : Selections.Selection := Selections.No_Selection;
+      Parent      : Inspection.Parent_Link := (others => <>);
+      Pid         : Natural := 0) is
    begin
       R.Interactive := Interactive;
+      R.Parent := Parent;
+      R.Pid := Pid;
       R.Selection := Selection;
       R.Id := To_Unbounded_String (Id);
       R.Directory := To_Unbounded_String (Directory);
       R.Registered := Registered;
       R.Started := To_Unbounded_String (R.Clock.Timestamp);
-      R.Context.Start (Id, Description, Initial);
+      R.Context.Start (Id, Description, Initial, Parent);
       if R.Registered then
          Write_Summary (R, Initial);
          declare

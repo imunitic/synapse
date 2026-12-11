@@ -1246,6 +1246,175 @@ package body Synapse.Pipeline.Validation.Tests is
       end;
    end Ask_And_Max_Extensions_Are_Not_On_The_Same_Edge;
 
+   --  A step that runs the pipeline Child, and Child: a sound pair.
+   procedure Add_Parent_And_Child (F : in out Fake_Files.Fake_Files) is
+   begin
+      F.Add_File
+        ("/defs/Child.synapse",
+         "Pipeline Child { Build [Prompt => ""Build it.""]; }");
+      F.Add_File
+        ("/defs/Parent.synapse",
+         "Pipeline Parent { Run [Pipeline => Child, Prompt => ""Report.""];"
+         & " }");
+   end Add_Parent_And_Child;
+
+   --  The problems of the pipeline P whose one step has the attributes
+   --  Step_Attributes.
+   function Problems_Of_Step (Step_Attributes : String) return Problem_List
+   is
+      F : Fake_Files.Fake_Files;
+   begin
+      Add_Sound_Files (F);
+      Add_Parent_And_Child (F);
+      F.Add_File
+        ("/defs/P.synapse",
+         "Pipeline P { S [Prompt => ""x"", " & Step_Attributes & "]; }");
+      return Problems_Of (F, "P");
+   end Problems_Of_Step;
+
+   procedure A_Pipeline_Step_Names_A_Pipeline (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fake_Files.Fake_Files;
+   begin
+      Add_Sound_Files (F);
+      Add_Parent_And_Child (F);
+      Assert_Count (Problems_Of (F, "Parent"), 0, "a sound child");
+
+      declare
+         Text : constant String :=
+           "Pipeline P { S [Prompt => ""x"", Pipeline => Missing]; }";
+         P    : Problem_List;
+      begin
+         F.Add_File ("/defs/P.synapse", Text);
+         P := Problems_Of (F, "P");
+         Assert_Count (P, 1, "a missing pipeline");
+         Assert_Has
+           (P, "/defs/P.synapse", "there is no pipeline named 'Missing'",
+            "a missing pipeline");
+         Assert
+           (P.First_Element.Line = 1
+            and then P.First_Element.Column =
+                       Ada.Strings.Fixed.Index (Text, "Missing"),
+            "at the value: " & Describe (P));
+      end;
+
+      Assert_Has
+        (Problems_Of_Step ("Pipeline => Strict_Reviewer"), "/defs/P.synapse",
+         "'Strict_Reviewer' is a system, not a pipeline", "a system");
+   end A_Pipeline_Step_Names_A_Pipeline;
+
+   procedure A_Child_Pipelines_Problems_Are_In_Its_File
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fake_Files.Fake_Files;
+   begin
+      Add_Sound_Files (F);
+      Add_Parent_And_Child (F);
+      F.Add_File
+        ("/defs/Child.synapse",
+         "Pipeline Child { Build [Prompt => ""Build it."", Colour => Red];"
+         & " }");
+      declare
+         P : constant Problem_List := Problems_Of (F, "Parent");
+      begin
+         Assert_Count (P, 1, "the child's problem, once");
+         Assert_Has
+           (P, "/defs/Child.synapse", "Colour", "in the child's file");
+      end;
+   end A_Child_Pipelines_Problems_Are_In_Its_File;
+
+   procedure A_Pipeline_That_Runs_Itself_Is_An_Error
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fake_Files.Fake_Files;
+      B : constant String :=
+        "Pipeline B { Run_A [Prompt => ""x"", Pipeline => A]; }";
+   begin
+      Add_Sound_Files (F);
+      F.Add_File
+        ("/defs/A.synapse",
+         "Pipeline A { Run_B [Prompt => ""x"", Pipeline => B]; }");
+      F.Add_File ("/defs/B.synapse", B);
+      declare
+         P : constant Problem_List := Problems_Of (F, "A");
+      begin
+         Assert_Count (P, 1, "A and B run each other");
+         Assert_Has
+           (P, "/defs/B.synapse", "pipeline 'A' runs itself: A -> B -> A",
+            "A and B run each other");
+         Assert
+           (P.First_Element.Line = 1
+            and then P.First_Element.Column =
+                       Ada.Strings.Fixed.Index (B, "A]"),
+            "at the value: " & Describe (P));
+      end;
+
+      F.Add_File
+        ("/defs/A.synapse",
+         "Pipeline A { Again [Prompt => ""x"", Pipeline => A]; }");
+      declare
+         P : constant Problem_List := Problems_Of (F, "A");
+      begin
+         Assert_Count (P, 1, "A runs itself");
+         Assert_Has
+           (P, "/defs/A.synapse", "pipeline 'A' runs itself: A -> A",
+            "A runs itself");
+      end;
+   end A_Pipeline_That_Runs_Itself_Is_An_Error;
+
+   procedure On_Fail_Needs_A_Pipeline_And_Two_Outcomes
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Two : constant String :=
+        "Outcomes => {""Built"": ""Built."", ""Child_Failed"": ""Failed.""}";
+   begin
+      Assert_Count
+        (Problems_Of_Step ("Pipeline => Child, On_Fail => Continue, " & Two),
+         0, "with Pipeline and two outcomes");
+
+      declare
+         Text : constant String :=
+           "Pipeline P { S [Prompt => ""x"", On_Fail => Continue, " & Two
+           & "]; }";
+         F    : Fake_Files.Fake_Files;
+         P    : Problem_List;
+      begin
+         Add_Sound_Files (F);
+         F.Add_File ("/defs/P.synapse", Text);
+         P := Problems_Of (F, "P");
+         Assert_Count (P, 1, "without Pipeline");
+         Assert_Has
+           (P, "/defs/P.synapse", "'On_Fail' needs Pipeline on the same step",
+            "without Pipeline");
+         Assert
+           (P.First_Element.Line = 1
+            and then P.First_Element.Column =
+                       Ada.Strings.Fixed.Index (Text, "On_Fail"),
+            "at the name: " & Describe (P));
+      end;
+
+      declare
+         Message : constant String :=
+           "'On_Fail => Continue' needs at least two declared outcomes, so "
+           & "that a failed child run can be reported with one of them";
+         One     : constant Problem_List :=
+           Problems_Of_Step
+             ("Pipeline => Child, On_Fail => Continue, "
+              & "Outcomes => {""Built"": ""Built.""}");
+         None    : constant Problem_List :=
+           Problems_Of_Step ("Pipeline => Child, On_Fail => Continue");
+      begin
+         Assert_Count (One, 1, "one declared outcome");
+         Assert_Has (One, "/defs/P.synapse", Message, "one declared outcome");
+         Assert_Count (None, 1, "no declared outcomes");
+         Assert_Has (None, "/defs/P.synapse", Message, "no declared outcomes");
+      end;
+   end On_Fail_Needs_A_Pipeline_And_Two_Outcomes;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1390,6 +1559,18 @@ package body Synapse.Pipeline.Validation.Tests is
       Register_Routine
         (T, Ask_And_Max_Extensions_Are_Not_On_The_Same_Edge'Access,
          "Ask and Max_Extensions are not on the same edge");
+      Register_Routine
+        (T, A_Pipeline_Step_Names_A_Pipeline'Access,
+         "A pipeline step names a pipeline");
+      Register_Routine
+        (T, A_Child_Pipelines_Problems_Are_In_Its_File'Access,
+         "A child pipeline's problems are in its file");
+      Register_Routine
+        (T, A_Pipeline_That_Runs_Itself_Is_An_Error'Access,
+         "A pipeline that runs itself is an error");
+      Register_Routine
+        (T, On_Fail_Needs_A_Pipeline_And_Two_Outcomes'Access,
+         "On_Fail needs a pipeline and two outcomes");
    end Register_Tests;
 
 end Synapse.Pipeline.Validation.Tests;

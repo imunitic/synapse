@@ -84,6 +84,15 @@ session starts and before any record is made: every problem is written to standa
 way without running anything, and exits 0 when it is accepted. A pipeline without `Input` takes any
 input, or none.
 
+`--data <file>|-` gives the input another way: a JSON object the input is taken from, as a
+[pipeline step](synapse-pipeline-language.md#running-another-pipeline) takes its child's input from
+the `data` it is given. Only the members the pipeline's `Input` declares are kept, and a pipeline
+without `Input` gets the whole object. Data that is not a JSON object, such as a list or a string, is
+refused with exit code 2. It cannot be given together with `--input`.
+`--parent <execution-id>/<step>/<visit>` and `--depth <n>` are what a pipeline step passes when it
+starts its child run: the run, step and visit that started it, kept in the child's record, and how
+deep the child is nested, 1 to 5 (1 without it). A depth above 5 is refused with exit code 1.
+
 ## What a run does
 
 1. **Resolve.** The configuration and the pipeline, with every system, agent and prompt it names, are
@@ -121,6 +130,12 @@ listed in [the language reference](synapse-pipeline-language.md#failures).
 A failed run prints
 `error: step <name> failed: <kind>: <message>` and, for a quota, when the harness says it resets.
 Steps run one at a time, and a run uses the working directory it was started in.
+
+A step with [`Pipeline`](synapse-pipeline-language.md#running-another-pipeline) first runs that
+pipeline as a child run: `synapse-pipeline run` started again, with its own execution id and record,
+in the same working directory and, for an interactive run, on the same terminal. The parent waits
+for it, then starts the step's own session with the child's result. Stopping the parent stops the
+child too, and the child's record ends as interrupted.
 
 ## Configuration
 
@@ -356,7 +371,7 @@ started, stopped or changed this way.
 
 ```sh
 $ synapse-pipeline list
-EXECUTION      NAME       PIPELINE         STATUS   STEP
+EXECUTION      NAME       PIPELINE         STATUS   STEP    PARENT
 exec-13a7d7cb  Fix login  Develop_Feature  running  Review
 
 $ synapse-pipeline info exec-13a7d7cb
@@ -386,7 +401,11 @@ before. With `--input`, that prompt shows the input as `run` would write it, and
 refuse is refused the same way, with exit code 2. `definitions` lists every definition with its file and the files that did not load.
 
 `list` shows the runs that are going. A run that has ended, or that died without cleaning up, is not
-shown. The NAME column holds the run's name, and is empty for a run that has none. `info` prints a `name`
+shown. The NAME column holds the run's name, and is empty for a run that has none. The PARENT column is
+`<execution-id>/<step>` for a child run, one that a pipeline step started, and empty for any other.
+`list --top-level` leaves child runs out, with or without `--all`. `info` prints a line
+`parent <execution-id> step <step> visit <n>` for a child run, and its JSON form has `parent`: an
+object with `execution`, `step` and `visit`, or null. `info` prints a `name`
 line after the `execution` line when the run has a name, and none when it has not; the JSON form does not
 carry the name. `info --format json` gives the answer as JSON, and `--query` takes a
 [JsonLogic](https://jsonlogic.com) rule that the run evaluates over its brief (the members `info`
@@ -490,7 +509,9 @@ goes, and a rename there could be lost. A run that was never named has no `name`
 `directory` the steps worked in, when it `started` and `ended`, its `status` (`running`, `completed` or `failed`), its `current_step` and the run's
 `state`, `attention` while an interactive run goes on, and `selection` when the run was started with
 `--harness`: an object with the `harness` (`Claude`, `Codex` or `Opencode`) and, when chosen, the `model` and
-`effort`. Each try of a step has a transcript of its own, named for the run's step count, the step and the try, and a
+`effort`. It also has `pid`, the process id of the `synapse-pipeline run` that records it, so a program can stop
+that run, and, for a child run, `parent`: an object with the parent's `execution` id, the `step` that started
+the child and that step's `visit`. Each try of a step has a transcript of its own, named for the run's step count, the step and the try, and a
 `session.started` event, recorded before the session runs, and a `session.finished` event that say where it is.
 A transcript is what the harness printed, one JSON event per
 line: Claude's session events ending with its `result`, Codex's `--json` events and OpenCode's `--format json`
@@ -525,7 +546,8 @@ Without `--step` no live snapshot is taken.
 A step's `outputs/` entry is the result of a step visit the run routed on, as the runtime read it: its
 `outcome`, `summary` and `data`. It is named for the run's step count, the step and the try that was accepted,
 so a try whose answer was refused and retried leaves no output of its own. A visit that failed leaves none, and
-a run recorded before outputs were kept has no `outputs/` folder.
+a run recorded before outputs were kept has no `outputs/` folder. A pipeline step also keeps the input it
+gave its child run there, as `<visit>-<step>-<attempt>-child-input.json`; the child is started with that file.
 
 While an interactive run [asks about an edge](#interactive-runs), the `state` in `execution.json` has `status`
 `asking` and names the edge, the summary's own `status` stays `running` with the step that has just finished as
@@ -616,8 +638,15 @@ its text. `origins` lists the system, the agent and the prompts a step was built
 `kind` (`system`, `agent` or `prompt`), `name` and `file`. An edge's `index` counts from 0 and is its position in `state.fired`.
 The configuration's environment values are not part of it.
 
-Events are `run.started`, `step.started`, `session.started`, `session.finished`, `edge.asked`, `edge.answered`, `step.finished`,
-`run.completed` and `run.failed`, each with a sequence number, the step and a detail object; the last 200 are kept.
+Events are `run.started`, `step.started`, `session.started`, `session.finished`, `edge.asked`, `edge.answered`,
+`child.started`, `child.finished`, `step.finished`, `run.completed` and `run.failed`, each with a sequence number,
+the step and a detail object; the last 200 are kept.
+`child.started` is recorded when a pipeline step starts its child run, and `child.finished` when the child has
+ended. The detail of both has the `pipeline` the child runs, its execution id as `child`, and the step's `visit`
+and `attempt`. That of `child.finished` also has `status`: `completed` with the child's `outcome`, or `failed`
+with the failure's `kind`, the `step` it failed at (empty when it failed before its first step) and the
+`message`. A child that is refused before it would start, such as one whose input is refused or that would be nested too
+deep, records neither.
 `edge.asked` is a question about taking an edge past its limit and `edge.answered` its answer. The detail of both has the
 `edge` (counted from 0, as an edge's `index`), `from`, `to`, `extension` and `max_extensions`, and that of the answer
 also `answer`, `yes` or `no`. For an edge with `Ask`, the detail of both has `edge`, `from`, `to` and `ask: true`

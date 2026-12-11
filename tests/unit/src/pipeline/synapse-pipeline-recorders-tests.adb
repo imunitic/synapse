@@ -619,6 +619,50 @@ package body Synapse.Pipeline.Recorders.Tests is
          "and the summary and the run are as they would have been");
    end A_Registry_That_Cannot_Keep_What_The_Run_Ran_Does_Not_Stop_It;
 
+   procedure A_Run_Records_Its_Parent_And_Process
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Clock   : aliased Counting_Clock;
+      R       : Recorder (Context'Access, Store'Access, Clock'Access);
+      Plain   : Recorder (Context'Access, Store'Access, Clock'Access);
+      Parent  : constant Inspection.Parent_Link :=
+        (Execution => To_Unbounded_String ("exec-0"),
+         Step      => To_Unbounded_String ("Build"),
+         Visit     => 2);
+   begin
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Start
+        ("exec-1", True, JSON.Null_Value, Initial_State,
+         Parent => Parent, Pid => 4321);
+      R.Publish (Initial_State);
+      declare
+         S : constant JSON.Value := Summary_Of (Store, "exec-1");
+         P : constant JSON.Value := JSON.Member_Value (S, "parent");
+      begin
+         Assert
+           (JSON.Kind_Of (JSON.Member_Value (S, "pid")) = JSON.JSON_Integer
+            and then JSON.As_Integer (JSON.Member_Value (S, "pid")) = 4321,
+            "the summary has the process id");
+         Assert
+           (Text (P, "execution") = "exec-0" and then Text (P, "step") = "Build"
+            and then JSON.As_Integer (JSON.Member_Value (P, "visit")) = 2,
+            "and the parent");
+      end;
+      Assert (Store.Create ("exec-2") = Registry_Store.Created, "made");
+      Plain.Start ("exec-2", True, JSON.Null_Value, Initial_State);
+      declare
+         S : constant JSON.Value := Summary_Of (Store, "exec-2");
+      begin
+         Assert
+           (not JSON.Has_Member (S, "pid")
+            and then not JSON.Has_Member (S, "parent"),
+            "a run without either has neither member");
+      end;
+   end A_Run_Records_Its_Parent_And_Process;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -639,6 +683,9 @@ package body Synapse.Pipeline.Recorders.Tests is
       Register_Routine
         (T, A_Run_Records_Whether_It_Is_Interactive'Access,
          "A run records whether it is interactive");
+      Register_Routine
+        (T, A_Run_Records_Its_Parent_And_Process'Access,
+         "A run records its parent and process");
       Register_Routine
         (T, A_Run_Told_No_Folder_Records_None'Access,
          "A run told no folder records none");

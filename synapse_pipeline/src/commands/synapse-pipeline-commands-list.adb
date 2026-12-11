@@ -20,7 +20,7 @@ package body Synapse.Pipeline.Commands.List is
      Commands.Usage.Synopsis (Commands.Usage.List_Help);
 
    type Row is record
-      Id, Name, Pipeline, Status, Step : Unbounded_String;
+      Id, Name, Pipeline, Status, Step, Parent : Unbounded_String;
    end record;
 
    package Row_Vectors is new Ada.Containers.Vectors (Positive, Row);
@@ -34,6 +34,15 @@ package body Synapse.Pipeline.Commands.List is
    function Padded (Text : String; Width : Natural) return String is
      (Text & [1 .. Width - Text'Length => ' ']);
 
+   --  `<parent-id>/<step>` for a child run, empty for a top-level one.
+   function Parent_Of (Brief : JSON.Value) return String is
+     (if JSON.Has_Member (Brief, "parent")
+        and then JSON.Kind_Of (JSON.Member_Value (Brief, "parent")) =
+                 JSON.JSON_Object
+      then Text_Of (JSON.Member_Value (Brief, "parent"), "execution") & "/"
+           & Text_Of (JSON.Member_Value (Brief, "parent"), "step")
+      else "");
+
    function Row_Of
      (Id : String; Name : Registry_Store.Maybe_Content; Brief : JSON.Value)
       return Row
@@ -43,22 +52,36 @@ package body Synapse.Pipeline.Commands.List is
         (if Name.Found then Name.Value else Null_Unbounded_String),
       Pipeline => To_Unbounded_String (Text_Of (Brief, "pipeline")),
       Status   => To_Unbounded_String (Text_Of (Brief, "status")),
-      Step     => To_Unbounded_String (Text_Of (Brief, "current_step")));
+      Step     => To_Unbounded_String (Text_Of (Brief, "current_step")),
+      Parent   => To_Unbounded_String (Parent_Of (Brief)));
 
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
       Work  : Unbounded_String;
       Found : Boolean;
       Rows  : Row_Vectors.Vector;
       Every : Boolean := False;
+      Top   : Boolean := False;
       Ids   : Synapse.Core.Text_Lists.Sets.Set;
+
+      --  Keeps the run in brief, unless --top-level leaves a child run out.
+      procedure Keep (Id : String; Brief : JSON.Value) is
+         Item : constant Row :=
+           Row_Of (Id, Env.Registry.Read_Name (Id), Brief);
+      begin
+         if not Top or else Length (Item.Parent) = 0 then
+            Rows.Append (Item);
+         end if;
+      end Keep;
    begin
-      if Natural (Args.Length) > 1
-        or else (not Args.Is_Empty and then To_String (Args.First_Element) /=
-                 "--all")
-      then
-         return Usage_Error (Env, Usage);
-      end if;
-      Every := not Args.Is_Empty;
+      for Arg of Args loop
+         if To_String (Arg) = "--all" and then not Every then
+            Every := True;
+         elsif To_String (Arg) = "--top-level" and then not Top then
+            Top := True;
+         else
+            return Usage_Error (Env, Usage);
+         end if;
+      end loop;
       Clients.Work_Directory (Env, Work, Found);
       if not Found then
          return 1;
@@ -87,7 +110,7 @@ package body Synapse.Pipeline.Commands.List is
                Clients.Read_Answer (To_String (Answer), Ok, Result, Message);
             end if;
             if Ok and then JSON.Kind_Of (Result) = JSON.JSON_Object then
-               Rows.Append (Row_Of (Id, Env.Registry.Read_Name (Id), Result));
+               Keep (Id, Result);
             elsif Every then
                declare
                   Recorded : Boolean;
@@ -96,8 +119,7 @@ package body Synapse.Pipeline.Commands.List is
                   Clients.Recorded_Brief
                     (Env, To_String (Work), Id, Recorded, Brief);
                   if Recorded then
-                     Rows.Append
-                       (Row_Of (Id, Env.Registry.Read_Name (Id), Brief));
+                     Keep (Id, Brief);
                   end if;
                end;
             end if;
@@ -107,21 +129,23 @@ package body Synapse.Pipeline.Commands.List is
          return 0;
       end if;
       declare
-         Widths : array (1 .. 4) of Natural :=
-           [1 => 9, 2 => 4, 3 => 8, 4 => 6];
+         Widths : array (1 .. 5) of Natural :=
+           [1 => 9, 2 => 4, 3 => 8, 4 => 6, 5 => 4];
       begin
          for R of Rows loop
             Widths (1) := Natural'Max (Widths (1), Length (R.Id));
             Widths (2) := Natural'Max (Widths (2), Length (R.Name));
             Widths (3) := Natural'Max (Widths (3), Length (R.Pipeline));
             Widths (4) := Natural'Max (Widths (4), Length (R.Status));
+            Widths (5) := Natural'Max (Widths (5), Length (R.Step));
          end loop;
          Say
            (Env,
             Padded ("EXECUTION", Widths (1)) & "  "
             & Padded ("NAME", Widths (2)) & "  "
             & Padded ("PIPELINE", Widths (3)) & "  "
-            & Padded ("STATUS", Widths (4)) & "  STEP" & LF);
+            & Padded ("STATUS", Widths (4)) & "  "
+            & Padded ("STEP", Widths (5)) & "  PARENT" & LF);
          for R of Rows loop
             Say
               (Env,
@@ -129,7 +153,12 @@ package body Synapse.Pipeline.Commands.List is
                & Padded (To_String (R.Name), Widths (2)) & "  "
                & Padded (To_String (R.Pipeline), Widths (3)) & "  "
                & Padded (To_String (R.Status), Widths (4)) & "  "
-               & To_String (R.Step) & LF);
+               --  A run without a parent ends at its step, as before the
+               --  PARENT column.
+               & (if Length (R.Parent) = 0 then To_String (R.Step)
+                  else Padded (To_String (R.Step), Widths (5)) & "  "
+                       & To_String (R.Parent))
+               & LF);
          end loop;
       end;
       return 0;

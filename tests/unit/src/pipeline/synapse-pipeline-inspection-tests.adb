@@ -121,6 +121,36 @@ package body Synapse.Pipeline.Inspection.Tests is
       end;
    end Info_Is_The_Run_In_Brief;
 
+   procedure Info_Says_Which_Run_Started_This_One
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Child : Snapshot := Seen_Run;
+   begin
+      Assert
+        (JSON.Kind_Of
+           (JSON.Member_Value
+              (Result_Of (Seen_Run, "{""command"":""info""}"), "parent")) =
+         JSON.JSON_Null,
+         "a run nothing started has a null parent");
+      Child.Parent :=
+        (Execution => To_Unbounded_String ("exec-0"),
+         Step      => To_Unbounded_String ("Build"),
+         Visit     => 3);
+      declare
+         Parent : constant JSON.Value :=
+           JSON.Member_Value
+             (Result_Of (Child, "{""command"":""info""}"), "parent");
+      begin
+         Assert
+           (JSON.As_String (JSON.Member_Value (Parent, "execution")) = "exec-0"
+            and then JSON.As_String (JSON.Member_Value (Parent, "step")) =
+                     "Build"
+            and then JSON.As_Integer (JSON.Member_Value (Parent, "visit")) = 3,
+            "a child run names its parent's run, step and visit");
+      end;
+   end Info_Says_Which_Run_Started_This_One;
+
    procedure A_Run_That_Is_Asking_Is_Running_In_Brief
      (T : in out Test_Cases_Class)
    is
@@ -384,6 +414,9 @@ package body Synapse.Pipeline.Inspection.Tests is
    begin
       Register_Routine
         (T, Info_Is_The_Run_In_Brief'Access, "Info is the run in brief");
+      Register_Routine
+        (T, Info_Says_Which_Run_Started_This_One'Access,
+         "Info says which run started this one");
       Register_Routine
         (T, A_Run_That_Is_Asking_Is_Running_In_Brief'Access,
          "A run that is asking is running in brief");

@@ -1,3 +1,5 @@
+with Synapse.Pipeline.Child_Runs;
+with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Outcomes;
 
 package body Synapse.Pipeline.Prompts is
@@ -208,6 +210,43 @@ package body Synapse.Pipeline.Prompts is
          else "{}")
       & LF & LF & Instructions);
 
+   --  The child part: how the child run in Ended went, and where its
+   --  record is when it was started.
+   function Child_Report_Of (Ended : Child_Runs.Child_Result) return String
+   is
+      use type Child_Runs.Child_Ending;
+
+      Name : constant String := To_String (Ended.Pipeline);
+      Id   : constant String := To_String (Ended.Execution_Id);
+      Info : constant String :=
+        "Read its record with synapse-pipeline info " & Id
+        & " when the result alone is not enough.";
+   begin
+      if Ended.Ending = Child_Runs.Child_Completed then
+         return
+           "The pipeline " & Name & " ran as the child run " & Id
+           & " and ended with this result:" & LF
+           & JSON.To_String (Ended.Output) & LF & Info;
+      end if;
+      declare
+         Step   : constant String := To_String (Ended.Failure.Step);
+         Reason : constant String :=
+           Failures.Name_Of (Ended.Failure.Kind) & ": "
+           & To_String (Ended.Failure.Message);
+      begin
+         if Id = "" then
+            return
+              "The pipeline " & Name & " did not start: "
+              & To_String (Ended.Failure.Message);
+         end if;
+         return
+           "The pipeline " & Name & " ran as the child run " & Id & " and "
+           & (if Step = "" then "failed before its first step: "
+              else "failed at step " & Step & ": ")
+           & Reason & LF & Info;
+      end;
+   end Child_Report_Of;
+
    function Parts
      (Role            : String;
       Assignment      : String;
@@ -222,7 +261,8 @@ package body Synapse.Pipeline.Prompts is
       Refused         : Synapse.Core.Text_Lists.Vector :=
         Synapse.Core.Text_Lists.Vectors.Empty_Vector;
       Instructions    : String := "";
-      Last_Result     : JSON.Value := JSON.Null_Value)
+      Last_Result     : JSON.Value := JSON.Null_Value;
+      Child           : Sessions.Child_Report := (Present => False))
       return Part_Vectors.Vector
    is
       Result   : Part_Vectors.Vector;
@@ -268,7 +308,9 @@ package body Synapse.Pipeline.Prompts is
             "The pipeline was started with this input:" & LF
             & JSON.To_String (Initial_Input));
       end if;
-      if JSON.Kind_Of (Previous_Output) /= JSON.JSON_Null then
+      if Child.Present then
+         Paragraph (Child_Part, Child_Report_Of (Child.Ended));
+      elsif JSON.Kind_Of (Previous_Output) /= JSON.JSON_Null then
          Paragraph
            (Previous_Part,
             "The step before yours reported this result:" & LF
@@ -333,12 +375,14 @@ package body Synapse.Pipeline.Prompts is
       Refused         : Synapse.Core.Text_Lists.Vector :=
         Synapse.Core.Text_Lists.Vectors.Empty_Vector;
       Instructions    : String := "";
-      Last_Result     : JSON.Value := JSON.Null_Value) return String
+      Last_Result     : JSON.Value := JSON.Null_Value;
+      Child           : Sessions.Child_Report := (Present => False))
+      return String
    is
      (Text_Of
         (Parts
            (Role, Assignment, Pipeline, Step, Initial_Input, Previous_Output,
             Outcomes, Interactive, Declared_Input, Data, Refused,
-            Instructions, Last_Result)));
+            Instructions, Last_Result, Child)));
 
 end Synapse.Pipeline.Prompts;

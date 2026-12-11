@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useConfig } from '../state/config.tsx'
 import type { RunSelection } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'
@@ -36,10 +36,59 @@ import { useWaitingRuns } from '../state/useWaitingRuns.ts'
 import { useLiveRun } from '../state/useLiveRun.ts'
 import { HomeCardsProvider } from '../state/useHomeCards.ts'
 import { TabBar } from './TabBar.tsx'
+import { readExecution } from '../domain/executions.ts'
+import { childRunsOf } from '../domain/progress.ts'
 import '../app/shell.css'
 
 // A window this narrow, or narrower, has no room for the side panel beside a page.
 const NARROW_PX = 1000
+const CHILDREN_POLL_MS = 2500
+
+// The child runs still going on under the runs `ids`, their children included: they run in the
+// terminal of the run that started them, so they wait for a person there. Read from each run's
+// events while there are any runs to read.
+function useRunningChildren(ids: readonly string[]): readonly string[] {
+  const key = ids.join(',')
+  const wanted = useMemo(() => (key === '' ? [] : key.split(',')), [key])
+  const [children, setChildren] = useState<readonly string[]>([])
+
+  useEffect(() => {
+    if (wanted.length === 0) {
+      setChildren((now) => (now.length === 0 ? now : []))
+      return
+    }
+    let current = true
+    const read = async () => {
+      const found: string[] = []
+      let level = wanted
+      while (level.length > 0) {
+        const next = await Promise.all(
+          level.map((id) =>
+            readExecution(transport, id)
+              .then((record) =>
+                childRunsOf(record.events)
+                  .filter((c) => c.ended === null)
+                  .map((c) => c.child),
+              )
+              .catch(() => []),
+          ),
+        )
+        level = [...new Set(next.flat())].filter((id) => !found.includes(id))
+        found.push(...level)
+      }
+      if (!current) return
+      setChildren((now) => (now.join(',') === found.join(',') ? now : found))
+    }
+    void read()
+    const timer = setInterval(() => void read(), CHILDREN_POLL_MS)
+    return () => {
+      current = false
+      clearInterval(timer)
+    }
+  }, [wanted])
+
+  return children
+}
 
 export function Shell() {
   const [state, dispatch] = useReducer(reduce, startState)
@@ -87,12 +136,13 @@ export function Shell() {
     sessionIds.current = now
   }, [state.terminals])
   const { state: config } = useConfig()
-  // The interactive runs that wait for a person, which the tabs and the terminals say.
-  const waiting = useWaitingRuns(
-    state.terminals.flatMap((t) =>
-      isLiveRun(t) && t.executionId !== undefined ? [t.executionId] : [],
-    ),
+  // The interactive runs that wait for a person, which the tabs and the terminals say, and the
+  // child runs going on in their terminals, which say it on their own rows and cards.
+  const liveRuns = state.terminals.flatMap((t) =>
+    isLiveRun(t) && t.executionId !== undefined ? [t.executionId] : [],
   )
+  const runningChildren = useRunningChildren(liveRuns)
+  const waiting = useWaitingRuns([...liveRuns, ...runningChildren])
   const active = state.tabs.find((tab) => tab.id === state.activeId)
   // The changes shown are those of the terminal session that is showing, or of the run whose page it
   // is.
@@ -295,6 +345,12 @@ export function Shell() {
                         onTerminalRun={(session, executionId) =>
                           dispatch({ type: 'terminalRun', id: session, executionId })
                         }
+                        onAttachTerminal={(session, executionId) =>
+                          dispatch({ type: 'attachTerminal', id: session, executionId })
+                        }
+                        onReturnTerminal={(session) =>
+                          dispatch({ type: 'returnTerminal', id: session })
+                        }
                         onExecutionsRemoved={(ids) => dispatch({ type: 'executionsRemoved', ids })}
                         restarts={state.restarts}
                         onRestartChange={(id, restart) =>
@@ -389,6 +445,11 @@ export function Shell() {
                       executionId: changesSource.executionId,
                       records: changesSource.records,
                       onShowChange: (path) => dispatch({ type: 'showChanges', path }),
+                      onOpenRun: (id) =>
+                        dispatch({
+                          type: 'openPage',
+                          page: { kind: 'execution', id, records: changesSource.records },
+                        }),
                     }
                   : null
               }

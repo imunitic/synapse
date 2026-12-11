@@ -247,6 +247,27 @@ describe('the data a step declares', () => {
   })
 })
 
+describe('a step that runs another pipeline', () => {
+  it('keeps the pipeline and on_fail of a step, and reads a step without them', () => {
+    const description = JSON.parse(DEVELOP_FEATURE_SHOW) as { steps: Record<string, unknown>[] }
+    description.steps[0]!.pipeline = 'Compile'
+    description.steps[0]!.on_fail = 'continue'
+    description.steps[1]!.pipeline = null
+    description.steps[1]!.on_fail = null
+    const steps = parseDescription(description)?.steps
+    expect(steps?.[0]).toMatchObject({ pipeline: 'Compile', on_fail: 'continue' })
+    expect(steps?.[1]).toMatchObject({ pipeline: null, on_fail: null })
+    expect(steps?.[2]?.pipeline).toBeUndefined()
+    expect(steps?.[2]?.on_fail).toBeUndefined()
+  })
+
+  it('refuses an on_fail it does not know', () => {
+    const description = JSON.parse(DEVELOP_FEATURE_SHOW) as { steps: Record<string, unknown>[] }
+    description.steps[0]!.on_fail = 'ask'
+    expect(parseDescription(description)).toBeNull()
+  })
+})
+
 describe('describeStepPrompt', () => {
   const prompt = JSON.stringify({
     format: 'synapse-pipeline-prompt/v1',

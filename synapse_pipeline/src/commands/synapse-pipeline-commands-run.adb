@@ -15,6 +15,7 @@ with Synapse.Pipeline.Inspection;
 with Synapse.Pipeline.Inspectors;
 with Synapse.Pipeline.Interactive_Harnesses;
 with Synapse.Pipeline.Interactive_Runners;
+with Synapse.Pipeline.Process_Ids;
 with Synapse.Pipeline.Process_Runners;
 with Synapse.Pipeline.Recorders;
 with Synapse.Pipeline.Recording_Observers;
@@ -26,6 +27,7 @@ with Synapse.Pipeline.Selections;
 with Synapse.Pipeline.Session_Runner;
 with Synapse.Pipeline.States;
 with Synapse.Ports.Console;
+with Synapse.Pipeline.Commands.Children;
 with Synapse.Pipeline.Commands.Loading;
 with Synapse.Pipeline.Commands.Questions;
 with Synapse.Pipeline.Commands.Usage;
@@ -66,6 +68,89 @@ package body Synapse.Pipeline.Commands.Run is
    --  N as text, without the leading space, as file names in a record use it.
    function Image (N : Natural) return String is
      (Ada.Strings.Fixed.Trim (Natural'Image (N), Ada.Strings.Left));
+
+   --  The whole number Text writes, Natural'Last when it is too large to
+   --  hold, and 0 when Text is not one.
+   function Whole_Number (Text : String) return Natural is
+      Value : Natural := 0;
+   begin
+      if Text'Length = 0 then
+         return 0;
+      end if;
+      for C of Text loop
+         if C not in '0' .. '9' then
+            return 0;
+         end if;
+      end loop;
+      if Text'Length > 9 then
+         return Natural'Last;
+      end if;
+      for C of Text loop
+         Value := Value * 10 + (Character'Pos (C) - Character'Pos ('0'));
+      end loop;
+      return Value;
+   end Whole_Number;
+
+   --  Whether Text is a step's name: a letter, then letters, digits and
+   --  underscores.
+   function Is_Step_Name (Text : String) return Boolean is
+   begin
+      if Text'Length = 0
+        or else Text (Text'First) not in 'A' .. 'Z' | 'a' .. 'z'
+      then
+         return False;
+      end if;
+      for C of Text loop
+         if C not in 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' then
+            return False;
+         end if;
+      end loop;
+      return True;
+   end Is_Step_Name;
+
+   --  The parent a `--parent <execution-id>/<step>/<visit>` names; Ok is
+   --  False when Text is not one.
+   procedure Parse_Parent
+     (Text : String; Parent : out Inspection.Parent_Link; Ok : out Boolean)
+   is
+      First_Slash : constant Natural := Ada.Strings.Fixed.Index (Text, "/");
+      Last_Slash  : constant Natural :=
+        Ada.Strings.Fixed.Index (Text, "/", Ada.Strings.Backward);
+   begin
+      Parent := (others => <>);
+      Ok := False;
+      if First_Slash = 0 or else Last_Slash = First_Slash then
+         return;
+      end if;
+      declare
+         Id    : constant String := Text (Text'First .. First_Slash - 1);
+         Step  : constant String := Text (First_Slash + 1 .. Last_Slash - 1);
+         Visit : constant Natural :=
+           Whole_Number (Text (Last_Slash + 1 .. Text'Last));
+      begin
+         if Id_Claims.Is_Valid (Id) and then Is_Step_Name (Step)
+           and then Visit > 0
+         then
+            Parent :=
+              (Execution => To_Unbounded_String (Id),
+               Step      => To_Unbounded_String (Step),
+               Visit     => Visit);
+            Ok := True;
+         end if;
+      end;
+   end Parse_Parent;
+
+   --  Whether the step called Name runs a pipeline.
+   function Runs_Pipeline
+     (Pipeline : Resolved.Pipeline; Name : String) return Boolean is
+   begin
+      for Item of Pipeline.Steps loop
+         if To_String (Item.Name) = Name then
+            return Length (Item.Pipeline) > 0;
+         end if;
+      end loop;
+      return False;
+   end Runs_Pipeline;
 
    --  The id the run takes, made a directory of the registry when the work
    --  directory is known and there is a free id to be had. Wanted is the id
@@ -154,6 +239,8 @@ package body Synapse.Pipeline.Commands.Run is
       Claimed  : Id_Claims.Claim;
       Runner   : in out Session_Runner.Runner'Class;
       Selection : Selections.Selection;
+      Parent   : Inspection.Parent_Link;
+      Depth    : Positive;
       Attended : access Interactive_Runners.Interactive_Runner := null)
       return Exit_Code
    is
@@ -167,6 +254,16 @@ package body Synapse.Pipeline.Commands.Run is
       Observer  : aliased Recording_Observers.Recording_Observer
         (Recorder'Access);
       Warnings  : aliased Error_Warnings (Env.Console);
+      --  The environment the child runs are started from: this one, held
+      --  where the child runner can point at it.
+      Child_Env : aliased Environment :=
+        (Console   => Env.Console, Vars => Env.Vars, Runner => Env.Runner,
+         Clock     => Env.Clock, Files => Env.Files,
+         Inspector => Env.Inspector, Sessions => Env.Sessions,
+         Registry  => Env.Registry, Terminal => Env.Terminal,
+         Trees     => Env.Trees, Argv0 => Env.Argv0);
+      Child_Runner : aliased Children.Runner
+        (Child_Env'Access, Recorder'Access);
 
       --  Answers what the run asks after Step, which was run from Before,
       --  until it asks nothing. An interactive run waits for the person at
@@ -255,7 +352,14 @@ package body Synapse.Pipeline.Commands.Run is
                                      JSON.Make_String (Text))]);
                               Run := Engine.Continue_Step
                                 (Pipeline, Run, Before, Text,
-                                 Recording.Last_Attempt, Settings, Recording);
+                                 Recording.Last_Attempt, Settings, Recording,
+                                 Child    =>
+                                   (if Runs_Pipeline (Pipeline, Step)
+                                    then
+                                      (Present => True,
+                                       Ended   => Child_Runner.Last)
+                                    else (Present => False)),
+                                 Children => Child_Runner'Access);
                               if Run.Status /= States.Failed then
                                  Keep_Output.all;
                               end if;
@@ -320,7 +424,8 @@ package body Synapse.Pipeline.Commands.Run is
                end Keep_Output;
             begin
                Recorder.Record_Event ("step.started", Step, JSON.Null_Value);
-               Run := Engine.Execute_Step (Pipeline, Run, Settings, Recording);
+               Run := Engine.Execute_Step
+                 (Pipeline, Run, Settings, Recording, Child_Runner'Access);
                --  A person who is asked can read the result while the run
                --  waits.
                if Run.Status = States.Asking and then Attended /= null then
@@ -373,10 +478,15 @@ package body Synapse.Pipeline.Commands.Run is
       Recording.Id := To_Unbounded_String (Id);
       Recording.Largest := Settings.Changes_File_Limit;
       Recording.Warnings := Warnings'Unchecked_Access;
+      Child_Runner.Id := To_Unbounded_String (Id);
+      Child_Runner.Depth := Depth;
+      Child_Runner.Interactive := Attended /= null;
+      Child_Runner.Selection := Selection;
+      Child_Runner.Records_Root := Settings.Records_Root;
       Recorder.Start
         (Id, Claimed.Registered, Descriptions.Describe (Pipeline, Settings),
          Run, To_String (Settings.Working_Directory), Attended /= null,
-         Selection);
+         Selection, Parent, Process_Ids.Current);
       for Item of Copies loop
          Recorder.Record_Definition
            (To_String (Item.Path), To_String (Item.Content));
@@ -415,6 +525,8 @@ package body Synapse.Pipeline.Commands.Run is
       Run_Name : String;
       Runner   : in out Session_Runner.Runner'Class;
       Selection : Selections.Selection;
+      Parent   : Inspection.Parent_Link;
+      Depth    : Positive;
       Attended : access Interactive_Runners.Interactive_Runner := null)
       return Exit_Code
    is
@@ -437,7 +549,7 @@ package body Synapse.Pipeline.Commands.Run is
       end if;
       return Run_Claimed
         (Env, Pipeline, Settings, Input, Copies, Taken.Claimed, Runner,
-         Selection, Attended);
+         Selection, Parent, Depth, Attended);
    end Run_To_The_End;
 
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
@@ -449,6 +561,13 @@ package body Synapse.Pipeline.Commands.Run is
       Run_Name   : Unbounded_String;
       Has_Name   : Boolean := False;
       Interactive : Boolean := False;
+      Has_Data   : Boolean := False;
+      Parent_Text : Unbounded_String;
+      Has_Parent : Boolean := False;
+      Depth_Text : Unbounded_String;
+      Has_Depth  : Boolean := False;
+      Parent     : Inspection.Parent_Link;
+      Depth      : Positive := 1;
       Flags      : Loading.Selection_Flags;
       Picked     : Selections.Selection;
       Chosen     : Boolean;
@@ -464,13 +583,28 @@ package body Synapse.Pipeline.Commands.Run is
                return Usage_Error (Env, Usage);
             elsif Status = Loading.Taken then
                null;
-            elsif Arg = "--input" then
-               if Has_Input or else I = Args.Last_Index then
+            elsif Arg = "--input" or else Arg = "--data" then
+               if Has_Input or else Has_Data or else I = Args.Last_Index then
                   return Usage_Error (Env, Usage);
                end if;
-               Has_Input := True;
+               Has_Input := Arg = "--input";
+               Has_Data := Arg = "--data";
                I := I + 1;
                Input_Path := Args (I);
+            elsif Arg = "--parent" then
+               if Has_Parent or else I = Args.Last_Index then
+                  return Usage_Error (Env, Usage);
+               end if;
+               Has_Parent := True;
+               I := I + 1;
+               Parent_Text := Args (I);
+            elsif Arg = "--depth" then
+               if Has_Depth or else I = Args.Last_Index then
+                  return Usage_Error (Env, Usage);
+               end if;
+               Has_Depth := True;
+               I := I + 1;
+               Depth_Text := Args (I);
             elsif Arg = "--interactive" then
                if Interactive then
                   return Usage_Error (Env, Usage);
@@ -515,6 +649,39 @@ package body Synapse.Pipeline.Commands.Run is
             "error: --id must be 1 to 64 letters, digits, '_' or '-'" & LF);
          return Usage_Error (Env, Usage);
       end if;
+      if Has_Parent then
+         declare
+            Ok : Boolean;
+         begin
+            Parse_Parent (To_String (Parent_Text), Parent, Ok);
+            if not Ok then
+               Complain
+                 (Env,
+                  "error: --parent must be <execution-id>/<step>/<visit>, "
+                  & "the visit a whole number from 1" & LF);
+               return Usage_Error (Env, Usage);
+            end if;
+         end;
+      end if;
+      if Has_Depth then
+         declare
+            Level : constant Natural := Whole_Number (To_String (Depth_Text));
+         begin
+            if Level = 0 then
+               Complain
+                 (Env, "error: --depth must be a whole number from 1" & LF);
+               return Usage_Error (Env, Usage);
+            end if;
+            if Level > Children.Deepest then
+               Complain
+                 (Env,
+                  "error: a run can be nested at most "
+                  & Image (Children.Deepest) & " levels deep" & LF);
+               return 1;
+            end if;
+            Depth := Level;
+         end;
+      end if;
       if Has_Name
         and then not Registry_Store.Is_Run_Name (To_String (Run_Name))
       then
@@ -543,7 +710,7 @@ package body Synapse.Pipeline.Commands.Run is
               Configs.Config_Results.Value (Settled);
             Input    : JSON.Value := JSON.Null_Value;
          begin
-            if Has_Input then
+            if Has_Input or else Has_Data then
                declare
                   Read : Boolean;
                begin
@@ -553,6 +720,16 @@ package body Synapse.Pipeline.Commands.Run is
                      return 1;
                   end if;
                end;
+               --  Data is a result's data, a JSON object; anything else
+               --  would quietly give no input at all.
+               if Has_Data and then JSON.Kind_Of (Input) /= JSON.JSON_Object
+               then
+                  Complain
+                    (Env,
+                     "error: --data " & To_String (Input_Path)
+                     & " is not a JSON object" & LF);
+                  return 2;
+               end if;
             end if;
 
             declare
@@ -564,6 +741,10 @@ package body Synapse.Pipeline.Commands.Run is
                  (Env, Wanted, Loaded, Pipeline, File, Selection => Picked);
                if not Loaded then
                   return 1;
+               end if;
+               --  Data gives the members of it the pipeline's input declares.
+               if Has_Data then
+                  Input := Inputs.From_Data (Pipeline.Input, Input);
                end if;
                --  A refused input starts nothing: no copy, no record, no
                --  session.
@@ -614,7 +795,8 @@ package body Synapse.Pipeline.Commands.Run is
                         return Run_To_The_End
                           (Env, Pipeline, Settings, Input, Copies,
                            To_String (Wanted_Id), To_String (Run_Name),
-                           Runner, Picked, Runner'Unchecked_Access);
+                           Runner, Picked, Parent, Depth,
+                           Runner'Unchecked_Access);
                      end;
                   end if;
                   if Settings.Runner = Configs.Process_Runner then
@@ -625,7 +807,7 @@ package body Synapse.Pipeline.Commands.Run is
                         return Run_To_The_End
                           (Env, Pipeline, Settings, Input, Copies,
                              To_String (Wanted_Id), To_String (Run_Name),
-                             Runner, Picked);
+                             Runner, Picked, Parent, Depth);
                      end;
                   end if;
                   declare
@@ -652,7 +834,7 @@ package body Synapse.Pipeline.Commands.Run is
                         return Run_To_The_End
                           (Env, Pipeline, Settings, Input, Copies,
                              To_String (Wanted_Id), To_String (Run_Name),
-                             Runner, Picked);
+                             Runner, Picked, Parent, Depth);
                      end;
                   end;
                end;

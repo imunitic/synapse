@@ -39,6 +39,27 @@ package body Synapse.Pipeline.Commands.Info is
       Append (Result, "pipeline   " & Text_Of (Brief, "pipeline") & LF);
       Append (Result, "status     " & Text_Of (Brief, "status") & LF);
       Append (Result, "step       " & Text_Of (Brief, "current_step") & LF);
+      if JSON.Has_Member (Brief, "parent")
+        and then JSON.Kind_Of (JSON.Member_Value (Brief, "parent")) =
+                 JSON.JSON_Object
+      then
+         declare
+            Parent : constant JSON.Value :=
+              JSON.Member_Value (Brief, "parent");
+            Visit  : constant JSON.Value :=
+              (if JSON.Has_Member (Parent, "visit")
+               then JSON.Member_Value (Parent, "visit")
+               else JSON.Null_Value);
+         begin
+            Append
+              (Result,
+               "parent     " & Text_Of (Parent, "execution") & " step "
+               & Text_Of (Parent, "step") & " visit "
+               & (if JSON.Kind_Of (Visit) = JSON.JSON_Integer
+                  then JSON.To_String (Visit) else "")
+               & LF);
+         end;
+      end if;
       if JSON.Has_Member (Brief, "steps_run")
         and then JSON.Kind_Of (JSON.Member_Value (Brief, "steps_run")) =
                  JSON.JSON_Integer

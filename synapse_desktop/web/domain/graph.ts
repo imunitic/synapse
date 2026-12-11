@@ -17,6 +17,8 @@ const END = 'End'
 const NODE_PADDING = 12
 // Beside an arc's label, for the halo drawn around its letters.
 const LABEL_PADDING = 4
+// Before the title of a pipeline step: the icon and the gap after it.
+export const PIPELINE_ICON_ROOM = 18
 
 // The width in pixels of a text as it is drawn: 'name' is a step's bold title, 'sub' the smaller line below it.
 export type MeasureText = (text: string, kind: 'name' | 'sub') => number
@@ -25,6 +27,8 @@ export interface GraphNode {
   name: string
   // The End marker is not a step.
   isEnd: boolean
+  // The pipeline a pipeline step runs as a child run; null for any other step and for End.
+  pipeline: string | null
   x: number
   y: number
   width: number
@@ -64,11 +68,18 @@ export function layoutGraph(
   taken: Record<number, number> = {},
 ): Graph {
   const names = description.steps.map((s) => s.name)
-  // A box is as wide as its title or its harness, and never narrower than the minimum.
-  const widths = description.steps.map((step) =>
+  const pipelines: (string | null)[] = description.steps.map((s) => s.pipeline ?? null)
+  // A box is as wide as its title, with the icon of a pipeline step, or its harness, and never
+  // narrower than the minimum.
+  const widths = description.steps.map((step, i) =>
     Math.max(
       NODE_MIN_WIDTH,
-      Math.ceil(Math.max(measure(step.name, 'name'), measure(step.harness, 'sub'))) +
+      Math.ceil(
+        Math.max(
+          measure(step.name, 'name') + (pipelines[i] === null ? 0 : PIPELINE_ICON_ROOM),
+          measure(step.harness, 'sub'),
+        ),
+      ) +
         2 * NODE_PADDING,
     ),
   )
@@ -96,6 +107,7 @@ export function layoutGraph(
   const nodes = names.map((name, i) => ({
     name,
     isEnd: name === END && hasEnd && i === names.length - 1,
+    pipeline: pipelines[i] ?? null,
     x: xs[i]!,
     y: top,
     width: widths[i]!,

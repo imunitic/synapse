@@ -150,6 +150,10 @@ package Synapse.Pipeline.Fake_Registry is
      (F : Fake_Registry; Id, Name : String) return String;
 
    overriding
+   function Output_Path
+     (F : Fake_Registry; Id, Name : String) return String;
+
+   overriding
    function Transcript_Names
      (F : Fake_Registry; Id : String) return Synapse.Core.Text_Lists.Vector;
 

@@ -179,9 +179,14 @@ package body Synapse.Pipeline.Validation is
    is
       Problems : Definitions.Problem_Vectors.Vector;
 
-      --  The systems, agents and prompts already checked, so each is
-      --  checked once.
+      --  The pipelines, systems, agents and prompts already checked, so each
+      --  is checked once.
       Checked : Synapse.Core.Text_Lists.Set;
+
+      --  The pipelines being checked, the one called Name first and each
+      --  then the one a step of the one before it runs: a step that runs
+      --  one of them makes a cycle.
+      Stack : Synapse.Core.Text_Lists.Vector;
 
       procedure Add (File : String; Error : Source_Errors.Source_Error) is
       begin
@@ -660,7 +665,78 @@ package body Synapse.Pipeline.Validation is
                end if;
             end loop;
          end Check_Decreasing;
+
+         --  Checks the pipeline S's `Pipeline` names, once, and reports a
+         --  pipeline that runs itself through it, at the name: the pipelines
+         --  from that one on, then that one again.
+         procedure Follow_Pipeline (S : Syntax.Step) is
+            C : constant Syntax.Attribute_Vectors.Cursor :=
+              Find (S.Attributes, "Pipeline");
+         begin
+            if C = Syntax.Attribute_Vectors.No_Element then
+               return;
+            end if;
+            declare
+               Reference : constant Syntax.Attribute :=
+                 Syntax.Attribute_Vectors.Element (C);
+               Referred  : constant String := To_String (Reference.Item.Name);
+               On_Stack  : constant
+                 Synapse.Core.Text_Lists.Vectors.Extended_Index :=
+                   Stack.Find_Index (To_Unbounded_String (Referred));
+               Cycle     : Unbounded_String;
+            begin
+               if not Resolves (File, Reference, Syntax.Pipeline_Definition)
+               then
+                  return;
+               elsif On_Stack /= Synapse.Core.Text_Lists.Vectors.No_Index then
+                  for I in On_Stack .. Stack.Last_Index loop
+                     Append (Cycle, Stack.Element (I) & " -> ");
+                  end loop;
+                  Add
+                    (File,
+                     Source_Errors.Make
+                       ("pipeline '" & Referred & "' runs itself: "
+                        & To_String (Cycle) & Referred,
+                        Reference.Item.Line, Reference.Item.Column));
+               elsif not Checked.Contains (Referred) then
+                  Check_Pipeline (Namespaces.Element (Defs, Referred));
+               end if;
+            end;
+         end Follow_Pipeline;
+
+         --  Reports an `On_Fail` on S that cannot work, at its name: without
+         --  a `Pipeline` there is no child run to fail, and with fewer than
+         --  two declared outcomes the session has no other one to report a
+         --  failed child with.
+         procedure Check_On_Fail (S : Syntax.Step) is
+            C : constant Syntax.Attribute_Vectors.Cursor :=
+              Find (S.Attributes, "On_Fail");
+         begin
+            if C = Syntax.Attribute_Vectors.No_Element then
+               return;
+            end if;
+            declare
+               At_Name : constant Syntax.Reference :=
+                 Syntax.Attribute_Vectors.Element (C).Name;
+            begin
+               if not Has_Attribute (S.Attributes, "Pipeline") then
+                  Add_At
+                    (File, At_Name,
+                     "'On_Fail' needs Pipeline on the same step");
+               end if;
+               if Natural (Keys_Of (Declared_Outcomes (Defs, S)).Length) < 2
+               then
+                  Add_At
+                    (File, At_Name,
+                     "'On_Fail => Continue' needs at least two declared "
+                     & "outcomes, so that a failed child run can be reported "
+                     & "with one of them");
+               end if;
+            end;
+         end Check_On_Fail;
       begin
+         Stack.Append (To_Unbounded_String (Name_Of (Item.Name)));
+         Checked.Include (Name_Of (Item.Name));
          if Item.Steps.Is_Empty then
             Add_At (File, Item.Name, "a pipeline needs at least one step");
          end if;
@@ -711,6 +787,8 @@ package body Synapse.Pipeline.Validation is
                      & "one");
                end if;
             end;
+            Follow_Pipeline (S);
+            Check_On_Fail (S);
             Check_Named_Data (S);
             Check_Declared_Once (S);
          end loop;
@@ -801,6 +879,7 @@ package body Synapse.Pipeline.Validation is
                end if;
             end;
          end loop;
+         Stack.Delete_Last;
       end Check_Pipeline;
    begin
       if Namespaces.Has_Failed (Defs, Name) then

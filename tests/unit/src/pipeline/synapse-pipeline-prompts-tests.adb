@@ -5,6 +5,8 @@ with AUnit.Assertions;
 
 with Synapse.Core.JSON;
 with Synapse.Core.Text_Lists;
+with Synapse.Pipeline.Child_Runs;
+with Synapse.Pipeline.Failures;
 
 package body Synapse.Pipeline.Prompts.Tests is
 
@@ -613,6 +615,133 @@ package body Synapse.Pipeline.Prompts.Tests is
          "without instructions there is no continue part");
    end Instructions_Add_The_Continue_Part;
 
+   --  The parts of a prompt for the conversion session of a step that ran
+   --  a child, given the result of the step before all the same.
+   function With_Child (Ended : Child_Runs.Child_Result)
+      return Part_Vectors.Vector
+   is
+     (Parts
+        (Role            => "You convert.",
+         Assignment      => "Convert it.",
+         Pipeline        => "P",
+         Step            => "Build",
+         Initial_Input   => JSON.Parse ("{""n"":1}").Item,
+         Previous_Output => JSON.Parse ("{""outcome"":""Done""}").Item,
+         Child           => (Present => True, Ended => Ended)));
+
+   --  A child of Build_Task that failed with Kind and Message at Step,
+   --  started as Id ("" when it did not start).
+   function Failed
+     (Id, Step : String; Kind : Failures.Failure_Kind; Message : String)
+      return Child_Runs.Child_Result
+   is
+     (Ending       => Child_Runs.Child_Failed,
+      Pipeline     => To_Unbounded_String ("Build_Task"),
+      Execution_Id => To_Unbounded_String (Id),
+      Failure      =>
+        (Kind    => Kind,
+         Step    => To_Unbounded_String (Step),
+         Message => To_Unbounded_String (Message),
+         Reset   => <>));
+
+   procedure A_Completed_Child_Takes_The_Previous_Part_s_Place
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Made : constant Part_Vectors.Vector :=
+        With_Child
+          ((Ending       => Child_Runs.Child_Completed,
+            Pipeline     => To_Unbounded_String ("Build_Task"),
+            Execution_Id => To_Unbounded_String ("run-7"),
+            Output       =>
+              JSON.Parse
+                ("{""outcome"":""Built"",""summary"":""ok"","
+                 & """data"":{}}").Item));
+   begin
+      Assert
+        (Natural (Made.Length) = 6
+         and then Made (1).Kind = Role_Part
+         and then Made (2).Kind = Assignment_Part
+         and then Made (3).Kind = Protocol_Part
+         and then Made (4).Kind = Input_Part
+         and then Made (5).Kind = Child_Part
+         and then Made (6).Kind = Contract_Part,
+         "the child part comes after the input, and there is no previous");
+      Assert
+        (To_String (Made (5).Text) =
+         "The pipeline Build_Task ran as the child run run-7 and ended with "
+         & "this result:" & LF
+         & "{""outcome"":""Built"",""summary"":""ok"",""data"":{}}" & LF
+         & "Read its record with synapse-pipeline info run-7 when the "
+         & "result alone is not enough.",
+         "the heading, the result and the info line; got: "
+         & To_String (Made (5).Text));
+      Assert (Name_Of (Child_Part) = "child", "its name");
+   end A_Completed_Child_Takes_The_Previous_Part_s_Place;
+
+   procedure A_Failed_Child_Names_Its_Step_Kind_And_Message
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      At_Step : constant Part_Vectors.Vector :=
+        With_Child
+          (Failed
+             ("run-8", "Compile", Failures.Execution_Error, "it broke"));
+      Early   : constant Part_Vectors.Vector :=
+        With_Child
+          (Failed ("run-9", "", Failures.Execution_Error, "no input"));
+      Unborn  : constant Part_Vectors.Vector :=
+        With_Child
+          (Failed ("", "", Failures.Execution_Error, "nested too deep"));
+   begin
+      Assert
+        (Natural (At_Step.Length) = 6
+         and then At_Step (5).Kind = Child_Part
+         and then (for all Item of At_Step => Item.Kind /= Previous_Part),
+         "a failed child takes the previous part's place too");
+      Assert
+        (To_String (At_Step (5).Text) =
+         "The pipeline Build_Task ran as the child run run-8 and failed at "
+         & "step Compile: execution_error: it broke" & LF
+         & "Read its record with synapse-pipeline info run-8 when the "
+         & "result alone is not enough.",
+         "the step, kind and message; got: " & To_String (At_Step (5).Text));
+      Assert
+        (To_String (Early (5).Text) =
+         "The pipeline Build_Task ran as the child run run-9 and failed "
+         & "before its first step: execution_error: no input" & LF
+         & "Read its record with synapse-pipeline info run-9 when the "
+         & "result alone is not enough.",
+         "no step: before its first step; got: "
+         & To_String (Early (5).Text));
+      Assert
+        (To_String (Unborn (5).Text) =
+         "The pipeline Build_Task did not start: nested too deep",
+         "no id: did not start, and no info line; got: "
+         & To_String (Unborn (5).Text));
+   end A_Failed_Child_Names_Its_Step_Kind_And_Message;
+
+   procedure Without_A_Child_There_Is_No_Child_Part
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Made : constant Part_Vectors.Vector :=
+        Parts
+          (Role            => "You convert.",
+           Assignment      => "Convert it.",
+           Pipeline        => "P",
+           Step            => "Build",
+           Initial_Input   => JSON.Parse ("{""n"":1}").Item,
+           Previous_Output => JSON.Parse ("{""outcome"":""Done""}").Item,
+           Child           => (Present => False));
+   begin
+      Assert
+        (Natural (Made.Length) = 6
+         and then Made (5).Kind = Previous_Part
+         and then (for all Item of Made => Item.Kind /= Child_Part),
+         "the previous part, as before");
+   end Without_A_Child_There_Is_No_Child_Part;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -668,6 +797,15 @@ package body Synapse.Pipeline.Prompts.Tests is
       Register_Routine
         (T, Instructions_Add_The_Continue_Part'Access,
          "Instructions add the continue part");
+      Register_Routine
+        (T, A_Completed_Child_Takes_The_Previous_Part_s_Place'Access,
+         "A completed child takes the previous part's place");
+      Register_Routine
+        (T, A_Failed_Child_Names_Its_Step_Kind_And_Message'Access,
+         "A failed child names its step, kind and message");
+      Register_Routine
+        (T, Without_A_Child_There_Is_No_Child_Part'Access,
+         "Without a child there is no child part");
    end Register_Tests;
 
 end Synapse.Pipeline.Prompts.Tests;

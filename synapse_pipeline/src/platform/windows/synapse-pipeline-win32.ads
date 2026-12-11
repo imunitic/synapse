@@ -287,6 +287,10 @@ package Synapse.Pipeline.Win32 is
      (Process : HANDLE; Code : System.Address) return BOOL
    with Import, Convention => Stdcall, External_Name => "GetExitCodeProcess";
 
+   function Get_Current_Process_Id return DWORD
+   with Import, Convention => Stdcall,
+        External_Name => "GetCurrentProcessId";
+
    Std_Input_Handle  : constant DWORD := 16#FFFF_FFF6#;
    Std_Output_Handle : constant DWORD := 16#FFFF_FFF5#;
 

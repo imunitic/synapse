@@ -99,7 +99,7 @@ package body Synapse.Pipeline.Commands.Dispatch.Tests is
       Assert (Run (Env (F), Args ("list", "extra")) = 2, "code 2");
       Assert
         (F.Base.Console.Err_Text =
-         "usage: synapse-pipeline list [--all]" & Usage.LF,
+         "usage: synapse-pipeline list [--all] [--top-level]" & Usage.LF,
          "one line, not the whole help");
       Assert
         (Usage.Synopsis (Usage.Info_Help) =

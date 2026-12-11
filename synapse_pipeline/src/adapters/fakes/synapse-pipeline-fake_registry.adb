@@ -415,6 +415,15 @@ package body Synapse.Pipeline.Fake_Registry is
    end Transcript_Path;
 
    overriding
+   function Output_Path
+     (F : Fake_Registry; Id, Name : String) return String
+   is
+      pragma Unreferenced (F);
+   begin
+      return "memory:" & Id & "/outputs/" & Name;
+   end Output_Path;
+
+   overriding
    function Transcript_Names
      (F : Fake_Registry; Id : String) return Synapse.Core.Text_Lists.Vector
    is

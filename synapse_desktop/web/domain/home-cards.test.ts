@@ -56,6 +56,7 @@ function run(
     fired: [],
     attention: null,
     interactive: null,
+    parent: null,
   }
 }
 

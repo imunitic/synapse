@@ -75,6 +75,10 @@ const stepSchema = z.object({
   outcomes: z.array(outcomeSchema).nullable().default(null),
   role: instructionSchema,
   assignment: instructionSchema,
+  // The pipeline the step first runs as a child run; null, or absent, for an ordinary step.
+  pipeline: z.string().nullish(),
+  // `continue`: a failed child run goes to the step's session instead of failing the step.
+  on_fail: z.literal('continue').nullish(),
   origins: z.array(originSchema),
 })
 

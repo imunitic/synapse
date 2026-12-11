@@ -402,6 +402,55 @@ describe('terminals', () => {
     expect(reduce(told, { type: 'terminalRun', id: 'other', executionId: 'x' })).toBe(told)
   })
 
+  it('of a run go to the page of a child run and come back', () => {
+    const started = reduce(
+      reduce(initialState, {
+        type: 'openTerminal',
+        kind: 'Pipeline',
+        cwd: '',
+        id: 'r',
+        pipeline: 'Develop',
+      }),
+      { type: 'terminalRun', id: 'r', executionId: 'exec-1' },
+    )
+    expect(started.terminals[0]).not.toHaveProperty('holder')
+    const attached = reduce(started, { type: 'attachTerminal', id: 'r', executionId: 'exec-2' })
+    expect(attached.terminals[0]?.holder).toBe('exec-2')
+    expect(reduce(attached, { type: 'attachTerminal', id: 'r', executionId: 'exec-2' })).toBe(
+      attached,
+    )
+    expect(reduce(attached, { type: 'attachTerminal', id: 'zz', executionId: 'exec-2' })).toBe(
+      attached,
+    )
+    const returned = reduce(attached, { type: 'returnTerminal', id: 'r' })
+    expect(returned.terminals[0]).not.toHaveProperty('holder')
+    expect(reduce(returned, { type: 'returnTerminal', id: 'r' })).toBe(returned)
+    // Attached to the run the session started, it is returned.
+    const own = reduce(attached, { type: 'attachTerminal', id: 'r', executionId: 'exec-1' })
+    expect(own.terminals[0]).not.toHaveProperty('holder')
+  })
+
+  it('that are adopted from the host have no holder', () => {
+    const adopted = reduce(initialState, {
+      type: 'adoptTerminals',
+      sessions: [
+        {
+          session: 'r',
+          title: 'Develop',
+          kind: 'Pipeline',
+          cwd: '',
+          pipeline: 'Develop',
+          executionId: 'exec-1',
+          loaded: false,
+          note: '',
+          exited: null,
+        },
+      ],
+    })
+    expect(adopted.terminals.map((t) => t.id)).toEqual(['r'])
+    expect(adopted.terminals[0]).not.toHaveProperty('holder')
+  })
+
   it('of a pipeline open a page of their own, and leave the terminals alone', () => {
     const shell = reduce(initialState, { type: 'openTerminal', kind: 'Shell', cwd: '', id: 's' })
     const run = reduce(shell, {

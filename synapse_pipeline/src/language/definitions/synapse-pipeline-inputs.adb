@@ -94,6 +94,33 @@ package body Synapse.Pipeline.Inputs is
       return JSON.Make_Object (Kept (1 .. Count));
    end Without_Empty_Optionals;
 
+   function From_Data (Declared, Data : JSON.Value) return JSON.Value is
+   begin
+      if JSON.Kind_Of (Data) /= JSON.JSON_Object then
+         return JSON.Make_Object ([]);
+      elsif JSON.Kind_Of (Declared) = JSON.JSON_Null then
+         return Data;
+      end if;
+
+      declare
+         Fields : constant JSON.Value := Member_Or_Null (Declared, "fields");
+         Kept   : JSON.Member_Array (1 .. JSON.Length (Data));
+         Count  : Natural := 0;
+      begin
+         for I in 1 .. JSON.Length (Data) loop
+            if JSON.Kind_Of (Fields) = JSON.JSON_Object
+              and then JSON.Has_Member (Fields, JSON.Member_Key (Data, I))
+            then
+               Count := Count + 1;
+               Kept (Count) :=
+                 (Key  => To_Unbounded_String (JSON.Member_Key (Data, I)),
+                  Item => JSON.Member_At (Data, I));
+            end if;
+         end loop;
+         return JSON.Make_Object (Kept (1 .. Count));
+      end;
+   end From_Data;
+
    function Accept_Input (Declared, Given : JSON.Value) return Acceptance is
    begin
       if JSON.Kind_Of (Declared) = JSON.JSON_Null then

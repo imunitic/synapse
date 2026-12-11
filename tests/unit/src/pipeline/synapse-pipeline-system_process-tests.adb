@@ -9,6 +9,7 @@ with AUnit.Assertions;
 
 with GNAT.OS_Lib;
 
+with Synapse.Pipeline.Process_Ids;
 with Synapse.Test_Scratch;
 
 package body Synapse.Pipeline.System_Process.Tests is
@@ -485,6 +486,20 @@ package body Synapse.Pipeline.System_Process.Tests is
       Synapse.Test_Scratch.Remove (Scratch);
    end Too_Much_Output_Does_Not_Keep_The_File;
 
+   procedure The_Process_Id_Is_Above_Zero_And_Stays_The_Same
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      First  : constant Positive := Process_Ids.Current;
+      Second : constant Positive := Process_Ids.Current;
+   begin
+      Assert (First > 0, "the process id is above 0: " & First'Image);
+      Assert
+        (First = Second,
+         "the process id is the same on two calls: " & First'Image & " and "
+         & Second'Image);
+   end The_Process_Id_Is_Above_Zero_And_Stays_The_Same;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -536,6 +551,9 @@ package body Synapse.Pipeline.System_Process.Tests is
       Register_Routine
         (T, On_Windows_A_Command_Script_Is_Run'Access,
          "On Windows a command script is run");
+      Register_Routine
+        (T, The_Process_Id_Is_Above_Zero_And_Stays_The_Same'Access,
+         "The process id is above 0 and stays the same");
    end Register_Tests;
 
 end Synapse.Pipeline.System_Process.Tests;

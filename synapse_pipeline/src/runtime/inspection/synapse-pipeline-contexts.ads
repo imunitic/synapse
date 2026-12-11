@@ -13,11 +13,13 @@ package Synapse.Pipeline.Contexts is
    protected type Execution_Context is
 
       --  Begins the context: the run's identity, the description of the
-      --  pipeline it executes, which stays as given, and where it starts.
+      --  pipeline it executes, which stays as given, where it starts and the
+      --  run that started it, if one did.
       procedure Start
         (Id          : String;
          Description : Synapse.Core.JSON.Value;
-         Initial     : States.State);
+         Initial     : States.State;
+         Parent      : Inspection.Parent_Link := (others => <>));
 
       procedure Publish (Item : States.State);
 

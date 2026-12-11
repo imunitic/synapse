@@ -106,6 +106,8 @@ export function PageView({
   onTerminalEnded,
   onTerminalClaimed,
   onTerminalRun,
+  onAttachTerminal,
+  onReturnTerminal,
   onExecutionsRemoved,
   restarts,
   onRestartChange,
@@ -139,6 +141,9 @@ export function PageView({
   onTerminalEnded: (session: string, failure?: string) => void
   onTerminalClaimed: (session: string) => void
   onTerminalRun: (session: string, executionId: string) => void
+  // The page of a child run takes the terminal of its parent's run, or gives it back.
+  onAttachTerminal: (session: string, executionId: string) => void
+  onReturnTerminal: (session: string) => void
   // Runs whose records were deleted from their page; their pages are closed.
   onExecutionsRemoved: (ids: string[]) => void
   // Where the restart of each run that was asked for has got to, by the id of the run.
@@ -198,6 +203,8 @@ export function PageView({
           onTerminalEnded={onTerminalEnded}
           onTerminalClaimed={onTerminalClaimed}
           onTerminalRun={onTerminalRun}
+          onAttachTerminal={onAttachTerminal}
+          onReturnTerminal={onReturnTerminal}
           onExecutionsRemoved={onExecutionsRemoved}
           onOpen={onOpen}
           onStartRun={onStartRun}

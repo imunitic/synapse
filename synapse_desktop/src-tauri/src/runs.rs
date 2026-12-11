@@ -26,28 +26,64 @@ pub struct NotStartedHere;
 #[derive(Debug, PartialEq)]
 pub struct RunNotStarted(pub String);
 
-/// Whether a run's record says it has ended; a record that is missing, unreadable or still
-/// `running` has not.
-fn has_ended(record: &Path) -> bool {
-    std::fs::read_to_string(record.join("execution.json"))
+/// What a run's record says: whether it has ended, and the execution id of the run that started
+/// it. A record that is missing, unreadable or still `running` has not ended.
+fn record_of(record: &Path) -> (bool, Option<String>) {
+    let json = std::fs::read_to_string(record.join("execution.json"))
         .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|json| json.get("status")?.as_str().map(str::to_owned))
-        .is_some_and(|status| status == "completed" || status == "failed")
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let Some(json) = json else {
+        return (false, None);
+    };
+    let ended = json
+        .get("status")
+        .and_then(|s| s.as_str())
+        .is_some_and(|status| status == "completed" || status == "failed");
+    let parent = json
+        .get("parent")
+        .and_then(|p| p.get("execution"))
+        .and_then(|e| e.as_str())
+        .map(str::to_owned);
+    (ended, parent)
 }
 
-/// Removes the ended runs in `<records>/pipelines` except the run `keep`; a missing folder holds
-/// none, and a run that is going on is left alone.
+/// Removes the ended runs in `<records>/pipelines` except the run `keep` and the child runs below
+/// it (a run whose parent, followed up the line, is `keep`), so that the kept run's links to its
+/// children still open. A missing folder holds none, and a run that is going on is left alone.
 fn remove_other_runs(records: &Path, keep: &str) {
     let Ok(entries) = std::fs::read_dir(records.join("pipelines")) else {
         return;
     };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if entry.file_name() == keep || !path.is_dir() || path.is_symlink() || !has_ended(&path) {
-            continue;
+    let found: std::collections::HashMap<String, (PathBuf, bool, Option<String>)> = entries
+        .flatten()
+        .filter(|entry| entry.path().is_dir() && !entry.path().is_symlink())
+        .map(|entry| {
+            let path = entry.path();
+            let (ended, parent) = record_of(&path);
+            (
+                entry.file_name().to_string_lossy().into_owned(),
+                (path, ended, parent),
+            )
+        })
+        .collect();
+    let below = |name: &str| {
+        let mut seen = std::collections::HashSet::new();
+        let mut at = Some(name.to_owned());
+        while let Some(name) = at {
+            if name == keep {
+                return true;
+            }
+            if !seen.insert(name.clone()) {
+                return false;
+            }
+            at = found.get(&name).and_then(|(_, _, parent)| parent.clone());
         }
-        let _ = std::fs::remove_dir_all(&path);
+        false
+    };
+    for (name, (path, ended, _)) in &found {
+        if *ended && !below(name) {
+            let _ = std::fs::remove_dir_all(path);
+        }
     }
 }
 
@@ -62,8 +98,14 @@ fn draw_id() -> String {
 
 /// Ends the process and everything it started. The `synapse-pipeline` that is on PATH after an npm
 /// install is a shim that runs the real binary as its child and passes no signal on, so killing the
-/// shim alone leaves the run going.
+/// shim alone leaves the run going. A process that leads no process group, such as a child run in
+/// its parent's group, is ended with every process below it, read from `ps`, so that its agent does
+/// not go on alone. An id of 1 or less is never signalled: -1 would reach every process of the user,
+/// and 0 this app's own group.
 fn kill_tree(pid: u32) {
+    if pid <= 1 || pid > i32::MAX as u32 {
+        return;
+    }
     #[cfg(windows)]
     {
         let _ = std::process::Command::new("taskkill")
@@ -74,14 +116,109 @@ fn kill_tree(pid: u32) {
     }
     #[cfg(unix)]
     {
-        let pid = pid as i32;
         // SAFETY: `kill` takes no pointers; a process group that is gone is an error, not a fault.
-        unsafe {
-            if libc::kill(-pid, libc::SIGTERM) != 0 {
-                libc::kill(pid, libc::SIGTERM);
+        if unsafe { libc::kill(-(pid as i32), libc::SIGTERM) } == 0 {
+            return;
+        }
+        // Read before the process ends, as its children are then no longer its own.
+        let below = descendants_of(pid);
+        for each in std::iter::once(pid).chain(below) {
+            // SAFETY: as above.
+            unsafe {
+                libc::kill(each as i32, libc::SIGTERM);
             }
         }
     }
+}
+
+/// The processes below `pid`, its children and theirs, from `ps`; none when `ps` cannot be read.
+#[cfg(unix)]
+fn descendants_of(pid: u32) -> Vec<u32> {
+    let Ok(listed) = std::process::Command::new("ps")
+        .args(["-A", "-o", "pid=,ppid="])
+        .stderr(std::process::Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !listed.status.success() {
+        return Vec::new();
+    }
+    let mut children_of: HashMap<u32, Vec<u32>> = HashMap::new();
+    for line in String::from_utf8_lossy(&listed.stdout).lines() {
+        let mut fields = line.split_whitespace().map(str::parse::<u32>);
+        if let (Some(Ok(child)), Some(Ok(parent))) = (fields.next(), fields.next()) {
+            children_of.entry(parent).or_default().push(child);
+        }
+    }
+    let mut found: Vec<u32> = Vec::new();
+    let mut queue = vec![pid];
+    while let Some(next) = queue.pop() {
+        for &child in children_of
+            .get(&next)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+        {
+            if child <= 1 || child == pid || found.contains(&child) {
+                continue;
+            }
+            found.push(child);
+            queue.push(child);
+        }
+    }
+    found
+}
+
+/// The process id of a child run that its record says is still going: a record with a `parent`
+/// object, a `pid` above 1 and the status `running`. Any other run, a top-level one included, has
+/// none, so it is never stopped by its process id.
+fn running_child_pid(record: &Path) -> Option<u32> {
+    let text = std::fs::read_to_string(record.join("execution.json")).ok()?;
+    let json = serde_json::from_str::<Value>(&text).ok()?;
+    if !json.get("parent")?.is_object() || json.get("status")?.as_str()? != "running" {
+        return None;
+    }
+    json.get("pid")?
+        .as_u64()
+        .and_then(|pid| u32::try_from(pid).ok())
+        .filter(|&pid| pid > 1 && pid <= i32::MAX as u32)
+}
+
+/// The folders of the runs' records in the work directory: its own `pipelines` and the `pipelines`
+/// of each Home card's records folder, where a card's run and its child runs are recorded.
+pub fn runs_folders(work_dir: &Path) -> Vec<PathBuf> {
+    let mut folders = vec![work_dir.join("pipelines")];
+    if let Ok(entries) = std::fs::read_dir(work_dir.join("home-records")) {
+        let mut cards: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|records| records.is_dir() && is_card_records(work_dir, records))
+            .collect();
+        cards.sort();
+        folders.extend(cards.into_iter().map(|records| records.join("pipelines")));
+    }
+    folders
+}
+
+/// Stops a child run this host did not start, one another run started for a pipeline step: the
+/// first of `folders` (folders of runs' records) that holds its record is read, and the run is
+/// stopped only when the record has a parent, a process id and says it is running, and the run
+/// answers on its socket. A record a run left behind when it was killed can name an id the system
+/// has since given to another process, which is then left alone. Otherwise `NotStartedHere`.
+pub async fn stop_child_run(execution_id: &str, folders: &[PathBuf]) -> Result<(), NotStartedHere> {
+    for folder in folders {
+        let Some(pid) = running_child_pid(&folder.join(execution_id)) else {
+            continue;
+        };
+        let path = socket_path(folder, execution_id, cfg!(windows));
+        let listening = matches!(ask_run(&path, &RunRequest::Info).await, Ok(answer) if answer.ok);
+        if !listening {
+            break;
+        }
+        kill_tree(pid);
+        return Ok(());
+    }
+    Err(NotStartedHere)
 }
 
 /// Starts runs of `binary` and stops the ones it started.
@@ -250,7 +387,8 @@ impl RunStarter {
         }
     }
 
-    /// Stops a run this app started, and what it started.
+    /// Stops a run this app started, and what it started; a run it did not start is
+    /// `NotStartedHere` (see `stop_child_run`).
     pub fn stop(&self, execution_id: &str) -> Result<(), NotStartedHere> {
         let pid = self
             .children

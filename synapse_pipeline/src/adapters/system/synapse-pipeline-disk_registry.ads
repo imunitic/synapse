@@ -107,6 +107,10 @@ package Synapse.Pipeline.Disk_Registry is
      (R : Disk_Registry; Id, Name : String) return String;
 
    overriding
+   function Output_Path
+     (R : Disk_Registry; Id, Name : String) return String;
+
+   overriding
    function Transcript_Names
      (R : Disk_Registry; Id : String) return Synapse.Core.Text_Lists.Vector;
 

@@ -67,6 +67,53 @@ package body Synapse.Pipeline.Commands.Run.Tests is
 
    LF : constant Character := Character'Val (10);
 
+   --  A child run's process that ends at once, as completed: it writes the
+   --  child's summary for the id it was started with, since that id is
+   --  drawn. Each command line it was given is kept, joined with spaces.
+   type Child_Process
+     (Registry : not null access Fake_Registry.Fake_Registry)
+   is limited new Session_Process.Process with record
+      Started : Fake_Registry.Texts.Vector;
+   end record;
+
+   overriding
+   function Run
+     (P       : in out Child_Process;
+      Request : Session_Process.Process_Request)
+      return Session_Process.Process_Outcome;
+
+   overriding
+   function Run
+     (P       : in out Child_Process;
+      Request : Session_Process.Process_Request)
+      return Session_Process.Process_Outcome
+   is
+      Line : Unbounded_String := Request.Program;
+      Id   : Unbounded_String;
+   begin
+      for I in Request.Arguments.First_Index .. Request.Arguments.Last_Index
+      loop
+         Append (Line, " " & Request.Arguments (I));
+         if To_String (Request.Arguments (I)) = "--id"
+           and then I < Request.Arguments.Last_Index
+         then
+            Id := Request.Arguments (I + 1);
+         end if;
+      end loop;
+      P.Started.Append (To_String (Line));
+      if P.Registry.Create (To_String (Id)) = Registry_Store.Created
+        and then P.Registry.Replace_Summary
+                   (To_String (Id),
+                    "{""status"": ""completed"", ""state"": "
+                    & "{""previous_output"": {""outcome"": ""Done"", "
+                    & """summary"": ""ok"", ""data"": {}}, "
+                    & """failure"": null}}")
+      then
+         return Fake_Process.Exited ("", 0);
+      end if;
+      return Fake_Process.Exited ("", 1);
+   end Run;
+
    procedure A_Pipeline_Is_Run_To_Its_End (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F : aliased Fixture;
@@ -705,6 +752,196 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          "--input twice");
       Assert (Run (Env (F), Args ("Dev", "--quiet")) = 2, "another option");
    end The_Arguments_Are_Checked;
+
+   procedure A_Run_Records_Its_Parent_And_Process
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F, Round_Once);
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      Assert
+        (Run
+           (Env (F),
+            Args ("Dev", "--id", "exec-b", "--parent", "exec-a/Build/2",
+                  "--depth", "2")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      declare
+         Summary : constant String :=
+           To_String (F.Registry.Read_Summary ("exec-b").Value);
+      begin
+         Assert
+           (Has
+              (Summary,
+               """parent"":{""execution"":""exec-a"",""step"":""Build"","
+               & """visit"":2}")
+            and then Has (Summary, """pid"":"),
+           "its summary names the parent and the process: " & Summary);
+      end;
+   end A_Run_Records_Its_Parent_And_Process;
+
+   procedure Parent_Depth_And_Data_Are_Checked (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F, Round_Once);
+      F.Files.Add_File ("/data.json", "{}");
+      Assert
+        (Run (Env (F), Args ("Dev", "--parent", "exec-a/Build")) = 2
+         and then Run (Env (F), Args ("Dev", "--parent", "exec-a/Build/0"))
+                  = 2
+         and then Run (Env (F), Args ("Dev", "--parent", "exec a/Build/1"))
+                  = 2
+         and then Run (Env (F), Args ("Dev", "--parent", "exec-a/1x/1")) = 2
+         and then Run (Env (F), Args ("Dev", "--parent")) = 2,
+         "a malformed --parent is a usage error");
+      Assert
+        (Run (Env (F), Args ("Dev", "--depth", "0")) = 2
+         and then Run (Env (F), Args ("Dev", "--depth", "x")) = 2,
+         "--depth 0 is a usage error");
+      Assert
+        (Run
+           (Env (F),
+            Args ("Dev", "--data", "/data.json", "--input", "/data.json"))
+         = 2
+         and then Run
+           (Env (F),
+            Args ("Dev", "--input", "/data.json", "--data", "/data.json"))
+         = 2,
+         "--data with --input is a usage error");
+      F.Base.Console.Clear;
+      Assert
+        (Run (Env (F), Args ("Dev", "--depth", "6")) = 1,
+         "--depth 6 fails");
+      Assert
+        (F.Base.Console.Err_Text =
+         "error: a run can be nested at most 5 levels deep" & LF
+         and then F.Sessions.Requests.Is_Empty,
+         "with the message, and nothing runs: " & F.Base.Console.Err_Text);
+   end Parent_Depth_And_Data_Are_Checked;
+
+   procedure Data_Gives_Only_The_Declared_Fields (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F, "{""Work"":[" & Done ("Done", "ok") & "]}");
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      F.Files.Add_File
+        ("/defs/Task.synapse",
+         "Pipeline Task [Input => {""fields"": {"
+         & """task"": {""type"": ""string"", ""required"": true, "
+         & """description"": ""The task.""}}}] "
+         & "{ Work [Harness => Claude, Prompt => ""Work.""]; }");
+      F.Files.Add_File ("/data.json", "{""task"": ""x"", ""extra"": 1}");
+      Assert
+        (Run
+           (Env (F), Args ("Task", "--data", "/data.json", "--id", "t-1"))
+         = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      declare
+         Summary : constant String :=
+           To_String (F.Registry.Read_Summary ("t-1").Value);
+      begin
+         Assert
+           (Has (Summary, """initial_input"":{""task"":""x""}"),
+            "the input is the declared field alone: " & Summary);
+      end;
+   end Data_Gives_Only_The_Declared_Fields;
+
+   procedure Data_That_Is_Not_An_Object_Is_Refused
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+
+      procedure Refused (Path : String) is
+      begin
+         Assert
+           (Run (Env (F), Args ("Task", "--data", Path, "--id", "t-1")) = 2,
+            Path & " is refused");
+         Assert
+           (Has
+              (F.Base.Console.Err_Text,
+               "error: --data " & Path & " is not a JSON object"),
+            "it says why: " & F.Base.Console.Err_Text);
+      end Refused;
+   begin
+      Set_Up (F, "{""Work"":[" & Done ("Done", "ok") & "]}");
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      F.Files.Add_File
+        ("/defs/Task.synapse",
+         "Pipeline Task { Work [Harness => Claude, Prompt => ""Work.""]; }");
+      F.Files.Add_File ("/list.json", "[1, 2]");
+      F.Files.Add_File ("/text.json", """task""");
+      Refused ("/list.json");
+      Refused ("/text.json");
+      Assert
+        (not F.Registry.Read_Summary ("t-1").Found, "no run was recorded");
+   end Data_That_Is_Not_An_Object_Is_Refused;
+
+   procedure A_Pipeline_Step_Runs_Its_Child_Then_Converts
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F       : aliased Fixture;
+      Process : aliased Child_Process (F.Registry'Access);
+   begin
+      Set_Up (F, "{""Build"":[" & Done ("Built", "converted") & "]}");
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      F.Files.Add_File
+        ("/defs/Task.synapse",
+         "Pipeline Task { Work [Harness => Claude, Prompt => ""Work.""]; }");
+      F.Files.Add_File
+        ("/defs/Outer.synapse",
+         "Pipeline Outer { Build [Pipeline => Task, Harness => Claude, "
+         & "Prompt => ""Convert.""]; }");
+      declare
+         E : constant Environment :=
+           (Console   => F.Base.Console'Access, Vars => F.Base.Vars'Access,
+            Runner    => F.Base.Runner'Access, Clock => F.Base.Clock'Access,
+            Files     => F.Files'Access, Inspector => F.Inspector'Access,
+            Sessions  => Process'Access, Registry => F.Registry'Access,
+            Terminal  => F.Terminal'Access, Trees => F.Trees'Access,
+            Argv0     => To_Unbounded_String ("/bin/synapse-pipeline"));
+      begin
+         Assert
+           (Run (E, Args ("Outer", "--id", "exec-p")) = 0,
+            "it completes: " & F.Base.Console.Err_Text);
+      end;
+      Assert
+        (Natural (Process.Started.Length) = 1
+         and then Has
+           (Process.Started.First_Element,
+            "--parent exec-p/Build/1 --depth 2"),
+         "one child run was started, with its parent and level");
+      declare
+         Events   : constant String :=
+           To_String (F.Registry.Read_Events ("exec-p").Value);
+         Started  : constant Natural :=
+           Ada.Strings.Fixed.Index (Events, """kind"":""child.started""");
+         Finished : constant Natural :=
+           Ada.Strings.Fixed.Index (Events, """kind"":""child.finished""");
+         Session  : constant Natural :=
+           Ada.Strings.Fixed.Index (Events, """kind"":""session.started""");
+      begin
+         Assert
+           (Started > 0 and then Finished > Started
+            and then Session > Finished,
+            "the child started, finished, then the conversion session: "
+            & Events);
+         Assert
+           (Has (Events, """status"":""completed""")
+            and then Has (Events, """kind"":""run.completed"""),
+            "the child completed, and so did the run: " & Events);
+      end;
+      Assert
+        (Has (F.Base.Console.Out_Text, """outcome"":""Built"""),
+         "the conversion session's result is the run's: "
+         & F.Base.Console.Out_Text);
+   end A_Pipeline_Step_Runs_Its_Child_Then_Converts;
 
    procedure A_Run_Takes_The_Id_It_Is_Given (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -1966,6 +2203,21 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Register_Routine
         (T, A_Gate_Can_End_The_Run_Early'Access,
          "A gate can end the run early");
+      Register_Routine
+        (T, A_Run_Records_Its_Parent_And_Process'Access,
+         "A run records its parent and process");
+      Register_Routine
+        (T, Parent_Depth_And_Data_Are_Checked'Access,
+         "--parent, --depth and --data are checked");
+      Register_Routine
+        (T, Data_Gives_Only_The_Declared_Fields'Access,
+         "--data gives only the declared fields");
+      Register_Routine
+        (T, Data_That_Is_Not_An_Object_Is_Refused'Access,
+         "--data that is not a JSON object is refused");
+      Register_Routine
+        (T, A_Pipeline_Step_Runs_Its_Child_Then_Converts'Access,
+         "A pipeline step runs its child, then converts its result");
       Register_Routine
         (T, A_Run_Takes_The_Id_It_Is_Given'Access,
          "A run takes the id it is given");

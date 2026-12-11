@@ -166,6 +166,14 @@ package body Synapse.Pipeline.Resolution.Tests is
       F.Add_File
         ("/defs/Defaulted.synapse",
          "Pipeline Defaulted { A [Prompt => ""x"", Effort => minimal]; }");
+      F.Add_File
+        ("/defs/Child.synapse",
+         "Pipeline Child { A [Harness => Claude, Prompt => ""x""]; }");
+      F.Add_File
+        ("/defs/Parent.synapse",
+         "Pipeline Parent { A [Harness => Claude, Prompt => ""x"", "
+         & "Pipeline => Child, On_Fail => Continue];"
+         & " B [Harness => Claude, Prompt => ""x""]; }");
    end Add_Definitions;
 
    function Defs_Of (F : Fake_Files.Fake_Files) return Namespaces.Namespace is
@@ -954,6 +962,22 @@ package body Synapse.Pipeline.Resolution.Tests is
       return AUnit.Format ("Synapse.Pipeline.Resolution");
    end Name;
 
+   procedure A_Step_Carries_The_Pipeline_It_Runs_And_On_Fail
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P : constant Resolved.Pipeline := Resolve_OK ("Parent");
+   begin
+      Assert
+        (To_String (P.Steps (1).Pipeline) = "Child",
+         "the step names the pipeline it runs");
+      Assert (P.Steps (1).On_Fail_Continue, "On_Fail => Continue is kept");
+      Assert
+        (To_String (P.Steps (2).Pipeline) = ""
+         and then not P.Steps (2).On_Fail_Continue,
+         "an ordinary step runs no pipeline and does not continue");
+   end A_Step_Carries_The_Pipeline_It_Runs_And_On_Fail;
+
    overriding
    procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
@@ -1074,6 +1098,9 @@ package body Synapse.Pipeline.Resolution.Tests is
       Register_Routine
         (T, A_Selection_Stands_In_For_A_Missing_Or_Misfitting_Harness'Access,
          "A selection stands in for a missing or misfitting harness");
+      Register_Routine
+        (T, A_Step_Carries_The_Pipeline_It_Runs_And_On_Fail'Access,
+         "A step carries the pipeline it runs and On_Fail => Continue");
    end Register_Tests;
 
 end Synapse.Pipeline.Resolution.Tests;

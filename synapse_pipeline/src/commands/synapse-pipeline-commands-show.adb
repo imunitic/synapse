@@ -297,6 +297,17 @@ package body Synapse.Pipeline.Commands.Show is
       else "    data:" & LF
            & Field_Lines (JSON.Member_Value (Declared, "fields"), "      "));
 
+   --  What a step that runs a pipeline adds to its line: the pipeline, and
+   --  `on_fail continue` when a failed child run goes on to the step's own
+   --  session; nothing for an ordinary step.
+   function Child_Run (Step : JSON.Value) return String is
+     ((if JSON.Kind_Of (JSON.Member_Value (Step, "pipeline")) =
+          JSON.JSON_Null
+       then "" else "  pipeline " & Text_Of (Step, "pipeline"))
+      & (if JSON.Kind_Of (JSON.Member_Value (Step, "on_fail")) =
+            JSON.JSON_Null
+         then "" else "  on_fail " & Text_Of (Step, "on_fail")));
+
    --  The description for a person.
    function Layout (Document : JSON.Value) return String is
       Steps  : constant JSON.Value := JSON.Member_Value (Document, "steps");
@@ -316,7 +327,7 @@ package body Synapse.Pipeline.Commands.Show is
                & "  effort " & Shown (S, "effort") & "  permissions "
                & Text_Of (S, "permissions") & "  timeout "
                & Shown (S, "timeout_seconds") & "s  retries "
-               & Shown (S, "retries") & LF
+               & Shown (S, "retries") & Child_Run (S) & LF
                & "    role " & Instruction_Line (S, "role") & LF
                & "    assignment " & Instruction_Line (S, "assignment") & LF
                & Data_Lines (JSON.Member_Value (S, "data")));

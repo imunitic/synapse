@@ -3,6 +3,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
+with Synapse.Pipeline.Child_Runs;
 with Synapse.Pipeline.Configs;
 with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Failures;
@@ -25,6 +26,15 @@ package Synapse.Pipeline.Sessions is
 
       --  How long the session took, as the runner measured it.
       Elapsed_Seconds : Natural := 0;
+   end record;
+
+   --  The child run a pipeline step's session reports on: how it ended,
+   --  with its execution id. Not present for an ordinary session.
+   type Child_Report (Present : Boolean := False) is record
+      case Present is
+         when True  => Ended : Child_Runs.Child_Result;
+         when False => null;
+      end case;
    end record;
 
    --  Everything a session is run from. The step says what to do and how;
@@ -73,6 +83,11 @@ package Synapse.Pipeline.Sessions is
       --  ordinary session.
       Last_Result     : Synapse.Core.JSON.Value :=
         Synapse.Core.JSON.Null_Value;
+
+      --  The child run of a pipeline step, for its conversion session: the
+      --  prompt reports on it in place of the previous step's result. Not
+      --  present for an ordinary session.
+      Child           : Child_Report;
    end record;
 
    --  The request to run Item as the next session of the run in State, for

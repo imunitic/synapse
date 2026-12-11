@@ -727,6 +727,61 @@ package body Synapse.Pipeline.Attributes.Tests is
          "Ask => ""True""");
    end Ask_Takes_Only_True;
 
+   procedure Pipeline_And_On_Fail_Are_Accepted_On_A_Step
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert_Fine
+        (Step_Context, Named ("Pipeline", A_Name ("Build_Task")),
+         "Pipeline => Build_Task");
+      Assert_Fine
+        (Step_Context, Named ("On_Fail", A_Name ("Continue")),
+         "On_Fail => Continue");
+      Assert (Is_Known ("Pipeline"), "Pipeline is known");
+      Assert (Is_Known ("On_Fail"), "On_Fail is known");
+   end Pipeline_And_On_Fail_Are_Accepted_On_A_Step;
+
+   procedure Pipeline_And_On_Fail_Belong_To_A_Step_Only
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Refused (Where : Context; Noun : String) is
+      begin
+         Assert_Wrong
+           (Where, Named ("Pipeline", A_Name ("Build_Task")), 1,
+            "'Pipeline' is not an attribute of " & Noun, "Pipeline on " & Noun);
+         Assert_Wrong
+           (Where, Named ("On_Fail", A_Name ("Continue")), 1,
+            "'On_Fail' is not an attribute of " & Noun, "On_Fail on " & Noun);
+      end Refused;
+   begin
+      Refused (System_Context, "a system");
+      Refused (Edge_Context, "an edge");
+      Refused (Pipeline_Context, "a pipeline");
+   end Pipeline_And_On_Fail_Belong_To_A_Step_Only;
+
+   procedure On_Fail_Takes_Only_Continue (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Message : constant String := "'On_Fail' takes only Continue";
+   begin
+      Assert_Wrong
+        (Step_Context, Named ("On_Fail", A_Name ("Stop")), 9, Message,
+         "On_Fail => Stop");
+      Assert_Wrong
+        (Step_Context, Named ("On_Fail", A_String ("Continue")), 9, Message,
+         "On_Fail => a string");
+   end On_Fail_Takes_Only_Continue;
+
+   procedure Pipeline_Takes_A_Name (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Assert_Wrong
+        (Step_Context, Named ("Pipeline", A_String ("Build_Task")), 9,
+         "'Pipeline' takes a name, not a string", "Pipeline => a string");
+   end Pipeline_Takes_A_Name;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -848,6 +903,17 @@ package body Synapse.Pipeline.Attributes.Tests is
          "Ask is not an attribute of a step or a pipeline");
       Register_Routine
         (T, Ask_Takes_Only_True'Access, "Ask takes only True");
+      Register_Routine
+        (T, Pipeline_And_On_Fail_Are_Accepted_On_A_Step'Access,
+         "Pipeline and On_Fail are accepted on a step");
+      Register_Routine
+        (T, Pipeline_And_On_Fail_Belong_To_A_Step_Only'Access,
+         "Pipeline and On_Fail belong to a step only");
+      Register_Routine
+        (T, On_Fail_Takes_Only_Continue'Access,
+         "On_Fail takes only Continue");
+      Register_Routine
+        (T, Pipeline_Takes_A_Name'Access, "Pipeline takes a name");
    end Register_Tests;
 
 end Synapse.Pipeline.Attributes.Tests;

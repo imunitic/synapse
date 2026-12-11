@@ -38,7 +38,12 @@ with Synapse.Ports.Clock;
 --
 --    "selection": {"harness": "Codex", "model": "m", "effort": "high"}
 --
---  with "model" and "effort" left out where none was chosen.
+--  with "model" and "effort" left out where none was chosen. After
+--  "interactive" come "pid", the process id of the program that runs the
+--  run, when it is known, and "parent" when another run started this one:
+--
+--    "pid": 4321,
+--    "parent": {"execution": "exec-...", "step": "Name", "visit": 2}
 --
 --  and each line of `events.jsonl` is one event as the socket gives it.
 
@@ -53,7 +58,9 @@ package Synapse.Pipeline.Recorders is
    is tagged limited private;
 
    --  Begins the record of the run Id, whose directory the registry holds
-   --  when Registered, and the context.
+   --  when Registered, and the context. Parent is the run that started this
+   --  one, if one did, and Pid the process id of the program running it, 0
+   --  when not known.
    procedure Start
      (R           : in out Recorder;
       Id          : String;
@@ -62,7 +69,9 @@ package Synapse.Pipeline.Recorders is
       Initial     : States.State;
       Directory   : String := "";
       Interactive : Boolean := False;
-      Selection   : Selections.Selection := Selections.No_Selection);
+      Selection   : Selections.Selection := Selections.No_Selection;
+      Parent      : Inspection.Parent_Link := (others => <>);
+      Pid         : Natural := 0);
 
    --  Keeps the definition file Path of the run, as the store lays them out.
    --  Written when the run is recorded and left out when it is not.
@@ -106,7 +115,9 @@ package Synapse.Pipeline.Recorders is
       Attention          : Inspection.Attention := (others => <>);
       Directory          : String := "";
       Interactive        : Boolean := False;
-      Selection          : Selections.Selection := Selections.No_Selection)
+      Selection          : Selections.Selection := Selections.No_Selection;
+      Parent             : Inspection.Parent_Link := (others => <>);
+      Pid                : Natural := 0)
       return Synapse.Core.JSON.Value;
 
 private
@@ -122,6 +133,8 @@ private
       Directory   : Ada.Strings.Unbounded.Unbounded_String;
       Interactive : Boolean := False;
       Selection   : Selections.Selection;
+      Parent      : Inspection.Parent_Link;
+      Pid         : Natural := 0;
    end record;
 
 end Synapse.Pipeline.Recorders;

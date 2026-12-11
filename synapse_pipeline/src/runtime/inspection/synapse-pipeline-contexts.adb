@@ -9,13 +9,15 @@ package body Synapse.Pipeline.Contexts is
       procedure Start
         (Id          : String;
          Description : Synapse.Core.JSON.Value;
-         Initial     : States.State) is
+         Initial     : States.State;
+         Parent      : Inspection.Parent_Link := (others => <>)) is
       begin
          Data.Execution_Id := To_Unbounded_String (Id);
          Data.Description := Description;
          Data.Run := Initial;
          Data.Events.Clear;
          Data.Attention := (others => <>);
+         Data.Parent := Parent;
          Next := 1;
       end Start;
 

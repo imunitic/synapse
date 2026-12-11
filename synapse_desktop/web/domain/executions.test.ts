@@ -60,7 +60,19 @@ describe('parseExecution', () => {
       fired: [1],
       attention: null,
       interactive: null,
+      parent: null,
     })
+  })
+
+  it('reads the parent and process id of a child run, and no parent without them', () => {
+    const record = JSON.parse(COMPLETED)
+    const parent = { execution: 'exec-a', step: 'Build', visit: 2 }
+    const text = JSON.stringify({ ...record, parent, pid: 4242 })
+    expect(parseRecord('exec-04b1adfc', text)).toMatchObject({ parent, pid: 4242 })
+    expect(parseExecution('exec-04b1adfc', text)?.parent).toEqual(parent)
+    const none = JSON.stringify({ ...record, parent: null, pid: null })
+    expect(parseExecution('exec-04b1adfc', none)?.parent).toBeNull()
+    expect(parseExecution('exec-04b1adfc', COMPLETED)?.parent).toBeNull()
   })
 
   it('reads the folder the steps work in, and null when the record does not say', () => {
@@ -494,6 +506,14 @@ describe('the row of a run in the sidebar', () => {
         currentStep: null,
       }),
     ).toEqual({ title: 'unknown pipeline', details: [] })
+  })
+
+  it('says which run and step a child run is part of', () => {
+    const parent = { execution: 'exec-a', step: 'Build', visit: 1 }
+    expect(runRow({ ...run, name: null, parent })).toEqual({
+      title: 'Develop_Feature',
+      details: [start, 'interactive', 'Review', 'part of exec-a · Build'],
+    })
   })
 })
 

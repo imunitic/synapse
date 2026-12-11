@@ -126,6 +126,7 @@ with Synapse.Pipeline.Sessions.Tests;
 with Synapse.Pipeline.Scripted_Runners.Tests;
 with Synapse.Pipeline.Engine.Tests;
 with Synapse.Pipeline.Commands.Check.Tests;
+with Synapse.Pipeline.Commands.Children.Tests;
 with Synapse.Pipeline.Commands.Changes.Tests;
 with Synapse.Pipeline.Commands.Cleanup.Tests;
 with Synapse.Pipeline.Commands.Name.Tests;
@@ -410,6 +411,8 @@ package body Test_Suites is
    Pipeline_Engine_Tests : aliased Synapse.Pipeline.Engine.Tests.Test_Case;
    Pipeline_Check_Tests :
      aliased Synapse.Pipeline.Commands.Check.Tests.Test_Case;
+   Pipeline_Children_Tests :
+     aliased Synapse.Pipeline.Commands.Children.Tests.Test_Case;
    Pipeline_Changes_Tests :
      aliased Synapse.Pipeline.Commands.Changes.Tests.Test_Case;
    Pipeline_Cleanup_Tests :
@@ -600,6 +603,7 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Scripted_Runners_Tests'Access);
       Result.Add_Test (Pipeline_Engine_Tests'Access);
       Result.Add_Test (Pipeline_Check_Tests'Access);
+      Result.Add_Test (Pipeline_Children_Tests'Access);
       Result.Add_Test (Pipeline_Changes_Tests'Access);
       Result.Add_Test (Pipeline_Cleanup_Tests'Access);
       Result.Add_Test (Pipeline_Name_Tests'Access);
