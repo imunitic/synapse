@@ -41,6 +41,14 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       Session : Session_Handle)
       return Commands.Command_Results.Result;
 
+   overriding function Resume
+     (Item         : Claude;
+      Step         : Resolved.Step;
+      Instructions : String;
+      Session      : Session_Handle;
+      Files        : File_System.File_System'Class)
+      return Commands.Command_Results.Result;
+
    overriding function Locate
      (Item    : Claude;
       Session : Session_Handle;
@@ -51,12 +59,14 @@ package body Synapse.Pipeline.Interactive_Harnesses is
      (Item       : Claude;
       Transcript : String) return Turn_State;
 
-   overriding function Build
-     (Item    : Claude;
-      Step    : Resolved.Step;
-      Prompt  : String;
-      Session : Session_Handle)
-      return Commands.Command_Results.Result
+   --  The command that runs Step in the session Session, opened with Opening
+   --  (`--session-id` for a new one, `--resume` for one to reopen), with
+   --  Message as the person's next message.
+   function Claude_Command
+     (Step    : Resolved.Step;
+      Opening : String;
+      Session : Session_Handle;
+      Message : String) return Commands.Command
    is
       Made : Commands.Command;
 
@@ -66,20 +76,41 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       end Add;
    begin
       Made.Program := To_Unbounded_String ("claude");
-      Add ("--session-id");
+      Add (Opening);
       Add (To_String (Session.Id));
       Commands.Add_Claude_Permissions (Made.Arguments, Step);
       Commands.Add_Model_And_Effort (Made.Arguments, Step);
-      --  A prompt that begins with a dash is read as an option unless it
+      --  A message that begins with a dash is read as an option unless it
       --  follows `--`.
       Add ("--");
-      Add (Prompt);
+      Add (Message);
       --  Claude does not keep a session that a Claude session started, and
       --  the transcript is where the result is read from.
       Made.Environment.Append
         (To_Unbounded_String ("CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"));
-      return Commands.Command_Results.Success (Made);
-   end Build;
+      return Made;
+   end Claude_Command;
+
+   overriding function Build
+     (Item    : Claude;
+      Step    : Resolved.Step;
+      Prompt  : String;
+      Session : Session_Handle)
+      return Commands.Command_Results.Result is
+     (Commands.Command_Results.Success
+        (Claude_Command (Step, "--session-id", Session, Prompt)));
+
+   --  `--resume` goes on in the same session, under the same id, so the
+   --  transcript stays the same file.
+   overriding function Resume
+     (Item         : Claude;
+      Step         : Resolved.Step;
+      Instructions : String;
+      Session      : Session_Handle;
+      Files        : File_System.File_System'Class)
+      return Commands.Command_Results.Result is
+     (Commands.Command_Results.Success
+        (Claude_Command (Step, "--resume", Session, Instructions)));
 
    overriding function Locate
      (Item    : Claude;
@@ -97,7 +128,8 @@ package body Synapse.Pipeline.Interactive_Harnesses is
    --  and its `stop_reason`, and a prompt of the person or the result of a
    --  tool is a `user` record. The agent has finished a turn when its latest
    --  message stopped with `end_turn` and has said something, which is not
-   --  true yet while only its thinking has been written.
+   --  true yet while only its thinking has been written. Each such message
+   --  is one finished turn.
    overriding function Read_Turns
      (Item       : Claude;
       Transcript : String) return Turn_State
@@ -105,6 +137,7 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       Result  : Turn_State;
       Message : Unbounded_String;
       Spoke   : Boolean := False;
+      Counted : Boolean := False;
 
       procedure Add_Text (Blocks : JSON.Value) is
       begin
@@ -138,9 +171,11 @@ package body Synapse.Pipeline.Interactive_Harnesses is
             return;
          end if;
          if Kind = "user" then
-            Result := (Finished => False, Final => Null_Unbounded_String);
+            Result.Finished := False;
+            Result.Final := Null_Unbounded_String;
             Message := Null_Unbounded_String;
             Spoke := False;
+            Counted := False;
             return;
          end if;
 
@@ -149,11 +184,18 @@ package body Synapse.Pipeline.Interactive_Harnesses is
               To_Unbounded_String (Json_Lines.Text_Member (Inner, "id"));
             Result.Final := Null_Unbounded_String;
             Spoke := False;
+            Counted := False;
          end if;
          Add_Text (Json_Lines.Object_Member (Inner, "content"));
          Result.Finished :=
            Spoke and then Json_Lines.Text_Member (Inner, "stop_reason") =
                           "end_turn";
+         --  A message is written as one record for each of its blocks, so it
+         --  is counted once.
+         if Result.Finished and then not Counted then
+            Result.Finished_Turns := Result.Finished_Turns + 1;
+            Counted := True;
+         end if;
       end Read;
    begin
       Json_Lines.For_Each_Line (Transcript, Read'Access);
@@ -179,6 +221,14 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       Step    : Resolved.Step;
       Prompt  : String;
       Session : Session_Handle)
+      return Commands.Command_Results.Result;
+
+   overriding function Resume
+     (Item         : Codex;
+      Step         : Resolved.Step;
+      Instructions : String;
+      Session      : Session_Handle;
+      Files        : File_System.File_System'Class)
       return Commands.Command_Results.Result;
 
    overriding function Locate
@@ -215,6 +265,18 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       Add (Prompt & LF & LF & Marker_Of (Session));
       return Commands.Command_Results.Success (Made);
    end Build;
+
+   --  Reopening a Codex session has not been checked on an installed
+   --  version, so the runner starts a new session instead.
+   overriding function Resume
+     (Item         : Codex;
+      Step         : Resolved.Step;
+      Instructions : String;
+      Session      : Session_Handle;
+      Files        : File_System.File_System'Class)
+      return Commands.Command_Results.Result is
+     (Commands.Command_Results.Failure
+        (To_Unbounded_String ("cannot reopen a session")));
 
    --  Whether a line of a rollout is a message of the person that holds
    --  Marker.
@@ -290,7 +352,8 @@ package body Synapse.Pipeline.Interactive_Harnesses is
    end Locate;
 
    --  A turn begins with a `task_started` event and ends with a
-   --  `task_complete` one that holds the agent's last message.
+   --  `task_complete` one that holds the agent's last message, and each of
+   --  those is one finished turn.
    overriding function Read_Turns
      (Item       : Codex;
       Transcript : String) return Turn_State
@@ -305,13 +368,14 @@ package body Synapse.Pipeline.Interactive_Harnesses is
          if Json_Lines.Text_Member (Event, "type") /= "event_msg" then
             return;
          elsif What = "task_started" then
-            Result := (Finished => False, Final => Null_Unbounded_String);
+            Result.Finished := False;
+            Result.Final := Null_Unbounded_String;
          elsif What = "task_complete" then
-            Result :=
-              (Finished => True,
-               Final    => To_Unbounded_String
-                             (Json_Lines.Text_Member
-                                (Payload, "last_agent_message")));
+            Result.Finished := True;
+            Result.Final :=
+              To_Unbounded_String
+                (Json_Lines.Text_Member (Payload, "last_agent_message"));
+            Result.Finished_Turns := Result.Finished_Turns + 1;
          end if;
       end Read;
    begin
@@ -345,6 +409,14 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       Step    : Resolved.Step;
       Prompt  : String;
       Session : Session_Handle)
+      return Commands.Command_Results.Result;
+
+   overriding function Resume
+     (Item         : Opencode;
+      Step         : Resolved.Step;
+      Instructions : String;
+      Session      : Session_Handle;
+      Files        : File_System.File_System'Class)
       return Commands.Command_Results.Result;
 
    overriding function Locate
@@ -397,6 +469,18 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       return Commands.Command_Results.Success (Made);
    end Build;
 
+   --  Reopening an OpenCode session has not been checked on an installed
+   --  version, so the runner starts a new session instead.
+   overriding function Resume
+     (Item         : Opencode;
+      Step         : Resolved.Step;
+      Instructions : String;
+      Session      : Session_Handle;
+      Files        : File_System.File_System'Class)
+      return Commands.Command_Results.Result is
+     (Commands.Command_Results.Failure
+        (To_Unbounded_String ("cannot reopen a session")));
+
    --  The session is kept in a database, which `session export` prints as one
    --  JSON document. A session that does not exist yet makes it fail.
    overriding function Locate
@@ -416,7 +500,7 @@ package body Synapse.Pipeline.Interactive_Harnesses is
 
    --  The messages of the export are the person's prompts (`user`), the
    --  agent's messages (`assistant`) and a record `idle` that follows the last
-   --  message of a turn.
+   --  message of a turn. Each `idle` that ends a turn is one finished turn.
    overriding function Read_Turns
      (Item       : Opencode;
       Transcript : String) return Turn_State
@@ -446,10 +530,14 @@ package body Synapse.Pipeline.Interactive_Harnesses is
                  Json_Lines.Object_Member (Message, "content");
             begin
                if Kind = "idle" then
-                  Result := (Finished => True, Final => Last);
+                  if not Result.Finished then
+                     Result.Finished_Turns := Result.Finished_Turns + 1;
+                  end if;
+                  Result.Finished := True;
+                  Result.Final := Last;
                elsif Kind in "user" | "assistant" then
-                  Result :=
-                    (Finished => False, Final => Null_Unbounded_String);
+                  Result.Finished := False;
+                  Result.Final := Null_Unbounded_String;
                   Last := Null_Unbounded_String;
                   if Kind = "assistant"
                     and then JSON.Kind_Of (Blocks) = JSON.JSON_Array

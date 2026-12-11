@@ -103,6 +103,10 @@ package Synapse.Pipeline.Resolved is
       --  limit is spent; zero when it has none.
       Max_Extensions : Limits.Repeat_Count := 0;
 
+      --  Whether an interactive run asks the person before the edge is taken;
+      --  never with Max_Extensions.
+      Ask : Boolean := False;
+
       --  The data field that has to be lower each time the edge fires; empty
       --  when the edge names none. Only an edge from a step to itself has one.
       While_Decreasing : Ada.Strings.Unbounded.Unbounded_String;

@@ -152,6 +152,7 @@ export function layoutGraph(
       edge.max_iterations === null ? null : `max ${edge.max_iterations}`,
       edge.while_decreasing ? `while ${edge.while_decreasing} falls` : null,
       edge.max_extensions ? `${edge.max_extensions} more on yes` : null,
+      edge.ask ? 'asks first' : null,
       count > 0 ? `taken ${count}×` : null,
     ]
     const label = parts.filter((p) => p !== null).join(' · ')

@@ -590,7 +590,7 @@ usage: synapse-pipeline <subcommand> [args]
          describe a pipeline (its steps, settings, edges and limits), a system, an agent or a prompt
   definitions [--format json|text]
          every pipeline, system, agent and prompt there is, and what is wrong with a file
-  next <pipeline> [--input <file>|-] | --state <file>|- (--result <file>|- | --answer yes|no)
+  next <pipeline> [--input <file>|-] | --state <file>|- (--result <file>|- | --answer yes|no|take | --instructions <text>)
          the state a run starts in, or the state after a step's result or an answer
   result --outcome <word> --summary <text> [--data <json>|-] [--pipeline <name> --step <step>]
          build a step's result, checked against the step when one is named
@@ -715,7 +715,7 @@ Environment:
 ### synapse-pipeline next
 
 ```
-usage: synapse-pipeline next <pipeline> [--input <file>|-] | --state <file>|- (--result <file>|- | --answer yes|no)
+usage: synapse-pipeline next <pipeline> [--input <file>|-] | --state <file>|- (--result <file>|- | --answer yes|no|take | --instructions <text>)
 
 One step of a run at a time, for a caller that runs the sessions itself and
 keeps the state between them. Nothing is run and no harness is needed.
@@ -726,22 +726,30 @@ keeps the state between them. Nothing is run and no harness is needed.
   next <pipeline> --state <file>|- --result <file>|-
       takes the state last printed and the result of the step it names, a JSON
       object {"outcome", "summary", "data"}, and prints the state that follows
-  next <pipeline> --state <file>|- --answer yes|no
+  next <pipeline> --state <file>|- --answer yes|no|take
       takes a state that is asking and the answer to its question, and prints
       the state that follows
+  next <pipeline> --state <file>|- --instructions <text>
+      takes a state that asks whether to take an edge with Ask, and prints the
+      state in which its step goes on with a person's instructions
 
 The edges, guards and their bounds are applied, and the step ceiling is held to,
 exactly as 'run' does. A state is the JSON document a running pipeline answers
 'state' with; a run is over when its status is completed or failed. Its status is
 asking when an edge with Max_Extensions that is past its own limit may be taken
-once more, as the state's asking member names it. This command asks nobody: the
-caller gets the answer and passes it with --answer, and the state printed then may
-be asking again.
+once more, or before an edge with Ask is taken, as the state's asking member
+names it; for an edge with Ask that member has "ask": true. This command asks
+nobody: the caller gets the answer and passes it. An extension is answered with
+--answer yes or no. An edge with Ask is answered with --answer take, which takes
+it, or with --instructions: the state printed is running at the same step, the
+caller gives the text to that step's session so it goes on, and passes its next
+result with --result as for any step. Instructions count against the step
+ceiling. The state printed may be asking again.
 
 A failed run is data in the state printed and the exit code is 0. A state for
 another pipeline, a result for a run that is over or asking, a result that is not
-valid, an answer for a run that is not asking, or a question that does not fit the
-pipeline prints nothing and exits 1.
+valid, an answer for a run that is not asking, an answer its question does not
+take, or a question that does not fit the pipeline prints nothing and exits 1.
 
 Environment:
   SYNAPSE_PIPELINE_PATH      directories of .synapse files besides the default
@@ -794,6 +802,12 @@ taken once more. A run that is not interactive answers no at once and never
 waits. An interactive run asks on its terminal, showing the step's result, and
 waits, with no time limit: y or yes takes the edge; an empty answer, n, no and
 the end of the input do not; anything else asks again.
+
+An edge with Ask asks before it is taken. A run that is not interactive takes
+it without asking. An interactive run asks on its terminal, showing the step's
+result, and waits, with no time limit: Enter or the end of the input takes the
+edge; any text is instructions for the step's agent, and the step goes on in
+the same visit, counted against the step ceiling.
 
   --input <file>   JSON handed to the first step; '-' reads it from standard
                    input

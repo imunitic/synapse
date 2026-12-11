@@ -18,7 +18,7 @@ Click a pipeline's name to open its page.
 
 The page shows:
 
-- The diagram of the pipeline: a box for each step, with the harness it runs on, and an arrow for each edge. An edge that goes back says the outcome it waits for and how many times at most it is taken. An edge with `Max_Extensions` also says how many more times it may be taken on a person's yes. Click a box to show that step below.
+- The diagram of the pipeline: a box for each step, with the harness it runs on, and an arrow for each edge. An edge that goes back says the outcome it waits for and how many times at most it is taken. An edge with `Max_Extensions` also says how many more times it may be taken on a person's yes. An edge with `Ask` says "asks first": an interactive run asks before it takes it. Click a box to show that step below.
 - The step: its harness, model, permissions, timeout and retries, the agent it is built from, its role and assignment, the outcomes it can end with and where each one leads ("Routes on"). "The prompt" opens the full prompt the step gets, with what Synapse adds to it.
 - Edges and limits: every edge, with the outcome it waits for and its limit, and the limits of the whole pipeline.
 - Source: the file as it is on disk.

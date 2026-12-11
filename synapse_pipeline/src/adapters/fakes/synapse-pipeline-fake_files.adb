@@ -102,6 +102,25 @@ package body Synapse.Pipeline.Fake_Files is
    end Read_All;
 
    overriding
+   function Read_From
+     (F : Fake_Files; Path : String; Offset : Natural)
+      return File_System.Maybe_Content is
+   begin
+      if F.Unreadable.Contains (Path) or else not F.Files.Contains (Path) then
+         return (Found => False);
+      end if;
+      declare
+         Whole : constant String := F.Files.Element (Path);
+      begin
+         return
+           (Found => True,
+            Value => Ada.Strings.Unbounded.To_Unbounded_String
+                       (if Offset >= Whole'Length then ""
+                        else Whole (Whole'First + Offset .. Whole'Last)));
+      end;
+   end Read_From;
+
+   overriding
    function Read_End
      (F : Fake_Files; Path : String; Maximum : Positive)
       return File_System.Maybe_Content is

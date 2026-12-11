@@ -557,6 +557,62 @@ package body Synapse.Pipeline.Prompts.Tests is
         ("an interactive prompt", Outcomes => Declared, Interactive => True);
    end The_Contract_Ends_With_The_Command_That_Builds_The_Reply;
 
+   procedure Instructions_Add_The_Continue_Part
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Last    : constant JSON.Value :=
+        JSON.Parse
+          ("{""outcome"":""Blocked"",""summary"":""No branch."","
+           & """data"":{""reason"":""no branch"",""n"":2}}").Item;
+      Made    : constant Part_Vectors.Vector :=
+        Parts
+          (Role            => "You implement.",
+           Assignment      => "Implement it.",
+           Pipeline        => "P",
+           Step            => "Implement",
+           Initial_Input   => JSON.Parse ("{""n"":1}").Item,
+           Previous_Output => JSON.Parse ("{""outcome"":""Done""}").Item,
+           Instructions    => "Use the branch feature/x.",
+           Last_Result     => Last);
+      Without : constant Part_Vectors.Vector :=
+        Parts
+          (Role            => "You implement.",
+           Assignment      => "Implement it.",
+           Pipeline        => "P",
+           Step            => "Implement",
+           Initial_Input   => JSON.Parse ("{""n"":1}").Item,
+           Previous_Output => JSON.Parse ("{""outcome"":""Done""}").Item,
+           Last_Result     => Last);
+   begin
+      Assert
+        (Natural (Made.Length) = 7
+         and then Made (1).Kind = Role_Part
+         and then Made (2).Kind = Assignment_Part
+         and then Made (3).Kind = Protocol_Part
+         and then Made (4).Kind = Input_Part
+         and then Made (5).Kind = Previous_Part
+         and then Made (6).Kind = Continue_Part
+         and then Made (7).Kind = Contract_Part,
+         "the continue part comes after previous and before the contract");
+      Assert
+        (To_String (Made (6).Text) =
+         "Your previous attempt ended with this result. A person has looked "
+         & "at it and gives you these instructions:" & LF
+         & "outcome: Blocked" & LF
+         & "summary: No branch." & LF
+         & "data: {""reason"":""no branch"",""n"":2}" & LF
+         & LF
+         & "Use the branch feature/x.",
+         "the heading, the three result lines and the instructions; got: "
+         & To_String (Made (6).Text));
+      Assert (Name_Of (Continue_Part) = "continue", "its name");
+      Assert
+        (Natural (Without.Length) = 6
+         and then (for all Item of Without => Item.Kind /= Continue_Part),
+         "without instructions there is no continue part");
+   end Instructions_Add_The_Continue_Part;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -609,6 +665,9 @@ package body Synapse.Pipeline.Prompts.Tests is
       Register_Routine
         (T, The_Contract_Ends_With_The_Command_That_Builds_The_Reply'Access,
          "The contract ends with the command that builds the reply");
+      Register_Routine
+        (T, Instructions_Add_The_Continue_Part'Access,
+         "Instructions add the continue part");
    end Register_Tests;
 
 end Synapse.Pipeline.Prompts.Tests;

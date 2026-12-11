@@ -747,6 +747,14 @@ package body Synapse.Pipeline.Validation is
                         "'Max_Extensions' needs Max_Iterations or "
                         & "While_Decreasing on the same edge");
                   end if;
+                  if Name_Of (A.Name) = "Ask"
+                    and then Has_Attribute (E.Attributes, "Max_Extensions")
+                  then
+                     Add_At
+                       (File, A.Name,
+                        "'Ask' and 'Max_Extensions' cannot be on the same "
+                        & "edge: each asks a person about the edge");
+                  end if;
                end loop;
                if From_Known then
                   declare

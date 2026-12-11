@@ -120,6 +120,13 @@ export const DSL_ATTRIBUTES: readonly DslAttribute[] = [
     meaning:
       'How many more times the edge may fire on a person’s yes, past its own limit. Only on an edge with `Max_Iterations` or `While_Decreasing`.',
   },
+  {
+    name: 'Ask',
+    on: ['edge'],
+    value: 'True',
+    meaning:
+      'An interactive run asks the person before it takes the edge: Enter takes it, any text goes to the step’s agent as instructions and the step goes on. A run that is not interactive takes it without asking. Not with `Max_Extensions`. Use it on an edge out of a step whose outcome a person can often clear, such as `Blocked`.',
+  },
 ]
 
 // The attributes a kind of definition is written with: a pipeline has its own attribute list,

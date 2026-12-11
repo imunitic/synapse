@@ -22,8 +22,16 @@ package body Synapse.Pipeline.Commands.Next.Tests is
      ("{""outcome"":""" & Outcome & """,""summary"":""" & Summary
       & """,""data"":{}}");
 
+   --  Implement asks before it ends the run on Blocked, and else goes on to
+   --  Review.
+   Asked_Pipeline : constant String :=
+     "Pipeline Asked {"
+     & " Implement [Harness => Claude, Prompt => ""Implement.""];"
+     & " Review [Harness => Claude, Prompt => ""Review.""];"
+     & " Implement -> End [When => Blocked, Ask => True]; }";
+
    --  A development pipeline that loops from Review back to Develop, and
-   --  another pipeline beside it.
+   --  other pipelines beside it.
    procedure Set_Up (F : in out Fixture) is
    begin
       F.Base.Vars.Set ("SYNAPSE_PIPELINE_PATH", "/defs");
@@ -37,6 +45,7 @@ package body Synapse.Pipeline.Commands.Next.Tests is
       F.Files.Add_File
         ("/defs/Other.synapse",
          "Pipeline Other { Only [Harness => Claude, Prompt => ""Do.""]; }");
+      F.Files.Add_File ("/defs/Asked.synapse", Asked_Pipeline);
    end Set_Up;
 
    function Has (Text, Part : String) return Boolean is
@@ -905,6 +914,178 @@ package body Synapse.Pipeline.Commands.Next.Tests is
          "nothing is printed: " & F.Base.Console.Out_Text);
    end An_Answer_Is_Yes_Or_No_And_Goes_With_A_State_Alone;
 
+   --  `next` for State with --instructions Text, in a fresh environment.
+   procedure Instruct_By
+     (Pipeline, State, Text : String;
+      Printed, Complained : out Ada.Strings.Unbounded.Unbounded_String;
+      Code : out Exit_Code)
+   is
+      use Ada.Strings.Unbounded;
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Add_Bounded (F);
+      F.Files.Add_File ("/state.json", State);
+      Code :=
+        Run
+          (Env (F),
+           Args (Pipeline, "--state", "/state.json", "--instructions", Text));
+      Printed := To_Unbounded_String (F.Base.Console.Out_Text);
+      Complained := To_Unbounded_String (F.Base.Console.Err_Text);
+   end Instruct_By;
+
+   --  The state of Asked once Implement has ended Blocked.
+   function Asked_Before_The_Edge return String is
+      use Ada.Strings.Unbounded;
+      Begun   : Unbounded_String;
+      Printed : Unbounded_String;
+      Code    : Exit_Code;
+   begin
+      declare
+         F : aliased Fixture;
+      begin
+         Set_Up (F);
+         Add_Bounded (F);
+         Assert (Run (Env (F), Args ("Asked")) = 0, "a run starts");
+         Begun := To_Unbounded_String (F.Base.Console.Out_Text);
+      end;
+      Advance_By
+        ("Asked", To_String (Begun), Done ("Blocked", "stuck"), "", Printed,
+         Code);
+      Assert (Code = 0, "Blocked is advanced: " & To_String (Printed));
+      return To_String (Printed);
+   end Asked_Before_The_Edge;
+
+   procedure An_Ask_Question_Is_Answered_With_Take
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Asking : constant String := Asked_Before_The_Edge;
+   begin
+      Assert
+        (Member_Text (Asking, "status") = """asking"""
+         and then Member_Text (Asking, "asking") =
+                  "{""edge"":0,""from"":""Implement"",""to"":""End"","
+                  & """ask"":true}",
+         "the question has ask and no extension members: " & Asking);
+      declare
+         After : constant String := Answered ("Asked", Asking, "take");
+      begin
+         Assert
+           (Member_Text (After, "status") = """completed""",
+            "take takes the edge to End: " & After);
+      end;
+   end An_Ask_Question_Is_Answered_With_Take;
+
+   procedure Instructions_Go_On_At_The_Same_Step
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use Ada.Strings.Unbounded;
+      Asking  : constant String := Asked_Before_The_Edge;
+      Printed, Complained : Unbounded_String;
+      Code    : Exit_Code;
+   begin
+      Instruct_By
+        ("Asked", Asking, "use the branch", Printed, Complained, Code);
+      declare
+         After : constant String := To_String (Printed);
+      begin
+         Assert
+           (Code = 0 and then Length (Complained) = 0
+            and then Member_Text (After, "status") = """running"""
+            and then Member_Text (After, "current_step") = """Implement"""
+            and then Natural'Value (Member_Text (After, "steps_run")) + 1 =
+                     Natural'Value (Member_Text (Asking, "steps_run"))
+            and then Member_Text (After, "instructed") = "1"
+            and then Member_Text (After, "asking") = "",
+            "running at the same step, the visit not yet counted again: "
+            & To_String (Complained) & After);
+         Advance_By
+           ("Asked", After, Done ("Done", "fixed"), "", Printed, Code);
+         Assert
+           (Code = 0
+            and then Member_Text (To_String (Printed), "current_step") =
+                     """Review""",
+            "the next result routes on: " & To_String (Printed));
+      end;
+   end Instructions_Go_On_At_The_Same_Step;
+
+   procedure An_Answer_The_Question_Does_Not_Take_Is_Refused
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use Ada.Strings.Unbounded;
+      Asking : constant String := Asked_Before_The_Edge;
+      For_Ask : constant String :=
+        "error: the run asks whether to take edge 0; answer it with "
+        & "--answer take or --instructions <text>";
+      For_Extension : constant String :=
+        "error: the run asks about an extension of edge 0; answer it with "
+        & "--answer yes or no";
+
+      procedure Refused
+        (Printed, Complained : Unbounded_String; Code : Exit_Code;
+         Said : String) is
+      begin
+         Assert
+           (Code = 1 and then Length (Printed) = 0
+            and then To_String (Complained) = Said & LF,
+            Said & ": " & To_String (Complained) & To_String (Printed));
+      end Refused;
+
+      Printed, Complained : Unbounded_String;
+      Code                : Exit_Code;
+   begin
+      for Answer of Args ("yes", "no") loop
+         Answer_By
+           ("Asked", Asking, To_String (Answer), "", Printed, Complained,
+            Code);
+         Refused (Printed, Complained, Code, For_Ask);
+      end loop;
+      Answer_By
+        ("Bounded", Asking_State, "take", "", Printed, Complained, Code);
+      Refused (Printed, Complained, Code, For_Extension);
+      Instruct_By
+        ("Bounded", Asking_State, "go on", Printed, Complained, Code);
+      Refused (Printed, Complained, Code, For_Extension);
+   end An_Answer_The_Question_Does_Not_Take_Is_Refused;
+
+   procedure Instructions_Go_With_A_State_Alone
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+
+      procedure Misused (Given : Lists.Vector; Label : String) is
+      begin
+         Assert (Run (Env (F), Given) = 2, Label);
+      end Misused;
+   begin
+      Set_Up (F);
+      Add_Bounded (F);
+      F.Files.Add_File ("/s", Asked_Before_The_Edge);
+      F.Files.Add_File ("/r", Done ("Done", "x"));
+      Misused (Args ("Asked", "--instructions", "go"), "no state");
+      Misused
+        (Args ("Asked", "--state", "/s", "--instructions"), "no text");
+      Misused
+        (Args ("Asked", "--state", "/s", "--instructions", "go",
+               "--result", "/r"),
+         "beside a result");
+      Misused
+        (Args ("Asked", "--state", "/s", "--instructions", "go",
+               "--answer", "take"),
+         "beside an answer");
+      Misused
+        (Args ("Asked", "--state", "/s", "--instructions", "go",
+               "--instructions", "again"),
+         "twice");
+      Assert
+        (F.Base.Console.Out_Text = "",
+         "nothing is printed: " & F.Base.Console.Out_Text);
+   end Instructions_Go_With_A_State_Alone;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -959,6 +1140,18 @@ package body Synapse.Pipeline.Commands.Next.Tests is
       Register_Routine
         (T, An_Answer_Is_Yes_Or_No_And_Goes_With_A_State_Alone'Access,
          "An answer is yes or no and goes with a state alone");
+      Register_Routine
+        (T, An_Ask_Question_Is_Answered_With_Take'Access,
+         "An Ask question is answered with take");
+      Register_Routine
+        (T, Instructions_Go_On_At_The_Same_Step'Access,
+         "Instructions go on at the same step");
+      Register_Routine
+        (T, An_Answer_The_Question_Does_Not_Take_Is_Refused'Access,
+         "An answer the question does not take is refused");
+      Register_Routine
+        (T, Instructions_Go_With_A_State_Alone'Access,
+         "Instructions go with a state alone");
       Register_Routine
         (T, A_Run_That_Reaches_The_Ceiling_Is_A_Failed_State'Access,
          "A run that reaches the ceiling is a failed state");

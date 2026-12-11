@@ -185,6 +185,29 @@ package body Synapse.Pipeline.Prompts is
       return To_String (Lines) & LF;
    end Refusal;
 
+   --  The member Name of Result as a line of the continue part: a string as
+   --  it is, anything else as JSON, "" when Result has no such member.
+   function Member_Text (Result : JSON.Value; Name : String) return String is
+     (if JSON.Kind_Of (Result) = JSON.JSON_Object
+        and then JSON.Has_Member (Result, Name)
+      then Plain (JSON.Member_Value (Result, Name))
+      else "");
+
+   --  The continue part: Last_Result, which the person looked at, and the
+   --  Instructions they gave.
+   function Continuation
+     (Instructions : String; Last_Result : JSON.Value) return String is
+     ("Your previous attempt ended with this result. A person has looked at "
+      & "it and gives you these instructions:" & LF
+      & "outcome: " & Member_Text (Last_Result, "outcome") & LF
+      & "summary: " & Member_Text (Last_Result, "summary") & LF
+      & "data: "
+      & (if JSON.Kind_Of (Last_Result) = JSON.JSON_Object
+           and then JSON.Has_Member (Last_Result, "data")
+         then JSON.To_String (JSON.Member_Value (Last_Result, "data"))
+         else "{}")
+      & LF & LF & Instructions);
+
    function Parts
      (Role            : String;
       Assignment      : String;
@@ -197,7 +220,9 @@ package body Synapse.Pipeline.Prompts is
       Declared_Input  : JSON.Value := JSON.Null_Value;
       Data            : JSON.Value := JSON.Null_Value;
       Refused         : Synapse.Core.Text_Lists.Vector :=
-        Synapse.Core.Text_Lists.Vectors.Empty_Vector)
+        Synapse.Core.Text_Lists.Vectors.Empty_Vector;
+      Instructions    : String := "";
+      Last_Result     : JSON.Value := JSON.Null_Value)
       return Part_Vectors.Vector
    is
       Result   : Part_Vectors.Vector;
@@ -248,6 +273,10 @@ package body Synapse.Pipeline.Prompts is
            (Previous_Part,
             "The step before yours reported this result:" & LF
             & JSON.To_String (Previous_Output));
+      end if;
+      if Instructions'Length > 0 then
+         Paragraph
+           (Continue_Part, Continuation (Instructions, Last_Result));
       end if;
       if Outcome_Words.Is_Declared (Outcomes) then
          Paragraph
@@ -302,11 +331,14 @@ package body Synapse.Pipeline.Prompts is
       Declared_Input  : JSON.Value := JSON.Null_Value;
       Data            : JSON.Value := JSON.Null_Value;
       Refused         : Synapse.Core.Text_Lists.Vector :=
-        Synapse.Core.Text_Lists.Vectors.Empty_Vector) return String
+        Synapse.Core.Text_Lists.Vectors.Empty_Vector;
+      Instructions    : String := "";
+      Last_Result     : JSON.Value := JSON.Null_Value) return String
    is
      (Text_Of
         (Parts
            (Role, Assignment, Pipeline, Step, Initial_Input, Previous_Output,
-            Outcomes, Interactive, Declared_Input, Data, Refused)));
+            Outcomes, Interactive, Declared_Input, Data, Refused,
+            Instructions, Last_Result)));
 
 end Synapse.Pipeline.Prompts;

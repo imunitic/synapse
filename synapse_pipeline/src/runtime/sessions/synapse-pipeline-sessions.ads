@@ -63,6 +63,16 @@ package Synapse.Pipeline.Sessions is
       --  The execution the session belongs to, which its transcript is kept
       --  under; empty when there is no record to keep one in.
       Execution_Id    : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  What a person told the step to do after its last result, when the
+      --  session continues the step; nothing for an ordinary session.
+      Instructions    : Synapse.Core.Optional_Text.Option :=
+        Synapse.Core.Optional_Text.None;
+
+      --  The step's last result, which the instructions answer; null for an
+      --  ordinary session.
+      Last_Result     : Synapse.Core.JSON.Value :=
+        Synapse.Core.JSON.Null_Value;
    end record;
 
    --  The request to run Item as the next session of the run in State, for

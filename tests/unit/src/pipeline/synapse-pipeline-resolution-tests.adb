@@ -75,7 +75,8 @@ package body Synapse.Pipeline.Resolution.Tests is
          "Pipeline Edges [Max_Steps => 250] {"
          & " A [Harness => Claude, Prompt => ""x""];"
          & " B [Harness => Claude, Prompt => ""x""];"
-         & " A -> B; B -> A [When => Changes_Requested, Max_Iterations => 3];"
+         & " A -> B; B -> A [When => Changes_Requested, Max_Iterations => 3, "
+         & "Ask => True];"
          & " A -> A [When => {""=="": [{""var"": ""data.n""}, 1]}, "
          & "Max_Iterations => 2, Max_Extensions => 4]; }");
       F.Add_File
@@ -447,6 +448,11 @@ package body Synapse.Pipeline.Resolution.Tests is
          and then P.Edges (2).Max_Extensions = 0
          and then P.Edges (3).Max_Extensions = 4,
          "an edge's extensions, none when it says none");
+      Assert
+        (not P.Edges (1).Ask
+         and then P.Edges (2).Ask
+         and then not P.Edges (3).Ask,
+         "an edge asks first only when it says Ask");
    end Edges_Carry_Their_Guards_And_Bounds;
 
    procedure What_Cannot_Be_Resolved_Is_A_Failure_Not_A_Raise

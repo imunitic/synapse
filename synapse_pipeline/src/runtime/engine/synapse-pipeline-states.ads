@@ -16,14 +16,17 @@ with Synapse.Pipeline.Resolved;
 --     "current_step": "Name", "initial_input": ..., "previous_output": ...,
 --     "fired": [n, ...], "steps_run": n,
 --     "last_values": [null | n, ...], "uncounted_steps": n,
---     "extensions": [n, ...],
+--     "extensions": [n, ...], "instructed": n,
 --     "asking": {"edge": n, "from": "Name", "to": "Name",
---                "extension": n, "max_extensions": n},
+--                "extension": n, "max_extensions": n}
+--             | {"edge": n, "from": "Name", "to": "Name", "ask": true},
 --     "failure": null | {"kind", "step", "message", "reset"}}
 --
---  `last_values`, `uncounted_steps` and `extensions` are there only when a
---  run has any, and `asking` exactly when the status is `asking`.
---  `asking.edge` counts the pipeline's edges from 0.
+--  `last_values`, `uncounted_steps`, `extensions` and `instructed` are there
+--  only when a run has any, and `asking` exactly when the status is
+--  `asking`. `asking.edge` counts the pipeline's edges from 0. A question
+--  about an edge with Ask has `"ask": true` and no extension members; one
+--  about an extension has no `ask`.
 
 package Synapse.Pipeline.States is
 
@@ -34,7 +37,7 @@ package Synapse.Pipeline.States is
    type Run_Status is (Running, Asking, Completed, Failed);
 
    --  Whether a run may take an edge once more than the edge's own limit
-   --  lets it.
+   --  lets it, or, for an edge with Ask, whether to take it at all.
    type Question is record
       --  An index into the pipeline's edges.
       Edge           : Positive := 1;
@@ -44,9 +47,12 @@ package Synapse.Pipeline.States is
       To             : Ada.Strings.Unbounded.Unbounded_String;
 
       --  Which of the edge's extensions this would be, counted from 1, and
-      --  how many it has.
+      --  how many it has; both 1 for a question about an edge with Ask.
       Extension      : Positive := 1;
       Max_Extensions : Positive := 1;
+
+      --  Whether the edge has Ask, so the question is whether to take it.
+      Ask            : Boolean := False;
    end record;
 
    type State is record
@@ -82,6 +88,10 @@ package Synapse.Pipeline.States is
       --  the order of the pipeline's edges; an edge past the end has used
       --  none.
       Extensions      : Routing.Count_Vectors.Vector;
+
+      --  How many times a person gave instructions to a step that had
+      --  ended, which the step ceiling counts.
+      Instructed      : Natural := 0;
 
       --  What is asked; meaningful only when Status is Asking.
       Asked           : Question;

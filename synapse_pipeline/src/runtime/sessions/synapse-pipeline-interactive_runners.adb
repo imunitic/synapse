@@ -10,7 +10,6 @@ with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Harness_Commands;
 with Synapse.Pipeline.Harnesses;
-with Synapse.Pipeline.Interactive_Harnesses;
 with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.Session_Support;
 with Synapse.Pipeline.Step_Data;
@@ -117,11 +116,15 @@ package body Synapse.Pipeline.Interactive_Runners is
    end Problems_Of;
 
    --  The transcript of the session as far as it is written, empty when
-   --  there is none yet.
+   --  there is none yet: the end of a file, the whole of it when Whole, or
+   --  what it holds past its first From bytes when From is above 0. A
+   --  transcript a command prints is always given whole.
    function Transcript_Of
      (R       : Interactive_Runner;
       Adapter : Interactive.Interactive'Class;
-      Session : Interactive.Session_Handle) return String
+      Session : Interactive.Session_Handle;
+      Whole   : Boolean := False;
+      From    : Natural := 0) return String
    is
       use type Interactive.Source_Kind;
       Source : constant Interactive.Transcript_Source :=
@@ -133,7 +136,10 @@ package body Synapse.Pipeline.Interactive_Runners is
          when Interactive.From_File =>
             declare
                Read : constant File_System.Maybe_Content :=
-                 R.Files.Read_End (To_String (Source.Path), Tail_Bytes);
+                 (if From > 0
+                  then R.Files.Read_From (To_String (Source.Path), From)
+                  elsif Whole then R.Files.Read_All (To_String (Source.Path))
+                  else R.Files.Read_End (To_String (Source.Path), Tail_Bytes));
             begin
                return (if Read.Found then To_String (Read.Value) else "");
             end;
@@ -200,6 +206,7 @@ package body Synapse.Pipeline.Interactive_Runners is
      (R       : in out Interactive_Runner;
       Request : Sessions.Session_Request) return Sessions.Session_Result
    is
+      use type Interactive.Source_Kind;
       Step    : Resolved.Step renames Request.Step;
       Adapter : constant access constant Interactive.Interactive'Class :=
         Interactive.For_Harness (Step.Harness);
@@ -211,27 +218,94 @@ package body Synapse.Pipeline.Interactive_Runners is
             & " cannot run a step interactively");
       end if;
       declare
-         Prompt  : constant String :=
-           Support.Prompt_Of (Request, Interactive => True);
-         Session : constant Interactive.Session_Handle :=
-           (Id        => (if Length (R.Session_Id) > 0 then R.Session_Id
-                          else To_Unbounded_String (New_Id)),
-            Directory => Request.Settings.Working_Directory,
-            Home      => R.Home,
-            Day       => To_Unbounded_String (Today));
-         Made    : constant Commands.Command_Results.Result :=
-           Adapter.Build (Step, Prompt, Session);
+         Continues  : constant Boolean := Request.Instructions.Found;
+
+         --  The instructions continue the runner's last session, which was
+         --  of the same step and visit.
+         Same_Visit : constant Boolean :=
+           Continues
+           and then R.Has_Last
+           and then R.Last_Step = Step.Name
+           and then R.Last_Visit = Request.Visit;
+
+         Reopened   : constant Commands.Command_Results.Result :=
+           (if Same_Visit
+            then Adapter.Resume
+                   (Step, To_String (Request.Instructions.Value),
+                    R.Last_Session, R.Files.all)
+            else Commands.Command_Results.Failure
+                   (To_Unbounded_String ("no session to reopen")));
+         Resumes    : constant Boolean :=
+           Commands.Command_Results.Is_Success (Reopened);
+
+         Session    : constant Interactive.Session_Handle :=
+           (if Resumes then R.Last_Session
+            else
+              (Id        =>
+                 (if Length (R.Session_Id) > 0 and then not Continues
+                  then R.Session_Id else To_Unbounded_String (New_Id)),
+               Directory => Request.Settings.Working_Directory,
+               Home      => R.Home,
+               Day       => To_Unbounded_String (Today)));
+
+         Made       : constant Commands.Command_Results.Result :=
+           (if Resumes then Reopened
+            else Adapter.Build
+                   (Step, Support.Prompt_Of (Request, Interactive => True),
+                    Session));
+
+         --  What the visit's transcript held before this session.
+         Earlier    : constant String :=
+           (if Same_Visit then To_String (R.Last_Kept) else "");
+
+         --  What is kept before this session's own transcript: the earlier
+         --  session's, when this one is a new session in the same visit. A
+         --  reopened session's file holds both already.
+         Prefix     : constant String := (if Resumes then "" else Earlier);
       begin
          if not Commands.Command_Results.Is_Success (Made) then
             return Support.Failed_Session
               (Request, Failures.Execution_Error,
                To_String (Commands.Command_Results.Error (Made)));
          end if;
+         R.Has_Last := True;
+         R.Last_Session := Session;
+         R.Last_Step := Step.Name;
+         R.Last_Visit := Request.Visit;
+         R.Last_Kept := To_Unbounded_String (Earlier);
          declare
-            Command : constant Commands.Command :=
+            Command  : constant Commands.Command :=
               Commands.Command_Results.Value (Made);
-            Asked   : Session_Process.Process_Request;
-            Began   : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+            Asked    : Session_Process.Process_Request;
+            Began    : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+
+            --  What a reopened session's transcript held before it began.
+            Opened   : constant String :=
+              (if Resumes
+               then Transcript_Of (R, Adapter.all, Session, Whole => True)
+               else "");
+
+            --  Where polling a reopened session's file starts: past what it
+            --  held, so the old result is never read again and the file is
+            --  not read whole each time. 0 reads as a first session does.
+            Offset   : constant Natural :=
+              (if Resumes
+                 and then Adapter.Locate (Session, R.Files.all).Kind
+                          = Interactive.From_File
+               then Opened'Length
+               else 0);
+
+            --  What polling gives before what it reads.
+            Shown    : constant String :=
+              (if Offset > 0 then Opened else "");
+
+            --  The turns the transcript held before this session began, for
+            --  a transcript polling reads whole; only a turn finished after
+            --  them can end it.
+            Baseline : constant Natural :=
+              (if Resumes and then Offset = 0
+               then Adapter.Read_Turns (Opened).Finished_Turns
+               else 0);
          begin
             Asked.Program := Command.Program;
             Asked.Arguments := Command.Arguments;
@@ -255,12 +329,6 @@ package body Synapse.Pipeline.Interactive_Runners is
                   Waiting : Boolean := False;
                   Said    : Unbounded_String;
 
-                  --  The record's file exists from the start, so a page can
-                  --  follow the session.
-                  Begun   : constant String :=
-                    Support.Begin_Transcript (R.Registry.all, Request);
-                  pragma Unreferenced (Begun);
-
                   function Elapsed return Duration is
                     (Ada.Calendar."-" (Ada.Calendar.Clock, Began));
 
@@ -268,19 +336,28 @@ package body Synapse.Pipeline.Interactive_Runners is
                     (Elapsed_Seconds => Natural (Duration'Max (Elapsed, 0.0)),
                      others          => <>);
 
+                  --  Keeps the visit's transcript in the record, and as what
+                  --  a continued session follows on from.
+                  function Keep (Text : String)
+                     return Synapse.Core.Optional_Text.Option is
+                  begin
+                     R.Last_Kept := To_Unbounded_String (Prefix & Text);
+                     return Support.Keep_Transcript
+                       (R.Registry.all, Request, Prefix & Text);
+                  end Keep;
+
                   function Kept return Synapse.Core.Optional_Text.Option is
-                    (Support.Keep_Transcript
-                       (R.Registry.all, Request,
-                        Whole_Transcript_Of
-                          (R, Adapter.all, Session, To_String (Heard))));
+                    (Keep
+                       (Whole_Transcript_Of
+                          (R, Adapter.all, Session,
+                           Shown & To_String (Heard))));
 
                   --  Keeps Text in the record while the session goes on. A
                   --  write that fails changes nothing: the final save is
                   --  made when the session ends.
                   procedure Follow (Text : String) is
                      Ignored : constant Synapse.Core.Optional_Text.Option :=
-                       Support.Keep_Transcript
-                         (R.Registry.all, Request, Text);
+                       Keep (Text);
                   begin
                      null;
                   end Follow;
@@ -300,21 +377,49 @@ package body Synapse.Pipeline.Interactive_Runners is
                         R.Observer.Waiting (To_String (Step.Name), Reason);
                      end if;
                   end Hand_Back;
+                  --  The record's file exists from the start, so a page can
+                  --  follow the session; in the same visit it starts with
+                  --  what the earlier session left.
+                  procedure Open_Record is
+                  begin
+                     if Same_Visit then
+                        declare
+                           Ignored : constant Synapse.Core.Optional_Text
+                             .Option := Support.Keep_Transcript
+                               (R.Registry.all, Request, Earlier);
+                        begin
+                           null;
+                        end;
+                     else
+                        declare
+                           Ignored : constant String :=
+                             Support.Begin_Transcript
+                               (R.Registry.all, Request);
+                        begin
+                           null;
+                        end;
+                     end if;
+                  end Open_Record;
                begin
+                  Open_Record;
                   loop
                      declare
                         Progress : constant Terminal_Process.Progress :=
                           R.Terminal.Look (Id);
                         Text     : constant String :=
-                          Transcript_Of (R, Adapter.all, Session);
+                          Transcript_Of
+                            (R, Adapter.all, Session, Whole => Resumes,
+                             From => Offset);
                         Turn     : constant Interactive.Turn_State :=
                           Adapter.Read_Turns (Text);
                      begin
                         if Text /= "" and then Text /= Heard then
                            Heard := To_Unbounded_String (Text);
-                           Follow (Text);
+                           Follow (Shown & Text);
                         end if;
-                        if Turn.Finished then
+                        if Turn.Finished
+                          and then Turn.Finished_Turns > Baseline
+                        then
                            declare
                               Final    : constant String :=
                                 Support.Unfenced (To_String (Turn.Final));

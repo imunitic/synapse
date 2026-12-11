@@ -173,6 +173,34 @@ package body Synapse.Pipeline.System_Files.Tests is
       Synapse.Test_Scratch.Remove (S);
    end The_End_Of_A_File_Of_Any_Size_Is_Read;
 
+   procedure A_File_Is_Read_From_An_Offset (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      S    : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make;
+      F    : System_Files;
+      Path : constant String := Synapse.Test_Scratch.Path (S, "big.jsonl");
+      Size : constant Natural := File_System.Max_File_Size + 100;
+   begin
+      Write (Path, [1 .. Size - 4 => 'x'] & "end" & Character'Val (10));
+      Assert
+        (F.Read_From (Path, Size - 4).Found
+         and then To_String (F.Read_From (Path, Size - 4).Value) =
+                  "end" & Character'Val (10),
+         "what is past the offset is read, whatever the file's size");
+      Assert
+        (To_String (F.Read_From (Path, 0).Value)'Length = Size,
+         "from 0 it is the whole file");
+      Assert
+        (F.Read_From (Path, Size).Found
+         and then To_String (F.Read_From (Path, Size).Value) = ""
+         and then To_String (F.Read_From (Path, Size * 2).Value) = "",
+         "at or past the end there is nothing more");
+      Assert
+        (not F.Read_From (Synapse.Test_Scratch.Path (S, "none"), 0).Found,
+         "a file that is not there is not read");
+      Synapse.Test_Scratch.Remove (S);
+   end A_File_Is_Read_From_An_Offset;
+
    procedure A_File_Of_Any_Size_Is_Read_Whole
      (T : in out Test_Cases_Class)
    is
@@ -286,6 +314,9 @@ package body Synapse.Pipeline.System_Files.Tests is
       Register_Routine
         (T, The_End_Of_A_File_Of_Any_Size_Is_Read'Access,
          "The end of a file of any size is read");
+      Register_Routine
+        (T, A_File_Is_Read_From_An_Offset'Access,
+         "A file is read from an offset");
       Register_Routine
         (T, A_File_Of_Any_Size_Is_Read_Whole'Access,
          "A file of any size is read whole");

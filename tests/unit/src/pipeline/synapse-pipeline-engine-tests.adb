@@ -49,7 +49,7 @@ package body Synapse.Pipeline.Engine.Tests is
 
    procedure Add_Edge
      (P : in out Resolved.Pipeline; From, To : String; Guard : String := "";
-      Max : Natural := 0; Extensions : Natural := 0)
+      Max : Natural := 0; Extensions : Natural := 0; Ask : Boolean := False)
    is
       Parsed : constant JSON.Parse_Result :=
         JSON.Parse (if Guard = "" then "null" else Guard);
@@ -59,6 +59,7 @@ package body Synapse.Pipeline.Engine.Tests is
            (From => To_Unbounded_String (From), To => To_Unbounded_String (To),
             Has_Guard => Guard /= "", Guard => Parsed.Item,
             Max_Iterations => Max, Max_Extensions => Extensions,
+            Ask => Ask,
             While_Decreasing => Null_Unbounded_String));
    end Add_Edge;
 
@@ -1239,7 +1240,7 @@ package body Synapse.Pipeline.Engine.Tests is
         (Resolved.Edge'
            (From => To_Unbounded_String ("Work"),
             To => To_Unbounded_String ("Work"),
-            Max_Iterations => Max, Max_Extensions => 2,
+            Max_Iterations => Max, Max_Extensions => 2, Ask => False,
             While_Decreasing => To_Unbounded_String ("left"), others => <>));
       return P;
    end Extended_Progress;
@@ -1380,6 +1381,252 @@ package body Synapse.Pipeline.Engine.Tests is
          "at Work", "while a step the edge started on its own is not");
    end A_Yes_Counts_Against_The_Step_Ceiling;
 
+   Blocked : constant String :=
+     "{""=="": [{""var"": ""outcome""}, ""Blocked""]}";
+
+   --  Implement, which ends the run on Blocked after asking, then Report.
+   function Ask_Pipeline return Resolved.Pipeline is
+      P : Resolved.Pipeline;
+   begin
+      Add_Step (P, "Implement", Outcomes => Two_Outcomes);
+      Add_Step (P, "Report");
+      Add_Edge (P, "Implement", "End", Blocked, Ask => True);
+      return P;
+   end Ask_Pipeline;
+
+   function Summary_Of (Output : JSON.Value) return String is
+     (JSON.As_String (JSON.Member_Value (Output, "summary")));
+
+   procedure An_Ask_Edge_Asks_And_A_Yes_Takes_It (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P   : constant Resolved.Pipeline := Ask_Pipeline;
+      R   : Scripted_Runners.Scripted_Runner :=
+        Runner_For ("{""Implement"":[" & Done ("Blocked", "stuck") & "]}");
+      Run : constant States.State := Execute_Step (P, Start (P), Settings, R);
+   begin
+      Assert
+        (Run.Status = States.Asking and then Run.Asked.Ask
+         and then Run.Asked.Edge = 1
+         and then To_String (Run.Asked.From) = "Implement"
+         and then To_String (Run.Asked.To) = "End"
+         and then To_String (Run.Current_Step) = "Implement"
+         and then Run.Steps_Run = 1 and then Run.Fired (1) = 0,
+         "the run asks about the Ask edge, at the step it has finished: "
+         & Where_Is (Run));
+      Assert (Question_Problem (P, Run) = "", "a question P can ask");
+      declare
+         Taken : constant States.State := Answer_Question (P, Run, True);
+      begin
+         Expect (Taken, "completed", "a yes takes the edge to End");
+         Assert
+           (Taken.Fired (1) = 1 and then Taken.Extensions.Is_Empty
+            and then Taken.Uncounted_Steps = 0,
+            "the edge has fired, and no extension is counted");
+      end;
+      declare
+         Refused : constant States.State := Answer_Question (P, Run, False);
+      begin
+         Assert
+           (Refused.Status = States.Failed
+            and then Refused.Failure.Kind = Failures.Execution_Error
+            and then To_String (Refused.Failure.Message)
+                     = "an Ask question is answered by taking the edge or "
+                       & "with instructions",
+            "an Ask question is not answered with no");
+      end;
+   end An_Ask_Edge_Asks_And_A_Yes_Takes_It;
+
+   procedure Instructions_Continue_The_Step_In_The_Same_Visit
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P      : constant Resolved.Pipeline := Ask_Pipeline;
+      R      : Recording_Runner :=
+        (Inner =>
+           Runner_For
+             ("{""Implement"":[" & Done ("Blocked", "stuck") & ","
+              & Done ("Blocked", "still stuck") & ","
+              & Done ("Done", "done") & "]}"),
+         Seen  => <>);
+      Before : constant States.State := Start (P);
+      Run    : States.State := Execute_Step (P, Before, Settings, R);
+   begin
+      declare
+         Instructed : constant States.State := Instruct (P, Run);
+      begin
+         Assert
+           (Instructed.Status = States.Running
+            and then To_String (Instructed.Current_Step) = "Implement"
+            and then Instructed.Steps_Run = Run.Steps_Run - 1
+            and then Instructed.Instructed = 1
+            and then not Instructed.Asked.Ask
+            and then Summary_Of (Instructed.Previous_Output) = "stuck",
+            "running at the same step, the visit not counted again, one set "
+            & "of instructions counted");
+      end;
+
+      Run := Continue_Step (P, Run, Before, "use the branch", 1, Settings, R);
+      Assert
+        (Run.Status = States.Asking and then Run.Asked.Ask
+         and then Run.Steps_Run = 1 and then Run.Instructed = 1
+         and then Summary_Of (Run.Previous_Output) = "still stuck",
+         "a second Blocked asks again, in the same visit: " & Where_Is (Run));
+      declare
+         Continued : constant Sessions.Session_Request := R.Seen (2);
+      begin
+         Assert
+           (Continued.Instructions.Found
+            and then To_String (Continued.Instructions.Value)
+                     = "use the branch",
+            "the session is told the instructions");
+         Assert
+           (Summary_Of (Continued.Last_Result) = "stuck",
+            "and the result they answer");
+         Assert
+           (Continued.Visit = R.Seen (1).Visit
+            and then Continued.Attempt = 1,
+            "in the visit of the first session");
+         Assert
+           (JSON.Kind_Of (Continued.Previous_Output)
+            = JSON.Kind_Of (Before.Previous_Output)
+            and then JSON.Has_Member (Continued.Initial_Input, "task"),
+            "with what the step was run from");
+         Assert
+           (not R.Seen (1).Instructions.Found
+            and then JSON.Kind_Of (R.Seen (1).Last_Result) = JSON.JSON_Null,
+            "an ordinary session has neither");
+      end;
+
+      Run := Continue_Step (P, Run, Before, "try again", 1, Settings, R);
+      Expect (Run, "at Report", "a Done routes on");
+      Assert
+        (Run.Steps_Run = 1 and then Run.Instructed = 2
+         and then Run.Fired (1) = 0,
+         "still one visit, two sets of instructions");
+   end Instructions_Continue_The_Step_In_The_Same_Visit;
+
+   procedure Instructions_Count_Against_The_Step_Ceiling
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P      : Resolved.Pipeline := Ask_Pipeline;
+      R      : Scripted_Runners.Scripted_Runner :=
+        Runner_For
+          ("{""Implement"":[" & Done ("Blocked") & "," & Done ("Blocked")
+           & "," & Done ("Done") & "]}");
+      Before : States.State;
+      Run    : States.State;
+   begin
+      P.Max_Steps := 2;
+      Before := Start (P);
+      Run := Execute_Step (P, Before, Settings, R);
+      Run := Continue_Step (P, Run, Before, "first", 1, Settings, R);
+      Assert
+        (Run.Status = States.Asking,
+         "the first set of instructions is within the ceiling: "
+         & Where_Is (Run));
+      Run := Continue_Step (P, Run, Before, "second", 1, Settings, R);
+      Assert
+        (Run.Status = States.Failed
+         and then Run.Failure.Kind = Failures.Ceiling_Reached
+         and then Scripted_Runners.Remaining (R, "Implement") = 1,
+         "the second is over it, and no session is started");
+   end Instructions_Count_Against_The_Step_Ceiling;
+
+   procedure A_Continued_Step_That_Fails_To_Route_Returns_Before
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P      : Resolved.Pipeline := Ask_Pipeline;
+      R      : Scripted_Runners.Scripted_Runner :=
+        Runner_For
+          ("{""Implement"":[" & Done ("Blocked", "stuck") & ","
+           & Done ("Done", "done") & "]}");
+      Before : States.State;
+      Run    : States.State;
+   begin
+      Add_Edge (P, "Implement", "Report", "{""var"": ""outcome""}");
+      Before := Start (P);
+      Run := Execute_Step (P, Before, Settings, R);
+      Assert (Run.Status = States.Asking, "Blocked asks: " & Where_Is (Run));
+      Run := Continue_Step (P, Run, Before, "go on", 1, Settings, R);
+      Assert
+        (Run.Status = States.Failed
+         and then Run.Failure.Kind = Failures.Execution_Error
+         and then Ada.Strings.Fixed.Index
+                    (To_String (Run.Failure.Message),
+                     "edge Implement -> Report") > 0,
+         "a guard that fails on the new result fails the run, naming the "
+         & "edge: " & Where_Is (Run));
+      Assert
+        (To_String (Run.Current_Step) = "Implement"
+         and then Run.Steps_Run = Before.Steps_Run
+         and then Run.Instructed = Before.Instructed
+         and then JSON.Kind_Of (Run.Previous_Output) = JSON.JSON_Null,
+         "and the run is as before the step, not as instructed");
+   end A_Continued_Step_That_Fails_To_Route_Returns_Before;
+
+   procedure A_Question_Must_Fit_Whether_Its_Edge_Asks
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P   : Resolved.Pipeline := Ask_Pipeline;
+      Run : States.State := Start (P);
+   begin
+      Add_Edge (P, "Implement", "Report", Max => 1, Extensions => 1);
+      Run.Status := States.Asking;
+      Run.Asked :=
+        (Edge => 2, From => To_Unbounded_String ("Implement"),
+         To => To_Unbounded_String ("Report"), Extension => 1,
+         Max_Extensions => 1, Ask => True);
+      Assert
+        (Question_Problem (P, Run) = "edge 1 does not have Ask",
+         "an Ask question about an edge without Ask: "
+         & Question_Problem (P, Run));
+      Run.Asked :=
+        (Edge => 1, From => To_Unbounded_String ("Implement"),
+         To => To_Unbounded_String ("End"), Extension => 1,
+         Max_Extensions => 1, Ask => False);
+      Assert
+        (Question_Problem (P, Run) = "edge 0 has Ask, so it has no extensions",
+         "an extension question about an Ask edge: "
+         & Question_Problem (P, Run));
+      Run.Asked.Ask := True;
+      Run.Asked.To := To_Unbounded_String ("Report");
+      Assert
+        (Question_Problem (P, Run) = "edge 0 leads to 'End', not to 'Report'",
+         "an Ask question with the wrong end: " & Question_Problem (P, Run));
+   end A_Question_Must_Fit_Whether_Its_Edge_Asks;
+
+   procedure A_Yes_On_A_Decreasing_Ask_Edge_Is_Not_Counted
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P   : Resolved.Pipeline;
+      Run : States.State;
+   begin
+      Add_Step (P, "Work");
+      Add_Step (P, "Check");
+      P.Edges.Append
+        (Resolved.Edge'
+           (From => To_Unbounded_String ("Work"),
+            To => To_Unbounded_String ("Work"),
+            Max_Iterations => 0, Max_Extensions => 0, Ask => True,
+            While_Decreasing => To_Unbounded_String ("left"), others => <>));
+      Run := Start (P);
+      Give_Left (P, Run, 3);
+      Assert
+        (Run.Status = States.Asking and then Run.Asked.Ask,
+         "the edge asks first: " & Where_Is (Run));
+      Run := Answer_Question (P, Run, Yes => True);
+      Expect (Run, "at Work", "a yes takes it");
+      Assert
+        (Run.Uncounted_Steps = 1 and then Run.Extensions.Is_Empty
+         and then Run.Fired (1) = 1 and then Run.Last_Values (1).Value = 3,
+         "taken as the routing takes it: the step it starts is not counted");
+   end A_Yes_On_A_Decreasing_Ask_Edge_Is_Not_Counted;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1500,6 +1747,24 @@ package body Synapse.Pipeline.Engine.Tests is
       Register_Routine
         (T, A_Yes_Counts_Against_The_Step_Ceiling'Access,
          "A yes counts against the step ceiling");
+      Register_Routine
+        (T, An_Ask_Edge_Asks_And_A_Yes_Takes_It'Access,
+         "An Ask edge asks, and a yes takes it");
+      Register_Routine
+        (T, Instructions_Continue_The_Step_In_The_Same_Visit'Access,
+         "Instructions continue the step in the same visit");
+      Register_Routine
+        (T, Instructions_Count_Against_The_Step_Ceiling'Access,
+         "Instructions count against the step ceiling");
+      Register_Routine
+        (T, A_Continued_Step_That_Fails_To_Route_Returns_Before'Access,
+         "A continued step that fails to route returns Before");
+      Register_Routine
+        (T, A_Question_Must_Fit_Whether_Its_Edge_Asks'Access,
+         "A question must fit whether its edge asks");
+      Register_Routine
+        (T, A_Yes_On_A_Decreasing_Ask_Edge_Is_Not_Counted'Access,
+         "A yes on a decreasing Ask edge is not counted");
    end Register_Tests;
 
 end Synapse.Pipeline.Engine.Tests;

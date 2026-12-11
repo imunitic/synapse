@@ -376,6 +376,10 @@ package body Synapse.Pipeline.Commands.Show is
                      JSON.JSON_Null
                   then ""
                   else "  max extensions " & Shown (E, "max_extensions"))
+               & (if JSON.Has_Member (E, "ask")
+                    and then JSON.As_Boolean (JSON.Member_Value (E, "ask"))
+                  then "  asks first"
+                  else "")
                & LF);
          end;
       end loop;

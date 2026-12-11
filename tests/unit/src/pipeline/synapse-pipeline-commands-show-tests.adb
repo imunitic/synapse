@@ -244,6 +244,36 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       end;
    end An_Edge_Shows_Its_Extensions_Only_When_It_Has_Them;
 
+   procedure An_Ask_Edge_Asks_First (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      F.Files.Add_File
+        ("/defs/Asking.synapse",
+         "Pipeline Asking {"
+         & " Build [Harness => Claude, Prompt => ""Build it.""];"
+         & " Build -> End [When => Blocked, Ask => True];"
+         & " Build -> End; }");
+      Assert
+        (Run (Env (F), Args ("Asking")) = 0,
+         "it can run: " & F.Base.Console.Err_Text);
+      declare
+         Out_Text : constant String := F.Base.Console.Out_Text;
+      begin
+         Assert
+           (Has (Out_Text,
+                 "  edge 0  Build -> End  guard "
+                 & "{""=="":[{""var"":""outcome""},""Blocked""]}"
+                 & "  max iterations -  asks first" & LF),
+            "an Ask edge asks first: " & Out_Text);
+         Assert
+           (Has (Out_Text,
+                 "  edge 1  Build -> End  guard -  max iterations -" & LF),
+            "an edge without Ask does not: " & Out_Text);
+      end;
+   end An_Ask_Edge_Asks_First;
+
    procedure A_Pipeline_That_Cannot_Run_Prints_Nothing
      (T : in out Test_Cases_Class)
    is
@@ -1070,6 +1100,8 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       Register_Routine
         (T, An_Edge_Shows_Its_Extensions_Only_When_It_Has_Them'Access,
          "An edge shows its extensions only when it has them");
+      Register_Routine
+        (T, An_Ask_Edge_Asks_First'Access, "An Ask edge asks first");
       Register_Routine
         (T, A_Pipeline_That_Cannot_Run_Prints_Nothing'Access,
          "A pipeline that cannot run prints nothing");

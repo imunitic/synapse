@@ -121,7 +121,11 @@ package body Synapse.Pipeline.Session_Support is
          Interactive     => Interactive,
          Declared_Input  => Request.Declared_Input,
          Data            => Step.Data,
-         Refused         => Request.Refused);
+         Refused         => Request.Refused,
+         Instructions    =>
+           (if Request.Instructions.Found
+            then To_String (Request.Instructions.Value) else ""),
+         Last_Result     => Request.Last_Result);
    end Prompt_Of;
 
    procedure Add_Settings

@@ -16,6 +16,13 @@ with Synapse.Pipeline.Working_Trees;
 --  the attempt, whether it succeeded and where its transcript is. A step with
 --  retries has one such pair of events for each try.
 --
+--  A session with instructions continues the visit's step: its
+--  `session.started` also has `"continued": true`. When the session before it
+--  was of the same visit and attempt, it takes no new snapshot or HEAD before
+--  it and is compared with those of the visit's first session, so the
+--  visit's patch holds what all of its sessions changed and the `Read_Only`
+--  check covers them all.
+--
 --  When it is given working trees it takes a snapshot of the folder the
 --  session works in before the session and another after it, and keeps what
 --  changed between them as the session's patch, `Visit-Step-Attempt.patch`,
@@ -72,6 +79,13 @@ package Synapse.Pipeline.Recording_Runners is
 
       --  The snapshot before the first session that has one; empty before.
       Start : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  The label of the last session's snapshots, and the snapshot and
+      --  HEAD it was compared with, which a continued session of the same
+      --  visit and attempt is compared with too.
+      Visit_Label  : Ada.Strings.Unbounded.Unbounded_String;
+      Visit_Before : Working_Trees.Maybe_Text := (Found => False);
+      Visit_Head   : Working_Trees.Maybe_Text := (Found => False);
    end record;
 
    --  What names the snapshots of a session of Request in the run Id: the run,

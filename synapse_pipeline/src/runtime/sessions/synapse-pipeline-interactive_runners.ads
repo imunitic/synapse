@@ -2,6 +2,7 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Ports.Variables;
 with Synapse.Pipeline.File_System;
+with Synapse.Pipeline.Interactive_Harnesses;
 with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Session_Process;
 with Synapse.Pipeline.Session_Runner;
@@ -23,6 +24,19 @@ with Synapse.Pipeline.Terminal_Process;
 --  message that starts with `{` and so is meant as a result, why that result
 --  is refused. A harness that ends without a valid result, or runs past the
 --  step's time limit, is a failure.
+--
+--  A request with instructions continues the step after a person read its
+--  result. When the runner's last session was of the same step and visit, it
+--  reopens that session with the instructions as the person's next message,
+--  and only a turn the agent finishes after that counts, so the old result
+--  is never taken again: a transcript file is read from where it ended when
+--  the session was reopened, and a transcript a command prints is read whole
+--  and a turn counts only when it is one more than that held. A harness that
+--  cannot reopen a session, or a request for another step or visit, starts a
+--  new session with a new id, whose prompt carries the instructions and the
+--  last result; in the same visit its transcript is kept after the earlier
+--  one, so the visit keeps one transcript. Otherwise a continued session
+--  behaves as a first one.
 
 package Synapse.Pipeline.Interactive_Runners is
 
@@ -53,8 +67,18 @@ package Synapse.Pipeline.Interactive_Runners is
       --  How often the transcript is looked at.
       Poll        : Duration := 1.0;
 
-      --  The id a session is given; one is drawn when empty.
+      --  The id a session is given; one is drawn when empty, and always for
+      --  a new session that continues a step.
       Session_Id  : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  The last session the runner ran, which instructions continue: its
+      --  handle, step and visit, and the text it last kept as the
+      --  transcript. Nothing while Has_Last is false.
+      Has_Last     : Boolean := False;
+      Last_Session : Interactive_Harnesses.Session_Handle;
+      Last_Step    : Ada.Strings.Unbounded.Unbounded_String;
+      Last_Visit   : Natural := 0;
+      Last_Kept    : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
    --  The home directory of the user: HOME, or USERPROFILE where there is

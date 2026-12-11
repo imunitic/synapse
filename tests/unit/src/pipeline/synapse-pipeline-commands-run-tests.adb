@@ -1639,6 +1639,223 @@ package body Synapse.Pipeline.Commands.Run.Tests is
         (Natural (F.Terminal.Requests.Length) = 4, "four harnesses started");
    end A_Yes_Past_The_Step_Ceiling_Fails_The_Run;
 
+   ---------------------------------------------------------------------------
+   --  Asking before an edge with Ask
+   ---------------------------------------------------------------------------
+
+   --  A pipeline whose development can end the run on Blocked, asking first,
+   --  and otherwise goes on to a review.
+   Gate_With_Ask : constant String :=
+     "Pipeline Held {"
+     & " Develop [Harness => Opencode, Prompt => ""Implement.""];"
+     & " Review [Harness => Opencode, Prompt => ""Review.""];"
+     & " Develop -> End [When => Blocked, Ask => True]; }";
+
+   --  An interactive run of Gate_With_Ask, whose sessions end with Exports
+   --  in turn.
+   procedure Set_Up_Held (F : in out Fixture) is
+   begin
+      F.Base.Vars.Set ("SYNAPSE_PIPELINE_PATH", "/defs");
+      F.Base.Vars.Set ("HOME", "/home/u");
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      F.Files.Add_File ("/defs/Held.synapse", Gate_With_Ask);
+   end Set_Up_Held;
+
+   Held_Text : constant String :=
+     "Step Develop ended and would take the edge Develop -> End." & LF
+     & "outcome: Blocked" & LF
+     & "summary: stuck" & LF
+     & "data: {}" & LF
+     & "Press Enter to take it, or type instructions for the agent: ";
+
+   function Develop_Event (Kind, Detail : String) return String is
+     ("""kind"":""" & Kind & """,""step"":""Develop"",""detail"":" & Detail
+      & "}" & LF);
+
+   Held_Asked : constant String :=
+     "{""edge"":0,""from"":""Develop"",""to"":""End"",""ask"":true";
+
+   --  The two events of the question about the edge with Ask, answered
+   --  with Answer: the members after the question's own.
+   function Held (Answer : String) return String is
+     (Develop_Event ("edge.asked", Held_Asked & "}")
+      & Develop_Event ("edge.answered", Held_Asked & "," & Answer & "}"));
+
+   Taken : constant String := """answer"":""take""";
+
+   function Blocked_Ended return String is
+     (Develop_Event
+        ("step.finished", "{""outcome"":""Blocked"",""next"":""""}")
+      & Develop_Event ("run.completed", "null"));
+
+   procedure A_Run_Nobody_Watches_Takes_An_Ask_Edge
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F, "{""Develop"":[" & Done ("Blocked", "stuck") & "]}");
+      F.Files.Add_File ("/defs/Held.synapse", Gate_With_Ask);
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      Assert (Run (Env (F), Args ("Held")) = 0, "it completes");
+      Assert
+        (F.Base.Console.Err_Text = "step Develop: Blocked -> done" & LF,
+         "the edge is taken and nothing is asked: "
+         & F.Base.Console.Err_Text);
+      Assert
+        (Routing_Events (F) = Blocked_Ended,
+         "no question is recorded: " & Routing_Events (F));
+      Assert
+        (F.Terminal.Requests.Is_Empty and then F.Terminal.Uses.Is_Empty,
+         "the terminal is left alone");
+   end A_Run_Nobody_Watches_Takes_An_Ask_Edge;
+
+   procedure Enter_Takes_An_Ask_Edge (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up_Held (F);
+      F.Sessions.Outcomes.Append (Export ("Blocked", "stuck"));
+      Type_Line (F, "  ");
+      Assert
+        (Run (Env (F), Args ("Held", "--interactive")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (F.Base.Console.Err_Text =
+         Held_Text & "step Develop: Blocked -> done" & LF,
+         "the question, as it is put, then the edge taken: "
+         & F.Base.Console.Err_Text);
+      Assert (F.Terminal.Uses = Reads (1), "one question");
+      Assert
+        (Routing_Events (F) = Held (Taken) & Blocked_Ended,
+         "the question and its answer: " & Routing_Events (F));
+      Assert
+        (Natural (F.Terminal.Requests.Length) = 1, "one session, and no more");
+   end Enter_Takes_An_Ask_Edge;
+
+   procedure The_End_Of_The_Input_Takes_An_Ask_Edge
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up_Held (F);
+      F.Sessions.Outcomes.Append (Export ("Blocked", "stuck"));
+      Assert
+        (Run (Env (F), Args ("Held", "--interactive")) = 0, "it completes");
+      Assert
+        (F.Base.Console.Err_Text =
+         Held_Text & LF & "step Develop: Blocked -> done" & LF,
+         "the question's line is ended and the edge taken: "
+         & F.Base.Console.Err_Text);
+      Assert
+        (Routing_Events (F) = Held (Taken) & Blocked_Ended,
+         "recorded as taken: " & Routing_Events (F));
+   end The_End_Of_The_Input_Takes_An_Ask_Edge;
+
+   --  The arguments the terminal started the harness of request Index with,
+   --  one line each.
+   function Started_With (F : Fixture; Index : Positive) return String is
+      Result : Unbounded_String;
+   begin
+      for Item of F.Terminal.Requests (Index).Arguments loop
+         Append (Result, Item & LF);
+      end loop;
+      return To_String (Result);
+   end Started_With;
+
+   procedure Instructions_Continue_The_Step (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up_Held (F);
+      F.Sessions.Outcomes.Append (Export ("Blocked", "stuck"));
+      F.Sessions.Outcomes.Append (Export ("Done", "built"));
+      F.Sessions.Outcomes.Append (Export ("Approved", "fine"));
+      Type_Line (F, " use the branch ");
+      Assert
+        (Run (Env (F), Args ("Held", "--interactive")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (F.Base.Console.Err_Text =
+         Held_Text
+         & "step Develop: Done -> Review" & LF
+         & "step Review: Approved -> done" & LF,
+         "the step goes on and the run is routed on its new result: "
+         & F.Base.Console.Err_Text);
+      Assert
+        (Natural (F.Terminal.Requests.Length) = 3,
+         "a second session of Develop, then the review");
+      declare
+         Second : constant String := Started_With (F, 2);
+      begin
+         Assert
+           (Has (Second,
+                 "Your previous attempt ended with this result. A person "
+                 & "has looked at it and gives you these instructions:")
+            and then Has (Second, "outcome: Blocked" & LF & "summary: stuck")
+            and then Has (Second, "use the branch")
+            and then not Has (Second, " use the branch "),
+            "the session is given the last result and the instructions: "
+            & Second);
+      end;
+      Assert
+        (Routing_Events (F)
+         = Held ("""answer"":""instructions"","
+                 & """instructions"":""use the branch""")
+           & Develop_Event
+               ("step.finished", "{""outcome"":""Done"",""next"":""Review""}")
+           & Event
+               ("step.finished", "{""outcome"":""Approved"",""next"":""""}")
+           & Event ("run.completed", "null"),
+         "the instructions are recorded with the answer: "
+         & Routing_Events (F));
+      Assert
+        (Output_Of (F, "1-Develop-1.json") = Done ("Done", "built")
+         and then Output_Of (F, "2-Review-1.json") = Done ("Approved", "fine")
+         and then Output_Of (F, "2-Develop-1.json") = "",
+         "the continued session is the same visit, and its output is the "
+         & "result the run routed on");
+      declare
+         Id      : constant String := To_String (F.Registry.Ids.First_Element);
+         Summary : constant String :=
+           To_String (F.Registry.Read_Summary (Id).Value);
+      begin
+         Assert
+           (Has (Summary, """steps_run"":2")
+            and then Has (Summary, """instructed"":1"),
+            "two visits, and the instructions counted: " & Summary);
+      end;
+   end Instructions_Continue_The_Step;
+
+   procedure A_Second_Blocked_Asks_Again (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up_Held (F);
+      F.Sessions.Outcomes.Append (Export ("Blocked", "stuck"));
+      F.Sessions.Outcomes.Append (Export ("Blocked", "stuck"));
+      Type_Line (F, "try again");
+      Type_Line (F, "");
+      Assert
+        (Run (Env (F), Args ("Held", "--interactive")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (F.Base.Console.Err_Text =
+         Held_Text & Held_Text & "step Develop: Blocked -> done" & LF,
+         "asked once for each Blocked: " & F.Base.Console.Err_Text);
+      Assert (F.Terminal.Uses = Reads (2), "two questions");
+      Assert
+        (Routing_Events (F)
+         = Held ("""answer"":""instructions"","
+                 & """instructions"":""try again""")
+           & Held (Taken) & Blocked_Ended,
+         "each question and its answer: " & Routing_Events (F));
+      Assert
+        (Output_Of (F, "1-Develop-1.json") = Done ("Blocked", "stuck"),
+         "one visit, keeping its last result");
+   end A_Second_Blocked_Asks_Again;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1688,6 +1905,20 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Register_Routine
         (T, A_Broken_Definition_Elsewhere_Is_Only_A_Warning'Access,
          "A broken definition elsewhere is only a warning");
+      Register_Routine
+        (T, A_Run_Nobody_Watches_Takes_An_Ask_Edge'Access,
+         "A run nobody watches takes an Ask edge");
+      Register_Routine
+        (T, Enter_Takes_An_Ask_Edge'Access, "Enter takes an Ask edge");
+      Register_Routine
+        (T, The_End_Of_The_Input_Takes_An_Ask_Edge'Access,
+         "The end of the input takes an Ask edge");
+      Register_Routine
+        (T, Instructions_Continue_The_Step'Access,
+         "Instructions continue the step");
+      Register_Routine
+        (T, A_Second_Blocked_Asks_Again'Access,
+         "A second Blocked asks again");
       Register_Routine
         (T, Interactive_Starts_Each_Harness_On_The_Terminal'Access,
          "Interactive starts each harness on the terminal");

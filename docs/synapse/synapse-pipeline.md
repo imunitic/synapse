@@ -104,7 +104,9 @@ input, or none.
    happened, and the guards route. An edge with `Max_Extensions` that is past its own limit
    [asks whether it may be taken once more](synapse-pipeline-language.md#results-and-guards). A run
    that is not interactive answers no at once and never waits;
-   [an interactive run](#interactive-runs) asks on its terminal and waits for the answer.
+   [an interactive run](#interactive-runs) asks on its terminal and waits for the answer. An edge with
+   [`Ask`](synapse-pipeline-language.md#asking-before-an-edge) asks before it is taken: a run that is
+   not interactive takes it at once, and an interactive run asks on its terminal.
 5. **Repeat** until the run completes or a step fails.
 
 A step that fails ends the run, except that `Retries` gives an `execution_error` or a
@@ -266,6 +268,8 @@ the run's state and a step's result, and prints the state that follows.
 synapse-pipeline next Develop_Feature --input input.json > state.json     # a run's first state
 synapse-pipeline next Develop_Feature --state state.json --result result.json > next.json
 synapse-pipeline next Develop_Feature --state next.json --answer yes > after.json   # next.json is asking
+synapse-pipeline next Develop_Feature --state next.json --answer take > after.json  # asking about an Ask edge
+synapse-pipeline next Develop_Feature --state next.json --instructions "use the branch" > after.json
 ```
 
 The state is the document `state` answers with over the socket (`synapse-pipeline-state/v1`), and
@@ -296,7 +300,22 @@ the failed state keeps the step's result as `previous_output` and counts the ste
 unlike a step that `run` fails, since an asking state no longer has what the step was given. To run the
 step again, start from the state its result was given to. An answer for a run that is not
 asking, or to a question that does not fit the pipeline (its edge, ends, extension number or
-`max_extensions`), prints nothing and exits 1. A value other than `yes` or `no` is a usage error.
+`max_extensions`), prints nothing and exits 1. A value other than `yes`, `no` or `take` is a usage error.
+
+A state can also ask before an edge with [`Ask`](synapse-pipeline-language.md#asking-before-an-edge)
+is taken. Its `asking` names the edge and has `"ask": true` instead of the extension members:
+
+```json
+{"edge": 2, "from": "Implement", "to": "End", "ask": true}
+```
+
+Such a question is answered with `--answer take`, which takes the edge, or with
+`--instructions <text>`, which goes with `--state` alone. Instructions print a `running` state at the
+same step, with `steps_run` one lower, so the step's next result counts as the same visit. The caller
+gives the text to the step's agent, and passes the step's new result with `--result` as usual. The
+state counts the instructions given in `instructed`, which is written only when it is above 0; they
+count against the step ceiling. `yes` or `no` on an `Ask` question, and `take` or `--instructions`
+on an extension question, print an error that names what the question accepts and exit 1.
 
 The `synapse-pipeline-execute` skill, installed by `synapse-pipeline-setup configure <harness>` with
 the skill for writing pipelines, tells the agent to do this: one fresh subagent per step, with the
@@ -415,6 +434,15 @@ same result as in a headless run.
   typed at the question answers it. The question has no time limit. The run's `attention` is `waiting`, with the
   question as the reason, until it is answered. Synapse Desktop has no buttons for the answer: it is typed in the
   run's terminal. To stop the run instead, press Ctrl+C there, or use "Stop run" in the app.
+- **An `Ask` edge asks first.** Before it takes an edge with
+  [`Ask`](synapse-pipeline-language.md#asking-before-an-edge), the run asks on its terminal, after the step's
+  harness has stopped: `Step <step> ended and would take the edge <from> -> <to>.`, the step's outcome, summary
+  and data as above, then `Press Enter to take it, or type instructions for the agent: `. Enter with nothing
+  typed, a blank line and the end of the input take the edge. Any other text is an instruction: the step's
+  harness session is opened again with the text as its next message, and the step goes on in the same visit. Its
+  new result is routed again, so it may ask again. A harness that cannot open a session again starts a new one
+  whose prompt has the step's last result and the instructions. The question has no time limit, and the run's
+  `attention` is `waiting` until it is answered, as for an extension.
 - **Requirements:** every step's harness must be able to run a step interactively, which `check --interactive`
   reports, and the process runner, not a scripted one.
 - **On Windows** the harness runs in the console of the command, and the home directory is the one `USERPROFILE`
@@ -592,7 +620,9 @@ Events are `run.started`, `step.started`, `session.started`, `session.finished`,
 `run.completed` and `run.failed`, each with a sequence number, the step and a detail object; the last 200 are kept.
 `edge.asked` is a question about taking an edge past its limit and `edge.answered` its answer. The detail of both has the
 `edge` (counted from 0, as an edge's `index`), `from`, `to`, `extension` and `max_extensions`, and that of the answer
-also `answer`, `yes` or `no`. Both come before the step's `step.finished`, `run.completed` or `run.failed`. A question
+also `answer`, `yes` or `no`. For an edge with `Ask`, the detail of both has `edge`, `from`, `to` and `ask: true`
+instead, and the answer is `take`, or `instructions` with the text in `instructions`. The session that instructions
+open is recorded as any session, and its `session.started` has `continued: true`. Both questions' events come before the step's `step.finished`, `run.completed` or `run.failed`. A question
 records no `session.waiting` or `session.resumed`, since no session is open while it is asked. Any other
 command is an error.
 A request over 4 KiB is refused and an answer over 1 MiB is replaced by an error. A client that

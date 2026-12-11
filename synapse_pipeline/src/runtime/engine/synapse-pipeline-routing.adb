@@ -99,11 +99,16 @@ package body Synapse.Pipeline.Routing is
                end if;
                if Holds then
                   if not Spent and then Progresses (E, I) then
+                     if E.Ask then
+                        return Route_Results.Success
+                          ((Kind => Asks, Asked_Edge => I, Extension => 1,
+                            Ask_Edge => True));
+                     end if;
                      return Route_Results.Success ((Kind => Fires, Edge => I));
                   elsif Left then
                      return Route_Results.Success
                        ((Kind => Asks, Asked_Edge => I,
-                         Extension => Used + 1));
+                         Extension => Used + 1, Ask_Edge => False));
                   end if;
                end if;
             end if;

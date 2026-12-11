@@ -33,6 +33,7 @@ describe('routesFrom', () => {
         maxIterations: 5,
         whileDecreasing: null,
         maxExtensions: null,
+        ask: false,
       },
     ])
   })
@@ -72,6 +73,17 @@ describe('routesFrom', () => {
       ],
     }
     expect(routesFrom(description, 'A').map((route) => route.maxExtensions)).toEqual([3, 2, null])
+  })
+
+  it('says whether an interactive run asks before it takes an edge', () => {
+    const description = {
+      ...develop,
+      edges: [
+        { index: 0, from: 'A', to: 'End', guard: null, max_iterations: null, ask: true },
+        { index: 1, from: 'A', to: 'B', guard: null, max_iterations: null },
+      ],
+    }
+    expect(routesFrom(description, 'A').map((route) => route.ask)).toEqual([true, false])
   })
 
   it('lists nothing for a step that no edge leaves', () => {

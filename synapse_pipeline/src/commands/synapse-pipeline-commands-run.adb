@@ -2,6 +2,7 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Configs;
 with Synapse.Pipeline.Contexts;
 with Synapse.Pipeline.Definition_Copies;
@@ -170,48 +171,117 @@ package body Synapse.Pipeline.Commands.Run is
       --  Answers what the run asks after Step, which was run from Before,
       --  until it asks nothing. An interactive run waits for the person at
       --  its terminal, with the run said to be waiting for them; any other
-      --  run answers no at once, and nobody is read from.
-      procedure Answer_Questions (Step : String; Before : States.State) is
+      --  run answers at once, and nobody is read from: no to an extension,
+      --  and an edge with Ask is taken without a question recorded. On an
+      --  edge with Ask the person can instead give the step instructions:
+      --  its session goes on in the same visit, Keep_Output keeps the result
+      --  it ends with, and the run is routed on that result.
+      procedure Answer_Questions
+        (Step        : String;
+         Before      : States.State;
+         Keep_Output : not null access procedure)
+      is
          use type JSON.Member_Array;
       begin
          while Run.Status = States.Asking loop
             declare
                Asked : constant JSON.Member_Array :=
                  States.Question_Members (Run.Asked);
-               Yes   : Boolean := False;
 
                procedure Record_Asked is
                begin
                   Recorder.Record_Event
                     ("edge.asked", Step, JSON.Make_Object (Asked));
                end Record_Asked;
-            begin
-               if Attended = null then
+
+               procedure Record_Answered (Answer : JSON.Member_Array) is
+               begin
+                  Recorder.Record_Event
+                    ("edge.answered", Step,
+                     JSON.Make_Object (Asked & Answer));
+               end Record_Answered;
+
+               --  Puts the question to the person, with the run said to be
+               --  waiting for them, and gives what Read gets back.
+               generic
+                  type Answer is private;
+                  with function Read
+                    (Env : Environment; Question : String) return Answer;
+               function Put_To_Person return Answer;
+
+               function Put_To_Person return Answer is
+                  Question : constant String := Questions.Text (Run);
+               begin
+                  Recorder.Publish (Run);
+                  Recorder.Attend
+                    (Step, Inspection.Waiting, Question,
+                     In_Session => False);
                   Record_Asked;
-               else
-                  declare
-                     Question : constant String := Questions.Text (Run);
-                  begin
-                     Recorder.Publish (Run);
-                     Recorder.Attend
-                       (Step, Inspection.Waiting, Question,
-                        In_Session => False);
-                     Record_Asked;
-                     Yes := Questions.Ask (Env, Question);
+                  return Result : constant Answer := Read (Env, Question) do
                      Recorder.Attend
                        (Step, Inspection.Running, In_Session => False);
+                  end return;
+               end Put_To_Person;
+            begin
+               if Run.Asked.Ask then
+                  if Attended = null then
+                     Run := Engine.Answer_Question
+                       (Pipeline, Run, True, Before);
+                  else
+                     declare
+                        function Instructions_Of is new Put_To_Person
+                          (Synapse.Core.Optional_Text.Option,
+                           Questions.Read_Instructions);
+
+                        Given : constant Synapse.Core.Optional_Text.Option :=
+                          Instructions_Of;
+                     begin
+                        if not Given.Found then
+                           Record_Answered
+                             ([Member ("answer", JSON.Make_String ("take"))]);
+                           Run := Engine.Answer_Question
+                             (Pipeline, Run, True, Before);
+                        else
+                           declare
+                              Text : constant String :=
+                                To_String (Given.Value);
+                           begin
+                              Record_Answered
+                                ([Member
+                                    ("answer",
+                                     JSON.Make_String ("instructions")),
+                                  Member
+                                    ("instructions",
+                                     JSON.Make_String (Text))]);
+                              Run := Engine.Continue_Step
+                                (Pipeline, Run, Before, Text,
+                                 Recording.Last_Attempt, Settings, Recording);
+                              if Run.Status /= States.Failed then
+                                 Keep_Output.all;
+                              end if;
+                           end;
+                        end if;
+                     end;
+                  end if;
+               else
+                  declare
+                     function Yes_Of is new Put_To_Person
+                       (Boolean, Questions.Ask);
+
+                     Yes : constant Boolean :=
+                       (if Attended = null then False else Yes_Of);
+                  begin
+                     if Attended = null then
+                        Record_Asked;
+                     end if;
+                     Record_Answered
+                       ([Member
+                           ("answer",
+                            JSON.Make_String (if Yes then "yes" else "no"))]);
+                     Run := Engine.Answer_Question
+                       (Pipeline, Run, Yes, Before);
                   end;
                end if;
-               Recorder.Record_Event
-                 ("edge.answered", Step,
-                  JSON.Make_Object
-                    (Asked
-                     & JSON.Member_Array'
-                         (1 => Member
-                                 ("answer",
-                                  JSON.Make_String
-                                    (if Yes then "yes" else "no")))));
-               Run := Engine.Answer_Question (Pipeline, Run, Yes, Before);
             end;
          end loop;
       end Answer_Questions;
@@ -256,7 +326,7 @@ package body Synapse.Pipeline.Commands.Run is
                if Run.Status = States.Asking and then Attended /= null then
                   Keep_Output;
                end if;
-               Answer_Questions (Step, Before);
+               Answer_Questions (Step, Before, Keep_Output'Access);
                --  Kept before the record says the run ended, so whoever reads
                --  that finds it.
                if States.Is_Terminal (Run) then
