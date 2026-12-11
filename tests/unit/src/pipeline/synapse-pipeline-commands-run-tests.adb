@@ -1456,6 +1456,131 @@ package body Synapse.Pipeline.Commands.Run.Tests is
    end A_Guard_That_Fails_After_A_No_Fails_The_Run;
 
    ---------------------------------------------------------------------------
+   --  A failure caught by a handler
+   ---------------------------------------------------------------------------
+
+   --  A pipeline whose Build has the handler Diagnose, which ends the run
+   --  when it gives up; Script says what Build and Diagnose end with.
+   procedure Set_Up_Handled (F : in out Fixture; Script : String) is
+   begin
+      Set_Up (F, Script);
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      F.Files.Add_File
+        ("/defs/Handled.synapse",
+         "Pipeline Handled {"
+         & " Build [Harness => Claude, Prompt => ""Build it."","
+         & " On_Fail => Diagnose];"
+         & " Diagnose [Harness => Claude, Prompt => ""Find out why.""];"
+         & " Diagnose -> End [When => Gave_Up]; }");
+   end Set_Up_Handled;
+
+   Build_Fails : constant String :=
+     """Build"":[{""fail"":""execution_error"",""message"":""it broke""}]";
+
+   --  The recorded events that say where the run went, one a line, each
+   --  without its sequence number.
+   function Step_Events (F : Fixture) return String is
+      Events : constant String :=
+        To_String
+          (F.Registry.Read_Events
+             (To_String (F.Registry.Ids.First_Element)).Value);
+      Kept   : Unbounded_String;
+      First  : Positive := Events'First;
+   begin
+      for I in Events'Range loop
+         if Events (I) = LF then
+            declare
+               Line : constant String := Events (First .. I - 1);
+               Kind : constant Natural :=
+                 Ada.Strings.Fixed.Index (Line, """kind"":");
+            begin
+               if Has (Line, """kind"":""step.")
+                 or else Has (Line, """kind"":""failure.caught""")
+                 or else Has (Line, """kind"":""run.completed""")
+                 or else Has (Line, """kind"":""run.failed""")
+               then
+                  Append (Kept, Line (Kind .. Line'Last) & LF);
+               end if;
+            end;
+            First := I + 1;
+         end if;
+      end loop;
+      return To_String (Kept);
+   end Step_Events;
+
+   function Step_Event (Kind, Step, Detail : String) return String is
+     ("""kind"":""" & Kind & """,""step"":""" & Step & """,""detail"":"
+      & Detail & "}" & LF);
+
+   Caught_Build : constant String :=
+     Step_Event ("step.started", "Build", "null")
+     & Step_Event
+         ("failure.caught", "Build",
+          "{""kind"":""execution_error"",""message"":""it broke"","
+          & """handler"":""Diagnose"",""visit"":1,""child"":null}")
+     & Step_Event ("step.started", "Diagnose", "null");
+
+   procedure A_Caught_Failure_Is_Recorded_And_The_Handler_Runs
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up_Handled
+        (F,
+         "{" & Build_Fails & ",""Diagnose"":["
+         & Done ("Gave_Up", "cannot fix") & "]}");
+      Assert (Run (Env (F), Args ("Handled")) = 0, "it completes");
+      Assert
+        (F.Base.Console.Out_Text = Done ("Gave_Up", "cannot fix") & LF,
+         "with the handler's result: " & F.Base.Console.Out_Text);
+      Assert
+        (F.Base.Console.Err_Text =
+         "step Build failed: execution_error: it broke -> Diagnose" & LF
+         & "step Diagnose: Gave_Up -> done" & LF,
+         "the failure is said with the handler it went to: "
+         & F.Base.Console.Err_Text);
+      Assert
+        (Step_Events (F)
+         = Caught_Build
+           & Step_Event
+               ("step.finished", "Diagnose",
+                "{""outcome"":""Gave_Up"",""next"":""""}")
+           & Step_Event ("run.completed", "Diagnose", "null"),
+         "the failed visit is recorded as caught, not finished: "
+         & Step_Events (F));
+      Assert
+        (Outputs_Kept (F) = 1,
+         "only the handler's visit keeps an output");
+   end A_Caught_Failure_Is_Recorded_And_The_Handler_Runs;
+
+   procedure A_Handler_That_Takes_No_Edge_Fails_With_The_Caught_Failure
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up_Handled
+        (F,
+         "{" & Build_Fails & ",""Diagnose"":["
+         & Done ("Fixed", "try again") & "]}");
+      Assert (Run (Env (F), Args ("Handled")) = 1, "it fails");
+      Assert (F.Base.Console.Out_Text = "", "with nothing on standard output");
+      Assert
+        (F.Base.Console.Err_Text =
+         "step Build failed: execution_error: it broke -> Diagnose" & LF
+         & "error: step Build failed: execution_error: it broke" & LF,
+         "with the failure the handler caught: " & F.Base.Console.Err_Text);
+      Assert
+        (Step_Events (F)
+         = Caught_Build
+           & Step_Event
+               ("run.failed", "Diagnose",
+                "{""kind"":""execution_error"",""message"":""it broke""}"),
+         "the run fails at the handler: " & Step_Events (F));
+   end A_Handler_That_Takes_No_Edge_Fails_With_The_Caught_Failure;
+
+   ---------------------------------------------------------------------------
    --  Asking the person at the terminal
    ---------------------------------------------------------------------------
 
@@ -2279,6 +2404,13 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Register_Routine
         (T, A_Guard_That_Fails_After_A_No_Fails_The_Run'Access,
          "A guard that fails after a no fails the run");
+      Register_Routine
+        (T, A_Caught_Failure_Is_Recorded_And_The_Handler_Runs'Access,
+         "A caught failure is recorded and the handler runs");
+      Register_Routine
+        (T,
+         A_Handler_That_Takes_No_Edge_Fails_With_The_Caught_Failure'Access,
+         "A handler that takes no edge fails with the caught failure");
       Register_Routine
         (T, The_Person_Is_Asked_And_A_Yes_And_A_No_Are_Taken'Access,
          "The person is asked, and a yes and a no are taken");

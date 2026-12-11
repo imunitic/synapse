@@ -1928,6 +1928,293 @@ package body Synapse.Pipeline.Engine.Tests is
          "the continued session's request has the child");
    end A_Continued_Step_Keeps_Its_Child;
 
+   Handler_Outcomes : constant String :=
+     "{""Fixed"": ""The cause is fixed."", ""Gave_Up"": ""It cannot be "
+     & "fixed.""}";
+
+   Fixed : constant String := "{""=="": [{""var"": ""outcome""}, ""Fixed""]}";
+   Gave_Up : constant String :=
+     "{""=="": [{""var"": ""outcome""}, ""Gave_Up""]}";
+
+   --  Build, the handler Diagnose and Report, in that order. Build's own
+   --  On_Fail is Own, the pipeline's Whole; Triage is a second handler when
+   --  either names it.
+   function Handled
+     (Own      : String := "Diagnose";
+      Whole    : String := "";
+      Retries  : Natural := 0;
+      Outcomes : String := "") return Resolved.Pipeline
+   is
+      P : Resolved.Pipeline;
+   begin
+      Add_Step (P, "Build", Retries => Retries, Outcomes => Outcomes);
+      P.Steps (1).On_Fail := To_Unbounded_String (Own);
+      Add_Step (P, "Diagnose", Outcomes => Handler_Outcomes);
+      P.Steps (2).Is_Handler := True;
+      Add_Step (P, "Report");
+      Add_Step (P, "Triage", Outcomes => Handler_Outcomes);
+      P.Steps (4).Is_Handler := True;
+      P.On_Fail := To_Unbounded_String (Whole);
+      return P;
+   end Handled;
+
+   --  The run of P, given the result "given", after Build ends with Answer.
+   function After_Build
+     (P : Resolved.Pipeline; Answer : String) return States.State
+   is
+      R      : Scripted_Runners.Scripted_Runner :=
+        Runner_For ("{""Build"":[" & Answer & "]}");
+      Before : States.State := Start (P);
+   begin
+      Before.Previous_Output := JSON.Parse (Done ("Done", "given")).Item;
+      return Execute_Step (P, Before, Settings, R);
+   end After_Build;
+
+   Crashed : constant String :=
+     "{""fail"":""execution_error"",""message"":""crashed""}";
+
+   procedure A_Failed_Step_Goes_To_Its_Handler (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Run : constant States.State := After_Build (Handled, Crashed);
+   begin
+      Expect (Run, "at Diagnose", "the run goes on at the handler");
+      Assert
+        (Run.Caught.Present
+         and then To_String (Run.Caught.Failure.Step) = "Build"
+         and then Run.Caught.Failure.Kind = Failures.Execution_Error
+         and then To_String (Run.Caught.Failure.Message) = "crashed"
+         and then Run.Caught.Visit = 1
+         and then Length (Run.Caught.Child) = 0,
+         "holding the failure of Build's first visit");
+      Assert
+        (Summary_Of (Run.Previous_Output) = "given",
+         "and the result Build was given");
+      Assert
+        (Run.Steps_Run = 1, "the failed visit counts as a step run");
+   end A_Failed_Step_Goes_To_Its_Handler;
+
+   procedure The_Pipelines_On_Fail_Catches_A_Step_Without_One
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Expect
+        (After_Build (Handled (Own => "", Whole => "Diagnose"), Crashed),
+         "at Diagnose", "the pipeline's handler catches it");
+      Expect
+        (After_Build (Handled (Own => "Triage", Whole => "Diagnose"), Crashed),
+         "at Triage", "a step's own handler comes first");
+      Expect
+        (After_Build (Handled (Own => ""), Crashed),
+         "failed", "with no handler the run fails");
+   end The_Pipelines_On_Fail_Catches_A_Step_Without_One;
+
+   procedure Retries_Come_Before_The_Handler (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P   : constant Resolved.Pipeline :=
+        Handled (Retries => 1, Outcomes => Two_Outcomes);
+      R   : Scripted_Runners.Scripted_Runner :=
+        Runner_For
+          ("{""Build"":[" & Done ("Undeclared") & "," & Done ("Undeclared")
+           & "," & Done ("Done") & "]}");
+      Run : constant States.State := Execute_Step (P, Start (P), Settings, R);
+   begin
+      Expect (Run, "at Diagnose", "a bad result after the retries is caught");
+      Assert
+        (Run.Caught.Failure.Kind = Failures.Result_Contract_Failure
+         and then Run.Caught.Visit = 1,
+         "once, as result_contract_failure");
+      Assert
+        (Scripted_Runners.Remaining (R, "Build") = 1,
+         "after two sessions");
+   end Retries_Come_Before_The_Handler;
+
+   procedure Only_Some_Failures_Are_Caught (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Changed : constant States.State :=
+        After_Build
+          (Handled,
+           "{""fail"":""repository_changed"",""message"":""a.txt""}");
+      Quota   : constant States.State :=
+        After_Build
+          (Handled, "{""fail"":""quota_exhausted"",""reset"":""09:00""}");
+      P       : Resolved.Pipeline := Handled (Own => "", Whole => "Diagnose");
+   begin
+      Expect (Changed, "at Diagnose", "repository_changed is caught");
+      Assert
+        (Changed.Caught.Failure.Kind = Failures.Repository_Changed,
+         "with its kind");
+      Assert
+        (Quota.Status = States.Failed
+         and then Quota.Failure.Kind = Failures.Quota_Exhausted
+         and then not Quota.Caught.Present,
+         "quota_exhausted fails the run");
+
+      P.Max_Steps := 1;
+      declare
+         R   : Scripted_Runners.Scripted_Runner :=
+           Runner_For
+             ("{""Build"":[" & Done ("Done") & "],""Report"":["
+              & Done ("Done") & "]}");
+         Run : States.State := Execute_Step (P, Start (P), Settings, R);
+      begin
+         Expect (Run, "at Report", "Build goes on past the handler");
+         Run := Execute_Step (P, Run, Settings, R);
+         Assert
+           (Run.Status = States.Failed
+            and then Run.Failure.Kind = Failures.Ceiling_Reached
+            and then not Run.Caught.Present,
+            "ceiling_reached fails the run: " & Where_Is (Run));
+      end;
+   end Only_Some_Failures_Are_Caught;
+
+   procedure A_Failing_Handler_Fails_The_Run (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      P   : constant Resolved.Pipeline := Handled (Whole => "Triage");
+      R   : Scripted_Runners.Scripted_Runner :=
+        Runner_For
+          ("{""Build"":[" & Crashed & "],""Diagnose"":[{""fail"":"
+           & """execution_error"",""message"":""no idea""}]}");
+      Run : States.State := Execute_Step (P, Start (P), Settings, R);
+   begin
+      Expect (Run, "at Diagnose", "Build's failure is caught");
+      Run := Execute_Step (P, Run, Settings, R);
+      Assert
+        (Run.Status = States.Failed
+         and then To_String (Run.Failure.Step) = "Diagnose"
+         and then To_String (Run.Failure.Message) = "no idea",
+         "the handler's own failure fails the run, not caught again: "
+         & Where_Is (Run));
+   end A_Failing_Handler_Fails_The_Run;
+
+   procedure A_Handler_Routes_By_Its_Edges (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      P : Resolved.Pipeline := Handled;
+   begin
+      Add_Edge (P, "Diagnose", "Build", Fixed, Max => 2);
+      Add_Edge (P, "Diagnose", "End", Gave_Up);
+      declare
+         R     : Scripted_Runners.Scripted_Runner :=
+           Runner_For
+             ("{""Build"":[" & Crashed & "," & Done ("Done") & "],"
+              & """Diagnose"":[" & Done ("Fixed") & "],""Report"":["
+              & Done ("Done", "last") & "]}");
+         Final : States.State;
+         Path  : constant String := Trail (P, R, Final);
+      begin
+         Assert
+           (Path = "Build Diagnose Build Report ",
+            "Fixed leads back to Build, which goes on past the handler: "
+            & Path);
+         Assert
+           (Final.Status = States.Completed and then Final.Steps_Run = 4
+            and then Summary_Of (Final.Previous_Output) = "last",
+            "and the last step that is not a handler completes the run");
+      end;
+      declare
+         R   : Scripted_Runners.Scripted_Runner :=
+           Runner_For
+             ("{""Build"":[" & Crashed & "],""Diagnose"":["
+              & Done ("Fixed") & "]}");
+         Run : States.State := Execute_Step (P, Start (P), Settings, R);
+      begin
+         Run := Execute_Step (P, Run, Settings, R);
+         Expect (Run, "at Build", "the edge out of the handler is taken");
+         Assert (not Run.Caught.Present, "and the caught failure is let go");
+      end;
+      declare
+         R   : Scripted_Runners.Scripted_Runner :=
+           Runner_For
+             ("{""Build"":[" & Crashed & "],""Diagnose"":["
+              & Done ("Gave_Up", "cannot") & "]}");
+         Run : States.State := Execute_Step (P, Start (P), Settings, R);
+      begin
+         Run := Execute_Step (P, Run, Settings, R);
+         Expect (Run, "completed", "Diagnose -> End completes the run");
+         Assert
+           (Summary_Of (Run.Previous_Output) = "cannot",
+            "with the handler's result");
+      end;
+   end A_Handler_Routes_By_Its_Edges;
+
+   procedure A_Handler_That_Takes_No_Edge_Fails_With_The_Caught_Failure
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P : Resolved.Pipeline := Handled;
+   begin
+      Add_Edge (P, "Diagnose", "Build", Fixed, Max => 2);
+      declare
+         R   : Scripted_Runners.Scripted_Runner :=
+           Runner_For
+             ("{""Build"":[" & Crashed & "],""Diagnose"":["
+              & Done ("Gave_Up") & "]}");
+         Run : States.State := Execute_Step (P, Start (P), Settings, R);
+      begin
+         Run := Execute_Step (P, Run, Settings, R);
+         Assert
+           (Run.Status = States.Failed
+            and then Run.Failure.Kind = Failures.Execution_Error
+            and then To_String (Run.Failure.Step) = "Build"
+            and then To_String (Run.Failure.Message) = "crashed",
+            "the run fails with Build's failure: " & Where_Is (Run) & " "
+            & To_String (Run.Failure.Step) & " "
+            & To_String (Run.Failure.Message));
+      end;
+   end A_Handler_That_Takes_No_Edge_Fails_With_The_Caught_Failure;
+
+   procedure A_Failed_Child_Is_Caught_With_Its_Id
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P        : Resolved.Pipeline := Child_Pipeline;
+      R        : Recording_Runner :=
+        Recording ("{""Build"":[" & Done ("Built") & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Run      : States.State;
+   begin
+      Add_Step (P, "Diagnose", Outcomes => Handler_Outcomes);
+      P.Steps (3).Is_Handler := True;
+      P.Steps (1).On_Fail := To_Unbounded_String ("Diagnose");
+      Children.Results.Append (Failed_Child ("exec-c"));
+      Run := Execute_Step (P, Start (P), Settings, R, Children'Access);
+      Expect (Run, "at Diagnose", "the failed child is caught");
+      Assert
+        (To_String (Run.Caught.Child) = "exec-c"
+         and then To_String (Run.Caught.Failure.Message) =
+                  "child run exec-c of Build_Task failed at step Review: "
+                  & "execution_error: it took too long",
+         "with the child's id and the step's failure");
+      Assert (R.Seen.Is_Empty, "and no conversion session is asked");
+   end A_Failed_Child_Is_Caught_With_Its_Id;
+
+   procedure A_Continued_Step_That_Fails_Is_Caught
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P      : Resolved.Pipeline := Ask_Pipeline;
+      R      : Scripted_Runners.Scripted_Runner :=
+        Runner_For
+          ("{""Implement"":[" & Done ("Blocked") & "," & Crashed & "]}");
+      Before : States.State;
+      Run    : States.State;
+   begin
+      Add_Step (P, "Diagnose", Outcomes => Handler_Outcomes);
+      P.Steps (3).Is_Handler := True;
+      P.On_Fail := To_Unbounded_String ("Diagnose");
+      Before := Start (P);
+      Run := Execute_Step (P, Before, Settings, R);
+      Run := Continue_Step (P, Run, Before, "go on", 1, Settings, R);
+      Expect (Run, "at Diagnose", "the continued session's failure is caught");
+      Assert
+        (To_String (Run.Caught.Failure.Step) = "Implement"
+         and then To_String (Run.Caught.Failure.Message) = "crashed"
+         and then Run.Caught.Visit = 1,
+         "in the visit it continued");
+   end A_Continued_Step_That_Fails_Is_Caught;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -2093,6 +2380,33 @@ package body Synapse.Pipeline.Engine.Tests is
       Register_Routine
         (T, A_Continued_Step_Keeps_Its_Child'Access,
          "A continued step keeps its child");
+      Register_Routine
+        (T, A_Failed_Step_Goes_To_Its_Handler'Access,
+         "A failed step goes to its handler");
+      Register_Routine
+        (T, The_Pipelines_On_Fail_Catches_A_Step_Without_One'Access,
+         "The pipeline's On_Fail catches a step without one");
+      Register_Routine
+        (T, Retries_Come_Before_The_Handler'Access,
+         "Retries come before the handler");
+      Register_Routine
+        (T, Only_Some_Failures_Are_Caught'Access,
+         "Only some failures are caught");
+      Register_Routine
+        (T, A_Failing_Handler_Fails_The_Run'Access,
+         "A failing handler fails the run");
+      Register_Routine
+        (T, A_Handler_Routes_By_Its_Edges'Access,
+         "A handler routes by its edges");
+      Register_Routine
+        (T, A_Handler_That_Takes_No_Edge_Fails_With_The_Caught_Failure'Access,
+         "A handler that takes no edge fails with the caught failure");
+      Register_Routine
+        (T, A_Failed_Child_Is_Caught_With_Its_Id'Access,
+         "A failed child is caught with its id");
+      Register_Routine
+        (T, A_Continued_Step_That_Fails_Is_Caught'Access,
+         "A continued step that fails is caught");
    end Register_Tests;
 
 end Synapse.Pipeline.Engine.Tests;

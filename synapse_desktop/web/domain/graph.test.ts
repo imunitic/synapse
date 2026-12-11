@@ -289,6 +289,85 @@ describe('layoutGraph', () => {
     })
   })
 
+  describe('handlers', () => {
+    // Build and Test in the step row, Diagnose and Notify handlers: Diagnose is Build's own,
+    // Notify the pipeline's. Diagnose leads back to Build.
+    function withHandlers(onFail: string | null = 'Diagnose'): PipelineDescription {
+      const description = pipeline(
+        ['Build', 'Diagnose', 'Test', 'Notify'],
+        [
+          ['Diagnose', 'Build', { '==': [{ var: 'outcome' }, 'Fixed'] }, 2],
+          ['Notify', 'End'],
+        ],
+      )
+      description.on_fail = 'Notify'
+      const step = (name: string) => description.steps.find((s) => s.name === name)!
+      step('Build').on_fail = onFail
+      step('Diagnose').handler = true
+      step('Notify').handler = true
+      return description
+    }
+    const node = (graph: ReturnType<typeof layoutGraph>, name: string) =>
+      graph.nodes.find((n) => n.name === name)!
+
+    it('puts a handler in a second row below the steps, in declared order, without a flow', () => {
+      const graph = layoutGraph(withHandlers(), measure)
+      const build = node(graph, 'Build')
+      expect(node(graph, 'Test').y).toBe(build.y)
+      expect(node(graph, 'Test').x).toBeGreaterThan(build.x)
+      expect(node(graph, 'End').y).toBe(build.y)
+      expect(node(graph, 'Diagnose')).toMatchObject({ handler: true, x: build.x })
+      expect(node(graph, 'Diagnose').y).toBeGreaterThan(build.y + NODE_HEIGHT)
+      expect(node(graph, 'Notify').y).toBe(node(graph, 'Diagnose').y)
+      expect(node(graph, 'Notify').x).toBeGreaterThan(node(graph, 'Diagnose').x)
+      expect(node(graph, 'Build').handler).toBe(false)
+      // Build to Test and Test to End: none to or from a handler.
+      expect(graph.flows).toHaveLength(2)
+      expect(graph.flows.every((f) => f.y === build.y + NODE_HEIGHT / 2)).toBe(true)
+      expect(graph.height).toBe(node(graph, 'Diagnose').y + NODE_HEIGHT + 24)
+    })
+
+    it('draws an edge out of a handler from the top of its box up to its step', () => {
+      const graph = layoutGraph(withHandlers(), measure)
+      const arc = graph.arcs.find((a) => a.edgeIndex === 0)!
+      const [, , start] = arc.path.split(' ').map(Number)
+      expect(start).toBe(node(graph, 'Diagnose').y)
+      expect(arc.tip).toMatchObject({ y: node(graph, 'Build').y + NODE_HEIGHT, direction: 'up' })
+    })
+
+    it('joins a step to the handler its own on_fail names with one catch line', () => {
+      const graph = layoutGraph(withHandlers(), measure)
+      expect(graph.catches).toHaveLength(1)
+      expect(graph.catches[0]).toMatchObject({
+        from: 'Build',
+        to: 'Diagnose',
+        y1: node(graph, 'Build').y + NODE_HEIGHT,
+        y2: node(graph, 'Diagnose').y,
+        taken: false,
+      })
+    })
+
+    it('marks the catch line taken when the run says the handler caught the step', () => {
+      const graph = layoutGraph(withHandlers(), measure, {}, { Build: 'Diagnose' })
+      expect(graph.catches[0]?.taken).toBe(true)
+    })
+
+    it('draws no catch line for on_fail continue', () => {
+      expect(layoutGraph(withHandlers('continue'), measure).catches).toEqual([])
+    })
+
+    it("marks the pipeline's handler as catching all, and no other step", () => {
+      const graph = layoutGraph(withHandlers(), measure)
+      expect(graph.nodes.filter((n) => n.catchesAll).map((n) => n.name)).toEqual(['Notify'])
+    })
+
+    it('has no handler row and no catch lines without handlers', () => {
+      const graph = layoutGraph(develop, measure)
+      expect(graph.nodes.every((n) => !n.handler && !n.catchesAll)).toBe(true)
+      expect(graph.catches).toEqual([])
+    })
+  })
+
   describe('a pipeline with several loops', () => {
     const when = (outcome: string) => ({ '==': [{ var: 'outcome' }, outcome] })
     // The same pipeline, with the second step under another name.

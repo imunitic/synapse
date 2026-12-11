@@ -307,7 +307,9 @@ package body Synapse.Pipeline.Descriptions is
           Member
             ("on_fail",
              (if Item.On_Fail_Continue then JSON.Make_String ("continue")
+              elsif Length (Item.On_Fail) > 0 then Text (Item.On_Fail)
               else JSON.Null_Value)),
+          Member ("handler", JSON.Make_Boolean (Item.Is_Handler)),
           Member ("data", Data_JSON (Item.Data, Item.Named_Fields)),
           Member
             ("outcomes", Outcomes_JSON (Item.Outcomes, Item.Named_Fields)),
@@ -338,6 +340,10 @@ package body Synapse.Pipeline.Descriptions is
           Member ("name", Text (Pipeline.Name)),
           Member ("input", Input_JSON (Pipeline.Input)),
           Member ("data", Shapes_JSON (Pipeline.Data)),
+          Member
+            ("on_fail",
+             (if Length (Pipeline.On_Fail) > 0 then Text (Pipeline.On_Fail)
+              else JSON.Null_Value)),
           Member ("steps", JSON.Make_Array (Steps)),
           Member ("edges", JSON.Make_Array (Edges)),
           Member

@@ -7,6 +7,7 @@ with Synapse.Core.JSON;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Child_Runs;
 with Synapse.Pipeline.Failures;
+with Synapse.Pipeline.States;
 
 package body Synapse.Pipeline.Prompts.Tests is
 
@@ -742,6 +743,93 @@ package body Synapse.Pipeline.Prompts.Tests is
          "the previous part, as before");
    end Without_A_Child_There_Is_No_Child_Part;
 
+   --  The failure a handler caught at Build's second visit, with Child as
+   --  the id of its failed child run.
+   function Caught_At_Build (Child : String) return States.Caught_Failure is
+     (Present => True,
+      Failure =>
+        (Kind    => Failures.Execution_Error,
+         Step    => To_Unbounded_String ("Build"),
+         Message => To_Unbounded_String ("it broke"),
+         Reset   => <>),
+      Visit   => 2,
+      Child   => To_Unbounded_String (Child));
+
+   --  The parts of the handler Diagnose's prompt, which caught Caught.
+   function Handler_Parts
+     (Caught : States.Caught_Failure) return Part_Vectors.Vector is
+     (Parts
+        (Role            => "You diagnose.",
+         Assignment      => "Find out why.",
+         Pipeline        => "P",
+         Step            => "Diagnose",
+         Initial_Input   => JSON.Parse ("{""n"":1}").Item,
+         Previous_Output => JSON.Parse ("{""outcome"":""Done""}").Item,
+         Caught          => Caught));
+
+   procedure A_Handler_Is_Told_The_Failure_It_Caught
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Made     : constant Part_Vectors.Vector :=
+        Handler_Parts (Caught_At_Build (""));
+      Expected : constant array (Positive range <>) of Part_Kind :=
+        (Role_Part, Assignment_Part, Protocol_Part, Input_Part, Failure_Part,
+         Previous_Part, Contract_Part);
+   begin
+      Assert
+        (Natural (Made.Length) = Expected'Length
+         and then (for all I in Expected'Range =>
+                     Made (I).Kind = Expected (I)),
+         "role, assignment, protocol, input, failure, previous, contract");
+      Assert
+        (To_String (Made (5).Text) =
+         "The step Build failed in visit 2 with execution_error: it broke",
+         "the step, visit, kind and message; got: "
+         & To_String (Made (5).Text));
+      Assert
+        (To_String (Made (6).Text) =
+         "The step Build was given this result:" & LF
+         & "{""outcome"":""Done""}",
+         "the result the failed step was given; got: "
+         & To_String (Made (6).Text));
+      Assert (Name_Of (Failure_Part) = "failure", "the part's name");
+   end A_Handler_Is_Told_The_Failure_It_Caught;
+
+   procedure A_Caught_Child_Points_At_Its_Record
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Made : constant Part_Vectors.Vector :=
+        Handler_Parts (Caught_At_Build ("exec-7"));
+   begin
+      Assert
+        (To_String (Made (5).Text) =
+         "The step Build failed in visit 2 with execution_error: it broke"
+         & LF & "Its child run was exec-7; read its record with "
+         & "synapse-pipeline info exec-7.",
+         "the info line; got: " & To_String (Made (5).Text));
+   end A_Caught_Child_Points_At_Its_Record;
+
+   procedure Without_A_Caught_Failure_There_Is_No_Failure_Part
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Made : constant Part_Vectors.Vector :=
+        Handler_Parts ((Present => False));
+   begin
+      Assert
+        (Natural (Made.Length) = 6
+         and then Made (5).Kind = Previous_Part
+         and then (for all Item of Made => Item.Kind /= Failure_Part),
+         "the parts as before");
+      Assert
+        (To_String (Made (5).Text) =
+         "The step before yours reported this result:" & LF
+         & "{""outcome"":""Done""}",
+         "and the previous part's usual words");
+   end Without_A_Caught_Failure_There_Is_No_Failure_Part;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -806,6 +894,15 @@ package body Synapse.Pipeline.Prompts.Tests is
       Register_Routine
         (T, Without_A_Child_There_Is_No_Child_Part'Access,
          "Without a child there is no child part");
+      Register_Routine
+        (T, A_Handler_Is_Told_The_Failure_It_Caught'Access,
+         "A handler is told the failure it caught");
+      Register_Routine
+        (T, A_Caught_Child_Points_At_Its_Record'Access,
+         "A caught child points at its record");
+      Register_Routine
+        (T, Without_A_Caught_Failure_There_Is_No_Failure_Part'Access,
+         "Without a caught failure there is no failure part");
    end Register_Tests;
 
 end Synapse.Pipeline.Prompts.Tests;

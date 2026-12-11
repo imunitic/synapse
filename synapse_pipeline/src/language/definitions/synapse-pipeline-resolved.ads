@@ -69,6 +69,13 @@ package Synapse.Pipeline.Resolved is
       --  report (On_Fail => Continue) instead of failing the step.
       On_Fail_Continue : Boolean := False;
 
+      --  The handler a failure of this step goes to; empty when the step
+      --  names none (the pipeline's On_Fail may still apply).
+      On_Fail          : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  Whether some On_Fail names this step: it runs only on a failure.
+      Is_Handler       : Boolean := False;
+
       --  The outcomes the step may end with, an object from each word to its
       --  meaning; null when the step declares none and may end with any word.
       --  An outcome's `data` that names fields the pipeline declares holds
@@ -144,6 +151,10 @@ package Synapse.Pipeline.Resolved is
       --  The pipeline's Max_Steps, the most steps a run of it may take;
       --  zero when it declares none and the configuration says.
       Max_Steps : Limits.Step_Count := 0;
+
+      --  The handler of every step that names none of its own; empty when
+      --  the pipeline names none.
+      On_Fail   : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
 end Synapse.Pipeline.Resolved;

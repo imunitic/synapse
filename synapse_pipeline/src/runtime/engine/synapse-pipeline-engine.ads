@@ -33,7 +33,8 @@ with Synapse.Pipeline.States;
 --      Synapse.Pipeline.Routing): the first to fire sends the run along it,
 --      and the first to ask leaves the run asking, at the step it has just
 --      finished; when none does either, the run goes on to the next step
---      declared, and past the last one it is completed.
+--      declared that is not a handler, and past the last one it is
+--      completed.
 --
 --  A step with `Pipeline` runs in two phases. It first asks the child
 --  runner to run that pipeline as a child run of its own, and waits for it;
@@ -51,6 +52,17 @@ with Synapse.Pipeline.States;
 --  it, or instructions for the step's agent: Continue_Step then runs one
 --  more session of the same visit, which is told the instructions and its
 --  last result, and its new result is routed as any other.
+--
+--  A step that fails with execution_error, result_contract_failure or
+--  repository_changed, after its retries, is caught when it has a handler:
+--  the step its own `On_Fail` names, else the one the pipeline's names. The
+--  run then goes on, running, at the handler, holding the failure it caught
+--  and, as its previous output, the result the failed step was given; the
+--  failed visit counts as a step run. A handler runs only so: the routing
+--  never goes on to a handler as the next step declared, but past it. A
+--  handler that takes none of its edges fails the run with the failure it
+--  caught, and a handler that fails fails the run, with its own failure.
+--  quota_exhausted and ceiling_reached are never caught. See Catch.
 --
 --  A failure of any kind returns the run as it was, marked failed and saying
 --  why, with nothing taken from the session that failed: the step it
@@ -71,9 +83,11 @@ package Synapse.Pipeline.Engine is
    --  output, the next step's input. The first edge leaving the step to fire
    --  sends the run along it, counted in `Fired`; the first to ask leaves the
    --  run asking, with the step counted as run and no edge fired; when none
-   --  does either, the run goes on to the next step declared, and past the
-   --  last one it is completed. A guard that fails, or a run at a step the
-   --  pipeline does not have, returns the run as it was, marked failed.
+   --  does either, the run goes on to the next step declared that is not a
+   --  handler, and past the last one it is completed, except at a handler,
+   --  where the run fails with the failure the handler caught. A guard that
+   --  fails, or a run at a step the pipeline does not have, returns the run
+   --  as it was, marked failed. Advance does not catch a failure: see Catch.
    --  Execute_Step ends with this, so a caller that runs the session itself
    --  routes exactly as a run does.
    function Advance
@@ -158,6 +172,21 @@ package Synapse.Pipeline.Engine is
       return States.State
    with Pre => Run.Status = States.Asking and then Run.Asked.Ask;
 
+   --  Run, failed, sent to the handler of the step it failed at, as the
+   --  package comment says; Run unchanged when no handler catches it. It is
+   --  caught when its kind is execution_error, result_contract_failure or
+   --  repository_changed, its current step is a step of Pipeline that is not
+   --  a handler, and that step has a handler. The run returned is running at
+   --  the handler, holding the failure caught, in the visit after
+   --  Run.Steps_Run, with Child, the id of a failed child run, or empty;
+   --  that visit counts as run. Its previous output is unchanged, the result
+   --  the failed step was given; what it asked and compared is cleared.
+   function Catch
+     (Pipeline : Resolved.Pipeline;
+      Run      : States.State;
+      Child    : String := "") return States.State
+   with Pre => Run.Status = States.Failed;
+
    --  The run, failed for having taken as many steps as it may,
    --  when its status is Running and it has; otherwise the run unchanged.
    --  Execute_Step does this before it starts a session.
@@ -170,7 +199,10 @@ package Synapse.Pipeline.Engine is
    --  its result as Advance does. Children runs the child run of a step with
    --  `Pipeline`, whose request has the step, its visit, the attempt and the
    --  data its input is filled from; without one, such a step fails with an
-   --  execution error. A step without `Pipeline` never uses it.
+   --  execution error. A step without `Pipeline` never uses it. A failure
+   --  the step ends with is passed through Catch, with the id of the child
+   --  run when it is a child's that failed, so a step with a handler goes on
+   --  at the handler. Continue_Step does the same with its failures.
    function Execute_Step
      (Pipeline : Resolved.Pipeline;
       Run      : States.State;

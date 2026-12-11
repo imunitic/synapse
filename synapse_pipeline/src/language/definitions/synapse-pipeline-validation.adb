@@ -704,10 +704,47 @@ package body Synapse.Pipeline.Validation is
             end;
          end Follow_Pipeline;
 
-         --  Reports an `On_Fail` on S that cannot work, at its name: without
-         --  a `Pipeline` there is no child run to fail, and with fewer than
-         --  two declared outcomes the session has no other one to report a
-         --  failed child with.
+         --  The steps an `On_Fail` names, on the pipeline or on any of its
+         --  steps, other than Continue: the handlers, run only on a failure.
+         Handlers : Synapse.Core.Text_Lists.Set;
+
+         --  Whether the `On_Fail` A says Continue.
+         function Is_Continue (A : Syntax.Attribute) return Boolean is
+           (A.Item.Kind = Syntax.Name_Value
+            and then To_String (A.Item.Name) = Syntax.Continue_Name);
+
+         --  Reports an `On_Fail` in List that names no step of this
+         --  pipeline, at the value.
+         procedure Check_Handler_Named (List : Syntax.Attribute_Vectors.Vector)
+         is
+            C : constant Syntax.Attribute_Vectors.Cursor :=
+              Find (List, "On_Fail");
+         begin
+            if C = Syntax.Attribute_Vectors.No_Element then
+               return;
+            end if;
+            declare
+               A : constant Syntax.Attribute :=
+                 Syntax.Attribute_Vectors.Element (C);
+            begin
+               if A.Item.Kind = Syntax.Name_Value and then not Is_Continue (A)
+                 and then not Has_Step (Item, To_String (A.Item.Name))
+               then
+                  Add
+                    (File,
+                     Source_Errors.Make
+                       ("there is no step named '" & To_String (A.Item.Name)
+                        & "'", A.Item.Line, A.Item.Column));
+               end if;
+            end;
+         end Check_Handler_Named;
+
+         --  Reports an `On_Fail` on S that cannot work, at its name: on a
+         --  handler, since a handler that fails fails the run; and for
+         --  `Continue`, without a `Pipeline` there is no child run to fail,
+         --  and with fewer than two declared outcomes the session has no
+         --  other one to report a failed child with. A step name needs
+         --  neither.
          procedure Check_On_Fail (S : Syntax.Step) is
             C : constant Syntax.Attribute_Vectors.Cursor :=
               Find (S.Attributes, "On_Fail");
@@ -715,10 +752,22 @@ package body Synapse.Pipeline.Validation is
             if C = Syntax.Attribute_Vectors.No_Element then
                return;
             end if;
+            Check_Handler_Named (S.Attributes);
             declare
-               At_Name : constant Syntax.Reference :=
-                 Syntax.Attribute_Vectors.Element (C).Name;
+               A       : constant Syntax.Attribute :=
+                 Syntax.Attribute_Vectors.Element (C);
+               At_Name : constant Syntax.Reference := A.Name;
             begin
+               if Handlers.Contains (Name_Of (S.Name)) then
+                  Add_At
+                    (File, At_Name,
+                     "step '" & Name_Of (S.Name) & "' is a handler, so it "
+                     & "cannot have 'On_Fail': a handler that fails fails "
+                     & "the run");
+               end if;
+               if not Is_Continue (A) then
+                  return;
+               end if;
                if not Has_Attribute (S.Attributes, "Pipeline") then
                   Add_At
                     (File, At_Name,
@@ -734,6 +783,21 @@ package body Synapse.Pipeline.Validation is
                end if;
             end;
          end Check_On_Fail;
+
+         --  Adds the step the `On_Fail` in List names to Handlers.
+         procedure Collect_Handler (List : Syntax.Attribute_Vectors.Vector) is
+            C : constant Syntax.Attribute_Vectors.Cursor :=
+              Find (List, "On_Fail");
+         begin
+            if C /= Syntax.Attribute_Vectors.No_Element
+              and then Syntax.Attribute_Vectors.Element (C).Item.Kind =
+                       Syntax.Name_Value
+              and then not Is_Continue (Syntax.Attribute_Vectors.Element (C))
+            then
+               Handlers.Include
+                 (To_String (Syntax.Attribute_Vectors.Element (C).Item.Name));
+            end if;
+         end Collect_Handler;
       begin
          Stack.Append (To_Unbounded_String (Name_Of (Item.Name)));
          Checked.Include (Name_Of (Item.Name));
@@ -741,6 +805,19 @@ package body Synapse.Pipeline.Validation is
             Add_At (File, Item.Name, "a pipeline needs at least one step");
          end if;
          Check_Attributes (File, Attributes.Pipeline_Context, Item.Attributes);
+         Collect_Handler (Item.Attributes);
+         for S of Item.Steps loop
+            Collect_Handler (S.Attributes);
+         end loop;
+         Check_Handler_Named (Item.Attributes);
+         if not Item.Steps.Is_Empty
+           and then (for all S of Item.Steps =>
+                       Handlers.Contains (Name_Of (S.Name)))
+         then
+            Add_At
+              (File, Item.Name,
+               "a pipeline needs at least one step that is not a handler");
+         end if;
 
          for S of Item.Steps loop
             Count := Count + 1;
@@ -801,6 +878,8 @@ package body Synapse.Pipeline.Validation is
                  Name_Of (E.To) = Syntax.End_Name;
                To_Known   : constant Boolean :=
                  Ends or else Index.Contains (Name_Of (E.To));
+               From_Handler : constant Boolean :=
+                 Handlers.Contains (Name_Of (E.From));
             begin
                if not From_Known then
                   Add_At
@@ -811,6 +890,24 @@ package body Synapse.Pipeline.Validation is
                   Add_At
                     (File, E.To,
                      "there is no step named '" & Name_Of (E.To) & "'");
+               end if;
+               if To_Known and then not Ends
+                 and then Handlers.Contains (Name_Of (E.To))
+               then
+                  Add_At
+                    (File, E.To,
+                     "step '" & Name_Of (E.To) & "' is a handler, reached "
+                     & "only by a failure, so no edge can lead to it");
+               end if;
+               if From_Known and then From_Handler and then To_Known
+                 and then not Ends
+                 and then not Has_Attribute (E.Attributes, "Max_Iterations")
+               then
+                  Add_At
+                    (File, E.From,
+                     "the edge from the handler '" & Name_Of (E.From)
+                     & "' to '" & Name_Of (E.To) & "' needs Max_Iterations, "
+                     & "so that a step that fails again cannot loop for ever");
                end if;
                Check_Attributes (File, Attributes.Edge_Context, E.Attributes);
                for A of E.Attributes loop
@@ -862,6 +959,7 @@ package body Synapse.Pipeline.Validation is
                     (E, Step_Called (Item, Name_Of (E.From)));
                end if;
                if From_Known and then To_Known and then not Ends
+                 and then not From_Handler
                  and then Index.Element (Name_Of (E.To)) <=
                           Index.Element (Name_Of (E.From))
                  and then not Has_Attribute (E.Attributes, "Max_Iterations")

@@ -738,12 +738,14 @@ package body Synapse.Pipeline.Attributes.Tests is
       Assert_Fine
         (Step_Context, Named ("On_Fail", A_Name ("Continue")),
          "On_Fail => Continue");
+      Assert_Fine
+        (Step_Context, Named ("On_Fail", A_Name ("Diagnose")),
+         "On_Fail => Diagnose");
       Assert (Is_Known ("Pipeline"), "Pipeline is known");
       Assert (Is_Known ("On_Fail"), "On_Fail is known");
    end Pipeline_And_On_Fail_Are_Accepted_On_A_Step;
 
-   procedure Pipeline_And_On_Fail_Belong_To_A_Step_Only
-     (T : in out Test_Cases_Class)
+   procedure Pipeline_Belongs_To_A_Step_Only (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
 
@@ -752,27 +754,53 @@ package body Synapse.Pipeline.Attributes.Tests is
          Assert_Wrong
            (Where, Named ("Pipeline", A_Name ("Build_Task")), 1,
             "'Pipeline' is not an attribute of " & Noun, "Pipeline on " & Noun);
-         Assert_Wrong
-           (Where, Named ("On_Fail", A_Name ("Continue")), 1,
-            "'On_Fail' is not an attribute of " & Noun, "On_Fail on " & Noun);
       end Refused;
    begin
       Refused (System_Context, "a system");
       Refused (Edge_Context, "an edge");
       Refused (Pipeline_Context, "a pipeline");
-   end Pipeline_And_On_Fail_Belong_To_A_Step_Only;
+   end Pipeline_Belongs_To_A_Step_Only;
 
-   procedure On_Fail_Takes_Only_Continue (T : in out Test_Cases_Class) is
+   procedure On_Fail_Belongs_To_A_Step_And_A_Pipeline
+     (T : in out Test_Cases_Class)
+   is
       pragma Unreferenced (T);
-      Message : constant String := "'On_Fail' takes only Continue";
+
+      procedure Refused (Where : Context; Noun : String) is
+      begin
+         Assert_Wrong
+           (Where, Named ("On_Fail", A_Name ("Diagnose")), 1,
+            "'On_Fail' is not an attribute of " & Noun, "On_Fail on " & Noun);
+      end Refused;
+   begin
+      Assert_Fine
+        (Pipeline_Context, Named ("On_Fail", A_Name ("Diagnose")),
+         "On_Fail => Diagnose on a pipeline");
+      Refused (System_Context, "a system");
+      Refused (Edge_Context, "an edge");
+   end On_Fail_Belongs_To_A_Step_And_A_Pipeline;
+
+   procedure On_Fail_Takes_A_Name (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Assert_Fine
+        (Step_Context, Named ("On_Fail", A_Name ("Stop")), "On_Fail => Stop");
+      Assert_Wrong
+        (Step_Context, Named ("On_Fail", A_String ("Diagnose")), 9,
+         "'On_Fail' takes a name, not a string", "On_Fail => a string");
+   end On_Fail_Takes_A_Name;
+
+   procedure On_Fail_Continue_Is_Refused_On_A_Pipeline
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
    begin
       Assert_Wrong
-        (Step_Context, Named ("On_Fail", A_Name ("Stop")), 9, Message,
-         "On_Fail => Stop");
-      Assert_Wrong
-        (Step_Context, Named ("On_Fail", A_String ("Continue")), 9, Message,
-         "On_Fail => a string");
-   end On_Fail_Takes_Only_Continue;
+        (Pipeline_Context, Named ("On_Fail", A_Name ("Continue")), 9,
+         "'On_Fail' on a pipeline names a step; Continue is only for a step "
+         & "with Pipeline",
+         "On_Fail => Continue on a pipeline");
+   end On_Fail_Continue_Is_Refused_On_A_Pipeline;
 
    procedure Pipeline_Takes_A_Name (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -907,11 +935,16 @@ package body Synapse.Pipeline.Attributes.Tests is
         (T, Pipeline_And_On_Fail_Are_Accepted_On_A_Step'Access,
          "Pipeline and On_Fail are accepted on a step");
       Register_Routine
-        (T, Pipeline_And_On_Fail_Belong_To_A_Step_Only'Access,
-         "Pipeline and On_Fail belong to a step only");
+        (T, Pipeline_Belongs_To_A_Step_Only'Access,
+         "Pipeline belongs to a step only");
       Register_Routine
-        (T, On_Fail_Takes_Only_Continue'Access,
-         "On_Fail takes only Continue");
+        (T, On_Fail_Belongs_To_A_Step_And_A_Pipeline'Access,
+         "On_Fail belongs to a step and a pipeline");
+      Register_Routine
+        (T, On_Fail_Takes_A_Name'Access, "On_Fail takes a name");
+      Register_Routine
+        (T, On_Fail_Continue_Is_Refused_On_A_Pipeline'Access,
+         "On_Fail => Continue is refused on a pipeline");
       Register_Routine
         (T, Pipeline_Takes_A_Name'Access, "Pipeline takes a name");
    end Register_Tests;

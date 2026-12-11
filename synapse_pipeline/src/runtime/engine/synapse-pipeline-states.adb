@@ -13,7 +13,12 @@ package body Synapse.Pipeline.States is
       Result : State;
    begin
       Result.Pipeline := Item.Name;
-      Result.Current_Step := Item.Steps.First_Element.Name;
+      for S of Item.Steps loop
+         if not S.Is_Handler then
+            Result.Current_Step := S.Name;
+            exit;
+         end if;
+      end loop;
       Result.Initial_Input := Input;
       for Ignored of Item.Edges loop
          Result.Fired.Append (0);
@@ -56,6 +61,20 @@ package body Synapse.Pipeline.States is
 
    function Number (N : Natural) return JSON.Value is
      (JSON.Make_Integer (Long_Long_Integer (N)));
+
+   function Caught_JSON (Item : Caught_Failure) return JSON.Value is
+     (JSON.Make_Object
+        ([Member
+            ("kind", JSON.Make_String (Failures.Name_Of (Item.Failure.Kind))),
+          Member ("step", JSON.Make_String (To_String (Item.Failure.Step))),
+          Member ("visit", Number (Item.Visit)),
+          Member
+            ("message", JSON.Make_String (To_String (Item.Failure.Message))),
+          Member
+            ("child",
+             (if Length (Item.Child) = 0 then JSON.Null_Value
+              else JSON.Make_String (To_String (Item.Child))))]))
+   with Pre => Item.Present;
 
    function Counts_JSON (Counts : Routing.Count_Vectors.Vector)
       return JSON.Value
@@ -139,9 +158,14 @@ package body Synapse.Pipeline.States is
               JSON.Make_Object (Question_Members (Item.Asked)));
          Tail : constant JSON.Member_Array (1 .. 1) :=
            [1 => Member ("failure", Failure_JSON (Item))];
+         Held : constant JSON.Member_Array :=
+           Written_If
+             (Item.Caught.Present, "caught",
+              (if Item.Caught.Present then Caught_JSON (Item.Caught)
+               else JSON.Null_Value));
       begin
          return JSON.Make_Object
-           (Head & Kept & Free & Used & Told & Open & Tail);
+           (Head & Kept & Free & Used & Told & Open & Tail & Held);
       end;
    end To_JSON;
 
@@ -439,6 +463,42 @@ package body Synapse.Pipeline.States is
             Fail ("document.failure", "a run that has not failed has none");
          end if;
       end;
+      if not Failed_Read and then JSON.Has_Member (Document, "caught") then
+         declare
+            Where     : constant String := "document.caught";
+            Held      : constant JSON.Value :=
+              JSON.Member_Value (Document, "caught");
+            Kind_Text : constant String := String_Field (Held, "kind", Where);
+            Kind      : constant Failures.Kind_Options.Option :=
+              Failures.Find (Kind_Text);
+            Caught    : Caught_Failure (Present => True);
+         begin
+            if not Failed_Read and then not Kind.Found then
+               Fail
+                 (Where & ".kind",
+                  "'" & Kind_Text & "' is not a kind of failure");
+            elsif Kind.Found then
+               Caught.Failure.Kind := Kind.Value;
+            end if;
+            Caught.Failure.Step :=
+              To_Unbounded_String (String_Field (Held, "step", Where));
+            Caught.Visit := Ordinal_Field (Held, "visit", Where);
+            Caught.Failure.Message :=
+              To_Unbounded_String (String_Field (Held, "message", Where));
+            declare
+               Child : constant JSON.Value := Field (Held, "child", Where);
+            begin
+               if Failed_Read then
+                  null;
+               elsif JSON.Kind_Of (Child) = JSON.JSON_String then
+                  Caught.Child := To_Unbounded_String (JSON.As_String (Child));
+               elsif JSON.Kind_Of (Child) /= JSON.JSON_Null then
+                  Fail (Where & ".child", "expected a string or null");
+               end if;
+            end;
+            Result.Caught := Caught;
+         end;
+      end if;
       if Failed_Read then
          return State_Results.Failure (Problem);
       end if;

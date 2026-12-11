@@ -60,7 +60,8 @@ package Synapse.Pipeline.Inspection is
       --  `run.started`, `step.started`, `session.started`,
       --  `session.waiting`, `session.resumed`, `session.finished`,
       --  `edge.asked`, `edge.answered`, `child.started`, `child.finished`,
-      --  `step.finished`, `run.completed` or `run.failed`.
+      --  `failure.caught`, `step.finished`, `run.completed` or
+      --  `run.failed`.
       Kind     : Ada.Strings.Unbounded.Unbounded_String;
       Step     : Ada.Strings.Unbounded.Unbounded_String;
       Detail   : JSON.Value;

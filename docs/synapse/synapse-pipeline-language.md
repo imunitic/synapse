@@ -69,7 +69,7 @@ Agent Reviewer [Prompt => "You are a reviewer. Find what is wrong with the chang
 | Integer | Plain decimal. |
 | Duration | A quoted string with a number and a unit of `s`, `m` or `h`: `"90s"`, `"30m"`, `"2h"`. |
 | JSON value | After `=>`, a `{` or `[` begins a JSON value that runs to its matching close. |
-| Reserved | `Pipeline`, `System`, `Agent`, `Prompt` and `End`. Attribute names have a namespace of their own, so a step may be called `Test`. |
+| Reserved | `Pipeline`, `System`, `Agent`, `Prompt`, `End` and `Continue`. Attribute names have a namespace of their own, so a step may be called `Test`. |
 
 ## The four kinds
 
@@ -95,7 +95,7 @@ no inline or anonymous definitions. A reference is checked for the kind its attr
 ## Pipelines
 
 A pipeline body holds steps and edges. An attribute list between the name and the body is optional,
-and takes only `Description` and `Input`.
+and takes `Description`, `Input`, `Data`, `Max_Steps` and `On_Fail`.
 
 ```
 Pipeline Name [Description => "..."] {
@@ -130,7 +130,7 @@ Pipeline Name [Description => "..."] {
 | `Outcomes` | step, system | JSON object | The outcomes the step may end with, each with what it means and, optionally, the data it hands on. Optional; see [Declaring outcomes](#declaring-outcomes). |
 | `Data` | pipeline, step, system | JSON object; on a step or system also a list of names | On a pipeline, the shapes of the fields its steps hand on, declared once. On a step, the fields it puts in `data` whatever its outcome, each with what it means, or the names of fields the pipeline declares. Optional; see [Declaring data](#declaring-data). |
 | `Pipeline` | step | name of a pipeline | The step first runs this pipeline as a child run of its own and waits for it; its session then gets the child's result and ends with one of the step's own outcomes. |
-| `On_Fail` | step | `Continue` | With `Pipeline`, a failed child run goes to the step's session to report, instead of failing the step. Needs two or more declared outcomes. |
+| `On_Fail` | step, pipeline | name of a step, or `Continue` on a step with `Pipeline` | A step name: a failure of the step, or on the pipeline of any step without its own, goes to that handler step instead of failing the run. `Continue`: with `Pipeline`, a failed child run goes to the step's session to report, instead of failing the step; needs two or more declared outcomes. |
 | `Max_Steps` | pipeline | integer, 1 to 10000 | The most steps a run may take. Without it, `SYNAPSE_PIPELINE_MAX_STEPS`, else 100. |
 | `When` | edge | outcome name or JSON | The guard. |
 | `Max_Iterations` | edge | integer, at least 1 | How many times the edge may fire. |
@@ -584,8 +584,9 @@ Build [Pipeline => Build_Task, Harness => Claude,
   field name, or from the run's input for a first step. Fields the child's `Input` does not declare
   are left out. A required field that is missing fails the step before the child starts, with the
   errors `run` gives for a wrong input. A pipeline without `Input` gets the whole `data` object.
-- **A failed child.** Without `On_Fail`, the step fails with `execution_error`, and the message names
-  the child run and its failure. No session of the step starts.
+- **A failed child.** Without `On_Fail => Continue`, the step fails with `execution_error`, and the
+  message names the child run and its failure. No session of the step starts. A
+  [handler](#when-a-step-fails-handlers) can catch that failure as any other.
 - **Retries.** After a failed child, each try that `Retries` gives starts a new child run. A
   `result_contract_failure` of the step's session retries only the session, not the child.
 - **Quota.** A child that stopped on `quota_exhausted` fails the step with `quota_exhausted`, which
@@ -625,14 +626,64 @@ Build -> End [When => Child_Failed, Ask => True];
   would most likely reach the same limit.
 - `Retries` comes first: each try starts a new child run, and only the failure of the last one goes
   to the session.
-- `Continue` is the only value. `On_Fail` needs `Pipeline` on the same step, and the step must
-  declare at least two outcomes, so the agent has one to report the failure with.
+- `Continue` needs `Pipeline` on the same step, and the step must declare at least two outcomes, so
+  the agent has one to report the failure with. The other value of `On_Fail` is the name of a
+  [handler](#when-a-step-fails-handlers).
+
+## When a step fails: handlers
+
+`On_Fail` with the name of a step makes that step a handler. When a step fails, the run goes to its
+handler instead of failing. `On_Fail` can be on a step, for that step's failures, or on the pipeline,
+for the failures of every step that has no `On_Fail` of its own:
+
+```
+Pipeline Build_Feature [On_Fail => Diagnose] {
+   Implement [Agent => Developer, Harness => Claude, Prompt => "..."];
+   Build [Pipeline => Build_Task, On_Fail => Continue, Harness => Claude, Prompt => "...",
+          Outcomes => {"Built": "...", "Child_Failed": {...}}];
+   Diagnose [Harness => Claude, Prompt => "Find out why the step failed, and fix the cause if you can.",
+             Outcomes => {"Fixed": "...", "Gave_Up": "..."}];
+
+   Diagnose -> Implement [When => Fixed, Max_Iterations => 2];
+   Diagnose -> End [When => Gave_Up, Ask => True];
+}
+```
+
+Here a failure of `Implement` goes to `Diagnose`. `Build` hands a failed child run to its own session
+with `Continue`, and a failure of its session goes to `Diagnose` too.
+
+- **A step's own `On_Fail` comes first.** The pipeline's `On_Fail` applies only to a step without one.
+- **Handlers leave the step order.** A handler runs only when a failure is sent to it. When control
+  moves to the next declared step, handlers are skipped, and when the last step that is not a handler
+  finishes, the run is complete. A handler can be declared anywhere in the body.
+- **No edge leads into a handler.** A handler is reached only by a failure.
+- **Edges out of a handler.** A handler routes with its own edges, as any step does. An edge back into
+  the run, such as `Diagnose -> Implement`, tries again, and needs `Max_Iterations`, so that a step
+  that fails again cannot loop for ever. An edge to `End` completes the run with the handler's result.
+  An `Ask => True` edge asks the person first, as in
+  [Asking before an edge](#asking-before-an-edge).
+- **A handler that takes no edge fails the run** with the original failure. A run recovers only
+  through an edge the author wrote.
+- **A handler that fails fails the run.** A handler cannot have `On_Fail`, and the pipeline's
+  `On_Fail` does not apply to it.
+- **Which failures are caught.** `execution_error`, `result_contract_failure` and
+  `repository_changed`, which includes a failed child run of a pipeline step without
+  `On_Fail => Continue`. `quota_exhausted` and `ceiling_reached` are not caught: a handler would most
+  likely reach the same limit. A run stopped by a person has not failed, and is not caught.
+- **`Retries` comes first.** Only the failure of the last try goes to the handler.
+- **What the handler is given.** Its prompt holds, where a step gets the previous step's result, the
+  failure (its kind, the step that failed, the visit and the message, and for a pipeline step the
+  child's execution id), and the result the failed step was given, so that the handler can hand its
+  fields on when it leads back into the run.
+- **Otherwise an ordinary step.** A handler can be an agent step or a pipeline step, declares its own
+  `Outcomes` and `Data`, and its visits count against the step ceiling.
 
 ## Failures
 
-A step that cannot produce a result fails the run at that step. A failed run does not move on, and
-nothing in the pipeline can catch the failure, except a failed child run under
-[`On_Fail => Continue`](#when-the-child-fails-on_fail--continue).
+A step that cannot produce a result fails the run at that step. A failed run does not move on. A
+[handler](#when-a-step-fails-handlers) can catch an `execution_error`, a `result_contract_failure`
+or a `repository_changed`, and [`On_Fail => Continue`](#when-the-child-fails-on_fail--continue)
+a failed child run.
 
 | Failure | Meaning |
 |---|---|
@@ -649,7 +700,8 @@ nothing in the pipeline can catch the failure, except a failed child run under
 - the grammar, with the file, line and column of every error;
 - that every step, edge, system, agent and prompt that is named exists, and is of the right kind (an edge may also lead to `End`);
 - that every pipeline a step's `Pipeline` names exists and passes these checks itself, and that no pipeline runs itself through its steps, directly or through others; the error names the whole cycle, such as `pipeline 'A' runs itself: A -> B -> A`;
-- that `On_Fail` is only on a step with `Pipeline`, and only on a step that declares at least two outcomes;
+- that `On_Fail => Continue` is only on a step with `Pipeline`, and only on a step that declares at least two outcomes;
+- that every other `On_Fail` names a step of the pipeline, that a handler has no `On_Fail` of its own, that no edge leads into a handler, that every edge from a handler to a step has `Max_Iterations`, and that a pipeline has at least one step that is not a handler;
 - that every step has a harness, a known permission level and a well-formed duration;
 - that a system does not name a system;
 - that every guard is a rule the evaluator can run, and every back-edge is bounded;

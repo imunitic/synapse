@@ -18,6 +18,8 @@ package body Synapse.Pipeline.Validation.Tests is
 
    subtype Problem_List is Definitions.Problem_Vectors.Vector;
 
+   type Text_Pair is array (1 .. 2) of Unbounded_String;
+
    --  A set of definitions every test starts from, all of them sound.
    procedure Add_Sound_Files (F : in out Fake_Files.Fake_Files) is
    begin
@@ -1415,6 +1417,168 @@ package body Synapse.Pipeline.Validation.Tests is
       end;
    end On_Fail_Needs_A_Pipeline_And_Two_Outcomes;
 
+   --  The design's example: a pipeline whose handler Diagnose catches every
+   --  step's failure, and leads back into the run or to End.
+   Build_Feature : constant String :=
+     "Pipeline Build_Feature [On_Fail => Diagnose] {"
+     & " Implement [Agent => Developer, Harness => Claude, Prompt => ""x""];"
+     & " Build [Pipeline => Child, On_Fail => Continue, Harness => Claude,"
+     & " Prompt => ""x"", Outcomes => {""Built"": ""Built."","
+     & " ""Child_Failed"": ""Failed.""}];"
+     & " Diagnose [Harness => Claude, Prompt => ""Find out why."","
+     & " Outcomes => {""Fixed"": ""Fixed."", ""Gave_Up"": ""Gave up.""}];"
+     & " Diagnose -> Implement [When => Fixed, Max_Iterations => 2];"
+     & " Diagnose -> End [When => Gave_Up, Ask => True]; }";
+
+   --  The problems of the pipeline P written as Text, among the sound files.
+   function Problems_Of_Text (Text : String) return Problem_List is
+      F : Fake_Files.Fake_Files;
+   begin
+      Add_Sound_Files (F);
+      Add_Parent_And_Child (F);
+      F.Add_File ("/defs/P.synapse", Text);
+      return Problems_Of (F, "P");
+   end Problems_Of_Text;
+
+   --  The one problem in P is at the first Needle of Text.
+   procedure Assert_At
+     (P : Problem_List; Text, Needle, Label : String) is
+   begin
+      Assert
+        (P.First_Element.Line = 1
+         and then P.First_Element.Column =
+                    Ada.Strings.Fixed.Index (Text, Needle),
+         Label & ": at '" & Needle & "': " & Describe (P));
+   end Assert_At;
+
+   procedure A_Handler_Named_By_On_Fail_Is_Accepted
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fake_Files.Fake_Files;
+   begin
+      Add_Sound_Files (F);
+      Add_Parent_And_Child (F);
+      F.Add_File ("/defs/Build_Feature.synapse", Build_Feature);
+      Assert_Count
+        (Problems_Of (F, "Build_Feature"), 0, "the design's example");
+      Assert_Count
+        (Problems_Of_Text
+           ("Pipeline P { Diagnose [Prompt => ""x""];"
+            & " Build [Prompt => ""x"", On_Fail => Diagnose]; }"),
+         0, "a handler declared before the step");
+      Assert_Count
+        (Problems_Of_Text
+           ("Pipeline P { Build [Prompt => ""x"", On_Fail => Diagnose];"
+            & " Diagnose [Prompt => ""x""]; Diagnose -> End; }"),
+         0, "a step name needs no Pipeline and no outcomes; -> End no bound");
+   end A_Handler_Named_By_On_Fail_Is_Accepted;
+
+   procedure On_Fail_Must_Name_A_Step (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      On_Step : constant String :=
+        "Pipeline P { S [Prompt => ""x"", On_Fail => Missing]; }";
+      On_Pipeline : constant String :=
+        "Pipeline P [On_Fail => Missing] { S [Prompt => ""x""]; }";
+   begin
+      for Text of Text_Pair'(To_Unbounded_String (On_Step),
+                             To_Unbounded_String (On_Pipeline))
+      loop
+         declare
+            P : constant Problem_List := Problems_Of_Text (To_String (Text));
+         begin
+            Assert_Count (P, 1, To_String (Text));
+            Assert_Has
+              (P, "/defs/P.synapse", "there is no step named 'Missing'",
+               To_String (Text));
+            Assert_At (P, To_String (Text), "Missing", To_String (Text));
+         end;
+      end loop;
+
+      Assert_Has
+        (Problems_Of_Text
+           ("Pipeline P { S [Prompt => ""x"", On_Fail => Continue]; }"),
+         "/defs/P.synapse", "'On_Fail' needs Pipeline on the same step",
+         "Continue still needs a Pipeline");
+   end On_Fail_Must_Name_A_Step;
+
+   procedure A_Handler_Cannot_Have_On_Fail (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Chained : constant String :=
+        "Pipeline P { S [Prompt => ""x"", On_Fail => Diagnose];"
+        & " Diagnose [Prompt => ""x"", On_Fail => Other];"
+        & " Other [Prompt => ""x""]; }";
+      Itself : constant String :=
+        "Pipeline P { S [Prompt => ""x""];"
+        & " Diagnose [Prompt => ""x"", On_Fail => Diagnose]; }";
+      Message : constant String :=
+        "step 'Diagnose' is a handler, so it cannot have 'On_Fail': a "
+        & "handler that fails fails the run";
+   begin
+      declare
+         P : constant Problem_List := Problems_Of_Text (Chained);
+      begin
+         Assert_Count (P, 1, "a handler with its own On_Fail");
+         Assert_Has (P, "/defs/P.synapse", Message, "a handler's On_Fail");
+         Assert_At (P, Chained, "On_Fail => Other", "a handler's On_Fail");
+      end;
+      declare
+         P : constant Problem_List := Problems_Of_Text (Itself);
+      begin
+         Assert_Count (P, 1, "a step naming itself");
+         Assert_Has (P, "/defs/P.synapse", Message, "a step naming itself");
+      end;
+   end A_Handler_Cannot_Have_On_Fail;
+
+   procedure No_Edge_Leads_Into_A_Handler (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Text : constant String :=
+        "Pipeline P { A [Prompt => ""x"", On_Fail => Diagnose];"
+        & " Diagnose [Prompt => ""x""]; A -> Diagnose; }";
+      P    : constant Problem_List := Problems_Of_Text (Text);
+   begin
+      Assert_Count (P, 1, "an edge into a handler");
+      Assert_Has
+        (P, "/defs/P.synapse",
+         "step 'Diagnose' is a handler, reached only by a failure, so no "
+         & "edge can lead to it", "an edge into a handler");
+      Assert_At (P, Text, "Diagnose;", "an edge into a handler");
+   end No_Edge_Leads_Into_A_Handler;
+
+   procedure An_Edge_From_A_Handler_To_A_Step_Is_Bounded
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Text : constant String :=
+        "Pipeline P { Implement [Prompt => ""x"", On_Fail => Diagnose];"
+        & " Diagnose [Prompt => ""x""]; Diagnose -> Implement; }";
+      P    : constant Problem_List := Problems_Of_Text (Text);
+   begin
+      Assert_Count (P, 1, "an unbounded edge from a handler, reported once");
+      Assert_Has
+        (P, "/defs/P.synapse",
+         "the edge from the handler 'Diagnose' to 'Implement' needs "
+         & "Max_Iterations, so that a step that fails again cannot loop for "
+         & "ever", "an unbounded edge from a handler");
+      Assert_At (P, Text, "Diagnose -> Implement", "at the edge's source");
+   end An_Edge_From_A_Handler_To_A_Step_Is_Bounded;
+
+   procedure A_Pipeline_Needs_A_Step_That_Is_Not_A_Handler
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Text : constant String :=
+        "Pipeline P [On_Fail => S] { S [Prompt => ""x""]; }";
+      P    : constant Problem_List := Problems_Of_Text (Text);
+   begin
+      Assert_Count (P, 1, "only a handler");
+      Assert_Has
+        (P, "/defs/P.synapse",
+         "a pipeline needs at least one step that is not a handler",
+         "only a handler");
+      Assert_At (P, Text, "P [", "at the pipeline's name");
+   end A_Pipeline_Needs_A_Step_That_Is_Not_A_Handler;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1571,6 +1735,23 @@ package body Synapse.Pipeline.Validation.Tests is
       Register_Routine
         (T, On_Fail_Needs_A_Pipeline_And_Two_Outcomes'Access,
          "On_Fail needs a pipeline and two outcomes");
+      Register_Routine
+        (T, A_Handler_Named_By_On_Fail_Is_Accepted'Access,
+         "A handler named by On_Fail is accepted");
+      Register_Routine
+        (T, On_Fail_Must_Name_A_Step'Access, "On_Fail must name a step");
+      Register_Routine
+        (T, A_Handler_Cannot_Have_On_Fail'Access,
+         "A handler cannot have On_Fail");
+      Register_Routine
+        (T, No_Edge_Leads_Into_A_Handler'Access,
+         "No edge leads into a handler");
+      Register_Routine
+        (T, An_Edge_From_A_Handler_To_A_Step_Is_Bounded'Access,
+         "An edge from a handler to a step is bounded");
+      Register_Routine
+        (T, A_Pipeline_Needs_A_Step_That_Is_Not_A_Handler'Access,
+         "A pipeline needs a step that is not a handler");
    end Register_Tests;
 
 end Synapse.Pipeline.Validation.Tests;

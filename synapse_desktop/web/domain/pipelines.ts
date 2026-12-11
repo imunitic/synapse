@@ -77,8 +77,12 @@ const stepSchema = z.object({
   assignment: instructionSchema,
   // The pipeline the step first runs as a child run; null, or absent, for an ordinary step.
   pipeline: z.string().nullish(),
-  // `continue`: a failed child run goes to the step's session instead of failing the step.
-  on_fail: z.literal('continue').nullish(),
+  // The handler step a failure of this step goes to, or `continue`: a failed child run goes to
+  // the step's session instead of failing the step. Null, or absent, when the step has neither.
+  on_fail: z.string().nullish(),
+  // The step is a handler: a step's or the pipeline's `on_fail` names it, and only a failure
+  // reaches it. Absent from a CLI that does not know handlers.
+  handler: z.boolean().nullish(),
   origins: z.array(originSchema),
 })
 
@@ -115,6 +119,8 @@ const descriptionSchema = z.object({
   input: inputDeclarationSchema.nullable().default(null),
   steps: z.array(stepSchema),
   edges: z.array(edgeSchema),
+  // The handler step a failure of any step without its own goes to; null, or absent, for none.
+  on_fail: z.string().nullish(),
   limits: z.object({
     default_timeout_seconds: z.number(),
     step_ceiling: z.number(),

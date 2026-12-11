@@ -13,6 +13,7 @@ package body Synapse.Pipeline.Commands.Next.Tests is
    use Synapse.Pipeline.Test_Environment;
 
    package JSON renames Synapse.Core.JSON;
+   use type JSON.Kind;
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 
@@ -30,6 +31,27 @@ package body Synapse.Pipeline.Commands.Next.Tests is
      & " Review [Harness => Claude, Prompt => ""Review.""];"
      & " Implement -> End [When => Blocked, Ask => True]; }";
 
+   --  Build's failures go to the handler Diagnose, which ends the run;
+   --  Ship has no handler.
+   Caught_Pipeline : constant String :=
+     "Pipeline Caught {"
+     & " Build [Harness => Claude, Prompt => ""Build."", "
+     & "On_Fail => Diagnose];"
+     & " Ship [Harness => Claude, Prompt => ""Ship.""];"
+     & " Diagnose [Harness => Claude, Prompt => ""Diagnose.""];"
+     & " Diagnose -> End; }";
+
+   --  Caught, with an edge from Build whose guard gives the summary, which
+   --  is not true or false.
+   Guarded_Pipeline : constant String :=
+     "Pipeline Guarded {"
+     & " Build [Harness => Claude, Prompt => ""Build."", "
+     & "On_Fail => Diagnose];"
+     & " Ship [Harness => Claude, Prompt => ""Ship.""];"
+     & " Diagnose [Harness => Claude, Prompt => ""Diagnose.""];"
+     & " Build -> Ship [When => {""var"": ""summary""}];"
+     & " Diagnose -> End; }";
+
    --  A development pipeline that loops from Review back to Develop, and
    --  other pipelines beside it.
    procedure Set_Up (F : in out Fixture) is
@@ -46,6 +68,8 @@ package body Synapse.Pipeline.Commands.Next.Tests is
         ("/defs/Other.synapse",
          "Pipeline Other { Only [Harness => Claude, Prompt => ""Do.""]; }");
       F.Files.Add_File ("/defs/Asked.synapse", Asked_Pipeline);
+      F.Files.Add_File ("/defs/Caught.synapse", Caught_Pipeline);
+      F.Files.Add_File ("/defs/Guarded.synapse", Guarded_Pipeline);
    end Set_Up;
 
    function Has (Text, Part : String) return Boolean is
@@ -1086,6 +1110,255 @@ package body Synapse.Pipeline.Commands.Next.Tests is
          "nothing is printed: " & F.Base.Console.Out_Text);
    end Instructions_Go_With_A_State_Alone;
 
+   --  `next Caught` for State with --failure Failure, in a fresh
+   --  environment, as each call is a new process.
+   procedure Fail_By
+     (State, Failure       : String;
+      Printed, Complained  : out Ada.Strings.Unbounded.Unbounded_String;
+      Code                 : out Exit_Code)
+   is
+      use Ada.Strings.Unbounded;
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      F.Files.Add_File ("/state.json", State);
+      F.Files.Add_File ("/failure.json", Failure);
+      Code :=
+        Run
+          (Env (F),
+           Args ("Caught", "--state", "/state.json", "--failure",
+                 "/failure.json"));
+      Printed := To_Unbounded_String (F.Base.Console.Out_Text);
+      Complained := To_Unbounded_String (F.Base.Console.Err_Text);
+   end Fail_By;
+
+   --  The state a run of Caught starts in, at Build.
+   function Caught_At_Build return String is
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Assert
+        (Run (Env (F), Args ("Caught")) = 0,
+         "a run starts: " & F.Base.Console.Err_Text);
+      return F.Base.Console.Out_Text;
+   end Caught_At_Build;
+
+   --  The state printed for State and Failure, which must be taken.
+   function Failed_With (State, Failure : String) return JSON.Value is
+      use Ada.Strings.Unbounded;
+      Printed, Complained : Unbounded_String;
+      Code                : Exit_Code;
+   begin
+      Fail_By (State, Failure, Printed, Complained, Code);
+      Assert
+        (Code = 0 and then To_String (Complained) = "",
+         "a failure is taken: " & To_String (Complained));
+      return Parsed (To_String (Printed));
+   end Failed_With;
+
+   function Text_Of (Item : JSON.Value; Key : String) return String is
+     (JSON.As_String (JSON.Member_Value (Item, Key)));
+
+   procedure A_Failure_With_A_Handler_Goes_To_The_Handler
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Next   : constant JSON.Value :=
+        Failed_With
+          (Caught_At_Build,
+           "{""kind"": ""execution_error"", ""message"": ""m""}");
+   begin
+      Assert
+        (Text_Of (Next, "status") = "running"
+         and then Text_Of (Next, "current_step") = "Diagnose",
+         "running at the handler: " & JSON.To_String (Next));
+      Assert
+        (JSON.Has_Member (Next, "caught"), "it holds the failure caught");
+      declare
+         Held : constant JSON.Value := JSON.Member_Value (Next, "caught");
+      begin
+         Assert
+           (Text_Of (Held, "kind") = "execution_error"
+            and then Text_Of (Held, "step") = "Build"
+            and then Text_Of (Held, "message") = "m"
+            and then JSON.Kind_Of (JSON.Member_Value (Held, "child"))
+                     = JSON.JSON_Null,
+            "the failure caught: " & JSON.To_String (Held));
+      end;
+   end A_Failure_With_A_Handler_Goes_To_The_Handler;
+
+   procedure A_Failure_Without_A_Handler_Fails_The_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use Ada.Strings.Unbounded;
+      At_Ship : Unbounded_String;
+      Code    : Exit_Code;
+   begin
+      Advance_By
+        ("Caught", Caught_At_Build, Done ("Done", "built"), "", At_Ship,
+         Code);
+      Assert
+        (Code = 0 and then Has (To_String (At_Ship), """Ship"""),
+         "the run goes on to Ship: " & To_String (At_Ship));
+      declare
+         Next  : constant JSON.Value :=
+           Failed_With
+             (To_String (At_Ship),
+              "{""kind"": ""execution_error"", ""message"": ""m""}");
+         Cause : constant JSON.Value := JSON.Member_Value (Next, "failure");
+      begin
+         Assert
+           (Text_Of (Next, "status") = "failed"
+            and then Text_Of (Cause, "kind") = "execution_error"
+            and then Text_Of (Cause, "step") = "Ship"
+            and then Text_Of (Cause, "message") = "m"
+            and then not JSON.Has_Member (Next, "caught"),
+            "the run fails with that failure: " & JSON.To_String (Next));
+      end;
+   end A_Failure_Without_A_Handler_Fails_The_Run;
+
+   procedure A_Guard_That_Fails_Goes_To_The_Handler
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use Ada.Strings.Unbounded;
+      F       : aliased Fixture;
+      Printed : Unbounded_String;
+      Code    : Exit_Code;
+   begin
+      Set_Up (F);
+      Assert
+        (Run (Env (F), Args ("Guarded")) = 0,
+         "a run starts: " & F.Base.Console.Err_Text);
+      Advance_By
+        ("Guarded", F.Base.Console.Out_Text, Done ("Done", "built"), "",
+         Printed, Code);
+      declare
+         Next : constant JSON.Value := Parsed (To_String (Printed));
+      begin
+         Assert
+           (Code = 0
+            and then Text_Of (Next, "status") = "running"
+            and then Text_Of (Next, "current_step") = "Diagnose",
+            "running at the handler: " & To_String (Printed));
+         Assert
+           (JSON.Has_Member (Next, "caught")
+            and then Text_Of (JSON.Member_Value (Next, "caught"), "kind")
+                     = "execution_error"
+            and then Text_Of (JSON.Member_Value (Next, "caught"), "step")
+                     = "Build",
+            "it holds the guard's failure: " & To_String (Printed));
+      end;
+   end A_Guard_That_Fails_Goes_To_The_Handler;
+
+   procedure A_Quota_Failure_Is_Not_Caught (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Next : constant JSON.Value :=
+        Failed_With
+          (Caught_At_Build,
+           "{""kind"": ""quota_exhausted"", ""message"": ""m""}");
+   begin
+      Assert
+        (Text_Of (Next, "status") = "failed"
+         and then Text_Of (JSON.Member_Value (Next, "failure"), "kind")
+                  = "quota_exhausted",
+         "the run fails: " & JSON.To_String (Next));
+   end A_Quota_Failure_Is_Not_Caught;
+
+   procedure A_Failed_Child_Is_Held_In_The_Caught_Failure
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Next : constant JSON.Value :=
+        Failed_With
+          (Caught_At_Build,
+           "{""kind"": ""execution_error"", ""message"": ""m"", "
+           & """child"": ""exec-x""}");
+   begin
+      Assert
+        (Text_Of (JSON.Member_Value (Next, "caught"), "child") = "exec-x",
+         "caught.child: " & JSON.To_String (Next));
+   end A_Failed_Child_Is_Held_In_The_Caught_Failure;
+
+   procedure A_Failure_That_Cannot_Be_Used_Is_Refused
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use Ada.Strings.Unbounded;
+      Printed, Complained : Unbounded_String;
+      Code                : Exit_Code;
+   begin
+      Fail_By
+        (Caught_At_Build, "{""kind"": ""nope"", ""message"": ""m""}",
+         Printed, Complained, Code);
+      Assert
+        (Code = 1 and then Length (Printed) = 0
+         and then To_String (Complained)
+                  = "error: --failure is not a failure: 'nope' is not a "
+                    & "kind of failure" & LF,
+         "an unknown kind: " & To_String (Complained));
+      Fail_By
+        (Caught_At_Build, "{""kind"": ""execution_error""}", Printed,
+         Complained, Code);
+      Assert
+        (Code = 1 and then Length (Printed) = 0
+         and then Has (To_String (Complained),
+                       "error: --failure is not a failure: "),
+         "no message: " & To_String (Complained));
+      declare
+         Bounded : constant String := Asking_State (Current => "Build");
+         At_Name : constant Natural :=
+           Ada.Strings.Fixed.Index (Bounded, "Bounded");
+      begin
+         Fail_By
+           (Ada.Strings.Fixed.Replace_Slice
+              (Bounded, At_Name, At_Name + 6, "Caught"),
+            "{""kind"": ""execution_error"", ""message"": ""m""}", Printed,
+            Complained, Code);
+      end;
+      Assert
+        (Code = 1 and then Length (Printed) = 0
+         and then Has (To_String (Complained),
+                       "the run is asking about an edge, so there is no "
+                       & "step to give a result for"),
+         "a state that is asking: " & To_String (Complained));
+   end A_Failure_That_Cannot_Be_Used_Is_Refused;
+
+   procedure A_Failure_Goes_With_A_State_Alone (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      F.Files.Add_File ("/s", Caught_At_Build);
+      F.Files.Add_File
+        ("/f", "{""kind"":""execution_error"",""message"":""m""}");
+      F.Files.Add_File ("/r", Done ("Done", "x"));
+      Assert
+        (Run (Env (F), Args ("Caught", "--failure", "/f")) = 2, "no state");
+      Assert
+        (Run
+           (Env (F),
+            Args ("Caught", "--state", "/s", "--failure", "/f", "--result",
+                  "/r")) = 2,
+         "beside a result");
+      Assert
+        (Run
+           (Env (F),
+            Args ("Caught", "--state", "/s", "--failure", "/f", "--answer",
+                  "yes")) = 2,
+         "beside an answer");
+      Assert
+        (Run
+           (Env (F),
+            Args ("Caught", "--state", "-", "--failure", "-")) = 2,
+         "both from standard input");
+      Assert
+        (F.Base.Console.Out_Text = "",
+         "nothing is printed: " & F.Base.Console.Out_Text);
+   end A_Failure_Goes_With_A_State_Alone;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1157,6 +1430,27 @@ package body Synapse.Pipeline.Commands.Next.Tests is
          "A run that reaches the ceiling is a failed state");
       Register_Routine
         (T, Next_Is_In_The_Usage'Access, "Next is in the usage");
+      Register_Routine
+        (T, A_Failure_With_A_Handler_Goes_To_The_Handler'Access,
+         "A failure with a handler goes to the handler");
+      Register_Routine
+        (T, A_Failure_Without_A_Handler_Fails_The_Run'Access,
+         "A failure without a handler fails the run");
+      Register_Routine
+        (T, A_Guard_That_Fails_Goes_To_The_Handler'Access,
+         "A guard that fails goes to the handler");
+      Register_Routine
+        (T, A_Quota_Failure_Is_Not_Caught'Access,
+         "A quota failure is not caught");
+      Register_Routine
+        (T, A_Failed_Child_Is_Held_In_The_Caught_Failure'Access,
+         "A failed child is held in the caught failure");
+      Register_Routine
+        (T, A_Failure_That_Cannot_Be_Used_Is_Refused'Access,
+         "A failure that cannot be used is refused");
+      Register_Routine
+        (T, A_Failure_Goes_With_A_State_Alone'Access,
+         "A failure goes with a state alone");
       Register_Routine
         (T, Next_Input_Refuses_A_Bad_Input'Access,
          "next --input refuses a bad input with code 2");

@@ -27,9 +27,14 @@ export interface Progress {
   // Steps the events name that the pipeline does not have: the definition has
   // changed since the run.
   unknownSteps: string[]
+  // The handler step that caught each step's last caught failure, by the step that failed.
+  caughtBy: Record<string, string>
 }
 
 const finishedSchema = z.object({ outcome: z.string(), next: z.string() })
+
+// A step failed and the run went to a handler step instead of failing.
+const caughtSchema = z.object({ kind: z.string(), message: z.string(), handler: z.string() })
 
 type Summary = Pick<ExecutionSummary, 'status' | 'currentStep' | 'failureStep' | 'fired'>
 
@@ -45,6 +50,7 @@ export function progressOf(
   const unknown = new Set<string>()
   // How many times control went from one step to another, by `from>to`.
   const passed = new Map<string, number>()
+  const caughtBy: Record<string, string> = {}
   let endByEdge = false
 
   for (const event of events) {
@@ -55,10 +61,16 @@ export function progressOf(
       continue
     }
     if (event.kind === 'step.started') step.visits += 1
+    if (event.kind === 'failure.caught') {
+      const caught = caughtSchema.safeParse(event.detail)
+      if (caught.success) caughtBy[event.step] = caught.data.handler
+    }
     if (event.kind === 'step.finished') {
       const finished = finishedSchema.safeParse(event.detail)
       if (!finished.success) continue
       step.outcome = finished.data.outcome
+      // A later visit that finished recovered the step from the failure a handler caught.
+      delete caughtBy[event.step]
       const key = `${event.step}>${finished.data.next}`
       passed.set(key, (passed.get(key) ?? 0) + 1)
       if (finished.data.next === 'End') endByEdge = true
@@ -85,6 +97,7 @@ export function progressOf(
     if (summary.status === 'failed' && summary.failureStep === name) step.state = 'failed'
     else if (live && here === name)
       step.state = summary.status === 'running' ? 'current' : 'interrupted'
+    else if (caughtBy[name] !== undefined) step.state = 'failed'
     else if (step.visits > 0) step.state = 'done'
   }
 
@@ -103,6 +116,7 @@ export function progressOf(
     flowCounts,
     endReached: endByEdge || fellOff,
     unknownSteps: [...unknown],
+    caughtBy,
   }
 }
 
@@ -114,9 +128,12 @@ export interface Visit {
   next: string | null
   // The last child run a pipeline step started in this visit; null when it started none.
   child: string | null
+  // How the visit failed and the handler step that caught it; null when no handler caught one.
+  failure: { kind: string; message: string; handler: string } | null
 }
 
-// The steps the run has been in, in order, with how each ended.
+// The steps the run has been in, in order, with how each ended: an outcome, or a failure a
+// handler caught.
 export function visitsOf(events: readonly RunEvent[]): Visit[] {
   const visits: Visit[] = []
   for (const event of events) {
@@ -128,6 +145,7 @@ export function visitsOf(events: readonly RunEvent[]): Visit[] {
         outcome: null,
         next: null,
         child: null,
+        failure: null,
       })
     } else if (event.kind === 'child.started') {
       const started = childStartedSchema.safeParse(event.detail)
@@ -135,9 +153,17 @@ export function visitsOf(events: readonly RunEvent[]): Visit[] {
       if (!started.success) continue
       const visit = visits.find((v) => v.n === started.data.visit && v.step === event.step)
       if (visit !== undefined) visit.child = started.data.child
+    } else if (event.kind === 'failure.caught') {
+      const caught = caughtSchema.safeParse(event.detail)
+      const open = visits.findLast(
+        (v) => v.step === event.step && v.outcome === null && v.failure === null,
+      )
+      if (caught.success && open !== undefined) open.failure = caught.data
     } else if (event.kind === 'step.finished') {
       const finished = finishedSchema.safeParse(event.detail)
-      const open = visits.findLast((v) => v.step === event.step && v.outcome === null)
+      const open = visits.findLast(
+        (v) => v.step === event.step && v.outcome === null && v.failure === null,
+      )
       if (finished.success && open !== undefined) {
         open.outcome = finished.data.outcome
         open.next = finished.data.next === '' ? null : finished.data.next

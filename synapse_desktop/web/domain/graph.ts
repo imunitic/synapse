@@ -1,7 +1,10 @@
 // Where a pipeline's steps and edges go on the page: the steps in a row in the
 // order they are declared, the way control moves from one to the next as an
 // arrow between neighbours, and every edge as an arc, above the row when it
-// leads forward and below it when it leads back.
+// leads forward and below it when it leads back. Handlers, the steps an
+// `on_fail` names, leave the declared order: they stand in a second row below
+// the arcs, an edge out of one is drawn like an edge back, and a dashed line
+// joins each step whose own `on_fail` names a handler to it.
 
 import type { PipelineDescription } from './pipelines.ts'
 import { guardLabel } from './pipelines.ts'
@@ -13,6 +16,8 @@ const MARGIN = 24
 const ARC_BASE = 24
 const ARC_STEP = 20
 const END = 'End'
+// Between the arcs below the step row and the row of handlers.
+const HANDLER_GAP = 32
 // The text is drawn 12 in from a box's left edge, so 12 on each side.
 const NODE_PADDING = 12
 // Beside an arc's label, for the halo drawn around its letters.
@@ -29,6 +34,10 @@ export interface GraphNode {
   isEnd: boolean
   // The pipeline a pipeline step runs as a child run; null for any other step and for End.
   pipeline: string | null
+  // The step is a handler, in the second row.
+  handler: boolean
+  // The pipeline's own `on_fail` names it: it catches a failure of any step without its own.
+  catchesAll: boolean
   x: number
   y: number
   width: number
@@ -51,6 +60,18 @@ export interface GraphArc {
   labelY: number
 }
 
+// The dashed line from a step to the handler its own `on_fail` names.
+export interface GraphCatch {
+  from: string
+  to: string
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  // A failure of the step went to this handler in the run.
+  taken: boolean
+}
+
 export interface Graph {
   // Where the drawing starts along the row: below zero when a label reaches past the margin there.
   left: number
@@ -59,58 +80,79 @@ export interface Graph {
   nodes: GraphNode[]
   flows: GraphFlow[]
   arcs: GraphArc[]
+  catches: GraphCatch[]
 }
 
-// `taken` says how many times a run has taken each edge, by the edge's index.
+// `taken` says how many times a run has taken each edge, by the edge's index; `caughtBy` the
+// handler that caught each step's last caught failure, by the step that failed.
 export function layoutGraph(
   description: PipelineDescription,
   measure: MeasureText,
   taken: Record<number, number> = {},
+  caughtBy: Record<string, string> = {},
 ): Graph {
-  const names = description.steps.map((s) => s.name)
-  const pipelines: (string | null)[] = description.steps.map((s) => s.pipeline ?? null)
+  const rowSteps = description.steps.filter((s) => s.handler !== true)
+  const handlerSteps = description.steps.filter((s) => s.handler === true)
   // A box is as wide as its title, with the icon of a pipeline step, or its harness, and never
   // narrower than the minimum.
-  const widths = description.steps.map((step, i) =>
+  const widthOf = (step: PipelineDescription['steps'][number]) =>
     Math.max(
       NODE_MIN_WIDTH,
       Math.ceil(
         Math.max(
-          measure(step.name, 'name') + (pipelines[i] === null ? 0 : PIPELINE_ICON_ROOM),
+          measure(step.name, 'name') + (step.pipeline == null ? 0 : PIPELINE_ICON_ROOM),
           measure(step.harness, 'sub'),
         ),
       ) +
         2 * NODE_PADDING,
-    ),
-  )
+    )
+  const names = rowSteps.map((s) => s.name)
+  const pipelines: (string | null)[] = rowSteps.map((s) => s.pipeline ?? null)
+  const widths = rowSteps.map(widthOf)
   const hasEnd = description.edges.some((e) => e.to === END)
   if (hasEnd) {
     names.push(END)
     widths.push(NODE_MIN_WIDTH)
   }
-  const indexOf = new Map(names.map((name, i) => [name, i]))
+  // The step row is first, then the handlers: an edge out of a handler leads back.
+  const rowCount = names.length
+  const all = [...names, ...handlerSteps.map((s) => s.name)]
+  const allWidths = [...widths, ...handlerSteps.map(widthOf)]
+  const isHandler = (i: number) => i >= rowCount
+  const indexOf = new Map(all.map((name, i) => [name, i]))
 
   const edges = description.edges.flatMap((edge) => {
     const from = indexOf.get(edge.from)
     const to = indexOf.get(edge.to)
-    return from === undefined || to === undefined ? [] : [{ edge, from, to }]
+    // No edge leads to a handler; one that does is not drawn.
+    return from === undefined || to === undefined || isHandler(to) ? [] : [{ edge, from, to }]
   })
   const upper = edges.filter((e) => e.to > e.from).length
 
   // Room above the row for the forward arcs and their labels.
   const top = MARGIN + (upper === 0 ? 0 : ARC_BASE + ARC_STEP * upper)
-  const xs: number[] = [MARGIN]
-  for (const width of widths) xs.push(xs[xs.length - 1]! + width + GAP)
-  const centre = (i: number) => xs[i]! + widths[i]! / 2
+  // Each row starts at the margin.
+  const xs: number[] = []
+  all.forEach((_, i) => {
+    xs.push(i === 0 || i === rowCount ? MARGIN : xs[i - 1]! + allWidths[i - 1]! + GAP)
+  })
+  const centre = (i: number) => xs[i]! + allWidths[i]! / 2
   const bottom = top + NODE_HEIGHT
+  const lower = edges.length - upper
+  const belowArcs = bottom + (lower === 0 ? MARGIN : ARC_BASE + ARC_STEP * lower + MARGIN)
+  const handlerTop = belowArcs + HANDLER_GAP
 
-  const nodes = names.map((name, i) => ({
+  const nodes = all.map((name, i) => ({
     name,
-    isEnd: name === END && hasEnd && i === names.length - 1,
-    pipeline: pipelines[i] ?? null,
+    isEnd: name === END && hasEnd && i === rowCount - 1,
+    pipeline: isHandler(i)
+      ? (handlerSteps[i - rowCount]!.pipeline ?? null)
+      : (pipelines[i] ?? null),
+    handler: isHandler(i),
+    catchesAll: isHandler(i) && description.on_fail === name,
     x: xs[i]!,
-    y: top,
-    width: widths[i]!,
+    y: isHandler(i) ? handlerTop : top,
+    width: allWidths[i]!,
   }))
   const flows = names.slice(0, -1).map((_, i) => ({
     x1: xs[i]! + widths[i]!,
@@ -187,9 +229,11 @@ export function layoutGraph(
     const y = bottom + ARC_BASE + ARC_STEP * lane
     const x1 = place(out, edge.index, -1)
     const x2 = place(into, edge.index, 1)
+    // An edge out of a handler starts at the top of its box, in the row below.
+    const start = isHandler(from) ? handlerTop : bottom
     return {
       edgeIndex: edge.index,
-      path: `M ${x1} ${bottom} V ${y} H ${x2} V ${bottom}`,
+      path: `M ${x1} ${start} V ${y} H ${x2} V ${bottom}`,
       tip: { x: x2, y: bottom, direction: 'up' },
       label,
       labelX: (x1 + x2) / 2,
@@ -197,22 +241,41 @@ export function layoutGraph(
     }
   })
 
-  const lower = arcs.length - upper
-  const rowEnd =
-    names.length === 0 ? 2 * MARGIN : xs[names.length - 1]! + widths[names.length - 1]! + MARGIN
+  // A step's own `on_fail` joins it to its handler; the pipeline's handler gets no lines.
+  const catches = rowSteps.flatMap((step): GraphCatch[] => {
+    const from = indexOf.get(step.name)
+    const to = step.on_fail == null ? undefined : indexOf.get(step.on_fail)
+    if (from === undefined || to === undefined || !isHandler(to)) return []
+    return [
+      {
+        from: step.name,
+        to: all[to]!,
+        x1: centre(from),
+        y1: bottom,
+        x2: centre(to),
+        y2: handlerTop,
+        taken: caughtBy[step.name] === all[to],
+      },
+    ]
+  })
+
+  const rowEnd = (first: number, count: number) =>
+    count === 0 ? 2 * MARGIN : xs[first + count - 1]! + allWidths[first + count - 1]! + MARGIN
+  const end = Math.max(rowEnd(0, rowCount), rowEnd(rowCount, all.length - rowCount))
   // A label is centred on its arc and can be wider than the room the row leaves for it.
   const labels = arcs.map((arc) => {
     const half = measure(arc.label, 'sub') / 2 + LABEL_PADDING
     return { from: arc.labelX - half, to: arc.labelX + half }
   })
   const left = Math.floor(Math.min(0, ...labels.map((l) => l.from)))
-  const right = Math.ceil(Math.max(rowEnd, ...labels.map((l) => l.to)))
+  const right = Math.ceil(Math.max(end, ...labels.map((l) => l.to)))
   return {
     left,
     width: right - left,
-    height: bottom + (lower === 0 ? MARGIN : ARC_BASE + ARC_STEP * lower + MARGIN),
+    height: all.length === rowCount ? belowArcs : handlerTop + NODE_HEIGHT + MARGIN,
     nodes,
     flows,
     arcs,
+    catches,
   }
 }

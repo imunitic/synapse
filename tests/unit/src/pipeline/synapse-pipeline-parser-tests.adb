@@ -450,6 +450,30 @@ package body Synapse.Pipeline.Parser.Tests is
          "no attributes, one step");
    end A_Pipeline_Without_An_Attribute_List_Still_Parses;
 
+   procedure Continue_Names_No_Step_But_Is_A_Value
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      D : constant Syntax.Definition :=
+        Parse_OK ("Pipeline P { Build [On_Fail => Continue]; }");
+   begin
+      Assert
+        (D.Steps (1).Attributes (1).Item.Kind = Syntax.Name_Value
+         and then To_String (D.Steps (1).Attributes (1).Item.Name) =
+                  "Continue",
+         "On_Fail => Continue is a name value");
+      Assert_Fails
+        ("Pipeline P { Continue [Prompt => ""x""]; }", 1, 14,
+         "'Continue' is a keyword and cannot name a step",
+         "a step named Continue");
+      Assert_Fails
+        ("Pipeline Continue {}", 1, 10, "keyword",
+         "a pipeline named Continue");
+      Assert_Fails
+        ("Pipeline P { A -> Continue; }", 1, 19, "keyword",
+         "an edge to Continue");
+   end Continue_Names_No_Step_But_Is_A_Value;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -497,6 +521,9 @@ package body Synapse.Pipeline.Parser.Tests is
       Register_Routine
         (T, A_Pipeline_Without_An_Attribute_List_Still_Parses'Access,
          "A pipeline without an attribute list still parses");
+      Register_Routine
+        (T, Continue_Names_No_Step_But_Is_A_Value'Access,
+         "Continue names no step but is a value");
    end Register_Tests;
 
 end Synapse.Pipeline.Parser.Tests;

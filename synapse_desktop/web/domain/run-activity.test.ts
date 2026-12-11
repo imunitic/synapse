@@ -151,4 +151,17 @@ describe('runVisits', () => {
     })
     expect(visits[0]).toMatchObject({ outcome: 'interrupted', running: false })
   })
+
+  it('says a visit a handler caught failed and names the handler, in a run that goes on', () => {
+    const caught = event(2, 'failure.caught', 'Build', {
+      kind: 'execution_error',
+      message: 'm',
+      handler: 'Diagnose',
+      visit: 1,
+      child: null,
+    })
+    const visits = runVisits([begin(1, 'Build'), caught, begin(3, 'Diagnose')], running)
+    expect(visits[0]).toMatchObject({ outcome: 'failed, caught by Diagnose', running: false })
+    expect(visits[1]).toMatchObject({ step: 'Diagnose', outcome: 'going on', running: true })
+  })
 })

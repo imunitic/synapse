@@ -112,6 +112,7 @@ describe('visitsOf', () => {
       outcome: 'Changes_Requested',
       next: 'Develop',
       child: null,
+      failure: null,
     })
     expect(visits[5]).toEqual({
       n: 6,
@@ -119,6 +120,7 @@ describe('visitsOf', () => {
       outcome: 'Approved',
       next: null,
       child: null,
+      failure: null,
     })
   })
 
@@ -126,7 +128,9 @@ describe('visitsOf', () => {
     const visits = visitsOf(
       parseEvents('{"sequence":1,"kind":"step.started","step":"Develop","detail":null}\n'),
     )
-    expect(visits).toEqual([{ n: 1, step: 'Develop', outcome: null, next: null, child: null }])
+    expect(visits).toEqual([
+      { n: 1, step: 'Develop', outcome: null, next: null, child: null, failure: null },
+    ])
   })
 })
 
@@ -241,5 +245,92 @@ describe('visitsOf a run with a pipeline step', () => {
       childEvents([...STEPS, started('exec-c1', 1), started('exec-c2', 2)]),
     )
     expect(visitsOf(events).map((v) => v.child)).toEqual([null, 'exec-c2'])
+  })
+})
+
+describe('a failure a handler caught', () => {
+  // Develop fails and Review, standing in for a handler, catches it; the run is now in Review.
+  const caught = { kind: 'execution_error', message: 'the session ran past its limit' }
+  const events = parseEvents(
+    childEvents([
+      { kind: 'step.started', step: 'Develop', detail: null },
+      {
+        kind: 'failure.caught',
+        step: 'Develop',
+        detail: { ...caught, handler: 'Review', visit: 1, child: null },
+      },
+      { kind: 'step.started', step: 'Review', detail: null },
+    ]),
+  )
+
+  it('gives the visit its failure, and the handler visit follows as the next visit', () => {
+    expect(visitsOf(events)).toEqual([
+      {
+        n: 1,
+        step: 'Develop',
+        outcome: null,
+        next: null,
+        child: null,
+        failure: { ...caught, handler: 'Review' },
+      },
+      { n: 2, step: 'Review', outcome: null, next: null, child: null, failure: null },
+    ])
+  })
+
+  it('says which handler caught the step, marks it failed and the handler current', () => {
+    const progress = progressOf(develop, events, {
+      status: 'running',
+      currentStep: 'Review',
+      failureStep: null,
+      fired: [0],
+    })
+    expect(progress.caughtBy).toEqual({ Develop: 'Review' })
+    expect(progress.steps['Develop']).toMatchObject({ state: 'failed', visits: 1 })
+    expect(progress.steps['Review']?.state).toBe('current')
+  })
+
+  it('keeps the step current when the run is back in it', () => {
+    const progress = progressOf(develop, events, {
+      status: 'running',
+      currentStep: 'Develop',
+      failureStep: null,
+      fired: [0],
+    })
+    expect(progress.steps['Develop']?.state).toBe('current')
+  })
+
+  it('clears the mark once a later visit of the step finishes', () => {
+    const recovered = parseEvents(
+      childEvents([
+        { kind: 'step.started', step: 'Develop', detail: null },
+        {
+          kind: 'failure.caught',
+          step: 'Develop',
+          detail: { ...caught, handler: 'Review', visit: 1, child: null },
+        },
+        { kind: 'step.started', step: 'Review', detail: null },
+        { kind: 'step.finished', step: 'Review', detail: { outcome: 'Fixed', next: 'Develop' } },
+        { kind: 'step.started', step: 'Develop', detail: null },
+        { kind: 'step.finished', step: 'Develop', detail: { outcome: 'Done', next: 'End' } },
+      ]),
+    )
+    const progress = progressOf(develop, recovered, {
+      status: 'completed',
+      currentStep: null,
+      failureStep: null,
+      fired: [],
+    })
+    expect(progress.caughtBy).toEqual({})
+    expect(progress.steps['Develop']).toMatchObject({ state: 'done', visits: 2, outcome: 'Done' })
+  })
+
+  it('catches nothing in a run without caught failures', () => {
+    const progress = progressOf(develop, parseEvents(LOOP_EVENTS), {
+      status: 'completed',
+      currentStep: null,
+      failureStep: null,
+      fired: [1],
+    })
+    expect(progress.caughtBy).toEqual({})
   })
 })

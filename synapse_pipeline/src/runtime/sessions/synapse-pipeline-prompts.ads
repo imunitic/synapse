@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Core.JSON;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Sessions;
+with Synapse.Pipeline.States;
 
 --  The text a session is started with: who the agent is, what it is to do,
 --  what the pipeline has handed it so far, and how to report. The same for
@@ -15,13 +16,13 @@ package Synapse.Pipeline.Prompts is
    --  words; the rest is added to every step: the line saying
    --  which step it is and whether a person can answer, what the run was
    --  started with, what the step before reported or, for a pipeline
-   --  step's conversion session, how its child run ended, the step's last
-   --  result
+   --  step's conversion session, how its child run ended, for a handler
+   --  the failure it caught, the step's last result
    --  and a person's instructions when the session continues the step, and
    --  how to report.
    type Part_Kind is
      (Role_Part, Assignment_Part, Protocol_Part, Input_Part, Child_Part,
-      Previous_Part, Continue_Part, Contract_Part);
+      Failure_Part, Previous_Part, Continue_Part, Contract_Part);
 
    --  The name of a kind in the description of a prompt.
    function Name_Of (Kind : Part_Kind) return String is
@@ -31,6 +32,7 @@ package Synapse.Pipeline.Prompts is
         when Protocol_Part   => "protocol",
         when Input_Part      => "input",
         when Child_Part      => "child",
+        when Failure_Part    => "failure",
         when Previous_Part   => "previous",
         when Continue_Part   => "continue",
         when Contract_Part   => "contract");
@@ -84,6 +86,14 @@ package Synapse.Pipeline.Prompts is
    --  child it names the step it failed at (or that it failed before its
    --  first step), the failure's kind and message, and the same `info` line;
    --  a child that did not start has no id, so only its message is given.
+   --  Caught is the failure a handler step caught, present only while the
+   --  run is at the handler. With one, the failure part says
+   --  `The step <step> failed in visit <n> with <kind>: <message>` and, when
+   --  the failed step was a pipeline step whose child run failed, a second
+   --  line `Its child run was <id>; read its record with synapse-pipeline
+   --  info <id>.`; and the previous part, Previous_Output being the result
+   --  the failed step was given, starts `The step <step> was given this
+   --  result:` in place of `The step before yours reported this result:`.
    --  The parts of the prompt, in order, without the ones that are empty.
    function Parts
      (Role            : String;
@@ -104,7 +114,8 @@ package Synapse.Pipeline.Prompts is
       Instructions    : String := "";
       Last_Result     : Synapse.Core.JSON.Value :=
         Synapse.Core.JSON.Null_Value;
-      Child           : Sessions.Child_Report := (Present => False))
+      Child           : Sessions.Child_Report := (Present => False);
+      Caught          : States.Caught_Failure := (Present => False))
       return Part_Vectors.Vector;
 
    --  The prompt the parts make: each followed by a blank line.
@@ -130,7 +141,8 @@ package Synapse.Pipeline.Prompts is
       Instructions    : String := "";
       Last_Result     : Synapse.Core.JSON.Value :=
         Synapse.Core.JSON.Null_Value;
-      Child           : Sessions.Child_Report := (Present => False))
+      Child           : Sessions.Child_Report := (Present => False);
+      Caught          : States.Caught_Failure := (Present => False))
       return String;
 
 end Synapse.Pipeline.Prompts;

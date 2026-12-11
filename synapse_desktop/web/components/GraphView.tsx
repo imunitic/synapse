@@ -5,6 +5,8 @@ import { PipelineIcon } from './icons.tsx'
 // The steps and edges of a pipeline. A step can be chosen; `subtitles` gives
 // each step a second line, and `subtitleLinks` makes a step's second line a link to a run, the
 // child run of a pipeline step. A pipeline step's box has the pipeline icon before its title.
+// Handlers stand in their own row: a dashed line joins each to the steps whose own `on_fail`
+// names it, and the pipeline's handler says it catches all instead.
 export function GraphView({
   graph,
   selected,
@@ -15,6 +17,7 @@ export function GraphView({
   states,
   arcCounts,
   flowCounts,
+  caughtBy,
 }: {
   graph: Graph
   selected?: string
@@ -30,7 +33,15 @@ export function GraphView({
   states?: Record<string, string>
   arcCounts?: Record<number, number>
   flowCounts?: number[]
+  // The handler that caught each step's last caught failure: a failed step says so in place of
+  // its subtitle.
+  caughtBy?: Record<string, string>
 }) {
+  const sub = (name: string): string | undefined =>
+    states?.[name] === 'failed' && caughtBy?.[name] !== undefined
+      ? `failed, caught by ${caughtBy[name]}`
+      : subtitles?.[name]
+
   function onKey(event: KeyboardEvent, name: string) {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
@@ -90,6 +101,20 @@ export function GraphView({
           </g>
         )
       })}
+      {graph.catches.map((line) => (
+        <g
+          key={`${line.from}-${line.to}`}
+          className="graph-arc graph-catch"
+          data-taken={caughtBy === undefined ? undefined : line.taken}
+          aria-hidden="true"
+        >
+          <path
+            d={`M ${line.x1} ${line.y1} L ${line.x2} ${line.y2}`}
+            fill="none"
+            strokeDasharray="6 4"
+          />
+        </g>
+      ))}
       {graph.nodes.map((node) =>
         node.isEnd ? (
           <g key={node.name} className="graph-end" data-state={states?.[node.name]}>
@@ -105,12 +130,25 @@ export function GraphView({
             data-state={states?.[node.name]}
             role={onSelect ? 'button' : undefined}
             tabIndex={onSelect ? 0 : undefined}
-            aria-label={`Step ${node.name}${subtitles?.[node.name] === undefined ? '' : `, ${subtitles[node.name]}`}`}
+            data-handler={node.handler || undefined}
+            aria-label={`${node.handler ? 'Handler' : 'Step'} ${node.name}${sub(node.name) === undefined ? '' : `, ${sub(node.name)}`}`}
             aria-pressed={onSelect ? selected === node.name : undefined}
             onClick={() => onSelect?.(node.name)}
             onKeyDown={(event) => onKey(event, node.name)}
           >
-            <rect x={node.x} y={node.y} width={node.width} height={NODE_HEIGHT} rx={8} />
+            <rect
+              x={node.x}
+              y={node.y}
+              width={node.width}
+              height={NODE_HEIGHT}
+              rx={8}
+              strokeDasharray={node.handler ? '6 4' : undefined}
+            />
+            {node.catchesAll && (
+              <text className="graph-sub" x={node.x} y={node.y - 6}>
+                catches all
+              </text>
+            )}
             {node.pipeline !== null && (
               <g transform={`translate(${node.x + 12} ${node.y + 14})`}>
                 <title>{`Runs the pipeline ${node.pipeline}`}</title>
@@ -124,10 +162,12 @@ export function GraphView({
             >
               {node.name}
             </text>
-            {subtitles?.[node.name] !== undefined &&
-              (subtitleLinks?.[node.name] === undefined || onSubtitleSelect === undefined ? (
+            {sub(node.name) !== undefined &&
+              (subtitleLinks?.[node.name] === undefined ||
+              onSubtitleSelect === undefined ||
+              sub(node.name) !== subtitles?.[node.name] ? (
                 <text className="graph-sub" x={node.x + 12} y={node.y + 45}>
-                  {subtitles[node.name]}
+                  {sub(node.name)}
                 </text>
               ) : (
                 <text
@@ -138,14 +178,14 @@ export function GraphView({
                   tabIndex={0}
                   textDecoration="underline"
                   style={{ cursor: 'pointer' }}
-                  aria-label={`Open the child run: ${subtitles[node.name]}`}
+                  aria-label={`Open the child run: ${sub(node.name)}`}
                   onClick={(event) => {
                     event.stopPropagation()
                     onSubtitleSelect(subtitleLinks[node.name]!)
                   }}
                   onKeyDown={(event) => onLinkKey(event, subtitleLinks[node.name]!)}
                 >
-                  {subtitles[node.name]}
+                  {sub(node.name)}
                 </text>
               ))}
           </g>

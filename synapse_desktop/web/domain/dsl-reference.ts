@@ -108,10 +108,10 @@ export const DSL_ATTRIBUTES: readonly DslAttribute[] = [
   },
   {
     name: 'On_Fail',
-    on: ['step'],
-    value: 'Continue',
+    on: ['step', 'pipeline'],
+    value: 'step name, or Continue on a step with Pipeline',
     meaning:
-      "With Pipeline, a failed child run goes to the step's session to report, instead of failing the step. Needs two or more declared outcomes.",
+      "A step name: a failure of the step, or on the pipeline of any step without its own, goes to that handler step instead of failing the run. Continue: with Pipeline, a failed child run goes to the step's session to report; needs two or more declared outcomes.",
   },
   { name: 'When', on: ['edge'], value: 'outcome name or JSON', meaning: 'The guard of the edge.' },
   {

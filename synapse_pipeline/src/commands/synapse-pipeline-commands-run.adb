@@ -450,6 +450,41 @@ package body Synapse.Pipeline.Commands.Run is
                            ("message",
                             JSON.Make_String
                               (To_String (Run.Failure.Message)))]));
+               elsif Run.Caught.Present
+                 and then To_String (Run.Caught.Failure.Step) = Step
+               then
+                  --  The step failed and its handler caught it: the visit
+                  --  stays failed in the record, and the run goes on at the
+                  --  handler with no result of its own kept.
+                  declare
+                     Kind    : constant String :=
+                       Failures.Name_Of (Run.Caught.Failure.Kind);
+                     Message : constant String :=
+                       To_String (Run.Caught.Failure.Message);
+                     Handler : constant String :=
+                       To_String (Run.Current_Step);
+                  begin
+                     Recorder.Record_Event
+                       ("failure.caught", Step,
+                        JSON.Make_Object
+                          ([Member ("kind", JSON.Make_String (Kind)),
+                            Member ("message", JSON.Make_String (Message)),
+                            Member ("handler", JSON.Make_String (Handler)),
+                            Member
+                              ("visit",
+                               JSON.Make_Integer
+                                 (Long_Long_Integer (Run.Caught.Visit))),
+                            Member
+                              ("child",
+                               (if Length (Run.Caught.Child) = 0
+                                then JSON.Null_Value
+                                else JSON.Make_String
+                                  (To_String (Run.Caught.Child))))]));
+                     Complain
+                       (Env,
+                        "step " & Step & " failed: " & Kind & ": " & Message
+                        & " -> " & Handler & LF);
+                  end;
                else
                   Recorder.Record_Event
                     ("step.finished", Step,
