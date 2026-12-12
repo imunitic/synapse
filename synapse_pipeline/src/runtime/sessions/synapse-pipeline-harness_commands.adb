@@ -261,8 +261,16 @@ package body Synapse.Pipeline.Harness_Commands is
       end case;
    end Add_Model_And_Effort;
 
+   --  The envelope schema Claude is held to: with the question form when the
+   --  agent may ask.
+   function Claude_Schema (May_Ask : Boolean) return String is
+     (JSON.To_String
+        (if May_Ask then Envelopes.Schema_With_Question
+         else Envelopes.Schema));
+
    function Claude_Command
-     (Item : Resolved.Step; Prompt : String) return Command_Results.Result
+     (Item : Resolved.Step; Prompt : String; Mode : Session_Mode)
+      return Command_Results.Result
    is
       Made : Command;
    begin
@@ -272,13 +280,39 @@ package body Synapse.Pipeline.Harness_Commands is
       Add (Made.Arguments, "stream-json");
       Add (Made.Arguments, "--verbose");
       Add (Made.Arguments, "--json-schema");
-      Add (Made.Arguments, JSON.To_String (Envelopes.Schema));
-      Add (Made.Arguments, "--no-session-persistence");
+      Add (Made.Arguments, Claude_Schema (Mode.May_Ask));
+      if not Mode.Kept then
+         Add (Made.Arguments, "--no-session-persistence");
+      elsif Length (Mode.Session) > 0 then
+         Add (Made.Arguments, "--session-id");
+         Add (Made.Arguments, To_String (Mode.Session));
+      end if;
       Add_Claude_Permissions (Made.Arguments, Item);
       Add_Model_And_Effort (Made.Arguments, Item);
       Made.Standard_Input := To_Unbounded_String (Prompt);
       return Command_Results.Success (Made);
    end Claude_Command;
+
+   function Claude_Resume
+     (Item : Resolved.Step; Session, Answer : String; May_Ask : Boolean)
+      return Command_Results.Result
+   is
+      Made : Command;
+   begin
+      Made.Program := To_Unbounded_String ("claude");
+      Add (Made.Arguments, "-p");
+      Add (Made.Arguments, "--resume");
+      Add (Made.Arguments, Session);
+      Add (Made.Arguments, "--output-format");
+      Add (Made.Arguments, "stream-json");
+      Add (Made.Arguments, "--verbose");
+      Add (Made.Arguments, "--json-schema");
+      Add (Made.Arguments, Claude_Schema (May_Ask));
+      Add_Claude_Permissions (Made.Arguments, Item);
+      Add_Model_And_Effort (Made.Arguments, Item);
+      Made.Standard_Input := To_Unbounded_String (Answer);
+      return Command_Results.Success (Made);
+   end Claude_Resume;
 
    function Codex_Sandbox (Step : Resolved.Step) return String is
      (case Level_Of (Step) is
@@ -286,15 +320,20 @@ package body Synapse.Pipeline.Harness_Commands is
            | Permission_Levels.Workspace_Write => "workspace-write",
         when Permission_Levels.Full_Access     => "danger-full-access");
 
+   --  Codex is given no schema, whether or not the agent may ask: its
+   --  `--output-schema` takes neither form of the envelope's.
    function Codex_Command
-     (Item : Resolved.Step; Prompt : String) return Command_Results.Result
+     (Item : Resolved.Step; Prompt : String; Mode : Session_Mode)
+      return Command_Results.Result
    is
       Made : Command;
    begin
       Made.Program := To_Unbounded_String ("codex");
       Add (Made.Arguments, "exec");
       Add (Made.Arguments, "--json");
-      Add (Made.Arguments, "--ephemeral");
+      if not Mode.Kept then
+         Add (Made.Arguments, "--ephemeral");
+      end if;
       Add (Made.Arguments, "--skip-git-repo-check");
       Add (Made.Arguments, "-s");
       Add (Made.Arguments, Codex_Sandbox (Item));
@@ -302,6 +341,29 @@ package body Synapse.Pipeline.Harness_Commands is
       Made.Standard_Input := To_Unbounded_String (Prompt);
       return Command_Results.Success (Made);
    end Codex_Command;
+
+   --  `codex exec resume` has no `-s`, so the sandbox is given as a setting.
+   --  The answer goes on standard input (the prompt `-`), so an answer that
+   --  begins with a dash is not read as an option.
+   function Codex_Resume
+     (Item : Resolved.Step; Session, Answer : String)
+      return Command_Results.Result
+   is
+      Made : Command;
+   begin
+      Made.Program := To_Unbounded_String ("codex");
+      Add (Made.Arguments, "exec");
+      Add (Made.Arguments, "resume");
+      Add (Made.Arguments, "--json");
+      Add (Made.Arguments, "--skip-git-repo-check");
+      Add (Made.Arguments, "-c");
+      Add (Made.Arguments, "sandbox_mode=""" & Codex_Sandbox (Item) & """");
+      Add_Model_And_Effort (Made.Arguments, Item);
+      Add (Made.Arguments, Session);
+      Add (Made.Arguments, "-");
+      Made.Standard_Input := To_Unbounded_String (Answer);
+      return Command_Results.Success (Made);
+   end Codex_Resume;
 
    --  What OpenCode is told of a level: file tools stay inside the working
    --  directory. A read-only session has the permissions of a workspace-write
@@ -367,9 +429,62 @@ package body Synapse.Pipeline.Harness_Commands is
       return Command_Results.Success (Made);
    end Opencode_Command;
 
+   function Opencode_Resume
+     (Item : Resolved.Step; Session, Answer : String)
+      return Command_Results.Result
+   is
+      Made     : Command;
+      Settings : constant String :=
+        Opencode_Config (Item, With_Model => False);
+   begin
+      Made.Program := To_Unbounded_String ("opencode");
+      Add (Made.Arguments, "run");
+      Add (Made.Arguments, "--standalone");
+      Add (Made.Arguments, "--session");
+      Add (Made.Arguments, Session);
+      Add (Made.Arguments, "--format");
+      Add (Made.Arguments, "json");
+      Add (Made.Arguments, "--auto");
+      Add_Model_And_Effort (Made.Arguments, Item);
+      --  An answer that begins with a dash is read as an option unless it
+      --  follows `--`.
+      Add (Made.Arguments, "--");
+      Add (Made.Arguments, Answer);
+      if Settings /= "" then
+         Add (Made.Environment, "OPENCODE_CONFIG_CONTENT=" & Settings);
+      end if;
+      return Command_Results.Success (Made);
+   end Opencode_Resume;
+
    ---------------------------------------------------------------------------
    --  Replies
    ---------------------------------------------------------------------------
+
+   --  The text of member Key of the first event in Output of type Kind that
+   --  has it, or of any event when Kind is empty. Empty when none has it.
+   function First_Member (Output, Kind, Key : String) return String is
+      Found : Unbounded_String;
+
+      procedure Read (Event : JSON.Value) is
+      begin
+         if Length (Found) = 0
+           and then (Kind = "" or else Text_Member (Event, "type") = Kind)
+         then
+            Found := To_Unbounded_String (Text_Member (Event, Key));
+         end if;
+      end Read;
+   begin
+      For_Each_Line (Output, Read'Access);
+      return To_String (Found);
+   end First_Member;
+
+   --  Said, with the session id Session.
+   function With_Session (Said : Reply; Session : String) return Reply is
+      Result : Reply := Said;
+   begin
+      Result.Session := To_Unbounded_String (Session);
+      return Result;
+   end With_Session;
 
    --  Claude writes its session as one event per line and ends with a
    --  `result` event, which holds what the session came to.
@@ -432,10 +547,12 @@ package body Synapse.Pipeline.Harness_Commands is
          begin
             if JSON.Kind_Of (Structured) = JSON.JSON_Object then
                return (Succeeded => True, Usage => Result.Usage,
+                       Session => Null_Unbounded_String,
                        Answer => To_Unbounded_String
                                    (JSON.To_String (Structured)));
             elsif Said /= "" then
                return (Succeeded => True, Usage => Result.Usage,
+                       Session => Null_Unbounded_String,
                        Answer => To_Unbounded_String (Said));
             end if;
          end;
@@ -493,7 +610,8 @@ package body Synapse.Pipeline.Harness_Commands is
       then
          return Ended_Badly ("codex", Ended);
       end if;
-      return (Succeeded => True, Usage => Used, Answer => Answer);
+      return (Succeeded => True, Usage => Used,
+              Session => Null_Unbounded_String, Answer => Answer);
    end Codex_Reply;
 
    function Opencode_Reply
@@ -564,7 +682,8 @@ package body Synapse.Pipeline.Harness_Commands is
       elsif Ended.Exit_Code /= 0 or else Length (Answer) = 0 then
          return Ended_Badly ("opencode", Ended);
       end if;
-      return (Succeeded => True, Usage => Used, Answer => Answer);
+      return (Succeeded => True, Usage => Used,
+              Session => Null_Unbounded_String, Answer => Answer);
    end Opencode_Reply;
 
    ---------------------------------------------------------------------------
@@ -576,39 +695,78 @@ package body Synapse.Pipeline.Harness_Commands is
    overriding function Build
      (Item   : Claude;
       Step   : Resolved.Step;
-      Prompt : String) return Command_Results.Result is
-     (Claude_Command (Step, Prompt));
+      Prompt : String;
+      Mode   : Session_Mode := Throwaway) return Command_Results.Result is
+     (Claude_Command (Step, Prompt, Mode));
 
+   overriding function Resume
+     (Item    : Claude;
+      Step    : Resolved.Step;
+      Session : String;
+      Answer  : String;
+      May_Ask : Boolean) return Command_Results.Result is
+     (Claude_Resume (Step, Session, Answer, May_Ask));
+
+   --  Claude's session id is the `session_id` of its `result` event.
    overriding function Interpret
      (Item  : Claude;
       Ended : Session_Process.Process_Outcome) return Reply is
-     (Claude_Reply (Ended));
+     (With_Session
+        (Claude_Reply (Ended),
+         First_Member (To_String (Ended.Output), "result", "session_id")));
 
    type Codex is new Headless with null record;
 
    overriding function Build
      (Item   : Codex;
       Step   : Resolved.Step;
-      Prompt : String) return Command_Results.Result is
-     (Codex_Command (Step, Prompt));
+      Prompt : String;
+      Mode   : Session_Mode := Throwaway) return Command_Results.Result is
+     (Codex_Command (Step, Prompt, Mode));
 
+   overriding function Resume
+     (Item    : Codex;
+      Step    : Resolved.Step;
+      Session : String;
+      Answer  : String;
+      May_Ask : Boolean) return Command_Results.Result is
+     (Codex_Resume (Step, Session, Answer));
+
+   --  Codex's session id is the `thread_id` of its `thread.started` event.
    overriding function Interpret
      (Item  : Codex;
       Ended : Session_Process.Process_Outcome) return Reply is
-     (Codex_Reply (Ended));
+     (With_Session
+        (Codex_Reply (Ended),
+         First_Member
+           (To_String (Ended.Output), "thread.started", "thread_id")));
 
    type Opencode is new Headless with null record;
 
+   --  OpenCode keeps every session, so Mode changes nothing.
    overriding function Build
      (Item   : Opencode;
       Step   : Resolved.Step;
-      Prompt : String) return Command_Results.Result is
+      Prompt : String;
+      Mode   : Session_Mode := Throwaway) return Command_Results.Result is
      (Opencode_Command (Step, Prompt));
 
+   overriding function Resume
+     (Item    : Opencode;
+      Step    : Resolved.Step;
+      Session : String;
+      Answer  : String;
+      May_Ask : Boolean) return Command_Results.Result is
+     (Opencode_Resume (Step, Session, Answer));
+
+   --  OpenCode's session id is the `sessionID` of the first event that has
+   --  one.
    overriding function Interpret
      (Item  : Opencode;
       Ended : Session_Process.Process_Outcome) return Reply is
-     (Opencode_Reply (Ended));
+     (With_Session
+        (Opencode_Reply (Ended),
+         First_Member (To_String (Ended.Output), "", "sessionID")));
 
    Claude_Harness   : aliased constant Claude := (null record);
    Codex_Harness    : aliased constant Codex := (null record);

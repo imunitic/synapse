@@ -261,12 +261,13 @@ export async function describeStepPrompt(
   pipeline: string,
   step: string,
   input?: string,
-  // The prompt of a step that runs on a terminal, where a person can answer.
-  interactive = false,
+  // How a person answers the step: in its terminal, or by answering a question it asks a run
+  // without a terminal.
+  answering: 'terminal' | 'question' = 'question',
 ): Promise<StepPrompt> {
   const args = ['show', pipeline, '--step', step, '--format', 'json']
   if (input !== undefined) args.push('--input', '-')
-  if (interactive) args.push('--interactive')
+  if (answering === 'terminal') args.push('--interactive')
   const result = await transport.cli(
     'synapse-pipeline',
     args,

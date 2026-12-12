@@ -713,8 +713,9 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       Set_Up (G);
       Assert
         (Run (Env (F), Args ("Develop_Feature", "--step", "Develop")) = 0
-         and then Has (F.Base.Console.Out_Text, "Nobody is available"),
-         "the prompt of a headless run");
+         and then Has (F.Base.Console.Out_Text, "answer with {""question""")
+         and then not Has (F.Base.Console.Out_Text, "Nobody is available"),
+         "the prompt of a run without a terminal asks with a question");
       Assert
         (Run
            (Env (G),
@@ -733,6 +734,45 @@ package body Synapse.Pipeline.Commands.Show.Tests is
                            "--interactive", "--interactive")) = 2,
          "the flag needs a step, and is given once");
    end A_Prompt_Can_Be_Had_For_An_Interactive_Run;
+
+   procedure A_Prompt_Can_Be_Had_For_An_Unattended_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      G : aliased Fixture;
+      H : aliased Fixture;
+   begin
+      Set_Up (F);
+      Set_Up (G);
+      Set_Up (H);
+      Assert
+        (Run (Env (F), Args ("Develop_Feature", "--step", "Develop")) = 0
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     "When you need a person (a decision only they can make, "
+                     & "an answer to a question, or a command the permission "
+                     & "system denied), do not guess"),
+         "without a flag, the agent is told to ask with a question");
+      Assert
+        (Run
+           (Env (G),
+            Args ("Develop_Feature", "--step", "Develop", "--unattended"))
+         = 0
+         and then Has
+                    (G.Base.Console.Out_Text,
+                     "Nobody is available to answer questions, so make "
+                     & "reasonable decisions and carry on.")
+         and then not Has (G.Base.Console.Out_Text, "{""question"""),
+         "with --unattended, nobody can answer: " & G.Base.Console.Err_Text);
+      Assert
+        (Run
+           (Env (H),
+            Args ("Develop_Feature", "--step", "Develop", "--interactive",
+                  "--unattended")) = 2
+         and then Run (Env (H), Args ("Develop_Feature", "--unattended")) = 2,
+         "the two flags exclude each other, and --unattended needs a step");
+   end A_Prompt_Can_Be_Had_For_An_Unattended_Run;
 
    procedure A_Later_Step_Has_A_Marked_Slot_For_What_Came_Before
      (T : in out Test_Cases_Class)
@@ -1275,6 +1315,9 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       Register_Routine
         (T, A_Prompt_Can_Be_Had_For_An_Interactive_Run'Access,
          "A prompt can be had for an interactive run");
+      Register_Routine
+        (T, A_Prompt_Can_Be_Had_For_An_Unattended_Run'Access,
+         "A prompt can be had for an unattended run");
       Register_Routine
         (T, A_Later_Step_Has_A_Marked_Slot_For_What_Came_Before'Access,
          "A later step has a marked slot for what came before");

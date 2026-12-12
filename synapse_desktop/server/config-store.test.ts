@@ -60,6 +60,7 @@ describe('the configuration file', () => {
       appFontSize: 18,
       terminalFontSize: 15,
       fontScale: 100,
+      notifyWhenWaiting: true,
     })
   })
 
@@ -297,6 +298,19 @@ describe('setConfig', () => {
       terminalFontSize: 12,
       fontScale: 150,
     })
+  })
+
+  it('notifies when a run waits unless the setting is turned off, and keeps it off', async () => {
+    const old = { ...defaultConfig } as Record<string, unknown>
+    delete old.notifyWhenWaiting
+    await writeFile(file, JSON.stringify(old))
+    expect(await loadStoredConfig(file)).toMatchObject({ notifyWhenWaiting: true })
+
+    const context = contextFor()
+    await handleMessage('config.set', { patch: { notifyWhenWaiting: false } }, context)
+    expect(await loadStoredConfig(file)).toMatchObject({ notifyWhenWaiting: false })
+    await handleMessage('config.set', { patch: { appFontSize: 20 } }, context)
+    expect(await loadStoredConfig(file)).toMatchObject({ notifyWhenWaiting: false })
   })
 
   it('an invalid font setting is refused and the file is left as it was', async () => {

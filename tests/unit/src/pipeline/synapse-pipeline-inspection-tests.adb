@@ -401,6 +401,52 @@ package body Synapse.Pipeline.Inspection.Tests is
          "an enormous pipeline");
    end A_Description_Over_The_Limit_Is_Refused;
 
+   procedure Attention_Says_What_A_Run_Waits_For
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Asked   : constant String :=
+        JSON.To_String
+          (Attention_JSON
+             ((State  => Waiting,
+               Reason => To_Unbounded_String ("Which one?"),
+               Since  => To_Unbounded_String ("2026-12-12T10:00:00+01:00"),
+               Kind   => Question)));
+      Working : constant String :=
+        JSON.To_String
+          (Attention_JSON
+             ((State  => Running,
+               Since  => To_Unbounded_String ("2026-12-12T10:00:00+01:00"),
+               others => <>)));
+      Edge_Wait : constant String :=
+        JSON.To_String
+          (Attention_JSON
+             ((State  => Waiting,
+               Reason => To_Unbounded_String ("Once more?"),
+               Since  => To_Unbounded_String ("2026-12-12T10:00:00+01:00"),
+               Kind   => Edge)));
+      In_Terminal : constant String :=
+        JSON.To_String
+          (Attention_JSON
+             ((State  => Waiting,
+               Reason => To_Unbounded_String ("Over to you"),
+               Since  => To_Unbounded_String ("2026-12-12T10:00:00+01:00"),
+               Kind   => None)));
+   begin
+      Assert
+        (Ada.Strings.Fixed.Index (Asked, """kind"":""question""") > 0,
+         "a run waiting for an answer says it is a question: " & Asked);
+      Assert
+        (Ada.Strings.Fixed.Index (Edge_Wait, """kind"":""edge""") > 0,
+         "and an edge with Ask says edge: " & Edge_Wait);
+      Assert
+        (Ada.Strings.Fixed.Index (Working, "kind") = 0,
+         "a run that works has no kind: " & Working);
+      Assert
+        (Ada.Strings.Fixed.Index (In_Terminal, "kind") = 0,
+         "nor has an interactive run's wait: " & In_Terminal);
+   end Attention_Says_What_A_Run_Waits_For;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -444,6 +490,9 @@ package body Synapse.Pipeline.Inspection.Tests is
       Register_Routine
         (T, A_Description_Over_The_Limit_Is_Refused'Access,
          "A description over the limit is refused");
+      Register_Routine
+        (T, Attention_Says_What_A_Run_Waits_For'Access,
+         "Attention says what a run waits for");
    end Register_Tests;
 
 end Synapse.Pipeline.Inspection.Tests;

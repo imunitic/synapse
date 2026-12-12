@@ -20,12 +20,15 @@ with Synapse.Pipeline.States;
 --  The brief says a run that is asking is `running`, at the step that has
 --  just finished; the state's own status is `asking`.
 --
---  The brief of a run that is interactive has one more member, `attention`:
+--  The brief of every run a person can answer, in its terminal or by a
+--  question, has one more member, `attention`:
 --  `{"state": "running" | "waiting", "reason": null | text, "since": time}`.
 --  A run is waiting when the agent has handed control to a person, with what
 --  it said as the reason, or when it asks whether an edge may be taken once
---  more, with the question as the reason, and running when it works. A run
---  that is not interactive, or is over, has none.
+--  more, with the question as the reason, and running when it works. While a
+--  run without a terminal waits, its attention also has
+--  `"kind": "question" | "edge"`: an agent's question or an edge with Ask.
+--  A run nobody can answer, or that is over, has none.
 --
 --  The brief also has `parent`: `{"execution": id, "step": name, "visit": n}`
 --  for a child run, the run, step and visit that started it, and null for a
@@ -58,7 +61,8 @@ package Synapse.Pipeline.Inspection is
       Sequence : Positive := 1;
 
       --  `run.started`, `step.started`, `session.started`,
-      --  `session.waiting`, `session.resumed`, `session.finished`,
+      --  `session.waiting`, `session.answered`, `session.attached`,
+      --  `session.detached`, `session.resumed`, `session.finished`,
       --  `edge.asked`, `edge.answered`, `child.started`, `child.finished`,
       --  `failure.caught`, `step.finished`, `run.completed` or
       --  `run.failed`.
@@ -69,9 +73,13 @@ package Synapse.Pipeline.Inspection is
 
    package Event_Vectors is new Ada.Containers.Vectors (Positive, Event);
 
-   --  Whether the run is waiting for a person. Absent for a run that is not
-   --  interactive.
+   --  Whether the run is waiting for a person. Absent for a run nobody can
+   --  answer.
    type Attention_State is (Absent, Running, Waiting);
+
+   --  What a run without a terminal waits for: an agent's question or an
+   --  edge with Ask. None for an interactive run's wait.
+   type Wait_Kind is (None, Question, Edge);
 
    type Attention is record
       State  : Attention_State := Absent;
@@ -82,6 +90,10 @@ package Synapse.Pipeline.Inspection is
 
       --  When the state began.
       Since  : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  What a run without a terminal waits for; None while running and
+      --  for an interactive run.
+      Kind   : Wait_Kind := None;
    end record;
 
    --  The attention as the brief gives it; null when absent.

@@ -349,9 +349,9 @@ describe('describeStepPrompt', () => {
     expect(calls[0]?.stdin).toBe('{"n": 1}')
   })
 
-  it('asks for the prompt of an interactive run when it is one', async () => {
+  it('asks for the prompt of a run in a terminal when it is one', async () => {
     const { calls, transport } = recording({ code: 0, stdout: prompt, stderr: '' })
-    await describeStepPrompt(transport, 'P', 'A', undefined, true)
+    await describeStepPrompt(transport, 'P', 'A', undefined, 'terminal')
     expect(calls[0]?.args).toEqual([
       'show',
       'P',
@@ -361,6 +361,12 @@ describe('describeStepPrompt', () => {
       'json',
       '--interactive',
     ])
+  })
+
+  it('asks for the prompt of a run without a terminal, which can ask, with no flag', async () => {
+    const { calls, transport } = recording({ code: 0, stdout: prompt, stderr: '' })
+    await describeStepPrompt(transport, 'P', 'A', undefined, 'question')
+    expect(calls[0]?.args).toEqual(['show', 'P', '--step', 'A', '--format', 'json'])
   })
 
   it('says why when the CLI cannot, such as for an input that is not JSON', async () => {

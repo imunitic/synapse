@@ -4,8 +4,9 @@
 
 import type { RunEvent } from './executions.ts'
 
-// `prompt` and `thinking` come only from a conversation that is followed as it
-// goes, not from what a step's session printed.
+// `thinking` comes only from a conversation that is followed as it goes, not
+// from what a step's session printed; `prompt` comes from it too, and from the
+// answer a person gave a step that asked.
 export type ActionKind =
   | 'read'
   | 'write'
@@ -210,6 +211,14 @@ export function harnessOf(events: readonly Json[]): SessionHarness {
   return 'unknown'
 }
 
+// The line the engine writes into a step's transcript before the process that
+// continues the session with a person's answer: the answer, as the person's
+// message. Null for any other line.
+function answerOf(event: Json): Action | null {
+  if (str(event.type) !== 'synapse.answer') return null
+  return { kind: 'prompt', title: 'You', target: null, detail: str(event.text) ?? '', status: 'ok' }
+}
+
 // ---- Claude
 
 const CLAUDE_KINDS: Record<string, { kind: ActionKind; title: string; field: string }> = {
@@ -260,6 +269,11 @@ function readClaude(events: readonly Json[], conversation = false): Activity {
 
   for (const event of events) {
     const type = str(event.type)
+    const answer = answerOf(event)
+    if (answer !== null) {
+      actions.push(answer)
+      continue
+    }
     // A subagent's own lines, and the context the harness adds, are not the conversation.
     if (conversation && (event.isSidechain === true || event.isMeta === true)) continue
     const content = list(obj(event.message)?.content).map(obj)
@@ -388,6 +402,11 @@ function readCodex(events: readonly Json[]): Activity {
   for (const event of events) {
     const type = str(event.type)
     const item = obj(event.item)
+    const answer = answerOf(event)
+    if (answer !== null) {
+      actions.push(answer)
+      continue
+    }
     if ((type === 'item.started' || type === 'item.completed') && item !== null) {
       const id = str(item.id) ?? ''
       const finished = type === 'item.completed'
@@ -522,6 +541,11 @@ function readOpencode(events: readonly Json[]): Activity {
     const type = str(event.type)
     const part = obj(event.part)
     const at = num(event.timestamp)
+    const answer = answerOf(event)
+    if (answer !== null) {
+      actions.push(answer)
+      continue
+    }
     if (at !== null) {
       first ??= at
       last = at

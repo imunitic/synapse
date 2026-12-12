@@ -216,6 +216,34 @@ export interface RunStarter {
   stopAll(): void
 }
 
+// What a person tells a waiting run: text, or to take the edge it waits on.
+export type RunAnswer = { text: string } | { take: true }
+
+// `synapse-pipeline answer` refused: it says why on standard error.
+export class AnswerRefused extends Error {}
+
+// Runs `synapse-pipeline answer <id> -- <text>`, or `answer <id> --take`, and waits for it to end.
+// The `--` keeps a text that is `--take` a text. The command finds the run's record in the work
+// directory `env` names.
+export async function answerRun(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  executionId: string,
+  answer: RunAnswer,
+): Promise<void> {
+  const args = ['answer', executionId, ...('take' in answer ? ['--take'] : ['--', answer.text])]
+  const child = spawn(binary, args, { env, stdio: ['ignore', 'ignore', 'pipe'] })
+  let stderr = ''
+  child.stderr.on('data', (chunk: Buffer) => {
+    if (stderr.length < MAX_STDERR_BYTES) stderr += chunk.toString()
+  })
+  const code = await new Promise<number | null>((resolve, reject) => {
+    child.on('error', () => reject(new RunNotStarted(`${binary} could not be run`)))
+    child.on('close', resolve)
+  })
+  if (code !== 0) throw new AnswerRefused(stderr.trim() || `${binary} answer ended with ${code}`)
+}
+
 // `binary` is looked up on PATH unless it is a path. `home` is the folder a run
 // works in when it is given none.
 export function createRunStarter(

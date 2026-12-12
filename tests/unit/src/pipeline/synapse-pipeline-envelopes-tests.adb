@@ -3,6 +3,7 @@ with Ada.Strings.Unbounded;
 
 with AUnit.Assertions;
 
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Guards;
 
 package body Synapse.Pipeline.Envelopes.Tests is
@@ -236,6 +237,87 @@ package body Synapse.Pipeline.Envelopes.Tests is
       end;
    end A_Checked_Result_Can_Be_Judged_By_A_Guard;
 
+   procedure A_Question_Is_One_Non_Empty_Question_Member
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Assert_Not_A_Question (Text, Label : String) is
+      begin
+         Assert (not Question_Of (Text).Found, Label & ": not a question");
+      end Assert_Not_A_Question;
+
+      Asked : constant Synapse.Core.Optional_Text.Option :=
+        Question_Of ("{""question"": ""Which branch?""}");
+   begin
+      Assert (Asked.Found, "a question is read");
+      if Asked.Found then
+         Assert
+           (To_String (Asked.Value) = "Which branch?",
+            "with its text, says " & To_String (Asked.Value));
+      end if;
+      Assert_Not_A_Question ("{""question"": """"}", "an empty question");
+      Assert_Not_A_Question ("{""question"": 1}", "a number");
+      Assert_Not_A_Question
+        ("{""question"": ""q"", ""outcome"": ""Done""}",
+         "a question with another member");
+      Assert_Not_A_Question (Sample, "a result");
+      Assert_Not_A_Question ("{""question"":", "not JSON");
+      Assert_Not_A_Question ("[""question""]", "a list");
+   end A_Question_Is_One_Non_Empty_Question_Member;
+
+   procedure A_Question_Is_Not_A_Result (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Assert_Refused
+        ("{""question"": ""q""}", "'question' is not allowed",
+         "a question where none is offered");
+   end A_Question_Is_Not_A_Result;
+
+   procedure The_Schema_With_A_Question_Is_One_Flat_Object
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use type JSON.Value;
+      Document   : constant JSON.Value := Schema_With_Question;
+      Properties : constant JSON.Value :=
+        JSON.Member_Value (Document, "properties");
+      Plain      : constant JSON.Value :=
+        JSON.Member_Value (Schema, "properties");
+   begin
+      Assert
+        (Keys_Of (Document) = "type properties additionalProperties ",
+         "a type, properties and nothing else, no required and no anyOf: "
+         & Keys_Of (Document));
+      Assert
+        (JSON.As_String (JSON.Member_Value (Document, "type")) = "object",
+         "an object");
+      Assert
+        (not JSON.As_Boolean
+           (JSON.Member_Value (Document, "additionalProperties")),
+         "and nothing else");
+      Assert
+        (Keys_Of (Properties) = Keys_Of (Plain) & "question ",
+         "every property of the result, then question: "
+         & Keys_Of (Properties));
+      for I in 1 .. JSON.Length (Plain) loop
+         Assert
+           (JSON.Member_Value (Properties, JSON.Member_Key (Plain, I)) =
+            JSON.Member_At (Plain, I),
+            JSON.Member_Key (Plain, I) & " as the result's schema says");
+      end loop;
+      declare
+         Question : constant JSON.Value :=
+           JSON.Member_Value (Properties, "question");
+      begin
+         Assert
+           (JSON.As_String (JSON.Member_Value (Question, "type")) = "string"
+            and then JSON.As_Integer
+                       (JSON.Member_Value (Question, "minLength")) = 1,
+            "a question is a non-empty string");
+      end;
+   end The_Schema_With_A_Question_Is_One_Flat_Object;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -267,6 +349,14 @@ package body Synapse.Pipeline.Envelopes.Tests is
       Register_Routine
         (T, A_Checked_Result_Can_Be_Judged_By_A_Guard'Access,
          "A checked result can be judged by a guard");
+      Register_Routine
+        (T, A_Question_Is_One_Non_Empty_Question_Member'Access,
+         "A question is one non-empty question member");
+      Register_Routine
+        (T, A_Question_Is_Not_A_Result'Access, "A question is not a result");
+      Register_Routine
+        (T, The_Schema_With_A_Question_Is_One_Flat_Object'Access,
+         "The schema with a question is one flat object");
    end Register_Tests;
 
 end Synapse.Pipeline.Envelopes.Tests;

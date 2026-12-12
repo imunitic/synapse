@@ -2,13 +2,17 @@ with Ada.Strings.Fixed;
 
 with AUnit.Assertions;
 
+with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
+with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Fake_Process;
 
 package body Synapse.Pipeline.Harness_Commands.Tests is
 
    use AUnit.Assertions;
+
+   package JSON renames Synapse.Core.JSON;
    use Ada.Strings.Unbounded;
    use type Failures.Failure_Kind;
 
@@ -67,13 +71,15 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
    --  The command Harness builds for Step, which resolution would have given
    --  that harness.
    function Command_Of
-     (Harness : Harnesses.Harness_Kind; Step : Resolved.Step) return Command
+     (Harness : Harnesses.Harness_Kind;
+      Step    : Resolved.Step;
+      Mode    : Session_Mode := Throwaway) return Command
    is
       On   : Resolved.Step := Step;
       Made : Command_Results.Result;
    begin
       On.Harness := Harness;
-      Made := For_Harness (Harness).Build (On, "PROMPT");
+      Made := For_Harness (Harness).Build (On, "PROMPT", Mode);
       Assert
         (Command_Results.Is_Success (Made),
          "the command is built: "
@@ -81,6 +87,26 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
             else To_String (Command_Results.Error (Made))));
       return Command_Results.Value (Made);
    end Command_Of;
+
+   --  The resume command Harness builds for Step.
+   function Resume_Of
+     (Harness : Harnesses.Harness_Kind;
+      Step    : Resolved.Step;
+      May_Ask : Boolean := False;
+      Answer  : String := "ANSWER") return Command
+   is
+      On   : Resolved.Step := Step;
+      Made : Command_Results.Result;
+   begin
+      On.Harness := Harness;
+      Made :=
+        For_Harness (Harness).Resume (On, "ID", Answer, May_Ask => May_Ask);
+      Assert (Command_Results.Is_Success (Made), "the resume is built");
+      return Command_Results.Value (Made);
+   end Resume_Of;
+
+   Kept_As_Id : constant Session_Mode :=
+     (Kept => True, Session => To_Unbounded_String ("ID"), May_Ask => False);
 
    function Ended
      (Output : String; Code : Integer := 0; Errors : String := "")
@@ -228,6 +254,159 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
          end;
       end loop;
    end A_Read_Only_Step_Is_Started_As_A_Workspace_Write_One;
+
+   ---------------------------------------------------------------------------
+   --  Kept sessions and resuming them
+   ---------------------------------------------------------------------------
+
+   Plain_Schema    : constant String :=
+     JSON.To_String (Envelopes.Schema);
+   Question_Schema : constant String :=
+     JSON.To_String (Envelopes.Schema_With_Question);
+
+   procedure A_Kept_Claude_Session_Is_Given_Its_Id
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Kept   : constant String :=
+        Joined (Command_Of (Harnesses.Claude, Step_Of, Kept_As_Id).Arguments);
+      Asking : constant String :=
+        Joined
+          (Command_Of
+             (Harnesses.Claude, Step_Of,
+              (Kept    => True, Session => To_Unbounded_String ("ID"),
+               May_Ask => True)).Arguments);
+   begin
+      Assert
+        (Has (Kept, "--session-id ID ")
+         and then not Has (Kept, "--no-session-persistence"),
+         "kept under the id it is given: " & Kept);
+      Assert
+        (Has (Kept, "--json-schema " & Plain_Schema & " "),
+         "the plain schema when it may not ask: " & Kept);
+      Assert
+        (Has (Asking, "--json-schema " & Question_Schema & " "),
+         "the question schema when it may: " & Asking);
+   end A_Kept_Claude_Session_Is_Given_Its_Id;
+
+   procedure A_Kept_Codex_Session_Is_Not_Ephemeral
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Args : constant String :=
+        Joined
+          (Command_Of
+             (Harnesses.Codex, Step_Of,
+              (Kept    => True, Session => Null_Unbounded_String,
+               May_Ask => True)).Arguments);
+   begin
+      Assert
+        (Has (Args, "exec --json --skip-git-repo-check -s workspace-write")
+         and then not Has (Args, "--ephemeral")
+         and then not Has (Args, "--output-schema"),
+         "kept, and given no schema: " & Args);
+   end A_Kept_Codex_Session_Is_Not_Ephemeral;
+
+   procedure A_Kept_OpenCode_Session_Is_Started_As_Today
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert
+        (Joined (Command_Of (Harnesses.Opencode, Step_Of, Kept_As_Id)
+                   .Arguments)
+         = Joined (Command_Of (Harnesses.Opencode, Step_Of).Arguments),
+         "OpenCode keeps every session already");
+   end A_Kept_OpenCode_Session_Is_Started_As_Today;
+
+   procedure Claude_Resumes_With_The_Answer_On_Standard_Input
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Made   : constant Command :=
+        Resume_Of (Harnesses.Claude, Step_Of (Model => "m1", Effort => "high"));
+      Asking : constant Command :=
+        Resume_Of (Harnesses.Claude, Step_Of, May_Ask => True);
+   begin
+      Assert (To_String (Made.Program) = "claude", "the program");
+      Assert
+        (Joined (Made.Arguments) =
+         "-p --resume ID --output-format stream-json --verbose --json-schema "
+         & Plain_Schema & " --permission-mode auto --model m1 --effort high ",
+         "the resume: " & Joined (Made.Arguments));
+      Assert
+        (To_String (Made.Standard_Input) = "ANSWER", "the answer on stdin");
+      Assert
+        (Has (Joined (Asking.Arguments),
+              "--json-schema " & Question_Schema & " "),
+         "the question schema when it may ask");
+   end Claude_Resumes_With_The_Answer_On_Standard_Input;
+
+   procedure Codex_Resumes_With_The_Sandbox_As_A_Setting
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Made : constant Command :=
+        Resume_Of (Harnesses.Codex, Step_Of (Model => "gpt", Effort => "low"));
+   begin
+      Assert (To_String (Made.Program) = "codex", "the program");
+      Assert
+        (Joined (Made.Arguments) =
+         "exec resume --json --skip-git-repo-check -c "
+         & "sandbox_mode=""workspace-write"" -m gpt "
+         & "-c model_reasoning_effort=""low"" ID - ",
+         "the resume: " & Joined (Made.Arguments));
+      Assert
+        (To_String (Made.Standard_Input) = "ANSWER", "the answer on stdin");
+   end Codex_Resumes_With_The_Sandbox_As_A_Setting;
+
+   procedure OpenCode_Resumes_The_Session_With_Its_Permissions
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Made : constant Command :=
+        Resume_Of (Harnesses.Opencode, Step_Of (Model => "p/m"));
+   begin
+      Assert (To_String (Made.Program) = "opencode", "the program");
+      Assert
+        (Joined (Made.Arguments) =
+         "run --standalone --session ID --format json --auto -m p/m -- "
+         & "ANSWER ",
+         "the resume: " & Joined (Made.Arguments));
+      Assert
+        (Joined (Made.Environment) =
+         "OPENCODE_CONFIG_CONTENT="
+         & J ("{'permission':{'external_directory':'deny'}} "),
+         "with the permissions of a fresh session");
+   end OpenCode_Resumes_The_Session_With_Its_Permissions;
+
+   --  An answer such as `--dangerously-bypass-approvals-and-sandbox` must
+   --  reach the agent as text, never the harness as an option.
+   procedure A_Dash_Led_Answer_Is_Never_An_Option
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Answer : constant String := "--dangerously-bypass-approvals-and-sandbox";
+   begin
+      for Harness in Harnesses.Harness_Kind loop
+         declare
+            Made : constant Command :=
+              Resume_Of (Harness, Step_Of, Answer => Answer);
+            Args : constant String := Joined (Made.Arguments);
+         begin
+            Assert
+              (To_String (Made.Standard_Input) = Answer
+               or else Has (Args, "-- " & Answer & " "),
+               Harnesses.Name_Of (Harness)
+               & ": the answer is on stdin or after --: " & Args);
+            Assert
+              (not Has (Args, " " & Answer & " ")
+               or else Has (Args, "-- " & Answer & " "),
+               Harnesses.Name_Of (Harness)
+               & ": never a bare argument: " & Args);
+         end;
+      end loop;
+   end A_Dash_Led_Answer_Is_Never_An_Option;
 
    ---------------------------------------------------------------------------
    --  Model and effort
@@ -581,6 +760,42 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
          "an error event is the failure, and a rate limit a quota");
    end An_OpenCode_Error_Is_A_Failure;
 
+   procedure The_Session_Id_Is_Read_From_Each_Harness
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Claude_Kept : constant String :=
+        J ("{'type':'system','subtype':'init','session_id':'early'}") & LF
+        & J ("{'type':'result','is_error':false,'session_id':'c-1',"
+             & "'result':'x'}") & LF;
+      Opencode_Kept : constant String :=
+        J ("{'type':'step_start','sessionID':'ses_1',"
+           & "'part':{'type':'step-start'}}") & LF
+        & J ("{'type':'text','sessionID':'ses_1','part':{'messageID':'m',"
+             & "'type':'text','text':'x'}}") & LF;
+   begin
+      Assert
+        (To_String (Interpret (Harnesses.Claude, Ended (Claude_Kept)).Session)
+         = "c-1",
+         "Claude: the session_id of the result");
+      Assert
+        (To_String (Interpret (Harnesses.Codex, Ended (Codex_Done)).Session)
+         = "t",
+         "Codex: the thread_id of thread.started");
+      Assert
+        (To_String
+           (Interpret (Harnesses.Opencode, Ended (Opencode_Kept)).Session)
+         = "ses_1",
+         "OpenCode: the sessionID of the events");
+      Assert
+        (Length (Interpret (Harnesses.Claude, Ended (Claude_Done)).Session) = 0
+         and then Length
+           (Interpret (Harnesses.Opencode, Ended (Opencode_Done)).Session) = 0
+         and then Length
+           (Interpret (Harnesses.Codex, Ended ("", Code => 1)).Session) = 0,
+         "an output without one leaves it empty");
+   end The_Session_Id_Is_Read_From_Each_Harness;
+
    procedure Quota_Messages_Are_Told_From_Others (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -624,6 +839,27 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
       Register_Routine
         (T, A_Read_Only_Step_Is_Started_As_A_Workspace_Write_One'Access,
          "A read-only step is started as a workspace-write one");
+      Register_Routine
+        (T, A_Kept_Claude_Session_Is_Given_Its_Id'Access,
+         "A kept Claude session is given its id");
+      Register_Routine
+        (T, A_Kept_Codex_Session_Is_Not_Ephemeral'Access,
+         "A kept Codex session is not ephemeral");
+      Register_Routine
+        (T, A_Kept_OpenCode_Session_Is_Started_As_Today'Access,
+         "A kept OpenCode session is started as today");
+      Register_Routine
+        (T, Claude_Resumes_With_The_Answer_On_Standard_Input'Access,
+         "Claude resumes with the answer on standard input");
+      Register_Routine
+        (T, Codex_Resumes_With_The_Sandbox_As_A_Setting'Access,
+         "Codex resumes with the sandbox as a setting");
+      Register_Routine
+        (T, A_Dash_Led_Answer_Is_Never_An_Option'Access,
+         "a dash-led answer is never an option");
+      Register_Routine
+        (T, OpenCode_Resumes_The_Session_With_Its_Permissions'Access,
+         "OpenCode resumes the session with its permissions");
       Register_Routine
         (T, Claude_Passes_Model_And_Effort'Access,
          "Claude: a step with a model and an effort passes both");
@@ -681,6 +917,9 @@ package body Synapse.Pipeline.Harness_Commands.Tests is
       Register_Routine
         (T, An_OpenCode_Error_Is_A_Failure'Access,
          "An OpenCode error is a failure");
+      Register_Routine
+        (T, The_Session_Id_Is_Read_From_Each_Harness'Access,
+         "The session id is read from each harness");
       Register_Routine
         (T, Quota_Messages_Are_Told_From_Others'Access,
          "Quota messages are told from others");

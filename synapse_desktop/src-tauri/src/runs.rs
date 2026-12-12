@@ -26,6 +26,21 @@ pub struct NotStartedHere;
 #[derive(Debug, PartialEq)]
 pub struct RunNotStarted(pub String);
 
+/// What a person tells a waiting run: text, or to take the edge it waits on.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RunReply {
+    Text(String),
+    Take,
+}
+
+/// Why `answer_run` did not answer: the command refused, saying why on standard error, or could not
+/// be run.
+#[derive(Debug, PartialEq)]
+pub enum AnswerError {
+    Refused(String),
+    NotRun(String),
+}
+
 /// What a run's record says: whether it has ended, and the execution id of the run that started
 /// it. A record that is missing, unreadable or still `running` has not ended.
 fn record_of(record: &Path) -> (bool, Option<String>) {
@@ -399,6 +414,43 @@ impl RunStarter {
             .ok_or(NotStartedHere)?;
         kill_tree(pid);
         Ok(())
+    }
+
+    /// Answers a run that waits without a terminal, or tells it to take its edge: runs
+    /// `answer <id> -- <text>` or `answer <id> --take` and waits for it to end. The command finds
+    /// the run's record in the work directory of `config`.
+    pub async fn answer_run(
+        &self,
+        execution_id: &str,
+        answer: &RunReply,
+        config: &AppConfig,
+    ) -> Result<(), AnswerError> {
+        let env = cli_environment(&self.base_env, config);
+        // `--` keeps a text that is `--take` a text.
+        let last: &[&str] = match answer {
+            RunReply::Text(text) => &["--", text.as_str()],
+            RunReply::Take => &["--take"],
+        };
+        let output = tokio::process::Command::new(program_path(&self.binary, &env))
+            .args(["answer", execution_id])
+            .args(last)
+            .env_clear()
+            .envs(env)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .output()
+            .await
+            .map_err(|_| AnswerError::NotRun(format!("{} could not be run", self.binary)))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let said = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(AnswerError::Refused(if said.is_empty() {
+            format!("{} answer ended with {}", self.binary, output.status)
+        } else {
+            said
+        }))
     }
 
     /// Stops every run this app started, and what each started. Runs started outside the app are

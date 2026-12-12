@@ -62,6 +62,8 @@ export interface AppConfig {
   terminalFontSize: number
   // A percentage that multiplies both sizes.
   fontScale: number
+  // Whether the app shows a system notification when a run starts waiting for a person.
+  notifyWhenWaiting: boolean
 }
 
 // How a Home card shows its pipeline's result: rows of a list, counts, or the summary.
@@ -350,7 +352,9 @@ export interface TerminalStart {
   title: string
   // Attach to the session of that name that the host holds, and start none.
   attach?: boolean
-  kind: TerminalKind
+  // `Attach` opens the waiting harness session of the run `executionId`.
+  kind: TerminalKind | 'Attach'
+  executionId?: string
   // Where to start it; the home folder without one.
   cwd?: string
   // What a harness is started to do, given to it as its first prompt.
@@ -599,6 +603,8 @@ export interface Transport {
   ): Promise<{ executionId: string }>
   // Only for runs this app started.
   stopRun(executionId: string): Promise<void>
+  // Answers a run without a terminal that waits: with text, or by taking the edge it waits on.
+  answerRun(executionId: string, answer: { text: string } | { take: true }): Promise<void>
 
   // The folder a Home card's runs work in and the folder they are recorded in, each made when it is
   // not there yet.

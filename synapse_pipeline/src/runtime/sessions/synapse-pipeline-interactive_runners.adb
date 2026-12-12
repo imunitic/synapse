@@ -1,23 +1,16 @@
 with Ada.Calendar;
-with Ada.Streams;
-with Ada.Strings.Fixed;
-with Ada.Strings.Maps;
 
 with Synapse.Core.Optional_Text;
-with Synapse.Core.Text_Lists;
-with Synapse.Pipeline.Entropy;
-with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Harness_Commands;
 with Synapse.Pipeline.Harnesses;
+with Synapse.Pipeline.Prompts;
 with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.Session_Support;
-with Synapse.Pipeline.Step_Data;
 
 package body Synapse.Pipeline.Interactive_Runners is
 
    use Ada.Strings.Unbounded;
-   use type Ada.Streams.Stream_Element;
 
    package Commands renames Harness_Commands;
    package Interactive renames Interactive_Harnesses;
@@ -29,91 +22,6 @@ package body Synapse.Pipeline.Interactive_Runners is
 
    --  How long the command that prints a transcript may take.
    Export_Seconds : constant := 30;
-
-   Hex : constant String := "0123456789abcdef";
-
-   --  A random UUID, version 4.
-   function New_Id return String is
-      Bytes  : Ada.Streams.Stream_Element_Array (1 .. 16);
-      Ok     : Boolean;
-      Result : String (1 .. 36);
-      Next   : Positive := 1;
-   begin
-      Entropy.Fill (Bytes, Ok);
-      if not Ok then
-         Bytes := [others => 0];
-      end if;
-      Bytes (7) := (Bytes (7) and 16#0F#) or 16#40#;
-      Bytes (9) := (Bytes (9) and 16#3F#) or 16#80#;
-      for I in Bytes'Range loop
-         if I in 5 | 7 | 9 | 11 then
-            Result (Next) := '-';
-            Next := Next + 1;
-         end if;
-         Result (Next) := Hex (Natural (Bytes (I)) / 16 + 1);
-         Result (Next + 1) := Hex (Natural (Bytes (I)) mod 16 + 1);
-         Next := Next + 2;
-      end loop;
-      return Result;
-   end New_Id;
-
-   function Two (Item : Natural) return String is
-      Text : constant String :=
-        Ada.Strings.Fixed.Trim (Natural'Image (Item), Ada.Strings.Left);
-   begin
-      return (if Text'Length = 1 then "0" & Text else Text);
-   end Two;
-
-   --  The local date as Codex names the folder of a day.
-   function Today return String is
-      Year  : Ada.Calendar.Year_Number;
-      Month : Ada.Calendar.Month_Number;
-      Day   : Ada.Calendar.Day_Number;
-      Left  : Ada.Calendar.Day_Duration;
-   begin
-      Ada.Calendar.Split (Ada.Calendar.Clock, Year, Month, Day, Left);
-      return Ada.Strings.Fixed.Trim (Natural'Image (Year), Ada.Strings.Left)
-        & "/" & Two (Month) & "/" & Two (Day);
-   end Today;
-
-   --  The start of Text, short enough to say to a person.
-   function Brief (Text : String) return String is
-      Shown : constant String :=
-        Ada.Strings.Fixed.Trim (Text, Ada.Strings.Both);
-   begin
-      if Shown'Length > 400 then
-         return Shown (Shown'First .. Shown'First + 399) & "...";
-      end if;
-      return Shown;
-   end Brief;
-
-   --  Whether Text is meant as a result, sound or not: the first thing in it
-   --  is `{`.
-   function Is_Attempt (Text : String) return Boolean is
-      Blanks : constant Ada.Strings.Maps.Character_Set :=
-        Ada.Strings.Maps.To_Set
-          (' ' & Character'Val (9) & Character'Val (10) & Character'Val (13));
-      First  : constant Natural :=
-        Ada.Strings.Fixed.Index (Text, Blanks, Test => Ada.Strings.Outside);
-   begin
-      return First > 0 and then Text (First) = '{';
-   end Is_Attempt;
-
-   --  What is wrong with Checked as the result of Step: what is wrong with its
-   --  envelope, else with its outcome or data. Empty when the step takes it.
-   function Problems_Of
-     (Step    : Resolved.Step;
-      Checked : Envelopes.Envelope_Results.Result)
-      return Synapse.Core.Text_Lists.Vector is
-   begin
-      if not Envelopes.Envelope_Results.Is_Success (Checked) then
-         return Synapse.Core.Text_Lists.Vectors.To_Vector
-           (Envelopes.Envelope_Results.Error (Checked), 1);
-      end if;
-      return Step_Data.Result_Problems
-        (Step,
-         Envelopes.To_JSON (Envelopes.Envelope_Results.Value (Checked)));
-   end Problems_Of;
 
    --  The transcript of the session as far as it is written, empty when
    --  there is none yet: the end of a file, the whole of it when Whole, or
@@ -243,15 +151,18 @@ package body Synapse.Pipeline.Interactive_Runners is
             else
               (Id        =>
                  (if Length (R.Session_Id) > 0 and then not Continues
-                  then R.Session_Id else To_Unbounded_String (New_Id)),
+                  then R.Session_Id else To_Unbounded_String (Support.New_Id)),
                Directory => Request.Settings.Working_Directory,
                Home      => R.Home,
-               Day       => To_Unbounded_String (Today)));
+               Day        => To_Unbounded_String (Support.Today),
+               Harness_Id => False));
 
          Made       : constant Commands.Command_Results.Result :=
            (if Resumes then Reopened
             else Adapter.Build
-                   (Step, Support.Prompt_Of (Request, Interactive => True),
+                   (Step,
+                    Support.Prompt_Of
+                      (Request, Answering => Prompts.In_Terminal),
                     Session));
 
          --  What the visit's transcript held before this session.
@@ -421,31 +332,21 @@ package body Synapse.Pipeline.Interactive_Runners is
                           and then Turn.Finished_Turns > Baseline
                         then
                            declare
-                              Final    : constant String :=
-                                Support.Unfenced (To_String (Turn.Final));
-                              Checked  : constant Envelopes.Envelope_Results
-                                .Result := Envelopes.Parse (Final);
-                              Problems : constant Synapse.Core.Text_Lists
-                                .Vector := Problems_Of (Step, Checked);
+                              Checked : constant Support.Checked_Result :=
+                                Support.Result_Of
+                                  (Request, To_String (Turn.Final));
                            begin
-                              if Problems.Is_Empty then
+                              if Checked.Valid then
                                  if Progress.Running then
                                     R.Terminal.Stop (Id);
                                  end if;
                                  Settle;
                                  return Sessions.Success
-                                   (Envelopes.Envelope_Results.Value (Checked),
-                                    Usage, Kept);
+                                   (Checked.Result, Usage, Kept);
                               elsif not Waiting or else Turn.Final /= Said then
                                  Waiting := True;
                                  Said := Turn.Final;
-                                 --  A refusal is given whole, so that no
-                                 --  problem is cut off.
-                                 Hand_Back
-                                   (if Is_Attempt (Final)
-                                    then "the result was refused: "
-                                      & Step_Data.In_One_Line (Problems)
-                                    else Brief (To_String (Turn.Final)));
+                                 Hand_Back (To_String (Checked.Reason));
                               end if;
                            end;
                         elsif Waiting then

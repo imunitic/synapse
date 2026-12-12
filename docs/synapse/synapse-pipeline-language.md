@@ -136,7 +136,7 @@ Pipeline Name [Description => "..."] {
 | `Max_Iterations` | edge | integer, at least 1 | How many times the edge may fire. |
 | `While_Decreasing` | edge | name of a data field | On an edge from a step to itself, the field that has to be lower each time. See [Loops bounded by progress](#loops-bounded-by-progress). |
 | `Max_Extensions` | edge | integer, 1 to 100 | How many more times the edge may fire on a person's yes, past its own limit. Only on an edge with `Max_Iterations` or `While_Decreasing`. |
-| `Ask` | edge | `True` | An interactive run asks the person before it takes the edge. See [Asking before an edge](#asking-before-an-edge). |
+| `Ask` | edge | `True` | The run asks a person before it takes the edge; an unattended run takes it at once. See [Asking before an edge](#asking-before-an-edge). |
 
 - An unknown attribute, an attribute that is not allowed where it is written, and an attribute written
   twice on one node are errors.
@@ -281,7 +281,7 @@ Review -> End [When => Changes_Requested];
 - An edge that has reached its `Max_Iterations` and used all its extensions is passed over without
   its guard being evaluated, and nothing is asked.
 - A later visit to the same step asks again while extensions are left.
-- A run that is not interactive answers no at once. It takes the route the same pipeline without
+- A run without a terminal, unattended or not, answers no at once. It takes the route the same pipeline without
   `Max_Extensions` takes, and never waits. The one difference is the guard of a spent edge with
   extensions left: it is evaluated, so one that fails there, such as a rule that does not give true or
   false, fails the step.
@@ -290,8 +290,8 @@ Review -> End [When => Changes_Requested];
 
 ### Asking before an edge
 
-`Ask => True` makes an interactive run stop before it takes the edge and ask the person at its
-terminal:
+`Ask => True` makes a run stop before it takes the edge and ask a person: an interactive run asks at
+its terminal, and a run without a terminal waits for an answer:
 
 ```
 Implement -> End [When => Blocked, Ask => True];
@@ -299,13 +299,16 @@ Implement -> End [When => Blocked, Ask => True];
 
 - `Ask` can be on any edge. Its guard is evaluated as on any other edge, and the run asks only when
   the edge would be taken.
-- Enter with nothing typed takes the edge, exactly as without `Ask`.
-- Any text is an instruction to the agent. The step's session is opened again with the text as its
-  next message, and the step goes on in the same visit. Its new result is routed again, so a second
-  `Blocked` here asks again.
+- In an interactive run, Enter with nothing typed takes the edge, exactly as without `Ask`.
+- In a run without a terminal, the run waits as it does for a step's question (see
+  [Runs without a terminal](synapse-pipeline.md#runs-without-a-terminal)), and
+  `synapse-pipeline answer <execution-id> --take` takes the edge.
+- Any text, typed at the terminal or given as `answer <execution-id> <text>`, is an instruction to the
+  agent. The step's session is opened again with the text as its next message, and the step goes on in
+  the same visit. Its new result is routed again, so a second `Blocked` here asks again.
 - Each time a person gives instructions, the step counts once more against the run's step ceiling,
   `Max_Steps`.
-- A run that is not interactive takes the edge without asking.
+- An unattended run, `run --unattended`, takes the edge without asking.
 - `Ask` and `Max_Extensions` are not allowed on the same edge.
 - `Ask` takes only `True`. To have no question, leave it out.
 
@@ -593,7 +596,8 @@ Build [Pipeline => Build_Task, Harness => Claude,
   is never retried.
 - **What the child shares with its parent.** It works in the parent's working directory. An
   interactive parent starts an interactive child on its own terminal, and takes the terminal back
-  for the step's session. A run's `--harness`, `--model` and `--effort` apply to the child too.
+  for the step's session. An unattended parent starts an unattended child, and any other parent a
+  child that runs without a terminal and can ask. A run's `--harness`, `--model` and `--effort` apply to the child too.
 - **Steps.** The child counts its steps against its own `Max_Steps`. In the parent, the step counts
   once.
 - **Nesting.** A run started from the command line or the app is level 1, and runs nest at most 5
@@ -618,8 +622,8 @@ Build -> End [When => Child_Failed, Ask => True];
 - When the child fails, the step's session still starts. Its prompt holds the child's failure (its
   kind, the step it failed at and the message) and the child's execution id, in place of a result.
   The agent ends with one of the step's own outcomes, which the edges route as any other.
-- An edge back to the same step starts a new child run. An `Ask => True` edge asks the person in an
-  interactive run, as described in [Asking before an edge](#asking-before-an-edge).
+- An edge back to the same step starts a new child run. An `Ask => True` edge asks a person in any run
+  that is not unattended, as described in [Asking before an edge](#asking-before-an-edge).
 - It covers a child that failed with `execution_error`, `result_contract_failure` or
   `ceiling_reached`, a child that was stopped, and a child that would be nested deeper than the
   limit. A child that failed with `quota_exhausted` still fails the step, since the step's session
@@ -692,6 +696,7 @@ a failed child run.
 | `quota_exhausted` | The harness said a limit was reached. Never retried; the harness's reset time is reported when it gives one. |
 | `repository_changed` | The working tree or `HEAD` differs after the session of a `Read_Only` step. Never retried; the message names the changed files, which are left as they are. See [Read_Only](synapse-pipeline.md#read_only). |
 | `ceiling_reached` | The run took as many steps as it may, the pipeline's `Max_Steps`, else `SYNAPSE_PIPELINE_MAX_STEPS`, else 100, without completing. |
+| `unanswered` | A run without a terminal waited for a person longer than `run --wait-limit` allows. Never retried, and not caught by a handler. See [Runs without a terminal](synapse-pipeline.md#runs-without-a-terminal). |
 
 ## What is checked before anything runs
 

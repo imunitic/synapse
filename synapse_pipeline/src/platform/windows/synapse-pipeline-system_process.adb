@@ -65,19 +65,41 @@ package body Synapse.Pipeline.System_Process is
    function Not_Started (Why : String) return Session_Process.Process_Outcome
    is (Started => False, Problem => To_Unbounded_String (Why), others => <>);
 
+   --  How many bytes the file at Path holds, 0 when there is none.
+   function Size_Of (Path : String) return Natural is
+     (if Ada.Directories.Exists (Path)
+      then Natural (Ada.Directories.Size (Path)) else 0);
+
+   --  Text without its first Skipped bytes.
+   function After (Text : String; Skipped : Natural) return String is
+     (if Skipped >= Text'Length then ""
+      else Text (Text'First + Skipped .. Text'Last));
+
+   --  Access that writes only at the end of the file, and the creation that
+   --  opens the file there is or makes one.
+   File_Append_Data : constant Win32.DWORD := 16#0004#;
+   Synchronize      : constant Win32.DWORD := 16#0010_0000#;
+   Open_Always      : constant Win32.DWORD := 4;
+
    --  A file the program can read or write, for one of its three standard
-   --  streams: opened so that the program inherits it.
+   --  streams: opened so that the program inherits it. A written file is
+   --  appended to when Appending, else truncated.
    function Open_Stream
      (Path       : String;
       Reading    : Boolean;
-      Attributes : System.Address) return Win32.HANDLE
+      Attributes : System.Address;
+      Appending  : Boolean := False) return Win32.HANDLE
    is
      (Win32.Create_File
         (Win32.Wide (Path),
-         (if Reading then Win32.Generic_Read else Win32.Generic_Write),
+         (if Reading then Win32.Generic_Read
+          elsif Appending then File_Append_Data or Synchronize
+          else Win32.Generic_Write),
          Win32.File_Share_Read or Win32.File_Share_Write,
          Attributes,
-         (if Reading then Win32.Open_Existing else Win32.Create_Always),
+         (if Reading then Win32.Open_Existing
+          elsif Appending then Open_Always
+          else Win32.Create_Always),
          Win32.File_Attribute_Normal,
          System.Null_Address));
 
@@ -96,6 +118,9 @@ package body Synapse.Pipeline.System_Process is
       Output  : constant String :=
         (if Kept then To_String (Request.Output_Path) else Bytes.Temp_File);
       Errors  : constant String := Bytes.Temp_File;
+      Append  : constant Boolean := Kept and then Request.Append_Output;
+      --  What the file held before this program, left out of the outcome.
+      Before  : constant Natural := (if Append then Size_Of (Output) else 0);
 
       procedure Clean is
       begin
@@ -118,7 +143,7 @@ package body Synapse.Pipeline.System_Process is
          In_File    : Win32.HANDLE :=
            Open_Stream (Input, True, Inherit'Address);
          Out_File   : Win32.HANDLE :=
-           Open_Stream (Output, False, Inherit'Address);
+           Open_Stream (Output, False, Inherit'Address, Append);
          Err_File   : Win32.HANDLE :=
            Open_Stream (Errors, False, Inherit'Address);
          Job        : Win32.HANDLE := System.Null_Address;
@@ -261,7 +286,9 @@ package body Synapse.Pipeline.System_Process is
                  (if Fetched /= 0 then Integer (Code mod 2 ** 31) else -1);
                Done.Timed_Out := Timed_Out;
                Done.Output :=
-                 To_Unbounded_String (Bytes.Read (Output, Largest_Output));
+                 To_Unbounded_String
+                   (After
+                      (Bytes.Read (Output, Before + Largest_Output), Before));
                Done.Errors :=
                  To_Unbounded_String (Bytes.Read (Errors, Largest_Output));
                Clean;
@@ -271,8 +298,11 @@ package body Synapse.Pipeline.System_Process is
       end;
    exception
       when Bytes.Too_Large =>
-         --  A transcript past the limit cannot be read back: do not keep it.
-         Remove (Output);
+         --  A transcript past the limit cannot be read back: do not keep
+         --  it, unless it holds earlier output this run appended to.
+         if not Append then
+            Remove (Output);
+         end if;
          Clean;
          return Not_Started (Program & " wrote too much output");
       when E : others =>

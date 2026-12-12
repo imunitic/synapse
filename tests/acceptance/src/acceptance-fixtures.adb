@@ -490,19 +490,43 @@ package body Acceptance.Fixtures is
         (F, Hook_Bin, Args (A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11),
          Repo (F)));
 
+   --  "--unattended" for a `run` given no mode of its own, so that no test
+   --  waits for a person unless it means to; nothing otherwise.
+   function Unattended_Unless_Given
+     (A1 : String; Rest : Synapse.Core.Text_Lists.Vector) return String
+   is
+   begin
+      if A1 /= "run" then
+         return "";
+      end if;
+      for Item of Rest loop
+         if To_String (Item) in "--interactive" | "--unattended" then
+            return "";
+         end if;
+      end loop;
+      return "--unattended";
+   end Unattended_Unless_Given;
+
    function Run_Pipeline
      (F                                  : Fixture; A1 : String;
       A2, A3, A4, A5, A6, A7, A8, A9, A10 : String := "") return Result is
      (Run
-        (F, Pipeline_Bin, Args (A1, A2, A3, A4, A5, A6, A7, A8, A9, A10),
+        (F, Pipeline_Bin,
+         Args
+           (A1, A2, A3, A4, A5, A6, A7, A8, A9, A10,
+            Unattended_Unless_Given
+              (A1, Args (A2, A3, A4, A5, A6, A7, A8, A9, A10))),
          Repo (F)));
 
    function Run_Pipeline_Stdin
      (F : Fixture; Stdin : String; A1 : String;
       A2, A3, A4, A5, A6, A7 : String := "") return Result is
      (Run
-        (F, Pipeline_Bin, Args (A1, A2, A3, A4, A5, A6, A7), Repo (F), Stdin,
-         True));
+        (F, Pipeline_Bin,
+         Args
+           (A1, A2, A3, A4, A5, A6, A7,
+            Unattended_Unless_Given (A1, Args (A2, A3, A4, A5, A6, A7))),
+         Repo (F), Stdin, True));
 
    function Run_Synapse_Outside_Repo
      (F : Fixture; A1 : String; A2, A3, A4, A5, A6 : String := "")

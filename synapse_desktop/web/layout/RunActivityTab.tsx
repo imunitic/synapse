@@ -5,9 +5,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityBody } from '../components/ActivityView.tsx'
+import { AnswerBox } from '../components/AnswerBox.tsx'
 import { ChevronIcon } from '../components/icons.tsx'
 import { readRecordedSession } from '../domain/activity.ts'
-import { readExecution } from '../domain/executions.ts'
+import { readExecution, waitOf } from '../domain/executions.ts'
 import { childRunsOf, visitsOf, type ChildRun } from '../domain/progress.ts'
 import { runVisits, type RunVisit } from '../domain/run-activity.ts'
 import { transport } from '../transport/index.ts'
@@ -137,6 +138,7 @@ export function RunActivityTab({
   records,
   onShowChange,
   onOpenRun,
+  onOpenInTerminal,
 }: {
   executionId: string
   // The records folder of the Home card whose run it is.
@@ -145,6 +147,8 @@ export function RunActivityTab({
   onShowChange: (path: string) => void
   // A child run is to be opened on its page.
   onOpenRun: (executionId: string) => void
+  // The waiting session of the run is to be opened in a terminal, on the run's page.
+  onOpenInTerminal: (executionId: string, title: string) => void
 }) {
   // Whether the last read of the record showed the run going on: only then is it read again.
   const [going, setGoing] = useState(false)
@@ -183,30 +187,43 @@ export function RunActivityTab({
       return child === undefined ? [] : [[v.n, child] as const]
     }),
   )
+  const wait = waitOf(record.summary)
   return (
-    <div
-      ref={body}
-      className="activity-tab-body"
-      aria-label="Activity"
-      onScroll={(event) => {
-        const e = event.currentTarget
-        atBottom.current = e.scrollHeight - e.scrollTop - e.clientHeight < 24
-      }}
-    >
-      {visits.length === 0 ? (
-        <p className="muted small">No step has started in this run.</p>
-      ) : (
-        visits.map((visit) => (
-          <VisitSection
-            key={`${executionId}:${visit.n}`}
-            visit={visit}
-            child={childOf.get(visit.n)}
-            onShowChange={onShowChange}
-            onGrew={onGrew}
-            onOpenRun={onOpenRun}
-          />
-        ))
+    <>
+      <div
+        ref={body}
+        className="activity-tab-body"
+        aria-label="Activity"
+        onScroll={(event) => {
+          const e = event.currentTarget
+          atBottom.current = e.scrollHeight - e.scrollTop - e.clientHeight < 24
+        }}
+      >
+        {visits.length === 0 ? (
+          <p className="muted small">No step has started in this run.</p>
+        ) : (
+          visits.map((visit) => (
+            <VisitSection
+              key={`${executionId}:${visit.n}`}
+              visit={visit}
+              child={childOf.get(visit.n)}
+              onShowChange={onShowChange}
+              onGrew={onGrew}
+              onOpenRun={onOpenRun}
+            />
+          ))
+        )}
+      </div>
+      {wait !== null && (
+        <AnswerBox
+          key={`${record.summary.attention?.since ?? ''}`}
+          executionId={executionId}
+          wait={wait}
+          onOpenInTerminal={() =>
+            onOpenInTerminal(executionId, record.summary.pipeline ?? executionId)
+          }
+        />
       )}
-    </div>
+    </>
   )
 }

@@ -23,6 +23,36 @@ package body Acceptance.Agent_Pipeline_Tests is
 
    function Err_Of (R : Result) return String is (To_String (R.Errors));
 
+   --  Text without the progress lines a run without a terminal prints on
+   --  standard error ("run <id>" and "step <name> (<harness>, ...)"), so
+   --  that what is left is the line each finished step prints.
+   function Finished (Text : String) return String is
+      Kept  : Unbounded_String;
+      First : Positive := Text'First;
+
+      function Is_Progress (Line : String) return Boolean is
+        ((Line'Length > 4
+          and then Line (Line'First .. Line'First + 3) = "run ")
+         or else
+           (Line'Length > 5
+            and then Line (Line'First .. Line'First + 4) = "step "
+            and then Ada.Strings.Fixed.Index (Line, " (") > 0
+            and then Ada.Strings.Fixed.Index (Line, ":") = 0));
+   begin
+      for I in Text'Range loop
+         if Text (I) = LF then
+            if not Is_Progress (Text (First .. I - 1)) then
+               Append (Kept, Text (First .. I));
+            end if;
+            First := I + 1;
+         end if;
+      end loop;
+      if First <= Text'Last then
+         Append (Kept, Text (First .. Text'Last));
+      end if;
+      return To_String (Kept);
+   end Finished;
+
    ---------------------------------------------------------------------------
    --  A scratch tree to run in
    ---------------------------------------------------------------------------
@@ -180,7 +210,7 @@ package body Acceptance.Agent_Pipeline_Tests is
       begin
          Assert_Exit (R, 0, "run");
          Assert_Equal
-           (Err_Of (R),
+           (Finished (Err_Of (R)),
             "step Develop: Done -> Review" & LF
             & "step Review: Changes_Requested -> Develop" & LF
             & "step Develop: Done -> Review" & LF
@@ -814,6 +844,59 @@ package body Acceptance.Agent_Pipeline_Tests is
       end;
    end A_Run_Can_Be_Inspected_While_It_Goes;
 
+   procedure A_Run_Without_A_Terminal_Answers_A_Question
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F    : Fixture;
+      Goes : Background;
+
+      --  Whether `info` shows the run waiting for a person, once it does.
+      function Await_Waiting (Id : String) return Boolean is
+      begin
+         for Try in 1 .. 100 loop
+            if Contains
+                 (Out_Of (Run_Pipeline (F, "info", Id, "--format", "json")),
+                  """state"":""waiting""")
+            then
+               return True;
+            end if;
+            delay 0.1;
+         end loop;
+         return False;
+      end Await_Waiting;
+   begin
+      Set_Up (F);
+      Define
+        (F, "Asking",
+         "Pipeline Asking { Ask [Harness => Claude, Prompt => ""Ask.""]; }"
+         & LF);
+      Use_Script
+        (F,
+         "{""Ask"":[{""question"":""Go on?""}," & Answer ("Done", "went on")
+         & "]}");
+      --  No mode given: a run without a terminal may ask.
+      Start (Goes, Pipeline_Bin, Args ("run", "Asking"), Repo (F));
+      declare
+         Id : constant String := Await_Run (F);
+      begin
+         Assert (Id'Length = 13, "the run is listed: '" & Id & "'");
+         Assert (Await_Waiting (Id), "info shows the run waiting");
+         declare
+            Answered : constant Result :=
+              Run_Pipeline (F, "answer", Id, "yes");
+         begin
+            Assert_Exit (Answered, 0, "answer");
+         end;
+      end;
+      declare
+         Done : constant Result := Await (Goes);
+      begin
+         Assert_Exit (Done, 0, "the answered run completes");
+         Assert_Contains (Out_Of (Done), "went on", "with the step's result");
+      end;
+   end A_Run_Without_A_Terminal_Answers_A_Question;
+
    --  The id of the first execution `list --all` shows.
    function First_Id (Listing : String) return String is
       Start : constant Natural := Ada.Strings.Fixed.Index (Listing, "" & LF);
@@ -1072,7 +1155,7 @@ package body Acceptance.Agent_Pipeline_Tests is
       begin
          Assert_Exit (R, 0, "run");
          Assert_Equal
-           (Err_Of (R),
+           (Finished (Err_Of (R)),
             "step Develop: Done -> Review" & LF
             & "step Review: Changes_Requested -> Develop" & LF
             & "step Develop: Done -> Review" & LF
@@ -1644,6 +1727,9 @@ package body Acceptance.Agent_Pipeline_Tests is
       Register_Routine
         (T, A_Run_Can_Be_Inspected_While_It_Goes'Access,
          "a run can be inspected while it goes");
+      Register_Routine
+        (T, A_Run_Without_A_Terminal_Answers_A_Question'Access,
+         "a run without a terminal answers a question");
       Register_Routine
         (T, A_Dead_Runs_Endpoint_Is_Not_Listed'Access,
          "a dead run's endpoint is not listed");

@@ -5,9 +5,11 @@ with AUnit.Assertions;
 
 with Synapse.Core.JSON;
 with Synapse.Pipeline.Envelopes;
+with Synapse.Pipeline.Escalations;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Fake_Files;
 with Synapse.Pipeline.Harnesses;
+with Synapse.Pipeline.Waits;
 
 package body Synapse.Pipeline.Scripted_Runners.Tests is
 
@@ -357,6 +359,122 @@ package body Synapse.Pipeline.Scripted_Runners.Tests is
       end;
    end A_Script_Built_In_Memory_Works_Too;
 
+   ---------------------------------------------------------------------------
+   --  A step that asks
+   ---------------------------------------------------------------------------
+
+   --  An escalation that answers every question with "use main", and
+   --  records the last question it was asked and how often.
+   type Fake_Escalation is limited new Escalations.Escalation with record
+      Asked    : Natural := 0;
+      Question : Unbounded_String;
+   end record;
+
+   overriding
+   function Ask
+     (E : in out Fake_Escalation; Wait : Waits.Wait)
+      return Escalations.Reply;
+
+   overriding
+   procedure Not_A_Result (E : in out Fake_Escalation; Reason : String)
+   is null;
+
+   overriding
+   procedure Result_Taken (E : in out Fake_Escalation) is null;
+
+   overriding
+   function Ask
+     (E : in out Fake_Escalation; Wait : Waits.Wait)
+      return Escalations.Reply is
+   begin
+      E.Asked := E.Asked + 1;
+      E.Question := Wait.Question;
+      return (Kind => Escalations.Answered,
+              Text => To_Unbounded_String ("use main"));
+   end Ask;
+
+   Question_Script : constant String :=
+     "{""Develop"": [{""question"": ""Which branch?""},"
+     & "{""outcome"":""Done"",""summary"":""on main"",""data"":{}}]}";
+
+   function Parsed (Text : String) return Scripts.Script is
+     (Script_Results.Value_Or (Parse (Text), Scripts.Empty));
+
+   procedure A_Question_Answered_Goes_On_With_The_Next_Answer
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Person : aliased Fake_Escalation;
+      R      : Scripted_Runner :=
+        Create (Parsed (Question_Script), Person'Access);
+      Got    : constant Sessions.Session_Result :=
+        R.Run_Session (Request_Of ("Develop"));
+   begin
+      Assert (Summary_Of (Got) = "on main", "the result after the answer");
+      Assert (Person.Asked = 1, "the question was put once");
+      Assert
+        (To_String (Person.Question) = "Which branch?",
+         "the escalation saw the question: "
+         & To_String (Person.Question));
+      Assert (Remaining (R, "Develop") = 0, "both answers used up");
+   end A_Question_Answered_Goes_On_With_The_Next_Answer;
+
+   procedure A_Question_Without_An_Escalation_Is_No_Result
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      R   : Scripted_Runner := Runner_For (Question_Script);
+      Got : constant Sessions.Session_Result :=
+        R.Run_Session (Request_Of ("Develop"));
+   begin
+      Assert (not Got.Succeeded, "fails");
+      Assert
+        (not Got.Succeeded
+         and then Got.Failure.Kind = Failures.Result_Contract_Failure,
+         "as a result contract failure");
+      Assert
+        (not Got.Succeeded
+         and then To_String (Got.Failure.Step) = "Develop",
+         "names the step");
+   end A_Question_Without_An_Escalation_Is_No_Result;
+
+   procedure A_Question_With_Nothing_After_It_Runs_Out
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Person : aliased Fake_Escalation;
+      R      : Scripted_Runner :=
+        Create
+          (Parsed ("{""Develop"": [{""question"": ""Which branch?""}]}"),
+           Person'Access);
+      Got    : constant Sessions.Session_Result :=
+        R.Run_Session (Request_Of ("Develop"));
+   begin
+      Assert (Person.Asked = 1, "the question was put");
+      Assert
+        (not Got.Succeeded
+         and then Got.Failure.Kind = Failures.Execution_Error
+         and then Ada.Strings.Fixed.Index
+                    (To_String (Got.Failure.Message),
+                     "no more answers for step 'Develop'; it had 1") > 0,
+         "fails as a step with no answer left does");
+   end A_Question_With_Nothing_After_It_Runs_Out;
+
+   procedure A_Question_Entry_Is_Checked (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Assert_Refused
+        ("{""A"": [{""question"": """"}]}",
+         "script.A[1].question: expected a non-empty string", "empty");
+      Assert_Refused
+        ("{""A"": [{""question"": 3}]}",
+         "script.A[1].question: expected a non-empty string", "a number");
+      Assert_Refused
+        ("{""A"": [{""question"": ""Why?"", ""summary"": ""x""}]}",
+         "script.A[1]: a question has no member but 'question'",
+         "with more");
+   end A_Question_Entry_Is_Checked;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -398,6 +516,18 @@ package body Synapse.Pipeline.Scripted_Runners.Tests is
       Register_Routine
         (T, A_Script_Built_In_Memory_Works_Too'Access,
          "A script built in memory works too");
+      Register_Routine
+        (T, A_Question_Answered_Goes_On_With_The_Next_Answer'Access,
+         "A question answered goes on with the next answer");
+      Register_Routine
+        (T, A_Question_Without_An_Escalation_Is_No_Result'Access,
+         "A question without an escalation is no result");
+      Register_Routine
+        (T, A_Question_With_Nothing_After_It_Runs_Out'Access,
+         "A question with nothing after it runs out of answers");
+      Register_Routine
+        (T, A_Question_Entry_Is_Checked'Access,
+         "A question entry is checked");
    end Register_Tests;
 
 end Synapse.Pipeline.Scripted_Runners.Tests;

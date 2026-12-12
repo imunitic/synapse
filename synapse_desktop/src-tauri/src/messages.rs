@@ -247,6 +247,8 @@ pub struct AppConfig {
     pub terminal_font_size: u32,
     /// A percentage over both sizes.
     pub font_scale: u32,
+    /// Whether the app shows a system notification when a run starts waiting for a person.
+    pub notify_when_waiting: bool,
 }
 
 /// Where the arranged Home cards show: ids top to bottom, per column.
@@ -385,6 +387,8 @@ pub struct AppConfigPatch {
     pub terminal_font_size: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_scale: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify_when_waiting: Option<bool>,
 }
 
 /// A member that may be set to `null`, told apart from one that is absent.
@@ -822,6 +826,23 @@ pub struct ExecutionId {
     pub execution_id: String,
 }
 
+/// What a person tells a run that waits without a terminal: text, or to take the edge it waits on.
+/// Exactly one of the two.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct RunAnswerParams {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub take: Option<bool>,
+}
+
+/// What `run.answer` answers when the run took the answer.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Answered {
+    pub ok: bool,
+}
+
 /// What a running pipeline is asked over its socket.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "command", rename_all = "lowercase")]
@@ -1067,6 +1088,9 @@ pub enum TerminalKind {
     Claude,
     Codex,
     Opencode,
+    /// Only a start: opens the harness session of a run that waits without a terminal
+    /// (`synapse-pipeline attach`). The session it gives is a `Pipeline` one of that run.
+    Attach,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1099,6 +1123,13 @@ pub struct TerminalStartParams {
     /// The name of a pipeline run; the engine checks it.
     #[serde(default, rename = "runName", skip_serializing_if = "Option::is_none")]
     pub run_name: Option<String>,
+    /// The run an `Attach` terminal opens the waiting session of.
+    #[serde(
+        default,
+        rename = "executionId",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub execution_id: Option<String>,
     pub cols: u16,
     pub rows: u16,
 }
@@ -1371,6 +1402,17 @@ impl Validate for ExecutionIdParams {
     }
 }
 
+impl Validate for RunAnswerParams {
+    fn check(&self) -> Result<(), String> {
+        named("run id", is_execution_id(&self.id), &self.id)?;
+        match (&self.text, self.take) {
+            (Some(text), None) => within("the answer", text, 1, 200_000),
+            (None, Some(true)) => Ok(()),
+            _ => Err("give either text or take".into()),
+        }
+    }
+}
+
 impl Validate for RunAskParams {
     fn check(&self) -> Result<(), String> {
         named(
@@ -1527,6 +1569,9 @@ impl Validate for TerminalStartParams {
             named("session to resume", ok, resume)?;
         }
         run_name_ok(self.run_name.as_deref())?;
+        if let Some(id) = &self.execution_id {
+            named("run id", is_execution_id(id), id)?;
+        }
         size_ok(self.cols, self.rows)
     }
 }
@@ -1632,6 +1677,7 @@ messages! {
     "definition.write" => DefinitionWriteParams, WrittenPath;
     "run.start" => RunStartParams, ExecutionId;
     "run.stop" => ExecutionIdParams, ();
+    "run.answer" => RunAnswerParams, Answered;
     "run.ask" => RunAskParams, RunAnswer;
     "home.folder" => HomeFolderParams, CardFolders;
     "changes.snapshot" => ChangesSnapshotParams, SnapshotAnswer;

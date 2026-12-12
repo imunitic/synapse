@@ -48,6 +48,10 @@ package Synapse.Pipeline.System_Terminal is
       --  standard input of the program.
       Input          : Integer := 0;
 
+      --  The POSIX descriptor of standard error, unless a test gives another.
+      --  Windows asks for the standard error of the program.
+      Error          : Integer := 2;
+
       --  The modes Input had when the first program was started on it as a
       --  terminal; Modes_Kept says whether there are any.
       Modes          : Terminal_Modes := [others => 0];
@@ -76,5 +80,8 @@ package Synapse.Pipeline.System_Terminal is
    overriding
    function Read_Line
      (T : in out System_Terminal) return Synapse.Core.Optional_Text.Option;
+
+   overriding
+   function Error_Is_Terminal (T : System_Terminal) return Boolean;
 
 end Synapse.Pipeline.System_Terminal;

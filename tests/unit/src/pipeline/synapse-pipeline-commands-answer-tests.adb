@@ -1,0 +1,236 @@
+with Ada.Strings.Unbounded;
+
+with AUnit.Assertions;
+
+with Synapse.Core.JSON;
+with Synapse.Pipeline.Commands.Usage;
+with Synapse.Pipeline.Registry_Store;
+with Synapse.Pipeline.Test_Environment;
+with Synapse.Pipeline.Waits;
+
+package body Synapse.Pipeline.Commands.Answer.Tests is
+
+   use AUnit.Assertions;
+   use Synapse.Pipeline.Test_Environment;
+   use Ada.Strings.Unbounded;
+   use type Registry_Store.Create_Result;
+
+   subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
+
+   LF : constant Character := Character'Val (10);
+
+   --  A work directory that holds the execution exec-a, waiting on Kind when
+   --  Waiting is True.
+   procedure Set_Up
+     (F       : in out Fixture;
+      Kind    : Waits.Wait_Kind := Waits.Question;
+      Waiting : Boolean := True)
+   is
+   begin
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      Assert (F.Registry.Create ("exec-a") = Registry_Store.Created, "made");
+      if Waiting then
+         declare
+            Wait : constant Waits.Wait :=
+              (Kind     => Kind,
+               Step     => To_Unbounded_String ("Implement"),
+               Question => To_Unbounded_String ("What colour?"),
+               others   => <>);
+         begin
+            Assert
+              (F.Registry.Replace_Waiting
+                 ("exec-a",
+                  Synapse.Core.JSON.To_String (Waits.To_JSON (Wait))),
+               "waiting");
+         end;
+      end if;
+   end Set_Up;
+
+   --  The reply the registry holds for exec-a, or "(none)".
+   function Reply_Of (F : Fixture) return String is
+      Held : constant Registry_Store.Maybe_Content :=
+        F.Registry.Read_Reply ("exec-a");
+   begin
+      return (if Held.Found then To_String (Held.Value) else "(none)");
+   end Reply_Of;
+
+   procedure A_Text_Answers_A_Question (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Assert (Run (Env (F), Args ("exec-a", "Blue")) = 0, "it succeeds");
+      Assert
+        (Reply_Of (F) = "{""answer"":""Blue""}",
+         "the reply is the answer: " & Reply_Of (F));
+      Assert
+        (F.Base.Console.Out_Text = "answered exec-a; the step goes on" & LF
+         and then F.Base.Console.Err_Text = "",
+         "it says so: " & F.Base.Console.Out_Text & F.Base.Console.Err_Text);
+   end A_Text_Answers_A_Question;
+
+   procedure Take_Takes_An_Edge (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F, Kind => Waits.Edge);
+      Assert (Run (Env (F), Args ("exec-a", "--take")) = 0, "it succeeds");
+      Assert
+        (Reply_Of (F) = "{""take"":true}",
+         "the reply takes the edge: " & Reply_Of (F));
+      Assert
+        (F.Base.Console.Out_Text = "answered exec-a; the step goes on" & LF,
+         "it says so: " & F.Base.Console.Out_Text);
+   end Take_Takes_An_Edge;
+
+   procedure Text_After_Dashes_Is_Always_Text (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F, Kind => Waits.Edge);
+      Assert
+        (Run (Env (F), Args ("exec-a", "--", "--take")) = 0, "it succeeds");
+      Assert
+        (Reply_Of (F) = "{""answer"":""--take""}",
+         "--take after -- is instructions, not a take: " & Reply_Of (F));
+   end Text_After_Dashes_Is_Always_Text;
+
+   procedure A_Run_That_Does_Not_Wait_Is_An_Error
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F, Waiting => False);
+      Assert (Run (Env (F), Args ("exec-a", "Blue")) = 1, "exit 1");
+      Assert
+        (F.Base.Console.Err_Text =
+         "error: exec-a is not waiting for an answer" & LF,
+         "it says why: " & F.Base.Console.Err_Text);
+      Assert (Reply_Of (F) = "(none)", "and nothing is written");
+      Assert
+        (Run (Env (F), Args ("exec-z", "Blue")) = 1,
+         "an execution that is not there waits for nothing either");
+   end A_Run_That_Does_Not_Wait_Is_An_Error;
+
+   procedure Take_On_A_Question_Is_An_Error (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Assert (Run (Env (F), Args ("exec-a", "--take")) = 1, "exit 1");
+      Assert
+        (F.Base.Console.Err_Text =
+         "error: exec-a waits for an answer to a question, not on an edge; "
+         & "--take is only for an edge" & LF,
+         "it says why: " & F.Base.Console.Err_Text);
+      Assert (Reply_Of (F) = "(none)", "and nothing is written");
+   end Take_On_A_Question_Is_An_Error;
+
+   procedure A_Second_Answer_Is_An_Error (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Assert (Run (Env (F), Args ("exec-a", "Blue")) = 0, "first");
+      F.Base.Console.Clear;
+      Assert (Run (Env (F), Args ("exec-a", "Red")) = 1, "second: exit 1");
+      Assert
+        (F.Base.Console.Err_Text =
+         "error: exec-a already has an answer or is attached" & LF,
+         "it says why: " & F.Base.Console.Err_Text);
+      Assert
+        (Reply_Of (F) = "{""answer"":""Blue""}",
+         "the first answer stays: " & Reply_Of (F));
+   end A_Second_Answer_Is_An_Error;
+
+   procedure An_Attached_Run_Is_An_Error (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Assert
+        (F.Registry.Replace_Reply ("exec-a", "{""attached"":4242}"),
+         "attached");
+      Assert (Run (Env (F), Args ("exec-a", "Blue")) = 1, "exit 1");
+      Assert
+        (F.Base.Console.Err_Text =
+         "error: exec-a already has an answer or is attached" & LF,
+         "it says why: " & F.Base.Console.Err_Text);
+   end An_Attached_Run_Is_An_Error;
+
+   procedure Usage_Errors (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Assert (Run (Env (F), Args ("exec-a", "")) = 2, "empty text: exit 2");
+      Assert
+        (Run (Env (F), Args ("exec-a", "Blue", "--take")) = 2,
+         "text and --take: exit 2");
+      Assert
+        (Run (Env (F), Args ("exec-a", "--take", "Blue")) = 2,
+         "--take and text: exit 2");
+      Assert (Run (Env (F), Args ("exec-a")) = 2, "no answer: exit 2");
+      Assert
+        (Run (Env (F), Args ("exec-a", "-x", "Blue")) = 2,
+         "two words without --: exit 2");
+      Assert (Reply_Of (F) = "(none)", "and nothing is written");
+   end Usage_Errors;
+
+   procedure No_Arguments_Print_Only_The_Synopsis
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      Assert (Run (Env (F), Args) = 2, "exit 2");
+      Assert
+        (F.Base.Console.Err_Text =
+         "usage: synapse-pipeline answer <execution-id> [--] <text> | --take"
+         & LF,
+         "only the synopsis: " & F.Base.Console.Err_Text);
+      Assert
+        (Commands.Usage.Synopsis (Commands.Usage.Answer_Help)
+         = F.Base.Console.Err_Text,
+         "which is the first line of the help");
+   end No_Arguments_Print_Only_The_Synopsis;
+
+   overriding
+   function Name (T : Test_Case) return AUnit.Message_String is
+      pragma Unreferenced (T);
+   begin
+      return AUnit.Format ("Synapse.Pipeline.Commands.Answer");
+   end Name;
+
+   overriding
+   procedure Register_Tests (T : in out Test_Case) is
+      use AUnit.Test_Cases.Registration;
+   begin
+      Register_Routine
+        (T, A_Text_Answers_A_Question'Access, "A text answers a question");
+      Register_Routine (T, Take_Takes_An_Edge'Access, "--take takes an edge");
+      Register_Routine
+        (T, Text_After_Dashes_Is_Always_Text'Access,
+         "text after -- is always text");
+      Register_Routine
+        (T, A_Run_That_Does_Not_Wait_Is_An_Error'Access,
+         "A run that does not wait is an error");
+      Register_Routine
+        (T, Take_On_A_Question_Is_An_Error'Access,
+         "--take on a question is an error");
+      Register_Routine
+        (T, A_Second_Answer_Is_An_Error'Access,
+         "A second answer is an error");
+      Register_Routine
+        (T, An_Attached_Run_Is_An_Error'Access,
+         "An attached run is an error");
+      Register_Routine (T, Usage_Errors'Access, "Usage errors");
+      Register_Routine
+        (T, No_Arguments_Print_Only_The_Synopsis'Access,
+         "No arguments print only the synopsis");
+   end Register_Tests;
+
+end Synapse.Pipeline.Commands.Answer.Tests;

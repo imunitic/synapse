@@ -1,4 +1,5 @@
---  `synapse-pipeline run <pipeline> [--input <file>] [--id <id>]`: runs a
+--  `synapse-pipeline run <pipeline> [--input <file>] [--id <id>]
+--  [--interactive | --unattended | --wait-limit <duration>]`: runs a
 --  pipeline from its first step to its end.
 --
 --  Everything the run depends on is settled before its first session: the
@@ -25,13 +26,34 @@
 --  id. A pipeline step's child is otherwise an ordinary run; its parent runs
 --  the step's conversion session with how it ended.
 --
+--  There are three kinds of run. `--interactive` runs each step on the
+--  terminal, for a person there. By default the steps run without a
+--  terminal and a step may ask a person: its agent may answer with a
+--  question, and an edge with Ask waits before it is taken. The run then
+--  waits, as long as it takes or until `--wait-limit`, for `answer` or
+--  `attach` to reach it through its record (see Record_Escalations); a wait
+--  past the limit fails the run as `unanswered`. A run that asks needs a
+--  work directory to keep that record in; without one nobody answers it.
+--  `--unattended` is for a run nobody answers: the agent is told so, a
+--  question is not a result, and an edge with Ask is taken at once. A child
+--  run is started as its parent was.
+--
 --  Each question whether an edge may be taken again is recorded as an
 --  `edge.asked` event, and its answer as `edge.answered`, whose detail is that
---  of the first with the `answer`. A run that is not interactive answers no at
---  once, reads nothing and never waits. An interactive one puts the question
---  to the person at its terminal (see Questions) and waits for the answer;
---  meanwhile its record holds the asking state and the step's output, and its
---  attention is `waiting` with the question as the reason.
+--  of the first with the `answer`. A run without a terminal answers no at
+--  once, reads nothing and never waits for it. An interactive one puts the
+--  question to the person at its terminal (see Questions) and waits for the
+--  answer; meanwhile its record holds the asking state and the step's output,
+--  and its attention is `waiting` with the question as the reason. An edge
+--  with Ask is answered `take`, `instructions` (with the text), or, in a run
+--  that asks, `attached` when the person gave the step's result in the
+--  session they attached to.
+--
+--  A run without a terminal writes its progress to standard error (see
+--  Progress): `run <id>` as it starts, a line for each step as it starts,
+--  and a step's question with the commands that answer it; when standard
+--  error is a terminal, a status line under the step's line says how long it
+--  has run and what its agent did last.
 --
 --  A `Read_Only` session that nothing can check (see Recording_Runners) is a
 --  warning on standard error.

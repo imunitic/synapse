@@ -118,6 +118,27 @@ package body Synapse.Pipeline.Retrying_Registry.Tests is
       Assert (Said_Count = 0, "and nothing is said");
    end A_Name_Write_That_Fails_Once_Is_Tried_Again;
 
+   procedure A_Reply_Write_That_Fails_Once_Is_Tried_Again
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Inner : aliased Fake_Registry.Fake_Registry;
+      R     : Retrying_Registry (Inner'Access, Wait'Access, Say'Access);
+   begin
+      Reset;
+      Assert (R.Create ("a") = Registry_Store.Created, "made");
+      Inner.Fail (Fake_Registry.Reply_Op, Times => 1);
+      Assert (R.Replace_Reply ("a", "{}"), "it gets through");
+      Assert
+        (Inner.Attempts (Fake_Registry.Reply_Op) = 2,
+         "on the second attempt");
+      Assert
+        (R.Read_Reply ("a").Found
+         and then To_String (R.Read_Reply ("a").Value) = "{}",
+         "and is read back through the wrapper");
+      Assert (Said_Count = 0, "and nothing is said");
+   end A_Reply_Write_That_Fails_Once_Is_Tried_Again;
+
    procedure A_Write_That_Keeps_Failing_Is_Given_Up_With_One_Warning
      (T : in out Test_Cases_Class)
    is
@@ -216,6 +237,9 @@ package body Synapse.Pipeline.Retrying_Registry.Tests is
       Register_Routine
         (T, A_Name_Write_That_Fails_Once_Is_Tried_Again'Access,
          "A name write that fails once is tried again");
+      Register_Routine
+        (T, A_Reply_Write_That_Fails_Once_Is_Tried_Again'Access,
+         "A reply write that fails once is tried again");
       Register_Routine
         (T, A_Write_That_Keeps_Failing_Is_Given_Up_With_One_Warning'Access,
          "A write that keeps failing is given up with one warning");

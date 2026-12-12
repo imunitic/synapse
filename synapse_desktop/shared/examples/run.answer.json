@@ -1,0 +1,10 @@
+{
+  "name": "run.answer",
+  "params": {
+    "id": "exec-0a1b2c3d",
+    "text": "Use the second option."
+  },
+  "result": {
+    "ok": true
+  }
+}

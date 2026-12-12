@@ -39,6 +39,56 @@ package body Synapse.Pipeline.Envelopes is
           Member ("additionalProperties", JSON.Make_Boolean (False))]);
    end Schema;
 
+   function Schema_With_Question return JSON.Value is
+      Result     : constant JSON.Value := Schema;
+      Properties : constant JSON.Value :=
+        JSON.Member_Value (Result, "properties");
+      Members    : JSON.Member_Array (1 .. JSON.Length (Properties) + 1);
+   begin
+      for I in 1 .. JSON.Length (Properties) loop
+         Members (I) :=
+           Member
+             (JSON.Member_Key (Properties, I),
+              JSON.Member_At (Properties, I));
+      end loop;
+      Members (Members'Last) :=
+        Member
+          ("question",
+           JSON.Make_Object
+             ([Member ("type", JSON.Make_String ("string")),
+               Member ("minLength", JSON.Make_Integer (1))]));
+      return JSON.Make_Object
+        ([Member ("type", JSON.Make_String ("object")),
+          Member ("properties", JSON.Make_Object (Members)),
+          Member ("additionalProperties", JSON.Make_Boolean (False))]);
+   end Schema_With_Question;
+
+   function Question_Of
+     (Text : String) return Synapse.Core.Optional_Text.Option
+   is
+      Parsed : constant JSON.Parse_Result := JSON.Parse (Text);
+   begin
+      if not Parsed.Ok
+        or else JSON.Kind_Of (Parsed.Item) /= JSON.JSON_Object
+        or else JSON.Length (Parsed.Item) /= 1
+        or else not JSON.Has_Member (Parsed.Item, "question")
+      then
+         return Synapse.Core.Optional_Text.None;
+      end if;
+      declare
+         Asked : constant JSON.Value :=
+           JSON.Member_Value (Parsed.Item, "question");
+      begin
+         if JSON.Kind_Of (Asked) /= JSON.JSON_String
+           or else JSON.As_String (Asked) = ""
+         then
+            return Synapse.Core.Optional_Text.None;
+         end if;
+         return Synapse.Core.Optional_Text.Of_Value
+           (To_Unbounded_String (JSON.As_String (Asked)));
+      end;
+   end Question_Of;
+
    function From_JSON
      (Document : JSON.Value) return Envelope_Results.Result
    is

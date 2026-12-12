@@ -173,7 +173,9 @@ package Acceptance.Fixtures is
    function Hook_Bin return String;
    function Pipeline_Bin return String;
 
-   --  `synapse-pipeline`, run in the repository.
+   --  `synapse-pipeline`, run in the repository. A `run` given neither
+   --  `--interactive` nor `--unattended` gets `--unattended`, so it answers
+   --  no question by waiting for a person.
    function Run_Pipeline
      (F                                  : Fixture; A1 : String;
       A2, A3, A4, A5, A6, A7, A8, A9, A10 : String := "") return Result;

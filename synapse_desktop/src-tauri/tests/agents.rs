@@ -2126,6 +2126,7 @@ async fn a_note_is_put_back_with_the_program_told_where_the_schemas_are() {
         app_font_size: 18,
         terminal_font_size: 15,
         font_scale: 100,
+        notify_when_waiting: true,
     };
     let (before, after) = (note("1", "old"), note("2", "new"));
     restore_note(
@@ -2404,6 +2405,7 @@ fn plain_config() -> AppConfig {
         app_font_size: 18,
         terminal_font_size: 15,
         font_scale: 100,
+        notify_when_waiting: true,
     }
 }
 

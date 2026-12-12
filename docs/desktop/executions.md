@@ -49,6 +49,21 @@ In a visit to a pipeline step, the section says "Running Build_Task" while the c
 
 A file named in a section opens in the Changes tab of the sidebar, at that file. The tab is there for a run that has ended as well, also when its folder is gone.
 
+## Answer a run
+
+A run without a terminal asks you when one of its steps needs you, for example for a decision only you can make or for a command it was not allowed to run. The run then waits as long as it takes. It says "needs you" in the panel and on the [Home page](home.md), and its page says "Waiting for you. Answer it under the run's Activity."
+
+The answer box is in the Activity tab of the Changes sidebar, under the step's conversation. It shows the question, a text box, "Send" and "Open in terminal":
+
+- Type your answer and click "Send". The step's agent carries on with it, in the same conversation, which the Activity tab goes on showing with your answer as a "You" message. The box goes away once the run has your answer.
+- "Open in terminal" opens the step's session in the terminal card of the run's page, as if you had started it there. Talk to the agent as long as you like. When it gives the step's result, the terminal closes and the run goes on. If you leave the session first, the run waits for an answer again.
+
+A run without a terminal also waits before it takes an edge with [`Ask`](../synapse/synapse-pipeline-language.md#asking-before-an-edge). The box then shows the step's result, with "Take the edge", which lets the run go on along the edge, and a text box whose "Send" gives the agent instructions: the step carries on with them.
+
+The same works from the command line: `synapse-pipeline answer <id> <text>`, `synapse-pipeline answer <id> --take` and `synapse-pipeline attach <id>`; see [Runs without a terminal](../synapse/synapse-pipeline.md#runs-without-a-terminal). The app shows runs started there too, and you can answer them here.
+
+When a run starts to wait and the app's window is not in front, the app shows a system notification with the run's pipeline, its name and the question. It does so for every run in the work directory, also the ones started on the command line, and also an interactive one. Turn it off with "Notify me when a run waits for me" in [Settings](settings.md). In the desktop app the notification only says which run waits: open it from the Executions panel. In a browser, clicking the notification opens the run's page.
+
 ## Answer an interactive step
 
 An interactive run runs in a terminal on its page, under the diagram. It has no tab on the Terminals page. Click in the terminal to type to the agent. "Hide terminal" folds it away, and "Show terminal" brings it back; the session goes on while it is hidden.
@@ -63,7 +78,7 @@ An interactive run also waits before it takes an edge with [`Ask`](../synapse/sy
 
 ## Stop a run
 
-"Stop run" at the top of the page ends a run that goes on. For an interactive run the app asks first, and its terminal closes with it. A run without a terminal can be stopped here only if the app started it, which it does for a pipeline that cannot run in a terminal. Stop one started on the command line there.
+"Stop run" at the top of the page ends a run that goes on. For an interactive run the app asks first, and its terminal closes with it. A run without a terminal can be stopped here only if the app started it. Stop one started on the command line there.
 
 "Stop run" on a child run's page ends only the child. The parent's pipeline step then fails because its child failed, or, with `On_Fail => Continue`, goes on to its own session. "Stop run" on the parent's page ends the parent and its child.
 

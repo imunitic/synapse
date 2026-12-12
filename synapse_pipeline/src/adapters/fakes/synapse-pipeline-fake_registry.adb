@@ -143,6 +143,31 @@ package body Synapse.Pipeline.Fake_Registry is
    end Write_Transcript;
 
    overriding
+   function Append_Transcript
+     (F : in out Fake_Registry; Id, Name, Content : String) return Boolean
+   is
+      Found : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         if Item.Transcripts.Contains (Name) then
+            Item.Transcripts.Replace
+              (Name, Item.Transcripts.Element (Name) & Content);
+         else
+            Item.Transcripts.Insert (Name, Content);
+         end if;
+      end Change;
+   begin
+      if not Registry_Store.Is_Plain_Name (Name)
+        or else not Attempt (F, Transcript_Op)
+      then
+         return False;
+      end if;
+      Update (F, Id, Change'Access, Found);
+      return Found;
+   end Append_Transcript;
+
+   overriding
    function Write_Patch
      (F : in out Fake_Registry; Id, Name, Content : String) return Boolean
    is
@@ -240,6 +265,108 @@ package body Synapse.Pipeline.Fake_Registry is
    end Replace_Name;
 
    overriding
+   function Replace_Waiting
+     (F : in out Fake_Registry; Id, Content : String) return Boolean
+   is
+      Found : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         Item.Waiting := To_Unbounded_String (Content);
+         Item.Has_Waiting := True;
+      end Change;
+   begin
+      if not Attempt (F, Waiting_Op) then
+         return False;
+      end if;
+      Update (F, Id, Change'Access, Found);
+      return Found;
+   end Replace_Waiting;
+
+   --  An execution that is not held has nothing to remove, so that counts
+   --  as removed.
+   overriding
+   function Remove_Waiting
+     (F : in out Fake_Registry; Id : String) return Boolean
+   is
+      Found : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         Item.Waiting := Null_Unbounded_String;
+         Item.Has_Waiting := False;
+      end Change;
+   begin
+      if not Attempt (F, Waiting_Op) then
+         return False;
+      end if;
+      Update (F, Id, Change'Access, Found);
+      return True;
+   end Remove_Waiting;
+
+   overriding
+   function Replace_Reply
+     (F : in out Fake_Registry; Id, Content : String) return Boolean
+   is
+      Found : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         Item.Reply := To_Unbounded_String (Content);
+         Item.Has_Reply := True;
+      end Change;
+   begin
+      if not Attempt (F, Reply_Op) then
+         return False;
+      end if;
+      Update (F, Id, Change'Access, Found);
+      return Found;
+   end Replace_Reply;
+
+   overriding
+   function Create_Reply
+     (F : in out Fake_Registry; Id, Content : String) return Boolean
+   is
+      Taken : Boolean := False;
+      Found : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         if Item.Has_Reply then
+            Taken := True;
+         else
+            Item.Reply := To_Unbounded_String (Content);
+            Item.Has_Reply := True;
+         end if;
+      end Change;
+   begin
+      if not Attempt (F, Reply_Op) then
+         return False;
+      end if;
+      Update (F, Id, Change'Access, Found);
+      return Found and then not Taken;
+   end Create_Reply;
+
+   overriding
+   function Remove_Reply
+     (F : in out Fake_Registry; Id : String) return Boolean
+   is
+      Found : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         Item.Reply := Null_Unbounded_String;
+         Item.Has_Reply := False;
+      end Change;
+   begin
+      if not Attempt (F, Reply_Op) then
+         return False;
+      end if;
+      Update (F, Id, Change'Access, Found);
+      return True;
+   end Remove_Reply;
+
+   overriding
    function Remove (F : in out Fake_Registry; Id : String) return Boolean is
    begin
       if not Attempt (F, Remove_Op) then
@@ -288,6 +415,36 @@ package body Synapse.Pipeline.Fake_Registry is
       end if;
       return Registry_Store.Maybe_Content'(Found => False);
    end Read_Name;
+
+   overriding
+   function Read_Waiting
+     (F : Fake_Registry; Id : String) return Registry_Store.Maybe_Content
+   is
+      Place : constant Executions.Cursor := F.Held.Find (Id);
+   begin
+      if Executions.Has_Element (Place)
+        and then Executions.Element (Place).Has_Waiting
+      then
+         return Registry_Store.Maybe_Content'
+           (Found => True, Value => Executions.Element (Place).Waiting);
+      end if;
+      return Registry_Store.Maybe_Content'(Found => False);
+   end Read_Waiting;
+
+   overriding
+   function Read_Reply
+     (F : Fake_Registry; Id : String) return Registry_Store.Maybe_Content
+   is
+      Place : constant Executions.Cursor := F.Held.Find (Id);
+   begin
+      if Executions.Has_Element (Place)
+        and then Executions.Element (Place).Has_Reply
+      then
+         return Registry_Store.Maybe_Content'
+           (Found => True, Value => Executions.Element (Place).Reply);
+      end if;
+      return Registry_Store.Maybe_Content'(Found => False);
+   end Read_Reply;
 
    overriding
    function Read_Events

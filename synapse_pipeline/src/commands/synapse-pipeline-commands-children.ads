@@ -2,6 +2,7 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Pipeline.Child_Runs;
 with Synapse.Pipeline.Inspectors;
+with Synapse.Pipeline.Prompts;
 with Synapse.Pipeline.Recorders;
 with Synapse.Pipeline.Selections;
 
@@ -9,15 +10,18 @@ with Synapse.Pipeline.Selections;
 --  own: this program started again as
 --
 --    run <Name> --input <file> --id <id> --parent <id>/<step>/<visit>
---        --depth <level> [--interactive] [--harness h] [--model m]
---        [--effort e]
+--        --depth <level> [--interactive | --unattended] [--harness h]
+--        [--model m] [--effort e]
 --
 --  in the parent's working directory, and waited for. The child's input is
 --  checked here first, so an input it would refuse starts nothing, and is
 --  kept in the parent's record as `<visit>-<step>-<attempt>-child-input.json`,
---  the file the child is given. An interactive parent starts the child on its
---  own terminal; any other parent runs it as a supervised process without a
---  time limit, since the child's steps have their own. How the child ended is
+--  the file the child is given. The child is answered as its parent is: an
+--  interactive parent starts the child on its own terminal, with
+--  `--interactive`; any other parent runs it as a supervised process without
+--  a time limit, since the child's steps have their own, with `--unattended`
+--  when nobody answers the parent and without either flag when the parent
+--  asks by question, so the child can ask too. How the child ended is
 --  read from its record's summary, not from what it printed, since an
 --  interactive child prints to the terminal. The parent's record gets
 --  `child.started` and `child.finished`.
@@ -38,7 +42,8 @@ package Synapse.Pipeline.Commands.Children is
       Id           : Ada.Strings.Unbounded.Unbounded_String;
       --  The parent's level.
       Depth        : Positive := 1;
-      Interactive  : Boolean := False;
+      --  Who answers the parent, and so the child.
+      Answering    : Prompts.Answer_Mode := Prompts.By_Question;
       Selection    : Selections.Selection := Selections.No_Selection;
       --  The work directory the records are kept in; empty when there is
       --  none, and then no child can be run.

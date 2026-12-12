@@ -1,0 +1,108 @@
+with Ada.Calendar;
+with Ada.Strings.Unbounded;
+
+with Synapse.Pipeline.Escalations;
+with Synapse.Pipeline.File_System;
+with Synapse.Pipeline.Recorders;
+with Synapse.Pipeline.Registry_Store;
+with Synapse.Pipeline.Session_Process;
+with Synapse.Pipeline.Waits;
+with Synapse.Ports.Clock;
+
+--  The escalation of a run without a terminal: it reaches a person through
+--  the run's record. Ask writes what the run waits for to `waiting.json`,
+--  says in the run's attention and in a `session.waiting` event that the run
+--  waits, and then reads `reply.json` every Poll until a person writes there
+--  (see Waits for both files):
+--
+--  * `{"answer": text}` is the answer (`session.answered`, with the answer).
+--  * `{"take": true}` takes the edge of an edge wait (`session.answered`,
+--    with `"take": true`). For a question wait it is removed unread and the
+--    run waits on.
+--  * `{"attached": pid}` is a person's terminal holding the step's session
+--    (`session.attached`, with the pid). The reply stays while the session
+--    is held, so that a second `answer` or `attach` finds it and is refused.
+--    The run watches the session's transcript and hands the final message
+--    of the next turn the agent ends to the runner, until the reply says
+--    `{"detached": true}`, the reply is gone, or the process with that pid
+--    is gone (`session.detached` for each), when it waits for a reply again
+--    and the wait limit starts over.
+--
+--  Once answered, both files are gone and the attention is running again.
+--  A new wait removes a reply left from an earlier one, except the
+--  `{"done": true}` of a terminal that is still there to read it. With a
+--  Wait_Limit, a wait that no reply ends within it removes both files and
+--  comes to Unanswered; a watch of an attached session is not limited, as
+--  the person is there. `answer` and `attach` reach the run only through
+--  these two files of its record, and write the reply only when there is
+--  none (Registry_Store.Create_Reply).
+--
+--  When the attached session gives the step's result, Result_Taken writes
+--  `{"done": true}` to `reply.json`, for `attach` to let go. When it gives a
+--  turn that is not the result, Not_A_Result says why in the attention, and
+--  the next Ask watches on.
+
+package Synapse.Pipeline.Record_Escalations is
+
+   --  Told when the run starts to wait, so that it can say so to a person
+   --  watching the run's progress. Id is the run's execution id.
+   type Listener is limited interface;
+
+   procedure Asked (L : in out Listener; Wait : Waits.Wait; Id : String)
+   is abstract;
+
+   --  No wait limit: the run waits as long as it takes.
+   Forever : constant Duration := Duration'Last;
+
+   --  Whether the process with the id Pid is still there.
+   type Liveness is access function (Pid : Positive) return Boolean;
+
+   type Record_Escalation
+     (Recorder : not null access Recorders.Recorder;
+      Store    : not null access Registry_Store.Store'Class;
+      Files    : not null access constant File_System.File_System'Class;
+      Process  : access Session_Process.Process'Class;
+      Clock    : not null access Synapse.Ports.Clock.Clock'Class)
+   is limited new Escalations.Escalation with record
+      --  The run's execution id, whose record holds the two files.
+      Id         : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  How long a wait may last before it is Unanswered.
+      Wait_Limit : Duration := Forever;
+
+      --  Told when the run starts to wait; null tells nobody.
+      Told       : access Listener'Class;
+
+      --  How often the reply and an attached session's transcript are read.
+      Poll       : Duration := 1.0;
+
+      --  Whether an attached terminal is still there; null takes every
+      --  terminal as there, so only its detach ends the watch.
+      Alive      : Liveness;
+
+      --  The wait that goes on: set by Ask, kept while a person is attached
+      --  so that an Ask after Not_A_Result watches on.
+      Current    : Waits.Wait;
+      Began      : Ada.Calendar.Time;
+      Attached   : Boolean := False;
+
+      --  The pid of the terminal that attached last, 0 when none did.
+      Holder     : Natural := 0;
+
+      --  How many finished turns the attached session's transcript held when
+      --  the watch last ended, which the next watch starts after.
+      Turns      : Natural := 0;
+   end record;
+
+   overriding
+   function Ask
+     (E : in out Record_Escalation; Wait : Waits.Wait)
+      return Escalations.Reply;
+
+   overriding
+   procedure Not_A_Result (E : in out Record_Escalation; Reason : String);
+
+   overriding
+   procedure Result_Taken (E : in out Record_Escalation);
+
+end Synapse.Pipeline.Record_Escalations;

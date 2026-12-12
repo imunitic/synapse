@@ -12,9 +12,13 @@ with Synapse.Pipeline.States;
 
 package Synapse.Pipeline.Prompts is
 
+   --  Who can answer the step's agent: a person at the terminal it runs in,
+   --  a person reached through a question, or nobody.
+   type Answer_Mode is (In_Terminal, By_Question, Nobody);
+
    --  What a prompt is made of. The role and the assignment are the author's
    --  words; the rest is added to every step: the line saying
-   --  which step it is and whether a person can answer, what the run was
+   --  which step it is and who can answer it, what the run was
    --  started with, what the step before reported or, for a pipeline
    --  step's conversion session, how its child run ended, for a handler
    --  the failure it caught, the step's last result
@@ -49,10 +53,15 @@ package Synapse.Pipeline.Prompts is
    --  is what the run began with and Previous_Output what the step before this
    --  one reported, null for the first. Outcomes is what the step declares it
    --  may end with, null when it declares none: the words and what each means
-   --  are then the ones the reply is to choose from. In an interactive session
-   --  a person can answer in the terminal, so the agent is told to ask when it
-   --  needs to and to give the reply only when it is done; the reply it is
-   --  asked for is the same. Declared_Input is the pipeline's `Input`
+   --  are then the ones the reply is to choose from. Answering says who can
+   --  answer the agent. In_Terminal: a person in the terminal, so the agent
+   --  is told to ask in plain text when it needs to and to give the reply
+   --  only when it is done. By_Question: a person reached through a
+   --  question, so the agent is told to answer {"question": "<text>"} in
+   --  place of the reply when it needs one, and that the run then continues
+   --  the conversation. Nobody: the agent is told to decide and carry on.
+   --  The reply it is asked for is the same in all three.
+   --  Declared_Input is the pipeline's `Input`
    --  declaration, null when it has none: the input is then written as it
    --  is, as JSON. With one, it is written as a list, one entry per declared
    --  field in declared order: `- <name>: <value>` and the field's
@@ -104,7 +113,7 @@ package Synapse.Pipeline.Prompts is
       Previous_Output : Synapse.Core.JSON.Value;
       Outcomes        : Synapse.Core.JSON.Value :=
         Synapse.Core.JSON.Null_Value;
-      Interactive     : Boolean := False;
+      Answering       : Answer_Mode := Nobody;
       Declared_Input  : Synapse.Core.JSON.Value :=
         Synapse.Core.JSON.Null_Value;
       Data            : Synapse.Core.JSON.Value :=
@@ -131,7 +140,7 @@ package Synapse.Pipeline.Prompts is
       Previous_Output : Synapse.Core.JSON.Value;
       Outcomes        : Synapse.Core.JSON.Value :=
         Synapse.Core.JSON.Null_Value;
-      Interactive     : Boolean := False;
+      Answering       : Answer_Mode := Nobody;
       Declared_Input  : Synapse.Core.JSON.Value :=
         Synapse.Core.JSON.Null_Value;
       Data            : Synapse.Core.JSON.Value :=

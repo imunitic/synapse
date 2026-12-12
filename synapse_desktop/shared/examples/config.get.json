@@ -49,7 +49,8 @@
       "terminalFont": "\"Fira Code\", Menlo",
       "appFontSize": 18,
       "terminalFontSize": 15,
-      "fontScale": 100
+      "fontScale": 100,
+      "notifyWhenWaiting": true
     },
     "paths": {
       "definitionDirs": ["/defs"],

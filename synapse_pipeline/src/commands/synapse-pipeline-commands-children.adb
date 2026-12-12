@@ -17,6 +17,7 @@ package body Synapse.Pipeline.Commands.Children is
 
    use Ada.Strings.Unbounded;
    use type Synapse.Core.JSON.Kind;
+   use type Prompts.Answer_Mode;
 
    package JSON renames Synapse.Core.JSON;
    package Optional_Text renames Synapse.Core.Optional_Text;
@@ -313,9 +314,14 @@ package body Synapse.Pipeline.Commands.Children is
                Add (Parent_Id & "/" & Step & "/" & Image (Request.Visit));
                Add ("--depth");
                Add (Image (Level));
-               if R.Interactive then
-                  Add ("--interactive");
-               end if;
+               case R.Answering is
+                  when Prompts.In_Terminal =>
+                     Add ("--interactive");
+                  when Prompts.Nobody =>
+                     Add ("--unattended");
+                  when Prompts.By_Question =>
+                     null;
+               end case;
                if R.Selection.Chosen then
                   Add ("--harness");
                   Add
@@ -333,7 +339,7 @@ package body Synapse.Pipeline.Commands.Children is
                --  The child's own steps have their own limits.
                Command.Timeout_Seconds := Positive'Last;
 
-               if R.Interactive then
+               if R.Answering = Prompts.In_Terminal then
                   declare
                      Launched : constant Terminal_Process.Launch :=
                        R.Env.Terminal.Start (Command);

@@ -70,6 +70,8 @@ import { askRun, NotListening, socketPath } from './run-socket.ts'
 import { cardFolder, cardRecords, isCardRecords } from './card-folder.ts'
 import type { NoteRunHandle, NoteRuns } from './note-runs.ts'
 import {
+  AnswerRefused,
+  answerRun,
   FolderNotFound,
   NotStartedHere,
   RecordsRefused,
@@ -571,6 +573,22 @@ const handlers: Handlers = {
       throw error
     }
     return null
+  },
+
+  // A run that waits without a terminal is answered through its record, by `synapse-pipeline
+  // answer`, which finds it in the work directory.
+  async 'run.answer'({ id, text, take }, context) {
+    const config = await loadConfig(context.configFile, context.environment)
+    if (config.workDir === null) throw new HostError('conflict', 'no work directory is set')
+    const env = cliEnvironment(context.environment.env, config)
+    try {
+      await answerRun('synapse-pipeline', env, id, take === true ? { take } : { text: text ?? '' })
+    } catch (error) {
+      if (error instanceof AnswerRefused) throw new HostError('conflict', error.message)
+      if (error instanceof RunNotStarted) throw new HostError('unavailable', error.message)
+      throw error
+    }
+    return { ok: true as const }
   },
 
   async 'run.ask'({ executionId, request, records }, context) {

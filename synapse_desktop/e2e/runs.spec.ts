@@ -648,10 +648,10 @@ test('an interactive run has its terminal on the page of the run', async ({ page
     .getByRole('button', { name: 'Fixture_Run', exact: true })
     .click()
   await page.getByRole('button', { name: 'Run', exact: true }).click()
-  // The dialog starts an interactive run; it has no choice of a run without a terminal.
+  // The dialog starts a run in a terminal unless told otherwise.
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel(/Folder its agents work in/).fill(world().root)
-  await expect(dialog.getByRole('checkbox')).toHaveCount(0)
+  await expect(dialog.getByRole('radio', { name: 'In a terminal' })).toBeChecked()
   await dialog.getByRole('button', { name: 'Start run' }).click()
 
   // The page of the run, with its terminal in a card under the graph, open.
@@ -690,6 +690,22 @@ test('an interactive run has its terminal on the page of the run', async ({ page
   // The run is stopped from its page; its terminal goes with it.
   page.once('dialog', (d) => void d.accept())
   await page.getByRole('button', { name: 'Stop run' }).click()
+  await expect(page.getByRole('region', { name: 'Terminal', exact: true })).toHaveCount(0)
+})
+
+test('a run chosen to run without a terminal starts with no terminal card', async ({ page }) => {
+  const dialog = await openRunDialog(page, 'Develop_Feature')
+  await dialog.getByLabel(/Folder its agents work in/).fill(world().root)
+  await dialog.getByRole('radio', { name: /^Without a terminal/ }).check()
+  await dialog.getByRole('button', { name: 'Start run' }).click()
+
+  // The page of the run, which goes to its end with no terminal on it.
+  await expect(showingPage(page).getByRole('heading', { level: 1 })).toHaveText(/^exec-/, {
+    timeout: 30_000,
+  })
+  await expect(showingPage(page).getByText('completed', { exact: true }).first()).toBeVisible({
+    timeout: 30_000,
+  })
   await expect(page.getByRole('region', { name: 'Terminal', exact: true })).toHaveCount(0)
 })
 

@@ -501,14 +501,15 @@ package body Synapse.Pipeline.Commands.Show is
 
    --  The prompt the step called Step_Name would be started with. The input
    --  is what Input_Path holds, when it is given; for a step after the first
-   --  what the step before reported is a marked slot.
+   --  what the step before reported is a marked slot. Answering says who
+   --  the prompt tells the agent can answer it.
    function Print_Prompt
      (Env         : Environment;
       Item        : Resolved.Pipeline;
       Step_Name   : String;
       Input_Path  : String;
       Format      : String;
-      Interactive : Boolean) return Exit_Code
+      Answering   : Prompts.Answer_Mode) return Exit_Code
    is
       Input : JSON.Value := JSON.Null_Value;
       Read  : Boolean := True;
@@ -557,7 +558,7 @@ package body Synapse.Pipeline.Commands.Show is
                           then JSON.Null_Value
                           else JSON.Make_String (Slot)),
                        Outcomes        => Chosen.Outcomes,
-                       Interactive     => Interactive,
+                       Answering       => Answering,
                        Declared_Input  => Item.Input,
                        Data            => Chosen.Data);
                   Prompt : constant String := Prompts.Text_Of (Parts);
@@ -589,7 +590,8 @@ package body Synapse.Pipeline.Commands.Show is
       Has_Format : Boolean := False;
       Step       : Unbounded_String;
       Input_Path : Unbounded_String;
-      Interactive : Boolean := False;
+      Answering  : Prompts.Answer_Mode := Prompts.By_Question;
+      Chosen_Who : Boolean := False;
       Flags      : Loading.Selection_Flags;
       Picked     : Selections.Selection;
       Chosen     : Boolean;
@@ -605,11 +607,14 @@ package body Synapse.Pipeline.Commands.Show is
                return Usage_Error (Env, Usage);
             elsif Status = Loading.Taken then
                null;
-            elsif Arg = "--interactive" then
-               if Interactive then
+            elsif Arg in "--interactive" | "--unattended" then
+               if Chosen_Who then
                   return Usage_Error (Env, Usage);
                end if;
-               Interactive := True;
+               Chosen_Who := True;
+               Answering :=
+                 (if Arg = "--interactive" then Prompts.In_Terminal
+                  else Prompts.Nobody);
             elsif Arg = "--format" then
                if Has_Format or else I = Args.Last_Index then
                   return Usage_Error (Env, Usage);
@@ -645,7 +650,7 @@ package body Synapse.Pipeline.Commands.Show is
       if Length (Name) = 0
         or else To_String (Format) not in "text" | "json"
         or else (Length (Input_Path) > 0 and then Length (Step) = 0)
-        or else (Interactive and then Length (Step) = 0)
+        or else (Chosen_Who and then Length (Step) = 0)
       then
          return Usage_Error (Env, Usage);
       end if;
@@ -684,7 +689,7 @@ package body Synapse.Pipeline.Commands.Show is
          if Length (Step) > 0 then
             return Print_Prompt
               (Env, Item, To_String (Step),
-               To_String (Input_Path), To_String (Format), Interactive);
+               To_String (Input_Path), To_String (Format), Answering);
          end if;
          declare
             Document : constant JSON.Value :=

@@ -11,6 +11,11 @@ export const MAX_INPUT_BYTES = 64 * 1024
 // pipeline, whose harnesses use the terminal.
 export const terminalKindSchema = z.enum(['Shell', 'Pipeline', 'Claude', 'Codex', 'Opencode'])
 
+// What a terminal is started as: one of those, or `Attach`, which opens the harness session of a run
+// that waits without a terminal (`synapse-pipeline attach`). The session it gives is a `Pipeline`
+// one of that run.
+export const terminalStartKindSchema = z.enum([...terminalKindSchema.options, 'Attach'])
+
 export const terminalTaskSchema = z.enum(['init', 'rebuild-diff', 'rebuild-full'])
 
 // A session's name, which the page chooses and the host keeps it by.
@@ -25,7 +30,7 @@ export const terminalStartSchema = z.object({
   session: sessionIdSchema,
   // What the tab is called, kept by the host so that a page that attaches again can name the tab.
   title: z.string().min(1).max(100),
-  kind: terminalKindSchema,
+  kind: terminalStartKindSchema,
   // Where it is started: an absolute path of a folder that is there. Without one, the user's home
   // folder.
   cwd: z.string().min(1).max(4096).optional(),
@@ -43,6 +48,11 @@ export const terminalStartSchema = z.object({
   runName: z.string().min(1).max(480).optional(),
   // The harness, model and effort every step of a pipeline run uses (`run --harness`).
   selection: runSelectionSchema.optional(),
+  // The run an `Attach` terminal opens the waiting session of, by its id.
+  executionId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .optional(),
   // The id of a session of that harness to continue, as the harness lists it.
   resume: z
     .string()

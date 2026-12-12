@@ -1,12 +1,16 @@
+with Ada.Calendar;
+with Ada.Streams;
 with Ada.Strings.Fixed;
-with Ada.Strings.Unbounded;
+with Ada.Strings.Maps;
 
-with Synapse.Pipeline.Prompts;
+with Synapse.Pipeline.Entropy;
 with Synapse.Pipeline.Resolved;
+with Synapse.Pipeline.Step_Data;
 
 package body Synapse.Pipeline.Session_Support is
 
    use Ada.Strings.Unbounded;
+   use type Ada.Streams.Stream_Element;
 
    LF : constant Character := Character'Val (10);
 
@@ -101,9 +105,106 @@ package body Synapse.Pipeline.Session_Support is
       end;
    end Unfenced;
 
+   --  The start of Text, short enough to say to a person.
+   function Brief (Text : String) return String is
+      Shown : constant String :=
+        Ada.Strings.Fixed.Trim (Text, Ada.Strings.Both);
+   begin
+      if Shown'Length > 400 then
+         return Shown (Shown'First .. Shown'First + 399) & "...";
+      end if;
+      return Shown;
+   end Brief;
+
+   --  Whether Text is meant as a result, sound or not: the first thing in it
+   --  is `{`.
+   function Is_Attempt (Text : String) return Boolean is
+      Blanks : constant Ada.Strings.Maps.Character_Set :=
+        Ada.Strings.Maps.To_Set
+          (' ' & Character'Val (9) & Character'Val (10) & Character'Val (13));
+      First  : constant Natural :=
+        Ada.Strings.Fixed.Index (Text, Blanks, Test => Ada.Strings.Outside);
+   begin
+      return First > 0 and then Text (First) = '{';
+   end Is_Attempt;
+
+   function Result_Of
+     (Request : Sessions.Session_Request;
+      Text    : String) return Checked_Result
+   is
+      Final   : constant String := Unfenced (Text);
+      Checked : constant Envelopes.Envelope_Results.Result :=
+        Envelopes.Parse (Final);
+      Problems : constant Synapse.Core.Text_Lists.Vector :=
+        (if Envelopes.Envelope_Results.Is_Success (Checked)
+         then Step_Data.Result_Problems
+                (Request.Step,
+                 Envelopes.To_JSON
+                   (Envelopes.Envelope_Results.Value (Checked)))
+         else Synapse.Core.Text_Lists.Vectors.To_Vector
+                (Envelopes.Envelope_Results.Error (Checked), 1));
+   begin
+      if Problems.Is_Empty then
+         return (Valid  => True,
+                 Result => Envelopes.Envelope_Results.Value (Checked));
+      end if;
+      --  A refusal is given whole, so that no problem is cut off.
+      return (Valid    => False,
+              Problems => Problems,
+              Reason   => To_Unbounded_String
+                (if Is_Attempt (Final)
+                 then "the result was refused: "
+                      & Step_Data.In_One_Line (Problems)
+                 else Brief (Text)));
+   end Result_Of;
+
+   Hex : constant String := "0123456789abcdef";
+
+   function New_Id return String is
+      Bytes  : Ada.Streams.Stream_Element_Array (1 .. 16);
+      Ok     : Boolean;
+      Result : String (1 .. 36);
+      Next   : Positive := 1;
+   begin
+      Entropy.Fill (Bytes, Ok);
+      if not Ok then
+         Bytes := [others => 0];
+      end if;
+      Bytes (7) := (Bytes (7) and 16#0F#) or 16#40#;
+      Bytes (9) := (Bytes (9) and 16#3F#) or 16#80#;
+      for I in Bytes'Range loop
+         if I in 5 | 7 | 9 | 11 then
+            Result (Next) := '-';
+            Next := Next + 1;
+         end if;
+         Result (Next) := Hex (Natural (Bytes (I)) / 16 + 1);
+         Result (Next + 1) := Hex (Natural (Bytes (I)) mod 16 + 1);
+         Next := Next + 2;
+      end loop;
+      return Result;
+   end New_Id;
+
+   function Two (Item : Natural) return String is
+      Text : constant String :=
+        Ada.Strings.Fixed.Trim (Natural'Image (Item), Ada.Strings.Left);
+   begin
+      return (if Text'Length = 1 then "0" & Text else Text);
+   end Two;
+
+   function Today return String is
+      Year  : Ada.Calendar.Year_Number;
+      Month : Ada.Calendar.Month_Number;
+      Day   : Ada.Calendar.Day_Number;
+      Left  : Ada.Calendar.Day_Duration;
+   begin
+      Ada.Calendar.Split (Ada.Calendar.Clock, Year, Month, Day, Left);
+      return Ada.Strings.Fixed.Trim (Natural'Image (Year), Ada.Strings.Left)
+        & "/" & Two (Month) & "/" & Two (Day);
+   end Today;
+
    function Prompt_Of
-     (Request     : Sessions.Session_Request;
-      Interactive : Boolean) return String
+     (Request   : Sessions.Session_Request;
+      Answering : Prompts.Answer_Mode) return String
    is
       Step : Resolved.Step renames Request.Step;
 
@@ -118,7 +219,7 @@ package body Synapse.Pipeline.Session_Support is
          Initial_Input   => Request.Initial_Input,
          Previous_Output => Request.Previous_Output,
          Outcomes        => Step.Outcomes,
-         Interactive     => Interactive,
+         Answering       => Answering,
          Declared_Input  => Request.Declared_Input,
          Data            => Step.Data,
          Refused         => Request.Refused,

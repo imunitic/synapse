@@ -105,6 +105,41 @@ package body Synapse.Pipeline.Registry_Contract is
                      "Review-1.jsonl",
             "the transcripts are listed in alphabetical order");
       end;
+      Assert
+        (S.Append_Transcript (A, "Develop-1.jsonl", " d2" & LF),
+         "a transcript is appended to");
+      Assert
+        (S.Append_Transcript (A, "Review-1.jsonl", ""),
+         "and appending nothing works");
+      Assert
+        (not S.Append_Transcript (A, "../x.jsonl", "x")
+         and then not S.Append_Transcript (A, ".hidden", "x"),
+         "a transcript name that could leave the directory is refused");
+      declare
+         Path : constant String := S.Transcript_Path (A, "Develop-1.jsonl");
+
+         --  Whether Path names a file; see the output's path below.
+         function Is_File return Boolean is
+         begin
+            return Ada.Directories.Exists (Path);
+         exception
+            when Ada.IO_Exceptions.Name_Error =>
+               return False;
+         end Is_File;
+      begin
+         --  A store that keeps its transcripts in files: the file holds what
+         --  was written, then what was appended.
+         if Is_File then
+            Assert
+              (File_Text (Path) = "d1 d2" & LF,
+               "the appended text follows what was written: "
+               & File_Text (Path));
+         end if;
+      end;
+      Assert
+        (S.Append_Transcript (A, "Plan-1.jsonl", "p1")
+         and then Natural (S.Transcript_Names (A).Length) = 3,
+         "appending to a transcript that is not there makes it");
 
       Assert
         (not S.Read_Description (A).Found,
@@ -247,10 +282,54 @@ package body Synapse.Pipeline.Registry_Contract is
       Assert (S.Replace_Name (A, ""), "removing a name that is gone works");
       Assert (S.Replace_Name (A, "Kept"), "a name is written again");
 
+      --  What the run waits for is written, read back and removed.
+      Assert
+        (not S.Read_Waiting (A).Found, "a fresh execution waits for nothing");
+      Assert
+        (S.Replace_Waiting (A, "{""question"":""Which?""}"),
+         "what the run waits for is written");
+      Assert
+        (Text_Of (S.Read_Waiting (A)) = "{""question"":""Which?""}",
+         "and read back: " & Text_Of (S.Read_Waiting (A)));
+      Assert (S.Remove_Waiting (A), "it is removed");
+      Assert (not S.Read_Waiting (A).Found, "and is gone");
+      Assert
+        (S.Remove_Waiting (A), "removing what is already gone works");
+
+      --  The reply is written, replaced whole, read back and removed.
+      Assert (not S.Read_Reply (A).Found, "a fresh execution has no reply");
+      Assert
+        (S.Replace_Reply (A, "{""answer"":""the long first reply""}"),
+         "a reply is written");
+      Assert
+        (Text_Of (S.Read_Reply (A)) = "{""answer"":""the long first reply""}",
+         "and read back: " & Text_Of (S.Read_Reply (A)));
+      Assert (S.Replace_Reply (A, "{""answer"":""B""}"), "it is replaced");
+      Assert
+        (Text_Of (S.Read_Reply (A)) = "{""answer"":""B""}",
+         "the new reply is all there is: " & Text_Of (S.Read_Reply (A)));
+      Assert (S.Remove_Reply (A), "it is removed");
+      Assert (not S.Read_Reply (A).Found, "and is gone");
+      Assert (S.Remove_Reply (A), "removing a reply that is gone works");
+      Assert
+        (S.Create_Reply (A, "{""attached"":42}"),
+         "a reply is created when there is none");
+      Assert
+        (not S.Create_Reply (A, "{""answer"":""C""}"),
+         "but not over one already there");
+      Assert
+        (Text_Of (S.Read_Reply (A)) = "{""attached"":42}",
+         "which stays: " & Text_Of (S.Read_Reply (A)));
+      Assert (S.Remove_Reply (A), "it is removed again");
+
       Assert
         (not S.Replace_Summary (B, "x") and then not S.Append_Event (B, "x")
          and then not S.Replace_Name (B, "x")
+         and then not S.Replace_Waiting (B, "x")
+         and then not S.Replace_Reply (B, "x")
+         and then not S.Create_Reply (B, "x")
          and then not S.Write_Transcript (B, "t", "x")
+         and then not S.Append_Transcript (B, "t", "x")
          and then not S.Write_Description (B, "x")
          and then not S.Write_Patch (B, "1-S-1.patch", "x")
          and then not S.Write_Output (B, "1-S-1.json", "x")
@@ -264,6 +343,8 @@ package body Synapse.Pipeline.Registry_Contract is
          and then not S.Read_Output (B, "1-S-1.json").Found
          and then not S.Read_Description (B).Found
          and then not S.Read_Name (B).Found
+         and then not S.Read_Waiting (B).Found
+         and then not S.Read_Reply (B).Found
          and then not S.Read_Definition (B, "synapse-pipeline/P.synapse").Found,
          "and nothing is read for it");
 

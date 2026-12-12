@@ -55,6 +55,7 @@ fn empty_config() -> AppConfig {
         app_font_size: 18,
         terminal_font_size: 15,
         font_scale: 100,
+        notify_when_waiting: true,
     }
 }
 

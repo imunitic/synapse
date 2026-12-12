@@ -9,6 +9,7 @@ import {
   removeExecutions,
   setRunName,
   waitingFor,
+  waitOf,
   type ExecutionRecord,
 } from '../domain/executions.ts'
 import {
@@ -695,6 +696,8 @@ export function ExecutionPage({
         <p className="attention-banner" role="status">
           <strong>Waiting for you.</strong>
           {waitingText !== '' && <span> {waitingText}</span>}
+          {/* A run without a terminal is answered in the box under its activity. */}
+          {waitOf(summary) !== null && <span> Answer it under the run's Activity.</span>}
         </p>
       )}
       {/* The run that has the terminal waits, on its own page. */}

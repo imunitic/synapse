@@ -1,0 +1,27 @@
+with Synapse.Pipeline.Harnesses;
+
+--  What an agent did last, read from the transcript its harness writes while
+--  a step runs headless, as a short text for a person watching the run:
+--
+--  * a command it runs: `running <command>`;
+--  * a file it edits or writes: `editing <path>`;
+--  * a file it reads: `reading <path>`;
+--  * any other tool: the tool's name.
+--
+--  Claude's `tool_use` blocks, Codex's `command_execution` and `file_change`
+--  items and OpenCode's `tool_use` parts are read. Pure, so each harness is
+--  covered with lines it really writes.
+
+package Synapse.Pipeline.Last_Actions is
+
+   --  The most characters an action is given; a longer one is cut and ends
+   --  in `...`.
+   Most : constant := 60;
+
+   --  The last action in Text, the transcript of a session of Harness as
+   --  read so far, or empty when it holds none. A line still being written
+   --  is ignored, and a line break in a command reads as a space.
+   function Of_Transcript
+     (Harness : Harnesses.Harness_Kind; Text : String) return String;
+
+end Synapse.Pipeline.Last_Actions;

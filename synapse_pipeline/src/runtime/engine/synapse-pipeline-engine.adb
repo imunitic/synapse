@@ -677,7 +677,8 @@ package body Synapse.Pipeline.Engine is
                   exit when Answer.Succeeded
                     or else Answer.Failure.Kind in
                               Failures.Quota_Exhausted
-                              | Failures.Repository_Changed;
+                              | Failures.Repository_Changed
+                              | Failures.Unanswered;
                end if;
             end;
          end loop;

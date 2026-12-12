@@ -186,6 +186,19 @@ export async function prepare(
   const refuse = (text: string) => new HostError('bad_request', text)
   const cwd = expandHome(message.cwd ?? deps.environment.home, deps.environment.home)
   if (!isAbsolute(cwd) || !(await isDirectory(cwd))) throw refuse(`${cwd} is not a folder`)
+  if (message.kind === 'Attach') {
+    if (message.executionId === undefined) throw refuse('an attach terminal needs a run')
+    if (
+      message.pipeline !== undefined ||
+      message.input !== undefined ||
+      message.task !== undefined ||
+      message.resume !== undefined
+    ) {
+      throw refuse('an attach terminal takes only the run it opens')
+    }
+  } else if (message.executionId !== undefined) {
+    throw refuse('only an attach terminal takes a run')
+  }
   if (message.kind === 'Pipeline') {
     if (message.pipeline === undefined) throw refuse('an interactive run needs a pipeline')
     if (message.task !== undefined || message.resume !== undefined) {
@@ -200,7 +213,8 @@ export async function prepare(
   if (message.resume !== undefined && (message.kind === 'Shell' || message.task !== undefined)) {
     throw refuse('only a harness without a task has a session to resume')
   }
-  const plan = await deps.plan(message.kind)
+  // `synapse-pipeline attach` opens the session of a run that waits; it is the program a run is.
+  const plan = await deps.plan(message.kind === 'Attach' ? 'Pipeline' : message.kind)
   const config = await loadConfig(deps.configFile, deps.environment)
   let args = plan.args
   let follow: Prepared['follow'] = null
@@ -225,10 +239,15 @@ export async function prepare(
   } else if (message.kind === 'Codex' && message.resume !== undefined) {
     args = [...args, 'resume', message.resume]
   }
-  if (message.task !== undefined && message.kind !== 'Pipeline') {
+  if (message.task !== undefined && message.kind !== 'Pipeline' && message.kind !== 'Attach') {
     args = [...args, ...taskArgs(message.kind, message.task)]
   }
   let executionId: string | undefined
+  if (message.kind === 'Attach' && message.executionId !== undefined) {
+    if (config.workDir === null) throw new HostError('conflict', 'no work directory is set')
+    executionId = message.executionId
+    args = [...args, 'attach', executionId]
+  }
   if (message.kind === 'Pipeline' && message.pipeline !== undefined) {
     if (config.workDir === null) throw new HostError('conflict', 'no work directory is set')
     executionId = drawRunId()

@@ -513,11 +513,53 @@ function General({ onChanged }: { onChanged: () => void }) {
       )}
       <ThemeCard />
       {state.status === 'ready' && <FontsCard />}
+      {state.status === 'ready' && <NotificationsCard on={state.config.notifyWhenWaiting} />}
       <DefaultHarnessCard />
       <DefaultModelsCard />
       <DefaultEffortsCard />
       <DefinitionFoldersCard onChanged={onChanged} />
     </>
+  )
+}
+
+// Whether a run that starts waiting for a person shows a system notification while the app's
+// window is not in front. Saved as soon as it is changed.
+function NotificationsCard({ on }: { on: boolean }) {
+  const { save } = useConfig()
+  const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  async function change(next: boolean) {
+    setSaving(true)
+    try {
+      await save({ notifyWhenWaiting: next })
+      setFailure(null)
+    } catch (error) {
+      setFailure(`Not saved: ${String(error)}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="card" aria-label="Notifications">
+      <h2 className="card-title">Notifications</h2>
+      <p className="muted">
+        When a run starts waiting for you and the app is not in front, the system shows a
+        notification with the pipeline and what the run asks. Every run in the work directory
+        counts, also one started outside the app.
+      </p>
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={on}
+          disabled={saving}
+          onChange={(event) => void change(event.target.checked)}
+        />
+        <span>Notify me when a run waits for me</span>
+      </label>
+      {failure !== null && <p role="alert">{failure}</p>}
+    </section>
   )
 }
 

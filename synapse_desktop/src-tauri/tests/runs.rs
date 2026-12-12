@@ -41,6 +41,7 @@ fn config(work: Option<&Path>) -> AppConfig {
         app_font_size: 18,
         terminal_font_size: 15,
         font_scale: 100,
+        notify_when_waiting: true,
     }
 }
 
@@ -1283,5 +1284,110 @@ async fn through_the_host_a_run_is_asked_in_the_records_folder_of_its_card_and_o
             .await
             .unwrap_err();
         assert_eq!(refused.0, ErrorCode::BadRequest);
+    }
+}
+
+/// Answering a run that waits without a terminal: `synapse-pipeline answer`, as the Node host's
+/// `answerRun` cases.
+#[cfg(unix)]
+mod answering {
+    use super::*;
+    use synapse_desktop_host::runs::{AnswerError, RunReply};
+
+    /// A stand-in for `synapse-pipeline answer`: it notes its arguments, and refuses a run named
+    /// exec-taken as the real command refuses one that already has an answer.
+    const ANSWER_STUB: &str = r#"#!/bin/sh
+echo "$*" > "$ANSWER_ARGS"
+if [ "$2" = "exec-taken" ]; then
+  echo "error: exec-taken already has an answer or is attached" >&2
+  exit 1
+fi
+"#;
+
+    fn starter(dir: &Path) -> RunStarter {
+        let path = dir.join("stub");
+        support::executable(&path, ANSWER_STUB);
+        let mut env: BTreeMap<String, String> = std::env::vars().collect();
+        env.insert(
+            "ANSWER_ARGS".into(),
+            dir.join("args").to_string_lossy().to_string(),
+        );
+        RunStarter::new(&path.to_string_lossy(), env)
+    }
+
+    fn said(dir: &Path) -> String {
+        std::fs::read_to_string(dir.join("args"))
+            .unwrap()
+            .trim()
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn answer_runs_with_the_text_and_waits_for_it() {
+        let dir = tempdir().unwrap();
+        starter(dir.path())
+            .answer_run(
+                "exec-1",
+                &RunReply::Text("hello".into()),
+                &config(Some(dir.path())),
+            )
+            .await
+            .unwrap();
+        assert_eq!(said(dir.path()), "answer exec-1 -- hello");
+    }
+
+    #[tokio::test]
+    async fn answer_runs_with_a_text_that_is_take_as_a_text() {
+        let dir = tempdir().unwrap();
+        starter(dir.path())
+            .answer_run(
+                "exec-1",
+                &RunReply::Text("--take".into()),
+                &config(Some(dir.path())),
+            )
+            .await
+            .unwrap();
+        assert_eq!(said(dir.path()), "answer exec-1 -- --take");
+    }
+
+    #[tokio::test]
+    async fn answer_runs_with_take_to_take_the_edge() {
+        let dir = tempdir().unwrap();
+        starter(dir.path())
+            .answer_run("exec-1", &RunReply::Take, &config(Some(dir.path())))
+            .await
+            .unwrap();
+        assert_eq!(said(dir.path()), "answer exec-1 --take");
+    }
+
+    #[tokio::test]
+    async fn a_refused_answer_is_an_error_with_what_the_command_said() {
+        let dir = tempdir().unwrap();
+        let error = starter(dir.path())
+            .answer_run(
+                "exec-taken",
+                &RunReply::Text("hello".into()),
+                &config(Some(dir.path())),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            AnswerError::Refused("error: exec-taken already has an answer or is attached".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_binary_that_cannot_be_run_is_an_error() {
+        let dir = tempdir().unwrap();
+        let starter = RunStarter::new(
+            &dir.path().join("missing").to_string_lossy(),
+            std::env::vars().collect(),
+        );
+        let error = starter
+            .answer_run("exec-1", &RunReply::Take, &config(Some(dir.path())))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, AnswerError::NotRun(_)));
     }
 }

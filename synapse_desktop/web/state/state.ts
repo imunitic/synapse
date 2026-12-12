@@ -106,6 +106,8 @@ export interface TerminalSession {
   selection?: RunSelection
   // The id of the run it started, once the server has said.
   executionId?: string
+  // It opens the waiting session of the run `executionId`, which was started without a terminal.
+  attachRun?: boolean
   // Set when its program has ended, which leaves the tab for the person to read and close.
   ended?: boolean
   // Why the host did not start or lost its program, when it said why.
@@ -277,6 +279,8 @@ export type Action =
   | { type: 'selectTerminal'; id: string }
   // The run a pipeline terminal started has this id.
   | { type: 'terminalRun'; id: string; executionId: string }
+  // A run without a terminal that waits is opened in one, on its own page.
+  | { type: 'attachRunTerminal'; id: string; executionId: string; title: string }
   // The program of a session ended.
   | { type: 'terminalEnded'; id: string; failure?: string }
   // The host holds the session now: a view that is made again for it attaches, and starts none.
@@ -564,6 +568,25 @@ function step(state: ShellState, action: Action): ShellState {
         terminals: [...state.terminals, session],
         activeTerminal: session.id,
         terminalsOpened: opened,
+      }
+    }
+
+    case 'attachRunTerminal': {
+      const mine = (t: TerminalSession) =>
+        t.kind === 'Pipeline' && t.executionId === action.executionId
+      if (state.terminals.some((t) => mine(t) && t.ended !== true)) return state
+      // A terminal it was opened in before has ended: the page shows the new one.
+      const session: TerminalSession = {
+        id: action.id,
+        kind: 'Pipeline',
+        title: action.title,
+        cwd: '',
+        executionId: action.executionId,
+        attachRun: true,
+      }
+      return {
+        ...state,
+        terminals: [...state.terminals.filter((t) => !mine(t)), session],
       }
     }
 

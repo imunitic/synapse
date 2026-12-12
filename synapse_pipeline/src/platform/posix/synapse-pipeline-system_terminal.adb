@@ -23,6 +23,9 @@ package body Synapse.Pipeline.System_Terminal is
    function Signal (Pid : C.int; Number : C.int) return C.int;
    pragma Import (C, Signal, "kill");
 
+   function Is_A_Terminal (Descriptor : C.int) return C.int;
+   pragma Import (C, Is_A_Terminal, "isatty");
+
    function Get_Modes
      (Descriptor : C.int; Modes : System.Address) return C.int;
    pragma Import (C, Get_Modes, "tcgetattr");
@@ -243,5 +246,9 @@ package body Synapse.Pipeline.System_Terminal is
    begin
       return Line;
    end Read_Line;
+
+   overriding
+   function Error_Is_Terminal (T : System_Terminal) return Boolean is
+     (Is_A_Terminal (C.int (T.Error)) = 1);
 
 end Synapse.Pipeline.System_Terminal;

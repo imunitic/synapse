@@ -121,6 +121,8 @@ fn login_environment() -> Environment {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // The system notification when a run starts waiting for a person.
+        .plugin(tauri_plugin_notification::init())
         // The page opens an address through one function of its own, so the plugin does not handle
         // clicks on links itself.
         .plugin(
