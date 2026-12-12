@@ -30,8 +30,10 @@ import { RunInputEditor } from './RunInputEditor.tsx'
 // settings of the run come before the prompt preview, which is closed until it is asked for, and the
 // buttons stay in view however long the dialog gets. A native
 // dialog gives the focus handling and the Escape key. A run starts on the terminal of the app, where
-// a person can watch it and answer what its agents ask. Only a pipeline that cannot run that way, as
-// `check --interactive` says, is started without a terminal, and the dialog says why. A pipeline that
+// a person can watch it and answer what its agents ask, or, when that is chosen, without a terminal,
+// where it asks on its page only when a step needs a person. A pipeline that cannot run in a
+// terminal, as `check --interactive` says, is offered only the run without one, and the dialog says
+// why. The choice is not kept: each time the dialog opens it is a terminal again. A pipeline that
 // declares its input gets a sample to fill in, a reference of its fields, and its problems while they
 // are typed; it starts only once there are none. Its JSON editor also has a pencil: a sentence that
 // describes the run, from which an agent writes the JSON. That goes into the editor as one change
@@ -115,6 +117,8 @@ export function RunDialog({
   // Why the pipeline cannot be run interactively, once that is known.
   const [problem, setProblem] = useState<string | null>(null)
   const [checked, setChecked] = useState(false)
+  // Whether the person chose a run without a terminal.
+  const [withoutTerminal, setWithoutTerminal] = useState(false)
 
   useEffect(() => {
     dialog.current?.showModal()
@@ -135,7 +139,8 @@ export function RunDialog({
   }, [pipeline, flags])
 
   // Until the check has answered it is not known how the run starts, so it cannot be started yet.
-  const interactive = checked && problem === null
+  const terminalOffered = !checked || problem === null
+  const interactive = checked && problem === null && !withoutTerminal
 
   const stdin = typed.ok ? JSON.stringify(typed.value ?? null) : null
   const checking = declared !== undefined && declared !== null
@@ -231,9 +236,35 @@ export function RunDialog({
             </ul>
           )}
         </div>
+        <div role="radiogroup" aria-label="How the run asks you">
+          {terminalOffered && (
+            <label className="check-row">
+              <input
+                type="radio"
+                name="run-answering"
+                checked={!withoutTerminal}
+                onChange={() => setWithoutTerminal(false)}
+              />
+              <span>In a terminal</span>
+            </label>
+          )}
+          <label className="check-row">
+            <input
+              type="radio"
+              name="run-answering"
+              checked={withoutTerminal || !terminalOffered}
+              onChange={() => setWithoutTerminal(true)}
+            />
+            <span>
+              Without a terminal{' '}
+              <span className="muted small">(asks you only when a step needs you)</span>
+            </span>
+          </label>
+        </div>
         {checked && problem !== null && (
           <p className="muted small">
-            This pipeline runs without a terminal, so nothing will ask you anything: {problem}
+            This pipeline runs without a terminal, and asks you here when a step needs you:{' '}
+            {problem}
           </p>
         )}
         <label htmlFor="run-name" className="muted">
@@ -358,7 +389,7 @@ export function RunDialog({
             step={firstStep}
             input={previewInput(typed)}
             label="The prompt of the first step, with this input"
-            interactive={interactive}
+            answering={terminalOffered && !withoutTerminal ? 'terminal' : 'question'}
             openAdded
           />
         )}

@@ -2,6 +2,8 @@ with Ada.Strings.Unbounded;
 
 with Synapse_Config;
 
+with Synapse.Pipeline.Commands.Answer;
+with Synapse.Pipeline.Commands.Attach;
 with Synapse.Pipeline.Commands.Changes;
 with Synapse.Pipeline.Commands.Check;
 with Synapse.Pipeline.Commands.Cleanup;
@@ -28,6 +30,8 @@ package body Synapse.Pipeline.Commands.Dispatch is
       elsif Name = "list" then Usage.List_Help
       elsif Name = "info" then Usage.Info_Help
       elsif Name = "name" then Usage.Name_Help
+      elsif Name = "answer" then Usage.Answer_Help
+      elsif Name = "attach" then Usage.Attach_Help
       elsif Name = "changes" then Usage.Changes_Help
       elsif Name = "cleanup" then Usage.Cleanup_Help
       elsif Name = "configure" then Usage.Configure_Help
@@ -44,7 +48,7 @@ package body Synapse.Pipeline.Commands.Dispatch is
       begin
          if Name in "check" | "show" | "next" | "result" | "list" | "info"
            | "run" | "cleanup" | "configure" | "definitions" | "changes"
-           | "name"
+           | "name" | "answer" | "attach"
          then
             declare
                Rest : Lists.Vector := Args;
@@ -69,6 +73,10 @@ package body Synapse.Pipeline.Commands.Dispatch is
                        then Synapse.Pipeline.Commands.Info.Run (Env, Rest)
                        elsif Name = "name"
                        then Synapse.Pipeline.Commands.Name.Run (Env, Rest)
+                       elsif Name = "answer"
+                       then Synapse.Pipeline.Commands.Answer.Run (Env, Rest)
+                       elsif Name = "attach"
+                       then Synapse.Pipeline.Commands.Attach.Run (Env, Rest)
                        elsif Name = "changes"
                        then Synapse.Pipeline.Commands.Changes.Run (Env, Rest)
                        elsif Name = "cleanup"

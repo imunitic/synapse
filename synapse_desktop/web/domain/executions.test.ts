@@ -18,6 +18,7 @@ import {
   runLabel,
   runRow,
   setRunName,
+  waitOf,
   waitingFor,
 } from './executions.ts'
 import { formatStartTime } from './format.ts'
@@ -118,6 +119,7 @@ describe('parseExecution', () => {
       state: 'waiting',
       reason: 'Which color?',
       since: '2026-11-15T10:00:05+01:00',
+      kind: null,
     })
     expect(summary === null ? null : waitingFor(summary)).toBe('Which color?')
     // A run that is working waits for nobody, and neither does one that is not interactive.
@@ -132,6 +134,40 @@ describe('parseExecution', () => {
     expect(working === null ? 'x' : waitingFor(working)).toBeNull()
     const plain = parseExecution('exec-04b1adfc', COMPLETED)
     expect(plain === null ? 'x' : waitingFor(plain)).toBeNull()
+  })
+
+  it('says what a run without a terminal waits on, and nothing for an interactive one', () => {
+    const record = (interactive: boolean, kind?: string) =>
+      JSON.stringify({
+        ...JSON.parse(running('exec-a', '2026-11-15T10:00:00+01:00')),
+        interactive,
+        attention: { state: 'waiting', reason: 'Which color?', since: 't', kind },
+      })
+    const question = parseExecution('exec-a', record(false, 'question'))
+    expect(question?.attention?.kind).toBe('question')
+    expect(question === null ? null : waitOf(question)).toEqual({
+      kind: 'question',
+      text: 'Which color?',
+    })
+    const edge = parseExecution('exec-a', record(false, 'edge'))
+    expect(edge === null ? null : waitOf(edge)).toEqual({ kind: 'edge', text: 'Which color?' })
+    // An interactive run is answered in its terminal; Home and the sidebar still show it waits.
+    const interactive = parseExecution('exec-a', record(true, 'question'))
+    expect(interactive === null ? 'x' : waitOf(interactive)).toBeNull()
+    expect(interactive === null ? null : waitingFor(interactive)).toBe('Which color?')
+    // A record written before the kind existed parses, and says nothing to answer.
+    const old = parseExecution('exec-a', record(false))
+    expect(old?.attention?.kind).toBeNull()
+    expect(old === null ? 'x' : waitOf(old)).toBeNull()
+    // A run that is working, or has ended, waits on nothing.
+    if (question === null) return
+    expect(waitOf({ ...question, status: 'completed' })).toBeNull()
+    expect(
+      waitOf({
+        ...question,
+        attention: { state: 'running', reason: null, since: 't', kind: null },
+      }),
+    ).toBeNull()
   })
 
   it('does not say a run waits that has ended or died', () => {

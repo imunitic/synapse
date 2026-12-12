@@ -29,7 +29,9 @@ use crate::registries::{
     add_convention, add_project, list_conventions, load_projects, remove_convention, split_project,
     Projects,
 };
-use crate::runs::{ask_run, runs_folders, socket_path, stop_child_run, AskError, RunStarter};
+use crate::runs::{
+    ask_run, runs_folders, socket_path, stop_child_run, AnswerError, AskError, RunReply, RunStarter,
+};
 use crate::status::{diagnose, find_content_root, inspect_integrations, LoginPath, VersionOf};
 use crate::usage::Usage;
 use crate::vault::{inspect_vault, seed_vault, vault_image};
@@ -424,6 +426,7 @@ pub fn next_families(handlers: &mut Handlers, context: Arc<Context>) {
                 app_font_size: 18,
                 terminal_font_size: 15,
                 font_scale: 100,
+                notify_when_waiting: true,
             };
             preview_draft(&params.draft, &config, &c.environment, &c.cli, nothing).await
         }
@@ -842,6 +845,28 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
             stop_child_run(&params.execution_id, &folders)
                 .await
                 .map_err(|_| HostError::not_found("this run was not started by this app"))
+        }
+    });
+
+    let c = context.clone();
+    handlers.on::<RunAnswerParams, Answered, _, _>("run.answer", move |params| {
+        let c = c.clone();
+        async move {
+            // A run that waits without a terminal is answered through its record, by
+            // `synapse-pipeline answer`, which finds it in the work directory.
+            let config = c.config()?;
+            if config.work_dir.is_none() {
+                return Err(HostError::conflict("no work directory is set"));
+            }
+            let reply = match params.text {
+                Some(text) => RunReply::Text(text),
+                None => RunReply::Take,
+            };
+            match c.runs.answer_run(&params.id, &reply, &config).await {
+                Ok(()) => Ok(Answered { ok: true }),
+                Err(AnswerError::Refused(said)) => Err(HostError::conflict(said)),
+                Err(AnswerError::NotRun(why)) => Err(HostError::unavailable(why)),
+            }
         }
     });
 

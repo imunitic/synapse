@@ -11,6 +11,7 @@ with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Fake_Process;
 with Synapse.Pipeline.Fake_Terminal;
 with Synapse.Pipeline.Harnesses;
+with Synapse.Pipeline.Prompts;
 with Synapse.Pipeline.Recorders;
 with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Resolved;
@@ -54,7 +55,7 @@ package body Synapse.Pipeline.Commands.Children.Tests is
 
    --  How the parent and the child are set up for one test.
    type Setting is record
-      Interactive : Boolean := False;
+      Answering   : Prompts.Answer_Mode := Prompts.By_Question;
       Selection   : Selections.Selection := Selections.No_Selection;
       Depth       : Positive := 1;
       --  The child's summary; none is written when empty.
@@ -128,7 +129,7 @@ package body Synapse.Pipeline.Commands.Children.Tests is
          Recorder.Start ("exec-parent", True, JSON.Null_Value, Initial_State);
          R.Id := To_Unbounded_String ("exec-parent");
          R.Depth := S.Depth;
-         R.Interactive := S.Interactive;
+         R.Answering := S.Answering;
          R.Selection := S.Selection;
          R.Records_Root := To_Unbounded_String ("/records");
          R.Poll := 0.0;
@@ -202,6 +203,29 @@ package body Synapse.Pipeline.Commands.Children.Tests is
       Run_One ((others => <>), Check'Access);
    end An_Autonomous_Parent_Runs_The_Child_As_A_Process;
 
+   procedure An_Unattended_Parent_Starts_Its_Child_Unattended
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Check
+        (F : in out Fixture; Result, Last : Child_Runs.Child_Result)
+      is
+         pragma Unreferenced (Result, Last);
+      begin
+         Assert
+           (Natural (F.Sessions.Requests.Length) = 1
+            and then F.Terminal.Requests.Is_Empty,
+            "one process, nothing on the terminal");
+         Assert
+           (Command_Line (F.Sessions.Requests (1)) =
+            Plain_Line & " --unattended",
+            "the command line: " & Command_Line (F.Sessions.Requests (1)));
+      end Check;
+   begin
+      Run_One ((Answering => Prompts.Nobody, others => <>), Check'Access);
+   end An_Unattended_Parent_Starts_Its_Child_Unattended;
+
    procedure An_Interactive_Parent_Runs_The_Child_On_Its_Terminal
      (T : in out Test_Cases_Class)
    is
@@ -232,7 +256,7 @@ package body Synapse.Pipeline.Commands.Children.Tests is
       end Check;
    begin
       Run_One
-        ((Interactive => True,
+        ((Answering => Prompts.In_Terminal,
           Selection   =>
             (Chosen  => True,
              Harness => Harnesses.Codex,
@@ -505,6 +529,9 @@ package body Synapse.Pipeline.Commands.Children.Tests is
       Register_Routine
         (T, An_Autonomous_Parent_Runs_The_Child_As_A_Process'Access,
          "An autonomous parent runs the child as a process");
+      Register_Routine
+        (T, An_Unattended_Parent_Starts_Its_Child_Unattended'Access,
+         "An unattended parent starts its child unattended");
       Register_Routine
         (T, An_Interactive_Parent_Runs_The_Child_On_Its_Terminal'Access,
          "An interactive parent runs the child on its terminal");

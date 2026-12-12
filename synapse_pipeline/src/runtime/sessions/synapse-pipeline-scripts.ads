@@ -1,6 +1,7 @@
 with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Containers.Vectors;
 
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Sessions;
 
 --  A script: for each step, the answers its sessions are given, in order. It
@@ -19,9 +20,26 @@ package Synapse.Pipeline.Scripts is
      (Item   : in out Script; Step : String;
       Answer : Sessions.Session_Result; Pause : Duration := 0.0);
 
-   --  How many answers the step has.
+   --  Adds, after the answers the step already has, a question its session
+   --  asks a person instead of answering. A session given it takes Pause
+   --  before it asks.
+   procedure Add_Question
+     (Item  : in out Script; Step : String;
+      Text  : String; Pause : Duration := 0.0)
+   with Pre => Text'Length > 0;
+
+   --  How many answers the step has, its questions counted.
    function Count (Item : Script; Step : String) return Natural;
 
+   --  The question an answer asks, when it is one; nothing for a result or
+   --  a failure.
+   function Question
+     (Item : Script; Step : String; Index : Positive)
+      return Synapse.Core.Optional_Text.Option
+   with Pre => Index <= Count (Item, Step);
+
+   --  The result or failure an answer gives; for a question, what it gives
+   --  means nothing.
    function Answer
      (Item : Script; Step : String; Index : Positive)
       return Sessions.Session_Result
@@ -34,8 +52,9 @@ package Synapse.Pipeline.Scripts is
 private
 
    type Entry_Type is record
-      Answer : Sessions.Session_Result;
-      Pause  : Duration := 0.0;
+      Answer   : Sessions.Session_Result;
+      Question : Synapse.Core.Optional_Text.Option;
+      Pause    : Duration := 0.0;
    end record;
 
    package Answer_Vectors is new Ada.Containers.Vectors

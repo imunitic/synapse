@@ -393,6 +393,45 @@ package body Synapse.Pipeline.System_Process.Tests is
       Synapse.Test_Scratch.Remove (Scratch);
    end Output_Goes_To_The_Path_It_Is_Given;
 
+   procedure A_Second_Run_Appends_To_The_Output_Path
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Scratch : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make_Outside_Git;
+      Target  : constant String :=
+        Synapse.Test_Scratch.Path (Scratch, "session.jsonl");
+      P       : System_Process;
+      First   : Session_Process.Process_Request := Shell ("echo first");
+      Second  : Session_Process.Process_Request := Shell ("echo second");
+   begin
+      if not Has_Posix then
+         return;
+      end if;
+      First.Output_Path := To_Unbounded_String (Target);
+      Second.Output_Path := To_Unbounded_String (Target);
+      Second.Append_Output := True;
+      declare
+         Got_First  : constant Session_Process.Process_Outcome :=
+           P.Run (First);
+         Got_Second : constant Session_Process.Process_Outcome :=
+           P.Run (Second);
+      begin
+         Assert
+           (To_String (Got_First.Output) = "first" & LF,
+            "the first outcome: " & To_String (Got_First.Output));
+         Assert
+           (Got_Second.Started
+            and then To_String (Got_Second.Output) = "second" & LF,
+            "the second outcome holds only the second output: "
+            & To_String (Got_Second.Output));
+         Assert
+           (Read_All (Target) = "first" & LF & "second" & LF,
+            "the file holds both outputs in order: " & Read_All (Target));
+      end;
+      Synapse.Test_Scratch.Remove (Scratch);
+   end A_Second_Run_Appends_To_The_Output_Path;
+
    function Entries_In (Dir : String) return Natural is
       Search : Ada.Directories.Search_Type;
       Item   : Ada.Directories.Directory_Entry_Type;
@@ -517,6 +556,9 @@ package body Synapse.Pipeline.System_Process.Tests is
       Register_Routine
         (T, Output_Goes_To_The_Path_It_Is_Given'Access,
          "Output goes to the path it is given");
+      Register_Routine
+        (T, A_Second_Run_Appends_To_The_Output_Path'Access,
+         "A second run appends to the output path");
       Register_Routine
         (T, A_Run_Without_A_Path_Leaves_No_File'Access,
          "A run without an output path leaves no file");

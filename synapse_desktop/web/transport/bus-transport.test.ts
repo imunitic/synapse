@@ -397,6 +397,28 @@ describe('the Transport over a bus', () => {
       })
     })
 
+    it('opens the waiting session of a run without a terminal', async () => {
+      const { asked, connect } = terminalHost()
+      const { bus } = connect()
+      const { listener: l } = listener()
+      new BusTransport(bus).openTerminal(
+        {
+          session: 'a1',
+          title: 'Develop',
+          kind: 'Attach',
+          executionId: 'exec-1',
+          cols: 80,
+          rows: 24,
+        },
+        l,
+      )
+      await tick()
+      expect(asked[0]).toEqual({
+        name: 'terminal.start',
+        params: expect.objectContaining({ kind: 'Attach', executionId: 'exec-1' }),
+      })
+    })
+
     it('attaches when asked to, and starts nothing', async () => {
       const { asked, connect } = terminalHost()
       const { bus } = connect()
@@ -469,6 +491,12 @@ describe('the Transport over a bus', () => {
       records: '/w/home-records/c',
     })
     await transport.stopRun('exec-1')
+    await transport.answerRun('exec-1', { text: 'a.txt' })
+    await transport.answerRun('exec-1', { take: true })
+    expect(asked.slice(-2).map((a) => a.params)).toEqual([
+      { id: 'exec-1', text: 'a.txt' },
+      { id: 'exec-1', take: true },
+    ])
     await transport.runRequest('exec-1', { command: 'info' })
     await transport.runRequest('exec-1', { command: 'info' }, '/w/home-records/c')
     expect(asked.at(-1)?.params).toEqual({
@@ -508,6 +536,8 @@ describe('the Transport over a bus', () => {
       'run.start',
       'run.start',
       'run.stop',
+      'run.answer',
+      'run.answer',
       'run.ask',
       'run.ask',
       'home.folder',

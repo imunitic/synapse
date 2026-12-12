@@ -78,6 +78,7 @@ async fn config_get_answers_the_default_configuration_and_the_paths() {
             "appFontSize": 18,
             "terminalFontSize": 15,
             "fontScale": 100,
+            "notifyWhenWaiting": true,
         })
     );
 }
@@ -122,6 +123,7 @@ async fn config_set_keeps_what_it_stores_and_what_another_setting_changes_leaves
             "appFontSize": 18,
             "terminalFontSize": 15,
             "fontScale": 100,
+            "notifyWhenWaiting": true,
         })
     );
     // A setting set to null is set, and one left out is left.
@@ -421,6 +423,31 @@ async fn config_set_saves_and_clears_the_fonts_and_saves_the_sizes_and_the_scale
     assert_eq!(config["appFontSize"], 32);
     assert_eq!(config["terminalFontSize"], 8);
     assert_eq!(config["fontScale"], 50);
+}
+
+#[tokio::test]
+async fn config_notifies_when_a_run_waits_unless_turned_off_and_keeps_it_off() {
+    let world = World::new();
+    std::fs::write(
+        world.path("config.json"),
+        json!({ "workDir": "/w", "definitionPaths": [], "defaultHarness": null }).to_string(),
+    )
+    .unwrap();
+    let mut host = world.host(&[]).await;
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["notifyWhenWaiting"], true);
+
+    host.ask(
+        "config.set",
+        json!({ "patch": { "notifyWhenWaiting": false } }),
+    )
+    .await
+    .unwrap();
+    host.ask("config.set", json!({ "patch": { "appFontSize": 20 } }))
+        .await
+        .unwrap();
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["notifyWhenWaiting"], false);
 }
 
 #[tokio::test]

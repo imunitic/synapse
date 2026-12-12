@@ -402,6 +402,26 @@ describe('terminals', () => {
     expect(reduce(told, { type: 'terminalRun', id: 'other', executionId: 'x' })).toBe(told)
   })
 
+  it('open a waiting run without a terminal in one, once while it is live', () => {
+    const open = { type: 'attachRunTerminal', executionId: 'exec-1', title: 'Develop' } as const
+    const attached = reduce(initialState, { ...open, id: 'a' })
+    expect(attached.terminals).toEqual([
+      {
+        id: 'a',
+        kind: 'Pipeline',
+        title: 'Develop',
+        cwd: '',
+        executionId: 'exec-1',
+        attachRun: true,
+      },
+    ])
+    // The page stays where it is: the run's own page shows the terminal.
+    expect(attached.tabs).toEqual(initialState.tabs)
+    expect(reduce(attached, { ...open, id: 'b' })).toBe(attached)
+    const ended = reduce(attached, { type: 'terminalEnded', id: 'a' })
+    expect(reduce(ended, { ...open, id: 'b' }).terminals.map((t) => t.id)).toEqual(['b'])
+  })
+
   it('of a run go to the page of a child run and come back', () => {
     const started = reduce(
       reduce(initialState, {

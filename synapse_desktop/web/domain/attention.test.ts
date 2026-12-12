@@ -108,6 +108,7 @@ const config = (workDir: string | null): AppConfig => ({
   appFontSize: 18,
   terminalFontSize: 15,
   fontScale: 100,
+  notifyWhenWaiting: true,
 })
 
 function run(
@@ -269,10 +270,15 @@ describe('what needs attention', () => {
 
   it('puts a run that waits for a person first, with what its agent asked', () => {
     const waiting = run('exec-w', 'running', '2026-11-15T10:00:00+01:00', {
-      attention: { state: 'waiting', reason: 'Which color?', since: '2026-11-15T10:00:05+01:00' },
+      attention: {
+        state: 'waiting',
+        reason: 'Which color?',
+        since: '2026-11-15T10:00:05+01:00',
+        kind: null,
+      },
     })
     const working = run('exec-x', 'running', '2026-11-15T10:00:00+01:00', {
-      attention: { state: 'running', reason: null, since: '2026-11-15T10:00:05+01:00' },
+      attention: { state: 'running', reason: null, since: '2026-11-15T10:00:05+01:00', kind: null },
     })
     const groups = attentionGroups({
       ...quiet,

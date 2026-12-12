@@ -2,6 +2,7 @@ with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.Results;
+with Synapse.Pipeline.Escalations;
 with Synapse.Pipeline.File_System;
 with Synapse.Pipeline.Scripts;
 with Synapse.Pipeline.Session_Runner;
@@ -19,13 +20,18 @@ with Synapse.Pipeline.Sessions;
 --                {"outcome": "Approved", "summary": "...", "data": {}}],
 --     "Test":   [{"fail": "quota_exhausted", "reset": "09:00"}]}
 --
---  An answer is a result, checked as every result is, or a failure: `fail` is
---  `timeout`, `execution_error`, `result_contract_failure`,
---  `quota_exhausted` or `repository_changed`, with an optional `message` and
---  an optional `reset`. Any answer may have a `delay_seconds`, how long its
---  session takes before it comes back, so that a run can be watched from
---  outside. A step with no answer left fails with an execution error that
---  says so.
+--  An answer is a result, checked as every result is, a failure, or a
+--  question. `fail` is `timeout`, `execution_error`,
+--  `result_contract_failure`, `quota_exhausted` or `repository_changed`,
+--  with an optional `message` and an optional `reset`. A question,
+--  `{"question": "<text>"}`, is put to the runner's escalation, as a step's
+--  question is in a run without a terminal: once the person answers, the
+--  session goes on with the step's next answer; a turn the person ended in
+--  an attached terminal is checked as the result instead; an answer nobody
+--  gave fails the session as unanswered. Without an escalation a question is
+--  no result. Any answer may have a `delay_seconds`, how long its session
+--  takes before it comes back, so that a run can be watched from outside. A
+--  step with no answer left fails with an execution error that says so.
 
 package Synapse.Pipeline.Scripted_Runners is
 
@@ -46,7 +52,12 @@ package Synapse.Pipeline.Scripted_Runners is
 
    type Scripted_Runner is limited new Session_Runner.Runner with private;
 
-   function Create (Item : Scripts.Script) return Scripted_Runner;
+   --  A runner answering from Item, whose questions are put to Escalation;
+   --  null when nobody answers. Escalation must outlive the runner.
+   function Create
+     (Item       : Scripts.Script;
+      Escalation : access Escalations.Escalation'Class := null)
+      return Scripted_Runner;
 
    --  How many answers the step has left.
    function Remaining (R : Scripted_Runner; Step : String) return Natural;
@@ -61,11 +72,16 @@ private
    package Position_Maps is new Ada.Containers.Indefinite_Ordered_Maps
      (String, Natural);
 
+   type Escalation_Access is access all Escalations.Escalation'Class;
+
    type Scripted_Runner is limited new Session_Runner.Runner with record
-      Script : Scripts.Script;
+      Script     : Scripts.Script;
+
+      --  Who a scripted question is put to; null when nobody answers.
+      Escalation : Escalation_Access;
 
       --  How many answers each step has been given.
-      Given  : Position_Maps.Map;
+      Given      : Position_Maps.Map;
    end record;
 
 end Synapse.Pipeline.Scripted_Runners;

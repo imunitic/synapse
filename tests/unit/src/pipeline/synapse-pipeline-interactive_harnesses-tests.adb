@@ -82,12 +82,16 @@ package body Synapse.Pipeline.Interactive_Harnesses.Tests is
      (Command_Of (Made).Arguments);
 
    function Session_Of
-     (Directory : String := "/work/repo"; Id : String := "s-1")
+     (Directory  : String := "/work/repo";
+      Id         : String := "s-1";
+      Day        : String := "2026/11/15";
+      Harness_Id : Boolean := False)
       return Session_Handle is
-     (Id        => To_Unbounded_String (Id),
-      Directory => To_Unbounded_String (Directory),
-      Home      => To_Unbounded_String ("/home/u"),
-      Day       => To_Unbounded_String ("2026/11/15"));
+     (Id         => To_Unbounded_String (Id),
+      Directory  => To_Unbounded_String (Directory),
+      Home       => To_Unbounded_String ("/home/u"),
+      Day        => To_Unbounded_String (Day),
+      Harness_Id => Harness_Id);
 
    Claude : constant access constant Interactive'Class :=
      For_Harness (Harnesses.Claude);
@@ -983,6 +987,189 @@ package body Synapse.Pipeline.Interactive_Harnesses.Tests is
          "the model stays in the configuration alone: " & Args);
    end An_Interactive_OpenCode_Step_Without_Effort_Gets_No_Model;
 
+   ---------------------------------------------------------------------------
+   --  Reopening a session kept by a headless step
+   ---------------------------------------------------------------------------
+
+   function Kept (Id : String) return Session_Handle is
+     (Session_Of (Id => Id, Harness_Id => True));
+
+   procedure Each_Harness_Reopens_A_Kept_Session_With_No_Message
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Claude_Made   : constant Commands.Command :=
+        Command_Of
+          (Claude.Reopen
+             (Step_Of (Model => "m1", Effort => "high"), Kept ("abc")));
+      Codex_Made    : constant Commands.Command :=
+        Command_Of
+          (Codex.Reopen
+             (Step_Of
+                (Permissions => "Full_Access", Model => "m1",
+                 Effort => "xhigh", Harness => Harnesses.Codex),
+              Kept ("01a2-b7e0")));
+      Opencode_Made : constant Commands.Command :=
+        Command_Of
+          (Opencode.Reopen
+             (Step_Of
+                (Permissions => "Read_Only", Model => "p/m",
+                 Harness => Harnesses.Opencode),
+              Kept ("ses_0a1b")));
+   begin
+      Assert
+        (To_String (Claude_Made.Program) = "claude"
+         and then Joined (Claude_Made.Arguments)
+                  = "--resume abc --permission-mode auto --model m1 "
+                    & "--effort high ",
+         "Claude: " & Joined (Claude_Made.Arguments));
+      Assert
+        (Joined (Claude_Made.Environment)
+         = "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 ",
+         "and its session stays kept");
+      Assert
+        (To_String (Codex_Made.Program) = "codex"
+         and then Joined (Codex_Made.Arguments)
+                  = "resume 01a2-b7e0 -s danger-full-access -m m1 "
+                    & "-c model_reasoning_effort=""xhigh"" ",
+         "Codex: " & Joined (Codex_Made.Arguments));
+      Assert
+        (To_String (Opencode_Made.Program) = "opencode"
+         and then Joined (Opencode_Made.Arguments)
+                  = "--standalone --session ses_0a1b ",
+         "OpenCode, its own id as it is: "
+         & Joined (Opencode_Made.Arguments));
+      Assert
+        (Has (Environment_Of (Opencode_Made), "OPENCODE_CONFIG_CONTENT=")
+         and then Has (Environment_Of (Opencode_Made), """model"":""p/m"""),
+         "and the configuration the step gets: "
+         & Environment_Of (Opencode_Made));
+   end Each_Harness_Reopens_A_Kept_Session_With_No_Message;
+
+   procedure The_OpenCode_Export_Takes_Its_Own_Id
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Source : constant Transcript_Source :=
+        Opencode.Locate (Kept ("ses_0a1b"), No_Files);
+   begin
+      Assert
+        (Source.Kind = From_Command
+         and then Joined (Source.Run.Arguments) = "session export ses_0a1b ",
+         "the harness's own id is exported as it is");
+   end The_OpenCode_Export_Takes_Its_Own_Id;
+
+   procedure A_Codex_Rollout_Is_Found_By_Its_Own_Id
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Files : Synapse.Pipeline.Fake_Files.Fake_Files;
+      Next  : constant String := "/home/u/.codex/sessions/2026/11/16/";
+   begin
+      Files.Add_File
+        (Rollouts & "rollout-2026-11-15T09-00-00-id-10.jsonl", "");
+      Files.Add_File (Rollouts & "rollout-2026-11-15T10-00-00-id-1.jsonl", "");
+      Files.Add_File (Rollouts & "rollout-2026-11-15T11-00-00-id-2.jsonl", "");
+      Files.Add_File (Next & "rollout-2026-11-16T00-00-03-id-3.jsonl", "");
+      declare
+         Same_Day  : constant Transcript_Source :=
+           Codex.Locate (Kept ("id-1"), Files);
+         Next_Day  : constant Transcript_Source :=
+           Codex.Locate (Kept ("id-3"), Files);
+         Not_There : constant Transcript_Source :=
+           Codex.Locate (Kept ("id-4"), Files);
+      begin
+         Assert
+           (Same_Day.Kind = From_File
+            and then To_String (Same_Day.Path)
+                     = Rollouts & "rollout-2026-11-15T10-00-00-id-1.jsonl",
+            "the file whose name ends with the id, not one that only "
+            & "contains it");
+         Assert
+           (Next_Day.Kind = From_File
+            and then To_String (Next_Day.Path)
+                     = Next & "rollout-2026-11-16T00-00-03-id-3.jsonl",
+            "or in the folder of the next day");
+         Assert (Not_There.Kind = Not_Yet, "a session with no file has none");
+      end;
+   end A_Codex_Rollout_Is_Found_By_Its_Own_Id;
+
+   procedure The_Next_Day_Crosses_A_Month_And_A_Year
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Files : Synapse.Pipeline.Fake_Files.Fake_Files;
+   begin
+      Files.Add_File
+        ("/home/u/.codex/sessions/2027/01/01/rollout-2027-01-01T00-00-01-y"
+         & ".jsonl", "");
+      Assert
+        (Codex.Locate
+           (Session_Of (Id => "y", Day => "2026/12/31", Harness_Id => True),
+            Files).Kind = From_File,
+         "the day after the last of the year");
+      Assert
+        (Codex.Locate
+           (Session_Of (Id => "y", Day => "not a day", Harness_Id => True),
+            Files).Kind = Not_Yet,
+         "and a day that is no date finds nothing");
+   end The_Next_Day_Crosses_A_Month_And_A_Year;
+
+   --  The rollout of the harness check (Codex 0.177.1): a session started by
+   --  `codex exec`, which asked a question, and continued by
+   --  `codex exec resume` with the answer. Trimmed to the lines that hold
+   --  the prompts, the agent's messages and the turns.
+   Resumed_Rollout : constant String :=
+     J ("{'type':'session_meta','payload':{'id':"
+        & "'01a2674e-b7e0-7462-bc9a-566039300b65'}}") & LF
+     & J ("{'timestamp':'2026-12-11T22:52:22.761Z','type':'event_msg',"
+          & "'payload':{'type':'task_started',"
+          & "'turn_id':'01a2674e-bb35-7fa2-826c-35b7a19fe1e3'}}") & LF
+     & J ("{'timestamp':'2026-12-11T22:52:23.362Z','type':'response_item',"
+          & "'payload':{'type':'message','role':'user','content':[{'type':"
+          & "'input_text','text':'You must ask me a question first: answer "
+          & "with only {\'question\': \'What colour?\'} now and do nothing "
+          & "else.\n'}]}}") & LF
+     & J ("{'timestamp':'2026-12-11T22:52:24.331Z','type':'response_item',"
+          & "'payload':{'type':'message','role':'assistant','content':[{"
+          & "'type':'output_text','text':'{\'question\':\'What colour?\'}'}]"
+          & "}}") & LF
+     & J ("{'timestamp':'2026-12-11T22:52:24.362Z','type':'event_msg',"
+          & "'payload':{'type':'task_complete',"
+          & "'turn_id':'01a2674e-bb35-7fa2-826c-35b7a19fe1e3',"
+          & "'last_agent_message':'{\'question\':\'What colour?\'}'}}") & LF
+     & J ("{'timestamp':'2026-12-11T22:52:31.478Z','type':'event_msg',"
+          & "'payload':{'type':'task_started',"
+          & "'turn_id':'01a2674e-dd6b-76f1-a351-5a5770755e8b'}}") & LF
+     & J ("{'timestamp':'2026-12-11T22:52:32.222Z','type':'response_item',"
+          & "'payload':{'type':'message','role':'user','content':[{'type':"
+          & "'input_text','text':'Blue.'}]}}") & LF
+     & J ("{'timestamp':'2026-12-11T22:52:33.144Z','type':'response_item',"
+          & "'payload':{'type':'message','role':'assistant','content':[{"
+          & "'type':'output_text','text':'{\'outcome\':\'Done\',\'summary\':"
+          & "\'Blue\',\'data\':{}}'}]}}") & LF
+     & J ("{'timestamp':'2026-12-11T22:52:33.168Z','type':'event_msg',"
+          & "'payload':{'type':'task_complete',"
+          & "'turn_id':'01a2674e-dd6b-76f1-a351-5a5770755e8b',"
+          & "'last_agent_message':'{\'outcome\':\'Done\',\'summary\':"
+          & "\'Blue\',\'data\':{}}'}}") & LF;
+
+   procedure A_Resumed_Codex_Rollout_Counts_Both_Turns
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Turns : constant Turn_State := Codex.Read_Turns (Resumed_Rollout);
+   begin
+      Assert
+        (Turns.Finished and then Turns.Finished_Turns = 2,
+         "the question and the answer's turn are both counted:"
+         & Turns.Finished_Turns'Image);
+      Assert
+        (To_String (Turns.Final)
+         = "{""outcome"":""Done"",""summary"":""Blue"",""data"":{}}",
+         "and the last is the result: " & To_String (Turns.Final));
+   end A_Resumed_Codex_Rollout_Counts_Both_Turns;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1113,6 +1300,21 @@ package body Synapse.Pipeline.Interactive_Harnesses.Tests is
         (T, An_Interactive_OpenCode_Step_Without_Effort_Gets_No_Model'Access,
          "an interactive OpenCode step without an effort gets no --model "
          & "argument");
+      Register_Routine
+        (T, Each_Harness_Reopens_A_Kept_Session_With_No_Message'Access,
+         "Each harness reopens a kept session with no message");
+      Register_Routine
+        (T, The_OpenCode_Export_Takes_Its_Own_Id'Access,
+         "The OpenCode export takes its own id");
+      Register_Routine
+        (T, A_Codex_Rollout_Is_Found_By_Its_Own_Id'Access,
+         "A Codex rollout is found by its own id");
+      Register_Routine
+        (T, The_Next_Day_Crosses_A_Month_And_A_Year'Access,
+         "The next day crosses a month and a year");
+      Register_Routine
+        (T, A_Resumed_Codex_Rollout_Counts_Both_Turns'Access,
+         "A resumed Codex rollout counts both turns");
    end Register_Tests;
 
 end Synapse.Pipeline.Interactive_Harnesses.Tests;

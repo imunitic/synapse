@@ -445,6 +445,33 @@ package body Synapse.Pipeline.System_Terminal.Tests is
       end;
    end Typed_Input_Is_Discarded_With_No_Program_Before;
 
+   procedure Standard_Error_Is_A_Terminal_Only_When_It_Is_One
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      if not Synapse.Test_Terminals.Available then
+         return;
+      end if;
+      declare
+         Terminal       : System_Terminal;
+         Reader, Writer : Integer;
+         Master, Slave  : Integer;
+         Path           : Unbounded_String;
+      begin
+         Synapse.Test_Terminals.Open_Pipe (Reader, Writer);
+         Terminal.Error := Writer;
+         Assert (not Terminal.Error_Is_Terminal, "a pipe is not a terminal");
+         Synapse.Test_Terminals.Open_Terminal (Master, Slave, Path);
+         Terminal.Error := Slave;
+         Assert (Terminal.Error_Is_Terminal, "a pseudo-terminal is one");
+         Close (Reader);
+         Close (Writer);
+         Close (Master);
+         Close (Slave);
+      end;
+   end Standard_Error_Is_A_Terminal_Only_When_It_Is_One;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -486,6 +513,9 @@ package body Synapse.Pipeline.System_Terminal.Tests is
       Register_Routine
         (T, Typed_Input_Is_Discarded_With_No_Program_Before'Access,
          "Typed input is discarded with no program before");
+      Register_Routine
+        (T, Standard_Error_Is_A_Terminal_Only_When_It_Is_One'Access,
+         "Standard error is a terminal only when it is one");
    end Register_Tests;
 
 end Synapse.Pipeline.System_Terminal.Tests;

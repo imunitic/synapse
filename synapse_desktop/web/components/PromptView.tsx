@@ -17,20 +17,20 @@ function PromptText({
   pipeline,
   step,
   input,
-  interactive,
+  answering,
   openAdded,
 }: {
   pipeline: string
   step: string
   input: string | undefined
-  interactive: boolean
+  answering: 'terminal' | 'question'
   // Whether what the program adds shows from the start.
   openAdded: boolean
 }) {
   const settled = useSettled(input, 300)
   const load = useCallback(
-    () => describeStepPrompt(transport, pipeline, step, settled, interactive),
-    [pipeline, step, settled, interactive],
+    () => describeStepPrompt(transport, pipeline, step, settled, answering),
+    [pipeline, step, settled, answering],
   )
   const { state } = useLoad(load)
   if (state.status === 'loading') return <p className="muted">Building the prompt…</p>
@@ -67,7 +67,7 @@ export function PromptView({
   input,
   label = 'The prompt',
   defaultOpen = false,
-  interactive = false,
+  answering = 'question',
   openAdded = false,
 }: {
   pipeline: string
@@ -76,8 +76,9 @@ export function PromptView({
   label?: string
   // Open from the start, which is for where the prompt is what the person is deciding on.
   defaultOpen?: boolean
-  // The prompt of a step that runs on a terminal, where a person can answer.
-  interactive?: boolean
+  // How a person answers the step: in its terminal, or by answering a question it asks a run
+  // without a terminal.
+  answering?: 'terminal' | 'question'
   // Open what the program adds, which is where the input shows.
   openAdded?: boolean
 }) {
@@ -94,7 +95,7 @@ export function PromptView({
           pipeline={pipeline}
           step={step}
           input={input}
-          interactive={interactive}
+          answering={answering}
           openAdded={openAdded}
         />
       )}

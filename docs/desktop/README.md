@@ -13,7 +13,7 @@ These pages are for a person who uses the app. They say what each area of the ap
 - [Code graph](code-graph.md): browse the code graph of a repository.
 - [Terminals](terminals.md): start Claude Code, Codex, OpenCode or a shell inside the app.
 - [Definitions](definitions.md): find, open, edit and run pipeline definitions.
-- [Executions](executions.md): follow a run, answer its interactive steps and review what it changed.
+- [Executions](executions.md): follow a run, answer it when it needs you and review what it changed.
 - [Vault and notes](vault.md): browse the vault, read and edit notes, and make new ones.
 - [Settings](settings.md): the work directory, the vault, projects and conventions, the code graph, the environment, terminals, and the Integrations page.
 

@@ -62,4 +62,10 @@ package Synapse.Pipeline.Terminal_Process is
      (T : in out Terminal) return Synapse.Core.Optional_Text.Option
    is abstract;
 
+   --  Whether this program's standard error is a terminal, which a line can
+   --  be redrawn on in place with ANSI escape codes. On Windows, asking turns
+   --  their processing on for the console, and a console that refuses it is
+   --  not such a terminal.
+   function Error_Is_Terminal (T : Terminal) return Boolean is abstract;
+
 end Synapse.Pipeline.Terminal_Process;

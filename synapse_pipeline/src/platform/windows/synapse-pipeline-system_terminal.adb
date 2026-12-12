@@ -291,4 +291,24 @@ package body Synapse.Pipeline.System_Terminal is
       return Line;
    end Read_Line;
 
+   --  A console has a mode, and a file or a pipe has none.
+   overriding
+   function Error_Is_Terminal (T : System_Terminal) return Boolean is
+      pragma Unreferenced (T);
+      Error : constant Win32.HANDLE :=
+        Win32.Get_Std_Handle (Win32.Std_Error_Handle);
+      Mode  : aliased Win32.DWORD := 0;
+   begin
+      if Win32.Get_Console_Mode (Error, Mode'Address) = 0 then
+         return False;
+      end if;
+      --  A classic console prints ESC[K as text unless it is told to read
+      --  escape codes.
+      return
+        (Mode and Win32.Enable_Virtual_Terminal_Processing) /= 0
+        or else Win32.Set_Console_Mode
+                  (Error, Mode or Win32.Enable_Virtual_Terminal_Processing)
+                /= 0;
+   end Error_Is_Terminal;
+
 end Synapse.Pipeline.System_Terminal;

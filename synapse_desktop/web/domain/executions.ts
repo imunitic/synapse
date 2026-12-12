@@ -22,12 +22,14 @@ const executionSchema = z.object({
   current_step: z.string().nullable(),
   // Whether the run has a terminal; absent from records written before the field existed.
   interactive: z.boolean().optional(),
-  // Whether an interactive run is waiting for a person; absent for one that is not interactive.
+  // Whether a run is waiting for a person; absent for one that never asked. A run without a
+  // terminal says what it waits on: a step's question or an edge marked Ask.
   attention: z
     .object({
       state: z.enum(['running', 'waiting']),
       reason: z.string().nullable().optional(),
       since: z.string(),
+      kind: z.enum(['question', 'edge']).nullish(),
     })
     .optional(),
   // The run whose pipeline step started this one; absent, or null, for a run started on its own.
@@ -76,8 +78,8 @@ export interface ExecutionSummary {
   failureStep: string | null
   // How many times each edge has been taken, by the edge's index.
   fired: number[]
-  // An interactive run that is going on: whether it is waiting for a person, and what its agent
-  // said. Null for any other run.
+  // A run that is going on and can ask: whether it is waiting for a person, and what for. Null
+  // for any other run.
   attention: Attention | null
   // Whether the run was started with a terminal; null when the record does not say.
   interactive: boolean | null
@@ -95,6 +97,8 @@ export interface Attention {
   state: 'running' | 'waiting'
   reason: string | null
   since: string
+  // What a run without a terminal waits on; null while it works, and for an interactive run.
+  kind: 'question' | 'edge' | null
 }
 
 function incomplete(id: string): ExecutionSummary {
@@ -154,6 +158,7 @@ export function parseExecution(id: string, text: string): ExecutionSummary | nul
             state: data.attention.state,
             reason: data.attention.reason ?? null,
             since: data.attention.since,
+            kind: data.attention.kind ?? null,
           },
     interactive: data.interactive ?? null,
     parent: data.parent ?? null,
@@ -166,6 +171,16 @@ export function waitingFor(run: ExecutionSummary): string | null {
   return run.status === 'running' && run.attention?.state === 'waiting'
     ? (run.attention.reason ?? '')
     : null
+}
+
+// What a run without a terminal waits on, for the answer box: a step's question, or an edge
+// marked Ask with the step's result as the text. Null for a run that does not wait, an
+// interactive one (its terminal answers) and one whose record does not say what it waits on.
+export function waitOf(run: ExecutionSummary): { kind: 'question' | 'edge'; text: string } | null {
+  const text = waitingFor(run)
+  if (text === null || run.interactive !== false) return null
+  const kind = run.attention?.kind ?? null
+  return kind === null ? null : { kind, text }
 }
 
 // The events of `events.jsonl`. Each event is appended on its own, so a last

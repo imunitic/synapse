@@ -1,3 +1,6 @@
+with Ada.Strings.Unbounded;
+
+with Synapse.Pipeline.Escalations;
 with Synapse.Pipeline.File_System;
 with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Session_Process;
@@ -10,8 +13,25 @@ with Synapse.Pipeline.Sessions;
 --  the session's time limit; and what it answers is checked as every result
 --  is.
 --
+--  With an escalation, the step may ask a person. The harness keeps the
+--  session and the agent is offered the question form of the envelope. An
+--  answer that is a question is put to the escalation, which waits for the
+--  person: their answer continues the session headless as its next message,
+--  a turn they ended in an attached terminal is checked as the step's
+--  result, and a wait that nobody answered fails the session as
+--  `unanswered`. A question is never a result, so it is never refused and
+--  never counts against the step's retries. The processes of one session
+--  share the step's time limit; the time spent waiting does not count. A
+--  request with instructions for the step, visit and attempt of the last
+--  session continues that session the same way. Without an escalation,
+--  nobody answers: the session is thrown away when it ends and a question is
+--  an answer that is not a result.
+--
 --  What the harness printed is kept, as it was printed, as the session's
---  transcript, in the registry under the execution the request names.
+--  transcript, in the registry under the execution the request names. A
+--  session that is continued keeps one transcript: each process adds what it
+--  printed, after a `synapse.answer` line holding the message it continued
+--  with.
 --
 --  Nothing here raises: a harness that is not installed, one that times out,
 --  one that reports a quota and one that answers badly each come back as the
@@ -23,7 +43,26 @@ package Synapse.Pipeline.Process_Runners is
      (Process  : not null access Session_Process.Process'Class;
       Files    : not null access File_System.File_System'Class;
       Registry : not null access Registry_Store.Store'Class)
-   is limited new Session_Runner.Runner with null record;
+   is limited new Session_Runner.Runner with record
+      --  Who a step's question is put to; null when nobody answers.
+      Escalation   : access Escalations.Escalation'Class;
+
+      --  The home directory of the user, where a harness keeps its sessions;
+      --  told to a person who attaches to one.
+      Home         : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  The last session the runner kept, which instructions continue: its
+      --  step, visit and attempt, the harness's id for it, the day it
+      --  started and the transcript kept for it so far. Nothing while
+      --  Has_Last is false.
+      Has_Last     : Boolean := False;
+      Last_Step    : Ada.Strings.Unbounded.Unbounded_String;
+      Last_Visit   : Natural := 0;
+      Last_Attempt : Natural := 0;
+      Last_Session : Ada.Strings.Unbounded.Unbounded_String;
+      Last_Day     : Ada.Strings.Unbounded.Unbounded_String;
+      Last_Kept    : Ada.Strings.Unbounded.Unbounded_String;
+   end record;
 
    overriding
    function Run_Session

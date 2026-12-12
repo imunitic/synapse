@@ -41,18 +41,32 @@ package body Synapse.Pipeline.Inspection is
    end Events_JSON;
 
    function Attention_JSON (Item : Attention) return JSON.Value is
-     (if Item.State = Absent then JSON.Null_Value
-      else JSON.Make_Object
-        ([Member
-            ("state",
-             JSON.Make_String
-               (if Item.State = Waiting then "waiting" else "running")),
-          Member
-            ("reason",
-             (if Item.State = Waiting
-              then JSON.Make_String (To_String (Item.Reason))
-              else JSON.Null_Value)),
-          Member ("since", JSON.Make_String (To_String (Item.Since)))]));
+      use type JSON.Member_Array;
+      Base : constant JSON.Member_Array :=
+        [Member
+           ("state",
+            JSON.Make_String
+              (if Item.State = Waiting then "waiting" else "running")),
+         Member
+           ("reason",
+            (if Item.State = Waiting
+             then JSON.Make_String (To_String (Item.Reason))
+             else JSON.Null_Value)),
+         Member ("since", JSON.Make_String (To_String (Item.Since)))];
+   begin
+      if Item.State = Absent then
+         return JSON.Null_Value;
+      elsif Item.State = Waiting and then Item.Kind /= None then
+         return JSON.Make_Object
+           (Base
+            & JSON.Member_Array'[Member
+                 ("kind",
+                  JSON.Make_String
+                    (if Item.Kind = Question then "question" else "edge"))]);
+      else
+         return JSON.Make_Object (Base);
+      end if;
+   end Attention_JSON;
 
    function Has_Parent (Item : Parent_Link) return Boolean is
      (Length (Item.Execution) > 0);

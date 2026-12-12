@@ -92,6 +92,21 @@ package body Synapse.Pipeline.Retrying_Registry is
    end Write_Transcript;
 
    overriding
+   function Append_Transcript
+     (R : in out Retrying_Registry; Id, Name, Content : String) return Boolean
+   is
+      function Once return Boolean is
+        (R.Inner.Append_Transcript (Id, Name, Content));
+   begin
+      --  A name that is refused is refused every time, so it is not tried
+      --  again.
+      if not Registry_Store.Is_Plain_Name (Name) then
+         return False;
+      end if;
+      return Try (R, Id, "the transcript " & Name, Once'Access);
+   end Append_Transcript;
+
+   overriding
    function Write_Patch
      (R : in out Retrying_Registry; Id, Name, Content : String) return Boolean
    is
@@ -156,6 +171,49 @@ package body Synapse.Pipeline.Retrying_Registry is
    end Replace_Name;
 
    overriding
+   function Replace_Waiting
+     (R : in out Retrying_Registry; Id, Content : String) return Boolean
+   is
+      function Once return Boolean is (R.Inner.Replace_Waiting (Id, Content));
+   begin
+      return Try (R, Id, "what it waits for", Once'Access);
+   end Replace_Waiting;
+
+   overriding
+   function Remove_Waiting
+     (R : in out Retrying_Registry; Id : String) return Boolean
+   is
+      function Once return Boolean is (R.Inner.Remove_Waiting (Id));
+   begin
+      return Try (R, Id, "the removal of what it waits for", Once'Access);
+   end Remove_Waiting;
+
+   overriding
+   function Replace_Reply
+     (R : in out Retrying_Registry; Id, Content : String) return Boolean
+   is
+      function Once return Boolean is (R.Inner.Replace_Reply (Id, Content));
+   begin
+      return Try (R, Id, "the reply", Once'Access);
+   end Replace_Reply;
+
+   --  Tried once: a reply already there is an answer, not a failure to try
+   --  again.
+   overriding
+   function Create_Reply
+     (R : in out Retrying_Registry; Id, Content : String) return Boolean is
+     (R.Inner.Create_Reply (Id, Content));
+
+   overriding
+   function Remove_Reply
+     (R : in out Retrying_Registry; Id : String) return Boolean
+   is
+      function Once return Boolean is (R.Inner.Remove_Reply (Id));
+   begin
+      return Try (R, Id, "the removal of the reply", Once'Access);
+   end Remove_Reply;
+
+   overriding
    function Remove (R : in out Retrying_Registry; Id : String) return Boolean
    is
       function Once return Boolean is (R.Inner.Remove (Id));
@@ -185,6 +243,22 @@ package body Synapse.Pipeline.Retrying_Registry is
    begin
       return R.Inner.Read_Name (Id);
    end Read_Name;
+
+   overriding
+   function Read_Waiting
+     (R : Retrying_Registry; Id : String) return Registry_Store.Maybe_Content
+   is
+   begin
+      return R.Inner.Read_Waiting (Id);
+   end Read_Waiting;
+
+   overriding
+   function Read_Reply
+     (R : Retrying_Registry; Id : String) return Registry_Store.Maybe_Content
+   is
+   begin
+      return R.Inner.Read_Reply (Id);
+   end Read_Reply;
 
    overriding
    function Read_Events

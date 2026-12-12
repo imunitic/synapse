@@ -594,7 +594,7 @@ usage: synapse-pipeline <subcommand> [args]
          the state a run starts in, or the state after a step's result or an answer
   result --outcome <word> --summary <text> [--data <json>|-] [--pipeline <name> --step <step>]
          build a step's result, checked against the step when one is named
-  run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
+  run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended | --wait-limit <duration>] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
          run a pipeline to its end
   list [--all] [--top-level]
          the pipelines running now, or all that were run
@@ -602,6 +602,10 @@ usage: synapse-pipeline <subcommand> [args]
          what a pipeline says about itself, running or not
   name <execution-id> [<text>]
          name a run, or remove its name when no text is given
+  answer <execution-id> [--] <text> | --take
+         answer a run that waits for a person, or take the edge it waits on
+  attach <execution-id>
+         open in this terminal the session of a run that waits for a person
   changes <execution-id> [--step <name>] [--format json|text]
          what the steps of a run changed in the folder they worked in
   cleanup [--older-than <duration>] [--dry-run] [--all] [--format json|text]
@@ -650,7 +654,7 @@ Environment:
 ### synapse-pipeline show
 
 ```
-usage: synapse-pipeline show <name> [--format json|text] [--step <step> [--input <file>|-] [--interactive]] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
+usage: synapse-pipeline show <name> [--format json|text] [--step <step> [--input <file>|-] [--interactive|--unattended]] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
 
 Describes a pipeline that is not running the way a running one describes itself:
 its steps with the settings each will run with, the edges between them and
@@ -671,11 +675,15 @@ file and the definitions that use it, a pipeline with the steps that name it.
                   what the step before reported is marked as a slot. With
                   --format json: format synapse-pipeline-prompt/v1, which also gives
                   the prompt as parts, each marked as written by the author or
-                  added by the program
+                  added by the program. Without --interactive or --unattended
+                  the prompt of a step run without a terminal, which tells the
+                  agent to ask a person with a question when it needs one
   --input <file>  with --step, the JSON the run is started with, or - for
                   standard input
   --interactive   with --step, the prompt of a step run by 'run --interactive',
                   which tells the agent that a person can answer
+  --unattended    with --step, the prompt of a step run by 'run --unattended',
+                  which tells the agent that nobody can answer
   --harness <claude|codex|opencode>
                    run every step with this harness instead of the one its
                    definition names
@@ -797,24 +805,36 @@ Environment:
 ### synapse-pipeline run
 
 ```
-usage: synapse-pipeline run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
+usage: synapse-pipeline run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended | --wait-limit <duration>] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
 
 Runs the pipeline from its first step, one agent session per step, and prints
 the last step's result as JSON on standard output. One line per step goes to
 standard error as it finishes. The exit code is 0 when the run completes and
 1 when a step fails or the pipeline cannot be run.
 
+There are three kinds of run. By default the steps run without a terminal and
+a step that needs a person asks: the run waits, as long as it takes, until
+'synapse-pipeline answer' or 'synapse-pipeline attach' reaches it through its
+record (it needs a work directory; without one nobody can answer). Its
+progress goes to standard error: the execution id, each step as it starts, the
+question with the commands that answer it, and, when standard error is a
+terminal, a status line with the time the step has taken and what its agent did
+last. With --unattended nobody answers: a question is not a result, and the run
+never waits. With --interactive each step runs on this terminal.
+
 An edge with Max_Extensions that is past its own limit asks whether it may be
-taken once more. A run that is not interactive answers no at once and never
+taken once more. A run without a terminal answers no at once and never
 waits. An interactive run asks on its terminal, showing the step's result, and
 waits, with no time limit: y or yes takes the edge; an empty answer, n, no and
 the end of the input do not; anything else asks again.
 
-An edge with Ask asks before it is taken. A run that is not interactive takes
-it without asking. An interactive run asks on its terminal, showing the step's
-result, and waits, with no time limit: Enter or the end of the input takes the
-edge; any text is instructions for the step's agent, and the step goes on in
-the same visit, counted against the step ceiling.
+An edge with Ask asks before it is taken. An unattended run takes it without
+asking. A run that asks waits for 'answer --take' to take it, or for 'answer'
+with instructions for the step's agent. An interactive run asks on its
+terminal, showing the step's result, and waits, with no time limit: Enter or
+the end of the input takes the edge; any text is instructions for the step's
+agent, and the step goes on in the same visit, counted against the step
+ceiling.
 
 A step with Pipeline first runs that pipeline as a child run: this program
 started again, with its own execution id and record, in the same working
@@ -837,6 +857,12 @@ the child under its parent, and stopping the parent stops it. Runs nest at most
                    watch it and answer it; the step ends when the agent gives
                    its result. Every step's harness must be able to ('check
                    --interactive' says)
+  --unattended     nobody answers this run: a step is not offered a question,
+                   and an edge with Ask is taken at once
+  --wait-limit <duration>
+                   how long a wait for a person may last, such as 30m or 2h;
+                   a wait past it fails the run as 'unanswered'. No limit by
+                   default
   --parent <execution-id>/<step>/<visit>
                    the run that started this one as a child run, its step and
                    that step's visit; kept in the record
@@ -943,6 +969,56 @@ one line of 1 to 120 characters, not only spaces; it replaces the name the run
 had. With no text the name is removed. The run may be going on or over: the
 name is kept in its record, and the run itself is not asked. Nothing is printed
 when it succeeds; an execution the work directory does not hold is an error.
+
+Environment:
+  SYNAPSE_WORK_DIR  the work directory the run was recorded under (default
+                    ~/.cache/synapse/work)
+  SYNAPSE_PIPELINE_WORK_DIR
+                    where the runs are recorded instead, when set (default:
+                    the work directory)
+```
+
+### synapse-pipeline answer
+
+```
+usage: synapse-pipeline answer <execution-id> [--] <text> | --take
+
+Answers a run without a terminal that waits for a person. A step's agent asked
+a question: the text is the answer, and the step goes on with it. The run waits
+on an edge with Ask: --take takes the edge, and a text is the instructions the
+step goes on with instead. 'info' and 'list' show what a run waits for.
+
+The answer is kept in the run's record, and the run itself is not asked; it reads
+the answer and goes on, and this command does not wait for it. It prints
+'answered <execution-id>; the step goes on'. A run that waits for nothing, --take
+on a question, and a run that already has an answer or is attached are errors.
+
+  --take   take the edge the run waits on
+  --       what follows is the text, even one that is --take
+
+Environment:
+  SYNAPSE_WORK_DIR  the work directory the run was recorded under (default
+                    ~/.cache/synapse/work)
+  SYNAPSE_PIPELINE_WORK_DIR
+                    where the runs are recorded instead, when set (default:
+                    the work directory)
+```
+
+### synapse-pipeline attach
+
+```
+usage: synapse-pipeline attach <execution-id>
+
+Opens in this terminal the session of a step whose agent asked a question in a
+run without a terminal, or of the step before an edge with Ask that the run
+waits on, for a person to carry it on. The run is not asked; it
+watches the session and takes the step's result from it. When the step gives its
+result, the session is closed and this command prints 'the step gave its result;
+the run goes on'. Leaving the session first prints 'left the session; the run
+waits for an answer again', and the run waits as it did before.
+
+A run that waits for nothing, a wait with no session to open (a step that kept
+none), and a run that already has an answer or is attached are errors.
 
 Environment:
   SYNAPSE_WORK_DIR  the work directory the run was recorded under (default

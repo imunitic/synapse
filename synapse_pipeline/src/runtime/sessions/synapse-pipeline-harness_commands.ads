@@ -18,6 +18,11 @@ with Synapse.Pipeline.Sessions;
 --  settings. Which program a harness is run as, and where its output is found,
 --  is the only place a harness is told from another: each harness is one type
 --  implementing `Headless`.
+--
+--  A session can be kept, so that a step that asks a person can be continued:
+--  `Resume` is the command that continues a kept session headless with the
+--  person's answer as the next message, and a `Reply` says the `Session` id
+--  the harness gave it.
 
 package Synapse.Pipeline.Harness_Commands is
 
@@ -35,7 +40,11 @@ package Synapse.Pipeline.Harness_Commands is
 
    --  What a process that ran said.
    type Reply (Succeeded : Boolean := False) is record
-      Usage : Sessions.Usage_Report;
+      Usage   : Sessions.Usage_Report;
+
+      --  The id of the session, as the harness reported it; empty when it
+      --  reported none.
+      Session : Ada.Strings.Unbounded.Unbounded_String;
 
       case Succeeded is
          when True =>
@@ -47,16 +56,39 @@ package Synapse.Pipeline.Harness_Commands is
       end case;
    end record;
 
+   --  How a session is started: whether the harness keeps it, under which id,
+   --  and whether the agent is offered the question form of the envelope.
+   type Session_Mode is record
+      Kept    : Boolean := False;  --  the harness keeps the session
+      Session : Ada.Strings.Unbounded.Unbounded_String;
+      --  the id to give it, for Claude
+      May_Ask : Boolean := False;  --  the question form is offered
+   end record;
+
+   --  A session nothing keeps, started as it always was.
+   Throwaway : constant Session_Mode := (others => <>);
+
    --  A harness that can run one bounded, non-interactive session of a step.
    type Headless is interface;
 
-   --  The command that runs Prompt as the session of Step. Fails, saying
-   --  why, when the step asks for something the harness cannot do: a tool
-   --  allowlist for a harness that has none.
+   --  The command that runs Prompt as the session of Step, as Mode says.
+   --  Fails, saying why, when the step asks for something the harness cannot
+   --  do: a tool allowlist for a harness that has none.
    function Build
      (Item   : Headless;
       Step   : Resolved.Step;
-      Prompt : String) return Command_Results.Result is abstract;
+      Prompt : String;
+      Mode   : Session_Mode := Throwaway) return Command_Results.Result
+   is abstract;
+
+   --  The command that continues the kept session Session of Step headless,
+   --  with Answer as the person's next message.
+   function Resume
+     (Item    : Headless;
+      Step    : Resolved.Step;
+      Session : String;
+      Answer  : String;
+      May_Ask : Boolean) return Command_Results.Result is abstract;
 
    --  What the process of this harness that ended as Ended came to. A harness
    --  that reports a quota or a rate limit is told from one that failed.

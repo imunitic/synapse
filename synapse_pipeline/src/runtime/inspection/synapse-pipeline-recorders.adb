@@ -3,6 +3,7 @@ with Synapse.Pipeline.Harnesses;
 package body Synapse.Pipeline.Recorders is
 
    use Ada.Strings.Unbounded;
+   use type Prompts.Answer_Mode;
 
    package JSON renames Synapse.Core.JSON;
 
@@ -102,7 +103,8 @@ package body Synapse.Pipeline.Recorders is
              (Summary
                 (To_String (R.Id), To_String (R.Started), Ended, Item,
                  R.Context.Current.Attention, To_String (R.Directory),
-                 R.Interactive, R.Selection, R.Parent, R.Pid)));
+                 R.Answering = Prompts.In_Terminal, R.Selection, R.Parent,
+                 R.Pid)));
       pragma Unreferenced (Written);
    begin
       null;
@@ -115,12 +117,13 @@ package body Synapse.Pipeline.Recorders is
       Description : JSON.Value;
       Initial     : States.State;
       Directory   : String := "";
-      Interactive : Boolean := False;
+      Answering   : Prompts.Answer_Mode := Prompts.Nobody;
       Selection   : Selections.Selection := Selections.No_Selection;
       Parent      : Inspection.Parent_Link := (others => <>);
-      Pid         : Natural := 0) is
+      Pid         : Natural := 0)
+   is
    begin
-      R.Interactive := Interactive;
+      R.Answering := Answering;
       R.Parent := Parent;
       R.Pid := Pid;
       R.Selection := Selection;
@@ -129,6 +132,12 @@ package body Synapse.Pipeline.Recorders is
       R.Registered := Registered;
       R.Started := To_Unbounded_String (R.Clock.Timestamp);
       R.Context.Start (Id, Description, Initial, Parent);
+      if Answering /= Prompts.Nobody then
+         R.Context.Set_Attention
+           ((State  => Inspection.Running,
+             Since  => R.Started,
+             others => <>));
+      end if;
       if R.Registered then
          Write_Summary (R, Initial);
          declare
@@ -193,21 +202,34 @@ package body Synapse.Pipeline.Recorders is
       Step       : String;
       State      : Inspection.Attention_State;
       Reason     : String := "";
-      In_Session : Boolean := True)
+      In_Session : Boolean := True;
+      Kind       : Inspection.Wait_Kind := Inspection.None)
    is
       use type Inspection.Attention_State;
+      use type Inspection.Wait_Kind;
+      use type JSON.Member_Array;
       Before : constant Inspection.Attention_State :=
         R.Context.Current.Attention.State;
    begin
       R.Context.Set_Attention
         ((State  => State,
           Reason => To_Unbounded_String (Reason),
-          Since  => To_Unbounded_String (R.Clock.Timestamp)));
+          Since  => To_Unbounded_String (R.Clock.Timestamp),
+          Kind   =>
+            (if State = Inspection.Waiting then Kind else Inspection.None)));
       if In_Session and then State = Inspection.Waiting then
          R.Record_Event
            ("session.waiting", Step,
             JSON.Make_Object
-              ([Member ("reason", JSON.Make_String (Reason))]));
+              (JSON.Member_Array'[Member ("reason", JSON.Make_String (Reason))]
+               & (if Kind = Inspection.None
+                  then JSON.Member_Array'(1 .. 0 => <>)
+                  else
+                    JSON.Member_Array'[Member
+                       ("kind",
+                        JSON.Make_String
+                          (if Kind = Inspection.Question then "question"
+                           else "edge"))])));
       elsif In_Session and then Before = Inspection.Waiting then
          R.Record_Event ("session.resumed", Step, JSON.Null_Value);
       end if;

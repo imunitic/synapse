@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with AUnit.Assertions;
 
 with Synapse.Pipeline.Harnesses;
+with Synapse.Pipeline.Prompts;
 with Synapse.Pipeline.Session_Runner;
 with Synapse.Pipeline.Session_Support;
 
@@ -59,7 +60,7 @@ package body Synapse.Pipeline.Sessions.Tests is
            (To_String (Asked.Pipeline) = "P", "the run's pipeline by name");
          Assert
            (Ada.Strings.Fixed.Index
-              (Session_Support.Prompt_Of (Asked, Interactive => False),
+              (Session_Support.Prompt_Of (Asked, Answering => Prompts.Nobody),
                "synapse-pipeline result --pipeline P --step A ") > 0,
             "which the prompt of the session names");
          Assert
@@ -224,7 +225,7 @@ package body Synapse.Pipeline.Sessions.Tests is
             "the run's caught failure, as it is");
          Assert
            (Ada.Strings.Fixed.Index
-              (Session_Support.Prompt_Of (Asked, Interactive => False),
+              (Session_Support.Prompt_Of (Asked, Answering => Prompts.Nobody),
                "The step B failed in visit 1 with execution_error: it broke")
             > 0,
             "which the prompt of the session reports");

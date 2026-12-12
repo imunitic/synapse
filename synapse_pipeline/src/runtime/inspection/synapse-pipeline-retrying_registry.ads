@@ -49,6 +49,10 @@ package Synapse.Pipeline.Retrying_Registry is
      (R : in out Retrying_Registry; Id, Name, Content : String) return Boolean;
 
    overriding
+   function Append_Transcript
+     (R : in out Retrying_Registry; Id, Name, Content : String) return Boolean;
+
+   overriding
    function Write_Description
      (R : in out Retrying_Registry; Id, Content : String) return Boolean;
 
@@ -69,6 +73,26 @@ package Synapse.Pipeline.Retrying_Registry is
      (R : in out Retrying_Registry; Id, Content : String) return Boolean;
 
    overriding
+   function Replace_Waiting
+     (R : in out Retrying_Registry; Id, Content : String) return Boolean;
+
+   overriding
+   function Remove_Waiting
+     (R : in out Retrying_Registry; Id : String) return Boolean;
+
+   overriding
+   function Replace_Reply
+     (R : in out Retrying_Registry; Id, Content : String) return Boolean;
+
+   overriding
+   function Create_Reply
+     (R : in out Retrying_Registry; Id, Content : String) return Boolean;
+
+   overriding
+   function Remove_Reply
+     (R : in out Retrying_Registry; Id : String) return Boolean;
+
+   overriding
    function Remove (R : in out Retrying_Registry; Id : String) return Boolean;
 
    overriding
@@ -80,6 +104,14 @@ package Synapse.Pipeline.Retrying_Registry is
 
    overriding
    function Read_Name
+     (R : Retrying_Registry; Id : String) return Registry_Store.Maybe_Content;
+
+   overriding
+   function Read_Waiting
+     (R : Retrying_Registry; Id : String) return Registry_Store.Maybe_Content;
+
+   overriding
+   function Read_Reply
      (R : Retrying_Registry; Id : String) return Registry_Store.Maybe_Content;
 
    overriding

@@ -105,6 +105,7 @@ export function fakeTransport(world: FakeWorld): FakeTransport {
       world.cli === undefined ? unavailable() : Promise.resolve(world.cli(binary, args, options)),
     startRun: world.startRun ?? unavailable,
     stopRun: unavailable,
+    answerRun: unavailable,
     homeCardFolder(card) {
       const records = world.cardRecords?.[card]
       return records === undefined

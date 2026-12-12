@@ -1,3 +1,4 @@
+with Ada.Calendar;
 with Ada.Strings.Fixed;
 
 with Synapse.Core.JSON;
@@ -49,6 +50,11 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       Files        : File_System.File_System'Class)
       return Commands.Command_Results.Result;
 
+   overriding function Reopen
+     (Item    : Claude;
+      Step    : Resolved.Step;
+      Session : Session_Handle) return Commands.Command_Results.Result;
+
    overriding function Locate
      (Item    : Claude;
       Session : Session_Handle;
@@ -60,34 +66,40 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       Transcript : String) return Turn_State;
 
    --  The command that runs Step in the session Session, opened with Opening
-   --  (`--session-id` for a new one, `--resume` for one to reopen), with
-   --  Message as the person's next message.
+   --  (`--session-id` for a new one, `--resume` for one to reopen), with no
+   --  message yet.
+   function Claude_Opening
+     (Step    : Resolved.Step;
+      Opening : String;
+      Session : Session_Handle) return Commands.Command
+   is
+      Made : Commands.Command;
+   begin
+      Made.Program := To_Unbounded_String ("claude");
+      Made.Arguments.Append (To_Unbounded_String (Opening));
+      Made.Arguments.Append (Session.Id);
+      Commands.Add_Claude_Permissions (Made.Arguments, Step);
+      Commands.Add_Model_And_Effort (Made.Arguments, Step);
+      --  Claude does not keep a session that a Claude session started, and
+      --  the transcript is where the result is read from.
+      Made.Environment.Append
+        (To_Unbounded_String ("CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"));
+      return Made;
+   end Claude_Opening;
+
+   --  The same, with Message as the person's next message.
    function Claude_Command
      (Step    : Resolved.Step;
       Opening : String;
       Session : Session_Handle;
       Message : String) return Commands.Command
    is
-      Made : Commands.Command;
-
-      procedure Add (Item : String) is
-      begin
-         Made.Arguments.Append (To_Unbounded_String (Item));
-      end Add;
+      Made : Commands.Command := Claude_Opening (Step, Opening, Session);
    begin
-      Made.Program := To_Unbounded_String ("claude");
-      Add (Opening);
-      Add (To_String (Session.Id));
-      Commands.Add_Claude_Permissions (Made.Arguments, Step);
-      Commands.Add_Model_And_Effort (Made.Arguments, Step);
       --  A message that begins with a dash is read as an option unless it
       --  follows `--`.
-      Add ("--");
-      Add (Message);
-      --  Claude does not keep a session that a Claude session started, and
-      --  the transcript is where the result is read from.
-      Made.Environment.Append
-        (To_Unbounded_String ("CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"));
+      Made.Arguments.Append (To_Unbounded_String ("--"));
+      Made.Arguments.Append (To_Unbounded_String (Message));
       return Made;
    end Claude_Command;
 
@@ -111,6 +123,15 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       return Commands.Command_Results.Result is
      (Commands.Command_Results.Success
         (Claude_Command (Step, "--resume", Session, Instructions)));
+
+   --  A session started headless with `--session-id` is kept under that id,
+   --  so it is reopened as one started interactive is.
+   overriding function Reopen
+     (Item    : Claude;
+      Step    : Resolved.Step;
+      Session : Session_Handle) return Commands.Command_Results.Result is
+     (Commands.Command_Results.Success
+        (Claude_Opening (Step, "--resume", Session)));
 
    overriding function Locate
      (Item    : Claude;
@@ -231,6 +252,11 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       Files        : File_System.File_System'Class)
       return Commands.Command_Results.Result;
 
+   overriding function Reopen
+     (Item    : Codex;
+      Step    : Resolved.Step;
+      Session : Session_Handle) return Commands.Command_Results.Result;
+
    overriding function Locate
      (Item    : Codex;
       Session : Session_Handle;
@@ -278,6 +304,27 @@ package body Synapse.Pipeline.Interactive_Harnesses is
      (Commands.Command_Results.Failure
         (To_Unbounded_String ("cannot reopen a session")));
 
+   overriding function Reopen
+     (Item    : Codex;
+      Step    : Resolved.Step;
+      Session : Session_Handle) return Commands.Command_Results.Result
+   is
+      Made : Commands.Command;
+
+      procedure Add (Item : String) is
+      begin
+         Made.Arguments.Append (To_Unbounded_String (Item));
+      end Add;
+   begin
+      Made.Program := To_Unbounded_String ("codex");
+      Add ("resume");
+      Add (To_String (Session.Id));
+      Add ("-s");
+      Add (Commands.Codex_Sandbox (Step));
+      Commands.Add_Model_And_Effort (Made.Arguments, Step);
+      return Commands.Command_Results.Success (Made);
+   end Reopen;
+
    --  Whether a line of a rollout is a message of the person that holds
    --  Marker.
    function Is_Prompt_With
@@ -320,6 +367,75 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       return Found;
    end Holds_Prompt_With;
 
+   --  The day after Day, both as `YYYY/MM/DD`, or "" when Day is not a date.
+   function Day_After (Day : String) return String is
+      use Ada.Calendar;
+
+      function Two (N : Natural) return String is
+        [Character'Val (Character'Pos ('0') + N / 10),
+         Character'Val (Character'Pos ('0') + N mod 10)];
+
+      Next : Time;
+   begin
+      if Day'Length /= 10
+        or else Day (Day'First + 4) /= '/'
+        or else Day (Day'First + 7) /= '/'
+      then
+         return "";
+      end if;
+      --  Noon, so that a change of the clock cannot move the date.
+      Next :=
+        Time_Of
+          (Year_Number'Value (Day (Day'First .. Day'First + 3)),
+           Month_Number'Value (Day (Day'First + 5 .. Day'First + 6)),
+           Day_Number'Value (Day (Day'First + 8 .. Day'First + 9)),
+           43_200.0)
+        + 86_400.0;
+      return
+        Ada.Strings.Fixed.Trim (Year (Next)'Image, Ada.Strings.Left) & "/"
+        & Two (Month (Next)) & "/" & Two (Ada.Calendar.Day (Next));
+   exception
+      when Constraint_Error | Time_Error =>
+         return "";
+   end Day_After;
+
+   --  A session whose id is Codex's own is in the file whose name ends with
+   --  it, in the folder of the day it began, which is the day the runner
+   --  started it or, past midnight, the next.
+   function Locate_By_Id
+     (Session : Session_Handle;
+      Files   : File_System.File_System'Class) return Transcript_Source
+   is
+      Ending : constant String := "-" & To_String (Session.Id) & ".jsonl";
+
+      function In_Day (Day : String) return Transcript_Source is
+         Directory : constant String :=
+           To_String (Session.Home) & "/.codex/sessions/" & Day;
+      begin
+         if Day = "" then
+            return (Kind => Not_Yet);
+         end if;
+         for Name of Files.List (Directory, ".jsonl") loop
+            if Length (Name) >= Ending'Length
+              and then Tail (Name, Ending'Length) = Ending
+            then
+               return
+                 (Kind => From_File,
+                  Path => To_Unbounded_String
+                            (Directory & "/" & To_String (Name)));
+            end if;
+         end loop;
+         return (Kind => Not_Yet);
+      end In_Day;
+
+      Found : constant Transcript_Source := In_Day (To_String (Session.Day));
+   begin
+      if Found.Kind /= Not_Yet then
+         return Found;
+      end if;
+      return In_Day (Day_After (To_String (Session.Day)));
+   end Locate_By_Id;
+
    --  Codex writes a session to a file named after when it began, in the
    --  folder of that day, so the newest files of the day are tried first.
    overriding function Locate
@@ -334,6 +450,9 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       Names     : constant Synapse.Core.Text_Lists.Vector :=
         Files.List (Directory, ".jsonl");
    begin
+      if Session.Harness_Id then
+         return Locate_By_Id (Session, Files);
+      end if;
       for I in reverse Names.First_Index .. Names.Last_Index loop
          declare
             Path : constant String :=
@@ -402,6 +521,12 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       return "ses_" & Result (Result'First .. Result'First + Last - 1);
    end Opencode_Id;
 
+   --  The id OpenCode knows the session by: its own, or the one made from the
+   --  runner's.
+   function Opencode_Session (Session : Session_Handle) return String is
+     (if Session.Harness_Id then To_String (Session.Id)
+      else Opencode_Id (Session));
+
    type Opencode is new Interactive with null record;
 
    overriding function Build
@@ -419,6 +544,11 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       Files        : File_System.File_System'Class)
       return Commands.Command_Results.Result;
 
+   overriding function Reopen
+     (Item    : Opencode;
+      Step    : Resolved.Step;
+      Session : Session_Handle) return Commands.Command_Results.Result;
+
    overriding function Locate
      (Item    : Opencode;
       Session : Session_Handle;
@@ -435,12 +565,8 @@ package body Synapse.Pipeline.Interactive_Harnesses is
    --  argument so that a prompt that begins with a dash is not read as an
    --  option. It is not told to approve what is not denied, so the person is
    --  asked.
-   overriding function Build
-     (Item    : Opencode;
-      Step    : Resolved.Step;
-      Prompt  : String;
-      Session : Session_Handle)
-      return Commands.Command_Results.Result
+   function Opencode_Opening
+     (Step : Resolved.Step; Id : String) return Commands.Command
    is
       Made   : Commands.Command;
       Config : constant String :=
@@ -454,20 +580,40 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       Made.Program := To_Unbounded_String ("opencode");
       Add ("--standalone");
       Add ("--session");
-      Add (Opencode_Id (Session));
+      Add (Id);
       --  The root `model` of the configuration keeps no variant, so a step
       --  that names one is given its model as an argument as well.
       if Step.Effort.Found and then Step.Model.Found then
          Add ("--model");
          Add (Commands.Opencode_Model (Step));
       end if;
-      Add ("--prompt=" & Prompt);
       if Config /= "" then
          Made.Environment.Append
            (To_Unbounded_String ("OPENCODE_CONFIG_CONTENT=" & Config));
       end if;
+      return Made;
+   end Opencode_Opening;
+
+   overriding function Build
+     (Item    : Opencode;
+      Step    : Resolved.Step;
+      Prompt  : String;
+      Session : Session_Handle)
+      return Commands.Command_Results.Result
+   is
+      Made : Commands.Command :=
+        Opencode_Opening (Step, Opencode_Session (Session));
+   begin
+      Made.Arguments.Append (To_Unbounded_String ("--prompt=" & Prompt));
       return Commands.Command_Results.Success (Made);
    end Build;
+
+   overriding function Reopen
+     (Item    : Opencode;
+      Step    : Resolved.Step;
+      Session : Session_Handle) return Commands.Command_Results.Result is
+     (Commands.Command_Results.Success
+        (Opencode_Opening (Step, Opencode_Session (Session))));
 
    --  Reopening an OpenCode session has not been checked on an installed
    --  version, so the runner starts a new session instead.
@@ -494,7 +640,8 @@ package body Synapse.Pipeline.Interactive_Harnesses is
       Made.Program := To_Unbounded_String ("opencode");
       Made.Arguments.Append (To_Unbounded_String ("session"));
       Made.Arguments.Append (To_Unbounded_String ("export"));
-      Made.Arguments.Append (To_Unbounded_String (Opencode_Id (Session)));
+      Made.Arguments.Append
+        (To_Unbounded_String (Opencode_Session (Session)));
       return (Kind => From_Command, Run => Made);
    end Locate;
 

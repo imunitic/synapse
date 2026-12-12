@@ -82,6 +82,7 @@ describe('the messages of the host', () => {
       appFontSize: 18,
       terminalFontSize: 15,
       fontScale: 100,
+      notifyWhenWaiting: true,
     })
   })
 
@@ -184,6 +185,7 @@ describe('the messages of the host', () => {
       appFontSize: 18,
       terminalFontSize: 15,
       fontScale: 100,
+      notifyWhenWaiting: true,
     })
   })
 
@@ -236,6 +238,7 @@ describe('the messages of the host', () => {
       appFontSize: 18,
       terminalFontSize: 15,
       fontScale: 100,
+      notifyWhenWaiting: true,
     })
   })
 

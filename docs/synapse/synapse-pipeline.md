@@ -1,8 +1,8 @@
 # Synapse Pipeline
 
 `synapse-pipeline` runs **agent pipelines**: a set of steps, written in a small declarative language,
-where every step is one non-interactive session of a coding agent (Claude Code, Codex CLI or OpenCode)
-and a step's result decides which step runs next. A review that sends work back to development is a
+where every step is one session of a coding agent (Claude Code, Codex CLI or OpenCode), without a
+terminal unless the run is interactive, and a step's result decides which step runs next. A review that sends work back to development is a
 pipeline; so is a chain of "write it, test it, document it".
 
 It is a separate program from `synapse` and does not use the Vault or the Graph. Definitions are plain
@@ -106,16 +106,19 @@ deep the child is nested, 1 to 5 (1 without it). A depth above 5 is refused with
 3. **Check the answer.** It must be one JSON object `{"outcome", "summary", "data"}`, and when the
    step declares `Outcomes` its outcome must be one of them. When the step declares `Data`, or the
    outcome it reports declares `data`, its `data` must hold those fields and no others, each by its
-   rules. An answer that is not is a `result_contract_failure`.
+   rules. An answer that is not is a `result_contract_failure`. In a run that can ask, the answer may
+   instead be a question, `{"question": "<text>"}`: the run then waits for a person (see
+   [Runs without a terminal](#runs-without-a-terminal)).
 4. **Choose the next step.** The edges leaving the step are tried in the order they were written; the
    first whose guard holds is taken. When none is, the next declared step runs, and after the last the
    run is complete, as it is when an edge leads to `End`. The agent never decides this: it reports what
    happened, and the guards route. An edge with `Max_Extensions` that is past its own limit
    [asks whether it may be taken once more](synapse-pipeline-language.md#results-and-guards). A run
-   that is not interactive answers no at once and never waits;
+   without a terminal answers no at once and never waits;
    [an interactive run](#interactive-runs) asks on its terminal and waits for the answer. An edge with
-   [`Ask`](synapse-pipeline-language.md#asking-before-an-edge) asks before it is taken: a run that is
-   not interactive takes it at once, and an interactive run asks on its terminal.
+   [`Ask`](synapse-pipeline-language.md#asking-before-an-edge) asks before it is taken: an unattended
+   run takes it at once, a run without a terminal [waits](#runs-without-a-terminal) for `answer`, and
+   an interactive run asks on its terminal.
 5. **Repeat** until the run completes or a step fails.
 
 A step that fails ends the run, except that `Retries` gives an `execution_error` or a
@@ -173,6 +176,16 @@ step starts, so a harness that is not installed fails that step and names the ha
 | `Codex` | `codex exec --json` | the last message the agent wrote |
 | `Opencode` | `opencode run --standalone --format json` | the text of the last message |
 
+In a run that can ask (see [Runs without a terminal](#runs-without-a-terminal)), the harness keeps the
+step's session, so that it can be carried on. Claude is started with `--session-id <uuid>` and without
+`--no-session-persistence`, and its result schema also allows a question. Codex is started without
+`--ephemeral`. OpenCode keeps its sessions anyway. An answer resumes the session headless, with the
+answer as its next message: `claude -p --resume <id>`, `codex exec resume <id>` or
+`opencode run --standalone --session <id>`, each with the step's permissions, model and effort. `attach`
+opens the session on a terminal instead: `claude --resume <id>`, `codex resume <id>` or
+`opencode --standalone --session <id>`. A kept session stays with the harness after the run, so a step's
+Claude session shows up in Claude's own `/resume` list. An unattended run keeps no session.
+
 Every answer is checked against the result schema here as well, whatever the harness checked. An
 answer wrapped in a code fence is accepted with the fence removed.
 
@@ -209,8 +222,9 @@ one, and [this program checks](#read_only) that the session left the repository 
 | `Workspace_Write` | Claude's `auto` mode: edits and ordinary commands go ahead and what it refuses is for Claude to decide | `workspace-write` sandbox | files outside the working directory denied |
 | `Full_Access` | no permission checks | `danger-full-access` sandbox | no restriction |
 
-A session cannot ask anyone to approve anything, so a tool the level does not allow is refused
-rather than waited for. OpenCode's restrictions apply to its file tools; a command it runs is not
+A headless session cannot ask anyone to approve anything, so a tool the level does not allow is
+refused rather than waited for. In a run that can ask, the step's agent is told to put a refused
+command to a person as a question. OpenCode's restrictions apply to its file tools; a command it runs is not
 confined to the working directory.
 
 #### Read_Only
@@ -238,7 +252,8 @@ HEAD was branch main at commit <id> and is now branch main at commit <id>
 - Anything else that changes the repository during the session, such as a person's edit or a pull,
   counts as the session's. So do the run's own records when the work directory is inside the
   repository and not ignored.
-- Interactive and headless runs behave the same, as does a scripted one.
+- All three kinds of run, interactive, without a terminal and unattended, behave the same, as does a
+  scripted one.
 - Where the tree or `HEAD` cannot be read both before and after a session, as outside a git
   repository or when git fails or is not installed, the step runs and its answer stands unless what
   could be compared differs. A line on standard error then says so:
@@ -276,7 +291,7 @@ The definitions are the same ones, with the same checks, whichever runner runs t
 
 ## Running in a session
 
-`run` starts a headless session of a harness for every step. A pipeline can instead be run by an
+`run` starts a session of a harness for every step, headless or on its terminal. A pipeline can instead be run by an
 agent that is already in a session, with each step a subagent of that agent and no session of the
 binary at all. `synapse-pipeline next` is what keeps the routing the same: it holds no process, takes
 the run's state and a step's result, and prints the state that follows.
@@ -382,11 +397,15 @@ The program ends every step's prompt, headless or interactive, with the instruct
 this command, the pipeline and the step filled in, and to reply with exactly what it prints. A session that
 cannot run commands replies with the object directly, and the answer is checked either way.
 `show <pipeline> --step <step>` prints the instruction as the step is given it.
+Before the instruction, the prompt says who can answer: a person reached by a question (a run without a
+terminal, the default), a person on the terminal (`--interactive`) or nobody (`--unattended`). `show`
+takes the same two flags with `--step`.
 
 ## Inspecting a run
 
 While a run goes, it can be asked about itself from another process. It is read-only: nothing can be
-started, stopped or changed this way.
+started, stopped or changed this way. `answer` and `attach` reach a run that waits for a person through
+its record, not through its socket (see [Runs without a terminal](#runs-without-a-terminal)).
 
 ```sh
 $ synapse-pipeline list
@@ -441,6 +460,78 @@ instead: `<uid>` is the user's numeric id and `<hash>` the 64-bit FNV-1a hash of
 That directory is made with mode 0700, and the run does not listen there if it is a symbolic link, belongs to another user or others
 may use it. `list`, `info`, `cleanup` and Synapse Desktop find the socket by the same rule. On Windows the run listens on a named pipe
 instead; see Platforms.
+
+### Runs without a terminal
+
+There are three kinds of run:
+
+| Kind | Started with | Who answers a step |
+|---|---|---|
+| Without a terminal | `run <pipeline>` | a person, with `answer` or `attach`, when the step asks |
+| Unattended | `run <pipeline> --unattended` | nobody |
+| Interactive | `run <pipeline> --interactive` | a person on the run's terminal; see [Interactive runs](#interactive-runs) |
+
+A run without a terminal is the default. Its steps run headless. Each step's prompt tells the agent to
+answer `{"question": "<text>"}` instead of a result when it needs a person: for a decision only a person
+can make, for an answer, or for a command the permission system denied.
+
+- **A step asks.** The run keeps the step's session and writes what it waits for to `waiting.json` in its
+  record. Its `attention` becomes `waiting`, with the question as the reason and `kind` `question`. The
+  run waits as long as it takes. A question is not a refused result, and it does not use `Retries`.
+- **`answer <execution-id> <text>`** answers the question. The session is resumed headless with the text
+  as its next message, and the step goes on. It may ask again. `answer <execution-id> -- <text>` is the
+  same, and the text after `--` is always a text, even `--take`.
+- **`attach <execution-id>`** opens the session on the terminal `attach` was run in, and the person
+  carries the step on there. The run watches the session's transcript. The first turn that ends with a
+  valid result ends the step: `attach` closes the session and prints
+  `the step gave its result; the run goes on`. A turn that ends with anything else is not a result: the
+  run keeps waiting, with the reason as its `attention`. Leaving the session before that prints
+  `left the session; the run waits for an answer again`, and the run waits for `answer` or another
+  `attach`.
+- **An edge with `Ask`** waits the same way, with `kind` `edge` and the step's result as the question.
+  `answer <execution-id> --take` takes the edge. `answer <execution-id> <text>` gives the text to the
+  step's agent as instructions: its session is resumed with them, and the step goes on in the same visit,
+  as with an interactive run's instructions. `attach` opens the session the step kept, and a valid
+  result the person gets there is the step's new result (`edge.answered` is then `attached`).
+- **An edge with `Max_Extensions`** that is past its own limit does not wait: the run answers no at once.
+- **The wait has no limit**, unless `--wait-limit <duration>` gives one, such as `30m` or `2h`. A wait
+  past the limit fails the run as `unanswered`. The time spent waiting does not count against the step's
+  `Timeout`.
+- **Who can answer.** `answer` and `attach` read and write the run's record, not its socket, so they work
+  from any terminal of the same user with the same work directory. Neither waits for the run: the run
+  reads the reply. `list` and `info` show the run as `waiting`, and
+  `info <execution-id> --query '{"var": "attention"}'` shows what it waits for. A run without a work
+  directory has no record, so nobody can answer it, and it runs as an unattended one.
+- **A child run** asks the same way. It is unattended when its parent is unattended, and interactive when
+  its parent is interactive.
+
+A run without a terminal prints its progress on standard error: its execution id when it starts, a line
+for each step as it starts and as it finishes, and each question with the commands that answer it. When
+standard error is a terminal, a status line under the step also shows how long the step has taken and
+what its agent did last, read from the step's transcript, and is redrawn every second.
+
+```
+run exec-13a7d7cb
+step Implement (Claude, default model)
+  2m05s  running npm test
+Which branch should the fix go to?
+answer with: synapse-pipeline answer exec-13a7d7cb "<text>"
+or open it: synapse-pipeline attach exec-13a7d7cb
+step Implement: Done -> Review
+```
+
+An edge's wait also prints `take the edge: synapse-pipeline answer <execution-id> --take`.
+
+An unattended run, `run --unattended`, asks nobody. Its prompts tell the agent that nobody can answer, a
+question is not a valid result, and an edge with `Ask` is taken at once. It keeps no harness session. It
+is the kind of run for a script or a CI job, where nobody would see a question.
+
+```sh
+synapse-pipeline run Develop_Feature --input input.json      # asks when a step needs a person
+synapse-pipeline answer <execution-id> "use the main branch"  # from another terminal
+synapse-pipeline attach <execution-id>                        # or carry the step on yourself
+synapse-pipeline run Develop_Feature --unattended --input input.json
+```
 
 ### Interactive runs
 
@@ -516,6 +607,8 @@ patches/
   1-Develop-1.patch   what that attempt changed in the folder it worked in, as `git diff` prints it
 outputs/
   1-Develop-1.json    the result that step visit reported, as the run read it when it chose the route
+waiting.json        what a run without a terminal waits for, only while it waits
+reply.json          the reply `answer` or `attach` gives it, until the run has read it
 ```
 
 `name` holds the run's name as it was given, with no line break after it. `run --name` writes it when the run
@@ -526,7 +619,8 @@ goes, and a rename there could be lost. A run that was never named has no `name`
 
 `execution.json` has `format` `synapse-pipeline-execution/v1`, the execution's `id` and `pipeline`, the
 `directory` the steps worked in, when it `started` and `ended`, its `status` (`running`, `completed` or `failed`), its `current_step` and the run's
-`state`, `attention` while an interactive run goes on, and `selection` when the run was started with
+`state`, `attention` while a run that a person can answer goes on (an interactive run or a run without a
+terminal), and `selection` when the run was started with
 `--harness`: an object with the `harness` (`Claude`, `Codex` or `Opencode`) and, when chosen, the `model` and
 `effort`. It also has `pid`, the process id of the `synapse-pipeline run` that records it, so a program can stop
 that run, and, for a child run, `parent`: an object with the parent's `execution` id, the `step` that started
@@ -572,6 +666,29 @@ While an interactive run [asks about an edge](#interactive-runs), the `state` in
 `asking` and names the edge, the summary's own `status` stays `running` with the step that has just finished as
 `current_step`, and `attention` is `waiting` with the question as its reason. That step's output is written before
 the first question, so it can be read while the run waits, and it stays if the run then fails or is stopped.
+
+While a run without a terminal [waits for a person](#runs-without-a-terminal), its `attention` is `waiting`
+with the question as its reason and `kind`: `question` for a step's question, `edge` for an edge with
+`Ask`. An interactive run's attention has no `kind`. The run also writes `waiting.json`:
+
+```json
+{"kind": "question", "step": "Implement", "visit": 2, "attempt": 1,
+ "question": "Which branch should the fix go to?", "harness": "Claude",
+ "permissions": "Workspace_Write", "model": null, "effort": null,
+ "session": "4f1c...", "directory": "/home/me/project", "home": "/home/me",
+ "day": "2026/12/12", "since": "2026-12-12T10:04:31+01:00"}
+```
+
+`permissions`, `model` and `effort` are the step's, and `session` is the harness's id of the step's
+session (null when there is none, as in a scripted run), so `attach` can open it as the step ran it.
+`answer` and `attach` write `reply.json`: `{"answer": "<text>"}`, `{"take": true}`,
+`{"attached": <process id>}` or `{"detached": true}`. The run writes `{"done": true}` there when an
+attached session gave the step's result, so that `attach` lets go. `answer` and `attach` write the reply
+only when there is none, so of two people answering at once one is refused, and `{"attached": ...}` stays
+while the session is open, so a second `answer` or `attach` is refused. The run stops watching an
+attached session when `attach` ends, or when its process is gone, and waits again. The run removes both
+files when the wait is over, and a new wait removes a reply left from an earlier one. A session resumed with an answer writes into the same transcript, after a line
+`{"type": "synapse.answer", "text": "<answer>"}`.
 
 `description.json` is the `synapse-pipeline-description/v1` document that `show --format json` prints, as the
 run resolved it when it began: its steps and edges with the harness, permissions and timeout each step runs with,
@@ -657,7 +774,8 @@ its text. `origins` lists the system, the agent and the prompts a step was built
 `kind` (`system`, `agent` or `prompt`), `name` and `file`. An edge's `index` counts from 0 and is its position in `state.fired`.
 The configuration's environment values are not part of it.
 
-Events are `run.started`, `step.started`, `session.started`, `session.finished`, `edge.asked`, `edge.answered`,
+Events are `run.started`, `step.started`, `session.started`, `session.finished`, `session.waiting`,
+`session.resumed`, `session.answered`, `session.attached`, `session.detached`, `edge.asked`, `edge.answered`,
 `child.started`, `child.finished`, `failure.caught`, `step.finished`, `run.completed` and `run.failed`, each with a sequence number,
 the step and a detail object; the last 200 are kept.
 `child.started` is recorded when a pipeline step starts its child run, and `child.finished` when the child has
@@ -674,9 +792,17 @@ and the run's status stays `running`.
 `edge` (counted from 0, as an edge's `index`), `from`, `to`, `extension` and `max_extensions`, and that of the answer
 also `answer`, `yes` or `no`. For an edge with `Ask`, the detail of both has `edge`, `from`, `to` and `ask: true`
 instead, and the answer is `take`, or `instructions` with the text in `instructions`. The session that instructions
-open is recorded as any session, and its `session.started` has `continued: true`. Both questions' events come before the step's `step.finished`, `run.completed` or `run.failed`. A question
-records no `session.waiting` or `session.resumed`, since no session is open while it is asked. Any other
-command is an error.
+open is recorded as any session, and its `session.started` has `continued: true`. Both questions' events come before the step's `step.finished`, `run.completed` or `run.failed`. In an
+interactive run, a question about an edge records no `session.waiting` or `session.resumed`, since no
+session is open while it is asked. In a run without a terminal, an edge with `Ask` records
+`session.waiting` with `kind` `edge`, and `edge.answered` is `take`, `instructions`, or `attached` when an
+attached session gave the step's new result.
+`session.waiting` is recorded when a run starts to wait for a person, with the reason and, in a run without
+a terminal, the `kind`. `session.answered` is recorded when a run without a terminal reads an answer, with
+`answer` (the text) or `take: true` in its detail. `session.attached` is recorded when `attach` opens the
+session, with the `pid` of the `attach` process, and `session.detached` when the person left it without a
+result.
+Any other command is an error.
 A request over 4 KiB is refused and an answer over 1 MiB is replaced by an error. A client that
 connects and says nothing is dropped after two seconds. A client that misbehaves, or an error in
 serving one, never affects the run.

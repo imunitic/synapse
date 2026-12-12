@@ -2,6 +2,9 @@ with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Failures;
+with Synapse.Pipeline.Permission_Levels;
+with Synapse.Pipeline.Session_Support;
+with Synapse.Pipeline.Waits;
 
 package body Synapse.Pipeline.Scripted_Runners is
 
@@ -10,6 +13,8 @@ package body Synapse.Pipeline.Scripted_Runners is
    use type Failures.Failure_Kind;
 
    package JSON renames Synapse.Core.JSON;
+
+   package Support renames Session_Support;
 
    function Image (N : Natural) return String is
       Text : constant String := Natural'Image (N);
@@ -105,6 +110,27 @@ package body Synapse.Pipeline.Scripted_Runners is
          end if;
       end Read_Failure;
 
+      --  A question entry: `question`, a non-empty string, and nothing else.
+      procedure Read_Question
+        (Step : String; Item : JSON.Value; Where : String; Pause : Duration)
+      is
+         Asked : constant JSON.Value := JSON.Member_Value (Item, "question");
+      begin
+         if JSON.Length (Item) /= 1 then
+            Fail
+              (Where,
+               "a question has no member but 'question'; an answer is a "
+               & "result, a failure or a question");
+         elsif JSON.Kind_Of (Asked) /= JSON.JSON_String
+           or else JSON.As_String (Asked) = ""
+         then
+            Fail (Where & ".question", "expected a non-empty string");
+         else
+            Scripts.Add_Question
+              (Result, Step, JSON.As_String (Asked), Pause);
+         end if;
+      end Read_Question;
+
       --  The members of Item but the one called Key.
       function Without (Item : JSON.Value; Key : String) return JSON.Value is
          Kept : JSON.Member_Array (1 .. JSON.Length (Item));
@@ -164,6 +190,8 @@ package body Synapse.Pipeline.Scripted_Runners is
                return;
             elsif JSON.Has_Member (Body_Of, "fail") then
                Read_Failure (Step, Body_Of, Where, Pause);
+            elsif JSON.Has_Member (Body_Of, "question") then
+               Read_Question (Step, Body_Of, Where, Pause);
             else
                declare
                   Checked : constant Envelopes.Envelope_Results.Result :=
@@ -237,8 +265,16 @@ package body Synapse.Pipeline.Scripted_Runners is
       return Parse (To_String (Content.Value));
    end Load;
 
-   function Create (Item : Scripts.Script) return Scripted_Runner is
-     (Session_Runner.Runner with Script => Item, Given => <>);
+   function Create
+     (Item       : Scripts.Script;
+      Escalation : access Escalations.Escalation'Class := null)
+      return Scripted_Runner is
+     (Session_Runner.Runner with
+        Script     => Item,
+        Escalation =>
+          (if Escalation = null then null
+           else Escalation.all'Unchecked_Access),
+        Given      => <>);
 
    function Remaining (R : Scripted_Runner; Step : String) return Natural is
      (Scripts.Count (R.Script, Step)
@@ -251,33 +287,114 @@ package body Synapse.Pipeline.Scripted_Runners is
    is
       Step  : constant String := To_String (Request.Step.Name);
       Total : constant Natural := Scripts.Count (R.Script, Step);
-      Used  : constant Natural :=
-        (if R.Given.Contains (Step) then R.Given.Element (Step) else 0);
-   begin
-      if Used >= Total then
-         return Sessions.Failed
-           ((Kind    => Failures.Execution_Error,
-             Step    => Request.Step.Name,
-             Message =>
-               To_Unbounded_String
-                 ("the script has no more answers for step '" & Step
-                  & "'; it had" & Natural'Image (Total)),
-             Reset   => <>));
-      end if;
-      R.Given.Include (Step, Used + 1);
-      declare
-         Given : Sessions.Session_Result :=
-           Scripts.Answer (R.Script, Step, Used + 1);
-         Pause : constant Duration := Scripts.Pause (R.Script, Step, Used + 1);
+
+      function Failed
+        (Kind : Failures.Failure_Kind; Message : String)
+         return Sessions.Session_Result is
+        (Support.Failed_Session (Request, Kind, Message));
+
+      function Level return Permission_Levels.Level is
+         Named : constant Permission_Levels.Level_Options.Option :=
+           Permission_Levels.Of_Permissions (Request.Step.Permissions);
       begin
-         if Pause > 0.0 then
-            delay Pause;
-         end if;
-         if not Given.Succeeded then
-            Given.Failure.Step := Request.Step.Name;
-         end if;
-         return Given;
-      end;
+         return
+           (if Named.Found then Named.Value else Permission_Levels.Default);
+      end Level;
+   begin
+      --  Each pass takes the step's next answer: the first, or the one after
+      --  a question the person answered.
+      loop
+         declare
+            Used : constant Natural :=
+              (if R.Given.Contains (Step) then R.Given.Element (Step) else 0);
+         begin
+            if Used >= Total then
+               return Failed
+                 (Failures.Execution_Error,
+                  "the script has no more answers for step '" & Step
+                  & "'; it had" & Natural'Image (Total));
+            end if;
+            R.Given.Include (Step, Used + 1);
+            declare
+               Given    : Sessions.Session_Result :=
+                 Scripts.Answer (R.Script, Step, Used + 1);
+               Question : constant Synapse.Core.Optional_Text.Option :=
+                 Scripts.Question (R.Script, Step, Used + 1);
+               Pause    : constant Duration :=
+                 Scripts.Pause (R.Script, Step, Used + 1);
+            begin
+               if Pause > 0.0 then
+                  delay Pause;
+               end if;
+               if not Question.Found then
+                  if not Given.Succeeded then
+                     Given.Failure.Step := Request.Step.Name;
+                  end if;
+                  return Given;
+               elsif R.Escalation = null then
+                  return Failed
+                    (Failures.Result_Contract_Failure,
+                     "step '" & Step & "' asked a question, and nobody "
+                     & "answers one in this run");
+               end if;
+
+               declare
+                  Wait : constant Waits.Wait :=
+                    (Kind        => Waits.Question,
+                     Step        => Request.Step.Name,
+                     Visit       => Request.Visit,
+                     Attempt     => Request.Attempt,
+                     Question    => Question.Value,
+                     Harness     => Request.Step.Harness,
+                     Permissions => Level,
+                     Model       => Request.Step.Model,
+                     Effort      => Request.Step.Effort,
+                     Session     => Synapse.Core.Optional_Text.None,
+                     Directory   => Request.Settings.Working_Directory,
+                     Home        => Null_Unbounded_String,
+                     Day         => To_Unbounded_String (Support.Today),
+                     Since       => Null_Unbounded_String);
+                  Answered : Boolean := False;
+               begin
+                  while not Answered loop
+                     declare
+                        Reply : constant Escalations.Reply :=
+                          R.Escalation.Ask (Wait);
+                     begin
+                        case Reply.Kind is
+                           when Escalations.Answered =>
+                              Answered := True;
+                           when Escalations.Final =>
+                              declare
+                                 Checked : constant Support.Checked_Result :=
+                                   Support.Result_Of
+                                     (Request, To_String (Reply.Said));
+                              begin
+                                 if Checked.Valid then
+                                    R.Escalation.Result_Taken;
+                                    return Sessions.Success (Checked.Result);
+                                 end if;
+                                 R.Escalation.Not_A_Result
+                                   (To_String (Checked.Reason));
+                              end;
+                           when Escalations.Unanswered =>
+                              return Failed
+                                (Failures.Unanswered,
+                                 "nobody answered the question of step "
+                                 & Step & " within the wait limit");
+                           when Escalations.Took =>
+                              return Failed
+                                (Failures.Execution_Error,
+                                 "the question of step " & Step
+                                 & " was answered as an edge is, which a "
+                                 & "question cannot be");
+                        end case;
+                     end;
+                  end loop;
+               end;
+            end;
+         end;
+      end loop;
    end Run_Session;
 
 end Synapse.Pipeline.Scripted_Runners;

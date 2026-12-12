@@ -16,6 +16,11 @@ package body Synapse.Pipeline.Failures.Tests is
             Name_Of (Kind) & " finds itself");
       end loop;
       Assert (Name_Of (Quota_Exhausted) = "quota_exhausted", "a name");
+      Assert
+        (Name_Of (Unanswered) = "unanswered"
+         and then Find ("unanswered").Found
+         and then Find ("unanswered").Value = Unanswered,
+         "a question nobody answered");
    end Every_Kind_Is_Found_By_Its_Name;
 
    procedure Names_Are_Exact (T : in out Test_Cases_Class) is

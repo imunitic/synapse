@@ -19,6 +19,8 @@ package body Synapse.Pipeline.Disk_Registry is
    Summary_Name : constant String := "execution.json";
    Events_Name  : constant String := "events.jsonl";
    Name_Name    : constant String := "name";
+   Waiting_Name : constant String := "waiting.json";
+   Reply_Name   : constant String := "reply.json";
    Description_Name : constant String := "description.json";
    Definitions  : constant String := "definitions";
    Transcripts  : constant String := "transcripts";
@@ -234,6 +236,38 @@ package body Synapse.Pipeline.Disk_Registry is
    end Write_Transcript;
 
    overriding
+   function Append_Transcript
+     (R : in out Disk_Registry; Id, Name, Content : String) return Boolean
+   is
+      Dir  : constant String := Directory_Of (R, Id);
+      Path : constant String := Dir & "/" & Transcripts & "/" & Name;
+      File : Streams.File_Type;
+   begin
+      if not Is_Plain (Id) or else not Is_Plain (Name)
+        or else not Is_Directory (Dir)
+      then
+         return False;
+      end if;
+      if not Is_Directory (Dir & "/" & Transcripts) then
+         Dirs.Create_Directory (Dir & "/" & Transcripts);
+      end if;
+      if Is_File (Path) then
+         Streams.Open (File, Streams.Append_File, Path);
+      else
+         Streams.Create (File, Streams.Out_File, Path);
+      end if;
+      String'Write (Streams.Stream (File), Content);
+      Streams.Close (File);
+      return True;
+   exception
+      when others =>
+         if Streams.Is_Open (File) then
+            Streams.Close (File);
+         end if;
+         return False;
+   end Append_Transcript;
+
+   overriding
    function Write_Patch
      (R : in out Disk_Registry; Id, Name, Content : String) return Boolean
    is
@@ -332,6 +366,91 @@ package body Synapse.Pipeline.Disk_Registry is
          return False;
    end Replace_Name;
 
+   --  Replaces the file called Name in the directory of Id with Content,
+   --  whole.
+   function Replace_File
+     (R : Disk_Registry; Id, Name, Content : String) return Boolean
+   is
+      Dir : constant String := Directory_Of (R, Id);
+   begin
+      return Is_Plain (Id) and then Is_Directory (Dir)
+        and then Write_Whole (Dir & "/" & Name, Content);
+   end Replace_File;
+
+   --  Deletes the file called Name in the directory of Id. True when it is
+   --  gone, which includes when it was never there.
+   function Remove_File (R : Disk_Registry; Id, Name : String) return Boolean
+   is
+      Path : constant String := Directory_Of (R, Id) & "/" & Name;
+   begin
+      if not Is_Plain (Id) then
+         return False;
+      end if;
+      if Dirs.Exists (Path) then
+         Dirs.Delete_File (Path);
+      end if;
+      return not Dirs.Exists (Path);
+   exception
+      when others =>
+         return False;
+   end Remove_File;
+
+   overriding
+   function Replace_Waiting
+     (R : in out Disk_Registry; Id, Content : String) return Boolean is
+     (Replace_File (R, Id, Waiting_Name, Content));
+
+   overriding
+   function Remove_Waiting
+     (R : in out Disk_Registry; Id : String) return Boolean is
+     (Remove_File (R, Id, Waiting_Name));
+
+   overriding
+   function Replace_Reply
+     (R : in out Disk_Registry; Id, Content : String) return Boolean is
+     (Replace_File (R, Id, Reply_Name, Content));
+
+   --  Writes Content as the file called Name in the directory of Id, only
+   --  when there is none: the file is created exclusively, so of two writers
+   --  at once only one gets True. A reader may see it part written, which a
+   --  reply reader takes as no reply yet.
+   function Create_File
+     (R : Disk_Registry; Id, Name, Content : String) return Boolean
+   is
+      use type GNAT.OS_Lib.File_Descriptor;
+      Dir     : constant String := Directory_Of (R, Id);
+      Path    : constant String := Dir & "/" & Name;
+      File    : GNAT.OS_Lib.File_Descriptor;
+      Written : Integer;
+      Closed  : Boolean;
+      Ignored : Boolean;
+   begin
+      if not (Is_Plain (Id) and then Is_Directory (Dir)) then
+         return False;
+      end if;
+      File := GNAT.OS_Lib.Create_New_File (Path, GNAT.OS_Lib.Binary);
+      if File = GNAT.OS_Lib.Invalid_FD then
+         return False;
+      end if;
+      Written := GNAT.OS_Lib.Write (File, Content'Address, Content'Length);
+      GNAT.OS_Lib.Close (File, Closed);
+      if Written /= Content'Length or else not Closed then
+         GNAT.OS_Lib.Delete_File (Path, Ignored);
+         return False;
+      end if;
+      return True;
+   end Create_File;
+
+   overriding
+   function Create_Reply
+     (R : in out Disk_Registry; Id, Content : String) return Boolean is
+     (Create_File (R, Id, Reply_Name, Content));
+
+   overriding
+   function Remove_Reply
+     (R : in out Disk_Registry; Id : String) return Boolean is
+     (Remove_File (R, Id, Reply_Name));
+
    --  Deletes Path and, when it is a directory, everything in it. Unlike
    --  Ada.Directories.Delete_Tree it deletes a file of any kind: the socket
    --  of a run whose program was killed is left behind in its directory. A
@@ -412,6 +531,26 @@ package body Synapse.Pipeline.Disk_Registry is
       end if;
       return Read_Text (Directory_Of (R, Id) & "/" & Name_Name);
    end Read_Name;
+
+   overriding
+   function Read_Waiting
+     (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content is
+   begin
+      if not Is_Plain (Id) then
+         return (Found => False);
+      end if;
+      return Read_Text (Directory_Of (R, Id) & "/" & Waiting_Name);
+   end Read_Waiting;
+
+   overriding
+   function Read_Reply
+     (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content is
+   begin
+      if not Is_Plain (Id) then
+         return (Found => False);
+      end if;
+      return Read_Text (Directory_Of (R, Id) & "/" & Reply_Name);
+   end Read_Reply;
 
    overriding
    function Read_Events

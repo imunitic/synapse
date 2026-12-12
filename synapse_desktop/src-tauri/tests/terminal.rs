@@ -596,6 +596,49 @@ async fn a_run_does_not_take_a_name_that_is_not_a_name() {
     assert_eq!(rig.spawned_count(), 0);
 }
 
+// ---- An attach terminal -------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn an_attach_terminal_starts_synapse_pipeline_attach_for_the_run_and_shows_as_that_run() {
+    let rig = rig();
+    let info = rig
+        .begin(
+            &connect(&rig, "local"),
+            json!({ "kind": "Attach", "executionId": "exec-1" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rig.args(0), ["--injected", "attach", "exec-1"]);
+    assert_eq!(info["kind"], "Pipeline");
+    assert_eq!(info["executionId"], "exec-1");
+}
+
+#[tokio::test]
+async fn an_attach_terminal_is_refused_without_a_run_and_with_a_pipeline_and_a_run_for_another_kind(
+) {
+    let rig = rig();
+    for (fields, message) in [
+        (
+            json!({ "kind": "Attach" }),
+            "an attach terminal needs a run",
+        ),
+        (
+            json!({ "kind": "Attach", "executionId": "exec-1", "pipeline": "Dev" }),
+            "an attach terminal takes only the run it opens",
+        ),
+        (
+            json!({ "kind": "Pipeline", "pipeline": "Dev", "executionId": "exec-1" }),
+            "only an attach terminal takes a run",
+        ),
+    ] {
+        assert_eq!(
+            refused(rig.begin(&connect(&rig, "local"), fields).await).message,
+            message
+        );
+    }
+    assert_eq!(rig.spawned_count(), 0);
+}
+
 // ---- A session that is resumed ------------------------------------------------------------------------
 
 #[tokio::test]

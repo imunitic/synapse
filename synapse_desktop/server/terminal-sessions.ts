@@ -184,7 +184,8 @@ export function createSessions(deps: SessionsDeps): Sessions {
         info: {
           session: params.session,
           title: params.title,
-          kind: params.kind,
+          // An attach terminal shows the run it opens, as an interactive run's terminal does.
+          kind: params.kind === 'Attach' ? 'Pipeline' : params.kind,
           cwd: prepared.cwd,
           ...(params.task === undefined ? {} : { task: params.task }),
           ...(params.pipeline === undefined ? {} : { pipeline: params.pipeline }),

@@ -139,7 +139,7 @@ export const DSL_ATTRIBUTES: readonly DslAttribute[] = [
     on: ['edge'],
     value: 'True',
     meaning:
-      'An interactive run asks the person before it takes the edge: Enter takes it, any text goes to the step’s agent as instructions and the step goes on. A run that is not interactive takes it without asking. Not with `Max_Extensions`. Use it on an edge out of a step whose outcome a person can often clear, such as `Blocked`.',
+      'The run asks a person before it takes the edge: in a terminal Enter takes it, a run without a terminal waits for you (“Take the edge” or `synapse-pipeline answer <id> --take`), and any text goes to the step’s agent as instructions and the step goes on. A run started with `--unattended` takes it without asking. Not with `Max_Extensions`. Use it on an edge out of a step whose outcome a person can often clear, such as `Blocked`.',
   },
 ]
 

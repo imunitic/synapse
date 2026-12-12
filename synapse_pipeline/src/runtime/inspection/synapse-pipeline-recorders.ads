@@ -3,6 +3,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Core.JSON;
 with Synapse.Pipeline.Contexts;
 with Synapse.Pipeline.Inspection;
+with Synapse.Pipeline.Prompts;
 with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Selections;
 with Synapse.Pipeline.States;
@@ -29,11 +30,12 @@ with Synapse.Ports.Clock;
 --     "current_step": null | "Name", "state": the run's state,
 --     "interactive": whether a person can answer in the run's terminal}
 --
---  with one more member, "attention", while an interactive run goes on (see
---  Inspection). A run that is asking is "running" here, at the step that has
---  just finished, while its "state" says "asking". "directory" is there when
---  the run was told where its steps work, which is what the patches of its
---  record are the changes of. "selection" is there when the run's harness,
+--  with one more member, "attention", while a run a person can answer goes
+--  on, in its terminal or by a question (see Inspection). A run that is
+--  asking is "running" here, at the step that has just finished, while its
+--  "state" says "asking". "directory" is there when the run was told where
+--  its steps work, which is what the patches of its record are the changes
+--  of. "selection" is there when the run's harness,
 --  model and effort were chosen for it:
 --
 --    "selection": {"harness": "Codex", "model": "m", "effort": "high"}
@@ -58,9 +60,11 @@ package Synapse.Pipeline.Recorders is
    is tagged limited private;
 
    --  Begins the record of the run Id, whose directory the registry holds
-   --  when Registered, and the context. Parent is the run that started this
-   --  one, if one did, and Pid the process id of the program running it, 0
-   --  when not known.
+   --  when Registered, and the context. Answering is who can answer the run:
+   --  the summary says "interactive" only for In_Terminal, and a run a person
+   --  can answer (In_Terminal or By_Question) starts with its attention
+   --  running. Parent is the run that started this one, if one did, and Pid
+   --  the process id of the program running it, 0 when not known.
    procedure Start
      (R           : in out Recorder;
       Id          : String;
@@ -68,7 +72,7 @@ package Synapse.Pipeline.Recorders is
       Description : Synapse.Core.JSON.Value;
       Initial     : States.State;
       Directory   : String := "";
-      Interactive : Boolean := False;
+      Answering   : Prompts.Answer_Mode := Prompts.Nobody;
       Selection   : Selections.Selection := Selections.No_Selection;
       Parent      : Inspection.Parent_Link := (others => <>);
       Pid         : Natural := 0);
@@ -99,14 +103,17 @@ package Synapse.Pipeline.Recorders is
    --  The run is waiting for a person (Waiting, with what the person is told
    --  as Reason) or works (Running). Says so in the context and in the
    --  summary and, when it is a session that begins or ends waiting, in a
-   --  `session.waiting` or `session.resumed` event. In_Session is False for a
-   --  wait with no session open.
+   --  `session.waiting` or `session.resumed` event. Kind is what a run
+   --  without a terminal waits for, None otherwise; the `session.waiting`
+   --  event's detail has it as "kind" when it is not None. In_Session is
+   --  False for a wait with no session open.
    procedure Attend
      (R          : in out Recorder;
       Step       : String;
       State      : Inspection.Attention_State;
       Reason     : String := "";
-      In_Session : Boolean := True);
+      In_Session : Boolean := True;
+      Kind       : Inspection.Wait_Kind := Inspection.None);
 
    --  The summary of a run in the state Item. Ended is empty while it goes.
    function Summary
@@ -131,7 +138,7 @@ private
       Registered  : Boolean := False;
       Started     : Ada.Strings.Unbounded.Unbounded_String;
       Directory   : Ada.Strings.Unbounded.Unbounded_String;
-      Interactive : Boolean := False;
+      Answering   : Prompts.Answer_Mode := Prompts.Nobody;
       Selection   : Selections.Selection;
       Parent      : Inspection.Parent_Link;
       Pid         : Natural := 0;

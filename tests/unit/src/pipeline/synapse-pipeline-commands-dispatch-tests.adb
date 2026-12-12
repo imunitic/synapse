@@ -75,6 +75,8 @@ package body Synapse.Pipeline.Commands.Dispatch.Tests is
       Says ("list", "-h", Usage.List_Help);
       Says ("info", "--help", Usage.Info_Help);
       Says ("cleanup", "--help", Usage.Cleanup_Help);
+      Says ("answer", "--help", Usage.Answer_Help);
+      Says ("attach", "--help", Usage.Attach_Help);
       Says ("result", "--help", Usage.Result_Help);
       Says ("result", "-h", Usage.Result_Help);
    end Every_Subcommand_Has_Its_Own_Help;

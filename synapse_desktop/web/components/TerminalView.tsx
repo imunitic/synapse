@@ -152,7 +152,9 @@ export function TerminalView({
           session: session.id,
           title: session.title,
           ...(session.attach === true ? { attach: true } : {}),
-          kind: session.kind,
+          ...(session.attachRun === true && session.executionId !== undefined
+            ? { kind: 'Attach' as const, executionId: session.executionId }
+            : { kind: session.kind }),
           ...(session.cwd === '' ? {} : { cwd: session.cwd }),
           ...(session.task === undefined ? {} : { task: session.task }),
           ...(session.resume === undefined ? {} : { resume: session.resume }),

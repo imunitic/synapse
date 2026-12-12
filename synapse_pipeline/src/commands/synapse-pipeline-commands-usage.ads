@@ -31,7 +31,8 @@ package Synapse.Pipeline.Commands.Usage is
      & "         build a step's result, checked against the step when one is "
      & "named" & LF
      & "  run <pipeline> [--input <file>|- | --data <file>|-] "
-     & "[--id <execution-id>] [--name <text>] [--interactive] "
+     & "[--id <execution-id>] [--name <text>] [--interactive | "
+     & "--unattended | --wait-limit <duration>] "
      & "[--parent <execution-id>/<step>/<visit>] [--depth <n>] "
      & "[--harness <claude|codex|opencode> [--model <text>] "
      & "[--effort <text>]]" & LF
@@ -43,6 +44,12 @@ package Synapse.Pipeline.Commands.Usage is
      & "         what a pipeline says about itself, running or not" & LF
      & "  name <execution-id> [<text>]" & LF
      & "         name a run, or remove its name when no text is given" & LF
+     & "  answer <execution-id> [--] <text> | --take" & LF
+     & "         answer a run that waits for a person, or take the edge it "
+     & "waits on" & LF
+     & "  attach <execution-id>" & LF
+     & "         open in this terminal the session of a run that waits for "
+     & "a person" & LF
      & "  changes <execution-id> [--step <name>] [--format json|text]" & LF
      & "         what the steps of a run changed in the folder they worked in"
      & LF
@@ -106,7 +113,7 @@ package Synapse.Pipeline.Commands.Usage is
 
    Show_Help : constant String :=
      "usage: synapse-pipeline show <name> [--format json|text] "
-     & "[--step <step> [--input <file>|-] [--interactive]] "
+     & "[--step <step> [--input <file>|-] [--interactive|--unattended]] "
      & "[--harness <claude|codex|opencode> [--model <text>] "
      & "[--effort <text>]]" & LF & LF
      & "Describes a pipeline that is not running the way a running one "
@@ -141,13 +148,21 @@ package Synapse.Pipeline.Commands.Usage is
      & "synapse-pipeline-prompt/v1, which also gives" & LF
      & "                  the prompt as parts, each marked as written by the "
      & "author or" & LF
-     & "                  added by the program" & LF
+     & "                  added by the program. Without --interactive or "
+     & "--unattended" & LF
+     & "                  the prompt of a step run without a terminal, "
+     & "which tells the" & LF
+     & "                  agent to ask a person with a question when it "
+     & "needs one" & LF
      & "  --input <file>  with --step, the JSON the run is started with, "
      & "or - for" & LF
      & "                  standard input" & LF
      & "  --interactive   with --step, the prompt of a step run by 'run "
      & "--interactive'," & LF
      & "                  which tells the agent that a person can answer" & LF
+     & "  --unattended    with --step, the prompt of a step run by 'run "
+     & "--unattended'," & LF
+     & "                  which tells the agent that nobody can answer" & LF
      & Selection_Help & LF
      & "Environment:" & LF
      & "  SYNAPSE_PIPELINE_PATH     directories of .synapse files besides "
@@ -269,7 +284,8 @@ package Synapse.Pipeline.Commands.Usage is
    Run_Help : constant String :=
      "usage: synapse-pipeline run <pipeline> [--input <file>|- | "
      & "--data <file>|-] [--id <execution-id>] [--name <text>] "
-     & "[--interactive] [--parent <execution-id>/<step>/<visit>] "
+     & "[--interactive | --unattended | --wait-limit <duration>] "
+     & "[--parent <execution-id>/<step>/<visit>] "
      & "[--depth <n>] [--harness <claude|codex|opencode> [--model <text>] "
      & "[--effort <text>]]" & LF & LF
      & "Runs the pipeline from its first step, one agent session per step, "
@@ -279,24 +295,46 @@ package Synapse.Pipeline.Commands.Usage is
      & "standard error as it finishes. The exit code is 0 when the run "
      & "completes and" & LF
      & "1 when a step fails or the pipeline cannot be run." & LF & LF
+     & "There are three kinds of run. By default the steps run without a "
+     & "terminal and" & LF
+     & "a step that needs a person asks: the run waits, as long as it takes, "
+     & "until" & LF
+     & "'synapse-pipeline answer' or 'synapse-pipeline attach' reaches it "
+     & "through its" & LF
+     & "record (it needs a work directory; without one nobody can answer). "
+     & "Its" & LF
+     & "progress goes to standard error: the execution id, each step as it "
+     & "starts, the" & LF
+     & "question with the commands that answer it, and, when standard error "
+     & "is a" & LF
+     & "terminal, a status line with the time the step has taken and what its "
+     & "agent did" & LF
+     & "last. With --unattended nobody answers: a question is not a result, "
+     & "and the run" & LF
+     & "never waits. With --interactive each step runs on this terminal." & LF
+     & LF
      & "An edge with Max_Extensions that is past its own limit asks whether "
      & "it may be" & LF
-     & "taken once more. A run that is not interactive answers no at once and "
+     & "taken once more. A run without a terminal answers no at once and "
      & "never" & LF
      & "waits. An interactive run asks on its terminal, showing the step's "
      & "result, and" & LF
      & "waits, with no time limit: y or yes takes the edge; an empty answer, "
      & "n, no and" & LF
      & "the end of the input do not; anything else asks again." & LF & LF
-     & "An edge with Ask asks before it is taken. A run that is not "
-     & "interactive takes" & LF
-     & "it without asking. An interactive run asks on its terminal, showing "
+     & "An edge with Ask asks before it is taken. An unattended run takes it "
+     & "without" & LF
+     & "asking. A run that asks waits for 'answer --take' to take it, or for "
+     & "'answer'" & LF
+     & "with instructions for the step's agent. An interactive run asks on "
+     & "its" & LF
+     & "terminal, showing the step's result, and waits, with no time limit: "
+     & "Enter or" & LF
+     & "the end of the input takes the edge; any text is instructions for "
      & "the step's" & LF
-     & "result, and waits, with no time limit: Enter or the end of the "
-     & "input takes the" & LF
-     & "edge; any text is instructions for the step's agent, and the step "
-     & "goes on in" & LF
-     & "the same visit, counted against the step ceiling." & LF & LF
+     & "agent, and the step goes on in the same visit, counted against the "
+     & "step" & LF
+     & "ceiling." & LF & LF
      & "A step with Pipeline first runs that pipeline as a child run: this "
      & "program" & LF
      & "started again, with its own execution id and record, in the same "
@@ -332,6 +370,15 @@ package Synapse.Pipeline.Commands.Usage is
      & "                   its result. Every step's harness must be able to "
      & "('check" & LF
      & "                   --interactive' says)" & LF
+     & "  --unattended     nobody answers this run: a step is not offered a "
+     & "question," & LF
+     & "                   and an edge with Ask is taken at once" & LF
+     & "  --wait-limit <duration>" & LF
+     & "                   how long a wait for a person may last, such as "
+     & "30m or 2h;" & LF
+     & "                   a wait past it fails the run as 'unanswered'. No "
+     & "limit by" & LF
+     & "                   default" & LF
      & "  --parent <execution-id>/<step>/<visit>" & LF
      & "                   the run that started this one as a child run, its "
      & "step and" & LF
@@ -482,6 +529,68 @@ package Synapse.Pipeline.Commands.Usage is
      & "is printed" & LF
      & "when it succeeds; an execution the work directory does not hold is "
      & "an error." & LF & LF
+     & "Environment:" & LF
+     & "  SYNAPSE_WORK_DIR  the work directory the run was recorded under "
+     & "(default" & LF
+     & "                    ~/.cache/synapse/work)" & LF
+     & "  SYNAPSE_PIPELINE_WORK_DIR" & LF
+     & "                    where the runs are recorded instead, when set "
+     & "(default:" & LF
+     & "                    the work directory)" & LF;
+
+   Answer_Help : constant String :=
+     "usage: synapse-pipeline answer <execution-id> [--] <text> | --take"
+     & LF
+     & LF
+     & "Answers a run without a terminal that waits for a person. A step's "
+     & "agent asked" & LF
+     & "a question: the text is the answer, and the step goes on with it. "
+     & "The run waits" & LF
+     & "on an edge with Ask: --take takes the edge, and a text is the "
+     & "instructions the" & LF
+     & "step goes on with instead. 'info' and 'list' show what a run waits "
+     & "for." & LF & LF
+     & "The answer is kept in the run's record, and the run itself is not "
+     & "asked; it reads" & LF
+     & "the answer and goes on, and this command does not wait for it. It "
+     & "prints" & LF
+     & "'answered <execution-id>; the step goes on'. A run that waits for "
+     & "nothing, --take" & LF
+     & "on a question, and a run that already has an answer or is attached "
+     & "are errors." & LF & LF
+     & "  --take   take the edge the run waits on" & LF
+     & "  --       what follows is the text, even one that is --take" & LF
+     & LF
+     & "Environment:" & LF
+     & "  SYNAPSE_WORK_DIR  the work directory the run was recorded under "
+     & "(default" & LF
+     & "                    ~/.cache/synapse/work)" & LF
+     & "  SYNAPSE_PIPELINE_WORK_DIR" & LF
+     & "                    where the runs are recorded instead, when set "
+     & "(default:" & LF
+     & "                    the work directory)" & LF;
+
+   Attach_Help : constant String :=
+     "usage: synapse-pipeline attach <execution-id>" & LF
+     & LF
+     & "Opens in this terminal the session of a step whose agent asked a "
+     & "question in a" & LF
+     & "run without a terminal, or of the step before an edge with Ask that "
+     & "the run" & LF
+     & "waits on, for a person to carry it on. The run is not asked; it"
+     & LF
+     & "watches the session and takes the step's result from it. When the "
+     & "step gives its" & LF
+     & "result, the session is closed and this command prints 'the step "
+     & "gave its result;" & LF
+     & "the run goes on'. Leaving the session first prints 'left the "
+     & "session; the run" & LF
+     & "waits for an answer again', and the run waits as it did before." & LF
+     & LF
+     & "A run that waits for nothing, a wait with no session to open (a "
+     & "step that kept" & LF
+     & "none), and a run that already has an answer or is attached are "
+     & "errors." & LF & LF
      & "Environment:" & LF
      & "  SYNAPSE_WORK_DIR  the work directory the run was recorded under "
      & "(default" & LF

@@ -185,6 +185,7 @@ const configFields = {
   appFontSize: wholeNumber('appFontSize', 10, 32),
   terminalFontSize: wholeNumber('terminalFontSize', 8, 40),
   fontScale: wholeNumber('fontScale', 50, 300),
+  notifyWhenWaiting: z.boolean(),
 }
 
 export const appConfigSchema = z.object(configFields)
@@ -206,6 +207,7 @@ export const storedConfigSchema = z.object({
   appFontSize: configFields.appFontSize.default(18),
   terminalFontSize: configFields.terminalFontSize.default(15),
   fontScale: configFields.fontScale.default(100),
+  notifyWhenWaiting: configFields.notifyWhenWaiting.default(true),
 })
 
 export const defaultConfig: z.infer<typeof appConfigSchema> = {
@@ -226,6 +228,7 @@ export const defaultConfig: z.infer<typeof appConfigSchema> = {
   appFontSize: 18,
   terminalFontSize: 15,
   fontScale: 100,
+  notifyWhenWaiting: true,
 }
 
 // A run's id names a directory, so it may not hold a separator or a dot.
@@ -238,6 +241,21 @@ export const runRequestSchema: z.ZodType<RunRequest> = z.discriminatedUnion('com
   z.object({ command: z.literal('events'), after: z.number().int().nonnegative().optional() }),
   z.object({ command: z.literal('query'), expression: z.unknown() }),
 ])
+
+// What a person tells a run that waits without a terminal (`synapse-pipeline answer`): an answer to
+// its question, or instructions for the step at an edge, as text; or, at an edge, to take it. Exactly
+// one of the two.
+export const runReplyParamsSchema = z
+  .object({
+    id: executionIdSchema,
+    text: z.string().min(1).max(200_000).optional(),
+    take: z.literal(true).optional(),
+  })
+  .refine((reply) => (reply.text === undefined) !== (reply.take === undefined), {
+    message: 'give either text or take',
+  })
+
+export type RunReplyParams = z.infer<typeof runReplyParamsSchema>
 
 // A definition's name is its file's name: an identifier.
 export const definitionNameSchema = z

@@ -107,6 +107,8 @@ with Synapse.Pipeline.Attributes.Tests;
 with Synapse.Pipeline.Validation.Tests;
 with Synapse.Pipeline.Harnesses.Tests;
 with Synapse.Pipeline.Efforts.Tests;
+with Synapse.Pipeline.Record_Escalations.Tests;
+with Synapse.Pipeline.Last_Actions.Tests;
 with Synapse.Pipeline.Recorders.Tests;
 with Synapse.Pipeline.Definition_Copies.Tests;
 with Synapse.Pipeline.Git_Working_Trees.Tests;
@@ -120,6 +122,7 @@ with Synapse.Pipeline.Step_Data.Tests;
 with Synapse.Pipeline.Routing.Tests;
 with Synapse.Pipeline.Failures.Tests;
 with Synapse.Pipeline.States.Tests;
+with Synapse.Pipeline.Waits.Tests;
 with Synapse.Pipeline.Configs.Tests;
 with Synapse.Pipeline.Envelopes.Tests;
 with Synapse.Pipeline.Sessions.Tests;
@@ -130,6 +133,8 @@ with Synapse.Pipeline.Commands.Children.Tests;
 with Synapse.Pipeline.Commands.Changes.Tests;
 with Synapse.Pipeline.Commands.Cleanup.Tests;
 with Synapse.Pipeline.Commands.Name.Tests;
+with Synapse.Pipeline.Commands.Answer.Tests;
+with Synapse.Pipeline.Commands.Attach.Tests;
 with Synapse.Pipeline.Commands.Configure.Tests;
 with Synapse.Pipeline.Commands.Definitions.Tests;
 with Synapse.Pipeline.Outcomes.Tests;
@@ -150,6 +155,7 @@ with Synapse.Pipeline.System_Process.Tests;
 with Synapse.Pipeline.Harness_Commands.Tests;
 with Synapse.Pipeline.Interactive_Harnesses.Tests;
 with Synapse.Pipeline.Interactive_Runners.Tests;
+with Synapse.Pipeline.Attached_Sessions.Tests;
 with Synapse.Pipeline.System_Terminal.Tests;
 with Synapse.Pipeline.Process_Runners.Tests;
 with Synapse.Hooks.Dispatch.Tests;
@@ -377,6 +383,10 @@ package body Test_Suites is
      aliased Synapse.Pipeline.Harnesses.Tests.Test_Case;
    Pipeline_Efforts_Tests :
      aliased Synapse.Pipeline.Efforts.Tests.Test_Case;
+   Pipeline_Record_Escalations_Tests :
+     aliased Synapse.Pipeline.Record_Escalations.Tests.Test_Case;
+   Pipeline_Last_Actions_Tests :
+     aliased Synapse.Pipeline.Last_Actions.Tests.Test_Case;
    Pipeline_Recorders_Tests :
      aliased Synapse.Pipeline.Recorders.Tests.Test_Case;
    Pipeline_Definition_Copies_Tests :
@@ -401,6 +411,7 @@ package body Test_Suites is
    Pipeline_Failures_Tests :
      aliased Synapse.Pipeline.Failures.Tests.Test_Case;
    Pipeline_States_Tests : aliased Synapse.Pipeline.States.Tests.Test_Case;
+   Pipeline_Waits_Tests : aliased Synapse.Pipeline.Waits.Tests.Test_Case;
    Pipeline_Configs_Tests : aliased Synapse.Pipeline.Configs.Tests.Test_Case;
    Pipeline_Envelopes_Tests :
      aliased Synapse.Pipeline.Envelopes.Tests.Test_Case;
@@ -419,6 +430,10 @@ package body Test_Suites is
      aliased Synapse.Pipeline.Commands.Cleanup.Tests.Test_Case;
    Pipeline_Name_Tests :
      aliased Synapse.Pipeline.Commands.Name.Tests.Test_Case;
+   Pipeline_Answer_Tests :
+     aliased Synapse.Pipeline.Commands.Answer.Tests.Test_Case;
+   Pipeline_Attach_Tests :
+     aliased Synapse.Pipeline.Commands.Attach.Tests.Test_Case;
    Pipeline_Configure_Tests :
      aliased Synapse.Pipeline.Commands.Configure.Tests.Test_Case;
    Pipeline_Data_Shapes_Tests :
@@ -455,6 +470,8 @@ package body Test_Suites is
      aliased Synapse.Pipeline.Interactive_Harnesses.Tests.Test_Case;
    Pipeline_Interactive_Runners_Tests :
      aliased Synapse.Pipeline.Interactive_Runners.Tests.Test_Case;
+   Pipeline_Attached_Sessions_Tests :
+     aliased Synapse.Pipeline.Attached_Sessions.Tests.Test_Case;
    Pipeline_System_Terminal_Tests :
      aliased Synapse.Pipeline.System_Terminal.Tests.Test_Case;
    Pipeline_Process_Runners_Tests :
@@ -584,6 +601,8 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Validation_Tests'Access);
       Result.Add_Test (Pipeline_Harnesses_Tests'Access);
       Result.Add_Test (Pipeline_Efforts_Tests'Access);
+      Result.Add_Test (Pipeline_Record_Escalations_Tests'Access);
+      Result.Add_Test (Pipeline_Last_Actions_Tests'Access);
       Result.Add_Test (Pipeline_Recorders_Tests'Access);
       Result.Add_Test (Pipeline_Definition_Copies_Tests'Access);
       Result.Add_Test (Pipeline_Git_Working_Trees_Tests'Access);
@@ -597,6 +616,7 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Routing_Tests'Access);
       Result.Add_Test (Pipeline_Failures_Tests'Access);
       Result.Add_Test (Pipeline_States_Tests'Access);
+      Result.Add_Test (Pipeline_Waits_Tests'Access);
       Result.Add_Test (Pipeline_Configs_Tests'Access);
       Result.Add_Test (Pipeline_Envelopes_Tests'Access);
       Result.Add_Test (Pipeline_Sessions_Tests'Access);
@@ -607,6 +627,8 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Changes_Tests'Access);
       Result.Add_Test (Pipeline_Cleanup_Tests'Access);
       Result.Add_Test (Pipeline_Name_Tests'Access);
+      Result.Add_Test (Pipeline_Answer_Tests'Access);
+      Result.Add_Test (Pipeline_Attach_Tests'Access);
       Result.Add_Test (Pipeline_Configure_Tests'Access);
       Result.Add_Test (Pipeline_Data_Shapes_Tests'Access);
       Result.Add_Test (Pipeline_Outcomes_Tests'Access);
@@ -628,6 +650,7 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Harness_Commands_Tests'Access);
       Result.Add_Test (Pipeline_Interactive_Harnesses_Tests'Access);
       Result.Add_Test (Pipeline_Interactive_Runners_Tests'Access);
+      Result.Add_Test (Pipeline_Attached_Sessions_Tests'Access);
       Result.Add_Test (Pipeline_System_Terminal_Tests'Access);
       Result.Add_Test (Pipeline_Process_Runners_Tests'Access);
       Result.Add_Test (Hooks_Dispatch_Tests'Access);

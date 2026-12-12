@@ -117,7 +117,7 @@ pub fn default_plan(deps: InjectDeps) -> PlanFn {
     Arc::new(move |kind| {
         let deps = deps.clone();
         Box::pin(async move {
-            if kind == TerminalKind::Pipeline {
+            if kind == TerminalKind::Pipeline || kind == TerminalKind::Attach {
                 return Ok(plan_pipeline());
             }
             tokio::task::spawn_blocking(move || match kind {
@@ -317,6 +317,20 @@ async fn prepare(
         return Err(refuse(&format!("{cwd} is not a folder")));
     }
     let kind = params.kind;
+    if kind == TerminalKind::Attach {
+        if params.execution_id.is_none() {
+            return Err(refuse("an attach terminal needs a run"));
+        }
+        if params.pipeline.is_some()
+            || params.input.is_some()
+            || params.task.is_some()
+            || params.resume.is_some()
+        {
+            return Err(refuse("an attach terminal takes only the run it opens"));
+        }
+    } else if params.execution_id.is_some() {
+        return Err(refuse("only an attach terminal takes a run"));
+    }
     if kind == TerminalKind::Pipeline {
         if params.pipeline.is_none() {
             return Err(refuse("an interactive run needs a pipeline"));
@@ -335,7 +349,13 @@ async fn prepare(
             "only a harness without a task has a session to resume",
         ));
     }
-    let plan = (deps.plan)(kind).await.map_err(HostError::unavailable)?;
+    // `synapse-pipeline attach` opens the session of a run that waits; it is the program a run is.
+    let planned = if kind == TerminalKind::Attach {
+        TerminalKind::Pipeline
+    } else {
+        kind
+    };
+    let plan = (deps.plan)(planned).await.map_err(HostError::unavailable)?;
     let config = load_config(&deps.config_file, &deps.environment)?;
     let mut args = plan.args.clone();
     let mut follow: Option<Follow> = None;
@@ -385,10 +405,20 @@ async fn prepare(
         }
         _ => {}
     }
-    if let (Some(task), true) = (params.task, kind != TerminalKind::Pipeline) {
+    if let (Some(task), true) = (
+        params.task,
+        kind != TerminalKind::Pipeline && kind != TerminalKind::Attach,
+    ) {
         args.extend(task_args(kind, task));
     }
     let mut execution_id = None;
+    if let (TerminalKind::Attach, Some(id)) = (kind, &params.execution_id) {
+        if config.work_dir.is_none() {
+            return Err(HostError::conflict("no work directory is set"));
+        }
+        args.extend(["attach".to_string(), id.clone()]);
+        execution_id = Some(id.clone());
+    }
     if let (TerminalKind::Pipeline, Some(pipeline)) = (kind, &params.pipeline) {
         if config.work_dir.is_none() {
             return Err(HostError::conflict("no work directory is set"));
@@ -638,7 +668,12 @@ impl Sessions {
             info: TerminalInfo {
                 session: params.session.clone(),
                 title: params.title.clone(),
-                kind: params.kind,
+                // An attach terminal shows the run it opens, as an interactive run's terminal does.
+                kind: if params.kind == TerminalKind::Attach {
+                    TerminalKind::Pipeline
+                } else {
+                    params.kind
+                },
                 cwd: prepared.cwd.clone(),
                 task: params.task,
                 pipeline: params.pipeline.clone(),

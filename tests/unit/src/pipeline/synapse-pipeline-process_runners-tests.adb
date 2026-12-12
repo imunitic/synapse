@@ -1,3 +1,5 @@
+with Ada.Containers.Indefinite_Vectors;
+with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
@@ -6,13 +8,18 @@ with AUnit.Assertions;
 with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Configs;
+with Synapse.Pipeline.Escalations;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Fake_Files;
 with Synapse.Pipeline.Fake_Process;
 with Synapse.Pipeline.Fake_Registry;
 with Synapse.Pipeline.Registry_Store;
+with Synapse.Pipeline.Harness_Commands;
 with Synapse.Pipeline.Harnesses;
+with Synapse.Pipeline.Prompts;
 with Synapse.Pipeline.Resolved;
+with Synapse.Pipeline.Session_Support;
+with Synapse.Pipeline.Waits;
 
 package body Synapse.Pipeline.Process_Runners.Tests is
 
@@ -20,6 +27,8 @@ package body Synapse.Pipeline.Process_Runners.Tests is
    use Ada.Strings.Unbounded;
    use type Registry_Store.Create_Result;
    use type Failures.Failure_Kind;
+   use type Harnesses.Harness_Kind;
+   use type Waits.Wait_Kind;
 
    package JSON renames Synapse.Core.JSON;
 
@@ -439,6 +448,505 @@ package body Synapse.Pipeline.Process_Runners.Tests is
          & To_String (Got.Failure.Message));
    end A_Failed_Session_Without_An_Effort_Is_As_Before;
 
+   ---------------------------------------------------------------------------
+   --  A step that asks
+   ---------------------------------------------------------------------------
+
+   LF : constant Character := Character'Val (10);
+
+   package Reply_Vectors is new Ada.Containers.Vectors
+     (Positive, Escalations.Reply, Escalations."=");
+
+   package Wait_Vectors is new Ada.Containers.Vectors
+     (Positive, Waits.Wait, Waits."=");
+
+   package Texts is new Ada.Containers.Indefinite_Vectors (Positive, String);
+
+   --  An escalation that answers with the replies it was given, in order,
+   --  and then Unanswered; it records what it was asked and told.
+   type Fake_Escalation is limited new Escalations.Escalation with record
+      Replies : Reply_Vectors.Vector;
+      Next    : Positive := 1;
+      Asked   : Wait_Vectors.Vector;
+      Refused : Texts.Vector;
+      Taken   : Natural := 0;
+
+      --  How long each Ask takes, as a person does.
+      Pause   : Duration := 0.0;
+   end record;
+
+   overriding
+   function Ask
+     (E : in out Fake_Escalation; Wait : Waits.Wait)
+      return Escalations.Reply;
+
+   overriding
+   procedure Not_A_Result (E : in out Fake_Escalation; Reason : String);
+
+   overriding
+   procedure Result_Taken (E : in out Fake_Escalation);
+
+   overriding
+   function Ask
+     (E : in out Fake_Escalation; Wait : Waits.Wait)
+      return Escalations.Reply
+   is
+   begin
+      E.Asked.Append (Wait);
+      delay E.Pause;
+      if E.Next > Natural (E.Replies.Length) then
+         return (Kind => Escalations.Unanswered);
+      end if;
+      E.Next := E.Next + 1;
+      return E.Replies (E.Next - 1);
+   end Ask;
+
+   overriding
+   procedure Not_A_Result (E : in out Fake_Escalation; Reason : String) is
+   begin
+      E.Refused.Append (Reason);
+   end Not_A_Result;
+
+   overriding
+   procedure Result_Taken (E : in out Fake_Escalation) is
+   begin
+      E.Taken := E.Taken + 1;
+   end Result_Taken;
+
+   function Answered (Text : String) return Escalations.Reply is
+     (Kind => Escalations.Answered, Text => To_Unbounded_String (Text));
+
+   function Final (Text : String) return Escalations.Reply is
+     (Kind => Escalations.Final, Said => To_Unbounded_String (Text));
+
+   --  A process that takes a while, as a harness does.
+   type Slow_Process is limited new Session_Process.Process with record
+      Inner : Fake_Process.Fake_Process;
+      Pause : Duration := 0.0;
+   end record;
+
+   overriding
+   function Run
+     (P       : in out Slow_Process;
+      Request : Session_Process.Process_Request)
+      return Session_Process.Process_Outcome
+   is
+   begin
+      delay P.Pause;
+      return P.Inner.Run (Request);
+   end Run;
+
+   --  What Claude prints for a session in which the agent asked Question.
+   function Claude_Asked (Question, Session : String) return String is
+     (J ("{'type':'result','is_error':false,'session_id':'" & Session
+         & "','structured_output':{'question':'" & Question
+         & "'},'usage':{'input_tokens':1,'output_tokens':2}}"));
+
+   --  What Codex prints for a turn whose last message is Message.
+   function Codex_Said (Message, Thread : String) return String is
+     (J ("{'type':'thread.started','thread_id':'" & Thread & "'}") & LF
+      & J ("{'type':'item.completed','item':{'type':'agent_message',"
+           & "'text':'") & Message & J ("'}}") & LF
+      & J ("{'type':'turn.completed','usage':{'input_tokens':3,"
+           & "'output_tokens':4}}") & LF);
+
+   --  What OpenCode prints for a turn whose last message is Message.
+   function Opencode_Said (Message, Session : String) return String is
+     (J ("{'type':'text','sessionID':'" & Session & "','part':{"
+         & "'messageID':'m','text':'") & Message & J ("'}}") & LF);
+
+   Codex_Question : constant String :=
+     "{\""question\"":\""Which branch?\""}";
+   Codex_Done     : constant String :=
+     "{\""outcome\"":\""Done\"",\""summary\"":\""s\"",\""data\"":{}}";
+
+   function Line_Of (Text : String) return String is
+     (J ("{'type':'synapse.answer','text':'" & Text & "'}") & LF);
+
+   function Arguments_Of (Item : Session_Process.Process_Request)
+      return String
+   is
+      Result : Unbounded_String;
+   begin
+      for A of Item.Arguments loop
+         Append (Result, To_String (A) & " ");
+      end loop;
+      return To_String (Result);
+   end Arguments_Of;
+
+   --  Whether Ran is exactly Made: program, arguments and standard input.
+   function Is_Command
+     (Ran  : Session_Process.Process_Request;
+      Made : Harness_Commands.Command_Results.Result) return Boolean
+   is
+      Command : constant Harness_Commands.Command :=
+        Harness_Commands.Command_Results.Value (Made);
+   begin
+      return Ran.Program = Command.Program
+        and then Arguments_Of (Ran)
+                 = Arguments_Of
+                     ((Arguments => Command.Arguments, others => <>))
+        and then Ran.Standard_Input = Command.Standard_Input;
+   end Is_Command;
+
+   function Recorded_Request
+     (Step : Resolved.Step := Prompt_Step) return Sessions.Session_Request
+   is
+      Result : Sessions.Session_Request := Request_Of (Step);
+   begin
+      Result.Execution_Id := To_Unbounded_String ("exec-1");
+      return Result;
+   end Recorded_Request;
+
+   function Transcript_Of (Registry : Fake_Registry.Fake_Registry)
+      return String is
+     (Registry.Held.Element ("exec-1").Transcripts.Element
+        ("1-Develop-1.jsonl"));
+
+   procedure An_Answered_Question_Continues_The_Claude_Session
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process  : aliased Fake_Process.Fake_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Person   : aliased Fake_Escalation;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+   begin
+      Runner.Escalation := Person'Unchecked_Access;
+      Runner.Home := To_Unbounded_String ("/home/me");
+      Assert (Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Person.Replies.Append (Answered ("use main"));
+      Process.Outcomes.Append
+        (Fake_Process.Exited (Claude_Asked ("Which branch?", "sess-1")));
+      Process.Outcomes.Append (Fake_Process.Exited (Claude_Said ("Done")));
+      declare
+         Got : constant Sessions.Session_Result :=
+           Runner.Run_Session (Recorded_Request);
+      begin
+         Assert
+           (Got.Succeeded and then To_String (Got.Result.Outcome) = "Done",
+            "the session ends with the result given after the answer");
+         Assert
+           (Got.Usage.Input_Tokens = 2 and then Got.Usage.Output_Tokens = 4,
+            "its usage is both processes'");
+      end;
+      Assert (Natural (Process.Requests.Length) = 2, "two processes ran");
+      declare
+         First  : constant Session_Process.Process_Request :=
+           Process.Requests (1);
+         Second : constant Session_Process.Process_Request :=
+           Process.Requests (2);
+      begin
+         Assert
+           (Has (Arguments_Of (First), "--session-id ")
+            and then not Has (Arguments_Of (First), "--no-session-persistence")
+            and then Has (Arguments_Of (First), "question"),
+            "the first keeps the session and offers the question form: "
+            & Arguments_Of (First));
+         Assert
+           (Has
+              (To_String (First.Standard_Input),
+               "{""question"": ""<text>""}"),
+            "and the prompt says to ask with a question");
+         Assert
+           (not First.Append_Output, "the first truncates the transcript");
+         Assert
+           (Is_Command
+              (Second,
+               Harness_Commands.For_Harness (Harnesses.Claude).Resume
+                 (Prompt_Step, "sess-1", "use main", May_Ask => True)),
+            "the second is Claude's resume of the session with the answer: "
+            & Arguments_Of (Second));
+         Assert
+           (Second.Append_Output
+            and then Second.Output_Path = First.Output_Path,
+            "and adds to the same transcript");
+      end;
+      Assert (Natural (Person.Asked.Length) = 1, "the person was asked once");
+      declare
+         Wait : constant Waits.Wait := Person.Asked (1);
+      begin
+         Assert
+           (Wait.Kind = Waits.Question
+            and then To_String (Wait.Question) = "Which branch?"
+            and then To_String (Wait.Step) = "Develop"
+            and then Wait.Visit = 1 and then Wait.Attempt = 1
+            and then Wait.Harness = Harnesses.Claude
+            and then Wait.Session.Found
+            and then To_String (Wait.Session.Value) = "sess-1"
+            and then To_String (Wait.Home) = "/home/me"
+            and then Length (Wait.Day) = 10,
+            "with the question, the step and the session it came from");
+      end;
+      Assert
+        (Transcript_Of (Registry)
+         = Claude_Asked ("Which branch?", "sess-1") & LF
+           & Line_Of ("use main") & Claude_Said ("Done"),
+         "the transcript holds both outputs with the answer between: "
+         & Transcript_Of (Registry));
+   end An_Answered_Question_Continues_The_Claude_Session;
+
+   procedure An_Answered_Question_Continues_The_Codex_Thread
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process  : aliased Fake_Process.Fake_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Person   : aliased Fake_Escalation;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+      Step     : constant Resolved.Step := Prompt_Step (Harnesses.Codex);
+   begin
+      Runner.Escalation := Person'Unchecked_Access;
+      Assert (Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Person.Replies.Append (Answered ("use main"));
+      Process.Outcomes.Append
+        (Fake_Process.Exited (Codex_Said (Codex_Question, "t-9")));
+      Process.Outcomes.Append
+        (Fake_Process.Exited (Codex_Said (Codex_Done, "t-9")));
+      declare
+         Got : constant Sessions.Session_Result :=
+           Runner.Run_Session (Recorded_Request (Step));
+      begin
+         Assert
+           (Got.Succeeded and then To_String (Got.Result.Outcome) = "Done",
+            "the session ends with the result given after the answer");
+      end;
+      Assert
+        (not Has (Arguments_Of (Process.Requests (1)), "--ephemeral"),
+         "the thread is kept: " & Arguments_Of (Process.Requests (1)));
+      Assert
+        (Is_Command
+           (Process.Requests (2),
+            Harness_Commands.For_Harness (Harnesses.Codex).Resume
+              (Step, "t-9", "use main", May_Ask => True)),
+         "the resume names the thread of thread.started: "
+         & Arguments_Of (Process.Requests (2)));
+      Assert
+        (To_String (Person.Asked (1).Session.Value) = "t-9",
+         "and the person is told it");
+      Assert
+        (Transcript_Of (Registry)
+         = Codex_Said (Codex_Question, "t-9") & Line_Of ("use main")
+           & Codex_Said (Codex_Done, "t-9"),
+         "the transcript holds both outputs with the answer between");
+   end An_Answered_Question_Continues_The_Codex_Thread;
+
+   procedure A_Question_Nobody_Answers_Fails_As_Unanswered
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process  : aliased Fake_Process.Fake_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Person   : aliased Fake_Escalation;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+   begin
+      Runner.Escalation := Person'Unchecked_Access;
+      Process.Outcomes.Append
+        (Fake_Process.Exited (Claude_Asked ("Which branch?", "sess-1")));
+      declare
+         Got : constant Sessions.Session_Result :=
+           Runner.Run_Session (Request_Of (Prompt_Step));
+      begin
+         Assert
+           (not Got.Succeeded
+            and then Got.Failure.Kind = Failures.Unanswered
+            and then To_String (Got.Failure.Message)
+                     = "nobody answered the question of step Develop "
+                       & "within the wait limit",
+            "it fails as unanswered: " & To_String (Got.Failure.Message));
+      end;
+      Assert (Natural (Process.Requests.Length) = 1, "no process follows");
+   end A_Question_Nobody_Answers_Fails_As_Unanswered;
+
+   procedure An_Attached_Turn_Is_Checked_As_The_Result
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process  : aliased Fake_Process.Fake_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Person   : aliased Fake_Escalation;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+      Step     : Resolved.Step := Prompt_Step;
+   begin
+      Step.Outcomes :=
+        JSON.Parse (J ("{'Done':'All done.','Blocked':'Stuck.'}")).Item;
+      Runner.Escalation := Person'Unchecked_Access;
+      Person.Replies.Append
+        (Final (J ("{'outcome':'Nope','summary':'s','data':{}}")));
+      Person.Replies.Append
+        (Final (J ("{'outcome':'Done','summary':'by hand','data':{}}")));
+      Process.Outcomes.Append
+        (Fake_Process.Exited (Claude_Asked ("Which branch?", "sess-1")));
+      declare
+         Got : constant Sessions.Session_Result :=
+           Runner.Run_Session (Request_Of (Step));
+      begin
+         Assert
+           (Got.Succeeded
+            and then To_String (Got.Result.Summary) = "by hand",
+            "the valid turn is the result");
+      end;
+      Assert
+        (Natural (Person.Refused.Length) = 1
+         and then Has (Person.Refused (1), "the result was refused: ")
+         and then Has (Person.Refused (1), "Nope"),
+         "the turn that is not a result is reported");
+      Assert (Person.Taken = 1, "the result taken is reported");
+      Assert
+        (Natural (Person.Asked.Length) = 2,
+         "the wait went on after the refused turn");
+      Assert
+        (Natural (Process.Requests.Length) = 1, "and no further process ran");
+   end An_Attached_Turn_Is_Checked_As_The_Result;
+
+   procedure A_Question_Without_An_Escalation_Is_No_Result
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Got : constant Sessions.Session_Result :=
+        Fails (Fake_Process.Exited (Claude_Asked ("Which branch?", "s")));
+   begin
+      Assert
+        (not Got.Succeeded
+         and then Got.Failure.Kind = Failures.Result_Contract_Failure,
+         "a question is a contract failure when nobody answers");
+   end A_Question_Without_An_Escalation_Is_No_Result;
+
+   procedure Without_An_Escalation_The_Session_Is_Thrown_Away
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process  : aliased Fake_Process.Fake_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+      Prompt   : constant String :=
+        Session_Support.Prompt_Of
+          (Request_Of (Prompt_Step), Answering => Prompts.Nobody);
+   begin
+      Process.Outcomes.Append (Fake_Process.Exited (Claude_Said ("Done")));
+      declare
+         Got : constant Sessions.Session_Result :=
+           Runner.Run_Session (Request_Of (Prompt_Step));
+         pragma Unreferenced (Got);
+      begin
+         null;
+      end;
+      Assert
+        (Is_Command
+           (Process.Requests (1),
+            Harness_Commands.For_Harness (Harnesses.Claude).Build
+              (Prompt_Step, Prompt, Harness_Commands.Throwaway)),
+         "the command is today's: " & Arguments_Of (Process.Requests (1)));
+   end Without_An_Escalation_The_Session_Is_Thrown_Away;
+
+   procedure The_Time_Limit_Is_Shared_And_Waiting_Does_Not_Count
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process  : aliased Slow_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Person   : aliased Fake_Escalation;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+   begin
+      Runner.Escalation := Person'Unchecked_Access;
+      Process.Pause := 1.2;
+      Person.Pause := 1.5;
+      Person.Replies.Append (Answered ("use main"));
+      Process.Inner.Outcomes.Append
+        (Fake_Process.Exited (Claude_Asked ("Which branch?", "sess-1")));
+      Process.Inner.Outcomes.Append
+        (Fake_Process.Exited (Claude_Said ("Done")));
+      declare
+         Got : constant Sessions.Session_Result :=
+           Runner.Run_Session (Request_Of (Prompt_Step));
+      begin
+         Assert (Got.Succeeded, "it succeeded");
+      end;
+      Assert
+        (Process.Inner.Requests (1).Timeout_Seconds = 90
+         and then Process.Inner.Requests (2).Timeout_Seconds = 89,
+         "the second process gets what the first left of the limit, the "
+         & "wait not counted:"
+         & Positive'Image (Process.Inner.Requests (2).Timeout_Seconds));
+   end The_Time_Limit_Is_Shared_And_Waiting_Does_Not_Count;
+
+   --  Runs a session of Step that gives a result, then the request that
+   --  continues it with instructions, and checks the second process resumes
+   --  the session named Session (the drawn one, when empty).
+   procedure Check_Instructions_Resume
+     (Step : Resolved.Step; First, Second, Session : String)
+   is
+      Process  : aliased Fake_Process.Fake_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Person   : aliased Fake_Escalation;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+      Asked    : Sessions.Session_Request := Recorded_Request (Step);
+      Name     : constant String := Harnesses.Name_Of (Step.Harness);
+   begin
+      Runner.Escalation := Person'Unchecked_Access;
+      Assert (Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Process.Outcomes.Append (Fake_Process.Exited (First));
+      Process.Outcomes.Append (Fake_Process.Exited (Second));
+      Assert (Runner.Run_Session (Asked).Succeeded, Name & ": the first");
+      Asked.Instructions :=
+        Synapse.Core.Optional_Text.Of_Value
+          (To_Unbounded_String ("also add tests"));
+      Assert (Runner.Run_Session (Asked).Succeeded, Name & ": the second");
+      declare
+         Ran  : constant Session_Process.Process_Request :=
+           Process.Requests (2);
+         Args : constant String := Arguments_Of (Process.Requests (1));
+         Id   : constant String :=
+           (if Session /= "" then Session
+            else Args
+                   (Ada.Strings.Fixed.Index (Args, "--session-id ") + 13
+                    .. Ada.Strings.Fixed.Index (Args, "--session-id ") + 48));
+      begin
+         Assert
+           (Is_Command
+              (Ran,
+               Harness_Commands.For_Harness (Step.Harness).Resume
+                 (Step, Id, "also add tests", May_Ask => True)),
+            Name & ": the instructions resume the session " & Id & ": "
+            & Arguments_Of (Ran));
+         Assert
+           (Ran.Append_Output, Name & ": into the same transcript");
+         Assert
+           (Has (Transcript_Of (Registry), Line_Of ("also add tests")),
+            Name & ": which has the instructions as an answer line");
+      end;
+   end Check_Instructions_Resume;
+
+   procedure Instructions_After_A_Result_Resume_The_Session
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Check_Instructions_Resume
+        (Prompt_Step (Harnesses.Claude), Claude_Said ("Done"),
+         Claude_Said ("Done"), "");
+      Check_Instructions_Resume
+        (Prompt_Step (Harnesses.Codex), Codex_Said (Codex_Done, "t-1"),
+         Codex_Said (Codex_Done, "t-1"), "t-1");
+      Check_Instructions_Resume
+        (Prompt_Step (Harnesses.Opencode), Opencode_Said (Codex_Done, "ses_1"),
+         Opencode_Said (Codex_Done, "ses_1"), "ses_1");
+   end Instructions_After_A_Result_Resume_The_Session;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -488,6 +996,30 @@ package body Synapse.Pipeline.Process_Runners.Tests is
         (T, A_Failed_Session_Without_An_Effort_Is_As_Before'Access,
          "a failed session of a step without an effort is reported as "
          & "before");
+      Register_Routine
+        (T, An_Answered_Question_Continues_The_Claude_Session'Access,
+         "An answered question continues the Claude session");
+      Register_Routine
+        (T, An_Answered_Question_Continues_The_Codex_Thread'Access,
+         "An answered question continues the Codex thread");
+      Register_Routine
+        (T, A_Question_Nobody_Answers_Fails_As_Unanswered'Access,
+         "A question nobody answers fails as unanswered");
+      Register_Routine
+        (T, An_Attached_Turn_Is_Checked_As_The_Result'Access,
+         "An attached turn is checked as the result");
+      Register_Routine
+        (T, A_Question_Without_An_Escalation_Is_No_Result'Access,
+         "A question without an escalation is no result");
+      Register_Routine
+        (T, Without_An_Escalation_The_Session_Is_Thrown_Away'Access,
+         "Without an escalation the session is thrown away");
+      Register_Routine
+        (T, The_Time_Limit_Is_Shared_And_Waiting_Does_Not_Count'Access,
+         "The time limit is shared and waiting does not count");
+      Register_Routine
+        (T, Instructions_After_A_Result_Resume_The_Session'Access,
+         "Instructions after a result resume the session");
    end Register_Tests;
 
 end Synapse.Pipeline.Process_Runners.Tests;

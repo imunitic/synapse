@@ -144,6 +144,19 @@ Pipeline Develop_Feature {
    Hold [Harness => Claude, Prompt => "Take your time."];
 }
 `,
+  // A run whose one step asks a question before it answers.
+  'Asking_Run.synapse': `Pipeline Asking_Run {
+   Ask_First [Harness => Claude, Prompt => "Ask which file to change, then change it."];
+}
+`,
+  // A run that waits before it takes the edge its one step's result chose.
+  'Edge_Run.synapse': `Pipeline Edge_Run {
+   Decide [Harness => Claude, Prompt => "Decide whether the work is blocked.",
+           Outcomes => {"Done": {"description": "The work is done."},
+                        "Blocked": {"description": "The work cannot go on."}}];
+   Decide -> End [When => Blocked, Ask => True];
+}
+`,
 }
 
 // What each step answers, in order. The pauses are short, so that a run is over
@@ -177,6 +190,13 @@ const ANSWERS = {
     },
   ],
   Hold: [{ outcome: 'Done', summary: 'held', data: {}, delay_seconds: 120 }],
+  Ask_First: [
+    { question: 'Which file should I change?' },
+    { outcome: 'Done', summary: 'changed the file', data: {}, delay_seconds: 0.1 },
+  ],
+  Decide: [
+    { outcome: 'Blocked', summary: 'the tests cannot run here', data: {}, delay_seconds: 0.1 },
+  ],
   Fetch_Prs: [
     {
       outcome: 'Done',

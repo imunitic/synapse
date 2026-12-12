@@ -322,6 +322,10 @@ export class BusTransport implements Transport {
     await this.bus.request('run.stop', { executionId })
   }
 
+  async answerRun(executionId: string, answer: { text: string } | { take: true }): Promise<void> {
+    await this.bus.request('run.answer', { id: executionId, ...answer })
+  }
+
   homeCardFolder(card: string): Promise<{ path: string; records: string }> {
     return this.bus.request('home.folder', { card })
   }
@@ -420,6 +424,7 @@ export class BusTransport implements Transport {
             ...(start.runName === undefined ? {} : { runName: start.runName }),
             ...(start.selection === undefined ? {} : { selection: start.selection }),
             ...(start.resume === undefined ? {} : { resume: start.resume }),
+            ...(start.executionId === undefined ? {} : { executionId: start.executionId }),
             ...size,
           })
     first.then(onClaimed, fail)

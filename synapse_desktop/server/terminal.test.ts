@@ -339,6 +339,33 @@ describe('an interactive run of a pipeline', () => {
   })
 })
 
+describe('an attach terminal', () => {
+  const attach = (fields: Partial<Start>) => ({ kind: 'Attach', ...fields }) as Partial<Start>
+
+  it('starts synapse-pipeline attach for the run, and shows as that run', async () => {
+    const info = await begin(connect(), attach({ executionId: 'exec-1' }))
+    expect(spawned[0]?.args).toEqual(['--injected', 'attach', 'exec-1'])
+    expect(info).toMatchObject({ kind: 'Pipeline', executionId: 'exec-1' })
+  })
+
+  it('is refused without a run, with a pipeline, and a run is refused for any other kind', async () => {
+    for (const [fields, message] of [
+      [attach({}), 'an attach terminal needs a run'],
+      [
+        attach({ executionId: 'exec-1', pipeline: 'Dev' }),
+        'an attach terminal takes only the run it opens',
+      ],
+      [
+        { kind: 'Pipeline', pipeline: 'Dev', executionId: 'exec-1' } as const,
+        'only an attach terminal takes a run',
+      ],
+    ] as const) {
+      expect(await refused(begin(connect(), fields))).toMatchObject({ message })
+    }
+    expect(spawned).toEqual([])
+  })
+})
+
 describe('a session that is resumed', () => {
   const resumed = async (kind: Start['kind'], resume: string, index = 0) => {
     await begin(connect(), { kind, resume })

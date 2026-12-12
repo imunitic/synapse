@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig } from '../shared/calls.ts'
 import {
+  AnswerRefused,
+  answerRun,
   createRunStarter,
   FolderNotFound,
   NotStartedHere,
@@ -517,5 +519,63 @@ describe.skipIf(process.platform === 'win32')('createRunStarter', () => {
   it('reports a binary that cannot be run', async () => {
     const starter = createRunStarter(join(dir, 'missing'), process.env)
     await expect(starter.start('P', {}, config())).rejects.toBeInstanceOf(RunNotStarted)
+  })
+})
+
+// A stand-in for `synapse-pipeline answer`: it notes its arguments, and refuses a run named
+// exec-taken as the real command refuses one that already has an answer.
+const ANSWER_STUB = `#!/bin/sh
+echo "$*" > "$ANSWER_ARGS"
+if [ "$2" = "exec-taken" ]; then
+  echo "error: exec-taken already has an answer or is attached" >&2
+  exit 1
+fi
+`
+
+describe.skipIf(process.platform === 'win32')('answerRun', () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'synapse-desktop-answer-'))
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  async function stub(): Promise<string> {
+    const path = join(dir, 'stub')
+    await writeFile(path, ANSWER_STUB)
+    await chmod(path, 0o755)
+    return path
+  }
+
+  const env = () => ({ ...process.env, ANSWER_ARGS: join(dir, 'args') })
+
+  it('runs answer with the text, and waits for it', async () => {
+    await answerRun(await stub(), env(), 'exec-1', { text: 'hello' })
+    expect((await readFile(join(dir, 'args'), 'utf8')).trim()).toBe('answer exec-1 -- hello')
+  })
+
+  it('runs answer with a text that is --take as a text', async () => {
+    await answerRun(await stub(), env(), 'exec-1', { text: '--take' })
+    expect((await readFile(join(dir, 'args'), 'utf8')).trim()).toBe('answer exec-1 -- --take')
+  })
+
+  it('runs answer with --take to take the edge', async () => {
+    await answerRun(await stub(), env(), 'exec-1', { take: true })
+    expect((await readFile(join(dir, 'args'), 'utf8')).trim()).toBe('answer exec-1 --take')
+  })
+
+  it('is an error with what the command said when it refuses', async () => {
+    const answered = answerRun(await stub(), env(), 'exec-taken', { text: 'hello' })
+    await expect(answered).rejects.toBeInstanceOf(AnswerRefused)
+    await expect(answered).rejects.toThrow('error: exec-taken already has an answer or is attached')
+  })
+
+  it('is an error when the binary cannot be run', async () => {
+    await expect(
+      answerRun(join(dir, 'missing'), env(), 'exec-1', { text: 'hello' }),
+    ).rejects.toBeInstanceOf(RunNotStarted)
   })
 })

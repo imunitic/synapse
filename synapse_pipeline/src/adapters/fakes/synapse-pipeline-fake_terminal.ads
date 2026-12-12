@@ -55,6 +55,9 @@ package Synapse.Pipeline.Fake_Terminal is
 
       --  Every readying and read, in order.
       Uses     : Input_Use_Vectors.Vector;
+
+      --  What Error_Is_Terminal says.
+      Error_Terminal : Boolean := False;
    end record;
 
    overriding
@@ -79,5 +82,9 @@ package Synapse.Pipeline.Fake_Terminal is
    overriding
    function Read_Line
      (T : in out Fake_Terminal) return Synapse.Core.Optional_Text.Option;
+
+   overriding
+   function Error_Is_Terminal (T : Fake_Terminal) return Boolean is
+     (T.Error_Terminal);
 
 end Synapse.Pipeline.Fake_Terminal;

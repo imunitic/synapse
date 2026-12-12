@@ -37,6 +37,7 @@ fn default_config() -> AppConfig {
         app_font_size: DEFAULT_APP_FONT_SIZE,
         terminal_font_size: DEFAULT_TERMINAL_FONT_SIZE,
         font_scale: DEFAULT_FONT_SCALE,
+        notify_when_waiting: true,
     }
 }
 
@@ -80,6 +81,10 @@ fn default_font_scale() -> u32 {
     DEFAULT_FONT_SCALE
 }
 
+fn default_notify_when_waiting() -> bool {
+    true
+}
+
 /// The file as it is read: one written before a setting existed has its default.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -115,6 +120,8 @@ struct Stored {
     terminal_font_size: u32,
     #[serde(default = "default_font_scale")]
     font_scale: u32,
+    #[serde(default = "default_notify_when_waiting")]
+    notify_when_waiting: bool,
 }
 
 /// What the file says. A missing file is the default configuration; a file that does not parse is an
@@ -145,6 +152,7 @@ pub fn load_stored(file: &Path) -> Result<AppConfig, HostError> {
         app_font_size: stored.app_font_size,
         terminal_font_size: stored.terminal_font_size,
         font_scale: stored.font_scale,
+        notify_when_waiting: stored.notify_when_waiting,
     })
 }
 
@@ -471,6 +479,9 @@ pub fn merged(
             .terminal_font_size
             .unwrap_or(stored.terminal_font_size),
         font_scale: patch.font_scale.unwrap_or(stored.font_scale),
+        notify_when_waiting: patch
+            .notify_when_waiting
+            .unwrap_or(stored.notify_when_waiting),
     };
     if let Some(problem) = problem_with(&config) {
         return Err(HostError::bad_request(format!(

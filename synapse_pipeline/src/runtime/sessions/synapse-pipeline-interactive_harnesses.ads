@@ -8,11 +8,12 @@ with Synapse.Pipeline.Resolved;
 
 --  What each harness is asked and what it leaves behind when a step runs
 --  interactively: the command line that starts the harness on the terminal the
---  pipeline was given, where the transcript of that session is, and what a
---  transcript says about the latest turn. The harness writes the transcript
---  itself, so none of this needs the harness's output to pass through the
---  pipeline. Pure, so each harness is covered with a transcript it really
---  wrote.
+--  pipeline was given, the one that reopens in a terminal a session a step
+--  kept when it ran headless, where the transcript of that session is, and
+--  what a transcript says about the latest turn. The harness writes the
+--  transcript itself, so none of this needs the harness's output to pass
+--  through the pipeline. Pure, so each harness is covered with a transcript
+--  it really wrote.
 --
 --  A harness that implements `Interactive` can run a step with
 --  `--interactive`.
@@ -37,6 +38,12 @@ package Synapse.Pipeline.Interactive_Harnesses is
       --  names the folder a harness that sorts its sessions by day keeps
       --  them in.
       Day       : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  Whether Id is the harness's own id for the session, which a step
+      --  that ran headless reports, rather than one the runner chose. A
+      --  harness that takes no session id then finds the session by it,
+      --  not by a text in the prompt.
+      Harness_Id : Boolean := False;
    end record;
 
    --  Where the transcript of a session is read from: a file the harness
@@ -98,6 +105,14 @@ package Synapse.Pipeline.Interactive_Harnesses is
       Instructions : String;
       Session      : Session_Handle;
       Files        : File_System.File_System'Class)
+      return Harness_Commands.Command_Results.Result is abstract;
+
+   --  The command that opens Session, kept by a headless run, in the
+   --  terminal, for a person to carry on; no message is sent. It is run with
+   --  the permissions, model and effort of Step, and Session.Id is the
+   --  harness's own id for the session.
+   function Reopen
+     (Item : Interactive; Step : Resolved.Step; Session : Session_Handle)
       return Harness_Commands.Command_Results.Result is abstract;
 
    --  What Transcript, the text of that source as read so far, says about

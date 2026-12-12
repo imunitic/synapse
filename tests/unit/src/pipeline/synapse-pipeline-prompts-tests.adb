@@ -111,7 +111,8 @@ package body Synapse.Pipeline.Prompts.Tests is
            Pipeline        => "P",
            Step            => "Review",
            Initial_Input   => JSON.Null_Value,
-           Previous_Output => JSON.Null_Value);
+           Previous_Output => JSON.Null_Value,
+           Answering       => Prompts.Nobody);
       Interactive : constant String :=
         Build
           (Role            => "You review.",
@@ -120,7 +121,7 @@ package body Synapse.Pipeline.Prompts.Tests is
            Step            => "Review",
            Initial_Input   => JSON.Null_Value,
            Previous_Output => JSON.Null_Value,
-           Interactive     => True);
+           Answering       => In_Terminal);
       Nobody      : constant String :=
         "Nobody is available to answer questions, so make reasonable "
         & "decisions and carry on.";
@@ -148,6 +149,51 @@ package body Synapse.Pipeline.Prompts.Tests is
          & Headless (Where + Nobody'Length .. Headless'Last),
          "and everything else, the contract included, is the same");
    end An_Interactive_Prompt_Says_A_Person_Can_Answer;
+
+   procedure A_Step_That_May_Ask_Is_Told_To_Ask_With_A_Question
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Headless : constant String :=
+        Build
+          (Role            => "You review.",
+           Assignment      => "Review it.",
+           Pipeline        => "P",
+           Step            => "Review",
+           Initial_Input   => JSON.Null_Value,
+           Previous_Output => JSON.Null_Value,
+           Answering       => Prompts.Nobody);
+      Asking   : constant String :=
+        Build
+          (Role            => "You review.",
+           Assignment      => "Review it.",
+           Pipeline        => "P",
+           Step            => "Review",
+           Initial_Input   => JSON.Null_Value,
+           Previous_Output => JSON.Null_Value,
+           Answering       => By_Question);
+      Nobody   : constant String :=
+        "Nobody is available to answer questions, so make reasonable "
+        & "decisions and carry on.";
+      Where    : constant Natural :=
+        Ada.Strings.Fixed.Index (Headless, Nobody);
+   begin
+      Assert (Where > 0, "the headless prompt says nobody is available");
+      Assert
+        (Asking =
+         Headless (Headless'First .. Where - 1)
+         & "When you need a person (a decision only they can make, an answer "
+         & "to a question, or a command the permission system denied), do "
+         & "not guess and do not end with an outcome that says you are "
+         & "blocked: answer with {""question"": ""<text>""} instead of the "
+         & "reply below. Say what you were doing, what stopped you and what "
+         & "you need; for a denied command give the exact command. The run "
+         & "waits for the answer and then continues this conversation. Give "
+         & "the reply below only when you are done."
+         & Headless (Where + Nobody'Length .. Headless'Last),
+         "the protocol says to ask with a question, and everything else, the "
+         & "contract included, is the same; got: " & Asking);
+   end A_Step_That_May_Ask_Is_Told_To_Ask_With_A_Question;
 
    procedure Declared_Outcomes_Replace_The_Free_Word
      (T : in out Test_Cases_Class)
@@ -515,7 +561,7 @@ package body Synapse.Pipeline.Prompts.Tests is
          Data        : JSON.Value := JSON.Null_Value;
          Refusals    : Synapse.Core.Text_Lists.Vector :=
            Synapse.Core.Text_Lists.Vectors.Empty_Vector;
-         Interactive : Boolean := False)
+         Answering   : Answer_Mode := Prompts.Nobody)
       is
          Made     : constant Part_Vectors.Vector :=
            Parts
@@ -526,7 +572,7 @@ package body Synapse.Pipeline.Prompts.Tests is
               Initial_Input   => JSON.Null_Value,
               Previous_Output => JSON.Null_Value,
               Outcomes        => Outcomes,
-              Interactive     => Interactive,
+              Answering       => Answering,
               Data            => Data,
               Refused         => Refusals);
          Contract : constant String := To_String (Made.Last_Element.Text);
@@ -557,7 +603,11 @@ package body Synapse.Pipeline.Prompts.Tests is
         ("a refused retry",
          Data => JSON.Parse (Step_Data).Item, Refusals => Refused);
       Check
-        ("an interactive prompt", Outcomes => Declared, Interactive => True);
+        ("an interactive prompt", Outcomes => Declared,
+         Answering => In_Terminal);
+      Check
+        ("a prompt that may ask", Outcomes => Declared,
+         Answering => By_Question);
    end The_Contract_Ends_With_The_Command_That_Builds_The_Reply;
 
    procedure Instructions_Add_The_Continue_Part
@@ -850,6 +900,9 @@ package body Synapse.Pipeline.Prompts.Tests is
       Register_Routine
         (T, An_Interactive_Prompt_Says_A_Person_Can_Answer'Access,
          "An interactive prompt says a person can answer");
+      Register_Routine
+        (T, A_Step_That_May_Ask_Is_Told_To_Ask_With_A_Question'Access,
+         "A step that may ask is told to ask with a question");
       Register_Routine
         (T, Declared_Outcomes_Replace_The_Free_Word'Access,
          "Declared outcomes replace the free word");

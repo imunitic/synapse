@@ -67,6 +67,37 @@ package body Synapse.Pipeline.Commands.Run.Tests is
 
    LF : constant Character := Character'Val (10);
 
+   --  Text, what a run wrote on standard error, without the lines of its
+   --  progress that a run without a terminal adds: `run <id>` and
+   --  `step <Step> (<harness>, <model>)`. What is left is what every run
+   --  writes: a line for each finished step, warnings and errors.
+   function Finished (Text : String) return String is
+      Kept  : Unbounded_String;
+      First : Positive := Text'First;
+
+      function Is_Progress (Line : String) return Boolean is
+        ((Line'Length > 4
+          and then Line (Line'First .. Line'First + 3) = "run ")
+         or else
+           (Line'Length > 5
+            and then Line (Line'First .. Line'First + 4) = "step "
+            and then Ada.Strings.Fixed.Index (Line, " (") > 0
+            and then Ada.Strings.Fixed.Index (Line, ":") = 0));
+   begin
+      for I in Text'Range loop
+         if Text (I) = LF then
+            if not Is_Progress (Text (First .. I - 1)) then
+               Append (Kept, Text (First .. I));
+            end if;
+            First := I + 1;
+         end if;
+      end loop;
+      if First <= Text'Last then
+         Append (Kept, Text (First .. Text'Last));
+      end if;
+      return To_String (Kept);
+   end Finished;
+
    --  A child run's process that ends at once, as completed: it writes the
    --  child's summary for the id it was started with, since that id is
    --  drawn. Each command line it was given is kept, joined with spaces.
@@ -126,7 +157,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          & LF,
          "the last step's result is the output: " & F.Base.Console.Out_Text);
       Assert
-        (F.Base.Console.Err_Text =
+        (Finished (F.Base.Console.Err_Text) =
          "step Develop: Done -> Review" & LF
          & "step Review: Changes_Requested -> Develop" & LF
          & "step Develop: Done -> Review" & LF
@@ -486,7 +517,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          & To_String (F.Inspector.Endpoint));
       Assert (F.Inspector.Closed, "and stopped when the run was done");
       Assert
-        (F.Base.Console.Err_Text =
+        (Finished (F.Base.Console.Err_Text) =
          "step Develop: Done -> Review" & LF
          & "step Review: Changes_Requested -> Develop" & LF
          & "step Develop: Done -> Review" & LF
@@ -672,7 +703,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          F.Registry.Fail (Fake_Registry.Create_Op);
          Assert
            (Run (Env (F), Args ("Dev")) = 0
-            and then F.Base.Console.Err_Text = Expected,
+            and then Finished (F.Base.Console.Err_Text) = Expected,
             "a directory that cannot be made changes nothing");
          Assert (F.Registry.Held.Is_Empty, "and nothing was recorded");
       end;
@@ -686,7 +717,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          F.Registry.Fail (Fake_Registry.Transcript_Op);
          Assert
            (Run (Env (F), Args ("Dev")) = 0
-            and then F.Base.Console.Err_Text = Expected,
+            and then Finished (F.Base.Console.Err_Text) = Expected,
             "writes that cannot be made change nothing");
       end;
    end A_Registry_That_Fails_Leaves_The_Run_As_It_Was;
@@ -729,9 +760,10 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          "the result is the same in all three");
       Assert
         (Has
-           (Cannot.Base.Console.Err_Text,
+           (Finished (Cannot.Base.Console.Err_Text),
             "warning: introspection is unavailable: the fake refuses")
-         and then Crashes.Base.Console.Err_Text = Plain.Base.Console.Err_Text,
+         and then Finished (Crashes.Base.Console.Err_Text)
+                    = Finished (Plain.Base.Console.Err_Text),
          "and only a place that cannot be had is said to be so: "
          & Cannot.Base.Console.Err_Text);
    end Introspection_That_Fails_Leaves_The_Run_As_It_Was;
@@ -1240,7 +1272,8 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          & LF,
          "the result of the step that ended it: " & F.Base.Console.Out_Text);
       Assert
-        (F.Base.Console.Err_Text = "step Check: Discussing -> done" & LF,
+        (Finished (F.Base.Console.Err_Text)
+         = "step Check: Discussing -> done" & LF,
          "one line, and Build never ran: " & F.Base.Console.Err_Text);
    end A_Gate_Can_End_The_Run_Early;
 
@@ -1273,11 +1306,13 @@ package body Synapse.Pipeline.Commands.Run.Tests is
 
    --  The recorded events that say how the run was routed, one a line, each
    --  without its sequence number.
-   function Routing_Events (F : Fixture) return String is
+   function Routing_Events_Of
+     (Registry : Fake_Registry.Fake_Registry'Class) return String
+   is
       Events : constant String :=
         To_String
-          (F.Registry.Read_Events
-             (To_String (F.Registry.Ids.First_Element)).Value);
+          (Registry.Read_Events
+             (To_String (Registry.Ids.First_Element)).Value);
       Kept   : Unbounded_String;
       First  : Positive := Events'First;
    begin
@@ -1300,7 +1335,10 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          end if;
       end loop;
       return To_String (Kept);
-   end Routing_Events;
+   end Routing_Events_Of;
+
+   function Routing_Events (F : Fixture) return String is
+     (Routing_Events_Of (F.Registry));
 
    function Event (Kind, Detail : String) return String is
      ("""kind"":""" & Kind & """,""step"":""Review"",""detail"":" & Detail
@@ -1341,10 +1379,11 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Assert (Run (Env (Plain), Args ("Bounded")) = 0, "without extensions");
       Assert (Run (Env (Extended), Args ("Bounded")) = 0, "with them");
       Assert
-        (Extended.Base.Console.Err_Text = Plain.Base.Console.Err_Text
-         and then Progress_Lines (Plain.Base.Console.Err_Text) = 6
+        (Finished (Extended.Base.Console.Err_Text)
+         = Finished (Plain.Base.Console.Err_Text)
+         and then Progress_Lines (Finished (Plain.Base.Console.Err_Text)) = 6
          and then Has
-                    (Plain.Base.Console.Err_Text,
+                    (Finished (Plain.Base.Console.Err_Text),
                      "step Review: Changes_Requested -> done" & LF),
          "the same steps and nothing more said: "
          & Extended.Base.Console.Err_Text);
@@ -1535,7 +1574,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
         (F.Base.Console.Out_Text = Done ("Gave_Up", "cannot fix") & LF,
          "with the handler's result: " & F.Base.Console.Out_Text);
       Assert
-        (F.Base.Console.Err_Text =
+        (Finished (F.Base.Console.Err_Text) =
          "step Build failed: execution_error: it broke -> Diagnose" & LF
          & "step Diagnose: Gave_Up -> done" & LF,
          "the failure is said with the handler it went to: "
@@ -1567,7 +1606,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Assert (Run (Env (F), Args ("Handled")) = 1, "it fails");
       Assert (F.Base.Console.Out_Text = "", "with nothing on standard output");
       Assert
-        (F.Base.Console.Err_Text =
+        (Finished (F.Base.Console.Err_Text) =
          "step Build failed: execution_error: it broke -> Diagnose" & LF
          & "error: step Build failed: execution_error: it broke" & LF,
          "with the failure the handler caught: " & F.Base.Console.Err_Text);
@@ -2050,7 +2089,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
         ("step.finished", "{""outcome"":""Blocked"",""next"":""""}")
       & Develop_Event ("run.completed", "null"));
 
-   procedure A_Run_Nobody_Watches_Takes_An_Ask_Edge
+   procedure An_Unattended_Run_Takes_An_Ask_Edge_At_Once
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -2059,9 +2098,11 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Set_Up (F, "{""Develop"":[" & Done ("Blocked", "stuck") & "]}");
       F.Files.Add_File ("/defs/Held.synapse", Gate_With_Ask);
       F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
-      Assert (Run (Env (F), Args ("Held")) = 0, "it completes");
       Assert
-        (F.Base.Console.Err_Text = "step Develop: Blocked -> done" & LF,
+        (Run (Env (F), Args ("Held", "--unattended")) = 0, "it completes");
+      Assert
+        (Finished (F.Base.Console.Err_Text)
+         = "step Develop: Blocked -> done" & LF,
          "the edge is taken and nothing is asked: "
          & F.Base.Console.Err_Text);
       Assert
@@ -2070,7 +2111,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Assert
         (F.Terminal.Requests.Is_Empty and then F.Terminal.Uses.Is_Empty,
          "the terminal is left alone");
-   end A_Run_Nobody_Watches_Takes_An_Ask_Edge;
+   end An_Unattended_Run_Takes_An_Ask_Edge_At_Once;
 
    procedure Enter_Takes_An_Ask_Edge (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -2218,6 +2259,283 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          "one visit, keeping its last result");
    end A_Second_Blocked_Asks_Again;
 
+   ---------------------------------------------------------------------------
+   --  A run without a terminal asks a person through its record
+   ---------------------------------------------------------------------------
+
+   --  A registry in which a person answers each wait at once: when the run
+   --  writes what it waits for, the next of Replies is put in `reply.json`.
+   type Replying_Registry is limited new Fake_Registry.Fake_Registry with
+   record
+      Replies : Fake_Registry.Texts.Vector;
+   end record;
+
+   overriding
+   function Replace_Waiting
+     (F : in out Replying_Registry; Id, Content : String) return Boolean;
+
+   overriding
+   function Replace_Waiting
+     (F : in out Replying_Registry; Id, Content : String) return Boolean
+   is
+      Written : constant Boolean :=
+        Fake_Registry.Fake_Registry (F).Replace_Waiting (Id, Content);
+   begin
+      if Written and then not F.Replies.Is_Empty then
+         declare
+            Reply : constant String := F.Replies.First_Element;
+         begin
+            F.Replies.Delete_First;
+            return Fake_Registry.Fake_Registry (F).Replace_Reply (Id, Reply);
+         end;
+      end if;
+      return Written;
+   end Replace_Waiting;
+
+   --  The environment of F, with Registry in place of its own.
+   function Env_With
+     (F        : aliased in out Fixture;
+      Registry : not null access Registry_Store.Store'Class)
+      return Environment
+   is
+     (Console => F.Base.Console'Access, Vars => F.Base.Vars'Access,
+      Runner  => F.Base.Runner'Access, Clock => F.Base.Clock'Access,
+      Files   => F.Files'Access, Inspector => F.Inspector'Access,
+      Sessions => F.Sessions'Access, Registry => Registry,
+      Terminal => F.Terminal'Access, Trees => F.Trees'Access,
+      Argv0   => <>);
+
+   --  A one-step pipeline Asking, whose step Build is scripted with Answers,
+   --  run with a work directory.
+   procedure Set_Up_Asking (F : in out Fixture; Answers : String) is
+   begin
+      Set_Up (F, "{""Build"":[" & Answers & "]}");
+      F.Files.Add_File
+        ("/defs/Asking.synapse",
+         "Pipeline Asking {"
+         & " Build [Harness => Claude, Prompt => ""Build.""]; }");
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+   end Set_Up_Asking;
+
+   Which_Branch : constant String := "{""question"":""Which branch?""}";
+
+   function Events_Of (Registry : Fake_Registry.Fake_Registry'Class)
+      return String
+   is
+     (To_String
+        (Registry.Read_Events
+           (To_String (Registry.Ids.First_Element)).Value));
+
+   procedure A_Step_That_Asks_Waits_For_The_Answer
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Replying_Registry;
+   begin
+      Set_Up_Asking (F, Which_Branch & "," & Done ("Done", "built"));
+      R.Replies.Append ("{""answer"": ""yes""}");
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Asking")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      declare
+         Id     : constant String := To_String (R.Ids.First_Element);
+         Errors : constant String := F.Base.Console.Err_Text;
+      begin
+         Assert
+           (Has (Errors, "run " & Id & LF)
+            and then Has (Errors, "step Build (Claude, default model)" & LF)
+            and then Has (Errors, "Which branch?" & LF)
+            and then Has
+                       (Errors,
+                        "answer with: synapse-pipeline answer " & Id
+                        & " ""<text>""" & LF)
+            and then Has
+                       (Errors,
+                        "or open it: synapse-pipeline attach " & Id & LF)
+            and then not Has (Errors, "--take")
+            and then Has (Errors, "step Build: Done -> done" & LF),
+            "the run, the step, the question and how to answer it: "
+            & Errors);
+      end;
+      Assert
+        (Has (Events_Of (R), """kind"":""session.waiting""")
+         and then Has (Events_Of (R), """kind"":""session.answered"""),
+         "the wait and the answer are recorded: " & Events_Of (R));
+   end A_Step_That_Asks_Waits_For_The_Answer;
+
+   --  On a terminal, the step's status line is drawn and cleared with escape
+   --  codes, and a question's own control characters are left out.
+   procedure On_A_Terminal_The_Status_Line_Is_Drawn
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Replying_Registry;
+      Clear_Line : constant String := ASCII.CR & ASCII.ESC & "[K";
+   begin
+      Set_Up_Asking
+        (F,
+         "{""question"":""Which\u001b[2J branch?""},"
+         & Done ("Done", "built"));
+      F.Terminal.Error_Terminal := True;
+      R.Replies.Append ("{""answer"": ""yes""}");
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Asking")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      declare
+         Errors : constant String := F.Base.Console.Err_Text;
+      begin
+         Assert
+           (Has (Errors,
+                 "step Build (Claude, default model)" & LF & Clear_Line
+                 & "  0m00s"),
+            "the status line is drawn under the step: " & Errors);
+         Assert
+           (Has (Errors, Clear_Line & "Which[2J branch?" & LF)
+            and then not Has (Errors, ASCII.ESC & "[2J"),
+            "it is cleared before the question, which has no escape code: "
+            & Errors);
+      end;
+   end On_A_Terminal_The_Status_Line_Is_Drawn;
+
+   procedure An_Unattended_Run_Waits_For_Nobody
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Replying_Registry;
+   begin
+      Set_Up_Asking (F, Which_Branch & "," & Done ("Done", "built"));
+      R.Replies.Append ("{""answer"": ""yes""}");
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Asking", "--unattended")) = 1,
+         "it fails");
+      Assert
+        (Has (F.Base.Console.Err_Text, "result_contract_failure"),
+         "a question is not a result: " & F.Base.Console.Err_Text);
+      Assert
+        (not Has (Events_Of (R), "session.waiting")
+         and then Natural (R.Replies.Length) = 1,
+         "and nothing was waited for: " & Events_Of (R));
+   end An_Unattended_Run_Waits_For_Nobody;
+
+   procedure A_Wait_Past_Its_Limit_Fails_The_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Replying_Registry;
+   begin
+      Set_Up_Asking (F, Which_Branch & "," & Done ("Done", "built"));
+      Assert
+        (Run
+           (Env_With (F, R'Access), Args ("Asking", "--wait-limit", "0s"))
+         = 1,
+         "it fails");
+      Assert
+        (Has (F.Base.Console.Err_Text, "failed: unanswered: "),
+         "as unanswered: " & F.Base.Console.Err_Text);
+      Assert
+        (not R.Read_Waiting (To_String (R.Ids.First_Element)).Found,
+         "and waits for nothing any more");
+   end A_Wait_Past_Its_Limit_Fails_The_Run;
+
+   --  Gate_With_Ask run from a script with a work directory, so that its
+   --  Ask edge waits for a person.
+   procedure Set_Up_Held_Script (F : in out Fixture; Script : String) is
+   begin
+      Set_Up (F, Script);
+      F.Files.Add_File ("/defs/Held.synapse", Gate_With_Ask);
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+   end Set_Up_Held_Script;
+
+   procedure A_Person_Takes_An_Ask_Edge_Through_The_Record
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Replying_Registry;
+   begin
+      Set_Up_Held_Script
+        (F, "{""Develop"":[" & Done ("Blocked", "stuck") & "]}");
+      R.Replies.Append ("{""take"": true}");
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Held")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      declare
+         Id     : constant String := To_String (R.Ids.First_Element);
+         Errors : constant String := F.Base.Console.Err_Text;
+      begin
+         Assert
+           (Has (Errors,
+                 "Step Develop ended and would take the edge Develop -> End."
+                 & LF & "outcome: Blocked" & LF & "summary: stuck" & LF
+                 & "data: {}" & LF & "answer with: ")
+            and then not Has (Errors, "Press Enter")
+            and then Has
+                       (Errors,
+                        "take the edge: synapse-pipeline answer " & Id
+                        & " --take" & LF)
+            and then Has (Errors, "step Develop: Blocked -> done" & LF),
+            "the step's result, the edge and the three commands: " & Errors);
+      end;
+      Assert
+        (Routing_Events_Of (R) = Held (Taken) & Blocked_Ended,
+         "the edge is taken, as recorded: " & Routing_Events_Of (R));
+   end A_Person_Takes_An_Ask_Edge_Through_The_Record;
+
+   procedure A_Person_Instructs_The_Step_Through_The_Record
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Replying_Registry;
+   begin
+      Set_Up_Held_Script
+        (F,
+         "{""Develop"":[" & Done ("Blocked", "stuck") & ","
+         & Done ("Done", "fixed") & "],""Review"":["
+         & Done ("Approved", "fine") & "]}");
+      R.Replies.Append ("{""answer"": ""fix the test""}");
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Held")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (Routing_Events_Of (R)
+         = Held ("""answer"":""instructions"","
+                 & """instructions"":""fix the test""")
+           & Develop_Event
+               ("step.finished", "{""outcome"":""Done"",""next"":""Review""}")
+           & Event
+               ("step.finished", "{""outcome"":""Approved"",""next"":""""}")
+           & Event ("run.completed", "null"),
+         "the step goes on with the instructions and is routed on its new "
+         & "result: " & Routing_Events_Of (R));
+   end A_Person_Instructs_The_Step_Through_The_Record;
+
+   procedure Unattended_And_A_Wait_Limit_Are_Checked
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Refuse (A2, A3, A4 : String) is
+         F : aliased Fixture;
+      begin
+         Set_Up_Asking (F, Done ("Done", "built"));
+         Assert
+           (Run (Env (F), Args ("Asking", A2, A3, A4)) = 2
+            and then F.Registry.Ids.Is_Empty,
+            A2 & " " & A3 & " " & A4 & " is a usage error that runs nothing");
+      end Refuse;
+   begin
+      Refuse ("--interactive", "--unattended", "");
+      Refuse ("--unattended", "--wait-limit", "1h");
+      Refuse ("--interactive", "--wait-limit", "1h");
+      Refuse ("--wait-limit", "soon", "");
+      Refuse ("--unattended", "--unattended", "");
+   end Unattended_And_A_Wait_Limit_Are_Checked;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -2268,8 +2586,29 @@ package body Synapse.Pipeline.Commands.Run.Tests is
         (T, A_Broken_Definition_Elsewhere_Is_Only_A_Warning'Access,
          "A broken definition elsewhere is only a warning");
       Register_Routine
-        (T, A_Run_Nobody_Watches_Takes_An_Ask_Edge'Access,
-         "A run nobody watches takes an Ask edge");
+        (T, An_Unattended_Run_Takes_An_Ask_Edge_At_Once'Access,
+         "An unattended run takes an Ask edge at once");
+      Register_Routine
+        (T, A_Step_That_Asks_Waits_For_The_Answer'Access,
+         "A step that asks waits for the answer");
+      Register_Routine
+        (T, On_A_Terminal_The_Status_Line_Is_Drawn'Access,
+         "On a terminal the status line is drawn");
+      Register_Routine
+        (T, An_Unattended_Run_Waits_For_Nobody'Access,
+         "An unattended run waits for nobody");
+      Register_Routine
+        (T, A_Wait_Past_Its_Limit_Fails_The_Run'Access,
+         "A wait past its limit fails the run");
+      Register_Routine
+        (T, A_Person_Takes_An_Ask_Edge_Through_The_Record'Access,
+         "A person takes an Ask edge through the record");
+      Register_Routine
+        (T, A_Person_Instructs_The_Step_Through_The_Record'Access,
+         "A person instructs the step through the record");
+      Register_Routine
+        (T, Unattended_And_A_Wait_Limit_Are_Checked'Access,
+         "Unattended and a wait limit are checked");
       Register_Routine
         (T, Enter_Takes_An_Ask_Edge'Access, "Enter takes an Ask edge");
       Register_Routine

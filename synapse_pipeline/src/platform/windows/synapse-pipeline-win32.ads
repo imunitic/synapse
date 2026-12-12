@@ -291,8 +291,19 @@ package Synapse.Pipeline.Win32 is
    with Import, Convention => Stdcall,
         External_Name => "GetCurrentProcessId";
 
+   Synchronize          : constant DWORD := 16#0010_0000#;
+
+   --  A console output mode: ANSI escape codes are read, not printed.
+   Enable_Virtual_Terminal_Processing : constant DWORD := 16#0004#;
+   Error_Access_Denied  : constant DWORD := 5;
+
+   function Open_Process
+     (Access_Mask : DWORD; Inherit : BOOL; Process_Id : DWORD) return HANDLE
+   with Import, Convention => Stdcall, External_Name => "OpenProcess";
+
    Std_Input_Handle  : constant DWORD := 16#FFFF_FFF6#;
    Std_Output_Handle : constant DWORD := 16#FFFF_FFF5#;
+   Std_Error_Handle  : constant DWORD := 16#FFFF_FFF4#;
 
    function Get_Std_Handle (Which : DWORD) return HANDLE
    with Import, Convention => Stdcall, External_Name => "GetStdHandle";

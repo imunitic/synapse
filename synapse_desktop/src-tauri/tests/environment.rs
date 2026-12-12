@@ -133,6 +133,7 @@ fn the_settings_that_hold_a_folder_have_the_tilde_expanded_and_the_others_stay()
         app_font_size: 18,
         terminal_font_size: 15,
         font_scale: 100,
+        notify_when_waiting: true,
     };
     let expanded = expand_config_paths(config, Path::new("/Users/me"));
     assert_eq!(

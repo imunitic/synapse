@@ -153,7 +153,8 @@ package body Synapse.Pipeline.Recorders.Tests is
       Ticks := 0;
       Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
       R.Start
-        ("exec-1", True, JSON.Null_Value, Initial_State, Interactive => True);
+        ("exec-1", True, JSON.Null_Value, Initial_State,
+         Answering => Prompts.In_Terminal);
       Assert
         (Is_Interactive (Summary_Of (Store, "exec-1")),
          "an interactive run says so after Start");
@@ -395,6 +396,58 @@ package body Synapse.Pipeline.Recorders.Tests is
                         (Summary_Of (Store, "exec-1"), "attention"),
          "a run that is over is waiting for nobody");
    end A_Run_That_Waits_For_A_Person_Says_So;
+
+   procedure A_Run_That_Asks_By_Question_Has_Attention
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Clock   : aliased Counting_Clock;
+      R       : Recorder (Context'Access, Store'Access, Clock'Access);
+      Plain_Context : aliased Contexts.Execution_Context;
+      Plain_Store   : aliased Fake_Registry.Fake_Registry;
+      Plain         : Recorder
+        (Plain_Context'Access, Plain_Store'Access, Clock'Access);
+   begin
+      Ticks := 0;
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Start
+        ("exec-1", True, JSON.Null_Value, Initial_State,
+         Answering => Prompts.By_Question);
+      Assert
+        (Says_Not_Interactive (Summary_Of (Store, "exec-1")),
+         "a run that asks by question is not interactive");
+      Assert
+        (JSON.Has_Member (Summary_Of (Store, "exec-1"), "attention")
+         and then Text
+                    (JSON.Member_Value
+                       (Summary_Of (Store, "exec-1"), "attention"),
+                     "state") = "running",
+         "but has attention, running");
+
+      R.Attend
+        ("A", Inspection.Waiting, "Once more?", Kind => Inspection.Edge);
+      Assert
+        (Context.Current.Events.Last_Element.Kind = "session.waiting"
+         and then Has
+                    (JSON.To_String
+                       (Context.Current.Events.Last_Element.Detail),
+                     """kind"":""edge"""),
+         "its session.waiting event says it waits for an edge");
+      Assert
+        (Text (JSON.Member_Value (Summary_Of (Store, "exec-1"), "attention"),
+               "kind") = "edge",
+         "and so does its summary");
+
+      Assert (Plain_Store.Create ("exec-2") = Registry_Store.Created, "made");
+      Plain.Start
+        ("exec-2", True, JSON.Null_Value, Initial_State,
+         Answering => Prompts.Nobody);
+      Assert
+        (not JSON.Has_Member (Summary_Of (Plain_Store, "exec-2"), "attention"),
+         "a run nobody can answer has no attention");
+   end A_Run_That_Asks_By_Question_Has_Attention;
 
    procedure A_Run_That_Is_Asking_Is_Recorded_As_Running
      (T : in out Test_Cases_Class)
@@ -674,6 +727,9 @@ package body Synapse.Pipeline.Recorders.Tests is
    procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
+      Register_Routine
+        (T, A_Run_That_Asks_By_Question_Has_Attention'Access,
+         "A run that asks by question has attention");
       Register_Routine
         (T, A_Run_Records_The_Folder_Its_Steps_Work_In'Access,
          "A run records the folder its steps work in");

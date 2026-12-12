@@ -29,6 +29,10 @@ package Synapse.Pipeline.Session_Process is
       --  file, which is created or truncated, and is not removed when the
       --  program ends. Outcome.Output still holds what was read from it.
       Output_Path     : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  With Output_Path set: the file is appended to instead of being
+      --  truncated, and Outcome.Output holds only what this program wrote.
+      Append_Output   : Boolean := False;
    end record;
 
    type Process_Outcome is record

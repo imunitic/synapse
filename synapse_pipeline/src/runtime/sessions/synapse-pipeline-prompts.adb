@@ -277,7 +277,7 @@ package body Synapse.Pipeline.Prompts is
       Initial_Input   : JSON.Value;
       Previous_Output : JSON.Value;
       Outcomes        : JSON.Value := JSON.Null_Value;
-      Interactive     : Boolean := False;
+      Answering       : Answer_Mode := Nobody;
       Declared_Input  : JSON.Value := JSON.Null_Value;
       Data            : JSON.Value := JSON.Null_Value;
       Refused         : Synapse.Core.Text_Lists.Vector :=
@@ -305,7 +305,8 @@ package body Synapse.Pipeline.Prompts is
       Paragraph
         (Protocol_Part,
          "You are running as the step " & Step & " of an automated pipeline. "
-         & (if Interactive then
+         & (case Answering is
+            when In_Terminal =>
               "A person can answer in this terminal. When you need a "
               & "decision or a permission that you cannot reasonably make "
               & "yourself, ask in plain text and wait for the answer, and "
@@ -316,8 +317,18 @@ package body Synapse.Pipeline.Prompts is
               & "in plain text, wait, and carry on from the answer. A message "
               & "that tells you to stop and explain to the user means: "
               & "explain it here and wait. Report such an outcome only when "
-              & "the person tells you to stop."
-            else
+              & "the person tells you to stop.",
+            when By_Question =>
+              "When you need a person (a decision only they can make, an "
+              & "answer to a question, or a command the permission system "
+              & "denied), do not guess and do not end with an outcome that "
+              & "says you are blocked: answer with {""question"": ""<text>""} "
+              & "instead of the reply below. Say what you were doing, what "
+              & "stopped you and what you need; for a denied command give the "
+              & "exact command. The run waits for the answer and then "
+              & "continues this conversation. Give the reply below only when "
+              & "you are done.",
+            when Nobody =>
               "Nobody is available to answer questions, so make reasonable "
               & "decisions and carry on."));
       if JSON.Kind_Of (Declared_Input) /= JSON.JSON_Null then
@@ -398,7 +409,7 @@ package body Synapse.Pipeline.Prompts is
       Initial_Input   : JSON.Value;
       Previous_Output : JSON.Value;
       Outcomes        : JSON.Value := JSON.Null_Value;
-      Interactive     : Boolean := False;
+      Answering       : Answer_Mode := Nobody;
       Declared_Input  : JSON.Value := JSON.Null_Value;
       Data            : JSON.Value := JSON.Null_Value;
       Refused         : Synapse.Core.Text_Lists.Vector :=
@@ -412,7 +423,7 @@ package body Synapse.Pipeline.Prompts is
      (Text_Of
         (Parts
            (Role, Assignment, Pipeline, Step, Initial_Input, Previous_Output,
-            Outcomes, Interactive, Declared_Input, Data, Refused,
+            Outcomes, Answering, Declared_Input, Data, Refused,
             Instructions, Last_Result, Child, Caught)));
 
 end Synapse.Pipeline.Prompts;

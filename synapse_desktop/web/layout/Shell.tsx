@@ -33,6 +33,7 @@ import { useCommits } from '../state/useCommits.ts'
 import { clearReview } from '../state/reviews.ts'
 import { useNoteReview } from '../state/note-reviews.ts'
 import { useWaitingRuns } from '../state/useWaitingRuns.ts'
+import { useWaitNotices } from '../state/useWaitNotices.ts'
 import { useLiveRun } from '../state/useLiveRun.ts'
 import { HomeCardsProvider } from '../state/useHomeCards.ts'
 import { TabBar } from './TabBar.tsx'
@@ -143,6 +144,8 @@ export function Shell() {
   )
   const runningChildren = useRunningChildren(liveRuns)
   const waiting = useWaitingRuns([...liveRuns, ...runningChildren])
+  // A system notification when any run in the work directory starts waiting for a person.
+  useWaitNotices((id) => dispatch({ type: 'openPage', page: { kind: 'execution', id } }))
   const active = state.tabs.find((tab) => tab.id === state.activeId)
   // The changes shown are those of the terminal session that is showing, or of the run whose page it
   // is.
@@ -449,6 +452,13 @@ export function Shell() {
                         dispatch({
                           type: 'openPage',
                           page: { kind: 'execution', id, records: changesSource.records },
+                        }),
+                      onOpenInTerminal: (executionId, title) =>
+                        dispatch({
+                          type: 'attachRunTerminal',
+                          id: Math.random().toString(36).slice(2, 8),
+                          executionId,
+                          title,
                         }),
                     }
                   : null
