@@ -15,7 +15,7 @@ RUN apt-get update \
 # Configure and authenticate separately in each user's persistent home.
 # Keep the Synapse programs at the release this desktop code is based on. An
 # unpinned install can reuse an older version from a cached image layer.
-RUN npm install -g @openai/codex @imunitic/synapse@0.38.0 @imunitic/synapse-pipeline@0.38.0 \
+RUN npm install -g @openai/codex @imunitic/synapse@0.40.0 @imunitic/synapse-pipeline@0.40.0 \
     && npm cache clean --force \
     && command -v codex \
     && command -v synapse-setup \
