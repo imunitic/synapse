@@ -1,271 +1,140 @@
 ---
 name: synapse-task
-description: Update vault task notes' status frontmatter and Notes sections, enforcing status transitions so active work is IN-PROGRESS and completed checklists move only to REVIEW (not DONE).
+description: Create and update Synapse Vault task notes. Use when creating a task note, when work on a task starts or finishes (status TODO -> IN-PROGRESS -> REVIEW, never DONE), when checking off checklist items, when appending to a task's Notes, or when turning a task note into a GitHub issue.
 ---
 
-# Synapse Task Status Skill
+# Synapse Task
 
-Tracks status for task notes created via `/synapse-note --task` and compiled via `/synapse-task-note`,
-using a `status:` frontmatter field and GFM `- [ ]`/`- [x]` checklists (the vault's native format,
-no conversion needed).
+A task note is a vault note with `schema: vault-task-note/v1`. It has `task_id` and `status` in its frontmatter, lead prose, a `## Checklist` of flat `- [ ]` items, and a `## Notes` section. This skill holds the rules for creating task notes, moving their status, and writing their notes. It applies to every task note, whatever its project prefix. Never hardcode a project or prefix.
 
-## When to invoke (proactive — do not wait to be asked)
+All vault access goes through the `synapse` CLI. Never edit vault files with file tools.
 
-Applies to any task note, in any project — a task note is identified by having
-`task_id` and `status` frontmatter fields, not by which prefix `task_id` uses
-(`proj-NNN`, `sb-NNN`, or any other project's prefix from
-`synapse projects list`). Never gate this skill on a specific
-prefix.
+## When to apply (without being asked)
 
-Invoke this skill **automatically** in two situations:
+1. **Work starts on a task.** As soon as the user confirms work is beginning, before any code is written, set `status` to `IN-PROGRESS` and update `updated`.
+2. **Work on a task finishes.** After the work is committed and the checklist is up to date, set `status` to `REVIEW` if every item is checked, or keep `IN-PROGRESS` if any item is open. Update `updated` and append a dated entry to `## Notes`.
 
-1. **Starting work on a task** — as soon as the user confirms work is
-   beginning, before writing any code. Set `status: IN-PROGRESS` and update
-   `updated`. No notes needed at this point.
+## Status rules
 
-2. **Finishing work on a task** — after all phases are committed and
-   the task note's checklist has been updated. Set `status: REVIEW` (if all
-   items checked) or `status: IN-PROGRESS` (if any remain), update
-   `updated`, and append an implementation summary to the `## Notes`
-   section.
+- Status moves `TODO` -> `IN-PROGRESS` -> `REVIEW`. A new task note starts at `TODO`.
+- Any `- [ ]` item open: `IN-PROGRESS`. All items `- [x]`: `REVIEW`. Checklist unclear or missing: `IN-PROGRESS`.
+- **Never set `DONE`.** A person sets `DONE`. An agent stops at `REVIEW`.
 
-Never wait to be asked — apply this skill proactively at both transitions.
+## Creating a task note
 
-## What this skill does
+Create task notes with `/synapse-note --task`, or with `/synapse-task-note` when compiling a `Ready` design note. Both follow this section. Never write a task note in any other shape.
 
-- Updates the `status:` frontmatter field (`TODO` → `IN-PROGRESS` or
-  `REVIEW`).
-- Updates `updated` in frontmatter.
-- At task completion: appends concise implementation bullets to the
-  existing `## Notes` section (or creates one if none exists).
+1. Search first: `synapse vault-search-text "<topic>"`. If a task note for the same work exists, link to it or update it instead of writing a duplicate.
+2. Resolve the project prefix as the `synapse-vault` skill's "The project prefix" says; a task note asks the user when none is found.
+3. Take the `task_id` from `synapse-vault`'s "The next id", zero-padded to three digits (`proj-007`).
+4. The title is the plain topic. It never carries the id. The filename is the title with `/ : * ? " < > |` replaced by `-` and repeated whitespace collapsed. The path is `tasks/{prefix}/{filename}.md`.
+5. Pick tags from the configured vocabulary (procedure in the `synapse-vault` skill). `tags` is required; an empty list is fine.
+6. Fetch the time once with `synapse now`. Use that value for both `created` and `updated`. Never infer the time.
+7. Write the note with `synapse vault-write "<path>"`, content on stdin. Fill in real lead prose and at least one real checklist item. Never write an empty skeleton.
 
-## Status transitions
-
-| Checklist state | `status:` value |
-|-----------------|-----------------|
-| Any `[ ]` unchecked | `IN-PROGRESS` |
-| All `[x]` checked | `REVIEW` |
-
-**Never set `DONE` through this workflow.** Do not manually write `DONE`
-into `status:` either — always go through this skill, which caps at
-`REVIEW`.
-
-## Procedure
-
-1. Find the task note: `synapse vault-search --fields content` with
-   `{"==": [{"var": "frontmatter.task_id"}, "<task-id>"]}` on stdin, where `<task-id>`
-   is the specific task's ID (whatever prefix it uses — `proj-035`, `sb-008`,
-   etc.) — one call returns the matched note's path and full body together, no
-   separate read needed.
-2. Inspect its checklist items (`- [ ]` / `- [x]`).
-3. Determine the new `status:` value: `IN-PROGRESS` if any unchecked,
-   `REVIEW` if all checked.
-4. Fetch machine local time: `synapse now` — never use inferred time.
-5. Update `status:` and `updated:` with two `synapse frontmatter set`
-   calls, one per field: `synapse frontmatter set <path> status <value>`
-   then `synapse frontmatter set <path> updated "{now}"`. Each call
-   changes exactly that one line and nothing else, entirely inside the
-   compiled binary — the note's body never enters your context at all.
-   When the command isn't available, fall back to **read-modify-write**:
-   `synapse vault-read` the file, replace the one line in the returned content,
-   `synapse vault-write` the whole file back — byte-preserving, because you write
-   back what you read.
-
-   `synapse vault-patch <path> --frontmatter <key> --replace` is also byte-preserving now (it
-   delegates to the same field-local mechanism `frontmatter set` uses internally) — but it only ever
-   writes a plain scalar, and it's a full read-apply-write round trip through the patch layer for
-   one field. `frontmatter set` stays the
-   right tool for this step: narrower, and the one call that exists specifically for it.
-6. **For completion only:** append implementation bullets to the existing
-   `## Notes` section with `synapse vault-patch`:
-
-   ```
-   printf '%s\n' "- bullet one" "- bullet two" | \
-     synapse vault-patch "{path}" --heading "{H1 title}::Notes" --append --create
-   ```
-
-   Append is safe here too. **The target must be the full nested path** (`H1::Notes`), not just
-   `"Notes"`: since `## Notes` is nested under the top-level `# {title}` heading, a bare leaf name
-   fails with "target not found in {path}" -- check `synapse vault-doc-map <path>` rather than
-   guessing. `--create` creates the section (and any missing parent) if it doesn't exist yet.
-
-The vault-patch hazards below are the task-note-specific instance of a general rule; the
-`synapse-vault` skill carries the full list (H1 replace, nested heading paths, frontmatter) for
-every note, not just task notes.
-
-**Edit checklist items through the `Checklist` heading, never the H1.** With `## Checklist` as its
-own H2 — a sibling of `## Notes` — `vault-patch --heading "{H1 title}::Checklist" --replace`
-(supplying the full new checklist) is the correct tool for a whole-checklist edit and leaves
-`## Notes` untouched. Never target the top-level H1 (`--heading "{H1 title}"`): its section extends
-through *all* nested subheadings (including `## Notes`), so a replace there silently deletes
-everything past the checklist. To flip a single `- [ ]` → `- [x]` in place, `synapse vault-read`
-the full file, edit that one line, and `synapse vault-write` the whole file back — there is no
-per-item toggle yet.
-
-## Notes format
-
-Append flat bullets to the existing notes section. Keep them factual and short:
-
-- What was implemented / changed
-- Key design decisions or deviations from the spec
-- Files added or modified
-- Validation result (`just check` / test counts)
-
-Avoid creating a new heading if a notes section already exists at any
-level. Append to the last existing notes section.
-
-## Task file structure
-
-Each task note, in any project, has **exactly one top-level heading** (the
-task itself, `# {title}`). Under it: lead prose describing the task, then a
-required `## Checklist` heading holding the `- [ ]` implementation items,
-then a `## Notes` section. Do not create `## Step` sub-headings for
-implementation steps, and do not put checklist items directly under the H1.
-
-Correct structure:
 ```md
-# Implement something
+---
+schema: vault-task-note/v1
+title: "{title}"
+project: "{prefix}"
+task_id: "{prefix}-NNN"
+created: "{now}"
+updated: "{now}"
+tags: []
+status: TODO
+---
 
-Description of the task.
+# {title}
+
+> Design note: [[{design note title}]]
+
+{lead prose: what the task is and why}
 
 ## Checklist
 
-- [ ] Step one
-- [ ] Step two
-- [ ] Step three
+- [ ] {first step}
+- [ ] {second step}
 
 ## Notes
 
-{constraints or context}
+- {constraint the implementor must not miss}
+- Out of scope: {exclusion} ({reason})
 ```
 
-Wrong structure (do not do this):
-```md
-# Implement something
-## Step one
-## Step two
-```
+Quote frontmatter values as the template shows (rule in the `synapse-vault` skill's Frontmatter section). The `> Design note:` line is only for a task compiled from a design note; it must come directly after the `# ` heading. Never change `task_id` or `created` after creation.
 
-### Inline code examples in checklist items
+## Note shape
 
-Only applicable to code tasks. Non-code tasks (research, documentation,
-configuration, simple one-liners) need no code blocks at all.
+- Exactly one `# ` heading: the title.
+- Lead prose directly under it.
+- `## Checklist` with flat `- [ ]` items. No nested items. No `## Step` headings; never put checklist items directly under the `# ` heading.
+- `## Notes`, at most once.
 
-For code tasks, substantive checklist items (type definitions, API
-surfaces, interface signatures) must include a fenced code block showing
-the exact interface, directly under the checklist item text, indented to
-match:
+For a code task, a substantive item (a type definition, an API surface, an interface signature) carries a one-line description and a fenced code block with the exact interface, indented under the item. Copy the signatures from the design note without paraphrasing. Non-code tasks need no code blocks.
 
-```md
+````md
 - [ ] Implement Foo
 
-  One-line description of what this covers and any non-obvious constraints.
+  One-line description and any non-obvious constraint.
 
-  ```ocaml
-  // path/to/file
-  interface or type definition goes here
   ```
-```
+  // path/to/file
+  the exact interface or type definition
+  ```
+````
 
-Draw the signatures directly from the design document. Do not paraphrase
-or abbreviate — the checklist item is the implementor's authoritative
-reference.
+## Notes format
 
-### Notes section (pre-implementation)
+- Notes written before work starts are flat bullets directly under `## Notes`: key constraints, deliberate exclusions with reasons, and the goal in one line for a small task.
+- Each later entry (a completion, a review round, a recompile) is one `### YYYY-MM-DD — short summary` sub-heading with flat bullets under it. The schema requires exactly that title pattern.
+- No nested bullets. No new `##` headings.
+- A completion entry says what changed, key decisions or deviations from the plan, files added or modified, and the validation result (test or check counts). Keep it factual.
 
-Every new task note must have a `## Notes` section, **written before
-implementation begins** (not only appended after completion). For tasks
-backed by a design document, populate it with:
+## Updating a task note
 
-- Design reference: file path and task ID
-- Key constraints the implementor must not miss
-- Deliberate exclusions (what is out of scope and why)
+1. Find the note: `synapse vault-search --fields content` with `{"==": [{"var": "frontmatter.task_id"}, "<task-id>"]}` on stdin. One call returns the path and the full body.
+2. To check off one item, replace its exact line with `synapse vault-edit`:
 
-For research or simple tasks with no design doc, a brief one-liner stating
-the goal or context is sufficient. Omit the section only if there is
-genuinely nothing non-obvious to capture.
+   ```
+   printf '%s\n' "- [x] Step two" | synapse vault-edit "<path>" --old "- [ ] Step two"
+   ```
 
-```md
-## Notes
+3. Decide the new status from the checklist (see "Status rules").
+4. Run `synapse now`, then set the two fields:
 
-Design reference: docs/design/foo_design.md (task-NNN).
+   ```
+   synapse frontmatter set "<path>" status "<STATUS>"
+   synapse frontmatter set "<path>" updated "<now>"
+   ```
 
-- Key constraint one
-- Key constraint two
-- Out of scope: X (reason), Y (reason)
-```
+5. On completion, append the dated entry to `## Notes`:
 
-Post-implementation summaries are appended under `## Notes` as dated
-sub-headings (`### YYYY-MM-DD — ...`), as shown in the completion
-procedure above.
+   ```
+   printf '%s\n' "### YYYY-MM-DD — short summary" "" "- what changed" "- validation result" | \
+     synapse vault-patch "<path>" --heading "{H1 title}::Notes" --append --create
+   ```
+
+Heading targets are `::`-joined paths from the `# ` heading: `"{H1 title}::Notes"`, never `"Notes"`. `synapse vault-doc-map "<path>"` lists the valid targets. To replace the whole checklist, target `"{H1 title}::Checklist"` with `--replace`. Never `--replace` the `# ` heading itself: its section contains `## Checklist` and `## Notes`.
 
 ## Creating a GitHub issue from a task
 
-When the user asks to create a GitHub issue from a task note:
-
-1. **Title** — `<TASK-ID> — <description>`, where `<TASK-ID>` is the
-   `task_id` frontmatter field (whatever project's prefix it uses — e.g.
-   `proj-030`, `sb-008`) and `<description>` is the heading with any leading
-   task-id prefix stripped (`<TASK-ID>`, `<TASK-ID> —`, or `<TASK-ID> - `).
-   Example: heading `# proj-035 - Widget catalog rework` → title
-   `proj-035 — Widget catalog rework`.
-2. **Body** — the full content of the top-level heading section: the
-   description paragraph and all checklist items (with any inline code
-   blocks) — already GFM Markdown, so this goes straight into
-   `gh issue create --body-file` unchanged.
-3. **First comment** — the full content of the `## Notes` section,
-   including any dated sub-headings and their bullets, straight into
-   `gh issue comment --body-file` unchanged.
-4. **State** — `gh issue create` has no `--state` flag; every issue is
-   created open, then closed as a separate step if needed. Leave it open
-   for `TODO`, `IN-PROGRESS`, and `REVIEW`. For `DONE`, close it after
-   creating: `gh issue close <n>` (defaults to `state_reason: completed`).
-   For `CANCELED`/`CANCELLED`, close it with `gh issue close <n> --reason
-   "not planned"`.
+1. **Title:** `<task_id> — <title>`, from the frontmatter fields.
+2. **Body:** the lead prose and the whole checklist, including code blocks, unchanged. Pass it with `--body-file`.
+3. **First comment:** the whole `## Notes` section, dated sub-headings included, unchanged.
+4. **State:** every issue is created open. Leave it open for `TODO`, `IN-PROGRESS` and `REVIEW`. For `DONE`, run `gh issue close <n>`. For `CANCELED`, run `gh issue close <n> --reason "not planned"`.
 
 ```sh
-gh issue create --title "..." --repo <owner>/<repo> --body-file body.md
-gh issue comment <issue-number> --repo <owner>/<repo> --body-file notes.md
+gh issue create --repo <owner>/<repo> --title "<task_id> — <title>" --body-file body.md
+gh issue comment <n> --repo <owner>/<repo> --body-file notes.md
 ```
 
-To edit an already-created issue/comment instead of creating a new one:
-`gh issue edit <n> --body-file <file>` for the issue body; comments have no
-`gh` subcommand for editing, use `gh api
-repos/<owner>/<repo>/issues/comments/<comment-id> -X PATCH -f
-body="$(cat <file>)"` (get the comment ID from the URL `gh issue comment`
-printed when it was created, or `gh api
-repos/<owner>/<repo>/issues/<n>/comments`).
+To change an existing issue body, use `gh issue edit <n> --body-file <file>`. To change a comment, use `gh api repos/<owner>/<repo>/issues/comments/<comment-id> -X PATCH -f body="$(cat <file>)"`; `gh api repos/<owner>/<repo>/issues/<n>/comments` lists the comment ids.
 
 ## Guardrails
 
-- **Never write `DONE`** — not in `status:`, not manually, not through any
-  other path. The cap is always `REVIEW`.
-- **Never land work on the default branch while a task note tracked by this
-  skill is anything but `DONE`.** *Landing* means merging its pull request,
-  pushing directly to `main`/`master`, or any equivalent (fast-forward,
-  squash, rebase-onto). Committing to a feature branch, pushing that branch,
-  and opening or updating a pull request are all **allowed** at
-  `IN-PROGRESS` and `REVIEW` — a `REVIEW` task with an open PR is the normal
-  shape of work awaiting review, not a violation. `DONE` means the work has
-  landed or is cleared to land, and setting it is a human action this skill
-  never takes (see "Never write `DONE`" above).
-- **Keep the task's history coherent.** Prefer one commit per task, or a
-  small number that each stand on their own — do not commit after every
-  checked-off item, which fragments the history and loses the thread of what
-  the task actually did.
-- **Each commit, push, and merge needs its own explicit request.** A prior
-  "commit and push" is not a standing licence for the next one.
-- **Never create a task note via a bare `vault-write`.** Always
-  `/synapse-note --task`, or `/synapse-task-note` when compiling one from a
-  `Ready` design note. A freeform write skips both the skeleton (checklist
-  items plus a single `## Notes` section) and every guardrail in this file —
-  there is no partial-credit version of following this skill.
-- **Never restructure an existing task note's shape via `vault-write`/
-  `vault-patch` outside this skill's own procedure.** Ad hoc edits that add
-  new headings, drop the checklist, or otherwise diverge from the skeleton
-  are what this guardrail exists to prevent — not just wrong `status:`
-  values.
-- Preserve `task_id` untouched — it is set manually (or resolved once by
-  `/synapse-note --task`) and must not be auto-generated or overwritten.
-- If checklist content is ambiguous or missing, default to `IN-PROGRESS`.
-- Keep notes wording deterministic; avoid speculative claims.
+- **Never write `DONE`** into `status`, by any command.
+- **Never land work on the default branch while its task note is not `DONE`.** Landing means merging the pull request or pushing to `main`/`master` in any way. Committing to a feature branch, pushing it and opening or updating a pull request are fine at `IN-PROGRESS` and `REVIEW`.
+- Each commit, push and merge needs its own request from the user. An earlier request does not cover the next one.
+- Keep a task's history readable: one commit per task, or a few that each stand on their own. Do not commit after every checked item.
+- Do not change a task note's shape outside this skill: no extra headings, no dropped checklist.
+- Keep note wording factual. No speculation.

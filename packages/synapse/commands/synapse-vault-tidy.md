@@ -2,21 +2,11 @@
 description: One on-demand tidy pass over Synapse Vault: recategorization and note-health findings as a single proposal.
 ---
 
-# Synapse Vault Tidy: Recategorization Proposals and Note-Health Fixes
+# Synapse Vault Tidy: recategorization proposals and note-health fixes
 
-A single on-demand pass over Synapse Vault's free-form taxonomy (`inbox/`/`research/`/`scratchpad/`/
-whatever a given install's `Index.md` currently lists) that a person would otherwise have to notice
-and fix by hand: a note's folder fit drifting since it was filed, several notes sharing enough in
-common to deserve a category of their own, a category that stopped earning its keep, a link that
-broke when its target moved, a note nothing points to or from, two notes that are really the same
-thing under slightly different titles. Nothing here runs unprompted — it exists because nothing else
-in the vault periodically re-checks any of this, not because it's meant to run behind the user's
-back.
+One pass over the vault's category folders (the folders `Index.md` lists, such as `inbox/`, `research/` and `scratchpad/`). It finds what a person would otherwise have to notice by hand: a note in the wrong folder, notes that share enough to deserve their own folder, a folder nobody uses any more, broken links, notes nothing links to, and duplicate titles. It fills missing `title` and `created` fields directly and writes everything else as one proposal note for the vault owner. It runs only when asked.
 
-Never touches `designs/` or `tasks/`: they are `/synapse-design-note`'s and
-`/synapse-note --task`'s own interface for directing project work (any gap found there is
-`/synapse-status`'s territory, not this command's). `Index.md` and any vault-root `README.md` are also out
-of scope — foundational files, not taxonomy notes.
+Out of scope: `designs/` and `tasks/` (gaps there are `/synapse-status`'s job), `Index.md` and a vault-root `README.md`.
 
 ## Usage
 
@@ -26,173 +16,115 @@ of scope — foundational files, not taxonomy notes.
 
 ## Prerequisites
 
-Requires the `synapse` CLI on `PATH`, resolving a vault with a working `LinkGraph`
-(`synapse vault-backlinks`/`vault-links`/`vault-unresolved`/`vault-orphans`/`vault-deadends`).
-`DiskStore`, the one real backend, always has one -- case-insensitive wikilink resolution over the
-vault folder directly, no external dependency. If `SYNAPSE_VAULT_INTEGRATIONS` ever resolves to a
-backend with no `LinkGraph` at all, these commands exit 1 saying so; stop and report that rather
-than falling back to anything else.
+The `synapse` CLI must be on `PATH` with a vault configured. Reach the vault only through `synapse` commands (see the `synapse-vault` skill). The one exception is Step 3's history check, a plain `git log` against the vault's own git repository, and reading file times with `stat` in Steps 2 and 4. If a link command (`vault-backlinks`, `vault-links`, `vault-unresolved`, `vault-orphans`, `vault-deadends`) fails, stop and report it.
 
-This command reaches the vault store only through the `synapse` CLI's `vault-*` subcommands, the
-same door every other skill uses — no MCP tool, no direct store call. `vault-links`/
-`vault-backlinks` each answer for one note at a time, so Step 1's inventory sweep runs one pair per
-note in scope: `2N` process spawns for an `N`-note vault. Acceptable for an on-demand, rare command.
-Step 3's broken-link history check is a plain `git log` call (via Bash, not a compiled tool)
-against the vault's own local repo when one exists — best-effort, never a hard requirement.
+## Step 1: Inventory
 
-## Step 1: Inventory sweep
+Read every note in scope once. Later steps reuse this inventory and do not read notes again.
 
-Enumerate every note in scope and read each one exactly once — every later step reuses this same
-sweep rather than re-reading anything.
+Run `synapse vault-search --fields frontmatter,tags,content` with this filter on stdin:
 
 ```
 {"and": [
   {"!": [{"glob": ["designs/*", {"var": "path"}]}]},
   {"!": [{"glob": ["tasks/*", {"var": "path"}]}]},
-  {"!": [{"glob": ["synapse/*", {"var": "path"}]}]},
   {"!=": [{"var": "path"}, "Index.md"]},
   {"!=": [{"var": "path"}, "README.md"]}
 ]}
 ```
 
-`synapse vault-search --fields frontmatter,tags,content` with that filter on stdin gives `path`,
-`frontmatter`, `tags`, `content` per matching note in one pass (`stat`'s `ctime`/`mtime` aren't a
-`vault-search` field — see the note below). Also run `synapse vault-orphans`, `synapse
-vault-deadends`, and `synapse vault-unresolved` once each, vault-wide — three cheap bulk calls that
-Step 3 cross-references by path rather than recomputing per note. For each note in scope, also run
-`synapse vault-backlinks <path>` and `synapse vault-links <path>` and keep the results alongside it
-— this is the `2N` cost named in Prerequisites, needed only for Step 4's weak-folder-fit signal
-(which folder a note's actual link targets fall in, not just whether it has any). Keep the full
-assembled result (`path`, `frontmatter`, `tags`, `content`, `links`, `backlinks`) per note — Steps
-2–4 below only ever reason over the structured fields, never `content` itself; the judgment layer in
-Step 5 is the first point anything actually reads note *bodies*, and only for the subset flagged by
-then.
+Each row gives a note's path, frontmatter, tags and content.
 
-`stat.ctime`/`stat.mtime` (Step 2's `created` default, Step 4's stale-category check) have no
-`vault-search` equivalent — read a note's mtime directly off disk (`SYNAPSE_VAULT_DIR`-resolved
-path) with a plain `stat` via Bash when either step needs it, same file the vault store itself
-already addresses.
+Then run `synapse vault-orphans`, `synapse vault-deadends` and `synapse vault-unresolved` once each, for the whole vault. For each note in scope, also run `synapse vault-backlinks <path>` and `synapse vault-links <path>`; Step 4 needs which folders a note's links point to.
 
-## Step 2: Frontmatter defaults (fixed directly)
+Steps 2 to 4 work only on paths, frontmatter, tags and links. Step 5 is the first step that reads note bodies, and only for the candidates Step 4 found.
 
-The only note-health fix applied silently, because it's the only one with exactly one correct
-answer per note. Design and task notes are out of scope entirely; the plain/free-form schema is
-just two fields (`title`, `created` — see `synapse-note`'s bare-mode format), both derivable without
-guessing:
+File times are not a `vault-search` field. When Step 2 or Step 4 needs one, read it with `stat` on the note's file under `SYNAPSE_VAULT_DIR`.
 
-- Missing `title` → the filename with its `.md` extension stripped.
-- Missing `created` → `stat.ctime`, formatted as RFC3339 with a numeric offset (`synapse now`'s
-  own shape) to match every other note's real `created`/`updated` convention.
+## Step 2: Fill missing frontmatter (applied directly)
 
-Apply with `synapse frontmatter set <path> <key> <value>` (or `vault-patch --frontmatter`, which
-delegates to the same byte-preserving mechanism) — either writes exactly this one field and leaves
-every other line untouched, the way `synapse-vault`/`synapse-task` already document.
+These two fixes have exactly one correct answer, so apply them without asking:
+
+- Missing `title`: the filename without `.md`.
+- Missing `created`: the file's modification time, written in the format `synapse now` prints (RFC3339 with a numeric offset).
+
+Apply each with `synapse frontmatter set <path> <key> <value>`, which writes only that field. A title that contains a comma would become a list that way; write it with `printf '%s' "{title}" | synapse vault-patch <path> --frontmatter title` instead.
 
 ## Step 3: Note-health findings (reported, not fixed)
 
-From the same inventory plus Step 1's three bulk link-graph calls, no additional vault reads (the
-broken-link history check below reads the vault's local git log, not more notes). Each of these
-three has no safe mechanical repair — fixing any of them means guessing at intent — so they become
-findings for the Step 6 proposal instead of a silent edit:
+Each of these needs a judgment about intent, so it goes into the proposal instead of being fixed:
 
-- **Broken links** — every `vault-unresolved` row whose `source` is in scope. Before writing the
-  finding, check the vault's own local git history to say *why* it's broken instead of leaving that
-  to guesswork — a `SYNAPSE_VAULT_INTEGRATIONS=git` vault has one, since every agent-driven edit commits
-  into it automatically. Resolve the vault's filesystem path the same way `synapse.conf` already does
-  (`SYNAPSE_VAULT_DIR`), skip this sub-step entirely if `{vault}/.git` doesn't exist, and never let a
-  missing/unreachable git repo block the rest of the finding — worst case it's reported with no
-  history context, same as today.
-  - `git -C {vault} log --all --diff-filter=A --name-only --pretty=format: -- "**/{target}.md"` — a
-    hit means a note by that exact title was created at some point (even if later renamed or
-    deleted): report it as *"used to be a note — find what it's called now, or was deleted"*.
-  - No hit → `git -C {vault} log --all -p -S"[[{target}]]" -- .` and look at the earliest match's
-    diff: if the line first appears inside a `new file mode` addition (the note was created with the
-    link already broken), report it as *"born broken — never pointed at a real note; probably meant
-    as plain text or an external reference, not a vault link"* rather than implying anything was
-    lost.
-  - Neither check resolves anything more specific → report the target plainly, same as before.
-- **Orphaned notes** — in scope, in both `vault-orphans`' output (no backlinks) and `vault-deadends`'
-  (no outgoing links) — the intersection, not either alone: a note with backlinks but no outgoing
-  links is a dead end worth noting differently, not an orphan.
-- **Duplicate/near-duplicate titles** — group notes by title normalized (lowercased, trimmed,
-  internal whitespace collapsed); any group with 2+ members is a finding. This is a mechanical
-  string-normalization match, not fuzzy similarity — genuinely fuzzy "these might be the same
-  note" calls belong to the judgment layer in Step 5, not here.
+- **Broken links**: every `vault-unresolved` row whose source note is in scope. If the vault has a git repository (`{vault}/.git` exists), find out why the link is broken. If git is missing or fails, report the link without a reason.
+  - `git -C {vault} log --all --diff-filter=A --name-only --pretty=format: -- "**/{target}.md"`: a hit means a note with that title existed once. Report "used to be a note: find its new name, or it was deleted".
+  - No hit: run `git -C {vault} log --all -p -S"[[{target}]]" -- .` and look at the earliest match. If the link first appears in a new file, report "born broken: never pointed at a real note; probably meant as plain text or an external reference".
+  - Neither check gives a reason: report the target alone.
+- **Orphaned notes**: notes in scope that appear in both `vault-orphans` (no backlinks) and `vault-deadends` (no outgoing links).
+- **Duplicate titles**: group notes by title, lowercased, trimmed and with whitespace collapsed. Every group with two or more notes is a finding. Titles that are only similar are Step 5's call.
 
-## Step 4: Recategorization signal layer
+## Step 4: Recategorization signals
 
-Mechanical, from the same inventory, still no note-body reasoning:
+Mechanical checks on the inventory, without reading note bodies:
 
-- **Weak folder fit** — a note (not already an orphan from Step 3) that shares no tag with any
-  other note in its own folder, and where fewer than half of its combined `links`+`backlinks` point
-  to notes within that same folder.
-- **Uncovered clusters** — a tag or keyword held by 3+ notes spanning 2+ different folders, where no
-  existing top-level folder name (from `Index.md`'s current list) already matches it.
-- **Stale categories** — a scope-eligible top-level folder whose newest note's `stat.mtime` is more
-  than 90 days old (no new note gained in that window) is flagged as a merge-back candidate, the
-  same way a newly proposed split is flagged — one signal, checked at a different point in a
-  category's life.
+- **Weak folder fit**: a note that is not an orphan, shares no tag with any other note in its folder, and has fewer than half of its links and backlinks pointing into that folder.
+- **Uncovered cluster**: a tag or keyword held by three or more notes in two or more folders, with no top-level folder in `Index.md` named for it.
+- **Stale folder**: a top-level folder in scope whose newest note was last modified more than 90 days ago. It is a candidate for merging into another folder.
 
-## Step 5: Recategorization judgment layer
+## Step 5: Recategorization judgment
 
-For each Step 4 candidate — a weak-fit note, a cluster, or a stale folder — read its full content
-(and, for a cluster, every member's content) and decide with real judgment, not the mechanical
-signal alone:
+For each Step 4 candidate, read the content of the notes involved and decide:
 
-- Weak-fit note: does it genuinely belong in a different existing category, or was the signal a
-  false positive (a note that's fine where it is, just thin on tags/links)?
-- Cluster: given what these notes actually say, is this a real emerging category, or just a
-  coincidental shared keyword?
-- Stale folder: has it truly stopped being useful, or is low volume expected and fine (a narrow but
-  still-active category)?
+- Weak-fit note: does it belong in another existing folder, or is it fine where it is and only short on tags and links?
+- Cluster: is it a real new category, or a coincidental shared keyword?
+- Stale folder: has it stopped being useful, or is it a narrow folder that is still in use?
 
-Never moves a note or creates a folder here — every conclusion becomes one line in the Step 6
-proposal, for the vault owner to act on.
+Do not move notes or create folders. Each conclusion becomes one line in the proposal.
 
-## Step 6: Compose the proposal
+## Step 6: Write the proposal
 
-One note, `inbox/Vault tidy — {YYYY-MM-DD}.md` (fetch machine local time, never infer it), written
-via `vault-write` (creates `inbox/` automatically if it doesn't exist yet; if `inbox/` isn't already
-in `Index.md`'s folder list, add it there in the same pass, matching the folder-layout rule every
-other command that can create a top-level folder already follows). Two sections:
+If Steps 3 to 5 found nothing, do not write a note; say so in the report.
+
+Otherwise create one plain note, `inbox/Vault tidy — {YYYY-MM-DD}.md`, with today's date from `synapse now`. Create it the way `/synapse-note` creates a plain note: its `note_id`, tags and time come from that command's steps, and it is written with `synapse vault-write`. If `Index.md` has no `inbox/` section, add one in the same step. Leave out a section that has no findings.
 
 ```
+---
+schema: vault-note/v1
+title: "Vault tidy — {YYYY-MM-DD}"
+note_id: "{id}"
+created: "{now}"
+updated: "{now}"
+tags: [{tags, or empty}]
+---
+
+# Vault tidy — {YYYY-MM-DD}
+
+## Summary
+
+{number of recategorization proposals and note-health findings, in one or two sentences}
+
 ## Recategorization
-- {note or cluster}: {proposed move/new category/merge}, because {reasoning}
+
+- {note or cluster}: {proposed move, new folder or merge}, because {reasoning}
 
 ## Note health
-- Broken link in {note}: → {target text that doesn't resolve} ({history classification, if the
-  vault's local git repo yielded one — "used to be a note", "born broken", or omitted entirely if
-  neither check resolved anything})
-- Orphaned: {note}
-- Possible duplicate: {note A} / {note B}
+
+- Broken link in [[{note}]]: {target} ({"used to be a note" or "born broken", when Step 3 found a reason})
+- Orphaned: [[{note}]]
+- Possible duplicate: [[{note A}]] / [[{note B}]]
 ```
 
-Omit either section if Steps 3–5 found nothing for it. If both are empty, don't write a proposal at
-all — say so directly instead of creating an empty note.
-
-This command never edits `Index.md` itself beyond the `inbox/` bootstrap case above — creating or
-renaming a category is the vault owner's call, made by hand by editing `Index.md`'s folder list
-directly, not something this command does on its own.
+Do not edit `Index.md` beyond adding the `inbox/` section. Creating or renaming a folder is the vault owner's decision.
 
 ## Step 7: Report
 
-Print a short summary directly in the response, not left only in tool-call output:
+Reply with a short summary:
 
-- Count of frontmatter defaults silently filled, with filenames.
-- Count of recategorization candidates and note-health findings written to the proposal, with a
-  link to `inbox/Vault tidy — {date}.md`.
-- If nothing was found anywhere: "Vault's in good shape — nothing to fix or propose."
+- How many frontmatter fields Step 2 filled, with the note names.
+- How many recategorization proposals and note-health findings went into the proposal, with a link to it.
+- If nothing was found: "The vault is in good shape: nothing to fix or propose."
 
 ## Constraints
 
-- Never touches — moves, edits, or reorganizes — anything inside `designs/`, `tasks/`, or
-  `synapse/`. `Index.md` and a vault-root `README.md` are also out of scope.
-- Recategorization never auto-moves a note or auto-creates a folder — proposal only, to `inbox/`.
-- Only the frontmatter-default class of note-health fix (Step 2) is applied directly and silently.
-  Broken links, orphaned notes, and duplicate titles are proposal findings, never auto-repaired.
-- Invoked on demand only — no `SessionStart` wiring, no autonomous scheduling. Run it directly, or
-  under a `/loop` the user sets up themselves.
-- Every step above goes through the `synapse` CLI's `vault-*` subcommands, or (Step 3's broken-link
-  history check only) a plain `git log` via Bash against the vault's own local repo; this command
-  never calls a store implementation directly.
+- Never move, edit or reorganize anything in `designs/` or `tasks/`, and never touch `Index.md` (except the `inbox/` section) or a vault-root `README.md`.
+- Never move a note or create a folder. Recategorization is a proposal only.
+- Step 2's frontmatter fills are the only fixes applied directly. Broken links, orphans and duplicates are proposals.
+- Run only when asked. Nothing schedules this command, though the user may run it under `/loop`.

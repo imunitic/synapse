@@ -3,149 +3,157 @@ name: synapse-vault
 description: Synapse Vault is durable memory; only its Index.md is auto-injected. Load before answering from your own reasoning about tooling, a past decision, a convention or a gotcha a previous session may have recorded, and before creating or editing any vault note.
 ---
 
-# Synapse Vault: search it first, and do not destroy it
+# Synapse Vault: how to read and write it safely
 
-Knowledge, not a procedure. Nothing here tells you what to do
-next; it tells you what is true about the store you are about to read from or write to.
+Synapse Vault is a folder of markdown notes that holds what earlier sessions learned. You reach it only through the `synapse` CLI. **Never read or write vault files with file tools (`Read`, `Write`, `Edit`, `cat`, `sed`).** If the CLI fails (not installed, no vault configured), report that and stop; do not fall back to file tools.
 
-## Only `Index.md` is pushed. Everything else is pull.
+Every `vault-*` command finds the vault itself (`SYNAPSE_VAULT_DIR`). Pass vault-relative paths such as `research/Foo.md`, never an absolute path.
 
-The SessionStart hook injects the vault's `Index.md` — folder layout and the namespace
-catalogue. That is all. The other notes exist and are never injected, so the only thing standing
-between you and a written-down answer is deciding to look.
+## Search before you answer
 
-**The failure this exists to prevent is not "not knowing". It is re-deriving, in the reply, a
-thing the vault already says** — sometimes in three places at once. A wrong answer gets corrected;
-a re-derived one is invisible, costs a turn, and quietly asserts that the memory system does not
-work.
-
-Search before you answer when the question is about:
+The SessionStart hook injects only the vault's `Index.md` (the folder layout). Every other note has to be looked up. Search the vault before you answer from your own reasoning about:
 
 - how a tool behaves, especially an option you have not used before
-- whether a decision was already made, and why it went that way
-- a convention, a naming rule, a threshold, a measured number
-- anything that starts "I think it works like…"
+- whether a decision was already made, and why
+- a convention, a naming rule, a threshold or a measured number
+- anything you would start with "I think it works like..."
 
 ```
-synapse vault-search-text <query>          full-text, relevance-ranked: path, score, matching line ranges
-synapse vault-search --fields <f1,f2,...>  JsonLogic over frontmatter, tags, content, path globs
-synapse vault-list                         when you already know roughly where it is
-synapse vault-read <path>                  the whole note -- no partial/targeted read
+synapse vault-search-text <query>          full-text, best 10 notes: path, score, matching line ranges
+synapse vault-search --fields <f1,f2,...>  JsonLogic on stdin over frontmatter, tags, content and path
+synapse vault-list                         every note path
+synapse vault-read <path>                  the whole note (there is no partial read)
+synapse vault-doc-map <path>               a note's heading paths, block ids and frontmatter keys
 ```
 
-`vault-search`'s JsonLogic filter and `--fields` projection both stop at frontmatter/tags/content/
-path -- links aren't filterable through search itself, though a dedicated whole-vault wikilink
-index does exist as its own set of subcommands (`vault-backlinks`/`vault-links`/`vault-unresolved`/
-`vault-orphans`/`vault-deadends`/`vault-ambiguous`/`vault-rename`), reach for one of those directly
-instead of trying to express a link query through `vault-search`. `vault-read` always returns the
-full body, never one section on its own -- request
-exactly what you need with `--fields` instead of over-fetching, and pull a specific section out of
-`vault-read`'s output locally when that's all you actually need.
+`vault-search-text` returns line ranges, never the matched text; read the note with `vault-read`. With `vault-search`, use `--fields` (for example `frontmatter.title,frontmatter.status`) to get the values you need in the same call.
 
-A search that returns nothing is a real result and worth one line in the note you then write —
-a negative result cannot be rediscovered by searching for it.
+Links are not searchable through `vault-search`. Use the link commands instead:
+
+```
+synapse vault-backlinks <path>    notes that link to this note
+synapse vault-links <path>        notes this note links to
+synapse vault-unresolved          links whose target does not exist
+synapse vault-orphans             notes nothing links to
+synapse vault-deadends            notes that link to nothing
+synapse vault-ambiguous           links that match more than one note
+```
+
+A search that finds nothing is a real result. Say so in one line in the note you then write.
 
 ## Which command changes a note
 
-- **`vault-edit`** for any change inside a section: it replaces one exact piece of text
-  (`--old <text>` or `--old-file <file>`, the new text on stdin) and fails without writing when
-  that text occurs zero times or more than once. `--all` replaces every occurrence.
-- **`vault-patch`** to add to a section (`--append`/`--prepend`), replace a whole section, rename
-  a heading, or set a frontmatter key.
-- **`vault-write`** for a new note or a full rewrite.
+- **`synapse vault-edit <path> --old <text>`** for any change inside a section, including flipping one checklist item from `- [ ]` to `- [x]`. It replaces one exact piece of text with the new text from stdin (empty stdin deletes it). It fails and writes nothing when the text occurs zero times or more than once; the error gives the line numbers of the matches. Add more surrounding text to make it unique, or pass `--all` to replace every occurrence. Use `--old-file <file>` for text that does not fit on a command line.
+- **`synapse vault-patch <path> --heading <path>`** to add to a section (`--append`, `--prepend`), replace a whole section (`--replace`, the default) or rename a heading (`--rename-heading`). `--create` adds the section when it is missing. `--block <id>` targets a single line ending in ` ^{id}`.
+- **`synapse frontmatter set <path> <key> <value>`** to set one frontmatter key. Use `--add-tag <tag>` and `--remove-tag <tag>` for `tags`. `synapse frontmatter get <path> <key>` reads one value.
+- **`synapse vault-write <path>`** for a new note or a full rewrite. It takes the whole note on stdin.
+- **`synapse vault-rename <old> <new>`** to move or rename a note; it rewrites every wikilink to it. **`synapse vault-delete <path>`** removes a note and turns links to it into plain text.
 
-## What silently destroys a note
+Task notes are the exception: change their status, checklist and `## Notes` only by following the `synapse-task` skill.
 
-Every item below returns success, except the first, which now refuses.
+## Heading paths
 
-- **`vault-patch --heading "{title}" --replace` refuses to drop sub-headings.** A heading target's
-  `content` scope is "everything below this heading's own line, until the next heading at the same
-  or shallower level" -- below a top-level H1 there is nothing shallower, so that scope is the
-  whole note. A heading `--replace` whose new text lacks a sub-heading of the old section now
-  fails, names the missing sub-headings and writes nothing, so a `--replace` on the H1 with partial
-  content fails instead of wiping the note. `--drop-subsections` overrides the check; pass it only
-  when removing those sub-headings is the point. To insert between the title and the first H2 — a
-  status or metadata blockquote, the usual reason to touch that region — still use **`--prepend`
-  against the H1**.
-- **Heading targets are nested paths.** An H2 under the H1 is `"{H1 title}::{H2 title}"`; a bare
-  `"{H2 title}"` fails with "target not found in {path}", which reads like the heading is missing
-  rather than like the path is wrong. `synapse vault-doc-map <path>` returns the exact `::` paths
-  (and every block id and frontmatter key too), so check it rather than guessing a path.
-- **`--append`/`--prepend`/`--replace` splice `content` in exactly as given, with no relative
-  heading-level translation.** Unlike some patch tools, a `#` in `content` is never adjusted
-  relative to the target -- if you write `## Notes` in `content`, `## Notes` is what lands, at
-  whatever nesting level you typed. `--append` always lands as the last thing in the target's own
-  section (right before the next heading at the same level or shallower, or end of document),
-  regardless of how deeply nested the immediately preceding content happens to be -- so a wrong
-  heading level in your own `content` string is the only way to get this wrong, not an artifact of
-  where in the section you're inserting.
-- **`vault-patch --frontmatter <key>` only ever writes a scalar.** It delegates to
-  `core.frontmatter.set` internally, so unlike a patch tool that re-serialises the whole YAML
-  block, it *is* byte-preserving — every other line survives untouched. But its `content` is
-  always written as a plain scalar, never a list, so it's the wrong tool for `tags` specifically.
-  Prefer `synapse frontmatter set <path> <key> <value>` (or `--add-tag`/`--remove-tag` for `tags`;
-  `synapse frontmatter get <path> <key>` reads one back) regardless — it's the narrower, one-field
-  tool this exists for, without a read-then-write round trip through `vault-patch` for a single
-  value. Neither tool handles a block-style value; fall back to reading the file, changing the one
-  line, and writing the whole file back for that.
-- **Block targets (`--block <id>`) only recognize a single-line block** — a line ending in
-  ` ^{id}`. A multi-line block has no target grammar here at all; fall back to a heading target
-  around it, or a disk-level edit.
-- **The vault path is never hardcoded in a skill.** Every `vault-*` subcommand resolves it itself
-  (`SYNAPSE_VAULT_DIR`, same tiered lookup `synapse.conf` uses) — pass a vault-relative path, never
-  an absolute one you constructed by hand.
+A heading target is a `::`-joined path from the H1. The `## Notes` section of a note titled "Foo" is `"Foo::Notes"`, never just `"Notes"`. A `### Bar` under it is `"Foo::Notes::Bar"`. Run `synapse vault-doc-map <path>` to list the valid targets instead of guessing.
 
-## Verify with a structural invariant, not by re-reading what you wrote
+## What destroys a note, and what the CLI refuses
 
-Re-reading the region you just changed can only confirm the change landed. It is silent about
-everything else the operation touched, which for a destructive edit is the entire question.
+The CLI refuses these and writes nothing:
 
-Count the H2s (`awk '/^## /' file`) or compare the byte size against what you read. **A
-verification that cannot fail in the direction you are worried about is not a verification.**
+- **A heading `--replace` that would drop sub-headings.** The new text must contain every sub-heading of the old section. The error names the missing ones. Pass `--drop-subsections` only when removing them is the point. This also protects the whole note: the H1's section is everything below it.
+- **`vault-edit` with zero or several matches** (see above).
+- **A write that breaks the note's schema** (see "Frontmatter").
 
-## If you do destroy something
+These succeed and still damage the note:
 
-On a `SYNAPSE_VAULT_INTEGRATIONS=git` vault, every edit commits automatically, so the intact version is one
-`git show <sha>:<path>` away in the vault's own git history -- a vault-wide undo for destructive tool
-calls, not merely a record of intentional edits. The default `disk` backend keeps no history at all,
-so this safety net only exists once that backend is chosen.
+- **Content is spliced in exactly as given.** Heading levels in your text are not adjusted to the target. If you write `## Sub` into a `##` section, it becomes a sibling section. `--append` always lands at the end of the target's own section.
+- **To add text between the H1 and the first `##`**, use `--prepend` on the H1. A `--replace` on the H1 replaces the whole note.
+- **`synapse frontmatter set` turns a value with a comma into a list.** To set a scalar that contains a comma, use `printf '%s' "{value}" | synapse vault-patch <path> --frontmatter <key>`.
+- **`vault-patch --frontmatter <key>` writes stdin verbatim as one scalar, trailing newline included.** `echo x |` stores `"x\n"`; pipe with `printf '%s'`. It cannot write a list.
 
-## Creating notes: authoring commands, not freeform writes
+## Verify the whole note, not only the part you changed
 
-Every new note is created through an authoring command, never by freeforming a file at
-`vault-write`:
+Re-reading the part you changed only shows that the change landed. After a section replace or a large edit, check the rest of the note too: compare the `vault-doc-map` output or the note's length with what it was before.
 
-- `/synapse-note` (bare mode) creates plain notes in any category -- `research/`,
-  `scratchpad/`, `inbox/`, anything that is not a tracked task or a design note. It mints the
-  frontmatter (`schema`, `title`, `note_id`, `created`, `updated`, `tags`) to the note schema's
-  contract, sampling `created`/`updated` from `synapse now`.
-- `/synapse-note --task` creates tracked task notes under `tasks/{project}/`.
-- `/synapse-design-note` and `/synapse-task-note` handle design discussions and compiled tasks --
-  both delegate the file-minting mechanics to `/synapse-note` internally.
+## Undoing a mistake
 
-`vault-write` is for *editing existing notes*, or the rare read-modify-write round trip. If a
-direct creation is ever genuinely unavoidable, follow bare mode's frontmatter contract exactly
-(`schema`/`title`/`note_id`/`created`/`updated`/`tags`, with `created`/`updated` taken from
-`synapse now` -- never hand-typed) rather than improvising a shape.
+When the vault uses the git integration (`SYNAPSE_VAULT_INTEGRATIONS=git`), every write is committed, and the previous version is in the vault's git history (`git -C <vault> log -- <path>`, then `git show <sha>:<path>`). The default `disk` backend keeps no history.
 
-Schemas are opt-in by declaration: a note whose frontmatter declares `schema:` is held to that
-schema's contract on every `vault-write`/`vault-patch`; a note without the field is never
-validated or failed. Legacy notes predate the feature and stay valid as they are -- no backfill
-is wanted, and "helpfully" adding `schema:` to old notes is not a service to anyone.
+## Creating notes
 
-## Tagging is part of writing a note, not a separate pass
+Search first. If a note already covers the topic, link to it or extend it instead of writing a duplicate.
 
-Every note-authoring command (`synapse-note`, `synapse-design-note`, `synapse-task-note`) applies tags as one of the steps in creating or substantially updating a note. There is no separate tagging pass or command — `/synapse-vault-tidy`'s recategorization signal reads tag data, it never writes it.
+Create notes with the authoring commands:
 
-The vocabulary is `synapse-tag-vocabulary.conf` — one tag per line, `#`-comments allowed, agent-maintained but freely human-editable. It resolves with the same tiered lookup `synapse-projects.conf` uses: first `$XDG_CONFIG_HOME/synapse/synapse-tag-vocabulary.conf` if `$XDG_CONFIG_HOME` is set, else `~/.config/synapse/synapse-tag-vocabulary.conf`, then `~/.claude/synapse-tag-vocabulary.conf` — read whichever of those exists first. If none exists yet, create it fresh at `$XDG_CONFIG_HOME/synapse/synapse-tag-vocabulary.conf` when `$XDG_CONFIG_HOME` is set, else `~/.config/synapse/synapse-tag-vocabulary.conf` if `~/.config` already exists as a directory, else `~/.claude/synapse-tag-vocabulary.conf` as the final fallback. It lives outside the portable Synapse package, same as `synapse-projects.conf` — never committed there, never copied between machines.
+- `/synapse-note` creates a plain note in a category folder.
+- `/synapse-note --task` creates a tracked task note under `tasks/{project}/`.
+- `/synapse-design-note` creates a design note under `designs/{project}/`.
+- `/synapse-task-note` compiles a `Ready` design note into a task note.
 
-Before adding a tag to a note, read the conf and prefer an existing entry over minting a new one. Add a new entry only for a genuinely new concept the existing vocabulary doesn't cover, and append it to the conf when you do. A note's tag set is agent-owned working content: a command may add or remove a tag freely, including one a human added by hand — there is no special protection that would block reconsidering it.
+They pick the folder, the id, the tags and the time. If you must create a note with `vault-write` directly, follow the steps of the matching command exactly.
 
-Tagging many existing notes at once (a backfill) should be rare to the point of not recurring — every note created through the authoring commands above is tagged inline as part of being written, so a vault only ever needs a backfill once, for notes that predate tagging being wired in at all. If one is ever needed anyway, resolve tags mechanically first: title text, folder path, and frontmatter (`task_id` prefix, `project` field) matched against the vocabulary settle the large majority of notes with no content read at all. Read a note's body only when those signals don't already resolve to at least one vocabulary tag. A full `vault-read` on every note in a large backfill spends session context on a decision cheap signals usually already make.
+The rules every note follows:
 
-## The code index is not in the vault
+- **Title.** `title`, the `# ` heading and the filename are the plain topic. They never carry an id.
+- **Filename.** The title with `/ : * ? " < > |` replaced by `-` and repeated whitespace collapsed. No slug, no timestamp, no number.
+- **Ids.** The id lives only in frontmatter, as `task_id` (task notes) or `note_id` (other notes), and comes from "The next id" below.
+- **No empty skeletons.** Write a note when you have its content. A plain note always has a `## Summary` with real content.
+- **Links.** Wikilinks: `[[filename]]` or `[[filename|display text]]`, without `.md`. Link a new note to at least one related note, or to `[[Index]]` if nothing else fits.
+- **No hard wrap.** Write each paragraph and each list item as one line. Headings, list items, table rows, frontmatter and code blocks keep their own lines. If entries need separate lines, make them list items; do not rely on trailing spaces or a trailing `\`.
 
-The code index (`_code_index.json`, with `_refs.tsv` and `_tags_cache.bin`) lives in
-`~/.cache/synapse/work/{repo}@{branch}/`, not in the vault, because it is derived, rebuildable and
-large, and the vault is version-controlled. `synapse index refresh` keeps it current; never write
-it by hand.
+### The project prefix
+
+Each project has a short prefix (`proj`), used in ids and in the `project` field. `synapse projects list` prints `project-name=prefix` lines; `synapse projects add <name> <prefix>` adds one and refuses a malformed or taken name or prefix. Never edit `synapse-projects.conf` by hand, and never assume a prefix.
+
+1. Identify the current project from context: the repository's `CLAUDE.md` (its title or "About" section) or `git remote`.
+2. Use the prefix of the line in `synapse projects list` whose project name matches, ignoring case and whitespace.
+3. If none matches, look in the vault: `synapse vault-search-text` for the project or repository name, and `synapse vault-search` on `{"var": "frontmatter.task_id"}` for the prefixes in use. Use a prefix only if exactly one clearly belongs to this project.
+4. If still none: a task or design note asks the user "What's the project prefix?" as a free-text question, without suggesting another project's prefix. A plain note does not ask; it goes on without a prefix.
+5. When step 3 or 4 found a pair that `synapse projects list` lacks, add it with `synapse projects add <name> <prefix>`.
+
+The folder of a design or task note is the prefix, the same value as its `project` field: `designs/{prefix}/`, `tasks/{prefix}/`. Projects that share a prefix share the folder.
+
+### The next id
+
+`task_id` and `note_id` share one counter per prefix.
+
+1. Run `synapse vault-search --fields frontmatter.task_id,frontmatter.note_id` with this on stdin:
+
+   ```
+   {"or": [{"!=": [{"var": "frontmatter.task_id"}, null]}, {"!=": [{"var": "frontmatter.note_id"}, null]}]}
+   ```
+
+2. Across both columns, take the highest number among values `{prefix}-NNN` and add 1; start at 1 if there are none.
+3. Write it zero-padded to three digits: `proj-001`, `proj-037`. Use more digits only past 999.
+4. A plain note with no prefix gets `note-NNN`, from its own counter, found the same way among `note_id` values `note-NNN`.
+
+## Frontmatter
+
+- **Quote every value filled in from a placeholder**: `title`, the id, `project`, `created`, `updated` and each tag, as in `note_id: "proj-007"` and `project: "proj"`. An unquoted all-digit value is read as a number. `schema` and `status` are fixed words and are written unquoted, as the templates show.
+- **Time comes from `synapse now`.** Run it once and use the same value for `created` and `updated`. Never infer or type the time. The CLI updates `updated` on later writes.
+- **Schemas.** A note that declares `schema:` (`vault-note/v1`, `vault-task-note/v1`, `vault-design-note/v1`) is checked against that schema on every `vault-write` and `vault-patch`, and a write that breaks it is refused. A note without `schema:` is never checked; do not add `schema:` to old notes. `synapse vault-check` audits every note that declares a schema.
+
+## Tags
+
+`tags` is required in every schema; an empty list is fine. Tags come only from the vocabulary file `synapse-tag-vocabulary.conf`: one tag per line, `#` starts a comment.
+
+Read the first of these that exists:
+
+1. `$XDG_CONFIG_HOME/synapse/synapse-tag-vocabulary.conf`, when `$XDG_CONFIG_HOME` is set
+2. `~/.config/synapse/synapse-tag-vocabulary.conf`
+3. `~/.claude/synapse-tag-vocabulary.conf`
+
+If none exists, create it at the first location when `$XDG_CONFIG_HOME` is set, else at the second when `~/.config` exists, else at the third.
+
+Prefer an existing tag. Add a new tag to the file only for a concept no existing tag covers, and add it before you use it. Tag a note while you write it; there is no separate tagging pass. You may add or remove any tag on a note, including one a person added.
+
+To tag many existing notes at once, decide from the title, the folder and the frontmatter (`project`, the id prefix) first. Read a note's body only when those do not give at least one tag.
+
+## Folders
+
+`Index.md` is the authority on the vault's folders and what each is for. Read it before choosing a folder.
+
+- `designs/` and `tasks/` are fixed. Notes there go into a project subfolder: `designs/{project}/`, `tasks/{project}/`, with `{project}` the project's prefix, the note's `project` value. Only the authoring commands write there.
+- Every other top-level folder in `Index.md` is a category a plain note can go in. If nothing fits, use the catch-all folder `Index.md` names (`inbox/` by default).
+- Folders go at most two levels deep (`folder/subfolder`).
+- When you create a new top-level folder, add its section to `Index.md` in the same step.
+- New inbox notes go flat into `inbox/`. Subfolders such as `inbox/high/` are for the owner to sort notes into by hand; never create them or move notes into them.

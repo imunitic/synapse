@@ -135,12 +135,14 @@ periodic, mechanical prompt is more reliable than trusting recall alone.
 
 ## The standing instruction
 
-The behavioral half of this system lives in `packages/synapse/synapse-claude.md`, injected directly by the
-`SessionStart` hook (`synapse-hook session-start`) into every session's context — the same
-mechanism that injects `Index.md`, not a `CLAUDE.md` `@import` line. The hook reads
-`$CLAUDE_PLUGIN_ROOT/synapse-claude.md` when running as a Claude Code plugin, or
-`$SYNAPSE_CONTENT_ROOT/synapse-claude.md` when installed via npm (`synapse-setup configure claude`
-sets it), falling back to a path resolved relative to its own binary otherwise. `~/.claude/CLAUDE.md`
+The behavioral half of this system lives in `packages/synapse/synapse-instructions.md`, injected directly by the
+`SessionStart` hook (`synapse-hook session-start`) into every session's context, in Claude Code,
+Codex and OpenCode alike — the same mechanism that injects `Index.md`, not a `CLAUDE.md` `@import`
+line. The hook reads `$CLAUDE_PLUGIN_ROOT/synapse-instructions.md` when running as a Claude Code
+plugin, or `$SYNAPSE_CONTENT_ROOT/synapse-instructions.md` when installed via npm
+(`synapse-setup configure <harness>` sets it), falling back to a path resolved relative to its own
+binary otherwise. A package from before the rename ships the file as `synapse-claude.md`, which the
+hook reads when the new name is missing. `~/.claude/CLAUDE.md`
 is never touched — it stays entirely
 the user's own file, with nothing shipped into it to drift out of sync. Its core claim: this is
 a *primary* memory system, not an optional nicety, and specific triggers (a non-trivial bug fixed,

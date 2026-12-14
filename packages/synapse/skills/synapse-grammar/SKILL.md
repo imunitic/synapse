@@ -5,359 +5,155 @@ description: Adds a tree-sitter grammar, a namespace rule or a dependency rule f
 
 # Adding a language
 
-`synapse index refresh` tags every file with tree-sitter and groups files by their declared
-namespace. A language it has never seen needs a grammar, and its namespace and dependency
-declarations need a rule. This skill is the research that adds them. Run it only when someone asks
-to add a language; a refresh does not need it to finish, it only gets a better grouping once the
-language is known.
+`synapse index refresh` tags every file with tree-sitter and groups files by their declared namespace. A language it does not know needs three things: a grammar, a namespace rule and, where the language allows it, a dependency rule. This skill is the research that adds them. Run it only when someone asks to add a language. A refresh never needs it: a file without a grammar is grouped by its folder.
+
+Everything you write here is a fact about a language, not about one repository. It is kept in global conf files so the next project in the same language does not repeat the work. So **verify every rule against a real file in the current repository before you write it.** A rule guessed from general knowledge of an ecosystem is wrong for every future project.
+
+## Where the conf files live
+
+Every `synapse-*.conf` file is looked up in this order, and the first one that exists is used:
+
+1. `$XDG_CONFIG_HOME/synapse/{name}`, or `~/.config/synapse/{name}` when `XDG_CONFIG_HOME` is unset.
+2. `~/.claude/{name}`.
+3. The bundled template, which is read-only.
+
+Read and change the file at the first tier that has it. When no tier has it, create it as `{}` (or `[]` for `synapse-kind-synonyms.conf`) in tier 1 when `XDG_CONFIG_HOME` is set or `~/.config/synapse/` exists, otherwise in `~/.claude/`. Some files take an environment variable that names the path directly; it wins when set.
+
+| File | What it holds | Path variable |
+|---|---|---|
+| `synapse-grammars.conf` | one grammar entry per extension | none |
+| `synapse-kind-synonyms.conf` | ordered rules that map raw kind names to tag kinds | `SYNAPSE_KIND_SYNONYMS_CONF` |
+| `synapse-namespace-rules.conf` | one namespace rule per extension | `SYNAPSE_NAMESPACE_RULES_CONF` |
+| `synapse-dependency-rules.conf` | one dependency rule per extension | `SYNAPSE_DEPENDENCY_RULES_CONF` |
+
+Query overrides are files in the directory `SYNAPSE_GRAMMARS_QUERY_PATH` names: `{ext}.scm` replaces the tags query for that extension and `{ext}.locals.scm` replaces its `locals.scm`. The setting has no default. Check it with `synapse config list`. When it is unset, ask the user before you run `synapse config set SYNAPSE_GRAMMARS_QUERY_PATH <dir>` (for example `~/.cache/synapse/grammar-queries`). Never overwrite an override file that is already there: a person may have written it.
+
+## 1. Check what is there
+
+- `synapse tags --list-extensions` lists every extension that has a usable grammar.
+- `synapse tags <file>` on one real file of the language says where it stands:
+  - Exit 0: the grammar works, and the output is its tags (name, kind, definition or reference, position, source text).
+  - Exit 1: the extension is registered as unsupported, the grammar cannot be built (for example no C compiler), or the file has no extension.
+  - Exit 2: the extension has no entry in `synapse-grammars.conf`. This is the case this skill handles.
+- `synapse tags --paths <list-file>` tags many files at once. It succeeds when at least one file was tagged and leaves out files it cannot tag.
+
+The extension is the bare suffix with no leading dot: `rs`, never `.rs`. A key with a dot never matches, so the extension stays at exit 2 for ever.
+
+## 2. Find a grammar
+
+1. Try `https://github.com/tree-sitter/tree-sitter-{lang}` first. Most official grammars live there.
+2. If it does not exist, search the web for a maintained community grammar.
+3. Note what the repository ships. Look in the repository root and in any sub-grammar folder, since repositories that hold several grammars put the queries in either place:
+   - `queries/tags.scm`: definitions and references in the tags convention.
+   - `queries/locals.scm`: the nvim-treesitter convention for local scopes. Its `@local.definition.<kind>` captures are good kind labels. It has no references.
+   - `src/node-types.json`: the list of node types. `tree-sitter generate` produces it, so nearly every grammar has it.
+   - `grammar.js`: the grammar source.
+
+A repository that exists proves nothing. Only reading the files and running the result does.
+
+## 3. Verify or generate the tags query
+
+Judge every candidate the same way: run `synapse tags` on a real sample file from this repository and read the output. Check that real names, kinds and lines come out. Do not judge by reading the query text. A query that matches nothing is rejected. A query that does not compile fails to load (`Error.QueryInvalid`). A query whose patterns all use a predicate the tagger does not support, such as `#match?`, also fails to load (`Error.PredicateUnsupported`). Use `#eq?` and `#any-of?` instead, and spell out every case variant in `#any-of?`, since it has no case-insensitive form.
+
+**Tier 1: the grammar ships `queries/tags.scm`.** Register the grammar (step 4) without a `queries` field and run `synapse tags` on the sample. If the output is right, you are done.
+
+**Tier 2: there is no `queries/tags.scm`.** Write one yourself. References come only from a tags query, so **every generated query must include reference patterns**, such as `@reference.call` on the grammar's call-expression node. Build the definitions from what the grammar has, in this order:
+
+1. **`locals.scm` exists.** Translate its definition captures into tags patterns. If a capture already has the `local.definition.<kind>` form, translate it directly. If it lacks the `local.` prefix, translate it by adding the field name and `@name`: `(some_declaration (identifier) @definition.namespace)` becomes `(some_declaration name: (identifier) @name) @definition.namespace`. A bare `@local.definition` with no kind is valid; it maps through the kind-synonym rules under the empty string.
+2. **`locals.scm` and `node-types.json` both exist.** Take kind labels from `locals.scm` wherever it covers a node type. Use `node-types.json` for the node types it does not cover and for the call-expression types the reference patterns need.
+3. **Only `node-types.json` exists, and it has declaration-shaped types.** Find the declaration types by their names (`_declaration`, `_definition`, `_item`, and `class`, `struct`, `enum` and similar prefixes). If the result is weak (real declarations missing or given a vague kind), read `node-types.json` for what the name scan missed. Two common shapes: a defining keyword used as a prefix instead of a suffix, and a full function with body that carries none of the usual suffixes. Add a rule to `synapse-kind-synonyms.conf` for it (see below), run `synapse tags` on the same sample again, and keep the rule only if the output improved. Some languages have no distinct node type for their defining forms at all (everything is a generic list or call); no rule can fix that.
+4. **`node-types.json` exists but has almost no named types.** Write the query from your knowledge of the language's defining forms, reference patterns included, using only `#eq?` and `#any-of?`.
+5. **`node-types.json` is missing.** If the `tree-sitter` CLI and `grammar.js` are both present, run `tree-sitter generate` to produce `node-types.json` and continue with case 3 or 4. Do not install the CLI. If either is missing, use case 4.
+
+If the output looks right, write the query to `$SYNAPSE_GRAMMARS_QUERY_PATH/{ext}.scm`. It takes precedence over everything else for that extension. If no candidate produces correct output, write no query.
+
+Two quirks are expected and are not a reason to reject a query. A defining form's name can be tagged twice, once as a definition and once as a call from a catch-all call pattern, because the tagger does not let an earlier `@ignore` capture suppress a later pattern. And an unusual casing can slip past `#any-of?`.
+
+### Kind synonyms
+
+`synapse-kind-synonyms.conf` is an ordered JSON array. Rules are tried top to bottom and the first match wins, by position, not by how specific a rule is. Put a rule with a `scope` before a general rule for the same `match`.
+
+```json
+[
+  {"match": "ctor", "scope": "source.langA", "kind": "constructor"},
+  {"match": "ctor", "kind": "method"},
+  {"match": "", "kind": "variable"}
+]
+```
+
+`match` is a `locals.scm` kind suffix (the empty string for a bare `@local.definition`) or a raw node type name from `node-types.json`, such as `SubroutineBody`. `scope` is the grammar's tree-sitter scope; leave it out to match every grammar. For `locals.scm`, an unmapped kind is dropped. For `node-types.json`, a rule can relabel a guessed kind or classify a type the name scan missed. Scope your rules to the grammar you are adding.
+
+## 4. Register the grammar
+
+Write one entry per extension to `synapse-grammars.conf`, keyed by the bare extension:
+
+```json
+{
+  "xx": {"repo": "https://github.com/tree-sitter/tree-sitter-xx", "scope": "source.xx"},
+  "yy": {"repo": "https://github.com/some-org/tree-sitter-multi", "scope": "source.yy",
+         "path": "grammars/yy", "symbol": "tree_sitter_yy", "queries": "locals"},
+  "zz": {"unsupported": true}
+}
+```
+
+- `repo` and `scope` are required for a usable grammar.
+- `path` is the sub-grammar's folder in a repository that holds several grammars. `symbol` is the C function the compiled grammar exports; by default it is `tree_sitter_` plus the repository name without its `tree-sitter-` prefix, with `-` turned into `_`. Give it only when the grammar exports another name.
+- `queries` says where tags come from when there is no `{ext}.scm` override:
+  - left out, or `"tags"`: the grammar's own `queries/tags.scm` (tier 1).
+  - `"locals"`: definitions only, from the grammar's `locals.scm`.
+  - `"generated"`: definitions only, from the `node-types.json` name scan.
+  For tier 2, write `"locals"` when the grammar has a usable `locals.scm`, else `"generated"`. This is also the fallback when you wrote an override.
+- `{"unsupported": true}` is for a language with no grammar you could make work. `synapse tags` then exits 1 for it and no project tries again.
+
+Then run `synapse tags <sample>` once more to confirm exit 0 and correct output.
+
+## 5. Report the outcome
+
+Always tell the user what happened, in one or two sentences. Say whether tier 1 worked, whether you generated a query and what its output looked like, and what you wrote. For example: "generated a tags query for `.xx` from `locals.scm` and registered it", "generation from `node-types.json` did not produce correct output; registered `.xx` with `queries: generated`, definitions only", or "no usable grammar for `.xx`; registered as unsupported". When generation did not work, mention that a person can place a hand-written `{ext}.scm` in `SYNAPSE_GRAMMARS_QUERY_PATH`.
+
+## Local bindings that leak as references
+
+A grammar's `locals.scm` is also used to drop references to local bindings (parameters, `let` bindings, functor arguments). A grammar's `locals.scm` can miss a binder construct, and references to those names then leak through as unresolved global names.
+
+The sign: a name that has reference rows but no definition anywhere in the repository (`synapse callers <name> --all` shows no `def` row), in a grammar that has some `locals.scm`. A grammar with no `locals.scm` gets no filtering, and there is nothing to fix.
+
+1. Read the grammar's `locals.scm` and the syntax tree of the binder (`tree-sitter parse <file>`, if the CLI is available) to find the node type that binds the name and is not captured.
+2. Write `$SYNAPSE_GRAMMARS_QUERY_PATH/{ext}.locals.scm`: the grammar's `locals.scm` plus a capture for that node type in its `@local.definition[.kind]` form. Do not overwrite an existing file.
+3. Run `synapse tags` on the file that showed the problem and confirm the name's reference is gone.
+4. Tell the user whether the override worked, or what you tried when it did not.
 
 ## Namespace rules
 
-**Namespace rules are self-populating, the same way grammar discovery below is: write one back
-when a language turns out to have a real declaration convention.** `synapse-namespace-rules.conf`
-is resolved through the standard tiered lookup every `synapse-*.conf` file uses (see
-`docs/synapse/synapse-config.md`, "Where a conf file actually lives"; read and write whichever tier
-actually resolves, never assume `~/.claude/`). It starts empty and nothing seeds it, so a refresh
-groups files by folder until something writes a rule into it. If you just hand-derived a namespace
-root for an ecosystem this repo uses and `synapse-namespace-rules.conf` has no entry for its
-extension yet, the derivation you just did *is* the rule. Write it back (create the file as `{}`
-first if it doesn't exist) so the next repo in this ecosystem is grouped by namespace without a
-repeat of this same by-hand analysis. A rule is a `kind` (`in-file`, or `build-file` plus a `file` name to search
-ancestor directories for) and a `prefix`/`terminator` pair bracketing the declared value on its
-own line — verified against one real file in *this* repo before writing, never guessed from
-general knowledge of the ecosystem: a wrong guess caches a bad rule for every future project in
-that ecosystem, not just this one.
+A namespace rule tells `synapse index refresh` what a file calls itself, so files are grouped by their declared namespace instead of by folder. `synapse-namespace-rules.conf` is an object keyed by bare extension, one rule each:
 
-Every ecosystem is real research the first time it is encountered, not a lookup against a
-pre-built list — same as an unrecognised grammar below: find the file (or the in-file line) that
-declares the namespace, confirm it against the repo's own real source, then write the rule.
+```json
+{
+  "xx": {"kind": "in-file", "prefix": "package ", "terminator": ";"},
+  "yy": {"kind": "build-file", "file": "manifest.yy", "prefix": "module ",
+         "aliases": [{"prefix": "published-name ", "terminator": ""}]}
+}
+```
 
-## Tree-sitter grammars
+- `in-file`: the declaration is a line in the source file itself.
+- `build-file`: the declaration is in the nearest file named `file` in the source file's folder or a parent folder.
+- `prefix` and `terminator` bracket the declared value on its own line. `terminator` is optional.
+- `aliases` (optional) are more `prefix`/`terminator` pairs read from the same file, for a file known by more than one name (for example a build system's internal name and the name it publishes for dependents).
 
+Each ecosystem is research the first time: find the line or file that declares the namespace, confirm the `prefix` and `terminator` against a real file in this repository, then write the rule. Check it with `synapse build-namespaces --out <scratch-file>` and read the rows for a few files.
 
-**Tree-sitter acceleration — handling `synapse tags`'s exit codes.** These are the *single-file*
-form's codes. In `--paths` batch form an extension with no grammar produces one warning line on
-stderr and the batch still succeeds, because a mixed repo nearly always has some language that
-works and failing the whole batch for one would throw away every language that did.
+## Dependency rules
 
-**A missing grammar gets one line and nothing more.** No coverage report, no per-language
-accounting: a file tree-sitter cannot parse is not source, and a non-source file has nothing to
-contribute to a cluster. Do not build a tally out of those warnings.
+A dependency rule tells Synapse which libraries a file declares it depends on. When a reference matches definitions in several files, Synapse prefers the file whose library the referencing file depends on. `synapse-dependency-rules.conf` has the same shape as `synapse-namespace-rules.conf` (one rule per extension, `kind`, `file`, `prefix`, `terminator`).
 
-- **Exit 0:** use the printed tags directly as clustering signal for this file.
-- **Exit 1:** this language is a known dead end (or tree-sitter/a C compiler isn't available at
-  all) — fall back to a full read for this file, silently; a missing compiler is reported once,
-  not per file.
-- **Exit 2 ("needs discovery" — this extension has never been seen before):** run this discovery
-  procedure once, then retry the script:
-  1. Try the naming convention first: `https://github.com/tree-sitter/tree-sitter-{lang}` (covers
-     most official grammars) — a quick existence check, no reasoning needed if it just resolves.
-  2. If that doesn't resolve, fall back to a web search for a community-maintained grammar for
-     the language.
-  3. **Verify before trusting — two tiers, tried in order, and a repo existing is never
-     sufficient on its own for either.** Stop at tier 1 if it verifies; otherwise tier 2
-     always runs. The registry records which tier actually won, per step 4 below.
+**A language qualifies only if its import mechanism is a reserved construct with a fixed text form**, such as a keyword, that can be told apart from ordinary code. Check the language's own specification; the language family predicts nothing. A language whose files are loaded by an ordinary function call does not qualify and gets no rule.
 
-     **Tier 1 — `queries/tags.scm`.** Check **both** the repo root and any sub-grammar subpath,
-     in that order — multi-grammar repos split either way and neither is the rule: some put a
-     query under each sub-grammar's own subdirectory, others keep a single shared query at the
-     root serving every sub-grammar. Plenty of grammars ship only `queries/highlights.scm` and no
-     tags query at all — a repo existing there proves nothing by itself, only reading the file
-     does.
+For a language that qualifies, find the import construct in the specification, confirm the `prefix` and `terminator` against a real file in this repository, and write the rule. Check it with `synapse build-deps --out <scratch-file>`. A rule matches one line with one `prefix` and `terminator`, so an import spread over several lines or grouped in brackets produces no edge. That is expected, and needs no workaround.
 
-     **Tier 2 — generate a tags.scm, when tier 1 is absent.** No `queries/tags.scm` means no
-     reference data at all: a `.ref` role is only ever assigned by `tagFileTags`, tier 1's own
-     function — neither reading a grammar's `locals.scm` captures nor classifying its
-     `node-types.json` node types can produce one. So this tier's job is not to accept whatever
-     definitions those two files hand it and stop; it is to generate a real, tags.scm-shaped
-     query file, drawing on whichever of `locals.scm` and `node-types.json` actually exist, and
-     reference-pattern generation (`@reference.call`, or the grammar's own call-expression
-     equivalent) is **unconditional in every case below** — the one thing neither file's raw
-     content can ever supply on its own, so it is never optional, never gated on which source
-     material happens to be present.
+If an ambiguous reference stays unresolved because the dependency names a library by a different name than the one the namespace rule reads, confirm both names in the real file and add the second name to the namespace rule's `aliases`.
 
-     Gather what real source material exists first, then generate from it:
+When you meet an ambiguous reference in a language with no dependency rule, tell the user which of these happened:
 
-     - **`locals.scm`, if present, is ground truth for kind labels** — real, grammar-author-chosen
-       names (`function`, `method`, `type`, `field`, `var`, `parameter`, ...), strictly better than
-       any guessed suffix/prefix heuristic wherever it overlaps one. Read it and judge whether its
-       `@local.definition.*` captures are well-formed or noise — the same "verify before trusting"
-       standard as tier 1, not a weaker one just because there is less to work with: one grammar's
-       `locals.scm` might have well-formed, per-kind captures; another's might produce nothing
-       usable — not necessarily because of a blanket `@reference` capture on every identifier
-       (confirmed inert: a capture without the `local.definition` prefix never reaches output
-       regardless of how broad or noisy it is), but because its own `@definition.*` captures are
-       themselves missing the `local.` prefix this convention requires (the same structural gap
-       case 1 below describes). A capture with **no** kind suffix at all — bare
-       `@local.definition`, not `@local.definition.<kind>` — is not a defect either: it is a real,
-       common nvim-treesitter shape, and it maps through the kind-synonym rule list below the same
-       as any suffixed one, keyed by the empty string. Then **run it**, against a real sample file
-       from the repo being oriented in, not just read the `.scm` text — a query whose every
-       pattern leans on a predicate the evaluator can't answer (`#match?`, or any unrecognised
-       predicate name) fails to *load* at all rather than matching zero, a distinct outcome
-       (`Error.PredicateUnsupported`) that is an outright reject exactly like a candidate that
-       matched nothing, not a puzzle to work around.
-     - **`node-types.json`, if present, fills whatever `locals.scm` doesn't cover and supplies the
-       raw node-type list a reference pattern builds from.** It is a build artifact
-       `tree-sitter generate` always produces, so it is available for nearly every grammar — which
-       makes it about *quality*, not presence: judge it by running a classification against a real
-       sample the same way as `locals.scm`, not by reading the JSON. The zero-cost floor (a
-       candidate matching literally nothing is auto-rejected, no judgement needed) is the only
-       mechanical check; everything else is read and decided by eye. The classifier's suffix/prefix
-       matching and the walk's identifier search are both case-insensitive and
-       PascalCase-boundary-aware (a PascalCase node-type name and an all-caps leaf type are both
-       caught, confirmed live on a real grammar — 0 tags to 46 on a real file). What still doesn't
-       match is a genuinely *different word*, not just different casing: a node-type name carrying
-       no suffix this convention recognizes at all, or a leaf type that isn't `identifier`/`name`
-       under any casing, both stay unmatched, confirmed directly. That's still not a reason to
-       hardcode one grammar's exact spelling into the classifier — the generic case/boundary
-       handling covers a real, cross-grammar class, a per-grammar word substitution would not.
-
-     The kind-synonym rule list both bullets above lean on is
-     `synapse-kind-synonyms.conf` (`SYNAPSE_KIND_SYNONYMS_CONF` overrides the path; otherwise the
-     same tiered lookup as above), the
-     same shape and precedence as `synapse-grammars.conf`/`synapse-namespace-rules.conf` — ordered
-     rules, first match wins, absent means no mapping rather than a guessed one. Keyed by a
-     `locals.scm` capture's kind suffix (or the empty string for an unsuffixed capture) or by a
-     `node-types.json` node's raw type name, it can either relabel a kind already guessed or
-     **force-classify a type the heuristic missed outright** — confirmed needed against a real
-     grammar whose full function-with-implementation node type carried no
-     `_declaration`/`_definition`/`decl`/`def` suffix at all, so it never became a candidate on its
-     own. Absent/empty is a no-op either way, so this never needs touching unless a specific
-     grammar needs it.
-
-     Five source-material cases, tried in this order — every one ends the same way, generating a
-     real query with unconditional reference patterns, never accepting definitions alone as good
-     enough:
-
-     1. **`locals.scm` exists.** Its per-node-type capture pattern is usually close to
-        tags.scm-shaped already. If its captures already carry the `local.definition.<kind>`
-        prefix, translate them directly. If they don't (the structural gap above, not a content
-        one), translate by field rename — confirmed on a real grammar's own `locals.scm`: a
-        capture like `(some_declaration (identifier) @definition.namespace)` becomes
-        `(some_declaration name: (identifier) @name) @definition.namespace`, one field-name away
-        from the real thing. Either way, add reference patterns for the grammar's
-        call-expression-shaped node(s) — `locals.scm` never carries these, so this step is never
-        satisfied by translation alone.
-     2. **Both `locals.scm` and `node-types.json` exist.** Compose rather than pick one:
-        `locals.scm`'s captures win for kind labels wherever they cover a node type: real,
-        grammar-author-chosen ground truth beats a guessed suffix/prefix match every time they
-        overlap. `node-types.json` fills whatever `locals.scm` doesn't cover (nvim-treesitter's own
-        convention is scope-tracking, not exhaustive definition coverage) and supplies the raw
-        node-type list to generate reference patterns from — required here the same as every other
-        case, since neither source file contributes one on its own.
-     3. **No `locals.scm`; `node-types.json` exists with real declaration-shaped structure.**
-        Classify its node types the same way case 2's fill-in step does — suffix/prefix matching,
-        case-insensitive and PascalCase-boundary-aware, `synapse-kind-synonyms.conf` filling or
-        relabeling what the heuristic misses — and generate reference patterns from its
-        call-expression-shaped types.
-
-        **Before accepting a weak result here, try inference once — verified, not left as a
-        guess.** When classification runs but is visibly weak (real declarations missing entirely,
-        or caught with an unhelpfully generic kind), read `node-types.json` for the pattern the
-        heuristic missed. Two confirmed shapes to recognize: a *prefix*-marked defining keyword
-        instead of a suffix-marked one (invisible to a suffix scan built for a
-        `noun_declaration`-style convention), and a body/declaration split the classifier has no
-        word for (a node type that names a full function-with-implementation but carries none of
-        the recognized suffixes). Propose `synapse-kind-synonyms.conf` rules scoped to this
-        grammar's own scope for what's missing or mislabeled, then **re-run `synapse tags` against
-        the same real sample and confirm the result actually improved** — not just that the rule
-        looks reasonable on paper. Text quality is not a proxy for this: a `locals.scm` can read
-        as well-formed and still produce zero tags when actually run against a real sample,
-        confirmed directly — exactly the gap this verification step exists to catch. Only write to
-        the conf file once the improvement is confirmed live, and only there — never
-        the work directory. These are facts about a *language*, not this repo, and the whole
-        reason these conf files are global and permanent (see step 4 below) is so the next project
-        in the same language skips rediscovering it; a repo-scoped copy would throw that away for
-        exactly the kind of finding worth keeping. This step is additive only and has a real
-        ceiling: it can fix a wrong kind or catch a type that exists as its own grammar node but
-        was missed, never conjure structure a grammar doesn't have. Some languages' own defining
-        forms aren't distinct node types in their grammar at all, just a generic list/call form,
-        confirmed directly — no rule fixes an absence of structure to key one on.
-     4. **No `locals.scm`; `node-types.json` exists but is nearly featureless** (a real, confirmed
-        shape: some grammars' own `node-types.json` files carry only a few dozen named types
-        total, almost none declaration-shaped). Generate from the model's own knowledge of the
-        language's defining forms instead of the grammar's files, reference patterns included.
-        Route around this tagger's missing `#match?` support explicitly — prefer `#eq?`/`#any-of?`
-        (e.g. `(#any-of? @ignore "variant-a" "variant-b")`, not a regex) from the start, rather than
-        porting a pattern written for an evaluator with a richer predicate set.
-     5. **`node-types.json` itself is absent.** Probe for the `tree-sitter` CLI the same
-        opportunistic way step 3 above probes for a C compiler — used if present, silently skipped
-        if not, never installed. If both the CLI and the grammar's own `grammar.js` are present,
-        `tree-sitter generate` regenerates `node-types.json` (confirmed live: byte-identical to
-        what was already committed), landing back in case 3 or 4, whichever the grammar's real
-        design implies — regeneration recovers a missing artifact, it never manufactures structure
-        the grammar doesn't have. If either is missing, this collapses straight into case 4 with
-        even less grounding.
-
-     **Every case resolves the same way:** write the candidate query, run `synapse tags` against
-     the same real sample, and judge the result by its actual tag output — real names, kinds, and
-     spans on real code — never by reading the raw query syntax, which most users have no reason to
-     know and can't meaningfully evaluate. If it looks right, write it to
-     `$SYNAPSE_GRAMMARS_QUERY_PATH/{ext}.scm`, the same escape-hatch path a human-authored file
-     would use — check first that a human hasn't already placed one there, and never overwrite it.
-     If it doesn't look right, write nothing; the outcome is an `"unsupported"` registry entry
-     (step 4) rather than a silently accepted weak result. No case needs a different rule, and no
-     separate approval gate is needed beyond this — a malformed query fails to load outright
-     (`Error.QueryInvalid`), one matching nothing is the existing zero-cost floor, one matching the
-     wrong things is caught by eye, the same standard every case's output already has to clear.
-
-     Two harmless quirks to expect while judging output, confirmed live against real grammars with
-     no distinct declaration node types of their own — neither is a reason to reject an
-     otherwise-working query: `#any-of?` needs every case variant spelled out as a literal (no
-     `(?i)` equivalent), so an odd casing can slip through uncaught where a regex-based `#match?`
-     wouldn't — acceptable, since the common real-world spelling is what matters, not every deliberately
-     mixed-case adversarial input. And this tagger doesn't implement the classic tags.scm
-     convention where an early `@ignore` capture suppresses a later pattern from also matching the
-     same node — a defining form's own name can end up tagged twice, once as the intended
-     definition and once more as a generic call from the catch-all pattern; noise, not a wrong
-     answer, and it happens identically with human-authored upstream queries loaded by this same
-     tagger, not something specific to a generated one.
-
-     **When generation was attempted and its real output still doesn't verify** — every case above
-     tried and none produced usable, judged-by-eye-correct output, or the language's grammar has no
-     distinct node types worth keying anything on at all:
-     `$SYNAPSE_GRAMMARS_QUERY_PATH/{ext}.scm` is the sanctioned escape hatch — a human-authored
-     query file that preempts the whole cascade, not a tier to reach automatically. Name it as an
-     option when reporting the outcome (step 5) rather than silently accepting a weak result or a
-     bare `unsupported`.
-  4. Write the result back to `synapse-grammars.conf` (same tiered lookup as above; create it as `{}` first if it
-     doesn't exist) — a positive entry (`{"repo": "...", "scope": "..."}`) for whichever tier
-     verified, `{"unsupported": true}` only when both came up empty or unusable. Record which
-     tier with `"queries"`: omit it (or write `"tags"`) for a real `queries/tags.scm` found in the
-     grammar's own repo (tier 1). `"locals"` or `"generated"` mean generation was attempted from
-     that source material and its real output didn't verify well enough to write — not that the
-     tier won outright without an attempt, which is no longer possible once tier 1 is absent.
-     Omitted defaults to `"tags"`, so every entry written before this addition stays valid with no
-     migration. This is a permanent, cross-project cache keyed by extension — every future project
-     skips rediscovery for this language entirely, tier decision included.
-
-     **The key is the bare extension with no leading dot** — `"rs"`, never `".rs"`, because
-     `synapse tags` derives it from the path suffix. Getting this wrong fails *silently*
-     and expensively: the lookup misses, the script keeps returning exit 2, and discovery
-     re-runs for that language on every file in every project forever, caching nothing. So the
-     file should end up shaped like this:
-
-     ```json
-     {
-       "xx": { "repo": "https://github.com/tree-sitter/tree-sitter-xx", "scope": "source.xx" },
-       "yy": { "repo": "https://github.com/some-org/tree-sitter-yy", "scope": "source.yy",
-                "path": "grammars/yy", "queries": "locals" },
-       "zz": { "unsupported": true }
-     }
-     ```
-  5. **Announce the outcome as a hard requirement, not a recommendation — state whether generation
-     was attempted and what its real output looked like, every time tier 1 is absent.** A confident
-     read of `locals.scm`/`node-types.json` that predicts generation "wouldn't help" is not a
-     substitute for running it, the same reason a `synapse index refresh` is run rather than its
-     result predicted from a correct-looking source reading: only an executed check surfaces whether a real
-     reference pattern actually matches on this grammar, not what the source implies it should do.
-     Say plainly what happened ("generated a tags.scm from `locals.scm` for `.xx`, cached",
-     "generation attempted from `node-types.json`, output didn't verify, falling back to `locals`
-     classification", or "no usable tree-sitter grammar for `.xx`, falling back to full reads") —
-     then retry `synapse tags {path}` now that the registry has an entry (falls back to a full read
-
-## Fixing a `locals.scm` coverage gap: the zero-candidate `.ref` signature
-
-A third discovery-procedure step, distinct in trigger shape from the tags.scm-generation one
-above: that one fires on a grammar missing tier 1 entirely, a per-grammar-discovery event. This
-one fires on a specific finding encountered while working with the link graph, not on discovering
-a new extension — **a `.ref` whose name has zero `def` rows anywhere in `_refs.tsv`** (grep the
-whole file, not just the file under review — the join is repo-wide), **in a grammar that already
-has some `locals.scm`** (partial coverage, not missing entirely — a grammar with no `locals.scm`
-at all just keeps today's unfiltered behavior for local refs, nothing to fix here).
-
-That signature means the name is very likely a local binding this grammar's shipped `locals.scm`
-doesn't capture — a function parameter, `let`-binding, or module/functor argument whose binder is
-a node type the query never queries for — not a genuine cross-file reference with a missing
-definition. This is a real, confirmed shape: a grammar's shipped `locals.scm` can capture one
-binder construct (say, a plain value or function-parameter binding) while missing another real
-binder construct in the same language entirely, because that construct parses as a distinct node
-type the query was simply never written to cover — so a reference to that binder's name leaks
-through unfiltered.
-
-Same hard-requirement enforcement as the tags.scm-generation step, and the same verify-before-write
-discipline — never assume a patch worked from reading it:
-
-1. Read the grammar's own `locals.scm` and the real AST shape of the binder (`tree-sitter parse`
-   against the actual file, or equivalent) to find which node type covers this name and is
-   currently uncaptured.
-2. Write an override at `$SYNAPSE_GRAMMARS_QUERY_PATH/{ext}.locals.scm`, adding a capture for that
-   node type in the grammar's own `@local.definition[.kind]` convention — check first that a human
-   hasn't already placed one there, and never overwrite it.
-3. Re-run `synapse tags` against the real file that surfaced the finding, override active, and
-   confirm the name's `.ref` row is actually gone — not just that the query text reads right.
-4. **Announce the outcome as a hard requirement, not a recommendation**, the same as the
-   tags.scm-generation step: an override was written and verified against the real file, or a
-   genuine attempt didn't resolve the finding (state what was tried) — never silently drop a
-   confirmed zero-candidate signature.
-
-## Dependency-edge rules: which languages qualify, and writing one back
-
-A per-file "this file depends on library L" edge narrows an ambiguous reference (a name defined in
-more than one file) to the candidate the referencing file actually declares a dependency on —
-`Core.Links`' own real signal for that case, read from `synapse-dependency-rules.conf`
-(`SYNAPSE_DEPENDENCY_RULES_CONF` overrides the path), a second registry alongside
-`synapse-namespace-rules.conf` and reusing the exact same `Core.Namespace.Rule`/`Registry` shape
-unchanged — a rule per extension, `kind` `in-file` or `build-file`, ordered `prefix`/`terminator`,
-first match wins, no per-language branching in code. A separate file, not a second key on the same
-one: an extension can need both a namespace rule (what a file *is*) and a dependency rule (what a
-file *depends on*) at once, and a rule-per-extension registry has no room for two different facts
-on the same key — so the dependency rule is extracted by the same mechanism into its own
-`_deps.tsv` artifact instead, one row per file, not a new column on `_refs.tsv`'s
-one-row-per-reference grain.
-
-**A language qualifies for a dependency-edge rule at all only if its import/dependency mechanism is
-a reserved, syntactically-distinct construct — confirmed against the language's own spec, never
-assumed from its paradigm or family.** A reserved keyword or a call with a fixed, unambiguous
-textual shape, syntactically separable from ordinary code, qualifies. Family predicts nothing: two
-languages sharing a paradigm can resolve oppositely — one's own file-loading mechanism might be an
-ordinary function/word call with no fixed reserved construct across implementations
-(disqualifying), while a close relative in the very same paradigm might have a real, fixed parsing
-construct for declaring what it imports (qualifying) — checking the language's own actual spec is
-the only test that tells the two apart. A language that fails this test gets no rule at all,
-documented or committed — not a lighter-touch version of the same treatment, because the syntactic
-distinction the rule shape depends on doesn't exist in the language, and no amount of real-file
-verification fixes that.
-
-Only a rule or rules already dogfooded against a real ambiguous-reference finding in this project
-ship as real, committed data. Every other qualifying language is real research the first time it
-is encountered, never a lookup against a pre-built list: find the reserved import/dependency
-construct in the language's own spec, verify the exact `prefix`/`terminator` shape against one
-real file in the repo being oriented in, then write the rule back — same precedent
-`synapse-namespace-rules.conf` itself already sets. Never write a rule from general knowledge of
-an ecosystem alone, and never treat a rule confirmed for one language as a template to copy for
-another just because they look similar from the outside.
-
-**Known gap in the rule shape itself:** this is a single-line, single-`prefix`/`terminator` rule.
-A multi-line or grouped import/dependency form (several names bracketed across more than one line,
-or wrapped in an outer grouping construct) isn't expressible this way and produces no edge, not a
-wrong one; that is the correct outcome for a form this rule shape can't cover, not a defect needing
-a workaround here.
-
-**A file can have more than one valid identity, and the two sides of a match must agree on which
-one.** A namespace rule's own primary `prefix`/`terminator` answers "what does this file call
-itself", the value a refresh groups the file by. But the value another file's own
-dependency declaration actually names it by can be a *different* string on the same nearest-ancestor
-file — a build system's internal name versus the name it publishes for dependents to reference, for
-instance. If a real ambiguous-reference finding traces to exactly this mismatch (the candidate's
-declared library never matches, confirmed by checking the real file both values come from, not
-assumed), the namespace rule's `"aliases"` array (each entry its own `prefix`/`terminator` against
-the same file, unbounded) is the fix — verify the new value against the same real file before
-writing it back, same discipline as everything else here.
-
-**Self-population needs the same hard-requirement trigger the tags.scm-generation step already
-uses — announced every time an ambiguous reference is met in a language with no existing rule yet,
-not a silently-skippable mention.** State plainly which of four outcomes happened:
-
-1. A rule already existed for this extension — used as-is.
-2. No rule existed, one was written and verified against a real file in this repo (paste the
-   confirmed prefix/terminator match) — then committed to `synapse-dependency-rules.conf`.
-3. No rule existed, writing one was attempted and skipped because verification failed against a
-   real file — state what was tried and why it didn't hold.
-4. The language doesn't qualify at all per the spec-check test above — say so explicitly, don't
-   silently produce nothing and move on.
-
-A confident read of a language's import syntax that predicts a rule "would obviously work" is not a
-substitute for verifying it against one real file in the repo being oriented in, the same reason the
-tags.scm-generation step's own announcement can't be skipped by a correct-looking source reading.
+1. A rule already existed and was used.
+2. You wrote a rule and verified it against a real file (give the `prefix` and `terminator`).
+3. You tried a rule and it did not verify (say what you tried).
+4. The language does not qualify (say why).
