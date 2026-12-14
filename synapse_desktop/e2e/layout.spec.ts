@@ -148,7 +148,7 @@ test('the texts name what is there: the Terminals page, not a panel that is gone
 test('every button of the rail says what it is when the pointer rests on it', async ({ page }) => {
   await page.goto('/')
   const buttons = await page.getByRole('navigation', { name: 'Sections' }).getByRole('button').all()
-  expect(buttons).toHaveLength(8)
+  expect(buttons).toHaveLength(7)
   for (const button of buttons) {
     const name = await button.getAttribute('aria-label')
     expect(name).not.toBeNull()

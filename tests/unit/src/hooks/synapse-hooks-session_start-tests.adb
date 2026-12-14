@@ -19,6 +19,11 @@ package body Synapse.Hooks.Session_Start.Tests is
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 
+   --  The stand-in `synapse` is a `sh` script, which Windows cannot run: there
+   --  the checks that it ran are left out, and the rest of each test stays.
+   function On_Windows return Boolean is
+     (GNAT.OS_Lib.Directory_Separator = '\');
+
    use Ada.Strings.Unbounded;
    use Synapse.Test_Environment;
    use Synapse.Test_Scratch;
@@ -56,9 +61,14 @@ package body Synapse.Hooks.Session_Start.Tests is
    --  `<dir>/bin/synapse`, a script that appends its arguments and working
    --  directory to `<dir>/ran.txt`, beside the `synapse-hook` the
    --  environment names: no real refresh runs under test.
+   --  Written once: a second write while a detached run of the first still
+   --  executes it fails on Linux with "Text file busy".
    procedure Put_Fake_Synapse (Dir : Scratch) is
       Script : constant String := Path (Dir, "bin/synapse");
    begin
+      if Ada.Directories.Exists (Script) then
+         return;
+      end if;
       Ada.Directories.Create_Path (Path (Dir, "bin"));
       Synapse.Adapters.File_Bytes.Write
         (Script,
@@ -149,9 +159,11 @@ package body Synapse.Hooks.Session_Start.Tests is
          Assert (not Has (Text, Building), "nothing is being built");
          Assert (not Has (Text, "Synapse namespace"), "and no graph pointer");
       end;
-      Assert
-        (Has (Ran (Dir), "index refresh in "),
-         "a refresh was run and waited for: " & Ran (Dir));
+      if not On_Windows then
+         Assert
+           (Has (Ran (Dir), "index refresh in "),
+            "a refresh was run and waited for: " & Ran (Dir));
+      end if;
       Remove (Dir);
    exception
       when others =>
@@ -177,9 +189,11 @@ package body Synapse.Hooks.Session_Start.Tests is
             "and the command map");
          Assert (not Has (Text, "Code index for"), "but no cluster map");
       end;
-      Assert
-        (Has (Ran (Dir), "index refresh"),
-         "a refresh was started: " & Ran (Dir));
+      if not On_Windows then
+         Assert
+           (Has (Ran (Dir), "index refresh"),
+            "a refresh was started: " & Ran (Dir));
+      end if;
       Remove (Dir);
    exception
       when others =>

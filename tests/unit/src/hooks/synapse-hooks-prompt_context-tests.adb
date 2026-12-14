@@ -16,6 +16,11 @@ package body Synapse.Hooks.Prompt_Context.Tests is
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 
+   --  The stand-in `synapse` is a `sh` script, which Windows cannot run: there
+   --  the checks that it ran are left out, and the rest of each test stays.
+   function On_Windows return Boolean is
+     (GNAT.OS_Lib.Directory_Separator = '\');
+
    use Ada.Strings.Unbounded;
    use Synapse.Test_Environment;
    use Synapse.Test_Scratch;
@@ -142,8 +147,10 @@ package body Synapse.Hooks.Prompt_Context.Tests is
       Commit_All (Dir);
       Prompt (F, Hook_Env (F, Dir), Repo (Dir));
       Assert (F.Console.Out_Text = "", "nothing is injected");
-      Assert (Ran (Dir) = "index refresh" & LF,
-              "a refresh was started: " & Ran (Dir));
+      if not On_Windows then
+         Assert (Ran (Dir) = "index refresh" & LF,
+                 "a refresh was started: " & Ran (Dir));
+      end if;
       Remove (Dir);
    exception
       when others =>
@@ -159,8 +166,10 @@ package body Synapse.Hooks.Prompt_Context.Tests is
       Pin (F, Dir);
       Prompt (F, Hook_Env (F, Dir), Repo (Dir));
       Assert (F.Console.Out_Text = "", "nothing is injected");
-      Assert (Ran (Dir) = "index refresh" & LF,
-              "a refresh was started: " & Ran (Dir));
+      if not On_Windows then
+         Assert (Ran (Dir) = "index refresh" & LF,
+                 "a refresh was started: " & Ran (Dir));
+      end if;
       Remove (Dir);
    exception
       when others =>
