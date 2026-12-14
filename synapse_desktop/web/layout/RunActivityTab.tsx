@@ -88,7 +88,7 @@ function VisitSection({
         >
           <ChevronIcon open={open} />
           <strong>{visit.step}</strong>
-          {visit.repeated && <span className="muted"> · visit {visit.n}</span>}
+          {visit.repeated && <span className="muted"> · pass {visit.pass}</span>}
           <span className="muted small">
             {' '}
             {visit.outcome === 'going on' ? 'running' : visit.outcome}

@@ -797,7 +797,7 @@ export function ExecutionPage({
           <dd>{formatTime(summary.ended)}</dd>
           <dt>Current step</dt>
           <dd className="mono">{summary.currentStep ?? '—'}</dd>
-          <dt>Steps run</dt>
+          <dt>Steps finished</dt>
           <dd>{summary.stepsRun ?? '—'}</dd>
         </dl>
       </section>

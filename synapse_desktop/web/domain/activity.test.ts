@@ -9,6 +9,7 @@ import {
   readSessionLog,
   replacementDiff,
   sessionsByVisit,
+  shownCommand,
   shownPath,
   unwrapShell,
   KIND_NAMES,
@@ -430,6 +431,28 @@ describe('transcripts in general', () => {
     expect(shownPath('relative.txt', '/w/a')).toBe('relative.txt')
     expect(commonFolder(['relative.txt'])).toBe('')
     expect(shownPath('/w/ab/x', '/w/a')).toBe('/w/ab/x')
+  })
+
+  it('shows a command without a first cd into the folder the session worked in', () => {
+    expect(shownCommand('cd /w/a; ls', '/w/a')).toBe('ls')
+    expect(shownCommand('cd /w && git status', '/w/a')).toBe('git status')
+    expect(shownCommand('cd "/w/a b"; ls', '/w/a b')).toBe('ls')
+    expect(shownCommand('cd /w/a/sub; ls', '/w/a')).toBe('cd /w/a/sub; ls')
+    expect(shownCommand('cd /other; ls', '/w/a')).toBe('cd /other; ls')
+    expect(shownCommand('cd /w/a; ls', '')).toBe('cd /w/a; ls')
+    expect(shownCommand('cd /w/a', '/w/a')).toBe('cd /w/a')
+  })
+
+  it('shows a question a step asked as its text, and other JSON as it is', () => {
+    const said = (text: string) =>
+      readActivity(jsonl({ type: 'assistant', message: { content: [{ type: 'text', text }] } }))
+        .actions[0]?.detail
+    expect(said('{"question": "Go ahead?\\n\\nOr merge them?"}')).toBe(
+      'Go ahead?\n\nOr merge them?',
+    )
+    expect(said('{"question": "Q", "other": 1}')).toBe('{"question": "Q", "other": 1}')
+    expect(said('{"question": 3}')).toBe('{"question": 3}')
+    expect(said('plain words')).toBe('plain words')
   })
 })
 

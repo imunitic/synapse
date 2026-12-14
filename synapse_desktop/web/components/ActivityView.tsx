@@ -153,7 +153,11 @@ function ActionRow({
       )}
     </>
   )
-  if (action.detail === null || action.detail === '') {
+  // A command row always opens, to the whole command: its one line may be cut, or may leave out a
+  // first `cd`.
+  const command = action.kind === 'command' ? action.target : null
+  const hasDetail = action.detail !== null && action.detail !== ''
+  if (command === null && !hasDetail) {
     return <div className="activity-row">{head}</div>
   }
   return (
@@ -169,7 +173,8 @@ function ActionRow({
       }
     >
       <summary>{head}</summary>
-      <Detail action={action} text={texts.detail} marks={marks} />
+      {command !== null && <pre className="activity-detail activity-command mono">{command}</pre>}
+      {hasDetail && <Detail action={action} text={texts.detail} marks={marks} />}
     </details>
   )
 }

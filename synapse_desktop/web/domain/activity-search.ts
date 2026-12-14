@@ -1,6 +1,6 @@
 // The search of an Activity list: the text each row shows, and where a word is in it.
 
-import { actionsOnFile, commonFolder, shownPath } from './activity.ts'
+import { actionsOnFile, commonFolder, shownCommand, shownPath } from './activity.ts'
 import type { Action, ActionKind, Activity } from './activity.ts'
 import { SEARCH_LIMIT, type SearchKey } from './search.ts'
 
@@ -36,7 +36,11 @@ export function rowTexts(action: Action, folder: string): Record<RowPart, string
   return {
     title: action.title,
     target:
-      action.kind === 'command' || action.kind === 'search' ? target : shownPath(target, folder),
+      action.kind === 'command'
+        ? shownCommand(target, folder)
+        : action.kind === 'search'
+          ? target
+          : shownPath(target, folder),
     detail: detail.length > MAX_DETAIL ? `${detail.slice(0, MAX_DETAIL)}\n…` : detail,
   }
 }

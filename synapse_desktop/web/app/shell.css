@@ -1385,6 +1385,39 @@ div.activity-row {
 
 .activity-row summary {
   cursor: pointer;
+  list-style: none;
+}
+
+.activity-row summary::-webkit-details-marker {
+  display: none;
+}
+
+/* A row that opens says so with a chevron; a row that does not keeps its place for one. */
+.activity-row summary::before,
+div.activity-row::before {
+  flex: none;
+  width: 0.75em;
+  margin-right: -4px;
+  color: var(--muted);
+  content: '';
+}
+
+.activity-row summary::before {
+  content: '\203A';
+}
+
+.activity-row[open] > summary::before {
+  content: '\203A';
+  transform: rotate(90deg);
+}
+
+.activity-command {
+  margin-bottom: 4px;
+}
+
+.activity-command::before {
+  color: var(--muted);
+  content: '$ ';
 }
 
 .activity-kind {
@@ -1431,7 +1464,7 @@ div.activity-row {
 }
 
 .activity-detail {
-  margin: 4px 0 6px 70px;
+  margin: 4px 0 6px 84px;
   padding: 8px 10px;
   max-height: 320px;
   overflow: auto;
