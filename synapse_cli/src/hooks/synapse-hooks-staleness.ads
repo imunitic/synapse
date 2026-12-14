@@ -1,33 +1,24 @@
 with Synapse.Hooks.Common;
 
---  `staleness`: PostToolUse on a write or an edit. Three jobs per edit: flag
---  every node that covers the file, report cited evidence that stopped
---  matching, and once per session per file name the nodes that depend on the
---  owners of the file.
+--  `staleness`: PostToolUse on a write or an edit. It reports the tracked
+--  declarations of the edited file whose docstring or declaration changed
+--  since they were last checked, with the style rubric to judge them by.
 --
---  The hook knows for certain which file changed, so flagging is bookkeeping
---  and no hash is verified here; `query stale` does that at read time. The
---  correction it asks for is narrow on purpose: only when the edit landed on
---  evidence a node cites (its crux source or a grounded range), because a
---  nudge on any edit to any of a node's files would fire constantly and be
---  tuned out. The blast radius, the inbound relations to the owning nodes, is
---  said once per session per file, since editing one file again and again
---  would repeat it every time.
+--  The stored line range of each tracked declaration is hashed again, never a
+--  fresh parse, since this program links no parser. A range whose lines only
+--  moved is found where they went and is not reported.
 --
---  Docstring staleness has its own tier here: the stored line range of each
---  tracked declaration is hashed again, never a fresh parse, since this program
---  links no parser.
---
---  Each owning node gets one `stale: true` line, by read and rewrite, never by
---  a frontmatter patch: that leaves a false positive no rebuild clears.
+--  The file has to lie under the repository its directory belongs to, and
+--  that repository needs a work directory, which holds the docstring index.
+--  No vault is needed. Everything else is silence: a delete, a file outside
+--  any repository, no index, or nothing changed.
 package Synapse.Hooks.Staleness is
 
    procedure Run (Env : Environment);
 
-   --  The context for an edit of Raw_File in the session Sid, or none when
-   --  nothing should be said, with the vault already found.
+   --  The context for an edit of Raw_File, or none when nothing should be
+   --  said.
    function Build
-     (Env : Environment; Vault, Raw_File, Sid : String)
-      return Common.Maybe_Text;
+     (Env : Environment; Raw_File : String) return Common.Maybe_Text;
 
 end Synapse.Hooks.Staleness;

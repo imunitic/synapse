@@ -2,7 +2,7 @@
 // and which pages are open in tabs. Pure, so it is tested without a browser.
 
 import type { ActionKind } from '../domain/activity.ts'
-import type { RunSelection, TerminalInfo, TerminalTask } from '../../shared/transport.ts'
+import type { RunSelection, TerminalInfo } from '../../shared/transport.ts'
 import { titleOf } from '../domain/notes.ts'
 import { clampIndex } from '../domain/tabs.ts'
 
@@ -69,20 +69,12 @@ export const SETTINGS_SECTIONS: readonly {
 // A session in the terminals: a shell, a harness, or an interactive run of a pipeline.
 export type TerminalKind = 'Shell' | 'Pipeline' | 'Claude' | 'Codex' | 'Opencode'
 
-export type { TerminalTask } from '../../shared/transport.ts'
-
 export const TERMINAL_LABELS: Record<TerminalKind, string> = {
   Shell: 'Shell',
   Pipeline: 'Run',
   Claude: 'Claude Code',
   Codex: 'Codex',
   Opencode: 'OpenCode',
-}
-
-export const TASK_LABELS: Record<TerminalTask, string> = {
-  init: 'build',
-  'rebuild-diff': 'rebuild',
-  'rebuild-full': 'rebuild all',
 }
 
 // One session in a terminal: a login shell, or a harness started directly.
@@ -92,8 +84,6 @@ export interface TerminalSession {
   title: string
   // Where it was started; empty for the home folder.
   cwd: string
-  // What it was started to do, when it was started for a task.
-  task?: TerminalTask
   // A line to run in it as soon as it starts, when it was opened to run one.
   command?: string
   // The id of a session of the harness that it continues.
@@ -134,8 +124,6 @@ export function isLiveRun(session: TerminalSession): boolean {
 export type Page =
   // The page the app opens on: what needs attention, and where things stand.
   | { kind: 'home' }
-  // Searching a code graph's symbols, files and nodes.
-  | { kind: 'graph' }
   | { kind: 'settings'; section: SettingsSection }
   | { kind: 'create'; definition: DefinitionKind }
   // Describing a note for an agent to write into the vault.
@@ -262,7 +250,6 @@ export type Action =
       kind: TerminalKind
       cwd: string
       id: string
-      task?: TerminalTask
       // A line to run in it, and the name its tab has instead of `Shell 2`.
       command?: string
       title?: string
@@ -332,8 +319,6 @@ export function pageId(page: Page): string {
   switch (page.kind) {
     case 'home':
       return 'home'
-    case 'graph':
-      return 'graph'
     case 'settings':
       return `settings:${page.section}`
     case 'create':
@@ -361,8 +346,6 @@ export function pageTitle(page: Page): string {
   switch (page.kind) {
     case 'home':
       return 'Home'
-    case 'graph':
-      return 'Code graph'
     case 'settings':
       return `${SETTINGS_SECTIONS.find((s) => s.section === page.section)?.label ?? 'Settings'} settings`
     case 'create':
@@ -538,13 +521,8 @@ function step(state: ShellState, action: Action): ShellState {
       const session: TerminalSession = {
         id: action.id,
         kind: action.kind,
-        title:
-          action.title ??
-          `${TERMINAL_LABELS[action.kind]} ${opened}${
-            action.task === undefined ? '' : ` · ${TASK_LABELS[action.task]}`
-          }`,
+        title: action.title ?? `${TERMINAL_LABELS[action.kind]} ${opened}`,
         cwd: action.cwd,
-        ...(action.task === undefined ? {} : { task: action.task }),
         ...(action.command === undefined ? {} : { command: action.command }),
         ...(action.resume === undefined ? {} : { resume: action.resume }),
         ...(action.pipeline === undefined ? {} : { pipeline: action.pipeline }),
@@ -598,7 +576,6 @@ function step(state: ShellState, action: Action): ShellState {
         kind: s.kind,
         title: s.title,
         cwd: s.cwd,
-        ...(s.task === undefined ? {} : { task: s.task }),
         ...(s.pipeline === undefined ? {} : { pipeline: s.pipeline }),
         ...(s.executionId === undefined ? {} : { executionId: s.executionId }),
         ...(s.exited === null ? {} : { ended: true }),

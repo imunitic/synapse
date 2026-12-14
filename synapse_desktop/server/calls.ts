@@ -16,10 +16,7 @@ import {
   type CliBytesRunner,
   type CliRunner,
 } from './cli.ts'
-import { findGraphRepos } from './graph-find.ts'
 import { expandConfigPaths, expandHome } from './home.ts'
-import { checkGraphRepo, graphHealth } from './graph-health.ts'
-import { cleanGraphs, dropGraph, planGraphClean, planGraphDrop } from './graph-manage.ts'
 import { findContentRoot } from './inject.ts'
 import { inspectIntegrations, versionOfProgram } from './integrations.ts'
 import { loadConfig, loadStoredConfig, saveConfig } from './config-store.ts'
@@ -630,50 +627,6 @@ const handlers: Handlers = {
     const root = await findContentRoot(cliEnvironment(context.environment.env, config))
     await seedVault(path, root === null ? null : join(root, 'Index.md.template'))
     return { ...(await inspectVault(path)), path }
-  },
-
-  async 'graph.repo'(params, context) {
-    const config = await loadConfig(context.configFile, context.environment)
-    if (params.action === 'check') {
-      const check = await checkGraphRepo(
-        context.runCli,
-        config,
-        expandHome(params.path, context.environment.home),
-      )
-      return { action: 'check', check }
-    }
-    const paths = await findGraphRepos(context.runCli, config, params.namespace)
-    return { action: 'find', matches: { paths } }
-  },
-
-  async 'graph.health'({ namespace }, context) {
-    const config = await loadConfig(context.configFile, context.environment)
-    const repo = config.graphRepos[namespace]
-    if (repo === undefined) {
-      throw new HostError('conflict', 'no repository is saved for this graph')
-    }
-    if (!(await stat(repo).catch(() => null))?.isDirectory()) {
-      throw new HostError('conflict', `${repo} is not a folder`)
-    }
-    return graphHealth(context.runCli, config, namespace, repo)
-  },
-
-  async 'graph.manage'({ action, what, namespace }, context) {
-    const config = await loadConfig(context.configFile, context.environment)
-    if (action === 'plan') {
-      const plan = await (what === 'drop' ? planGraphDrop : planGraphClean)(
-        context.runCli,
-        config,
-        namespace,
-      )
-      return { action, plan }
-    }
-    const done = await (what === 'drop' ? dropGraph : cleanGraphs)(
-      context.runCli,
-      config,
-      namespace,
-    )
-    return { action, output: done.output }
   },
 
   async diagnose(_params, context) {

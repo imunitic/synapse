@@ -1,21 +1,19 @@
 # Synapse Code Cache: the vault-free acceleration layer
 
-A layer underneath the Graph, not a fourth component beside the Vault, the Graph and the Tools. It
-lives in the work directory — `_tags_cache.bin`, `_refs.tsv`, plus the vocabulary/list artifacts
-clustering uses — and nothing in this chain needs a vault or any network dependency at all.
-[synapse-graph.md](synapse-graph.md) covers the Graph built on top of it.
+A layer underneath the code index. It lives in the work directory — `_tags_cache.bin` and `_refs.tsv`
+— and nothing in this chain needs a vault or any network dependency at all.
+[synapse-graph.md](synapse-graph.md) covers the code index built on top of it.
 
-That independence is worth being precise about, because it is a fact about *dependencies* rather than
-about structure. The binary on its own is enough to build and query this cache — `synapse callers`
-answers with no graph, no vault and no nodes — and it is still a layer of the Graph in the sense that
-matters for how the project is described: it exists to make the Graph's per-symbol questions cheap,
-and the Graph is what gives its answers somewhere to live.
+`synapse index refresh` keeps the cache current as its first steps, and clusters files from what it
+holds: the declared namespaces, the vocabulary of each group and the reference edges between files.
+The binary on its own is also enough to build and query the cache by hand: `synapse callers` answers
+with no index and no vault.
 
 For the exact byte layout of `_tags_cache.bin` and `_refs.tsv` — header and record-table fields, the
 payload codec, and `Parse`'s validation order — see
 [synapse-code-cache-format.md](synapse-code-cache-format.md).
 
-![Build path (tags → tags-cache → build-refs) and query path (symbol, callers) over the Code Cache](diagrams/synapse-code-cache.png)
+![Build path (tags → tags-cache → build-refs) and query path (callers) over the Code Cache](diagrams/synapse-code-cache.png)
 
 ## Build path
 
@@ -27,7 +25,7 @@ exist. Which query file actually does the extracting is a two-tier decision of i
 [Grammar discovery](#grammar-discovery-tagsscm-localsscm-or-generated) below.
 
 `synapse tags-cache` keeps `_tags_cache.bin` (`path → {hash, tags}`) current for a set of files,
-piggybacked on the same per-file hash comparison node regeneration already performs: unchanged paths
+by a per-file hash comparison: unchanged paths
 are skipped, changed-or-missing ones are (re-)tagged. The paths that need tagging are cut into slices
 (at least 500 paths each, or enough to give each processor one), each slice is tagged by
 its own task with an extractor of its own — a grammar is loaded once per extension per extractor — and
@@ -44,6 +42,10 @@ wants.
 ## Grammar discovery: tags.scm, locals.scm, or generated
 
 ![Two-tier grammar discovery: a real tags.scm wins outright, otherwise tier 2 always generates one from whatever source material exists](diagrams/synapse-grammar-discovery.png)
+
+Discovery is a procedure an agent follows, with web lookups and checks against real files: the
+`synapse-grammar` skill, run only when someone asks to add a language. `index refresh` never runs it;
+it uses the registry as it is, and a file with no grammar is grouped by its folder.
 
 `queries/tags.scm` is not a tree-sitter standard — it's a convention GitHub's code-navigation
 feature popularized, and plenty of real grammars don't ship one: of several actively maintained
@@ -102,7 +104,7 @@ cascade doesn't handle well on its own, checked fresh every run rather than cach
 What the binary itself does with a `"locals"` or `"generated"` registry entry is definitions only:
 `@local.definition.*` captures normalized through the kind-synonym rules, or the `node-types.json`
 classifier's patterns plus its bounded walk, respectively. Reference data comes from a `tags.scm`
-shape — the repository's own, or the one orientation generates and writes to the override path.
+shape — the repository's own, or the one the `synapse-grammar` skill generates and writes to the override path.
 
 ## Local-reference filtering
 
@@ -123,13 +125,9 @@ real `locals.scm`, for the case where the shipped query misses a real local-bind
 
 ## Query path
 
-Two commands read the cache, at different scopes:
+One command reads the cache directly:
 
-- **`synapse query symbol <name> "{Node}"`** — node-scoped: exact-name definition/reference lookup
-  within a node's already-known `sources`, closing the last-mile gap from "a node named the file" to a
-  real `file:line`. A cache miss triggers the same lazy, parallel backfill the build path uses. Set
-  `SYNAPSE_DISABLE_SYMBOL_CACHE` to turn the whole cache off.
-- **`synapse callers <name>`** (a top-level subcommand, not one of `query`'s) — repo-wide:
+- **`synapse callers <name>`** — repo-wide:
   every call site of an exact name, anywhere, as `path:line ⇥ calling expression`, reading `_refs.tsv`
   directly. The lookup is an in-process binary search over the index, read a 4 KB block at a time
   — a query touches the blocks its handful of lines sit on, where reading the file first meant paying
@@ -142,9 +140,8 @@ Two commands read the cache, at different scopes:
   sorts in and the reader bisects on is the same bytewise order in one program, not a contract between
   two tools.
 
-**`callers` needs no graph at all** — no nodes, no reverse index, no vault — and is dispatched *ahead*
-of `synapse query`'s vault/namespace preamble, so that stays a structural fact rather than a merely
-intended one. Filling the cache is worth doing on its own, independently of ever building a graph.
+**`callers` needs no index and no vault.** Filling the cache is worth doing on its own, independently
+of the code index.
 
 ## What this buys, priced against the alternative
 
@@ -153,40 +150,32 @@ another, 61%. That is the real saving — not smaller output, but skipping the f
 tell a call from a definition, a comment, or an unrelated same-named method. Priced against "`grep`,
 then open ~5 files to disambiguate" (the realistic baseline), a `callers` query runs 3–14× cheaper.
 
-What it honestly does not have: no summaries, no typed relations, no staleness tracking, no "explain
-this subsystem." A fast exact-name index — `grep` with the noise removed, no tree walk — narrower than
-the Graph, but real, with nothing but this binary as its price of entry.
+What it honestly does not have: no summaries and no "explain this subsystem"; the code index's cluster
+map covers that. A fast exact-name index — `grep` with the noise removed, no tree walk — with nothing
+but this binary as its price of entry.
 
 ## Vault-freedom, measured
 
 Counting vault references (`SYNAPSE_VAULT_DIR`, `Ports.Store`, `Ports.Link_Graph`, or a
-vault-resident path resolved from either) across all 44 of `synapse`'s subcommands: the
-code-graph/cache side is vault-free outright — `namespace`, `build-index`, `build-lists`,
-`build-refs`, `build-deps`, `build-namespaces`, `callers`, `enumerate`, `gate`, `push-nodes`,
-`rank`, `vocab`, `tags`, `tags-cache`, `link-graph`, `brief`, `index` (its own `_index.bin` lives
-in the work dir, never the vault), `comments-check`, `comments-sweep`, and `now` -- 20 in total.
-Eight more are *path*-bound, not *network*-bound at all: `write-node`, `frontmatter`, `query`,
-`build-project-index`, `graph-clean`, `graph-wipe`, `context`, and `doctor` -- every write among these is
-plain disk I/O (`frontmatter` a plain disk read first too, for the one field it's changing) under
-either `Store` backend, `query`/`links` read a node's file or its `## Links` section directly off
-a resolved path, and `doctor` has no live-reachability check at all -- every check it runs is a
-local file or config read. The remaining 16 are the `vault-*` family itself (`vault-read` through
-`vault-delete`) -- obviously and entirely vault-bound, since
+vault-resident path resolved from either) across `synapse`'s subcommands: the code-index and cache side
+is vault-free outright — `tags`, `tags-cache`, `enumerate`, `build-refs`, `build-deps`,
+`build-namespaces`, `callers`, `index` (its `_code_index.json` lives in the work dir, never the vault),
+`namespace`, `work-dir`, `context`, `graph-clean` and `now`. `frontmatter`, `status` and `doctor` read
+or write vault files with plain disk I/O, and `doctor` has no live-reachability check at all. The rest
+are the `vault-*` family itself (`vault-read` through `vault-delete`), vault-bound by design, since
 being the vault's own read/write/search/link-graph surface is their whole reason to exist.
 
 The counting is easy because the tooling is one binary whose vault access is a single function
 (`Conf_Files.Vault_Dir`) with a countable set of callers.
 
-`build-index` is on the first list, which is what that
-distinction predicts: the index it writes is derived, gitignored in the vault and never travels.
-`query` is path-bound for the same reason — every read is a disk read. `write-node`, `build-project-index`, and `frontmatter` write
-through plain disk I/O too, and so do `vault-search-text` and the `LinkGraph`/`Renamer`
-subcommands: `Disk_Store` has real `Search`/`Link_Graph`/`Renamer` of its own (rarity-weighted
-ranking, wikilink resolution, rename-with-referrer-rewrite), not stubs, and it is the only backend
-these ever reach -- `git`, the one optional integration, layers a commit lifecycle over `write`/
+`Disk_Store` has real `Search`/`Link_Graph`/`Renamer` of its own (rarity-weighted ranking, wikilink
+resolution, rename-with-referrer-rewrite), not stubs, and it is the only backend the `vault-*`
+commands ever reach -- `git`, the one optional integration, layers a commit lifecycle over `write`/
 `renamer` without touching how any of this resolves. `vault-search`'s structured JsonLogic filtering
-(`Core.Vault_Query`) is built the same way: `Store.List` +
-`Store.Read` per candidate + pure JsonLogic evaluation, one code path under every backend. Not yet decided: whether the Code Cache ships as a separate repo, given it needs only `git` and
+(`Core.Vault_Query`) is built the same way: `Store.List` + `Store.Read` per candidate + pure JsonLogic
+evaluation, one code path under every backend.
+
+Not yet decided: whether the Code Cache ships as a separate repo, given it needs only `git` and
 a C compiler to stand alone as `git ls-files → tags-cache → build-refs → callers`. libtree-sitter is
 linked into the binary and the grammar's own query (`tags.scm`, `locals.scm`, or a tier-3 generated
 one) runs in-process.

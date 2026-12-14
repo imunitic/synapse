@@ -10,12 +10,11 @@ These pages are for a person who uses the app. They say what each area of the ap
 
 - [Getting started](getting-started.md): install the app, choose a vault, install Synapse into your harnesses, write a first note and run a first pipeline.
 - [Home page](home.md): what needs your attention, what is running, and where to pick up.
-- [Code graph](code-graph.md): browse the code graph of a repository.
 - [Terminals](terminals.md): start Claude Code, Codex, OpenCode or a shell inside the app.
 - [Definitions](definitions.md): find, open, edit and run pipeline definitions.
 - [Executions](executions.md): follow a run, answer it when it needs you and review what it changed.
 - [Vault and notes](vault.md): browse the vault, read and edit notes, and make new ones.
-- [Settings](settings.md): the work directory, the vault, projects and conventions, the code graph, the environment, terminals, and the Integrations page.
+- [Settings](settings.md): the work directory, the vault, projects and conventions, the code index, the environment, terminals, and the Integrations page.
 
 ## Other readers
 

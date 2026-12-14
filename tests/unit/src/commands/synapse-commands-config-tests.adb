@@ -93,7 +93,7 @@ package body Synapse.Commands.Config.Tests is
          Assert
            (Has
               (Out_Text,
-               """key"":""SYNAPSE_AUTHOR_POOL"",""kind"":""number"""),
+               """key"":""SYNAPSE_GRAMMAR_LOCK_TRIES"",""kind"":""number"""),
             "kinds are named");
       end;
       Remove (Dir);
@@ -126,26 +126,6 @@ package body Synapse.Commands.Config.Tests is
          Remove (Dir);
          raise;
    end List_Says_What_Is_Unset_And_What_Is_Default;
-
-   procedure A_Variable_That_A_Setting_Ignores_Is_Not_A_Source
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Home (F, Dir, "SYNAPSE_AUTHOR_POOL=3" & LF);
-      F.Vars.Set ("SYNAPSE_AUTHOR_POOL", "9");
-      Assert (Run (Env (F), Args ("list")) = 0, "success");
-      Assert
-        (Has (F.Console.Out_Text, "SYNAPSE_AUTHOR_POOL = 3  [file in "),
-         "only the file carries this one");
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end A_Variable_That_A_Setting_Ignores_Is_Not_A_Source;
 
    procedure Set_Changes_The_File_That_Holds_The_Key
      (T : in out Test_Cases_Class)
@@ -336,9 +316,6 @@ package body Synapse.Commands.Config.Tests is
       Register_Routine
         (T, List_Says_What_Is_Unset_And_What_Is_Default'Access,
          "List says what is unset and what is the default");
-      Register_Routine
-        (T, A_Variable_That_A_Setting_Ignores_Is_Not_A_Source'Access,
-         "A variable that a setting ignores is not a source");
       Register_Routine
         (T, Set_Changes_The_File_That_Holds_The_Key'Access,
          "Set changes the file that holds the key");

@@ -50,7 +50,7 @@ You can comment on a section of a note and have an agent work the comments in. T
 2. The comments gather at the bottom of the Outline, with their number. Click the number to list them. Each comment can be edited or removed, and a click on its section scrolls the note to it. A comment whose section is no longer in the note says so. The comments stay when the page is reloaded, but not when the app is closed.
 3. Click "Send to agent". One agent run changes the note to answer all the comments. The note's page then shows what the change did, as below. The comments that were sent are removed once the note has changed. If the run fails, they all stay and the sidebar says why.
 
-"Discard" removes all the comments. A node of a code graph has an outline but takes no comments, and two sibling headings with the same title take none either.
+"Discard" removes all the comments. A note under `synapse/<repo>@<branch>/`, left in a vault by the code graph Synapse no longer builds, has an outline but takes no comments, and two sibling headings with the same title take none either.
 
 ## Change a note with an agent
 
@@ -60,7 +60,7 @@ While it works, a line says which harness it is, for how long it has worked and 
 
 When the agent is done, the note is read again, and a card says what the change did: how many lines were added and removed. "Show what changed" shows the lines. "Undo" puts the note back as it was; it refuses if the note was changed again since. If the agent moved other notes, which it was told not to, the card names them.
 
-A node of a code graph has no pencil: the graph writes its nodes itself.
+A note under `synapse/<repo>@<branch>/` has no pencil either. Such notes are what the old code graph wrote, and nothing reads them any more.
 
 ## Make a new note
 

@@ -135,7 +135,7 @@ describe('what closing a tab asks about', () => {
 
   it('is nothing for any other page', () => {
     expect(closeWarning({ kind: 'home' }, [session('a')], [run('r1', 'running')])).toBeNull()
-    expect(closeWarning({ kind: 'graph' }, [], [])).toBeNull()
+    expect(closeWarning({ kind: 'vault' }, [], [])).toBeNull()
     expect(closeWarning({ kind: 'launch' }, [session('a')], [])).toBeNull()
   })
 })

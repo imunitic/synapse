@@ -3,7 +3,7 @@
 
 import type { Bus } from '../../shared/bus.ts'
 import type { ChangedFileBytes, CommitLog, FolderChanges, Snapshot } from '../../shared/changes.ts'
-import type { NoteStatus, Params } from '../../shared/messages.ts'
+import type { NoteStatus } from '../../shared/messages.ts'
 import type {
   AppConfig,
   AppPaths,
@@ -16,10 +16,6 @@ import type {
   DraftDefinition,
   EditNoteRequest,
   GenerateRequest,
-  GraphHealth,
-  GraphPlan,
-  GraphRepoCheck,
-  GraphRepoMatches,
   Harness,
   Integrations,
   ModelCatalog,
@@ -48,8 +44,6 @@ import { usageEventSchema, type UsageEvent } from '../../shared/usage.ts'
 
 // How many commits the Git tab asks for at a time.
 const COMMIT_PAGE = 50
-
-type Graph = Params<'graph.manage'>
 
 export class BusTransport implements Transport {
   private readonly get: () => Bus
@@ -244,38 +238,6 @@ export class BusTransport implements Transport {
     return this.bus.request('vault.image', { path })
   }
 
-  async checkGraphRepo(path: string): Promise<GraphRepoCheck> {
-    const answer = await this.bus.request('graph.repo', { action: 'check', path })
-    if (answer.action !== 'check') throw new Error('the host answered another message')
-    return answer.check
-  }
-
-  async findGraphRepos(namespace: string): Promise<GraphRepoMatches> {
-    const answer = await this.bus.request('graph.repo', { action: 'find', namespace })
-    if (answer.action !== 'find') throw new Error('the host answered another message')
-    return answer.matches
-  }
-
-  graphHealth(namespace: string): Promise<GraphHealth> {
-    return this.bus.request('graph.health', { namespace })
-  }
-
-  planGraphDrop(namespace: string): Promise<GraphPlan> {
-    return this.plan({ action: 'plan', what: 'drop', namespace })
-  }
-
-  planGraphClean(namespace: string): Promise<GraphPlan> {
-    return this.plan({ action: 'plan', what: 'clean', namespace })
-  }
-
-  dropGraph(namespace: string): Promise<{ output: string }> {
-    return this.apply({ action: 'apply', what: 'drop', namespace })
-  }
-
-  cleanGraphs(namespace: string): Promise<{ output: string }> {
-    return this.apply({ action: 'apply', what: 'clean', namespace })
-  }
-
   getIntegrations(): Promise<Integrations> {
     return this.bus.request('integrations', {})
   }
@@ -418,7 +380,6 @@ export class BusTransport implements Transport {
             title: start.title,
             kind: start.kind,
             ...(start.cwd === undefined ? {} : { cwd: start.cwd }),
-            ...(start.task === undefined ? {} : { task: start.task }),
             ...(start.pipeline === undefined ? {} : { pipeline: start.pipeline }),
             ...(start.input === undefined ? {} : { input: start.input }),
             ...(start.runName === undefined ? {} : { runName: start.runName }),
@@ -459,17 +420,5 @@ export class BusTransport implements Transport {
   private conventions(answer: { kind: string; list: unknown }): ConventionList {
     if (answer.kind !== 'conventions') throw new Error('the host answered another message')
     return answer.list as ConventionList
-  }
-
-  private async plan(params: Graph): Promise<GraphPlan> {
-    const answer = await this.bus.request('graph.manage', params)
-    if (answer.action !== 'plan') throw new Error('the host answered another message')
-    return answer.plan
-  }
-
-  private async apply(params: Graph): Promise<{ output: string }> {
-    const answer = await this.bus.request('graph.manage', params)
-    if (answer.action !== 'apply') throw new Error('the host answered another message')
-    return { output: answer.output }
   }
 }

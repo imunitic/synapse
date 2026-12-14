@@ -1,6 +1,8 @@
 with Ada.Calendar;
 with Ada.Directories;
 
+with GNAT.OS_Lib;
+
 package body Synapse.Adapters.Dir_Lock is
 
    use Ada.Strings.Unbounded;
@@ -66,6 +68,17 @@ package body Synapse.Adapters.Dir_Lock is
          end if;
       end loop;
    end Acquire_With_Retry;
+
+   procedure Renew (L : Lock) is
+   begin
+      if L.Own then
+         GNAT.OS_Lib.Set_File_Last_Modify_Time_Stamp
+           (To_String (L.Path), GNAT.OS_Lib.Current_Time);
+      end if;
+   exception
+      when others =>
+         null;
+   end Renew;
 
    procedure Release (L : in out Lock) is
    begin

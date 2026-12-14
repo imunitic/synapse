@@ -73,7 +73,6 @@ A request has a `name` from the table below, and its `params` are the object tha
 | `home.folder`                                                          | The scratchpad folder of a Home card, made when it is not there.                     |
 | `vault.inspect`, `vault.seed`                                          | What a folder holds as a vault, and make it one.                                     |
 | `vault.image`                                                          | One image of the vault, as base64.                                                   |
-| `graph.repo`, `graph.health`, `graph.manage`                           | The code graphs: where they were built from, how they are, and cleaning them.        |
 | `terminal.start`, `terminal.attach`, `terminal.list`, `terminal.close` | The terminal sessions, below.                                                        |
 | `changes.log`                                                          | The commits of a branch, a page at a time, or a search of them, below.               |
 | `changes.file`                                                         | One version of a changed image file, as base64.                                      |

@@ -51,7 +51,6 @@ describe('the configuration file', () => {
       terminalFolder: null,
       defaultModels: {},
       defaultEfforts: {},
-      graphRepos: {},
       homeCards: [],
       homeLayout: defaultHomeLayout,
       homeRefreshHours: 2,
@@ -224,10 +223,26 @@ describe('setConfig', () => {
     const context = contextFor()
     const homeLayout = {
       left: ['vault', 'needs-attention', 'from-a-newer-version'],
-      right: ['continue', 'pipelines', 'code-graph'],
+      right: ['continue', 'pipelines', 'an-old-card'],
     }
     await handleMessage('config.set', { patch: { homeLayout } }, context)
     expect((await loadStoredConfig(file)).homeLayout).toEqual(homeLayout)
+  })
+
+  it('a file from before the code graph went reads, without its repositories', async () => {
+    const old = {
+      ...defaultConfig,
+      graphRepos: { 'synapse@main': '/r' },
+      homeLayout: {
+        left: ['needs-attention', 'continue'],
+        right: ['vault', 'pipelines', 'code-graph'],
+      },
+    }
+    await writeFile(file, JSON.stringify(old))
+    const stored = await loadStoredConfig(file)
+    expect(stored).not.toHaveProperty('graphRepos')
+    // The layout keeps the id as one it does not know; the page does not draw it.
+    expect(stored.homeLayout.right).toEqual(['vault', 'pipelines', 'code-graph'])
   })
 
   it('a home layout with an id twice, more than 64 ids or a bad id, and a card with a built-in id, are refused', async () => {

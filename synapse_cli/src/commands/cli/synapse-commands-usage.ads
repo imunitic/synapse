@@ -17,21 +17,14 @@ package Synapse.Commands.Usage is
       ">" & LF &
       "  tags-cache --dump <file>   what the cache holds" & LF &
       "  tags-cache --refs <file>   _refs.tsv rows from the cache" & LF &
-      "  index build --unassigned <file>   _index.bin from path<T" &
-      "AB>node on stdin" & LF &
-      "  index unassigned           every path no node claims" & LF &
-      "  index lookup <path>        the nodes claiming one path" & LF &
+      "  index refresh [--no-describe]  brings the code index up t" &
+      "o date" & LF &
+      "  index lookup <path>        the cluster holding one path" & LF &
+      "  index map                  the cluster map" & LF &
+      "  index describe             names and describes clusters " &
+      "(started by refresh)" & LF &
       "  enumerate [--reenumerate]  tracked files worth graphing," &
       " into the work dir" & LF &
-      "  build-lists [--reenumerate]  manifest.tsv into one path " &
-      "list per node" & LF &
-      "  vocab [--lists <dir>]      symbol vocabulary by group" & LF &
-      "  rank --sources <file>      a node's sources by reading v" &
-      "alue" & LF &
-      "  query <subcommand> [args]  read-only queries against the" &
-      " graph" & LF &
-      "  write-node --title <t> --summary <s> --paths <f> --body " &
-      "<f>" & LF &
       "  frontmatter get <path> <key>             read one frontm" &
       "atter field" & LF &
       "  frontmatter set <path> <key> <value>    set one frontmat" &
@@ -96,16 +89,6 @@ package Synapse.Commands.Usage is
       ".tsv, per-file declared namespace" & LF &
       "  callers <name> [--all]     repo-wide sites of an exact n" &
       "ame" & LF &
-      "  gate --vocab <file> [--all] [--top N]   clusters owning " &
-      "no vocabulary" & LF &
-      "  link-graph --refs <f> --lists <dir> [--top N]   candidat" &
-      "e node links" & LF &
-      "  brief --lists <dir> [--rank <dir>] [--links <f>]   one d" &
-      "ata file per node" & LF &
-      "  push-nodes [NN ...]        write one node per authored b" &
-      "ody" & LF &
-      "  build-project-index        the namespace's Index.md node" &
-      " map" & LF &
       "  namespace [--repo <dir>]   the {repo}@{branch} key for a" &
       " checkout" & LF &
       "  now [--built-at]           machine-local timestamp, RFC3" &
@@ -117,16 +100,8 @@ package Synapse.Commands.Usage is
       "rest of the system" & LF &
       "                             tolerates silently, the harnesses " &
       "among them" & LF &
-      "  build-index                _index.bin from the work dir'" &
-      "s lists" & LF &
       "  graph-clean [--dry-run]    drop namespaces whose branch " &
       "is gone upstream" & LF &
-      "  graph-wipe [--dry-run]     drop this namespace, preservi" &
-      "ng hand Notes" & LF &
-      "  comments-check <path>      docstring staleness for one f" &
-      "ile, Tier 2 (read-time)" & LF &
-      "  comments-sweep [--reenumerate]   docstring staleness, ev" &
-      "ery tracked file, on demand" & LF &
       "";
 
 end Synapse.Commands.Usage;

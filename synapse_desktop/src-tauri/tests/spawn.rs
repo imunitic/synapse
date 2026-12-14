@@ -42,7 +42,6 @@ async fn a_program_named_without_a_folder_is_started_without_forking_the_host() 
         env: BTreeMap::new(),
         recent_vaults: vec![],
         terminal_folder: None,
-        graph_repos: BTreeMap::new(),
         home_cards: vec![],
         home_layout: HomeLayout {
             left: vec![],

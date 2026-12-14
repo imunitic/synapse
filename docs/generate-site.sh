@@ -99,7 +99,7 @@ cp -r "$here/synapse/diagrams/"*.png "$out/synapse/diagrams/" 2>/dev/null || tru
 synapse_pages="$here/synapse/README.md|index.html|Home
 $here/synapse/synapse-vault.md|synapse-vault.html|Synapse Vault
 $here/synapse/synapse-extended-store.md|synapse-extended-store.html|Extended Store
-$here/synapse/synapse-graph.md|synapse-graph.html|Synapse Graph
+$here/synapse/synapse-graph.md|synapse-graph.html|Code Index
 $here/synapse/design-task-workflow.md|design-task-workflow.html|Design -> Task Workflow
 $here/synapse/synapse-pipeline.md|synapse-pipeline.html|Synapse Pipeline
 $here/synapse/synapse-pipeline-language.md|synapse-pipeline-language.html|Pipeline Language
@@ -136,7 +136,6 @@ cp "$here/desktop/img/"*.png "$out/desktop/img/"
 desktop_pages="$here/desktop/README.md|index.html|Home
 $here/desktop/getting-started.md|getting-started.html|Getting started
 $here/desktop/home.md|home.html|Home page
-$here/desktop/code-graph.md|code-graph.html|Code graph
 $here/desktop/terminals.md|terminals.html|Terminals
 $here/desktop/definitions.md|definitions.html|Definitions
 $here/desktop/executions.md|executions.html|Executions

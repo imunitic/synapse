@@ -1,7 +1,5 @@
 with Ada.Directories;
-with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
-with Synapse.Adapters.File_Bytes;
 with Synapse.Adapters.Tags_Cache;
 with Synapse.Core.Graph_Model;
 with Synapse.Core.Tag_Payload;
@@ -24,7 +22,6 @@ package body Synapse.Commands.Rank.Tests is
    use Synapse.Test_Vault;
 
    LF : constant Character := Character'Val (10);
-   HT : constant Character := ASCII.HT;
 
    Registry : constant String :=
      "{""ext"": {""repo"": ""u"", ""scope"": ""s""}}";
@@ -103,12 +100,38 @@ package body Synapse.Commands.Rank.Tests is
       end;
    end Setup;
 
-   procedure Sources (Dir : Scratch; Text : String) is
+   function Paths_Of (Text : String) return Lists.Vector is
+      Result : Lists.Vector;
+      Start  : Positive := Text'First;
    begin
-      Synapse.Adapters.File_Bytes.Write (Path (Dir, "sources.txt"), Text);
-   end Sources;
+      for I in Text'Range loop
+         if Text (I) = LF then
+            Result.Append (To_Unbounded_String (Text (Start .. I - 1)));
+            Start := I + 1;
+         end if;
+      end loop;
+      return Result;
+   end Paths_Of;
 
-   procedure Rank_Orders_Code_By_Definitions_Per_Kilobyte
+   --  Summary_Pool over the fixture's cache, one path a line.
+   function Pool
+     (F : aliased in out Fixture; Dir : Scratch; Listing : String;
+      Top : Natural) return String
+   is
+      Cache  : Synapse.Adapters.Tags_Cache.Cache;
+      Result : Unbounded_String;
+   begin
+      Synapse.Adapters.Tags_Cache.Open
+        (Cache, Path (Dir, Synapse.Test_Repo.Work_Rel & "/_tags_cache.bin"));
+      for Item of Summary_Pool
+        (Env (F), Repo (Dir), Cache, Paths_Of (Listing), Top)
+      loop
+         Append (Result, Item & LF);
+      end loop;
+      return To_String (Result);
+   end Pool;
+
+   procedure Summary_Pool_Orders_Code_By_Definitions_Per_Kilobyte
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -116,86 +139,29 @@ package body Synapse.Commands.Rank.Tests is
       F   : aliased Fixture;
    begin
       Setup (F, Dir);
-      Sources
-        (Dir,
-         "src/big.ext" & LF & "src/dense.ext" & LF & "src/plain.ext" & LF &
-         "src/odd.ext" & LF & "src/empty.ext" & LF & "src/gone.ext" & LF);
-      Assert
-        (Run
-           (Env (F),
-            Args
-              ("--sources", Path (Dir, "sources.txt"), "--repo", Repo (Dir))) =
-         0,
-         "success: " & F.Console.Err_Text);
-      Assert
-        (F.Console.Out_Text =
-         "code" & HT & "30.000" & HT & "src/dense.ext" & LF & "code" & HT &
-         "2.000" & HT & "src/big.ext" & LF & "code" & HT & "0.000" & HT &
-         "src/odd.ext" & LF & "code" & HT & "0.000" & HT & "src/plain.ext" &
-         LF,
-         "denser first, ties by path, empty and missing left out: " &
-         F.Console.Out_Text);
-      Assert
-        (F.Console.Err_Text =
-         "synapse-rank: pool summary, 6 sources -> code 4, dsl-consumers 0, unranked 0, tests-excluded 0" &
-         LF,
-         "the report: " & F.Console.Err_Text);
+      declare
+         Got : constant String :=
+           Pool
+             (F, Dir,
+              "src/big.ext" & LF & "src/dense.ext" & LF & "src/plain.ext" &
+              LF & "src/odd.ext" & LF & "src/empty.ext" & LF &
+              "src/gone.ext" & LF,
+              0);
+      begin
+         Assert
+           (Got =
+            "src/dense.ext" & LF & "src/big.ext" & LF & "src/odd.ext" & LF &
+            "src/plain.ext" & LF,
+            "denser first, ties by path, empty and missing left out: " & Got);
+      end;
       Remove (Dir);
    exception
       when others =>
          Remove (Dir);
          raise;
-   end Rank_Orders_Code_By_Definitions_Per_Kilobyte;
+   end Summary_Pool_Orders_Code_By_Definitions_Per_Kilobyte;
 
-   procedure Rank_Crux_Drops_The_Tests (T : in out Test_Cases_Class) is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Setup (F, Dir);
-      Sources (Dir, "src/dense.ext" & LF & "src/engine_test.ext" & LF);
-      Assert
-        (Run
-           (Env (F),
-            Args
-              ("--sources", Path (Dir, "sources.txt"), "--repo", Repo (Dir),
-               "--pool", "crux")) =
-         0,
-         "success");
-      Assert
-        (F.Console.Out_Text =
-         "code" & HT & "30.000" & HT & "src/dense.ext" & LF,
-         "no test: " & F.Console.Out_Text);
-      Assert
-        (Ada.Strings.Fixed.Index
-           (F.Console.Err_Text, "pool crux, 2 sources -> code 1") >
-         0
-         and then
-           Ada.Strings.Fixed.Index (F.Console.Err_Text, "tests-excluded 1") >
-           0,
-         "reported");
-      F.Console.Clear;
-      F.Vars.Set ("SYNAPSE_TEST_PATH_RE", "dense");
-      Assert
-        (Run
-           (Env (F),
-            Args
-              ("--sources", Path (Dir, "sources.txt"), "--repo", Repo (Dir),
-               "--pool", "crux")) =
-         0,
-         "own pattern");
-      Assert
-        (Ada.Strings.Fixed.Index (F.Console.Out_Text, "engine_test") > 0
-         and then Ada.Strings.Fixed.Index (F.Console.Out_Text, "dense") = 0,
-         "the pattern decides: " & F.Console.Out_Text);
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end Rank_Crux_Drops_The_Tests;
-
-   procedure Rank_Prints_Declarative_Files_By_Their_Consumers
+   procedure Summary_Pool_Ranks_Declarative_Files_By_Their_Consumers
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -203,47 +169,47 @@ package body Synapse.Commands.Rank.Tests is
       F   : aliased Fixture;
    begin
       Setup (F, Dir);
-      Sources (Dir, "src/Widget.decl" & LF);
-      Assert
-        (Run
-           (Env (F),
-            Args
-              ("--sources", Path (Dir, "sources.txt"), "--repo", Repo (Dir))) =
-         0,
-         "success");
-      Assert
-        (F.Console.Out_Text =
-         "dsl" & HT & "1" & HT & "src/WidgetHandler.ext" & LF,
-         "the consumer: " & F.Console.Out_Text);
-      F.Console.Clear;
-      Assert
-        (Run
-           (Env (F),
-            Args
-              ("--sources", Path (Dir, "sources.txt"), "--repo", Repo (Dir),
-               "--tier", "code")) =
-         0,
-         "code only");
-      Assert (F.Console.Out_Text = "", "no code in it");
-      Assert
-        (Run
-           (Env (F),
-            Args
-              ("--sources", Path (Dir, "sources.txt"), "--repo", Repo (Dir),
-               "--tier", "dsl")) =
-         0,
-         "dsl only");
-      Assert
-        (Ada.Strings.Fixed.Index (F.Console.Out_Text, "dsl" & HT) = 1,
-         "that tier");
+      declare
+         Got : constant String := Pool (F, Dir, "src/Widget.decl" & LF, 0);
+      begin
+         Assert
+           (Got = "src/WidgetHandler.ext" & LF, "the consumer: " & Got);
+      end;
       Remove (Dir);
    exception
       when others =>
          Remove (Dir);
          raise;
-   end Rank_Prints_Declarative_Files_By_Their_Consumers;
+   end Summary_Pool_Ranks_Declarative_Files_By_Their_Consumers;
 
-   procedure Rank_Top_Cuts_Each_Tier_And_Zero_Keeps_All
+   procedure Summary_Pool_Top_Cuts_Each_Tier (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Setup (F, Dir);
+      declare
+         Got : constant String :=
+           Pool
+             (F, Dir,
+              "src/Widget.decl" & LF & "src/big.ext" & LF & "src/dense.ext" &
+              LF & "src/engine_test.ext" & LF & "src/plain.ext" & LF,
+              2);
+      begin
+         Assert
+           (Got =
+            "src/engine_test.ext" & LF & "src/dense.ext" & LF &
+            "src/WidgetHandler.ext" & LF,
+            "two code files, then the consumer: " & Got);
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Summary_Pool_Top_Cuts_Each_Tier;
+
+   procedure Summary_Pool_Is_Empty_Without_A_Registry
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -251,231 +217,15 @@ package body Synapse.Commands.Rank.Tests is
       F   : aliased Fixture;
    begin
       Setup (F, Dir);
-      Sources
-        (Dir,
-         "src/big.ext" & LF & "src/dense.ext" & LF & "src/plain.ext" & LF);
-      Assert
-        (Run
-           (Env (F),
-            Args
-              ("--sources", Path (Dir, "sources.txt"), "--repo", Repo (Dir),
-               "--top", "1")) =
-         0,
-         "one");
-      Assert
-        (F.Console.Out_Text =
-         "code" & HT & "30.000" & HT & "src/dense.ext" & LF,
-         "the best");
-      F.Console.Clear;
-      Assert
-        (Run
-           (Env (F),
-            Args
-              ("--sources", Path (Dir, "sources.txt"), "--repo", Repo (Dir),
-               "--top", "0")) =
-         0,
-         "all");
-      Assert
-        (Ada.Strings.Fixed.Count (F.Console.Out_Text, "" & LF) = 3,
-         "three rows");
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end Rank_Top_Cuts_Each_Tier_And_Zero_Keeps_All;
-
-   procedure Rank_Lists_Writes_Both_Pools_Of_Every_Node
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Setup (F, Dir);
-      Synapse.Adapters.File_Bytes.Write
-        (Path (Dir, Synapse.Test_Repo.Work_Rel & "/001.txt"),
-         "src/dense.ext" & LF & "src/engine_test.ext" & LF);
-      Ada.Directories.Create_Path (Path (Dir, "lists"));
-      Ada.Directories.Copy_File
-        (Path (Dir, Synapse.Test_Repo.Work_Rel & "/001.txt"), Path (Dir, "lists/001.txt"));
-      Assert
-        (Run
-           (Env (F),
-            Args ("--lists", Path (Dir, "lists"), "--repo", Repo (Dir))) =
-         0,
-         "success: " & F.Console.Err_Text);
-      Assert
-        (Synapse.Adapters.File_Bytes.Read
-           (Path (Dir, Synapse.Test_Repo.Work_Rel & "/rank/001.summary.tsv"), 1_000) =
-         "code" & HT & "50.000" & HT & "src/engine_test.ext" & LF & "code" &
-         HT & "30.000" & HT & "src/dense.ext" & LF,
-         "the summary pool");
-      Assert
-        (Synapse.Adapters.File_Bytes.Read
-           (Path (Dir, Synapse.Test_Repo.Work_Rel & "/rank/001.crux.tsv"), 1_000) =
-         "code" & HT & "30.000" & HT & "src/dense.ext" & LF,
-         "the crux pool has no test");
-      Assert
-        (Ada.Strings.Fixed.Index
-           (F.Console.Err_Text,
-            "synapse-rank: node 001, 2 sources -> code 2, dsl-consumers 0, unranked 0, tests-excluded 1") =
-         1
-         and then
-           Ada.Strings.Fixed.Index
-             (F.Console.Err_Text,
-              "1 nodes ranked -> " & Path (Dir, Synapse.Test_Repo.Work_Rel & "/rank")) >
-           0,
-         "the report: " & F.Console.Err_Text);
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end Rank_Lists_Writes_Both_Pools_Of_Every_Node;
-
-   procedure Rank_Says_When_It_Has_Nothing_To_Go_On
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Setup (F, Dir);
-      Ada.Directories.Create_Path (Path (Dir, "lists"));
-      Assert
-        (Run
-           (Env (F),
-            Args ("--lists", Path (Dir, "lists"), "--repo", Repo (Dir))) =
-         1,
-         "no lists");
-      Assert
-        (Run
-           (Env (F),
-            Args ("--lists", Path (Dir, "gone"), "--repo", Repo (Dir))) =
-         1,
-         "no directory");
-      Assert
-        (Run
-           (Env (F),
-            Args ("--sources", Path (Dir, "gone.txt"), "--repo", Repo (Dir))) =
-         1,
-         "no sources");
-      Assert
-        (F.Console.Err_Text =
-         "synapse-rank: no node lists (NN.txt) found in " &
-         Path (Dir, "lists") & LF & "synapse-rank: no such lists dir: " &
-         Path (Dir, "gone") & LF & "synapse-rank: no such sources file: " &
-         Path (Dir, "gone.txt") & LF,
-         "the messages: " & F.Console.Err_Text);
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end Rank_Says_When_It_Has_Nothing_To_Go_On;
-
-   procedure Rank_Warns_Of_An_Empty_Cache_And_Scores_Zero
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Setup (F, Dir);
-      Ada.Directories.Delete_File (Path (Dir, Synapse.Test_Repo.Work_Rel & "/_tags_cache.bin"));
-      Sources (Dir, "src/big.ext" & LF);
-      Assert
-        (Run
-           (Env (F),
-            Args
-              ("--sources", Path (Dir, "sources.txt"), "--repo", Repo (Dir))) =
-         0,
-         "success");
-      Assert
-        (F.Console.Out_Text = "code" & HT & "0.000" & HT & "src/big.ext" & LF,
-         "zero");
-      Assert
-        (Ada.Strings.Fixed.Index
-           (F.Console.Err_Text,
-            "synapse-rank: tags cache is empty (" &
-            Path (Dir, Synapse.Test_Repo.Work_Rel & "/_tags_cache.bin") &
-            ") -- every code-tier score will be zero; run synapse vocab first") =
-         1,
-         "the warning: " & F.Console.Err_Text);
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end Rank_Warns_Of_An_Empty_Cache_And_Scores_Zero;
-
-   procedure Rank_Needs_A_Repository_And_A_Registry
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Setup (F, Dir);
-      Sources (Dir, "src/big.ext" & LF);
       Put_Config (Dir, "synapse-grammars.conf", "not json");
       Assert
-        (Run
-           (Env (F),
-            Args
-              ("--sources", Path (Dir, "sources.txt"), "--repo", Repo (Dir))) =
-         1,
-         "bad registry");
-      Assert
-        (Ada.Strings.Fixed.Index
-           (F.Console.Err_Text,
-            "synapse-rank: cannot read the grammar registry") >
-         0,
-         "says so");
+        (Pool (F, Dir, "src/big.ext" & LF, 0) = "", "nothing to rank by");
       Remove (Dir);
    exception
       when others =>
          Remove (Dir);
          raise;
-   end Rank_Needs_A_Repository_And_A_Registry;
-
-   procedure Rank_Arguments (T : in out Test_Cases_Class) is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Assert (Run (Env (F), Args) = 2, "nothing to rank");
-      Assert
-        (Run (Env (F), Args ("--sources", "a", "--lists", "b")) = 2,
-         "both inputs");
-      Assert
-        (Run (Env (F), Args ("--lists", "b", "--pool", "crux")) = 2,
-         "a pool with lists");
-      Assert
-        (Run (Env (F), Args ("--lists", "b", "--tier", "code")) = 2,
-         "a tier with lists");
-      Assert
-        (Run (Env (F), Args ("--sources", "a", "--tier", "nope")) = 2,
-         "an unknown tier");
-      Assert
-        (Run (Env (F), Args ("--sources", "a", "--top", "many")) = 2,
-         "top is a number");
-      Assert (Run (Env (F), Args ("--sources")) = 2, "dangling");
-      Assert (Run (Env (F), Args ("--wat")) = 2, "unknown");
-      F.Console.Clear;
-      Assert (Run (Env (F), Args ("-h")) = 0, "help");
-      Assert
-        (Ada.Strings.Fixed.Index
-           (F.Console.Err_Text, "usage: synapse rank --sources") =
-         1,
-         "usage");
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end Rank_Arguments;
+   end Summary_Pool_Is_Empty_Without_A_Registry;
 
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -487,29 +237,17 @@ package body Synapse.Commands.Rank.Tests is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
-        (T, Rank_Orders_Code_By_Definitions_Per_Kilobyte'Access,
-         "Rank orders code by definitions per kilobyte");
+        (T, Summary_Pool_Orders_Code_By_Definitions_Per_Kilobyte'Access,
+         "Summary pool orders code by definitions per kilobyte");
       Register_Routine
-        (T, Rank_Crux_Drops_The_Tests'Access, "Rank crux drops the tests");
+        (T, Summary_Pool_Ranks_Declarative_Files_By_Their_Consumers'Access,
+         "Summary pool ranks declarative files by their consumers");
       Register_Routine
-        (T, Rank_Prints_Declarative_Files_By_Their_Consumers'Access,
-         "Rank prints declarative files by their consumers");
+        (T, Summary_Pool_Top_Cuts_Each_Tier'Access,
+         "Summary pool top cuts each tier");
       Register_Routine
-        (T, Rank_Top_Cuts_Each_Tier_And_Zero_Keeps_All'Access,
-         "Rank top cuts each tier and zero keeps all");
-      Register_Routine
-        (T, Rank_Lists_Writes_Both_Pools_Of_Every_Node'Access,
-         "Rank lists writes both pools of every node");
-      Register_Routine
-        (T, Rank_Says_When_It_Has_Nothing_To_Go_On'Access,
-         "Rank says when it has nothing to go on");
-      Register_Routine
-        (T, Rank_Warns_Of_An_Empty_Cache_And_Scores_Zero'Access,
-         "Rank warns of an empty cache and scores zero");
-      Register_Routine
-        (T, Rank_Needs_A_Repository_And_A_Registry'Access,
-         "Rank needs a repository and a registry");
-      Register_Routine (T, Rank_Arguments'Access, "Rank arguments");
+        (T, Summary_Pool_Is_Empty_Without_A_Registry'Access,
+         "Summary pool is empty without a registry");
    end Register_Tests;
 
 end Synapse.Commands.Rank.Tests;

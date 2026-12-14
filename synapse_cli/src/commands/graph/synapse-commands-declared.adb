@@ -48,6 +48,70 @@ package body Synapse.Commands.Declared is
          Rules, Ok);
    end Load_Rules;
 
+   --  The declarations of Which for Paths. Ok is False, with Result empty,
+   --  when the rules cannot be read; the caller says why.
+   procedure Collect
+     (Env    :     Environment; Root : String; Paths : Lists.Vector;
+      Which  :     Kind; Result : out Core.Links.Path_Sets.Map;
+      Ok     : out Boolean)
+   is
+      Rules  : Core.Namespace.Registry;
+      Reader : Adapters.Disk_Repo_Reader.Reader :=
+        Adapters.Disk_Repo_Reader.Create (Root);
+
+      procedure Add (Path, Value : String) is
+         Position : constant Core.Links.Path_Sets.Cursor :=
+           Result.Find (Path);
+      begin
+         if Core.Links.Path_Sets.Has_Element (Position) then
+            Result.Reference (Position).Include (Value);
+         else
+            declare
+               One : Lists.Set;
+            begin
+               One.Insert (Value);
+               Result.Insert (Path, One);
+            end;
+         end if;
+      end Add;
+   begin
+      Result.Clear;
+      Load_Rules (Env, Which, Rules, Ok);
+      if not Ok then
+         return;
+      end if;
+      if Which = Dependencies then
+         for Row of Core.Deps.Compute (Reader, Paths, Rules) loop
+            Add (To_String (Row.Path), To_String (Row.Library));
+         end loop;
+      else
+         for Row of Core.Namespace.Compute_Per_File (Reader, Paths, Rules) loop
+            Add (To_String (Row.Path), To_String (Row.Namespace));
+         end loop;
+      end if;
+   end Collect;
+
+   function Collected
+     (Env : Environment; Repo_Root : String; Paths : Lists.Vector;
+      Which : Kind) return Core.Links.Path_Sets.Map
+   is
+      Result : Core.Links.Path_Sets.Map;
+      Ok     : Boolean;
+   begin
+      Collect (Env, Repo_Root, Paths, Which, Result, Ok);
+      return Result;
+   end Collected;
+
+   function Namespaces
+     (Env : Environment; Repo_Root : String; Paths : Lists.Vector)
+      return Core.Links.Path_Sets.Map is
+     (Collected (Env, Repo_Root, Paths, Namespaces));
+
+   function Deps
+     (Env : Environment; Repo_Root : String; Paths : Lists.Vector)
+      return Core.Links.Path_Sets.Map is
+     (Collected (Env, Repo_Root, Paths, Dependencies));
+
    function Run_Kind
      (Env : Environment; Args : Lists.Vector; Which : Kind) return Exit_Code
    is
@@ -96,13 +160,14 @@ package body Synapse.Commands.Declared is
             return 1;
          end if;
          declare
-            Rules   : Core.Namespace.Registry;
             Ok      : Boolean;
             Target  : Unbounded_String := Out_Path;
             Tracked : Lists.Vector;
             Failure : Enumerate.Listing_Failure;
+            Found   : Core.Links.Path_Sets.Map;
+            Probe   : Core.Namespace.Registry;
          begin
-            Load_Rules (Env, Which, Rules, Ok);
+            Load_Rules (Env, Which, Probe, Ok);
             if not Ok then
                Complain
                  (Env,
@@ -136,34 +201,21 @@ package body Synapse.Commands.Declared is
                return 1;
             end if;
 
+            Found :=
+              (if Which = Dependencies then Deps (Env, Root, Tracked)
+               else Namespaces (Env, Root, Tracked));
             declare
-               Reader   : Adapters.Disk_Repo_Reader.Reader :=
-                 Adapters.Disk_Repo_Reader.Create (Root);
                Out_Text : Unbounded_String;
-               Count    : Natural;
+               Count    : Natural := 0;
             begin
-               if Which = Dependencies then
-                  declare
-                     Found : constant Core.Deps.Row_Vectors.Vector :=
-                       Core.Deps.Compute (Reader, Tracked, Rules);
-                  begin
-                     Count := Natural (Found.Length);
-                     for Row of Found loop
-                        Append (Out_Text, Core.Deps.Image (Row));
-                     end loop;
-                  end;
-               else
-                  declare
-                     Found : constant Core.Namespace.Row_Vectors.Vector :=
-                       Core.Namespace.Compute_Per_File
-                         (Reader, Tracked, Rules);
-                  begin
-                     Count := Natural (Found.Length);
-                     for Row of Found loop
-                        Append (Out_Text, Row.Path & HT & Row.Namespace & LF);
-                     end loop;
-                  end;
-               end if;
+               for Position in Found.Iterate loop
+                  for Value of Found (Position) loop
+                     Append
+                       (Out_Text,
+                        Core.Links.Path_Sets.Key (Position) & HT & Value & LF);
+                     Count := Count + 1;
+                  end loop;
+               end loop;
                Support.Write_File (To_String (Target), To_String (Out_Text));
                Complain
                  (Env,

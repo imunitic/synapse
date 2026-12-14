@@ -17,9 +17,6 @@
       },
       "recentVaults": ["/v"],
       "terminalFolder": null,
-      "graphRepos": {
-        "synapse@main": "/r"
-      },
       "homeCards": [
         {
           "id": "open-prs",
@@ -42,7 +39,7 @@
       ],
       "homeLayout": {
         "left": ["needs-attention", "open-prs", "continue"],
-        "right": ["vault", "pipelines", "code-graph"]
+        "right": ["vault", "pipelines"]
       },
       "homeRefreshHours": 2,
       "appFont": null,

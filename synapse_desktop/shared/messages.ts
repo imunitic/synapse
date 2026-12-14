@@ -26,7 +26,6 @@ import {
   harnessSchema,
   homeCardIdSchema,
   modelSchema,
-  namespaceSchema,
   runReplyParamsSchema,
   runRequestSchema,
   runSelectionSchema,
@@ -158,26 +157,6 @@ const runAnswerSchema = z.union([
   z.object({ ok: z.literal(true), result: z.unknown() }),
   z.object({ ok: z.literal(false), error: z.string() }),
 ])
-
-const graphRepoCheckSchema = z.object({ key: z.string().nullable(), error: z.string().nullable() })
-
-const graphRepoMatchesSchema = z.object({ paths: z.array(z.string()) })
-
-const graphCheckSchema = z.union([
-  z.object({
-    ok: z.literal(true),
-    findings: z.array(z.object({ node: z.string(), reason: z.string() })),
-  }),
-  z.object({ ok: z.literal(false), error: z.string() }),
-])
-
-const graphHealthSchema = z.object({
-  stale: graphCheckSchema,
-  drift: graphCheckSchema,
-  grounding: graphCheckSchema,
-})
-
-const graphPlanSchema = z.object({ lines: z.array(z.string()) })
 
 const diagnosisSchema = z.object({
   findings: z.array(
@@ -450,31 +429,6 @@ export const messages = {
     }),
   },
 
-  // Code graphs: the repository of one, its health, and dropping or cleaning.
-  'graph.repo': {
-    params: z.discriminatedUnion('action', [
-      z.object({ action: z.literal('check'), path }),
-      z.object({ action: z.literal('find'), namespace: namespaceSchema }),
-    ]),
-    result: z.union([
-      z.object({ action: z.literal('check'), check: graphRepoCheckSchema }),
-      z.object({ action: z.literal('find'), matches: graphRepoMatchesSchema }),
-    ]),
-  },
-  'graph.health': { params: z.object({ namespace: namespaceSchema }), result: graphHealthSchema },
-  'graph.manage': {
-    params: z.object({
-      // The dry run, or the thing itself.
-      action: z.enum(['plan', 'apply']),
-      what: z.enum(['drop', 'clean']),
-      namespace: namespaceSchema,
-    }),
-    result: z.union([
-      z.object({ action: z.literal('plan'), plan: graphPlanSchema }),
-      z.object({ action: z.literal('apply'), output: z.string() }),
-    ]),
-  },
-
   // Terminal sessions, which the host holds. What is typed and what the program prints go on the
   // stream of the session, which a start or an attach opens.
   'terminal.start': { params: terminalStartSchema, result: terminalInfoSchema },
@@ -581,13 +535,6 @@ export const methodHomes = {
   inspectVault: 'vault.inspect',
   readVaultImage: 'vault.image',
   getIntegrations: 'integrations',
-  checkGraphRepo: 'graph.repo',
-  findGraphRepos: 'graph.repo',
-  graphHealth: 'graph.health',
-  planGraphDrop: 'graph.manage',
-  dropGraph: 'graph.manage',
-  planGraphClean: 'graph.manage',
-  cleanGraphs: 'graph.manage',
   getConfig: 'config.get',
   getPaths: 'config.get',
   setConfig: 'config.set',

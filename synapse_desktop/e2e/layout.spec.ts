@@ -3,13 +3,12 @@ import { openSection, sidePanel } from './helpers.ts'
 
 const bar = (page: Page) => page.getByRole('tablist', { name: 'Open pages' })
 
-// Settings pages, a tab each, and the two pages above the rail's divider: more tabs than a
+// Settings pages, a tab each, and the Terminals page above the rail's divider: more tabs than a
 // window of this width has room for.
 async function openManyTabs(page: Page) {
   await page.goto('/')
   await openSection(page, 'Settings')
   for (const item of await page.locator('.settings-item').all()) await item.click()
-  await page.getByRole('button', { name: 'Code graph', exact: true }).click()
   await page.getByRole('button', { name: 'Terminals', exact: true }).click()
 }
 

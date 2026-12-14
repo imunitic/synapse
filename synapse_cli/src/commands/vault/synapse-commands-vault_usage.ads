@@ -38,8 +38,8 @@ package Synapse.Commands.Vault_Usage is
      "e <repo>@<branch>] [--path-filter]" & LF & "" & LF &
      "  <query>        full-text relevance search: node<TA" &
      "B>score<TAB>line ranges, best 10 notes" & LF &
-     "  --namespace    only that graph's nodes, the value " &
-     "synapse query --namespace takes" & LF &
+     "  --namespace    only notes under synapse/<repo>@<br" &
+     "anch>/ in the vault" & LF &
      "  --path-filter  scope it first by a JsonLogic path " &
      "filter on stdin" & LF;
 

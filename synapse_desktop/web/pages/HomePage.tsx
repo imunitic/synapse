@@ -13,14 +13,11 @@ import {
   isSettled,
   loadVaultAttention,
   type AttentionInputs,
-  type GraphLine,
   type Source,
   type VaultAttention,
 } from '../domain/attention.ts'
 import { listDefinitions } from '../domain/definitions.ts'
 import { timeAgo } from '../domain/format.ts'
-import { healthLine } from '../domain/graph-health.ts'
-import { listGraphs } from '../domain/graph-search.ts'
 import { recentlyUpdated, titleOf } from '../domain/notes.ts'
 import { recentlyOpened } from '../domain/recent.ts'
 import { listExecutions, type ExecutionSummary } from '../domain/executions.ts'
@@ -29,7 +26,6 @@ import { describeVault } from '../domain/vaults.ts'
 import { transport } from '../transport/index.ts'
 import { useConfig } from '../state/config.tsx'
 import { ItemRow } from '../components/AttentionRows.tsx'
-import { remember } from './graph/namespace.ts'
 import { RefreshIcon } from '../components/icons.tsx'
 import { SetupCheckCard } from '../components/SetupCheckCard.tsx'
 import { PipelineResultCard } from '../components/PipelineResultCard.tsx'
@@ -298,50 +294,6 @@ function PipelinesSummary({
   )
 }
 
-// The graphs this machine has local files for: choosing one opens the search of it.
-function GraphSummary({ onOpen, handle }: { onOpen: (page: Page) => void; handle?: ReactNode }) {
-  const loadGraphs = useCallback(() => listGraphs(transport), [])
-  const graphs = useLoad(loadGraphs, REFRESH_MS)
-  return (
-    <section className="card" aria-label="Code graph">
-      <div className="card-head">
-        {handle}
-        <h2 className="card-title">Code graph</h2>
-      </div>
-      {graphs.state.status === 'loading' && <p className="muted">Looking…</p>}
-      {graphs.state.status === 'failed' && <p className="muted">The graphs could not be read.</p>}
-      {graphs.state.status === 'ready' && graphs.state.data.length === 0 && (
-        <p className="muted small">
-          No graph has local files yet. Build one in a repository with the{' '}
-          <code>/synapse-init</code> skill.
-        </p>
-      )}
-      {graphs.state.status === 'ready' && graphs.state.data.length > 0 && (
-        <>
-          <p className="muted small">
-            Search the symbols, files and nodes of {graphs.state.data.length}{' '}
-            {graphs.state.data.length === 1 ? 'graph' : 'graphs'}
-          </p>
-          <div className="chips">
-            {graphs.state.data.map((graph) => (
-              <button
-                key={graph.namespace}
-                className="chip-plain chip-button"
-                onClick={() => {
-                  remember(graph.namespace)
-                  onOpen({ kind: 'graph' })
-                }}
-              >
-                {graph.namespace}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-    </section>
-  )
-}
-
 // What is going now: pipeline runs, and the terminals that are open.
 function RunningNow({
   runs,
@@ -479,22 +431,6 @@ export function HomePage({
   const runs = useLoad(loadRuns, REFRESH_MS)
   const harnesses = useLoad(loadHarnesses, REFRESH_MS)
   const count = useLoad(loadCount, REFRESH_MS)
-  // The graphs that have a repository saved are checked against it, which reads
-  // every file they cover, so it is done less often than the rest.
-  const repos = config.status === 'ready' ? config.config.graphRepos : null
-  const loadGraphLines = useCallback(async (): Promise<GraphLine[]> => {
-    const lines: GraphLine[] = []
-    for (const namespace of Object.keys(repos ?? {})) {
-      try {
-        const line = healthLine(namespace, await transport.graphHealth(namespace))
-        if (line !== null) lines.push({ namespace, line })
-      } catch {
-        // A graph that cannot be read is not a line; its own page says why.
-      }
-    }
-    return lines
-  }, [repos])
-  const graphLines = useLoad(loadGraphLines, 120_000)
 
   const homeCards = useHomeCards()
   const refreshHours = config.status === 'ready' ? config.config.homeRefreshHours : 2
@@ -546,7 +482,6 @@ export function HomePage({
     vault: asSource(vault.state),
     runs: asSource(runs.state),
     integrations: asSource(harnesses.state),
-    graphs: repos === null ? { status: 'loading' } : asSource(graphLines.state),
     now,
   }
 
@@ -555,7 +490,6 @@ export function HomePage({
     runs.reload()
     harnesses.reload()
     count.reload()
-    graphLines.reload()
   }
 
   function handleOf(id: string, title: string): ReactNode {
@@ -594,8 +528,6 @@ export function HomePage({
             handle={handleOf(id, 'Pipelines')}
           />
         )
-      case 'code-graph':
-        return <GraphSummary onOpen={onOpen} handle={handleOf(id, 'Code graph')} />
     }
     const view = homeCards.cards.find((candidate) => candidate.card.id === id)
     if (view === undefined) return null

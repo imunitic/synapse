@@ -3,7 +3,7 @@
 [![tests](https://github.com/imunitic/synapse/actions/workflows/tests.yml/badge.svg)](https://github.com/imunitic/synapse/actions/workflows/tests.yml)
 
 Memory for Claude Code, Codex CLI, and OpenCode: durable notes that outlive a session, a per-repo
-code graph so a codebase does not get re-explored from scratch every time, and a desktop app to work
+code index so a codebase does not get re-explored from scratch every time, and a desktop app to work
 with both. Four components. The app is the way in for most people; the other three are independent
 enough that you can use one without the others:
 
@@ -18,17 +18,17 @@ enough that you can use one without the others:
   search/graph/rename of its own — no extended store required (see
   [extended store](docs/synapse/synapse-extended-store.md) for the optional `git`-owned version
   control on top).
-- **Synapse Graph** — a per-repo semantic code graph, hosted *inside* the Vault under
-  `synapse/{repo}@{branch}/`, so it is stored and searched like any other note. Dormant until
-  `/synapse-init` is run in a repo. Underneath it is the **Code Cache** — tags, refs and call
-  graph, no vault involved — which is a layer of the Graph rather than a fourth component, even
-  though the binary alone is enough to use it (`synapse callers` needs no graph, no vault and no
-  nodes). See [`docs/synapse/synapse-code-cache.md`](docs/synapse/synapse-code-cache.md).
+- **Code index** — a map of each checkout's areas: clusters of files, what each does, and its main
+  symbols. One data file per `repo@branch` in the work directory, not in the Vault, kept current by
+  the session hooks with no tokens spent except on short descriptions. Underneath it is the **Code
+  Cache** — tags, refs and callers, no vault involved (`synapse callers` needs nothing else). See
+  [`docs/synapse/synapse-graph.md`](docs/synapse/synapse-graph.md) and
+  [`docs/synapse/synapse-code-cache.md`](docs/synapse/synapse-code-cache.md).
 - **Synapse Tools** — the scripts, commands, skills and hooks that build and maintain both.
 
 Separately, **Synapse Pipeline** (`npm install -g @imunitic/synapse-pipeline`) is a program that
 runs declarative agent pipelines — one non-interactive Claude Code, Codex CLI or OpenCode session
-per step, with each result deciding the next step. It does not use the Vault or the Graph and is
+per step, with each result deciding the next step. It does not use the Vault or the code index and is
 installed on its own; see [`docs/synapse/synapse-pipeline.md`](docs/synapse/synapse-pipeline.md).
 
 This repository packages the **Tools**, plus the templates and config they need. It does not contain
@@ -95,19 +95,16 @@ Markdown — nothing else installed anywhere.
 Giving the vault its own git lifecycle — commit on every write, push/pull in the background — is
 optional too; see [extended store](docs/synapse/synapse-extended-store.md).
 
-**Using it:** the human-facing entry points are `/synapse-init`, `/synapse-rebuild-diff`, and
-`/synapse-rebuild-full` — `/synapse-init` builds a repo's first Graph namespace,
-`/synapse-rebuild-diff` repairs one after major same-branch drift (triage, nothing deleted),
-`/synapse-rebuild-full` wipes a namespace and rebuilds it from scratch when triage isn't the right
-tool. Neither of the two repair commands requires knowing anything below this point. The `synapse`
-binary underneath them isn't something you're expected to run by hand; its subcommands are
-documented in [`docs/synapse/cli.md`](docs/synapse/cli.md) for whoever goes looking.
+**Using it:** the code index needs no command. The `SessionStart` hook builds or refreshes it and
+injects its map; the first build in a repository runs in the background. The `synapse` binary
+underneath isn't something you're expected to run by hand; its subcommands are documented in
+[`docs/synapse/cli.md`](docs/synapse/cli.md) for whoever goes looking.
 
 ### Codex CLI and OpenCode
 
 Synapse also runs under [Codex CLI](https://github.com/openai/codex) and
 [OpenCode](https://opencode.ai) — same compiled `synapse`/`synapse-hook` binaries, same Vault, same
-Graph, adapted per harness rather than reimplemented, and the same `synapse-setup configure
+code index, adapted per harness rather than reimplemented, and the same `synapse-setup configure
 <harness>` command shown above:
 
 ```sh
@@ -122,7 +119,7 @@ synapse-setup configure codex       # or: opencode
   directory (`~/.codex/skills/`, `~/.config/opencode/skill/`), plus, for OpenCode only, the shared
   `packages/synapse/commands/` copied into `~/.config/opencode/command/` (its command format already matches
   this repo's own argument convention verbatim). Codex has no equivalent positional-argument
-  mechanism, so its 8 command-equivalents are separately hand-authored under
+  mechanism, so its 5 command-equivalents are separately hand-authored under
   `packages/synapse/harness/codex/skills/` and copied in alongside the shared skills instead.
 
 No manual step for either harness — both resolve the installed binary's path directly. Codex
@@ -141,9 +138,8 @@ broken install; it's idempotent and safe to run repeatedly.
   Vault's own git lifecycle: commits every write, and pushes/pulls in the background once enough
   local commits pile up (`SYNAPSE_VAULT_PUSH_EVERY`, default 5). Choosing it is the opt-in; a Vault
   with no `.git` yet gets one initialized on first write.
-- `synapse-hook session-start` — `SessionStart`: injects the Vault's index and this repo's
-  Graph namespace pointer, if one exists. On a branch without one, it names the repo's graph on
-  another branch instead.
+- `synapse-hook session-start` — `SessionStart`: injects the Vault's index and, in a repository,
+  refreshes the code index and injects its cluster map.
 - `synapse-hook stop-nudge` — a turn-count-based `Stop` hook that nudges a "worth
   capturing?" check-in every 25 turns.
 - `packages/synapse/commands/synapse-note.md` — note creation (bare / `--task` / `--list` / `--search`).
@@ -151,10 +147,8 @@ broken install; it's idempotent and safe to run repeatedly.
   compiled-checklist pipeline, cross-project by default (lives in the Vault, not a repo's gitignored
   `docs/notes/`).
 - `packages/synapse/skills/synapse-task/` — proactive task-status tracking.
-- `packages/synapse/skills/synapse-node-format/`, `packages/synapse/skills/synapse-orientation/`,
-  `packages/synapse/skills/synapse-vault/` — loadable knowledge rather than procedure: the node contract, how to
-  orient in an unfamiliar tree, and vault-editing rules (pull-only apart from `Index.md`), each shared
-  across multiple components rather than owned by one.
+- `packages/synapse/skills/synapse-vault/` — loadable knowledge rather than procedure: the
+  vault-editing rules (pull-only apart from `Index.md`).
 
 ## Extended store
 
@@ -166,25 +160,23 @@ pulling in the background. See
 [`docs/synapse/synapse-extended-store.md`](docs/synapse/synapse-extended-store.md) for setup and
 what other extended stores would look like.
 
-## Synapse Graph — the per-repo code graph
+## Code index
 
-A few dozen LLM-authored node notes per repo, one per subsystem or concept, each carrying a
-plain-English summary, a quoted `crux`, typed links, and the exhaustive list of files it covers.
+A list of clusters per checkout, kept in `_code_index.json` in the work directory. A cluster is a
+group of 8 to 40 files cut from the code by folder, with a name, its distinctive words, its entry
+symbols and its related clusters, all computed from the code with no model. See
+[`docs/synapse/synapse-graph.md`](docs/synapse/synapse-graph.md).
 
-- `packages/synapse/commands/synapse-init.md` — first-time build: orientation pass, clustering into a
-  `manifest.tsv`, then node notes plus two derived projections. Also the manual `_unassigned`-sweep
-  fallback for an already-initialized but dormant repo.
-- `packages/synapse/commands/synapse-rebuild-diff.md` — manual repair for major same-branch drift (a pull, a
-  rebase, a long absence): triages each flagged node into **reseat**, **patch from the diff**, or
-  **re-orient**. Refuses outright on a cross-branch mismatch.
-- `packages/synapse/commands/synapse-rebuild-full.md` — wipes the current namespace and rebuilds it from
-  scratch via `/synapse-init`, for when triage isn't the right tool. Preserves any hand-written
-  `## Notes` first (`synapse graph-wipe`) and auto-merges what it can back into
-  the new nodes afterward.
-- `synapse-hook staleness` — `PostToolUse` Tier 1: flags a just-edited file's nodes `stale`
-  and re-verifies any evidence that file's nodes cite, via the resolved vault store directly.
-- `packages/synapse/skills/synapse-node/` — Tier 2: the lazy staleness check, regeneration and unassigned sweep
-  Claude runs itself whenever a node's body is actually read.
+- `synapse index refresh` — brings the index up to date, in seconds and with no model.
+- `synapse index show <cluster>` — what one cluster holds: its words, entry symbols, the clusters it
+  uses, the files to read first, and its files.
+- `synapse-hook session-start` — runs the refresh and injects the cluster map.
+- `synapse-hook prompt-context` — starts a refresh in the background when the branch or `HEAD`
+  moved; it injects nothing.
+- `synapse index lookup <path>`, `synapse index map`, `synapse callers <name>` — for when the map is
+  not enough.
+- `packages/synapse/skills/synapse-grammar/` — adds a tree-sitter grammar, namespace rule or
+  dependency rule for a new language, run only when someone asks.
 
 ## Testing
 
@@ -233,9 +225,9 @@ test instead of shipping something confidently wrong.
 executes them — but `Acceptance.Legacy_Commands_Tests` does check the one thing about them
 that is mechanically true or false: **every command they tell Claude to run has to exist.** It
 cross-checks each `` `synapse <sub>` `` against the binary's own `--help`, and applies the same rule
-to the text the hooks inject and to the `Index.md` the builder writes. That guard exists because an
-earlier rewrite left three deleted wrappers in the per-turn nudge and a never-existing `synapse query
-callers` in a skill's table, with the whole suite green.
+to the text the hooks inject. That guard exists because an earlier rewrite left three deleted
+wrappers in the per-turn nudge and a never-existing command in a skill's table, with the whole suite
+green.
 
 ## Dependencies
 
@@ -251,7 +243,7 @@ install by hand — see "New machine setup".
 
 For contributing to Synapse itself: [Alire](https://alire.ada.dev) (`alr`), which fetches GNAT,
 gprbuild, AUnit and GNATprove on first use; [just](https://just.systems) as the task runner; a C compiler for the
-Graph's tree-sitter acceleration (grammars are native libraries, built on first use); and Node (for
+code index's tree-sitter acceleration (grammars are native libraries, built on first use); and Node (for
 `npx`) to re-render the diagrams. Everything except Alire and just degrades gracefully if missing.
 
 The `tree-sitter` CLI is not needed: libtree-sitter is vendored and linked into the binary, and the

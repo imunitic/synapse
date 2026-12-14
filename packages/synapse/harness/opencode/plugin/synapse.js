@@ -120,7 +120,7 @@ const pendingNudge = new Map()
 
 // sessionID -> queued `staleness` output, same reason and same delivery as
 // `pendingNudge` above: `tool.execute.after` has no channel into the turn
-// that just ran, so a drift/grounding warning from it would otherwise be
+// that just ran, so a docstring warning from it would otherwise be
 // silently discarded instead of just reaching the next turn late.
 const pendingStaleness = new Map()
 

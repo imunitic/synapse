@@ -6,7 +6,6 @@ import { useWatch } from '../state/useWatch.ts'
 import { DefinitionEditorPage } from '../pages/DefinitionEditorPage.tsx'
 import { DefinitionPage } from '../pages/DefinitionPage.tsx'
 import { ExecutionPage } from '../pages/ExecutionPage.tsx'
-import { GraphPage } from '../pages/GraphPage.tsx'
 import { LaunchPage } from '../pages/LaunchPage.tsx'
 import { HomePage } from '../pages/HomePage.tsx'
 import { NewNotePage } from '../pages/NewNotePage.tsx'
@@ -15,7 +14,7 @@ import { RunStartingPage } from '../pages/RunStartingPage.tsx'
 import { PipelinePage } from '../pages/PipelinePage.tsx'
 import { VaultPage } from '../pages/VaultPage.tsx'
 import { SettingsPage } from '../pages/SettingsPages.tsx'
-import type { Page, Restart, TerminalKind, TerminalSession, TerminalTask } from '../state/state.ts'
+import type { Page, Restart, TerminalKind, TerminalSession } from '../state/state.ts'
 
 // A definition's page, which turns into its editor while it is edited. After a
 // save the page is read again.
@@ -96,7 +95,6 @@ export function PageView({
   terminals,
   onSelectTerminal,
   onStartTerminal,
-  onStartTask,
   onStartIn,
   onRunCommand,
   onStartRun,
@@ -118,8 +116,6 @@ export function PageView({
   terminals: readonly TerminalSession[]
   onSelectTerminal: (id: string) => void
   onStartTerminal: (kind: TerminalKind) => void
-  // A harness is started in a folder for a task.
-  onStartTask: (kind: TerminalKind, cwd: string, task: TerminalTask) => void
   // A terminal is started in a folder.
   onStartIn: (kind: TerminalKind, cwd: string, resume?: string) => void
   // A shell tab is opened, and runs the command; its tab is called the title.
@@ -167,8 +163,6 @@ export function PageView({
       )
     case 'launch':
       return <LaunchPage onStart={onStartIn} />
-    case 'graph':
-      return <GraphPage onOpen={onOpen} onStartTask={onStartTask} />
     case 'note':
       return <NotePage key={page.path} path={page.path} onOpen={onOpen} />
     case 'settings':

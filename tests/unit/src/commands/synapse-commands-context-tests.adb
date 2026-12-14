@@ -103,9 +103,9 @@ package body Synapse.Commands.Context.Tests is
       F : aliased Fixture;
    begin
       F.Vars.Set ("HOME", "/nonexistent-home");
-      Assert (not Resolve (Env (F), "synapse-query").Found, "none");
+      Assert (not Resolve (Env (F), "synapse-x").Found, "none");
       Assert
-        (F.Console.Err_Text = "synapse-query: no vault" & LF,
+        (F.Console.Err_Text = "synapse-x: no vault" & LF,
          "named with the program's prefix");
    end No_Vault_Is_Explained_And_Is_None;
 
@@ -414,61 +414,6 @@ package body Synapse.Commands.Context.Tests is
          raise;
    end An_Explicit_Namespace_Skips_The_Remote_Check;
 
-   procedure Node_Paths_Take_The_Title_With_Or_Without_Md
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-      Ctx : Context;
-   begin
-      Pin (F, Dir);
-      Ctx := Resolve (Env (F), "p").Value;
-      Assert
-        (Node_Path (Ctx, "State machine") =
-         Path (Dir, "vault") & "/synapse/widget@main/State machine.md",
-         "a title");
-      Assert
-        (Node_Path (Ctx, "State machine.md") =
-         Node_Path (Ctx, "State machine"),
-         "with the extension");
-      Assert
-        (Strip_Md ("A.md") = "A" and then Strip_Md ("A") = "A"
-         and then Strip_Md (".md") = "",
-         "stripping");
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end Node_Paths_Take_The_Title_With_Or_Without_Md;
-
-   procedure A_Node_Is_Read_Or_Reported_Absent (T : in out Test_Cases_Class) is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-      Ctx : Context;
-   begin
-      Pin (F, Dir);
-      Ctx := Resolve (Env (F), "p").Value;
-      Ada.Directories.Create_Path (Path (Dir, "vault/synapse/widget@main"));
-      Adapters.File_Bytes.Write
-        (Path (Dir, "vault/synapse/widget@main/State.md"), "body" & LF);
-      Assert
-        (Read_Node (Ctx, "State").Found
-         and then
-           Ada.Strings.Unbounded.To_String
-             (Read_Node (Ctx, "State.md").Value) =
-           "body" & LF,
-         "with and without the extension");
-      Assert (not Read_Node (Ctx, "Missing").Found, "absent");
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end A_Node_Is_Read_Or_Reported_Absent;
-
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -527,12 +472,6 @@ package body Synapse.Commands.Context.Tests is
       Register_Routine
         (T, An_Explicit_Namespace_Skips_The_Remote_Check'Access,
          "An explicit namespace skips the remote check");
-      Register_Routine
-        (T, Node_Paths_Take_The_Title_With_Or_Without_Md'Access,
-         "Node paths take the title with or without md");
-      Register_Routine
-        (T, A_Node_Is_Read_Or_Reported_Absent'Access,
-         "A node is read or reported absent");
    end Register_Tests;
 
 end Synapse.Commands.Context.Tests;

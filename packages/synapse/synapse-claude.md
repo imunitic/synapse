@@ -116,9 +116,8 @@ what causes this to be violated. The vault being an ordinary directory means the
 nothing visibly breaks — which is why the habit never self-corrects on its own. The reason is not a
 failure mode to dodge; it is that an invariant upheld only when convenient is worth nothing. Nothing
 else in the system can rely on it, and every note then has to be re-checked by hand instead of
-trusted. Synapse's own tooling holds this line — `synapse write-node` goes through the same `Store`
-abstraction the CLI does, rather than writing files directly — so agent writes have no reason to
-differ. If the CLI itself ever fails (not installed, no vault configured), that's a real precondition
+trusted. Synapse's own tooling holds this line — its commands go through the same `Store`
+abstraction, rather than writing files directly — so agent writes have no reason to differ. If the CLI itself ever fails (not installed, no vault configured), that's a real precondition
 failure to report and stop on, never a reason to fall back to a raw file edit.
 
 Every shipped command and skill, `/synapse-vault-tidy` included, reaches the vault only through
@@ -200,9 +199,7 @@ directly and don't require re-deriving paths:
 
 - `synapse vault-search-text <query>` — full-text search with relevance scoring, for "does a note
   about X already exist" checks. Each row is the note, its score and the line ranges of the matches,
-  never the matched text: read the ranges with `synapse query body <node> --lines <ranges>` for a
-  graph node, or `vault-read` for any other note. `--namespace <repo>@<branch>` limits the search to
-  that graph's nodes, which a code question should always pass.
+  never the matched text: read the note with `vault-read`.
 - `synapse vault-search --fields <f1,f2,...>` — JsonLogic queries over note metadata (frontmatter
   fields, tags, content, path globs — not `links`/`backlinks`, which no CLI subcommand exposes yet)
   when you need a structured filter rather than free text, e.g. finding all notes with a given

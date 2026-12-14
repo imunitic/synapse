@@ -20,17 +20,15 @@ flowchart TB
 
     subgraph QUERY["query path"]
         direction TB
-        SYMBOL["synapse query symbol<br/>node-scoped, exact name"]
         CALLERS["synapse callers<br/>repo-wide, exact name"]
     end
 
     FILES --> TAGS
-    TAGSCACHE -->|"a node's sources<br/>(cache miss: lazy parallel backfill)"| SYMBOL
     REFS -->|"binary search over<br/>the mapped index"| CALLERS
 
     class TAGS,CACHE_SCRIPT,REFS_SCRIPT script
     class TAGSCACHE,REFS artifact
-    class SYMBOL,CALLERS query
+    class CALLERS query
 
     style BUILD fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4
     style QUERY fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4

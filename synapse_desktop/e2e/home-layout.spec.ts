@@ -48,7 +48,7 @@ async function openHome(page: Page) {
     page.getByLabel('Setup check').getByRole('button', { name: 'Choose a vault' }).first(),
   ).toBeVisible()
   await expect(page.getByRole('region', { name: 'Continue' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Code graph' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Pipelines' })).toBeVisible()
 }
 
 // Presses the title of a card and moves the pointer, in steps, to just inside the top of another
@@ -70,31 +70,27 @@ test('a card is dragged to the other column, another is moved with the keyboard,
 }) => {
   await openHome(page)
   await expect.poll(() => namesIn(page, 0)).toEqual(['Needs attention', 'Continue'])
-  await expect.poll(() => namesIn(page, 1)).toEqual(['Vault', 'Pipelines', 'Code graph'])
+  await expect.poll(() => namesIn(page, 1)).toEqual(['Vault', 'Pipelines'])
 
   // Drag the Vault card by its title to just inside the top of Needs attention.
   await dragTitleOnto(page, 'Vault', 'Needs attention')
   await page.mouse.up()
   await expect.poll(() => namesIn(page, 0)).toEqual(['Vault', 'Needs attention', 'Continue'])
 
-  // Move Continue to the other column with the arrow key on its handle.
+  // Move Continue up with the arrow keys on its handle: two keys pressed at once both count.
   const handle = page.getByRole('button', { name: 'Move Continue where you left off' })
   await handle.focus()
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await expect.poll(() => namesIn(page, 0)).toEqual(['Continue', 'Vault', 'Needs attention'])
+  // Then to the other column. The handle keeps focus after the move.
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => namesIn(page, 0)).toEqual(['Vault', 'Needs attention'])
-  await expect.poll(() => namesIn(page, 1)).toContain('Continue')
-  // The handle keeps focus after the move to the other column, so the next keys move the card
-  // again; two keys pressed at once both count.
-  await expect(handle).toBeFocused()
-  await page.keyboard.press('ArrowUp')
-  await page.keyboard.press('ArrowUp')
-  await expect
-    .poll(async () => (await namesIn(page, 1)).slice(0, 3))
-    .toEqual(['Continue', 'Pipelines', 'Code graph'])
+  await expect.poll(() => namesIn(page, 1)).toEqual(['Continue', 'Pipelines'])
   await expect(handle).toBeFocused()
   const right = await namesIn(page, 1)
   // The page shows a move before the save answers: reload only once the last one is saved.
-  await expect.poll(() => savedRight().slice(0, 3)).toEqual(['continue', 'pipelines', 'code-graph'])
+  await expect.poll(() => savedRight()).toEqual(['continue', 'pipelines'])
 
   await page.reload()
   await expect(page.getByRole('region', { name: 'Continue' })).toBeVisible()
@@ -104,14 +100,14 @@ test('a card is dragged to the other column, another is moved with the keyboard,
 
 test('Escape ends a drag with no change', async ({ page }) => {
   await openHome(page)
-  await dragTitleOnto(page, 'Code graph', 'Needs attention')
+  await dragTitleOnto(page, 'Pipelines', 'Needs attention')
   await expect(page.locator('.home-slot[data-drop]')).toHaveCount(1)
   await page.keyboard.press('Escape')
   await page.mouse.up()
 
   await expect.poll(() => namesIn(page, 0)).toEqual(['Needs attention', 'Continue'])
-  await expect.poll(() => namesIn(page, 1)).toEqual(['Vault', 'Pipelines', 'Code graph'])
+  await expect.poll(() => namesIn(page, 1)).toEqual(['Vault', 'Pipelines'])
   await page.reload()
-  await expect(page.getByRole('region', { name: 'Code graph' })).toBeVisible()
-  await expect.poll(() => namesIn(page, 1)).toEqual(['Vault', 'Pipelines', 'Code graph'])
+  await expect(page.getByRole('region', { name: 'Pipelines' })).toBeVisible()
+  await expect.poll(() => namesIn(page, 1)).toEqual(['Vault', 'Pipelines'])
 })

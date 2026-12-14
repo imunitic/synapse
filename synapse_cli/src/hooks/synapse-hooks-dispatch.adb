@@ -13,12 +13,14 @@ package body Synapse.Hooks.Dispatch is
 
    Usage_Text : constant String :=
      "usage: synapse-hook <hook>" & LF & LF &
-     "  staleness        PostToolUse: flag owning nodes, check cited evidence" &
+     "  staleness        PostToolUse: report docstrings the edit made stale" &
      LF &
-     "  prompt-context   UserPromptSubmit: the standing one-line pointer" &
-     LF &
-     "  session-start    SessionStart: inject the vault index and the pointer" &
-     LF & "  stop-nudge       Stop: the periodic capture check-in" & LF;
+     "  prompt-context   UserPromptSubmit: refresh a code index that fell" &
+     " behind" & LF &
+     "  session-start    SessionStart: refresh the code index, inject the" &
+     " vault" & LF &
+     "                   index and the code index map" & LF &
+     "  stop-nudge       Stop: the periodic capture check-in" & LF;
 
    function Run
      (Env : Environment; Args : Synapse.Commands.Lists.Vector)

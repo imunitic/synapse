@@ -1,6 +1,5 @@
 //! Running the Synapse programs: only the subcommands listed here, never a shell.
 
-use crate::config::is_namespace;
 use crate::environment::{join_paths, program_path, split_paths};
 use crate::messages::{AppConfig, CliBinary, CliResult};
 use std::collections::BTreeMap;
@@ -39,9 +38,6 @@ fn allowed_subcommands(binary: CliBinary) -> &'static [&'static str] {
             "vault-links",
             "vault-backlinks",
             "vault-doc-map",
-            "work-dir",
-            "callers",
-            "index",
         ],
     }
 }
@@ -160,61 +156,6 @@ fn plain(arg: Option<&String>, max: usize) -> bool {
     arg.is_some_and(|a| !a.is_empty() && !a.starts_with('-') && a.len() <= max)
 }
 
-/// The reads of a graph's local files, always of one namespace named by `--namespace`:
-/// `callers <name> [--all]`, `index lookup <path>` and `index nodes|paths|unassigned`; and
-/// `work-dir --list` or `--root`.
-fn refuse_graph(args: &[String]) -> Option<String> {
-    let subcommand = args[0].as_str();
-    let rest = &args[1..];
-    let named = |at: usize| {
-        rest.len() == at + 2 && rest[at] == "--namespace" && is_namespace(&rest[at + 1])
-    };
-    match subcommand {
-        "work-dir" => {
-            if rest.len() == 1 && (rest[0] == "--list" || rest[0] == "--root") {
-                None
-            } else {
-                Some("work-dir takes only --list or --root".into())
-            }
-        }
-        "callers" => {
-            let all = rest.get(1).is_some_and(|a| a == "--all");
-            let ok = plain(rest.first(), 512) && named(if all { 2 } else { 1 });
-            if ok {
-                None
-            } else {
-                Some("callers takes a name, --all and --namespace <repo>@<branch>".into())
-            }
-        }
-        _ => {
-            // `index`
-            let action = rest.first().map(String::as_str);
-            let more = rest.get(1..).unwrap_or(&[]);
-            match action {
-                Some("lookup") => {
-                    let ok = plain(more.first(), 4096)
-                        && more.len() == 3
-                        && more[1] == "--namespace"
-                        && is_namespace(&more[2]);
-                    if ok {
-                        None
-                    } else {
-                        Some("index lookup takes a path and --namespace <repo>@<branch>".into())
-                    }
-                }
-                Some(action @ ("nodes" | "paths" | "unassigned")) => {
-                    if more.len() == 2 && more[0] == "--namespace" && is_namespace(&more[1]) {
-                        None
-                    } else {
-                        Some(format!("index {action} takes --namespace <repo>@<branch>"))
-                    }
-                }
-                _ => Some("index takes lookup, nodes, paths or unassigned".into()),
-            }
-        }
-    }
-}
-
 fn name_of(binary: CliBinary) -> &'static str {
     match binary {
         CliBinary::SynapsePipeline => "synapse-pipeline",
@@ -246,7 +187,6 @@ pub fn refuse_cli(binary: CliBinary, args: &[String]) -> Option<String> {
         "status" => refuse_status(args),
         "projects" => refuse_projects(args),
         s if s.starts_with("vault-") => refuse_vault(args),
-        "work-dir" | "callers" | "index" => refuse_graph(args),
         _ => refuse_config(args),
     }
 }

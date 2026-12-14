@@ -1,20 +1,22 @@
 with Ada.Directories;
 with Ada.Strings.Unbounded;
 
+with Synapse.Adapters.Code_Index_Store;
+with Synapse.Adapters.Git_Identity;
+with Synapse.Adapters.Work_Dirs;
 with Synapse.Commands.Cli_Args;
-with Synapse.Commands.Context;
-with Synapse.Commands.Graph_Support;
 with Synapse.Core.Graph_Clean;
-with Synapse.Core.Node_Query;
+with Synapse.Core.Identity;
 with Synapse.Core.Optional_Text;
 with Synapse.Ports.Process_Runner;
+with Synapse.Ports.Variables;
 
 package body Synapse.Commands.Graph_Clean is
 
    use Ada.Strings.Unbounded;
 
    package Clean renames Synapse.Core.Graph_Clean;
-   package Support renames Synapse.Commands.Graph_Support;
+   package Store renames Synapse.Adapters.Code_Index_Store;
    package Runner renames Synapse.Ports.Process_Runner;
 
    use type Clean.Verdict_Kind;
@@ -25,8 +27,6 @@ package body Synapse.Commands.Graph_Clean is
 
    Usage_Text : constant String :=
      "usage: synapse graph-clean [--dry-run]" & LF;
-
-   Largest_Index : constant := 64 * 1_024 * 1_024;
 
    function Trimmed (Text : String) return String is
       First : Natural := Text'First;
@@ -159,9 +159,8 @@ package body Synapse.Commands.Graph_Clean is
       return Facts;
    end Gather;
 
-   --  Every `{Repo}@*` directory below `{Vault}/synapse`, in byte order.
-   function Namespaces_For (Vault, Repo : String) return Lists.Vector is
-      Root   : constant String := Vault & "/synapse";
+   --  Every `{Repo}@*` folder of the work directory root, in byte order.
+   function Namespaces_For (Root, Repo : String) return Lists.Vector is
       Prefix : constant String := Repo & "@";
       Found  : Lists.Vector;
       Search : Ada.Directories.Search_Type;
@@ -196,6 +195,77 @@ package body Synapse.Commands.Graph_Clean is
       return Found;
    end Namespaces_For;
 
+   --  A variable's value, or none when it is unset or empty.
+   function Set_Value
+     (Env : Environment; Name : String) return Core.Optional_Text.Option
+   is
+      Got : constant Synapse.Ports.Variables.Maybe_Value :=
+        Env.Vars.Get (Name);
+   begin
+      if Got.Found and then Length (Got.Value) > 0 then
+         return (Found => True, Value => Got.Value);
+      end if;
+      return (Found => False);
+   end Set_Value;
+
+   --  The namespace and the repository root of the checkout: both from the
+   --  environment when both are set, which is how a test pins them, and
+   --  from the checkout containing the current directory otherwise. Not
+   --  found, after saying why on standard error, outside a repository or on
+   --  a detached head.
+   procedure Identify
+     (Env   :     Environment; Namespace, Repo_Root : out Unbounded_String;
+      Found : out Boolean)
+   is
+      Pinned_Ns   : constant Core.Optional_Text.Option :=
+        Set_Value (Env, "SYNAPSE_NAMESPACE");
+      Pinned_Root : constant Core.Optional_Text.Option :=
+        Set_Value (Env, "SYNAPSE_REPO_ROOT");
+   begin
+      Found := False;
+      if Pinned_Ns.Found and then Pinned_Root.Found then
+         Namespace := Pinned_Ns.Value;
+         Repo_Root := Pinned_Root.Value;
+         Found     := True;
+         return;
+      end if;
+      declare
+         Resolved : constant Core.Identity.Resolved :=
+           Adapters.Git_Identity.Resolve (".");
+      begin
+         Namespace := Resolved.Key;
+         Repo_Root := Resolved.Where.Repo_Root;
+         Found     := True;
+      end;
+   exception
+      when Core.Identity.Detached_Head =>
+         Complain (Env, Core.Identity.Detached_Message & LF);
+      when others =>
+         Complain (Env, Prog & ": not inside a git repo" & LF);
+   end Identify;
+
+   --  Deletes a namespace's folder whole, refusing one outside the work
+   --  directory root. Whether it went, after saying why on standard error
+   --  when it did not.
+   function Remove_Folder
+     (Env : Environment; Root, Dir : String) return Boolean
+   is
+      Allowed : constant String := Root & "/";
+   begin
+      if Dir'Length <= Allowed'Length
+        or else Dir (Dir'First .. Dir'First + Allowed'Length - 1) /= Allowed
+      then
+         Complain (Env, Prog & ": refusing to remove " & Dir & LF);
+         return False;
+      end if;
+      Ada.Directories.Delete_Tree (Dir);
+      return True;
+   exception
+      when others =>
+         Complain (Env, Prog & ": could not remove " & Dir & LF);
+         return False;
+   end Remove_Folder;
+
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
       Dry_Run : Boolean := False;
    begin
@@ -216,17 +286,21 @@ package body Synapse.Commands.Graph_Clean is
       end loop;
 
       declare
-         Ctx : constant Context.Maybe_Context := Context.Resolve (Env, Prog);
+         Ns_Key    : Unbounded_String;
+         Root_Text : Unbounded_String;
+         Found     : Boolean;
       begin
-         if not Ctx.Found then
+         Identify (Env, Ns_Key, Root_Text, Found);
+         if not Found then
             return 1;
          end if;
          declare
-            Vault      : constant String  := To_String (Ctx.Value.Vault);
-            Root       : constant String  := To_String (Ctx.Value.Repo_Root);
-            Namespace  : constant String  := To_String (Ctx.Value.Namespace);
+            Work       : constant String  :=
+              Adapters.Work_Dirs.Root (Env.Vars.all);
+            Root       : constant String  := To_String (Root_Text);
+            Namespace  : constant String  := To_String (Ns_Key);
             At_Sign    : constant Natural :=
-              Ada.Strings.Unbounded.Index (Ctx.Value.Namespace, "@");
+              Ada.Strings.Unbounded.Index (Ns_Key, "@");
             Repo       : constant String  :=
               (if At_Sign = 0 then Namespace
                else Namespace (Namespace'First .. At_Sign - 1));
@@ -236,6 +310,10 @@ package body Synapse.Commands.Graph_Clean is
             Removed    : Natural          := 0;
             Reported   : Natural          := 0;
          begin
+            if Work = "" then
+               Complain (Env, Prog & ": no HOME, so no default work dir" & LF);
+               return 1;
+            end if;
             Git (Env, Root, Git_Args ("remote"), Remotes, Listed);
             Has_Remote := Listed and then Trimmed (To_String (Remotes)) /= "";
 
@@ -256,19 +334,18 @@ package body Synapse.Commands.Graph_Clean is
                end;
             end if;
 
-            for Name of Namespaces_For (Vault, Repo) loop
+            for Name of Namespaces_For (Work, Repo) loop
                declare
-                  Ns     : constant String := To_String (Name);
-                  Ns_Dir : constant String := Vault & "/synapse/" & Ns;
-                  Index  : Unbounded_String;
-                  Read   : Boolean;
+                  Ns     : constant String             := To_String (Name);
+                  Ns_Dir : constant String             := Work & "/" & Ns;
+                  Read   : constant Store.Read_Outcome := Store.Read (Ns_Dir);
                   Branch : Core.Optional_Text.Option;
                begin
-                  Support.Read_File
-                    (Ns_Dir & "/Index.md", Largest_Index, Index, Read);
-                  if Read then
+                  --  A missing or unreadable index leaves the branch unknown,
+                  --  which is reported and never removed.
+                  if Read.Index.Found then
                      Branch :=
-                       Core.Node_Query.Field (To_String (Index), "branch");
+                       (Found => True, Value => Read.Index.Value.Branch);
                   end if;
                   declare
                      Branch_Name : constant String        :=
@@ -300,9 +377,7 @@ package body Synapse.Commands.Graph_Clean is
                                  Say
                                    (Env,
                                     "would-remove" & HT & Ns & HT & Gone & LF);
-                              elsif Support.Remove_Namespace
-                                  (Env, Vault, Ns_Dir, Prog)
-                              then
+                              elsif Remove_Folder (Env, Work, Ns_Dir) then
                                  Say
                                    (Env, "removed" & HT & Ns & HT & Gone & LF);
                               else

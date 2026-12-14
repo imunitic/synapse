@@ -76,7 +76,7 @@ package body Synapse.Commands.Work_Dir is
                end if;
             end Note;
          begin
-            Note ("_index.bin", "index");
+            Note ("_code_index.json", "index");
             Note ("_refs.tsv", "refs");
             Note ("_tags_cache.bin", "tags");
             if Length (Has) > 0 then

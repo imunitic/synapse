@@ -3,9 +3,9 @@ with Ada.Strings.Unbounded;
 with Synapse.Core.Optional_Text;
 
 --  Which namespaces a clean may remove and which it may only report. Cleaning
---  is the one destructive operation on the vault, so this is the inference
---  alone, apart from the deletion, and testable without a vault or a
---  repository.
+--  is the one destructive operation on the work directory, so this is the
+--  inference alone, apart from the deletion, and testable without a work
+--  directory or a repository.
 --
 --  Three verdicts. Remove: it had an upstream and the upstream is gone, which
 --  is a merged and deleted branch. Report: absent locally with no upstream to
@@ -50,9 +50,10 @@ package Synapse.Core.Graph_Clean is
    end record;
 
    type Facts is record
-      --  From the namespace's own `branch:` field, never from its directory
-      --  name, which does not translate back (`feature-1` may be
-      --  `feature/1` or a branch of that name).
+      --  From the `branch` member of the namespace's `_code_index.json`,
+      --  never from its folder name, which does not translate back
+      --  (`feature-1` may be `feature/1` or a branch of that name). A missing
+      --  or unreadable index leaves it unset.
       Branch              : Maybe_Text;
       --  Whether the repository has any remote.
       Has_Remote          : Boolean := False;

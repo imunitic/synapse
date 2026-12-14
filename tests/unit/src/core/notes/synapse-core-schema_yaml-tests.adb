@@ -389,7 +389,6 @@ package body Synapse.Core.Schema_YAML.Tests is
       Check ("vault-note");
       Check ("vault-task-note");
       Check ("vault-design-note");
-      Check ("graph-node");
    end The_Shipped_Schemas_Parse;
 
    ---------------------------------------------------------------------------

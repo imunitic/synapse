@@ -28,7 +28,6 @@ fn default_config() -> AppConfig {
         env: BTreeMap::new(),
         recent_vaults: vec![],
         terminal_folder: None,
-        graph_repos: BTreeMap::new(),
         home_cards: vec![],
         home_layout: default_home_layout(),
         home_refresh_hours: DEFAULT_REFRESH_HOURS,
@@ -42,19 +41,16 @@ fn default_config() -> AppConfig {
 }
 
 /// The ids of the Home cards the app draws itself, in the order of the Node host.
-const BUILT_IN_HOME_CARDS: [&str; 5] = [
-    "needs-attention",
-    "continue",
-    "vault",
-    "pipelines",
-    "code-graph",
-];
+const BUILT_IN_HOME_CARDS: [&str; 4] = ["needs-attention", "continue", "vault", "pipelines"];
+
+/// The Home card of the code graph, which is gone: a stored layout that still names it loses it.
+const REMOVED_HOME_CARD: &str = "code-graph";
 
 /// The layout of a config without one: the Home page as it was before cards could be arranged.
 fn default_home_layout() -> HomeLayout {
     HomeLayout {
         left: vec!["needs-attention".into(), "continue".into()],
-        right: vec!["vault".into(), "pipelines".into(), "code-graph".into()],
+        right: vec!["vault".into(), "pipelines".into()],
     }
 }
 
@@ -103,8 +99,6 @@ struct Stored {
     #[serde(default)]
     terminal_folder: Option<String>,
     #[serde(default)]
-    graph_repos: BTreeMap<String, String>,
-    #[serde(default)]
     home_cards: Vec<HomeCard>,
     #[serde(default = "default_home_layout")]
     home_layout: HomeLayout,
@@ -122,6 +116,19 @@ struct Stored {
     font_scale: u32,
     #[serde(default = "default_notify_when_waiting")]
     notify_when_waiting: bool,
+}
+
+/// A stored layout without the card that is gone.
+fn without_removed_card(layout: HomeLayout) -> HomeLayout {
+    let keep = |ids: Vec<String>| {
+        ids.into_iter()
+            .filter(|id| id != REMOVED_HOME_CARD)
+            .collect()
+    };
+    HomeLayout {
+        left: keep(layout.left),
+        right: keep(layout.right),
+    }
 }
 
 /// What the file says. A missing file is the default configuration; a file that does not parse is an
@@ -143,9 +150,8 @@ pub fn load_stored(file: &Path) -> Result<AppConfig, HostError> {
         env: stored.env,
         recent_vaults: stored.recent_vaults,
         terminal_folder: stored.terminal_folder,
-        graph_repos: stored.graph_repos,
         home_cards: stored.home_cards,
-        home_layout: stored.home_layout,
+        home_layout: without_removed_card(stored.home_layout),
         home_refresh_hours: stored.home_refresh_hours,
         app_font: stored.app_font,
         terminal_font: stored.terminal_font,
@@ -183,11 +189,6 @@ pub fn expand_config_paths(config: AppConfig, home: &Path) -> AppConfig {
             .map(|p| expand_home(p, home))
             .collect(),
         terminal_folder: config.terminal_folder.map(|p| expand_home(&p, home)),
-        graph_repos: config
-            .graph_repos
-            .into_iter()
-            .map(|(key, path)| (key, expand_home(&path, home)))
-            .collect(),
         ..config
     }
 }
@@ -236,16 +237,6 @@ pub fn is_env_name(name: &str) -> bool {
 pub fn is_model_name(name: &str) -> bool {
     static CELL: OnceLock<Regex> = OnceLock::new();
     matches(&CELL, r"^[A-Za-z0-9][A-Za-z0-9._:/@+~\[\]-]{0,199}$", name)
-}
-
-/// `<repo>@<branch>`: a folder's name, with no separator and no dots alone.
-pub fn is_namespace(name: &str) -> bool {
-    static CELL: OnceLock<Regex> = OnceLock::new();
-    matches(
-        &CELL,
-        r"^[A-Za-z0-9._+-]{1,128}@[A-Za-z0-9._+-]{1,128}$",
-        name,
-    )
 }
 
 /// A definition's name is its file's name: an identifier.
@@ -297,15 +288,6 @@ pub fn problem_with(config: &AppConfig) -> Option<String> {
         .is_some_and(|f| !folder(f))
     {
         return Some("terminalFolder is a path of 1 to 4096 characters".into());
-    }
-    if config.graph_repos.keys().any(|k| !is_namespace(k)) {
-        return Some("a graph is named <repo>@<branch>".into());
-    }
-    if config.graph_repos.values().any(|p| !folder(p)) {
-        return Some("a repository is a path of 1 to 4096 characters".into());
-    }
-    if config.graph_repos.len() > 64 {
-        return Some("at most 64 repositories".into());
     }
     if config.home_cards.len() > 32 {
         return Some("at most 32 cards".into());
@@ -466,7 +448,6 @@ pub fn merged(
         env: patch.env.unwrap_or(stored.env),
         recent_vaults: patch.recent_vaults.unwrap_or(stored.recent_vaults),
         terminal_folder: patch.terminal_folder.unwrap_or(stored.terminal_folder),
-        graph_repos: patch.graph_repos.unwrap_or(stored.graph_repos),
         home_cards: patch.home_cards.unwrap_or(stored.home_cards),
         home_layout: patch.home_layout.unwrap_or(stored.home_layout),
         home_refresh_hours: patch

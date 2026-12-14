@@ -10,7 +10,7 @@ The settings and what each one means are described in [synapse-config](../synaps
 
 ## General
 
-- Work directory: where Synapse keeps its working files. The code graph has a folder in it for each repository and branch, and runs are recorded under it. Without a choice it is `~/.cache/synapse/work`. The `SYNAPSE_WORK_DIR` variable, when it is set, wins over what is saved here. Running a pipeline from its page needs a work directory; see [Definitions](definitions.md#run-a-pipeline).
+- Work directory: where Synapse keeps its working files. The code index has a folder in it for each repository and branch, and runs are recorded under it. Without a choice it is `~/.cache/synapse/work`. The `SYNAPSE_WORK_DIR` variable, when it is set, wins over what is saved here. Running a pipeline from its page needs a work directory; see [Definitions](definitions.md#run-a-pipeline).
 - Theme: light, dark, or System, which follows the computer's setting. It is kept in this app only.
 - Fonts: the font and the size of the app's text and of the terminals' text, and a scale over both sizes. A font is a list of font names as in CSS, such as `"Fira Code", Menlo`; the first the computer has is used, and the built-in fonts follow it for a character it lacks. Leave it empty, or press the button next to it, for the built-in one. A size is a whole number of pixels: 10 to 32 for the app (18 by default) and 8 to 40 for the terminals (15 by default). The scale, from 50% to 300%, multiplies both, so one number makes everything bigger. Under each font a sample shows the result; the terminal's has aligned columns, so a font that is not monospaced shows as misaligned. A name that holds `;`, braces, `<`, `>`, parentheses or a backslash is refused.
 - Default harness: the harness (Claude Code, Codex or OpenCode) that writes a definition or a note when you ask an agent to.
@@ -47,7 +47,7 @@ What Synapse has learned or been told, kept in files on this machine. An agent w
 
 ## Code graph
 
-The settings of building and checking the code graph: its grammars, how its nodes are written, and when it checks that a node is out of date. For what the graph is, see [Code graph](code-graph.md).
+The settings of the code index and the code cache under it: where grammars are kept and how long to wait for one, and whether an edit is checked for stale docstrings. For what the code index is, see [Synapse code index](../synapse/synapse-graph.md).
 
 ## Environment
 

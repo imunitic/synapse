@@ -109,7 +109,6 @@ beforeEach(async () => {
       defaultHarness: null,
       env: { FROM_APP: 'yes' },
       recentVaults: [],
-      graphRepos: {},
     }),
   )
   const spawn: SpawnPty = (file, args, options) => {
@@ -240,35 +239,12 @@ const refused = (request: Promise<unknown>) =>
     (error: { code: string; message: string }) => error,
   )
 
-describe('a session started for a task', () => {
-  it('gives the harness the sentence as its last argument, after the session it is followed by', async () => {
-    await begin(connect(), { task: 'rebuild-diff' })
+describe('a session started with a task from an older page', () => {
+  it('starts the harness without a prompt: the task is not a field any more', async () => {
+    await begin(connect(), { task: 'rebuild-diff' } as unknown as Partial<Start>)
     const args = spawned[0]?.args ?? []
     expect(args.slice(0, 2)).toEqual(['--injected', '--session-id'])
-    expect(args.at(-1)).toBe('Do a synapse rebuild diff.')
-    expect(args).toHaveLength(4)
-  })
-
-  it('gives OpenCode the sentence after --prompt, and Codex the same sentence as its last argument', async () => {
-    const client = connect()
-    await begin(client, { kind: 'Opencode', task: 'rebuild-full' })
-    expect(spawned[0]?.args.slice(-2)).toEqual(['--prompt', 'Do a synapse rebuild full.'])
-    await begin(client, { kind: 'Codex', task: 'init' })
-    expect(spawned[1]?.args.at(-1)).toBe('Do a synapse init.')
-  })
-
-  it('is refused for a shell, which has no prompt, and for a task it does not know', async () => {
-    const client = connect()
-    expect(await refused(begin(client, { kind: 'Shell', task: 'init' }))).toMatchObject({
-      code: 'bad_request',
-      message: 'a shell has no task to start',
-    })
-    expect(
-      await refused(begin(client, { task: 'rm -rf' } as unknown as Partial<Start>)),
-    ).toMatchObject({
-      code: 'bad_request',
-    })
-    expect(spawned).toEqual([])
+    expect(args).toHaveLength(3)
   })
 })
 
@@ -320,10 +296,10 @@ describe('an interactive run of a pipeline', () => {
     ])
   })
 
-  it('is refused without a pipeline, with a task, and for any other kind', async () => {
+  it('is refused without a pipeline, with a session to resume, and for any other kind', async () => {
     for (const [fields, message] of [
       [run({}), 'an interactive run needs a pipeline'],
-      [run({ pipeline: 'Dev', task: 'init' }), 'a pipeline has no task or session to resume'],
+      [run({ pipeline: 'Dev', resume: 'abc' }), 'a pipeline has no session to resume'],
       [{ pipeline: 'Dev', kind: 'Shell' } as const, 'only an interactive run takes a pipeline'],
     ] as const) {
       expect(await refused(begin(connect(), fields))).toMatchObject({ message })
@@ -395,10 +371,9 @@ describe('a session that is resumed', () => {
     ])
   })
 
-  it('is refused for a shell, for a task, and for an id that could be taken for a flag', async () => {
+  it('is refused for a shell, and for an id that could be taken for a flag', async () => {
     const client = connect()
     expect(await refused(begin(client, { kind: 'Shell', resume: 'abc' }))).not.toBeNull()
-    expect(await refused(begin(client, { task: 'init', resume: 'abc' }))).not.toBeNull()
     expect(
       await refused(begin(client, { resume: '--dangerously-skip-permissions' })),
     ).not.toBeNull()

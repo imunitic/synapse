@@ -66,11 +66,10 @@ async fn config_get_answers_the_default_configuration_and_the_paths() {
             "env": {},
             "recentVaults": [],
             "terminalFolder": null,
-            "graphRepos": {},
             "homeCards": [],
             "homeLayout": {
                 "left": ["needs-attention", "continue"],
-                "right": ["vault", "pipelines", "code-graph"],
+                "right": ["vault", "pipelines"],
             },
             "homeRefreshHours": 2,
             "appFont": null,
@@ -111,11 +110,10 @@ async fn config_set_keeps_what_it_stores_and_what_another_setting_changes_leaves
             "env": { "SYNAPSE_X": "1" },
             "recentVaults": [],
             "terminalFolder": null,
-            "graphRepos": {},
             "homeCards": [],
             "homeLayout": {
                 "left": ["needs-attention", "continue"],
-                "right": ["vault", "pipelines", "code-graph"],
+                "right": ["vault", "pipelines"],
             },
             "homeRefreshHours": 2,
             "appFont": null,
@@ -133,6 +131,38 @@ async fn config_set_keeps_what_it_stores_and_what_another_setting_changes_leaves
     let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
     assert_eq!(config["defaultHarness"], Value::Null);
     assert_eq!(config["workDir"], "/w");
+}
+
+#[tokio::test]
+async fn a_stored_config_with_the_old_code_graph_settings_loads_without_them() {
+    let world = World::new();
+    // Written before the code graph went: its repositories and its Home card.
+    fs::write(
+        world.path("config.json"),
+        json!({
+            "workDir": "/w",
+            "definitionPaths": [],
+            "defaultHarness": null,
+            "graphRepos": { "a@main": "/code/a" },
+            "homeLayout": {
+                "left": ["needs-attention", "continue"],
+                "right": ["vault", "pipelines", "code-graph"],
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut host = world.host(&[]).await;
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["workDir"], "/w");
+    assert!(config.get("graphRepos").is_none());
+    assert_eq!(
+        config["homeLayout"],
+        json!({
+            "left": ["needs-attention", "continue"],
+            "right": ["vault", "pipelines"],
+        })
+    );
 }
 
 #[tokio::test]
@@ -198,7 +228,7 @@ async fn config_set_keeps_a_home_layout_with_ids_it_does_not_know() {
     // An id no card has, as a newer version may write, is kept.
     let layout = json!({
         "left": ["vault", "needs-attention", "from-a-newer-version"],
-        "right": ["continue", "pipelines", "code-graph"],
+        "right": ["continue", "pipelines"],
     });
     host.ask("config.set", json!({ "patch": { "homeLayout": layout } }))
         .await
@@ -744,7 +774,6 @@ async fn a_tilde_in_a_setting_that_holds_a_folder_is_expanded_and_the_folder_is_
             "workDir": "~/work",
             "definitionPaths": ["~/defs"],
             "terminalFolder": "~",
-            "graphRepos": { "a@main": "~/code" },
         } }),
     )
     .await
@@ -755,10 +784,6 @@ async fn a_tilde_in_a_setting_that_holds_a_folder_is_expanded_and_the_folder_is_
     assert_eq!(
         config["terminalFolder"],
         json!(world.dir.path().to_string_lossy())
-    );
-    assert_eq!(
-        config["graphRepos"],
-        json!({ "a@main": world.path("code") })
     );
 }
 

@@ -1,14 +1,15 @@
 with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
+with GNAT.OS_Lib;
+with Synapse.Adapters.Code_Index_Store;
 with Synapse.Adapters.File_Bytes;
+with Synapse.Core.Code_Index;
+with Synapse.Core.Command_Map;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
 with Synapse.Test_Repo;
 with Synapse.Test_Vault;
-with Synapse.Commands.Index;
-with Synapse.Commands.Project_Index;
-with Synapse.Commands.Push_Nodes;
 with Synapse.Hooks.Common;
 with AUnit.Assertions;
 
@@ -25,7 +26,6 @@ package body Synapse.Hooks.Session_Start.Tests is
    use Synapse.Test_Vault;
 
    LF : constant Character := Character'Val (10);
-   HT : constant Character := ASCII.HT;
 
    Remote : constant String := "https://example.com/o/widget.git";
 
@@ -36,18 +36,7 @@ package body Synapse.Hooks.Session_Start.Tests is
    function Has (Text, Part : String) return Boolean is
      (Ada.Strings.Fixed.Index (Text, Part) > 0);
 
-   procedure Work (Dir : Scratch; Name, Text : String) is
-   begin
-      Ada.Directories.Create_Path
-        (Ada.Directories.Containing_Directory (Path (Dir, Synapse.Test_Repo.Work_Rel & "/" & Name)));
-      Synapse.Adapters.File_Bytes.Write (Path (Dir, Synapse.Test_Repo.Work_Rel & "/" & Name), Text);
-   end Work;
-
-   function Node (Dir : Scratch; File : String) return String is
-     (Synapse.Adapters.File_Bytes.Read
-        (Path (Dir, "vault/synapse/widget@main/" & File), 1_000_000));
-
-   --  The context pinned to a checkout on `main`; no graph yet.
+   --  The context pinned to a checkout on `main`, with no code index yet.
    procedure Pin (F : aliased in out Fixture; Dir : Scratch) is
    begin
       Use_Vault (F, Dir);
@@ -64,126 +53,199 @@ package body Synapse.Hooks.Session_Start.Tests is
       F.Vars.Set ("SYNAPSE_REMOTE", Remote);
    end Pin;
 
-   procedure Feed (F : aliased in out Fixture; Text : String) is
+   --  `<dir>/bin/synapse`, a script that appends its arguments and working
+   --  directory to `<dir>/ran.txt`, beside the `synapse-hook` the
+   --  environment names: no real refresh runs under test.
+   procedure Put_Fake_Synapse (Dir : Scratch) is
+      Script : constant String := Path (Dir, "bin/synapse");
    begin
-      F.Console.Set_Stdin (Text);
-   end Feed;
+      Ada.Directories.Create_Path (Path (Dir, "bin"));
+      Synapse.Adapters.File_Bytes.Write
+        (Script,
+         "#!/bin/sh" & LF & "echo ""$* in $PWD"" >> '" &
+         Path (Dir, "ran.txt") & "'" & LF);
+      GNAT.OS_Lib.Set_Executable (Script);
+   end Put_Fake_Synapse;
 
-   function Quote (Text : String) return String is ("""" & Text & """");
-
-   --  Two nodes written by `push-nodes`, an index and a vault that agrees.
-   procedure Setup (F : aliased in out Fixture; Dir : Scratch) is
+   function Hook_Env
+     (F : aliased in out Fixture; Dir : Scratch)
+      return Synapse.Commands.Environment
+   is
    begin
-      Pin (F, Dir);
-      Put_Schema
-        (Dir, "graph-node/v1",
-         Synapse.Adapters.File_Bytes.Read
-           ("../../packages/synapse/schema/graph-node/v1.yaml", 100_000));
-      Work (Dir, "lists/001.title", "Engine core" & LF);
-      Work (Dir, "lists/001.txt", "src/engine.ext" & LF & "README.md" & LF);
-      Work (Dir, "lists/002.title", "Render" & LF);
-      Work (Dir, "lists/002.txt", "src/render.ext" & LF);
-      Work (Dir, "unassigned.txt", "");
-      Work
-        (Dir, "b-001.md",
-         "---" & LF & "summary: The engine." & LF & "---" & LF & LF &
-         "## Summary" & LF &
-         "It does <!-- grounded_in: src/engine.ext 1-2 --> things." & LF & LF &
-         "## Crux" & LF & "<!-- crux: src/engine.ext 1-2 -->" & LF & LF &
-         "## Links" & LF & "- uses [[Render]]" & LF);
-      Work
-        (Dir, "b-002.md",
-         "---" & LF & "summary: Render." & LF & "---" & LF & LF &
-         "## Summary" & LF & "Paints." & LF & LF & "## Crux" & LF &
-         "<!-- crux: none -->" & LF & LF & "## Links" & LF &
-         "- needs [[Engine core]]" & LF);
-      F.Vars.Set ("SYNAPSE_DISABLE_SYMBOL_CACHE", "1");
-      Assert
-        (Synapse.Commands.Push_Nodes.Run (Env (F), Args) = 0,
-         "pushed: " & F.Console.Err_Text);
-      Assert
-        (Synapse.Commands.Project_Index.Run (Env (F), Args) = 0,
-         "indexed nodes");
-      Assert
-        (Synapse.Commands.Index.Run_Build_Index (Env (F), Args) = 0,
-         "indexed paths");
-      F.Console.Clear;
-   end Setup;
+      Put_Fake_Synapse (Dir);
+      return
+        (Console    => F.Console'Access, Vars => F.Vars'Access,
+         Runner     => F.Runner'Access, Clock => F.Clock'Access,
+         Extractors => F.Extractors'Access,
+         Argv0      => To_Unbounded_String (Path (Dir, "bin/synapse-hook")));
+   end Hook_Env;
 
-   procedure Edit (Dir : Scratch; Name, Text : String) is
+   --  What the fake `synapse` was run with, waiting up to five seconds for a
+   --  detached one; "" when it never ran.
+   function Ran (Dir : Scratch) return String is
    begin
-      Synapse.Adapters.File_Bytes.Write (Path (Dir, "repo/" & Name), Text);
-   end Edit;
+      for Attempt in 1 .. 50 loop
+         if Ada.Directories.Exists (Path (Dir, "ran.txt")) then
+            return
+              Synapse.Adapters.File_Bytes.Read
+                (Path (Dir, "ran.txt"), 100_000);
+         end if;
+         delay 0.1;
+      end loop;
+      return "";
+   end Ran;
 
-   procedure A_Session_Starts_With_The_Vault_Index_And_The_Pointer_To_Its_Graph
+   function Sample return Synapse.Core.Code_Index.Index is
+      I : Synapse.Core.Code_Index.Index;
+      C : Synapse.Core.Code_Index.Cluster;
+   begin
+      C.Key    := To_Unbounded_String ("src");
+      C.Folder := To_Unbounded_String ("src");
+      C.Name   := To_Unbounded_String ("The engine");
+      C.Files.Append (To_Unbounded_String ("src/engine.ext"));
+      C.Files.Append (To_Unbounded_String ("src/render.ext"));
+      I.Repo   := To_Unbounded_String ("widget");
+      I.Branch := To_Unbounded_String ("main");
+      I.Clusters.Append (C);
+      return I;
+   end Sample;
+
+   procedure Put_Index (Dir : Scratch) is
+   begin
+      Synapse.Adapters.Code_Index_Store.Write
+        (Path (Dir, Synapse.Test_Repo.Work_Rel), Sample);
+   end Put_Index;
+
+   Building : constant String :=
+     "The code index for this checkout is being built; synapse index map " &
+     "shows it when it is done.";
+
+   procedure With_An_Index_It_Is_Refreshed_And_The_Maps_Are_Injected
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
       Dir : constant Scratch := Make;
       F   : aliased Fixture;
    begin
-      Setup (F, Dir);
+      Pin (F, Dir);
+      Put_Index (Dir);
       Synapse.Adapters.File_Bytes.Write
         (Path (Dir, "vault/Index.md"), "# vault index" & LF);
-      Feed (F, "{""cwd"": " & Quote (Repo (Dir)) & "}");
-      Run (Env (F));
       declare
-         Text : constant String := F.Console.Out_Text;
+         Text : constant String :=
+           To_String (Build (Hook_Env (F, Dir), Repo (Dir)).Value);
       begin
-         Assert
-           (Has (Text, """hookEventName"":""SessionStart"""), "the event");
          Assert
            (Has
               (Text,
                "Synapse Vault index (" & Path (Dir, "vault/Index.md") & ")"),
-            "the index: " & Text);
-         Assert (Has (Text, "# vault index"), "its text");
+            "the vault index: " & Text);
          Assert
            (Has
               (Text,
-               "Synapse namespace for this repo and branch: " &
-               Path (Dir, "vault/synapse/widget@main/Index.md") &
-               " -- consult it for existing code-graph nodes before re-exploring from scratch."),
-            "the pointer");
+               Synapse.Core.Code_Index.Render_Map (Sample) & LF &
+               Synapse.Core.Command_Map.Render),
+            "the cluster map, then the command map: " & Text);
+         Assert (not Has (Text, Building), "nothing is being built");
+         Assert (not Has (Text, "Synapse namespace"), "and no graph pointer");
+      end;
+      Assert
+        (Has (Ran (Dir), "index refresh in "),
+         "a refresh was run and waited for: " & Ran (Dir));
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end With_An_Index_It_Is_Refreshed_And_The_Maps_Are_Injected;
+
+   procedure Without_An_Index_One_Is_Started_And_Said_To_Be_Built
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Pin (F, Dir);
+      declare
+         Text : constant String :=
+           To_String (Build (Hook_Env (F, Dir), Repo (Dir)).Value);
+      begin
+         Assert (Has (Text, Building), "the building line: " & Text);
          Assert
-           (Has (Text, "Synapse commands by question:"),
-            "and the map of commands");
+           (Has (Text, Synapse.Core.Command_Map.Render),
+            "and the command map");
+         Assert (not Has (Text, "Code index for"), "but no cluster map");
+      end;
+      Assert
+        (Has (Ran (Dir), "index refresh"),
+         "a refresh was started: " & Ran (Dir));
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Without_An_Index_One_Is_Started_And_Said_To_Be_Built;
+
+   procedure Without_A_Vault_The_Code_Part_Is_Still_There
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Pin (F, Dir);
+      Put_Index (Dir);
+      F.Vars.Set ("SYNAPSE_VAULT_DIR", Path (Dir, "nowhere"));
+      declare
+         Text : constant String :=
+           To_String (Build (Hook_Env (F, Dir), Repo (Dir)).Value);
+      begin
+         Assert (Has (Text, "isn't configured"), "the warning: " & Text);
+         Assert
+           (Has (Text, Synapse.Core.Code_Index.Render_Map (Sample)),
+            "and the cluster map");
+         Assert
+           (Has (Text, Synapse.Core.Command_Map.Render),
+            "and the command map");
       end;
       Remove (Dir);
    exception
       when others =>
          Remove (Dir);
          raise;
-   end A_Session_Starts_With_The_Vault_Index_And_The_Pointer_To_Its_Graph;
+   end Without_A_Vault_The_Code_Part_Is_Still_There;
 
-   procedure The_Pointer_Says_How_Many_Nodes_Cover_Files_That_Changed
+   procedure Outside_A_Repository_There_Is_No_Code_Part
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
+      Dir : constant Scratch := Make_Outside_Git;
       F   : aliased Fixture;
    begin
-      Setup (F, Dir);
-      Edit (Dir, "src/engine.ext", Engine_Source & "more" & LF);
-      Git (Repo (Dir), "commit", "-q", "-am", "change");
+      Use_Vault (F, Dir);
+      F.Vars.Set ("SYNAPSE_WORK_DIR", Path (Dir, Synapse.Test_Repo.Root_Rel));
+      Synapse.Adapters.File_Bytes.Write
+        (Path (Dir, "vault/Index.md"), "# vault index" & LF);
+      declare
+         Text : constant String :=
+           To_String (Build (Hook_Env (F, Dir), Path (Dir)).Value);
+      begin
+         Assert (Has (Text, "# vault index"), "the vault index: " & Text);
+         Assert (not Has (Text, Building), "nothing is built");
+         Assert (not Has (Text, "Synapse commands by question:"),
+                 "and no command map");
+      end;
+      delay 0.5;
       Assert
-        (Has
-           (To_String (Build (Env (F), Repo (Dir)).Value),
-            "1 graph node covers files changed since it was built -- /synapse-rebuild-diff brings the graph up to date."),
-         "one");
-      Edit (Dir, "src/render.ext", "other" & LF);
-      Git (Repo (Dir), "commit", "-q", "-am", "change");
-      Assert
-        (Has
-           (To_String (Build (Env (F), Repo (Dir)).Value),
-            "2 graph nodes cover files changed since they were built"),
-         "two");
+        (not Ada.Directories.Exists (Path (Dir, "ran.txt")),
+         "no refresh was started");
       Remove (Dir);
    exception
       when others =>
          Remove (Dir);
          raise;
-   end The_Pointer_Says_How_Many_Nodes_Cover_Files_That_Changed;
+   end Outside_A_Repository_There_Is_No_Code_Part;
 
    procedure Without_A_Vault_It_Says_How_To_Configure_One
      (T : in out Test_Cases_Class)
@@ -192,10 +254,11 @@ package body Synapse.Hooks.Session_Start.Tests is
       Dir : constant Scratch := Make;
       F   : aliased Fixture;
    begin
-      Setup (F, Dir);
+      Pin (F, Dir);
       F.Vars.Set ("SYNAPSE_VAULT_DIR", Path (Dir, "nowhere"));
       declare
-         Text : constant Common.Maybe_Text := Build (Env (F), Repo (Dir));
+         Text : constant Common.Maybe_Text :=
+           Build (Hook_Env (F, Dir), Repo (Dir));
       begin
          Assert (Text.Found, "says it");
          Assert
@@ -221,9 +284,10 @@ package body Synapse.Hooks.Session_Start.Tests is
       Dir : constant Scratch := Make;
       F   : aliased Fixture;
    begin
-      Setup (F, Dir);
+      Pin (F, Dir);
       declare
-         Where : constant Common.Maybe_Text := Build (Env (F), Repo (Dir));
+         Where : constant Common.Maybe_Text :=
+           Build (Hook_Env (F, Dir), Repo (Dir));
       begin
          Assert
            (Has
@@ -235,7 +299,7 @@ package body Synapse.Hooks.Session_Start.Tests is
       F.Vars.Set ("CLAUDE_PLUGIN_ROOT", Path (Dir, "plugin"));
       Assert
         (Has
-           (To_String (Build (Env (F), Repo (Dir)).Value),
+           (To_String (Build (Hook_Env (F, Dir), Repo (Dir)).Value),
             "(" & Path (Dir, "plugin") & "/Index.md.template)"),
          "from the plugin root");
       Remove (Dir);
@@ -245,119 +309,6 @@ package body Synapse.Hooks.Session_Start.Tests is
          raise;
    end A_Vault_With_No_Index_Offers_To_Seed_One;
 
-   procedure A_Graph_Whose_Remote_Differs_Is_Not_Pointed_At
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Setup (F, Dir);
-      F.Vars.Set ("SYNAPSE_REMOTE", "https://example.com/o/other.git");
-      declare
-         Text : constant String :=
-           To_String (Build (Env (F), Repo (Dir)).Value);
-      begin
-         Assert
-           (Has
-              (Text,
-               "Synapse namespace synapse/widget@main/ exists but its remote (""" &
-               Remote &
-               """) doesn't match this repo's (""https://example.com/o/other.git"")"),
-            "named: " & Text);
-         Assert
-           (Has (Text, "rebuild the namespace with /synapse-rebuild-full."),
-            "and the remedy");
-      end;
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end A_Graph_Whose_Remote_Differs_Is_Not_Pointed_At;
-
-   procedure A_Branch_With_No_Graph_Is_Told_So_And_Where_Its_Siblings_Are
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Setup (F, Dir);
-      F.Vars.Set ("SYNAPSE_NAMESPACE", "widget@feature");
-      declare
-         Text : constant String :=
-           To_String (Build (Env (F), Repo (Dir)).Value);
-      begin
-         Assert
-           (Has
-              (Text,
-               "No Synapse namespace covers synapse/widget@feature/ -- this branch has no code graph of its own, and a short-lived branch does not need one. This repo does have a graph on another branch: " &
-               Path (Dir, "vault/synapse/widget@main/") & "."),
-            "sibling: " & Text);
-         Assert
-           (Has
-              (Text,
-               "`synapse query --namespace widget@main body ""<Node>""`"),
-            "how to read it");
-      end;
-      F.Vars.Set ("SYNAPSE_REMOTE", "https://example.com/o/lonely.git");
-      Synapse.Adapters.File_Bytes.Write
-        (Path (Dir, "vault/Index.md"), "# i" & LF);
-      declare
-         Text : constant String :=
-           To_String (Build (Env (F), Repo (Dir)).Value);
-      begin
-         Assert
-           (Has
-              (Text,
-               "No Synapse namespace covers synapse/widget@feature/ -- this branch has no code graph. That is normal; /synapse-init builds one if it is worth it."),
-            "no sibling: " & Text);
-      end;
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end A_Branch_With_No_Graph_Is_Told_So_And_Where_Its_Siblings_Are;
-
-   procedure The_Other_Namespaces_Are_Listed_By_Name_And_Remote
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      Dir : constant Scratch := Make;
-      F   : aliased Fixture;
-   begin
-      Setup (F, Dir);
-      Put
-        (Dir, "synapse/other@main/Index.md",
-         "---" & LF & "remote: ""https://x/other.git""" & LF & "branch: main" &
-         LF & "---" & LF);
-      Put
-        (Dir, "synapse/noremote@main/Index.md",
-         "---" & LF & "branch: main" & LF & "---" & LF);
-      declare
-         Text : constant String :=
-           To_String (Build (Env (F), Repo (Dir)).Value);
-      begin
-         Assert
-           (Has
-              (Text,
-               "Other Synapse namespaces in this vault (name | remote)."),
-            "heading: " & Text);
-         Assert
-           (Has (Text, "built from:" & LF & "other@main|https://x/other.git"),
-            "listed");
-         Assert (not Has (Text, "widget@main|"), "not this repo's own");
-         Assert (not Has (Text, "noremote@main|"), "nor one with no remote");
-      end;
-      Remove (Dir);
-   exception
-      when others =>
-         Remove (Dir);
-         raise;
-   end The_Other_Namespaces_Are_Listed_By_Name_And_Remote;
-
    procedure The_Standing_Instructions_Come_From_The_First_Root_That_Has_Them
      (T : in out Test_Cases_Class)
    is
@@ -365,18 +316,23 @@ package body Synapse.Hooks.Session_Start.Tests is
       Dir : constant Scratch := Make;
       F   : aliased Fixture;
    begin
-      Setup (F, Dir);
+      Pin (F, Dir);
+      Ada.Directories.Create_Path (Path (Dir, "content"));
       Synapse.Adapters.File_Bytes.Write
         (Path (Dir, "content/synapse-claude.md"), "FROM CONTENT" & LF);
       Assert
-        (Has (To_String (Build (Env (F), Repo (Dir)).Value), "FROM CONTENT"),
+        (Has
+           (To_String (Build (Hook_Env (F, Dir), Repo (Dir)).Value),
+            "FROM CONTENT"),
          "the content root");
       Ada.Directories.Create_Path (Path (Dir, "plugin"));
       Synapse.Adapters.File_Bytes.Write
         (Path (Dir, "plugin/synapse-claude.md"), "FROM PLUGIN" & LF);
       F.Vars.Set ("CLAUDE_PLUGIN_ROOT", Path (Dir, "plugin"));
       Assert
-        (Has (To_String (Build (Env (F), Repo (Dir)).Value), "FROM PLUGIN"),
+        (Has
+           (To_String (Build (Hook_Env (F, Dir), Repo (Dir)).Value),
+            "FROM PLUGIN"),
          "the plugin root first");
       Remove (Dir);
    exception
@@ -396,7 +352,8 @@ package body Synapse.Hooks.Session_Start.Tests is
       F.Vars.Set ("SYNAPSE_VAULT_DIR", "");
       F.Vars.Set ("HOME", Path (Dir, "empty-home"));
       declare
-         Text : constant Common.Maybe_Text := Build (Env (F), Path (Dir));
+         Text : constant Common.Maybe_Text :=
+           Build (Hook_Env (F, Dir), Path (Dir));
       begin
          Assert
            (Text.Found
@@ -420,29 +377,23 @@ package body Synapse.Hooks.Session_Start.Tests is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
-        (T,
-         A_Session_Starts_With_The_Vault_Index_And_The_Pointer_To_Its_Graph'
-           Access,
-         "A session starts with the vault index and the pointer to its graph");
+        (T, With_An_Index_It_Is_Refreshed_And_The_Maps_Are_Injected'Access,
+         "With an index it is refreshed and the maps are injected");
       Register_Routine
-        (T, The_Pointer_Says_How_Many_Nodes_Cover_Files_That_Changed'Access,
-         "The pointer says how many nodes cover files that changed");
+        (T, Without_An_Index_One_Is_Started_And_Said_To_Be_Built'Access,
+         "Without an index one is started and said to be built");
+      Register_Routine
+        (T, Without_A_Vault_The_Code_Part_Is_Still_There'Access,
+         "Without a vault the code part is still there");
+      Register_Routine
+        (T, Outside_A_Repository_There_Is_No_Code_Part'Access,
+         "Outside a repository there is no code part");
       Register_Routine
         (T, Without_A_Vault_It_Says_How_To_Configure_One'Access,
          "Without a vault it says how to configure one");
       Register_Routine
         (T, A_Vault_With_No_Index_Offers_To_Seed_One'Access,
          "A vault with no index offers to seed one");
-      Register_Routine
-        (T, A_Graph_Whose_Remote_Differs_Is_Not_Pointed_At'Access,
-         "A graph whose remote differs is not pointed at");
-      Register_Routine
-        (T,
-         A_Branch_With_No_Graph_Is_Told_So_And_Where_Its_Siblings_Are'Access,
-         "A branch with no graph is told so, and where its siblings are");
-      Register_Routine
-        (T, The_Other_Namespaces_Are_Listed_By_Name_And_Remote'Access,
-         "The other namespaces are listed by name and remote");
       Register_Routine
         (T,
          The_Standing_Instructions_Come_From_The_First_Root_That_Has_Them'

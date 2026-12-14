@@ -1,6 +1,8 @@
 with Ada.Directories;
 with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
 with Synapse.Adapters.File_Bytes;
+with Synapse.Core.Links;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
 with Synapse.Test_Repo;
@@ -277,6 +279,64 @@ package body Synapse.Commands.Declared.Tests is
          raise;
    end Build_Namespaces_Says_Why_It_Cannot;
 
+   --  The map as the rows of a declarations file: path, tab, value.
+   function Rows (Found : Synapse.Core.Links.Path_Sets.Map) return String is
+      use Ada.Strings.Unbounded;
+      Text : Unbounded_String;
+   begin
+      for Position in Found.Iterate loop
+         for Value of Found (Position) loop
+            Append
+              (Text,
+               Synapse.Core.Links.Path_Sets.Key (Position) & HT & Value & LF);
+         end loop;
+      end loop;
+      return To_String (Text);
+   end Rows;
+
+   procedure Deps_And_Namespaces_Give_The_Rows_Of_The_Commands_Files
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use Ada.Strings.Unbounded;
+      Dir   : constant Scratch := Make;
+      F     : aliased Fixture;
+      Paths : Lists.Vector;
+   begin
+      Use_Work (F, Dir);
+      Put_Config (Dir, "synapse-dependency-rules.conf", Deps_Rules);
+      Put_Config (Dir, "synapse-namespace-rules.conf", Namespace_Rules);
+      Sample (Dir);
+      Paths.Append (To_Unbounded_String ("docs/guide.md"));
+      Paths.Append (To_Unbounded_String ("gadget/a.yy"));
+      Paths.Append (To_Unbounded_String ("widget/src/build.deps"));
+      Paths.Append (To_Unbounded_String ("widget/src/main.xx"));
+      Assert
+        (Run_Deps
+           (Env (F), Args ("--repo", Repo (Dir), "--out", Out_Path (Dir))) =
+         0,
+         "deps file");
+      Assert
+        (Rows (Deps (Env (F), Repo (Dir), Paths)) =
+         Synapse.Adapters.File_Bytes.Read (Out_Path (Dir), 10_000),
+         "the deps rows: " & Rows (Deps (Env (F), Repo (Dir), Paths)));
+      Assert
+        (Run_Namespaces
+           (Env (F), Args ("--repo", Repo (Dir), "--out", Out_Path (Dir))) =
+         0,
+         "namespaces file");
+      Assert
+        (Rows (Namespaces (Env (F), Repo (Dir), Paths)) =
+         Synapse.Adapters.File_Bytes.Read (Out_Path (Dir), 10_000),
+         "the namespace rows: " &
+         Rows (Namespaces (Env (F), Repo (Dir), Paths)));
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Deps_And_Namespaces_Give_The_Rows_Of_The_Commands_Files;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -312,6 +372,9 @@ package body Synapse.Commands.Declared.Tests is
       Register_Routine
         (T, Build_Namespaces_Says_Why_It_Cannot'Access,
          "Build namespaces says why it cannot");
+      Register_Routine
+        (T, Deps_And_Namespaces_Give_The_Rows_Of_The_Commands_Files'Access,
+         "Deps and namespaces give the rows of the commands' files");
    end Register_Tests;
 
 end Synapse.Commands.Declared.Tests;

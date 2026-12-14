@@ -147,7 +147,7 @@ package body Acceptance.Cli_Reference_Tests is
    is
       pragma Unreferenced (T);
       F    : Fixture;
-      R    : constant Result := Run_Fake (F, "query", "--help");
+      R    : constant Result := Run_Fake (F, "index", "--help");
       Last : Unbounded_String;
    begin
       for Item of Lines (To_String (R.Output) & LF & To_String (R.Errors)) loop
@@ -155,7 +155,7 @@ package body Acceptance.Cli_Reference_Tests is
             Last := Item;
          end if;
       end loop;
-      Assert (Length (Last) > 0, "query --help printed something");
+      Assert (Length (Last) > 0, "index --help printed something");
       Assert_Contains (Read_File (Cli_Md), To_String (Last), "cli.md");
    end The_Generated_Help_Is_What_The_Program_Prints;
 

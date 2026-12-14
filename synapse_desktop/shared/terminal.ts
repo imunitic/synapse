@@ -16,8 +16,6 @@ export const terminalKindSchema = z.enum(['Shell', 'Pipeline', 'Claude', 'Codex'
 // one of that run.
 export const terminalStartKindSchema = z.enum([...terminalKindSchema.options, 'Attach'])
 
-export const terminalTaskSchema = z.enum(['init', 'rebuild-diff', 'rebuild-full'])
-
 // A session's name, which the page chooses and the host keeps it by.
 export const sessionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
 
@@ -34,8 +32,6 @@ export const terminalStartSchema = z.object({
   // Where it is started: an absolute path of a folder that is there. Without one, the user's home
   // folder.
   cwd: z.string().min(1).max(4096).optional(),
-  // What a harness is started to do; a shell has nothing to be told.
-  task: terminalTaskSchema.optional(),
   // The pipeline an interactive run is started for, by name, and the input it is given: any JSON
   // value, none when absent.
   pipeline: z
@@ -71,7 +67,6 @@ export const terminalInfoSchema = z.object({
   title: z.string(),
   kind: terminalKindSchema,
   cwd: z.string(),
-  task: terminalTaskSchema.optional(),
   pipeline: z.string().optional(),
   // The id of the run a pipeline terminal started, which names its record.
   executionId: z.string().optional(),

@@ -182,6 +182,25 @@ package body Acceptance.Lint_Tests is
       return False;
    end Has_Known_Dead_Identifier;
 
+   --  A name of the code graph the code index replaced: its commands, its
+   --  skills and its CLI subcommands.
+   function Has_Deleted_Graph_Name (Line : String) return Boolean is
+      type Name_Access is access constant String;
+      Names : constant array (Positive range <>) of Name_Access :=
+        [new String'("/synapse-init"), new String'("/synapse-rebuild-diff"),
+         new String'("/synapse-rebuild-full"), new String'("synapse-node"),
+         new String'("synapse-query"), new String'("synapse-orientation"),
+         new String'("write-node"), new String'("push-nodes"),
+         new String'("synapse query")];
+   begin
+      for N of Names loop
+         if Ada.Strings.Fixed.Index (Line, N.all) > 0 then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Has_Deleted_Graph_Name;
+
    --  Every `.md` file below Dir, as paths relative to Base.
    package Path_Vectors is new Ada.Containers.Vectors
      (Positive, Unbounded_String);
@@ -243,6 +262,7 @@ package body Acceptance.Lint_Tests is
                begin
                   if Has_Legacy_Shell_Entry_Point (Line)
                     or else Has_Known_Dead_Identifier (Line)
+                    or else Has_Deleted_Graph_Name (Line)
                   then
                      Append
                        (Bad,

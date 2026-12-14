@@ -1,7 +1,7 @@
 {
   "name": "@imunitic/synapse",
   "version": "0.0.0-unreleased",
-  "description": "Memory for Claude Code, Codex CLI, and OpenCode: a durable markdown vault plus a per-repo code graph.",
+  "description": "Memory for Claude Code, Codex CLI, and OpenCode: a durable markdown vault plus a per-repo code index.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/imunitic/synapse.git"

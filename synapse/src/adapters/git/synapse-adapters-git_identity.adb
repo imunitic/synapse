@@ -187,4 +187,66 @@ package body Synapse.Adapters.Git_Identity is
       end;
    end Resolve;
 
+   --  The sha `packed-refs` gives Ref, or "": each line is `<sha> <ref>`,
+   --  with `#` header lines and `^` peeled-tag lines between them.
+   function Packed_Ref (Packed, Ref : String) return String is
+      Start : Natural := Packed'First;
+   begin
+      while Start <= Packed'Last loop
+         declare
+            Stop : Natural := Start;
+         begin
+            while Stop <= Packed'Last
+              and then Packed (Stop) /= Character'Val (10)
+            loop
+               Stop := Stop + 1;
+            end loop;
+            declare
+               Line : constant String := Trimmed (Packed (Start .. Stop - 1));
+            begin
+               for I in Line'Range loop
+                  if Line (I) = ' ' then
+                     if Line (I + 1 .. Line'Last) = Ref then
+                        return Line (Line'First .. I - 1);
+                     end if;
+                     exit;
+                  end if;
+               end loop;
+            end;
+            Start := Stop + 1;
+         end;
+      end loop;
+      return "";
+   end Packed_Ref;
+
+   function Head_Commit (Repo_Root : String) return String is
+      Where  : constant Layout := Find_Layout (Repo_Root);
+      Head   : constant String :=
+        Trimmed
+          (Contents (To_String (Where.Git_Dir) & "/HEAD", Largest_Small_File));
+      Prefix : constant String := "ref: ";
+   begin
+      if Head'Length <= Prefix'Length
+        or else Head (Head'First .. Head'First + Prefix'Length - 1) /= Prefix
+      then
+         return Head;
+      end if;
+      declare
+         Ref    : constant String :=
+           Trimmed (Head (Head'First + Prefix'Length .. Head'Last));
+         Common : constant String := To_String (Where.Common_Dir);
+         Loose  : constant String :=
+           Trimmed (Contents (Common & "/" & Ref, Largest_Small_File));
+      begin
+         if Loose'Length > 0 then
+            return Loose;
+         end if;
+         return Packed_Ref (Contents (Common & "/packed-refs", Largest_Config),
+                            Ref);
+      end;
+   exception
+      when others =>
+         return "";
+   end Head_Commit;
+
 end Synapse.Adapters.Git_Identity;

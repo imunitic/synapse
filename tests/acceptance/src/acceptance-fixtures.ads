@@ -58,10 +58,6 @@ package Acceptance.Fixtures is
    --  empty environment.
    procedure Keep_Only_Path (F : in out Fixture);
 
-   --  A content root holding only the shipped `graph-node/v1` schema, which
-   --  any test that writes a node needs; `SYNAPSE_CONTENT_ROOT` names it.
-   procedure Use_Schema_Content_Root (F : in out Fixture);
-
    ---------------------------------------------------------------------------
    --  Files
    ---------------------------------------------------------------------------
@@ -95,10 +91,6 @@ package Acceptance.Fixtures is
    function Has_Line (Text, Line : String) return Boolean;
 
    function Has_Line_Starting (Text, Prefix : String) return Boolean;
-
-   --  Everything before the first `## Sources` line: what a regeneration
-   --  has in hand, the prose with no directives in it.
-   function Prose_Before_Sources (Text : String) return String;
 
    procedure Write_Repo_File (F : Fixture; Name, Text : String);
 
@@ -226,12 +218,11 @@ package Acceptance.Fixtures is
    --  `$HOME/.cache/synapse/work/{namespace}`.
    function Default_Work_Dir (F : Fixture) return String;
 
-   --  The `Index.md` `/synapse-init` leaves for a namespace.
-   procedure Write_Synapse_Index (F : Fixture; Namespace, Remote : String);
-
-   --  A `_index.bin` in Work_Dir from `path<TAB>node` lines, with nothing
-   --  unassigned, by the program that builds it for real.
-   procedure Write_Index_Bin (F : Fixture; Work_Dir, Pairs : String);
+   --  A `_code_index.json` in Work_Dir for Namespace (`{repo}@{branch}`) at
+   --  the repository's `HEAD`, if it is a git repository: one cluster, Key,
+   --  named Name, holding the one file Path.
+   procedure Write_Code_Index
+     (F : Fixture; Work_Dir, Namespace, Key, Name, Path : String);
 
    ---------------------------------------------------------------------------
    --  Looking at output

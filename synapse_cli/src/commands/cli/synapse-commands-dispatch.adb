@@ -2,30 +2,18 @@ with Ada.Strings.Unbounded;
 
 with Synapse_Config;
 
-with Synapse.Commands.Brief;
-with Synapse.Commands.Comments_Check;
-with Synapse.Commands.Comments_Sweep;
 with Synapse.Commands.Config;
 with Synapse.Commands.Configure;
 with Synapse.Commands.Doctor;
 with Synapse.Commands.Projects;
-with Synapse.Commands.Push_Nodes;
-with Synapse.Commands.Query;
 with Synapse.Commands.Status;
 with Synapse.Commands.Work_Dir;
-with Synapse.Commands.Write_Node;
 with Synapse.Commands.Graph_Clean;
-with Synapse.Commands.Graph_Wipe;
 with Synapse.Commands.Cli_Args;
-with Synapse.Commands.Build_Lists;
 with Synapse.Commands.Declared;
 with Synapse.Commands.Enumerate;
 with Synapse.Commands.Frontmatter;
-with Synapse.Commands.Gate;
 with Synapse.Commands.Index;
-with Synapse.Commands.Link_Graph;
-with Synapse.Commands.Project_Index;
-with Synapse.Commands.Rank;
 with Synapse.Commands.Refs;
 with Synapse.Commands.Tags;
 with Synapse.Commands.Tags_Cache;
@@ -34,7 +22,6 @@ with Synapse.Commands.Vault_Links;
 with Synapse.Commands.Vault_Read;
 with Synapse.Commands.Vault_Search;
 with Synapse.Commands.Vault_Write;
-with Synapse.Commands.Vocab;
 with Synapse.Commands.Namespace;
 with Synapse.Commands.Now;
 with Synapse.Commands.Show_Context;
@@ -73,29 +60,15 @@ package body Synapse.Commands.Dispatch is
    Vault_Delete_Name        : aliased constant String := "vault-delete";
    Vault_Git_Pusher_Name    : aliased constant String := "vault-git-pusher";
    Enumerate_Name           : aliased constant String := "enumerate";
-   Build_Lists_Name         : aliased constant String := "build-lists";
    Index_Name               : aliased constant String := "index";
-   Build_Index_Name         : aliased constant String := "build-index";
    Tags_Name                : aliased constant String := "tags";
    Tags_Cache_Name          : aliased constant String := "tags-cache";
    Build_Refs_Name          : aliased constant String := "build-refs";
    Callers_Name             : aliased constant String := "callers";
    Build_Deps_Name          : aliased constant String := "build-deps";
    Build_Namespaces_Name    : aliased constant String := "build-namespaces";
-   Build_Project_Index_Name : aliased constant String := "build-project-index";
-   Vocab_Name : aliased constant String := "vocab";
-   Rank_Name : aliased constant String := "rank";
-   Gate_Name : aliased constant String := "gate";
-   Link_Graph_Name : aliased constant String := "link-graph";
-   Brief_Name : aliased constant String := "brief";
-   Comments_Check_Name : aliased constant String := "comments-check";
-   Comments_Sweep_Name : aliased constant String := "comments-sweep";
    Doctor_Name : aliased constant String := "doctor";
-   Write_Node_Name : aliased constant String := "write-node";
-   Push_Nodes_Name : aliased constant String := "push-nodes";
-   Query_Name : aliased constant String := "query";
    Graph_Clean_Name : aliased constant String := "graph-clean";
-   Graph_Wipe_Name : aliased constant String := "graph-wipe";
    Frontmatter_Name         : aliased constant String := "frontmatter";
    Config_Name              : aliased constant String := "config";
    Configure_Name           : aliased constant String := "configure";
@@ -132,7 +105,6 @@ package body Synapse.Commands.Dispatch is
      (Vault_Delete_Name'Access, Vault_Write.Run_Delete'Access),
      (Vault_Git_Pusher_Name'Access, Vault_Write.Run_Git_Pusher'Access),
      (Enumerate_Name'Access, Enumerate.Run'Access),
-     (Build_Lists_Name'Access, Build_Lists.Run'Access),
      (Index_Name'Access, Index.Run'Access),
      (Tags_Name'Access, Tags.Run'Access),
      (Tags_Cache_Name'Access, Tags_Cache.Run'Access),
@@ -140,21 +112,8 @@ package body Synapse.Commands.Dispatch is
      (Callers_Name'Access, Refs.Run_Callers'Access),
      (Build_Deps_Name'Access, Declared.Run_Deps'Access),
      (Build_Namespaces_Name'Access, Declared.Run_Namespaces'Access),
-     (Build_Project_Index_Name'Access, Project_Index.Run'Access),
-     (Vocab_Name'Access, Vocab.Run'Access),
-     (Rank_Name'Access, Rank.Run'Access),
-     (Gate_Name'Access, Gate.Run'Access),
-     (Link_Graph_Name'Access, Link_Graph.Run'Access),
-     (Brief_Name'Access, Brief.Run'Access),
-     (Comments_Check_Name'Access, Comments_Check.Run'Access),
-     (Comments_Sweep_Name'Access, Comments_Sweep.Run'Access),
      (Doctor_Name'Access, Doctor.Run'Access),
-     (Write_Node_Name'Access, Write_Node.Run'Access),
-     (Push_Nodes_Name'Access, Push_Nodes.Run'Access),
-     (Query_Name'Access, Query.Run'Access),
-     (Graph_Clean_Name'Access, Graph_Clean.Run'Access),
-     (Graph_Wipe_Name'Access, Graph_Wipe.Run'Access),
-     (Build_Index_Name'Access, Index.Run_Build_Index'Access)];
+     (Graph_Clean_Name'Access, Graph_Clean.Run'Access)];
 
    function Find (Name : String) return Run_Access is
    begin

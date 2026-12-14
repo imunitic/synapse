@@ -124,7 +124,7 @@ package body Synapse.Commands.Dispatch.Tests is
          1,
          "the first line");
       Assert
-        (Ends_With (Usage.Text, "on demand" & LF),
+        (Ends_With (Usage.Text, "gone upstream" & LF),
          "one line feed at the end, after the last subcommand");
    end The_Usage_Starts_The_Way_Callers_Expect;
 
@@ -140,6 +140,61 @@ package body Synapse.Commands.Dispatch.Tests is
          and then F.Console.Err_Text = "",
          "one line on standard output: " & F.Console.Out_Text);
    end Version_Names_The_Program_And_Its_Version;
+
+   --  Name is no subcommand: not found, refused as unknown, not in the usage.
+   procedure Is_Gone (Name : String) is
+      F : aliased Fixture;
+   begin
+      Assert (Find (Name) = null, Name & " is gone");
+      Assert (Run (Env (F), Args (Name)) = 2, Name & " code 2");
+      Assert
+        (Ada.Strings.Fixed.Index
+           (F.Console.Err_Text, "synapse: unknown subcommand '" & Name & "'")
+         = 1,
+         Name & " is an unknown subcommand: " & F.Console.Err_Text);
+      Assert
+        (Ada.Strings.Fixed.Index (Usage.Text, "  " & Name & " ") = 0,
+         Name & " is not in the usage");
+   end Is_Gone;
+
+   procedure The_Node_Commands_Are_Unknown (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Is_Gone ("write-node");
+      Is_Gone ("push-nodes");
+      Is_Gone ("brief");
+      Is_Gone ("build-project-index");
+      Is_Gone ("query");
+      Is_Gone ("graph-wipe");
+      Is_Gone ("comments-check");
+      Is_Gone ("comments-sweep");
+      Is_Gone ("build-lists");
+      Is_Gone ("build-index");
+      Is_Gone ("vocab");
+      Is_Gone ("rank");
+      Is_Gone ("gate");
+      Is_Gone ("link-graph");
+   end The_Node_Commands_Are_Unknown;
+
+   procedure The_Code_Index_Commands_Remain (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      procedure Remains (Name : String) is
+      begin
+         Assert (Find (Name) /= null, Name & " remains");
+      end Remains;
+   begin
+      Remains ("index");
+      Remains ("callers");
+      Remains ("enumerate");
+      Remains ("build-refs");
+      Remains ("build-deps");
+      Remains ("build-namespaces");
+      Remains ("tags");
+      Remains ("tags-cache");
+      Remains ("graph-clean");
+      Remains ("work-dir");
+   end The_Code_Index_Commands_Remain;
 
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -177,6 +232,12 @@ package body Synapse.Commands.Dispatch.Tests is
       Register_Routine
         (T, Version_Names_The_Program_And_Its_Version'Access,
          "Version names the program and its version");
+      Register_Routine
+        (T, The_Node_Commands_Are_Unknown'Access,
+         "The node commands are unknown");
+      Register_Routine
+        (T, The_Code_Index_Commands_Remain'Access,
+         "The code index commands remain");
    end Register_Tests;
 
 end Synapse.Commands.Dispatch.Tests;

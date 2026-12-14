@@ -5,9 +5,8 @@ every session, separate from (and complementary to) Claude Code's own `~/.claude
 system. Auto-memory is for *how to work with this user*; the Vault is for durable, browsable notes
 about the work itself.
 
-It is also the host for [Synapse Graph](synapse-graph.md), which stores its per-repo code graphs here as
-ordinary notes under `synapse/{repo}@{branch}/` rather than in a folder of their own. One store, one
-search, one sync concern.
+The [code index](synapse-graph.md) is not in the vault: it is a data file per checkout in the work
+directory. The vault holds notes only.
 
 ![Synapse Vault overview](diagrams/synapse-vault-overview.png)
 
@@ -15,8 +14,7 @@ The boxes name the vault-relevant hooks; what each one does is here rather than 
 
 | Hook | Fires | What it does |
 |---|---|---|
-| `synapse-hook session-start` | `SessionStart` | Injects `Index.md`, this repo's Graph pointer if a namespace covers the current branch (or, if not, this repo's namespaces on other branches and how to read them), and a catalogue of the other namespaces in the vault. A plain path lookup — never a model call, so a repo that never opted in pays nothing. Also spawns a detached vault pull, a no-op unless the resolved backend is `git`. |
-| `synapse-hook prompt-context` | `UserPromptSubmit` | One fixed standing line per turn, instructing that the Graph/Code Cache be queried before any grep in a repo with a namespace -- no search, no node list, no network. `SYNAPSE_DISABLE_PROMPT_INJECTION` turns it off for a session. |
+| `synapse-hook session-start` | `SessionStart` | Injects `Index.md`. In a repository it also refreshes the code index and injects its cluster map, which needs no vault (see [synapse-graph.md](synapse-graph.md#how-agents-use-it)). Also spawns a detached vault pull, a no-op unless the resolved backend is `git`. |
 | `synapse-hook stop-nudge` | `Stop`, every 25 turns | Forces a real "did anything here belong in the vault?" check-in rather than relying on the agent to remember unprompted. |
 
 ## The vault
@@ -26,7 +24,7 @@ Plain markdown files with YAML frontmatter, persisted by `DiskStore` — the one
 resolved Vault Store places the mandatory `SchemaValidationStore` immediately outside DiskStore;
 a configured integration wraps that boundary, so an invalid schema-declaring write cannot reach
 disk. Its `search` does real rarity-weighted ranking (word document-frequency measured against the
-vault, weighted by the same `distinctivenessScore` formula `/synapse-init` uses for cluster judging),
+vault, weighted by a distinctiveness score),
 its link graph (`vault-backlinks`/`vault-links`/`vault-unresolved`/`vault-orphans`/`vault-deadends`/
 `vault-ambiguous`) resolves wikilinks case-insensitively and logs an ambiguous match rather than
 guessing, and its rename (`vault-rename`) rewrites every referring wikilink. One optional
@@ -69,7 +67,7 @@ Every note lands in one of these, chosen by what kind of thing it is, not what p
 | `scratchpad/` | High-churn notes iterating on whether an idea works at all, not yet worth filing anywhere else |
 | `inbox/` | Needs more input or reflection before it's settled, or otherwise doesn't cleanly fit the others — reviewed periodically, meant to stay small |
 | `designs/` | Cross-project design discussions, already agreed rather than tasks that execute them (see [design-task-workflow.md](design-task-workflow.md)) |
-| `synapse/` | Per-repo code-graph namespaces: node notes plus the machine-only `_manifest.tsv` and `_profile.txt`. The reverse index and the caches are not here -- they are derived and live in the work dir (see [synapse-graph.md](synapse-graph.md)) |
+| `synapse/` | Only in an older vault: the namespaces of the code graph that the [code index](synapse-graph.md) replaced. Nothing reads or writes them any more; delete `synapse/{repo}@{branch}/` by hand. With the `git` integration, the vault's history keeps them |
 
 Folder depth is capped at two levels. A new top-level folder requires adding a matching section to
 the vault's own `Index.md` in the same action — the index is agent-maintained and must never fall
@@ -79,8 +77,7 @@ behind what's actually on disk.
 
 Filenames are the human-readable title itself — no timestamp prefix, no slug — since a wikilink
 resolves by filename stem, not by title or path. Newly authored notes declare one of four shipped
-contracts: `vault-note/v1`, `vault-design-note/v1`, `vault-task-note/v1`, or `graph-node/v1`
-(code-graph node files, written by `synapse write-node`). Their YAML schema files
+contracts: `vault-note/v1`, `vault-design-note/v1` or `vault-task-note/v1`. Their YAML schema files
 ship under `packages/synapse/schema/` and resolve at runtime from
 `$SYNAPSE_CONTENT_ROOT/schema/{schema-id}.yaml`.
 
@@ -126,24 +123,9 @@ Nothing here runs on a schedule; everything is triggered by an actual session ev
 **`SessionStart` → `synapse-hook session-start`**
 Injects the vault's top-level `Index.md` into context at the start of every session, so its
 contents are live information from turn one rather than something Claude has to remember to go
-read. Also does two extra cheap checks. It resolves the current repo (if any) and appends a pointer to a
-matching Synapse namespace, if one exists and its `remote` field actually matches this repo. On a
-branch with no namespace, it instead names the namespaces recorded for this repo's remote on other
-branches, with the `--namespace` commands to read them. And it
-lists every *other* namespace in the vault as a `name | remote` catalogue, because one session
-routinely spans several repos and without it only the starting repo's graph is ever announced. Both
-are derived per session and stored nowhere — see [synapse-graph.md](synapse-graph.md) for the detail.
-It also spawns a detached vault pull (`synapse-hook vault-pull`) — a no-op unless the resolved
+read. In a repository it also refreshes the code index and injects its cluster map; that part needs
+no vault and is described in [synapse-graph.md](synapse-graph.md#how-agents-use-it). It also spawns a detached vault pull (`synapse-hook vault-pull`) — a no-op unless the resolved
 backend is `git`, see [Version control](#version-control-synapse_vault_integrationsgit) above.
-
-**`UserPromptSubmit` → `synapse-hook prompt-context`**
-One fixed standing line per turn, in a repo with a namespace: the graph exists, query it before
-grepping. No search, no node list, no network — a per-turn nudge that survives context
-compaction, unlike a `SessionStart` injection. Names the Graph and the Code Cache separately, each
-announced only when actually present. Worded as an instruction, not a suggestion, and with no way
-to disable it.
-See [synapse-graph.md](synapse-graph.md#what-every-prompt-is-told) for why this replaced an earlier
-per-prompt search.
 
 **`Stop` → `synapse-hook stop-nudge`**
 A turn-count-based nudge, firing every 25 turns, asking: *did anything in this stretch belong in

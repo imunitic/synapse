@@ -1,10 +1,7 @@
-with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.Optional_Text;
 with Synapse.Core.Options;
-with Synapse.Core.Graph_Model;
-with Synapse.Core.Node_Format;
 with Synapse.Core.Text_Lists;
 
 --  Emitting a node: the directives a body carries, and the bytes that come
@@ -177,72 +174,6 @@ package Synapse.Core.Emit is
    --  line with no notion of a scalar folding across lines, so a raw line
    --  break in a title would read back as a new `key: value` line.
    function Yaml_Quoted (Text : String) return String;
-
-   --  The crux's own pointer, recorded beside the sliced text.
-   type Crux_Pointer is record
-      Path  : Unbounded_String;
-      Lines : Unbounded_String;  --  `first-last`
-   end record;
-
-   --  One `grounded_in:` row of the frontmatter.
-   type Grounded_Row is record
-      Path   : Unbounded_String;
-      Lines  : Unbounded_String;  --  `first-last`
-      --  SHA-256 of the slice. `digest:` and never `hash:`: `sources:` uses
-      --  `hash:`, and confusing the two finds nothing.
-      Digest : Unbounded_String;
-   end record;
-
-   package Grounded_Vectors is new Ada.Containers.Vectors
-     (Positive, Grounded_Row);
-
-   --  Everything the note is made of, already computed.
-   type Note is record
-      Title, Summary : Unbounded_String;
-      Project        : Unbounded_String;
-      Branch         : Unbounded_String;
-      --  Sorted bytewise and without duplicates, with their blob hashes.
-      Sources        : Graph_Model.Source_Vectors.Vector;
-      --  64 hex digits from Node_Format.Sources_Digest.
-      Digest         : Unbounded_String;
-      Built_At       : Unbounded_String;
-      --  Empty omits the field: a present but blank `commit:` would be read
-      --  as a baseline.
-      Commit         : Unbounded_String;
-      Has_Crux       : Boolean := False;
-      Crux           : Crux_Pointer;
-      Grounded       : Grounded_Vectors.Vector;
-      --  Grouped and sorted bytewise by module name.
-      Modules        : Node_Format.Module_Count_Vectors.Vector;
-      --  Expanded, stripped and about to be trimmed.
-      Prose          : Unbounded_String;
-      --  Everything after the closing fence of the existing node, trailing
-      --  line feeds dropped. Empty starts a fresh `## Notes`; otherwise it is
-      --  written back verbatim on every rewrite, which is why hand-written
-      --  notes survive a regeneration nobody reviews.
-      Tail           : Unbounded_String;
-   end record;
-
-   --  Fewer sources than this and `## Sources` lists each path; at or above
-   --  it, the module rollup. A handful of files reads better as an exact list
-   --  than as `module (1)` rows that hide which file it is.
-   Sources_Path_Threshold : constant := 5;
-
-   --  The note as text. The field order is fixed, and the schema of a graph
-   --  node requires it: the short scalar fields come first and `sources` is
-   --  always last, so a single-key lookup that stops at the first matching
-   --  line never has a long sources list in front of it.
-   function Image (Of_Note : Note) return String;
-
-   --  The text with its one `stale:` line set to `stale: true`, and every
-   --  other byte, a line-ending style included, as it was. Changed is False
-   --  when the node was already stale or has no frontmatter, so the caller
-   --  can skip the write. A node without the field gains it before the
-   --  closing marker. It rewrites a line and never re-serializes the
-   --  frontmatter, which would strip quotes and coerce values: an all-digit
-   --  hash becomes a float, and `sources_digest` is desynchronized for good.
-   procedure Set_Stale_True
-     (Text : String; Result : out Unbounded_String; Changed : out Boolean);
 
    --  The text inside ``` fences, concatenated: the node's own copy of its
    --  crux. A toggle and not a parser, so several fenced blocks all

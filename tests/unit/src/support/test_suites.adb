@@ -53,6 +53,7 @@ with Synapse.Adapters.Index_Map.Tests;
 with Synapse.Core.Docstring_Index_Format.Tests;
 with Synapse.Adapters.Docstring_Cache.Tests;
 with Synapse.Adapters.Atomic_File.Tests;
+with Synapse.Adapters.Code_Index_Store.Tests;
 with Synapse.Adapters.File_Bytes.Tests;
 with Synapse.Core.Namespace.Tests;
 with Synapse.Core.Deps.Tests;
@@ -60,11 +61,12 @@ with Synapse.Adapters.Disk_Repo_Reader.Tests;
 with Synapse.Core.Links.Tests;
 with Synapse.Core.Rarity.Tests;
 with Synapse.Core.Verify.Tests;
-with Synapse.Core.Drift.Tests;
 with Synapse.Core.Vocab.Tests;
 with Synapse.Core.Gate.Tests;
 with Synapse.Core.Rank.Tests;
 with Synapse.Core.Graph_Clean.Tests;
+with Synapse.Core.Code_Index.Tests;
+with Synapse.Core.Clustering.Tests;
 with Synapse.Core.Grammar_Registry.Tests;
 with Synapse.Core.Node_Types.Tests;
 with Synapse.Core.Docstring_Overrides.Tests;
@@ -165,21 +167,10 @@ with Synapse.Hooks.Session_Start.Tests;
 with Synapse.Hooks.Stop_Nudge.Tests;
 with Synapse.Hooks.Prompt_Context.Tests;
 with Synapse.Hooks.Common.Tests;
-with Synapse.Commands.Query.Tests;
-with Synapse.Commands.Push_Nodes.Tests;
-with Synapse.Commands.Write_Node.Tests;
 with Synapse.Commands.Doctor.Tests;
-with Synapse.Commands.Graph_Wipe.Tests;
 with Synapse.Commands.Graph_Clean.Tests;
-with Synapse.Commands.Comments_Sweep.Tests;
-with Synapse.Commands.Comments_Check.Tests;
 with Synapse.Commands.Vocab.Tests;
 with Synapse.Commands.Rank.Tests;
-with Synapse.Commands.Brief.Tests;
-with Synapse.Commands.Link_Graph.Tests;
-with Synapse.Commands.Gate.Tests;
-with Synapse.Commands.Node_Lists.Tests;
-with Synapse.Commands.Project_Index.Tests;
 with Synapse.Commands.Declared.Tests;
 with Synapse.Commands.Tagging_Support.Tests;
 with Synapse.Commands.Refs.Tests;
@@ -188,7 +179,6 @@ with Synapse.Commands.Tags.Tests;
 with Synapse.Core.Fault_Names.Tests;
 with Synapse.Commands.Graph_Support.Tests;
 with Synapse.Commands.Index.Tests;
-with Synapse.Commands.Build_Lists.Tests;
 with Synapse.Commands.Enumerate.Tests;
 with Synapse.Adapters.System_Spawner.Tests;
 with Synapse.Commands.Vault_Write.Tests;
@@ -207,7 +197,6 @@ with Synapse.Core.String_Match.Tests;
 with Synapse.Core.Node_Format.Tests;
 with Synapse.Core.Node_Query.Tests;
 with Synapse.Core.Identity.Tests;
-with Synapse.Core.Project_Index.Tests;
 with Synapse.Core.Words.Tests;
 with Synapse.Core.Note_Schema.Tests;
 with Synapse.Core.Note_Text.Tests;
@@ -310,6 +299,8 @@ package body Test_Suites is
    Docstring_Cache_Tests          :
      aliased Synapse.Adapters.Docstring_Cache.Tests.Test_Case;
    Atomic_File_Tests : aliased Synapse.Adapters.Atomic_File.Tests.Test_Case;
+   Code_Index_Store_Tests :
+     aliased Synapse.Adapters.Code_Index_Store.Tests.Test_Case;
    File_Bytes_Tests  : aliased Synapse.Adapters.File_Bytes.Tests.Test_Case;
    Namespace_Tests : aliased Synapse.Core.Namespace.Tests.Test_Case;
    Deps_Tests                     : aliased Synapse.Core.Deps.Tests.Test_Case;
@@ -318,11 +309,12 @@ package body Test_Suites is
    Links_Tests                    : aliased Synapse.Core.Links.Tests.Test_Case;
    Rarity_Tests : aliased Synapse.Core.Rarity.Tests.Test_Case;
    Verify_Tests : aliased Synapse.Core.Verify.Tests.Test_Case;
-   Drift_Tests                    : aliased Synapse.Core.Drift.Tests.Test_Case;
    Vocab_Tests                    : aliased Synapse.Core.Vocab.Tests.Test_Case;
    Gate_Tests                     : aliased Synapse.Core.Gate.Tests.Test_Case;
    Rank_Tests                     : aliased Synapse.Core.Rank.Tests.Test_Case;
    Graph_Clean_Tests : aliased Synapse.Core.Graph_Clean.Tests.Test_Case;
+   Code_Index_Tests : aliased Synapse.Core.Code_Index.Tests.Test_Case;
+   Clustering_Tests : aliased Synapse.Core.Clustering.Tests.Test_Case;
    Grammar_Registry_Tests         :
      aliased Synapse.Core.Grammar_Registry.Tests.Test_Case;
    Node_Types_Tests : aliased Synapse.Core.Node_Types.Tests.Test_Case;
@@ -490,30 +482,11 @@ package body Test_Suites is
    Hooks_Stop_Nudge_Tests : aliased Synapse.Hooks.Stop_Nudge.Tests.Test_Case;
    Hooks_Prompt_Context_Tests : aliased Synapse.Hooks.Prompt_Context.Tests.Test_Case;
    Hooks_Common_Tests : aliased Synapse.Hooks.Common.Tests.Test_Case;
-   Commands_Query_Tests : aliased Synapse.Commands.Query.Tests.Test_Case;
-   Commands_Push_Nodes_Tests      :
-     aliased Synapse.Commands.Push_Nodes.Tests.Test_Case;
-   Commands_Write_Node_Tests      :
-     aliased Synapse.Commands.Write_Node.Tests.Test_Case;
    Commands_Doctor_Tests : aliased Synapse.Commands.Doctor.Tests.Test_Case;
-   Commands_Graph_Wipe_Tests      :
-     aliased Synapse.Commands.Graph_Wipe.Tests.Test_Case;
    Commands_Graph_Clean_Tests     :
      aliased Synapse.Commands.Graph_Clean.Tests.Test_Case;
-   Commands_Comments_Sweep_Tests  :
-     aliased Synapse.Commands.Comments_Sweep.Tests.Test_Case;
-   Commands_Comments_Check_Tests  :
-     aliased Synapse.Commands.Comments_Check.Tests.Test_Case;
    Commands_Vocab_Tests : aliased Synapse.Commands.Vocab.Tests.Test_Case;
    Commands_Rank_Tests : aliased Synapse.Commands.Rank.Tests.Test_Case;
-   Commands_Brief_Tests : aliased Synapse.Commands.Brief.Tests.Test_Case;
-   Commands_Link_Graph_Tests      :
-     aliased Synapse.Commands.Link_Graph.Tests.Test_Case;
-   Commands_Gate_Tests : aliased Synapse.Commands.Gate.Tests.Test_Case;
-   Commands_Node_Lists_Tests      :
-     aliased Synapse.Commands.Node_Lists.Tests.Test_Case;
-   Commands_Project_Index_Tests   :
-     aliased Synapse.Commands.Project_Index.Tests.Test_Case;
    Commands_Declared_Tests : aliased Synapse.Commands.Declared.Tests.Test_Case;
    Commands_Tagging_Support_Tests :
      aliased Synapse.Commands.Tagging_Support.Tests.Test_Case;
@@ -525,8 +498,6 @@ package body Test_Suites is
    Commands_Graph_Support_Tests   :
      aliased Synapse.Commands.Graph_Support.Tests.Test_Case;
    Commands_Index_Tests : aliased Synapse.Commands.Index.Tests.Test_Case;
-   Commands_Build_Lists_Tests     :
-     aliased Synapse.Commands.Build_Lists.Tests.Test_Case;
    Commands_Enumerate_Tests       :
      aliased Synapse.Commands.Enumerate.Tests.Test_Case;
    Adapters_System_Spawner_Tests  :
@@ -549,7 +520,6 @@ package body Test_Suites is
      aliased Synapse.Commands.Vault_Read.Tests.Test_Case;
    Graph_Model_Tests : aliased Synapse.Core.Graph_Model.Tests.Test_Case;
    Identity_Tests : aliased Synapse.Core.Identity.Tests.Test_Case;
-   Project_Index_Tests : aliased Synapse.Core.Project_Index.Tests.Test_Case;
    Wikilinks_Tests : aliased Synapse.Core.Wikilinks.Tests.Test_Case;
    Prose_Tests                    : aliased Synapse.Core.Prose.Tests.Test_Case;
    Note_Operators_Tests : aliased Synapse.Core.Note_Operators.Tests.Test_Case;
@@ -661,21 +631,10 @@ package body Test_Suites is
       Result.Add_Test (Hooks_Stop_Nudge_Tests'Access);
       Result.Add_Test (Hooks_Prompt_Context_Tests'Access);
       Result.Add_Test (Hooks_Common_Tests'Access);
-      Result.Add_Test (Commands_Query_Tests'Access);
-      Result.Add_Test (Commands_Push_Nodes_Tests'Access);
-      Result.Add_Test (Commands_Write_Node_Tests'Access);
       Result.Add_Test (Commands_Doctor_Tests'Access);
-      Result.Add_Test (Commands_Graph_Wipe_Tests'Access);
       Result.Add_Test (Commands_Graph_Clean_Tests'Access);
-      Result.Add_Test (Commands_Comments_Sweep_Tests'Access);
-      Result.Add_Test (Commands_Comments_Check_Tests'Access);
       Result.Add_Test (Commands_Vocab_Tests'Access);
       Result.Add_Test (Commands_Rank_Tests'Access);
-      Result.Add_Test (Commands_Brief_Tests'Access);
-      Result.Add_Test (Commands_Link_Graph_Tests'Access);
-      Result.Add_Test (Commands_Gate_Tests'Access);
-      Result.Add_Test (Commands_Node_Lists_Tests'Access);
-      Result.Add_Test (Commands_Project_Index_Tests'Access);
       Result.Add_Test (Commands_Declared_Tests'Access);
       Result.Add_Test (Commands_Tagging_Support_Tests'Access);
       Result.Add_Test (Commands_Refs_Tests'Access);
@@ -684,7 +643,6 @@ package body Test_Suites is
       Result.Add_Test (Core_Fault_Names_Tests'Access);
       Result.Add_Test (Commands_Graph_Support_Tests'Access);
       Result.Add_Test (Commands_Index_Tests'Access);
-      Result.Add_Test (Commands_Build_Lists_Tests'Access);
       Result.Add_Test (Commands_Enumerate_Tests'Access);
       Result.Add_Test (Adapters_System_Spawner_Tests'Access);
       Result.Add_Test (Commands_Vault_Write_Tests'Access);
@@ -715,10 +673,11 @@ package body Test_Suites is
       Result.Add_Test (Docstring_Overrides_Tests'Access);
       Result.Add_Test (Rank_Tests'Access);
       Result.Add_Test (Graph_Clean_Tests'Access);
+      Result.Add_Test (Code_Index_Tests'Access);
+      Result.Add_Test (Clustering_Tests'Access);
       Result.Add_Test (Vocab_Tests'Access);
       Result.Add_Test (Gate_Tests'Access);
       Result.Add_Test (Verify_Tests'Access);
-      Result.Add_Test (Drift_Tests'Access);
       Result.Add_Test (Links_Tests'Access);
       Result.Add_Test (Rarity_Tests'Access);
       Result.Add_Test (Commands_Namespace_Tests'Access);
@@ -727,6 +686,7 @@ package body Test_Suites is
       Result.Add_Test (Docstring_Index_Format_Tests'Access);
       Result.Add_Test (Docstring_Cache_Tests'Access);
       Result.Add_Test (Atomic_File_Tests'Access);
+      Result.Add_Test (Code_Index_Store_Tests'Access);
       Result.Add_Test (File_Bytes_Tests'Access);
       Result.Add_Test (Index_Map_Format_Tests'Access);
       Result.Add_Test (Index_Map_Tests'Access);
@@ -752,7 +712,6 @@ package body Test_Suites is
       Result.Add_Test (Node_Format_Tests'Access);
       Result.Add_Test (Node_Query_Tests'Access);
       Result.Add_Test (Identity_Tests'Access);
-      Result.Add_Test (Project_Index_Tests'Access);
       Result.Add_Test (Disk_Renamer_Tests'Access);
       Result.Add_Test (Git_Capabilities_Tests'Access);
       Result.Add_Test (Disk_Link_Graph_Tests'Access);

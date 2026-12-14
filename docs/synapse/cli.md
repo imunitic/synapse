@@ -21,15 +21,11 @@ usage: synapse <subcommand> [args]
   tags-cache --repo-root <dir> --cache <file> --paths <tsv>
   tags-cache --dump <file>   what the cache holds
   tags-cache --refs <file>   _refs.tsv rows from the cache
-  index build --unassigned <file>   _index.bin from path<TAB>node on stdin
-  index unassigned           every path no node claims
-  index lookup <path>        the nodes claiming one path
+  index refresh [--no-describe]  brings the code index up to date
+  index lookup <path>        the cluster holding one path
+  index map                  the cluster map
+  index describe             names and describes clusters (started by refresh)
   enumerate [--reenumerate]  tracked files worth graphing, into the work dir
-  build-lists [--reenumerate]  manifest.tsv into one path list per node
-  vocab [--lists <dir>]      symbol vocabulary by group
-  rank --sources <file>      a node's sources by reading value
-  query <subcommand> [args]  read-only queries against the graph
-  write-node --title <t> --summary <s> --paths <f> --body <f>
   frontmatter get <path> <key>             read one frontmatter field
   frontmatter set <path> <key> <value>    set one frontmatter field, byte-preserving
   frontmatter set <path> --add-tag|--remove-tag <tag>   same, for the tags field
@@ -63,22 +59,13 @@ usage: synapse <subcommand> [args]
   build-deps [--repo <dir>] [--out <f>]  _deps.tsv, per-file declared dependencies
   build-namespaces [--repo <dir>] [--out <f>]  _namespaces.tsv, per-file declared namespace
   callers <name> [--all]     repo-wide sites of an exact name
-  gate --vocab <file> [--all] [--top N]   clusters owning no vocabulary
-  link-graph --refs <f> --lists <dir> [--top N]   candidate node links
-  brief --lists <dir> [--rank <dir>] [--links <f>]   one data file per node
-  push-nodes [NN ...]        write one node per authored body
-  build-project-index        the namespace's Index.md node map
   namespace [--repo <dir>]   the {repo}@{branch} key for a checkout
   now [--built-at]           machine-local timestamp, RFC3339 or built_at's shape
   context                    this checkout's graph path and the question-to-command map
   doctor [--repo <dir>] [--format text|json]
                              check every precondition the rest of the system
                              tolerates silently, the harnesses among them
-  build-index                _index.bin from the work dir's lists
   graph-clean [--dry-run]    drop namespaces whose branch is gone upstream
-  graph-wipe [--dry-run]     drop this namespace, preserving hand Notes
-  comments-check <path>      docstring staleness for one file, Tier 2 (read-time)
-  comments-sweep [--reenumerate]   docstring staleness, every tracked file, on demand
 ```
 
 ### synapse tags
@@ -101,82 +88,31 @@ usage: synapse tags-cache --repo-root <dir> --cache <file> --paths <tsv>
 ### synapse index
 
 ```
-usage: synapse index build --unassigned <file> [--out <file>] [--lists <dir>]
-       (pairs on stdin unless --lists names the lists directory)
-       synapse index unassigned [--file <file>|--namespace <repo>@<branch>]
-       synapse index lookup <path> [--file <file>|--namespace <repo>@<branch>]
-       synapse index nodes [--file <file>|--namespace <repo>@<branch>]
-       synapse index paths [--file <file>|--namespace <repo>@<branch>]
-       synapse index add-unassigned <path> [--file <file>]
+usage: synapse index refresh
+       synapse index lookup <path> [--namespace <repo>@<branch>]
+       synapse index map [--namespace <repo>@<branch>]
+       synapse index show <cluster> [--namespace <repo>@<branch>]
 
+  refresh      brings this checkout's code index up to date
+  lookup       the key and name of the cluster holding a path
+  map          the cluster map
+  show         what a cluster holds: its words, entry symbols, the
+               clusters it uses, what to read first and its files;
+               <cluster> is its key, a file in it, or its name or
+               folder when only one cluster has it
   --namespace  read forms only -- another checkout's already-built index,
                not the cwd's; read-only, no checkout of it needs to exist
 
 Synapse commands by question:
-- which node owns a file: `synapse index lookup <path>`
+- which cluster holds a file: `synapse index lookup <path>`
+- the clusters of this checkout, and the words that tell them apart: `synapse index map`
+- what a cluster holds, and which of its files to read first: `synapse index show <cluster>`
 ```
 
 ### synapse enumerate
 
 ```
 usage: synapse enumerate [--reenumerate]
-```
-
-### synapse build-lists
-
-```
-usage: synapse build-lists [--reenumerate]
-```
-
-### synapse vocab
-
-```
-usage: synapse vocab [--repo <path>] [--depth N] [--chunk N] [--out <dir>] [--lists <dir>]
-                     [--distinctive-top N] [--distinctive-k N]
-```
-
-### synapse rank
-
-```
-usage: synapse rank --sources <file> [--repo <path>] [--out <dir>] [--top N] [--tier code|dsl] [--pool summary|crux]
-       synapse rank --lists <dir>    [--repo <path>] [--out <dir>] [--top N]
-```
-
-### synapse query
-
-```
-usage: synapse query [--namespace <repo>@<branch>] <subcommand> [args]
-
-  --namespace <repo>@<branch>        address another checkout's graph, not the cwd's
-  body    <node>                     brief: summary, crux pointer, Links
-  body    <node> --full              the whole generated prose, no frontmatter
-  body    <node> --lines <a-b>[,<c-d>...]  those lines of the node file, frontmatter included
-  sources <node>                     every path the node covers
-  sources <node> --count             just the number
-  sources <node> --modules           module<TAB>count, byte sorted
-  sources <node> --filter <pattern>  matching paths only (substring)
-  field   <node> <key>               one top-level frontmatter scalar
-  field   --file <path> <key>        same, from a file directly -- no vault node needed
-  stale                              nodes whose files no longer match
-  drift                              what changed since each node's commit
-  grounding                          nodes whose evidence no longer matches
-  grounding <node> --list            that node's groundings, path<TAB>lines
-  links   <node>                     outbound relations, relation<TAB>target
-  links   <node> --inbound           what points here, relation<TAB>source
-  links   <node> --closure           reachable outbound, depth<TAB>node
-  links   --check                    link targets that resolve to no node
-  symbol  <name> <node>              exact-name hits, name<TAB>role<TAB>kind<TAB>path:line<TAB>expression
-```
-
-### synapse write-node
-
-```
-usage: synapse write-node --title <t> --summary <s> --paths <file> --body <file>
-
-  --title    node title. Used verbatim as the H1, and sanitized for the filename.
-  --summary  one line for the index bullet, stored as the `summary` field.
-  --paths    file of repo-relative paths, one per line: every file the node covers.
-  --body     file holding the authored prose (## Summary / ## Crux / ## Links).
 ```
 
 ### synapse frontmatter
@@ -296,7 +232,7 @@ usage: synapse vault-search [--fields <f1,f2,...>]
 usage: synapse vault-search-text <query> [--namespace <repo>@<branch>] [--path-filter]
 
   <query>        full-text relevance search: node<TAB>score<TAB>line ranges, best 10 notes
-  --namespace    only that graph's nodes, the value synapse query --namespace takes
+  --namespace    only notes under synapse/<repo>@<branch>/ in the vault
   --path-filter  scope it first by a JsonLogic path filter on stdin
 ```
 
@@ -442,62 +378,6 @@ usage: synapse callers <name> [--all] [--namespace <repo>@<branch>]
                read-only, no checkout of it needs to exist on disk
 ```
 
-### synapse gate
-
-```
-usage: synapse gate --vocab <groupwords.tsv> [--parseable <parseable.tsv>] [--all] [--top N]
-
-  --vocab       cluster-keyed vocabulary: `cluster <TAB> word <TAB> count`
-  --parseable   synapse vocab's `parseable.tsv`: `cluster <TAB> parseable <TAB> total`.
-                A cluster with zero rare terms and zero parseable files is reported
-                `unparseable` instead of `flagged` -- see Core.Gate.
-  --all         print every cluster with its score, not only the flagged ones
-  --top         terms per cluster the rule looks at, default 8
-```
-
-### synapse link-graph
-
-```
-usage: synapse link-graph --refs <_refs.tsv> --lists <dir> [--deps <f>] [--namespaces <f>]
-                          [--top N] [--out <dir>]
-
-  --refs        synapse build-refs's index. Default <work dir>/_refs.tsv.
-  --lists       the NN.txt/NN.title path lists synapse build-lists wrote.
-  --deps        synapse build-deps's index. Default <work dir>/_deps.tsv,
-                skipped silently if absent.
-  --namespaces  synapse build-namespaces's index. Default
-                <work dir>/_namespaces.tsv, skipped silently if absent.
-  --top         edges kept per node, strongest first, default 8. 0 means no cap.
-  --out         where to write links.tsv. Default <work dir>.
-```
-
-### synapse brief
-
-```
-usage: synapse brief --lists <dir> [--rank <dir>] [--links <file>] [--repo <path>] [--out <dir>]
-
-  --lists  the NN.txt/NN.title path lists synapse build-lists wrote.
-  --rank   where synapse rank --lists wrote NN.summary.tsv/NN.crux.tsv.
-           Default <work dir>/rank.
-  --links  synapse link-graph's output. Default <work dir>/links.tsv.
-           A missing file warns and leaves every node's edges empty.
-  --out    where to write brief/NN.md. Default <work dir>.
-```
-
-### synapse push-nodes
-
-```
-usage: synapse push-nodes [NN ...]
-
-  NN   three-digit node numbers to push. Default: every b-NN.md and lists/NN.title.
-```
-
-### synapse build-project-index
-
-```
-usage: synapse build-project-index
-```
-
 ### synapse namespace
 
 ```
@@ -522,7 +402,7 @@ usage: synapse now [--built-at]
 ```
 usage: synapse context
 
-  Prints this checkout's graph directory and the question-to-command map
+  Prints this checkout's code index map and the question-to-command map
   the SessionStart hook injects.
 ```
 
@@ -541,45 +421,10 @@ Looks for claude, codex, opencode and synapse-pipeline on PATH. The
 exit code is 1 when anything failed, in either format.
 ```
 
-### synapse build-index
-
-```
-usage: synapse build-index
-```
-
 ### synapse graph-clean
 
 ```
 usage: synapse graph-clean [--dry-run]
-```
-
-### synapse graph-wipe
-
-```
-usage: synapse graph-wipe [--dry-run]
-```
-
-### synapse comments-check
-
-```
-usage: synapse comments-check <path>
-
-  Checks one file's docstrings against the docstring index, refreshing
-  it with what a fresh parse finds. Silent to stdout when nothing is
-  new or changed. Requires SYNAPSE_DOCSTRING_STALENESS_DETECTION (see
-  synapse.conf) -- a no-op otherwise.
-```
-
-### synapse comments-sweep
-
-```
-usage: synapse comments-sweep [--reenumerate]
-
-  Checks every tracked file's docstrings against the docstring index,
-  refreshing it with what a fresh parse finds -- the whole-repo sweep
-  counterpart to `comments-check <path>`. Requires
-  SYNAPSE_DOCSTRING_STALENESS_DETECTION (see synapse.conf) -- a no-op
-  otherwise.
 ```
 
 ## synapse-hook
@@ -587,9 +432,10 @@ usage: synapse comments-sweep [--reenumerate]
 ```
 usage: synapse-hook <hook>
 
-  staleness        PostToolUse: flag owning nodes, check cited evidence
-  prompt-context   UserPromptSubmit: the standing one-line pointer
-  session-start    SessionStart: inject the vault index and the pointer
+  staleness        PostToolUse: report docstrings the edit made stale
+  prompt-context   UserPromptSubmit: refresh a code index that fell behind
+  session-start    SessionStart: refresh the code index, inject the vault
+                   index and the code index map
   stop-nudge       Stop: the periodic capture check-in
 ```
 

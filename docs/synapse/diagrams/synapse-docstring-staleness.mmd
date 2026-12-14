@@ -10,11 +10,10 @@ flowchart TB
 
     GATE{"SYNAPSE_DOCSTRING_STALENESS_DETECTION<br/>set?"}
     EDIT["a source file is edited"]
-    READ["a file is about to be read/trusted<br/>or an on-demand sweep runs"]
 
     subgraph T1["Tier 1 · hook, on edit"]
         direction TB
-        H["synapse-hook staleness<br/>PostToolUse: Write / Edit / MultiEdit<br/>never links libtree-sitter"]
+        H["synapse-hook staleness<br/>PostToolUse: Write / Edit / MultiEdit<br/>needs no vault, never links libtree-sitter"]
         ENTRIES["entriesForPath: every tracked<br/>(name, kind) triple for this file"]
         REHASH["re-hash the STORED line range<br/>core.verify.slice + sha256Raw"]
         MOVED{"exact range mismatch?"}
@@ -27,16 +26,14 @@ flowchart TB
         FINDMOVED -->|"not found"| HIT
     end
 
-    subgraph T2["Tier 2 · synapse CLI, at read time"]
+    subgraph T2["Tier 2 · read time, no command today"]
         direction TB
         PARSE["docstring_pairs.findPairs<br/>real tree-sitter parse"]
         PAIR["comment run + has_name_field<br/>or a .declarations.scm override"]
         DIFF["diff fresh pairs vs the index:<br/>new, changed, or evicted"]
         COMMIT["commit: only place<br/>index entries get written"]
-        CMD1["synapse comments-check &lt;path&gt;"]
-        CMD2["synapse comments-sweep<br/>every tracked file"]
-        CMD1 --> PARSE
-        CMD2 --> PARSE
+        CHECK["Docstring_Check.Check_File<br/>no caller since comments-check<br/>and comments-sweep were removed"]
+        CHECK --> PARSE
         PARSE --> PAIR --> DIFF --> COMMIT
     end
 
@@ -45,10 +42,7 @@ flowchart TB
 
     GATE -->|"off"| SILENT2["Tier 1 and Tier 2 both no-op"]
     GATE -->|"on"| EDIT
-    GATE -->|"on"| READ
     EDIT --> H
-    READ --> CMD1
-    READ --> CMD2
 
     ENTRIES -.->|"reads"| INDEX
     COMMIT -.->|"writes"| INDEX
@@ -56,9 +50,9 @@ flowchart TB
     DIFF -.->|"a hit also runs"| STYLE
 
     class GATE gate
-    class EDIT,READ trigger
+    class EDIT trigger
     class H,ENTRIES,REHASH,MOVED,FINDMOVED,HIT,SILENT1 hook
-    class PARSE,PAIR,DIFF,COMMIT,CMD1,CMD2 cli
+    class PARSE,PAIR,DIFF,COMMIT,CHECK cli
     class INDEX,STYLE artifact
 
     style T1 fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4

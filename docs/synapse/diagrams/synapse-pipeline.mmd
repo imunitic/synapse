@@ -1,167 +1,83 @@
 ---
-title: Synapse — how the pieces fit
+title: Synapse code index — refresh and use
 ---
-%% Colour carries the lane: what the MODEL judges, what a SCRIPT executes, what
-%% lands in the VAULT, and what is merely DERIVED into the work dir. Subgraphs
-%% carry the phase.
+%% Colour carries the kind of step: what a SCRIPT executes, what fires
+%% automatically as a HOOK, and what is DERIVED into the work dir. Subgraphs
+%% carry the phase. No model takes part: everything in the index is computed.
 %% --
-%% Read the yellow boxes' arrows in both directions and the whole design is
-%% there. Blue enters yellow twice -- vocabulary into clustering, ranked files
-%% into authoring -- and that is the evidence a judgment is made over, derived
-%% mechanically rather than gathered by hand. Yellow leaves for blue twice --
-%% manifest.tsv and the authored bodies -- and that is the seam, the only place
-%% interpretation is handed back to the scripts. Everything else is mechanical.
-%% --
-%% Boxes carry NAMES, not descriptions. What each one actually does lives in the
-%% reference table under this diagram in docs/synapse-graph.md. A box holding four
-%% lines of mechanism is a paragraph in a rectangle: it cannot be read at a glance,
-%% which is the only thing a diagram is better at than prose. Keep labels to a name
-%% plus at most a three-word role, and put the detail in the table.
+%% Boxes carry NAMES, not descriptions. What each one does lives in
+%% docs/synapse/synapse-graph.md. Keep labels to a name plus at most a
+%% three-word role.
 %% --
 %% Separator lines are `%% --`, never a bare `%%`: an empty comment swallows the
 %% following newline, so the next line is parsed glued onto it -- a bare `%%`
 %% directly above `flowchart TB` fails with "Parse error on line 1: %%flowchart".
 flowchart TB
-    classDef model fill:#ffec99,stroke:#e8590c,color:#1e1e1e
-    classDef seam fill:#ffc9c9,stroke:#c2255c,color:#1e1e1e,stroke-width:3px
     classDef script fill:#d0ebff,stroke:#1971c2,color:#1e1e1e
-    classDef vault fill:#d3f9d8,stroke:#2f9e44,color:#1e1e1e
     classDef work fill:#e9ecef,stroke:#868e96,color:#1e1e1e
     classDef hook fill:#ffd8a8,stroke:#e8590c,color:#1e1e1e
-    classDef cmd fill:#e5dbff,stroke:#6741d9,color:#1e1e1e
 
-    subgraph BUILD["BUILD · /synapse-init"]
+    subgraph REFRESH["synapse index refresh"]
         direction TB
-        TAGS["synapse tags"]
-        VOCAB["synapse vocab<br/>symbol vocabulary"]
-        ORIENT["<b>model</b><br/>orient and cluster"]
-        MANIFEST["<b>manifest.tsv</b><br/>THE SEAM"]
-        LISTS["synapse build-lists<br/>enumerate and expand"]
-        GATE["synapse gate<br/>flag empty clusters"]
-        RANK["synapse rank<br/>what to read"]
-        LINKGRAPH["synapse link-graph<br/>candidate node edges"]
-        BUILDDEPS["synapse build-deps<br/>optional: dependency edges"]
-        BUILDNS["synapse build-namespaces<br/>optional: declared identities"]
-        BRIEF["synapse brief<br/>bundle for pooled authoring"]
-        PROSE["<b>model</b><br/>author node prose"]
-        PUSH["synapse push-nodes"]
-        WRITE["synapse write-node<br/>hash, slice, write"]
-        IDX["synapse build-index"]
-        PIDX["synapse build-project-index"]
-
-        TAGS -->|"batched"| VOCAB
-        VOCAB -->|"evidence"| ORIENT
-        ORIENT -->|"authors"| MANIFEST
-        MANIFEST --> LISTS
-        LISTS --> GATE
-        GATE -.->|"re-cluster"| ORIENT
-        LISTS --> RANK
-        RANK -->|"top-N, pool 0"| PROSE
-        LISTS --> LINKGRAPH
-        BUILDDEPS -.->|"--deps, optional"| LINKGRAPH
-        BUILDNS -.->|"--namespaces, optional"| LINKGRAPH
-        LINKGRAPH -->|"candidate ## Links, pool 0"| PROSE
-        RANK -.->|"pool >= 1"| BRIEF
-        LINKGRAPH -.->|"pool >= 1"| BRIEF
-        BRIEF -.->|"one file per node"| PROSE
-        LISTS -->|"path lists"| PUSH
-        PROSE -->|"bodies"| PUSH
-        PUSH -->|"per node"| WRITE
-        WRITE --> IDX --> PIDX
-    end
-
-    subgraph VAULT["VAULT · synapse/{repo}@{branch}/"]
-        direction LR
-        NODE["{Node Title}.md × N"]
-        INDEX["Index.md"]
-        AUX["_manifest.tsv · _profile.txt"]
+        ENUM["enumerate<br/>tracked files"]
+        TAGS["tags cache<br/>changed files only"]
+        REFS["build-refs<br/>reference edges"]
+        KEY["grouping key<br/>folder"]
+        CUT["size budget<br/>8 to 40 files, packed"]
+        SPLIT["flat folders<br/>split by stem"]
+        GATE["gate<br/>merge empty clusters"]
+        TESTS["attach tests"]
+        COVER["coverage check<br/>one cluster per file"]
+        FACTS["words · entry symbols<br/>related · reading set"]
+        ENUM --> TAGS --> REFS --> KEY --> CUT --> SPLIT --> GATE --> TESTS --> COVER --> FACTS
     end
 
     subgraph WORK["WORK DIR · ~/.cache/synapse/work/{repo}@{branch}/"]
         direction LR
-        IDXBIN["_index.bin"]
+        INDEX["_code_index.json"]
         TAGSCACHE["_tags_cache.bin"]
-        REFSIDX["_refs.tsv"]
-        WORDS["groupwords.tsv · counts.tsv"]
+        REFSTSV["_refs.tsv"]
     end
 
-    WRITE ==>|"writes through Store"| NODE
-    IDX ==> IDXBIN
-    PIDX ==> INDEX
-    VOCAB -.->|"byproduct, bulk"| TAGSCACHE
-    WRITE -.->|"byproduct, per node"| TAGSCACHE
-    VOCAB -.-> WORDS
-    REFSIDX -->|"_refs.tsv"| LINKGRAPH
-
-    subgraph USE["READ · DETECT · REPAIR"]
+    subgraph USE["USE"]
         direction TB
-        QUERY["synapse query<br/>body · sources · field"]
-        SYMBOL["synapse query symbol"]
-        REFS["synapse build-refs"]
+        START["SessionStart hook<br/>refresh, inject the map"]
+        PROMPT["prompt-context hook<br/>HEAD moved: refresh"]
+        LOOKUP["synapse index lookup"]
+        MAP["synapse index map"]
+        SHOW["synapse index show"]
         CALLERS["synapse callers"]
-        NODESKILL["synapse-node skill<br/>Tier 2"]
-        STALE1["synapse-hook staleness<br/>Tier 1"]
-        STALE2["synapse query stale"]
-        DRIFT["synapse query drift"]
-        GROUND["synapse query grounding"]
-        REBUILDDIFF["/synapse-rebuild-diff<br/><i>same branch only</i>"]
-        REBUILDFULL["/synapse-rebuild-full"]
-        CLEAN["synapse graph-clean"]
-        WIPE["synapse graph-wipe<br/>preserves ## Notes"]
-
-        DRIFT --> REBUILDDIFF
-        GROUND --> REBUILDDIFF
-        REBUILDFULL -.->|"wipes"| WIPE
+        CLEAN["synapse graph-clean<br/>branch gone upstream"]
     end
 
-    NODE -.->|"read"| QUERY
-    NODE -.-> NODESKILL
-    IDXBIN -.-> STALE1
-    NODE -.-> STALE2
-    NODE -.-> DRIFT
-    NODE -.-> GROUND
-    NODE -.->|"sources"| SYMBOL
-    TAGSCACHE -.->|"read"| SYMBOL
-    SYMBOL -.->|"backfill"| TAGSCACHE
-    TAGSCACHE -.->|"project"| REFS
-    REFS -.-> REFSIDX
-    REFSIDX -.->|"binary search"| CALLERS
-    REBUILDDIFF ==>|"re-writes nodes"| WRITE
-    REBUILDFULL ==>|"re-runs full build"| BUILD
-    CLEAN -.->|"deletes namespace"| NODE
-    WIPE -.->|"deletes namespace"| NODE
+    TAGS -.-> TAGSCACHE
+    REFS -.-> REFSTSV
+    FACTS ==>|"writes"| INDEX
 
-    class ORIENT,PROSE model
-    class MANIFEST seam
-    class LISTS,PUSH,WRITE,IDX,PIDX,TAGS,VOCAB,GATE,RANK,LINKGRAPH,BUILDDEPS,BUILDNS,BRIEF,QUERY,SYMBOL,REFS,CALLERS,STALE2,DRIFT,GROUND,CLEAN,WIPE script
-    class NODE,INDEX,AUX vault
-    class IDXBIN,TAGSCACHE,REFSIDX,WORDS work
-    class STALE1 hook
-    class REBUILDDIFF,REBUILDFULL,NODESKILL cmd
+    START -->|"runs and waits"| ENUM
+    PROMPT -.->|"starts, detached"| ENUM
+    INDEX -.->|"read"| START
+    INDEX -.->|"read"| LOOKUP
+    INDEX -.->|"read"| MAP
+    INDEX -.->|"read"| SHOW
+    REFSTSV -.->|"read"| CALLERS
+    CLEAN -.->|"deletes the folder"| INDEX
 
-    subgraph KEY["the colours"]
+    class ENUM,TAGS,REFS,KEY,CUT,SPLIT,GATE,TESTS,COVER,FACTS,LOOKUP,MAP,SHOW,CALLERS,CLEAN script
+    class INDEX,TAGSCACHE,REFSTSV work
+    class START,PROMPT hook
+
+    subgraph LEGEND["the colours"]
         direction LR
-        K1["model judgment"]
-        K2["the seam"]
-        K3["script — mechanics"]
-        K4["vault artifact"]
-        K7["derived · disposable"]
+        K3["script"]
+        K4["derived · disposable"]
         K5["fires automatically"]
-        K6["command / skill"]
     end
-    class K1 model
-    class K2 seam
     class K3 script
-    class K4 vault
-    class K7 work
+    class K4 work
     class K5 hook
-    class K6 cmd
 
-    %% Neutral subgraph fills: the default pale yellow competes with the model
-    %% lane's own yellow, and the point of the palette is that the lane is
-    %% readable at a glance.
-    style BUILD fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4
-    style VAULT fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4
+    style REFRESH fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4
     style WORK fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4
     style USE fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4
-    style KEY fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4
+    style LEGEND fill:#ffffff,stroke:#adb5bd,stroke-dasharray:4 4

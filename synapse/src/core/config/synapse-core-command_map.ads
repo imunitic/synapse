@@ -1,13 +1,13 @@
 --  Which `synapse` command answers which question about a codebase: one
 --  definition, rendered by `synapse context` and by the session start hook, so
 --  the command and the injected text cannot disagree. Injected once a session
---  and not learned in each one: a session that does not know `query symbol` or
+--  and not learned in each one: a session that does not know `index lookup` or
 --  `callers --all` exists finds them only by running `--help`, and every such
 --  discovery turn reads the whole context again.
 
 package Synapse.Core.Command_Map is
 
-   Count : constant := 13;
+   Count : constant := 5;
 
    subtype Entry_Index is Positive range 1 .. Count;
 

@@ -158,12 +158,3 @@ test('a quick action starts a terminal, which then shows as running', async ({ p
   await running.getByRole('button', { name: /Shell 1/ }).click()
   await expect(page.locator('.terminal-host')).toBeVisible()
 })
-
-test('the code graph card lists the graphs, and a choice opens its search', async ({ page }) => {
-  await page.goto('/')
-  const graph = page.getByRole('region', { name: 'Code graph', exact: true })
-  await expect(graph).toContainText('Search the symbols, files and nodes of 2 graphs')
-  await graph.getByRole('button', { name: 'widget@main' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Code graph' })).toBeVisible()
-  await expect(page.getByLabel('Namespace', { exact: true })).toHaveValue('widget@main')
-})

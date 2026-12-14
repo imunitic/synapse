@@ -14,7 +14,6 @@ import { cliEnvironment } from './cli.ts'
 import { selectionArgs } from '../shared/selection.ts'
 import { harnessEnvironment, readLoginEnvironment } from './doctor.ts'
 import { expandHome } from './home.ts'
-import { taskArgs } from './tasks.ts'
 import { loadConfig } from './config-store.ts'
 import { planSession, planShell, type SessionPlan } from './inject.ts'
 import type { Environment } from './roots.ts'
@@ -191,7 +190,6 @@ export async function prepare(
     if (
       message.pipeline !== undefined ||
       message.input !== undefined ||
-      message.task !== undefined ||
       message.resume !== undefined
     ) {
       throw refuse('an attach terminal takes only the run it opens')
@@ -201,17 +199,14 @@ export async function prepare(
   }
   if (message.kind === 'Pipeline') {
     if (message.pipeline === undefined) throw refuse('an interactive run needs a pipeline')
-    if (message.task !== undefined || message.resume !== undefined) {
-      throw refuse('a pipeline has no task or session to resume')
+    if (message.resume !== undefined) {
+      throw refuse('a pipeline has no session to resume')
     }
   } else if (message.pipeline !== undefined || message.input !== undefined) {
     throw refuse('only an interactive run takes a pipeline')
   }
-  if (message.task !== undefined && message.kind === 'Shell') {
-    throw refuse('a shell has no task to start')
-  }
-  if (message.resume !== undefined && (message.kind === 'Shell' || message.task !== undefined)) {
-    throw refuse('only a harness without a task has a session to resume')
+  if (message.resume !== undefined && message.kind === 'Shell') {
+    throw refuse('only a harness has a session to resume')
   }
   // `synapse-pipeline attach` opens the session of a run that waits; it is the program a run is.
   const plan = await deps.plan(message.kind === 'Attach' ? 'Pipeline' : message.kind)
@@ -238,9 +233,6 @@ export async function prepare(
       watcher.register(id, { harness: 'opencode', sessionId: id, cwd, startedAt: Date.now() })
   } else if (message.kind === 'Codex' && message.resume !== undefined) {
     args = [...args, 'resume', message.resume]
-  }
-  if (message.task !== undefined && message.kind !== 'Pipeline' && message.kind !== 'Attach') {
-    args = [...args, ...taskArgs(message.kind, message.task)]
   }
   let executionId: string | undefined
   if (message.kind === 'Attach' && message.executionId !== undefined) {

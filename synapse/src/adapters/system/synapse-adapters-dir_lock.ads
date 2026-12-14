@@ -31,6 +31,12 @@ package Synapse.Adapters.Dir_Lock is
       L           : in out Lock)
    with Pre => not Held (L);
 
+   --  Sets the directory's modification time to now, so a holder that works
+   --  longer than its window in steps keeps the lock: call it after each
+   --  step. Does nothing when the lock is not held or the time cannot be
+   --  set.
+   procedure Renew (L : Lock);
+
    --  Removes the directory. Does nothing when the lock is not held.
    procedure Release (L : in out Lock);
 
