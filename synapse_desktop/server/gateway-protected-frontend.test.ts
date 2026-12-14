@@ -65,7 +65,9 @@ describe('protected PWA frontend assets', () => {
     expect(index.status).toBe(200)
     expect(await index.text()).toBe('<html>Synapse</html>')
     expect(index.headers.get('cache-control')).toBe('private, no-store')
-    expect(index.headers.get('content-security-policy')).toContain("object-src 'none'")
+    expect(index.headers.get('content-security-policy')).toBe(
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    )
     expect((await f.request('/assets/main.js', cookie)).status).toBe(200)
     expect((await f.request('/manifest.webmanifest', cookie)).status).toBe(200)
     expect((await f.request('/private-key', cookie)).status).toBe(404)
