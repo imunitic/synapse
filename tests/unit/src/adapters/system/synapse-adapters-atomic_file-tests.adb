@@ -35,6 +35,37 @@ package body Synapse.Adapters.Atomic_File.Tests is
          raise;
    end A_File_Is_Written_Whole_And_Replaced_Whole;
 
+   --  Pieces small and large, so some go through the block and one, larger
+   --  than a block, goes out on its own.
+   procedure Pieces_Are_Written_In_Order (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      P    : constant String  := Path (Dir, "sub/pieces.txt");
+      Big  : constant String (1 .. 1_500_000) := [others => 'b'];
+
+      procedure Produce
+        (Put : not null access procedure (Bytes : String))
+      is
+      begin
+         Put ("one,");
+         Put ("");
+         Put (Big);
+         Put (",two");
+      end Produce;
+   begin
+      Write_Pieces (P, Produce'Access);
+      Assert
+        (File_Bytes.Read (P, 2_000_000) = "one," & Big & ",two",
+         "every piece, in order");
+      Assert
+        (not Ada.Directories.Exists (P & ".tmp"), "no temporary file is left");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Pieces_Are_Written_In_Order;
+
    procedure A_Path_With_No_Directory_Part_Is_Written_Where_It_Is
      (T : in out Test_Cases_Class)
    is
@@ -91,6 +122,9 @@ package body Synapse.Adapters.Atomic_File.Tests is
       Register_Routine
         (T, A_File_Is_Written_Whole_And_Replaced_Whole'Access,
          "A file is written whole and replaced whole");
+      Register_Routine
+        (T, Pieces_Are_Written_In_Order'Access,
+         "Pieces are written in order");
       Register_Routine
         (T, A_Path_With_No_Directory_Part_Is_Written_Where_It_Is'Access,
          "A path with no directory part is written where it is");

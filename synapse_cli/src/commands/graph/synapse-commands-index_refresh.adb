@@ -28,6 +28,7 @@ with Synapse.Core.Identity;
 with Synapse.Core.Links;
 with Synapse.Core.Rank;
 with Synapse.Core.Refs;
+with Synapse.Core.Text_Buffers;
 with Synapse.Ports.Process_Runner;
 
 package body Synapse.Commands.Index_Refresh is
@@ -212,28 +213,47 @@ package body Synapse.Commands.Index_Refresh is
       end if;
    end Seed;
 
-   Rows : Unbounded_String;
+   Rows : Core.Text_Buffers.Buffer;
 
    procedure Collect (Row : String) is
    begin
-      Append (Rows, Row);
+      Core.Text_Buffers.Append (Rows, Row);
    end Collect;
 
-   --  `_refs.tsv` rebuilt from the cache, as `build-refs` builds it.
+   --  `_refs.tsv` rebuilt from the cache, as `build-refs` builds it. The rows
+   --  are held once: sorted by their positions and written out in pieces,
+   --  so a table of a gigabyte is not copied whole along the way.
    procedure Write_Refs
      (Cache : in out Cache_Adapter.Cache; Refs_Path : String)
    is
       Ignored : Natural;
-   begin
-      Rows    := Null_Unbounded_String;
-      Ignored := Cache_Adapter.Write_Refs (Cache, Collect'Access);
-      declare
-         Sorted : constant Core.Refs.Sorted_Index :=
-           Core.Refs.Sort_Unique (To_String (Rows));
+
+      procedure Write_Sorted (Unsorted : String) is
+         procedure Produce
+           (Put : not null access procedure (Bytes : String))
+         is
+            procedure Emit (Line : String) is
+            begin
+               Put (Line);
+               Put ([1 => LF]);
+            end Emit;
+
+            procedure Each is new Core.Refs.For_Each_Unique_Line (Emit);
+         begin
+            Each (Unsorted);
+         end Produce;
       begin
-         Rows := Null_Unbounded_String;
-         Adapters.Atomic_File.Write (Refs_Path, To_String (Sorted.Text));
-      end;
+         Adapters.Atomic_File.Write_Pieces (Refs_Path, Produce'Access);
+      end Write_Sorted;
+   begin
+      Core.Text_Buffers.Clear (Rows);
+      Ignored := Cache_Adapter.Write_Refs (Cache, Collect'Access);
+      Core.Text_Buffers.Read (Rows, Write_Sorted'Access);
+      Core.Text_Buffers.Clear (Rows);
+   exception
+      when others =>
+         Core.Text_Buffers.Clear (Rows);
+         raise;
    end Write_Refs;
 
    --  The edges between the nodes Map puts each path in, uncapped, over the
@@ -277,18 +297,44 @@ package body Synapse.Commands.Index_Refresh is
       return Result;
    end Map_Of;
 
-   --  The stems of a flat group as nodes, so the edges between them weigh
-   --  how the group may be split.
+   --  The stems of each flat group as nodes, so the edges between them weigh
+   --  how the group may be split: by group key, from one pass over the refs
+   --  index at Refs_Path, however many groups are flat. A flat group has an
+   --  entry even with no edges; none has one when the index cannot be read.
    function Stem_Edges
-     (Refs_Path : String; G : Clustering.Group)
-      return Links.Edge_Vectors.Vector
+     (Refs_Path : String; Groups : Clustering.Group_Vectors.Vector)
+      return Links.Partition_Edges.Map
    is
-      Map : Clustering.Path_To_Key.Map;
+      Partitions : Links.Partition_Maps.Map;
+      Source     : Adapters.File_Byte_Source.Source;
    begin
-      for F of G.Files loop
-         Map.Include (To_String (F), Clustering.Stem_Of (To_String (F)));
+      for G of Groups loop
+         if G.Flat then
+            declare
+               Nodes : Links.Path_Nodes.Map;
+            begin
+               for F of G.Files loop
+                  Nodes.Include
+                    (To_String (F),
+                     Lists.Vectors.To_Vector
+                       (To_Unbounded_String
+                          (Clustering.Stem_Of (To_String (F))),
+                        1));
+               end loop;
+               Partitions.Include (To_String (G.Key), Nodes);
+            end;
+         end if;
       end loop;
-      return Edges_Over (Refs_Path, Map);
+      if Partitions.Is_Empty then
+         return Links.Partition_Edges.Empty_Map;
+      end if;
+      Adapters.File_Byte_Source.Open (Source, Refs_Path);
+      return
+        Links.Compute_Partitioned
+          (Source, Partitions, (Top => 0, Symbols_Shown => 0));
+   exception
+      when others =>
+         return Links.Partition_Edges.Empty_Map;
    end Stem_Edges;
 
    --  The group each test references most: the first edge out of it, since
@@ -562,15 +608,28 @@ package body Synapse.Commands.Index_Refresh is
                                         (To_String (Item)))));
                         end loop;
                         Cut_Groups := Clustering.Cut (Keyed);
-                        for G of Cut_Groups loop
-                           if G.Flat then
-                              Split.Append
-                                (Clustering.Split_Flat
-                                   (G, Stem_Edges (Refs_Path, G)));
-                           else
-                              Split.Append (G);
-                           end if;
-                        end loop;
+                        declare
+                           Weights : constant Links.Partition_Edges.Map :=
+                             Stem_Edges (Refs_Path, Cut_Groups);
+                        begin
+                           for G of Cut_Groups loop
+                              if G.Flat then
+                                 declare
+                                    Key : constant String := To_String (G.Key);
+                                 begin
+                                    Split.Append
+                                      (Clustering.Split_Flat
+                                         (G,
+                                          (if Weights.Contains (Key)
+                                           then Weights.Element (Key)
+                                           else Links.Edge_Vectors
+                                                  .Empty_Vector)));
+                                 end;
+                              else
+                                 Split.Append (G);
+                              end if;
+                           end loop;
+                        end;
 
                         declare
                            Grouping : constant Clustering.Path_To_Key.Map :=
@@ -630,6 +689,7 @@ package body Synapse.Commands.Index_Refresh is
                               Source_Map : Clustering.Path_To_Key.Map :=
                                 Final_Map;
                               Words : Core.Gate.Group_Words_Vectors.Vector;
+                              Ranking : Rank.Pool_Context;
 
                               function Words_Of
                                 (Key : String) return Lists.Vector is
@@ -648,13 +708,14 @@ package body Synapse.Commands.Index_Refresh is
                               Words :=
                                 Core.Gate.Distinctive_Words
                                   (Vocab.Group_Words (Env, Cache, Source_Map));
+                              Rank.Prepare (Env, Root, Ranking);
                               for G of Final loop
                                  declare
                                     Key  : constant String :=
                                       To_String (G.Key);
                                     Pool : constant Lists.Vector :=
                                       Rank.Summary_Pool
-                                        (Env, Root, Cache,
+                                        (Ranking, Cache,
                                          Without_Tests (G.Files), 3);
                                     C    : Code_Index.Cluster;
                                  begin
