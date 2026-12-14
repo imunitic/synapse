@@ -46,7 +46,10 @@ package Synapse.Core.Patch is
       --  A heading is always one line.
       Multiline_Heading_Text,
       --  More text than a frontmatter edit takes.
-      Too_Large);
+      Too_Large,
+      --  A heading replace whose new text lacks a sub-heading of the replaced
+      --  section: `Dropped_Subsections` names which.
+      Would_Drop_Subsections);
 
    package Results is new Synapse.Core.Results (Unbounded_String, Error_Kind);
 
@@ -61,9 +64,24 @@ package Synapse.Core.Patch is
    --  note's structure and not of the section: a replace or an append never
    --  consumes it. Headings in a fenced code block are not headings. A block
    --  is a single line ending in ` ^id`.
+   --
+   --  A Replace at a heading that is found fails with Would_Drop_Subsections
+   --  and changes nothing when `Dropped_Subsections` is not empty, unless
+   --  Drop_Subsections is True. No other operation or target is affected.
    function Apply
      (Text : String; Where : Target; Op : Operation; Content : String;
-      Create_If_Missing : Boolean) return Results.Result;
+      Create_If_Missing : Boolean; Drop_Subsections : Boolean := False)
+      return Results.Result;
+
+   --  The sub-headings of the section at Where that a Replace with Content
+   --  would remove, in document order: each as a `::` joined path relative to
+   --  the target, such as `Alternatives considered` or `Plan::Risks`. The
+   --  headings of Content count as kept when their paths, relative to the
+   --  shallowest heading level of the old section, match; headings in a
+   --  fenced code block do not count. Empty when the heading is not found.
+   function Dropped_Subsections
+     (Text : String; Where : Target; Content : String) return Text_Lists.Vector
+   with Pre => Where.Kind = Heading;
 
    --  Every target that is valid in a note, so a caller can pick one and not
    --  guess it.

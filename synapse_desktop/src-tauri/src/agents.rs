@@ -555,7 +555,7 @@ fn kind_instructions(kind: NoteKind) -> &'static str {
 const COMMAND_RULES: &str = "Only these commands work in this session: synapse, ls, cat, head, tail, grep, sort and wc. Run one command in each Bash call: do not chain commands with ;, && or ||, do not use cd or echo, and write paths out in full, with ~ and not a variable.";
 
 /// How input is given to the synapse program in a session that may only write through it.
-const HERE_DOCUMENT_RULE: &str = "Give a note's text to `synapse vault-write <path>`, and a query to `synapse vault-search`, on standard input as a here-document, not through cat, echo or <<<: the synapse program is the only thing that may write here.";
+const HERE_DOCUMENT_RULE: &str = "Change text inside the note with `synapse vault-edit <path> --old <text>`, the exact text to replace as the argument and its new text on standard input as a here-document. Give a note's text to `synapse vault-write <path>`, and a query to `synapse vault-search`, on standard input as a here-document, not through cat, echo or <<<: the synapse program is the only thing that may write here.";
 
 /// What a task or design note is told about its project: the one chosen, else the ones there are to
 /// match the description to. A project is made by a person on the page, never by the session, and a
@@ -606,7 +606,7 @@ fn command_rules(harness: Harness) -> Vec<String> {
 /// How a note that is changed is handed to the synapse program by a session that may edit only the
 /// files of its own folder. A command that carries the whole text of a long note is refused, so the
 /// note is saved to a file there, changed with the edit tool and written back from the file.
-const WORK_FILE_RULE: &str = "Save the note in the current folder with `synapse vault-read <path> > note.md`, change it there with the Edit tool, and write it back with `synapse vault-write <path> < note.md`. Give the synapse program its input from a file in the current folder, made with the Write tool and read with `<`, never as a here-document and never through cat, echo or <<<: a command that carries the text is refused, as the whole text of a long note is and as a JSON query is. A query for `synapse vault-search` is in query.json and run as `synapse vault-search < query.json`; the text of an addition for `synapse vault-patch` is in addition.md. The synapse program is the only thing that may write to the vault.";
+const WORK_FILE_RULE: &str = "Change text inside the note with `synapse vault-edit <path> --old-file old.md < new.md`: write the exact text to replace to old.md and its new text to new.md in the current folder with the Write tool. When most of the note changes, save it with `synapse vault-read <path> > note.md`, change it there with the Edit tool, and write it back with `synapse vault-write <path> < note.md`. Give the synapse program its input from a file in the current folder, made with the Write tool and read with `<`, never as a here-document and never through cat, echo or <<<: a command that carries the text is refused, as the whole text of a long note is and as a JSON query is. A query for `synapse vault-search` is in query.json and run as `synapse vault-search < query.json`; the text of an addition for `synapse vault-patch` is in addition.md. The synapse program is the only thing that may write to the vault.";
 
 /// The same for a note that is made: it is written to a file there with the Write tool and given to the
 /// vault from the file.
@@ -618,7 +618,7 @@ pub fn edit_prompt(path: &str, description: &str, harness: Harness) -> String {
     let mut lines = vec![
         format!("Change one note that already exists in my Synapse Vault, as the description below says. The note is `{path}`: read it first with `synapse vault-read`. Nobody can answer questions in this session, so decide what you would otherwise ask and carry on."),
         String::new(),
-        "Follow the synapse-vault skill, and for a task note the synapse-task skill: a checklist moves the status up to REVIEW and never to DONE. Change only what the description asks for, and change no other note. Edit with `synapse vault-patch` when a heading or a field is the target, or write the whole note again with `synapse vault-write` from what you read, keeping every frontmatter field, section, link and line you were not asked to change. Never change `schema`, `note_id`, `task_id`, `created` or `project`, and set `updated` from `synapse now`.".into(),
+        "Follow the synapse-vault skill, and for a task note the synapse-task skill: a checklist moves the status up to REVIEW and never to DONE. Change only what the description asks for, and change no other note. Change text inside the note with `synapse vault-edit`, which replaces one exact piece of text that occurs once in the note. Use `synapse vault-patch` to add to a section, replace a whole section or set a frontmatter field. Write the whole note again with `synapse vault-write` only when most of it changes, keeping every frontmatter field, section, link and line you were not asked to change. Never change `schema`, `note_id`, `task_id`, `created` or `project`, and set `updated` from `synapse now`.".into(),
         String::new(),
     ];
     lines.extend(command_rules(harness));

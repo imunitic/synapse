@@ -35,10 +35,11 @@ export function commentCounts(comments: readonly NoteComment[]): Map<string, num
 }
 
 const RULE = [
-  'To change the note, read the whole note with `synapse vault-read`, change it, and write it back',
-  'whole with `synapse vault-write`. Do not use `synapse vault-patch`. Afterwards, verify with',
-  '`synapse vault-doc-map` that the heading count is what the changes require and that the',
-  "note's size is plausible, rather than by re-reading the changed region.",
+  'To change the note, make each change with `synapse vault-edit`, which replaces one exact piece',
+  'of text that occurs once in the note. Write the whole note back with `synapse vault-write` only',
+  'when most of it changes. Afterwards, verify with `synapse vault-doc-map` that the heading count',
+  "is what the changes require and that the note's size is plausible,",
+  'rather than by re-reading the changed region.',
 ].join('\n')
 
 function indented(text: string): string[] {

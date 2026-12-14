@@ -68,6 +68,7 @@ package body Synapse.Commands.Dispatch is
    Vault_Ambiguous_Name     : aliased constant String := "vault-ambiguous";
    Vault_Write_Name         : aliased constant String := "vault-write";
    Vault_Patch_Name         : aliased constant String := "vault-patch";
+   Vault_Edit_Name          : aliased constant String := "vault-edit";
    Vault_Rename_Name        : aliased constant String := "vault-rename";
    Vault_Delete_Name        : aliased constant String := "vault-delete";
    Vault_Git_Pusher_Name    : aliased constant String := "vault-git-pusher";
@@ -126,6 +127,7 @@ package body Synapse.Commands.Dispatch is
      (Projects_Name'Access, Projects.Run'Access),
      (Vault_Write_Name'Access, Vault_Write.Run_Write'Access),
      (Vault_Patch_Name'Access, Vault_Write.Run_Patch'Access),
+     (Vault_Edit_Name'Access, Vault_Write.Run_Edit'Access),
      (Vault_Rename_Name'Access, Vault_Write.Run_Rename'Access),
      (Vault_Delete_Name'Access, Vault_Write.Run_Delete'Access),
      (Vault_Git_Pusher_Name'Access, Vault_Write.Run_Git_Pusher'Access),

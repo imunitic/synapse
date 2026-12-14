@@ -734,6 +734,154 @@ package body Synapse.Core.Patch.Tests is
       Assert (Joined (Map_Of (Padded).Headings) = "T;T::N;", "and its map");
    end Bounds_Of_The_Text_Do_Not_Matter;
 
+   --  A design note whose Approach section has a sub-heading.
+   function Design_Note return String is
+     ("# Design" & LF & LF & "## Approach" & LF & "Plan." & LF & LF &
+      "### Alternatives considered" & LF & "Others." & LF & LF & "## Notes" &
+      LF & "n" & LF);
+
+   function Approach return Target is
+      W : Target := (Kind => Heading, Path => <>);
+   begin
+      W.Path.Append (To_Unbounded_String ("Approach"));
+      return W;
+   end Approach;
+
+   procedure A_Replace_That_Drops_A_Sub_Heading_Is_Refused
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert
+        (Error_Of
+           (Apply (Design_Note, Approach, Replace, "New plan." & LF, False)) =
+         Would_Drop_Subsections,
+         "refused");
+      Assert
+        (Joined
+           (Dropped_Subsections (Design_Note, Approach, "New plan." & LF)) =
+         "Alternatives considered;",
+         "names the sub-heading");
+   end A_Replace_That_Drops_A_Sub_Heading_Is_Refused;
+
+   procedure Drop_Subsections_Lets_The_Replace_Through
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert
+        (Text_Of
+           (Apply
+              (Design_Note, Approach, Replace, "New plan." & LF, False,
+               Drop_Subsections => True)) =
+         "# Design" & LF & LF & "## Approach" & LF & "New plan." & LF & LF &
+         "## Notes" & LF & "n" & LF,
+         "replaced as before the guard");
+   end Drop_Subsections_Lets_The_Replace_Through;
+
+   procedure New_Text_That_Repeats_The_Sub_Heading_Is_Accepted
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Content : constant String :=
+        "New plan." & LF & LF & "### Alternatives considered" & LF & "More." &
+        LF;
+   begin
+      Assert
+        (Text_Of (Apply (Design_Note, Approach, Replace, Content, False)) =
+         "# Design" & LF & LF & "## Approach" & LF & Content & LF &
+         "## Notes" & LF & "n" & LF,
+         "replaced");
+   end New_Text_That_Repeats_The_Sub_Heading_Is_Accepted;
+
+   procedure A_Nested_Sub_Heading_Is_Reported_By_Its_Path
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Note : constant String :=
+        "# D" & LF & "## Approach" & LF & "### Plan" & LF & "p" & LF &
+        "#### Risks" & LF & "r" & LF & "## Notes" & LF;
+   begin
+      Assert
+        (Joined
+           (Dropped_Subsections
+              (Note, Approach, "### Plan" & LF & "p2" & LF)) =
+         "Plan::Risks;",
+         "the nested path");
+      Assert
+        (Error_Of
+           (Apply (Note, Approach, Replace, "### Plan" & LF & "p2" & LF,
+            False)) =
+         Would_Drop_Subsections,
+         "and the replace refused");
+   end A_Nested_Sub_Heading_Is_Reported_By_Its_Path;
+
+   procedure A_Fenced_Sub_Heading_Does_Not_Count_As_Kept
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Content : constant String :=
+        "New plan." & LF & "```" & LF & "### Alternatives considered" & LF &
+        "```" & LF;
+   begin
+      Assert
+        (Error_Of (Apply (Design_Note, Approach, Replace, Content, False)) =
+         Would_Drop_Subsections,
+         "refused");
+      Assert
+        (Joined (Dropped_Subsections (Design_Note, Approach, Content)) =
+         "Alternatives considered;",
+         "still missing");
+   end A_Fenced_Sub_Heading_Does_Not_Count_As_Kept;
+
+   procedure A_Section_Without_Sub_Headings_Replaces_As_Before
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      W : Target := (Kind => Heading, Path => <>);
+   begin
+      W.Path.Append (To_Unbounded_String ("Notes"));
+      Assert
+        (Joined (Dropped_Subsections (Design_Note, W, "x" & LF)) = "",
+         "nothing dropped");
+      Assert
+        (Text_Of (Apply (Design_Note, W, Replace, "x" & LF, False)) =
+         "# Design" & LF & LF & "## Approach" & LF & "Plan." & LF & LF &
+         "### Alternatives considered" & LF & "Others." & LF & LF &
+         "## Notes" & LF & "x" & LF,
+         "replaced");
+   end A_Section_Without_Sub_Headings_Replaces_As_Before;
+
+   procedure Replacing_The_Title_With_Part_Of_The_Note_Lists_Every_H2
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      W : Target := (Kind => Heading, Path => <>);
+   begin
+      W.Path.Append (To_Unbounded_String ("Design"));
+      Assert
+        (Error_Of (Apply (Design_Note, W, Replace, "Intro." & LF, False)) =
+         Would_Drop_Subsections,
+         "refused");
+      Assert
+        (Joined (Dropped_Subsections (Design_Note, W, "Intro." & LF)) =
+         "Approach;Approach::Alternatives considered;Notes;",
+         "every heading below the title");
+   end Replacing_The_Title_With_Part_Of_The_Note_Lists_Every_H2;
+
+   procedure An_Append_To_A_Section_With_Sub_Headings_Is_Unchanged
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert
+        (Text_Of (Apply (Design_Note, Approach, Append, "More." & LF, False)) =
+         "# Design" & LF & LF & "## Approach" & LF & "Plan." & LF & LF &
+         "### Alternatives considered" & LF & "Others." & LF & "More." & LF &
+         LF & "## Notes" & LF & "n" & LF,
+         "appended");
+   end An_Append_To_A_Section_With_Sub_Headings_Is_Unchanged;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -875,6 +1023,30 @@ package body Synapse.Core.Patch.Tests is
       Register_Routine
         (T, Bounds_Of_The_Text_Do_Not_Matter'Access,
          "Bounds of the text do not matter");
+      Register_Routine
+        (T, A_Replace_That_Drops_A_Sub_Heading_Is_Refused'Access,
+         "A replace that drops a sub-heading is refused");
+      Register_Routine
+        (T, Drop_Subsections_Lets_The_Replace_Through'Access,
+         "Drop_Subsections lets the replace through");
+      Register_Routine
+        (T, New_Text_That_Repeats_The_Sub_Heading_Is_Accepted'Access,
+         "New text that repeats the sub-heading is accepted");
+      Register_Routine
+        (T, A_Nested_Sub_Heading_Is_Reported_By_Its_Path'Access,
+         "A nested sub-heading is reported by its path");
+      Register_Routine
+        (T, A_Fenced_Sub_Heading_Does_Not_Count_As_Kept'Access,
+         "A fenced sub-heading does not count as kept");
+      Register_Routine
+        (T, A_Section_Without_Sub_Headings_Replaces_As_Before'Access,
+         "A section without sub-headings replaces as before");
+      Register_Routine
+        (T, Replacing_The_Title_With_Part_Of_The_Note_Lists_Every_H2'Access,
+         "Replacing the title with part of the note lists every H2");
+      Register_Routine
+        (T, An_Append_To_A_Section_With_Sub_Headings_Is_Unchanged'Access,
+         "An append to a section with sub-headings is unchanged");
    end Register_Tests;
 
 end Synapse.Core.Patch.Tests;

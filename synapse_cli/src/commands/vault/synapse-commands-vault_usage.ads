@@ -52,7 +52,8 @@ package Synapse.Commands.Vault_Usage is
      "usage: synapse vault-patch <path> --heading <h>|--bl" &
      "ock <id>|--frontmatter <key>" & LF &
      "            [--append|--prepend|--replace|--rename-h" &
-     "eading] [--create]" & LF & "" & LF &
+     "eading] [--create]" & LF &
+     "            [--drop-subsections]" & LF & "" & LF &
      "  --heading          a ::-joined heading path, e.g. " &
      """Notes::Sub""" & LF & "  --block            a block id" & LF &
      "  --frontmatter      a frontmatter key" & LF &
@@ -60,7 +61,17 @@ package Synapse.Commands.Vault_Usage is
      "  --rename-heading   relabel the heading line itself" &
      ", --heading only" & LF &
      "  --create           create a missing section, --hea" & "ding only" &
-     LF & "  stdin              the content to write" & LF;
+     LF & "  --drop-subsections  let a --replace remove the section's s" &
+     "ub-headings" & LF & "  stdin              the content to write" & LF;
+
+   Edit : constant String :=
+     "usage: synapse vault-edit <path> --old <text>|--old-file <file> " &
+     "[--all]" & LF & "" & LF &
+     "  --old        the exact text to replace; it must occur once" & LF &
+     "  --old-file   a file holding that text, for text unfit for a " &
+     "command line" & LF &
+     "  --all        replace every occurrence instead" & LF &
+     "  stdin        the new text; empty deletes the old" & LF;
 
    Backlinks : constant String :=
      "usage: synapse vault-backlinks <path>" & LF & "" & LF &
