@@ -13,7 +13,9 @@ RUN apt-get update \
 
 # Provide the first usable agent harness and Synapse's CLI integration.
 # Configure and authenticate separately in each user's persistent home.
-RUN npm install -g @openai/codex @imunitic/synapse @imunitic/synapse-pipeline \
+# Keep the Synapse programs at the release this desktop code is based on. An
+# unpinned install can reuse an older version from a cached image layer.
+RUN npm install -g @openai/codex @imunitic/synapse@0.38.0 @imunitic/synapse-pipeline@0.38.0 \
     && npm cache clean --force \
     && command -v codex \
     && command -v synapse-setup \

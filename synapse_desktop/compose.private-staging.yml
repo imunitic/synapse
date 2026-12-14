@@ -29,6 +29,8 @@ services:
     build:
       context: ..
       dockerfile: synapse_desktop/Dockerfile.private-host
+    # Reap orphaned terminal and agent processes, which count towards pids_limit.
+    init: true
     environment:
       SYNAPSE_DESKTOP_PRIVATE_BIND_ADDRESS: 172.29.101.2
       SYNAPSE_DESKTOP_TOKEN: ${SYNAPSE_BACKEND_A_TOKEN:?required}
@@ -47,6 +49,8 @@ services:
     build:
       context: ..
       dockerfile: synapse_desktop/Dockerfile.private-host
+    # Reap orphaned terminal and agent processes, which count towards pids_limit.
+    init: true
     environment:
       SYNAPSE_DESKTOP_PRIVATE_BIND_ADDRESS: 172.29.102.2
       SYNAPSE_DESKTOP_TOKEN: ${SYNAPSE_BACKEND_B_TOKEN:?required}
