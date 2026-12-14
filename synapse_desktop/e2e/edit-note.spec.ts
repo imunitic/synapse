@@ -189,7 +189,9 @@ test('while the agent works a line shows who, for how long and what it does, and
   await expect(page.getByRole('button', { name: 'Changing…' })).toBeDisabled()
 
   await page.getByRole('button', { name: 'Show activity' }).click()
-  await expect(page.getByText('synapse vault-read research/Target.md').last()).toBeVisible()
+  await expect(
+    page.locator('.activity-target', { hasText: 'synapse vault-read research/Target.md' }).last(),
+  ).toBeVisible()
   await page.getByRole('button', { name: 'Hide activity' }).click()
   await expect(page.getByRole('button', { name: 'Show activity' })).toBeVisible()
 })
