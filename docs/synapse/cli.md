@@ -49,7 +49,8 @@ usage: synapse <subcommand> [args]
   vault-search-text <query> [--namespace <repo>@<branch>] [--path-filter]   full-text search: node, score, matching line ranges
   vault-doc-map <path>       headings/block ids/frontmatter keys, for a vault-patch target
   vault-patch <path> --heading|--block|--frontmatter <target>
-              [--append|--prepend|--replace] [--create]   content from stdin
+              [--append|--prepend|--replace] [--create] [--drop-subsections]   content from stdin
+  vault-edit <path> --old <text>|--old-file <file> [--all]   new text from stdin
   vault-backlinks <path>     node<TAB>count, per file linking to <path>
   vault-links <path>         outgoing link targets from <path>
   vault-unresolved           source<TAB>target<TAB>count, one row per broken link
@@ -313,6 +314,7 @@ usage: synapse vault-doc-map <path>
 ```
 usage: synapse vault-patch <path> --heading <h>|--block <id>|--frontmatter <key>
             [--append|--prepend|--replace|--rename-heading] [--create]
+            [--drop-subsections]
 
   --heading          a ::-joined heading path, e.g. "Notes::Sub"
   --block            a block id
@@ -320,7 +322,19 @@ usage: synapse vault-patch <path> --heading <h>|--block <id>|--frontmatter <key>
   --replace          the default when no operation is given
   --rename-heading   relabel the heading line itself, --heading only
   --create           create a missing section, --heading only
+  --drop-subsections  let a --replace remove the section's sub-headings
   stdin              the content to write
+```
+
+### synapse vault-edit
+
+```
+usage: synapse vault-edit <path> --old <text>|--old-file <file> [--all]
+
+  --old        the exact text to replace; it must occur once
+  --old-file   a file holding that text, for text unfit for a command line
+  --all        replace every occurrence instead
+  stdin        the new text; empty deletes the old
 ```
 
 ### synapse vault-backlinks

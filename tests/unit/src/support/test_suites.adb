@@ -80,6 +80,7 @@ with Synapse.Core.Comment_Style_Rules.Tests;
 with Synapse.Core.Task_Status.Tests;
 with Synapse.Core.Doctor.Tests;
 with Synapse.Core.Patch.Tests;
+with Synapse.Core.Edit.Tests;
 with Synapse.Core.Vault_Query.Tests;
 with Synapse.Core.Timestamps.Tests;
 with Synapse.Adapters.Fake_Console.Tests;
@@ -345,6 +346,7 @@ package body Test_Suites is
    Task_Status_Tests : aliased Synapse.Core.Task_Status.Tests.Test_Case;
    Doctor_Tests : aliased Synapse.Core.Doctor.Tests.Test_Case;
    Patch_Tests                    : aliased Synapse.Core.Patch.Tests.Test_Case;
+   Edit_Tests : aliased Synapse.Core.Edit.Tests.Test_Case;
    Vault_Query_Tests : aliased Synapse.Core.Vault_Query.Tests.Test_Case;
    Timestamps_Tests : aliased Synapse.Core.Timestamps.Tests.Test_Case;
    Fake_Console_Tests : aliased Synapse.Adapters.Fake_Console.Tests.Test_Case;
@@ -696,6 +698,7 @@ package body Test_Suites is
       Result.Add_Test (Commands_Vault_Read_Tests'Access);
       Result.Add_Test (Vault_Query_Tests'Access);
       Result.Add_Test (Patch_Tests'Access);
+      Result.Add_Test (Edit_Tests'Access);
       Result.Add_Test (Command_Map_Tests'Access);
       Result.Add_Test (Comment_Style_Rules_Tests'Access);
       Result.Add_Test (Task_Status_Tests'Access);

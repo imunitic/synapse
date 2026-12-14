@@ -317,6 +317,18 @@ describe('the prompt to change a note', () => {
       expect(editPrompt('a.md', 'x', harness)).toContain('on standard input as a here-document')
     }
   })
+
+  it('has every harness change text inside the note with vault-edit', () => {
+    for (const harness of ['Claude', 'Opencode', 'Codex'] as const) {
+      expect(editPrompt('a.md', 'x', harness)).toContain('synapse vault-edit')
+    }
+    expect(editPrompt('a.md', 'x', 'Claude')).toContain('--old-file old.md < new.md')
+    for (const harness of ['Opencode', 'Codex'] as const) {
+      const text = editPrompt('a.md', 'x', harness)
+      expect(text).toContain('--old <text>')
+      expect(text).not.toContain('old.md')
+    }
+  })
 })
 
 describe('setting the status of a task note', () => {

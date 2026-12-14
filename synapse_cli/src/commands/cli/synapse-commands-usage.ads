@@ -70,8 +70,10 @@ package Synapse.Commands.Usage is
       "r keys, for a vault-patch target" & LF &
       "  vault-patch <path> --heading|--block|--frontmatter <targ" &
       "et>" & LF &
-      "              [--append|--prepend|--replace] [--create]   " &
-      "content from stdin" & LF &
+      "              [--append|--prepend|--replace] [--create] [--" &
+      "drop-subsections]   content from stdin" & LF &
+      "  vault-edit <path> --old <text>|--old-file <file> [--all]" &
+      "   new text from stdin" & LF &
       "  vault-backlinks <path>     node<TAB>count, per file link" &
       "ing to <path>" & LF &
       "  vault-links <path>         outgoing link targets from <p" &

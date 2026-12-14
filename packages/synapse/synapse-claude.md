@@ -98,7 +98,7 @@ a real yes/no answer, not a formality to wave past.
 ## Reading and writing the vault
 
 The vault is reached through the `synapse` CLI — `synapse vault-read`/`vault-write`/`vault-list`/
-`vault-search`/`vault-search-text`/`vault-doc-map`/`vault-patch`/`vault-backlinks`/`vault-links`/
+`vault-search`/`vault-search-text`/`vault-doc-map`/`vault-edit`/`vault-patch`/`vault-backlinks`/`vault-links`/
 `vault-unresolved`/`vault-orphans`/`vault-deadends`/`vault-ambiguous`/`vault-rename` — for reads
 *and* for writes, never by resolving a vault path and reading or writing the note file directly.
 Which concrete store the CLI talks to (`SYNAPSE_VAULT_INTEGRATIONS unset`, the default; or `git`,
@@ -108,7 +108,7 @@ background) is resolved once, inside the compiled binary, from `SYNAPSE_VAULT_IN
 `write`/`list`/`search`/the link graph/rename are all plain disk I/O and direct computation against
 the vault folder, in every configuration.
 
-**Every write to a note goes through `synapse vault-write` or `vault-patch`. Never the `Write`/`Edit`
+**Every write to a note goes through `synapse vault-write`, `vault-edit` or `vault-patch`. Never the `Write`/`Edit`
 tools on the on-disk path** — not for a one-line change, and least of all when `Write`/`Edit` are
 already in hand from editing code earlier in the same turn, because that proximity is precisely
 what causes this to be violated. The vault being an ordinary directory means the wrong path

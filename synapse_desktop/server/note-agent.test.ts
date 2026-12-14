@@ -116,6 +116,12 @@ describe('the prompt for a note', () => {
       expect(text).not.toContain('note.md')
     }
   })
+
+  it('says nothing of vault-edit, since a new note has no text to change yet', () => {
+    for (const harness of ['Claude', 'Opencode', 'Codex'] as const) {
+      expect(notePrompt('note', 'x', harness)).not.toContain('vault-edit')
+    }
+  })
 })
 
 describe('the prompt a session is given', () => {
