@@ -91,8 +91,13 @@ sections are preserved. Existing notes without a `schema` field remain valid leg
 declared, missing, malformed, or unsupported schema fails closed.
 
 All v1 notes use local RFC3339 values (`YYYY-MM-DDTHH:MM:SS` then `Z` or a colon-separated numeric offset) for `created` and `updated`. Creation samples
-one value for both fields. Every successful `vault-write` update and `vault-patch` refreshes
+one value for both fields. Every successful `vault-write` update, `vault-patch` and `vault-edit` refreshes
 `updated` immediately before validation and persistence.
+
+`vault-edit` replaces one exact piece of text that occurs once in the note, and fails without
+writing when the text occurs zero times or more than once (`--all` replaces every occurrence).
+A `vault-patch --heading --replace` that would drop sub-headings of the replaced section fails
+without writing and names them, unless `--drop-subsections` is passed.
 
 The schema contract itself — the DSL, the v1 reference, how enforcement relates to the
 declared keys, and the write path — is documented in

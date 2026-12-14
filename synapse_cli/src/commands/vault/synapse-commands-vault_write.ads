@@ -11,6 +11,10 @@ package Synapse.Commands.Vault_Write is
    function Run_Patch
      (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
+   --  `vault-edit <path> --old <text>|--old-file <file> [--all]`, the new
+   --  text on stdin: replaces one exact piece of text in the note.
+   function Run_Edit (Env : Environment; Args : Lists.Vector) return Exit_Code;
+
    --  `vault-rename <old> <new>`.
    function Run_Rename
      (Env : Environment; Args : Lists.Vector) return Exit_Code;

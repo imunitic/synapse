@@ -332,6 +332,55 @@ package body Synapse.Commands.Vault_Write.Tests is
          raise;
    end Patch_Says_Why_It_Cannot;
 
+   procedure Patch_Refuses_To_Drop_Sub_Headings (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir    : constant Scratch := Make;
+      F      : aliased Fixture;
+      Nested : constant String  :=
+        "# A" & LF & LF & "## Approach" & LF & "old" & LF & LF &
+        "### Alternatives considered" & LF & "none" & LF & LF & "## Next" &
+        LF & "keep" & LF;
+   begin
+      Use_Vault (F, Dir);
+      Put (Dir, "n.md", Nested);
+      F.Console.Set_Stdin ("only a paragraph" & LF);
+      Assert
+        (Run_Patch
+           (Env (F), Args ("n.md", "--heading", "A::Approach", "--replace")) =
+         1,
+         "refused");
+      Assert (Read (Dir, "n.md") = Nested, "unchanged: " & Read (Dir, "n.md"));
+      Assert (F.Console.Out_Text = "", "no path: " & F.Console.Out_Text);
+      Assert
+        (F.Console.Err_Text =
+         "synapse-vault: replacing ""Approach"" in n.md would remove its " &
+         "sub-headings: Alternatives considered. Include them in the new " &
+         "text, change the text with vault-edit, or pass " &
+         "--drop-subsections." & LF,
+         "names the sub-heading: " & F.Console.Err_Text);
+      Assert
+        (Run_Patch
+           (Env (F),
+            Args
+              ("n.md", "--heading", "A::Approach", "--replace",
+               "--drop-subsections")) =
+         0,
+         "with --drop-subsections: " & F.Console.Err_Text);
+      Assert
+        (Ada.Strings.Fixed.Index (Read (Dir, "n.md"), "Alternatives") = 0
+         and then Ada.Strings.Fixed.Index
+             (Read (Dir, "n.md"), "## Approach" & LF & "only a paragraph") >
+           0
+         and then Ada.Strings.Fixed.Index (Read (Dir, "n.md"), "## Next") > 0,
+         "the sub-heading is gone: " & Read (Dir, "n.md"));
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Patch_Refuses_To_Drop_Sub_Headings;
+
    procedure Patch_Arguments_It_Does_Not_Know_Are_A_Usage_Error
      (T : in out Test_Cases_Class)
    is
@@ -361,6 +410,215 @@ package body Synapse.Commands.Vault_Write.Tests is
          Remove (Dir);
          raise;
    end Patch_Arguments_It_Does_Not_Know_Are_A_Usage_Error;
+
+   procedure Edit_Replaces_One_Exact_Match_And_Prints_The_Path
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Vault (F, Dir);
+      Put (Dir, "n.md", Note);
+      F.Console.Set_Stdin ("new");
+      Assert
+        (Run_Edit (Env (F), Args ("n.md", "--old", "old")) = 0,
+         "success: " & F.Console.Err_Text);
+      Assert (F.Console.Out_Text = "n.md" & LF, "the path");
+      Assert
+        (Read (Dir, "n.md") =
+         "---" & LF & "title: ""A""" & LF & "---" & LF & "# A" & LF & LF &
+         "## Sub" & LF & "new" & LF & LF & "## Other ^blk" & LF & "keep" & LF,
+         "only the match changed: " & Read (Dir, "n.md"));
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Edit_Replaces_One_Exact_Match_And_Prints_The_Path;
+
+   procedure Edit_Reads_The_Old_Text_From_A_File (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Vault (F, Dir);
+      Put (Dir, "n.md", Note);
+      Adapters.File_Bytes.Write
+        (Path (Dir, "old.md"), "## Sub" & LF & "old" & LF);
+      F.Console.Set_Stdin ("## Sub" & LF & "changed" & LF);
+      Assert
+        (Run_Edit (Env (F), Args ("n.md", "--old-file", Path (Dir, "old.md")))
+         = 0,
+         "success: " & F.Console.Err_Text);
+      Assert
+        (Ada.Strings.Fixed.Index
+           (Read (Dir, "n.md"), "## Sub" & LF & "changed" & LF & LF) >
+         0
+         and then Ada.Strings.Fixed.Index (Read (Dir, "n.md"), "old") = 0,
+         "replaced: " & Read (Dir, "n.md"));
+      F.Console.Clear;
+      Assert
+        (Run_Edit
+           (Env (F), Args ("n.md", "--old-file", Path (Dir, "missing.md"))) =
+         1,
+         "a missing file");
+      Assert
+        (F.Console.Err_Text =
+         "synapse-vault: cannot read " & Path (Dir, "missing.md") & LF,
+         "says so: " & F.Console.Err_Text);
+      F.Console.Clear;
+      Adapters.File_Bytes.Write (Path (Dir, "empty.md"), "");
+      Assert
+        (Run_Edit
+           (Env (F), Args ("n.md", "--old-file", Path (Dir, "empty.md"))) =
+         1,
+         "an empty file");
+      Assert
+        (F.Console.Err_Text = "synapse-vault: the old text is empty" & LF,
+         "says so: " & F.Console.Err_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Edit_Reads_The_Old_Text_From_A_File;
+
+   procedure Edit_With_Empty_Stdin_Deletes_The_Match
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Vault (F, Dir);
+      Put (Dir, "n.md", Note);
+      F.Console.Set_Stdin ("");
+      Assert
+        (Run_Edit (Env (F), Args ("n.md", "--old", "old" & LF)) = 0,
+         "success: " & F.Console.Err_Text);
+      Assert
+        (Ada.Strings.Fixed.Index
+           (Read (Dir, "n.md"), "## Sub" & LF & LF & "## Other") >
+         0,
+         "deleted: " & Read (Dir, "n.md"));
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Edit_With_Empty_Stdin_Deletes_The_Match;
+
+   procedure Edit_Refuses_No_Match_And_Several_Matches_And_Writes_Nothing
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Vault (F, Dir);
+      Put (Dir, "n.md", Note);
+      F.Console.Set_Stdin ("x");
+      Assert
+        (Run_Edit (Env (F), Args ("n.md", "--old", "absent")) = 1,
+         "no match");
+      Assert
+        (Run_Edit (Env (F), Args ("n.md", "--old", "## ")) = 1,
+         "several matches");
+      Assert
+        (Run_Edit (Env (F), Args ("n.md", "--old", "#")) = 1,
+         "several matches, two on one line");
+      Put (Dir, "m.md", "aa" & LF);
+      Assert
+        (Run_Edit (Env (F), Args ("m.md", "--old", "a")) = 1,
+         "several matches, all on one line");
+      Assert
+        (Run_Edit (Env (F), Args ("gone.md", "--old", "a")) = 1,
+         "no such note");
+      Assert (Read (Dir, "n.md") = Note, "unchanged: " & Read (Dir, "n.md"));
+      Assert
+        (Read (Dir, "m.md") = "aa" & LF, "unchanged: " & Read (Dir, "m.md"));
+      Assert (F.Console.Out_Text = "", "no path: " & F.Console.Out_Text);
+      Assert
+        (F.Console.Err_Text =
+         "synapse-vault: no match for the old text in n.md" & LF &
+         "synapse-vault: the old text occurs 2 times in n.md, at lines " &
+         "6, 9. Add surrounding text to make it unique, or pass --all." & LF &
+         "synapse-vault: the old text occurs 5 times in n.md, at lines " &
+         "4, 6 (2 times), 9 (2 times). Add surrounding text to make it " &
+         "unique, or pass --all." & LF &
+         "synapse-vault: the old text occurs 2 times in m.md, at line " &
+         "1 (2 times). Add surrounding text to make it unique, or pass " &
+         "--all." & LF &
+         "synapse-vault: no such note: gone.md" & LF,
+         "each message: " & F.Console.Err_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Edit_Refuses_No_Match_And_Several_Matches_And_Writes_Nothing;
+
+   procedure Edit_All_Replaces_Every_Match (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Vault (F, Dir);
+      Put (Dir, "n.md", Note);
+      F.Console.Set_Stdin ("### ");
+      Assert
+        (Run_Edit (Env (F), Args ("n.md", "--old", "## ", "--all")) = 0,
+         "success: " & F.Console.Err_Text);
+      Assert
+        (Ada.Strings.Fixed.Index (Read (Dir, "n.md"), "### Sub") > 0
+         and then Ada.Strings.Fixed.Index (Read (Dir, "n.md"), "### Other") >
+           0,
+         "both replaced: " & Read (Dir, "n.md"));
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Edit_All_Replaces_Every_Match;
+
+   procedure Edit_Arguments_It_Does_Not_Know_Are_A_Usage_Error
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Vault (F, Dir);
+      Put (Dir, "n.md", Note);
+      Assert (Run_Edit (Env (F), Args) = 2, "no path");
+      Assert (Run_Edit (Env (F), Args ("n.md")) = 2, "no old flag");
+      Assert (Run_Edit (Env (F), Args ("n.md", "--all")) = 2, "only --all");
+      Assert (Run_Edit (Env (F), Args ("n.md", "--old")) = 2, "dangling");
+      Assert
+        (Run_Edit
+           (Env (F), Args ("n.md", "--old", "a", "--old-file", "f.md")) =
+         2,
+         "both old flags");
+      Assert (Run_Edit (Env (F), Args ("n.md", "--old", "")) = 2, "empty");
+      Assert
+        (Run_Edit (Env (F), Args ("n.md", "--old", "old", "--wat")) = 2,
+         "unknown");
+      Assert (Read (Dir, "n.md") = Note, "unchanged");
+      F.Console.Clear;
+      Assert (Run_Edit (Env (F), Args ("--help")) = 0, "help first");
+      Assert
+        (Run_Edit (Env (F), Args ("n.md", "--old", "a", "-h")) = 0,
+         "help late");
+      Assert
+        (F.Console.Err_Text = Vault_Usage.Edit & Vault_Usage.Edit, "usage");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Edit_Arguments_It_Does_Not_Know_Are_A_Usage_Error;
 
    procedure Rename_Moves_The_Note_And_Rewrites_Its_Links
      (T : in out Test_Cases_Class)
@@ -467,12 +725,14 @@ package body Synapse.Commands.Vault_Write.Tests is
       F.Vars.Set ("HOME", Path (Dir, "home"));
       Assert (Run_Write (Env (F), Args ("a.md")) = 1, "write");
       Assert (Run_Patch (Env (F), Args ("a.md", "--block", "b")) = 1, "patch");
+      Assert (Run_Edit (Env (F), Args ("a.md", "--old", "x")) = 1, "edit");
       Assert (Run_Rename (Env (F), Args ("a.md", "b.md")) = 1, "rename");
       Assert (Run_Delete (Env (F), Args ("a.md")) = 1, "delete");
       Assert
         (F.Console.Err_Text =
          "synapse-vault: no vault" & LF & "synapse-vault: no vault" & LF &
-         "synapse-vault: no vault" & LF & "synapse-vault: no vault" & LF,
+         "synapse-vault: no vault" & LF & "synapse-vault: no vault" & LF &
+         "synapse-vault: no vault" & LF,
          "each says so");
       Remove (Dir);
    exception
@@ -547,8 +807,30 @@ package body Synapse.Commands.Vault_Write.Tests is
       Register_Routine
         (T, Patch_Says_Why_It_Cannot'Access, "Patch says why it cannot");
       Register_Routine
+        (T, Patch_Refuses_To_Drop_Sub_Headings'Access,
+         "Patch refuses to drop sub-headings");
+      Register_Routine
         (T, Patch_Arguments_It_Does_Not_Know_Are_A_Usage_Error'Access,
          "Patch arguments it does not know are a usage error");
+      Register_Routine
+        (T, Edit_Replaces_One_Exact_Match_And_Prints_The_Path'Access,
+         "Edit replaces one exact match and prints the path");
+      Register_Routine
+        (T, Edit_Reads_The_Old_Text_From_A_File'Access,
+         "Edit reads the old text from a file");
+      Register_Routine
+        (T, Edit_With_Empty_Stdin_Deletes_The_Match'Access,
+         "Edit with empty stdin deletes the match");
+      Register_Routine
+        (T,
+         Edit_Refuses_No_Match_And_Several_Matches_And_Writes_Nothing'Access,
+         "Edit refuses no match and several matches and writes nothing");
+      Register_Routine
+        (T, Edit_All_Replaces_Every_Match'Access,
+         "Edit all replaces every match");
+      Register_Routine
+        (T, Edit_Arguments_It_Does_Not_Know_Are_A_Usage_Error'Access,
+         "Edit arguments it does not know are a usage error");
       Register_Routine
         (T, Rename_Moves_The_Note_And_Rewrites_Its_Links'Access,
          "Rename moves the note and rewrites its links");

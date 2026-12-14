@@ -447,6 +447,10 @@ fn the_commands_that_work_are_named_to_the_harnesses_held_to_them_and_not_to_cod
     }
     assert!(edit_prompt("a.md", "x", Harness::Claude).contains("Only these commands work"));
     assert!(!edit_prompt("a.md", "x", Harness::Codex).contains("Only these commands work"));
+    // A new note has no text to change yet, so its prompt says nothing of vault-edit.
+    for harness in [Harness::Claude, Harness::Opencode, Harness::Codex] {
+        assert!(!note_prompt(NoteKind::Note, "x", harness, &[], None).contains("vault-edit"));
+    }
 }
 
 #[test]
@@ -460,6 +464,9 @@ fn the_prompt_to_change_a_note_keeps_what_was_not_asked_about_and_says_what_to_e
         "FAILED:",
     ] {
         assert!(text.contains(phrase), "{phrase}");
+    }
+    for harness in [Harness::Claude, Harness::Opencode, Harness::Codex] {
+        assert!(edit_prompt("a.md", "x", harness).contains("synapse vault-edit"));
     }
 }
 
@@ -475,8 +482,12 @@ fn claude_code_is_told_to_change_a_copy_of_the_note_in_its_folder_and_the_others
         assert!(text.contains(phrase), "{phrase}");
     }
     assert!(!text.contains("Give a note's text to `synapse vault-write <path>`"));
+    assert!(text.contains("--old-file old.md < new.md"));
     for harness in [Harness::Opencode, Harness::Codex] {
-        assert!(edit_prompt("a.md", "x", harness).contains("on standard input as a here-document"));
+        let other = edit_prompt("a.md", "x", harness);
+        assert!(other.contains("on standard input as a here-document"));
+        assert!(other.contains("--old <text>"));
+        assert!(!other.contains("old.md"));
     }
 }
 

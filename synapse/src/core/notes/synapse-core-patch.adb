@@ -408,12 +408,104 @@ package body Synapse.Core.Patch is
       end case;
    end Apply_Block;
 
+   --  The `::` joined paths of the headings First .. Last, each relative to
+   --  the headings in that range and not to any above it. A heading shallower
+   --  than Min_Level is outside the tree the paths are relative to: it is
+   --  left out, and the headings after it start from the top again.
+   function Relative_Paths
+     (B : String; Headings : Heading_Vectors.Vector; First, Last : Natural;
+      Min_Level : Level_Range) return Text_Lists.Vector
+   is
+      package Index_Stacks is new Ada.Containers.Vectors (Positive, Positive);
+      Stack  : Index_Stacks.Vector;
+      Result : Text_Lists.Vector;
+   begin
+      for I in First .. Last loop
+         if Headings (I).Level < Min_Level then
+            Stack.Clear;
+         else
+            while not Stack.Is_Empty
+              and then Headings (Stack.Last_Element).Level >=
+                Headings (I).Level
+            loop
+               Stack.Delete_Last;
+            end loop;
+            Stack.Append (I);
+            declare
+               Path : Unbounded_String;
+            begin
+               for K in 1 .. Natural (Stack.Length) loop
+                  if K > 1 then
+                     Append (Path, "::");
+                  end if;
+                  Append
+                    (Path,
+                     B (Headings (Stack (K)).Text_First ..
+                            Headings (Stack (K)).Text_Last));
+               end loop;
+               Result.Append (Path);
+            end;
+         end if;
+      end loop;
+      return Result;
+   end Relative_Paths;
+
+   function Dropped_Subsections
+     (Text : String; Where : Target; Content : String) return Text_Lists.Vector
+   is
+      B        : constant String (1 .. Text'Length) := Text;
+      Headings : constant Heading_Vectors.Vector    := Scan_Headings (B);
+      At_Index : constant Natural                   :=
+        Find_Heading_Path (B, Headings, Where.Path);
+      Dropped  : Text_Lists.Vector;
+   begin
+      if At_Index = 0 then
+         return Dropped;
+      end if;
+      declare
+         End_Idx   : constant Positive :=
+           Section_End (Headings, At_Index + 1, Headings (At_Index).Level);
+         Min_Level : Level_Range       := Level_Range'Last;
+      begin
+         if End_Idx = At_Index + 1 then
+            return Dropped;
+         end if;
+         for I in At_Index + 1 .. End_Idx - 1 loop
+            Min_Level := Level_Range'Min (Min_Level, Headings (I).Level);
+         end loop;
+         declare
+            C         : constant String (1 .. Content'Length) := Content;
+            New_Heads : constant Heading_Vectors.Vector := Scan_Headings (C);
+            Old_Paths : constant Text_Lists.Vector      :=
+              Relative_Paths
+                (B, Headings, At_Index + 1, End_Idx - 1, Min_Level);
+            New_Paths : constant Text_Lists.Vector      :=
+              Relative_Paths
+                (C, New_Heads, 1, Natural (New_Heads.Length), Min_Level);
+         begin
+            for Path of Old_Paths loop
+               if not New_Paths.Contains (Path) then
+                  Dropped.Append (Path);
+               end if;
+            end loop;
+         end;
+      end;
+      return Dropped;
+   end Dropped_Subsections;
+
    function Apply
      (Text : String; Where : Target; Op : Operation; Content : String;
-      Create_If_Missing : Boolean) return Results.Result
+      Create_If_Missing : Boolean; Drop_Subsections : Boolean := False)
+      return Results.Result
    is
       B : constant String (1 .. Text'Length) := Text;
    begin
+      if Op = Replace and then Where.Kind = Heading
+        and then not Drop_Subsections
+        and then not Dropped_Subsections (B, Where, Content).Is_Empty
+      then
+         return Failed (Would_Drop_Subsections);
+      end if;
       if Op = Rename then
          return
            (case Where.Kind is

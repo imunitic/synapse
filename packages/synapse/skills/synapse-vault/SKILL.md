@@ -54,16 +54,28 @@ unless the range asks for it. Reach for it instead of `vault-read` for anything 
 A search that returns nothing is a real result and worth one line in the note you then write —
 a negative result cannot be rediscovered by searching for it.
 
+## Which command changes a note
+
+- **`vault-edit`** for any change inside a section: it replaces one exact piece of text
+  (`--old <text>` or `--old-file <file>`, the new text on stdin) and fails without writing when
+  that text occurs zero times or more than once. `--all` replaces every occurrence.
+- **`vault-patch`** to add to a section (`--append`/`--prepend`), replace a whole section, rename
+  a heading, or set a frontmatter key.
+- **`vault-write`** for a new note or a full rewrite.
+
 ## What silently destroys a note
 
-Every item below returns success.
+Every item below returns success, except the first, which now refuses.
 
-- **`vault-patch --heading "{title}" --replace` targeting the H1 replaces the entire document.**
-  A heading target's `content` scope is "everything below this heading's own line, until the next
-  heading at the same or shallower level" -- below a top-level H1 there is nothing shallower, so
-  that scope is the whole note. To insert between the title and the first H2 — a status or
-  metadata blockquote, the usual reason to touch that region — use **`--prepend` against the H1**.
-  Never `--replace` there.
+- **`vault-patch --heading "{title}" --replace` refuses to drop sub-headings.** A heading target's
+  `content` scope is "everything below this heading's own line, until the next heading at the same
+  or shallower level" -- below a top-level H1 there is nothing shallower, so that scope is the
+  whole note. A heading `--replace` whose new text lacks a sub-heading of the old section now
+  fails, names the missing sub-headings and writes nothing, so a `--replace` on the H1 with partial
+  content fails instead of wiping the note. `--drop-subsections` overrides the check; pass it only
+  when removing those sub-headings is the point. To insert between the title and the first H2 — a
+  status or metadata blockquote, the usual reason to touch that region — still use **`--prepend`
+  against the H1**.
 - **Heading targets are nested paths.** An H2 under the H1 is `"{H1 title}::{H2 title}"`; a bare
   `"{H2 title}"` fails with "target not found in {path}", which reads like the heading is missing
   rather than like the path is wrong. `synapse vault-doc-map <path>` returns the exact `::` paths

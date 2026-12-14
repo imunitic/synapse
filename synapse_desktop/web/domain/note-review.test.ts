@@ -12,7 +12,7 @@ function comment(over: Partial<NoteComment>): NoteComment {
   return { id: 'c1', section: 'Target::Evidence', text: 'Say more.', ...over }
 }
 
-const RULE_START = 'To change the note, read the whole note with `synapse vault-read`'
+const RULE_START = 'To change the note, make each change with `synapse vault-edit`'
 
 describe('orphaned', () => {
   it('names the comments whose section is not in the outline, never whole-note ones', () => {
@@ -97,8 +97,9 @@ describe('composeNoteReview', () => {
     )
     expect(text.split(RULE_START)).toHaveLength(2)
     const rule = text.slice(text.indexOf(RULE_START))
+    expect(rule).toContain('`synapse vault-edit`')
     expect(rule).toContain('`synapse vault-write`')
-    expect(rule).toContain('Do not use `synapse vault-patch`')
+    expect(rule).not.toContain('Do not use')
     expect(rule).toContain('`synapse vault-doc-map`')
     expect(text.endsWith('rather than by re-reading the changed region.')).toBe(true)
     expect(text.indexOf(RULE_START)).toBeGreaterThan(text.indexOf('2. Whole note'))
