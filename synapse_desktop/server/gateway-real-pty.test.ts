@@ -78,11 +78,13 @@ describe.skipIf(process.platform === 'win32')('authenticated gateway to real Nod
           stop: () => {
             throw new NotStartedHere('not used')
           },
+          stopAll: () => undefined,
         },
         agent: () => Promise.reject(new Error('not used')),
         noteRuns: createNoteRuns(),
         noteSession: () => Promise.reject(new Error('not used')),
         runCli: () => Promise.resolve({ code: 0, stdout: '', stderr: '' }),
+        openFile: () => Promise.reject(new Error('not used')),
       },
       report: () => undefined,
     })

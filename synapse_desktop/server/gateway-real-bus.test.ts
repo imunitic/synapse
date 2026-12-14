@@ -69,6 +69,7 @@ describe('authenticated gateway to real Node bus', () => {
         kill: () => {
           killed = true
         },
+        signal: () => undefined,
       }),
       watch: () => ({
         stop: () => undefined,
@@ -89,6 +90,9 @@ describe('authenticated gateway to real Node bus', () => {
         environment: { env: { XDG_CONFIG_HOME: join(home, 'xdg') }, home },
         configFile,
         runCli: async () => ({ code: 0, stdout: '', stderr: '' }),
+        openFile: async () => {
+          throw new Error('opening files disabled in gateway integration test')
+        },
         runs: {
           start: async () => {
             throw new Error('agent execution disabled in gateway integration test')
@@ -96,6 +100,7 @@ describe('authenticated gateway to real Node bus', () => {
           stop: () => {
             throw new Error('agent execution disabled in gateway integration test')
           },
+          stopAll: () => undefined,
         },
         agent: async () => {
           throw new Error('agent execution disabled in gateway integration test')
