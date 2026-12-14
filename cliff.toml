@@ -1,0 +1,64 @@
+# git-cliff (https://git-cliff.org): the "what changed" part of a release's
+# notes, from the squash commits between the previous tag and this one.
+# Every pull request lands as one commit titled in the conventional form
+# `type(scope): description (#N)`. The release workflow puts this text above
+# the installer instructions of ci/release-notes.md.
+#
+# A change that needs users to act ends its squash message with a paragraph
+# `BREAKING CHANGE: <what to do>`; the notes list it first, under "Upgrading".
+#
+# Preview the notes of the latest tag: `npx git-cliff --latest`.
+# Preview what the next tag would get: `npx git-cliff --unreleased`.
+
+[changelog]
+header = ""
+body = """
+{%- if version -%}
+## {{ version }} ({{ timestamp | date(format="%Y-%m-%d") }})
+{%- else -%}
+## Unreleased
+{%- endif %}
+{% set breaking = commits | filter(attribute="breaking", value=true) -%}
+{%- if breaking | length > 0 %}
+### Upgrading to {{ version | default(value="this version") }}
+{% for commit in breaking %}
+- {% if commit.scope %}**{{ commit.scope }}**: {% endif %}\
+{{ commit.breaking_description | trim | replace(from="\n", to=" ") }} \
+(from: {{ commit.message | split(pat="\n") | first | trim }})
+{%- endfor %}
+{% endif -%}
+{%- for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+{% for commit in commits %}
+- {% if commit.scope %}**{{ commit.scope }}**: {% endif %}\
+{{ commit.message | split(pat="\n") | first | trim }}
+{%- endfor %}
+{% endfor %}
+"""
+footer = ""
+trim = false
+
+[git]
+conventional_commits = true
+# A squash commit that does not follow the form is left out, not shown raw.
+filter_unconventional = true
+split_commits = false
+protect_breaking_commits = true
+tag_pattern = "v[0-9]+\\.[0-9]+\\.[0-9]+"
+topo_order = false
+sort_commits = "oldest"
+commit_preprocessors = [
+  # `(#118)` at the end of a title becomes a link to the pull request.
+  { pattern = '\(#([0-9]+)\)', replace = "([#${1}](https://github.com/imunitic/synapse/pull/${1}))" },
+]
+# The groups, in this order (the HTML comment sets the order and is stripped).
+# Work that does not reach a user (tests, CI, builds, chores) is skipped.
+commit_parsers = [
+  { message = "^feat", group = "<!-- 0 -->Added" },
+  { message = "^fix", group = "<!-- 1 -->Fixed" },
+  { message = "^perf", group = "<!-- 2 -->Changed" },
+  { message = "^refactor", group = "<!-- 2 -->Changed" },
+  { message = "^docs", group = "<!-- 3 -->Documentation and skills" },
+  { message = "^revert", group = "<!-- 2 -->Changed" },
+  { message = "^(test|ci|build|chore|style)", skip = true },
+]
