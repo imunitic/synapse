@@ -1,5 +1,4 @@
 import type { AttentionItem, AttentionTarget } from '../domain/attention.ts'
-import { remember } from '../pages/graph/namespace.ts'
 import type { Page } from '../state/state.ts'
 
 // The page an item of the attention lists leads to.
@@ -11,9 +10,6 @@ export function pageOf(target: AttentionTarget): Page {
       return { kind: 'execution', id: target.id }
     case 'note':
       return { kind: 'note', path: target.path }
-    case 'graph':
-      remember(target.namespace)
-      return { kind: 'graph' }
   }
 }
 

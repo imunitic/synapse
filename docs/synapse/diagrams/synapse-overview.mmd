@@ -1,12 +1,14 @@
 ---
-title: Synapse — three pillars, one vault
+title: Synapse — three pillars
 ---
 %% A capability-level map, not an architecture diagram -- docs/README.md's "three
-%% components" (Vault / Graph / Tools) describes what things ARE; this describes
-%% what a session actually GETS. The three pillar boxes are deliberately drawn the
-%% same size: the Graph is mechanically the most complex (two staleness tiers, a
-%% tags cache, tree-sitter), but conceptually it is one of three, not the main
-%% event -- sizing them equally is the point, not an oversight. (Subgraph titles
+%% components" describes what things ARE; this describes what a session actually
+%% GETS. The three pillar boxes are deliberately drawn the same size: the code
+%% index is mechanically the most complex (clustering, a tags cache,
+%% tree-sitter), but conceptually it is one of three, not the main event --
+%% sizing them equally is the point, not an oversight. The code index is the one
+%% pillar that keeps nothing in the vault: its file lives in the work dir.
+%% (Subgraph titles
 %% stay one line on purpose -- a <br/> in a subgraph label, unlike a node label,
 %% collides with the first node instead of wrapping.)
 flowchart TB
@@ -20,7 +22,7 @@ flowchart TB
 
     subgraph MEM["Permanent memory"]
         direction TB
-        M1["SessionStart hook<br/>injects the map and<br/>this repo's Graph pointer"]
+        M1["SessionStart hook<br/>injects the vault map and<br/>this repo's code index map"]
         M2["Stop hook, every 25 turns:<br/>did anything belong in the Vault?"]
         M3["plain notes -- human and agent,<br/>outlive any one session"]
         M1 -.-> M3
@@ -36,39 +38,40 @@ flowchart TB
         W1 --> W2 --> W3 -.-> W4
     end
 
-    subgraph GRAPH["Code graph"]
+    subgraph GRAPH["Code index"]
         direction TB
-        G1["/synapse-init<br/>cluster + write nodes"]
-        G2["two-tier staleness<br/>+ lazy regeneration"]
-        G3["synapse query<br/>body · sources · links · symbol · callers"]
-        G1 --> G2 --> G3
+        G1["synapse index refresh<br/>clusters from the code"]
+        G3["index lookup · show · map<br/>callers"]
+        G1 --> G3
     end
 
-    subgraph VAULT["Synapse Vault -- one store underneath all three"]
+    subgraph VAULT["Synapse Vault -- one store under memory and workflow"]
         direction LR
         VDESIGNS["designs/<br/>agreed design directions"]
         VTASKS["tasks/<br/>concrete, tracked tasks"]
         VRESEARCH["research/ · scratchpad/ · inbox/"]
-        VSYNAPSE["synapse/{repo}/<br/>nodes + Index.md<br/>(index and caches live in the work dir)"]
-        VDESIGNS ~~~ VTASKS ~~~ VRESEARCH ~~~ VSYNAPSE
+        VDESIGNS ~~~ VTASKS ~~~ VRESEARCH
     end
+
+    WORKDIR["work dir · {repo}@{branch}/<br/>_code_index.json + caches"]
 
     SESSION --> MEM
     SESSION --> WORK
     SESSION --> GRAPH
 
     %% One edge per pillar into the shared store, not a per-node fan-out --
-    %% the point is "all three write here", not which exact folder each uses
+    %% the point is "they write here", not which exact folder each uses
     %% (that detail is one glance away inside the Vault box itself).
     MEM -.->|"notes"| VAULT
     WORK -.->|"design + task notes"| VAULT
-    GRAPH -.->|"nodes"| VAULT
+    GRAPH -.->|"index"| WORKDIR
 
     class SESSION session
     class M1,M2,M3 memory
     class W1,W2,W3,W4 workflow
-    class G1,G2,G3 codegraph
-    class VDESIGNS,VPROJECTS,VRESEARCH,VSYNAPSE vault
+    class G1,G3 codegraph
+    class VDESIGNS,VTASKS,VRESEARCH vault
+    class WORKDIR codegraph
 
     style MEM fill:#ffffff,stroke:#2f9e44,stroke-dasharray:2 2
     style WORK fill:#ffffff,stroke:#6741d9,stroke-dasharray:2 2

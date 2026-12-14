@@ -13,11 +13,9 @@ thing under slightly different titles. Nothing here runs unprompted — it exist
 in the vault periodically re-checks any of this, not because it's meant to run behind the user's
 back.
 
-Never touches `designs/`, `tasks/`, or `synapse/` — the first two are `/synapse-design-note`'s and
+Never touches `designs/` or `tasks/`: they are `/synapse-design-note`'s and
 `/synapse-note --task`'s own interface for directing project work (any gap found there is
-`/synapse-status`'s territory, not this command's); `synapse/` is the code graph's own generated
-namespace, a different note kind entirely, owned and kept fresh by `/synapse-init` and the
-`synapse-node`/`synapse-node-format` skills. `Index.md` and any vault-root `README.md` are also out
+`/synapse-status`'s territory, not this command's). `Index.md` and any vault-root `README.md` are also out
 of scope — foundational files, not taxonomy notes.
 
 ## Usage
@@ -84,8 +82,7 @@ guessing:
 
 - Missing `title` → the filename with its `.md` extension stripped.
 - Missing `created` → `stat.ctime`, formatted as RFC3339 with a numeric offset (`synapse now`'s
-  own shape) to match every other note's real `created`/`updated` convention — not `built_at`'s
-  coarser `YYYY-MM-DD HH:MM`, which is graph-node-only.
+  own shape) to match every other note's real `created`/`updated` convention.
 
 Apply with `synapse frontmatter set <path> <key> <value>` (or `vault-patch --frontmatter`, which
 delegates to the same byte-preserving mechanism) — either writes exactly this one field and leaves

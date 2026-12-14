@@ -70,10 +70,6 @@ fn the_names_of_a_definition_a_run_and_a_graph_are_of_the_form_a_path_cannot_be_
     }
     refused("run.start", "pipeline", json!("1Bad"));
     refused("run.start", "pipeline", json!("has space"));
-    for namespace in ["../x@main", "a@b/c", "a@", "@b", "nobranch"] {
-        refused("graph.health", "namespace", json!(namespace));
-    }
-    allowed("graph.health", "namespace", json!("synapse@main"));
 }
 
 #[test]

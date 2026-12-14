@@ -11,7 +11,7 @@ describe('shownLayout', () => {
   it('a config without a layout shows the cards as before, pipeline cards at the end of the right column in their Settings order', () => {
     expect(shownLayout(defaultHomeLayout, ['open-prs', 'nightly'])).toEqual({
       left: ['needs-attention', 'continue'],
-      right: ['vault', 'pipelines', 'code-graph', 'open-prs', 'nightly'],
+      right: ['vault', 'pipelines', 'open-prs', 'nightly'],
     })
   })
 
@@ -22,24 +22,32 @@ describe('shownLayout', () => {
     }
     expect(shownLayout(layout, ['open-prs', 'fresh'])).toEqual({
       left: ['open-prs', 'needs-attention'],
-      right: ['vault', 'continue', 'pipelines', 'code-graph', 'fresh'],
+      right: ['vault', 'continue', 'pipelines', 'fresh'],
     })
+  })
+
+  it('a stored layout with the code graph card of an older version shows without it', () => {
+    const stored = {
+      left: ['needs-attention', 'continue'],
+      right: ['vault', 'pipelines', 'code-graph'],
+    }
+    expect(shownLayout(stored, [])).toEqual(defaultHomeLayout)
   })
 })
 
 describe('moveCard', () => {
   it('moves a card within its column and to the other one', () => {
-    expect(moveCard(defaultHomeLayout, 'code-graph', 'right', 0)).toEqual({
+    expect(moveCard(defaultHomeLayout, 'pipelines', 'right', 0)).toEqual({
       left: ['needs-attention', 'continue'],
-      right: ['code-graph', 'vault', 'pipelines'],
+      right: ['pipelines', 'vault'],
     })
     expect(moveCard(defaultHomeLayout, 'vault', 'left', 0)).toEqual({
       left: ['vault', 'needs-attention', 'continue'],
-      right: ['pipelines', 'code-graph'],
+      right: ['pipelines'],
     })
     expect(moveCard(defaultHomeLayout, 'needs-attention', 'right', 99)).toEqual({
       left: ['continue'],
-      right: ['vault', 'pipelines', 'code-graph', 'needs-attention'],
+      right: ['vault', 'pipelines', 'needs-attention'],
     })
   })
 })
@@ -48,21 +56,21 @@ describe('moveByKey', () => {
   it('moves by arrow keys on a wide grid and stops at the ends', () => {
     expect(moveByKey(defaultHomeLayout, 'pipelines', 'ArrowUp', false)).toEqual({
       left: ['needs-attention', 'continue'],
-      right: ['pipelines', 'vault', 'code-graph'],
+      right: ['pipelines', 'vault'],
     })
     expect(moveByKey(defaultHomeLayout, 'needs-attention', 'ArrowDown', false)).toEqual({
       left: ['continue', 'needs-attention'],
-      right: ['vault', 'pipelines', 'code-graph'],
+      right: ['vault', 'pipelines'],
     })
     expect(moveByKey(defaultHomeLayout, 'vault', 'ArrowUp', false)).toBeNull()
     expect(moveByKey(defaultHomeLayout, 'continue', 'ArrowDown', false)).toBeNull()
     expect(moveByKey(defaultHomeLayout, 'continue', 'ArrowRight', false)).toEqual({
       left: ['needs-attention'],
-      right: ['vault', 'continue', 'pipelines', 'code-graph'],
+      right: ['vault', 'continue', 'pipelines'],
     })
-    expect(moveByKey(defaultHomeLayout, 'code-graph', 'ArrowLeft', false)).toEqual({
-      left: ['needs-attention', 'continue', 'code-graph'],
-      right: ['vault', 'pipelines'],
+    expect(moveByKey(defaultHomeLayout, 'pipelines', 'ArrowLeft', false)).toEqual({
+      left: ['needs-attention', 'pipelines', 'continue'],
+      right: ['vault'],
     })
     expect(moveByKey(defaultHomeLayout, 'vault', 'ArrowRight', false)).toBeNull()
     expect(moveByKey(defaultHomeLayout, 'continue', 'ArrowLeft', false)).toBeNull()
@@ -72,14 +80,14 @@ describe('moveByKey', () => {
   it('moves across the boundary on one column and ignores left and right there', () => {
     expect(moveByKey(defaultHomeLayout, 'continue', 'ArrowDown', true)).toEqual({
       left: ['needs-attention'],
-      right: ['continue', 'vault', 'pipelines', 'code-graph'],
+      right: ['continue', 'vault', 'pipelines'],
     })
     expect(moveByKey(defaultHomeLayout, 'vault', 'ArrowUp', true)).toEqual({
       left: ['needs-attention', 'continue', 'vault'],
-      right: ['pipelines', 'code-graph'],
+      right: ['pipelines'],
     })
     expect(moveByKey(defaultHomeLayout, 'needs-attention', 'ArrowUp', true)).toBeNull()
-    expect(moveByKey(defaultHomeLayout, 'code-graph', 'ArrowDown', true)).toBeNull()
+    expect(moveByKey(defaultHomeLayout, 'pipelines', 'ArrowDown', true)).toBeNull()
     expect(moveByKey(defaultHomeLayout, 'continue', 'ArrowRight', true)).toBeNull()
     expect(moveByKey(defaultHomeLayout, 'vault', 'ArrowLeft', true)).toBeNull()
   })

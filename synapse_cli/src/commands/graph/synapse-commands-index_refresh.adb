@@ -1,0 +1,724 @@
+with Ada.Directories;
+with Ada.Strings.Fixed;
+with Ada.Strings.Maps;
+with Ada.Strings.Unbounded;
+
+with Synapse.Adapters.Atomic_File;
+with Synapse.Adapters.Code_Index_Store;
+with Synapse.Adapters.Dir_Lock;
+with Synapse.Adapters.File_Byte_Source;
+with Synapse.Adapters.Git_Identity;
+with Synapse.Adapters.Tags_Cache;
+with Synapse.Commands.Context;
+with Synapse.Commands.Declared;
+with Synapse.Commands.Enumerate;
+with Synapse.Commands.Graph_Support;
+with Synapse.Commands.Rank;
+with Synapse.Commands.Tagging_Support;
+with Synapse.Commands.Tags_Cache;
+with Synapse.Commands.Vocab;
+with Synapse.Core.Clustering;
+with Synapse.Core.Code_Index;
+with Synapse.Core.Decimal_Image;
+with Synapse.Core.Enumerate;
+with Synapse.Core.Gate;
+with Synapse.Core.Grammar_Registry;
+with Synapse.Core.Hashing;
+with Synapse.Core.Identity;
+with Synapse.Core.Links;
+with Synapse.Core.Rank;
+with Synapse.Core.Refs;
+with Synapse.Ports.Process_Runner;
+
+package body Synapse.Commands.Index_Refresh is
+
+   use Ada.Strings.Unbounded;
+   use type Tagging_Support.Load_Status;
+
+   package Support renames Synapse.Commands.Graph_Support;
+   package Store renames Synapse.Adapters.Code_Index_Store;
+   package Cache_Adapter renames Synapse.Adapters.Tags_Cache;
+   package Clustering renames Synapse.Core.Clustering;
+   package Code_Index renames Synapse.Core.Code_Index;
+   package Links renames Synapse.Core.Links;
+   package Runner renames Synapse.Ports.Process_Runner;
+
+   Prog : constant String    := "index refresh";
+   LF   : constant Character := Character'Val (10);
+
+   --  What a test file is keyed under while the groups it may reference are
+   --  counted: no group key starts with a NUL, so the two cannot meet.
+   Test_Mark : constant Character := ASCII.NUL;
+
+   --  The output of `git Args` in Root, its trailing line feeds dropped, or
+   --  "" when git failed.
+   function Git
+     (Env : Environment; Root : String; A1, A2, A3 : String := "")
+      return String
+   is
+      Args : Lists.Vector;
+   begin
+      if A1 /= "" then
+         Args.Append (To_Unbounded_String (A1));
+      end if;
+      if A2 /= "" then
+         Args.Append (To_Unbounded_String (A2));
+      end if;
+      if A3 /= "" then
+         Args.Append (To_Unbounded_String (A3));
+      end if;
+      declare
+         R : constant Runner.Result :=
+           Env.Runner.Run
+             ("git", Args, (Cwd => To_Unbounded_String (Root), others => <>));
+      begin
+         if not Runner.Succeeded (R) then
+            return "";
+         end if;
+         return
+           Ada.Strings.Fixed.Trim
+             (To_String (R.Output),
+              Ada.Strings.Maps.To_Set (" " & LF & ASCII.CR),
+              Ada.Strings.Maps.To_Set (" " & LF & ASCII.CR));
+      end;
+   exception
+      when Runner.Process_Failure =>
+         return "";
+   end Git;
+
+   --  The part of a namespace name before its `@`.
+   function Repo_Part (Namespace : String) return String is
+      At_Sign : constant Natural := Ada.Strings.Fixed.Index (Namespace, "@");
+   begin
+      return
+        (if At_Sign = 0 then Namespace
+         else Namespace (Namespace'First .. At_Sign - 1));
+   end Repo_Part;
+
+   --  The lines of a text, empty ones and a trailing CR left out.
+   function Lines_Of (Text : String) return Lists.Vector is
+      Result : Lists.Vector;
+      Start  : Positive := Text'First;
+   begin
+      for I in Text'First .. Text'Last + 1 loop
+         if I > Text'Last or else Text (I) = LF then
+            declare
+               Last : Natural := I - 1;
+            begin
+               if Last >= Start and then Text (Last) = ASCII.CR then
+                  Last := Last - 1;
+               end if;
+               if Last >= Start then
+                  Result.Append (To_Unbounded_String (Text (Start .. Last)));
+               end if;
+               Start := I + 1;
+            end;
+         end if;
+      end loop;
+      return Result;
+   end Lines_Of;
+
+   --  A namespace with no index yet starts from the nearest sibling's: among
+   --  the other `{repo}@*` folders of the work directory root whose index
+   --  has this remote, the one whose recorded head is the fewest commits
+   --  behind this `HEAD` from their merge base, ties by name. Its tags cache
+   --  is copied in, so the first refresh tags only what differs, and the
+   --  refresh says which sibling it started from.
+   procedure Seed (Env : Environment; Root, Work, Remote : String) is
+      Parent : constant String := Ada.Directories.Containing_Directory (Work);
+      Own    : constant String := Ada.Directories.Simple_Name (Work);
+      Prefix : constant String := Repo_Part (Own) & "@";
+      Names  : Lists.Set;
+      Best   : Unbounded_String;
+      Fewest : Natural         := Natural'Last;
+      Search : Ada.Directories.Search_Type;
+      Item   : Ada.Directories.Directory_Entry_Type;
+   begin
+      begin
+         Ada.Directories.Start_Search
+           (Search, Parent, "",
+            [Ada.Directories.Directory => True, others => False]);
+      exception
+         when others =>
+            return;
+      end;
+      while Ada.Directories.More_Entries (Search) loop
+         Ada.Directories.Get_Next_Entry (Search, Item);
+         declare
+            Name : constant String := Ada.Directories.Simple_Name (Item);
+         begin
+            if Name /= Own and then Name'Length > Prefix'Length
+              and then Name (Name'First .. Name'First + Prefix'Length - 1) =
+                Prefix
+            then
+               Names.Include (Name);
+            end if;
+         end;
+      end loop;
+      Ada.Directories.End_Search (Search);
+
+      for Name of Names loop   --  in name order, so a tie keeps the first
+         declare
+            Sibling : constant String            := Parent & "/" & Name;
+            Read    : constant Store.Read_Outcome := Store.Read (Sibling);
+         begin
+            if Read.Index.Found
+              and then To_String (Read.Index.Value.Remote) = Remote
+              and then Length (Read.Index.Value.Head) > 0
+            then
+               declare
+                  Base : constant String :=
+                    Git
+                      (Env, Root, "merge-base", "HEAD",
+                       To_String (Read.Index.Value.Head));
+               begin
+                  if Base /= "" then
+                     declare
+                        Count : constant String :=
+                          Git (Env, Root, "rev-list", "--count",
+                               Base & "..HEAD");
+                     begin
+                        if Count /= ""
+                          and then (for all C of Count => C in '0' .. '9')
+                          and then Natural'Value (Count) < Fewest
+                        then
+                           Fewest := Natural'Value (Count);
+                           Best   := To_Unbounded_String (Sibling);
+                        end if;
+                     end;
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+
+      if Length (Best) > 0
+        and then Ada.Directories.Exists (To_String (Best) & "/_tags_cache.bin")
+      then
+         begin
+            Ada.Directories.Copy_File
+              (To_String (Best) & "/_tags_cache.bin",
+               Work & "/_tags_cache.bin");
+            Say
+              (Env,
+               Prog & ": seeded from " &
+               Ada.Directories.Simple_Name (To_String (Best)) & LF);
+         exception
+            when others =>
+               Complain
+                 (Env,
+                  Prog & ": could not seed from " & To_String (Best) & LF);
+         end;
+      end if;
+   end Seed;
+
+   Rows : Unbounded_String;
+
+   procedure Collect (Row : String) is
+   begin
+      Append (Rows, Row);
+   end Collect;
+
+   --  `_refs.tsv` rebuilt from the cache, as `build-refs` builds it.
+   procedure Write_Refs
+     (Cache : in out Cache_Adapter.Cache; Refs_Path : String)
+   is
+      Ignored : Natural;
+   begin
+      Rows    := Null_Unbounded_String;
+      Ignored := Cache_Adapter.Write_Refs (Cache, Collect'Access);
+      declare
+         Sorted : constant Core.Refs.Sorted_Index :=
+           Core.Refs.Sort_Unique (To_String (Rows));
+      begin
+         Rows := Null_Unbounded_String;
+         Adapters.Atomic_File.Write (Refs_Path, To_String (Sorted.Text));
+      end;
+   end Write_Refs;
+
+   --  The edges between the nodes Map puts each path in, uncapped, over the
+   --  refs index at Refs_Path. None when the index cannot be read.
+   function Edges_Over
+     (Refs_Path : String; Map : Clustering.Path_To_Key.Map)
+      return Links.Edge_Vectors.Vector
+   is
+      Nodes  : Links.Path_Nodes.Map;
+      Named  : Lists.Set;
+      Source : Adapters.File_Byte_Source.Source;
+   begin
+      for C in Map.Iterate loop
+         Nodes.Insert
+           (Clustering.Path_To_Key.Key (C),
+            Lists.Vectors.To_Vector
+              (To_Unbounded_String (Clustering.Path_To_Key.Element (C)), 1));
+         Named.Include (Clustering.Path_To_Key.Element (C));
+      end loop;
+      Adapters.File_Byte_Source.Open (Source, Refs_Path);
+      return
+        Links.Compute
+          (Source, Nodes, Natural (Named.Length),
+           (Top => 0, Symbols_Shown => 0));
+   exception
+      when others =>
+         return Links.Edge_Vectors.Empty_Vector;
+   end Edges_Over;
+
+   function Map_Of
+     (Groups : Clustering.Group_Vectors.Vector)
+      return Clustering.Path_To_Key.Map
+   is
+      Result : Clustering.Path_To_Key.Map;
+   begin
+      for G of Groups loop
+         for F of G.Files loop
+            Result.Include (To_String (F), To_String (G.Key));
+         end loop;
+      end loop;
+      return Result;
+   end Map_Of;
+
+   --  The stems of a flat group as nodes, so the edges between them weigh
+   --  how the group may be split.
+   function Stem_Edges
+     (Refs_Path : String; G : Clustering.Group)
+      return Links.Edge_Vectors.Vector
+   is
+      Map : Clustering.Path_To_Key.Map;
+   begin
+      for F of G.Files loop
+         Map.Include (To_String (F), Clustering.Stem_Of (To_String (F)));
+      end loop;
+      return Edges_Over (Refs_Path, Map);
+   end Stem_Edges;
+
+   --  The group each test references most: the first edge out of it, since
+   --  Compute orders a node's edges heaviest first, ties by key.
+   function Refs_Targets
+     (Refs_Path : String; Groups : Clustering.Group_Vectors.Vector;
+      Tests     : Lists.Vector) return Clustering.Path_To_Key.Map
+   is
+      Map    : Clustering.Path_To_Key.Map := Map_Of (Groups);
+      Result : Clustering.Path_To_Key.Map;
+   begin
+      for T of Tests loop
+         Map.Include (To_String (T), Test_Mark & To_String (T));
+      end loop;
+      for E of Edges_Over (Refs_Path, Map) loop
+         declare
+            From : constant String := To_String (E.From);
+            To   : constant String := To_String (E.To);
+         begin
+            if From'Length > 1 and then From (From'First) = Test_Mark
+              and then (To'Length = 0 or else To (To'First) /= Test_Mark)
+              and then not Result.Contains (From (From'First + 1 .. From'Last))
+            then
+               Result.Insert (From (From'First + 1 .. From'Last), To);
+            end if;
+         end;
+      end loop;
+      return Result;
+   end Refs_Targets;
+
+   --  The deepest folder holding every file, "" when that is the root.
+   --  Files with the tests left out: a test is not the first thing to read.
+   function Without_Tests (Files : Lists.Vector) return Lists.Vector is
+      Result : Lists.Vector;
+   begin
+      for F of Files loop
+         if not Core.Rank.Is_Test (To_String (F)) then
+            Result.Append (F);
+         end if;
+      end loop;
+      return Result;
+   end Without_Tests;
+
+   function Common_Folder (Files : Lists.Vector) return String is
+      Common : Unbounded_String;
+      First  : Boolean := True;
+
+      function Folder_Of (Path : String) return String is
+         Slash : constant Natural :=
+           Ada.Strings.Fixed.Index (Path, "/", Ada.Strings.Backward);
+      begin
+         return (if Slash = 0 then "" else Path (Path'First .. Slash - 1));
+      end Folder_Of;
+
+      --  Whether Folder is Inner or holds it.
+      function Holds (Folder, Inner : String) return Boolean is
+        (Folder = Inner
+         or else (Inner'Length > Folder'Length
+                  and then Inner
+                    (Inner'First .. Inner'First + Folder'Length - 1) = Folder
+                  and then Inner (Inner'First + Folder'Length) = '/'));
+   begin
+      for F of Files loop
+         declare
+            Folder : constant String := Folder_Of (To_String (F));
+         begin
+            if First then
+               Common := To_Unbounded_String (Folder);
+               First  := False;
+            else
+               while Length (Common) > 0
+                 and then not Holds (To_String (Common), Folder)
+               loop
+                  Common :=
+                    To_Unbounded_String (Folder_Of (To_String (Common)));
+               end loop;
+            end if;
+         end;
+      end loop;
+      return To_String (Common);
+   end Common_Folder;
+
+   --  The namespace every file of Files that declares one declares, when
+   --  they all declare the same and none is without; else "".
+   function Common_Namespace
+     (Files : Lists.Vector; Declared : Links.Path_Sets.Map) return String
+   is
+      Common : Unbounded_String;
+      Seen   : Boolean := False;
+   begin
+      for F of Files loop
+         declare
+            Path : constant String := To_String (F);
+         begin
+            if not Core.Rank.Is_Test (Path) then
+               if not Declared.Contains (Path)
+                 or else Declared.Element (Path).Is_Empty
+               then
+                  return "";
+               end if;
+               declare
+                  Ns : constant String :=
+                    Declared.Element (Path).First_Element;
+               begin
+                  if not Seen then
+                     Common := To_Unbounded_String (Ns);
+                     Seen   := True;
+                  elsif To_String (Common) /= Ns then
+                     return "";
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+      return To_String (Common);
+   end Common_Namespace;
+
+   function Refresh
+     (Env : Environment; Repo : String := ".")
+      return Exit_Code
+   is
+      Chains : constant Lists.Vector := Context.Module_Chains (Env);
+      Resolved : Core.Identity.Resolved;
+   begin
+      begin
+         Resolved := Adapters.Git_Identity.Resolve (Repo);
+      exception
+         when Core.Identity.Detached_Head =>
+            Complain (Env, Core.Identity.Detached_Message & LF);
+            return 1;
+         when others =>
+            Complain (Env, Prog & ": not inside a git repo" & LF);
+            return 1;
+      end;
+      declare
+         Found : constant Support.Maybe_Path :=
+           Support.Work_Dir (Env, Prog, Repo);
+      begin
+         if not Found.Found then
+            return 1;
+         end if;
+         declare
+            Work      : constant String := To_String (Found.Value);
+            Root      : constant String :=
+              To_String (Resolved.Where.Repo_Root);
+            Refs_Path : constant String := Work & "/_refs.tsv";
+            Lock      : Adapters.Dir_Lock.Lock;
+         begin
+            Ada.Directories.Create_Path (Work);
+            Adapters.Dir_Lock.Try_Acquire
+              (Store.Refresh_Lock (Work), Store.Lock_Stale_After, Lock);
+            if not Adapters.Dir_Lock.Held (Lock) then
+               Complain (Env, Prog & ": another refresh is running" & LF);
+               return 0;
+            end if;
+
+            declare
+               Head   : constant String :=
+                 Git (Env, Root, "rev-parse", "HEAD");
+               Remote : constant String := To_String (Resolved.Remote);
+            begin
+               if not Ada.Directories.Exists (Store.Path (Work)) then
+                  Seed (Env, Root, Work, Remote);
+               end if;
+               if not Enumerate.Ensure (Env, Root, Work, Reenumerate => True)
+               then
+                  return 1;
+               end if;
+               --  A first build of a large repository outlasts the window:
+               --  the lock is renewed after each phase.
+               Adapters.Dir_Lock.Renew (Lock);
+
+               declare
+                  Listing  : Unbounded_String;
+                  Read     : Boolean;
+                  Registry : Core.Grammar_Registry.Registry;
+                  Reg_Path : Unbounded_String;
+                  Status   : Tagging_Support.Load_Status;
+               begin
+                  Support.Read_File
+                    (Work & "/all.txt", 256 * 1_024 * 1_024, Listing, Read);
+                  if not Read then
+                     Complain (Env, Prog & ": cannot read all.txt" & LF);
+                     return 1;
+                  end if;
+                  Tagging_Support.Load_Registry
+                    (Env, Registry, Reg_Path, Status);
+                  if Status /= Tagging_Support.Loaded then
+                     Complain
+                       (Env, Prog & ": cannot read the grammar registry" & LF);
+                     return 1;
+                  end if;
+
+                  declare
+                     All_Files : constant Lists.Vector :=
+                       Lines_Of (To_String (Listing));
+                     Usable    : constant Lists.Vector :=
+                       Core.Grammar_Registry.Usable_Extensions (Registry);
+                     Cache     : Cache_Adapter.Cache;
+                     Requested : Cache_Adapter.Path_Hash_Vectors.Vector;
+                     Tests     : Lists.Vector;
+                     Sources    : Lists.Vector;
+                  begin
+                     --  Tag what the cache lacks at the current hash.
+                     Cache_Adapter.Open (Cache, Work & "/_tags_cache.bin");
+                     for Item of All_Files loop
+                        declare
+                           File    : constant String := To_String (Item);
+                           Content : Unbounded_String;
+                           Got     : Boolean;
+                        begin
+                           if not Core.Enumerate.Is_Noise (File)
+                             and then Support.Has_Usable_Extension
+                               (File, Usable)
+                           then
+                              Support.Read_File
+                                (Root & "/" & File, 64 * 1_024 * 1_024,
+                                 Content, Got);
+                              if Got then
+                                 Requested.Append
+                                   (Cache_Adapter.Path_Hash'
+                                      (Path => Item,
+                                       Hash =>
+                                         Core.Hashing.Blob_Hash
+                                           (To_String (Content))));
+                              end if;
+                           end if;
+                        end;
+                     end loop;
+                     case Tags_Cache.Backfill_Detailed
+                       (Env, Root, Cache, Requested)
+                     is
+                        when Tags_Cache.Done =>
+                           null;
+                        when Tags_Cache.Could_Not_Tag =>
+                           Complain (Env, Prog & ": tagging failed" & LF);
+                           return 1;
+                        when Tags_Cache.Could_Not_Commit =>
+                           Complain
+                             (Env,
+                              Prog & ": tags cache write failed (non-fatal)" &
+                              LF);
+                     end case;
+                     Write_Refs (Cache, Refs_Path);
+                     Adapters.Dir_Lock.Renew (Lock);
+
+                     --  Tests are set aside so they never form or tip a
+                     --  cluster, and attached at the end.
+                     for Item of All_Files loop
+                        if Core.Rank.Is_Test (To_String (Item)) then
+                           Tests.Append (Item);
+                        else
+                           Sources.Append (Item);
+                        end if;
+                     end loop;
+
+                     declare
+                        Declared_Ns : constant Links.Path_Sets.Map :=
+                          Declared.Namespaces (Env, Root, Sources);
+                        Keyed       : Clustering.Keyed_File_Vectors.Vector;
+                        Cut_Groups  : Clustering.Group_Vectors.Vector;
+                        Split       : Clustering.Group_Vectors.Vector;
+                     begin
+                        for Item of Sources loop
+                           Keyed.Append
+                             (Clustering.Keyed_File'
+                                (Path => Item,
+                                 Key  =>
+                                   To_Unbounded_String
+                                     (Clustering.Group_Key
+                                        (To_String (Item)))));
+                        end loop;
+                        Cut_Groups := Clustering.Cut (Keyed);
+                        for G of Cut_Groups loop
+                           if G.Flat then
+                              Split.Append
+                                (Clustering.Split_Flat
+                                   (G, Stem_Edges (Refs_Path, G)));
+                           else
+                              Split.Append (G);
+                           end if;
+                        end loop;
+
+                        declare
+                           Grouping : constant Clustering.Path_To_Key.Map :=
+                             Map_Of (Split);
+                           Verdicts :
+                             constant Core.Gate.Verdict_Vectors.Vector :=
+                             Core.Gate.Judge
+                               (Vocab.Group_Words (Env, Cache, Grouping),
+                                (Top         => 8,
+                                 Unparseable =>
+                                   Vocab.Unparseable (Cache, Grouping)));
+                           Merged   :
+                             constant Clustering.Group_Vectors.Vector :=
+                             Clustering.Merge_Flagged
+                               (Split, Verdicts,
+                                Edges_Over (Refs_Path, Grouping));
+                           Final    :
+                             constant Clustering.Group_Vectors.Vector :=
+                             Clustering.Attach_Tests
+                               (Merged, Tests,
+                                Refs_Targets (Refs_Path, Merged, Tests),
+                                Chains);
+                           Covered  : constant Clustering.Coverage :=
+                             Clustering.Check_Coverage (Final, All_Files);
+                           Index    : Code_Index.Index;
+                        begin
+                           if not Covered.Ok then
+                              declare
+                                 Named : Unbounded_String;
+                                 Count : Natural := 0;
+                              begin
+                                 for F of Covered.Uncovered loop
+                                    exit when Count = 10;
+                                    Append (Named, " " & To_String (F));
+                                    Count := Count + 1;
+                                 end loop;
+                                 for F of Covered.Duplicated loop
+                                    exit when Count = 10;
+                                    Append (Named, " " & To_String (F));
+                                    Count := Count + 1;
+                                 end loop;
+                                 Complain
+                                   (Env,
+                                    Prog & ": files not in exactly one " &
+                                    "cluster:" & To_String (Named) & LF);
+                                 return 1;
+                              end;
+                           end if;
+
+                           declare
+                              Final_Map : constant Clustering.Path_To_Key.Map
+                                := Map_Of (Final);
+                              Edges : constant Links.Edge_Vectors.Vector :=
+                                Edges_Over (Refs_Path, Final_Map);
+                              --  A cluster is told by its own code: test
+                              --  words (assert, expect) say nothing of it.
+                              Source_Map : Clustering.Path_To_Key.Map :=
+                                Final_Map;
+                              Words : Core.Gate.Group_Words_Vectors.Vector;
+
+                              function Words_Of
+                                (Key : String) return Lists.Vector is
+                              begin
+                                 for W of Words loop
+                                    if To_String (W.Group) = Key then
+                                       return W.Words;
+                                    end if;
+                                 end loop;
+                                 return Lists.Vectors.Empty_Vector;
+                              end Words_Of;
+                           begin
+                              for T of Tests loop
+                                 Source_Map.Exclude (To_String (T));
+                              end loop;
+                              Words :=
+                                Core.Gate.Distinctive_Words
+                                  (Vocab.Group_Words (Env, Cache, Source_Map));
+                              for G of Final loop
+                                 declare
+                                    Key  : constant String :=
+                                      To_String (G.Key);
+                                    Pool : constant Lists.Vector :=
+                                      Rank.Summary_Pool
+                                        (Env, Root, Cache,
+                                         Without_Tests (G.Files), 3);
+                                    C    : Code_Index.Cluster;
+                                 begin
+                                    C.Key       := G.Key;
+                                    C.Folder    :=
+                                      To_Unbounded_String
+                                        (Common_Folder (G.Files));
+                                    C.Namespace :=
+                                      To_Unbounded_String
+                                        (Common_Namespace
+                                           (G.Files, Declared_Ns));
+                                    C.Name      :=
+                                      To_Unbounded_String
+                                        (Code_Index.Folder_Name
+                                           (Key, Chains));
+                                    C.Files     := G.Files;
+                                    C.Words     := Words_Of (Key);
+                                    C.Entry_Symbols :=
+                                      Clustering.Entry_Symbols (Key, Edges);
+                                    C.Related   :=
+                                      Clustering.Related (Key, Edges);
+                                    for I in 1 .. Natural'Min
+                                        (3, Natural (Pool.Length))
+                                    loop
+                                       C.Reading_Set.Append (Pool (I));
+                                    end loop;
+                                    Index.Clusters.Append (C);
+                                 end;
+                              end loop;
+                           end;
+
+                           Index.Boilerplate := Chains;
+                           Index.Repo   :=
+                             To_Unbounded_String
+                               (Repo_Part
+                                  (Ada.Directories.Simple_Name (Work)));
+                           Index.Branch := Resolved.Branch;
+                           Index.Remote := Resolved.Remote;
+                           Index.Head   := To_Unbounded_String (Head);
+                           begin
+                              Store.Write (Work, Index);
+                           exception
+                              when others =>
+                                 Complain
+                                   (Env,
+                                    Prog & ": cannot write " &
+                                    Store.Path (Work) & LF);
+                                 return 1;
+                           end;
+
+                           Say
+                             (Env,
+                              Prog & ": " &
+                              Core.Decimal_Image.Image
+                                (Natural (Index.Clusters.Length)) &
+                              " clusters" & LF);
+                           return 0;
+                        end;
+                     end;
+                  end;
+               end;
+            end;
+         end;
+      end;
+   end Refresh;
+
+end Synapse.Commands.Index_Refresh;

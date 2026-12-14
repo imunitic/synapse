@@ -1,13 +1,8 @@
---  `index` and `build-index`: the read and write surface of `_index.bin`, the
---  map from each file to the nodes that claim it.
+--  `index`: the code index of a checkout, `_code_index.json` in its work
+--  directory.
 package Synapse.Commands.Index is
 
-   --  `index build|unassigned|lookup|nodes|paths|add-unassigned`.
+   --  `index refresh|lookup|map|describe`.
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code;
-
-   --  `build-index`: the whole of `index build --lists`, every path taken
-   --  from the work directory.
-   function Run_Build_Index
-     (Env : Environment; Args : Lists.Vector) return Exit_Code;
 
 end Synapse.Commands.Index;

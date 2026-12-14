@@ -61,9 +61,7 @@ test('a note has a pencil that opens a box to describe the change, and a node of
   await pencil.click()
   await expect(page.getByLabel('What should change?')).toHaveCount(0)
 
-  // A node of a code graph is opened from the graph, and is not for an agent to change.
-  await page.getByRole('button', { name: 'Code graph', exact: true }).click()
-  await page.evaluate(() => undefined)
+  // A node of an old code graph, opened from the vault, is not for an agent to change.
   await openSection(page, 'Vault')
   const panel = sidePanel(page)
   await panel.getByRole('button', { name: 'synapse' }).click()

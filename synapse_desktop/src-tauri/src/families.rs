@@ -14,10 +14,6 @@ use crate::efforts::{choice_of, RunChoice};
 use crate::environment::{
     allowed_roots, definition_dirs, existing_dirs, resolve_inside, Environment,
 };
-use crate::graphs::{
-    check_graph_repo, clean_graphs, drop_graph, find_graph_repos, graph_health, plan_graph_clean,
-    plan_graph_drop, repository_of,
-};
 use crate::history::{list_sessions, list_workspaces};
 use crate::home_cards::{card_folder, card_records, is_card_records};
 use crate::inject::{injected_dir, InjectDeps};
@@ -414,7 +410,6 @@ pub fn next_families(handlers: &mut Handlers, context: Arc<Context>) {
                 env: Default::default(),
                 recent_vaults: vec![],
                 terminal_folder: None,
-                graph_repos: Default::default(),
                 home_cards: vec![],
                 home_layout: HomeLayout {
                     left: vec![],
@@ -790,7 +785,7 @@ fn typed_folder(path: &str, home: &Path) -> Result<String, HostError> {
     Ok(path)
 }
 
-/// Makes `handlers` answer runs, the folders of vaults and the code graphs.
+/// Makes `handlers` answer runs and the folders of vaults.
 pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
     let c = context.clone();
     handlers.on::<RunStartParams, ExecutionId, _, _>("run.start", move |params| {
@@ -946,7 +941,7 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
         async move { vault_image(&params.path, c.config()?, &c.cli_bytes).await }
     });
 
-    let c = context.clone();
+    let c = context;
     handlers.on::<VaultPathParams, VaultInfo, _, _>("vault.seed", move |params| {
         let c = c.clone();
         async move {
@@ -964,62 +959,6 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
             })
             .await
             .map_err(|e| HostError::internal(e.to_string()))?
-        }
-    });
-
-    let c = context.clone();
-    handlers.on::<GraphRepoParams, GraphRepoAnswer, _, _>("graph.repo", move |params| {
-        let c = c.clone();
-        async move {
-            let config = c.config()?;
-            Ok(match params {
-                GraphRepoParams::Check { path } => GraphRepoAnswer::Check {
-                    check: check_graph_repo(
-                        &c.cli,
-                        &config,
-                        &crate::environment::expand_home(&path, &c.environment.home),
-                    )
-                    .await,
-                },
-                GraphRepoParams::Find { namespace } => GraphRepoAnswer::Find {
-                    matches: GraphRepoMatches {
-                        paths: find_graph_repos(&c.cli, &config, &namespace).await,
-                    },
-                },
-            })
-        }
-    });
-
-    let c = context.clone();
-    handlers.on::<NamespaceParams, GraphHealth, _, _>("graph.health", move |params| {
-        let c = c.clone();
-        async move {
-            let config = c.config()?;
-            let repo = repository_of(&config, &params.namespace)?;
-            Ok(graph_health(&c.cli, &config, &params.namespace, &repo).await)
-        }
-    });
-
-    let c = context;
-    handlers.on::<GraphManageParams, GraphManageAnswer, _, _>("graph.manage", move |params| {
-        let c = c.clone();
-        async move {
-            let config = c.config()?;
-            let namespace = &params.namespace;
-            Ok(match (params.action, params.what) {
-                (GraphAction::Plan, GraphWhat::Drop) => GraphManageAnswer::Plan {
-                    plan: plan_graph_drop(&c.cli, &config, namespace).await?,
-                },
-                (GraphAction::Plan, GraphWhat::Clean) => GraphManageAnswer::Plan {
-                    plan: plan_graph_clean(&c.cli, &config, namespace).await?,
-                },
-                (GraphAction::Apply, GraphWhat::Drop) => GraphManageAnswer::Apply {
-                    output: drop_graph(&c.cli, &config, namespace).await?,
-                },
-                (GraphAction::Apply, GraphWhat::Clean) => GraphManageAnswer::Apply {
-                    output: clean_graphs(&c.cli, &config, namespace).await?,
-                },
-            })
         }
     });
 }

@@ -1,6 +1,5 @@
 with Ada.Strings.Unbounded;
 
-with Synapse.Core.Optional_Text;
 with Synapse.Core.Options;
 
 --  Where a command is: the vault, the namespace of the checkout, its work
@@ -27,7 +26,7 @@ package Synapse.Commands.Context is
       --  repository name.
       Namespace          : Unbounded_String;
       Repo_Root          : Unbounded_String;
-      --  Where `_index.bin` and `_tags_cache.bin` live: disposable, and
+      --  Where `_code_index.json` and `_tags_cache.bin` live: disposable, and
       --  outside the vault.
       Work_Dir           : Unbounded_String;
       Branch             : Unbounded_String;
@@ -56,6 +55,12 @@ package Synapse.Commands.Context is
    --  of the two would be the very disagreement this exists to prevent.
    function Resolve (Env : Environment; Prog : String) return Maybe_Context;
 
+   --  The chains of `synapse-module-boilerplate.conf` (or the file
+   --  `SYNAPSE_MODULE_BOILERPLATE_CONF` names), one per line, `#` comments
+   --  and blank lines left out. None when there is no such file; an
+   --  unreadable one is said on standard error and gives none.
+   function Module_Chains (Env : Environment) return Lists.Vector;
+
    --  The context of a namespace named directly as `{repo}@{branch}`, with no
    --  look at git: how a query addresses another checkout's graph. The
    --  repository root stays empty unless `SYNAPSE_REPO_ROOT` gives one.
@@ -74,20 +79,5 @@ package Synapse.Commands.Context is
    --  The work directory of a namespace: its folder in the work directory
    --  root, which `SYNAPSE_WORK_DIR` names or else is under the home's cache.
    function Work_Dir_For (Env : Environment; Namespace : String) return String;
-
-   --  A node's absolute path, whether Name has its `.md` or not.
-   function Node_Path (Ctx : Context; Name : String) return String;
-
-   subtype Maybe_Text is Synapse.Core.Optional_Text.Option;
-
-   --  One node's text, or none when there is no such node.
-   function Read_Node (Ctx : Context; Name : String) return Maybe_Text;
-
-   --  Every node file of the namespace (`*.md` but `Index.md`), by name in
-   --  byte order, so a report does not reorder between runs.
-   function Node_Files (Ctx : Context) return Lists.Vector;
-
-   --  Name without its `.md`, which is how every finding names a node.
-   function Strip_Md (Name : String) return String;
 
 end Synapse.Commands.Context;

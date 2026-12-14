@@ -3,7 +3,7 @@
 //! hosts read, are what keeps the two the same. A request with nothing to say answers `null`, which
 //! is `()` here.
 
-use crate::config::{is_definition_name, is_execution_id, is_model_name, is_namespace};
+use crate::config::{is_definition_name, is_execution_id, is_model_name};
 use crate::efforts::is_variant_name;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -230,7 +230,6 @@ pub struct AppConfig {
     pub env: BTreeMap<String, String>,
     pub recent_vaults: Vec<String>,
     pub terminal_folder: Option<String>,
-    pub graph_repos: BTreeMap<String, String>,
     /// The Home cards, in the order they show.
     pub home_cards: Vec<HomeCard>,
     /// Where the arranged Home cards show.
@@ -361,8 +360,6 @@ pub struct AppConfigPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub terminal_folder: Option<Option<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub graph_repos: Option<BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_cards: Option<Vec<HomeCard>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -916,100 +913,6 @@ pub struct VaultImage {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Code graphs
-// ---------------------------------------------------------------------------------------------
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "action", rename_all = "lowercase")]
-pub enum GraphRepoParams {
-    Check { path: String },
-    Find { namespace: String },
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct GraphRepoCheck {
-    pub key: Option<String>,
-    pub error: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct GraphRepoMatches {
-    pub paths: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "action", rename_all = "lowercase")]
-pub enum GraphRepoAnswer {
-    Check { check: GraphRepoCheck },
-    Find { matches: GraphRepoMatches },
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct NamespaceParams {
-    pub namespace: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct GraphFinding {
-    pub node: String,
-    pub reason: String,
-}
-
-/// What one of the health checks found, or why it could not run.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(untagged)]
-pub enum GraphCheck {
-    Found {
-        ok: bool,
-        findings: Vec<GraphFinding>,
-    },
-    Failed {
-        ok: bool,
-        error: String,
-    },
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct GraphHealth {
-    pub stale: GraphCheck,
-    pub drift: GraphCheck,
-    pub grounding: GraphCheck,
-}
-
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum GraphAction {
-    Plan,
-    Apply,
-}
-
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum GraphWhat {
-    Drop,
-    Clean,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct GraphManageParams {
-    pub action: GraphAction,
-    pub what: GraphWhat,
-    pub namespace: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct GraphPlan {
-    pub lines: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "action", rename_all = "lowercase")]
-pub enum GraphManageAnswer {
-    Plan { plan: GraphPlan },
-    Apply { output: String },
-}
-
-// ---------------------------------------------------------------------------------------------
 // The host itself
 // ---------------------------------------------------------------------------------------------
 
@@ -1093,14 +996,6 @@ pub enum TerminalKind {
     Attach,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum TerminalTask {
-    Init,
-    RebuildDiff,
-    RebuildFull,
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct TerminalStartParams {
     pub session: String,
@@ -1108,8 +1003,6 @@ pub struct TerminalStartParams {
     pub kind: TerminalKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub task: Option<TerminalTask>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipeline: Option<String>,
     #[serde(
@@ -1148,8 +1041,6 @@ pub struct TerminalInfo {
     pub title: String,
     pub kind: TerminalKind,
     pub cwd: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub task: Option<TerminalTask>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipeline: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1423,29 +1314,6 @@ impl Validate for RunAskParams {
     }
 }
 
-impl Validate for GraphRepoParams {
-    fn check(&self) -> Result<(), String> {
-        match self {
-            GraphRepoParams::Check { path } => within("the path", path, 1, 4096),
-            GraphRepoParams::Find { namespace } => {
-                named("graph", is_namespace(namespace), namespace)
-            }
-        }
-    }
-}
-
-impl Validate for NamespaceParams {
-    fn check(&self) -> Result<(), String> {
-        named("graph", is_namespace(&self.namespace), &self.namespace)
-    }
-}
-
-impl Validate for GraphManageParams {
-    fn check(&self) -> Result<(), String> {
-        named("graph", is_namespace(&self.namespace), &self.namespace)
-    }
-}
-
 /// A commit named by a page: 7 to 64 hexadecimal digits, so that git never reads it as an option.
 pub fn is_commit_id(id: &str) -> bool {
     (7..=64).contains(&id.len())
@@ -1689,9 +1557,6 @@ messages! {
     "vault.inspect" => VaultPathParams, VaultInfo;
     "vault.seed" => VaultPathParams, VaultInfo;
     "vault.image" => VaultImageParams, VaultImage;
-    "graph.repo" => GraphRepoParams, GraphRepoAnswer;
-    "graph.health" => NamespaceParams, GraphHealth;
-    "graph.manage" => GraphManageParams, GraphManageAnswer;
     "terminal.start" => TerminalStartParams, TerminalInfo;
     "terminal.attach" => TerminalAttachParams, TerminalInfo;
     "terminal.list" => Nothing, TerminalList;

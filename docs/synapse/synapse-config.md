@@ -69,17 +69,14 @@ configure it — the row below just documents the value, not which of the two yo
 | `SYNAPSE_GRAMMARS_QUERY_PATH` | — (no overrides) | Directory of hand-authored `{ext}.scm` tags queries that preempt the entire grammar tier cascade for that extension, for the rare grammar neither automatic tier handles well (one shipping `locals.scm` and `node-types.json` but no `queries/tags.scm`, say). The same directory holds `{ext}.locals.scm`, the analogous override for local-reference filtering, and, for docstring staleness detection, `{ext}.comments.scm` (which node type is a comment) and `{ext}.declarations.scm` (additional node kinds to treat as declarations even without a tree-sitter `name` field) — see [synapse-code-cache.md](synapse-code-cache.md) and [synapse-docstring-staleness.md](synapse-docstring-staleness.md). Checked fresh every run, never cached. |
 | `SYNAPSE_GRAMMAR_LOCK_TRIES` | `300` (~60s) | How many 200ms retries a grammar clone or compile lock waits before giving up. Bounds the wait on a wedged lock left by a crashed process, not the clone or compile itself. |
 | `SYNAPSE_VAULT_PUSH_EVERY` | `5` | When `git` is one of the configured integrations, how many local commits pile up before `GitStore` spawns a detached push. `0` disables pushing. Only acts when the vault has an upstream and is genuinely ahead of it. |
-| `SYNAPSE_AUTHOR_POOL` | `0` | How many nodes `/synapse-init`'s final step authors concurrently via the `synapse-node-authoring` skill. `0` is the original one-at-a-time, same-session procedure — the only choice that preserves cross-node authorial memory. Read directly by the orchestrating agent, not by any compiled binary -- this one specifically is never a real environment variable, only ever text in the conf file an agent reads. |
-| `SYNAPSE_DOCSTRING_STALENESS_DETECTION` | — (disabled) | Opt-in gate for docstring staleness detection (see [synapse-docstring-staleness.md](synapse-docstring-staleness.md)): any non-empty value enables both the edit-time hook check and the read-time `comments-check`/`comments-sweep` commands, no boolean parsing. Absent or empty is disabled. |
-| `SYNAPSE_WORK_DIR` | `~/.cache/synapse/work` | The root of Synapse's working files. The code graph keeps a folder in it for each namespace, `<repo>@<branch>` (`synapse work-dir` prints the one of the repository you are in, and `synapse work-dir --root` the root), and `synapse-pipeline` records its runs in `pipelines/` under it, handing the variable to every session it starts. A variable of the same name overrides the file; on Windows the default is under `USERPROFILE`. |
+| `SYNAPSE_DOCSTRING_STALENESS_DETECTION` | — (disabled) | Opt-in gate for docstring staleness detection (see [synapse-docstring-staleness.md](synapse-docstring-staleness.md)): any non-empty value enables the edit-time hook check, no boolean parsing. Absent or empty is disabled. |
+| `SYNAPSE_WORK_DIR` | `~/.cache/synapse/work` | The root of Synapse's working files. The code index keeps a folder in it for each namespace, `<repo>@<branch>`, with `_code_index.json` and the caches (`synapse work-dir` prints the one of the repository you are in, and `synapse work-dir --root` the root), and `synapse-pipeline` records its runs in `pipelines/` under it, handing the variable to every session it starts. A variable of the same name overrides the file; on Windows the default is under `USERPROFILE`. |
 
 ### Reading and changing these settings
 
-`synapse config list [--format json|text]` shows every key in the table above with the value in force, where it comes from (`environment`, `file`, `default` or `unset`), the file that defines it, and whether a variable of the same name shadows what the file says. `--format json` is `synapse-config/v1`: the conf file read and the one a new setting would be written to, and for each key its kind (`path`, `list`, `number` or `toggle`), description, default, whether it is required, whether a variable can set it, its value, its source, and the file's own text for it.
+`synapse config list [--format json|text]` shows every key in the table above with the value in force, where it comes from (`environment`, `file`, `default` or `unset`), the file that defines it, and whether a variable of the same name shadows what the file says. `--format json` is `synapse-config/v1`: the conf file read and the one a new setting would be written to, and for each key its kind (`path`, `list`, `number`, `toggle` or `text`), description, default, whether it is required, whether a variable can set it, its value, its source, and the file's own text for it.
 
 `synapse config set <KEY> <value>` writes a key into the file that holds it now, else into the file a new setting goes in (the same choice `Resolve_Write_Path` makes), and changes no other byte: comments, `export` prefixes, indentation, line endings and a comment after the value stay as they were, and the last assignment of a key, the one that is read, is the one replaced. A value is checked first: a whole number for a number, a list that `SYNAPSE_VAULT_INTEGRATIONS` accepts, a non-empty path or switch. A value with a blank, a tab, a `#` or a quote is written in quotes. If a variable of the same name is set, the file is written all the same and the command says that the variable wins. The shipped template is never written. `synapse config unset <KEY>` removes the key's lines from the file that holds it and does nothing when there are none.
-
-`SYNAPSE_AUTHOR_POOL` is read from the file only, so a variable of that name is not a source and `list` ignores it.
 
 ## Self-populating registries (JSON)
 
@@ -97,8 +94,8 @@ edit directly if a cached decision needs correcting.
 - **`synapse-namespace-rules.conf`** (`SYNAPSE_NAMESPACE_RULES_CONF` overrides the path) — object
   keyed by bare extension, one rule per ecosystem's own "what does this file call itself" signal (a
   source file's own in-language namespace declaration, or a build manifest's declared package
-  name). Feeds `synapse vocab`'s `namespaces.tsv`
-  and `synapse build-namespaces`'s per-file `_namespaces.tsv`. Silently answers nothing for an
+  name). Feeds the declared namespace `synapse index refresh` groups files by, and
+  `synapse build-namespaces`'s per-file `_namespaces.tsv`. Silently answers nothing for an
   extension with no rule yet, never guesses. A rule may carry an optional `"aliases"` array
   (`[{"prefix": "...", "terminator": "..."}]`, terminator optional, unbounded), each entry an
   independent extraction against the *same* nearest-ancestor file as the rule's own primary
@@ -111,8 +108,8 @@ edit directly if a cached decision needs correcting.
   *is*) and a rule per extension leaves no room for both facts in one object. Feeds `_deps.tsv`, the
   per-file dependency-edge artifact `Core.Links` consumes to narrow an ambiguous reference to
   the candidate the referencing file actually declares a dependency on. Ships with only whichever
-  rule has already been dogfooded against a real ambiguous-reference finding; `synapse-orientation`'s
-  own skill doc carries the qualification test and self-population procedure every other language's
+  rule has already been dogfooded against a real ambiguous-reference finding; the `synapse-grammar`
+  skill carries the qualification test and self-population procedure every other language's
   rule gets written from.
 - **`synapse-kind-synonyms.conf`** (`SYNAPSE_KIND_SYNONYMS_CONF` overrides the path) — normalizes a
   `locals.scm` grammar's own capture-kind spellings onto `Tag.kind`'s shared vocabulary (`"class"`,
@@ -173,31 +170,30 @@ tier 1/2 either — a from-source checkout with nothing configured, or a hermeti
 
 ## Plain per-line conf files
 
-- **`synapse-ignore-files.conf`** — extra paths to drop from the graph entirely, on top of the
-  built-in exclusions (compiled objects, archives, media, model weights, lockfiles, minified
-  bundles, source maps): a machine-wide list of whatever *this machine's* projects carry that's
-  noise everywhere (vendored dependencies, tracked-but-generated sources, fixture corpora, IDE
-  metadata). An excluded path gets no owning node at all — it's invisible to search and to
-  staleness tracking, not merely deprioritized — which is the right call for build output and
-  vendored code, and the wrong one for a file that's just *uninteresting to read* (a generated
-  config whose edits still change behavior still wants its own node, flagged stale when it
-  changes). No environment-variable override. One extended regular expression per line (blank
-  lines and `#`-comments ignored), matched against the repo-relative path with `grep -vE`, OR'd
-  together — deliberately not gitignore syntax (no anchoring rules, no `**` globs, no negation).
+- **`synapse-ignore-files.conf`** — extra paths that `synapse index refresh` leaves out of the code
+  index, on top of the built-in exclusions (compiled objects, archives, media, model weights,
+  lockfiles, minified bundles, source maps): a machine-wide list of whatever *this machine's*
+  projects carry that's noise everywhere (vendored dependencies, tracked-but-generated sources,
+  fixture corpora, IDE metadata). An excluded path is in no cluster at all: the cluster map never
+  points at it and `synapse index lookup` names no cluster for it. That is the right call for build
+  output and vendored code, and the wrong one for a file that's just *uninteresting to read* (a
+  generated config whose edits still change behavior belongs in the cluster of the code it
+  configures). No environment-variable override. One extended regular expression per line (blank
+  lines and `#`-comments ignored), matched against the repo-relative path, OR'd together —
+  deliberately not gitignore syntax (no anchoring rules, no `**` globs, no negation).
   `$SYNAPSE_EXTRA_EXCLUDE_RE` layers one more pattern on top, OR'd with whatever the file holds,
   for a one-off invocation that doesn't want a persistent rule.
 - **`synapse-prompt-stopwords.conf`** — no environment-variable override. One English function word
   per line (570 words, from [stopwords-json](https://github.com/6/stopwords-json), MIT), matched
-  whole-line with `grep -vxFf`. Filtered out of a raw prompt before `synapse vocab` builds a search
-  pattern from it, and shared with `synapse vocab`'s own symbol-vocabulary reduction so the two
-  never disagree on what counts as noise.
+  whole-word after case folding. `synapse index refresh` drops these from the words it takes from
+  each cluster's symbol names before it judges whether a cluster has words of its own, and
+  `synapse vault-search-text` drops them from its query terms.
 - **`synapse-tag-vocabulary.conf`** — one allowed Vault-note tag per line. Newly authored v1 notes
   carry a `tags` list (which may be empty); `SchemaValidationStore` checks every present value
   against this file before persistence.
 - **`synapse-module-boilerplate.conf`** (`SYNAPSE_MODULE_BOILERPLATE_CONF` overrides the path) —
   hand-curated, not self-populating: one literal path-segment chain per line (e.g. `src/main/java`),
-  stripped wholesale when `synapse query`/`write-node`'s `## Sources` mirror aggregates a node's
-  sources into module buckets. Anything *not* listed keeps one path segment past `src/` instead of
+  stripped wholesale when `synapse context` aggregates a file list into module buckets. Anything *not* listed keeps one path segment past `src/` instead of
   collapsing it, since for most non-Java layouts that next segment is the real subsystem, not
   boilerplate.
 - **`synapse-comment-style-rules.conf`** — not itemized like the files above: read whole, as one
@@ -227,15 +223,12 @@ listed with their files above, not repeated here.
 | Variable | Read by | What it does |
 |---|---|---|
 | `SYNAPSE_NAMESPACE`, `SYNAPSE_REPO_ROOT`, `SYNAPSE_BRANCH`, `SYNAPSE_REMOTE` | `Commands.Context`, `Hooks.Common` | Identity overrides, normally exported together so a compiled command never re-resolves identity independently of what already resolved it. All four are read as a set — if any one is unset, identity is re-resolved from the checkout instead of mixing an exported value with a freshly-derived one. Not meant to be hand-set; setting one without the others risks exactly the disagreement this exists to prevent. |
-| `SYNAPSE_WORK_DIR` | `Commands.Context`, `Hooks.Common` | Overrides `~/.cache/synapse/work/{namespace}`, the derived cache location for `_tags_cache.bin`/`_refs.tsv`/vocabulary artifacts. Lets `enumerate`/`build-lists`/`build-refs`/`callers` run with no vault at all. |
-| `SYNAPSE_DISABLE_SYMBOL_CACHE` | `Commands.Query` | Any value disables `synapse query symbol`'s cache entirely — no cache I/O, no tagging. A debugging knob rather than a standing preference, which is why it stays environment-only. |
-| `SYNAPSE_DISABLE_PROMPT_INJECTION` | `Hooks.Prompt_Context` | Any value turns off the `UserPromptSubmit` nudge for a session — a per-session escape hatch for a session that already queries the graph on its own, on top of the per-repo opt-out of never running `/synapse-init` at all. |
+| `SYNAPSE_WORK_DIR` | `Commands.Context`, `Hooks.Common` | Overrides `~/.cache/synapse/work/{namespace}`, the derived cache location for `_code_index.json`, `_tags_cache.bin` and `_refs.tsv`. Lets `index refresh`/`enumerate`/`build-refs`/`callers` run with no vault at all. |
+| `SYNAPSE_DISABLE_PROMPT_INJECTION` | `Hooks.Prompt_Context` | Any value turns off the `UserPromptSubmit` hook for a session: it no longer starts a code-index refresh when the branch or `HEAD` moved. The hook injects nothing either way. |
 | `SYNAPSE_EXTRA_EXCLUDE_RE` | `Commands.Enumerate` | One extra ERE, OR'd with `synapse-ignore-files.conf`'s patterns; see the plain-conf-files section above. |
 | `SYNAPSE_MAX_FILE_BYTES` | `Commands.Enumerate` | Per-file size cap during enumeration, default 1,048,576 (1 MiB). A file over this is skipped and the skip is reported, never silent — a silent skip would make `enumerated` disagree with the repo. |
-| `SYNAPSE_MAX_LISTING_BYTES` | `Commands.Graph_Support` (`Build_Lists`, `Enumerate`, `Project_Index`, `Tags_Cache`, `Comments_Sweep`) | Overrides the read cap on every listing that scales with the repo's file count — `manifest.tsv` (default 16 MiB), `all.txt` (default 256 MiB), tags-cache's `--paths` (default 64 MiB) — with one number. One knob, not one per file, since a repo large enough to outgrow one of these defaults usually outgrows more than one. Deliberately environment-only: raising it is a per-invocation act, not a `synapse.conf` value every future clone would inherit. |
-| `SYNAPSE_TEST_PATH_RE` | `Commands.Rank` | Overrides `Core.Rank.Is_Test`'s built-in test-file heuristic with `grep -vE <re>` over the path list, for a repo whose test-path convention the built-in rule doesn't recognize. |
+| `SYNAPSE_MAX_LISTING_BYTES` | `Commands.Graph_Support` (`Enumerate`, `Tags_Cache`) | Overrides the read cap on every listing that scales with the repo's file count — `all.txt` (default 256 MiB), tags-cache's `--paths` (default 64 MiB) — with one number. One knob, not one per file, since a repo large enough to outgrow one of these defaults usually outgrows more than one. Deliberately environment-only: raising it is a per-invocation act, not a `synapse.conf` value every future clone would inherit. |
 | `SYNAPSE_VAULT_PUSH_EVERY` | `Adapters.Git_Store`, `Adapters.Conf_Files` | See the `synapse.conf` table above. |
 | `SYNAPSE_CONTENT_ROOT` | npm shims, config resolution, `Schema_Validation_Store` | Root of the installed `@imunitic/synapse` content package. Schema identifiers resolve directly beneath its `schema/` directory. The npm shims set it automatically when the caller has not supplied an override. |
-| `SYNAPSE_AUTHOR_POOL` | orchestrating agent, `/synapse-init` | See the `synapse.conf` table above. |
-| `SYNAPSE_DOCSTRING_STALENESS_DETECTION` | `Adapters.Docstring_Cache`, read from both `Hooks.Staleness` (Tier 1) and `Commands.Comments_Check`/`Comments_Sweep` (Tier 2) | See the `synapse.conf` table above. |
+| `SYNAPSE_DOCSTRING_STALENESS_DETECTION` | `Adapters.Docstring_Cache`, read from `Hooks.Staleness` | See the `synapse.conf` table above. |
 | `SYNAPSE_BIN`, `SYNAPSE_HOOK_BIN` | dev/CI tooling only (`tests/acceptance/src/acceptance-cli_reference_tests.adb`, `docs/synapse/generate-cli-reference.sh`) | Point the doc generator and its check at a specific binary instead of `bin/synapse` and `bin/synapse-hook`. Not read by the running binaries themselves, and not part of the plugin install path at all -- that resolves the platform-specific `@imunitic/synapse-{platform}-{arch}` optionalDependency package via `resolve-binaries.cjs`, with no fetch and no `~/.cache/synapse/bin/`. |

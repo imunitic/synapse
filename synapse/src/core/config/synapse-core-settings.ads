@@ -27,7 +27,7 @@ package Synapse.Core.Settings is
       Environment : Boolean;
    end record;
 
-   Count : constant := 9;
+   Count : constant := 8;
 
    subtype Index is Positive range 1 .. Count;
 

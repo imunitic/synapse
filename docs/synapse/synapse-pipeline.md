@@ -5,10 +5,8 @@ where every step is one session of a coding agent (Claude Code, Codex CLI or Ope
 terminal unless the run is interactive, and a step's result decides which step runs next. A review that sends work back to development is a
 pipeline; so is a chain of "write it, test it, document it".
 
-It is a separate program from `synapse` and does not use the Vault or the Graph. Definitions are plain
-files, a run keeps its state in memory while it goes, and nothing is written to disk. (Not to be
-confused with the code-graph build in [synapse-graph.md](synapse-graph.md), which is also a sequence
-of steps but is run by `synapse` and a model, not by this program.)
+It is a separate program from `synapse` and does not use the Vault or the code index. Definitions are
+plain files, a run keeps its state in memory while it goes, and nothing is written to disk.
 
 The language is described in [synapse-pipeline-language.md](synapse-pipeline-language.md) and every
 command's options in [cli.md](cli.md).

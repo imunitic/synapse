@@ -73,7 +73,6 @@ describe('the messages of the host', () => {
       terminalFolder: null,
       defaultModels: {},
       defaultEfforts: {},
-      graphRepos: {},
       homeCards: [],
       homeLayout: defaultHomeLayout,
       homeRefreshHours: 2,
@@ -86,77 +85,19 @@ describe('the messages of the host', () => {
     })
   })
 
-  it('reads a graph against the repository saved for it, and says when none is', async () => {
-    const none = await failure(ask('graph.health', { namespace: 'synapse@main' }))
-    expect(none.code).toBe('conflict')
-    expect(none.message).toMatch(/no repository/)
-
-    await ask('config.set', { patch: { graphRepos: { 'synapse@main': dir } } })
-    cliResult = { code: 0, stdout: 'Node A\tchanged\n', stderr: '' }
-    const health = await ask('graph.health', { namespace: 'synapse@main' })
-    expect(health.stale).toMatchObject({
-      ok: true,
-      findings: [{ node: 'Node A', reason: 'changed' }],
-    })
-    expect(cliCalls.at(-1)?.env?.SYNAPSE_REPO_ROOT).toBe(dir)
-
-    await ask('config.set', { patch: { graphRepos: { 'synapse@main': join(dir, 'gone') } } })
-    expect((await failure(ask('graph.health', { namespace: 'synapse@main' }))).code).toBe(
-      'conflict',
-    )
-    expect((await failure(ask('graph.health', { namespace: '../x@y' }))).code).toBe('bad_request')
-  })
-
-  it('plans and does a drop in the repository saved for the graph, and refuses without one', async () => {
-    const plan = { action: 'plan', what: 'drop', namespace: 'a@main' } as const
-    const drop = { action: 'apply', what: 'drop', namespace: 'a@main' } as const
-    expect((await failure(ask('graph.manage', plan))).code).toBe('conflict')
-    expect((await failure(ask('graph.manage', { ...drop, namespace: '../x@y' }))).code).toBe(
-      'bad_request',
-    )
-
-    await ask('config.set', { patch: { graphRepos: { 'a@main': dir } } })
-    cliResult = { code: 0, stdout: 'a@main\n', stderr: '' }
-    await ask('graph.manage', plan)
-    expect(cliCalls.find((c) => c.args[0] === 'graph-wipe')).toMatchObject({
-      args: ['graph-wipe', '--dry-run'],
-      cwd: dir,
-    })
-    // The folder is on another branch: nothing is dropped.
-    cliResult = { code: 0, stdout: 'b@main\n', stderr: '' }
-    const wrong = await failure(ask('graph.manage', drop))
-    expect(wrong.code).toBe('conflict')
-    expect(wrong.message).toMatch(/would delete another graph/)
-  })
-
-  it('asks synapse which namespace a folder is on', async () => {
-    cliResult = { code: 0, stdout: 'synapse@main\n', stderr: '' }
-    const answer = await ask('graph.repo', { action: 'check', path: dir })
-    expect(answer).toEqual({ action: 'check', check: { key: 'synapse@main', error: null } })
-    expect(cliCalls.at(-1)?.args).toEqual(['namespace', '--repo', dir])
-  })
-
-  it('takes ~ for the home folder in a path that is typed, and keeps the folder that makes', async () => {
-    await mkdir(join(dir, 'code'), { recursive: true })
-    cliResult = { code: 0, stdout: 'synapse@main\n', stderr: '' }
-    const answer = await ask('graph.repo', { action: 'check', path: '~/code' })
-    expect(answer).toEqual({ action: 'check', check: { key: 'synapse@main', error: null } })
-    expect(cliCalls.at(-1)?.args).toEqual(['namespace', '--repo', join(dir, 'code')])
-
+  it('takes ~ for the home folder in a saved folder', async () => {
     // What is saved is the folder, so that a program that is handed it can use it.
     await ask('config.set', {
       patch: {
         workDir: '~/work',
         definitionPaths: ['~/defs'],
         terminalFolder: '~',
-        graphRepos: { 'a@main': '~/code' },
       },
     })
     expect((await ask('config.get', {})).config).toMatchObject({
       workDir: join(dir, 'work'),
       definitionPaths: [join(dir, 'defs')],
       terminalFolder: dir,
-      graphRepos: { 'a@main': join(dir, 'code') },
     })
   })
 
@@ -176,7 +117,6 @@ describe('the messages of the host', () => {
       terminalFolder: null,
       defaultModels: {},
       defaultEfforts: {},
-      graphRepos: {},
       homeCards: [],
       homeLayout: defaultHomeLayout,
       homeRefreshHours: 2,

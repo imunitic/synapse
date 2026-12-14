@@ -398,6 +398,42 @@ package body Synapse.Core.Gate.Tests is
          "the line");
    end The_Distinctiveness_Line_Is_Group_Then_Count_Then_Considered;
 
+   procedure Distinctive_Words_Are_The_Group_Own_Words_By_Weight
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Table : constant String :=
+        Row ("a", "common", 9) & Row ("a", "vault", 5) & Row ("a", "note", 3)
+        & Row ("b", "common", 7) & Row ("b", "edit", 2)
+        & Row ("c", "common", 1) & Row ("d", "common", 1)
+        & Row ("a", "shared", 1) & Row ("b", "shared", 1)
+        & Row ("d", "w1", 1) & Row ("d", "w2", 2) & Row ("d", "w3", 3)
+        & Row ("d", "w4", 4) & Row ("d", "w5", 5) & Row ("d", "w6", 6);
+      Got   : constant Group_Words_Vectors.Vector :=
+        Distinctive_Words (Table);
+
+      function Image (G : Group_Words) return String is
+         Result : Unbounded_String := G.Group & ":";
+      begin
+         for W of G.Words loop
+            Append (Result, " " & W);
+         end loop;
+         return To_String (Result);
+      end Image;
+   begin
+      Assert (Natural (Got.Length) = 4, "every group, in table order");
+      Assert
+        (Image (Got (1)) = "a: vault note",
+         "words more than a quarter of the groups have are left out, the "
+         & "rest by weight: "
+         & Image (Got (1)));
+      Assert (Image (Got (2)) = "b: edit", "b: " & Image (Got (2)));
+      Assert (Image (Got (3)) = "c:", "nothing of its own: " & Image (Got (3)));
+      Assert
+        (Image (Got (4)) = "d: w6 w5 w4 w3 w2",
+         "at most five: " & Image (Got (4)));
+   end Distinctive_Words_Are_The_Group_Own_Words_By_Weight;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -470,6 +506,9 @@ package body Synapse.Core.Gate.Tests is
       Register_Routine
         (T, A_Word_Exactly_At_The_Half_Point_Is_Not_Distinctive'Access,
          "A word exactly at the half point is not distinctive");
+      Register_Routine
+        (T, Distinctive_Words_Are_The_Group_Own_Words_By_Weight'Access,
+         "Distinctive words are a group's own words, by weight");
       Register_Routine
         (T,
          The_Distinctiveness_Line_Is_Group_Then_Count_Then_Considered'Access,

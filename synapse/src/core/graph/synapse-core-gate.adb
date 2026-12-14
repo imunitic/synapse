@@ -1,4 +1,5 @@
 with Ada.Containers.Indefinite_Hashed_Maps;
+with Ada.Numerics.Long_Elementary_Functions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 with Ada.Strings.Maps;
@@ -278,6 +279,60 @@ package body Synapse.Core.Gate is
       end loop;
       return Result;
    end Judge_Distinctiveness;
+
+   type Scored is record
+      Word  : Unbounded_String;
+      Score : Long_Float;
+   end record;
+
+   function Scores_Before (A, B : Scored) return Boolean is
+     (A.Score > B.Score or else (A.Score = B.Score and then A.Word < B.Word));
+
+   package Scored_Vectors is new Ada.Containers.Vectors (Positive, Scored);
+   package Scored_Sorting is new Scored_Vectors.Generic_Sorting
+     (Scores_Before);
+
+   function Distinctive_Words
+     (Table : String; Count : Natural := 5)
+      return Group_Words_Vectors.Vector
+   is
+      use Ada.Numerics.Long_Elementary_Functions;
+
+      P      : constant Parsed  := Parse_Table (Table);
+      Docs   : constant Natural := Natural (P.Clusters.Length);
+      Result : Group_Words_Vectors.Vector;
+   begin
+      for C of P.Clusters loop
+         declare
+            Ranked : Scored_Vectors.Vector;
+            Chosen : Group_Words := (Group => C.Name, others => <>);
+         begin
+            for T of C.Terms loop
+               declare
+                  In_Groups : constant Natural :=
+                    Natural'Max (1, Doc_Freq_Of (P, T.Word));
+                  Score     : constant Long_Float :=
+                    Long_Float (T.Count)
+                    * Log (Long_Float (Docs) / Long_Float (In_Groups));
+               begin
+                  --  A word a quarter of the groups use is the language's or
+                  --  the project's, not this group's.
+                  if Score > 0.0 and then In_Groups * 4 <= Natural'Max (4, Docs)
+                  then
+                     Ranked.Append (Scored'(Word => T.Word, Score => Score));
+                  end if;
+               end;
+            end loop;
+            Scored_Sorting.Sort (Ranked);
+            for S of Ranked loop
+               exit when Natural (Chosen.Words.Length) >= Count;
+               Chosen.Words.Append (S.Word);
+            end loop;
+            Result.Append (Chosen);
+         end;
+      end loop;
+      return Result;
+   end Distinctive_Words;
 
    function Distinctiveness_Line (Row : Distinctiveness_Row) return String is
      (To_String (Row.Group) & HT & Decimal_Image.Image (Row.Distinctive) & HT &

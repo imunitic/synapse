@@ -67,25 +67,7 @@ describe('the new note page', () => {
   })
 })
 
-describe('a terminal started for a task', () => {
-  it('says the task in its title and remembers it for the session that is asked for', () => {
-    const state = reduce(initialState, {
-      type: 'openTerminal',
-      kind: 'Claude',
-      cwd: '/repo',
-      id: 'a',
-      task: 'rebuild-diff',
-    })
-    expect(state.terminals[0]).toMatchObject({
-      title: 'Claude Code 1 · rebuild',
-      cwd: '/repo',
-      task: 'rebuild-diff',
-    })
-    const plain = reduce(state, { type: 'openTerminal', kind: 'Shell', cwd: '', id: 'b' })
-    expect(plain.terminals[1]?.title).toBe('Shell 2')
-    expect(plain.terminals[1]).not.toHaveProperty('task')
-  })
-
+describe('a terminal opened for a command', () => {
   it('runs a command in a shell opened for it, with the tab called what it is for', () => {
     const state = reduce(initialState, {
       type: 'openTerminal',
@@ -107,19 +89,6 @@ describe('a terminal started for a task', () => {
   })
 })
 
-describe('the code graph page', () => {
-  it('is one page, opened once and named', () => {
-    expect(pageId({ kind: 'graph' })).toBe('graph')
-    expect(pageTitle({ kind: 'graph' })).toBe('Code graph')
-    const twice = reduce(reduce(initialState, { type: 'openPage', page: { kind: 'graph' } }), {
-      type: 'openPage',
-      page: { kind: 'graph' },
-    })
-    expect(twice.tabs).toHaveLength(1)
-    expect(twice.activeId).toBe('graph')
-  })
-})
-
 describe('the start', () => {
   it('has the home page open and active, and nothing else', () => {
     expect(startState.tabs).toEqual([{ id: 'home', page: { kind: 'home' } }])
@@ -135,18 +104,18 @@ describe('the start', () => {
 
   it('cannot close the home page, so that there is always a page to come back to', () => {
     expect(reduce(startState, { type: 'closeTab', id: 'home' })).toBe(startState)
-    const more = reduce(startState, { type: 'openPage', page: { kind: 'graph' } })
+    const more = reduce(startState, { type: 'openPage', page: { kind: 'terminals' } })
     expect(reduce(more, { type: 'closeTab', id: 'home' })).toBe(more)
   })
 
   it('is the page that shows when the last of the others is closed', () => {
-    const state = reduce(reduce(startState, { type: 'openPage', page: { kind: 'graph' } }), {
+    const state = reduce(reduce(startState, { type: 'openPage', page: { kind: 'terminals' } }), {
       type: 'openPage',
       page: { kind: 'launch' },
     })
     const closed = reduce(reduce(state, { type: 'closeTab', id: 'launch' }), {
       type: 'closeTab',
-      id: 'graph',
+      id: 'terminals',
     })
     expect(closed.tabs.map((t) => t.id)).toEqual(['home'])
     expect(closed.activeId).toBe('home')
@@ -600,7 +569,7 @@ describe('terminals', () => {
     })
     expect(tabTitle(page, run.terminals)).toBe('Develop')
     expect(tabTitle(page, [])).toBe('Starting run')
-    expect(tabTitle({ kind: 'graph' }, [])).toBe('Code graph')
+    expect(tabTitle({ kind: 'launch' }, [])).toBe('New terminal')
   })
 
   it('name a run by the name it was given, and by its id when it has none', () => {
@@ -840,12 +809,7 @@ describe('the side panel following the page', () => {
 
   it('is left where it was by the pages that belong to no section', () => {
     const onVault = { ...base, section: 'vault' } as ShellState
-    for (const page of [
-      { kind: 'home' },
-      { kind: 'graph' },
-      { kind: 'launch' },
-      { kind: 'terminals' },
-    ] as const) {
+    for (const page of [{ kind: 'home' }, { kind: 'launch' }, { kind: 'terminals' }] as const) {
       expect(reduce(onVault, { type: 'openPage', page }).section).toBe('vault')
     }
   })

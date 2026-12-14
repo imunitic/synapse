@@ -32,7 +32,6 @@ describe('the settings that hold a folder', () => {
         workDir: '~/.cache/synapse/work',
         definitionPaths: ['~/defs', '/abs/defs'],
         terminalFolder: '~',
-        graphRepos: { 'a@main': '~/code/a' },
         env: { KEEP: '~/not-a-path' },
       },
       home,
@@ -40,7 +39,6 @@ describe('the settings that hold a folder', () => {
     expect(expanded.workDir).toBe(join(home, '.cache', 'synapse', 'work'))
     expect(expanded.definitionPaths).toEqual([join(home, 'defs'), '/abs/defs'])
     expect(expanded.terminalFolder).toBe(home)
-    expect(expanded.graphRepos).toEqual({ 'a@main': join(home, 'code', 'a') })
     expect(expanded.env).toEqual({ KEEP: '~/not-a-path' })
   })
 

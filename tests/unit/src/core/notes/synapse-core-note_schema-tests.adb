@@ -646,11 +646,6 @@ package body Synapse.Core.Note_Schema.Tests is
                              (Schema_YAML.Parse_Results.Value (Parsed)),
                            "vault-note checks identity");
                      end;
-                  elsif Name = "graph-node" then
-                     Assert
-                       (not Schema_Rules.Needs_Identity_Scan
-                          (Schema_YAML.Parse_Results.Value (Parsed)),
-                        "graph-node has no identity check");
                   end if;
                end;
             end;
@@ -660,7 +655,6 @@ package body Synapse.Core.Note_Schema.Tests is
       Check ("vault-note");
       Check ("vault-task-note");
       Check ("vault-design-note");
-      Check ("graph-node");
    end The_Shipped_Schemas_Are_Valid;
 
    ---------------------------------------------------------------------------

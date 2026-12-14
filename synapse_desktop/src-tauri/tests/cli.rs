@@ -43,7 +43,6 @@ fn empty_config() -> AppConfig {
         env: BTreeMap::new(),
         recent_vaults: vec![],
         terminal_folder: None,
-        graph_repos: BTreeMap::new(),
         home_cards: vec![],
         home_layout: HomeLayout {
             left: vec![],
@@ -159,56 +158,21 @@ fn projects_may_be_listed_and_one_added_and_nothing_else_of_it() {
 }
 
 #[test]
-fn the_reads_of_a_graph_are_allowed_always_of_one_namespace() {
+fn the_reads_of_the_old_code_graph_are_not_allowed() {
     let ns = ["--namespace", "synapse@main"];
-    let with = |first: &[&'static str]| -> Vec<&'static str> {
-        first.iter().copied().chain(ns.iter().copied()).collect()
-    };
-    allowed(Synapse, &["work-dir", "--list"]);
-    allowed(Synapse, &["work-dir", "--root"]);
-    refuses(Synapse, &["work-dir"], "only --list or --root");
-    refuses(Synapse, &["work-dir", "--namespace", "a@b"], "only --list");
-    allowed(Synapse, &with(&["callers", "Resolve"]));
-    allowed(Synapse, &with(&["callers", "Resolve", "--all"]));
-    refuses(Synapse, &["callers", "Resolve"], "--namespace");
-    refuses(Synapse, &with(&["callers", "--all"]), "takes a name");
-    refuses(Synapse, &with(&["callers", "a", "b"]), "takes a name");
-    allowed(Synapse, &with(&["index", "nodes"]));
-    allowed(Synapse, &with(&["index", "paths"]));
-    allowed(Synapse, &with(&["index", "unassigned"]));
-    allowed(Synapse, &with(&["index", "lookup", "src/a.adb"]));
-    refuses(Synapse, &with(&["index", "lookup"]), "takes a path");
-    refuses(Synapse, &["index", "nodes"], "--namespace");
-}
-
-#[test]
-fn a_namespace_that_is_not_a_name_and_the_writes_of_the_index_are_refused() {
-    for bad in [
-        "../x@main",
-        "a@b/c",
-        "a@",
-        "@b",
-        "nobranch",
-        "a@b c",
-        "a@..\\b",
-    ] {
-        refuses(
-            Synapse,
-            &["index", "nodes", "--namespace", bad],
-            "--namespace",
-        );
-    }
+    refuses(Synapse, &["work-dir", "--list"], "not allowed");
+    refuses(Synapse, &["work-dir", "--root"], "not allowed");
     refuses(
         Synapse,
-        &["index", "build", "--namespace", "a@b"],
-        "takes lookup",
+        &["callers", "Resolve", ns[0], ns[1]],
+        "not allowed",
     );
+    refuses(Synapse, &["index", "nodes", ns[0], ns[1]], "not allowed");
     refuses(
         Synapse,
-        &["index", "add-unassigned", "x", "--namespace", "a@b"],
-        "takes lookup",
+        &["index", "lookup", "src/a.adb", ns[0], ns[1]],
+        "not allowed",
     );
-    refuses(Synapse, &["index"], "takes lookup");
     refuses(Synapse, &["tags-cache", "--dump", "x"], "not allowed");
     refuses(Synapse, &["build-refs"], "not allowed");
 }

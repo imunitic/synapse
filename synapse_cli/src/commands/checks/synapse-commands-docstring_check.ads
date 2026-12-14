@@ -2,8 +2,7 @@ with Ada.Strings.Unbounded;
 
 --  Checking the docstrings of a file against the docstring index: a real
 --  parse, a comparison with what the index holds, and the index brought up to
---  date. Shared by `comments-check` (one file) and `comments-sweep` (every
---  file) so the two agree on what checking a file is.
+--  date.
 package Synapse.Commands.Docstring_Check is
 
    --  Skipped: the feature is off, the extension has no usable grammar, the

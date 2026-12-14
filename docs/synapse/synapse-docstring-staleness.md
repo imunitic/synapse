@@ -1,9 +1,9 @@
 # Docstring Staleness Detection
 
-An opt-in check that a docstring and the declaration it documents still agree, using the same
-two-tier staleness model already described in [synapse-graph.md](synapse-graph.md#two-tier-staleness)
-for code-graph nodes — a cheap, automatic edit-time check, plus an authoritative read-time check that
-does the real work. It catches two separate failure modes: **historian-plague phrasing** (a docstring
+An opt-in check that a docstring and the declaration it documents still agree. It has two tiers: a
+cheap, automatic edit-time check, and a read-time check that does the real parse and writes the
+index. The read-time commands were removed with the old code graph (see [Tier 2](#tier-2-the-read-time-check)),
+so today only the edit-time check runs. It catches two separate failure modes: **historian-plague phrasing** (a docstring
 narrates how code changed — "no longer does X", "used to be Y" — instead of describing what's true
 now) and **staleness** (a docstring's claim quietly went wrong as the code moved on).
 
@@ -59,10 +59,10 @@ signature change is exactly the kind of edit that should count as "look at this 
 
 ## The index
 
-Lives in `$SYNAPSE_WORK_DIR/_docstring_index.bin`, alongside `_tags_cache.bin`/`_index.bin`. One
+Lives in `$SYNAPSE_WORK_DIR/_docstring_index.bin`, alongside `_tags_cache.bin` and `_code_index.json`. One
 record per `(path, declaration name, declaration kind)` triple — not per file, since a file can hold
-many docstrings — holding two raw 32-byte SHA-256 hashes (`Core.Hashing.Sha256_Raw`, the sub-range hash
-`grounded_in` staleness already uses, not the tags cache's whole-file git-blob hash) and two 1-based
+many docstrings — holding two raw 32-byte SHA-256 hashes (`Core.Hashing.Sha256_Raw`, a hash of a line range,
+not the tags cache's whole-file git-blob hash) and two 1-based
 inclusive line ranges, one for the docstring and one for the declaration, as of the last time the pair
 was derived.
 
@@ -115,21 +115,18 @@ half-written index; single-writer, undefended, same tolerance for a lost race as
 
 ## Tier 1: the edit-time hook
 
-`synapse-hook staleness`'s existing `PostToolUse` handler (`Write`/`Edit`/`MultiEdit`) gets one more
-check, computed independently of whether the edited file has any code-graph node coverage at all —
-a real bug (an early return silently discarding a computed docstring finding) was caught and fixed
-during implementation, precisely because coupling this to node coverage would have been the exact kind
-of accidental dependency this feature's whole design avoids.
+`synapse-hook staleness` is the `PostToolUse` handler for `Write`/`Edit`/`MultiEdit`, and this check
+is all it does. It needs only the work directory of the edited file's checkout: no vault and no vault
+namespace. A file outside the repository, or a delete, is skipped.
 
 `synapse-hook` deliberately never links libtree-sitter — it runs on every edit with a person waiting,
 so it structurally cannot re-derive a pair via a real parse. Instead, for every tracked triple already
 recorded against the just-edited file, it re-hashes the *stored* line range with pure bytes:
-the lines at that range plus `Sha256_Raw`, the same trick the existing `grounded_in` evidence check
-uses. If the exact range no longer matches, it falls back to `Verify.Find_Moved`
-(same trick, same reason) before concluding the content genuinely changed rather than merely shifted.
+the lines at that range plus `Sha256_Raw`. If the exact range no longer matches, it falls back to
+`Verify.Find_Moved` (is the same text a few lines away?) before concluding the content genuinely changed rather than merely shifted.
 
-A hit on either the docstring's or the declaration's range surfaces as a finding in the hook's existing
-`additionalContext` channel, merged alongside the citation/blast-radius findings it already reports.
+A hit on either the docstring's or the declaration's range surfaces as a finding in the hook's
+`additionalContext` channel.
 When the docstring range is still locatable, the finding also runs the historian-plague phrase-grep
 (below) and appends the style rubric if anything hit.
 
@@ -140,27 +137,15 @@ only place index entries, ranges included, get written: discovering a new docstr
 rename, or refreshing a shifted range are all real parses, which only the tree-sitter-linked `synapse`
 CLI can do.
 
-**`synapse comments-check <path>`** checks one file: resolves its grammar, finds every
-docstring/declaration pair, diffs them against the index (new, changed, or evicted because a
-declaration's name+kind no longer appears — the same "trigger, not a verdict" tradeoff a genuine
-rename accepts), commits the fresh state, and reports what changed. Silent when nothing did.
-
-**`synapse comments-sweep [--reenumerate]`** is the on-demand, whole-repo counterpart — the third
-sibling to `/synapse-rebuild-diff` (code-graph drift) and `/synapse-vault-tidy` (vault-note health),
-for revisiting docstrings nothing else has touched. It reuses the same `all.txt` tracked-file listing
-`enumerate`/`build-lists` already maintain, and calls the identical per-file check `comments-check`
-uses (`Docstring_Check.Check_File`, shared between both commands) once per path, so a sweep and a
-single-file check can never disagree on what "checking a file" means. Reports each changed file under
-a `-- {path} --` header, then a `files checked`/`changed`/`evicted` totals line.
-
-Neither command needs a docstring to be attached to anything Tier 1 already tracked: a docstring
-nobody's editing nearby just sits unfixed until something reads it, the same tradeoff `stale: true`
-code-graph nodes already accept — if nothing's reading it, nothing currently depends on it being
-right.
+The two commands that did this, `synapse comments-check <path>` (one file) and `synapse comments-sweep`
+(every tracked file), were removed with the old code graph: they belonged to its staleness checks, and
+nothing in the hooks, skills or Desktop called them. The per-file check they shared, `Docstring_Check.Check_File`,
+is still in the code with no caller. Until a read-time command is rebuilt on the tags cache, nothing
+writes new entries, so the edit-time hook reports only on the pairs an earlier run recorded.
 
 ## Style: the same pass, not a second mechanism
 
-Whenever a docstring is actually inspected — by either tier — the check is really two filters in one
+Whenever a docstring is actually inspected, the check is really two filters in one
 pass. `Comment_Style_Rules.Historian_Plague_Phrase` is a cheap, deliberately non-word-boundary-aware
 substring scan for the classic tells ("no longer", "used to", "any more") — free, but it only catches
 phrasing that hits an exact keyword.
@@ -181,6 +166,4 @@ mechanism `synapse-tag-vocabulary.conf`/`synapse-projects.conf` already use.
 - `synapse/src/adapters/tree_sitter/synapse-adapters-tree_sitter-docstring_pairs.ads` — comment/declaration pairing: `Comment_Type_Name`, `Declaration_Overrides`, `Find_Pairs`.
 - `synapse/src/adapters/tree_sitter/synapse-adapters-tree_sitter-resolution.ads` — `Resolve`, the shared grammar-load primitive this feature and the tagger cascade both call.
 - `synapse_cli/src/hooks/synapse-hooks-staleness.adb` — Tier 1's `Check_Docstrings`/`Range_Changed`.
-- `synapse_cli/src/commands/checks/synapse-commands-docstring_check.ads` — Tier 2's shared `Check_File`, called by both commands below.
-- `synapse_cli/src/commands/checks/synapse-commands-comments_check.ads` — `synapse comments-check <path>`.
-- `synapse_cli/src/commands/checks/synapse-commands-comments_sweep.ads` — `synapse comments-sweep [--reenumerate]`.
+- `synapse_cli/src/commands/checks/synapse-commands-docstring_check.ads` — Tier 2's `Check_File`, with no caller today.

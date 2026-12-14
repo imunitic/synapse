@@ -5,9 +5,6 @@ import { effortSchema, isEffortFor } from './efforts.ts'
 import { MODEL_NAME } from './models.ts'
 import type { HomeLayout, RunRequest } from './transport.ts'
 
-// `<repo>@<branch>`: a folder's name, with no separator and no dots alone.
-export const namespaceSchema = z.string().regex(/^[A-Za-z0-9._+-]{1,128}@[A-Za-z0-9._+-]{1,128}$/)
-
 export const harnessSchema = z.enum(['Claude', 'Codex', 'Opencode'])
 
 // A variable's name: the form every shell takes.
@@ -87,18 +84,12 @@ const homeViewSchema = z.discriminatedUnion('layout', [
   z.object({ layout: z.literal('text') }),
 ])
 
-export const builtInHomeCardIds = [
-  'needs-attention',
-  'continue',
-  'vault',
-  'pipelines',
-  'code-graph',
-] as const
+export const builtInHomeCardIds = ['needs-attention', 'continue', 'vault', 'pipelines'] as const
 
 // The layout of a config without one: the Home page as it was before cards could be arranged.
 export const defaultHomeLayout: HomeLayout = {
   left: ['needs-attention', 'continue'],
-  right: ['vault', 'pipelines', 'code-graph'],
+  right: ['vault', 'pipelines'],
 }
 
 // Ids the app does not know are kept, so a layout written by a newer version still loads.
@@ -170,9 +161,6 @@ const configFields = {
     .refine((env) => Object.keys(env).length <= 64, 'at most 64 variables'),
   recentVaults: z.array(z.string().min(1)).max(8),
   terminalFolder: z.string().min(1).max(4096).nullable(),
-  graphRepos: z
-    .record(namespaceSchema, z.string().min(1).max(4096))
-    .refine((repos) => Object.keys(repos).length <= 64, 'at most 64 repositories'),
   homeCards: z.array(homeCardSchema).max(32, 'at most 32 cards'),
   homeLayout: homeLayoutSchema,
   homeRefreshHours: z
@@ -198,7 +186,6 @@ export const storedConfigSchema = z.object({
   terminalFolder: configFields.terminalFolder.default(null),
   defaultModels: configFields.defaultModels.default({}),
   defaultEfforts: configFields.defaultEfforts.default({}),
-  graphRepos: configFields.graphRepos.default({}),
   homeCards: configFields.homeCards.default([]),
   homeLayout: configFields.homeLayout.default(defaultHomeLayout),
   homeRefreshHours: configFields.homeRefreshHours.default(2),
@@ -219,7 +206,6 @@ export const defaultConfig: z.infer<typeof appConfigSchema> = {
   env: {},
   recentVaults: [],
   terminalFolder: null,
-  graphRepos: {},
   homeCards: [],
   homeLayout: defaultHomeLayout,
   homeRefreshHours: 2,

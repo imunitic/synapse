@@ -14,11 +14,9 @@ thing under slightly different titles. Nothing here runs unprompted — it exist
 in the vault periodically re-checks any of this, not because it's meant to run behind the user's
 back.
 
-Never touches `designs/`, `tasks/`, or `synapse/` — the first two are the design-note and
-task-note-creation skills' own interface for directing project work (any gap found there is the
-synapse-status skill's territory, not this skill's); `synapse/` is the code graph's own generated
-namespace, a different note kind entirely, owned and kept fresh by the synapse-init skill and the
-synapse-node/synapse-node-format skills. The vault's index note and any vault-root `README.md` are
+Never touches `designs/` or `tasks/`: they are the design-note and task-note-creation skills' own
+interface for directing project work (any gap found there is the synapse-status skill's territory,
+not this skill's). The vault's index note and any vault-root `README.md` are
 also out of scope — foundational files, not taxonomy notes.
 
 ## When this runs

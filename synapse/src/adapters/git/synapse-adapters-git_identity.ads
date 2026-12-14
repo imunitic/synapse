@@ -30,4 +30,11 @@ package Synapse.Adapters.Git_Identity is
    --  branch.
    function Resolve (Cwd : String) return Core.Identity.Resolved;
 
+   --  The commit `HEAD` is on in the checkout at Repo_Root, read without a
+   --  process: `HEAD` in the checkout's own git directory, then the ref it
+   --  names as a loose file in the common directory, else its line in
+   --  `packed-refs`. A detached `HEAD` is the sha it holds. "" when there is
+   --  none: no repository, or a branch with no commit yet.
+   function Head_Commit (Repo_Root : String) return String;
+
 end Synapse.Adapters.Git_Identity;

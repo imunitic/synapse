@@ -1,6 +1,7 @@
 with Ada.Directories;
 
 with AUnit.Assertions;
+with GNAT.OS_Lib;
 
 package body Synapse.Adapters.Dir_Lock.Tests is
 
@@ -132,6 +133,37 @@ package body Synapse.Adapters.Dir_Lock.Tests is
               "another holder's lock survives our scope");
    end A_Lock_That_Could_Not_Be_Taken_Is_Not_Released;
 
+   --  Makes a lock directory look as if it were made in 2000.
+   procedure Age (Where : String) is
+   begin
+      GNAT.OS_Lib.Set_File_Last_Modify_Time_Stamp
+        (Where, GNAT.OS_Lib.GM_Time_Of (2000, 1, 1, 0, 0, 0));
+   end Age;
+
+   procedure A_Renewed_Lock_Is_Not_Stolen (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Holder, Other : Lock;
+   begin
+      Fresh;
+      Try_Acquire (Path ("x.lock"), 600.0, Holder);
+      Age (Path ("x.lock"));
+      Renew (Holder);
+      Try_Acquire (Path ("x.lock"), 600.0, Other);
+      Assert (Held (Holder), "the holder still holds it");
+      Assert (not Held (Other), "renewed, so not taken to be abandoned");
+   end A_Renewed_Lock_Is_Not_Stolen;
+
+   procedure An_Unrenewed_Old_Lock_Is_Stolen (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Holder, Other : Lock;
+   begin
+      Fresh;
+      Try_Acquire (Path ("x.lock"), 600.0, Holder);
+      Age (Path ("x.lock"));
+      Try_Acquire (Path ("x.lock"), 600.0, Other);
+      Assert (Held (Other), "older than the window, so taken");
+   end An_Unrenewed_Old_Lock_Is_Stolen;
+
    procedure A_Missing_Parent_Cannot_Be_Locked (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       L : Lock;
@@ -197,6 +229,12 @@ package body Synapse.Adapters.Dir_Lock.Tests is
       Register_Routine
         (T, A_Fresh_Lock_Cannot_Be_Taken_Twice'Access,
          "A fresh lock cannot be taken twice");
+      Register_Routine
+        (T, A_Renewed_Lock_Is_Not_Stolen'Access,
+         "A renewed lock is not stolen");
+      Register_Routine
+        (T, An_Unrenewed_Old_Lock_Is_Stolen'Access,
+         "An old lock that was not renewed is stolen");
       Register_Routine
         (T, Release_Frees_The_Lock'Access, "Release frees the lock");
       Register_Routine

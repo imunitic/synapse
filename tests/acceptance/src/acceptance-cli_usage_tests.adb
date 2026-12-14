@@ -9,14 +9,6 @@ package body Acceptance.Cli_Usage_Tests is
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 
-   procedure Brief_Usage_Errors (T : in out Test_Cases_Class) is
-      pragma Unreferenced (T);
-      F : Fixture;
-   begin
-      Assert_Exit (Run_Fake (F, "brief"), 2, "brief");
-      Assert_Exit (Run_Fake (F, "brief", "--nope"), 2, "brief --nope");
-   end Brief_Usage_Errors;
-
    procedure Build_Refs_Help_And_Bad_Flag (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F : Fixture;
@@ -39,21 +31,6 @@ package body Acceptance.Cli_Usage_Tests is
       end;
    end Doctor_Help_Needs_No_Environment;
 
-   procedure Gate_Usage_Errors (T : in out Test_Cases_Class) is
-      pragma Unreferenced (T);
-      F : Fixture;
-   begin
-      Write_Repo_File (F, "groupwords.tsv", "");
-      declare
-         Vocab : constant String := Repo (F) & "/groupwords.tsv";
-      begin
-         Assert_Exit (Run_Fake (F, "gate"), 2, "no arguments");
-         Assert_Exit
-           (Run_Fake (F, "gate", "--vocab", Vocab, "--top", "zero"), 2,
-            "--top zero");
-         Assert_Exit (Run_Fake (F, "gate", "--nope"), 2, "bad flag");
-      end;
-   end Gate_Usage_Errors;
 
    procedure Graph_Clean_Outside_A_Repo (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -65,59 +42,7 @@ package body Acceptance.Cli_Usage_Tests is
       Assert_Exit (Run_Fake (F, "graph-clean", "--bogus"), 2, "unknown flag");
    end Graph_Clean_Outside_A_Repo;
 
-   procedure Link_Graph_Usage_Errors (T : in out Test_Cases_Class) is
-      pragma Unreferenced (T);
-      F : Fixture;
-   begin
-      Write_Repo_File (F, "_refs.tsv", "");
-      Write_Repo_File (F, "lists/.keep", "");
-      declare
-         Lists : constant String := Repo (F) & "/lists";
-      begin
-         Assert_Exit (Run_Fake (F, "link-graph"), 2, "no arguments");
-         Assert_Exit
-           (Run_Fake (F, "link-graph", "--lists", Lists, "--top", "bogus"), 2,
-            "--top bogus");
-         Assert_Exit (Run_Fake (F, "link-graph", "--nope"), 2, "bad flag");
-      end;
-   end Link_Graph_Usage_Errors;
 
-   procedure Rank_Usage_Errors (T : in out Test_Cases_Class) is
-      pragma Unreferenced (T);
-      F : Fixture;
-   begin
-      Make_Repo (F);
-      Write_Repo_File (F, "sources.txt", "");
-      declare
-         Src       : constant String := Repo (F) & "/sources.txt";
-         Out_Dir   : constant String := Repo (F) & "/out";
-         Out_Lists : constant String := Out_Dir & "/lists";
-      begin
-         Assert_Exit (Run_Fake (F, "rank"), 2, "no arguments");
-         Assert_Exit
-           (Run_Fake (F, "rank", "--sources", Src, "--tier", "bogus"), 2,
-            "--tier bogus");
-         --  --lists and --sources pick two input modes: giving both is a
-         --  usage error and not a silent pick of one.
-         Assert_Exit
-           (Run_Fake
-              (F, "rank", "--sources", Src, "--lists", Out_Lists, "--repo",
-               Repo (F), "--out", Out_Dir),
-            2, "--sources with --lists");
-         --  --pool and --tier select one pool or tier of a single stream;
-         --  --lists writes both pools per node, so either is a usage error.
-         Assert_Exit
-           (Run_Fake
-              (F, "rank", "--lists", Out_Lists, "--repo", Repo (F), "--out",
-               Out_Dir, "--pool", "crux"),
-            2, "--lists with --pool");
-         Assert_Exit
-           (Run_Fake
-              (F, "rank", "--lists", Out_Lists, "--repo", Repo (F), "--out",
-               Out_Dir, "--tier", "code"),
-            2, "--lists with --tier");
-      end;
-   end Rank_Usage_Errors;
 
    --  A subcommand missing from the dispatch table falls through to
    --  "unknown subcommand", exit 2: the same code a bad flag gives. Only help
@@ -195,21 +120,14 @@ package body Acceptance.Cli_Usage_Tests is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
-        (T, Brief_Usage_Errors'Access, "brief: usage and environment errors");
-      Register_Routine
         (T, Build_Refs_Help_And_Bad_Flag'Access,
          "build-refs: --help is exit 0, a bad flag is exit 2");
       Register_Routine
         (T, Doctor_Help_Needs_No_Environment'Access,
          "doctor: --help works outside a repo with no environment");
       Register_Routine
-        (T, Gate_Usage_Errors'Access, "gate: usage errors exit 2");
-      Register_Routine
         (T, Graph_Clean_Outside_A_Repo'Access,
          "graph-clean: outside a repo exits 1, an unknown flag exits 2");
-      Register_Routine
-        (T, Link_Graph_Usage_Errors'Access, "link-graph: usage errors");
-      Register_Routine (T, Rank_Usage_Errors'Access, "rank: usage errors");
       Register_Routine
         (T, Vault_Commands_Are_Reachable'Access,
          "vault-check, vault-ambiguous, vault-rename are reachable");

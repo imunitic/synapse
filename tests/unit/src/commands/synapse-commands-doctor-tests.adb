@@ -1,7 +1,10 @@
 with GNAT.OS_Lib;
 with Ada.Directories;
 with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
+with Synapse.Adapters.Code_Index_Store;
 with Synapse.Adapters.File_Bytes;
+with Synapse.Core.Code_Index;
 with Synapse.Core.JSON;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
@@ -19,6 +22,7 @@ package body Synapse.Commands.Doctor.Tests is
    use Synapse.Test_Scratch;
    use Synapse.Test_Repo;
    use Synapse.Test_Vault;
+   use Ada.Strings.Unbounded;
 
    LF : constant Character := Character'Val (10);
 
@@ -109,13 +113,28 @@ package body Synapse.Commands.Doctor.Tests is
       Put_File (Dir, "a.txt", "a");
       Commit_All (Dir);
       Git (Repo (Dir), "remote", "add", "origin", Remote);
-      Put
-        (Dir, "synapse/widget@main/Index.md",
-         "---" & LF & "title: Index" & LF & "remote: """ & Remote & """" & LF &
-         "branch: ""main""" & LF & "---" & LF);
-      Put (Dir, "synapse/widget@main/Node A.md", "x");
-      Put (Dir, "synapse/widget@main/Node B.md", "x");
    end Setup;
+
+   function Index_Path (Dir : Scratch) return String is
+     (Synapse.Adapters.Code_Index_Store.Path
+        (Path (Dir, Synapse.Test_Repo.Work_Rel)));
+
+   --  A code index in the checkout's work directory that records Of_Remote
+   --  and Of_Branch, with one cluster.
+   procedure Put_Index (Dir : Scratch; Of_Remote, Of_Branch : String) is
+      I : Synapse.Core.Code_Index.Index;
+      C : Synapse.Core.Code_Index.Cluster;
+   begin
+      I.Repo   := To_Unbounded_String ("widget");
+      I.Remote := To_Unbounded_String (Of_Remote);
+      I.Branch := To_Unbounded_String (Of_Branch);
+      C.Key    := To_Unbounded_String ("root");
+      C.Files.Append (To_Unbounded_String ("a.txt"));
+      I.Clusters.Append (C);
+      Ada.Directories.Create_Path (Path (Dir, Synapse.Test_Repo.Work_Rel));
+      Synapse.Adapters.Code_Index_Store.Write
+        (Path (Dir, Synapse.Test_Repo.Work_Rel), I);
+   end Put_Index;
 
    procedure Doctor_Passes_A_Configured_Machine (T : in out Test_Cases_Class)
    is
@@ -128,31 +147,33 @@ package body Synapse.Commands.Doctor.Tests is
         (Dir, "settings.json",
          "synapse-hook session-start synapse-hook prompt-context " &
          "synapse-hook staleness synapse-hook stop-nudge");
+      Put_Index (Dir, Remote, "main");
       Assert
         (Run (Env (F), Args ("--repo", Repo (Dir))) = 0,
          "success: " & Report (F));
       Assert
         (Has
            (Report (F),
-            "ok    config         " & Path (Dir, "home/.claude/synapse.conf") &
+            "ok    config       " & Path (Dir, "home/.claude/synapse.conf") &
             LF),
          "config: " & Report (F));
       Assert
-        (Has (Report (F), "ok    vault          " & Path (Dir, "vault") & LF),
+        (Has (Report (F), "ok    vault        " & Path (Dir, "vault") & LF),
          "vault");
       Assert
-        (Has (Report (F), "ok    remote         " & Remote & LF), "remote");
+        (Has (Report (F), "ok    remote       " & Remote & LF), "remote");
       Assert
-        (Has (Report (F), "ok    namespace      widget@main" & LF),
+        (Has (Report (F), "ok    namespace    widget@main" & LF),
          "namespace");
       Assert
         (Has
            (Report (F),
-            "ok    graph          synapse/widget@main/ (2 nodes)" & LF),
-         "graph");
+            "ok    graph        " & Index_Path (Dir) & " (1 clusters)" &
+            LF),
+         "graph: " & Report (F));
       Assert
         (Has
-           (Report (F), "ok    hooks          all four registered once" & LF),
+           (Report (F), "ok    hooks        all four registered once" & LF),
          "hooks");
       Assert
         (Has (Report (F), "claude") and then Has (Report (F), "Synapse installed"),
@@ -176,30 +197,30 @@ package body Synapse.Commands.Doctor.Tests is
         (Run (Env (F), Args ("--repo", Repo (Dir))) = 1,
          "no hooks is a failure");
       Assert
-        (Has (Report (F), "warn  work dir       " & Path (Dir, Synapse.Test_Repo.Work_Rel) & LF),
+        (Has (Report (F), "warn  work dir     " & Path (Dir, Synapse.Test_Repo.Work_Rel) & LF),
          "work dir: " & Report (F));
       Assert
         (Has
            (Report (F),
-            "warn  reverse index  absent -- the staleness hook does nothing without it" &
+            "warn  graph        no code index yet -- synapse index refresh builds one" &
             LF),
-         "index");
+         "index: " & Report (F));
       Assert
         (Has
            (Report (F),
-            "warn  tags cache     absent -- `query symbol` will tag on demand, slowly" &
+            "warn  tags cache   absent -- synapse index refresh fills it" &
             LF),
          "tags");
       Assert
         (Has
            (Report (F),
-            "warn  code cache     absent -- `callers` exits 1 until `build-refs` runs" &
+            "warn  code cache   absent -- `callers` exits 1 until `build-refs` runs" &
             LF),
          "refs");
       Assert
         (Has
            (Report (F),
-            "FAIL  hooks          Synapse is installed in none of the harnesses found -- run `synapse configure claude`" &
+            "FAIL  hooks        Synapse is installed in none of the harnesses found -- run `synapse configure claude`" &
             LF),
          "hooks");
       Remove (Dir);
@@ -219,26 +240,25 @@ package body Synapse.Commands.Doctor.Tests is
       Synapse.Adapters.File_Bytes.Write
         (Path (Dir, Synapse.Test_Repo.Work_Rel & "/_tags_cache.bin"), "x");
       Synapse.Adapters.File_Bytes.Write (Path (Dir, Synapse.Test_Repo.Work_Rel & "/_refs.tsv"), "x");
-      Synapse.Adapters.File_Bytes.Write
-        (Path (Dir, Synapse.Test_Repo.Work_Rel & "/_index.bin"), "junk");
+      Synapse.Adapters.File_Bytes.Write (Index_Path (Dir), "junk");
       Assert
         (Run (Env (F), Args ("--repo", Repo (Dir))) = 1,
          "a damaged index fails");
       Assert
-        (Has (Report (F), "ok    work dir       " & Path (Dir, Synapse.Test_Repo.Work_Rel) & LF),
+        (Has (Report (F), "ok    work dir     " & Path (Dir, Synapse.Test_Repo.Work_Rel) & LF),
          "work dir");
       Assert
         (Has
            (Report (F),
-            "ok    tags cache     " & Path (Dir, Synapse.Test_Repo.Work_Rel & "/_tags_cache.bin") & LF),
+            "ok    tags cache   " & Path (Dir, Synapse.Test_Repo.Work_Rel & "/_tags_cache.bin") & LF),
          "tags");
       Assert
         (Has
            (Report (F),
-            "ok    code cache     " & Path (Dir, Synapse.Test_Repo.Work_Rel & "/_refs.tsv") & LF),
+            "ok    code cache   " & Path (Dir, Synapse.Test_Repo.Work_Rel & "/_refs.tsv") & LF),
          "refs");
       Assert
-        (Has (Report (F), "FAIL  reverse index  discarded ("),
+        (Has (Report (F), "FAIL  graph        unreadable code index ("),
          "index: " & Report (F));
       Remove (Dir);
    exception
@@ -255,50 +275,42 @@ package body Synapse.Commands.Doctor.Tests is
       F   : aliased Fixture;
    begin
       Setup (F, Dir);
-      Put
-        (Dir, "synapse/widget@main/Index.md",
-         "---" & LF & "remote: ""https://example.com/o/other.git""" & LF &
-         "branch: ""main""" & LF & "---" & LF);
+      Put_Index (Dir, "https://example.com/o/other.git", "main");
       Assert
         (Run (Env (F), Args ("--repo", Repo (Dir))) = 1, "remote mismatch");
       Assert
         (Has
            (Report (F),
-            "FAIL  graph          remote mismatch: Index.md says https://example.com/o/other.git -- rebuild with /synapse-rebuild-full if the remote changed" &
+            "FAIL  graph        remote mismatch: the code index says https://example.com/o/other.git -- run synapse index refresh if the remote changed" &
             LF),
          "remote: " & Report (F));
       F.Console.Clear;
-      Put
-        (Dir, "synapse/widget@main/Index.md",
-         "---" & LF & "remote: """ & Remote & """" & LF & "branch: ""dev""" &
-         LF & "---" & LF);
+      Put_Index (Dir, Remote, "dev");
       Assert
         (Run (Env (F), Args ("--repo", Repo (Dir))) = 1, "branch mismatch");
       Assert
         (Has
            (Report (F),
-            "FAIL  graph          branch mismatch: Index.md says dev, this is main -- the directory was renamed by hand" &
+            "FAIL  graph        branch mismatch: the code index says dev, this is main -- the directory was renamed by hand" &
             LF),
          "branch: " & Report (F));
       F.Console.Clear;
-      Put
-        (Dir, "synapse/widget@main/Index.md",
-         "---" & LF & "branch: ""main""" & LF & "---" & LF);
+      Put_Index (Dir, "", "main");
       Assert
         (Run (Env (F), Args ("--repo", Repo (Dir))) = 1, "no remote field");
       Assert
         (Has
            (Report (F),
-            "FAIL  graph          Index.md has no remote field -- every component reads that as a mismatch" &
+            "FAIL  graph        the code index has no remote -- synapse index refresh records it" &
             LF),
          "no remote: " & Report (F));
       F.Console.Clear;
-      Ada.Directories.Delete_Tree (Path (Dir, "vault/synapse/widget@main"));
-      Assert (Run (Env (F), Args ("--repo", Repo (Dir))) = 1, "no namespace");
+      Ada.Directories.Delete_File (Index_Path (Dir));
+      Assert (Run (Env (F), Args ("--repo", Repo (Dir))) = 1, "no index");
       Assert
         (Has
            (Report (F),
-            "warn  graph          no namespace at synapse/widget@main/ -- /synapse-init builds one" &
+            "warn  graph        no code index yet -- synapse index refresh builds one" &
             LF),
          "absent: " & Report (F));
       Remove (Dir);
@@ -324,7 +336,7 @@ package body Synapse.Commands.Doctor.Tests is
       Assert
         (Has
            (Report (F),
-            "warn  config         no synapse.conf; using $SYNAPSE_VAULT_DIR" &
+            "warn  config       no synapse.conf; using $SYNAPSE_VAULT_DIR" &
             LF)
          or else Has (Report (F), "FAIL  config"),
          "config: " & Report (F));
@@ -335,7 +347,7 @@ package body Synapse.Commands.Doctor.Tests is
       Assert
         (Has
            (Report (F),
-            "FAIL  vault          SYNAPSE_VAULT_DIR is not set anywhere"),
+            "FAIL  vault       SYNAPSE_VAULT_DIR is not set anywhere"),
          "vault: " & Report (F));
       F.Console.Clear;
       F.Vars.Set ("SYNAPSE_VAULT_DIR", Path (Dir, "nowhere"));
@@ -343,7 +355,7 @@ package body Synapse.Commands.Doctor.Tests is
       Assert
         (Has
            (Report (F),
-            "FAIL  vault          " & Path (Dir, "nowhere") &
+            "FAIL  vault       " & Path (Dir, "nowhere") &
             " does not exist" & LF),
          "missing: " & Report (F));
       F.Console.Clear;
@@ -353,7 +365,7 @@ package body Synapse.Commands.Doctor.Tests is
       Assert
         (Has
            (Report (F),
-            "FAIL  vault          " & Path (Dir, "afile") &
+            "FAIL  vault       " & Path (Dir, "afile") &
             " is not a directory" & LF),
          "file: " & Report (F));
       Remove (Dir);
@@ -417,7 +429,7 @@ package body Synapse.Commands.Doctor.Tests is
       Assert
         (Has
            (Report (F),
-            "FAIL  hooks          3 of 4 not registered -- run `synapse-setup configure claude`" &
+            "FAIL  hooks        3 of 4 not registered -- run `synapse-setup configure claude`" &
             LF),
          "missing: " & Report (F));
       F.Console.Clear;
@@ -429,7 +441,7 @@ package body Synapse.Commands.Doctor.Tests is
       Assert
         (Has
            (Report (F),
-            "FAIL  hooks          1 registered more than once -- each fires that many times; fix ~/.claude/settings.json or re-run `synapse-setup configure claude`" &
+            "FAIL  hooks        1 registered more than once -- each fires that many times; fix ~/.claude/settings.json or re-run `synapse-setup configure claude`" &
             LF),
          "twice: " & Report (F));
       F.Console.Clear;
@@ -440,12 +452,12 @@ package body Synapse.Commands.Doctor.Tests is
       Assert (Run (Env (F), Args ("--repo", Repo (Dir))) = 1, "a wrapper");
       Assert
         (Has
-           (Report (F), "ok    hooks          all four registered once" & LF),
+           (Report (F), "ok    hooks        all four registered once" & LF),
          "still counted");
       Assert
         (Has
            (Report (F),
-            "FAIL  hook wiring    settings.json still names a hooks/*.sh wrapper -- fix ~/.claude/settings.json or re-run `synapse-setup configure claude`" &
+            "FAIL  hook wiring  settings.json still names a hooks/*.sh wrapper -- fix ~/.claude/settings.json or re-run `synapse-setup configure claude`" &
             LF),
          "wrapper: " & Report (F));
       Remove (Dir);

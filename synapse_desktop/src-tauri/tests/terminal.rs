@@ -137,7 +137,7 @@ fn rig() -> Rig {
         dir.path().join("config.json"),
         json!({
             "workDir": "/work", "definitionPaths": [], "defaultHarness": null,
-            "env": { "FROM_APP": "yes" }, "recentVaults": [], "graphRepos": {}
+            "env": { "FROM_APP": "yes" }, "recentVaults": []
         })
         .to_string(),
     )
@@ -441,53 +441,17 @@ fn hex(text: &str, length: usize) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-// ---- A session started for a task -------------------------------------------------------------------
+// ---- A start from an older page ------------------------------------------------------------------------
 
 #[tokio::test]
-async fn a_task_gives_the_harness_the_sentence_as_its_last_argument_after_the_session() {
+async fn a_start_with_an_old_task_gives_the_harness_no_prompt() {
     let rig = rig();
     rig.begin(&connect(&rig, "local"), json!({ "task": "rebuild-diff" }))
         .await
         .unwrap();
     let args = rig.args(0);
     assert_eq!(&args[..2], ["--injected", "--session-id"]);
-    assert_eq!(args.last().unwrap(), "Do a synapse rebuild diff.");
-    assert_eq!(args.len(), 4);
-}
-
-#[tokio::test]
-async fn a_task_gives_opencode_the_sentence_after_prompt_and_codex_it_as_its_last_argument() {
-    let rig = rig();
-    let client = connect(&rig, "local");
-    rig.begin(
-        &client,
-        json!({ "kind": "Opencode", "task": "rebuild-full" }),
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        rig.args(0)[rig.args(0).len() - 2..],
-        ["--prompt", "Do a synapse rebuild full."]
-    );
-    rig.begin(&client, json!({ "kind": "Codex", "task": "init" }))
-        .await
-        .unwrap();
-    assert_eq!(rig.args(1).last().unwrap(), "Do a synapse init.");
-}
-
-#[tokio::test]
-async fn a_task_is_refused_for_a_shell_and_for_a_task_that_is_not_known() {
-    let rig = rig();
-    let client = connect(&rig, "local");
-    let error = refused(
-        rig.begin(&client, json!({ "kind": "Shell", "task": "init" }))
-            .await,
-    );
-    assert_eq!(error.code, ErrorCode::BadRequest);
-    assert_eq!(error.message, "a shell has no task to start");
-    let error = refused(rig.begin(&client, json!({ "task": "rm -rf" })).await);
-    assert_eq!(error.code, ErrorCode::BadRequest);
-    assert_eq!(rig.spawned_count(), 0);
+    assert_eq!(args.len(), 3);
 }
 
 // ---- An interactive run of a pipeline ----------------------------------------------------------------
@@ -558,7 +522,7 @@ async fn a_run_gets_its_input_in_a_file() {
 }
 
 #[tokio::test]
-async fn a_run_is_refused_without_a_pipeline_with_a_task_and_for_any_other_kind() {
+async fn a_run_is_refused_without_a_pipeline_with_a_resume_and_for_any_other_kind() {
     let rig = rig();
     for (fields, message) in [
         (
@@ -566,8 +530,8 @@ async fn a_run_is_refused_without_a_pipeline_with_a_task_and_for_any_other_kind(
             "an interactive run needs a pipeline",
         ),
         (
-            json!({ "kind": "Pipeline", "pipeline": "Dev", "task": "init" }),
-            "a pipeline has no task or session to resume",
+            json!({ "kind": "Pipeline", "pipeline": "Dev", "resume": "abc" }),
+            "a pipeline has no session to resume",
         ),
         (
             json!({ "kind": "Shell", "pipeline": "Dev" }),
@@ -685,15 +649,11 @@ async fn a_resumed_codex_session_is_followed_by_id_in_the_home_used_to_launch_it
 }
 
 #[tokio::test]
-async fn a_resume_is_refused_for_a_shell_a_task_and_an_id_that_could_be_taken_for_a_flag() {
+async fn a_resume_is_refused_for_a_shell_and_an_id_that_could_be_taken_for_a_flag() {
     let rig = rig();
     let client = connect(&rig, "local");
     refused(
         rig.begin(&client, json!({ "kind": "Shell", "resume": "abc" }))
-            .await,
-    );
-    refused(
-        rig.begin(&client, json!({ "task": "init", "resume": "abc" }))
             .await,
     );
     refused(

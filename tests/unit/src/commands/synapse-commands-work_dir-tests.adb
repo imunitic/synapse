@@ -87,14 +87,14 @@ package body Synapse.Commands.Work_Dir.Tests is
       Assert
         (Run (Env (F), Args ("--list")) = 0 and then F.Console.Out_Text = "",
          "no root folder, no namespaces");
-      Put (Dir, "root/zeta@main/_index.bin");
+      Put (Dir, "root/zeta@main/_code_index.json");
       Put (Dir, "root/zeta@main/_refs.tsv");
       Put (Dir, "root/zeta@main/_tags_cache.bin");
       Put (Dir, "root/alpha@dev/_refs.tsv");
       Put (Dir, "root/alpha@dev/_tags_cache.bin");
-      Put (Dir, "root/beta@main/_index.bin");
+      Put (Dir, "root/beta@main/_code_index.json");
       --  Not namespaces: no @, no local files, a file and the pipelines.
-      Put (Dir, "root/plain/_index.bin");
+      Put (Dir, "root/plain/_code_index.json");
       Put (Dir, "root/empty@main/notes.txt");
       Put (Dir, "root/pipelines/exec-1/execution.json");
       Put (Dir, "root/loose@file");

@@ -133,10 +133,6 @@
   cursor: not-allowed;
 }
 
-.graph-tabs {
-  padding: 0;
-}
-
 .subtab[aria-pressed='true'] {
   background: var(--raised);
   color: var(--strong);
@@ -2603,41 +2599,6 @@ button.activity-file:hover {
   width: 14px;
 }
 
-/* The code graph */
-/* The namespace and the repository: a label in a column of its own, and what it is for. */
-.graph-bar {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: center;
-  gap: 10px 16px;
-  padding: 12px 16px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.graph-bar .bar-note {
-  grid-column: 2;
-}
-
-.graph-controls {
-  align-items: center;
-  gap: 12px 16px;
-  flex-wrap: wrap;
-}
-
-/* A text box is as wide as what goes in it and not as the page, so that what belongs to it
-   stays next to it. */
-.graph-page .grow {
-  max-width: 38rem;
-}
-
-.graph-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
 .grow {
   flex: 1;
   min-width: 13.75rem;
@@ -2655,28 +2616,6 @@ button.activity-file:hover {
   list-style: none;
 }
 
-.hit {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
-}
-
-.hit-place {
-  flex: none;
-  color: var(--muted);
-}
-
-.hit-expression {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--mono, ui-monospace, 'SF Mono', Menlo, Consolas, monospace);
-  font-size: 0.78125rem;
-}
-
 .chip-button {
   cursor: pointer;
   font-family: var(--mono, ui-monospace, 'SF Mono', Menlo, Consolas, monospace);
@@ -2685,62 +2624,6 @@ button.activity-file:hover {
 .chip-button:hover {
   border-color: var(--border-strong);
   color: var(--strong);
-}
-
-.repo-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-}
-
-.repo-warning {
-  color: var(--bad);
-}
-
-.rebuild {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-
-.reason-files {
-  padding: 0 12px 8px;
-}
-
-.reason-files summary {
-  cursor: pointer;
-}
-
-.reason-files ul {
-  margin: 4px 0 0;
-  padding-left: 18px;
-}
-
-.graph-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.graph-page .confirm .field {
-  margin-bottom: 12px;
-}
-
-.repo-suggest {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-}
-
-.repo-suggestion {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .project-choice {
@@ -3157,45 +3040,6 @@ button.activity-file:hover {
 
 .tab-confirm span {
   flex: 1;
-}
-
-/* The tile of a check on the health page: it opens the findings behind its count. */
-.tile-button {
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.tile-button:hover {
-  border-color: var(--border-strong);
-}
-
-.tile-button[aria-expanded='true'] {
-  border-color: var(--accent);
-}
-
-.health-tiles {
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 14rem));
-}
-
-/* What a check found about a node, under the node's name. */
-.finding-reasons {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 0 8px 8px;
-}
-
-/* The two ways to search a symbol, and what the one chosen looks for, kept together. */
-.way {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.way p {
-  margin: 0;
 }
 
 /* Tabs, which are a row on a line with the open one underlined in the accent, so that they read as

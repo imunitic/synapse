@@ -114,7 +114,7 @@ for hook in session-start prompt-context staleness stop-nudge; do
     prog="$(first_word "$cmd")"
     [ "$(canon "$prog")" = "$pkgbin/synapse-hook$exe" ] || fail "'$hook' runs $prog, not the installed hook binary"
 done
-ls "$home/.claude/skills" | grep -q "synapse-query" || fail "no skills copied"
+ls "$home/.claude/skills" | grep -q "synapse-vault" || fail "no skills copied"
 echo "  configure claude ok"
 
 "$bin/synapse-setup" configure codex >/dev/null || fail "synapse-setup configure codex"
@@ -181,7 +181,7 @@ done
 for d in .claude/skills .codex/skills .config/opencode/skill; do
     [ -f "$home/$d/synapse-pipeline/SKILL.md" ] || fail "no synapse-pipeline skill in $d"
     [ -f "$home/$d/synapse-pipeline-execute/SKILL.md" ] || fail "no synapse-pipeline-execute skill in $d"
-    [ -f "$home/$d/synapse-query/SKILL.md" ] || fail "synapse-pipeline-setup removed a Synapse skill from $d"
+    [ -f "$home/$d/synapse-vault/SKILL.md" ] || fail "synapse-pipeline-setup removed a Synapse skill from $d"
 done
 "$bin/synapse-setup" configure claude >/dev/null || fail "synapse-setup configure claude after the pipeline skill"
 [ -f "$home/.claude/skills/synapse-pipeline/SKILL.md" ] || fail "synapse-setup removed the synapse-pipeline skill"

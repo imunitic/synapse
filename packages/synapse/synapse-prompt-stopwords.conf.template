@@ -5,23 +5,24 @@
 # wins and is never touched by Synapse.
 # Edit or extend your own copy any time.
 #
-# Common English function words, filtered out by `synapse vocab` before
-# building a search pattern from a raw prompt -- without this, an ordinary
-# sentence's "how"/"does"/"the"/"when" survive as tokens alongside the terms
-# that actually matter. Source: stopwords-json (MIT), English list, 570 words:
+# Common English function words, dropped from the words that
+# `synapse index refresh` takes from each cluster's symbol names before it
+# judges whether a cluster has words of its own, and from the query terms of
+# `synapse vault-search-text` -- without this, "get"/"the"/"when" survive as
+# words alongside the ones that actually matter. Source: stopwords-json
+# (MIT), English list, 570 words:
 # https://github.com/6/stopwords-json
 #
 # English only by default, not all ~50 languages that project covers combined
-# -- most Claude Code prompts are English, and an unfiltered non-English
-# function word just adds mild noise to the match set (this mechanism doesn't
-# explode the way raw search_simple sentence queries did -- see the design
-# note), not a broken result. Add another language with one command:
+# -- most code and most queries are English, and an unfiltered non-English
+# function word just adds mild noise, not a broken result. Add another
+# language with one command:
 #
 #   curl -sL https://raw.githubusercontent.com/6/stopwords-json/master/dist/{lang}.json \
 #     | jq -r '.[]' >> ~/.claude/synapse-prompt-stopwords.conf
 #
 # One word per line, matched by exact (case-folded) lookup in
-# `core.vocab.keep()` -- no shell, no regex. Blank lines and lines starting
+# `Synapse.Core.Words.Keep` -- no shell, no regex. Blank lines and lines starting
 # with # are themselves harmless here since the symbol-word splitter never
 # produces a token containing a literal # or apostrophe, so entries like
 # "a's" below are inert but kept for fidelity with the upstream source.

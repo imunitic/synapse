@@ -19,8 +19,5 @@ export function expandConfigPaths(config: AppConfig, home: string): AppConfig {
     workDir: config.workDir === null ? null : expandHome(config.workDir, home),
     definitionPaths: config.definitionPaths.map((path) => expandHome(path, home)),
     terminalFolder: config.terminalFolder === null ? null : expandHome(config.terminalFolder, home),
-    graphRepos: Object.fromEntries(
-      Object.entries(config.graphRepos).map(([key, path]) => [key, expandHome(path, home)]),
-    ),
   }
 }

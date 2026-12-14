@@ -212,17 +212,6 @@ test('the home page', async ({ page }) => {
   await shot(page, 'home')
 })
 
-test('the code graph', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Code graph', exact: true }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Code graph' })).toBeVisible()
-  await page.getByLabel('Namespace', { exact: true }).selectOption('widget@main')
-  await page.getByRole('textbox', { name: 'Symbol name' }).fill('Render')
-  await page.getByRole('button', { name: 'Search' }).click()
-  await expect(page.getByRole('region', { name: 'Calls' })).toContainText('src/main.adb:30')
-  await shot(page, 'code-graph')
-})
-
 test('the terminals', async ({ page }) => {
   await page.goto('/')
   await openLaunch(page)

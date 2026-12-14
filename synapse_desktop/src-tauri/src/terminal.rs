@@ -8,7 +8,7 @@ use crate::config::load_config;
 use crate::dispatch::HostError;
 use crate::environment::{expand_home, Environment};
 use crate::inject::{plan_session, plan_shell, InjectDeps, SessionPlan};
-use crate::messages::{Harness, TerminalInfo, TerminalKind, TerminalStartParams, TerminalTask};
+use crate::messages::{Harness, TerminalInfo, TerminalKind, TerminalStartParams};
 use crate::pty::{EndSignal, OnEvent, Pty, PtyEvent, SpawnOptions, SpawnPty};
 use crate::screen::Screen;
 use crate::status::{harness_environment, LoginEnvironment};
@@ -245,26 +245,6 @@ fn ensure_utf8_locale(env: &mut BTreeMap<String, String>) {
     env.insert("LC_CTYPE".into(), utf8.into());
 }
 
-/// What a harness is started to do: build a code graph, rebuild what changed in it, or rebuild it from
-/// scratch. The harness is given a plain sentence as its first prompt, as a person would type it, and
-/// finds the skill of Synapse that it names by the skill's description.
-pub fn task_args(kind: TerminalKind, task: TerminalTask) -> Vec<String> {
-    if kind == TerminalKind::Shell {
-        return vec![];
-    }
-    let sentence = match task {
-        TerminalTask::Init => "Do a synapse init.",
-        TerminalTask::RebuildDiff => "Do a synapse rebuild diff.",
-        TerminalTask::RebuildFull => "Do a synapse rebuild full.",
-    };
-    // OpenCode takes the prompt as a flag and the others as the last argument.
-    if kind == TerminalKind::Opencode {
-        vec!["--prompt".into(), sentence.into()]
-    } else {
-        vec![sentence.into()]
-    }
-}
-
 /// Makes a harness run that this host started known, so that its conversation is followed.
 type Follow = Box<dyn FnOnce(&dyn TranscriptWatcher) + Send>;
 
@@ -321,11 +301,7 @@ async fn prepare(
         if params.execution_id.is_none() {
             return Err(refuse("an attach terminal needs a run"));
         }
-        if params.pipeline.is_some()
-            || params.input.is_some()
-            || params.task.is_some()
-            || params.resume.is_some()
-        {
+        if params.pipeline.is_some() || params.input.is_some() || params.resume.is_some() {
             return Err(refuse("an attach terminal takes only the run it opens"));
         }
     } else if params.execution_id.is_some() {
@@ -335,19 +311,14 @@ async fn prepare(
         if params.pipeline.is_none() {
             return Err(refuse("an interactive run needs a pipeline"));
         }
-        if params.task.is_some() || params.resume.is_some() {
-            return Err(refuse("a pipeline has no task or session to resume"));
+        if params.resume.is_some() {
+            return Err(refuse("a pipeline has no session to resume"));
         }
     } else if params.pipeline.is_some() || params.input.is_some() {
         return Err(refuse("only an interactive run takes a pipeline"));
     }
-    if params.task.is_some() && kind == TerminalKind::Shell {
-        return Err(refuse("a shell has no task to start"));
-    }
-    if params.resume.is_some() && (kind == TerminalKind::Shell || params.task.is_some()) {
-        return Err(refuse(
-            "only a harness without a task has a session to resume",
-        ));
+    if params.resume.is_some() && kind == TerminalKind::Shell {
+        return Err(refuse("only a harness has a session to resume"));
     }
     // `synapse-pipeline attach` opens the session of a run that waits; it is the program a run is.
     let planned = if kind == TerminalKind::Attach {
@@ -404,12 +375,6 @@ async fn prepare(
             args.extend(["resume".to_string(), resume.clone()]);
         }
         _ => {}
-    }
-    if let (Some(task), true) = (
-        params.task,
-        kind != TerminalKind::Pipeline && kind != TerminalKind::Attach,
-    ) {
-        args.extend(task_args(kind, task));
     }
     let mut execution_id = None;
     if let (TerminalKind::Attach, Some(id)) = (kind, &params.execution_id) {
@@ -675,7 +640,6 @@ impl Sessions {
                     params.kind
                 },
                 cwd: prepared.cwd.clone(),
-                task: params.task,
                 pipeline: params.pipeline.clone(),
                 execution_id: prepared.execution_id.clone(),
                 loaded: prepared.loaded,

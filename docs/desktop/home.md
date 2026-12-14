@@ -1,6 +1,6 @@
 # Home page
 
-Home is where the app opens. It shows what needs you, what is running now, and a card for each part of Synapse: the vault, the pipelines and the code graphs. Open it any time with the house icon at the top of the rail.
+Home is where the app opens. It shows what needs you, what is running now, and a card for each part of Synapse: the vault and the pipelines. Open it any time with the house icon at the top of the rail.
 
 ![The Home page, with the setup check, what needs attention and the vault card](img/home.png)
 
@@ -31,10 +31,9 @@ The Needs attention card lists, in groups:
 - Waiting for you: an interactive pipeline run that waits for your answer, to [an agent in a step or to an edge that asks to be taken once more](executions.md#answer-an-interactive-step).
 - Harnesses: a harness that is broken.
 - Runs that went wrong: runs that failed or were interrupted lately, with why.
-- Code graphs: a graph that no longer matches its repository, if you saved the repository for it on the [Code graph](code-graph.md) page.
 - What the vault wants decided: design notes still being discussed, designs that are ready but have no task note yet, tasks in progress with unchecked items, and tasks waiting for review.
 
-Click an entry to open it: a run opens its page, a note opens in the vault, a graph opens its page. The refresh button in the card's corner reads everything again now.
+Click an entry to open it: a run opens its page, and a note opens in the vault. The refresh button in the card's corner reads everything again now.
 
 ## Pick up where you left off
 
@@ -44,11 +43,10 @@ The Continue where you left off card lists the notes you opened in the app latel
 
 The Running now card lists the pipeline runs that are going, with the step they are on, and the terminals that are open. Click a run to open its page, and a terminal to go to its tab. The card is not shown while nothing runs.
 
-## Read the vault, pipelines and graphs cards
+## Read the vault and pipelines cards
 
 - Vault: the folder of the vault, what it holds, and counts of the notes being discussed, not compiled, in progress and in review. "Open the status" opens the vault's page. With no vault chosen, the card says so and "Choose one" opens the vault settings.
 - Pipelines: how many pipelines are defined, how the runs of the last 7 days went (completed, failed, interrupted, running), and the latest runs. Click a run to open it. See [Executions](executions.md).
-- Code graph: the graphs this machine has local files for. Click one to search it on the [Code graph](code-graph.md) page.
 
 ## Read the pipeline cards
 

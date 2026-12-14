@@ -87,11 +87,28 @@ package body Synapse.Core.Command_Map.Tests is
             "an entry is complete");
          Assert
            (Ada.Strings.Fixed.Index (Command_Of (I), "synapse " & Sub_Of (I)) =
-            1
-            or else Sub_Of (I) = "query",
+            1,
             "the command starts with its subcommand: " & Command_Of (I));
       end loop;
    end Every_Entry_Names_A_Subcommand_Its_Command_Runs;
+
+   procedure The_Map_Names_The_Index_And_Callers_And_No_Query
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Text : constant String := Render;
+   begin
+      Assert
+        (Occurrences (Text, "`synapse index lookup <path>`") = 1,
+         "index lookup");
+      Assert (Occurrences (Text, "`synapse index map`") = 1, "index map");
+      Assert (Occurrences (Text, "`synapse callers <name>`") = 1, "callers");
+      Assert
+        (Occurrences (Text, "`synapse callers <name> --all`") = 1,
+         "callers --all");
+      Assert (Occurrences (Text, "query") = 0, "no query entry");
+      Assert (Render_For ("query") = "", "nothing runs query");
+   end The_Map_Names_The_Index_And_Callers_And_No_Query;
 
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -119,6 +136,9 @@ package body Synapse.Core.Command_Map.Tests is
       Register_Routine
         (T, Every_Entry_Names_A_Subcommand_Its_Command_Runs'Access,
          "Every entry names a subcommand its command runs");
+      Register_Routine
+        (T, The_Map_Names_The_Index_And_Callers_And_No_Query'Access,
+         "The map names the index and callers and no query");
    end Register_Tests;
 
 end Synapse.Core.Command_Map.Tests;

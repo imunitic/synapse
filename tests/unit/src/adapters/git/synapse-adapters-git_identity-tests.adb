@@ -266,6 +266,82 @@ package body Synapse.Adapters.Git_Identity.Tests is
       Assert (Raised, "a directory that does not exist");
    end A_Directory_That_Is_Not_In_A_Repository_Is_Refused;
 
+   --  A repository with one commit; its sha.
+   function Committed (Dir : Scratch) return String is
+   begin
+      Init_Repo (Path (Dir));
+      File_Bytes.Write (Path (Dir, "a.md"), "x");
+      Git (Path (Dir), "add", "-A");
+      Git (Path (Dir), "commit", "-q", "-m", "one");
+      return Git (Path (Dir), "rev-parse", "HEAD");
+   end Committed;
+
+   procedure The_Head_Commit_Comes_From_A_Loose_Ref
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+   begin
+      declare
+         Sha : constant String := Committed (Dir);
+      begin
+         Assert (Ada.Directories.Exists (Path (Dir, ".git/refs/heads/main")),
+                 "a loose ref");
+         Assert (Head_Commit (Path (Dir)) = Sha,
+                 "the sha: " & Head_Commit (Path (Dir)));
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end The_Head_Commit_Comes_From_A_Loose_Ref;
+
+   procedure The_Head_Commit_Comes_From_Packed_Refs
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+   begin
+      declare
+         Sha : constant String := Committed (Dir);
+      begin
+         Git (Path (Dir), "tag", "-a", "-m", "t", "v1");
+         Git (Path (Dir), "pack-refs", "--all");
+         Assert (not Ada.Directories.Exists
+                   (Path (Dir, ".git/refs/heads/main")),
+                 "no loose ref left");
+         Assert (Head_Commit (Path (Dir)) = Sha,
+                 "the sha: " & Head_Commit (Path (Dir)));
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end The_Head_Commit_Comes_From_Packed_Refs;
+
+   procedure A_Detached_Head_Commit_Is_The_Sha_In_Head
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+   begin
+      declare
+         Sha : constant String := Committed (Dir);
+      begin
+         Git (Path (Dir), "checkout", "-q", "--detach");
+         Ada.Directories.Delete_File (Path (Dir, ".git/refs/heads/main"));
+         Assert (Head_Commit (Path (Dir)) = Sha,
+                 "the sha: " & Head_Commit (Path (Dir)));
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Detached_Head_Commit_Is_The_Sha_In_Head;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -301,6 +377,15 @@ package body Synapse.Adapters.Git_Identity.Tests is
       Register_Routine
         (T, A_Directory_That_Is_Not_In_A_Repository_Is_Refused'Access,
          "A directory that is not in a repository is refused");
+      Register_Routine
+        (T, The_Head_Commit_Comes_From_A_Loose_Ref'Access,
+         "The head commit comes from a loose ref");
+      Register_Routine
+        (T, The_Head_Commit_Comes_From_Packed_Refs'Access,
+         "The head commit comes from packed-refs");
+      Register_Routine
+        (T, A_Detached_Head_Commit_Is_The_Sha_In_Head'Access,
+         "A detached head's commit is the sha in HEAD");
    end Register_Tests;
 
 end Synapse.Adapters.Git_Identity.Tests;

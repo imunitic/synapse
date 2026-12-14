@@ -86,4 +86,24 @@ package Synapse.Core.Gate is
    --  `group <TAB> distinctive <TAB> considered`, and a line feed.
    function Distinctiveness_Line (Row : Distinctiveness_Row) return String;
 
+   --  A group and the words that tell it apart.
+   type Group_Words is record
+      Group : Unbounded_String;
+      Words : Text_Lists.Vector;
+   end record;
+
+   package Group_Words_Vectors is new Ada.Containers.Vectors
+     (Positive, Group_Words);
+
+   --  For every group of a `group <TAB> word <TAB> count` table, in the order
+   --  the table first names them, the at most Count words that group uses
+   --  most and few other groups use: each word scores its count in the group
+   --  times `log (groups / groups containing it)`. A word that more than a
+   --  quarter of the groups contain is left out, as one of the language or
+   --  the project and not of the group (with fewer than four groups, only a
+   --  word every group has). Highest score first, ties by name.
+   function Distinctive_Words
+     (Table : String; Count : Natural := 5)
+      return Group_Words_Vectors.Vector;
+
 end Synapse.Core.Gate;

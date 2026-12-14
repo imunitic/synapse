@@ -174,20 +174,6 @@ describe('the Transport over a bus', () => {
     expect(asked.map((a) => (a.params as { refresh?: boolean }).refresh)).toEqual([undefined, true])
   })
 
-  it('sends a plan and an apply of dropping and cleaning as the four combinations they are', async () => {
-    const { transport, asked } = host()
-    await transport.planGraphDrop('synapse@main')
-    await expect(transport.dropGraph('synapse@main')).rejects.toThrow('another message')
-    await transport.planGraphClean('synapse@main')
-    await expect(transport.cleanGraphs('synapse@main')).rejects.toThrow('another message')
-    expect(asked.map((a) => a.params)).toEqual([
-      { action: 'plan', what: 'drop', namespace: 'synapse@main' },
-      { action: 'apply', what: 'drop', namespace: 'synapse@main' },
-      { action: 'plan', what: 'clean', namespace: 'synapse@main' },
-      { action: 'apply', what: 'clean', namespace: 'synapse@main' },
-    ])
-  })
-
   it('watches a place as the topic of its files', async () => {
     const { client, host: end } = linkPair()
     const topics: string[] = []
@@ -482,7 +468,6 @@ describe('the Transport over a bus', () => {
     await transport.seedVault('/v')
     await transport.inspectVault('/v')
     await transport.readVaultImage('assets/a.png')
-    await transport.graphHealth('synapse@main')
     await transport.startRun('Develop', {})
     await transport.startRun('Develop', {}, undefined, undefined, undefined, '/w/home-records/c')
     expect(asked.at(-1)?.params).toEqual({
@@ -532,7 +517,6 @@ describe('the Transport over a bus', () => {
       'vault.seed',
       'vault.inspect',
       'vault.image',
-      'graph.health',
       'run.start',
       'run.start',
       'run.stop',

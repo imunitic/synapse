@@ -2,8 +2,6 @@ with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
-with AUnit.Assertions;
-
 with Acceptance.Fixtures;
 with Synapse.Core.Text_Lists;
 
@@ -11,7 +9,6 @@ package body Acceptance.Legacy_Commands_Tests is
 
    use Acceptance.Fixtures;
    use Ada.Strings.Unbounded;
-   use AUnit.Assertions;
 
    package Sets renames Synapse.Core.Text_Lists.Sets;
 
@@ -73,10 +70,10 @@ package body Acceptance.Legacy_Commands_Tests is
    end Shipped_Command_Names;
 
    --  The word after Prefix, where Prefix follows a backtick, in each span
-   --  that starts `Prefix: `synapse query ` gives `callers` from
-   --  `` `synapse query callers` ``. Only a run of `[a-z-]` counts, and the
-   --  first character must be a letter, or `--namespace` right after
-   --  `synapse query ` would match as a subcommand.
+   --  that starts `Prefix: `synapse ` gives `callers` from
+   --  `` `synapse callers` ``. Only a run of `[a-z-]` counts, and the first
+   --  character must be a letter, or `--help` right after `synapse ` would
+   --  match as a subcommand.
    procedure Extract_After (Text, Prefix : String; Found : in out Sets.Set) is
       Pos : Natural := Text'First;
    begin
@@ -110,21 +107,14 @@ package body Acceptance.Legacy_Commands_Tests is
       end loop;
    end Extract_After;
 
-   --  Every `synapse <sub>`, `synapse query <sub>` and `/synapse-<command>` in
-   --  Text that does not exist. Empty means clean.
+   --  Every `synapse <sub>` and `/synapse-<command>` in Text that does not
+   --  exist. Empty means clean.
    function Unknown_Commands (F : Fixture; Text : String) return String is
       Subs : constant Sets.Set := Names_From_Help (F, "");
-      Query_Subs : constant Sets.Set := Names_From_Help (F, "query");
       Commands : constant Sets.Set := Shipped_Command_Names;
-      Query_Words, Words, Slash_Words : Sets.Set;
-      Result                          : Unbounded_String;
+      Words, Slash_Words : Sets.Set;
+      Result             : Unbounded_String;
    begin
-      Extract_After (Text, "synapse query ", Query_Words);
-      for W of Query_Words loop
-         if not Query_Subs.Contains (W) then
-            Append (Result, "  synapse query " & W & LF);
-         end if;
-      end loop;
       Extract_After (Text, "synapse ", Words);
       for W of Words loop
          if not Subs.Contains (W) then
@@ -172,23 +162,6 @@ package body Acceptance.Legacy_Commands_Tests is
       return To_String (Result);
    end Markdown_Under;
 
-   --  A node, as the writer leaves it: enough frontmatter for the index
-   --  builder to read a summary back off it.
-   procedure Stage_Node (F : Fixture; Title, Summary : String) is
-      Name : constant String := Repo_Name (F);
-   begin
-      Write_File
-        (Vault (F) & "/synapse/" & Name & "/" & Title & ".md",
-         "---" & LF & "title: """ & Title & """" & LF & "summary: """ &
-         Summary & """" & LF & "node_type: synapse-node" & LF & "project: " &
-         Name & LF & "sources:" & LF & "  - path: src/foo.aa" & LF &
-         "    hash: y" & LF & "sources_digest: deadbeef" & LF &
-         "stale: false" & LF & "built_at: ""2026-01-01 00:00""" & LF & "---" &
-         LF & LF & "# " & Title & LF & "<!-- synapse:generated:start -->" &
-         LF & "body" & LF & "<!-- synapse:generated:end -->" & LF & LF &
-         "## Notes" & LF);
-   end Stage_Node;
-
    procedure Shipped_Instructions_Name_Real_Subcommands
      (T : in out Test_Cases_Class)
    is
@@ -211,63 +184,28 @@ package body Acceptance.Legacy_Commands_Tests is
       F : Fixture;
    begin
       Make_Repo (F, "git@github.com:example/repo.git");
-      Write_Synapse_Index (F, Repo_Name (F), Repo_Remote_Or_Path (F));
-      Stage_Node (F, "Query API", "Conditions and validation.");
-      Write_Index_Bin
-        (F, Default_Work_Dir (F),
-         "src/foo.aa" & ASCII.HT & "Query API.md" & LF);
-      Write_File
-        (Default_Work_Dir (F) & "/_refs.tsv",
-         "foo" & ASCII.HT & "def" & ASCII.HT & "function" & ASCII.HT &
-         "src/foo.aa" & ASCII.HT & "1" & ASCII.HT & "let foo x =" & LF);
+      Write_Code_Index
+        (F, Default_Work_Dir (F), Repo_Name (F), "src", "Query API",
+         "src/foo.aa");
 
       declare
          R1      : constant Result :=
            Run_Hook_Stdin
-             (F,
-              "{""prompt"":""how does Query API validate"",""cwd"":""" &
-              Repo (F) & """}",
-              "prompt-context");
-         R2      : constant Result :=
-           Run_Hook_Stdin
              (F, "{""cwd"":""" & Repo (F) & """}", "session-start");
-         R3      : constant Result :=
+         R2      : constant Result :=
            Run_Hook_Stdin
              (F,
               "{""tool_input"":{""file_path"":""" & Repo (F) &
               "/src/foo.aa""}}",
               "staleness");
-         Emitted : constant String := Both (R1) & Both (R2) & Both (R3);
+         Emitted : constant String := Both (R1) & Both (R2);
       begin
-         Assert
-           (To_String (R1.Output)'Length > 0, "prompt-context said something");
+         Assert_Contains
+           (To_String (R1.Output), "Code index for", "the session-start map");
          Assert_Equal
            (Unknown_Commands (F, Emitted), "", "commands the hooks name");
       end;
    end Injected_Context_Names_Real_Commands;
-
-   procedure A_Generated_Document_Names_Real_Commands
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-      F : Fixture;
-   begin
-      Make_Repo (F, "ssh://git@example.com/x/proj.git");
-      Set_Env (F, "SYNAPSE_WORK_DIR", Work_Root (F));
-      Write_Work_File (F, "lists/01.title", "Query API" & LF);
-      Write_Work_File (F, "lists/01.txt", "src/foo.aa" & LF);
-      Stage_Node (F, "Query API", "Conditions and validation.");
-      Assert_Exit
-        (Run_Fake (F, "build-project-index"), 0, "build-project-index");
-      declare
-         Generated : constant String :=
-           Read_File (Vault (F) & "/synapse/" & Repo_Name (F) & "/Index.md");
-      begin
-         Assert_Contains (Generated, "Reading a node", "the generated text");
-         Assert_Equal
-           (Unknown_Commands (F, Generated), "", "commands Index.md names");
-      end;
-   end A_Generated_Document_Names_Real_Commands;
 
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -284,9 +222,6 @@ package body Acceptance.Legacy_Commands_Tests is
       Register_Routine
         (T, Injected_Context_Names_Real_Commands'Access,
          "no context a hook injects names a command that does not exist");
-      Register_Routine
-        (T, A_Generated_Document_Names_Real_Commands'Access,
-         "no generated document names a command that does not exist");
    end Register_Tests;
 
 end Acceptance.Legacy_Commands_Tests;

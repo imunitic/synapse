@@ -7,15 +7,14 @@ with GNAT.OS_Lib;
 
 with Synapse.Adapters.Conf_Files;
 with Synapse.Adapters.Git_Identity;
-with Synapse.Adapters.Index_Map;
+with Synapse.Adapters.Code_Index_Store;
 with Synapse.Adapters.Tree_Sitter.Preparation;
 with Synapse.Commands.Cli_Args;
 with Synapse.Commands.Graph_Support;
+with Synapse.Core.Code_Index;
 with Synapse.Core.Decimal_Image;
 with Synapse.Core.Doctor;
-with Synapse.Core.Fault_Names;
 with Synapse.Core.Identity;
-with Synapse.Core.Node_Query;
 with Synapse.Ports.Process_Runner;
 with Synapse.Ports.Variables;
 
@@ -29,7 +28,6 @@ package body Synapse.Commands.Doctor is
    package Image renames Synapse.Core.Decimal_Image;
 
    use type Report.Status;
-   use type Adapters.Index_Map.Issue;
    use type Ada.Calendar.Time;
    use type Ada.Directories.File_Kind;
 
@@ -249,89 +247,74 @@ package body Synapse.Commands.Doctor is
    end Identity_Checks;
 
    ---------------------------------------------------------------------------
-   --  Whether the namespace exists and agrees about which repository and
-   --  branch it describes.
+   --  Whether the checkout has a code index and it agrees about which
+   --  repository and branch it describes.
    ---------------------------------------------------------------------------
 
-   procedure Namespace_Checks
-     (Env      : Environment; Into : in out Checks; Vault : String;
+   procedure Code_Index_Checks
+     (Env      : Environment; Into : in out Checks;
       Resolved : Core.Identity.Resolved)
    is
-      Key  : constant String := To_String (Resolved.Key);
-      Dir  : constant String := Vault & "/synapse/" & Key;
-      Text : Unbounded_String;
-      Have : Boolean;
+      Found : constant Support.Maybe_Path :=
+        Support.Work_Dir (Env, Prog, To_String (Resolved.Where.Repo_Root));
    begin
-      Read (Env, Dir & "/Index.md", Text, Have);
-      if not Have then
-         Add
-           (Into, "graph", Report.Warn,
-            "no namespace at synapse/" & Key &
-            "/ -- /synapse-init builds one");
+      if not Found.Found then
          return;
       end if;
       declare
-         Remote          : constant Core.Node_Query.Maybe_Text :=
-           Core.Node_Query.Field (To_String (Text), "remote");
-         Branch          : constant Core.Node_Query.Maybe_Text :=
-           Core.Node_Query.Field (To_String (Text), "branch");
-         Recorded_Remote : constant String                     :=
-           (if Remote.Found then To_String (Remote.Value) else "");
-         Recorded_Branch : constant String                     :=
-           (if Branch.Found then To_String (Branch.Value) else "");
-         Nodes           : Natural                             := 0;
+         Work : constant String := To_String (Found.Value);
+         Read : constant Adapters.Code_Index_Store.Read_Outcome :=
+           Adapters.Code_Index_Store.Read (Work);
       begin
-         if Recorded_Remote = "" then
-            Add
-              (Into, "graph", Report.Fail,
-               "Index.md has no remote field -- every component reads that " &
-               "as a mismatch");
+         if not Read.Index.Found then
+            if Length (Read.Why) > 0 then
+               Add
+                 (Into, "graph", Report.Fail,
+                  "unreadable code index (" & To_String (Read.Why) &
+                  ") -- synapse index refresh rewrites it");
+            else
+               Add
+                 (Into, "graph", Report.Warn,
+                  "no code index yet -- synapse index refresh builds one");
+            end if;
             return;
          end if;
-         if Recorded_Remote /= To_String (Resolved.Remote) then
-            Add
-              (Into, "graph", Report.Fail,
-               "remote mismatch: Index.md says " & Recorded_Remote &
-               " -- rebuild with /synapse-rebuild-full if the remote " &
-               "changed");
-            return;
-         end if;
-         if Recorded_Branch /= To_String (Resolved.Branch_Key) then
-            Add
-              (Into, "graph", Report.Fail,
-               "branch mismatch: Index.md says " & Recorded_Branch &
-               ", this is " & To_String (Resolved.Branch_Key) &
-               " -- the directory was renamed by hand");
-            return;
-         end if;
-
          declare
-            Search : Ada.Directories.Search_Type;
-            Item   : Ada.Directories.Directory_Entry_Type;
+            Index           : constant Core.Code_Index.Index :=
+              Read.Index.Value;
+            Recorded_Remote : constant String := To_String (Index.Remote);
+            Recorded_Branch : constant String := To_String (Index.Branch);
          begin
-            Ada.Directories.Start_Search
-              (Search, Dir, "*.md",
-               [Ada.Directories.Ordinary_File => True, others => False]);
-            while Ada.Directories.More_Entries (Search) loop
-               Ada.Directories.Get_Next_Entry (Search, Item);
-               if Ada.Directories.Simple_Name (Item) /= "Index.md" then
-                  Nodes := Nodes + 1;
-               end if;
-            end loop;
-            Ada.Directories.End_Search (Search);
-         exception
-            when others =>
-               null;
+            if Recorded_Remote = "" then
+               Add
+                 (Into, "graph", Report.Fail,
+                  "the code index has no remote -- synapse index refresh " &
+                  "records it");
+            elsif Recorded_Remote /= To_String (Resolved.Remote) then
+               Add
+                 (Into, "graph", Report.Fail,
+                  "remote mismatch: the code index says " & Recorded_Remote &
+                  " -- run synapse index refresh if the remote changed");
+            elsif Recorded_Branch /= To_String (Resolved.Branch) then
+               Add
+                 (Into, "graph", Report.Fail,
+                  "branch mismatch: the code index says " & Recorded_Branch &
+                  ", this is " & To_String (Resolved.Branch) &
+                  " -- the directory was renamed by hand");
+            else
+               Add
+                 (Into, "graph", Report.Ok,
+                  Adapters.Code_Index_Store.Path (Work) & " (" &
+                  Image.Image (Natural (Index.Clusters.Length)) &
+                  " clusters)");
+            end if;
          end;
-         Add
-           (Into, "graph", Report.Ok,
-            "synapse/" & Key & "/ (" & Image.Image (Nodes) & " nodes)");
       end;
-   end Namespace_Checks;
+   end Code_Index_Checks;
 
    ---------------------------------------------------------------------------
-   --  The derived files: what the staleness hook, `symbol` and `callers`
-   --  each need and say nothing about.
+   --  The derived files: what `index refresh` and `callers` each need and
+   --  say nothing about.
    ---------------------------------------------------------------------------
 
    function State_Of (Present : Boolean) return Report.Status is
@@ -353,52 +336,13 @@ package body Synapse.Commands.Doctor is
          Add (Into, "work dir", State_Of (Exists (Work)), Work);
 
          declare
-            Index_Path : constant String := Work & "/_index.bin";
-         begin
-            if Exists (Index_Path) then
-               declare
-                  Map : Adapters.Index_Map.Map;
-               begin
-                  Adapters.Index_Map.Open (Map, Index_Path);
-                  if Adapters.Index_Map.Discarded (Map) /=
-                    Adapters.Index_Map.None
-                  then
-                     Add
-                       (Into, "reverse index", Report.Fail,
-                        "discarded (" &
-                        Core.Fault_Names.Camel
-                          (Adapters.Index_Map.Issue'Image
-                             (Adapters.Index_Map.Discarded (Map))) &
-                        ") -- rebuild it");
-                  else
-                     Add
-                       (Into, "reverse index", Report.Ok,
-                        Image.Image (Adapters.Index_Map.Count (Map)) &
-                        " paths, " &
-                        Image.Image (Adapters.Index_Map.Node_Count (Map)) &
-                        " nodes, " &
-                        Image.Image
-                          (Adapters.Index_Map.Unassigned_Count (Map)) &
-                        " unassigned");
-                  end if;
-               end;
-            else
-               --  The staleness hook's own precondition: without this file
-               --  it does nothing at all.
-               Add
-                 (Into, "reverse index", Report.Warn,
-                  "absent -- the staleness hook does nothing without it");
-            end if;
-         end;
-
-         declare
             Cache : constant String := Work & "/_tags_cache.bin";
             Refs  : constant String := Work & "/_refs.tsv";
          begin
             Add
               (Into, "tags cache", State_Of (Exists (Cache)),
                (if Exists (Cache) then Cache
-                else "absent -- `query symbol` will tag on demand, slowly"));
+                else "absent -- synapse index refresh fills it"));
             Add
               (Into, "code cache", State_Of (Exists (Refs)),
                (if Exists (Refs) then Refs
@@ -840,10 +784,8 @@ package body Synapse.Commands.Doctor is
       if not Install then
          Identity_Checks (Into, Repo, Resolved, Have_Id);
       end if;
-      if Have_Vault and then Have_Id then
-         Namespace_Checks (Env, Into, To_String (Vault), Resolved);
-      end if;
       if Have_Id then
+         Code_Index_Checks (Env, Into, Resolved);
          Work_Dir_Checks (Env, Into, Resolved);
       end if;
       Grammar_Lock_Checks (Env, Into);

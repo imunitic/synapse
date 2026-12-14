@@ -10,7 +10,6 @@ package body Synapse.Core.Settings is
      "SYNAPSE_GRAMMAR_LOCK_TRIES";
    Push_Every_Name        : aliased constant String :=
      "SYNAPSE_VAULT_PUSH_EVERY";
-   Author_Pool_Name       : aliased constant String := "SYNAPSE_AUTHOR_POOL";
    Staleness_Name         : aliased constant String :=
      "SYNAPSE_DOCSTRING_STALENESS_DETECTION";
    Work_Dir_Name          : aliased constant String := "SYNAPSE_WORK_DIR";
@@ -32,16 +31,13 @@ package body Synapse.Core.Settings is
    Push_Every_Text        : aliased constant String :=
      "With the git integration, how many local commits pile up before a " &
      "background push starts. 0 never pushes.";
-   Author_Pool_Text       : aliased constant String :=
-     "How many nodes /synapse-init writes at once. 0 writes them one at a " &
-     "time in the same session.";
    Staleness_Text         : aliased constant String :=
-     "Detect stale docstrings at edit time and in comments-check and " &
-     "comments-sweep. Any non-empty value turns it on.";
+     "Detect stale docstrings at edit time. Any non-empty value turns it " &
+     "on.";
 
    Work_Dir_Text          : aliased constant String :=
-     "Where Synapse keeps its working files: the code graph has a folder in " &
-     "it for each namespace, and synapse-pipeline records its runs in " &
+     "Where Synapse keeps its working files: the code index has a folder " &
+     "in it for each namespace, and synapse-pipeline records its runs in " &
      "pipelines/ under it.";
 
    No_Default             : aliased constant String := "";
@@ -49,7 +45,6 @@ package body Synapse.Core.Settings is
      "~/.cache/synapse/grammars";
    Lock_Tries_Default     : aliased constant String := "300";
    Push_Every_Default     : aliased constant String := "5";
-   Author_Pool_Default    : aliased constant String := "0";
    Work_Dir_Default       : aliased constant String := "~/.cache/synapse/work";
 
    All_Settings : constant array (Index) of Setting :=
@@ -65,8 +60,6 @@ package body Synapse.Core.Settings is
        Lock_Tries_Default'Access, Number_Kind, False, True),
       (Push_Every_Name'Access, Push_Every_Text'Access,
        Push_Every_Default'Access, Number_Kind, False, True),
-      (Author_Pool_Name'Access, Author_Pool_Text'Access,
-       Author_Pool_Default'Access, Number_Kind, False, False),
       (Staleness_Name'Access, Staleness_Text'Access, No_Default'Access,
        Toggle_Kind, False, True),
       (Work_Dir_Name'Access, Work_Dir_Text'Access, Work_Dir_Default'Access,

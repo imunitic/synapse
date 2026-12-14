@@ -194,7 +194,7 @@ test('claude typed in the shell starts with Synapse loaded for that run only', a
   expect(existsSync(join(world().home, '.claude', 'commands'))).toBe(false)
   expect(
     existsSync(
-      join(injected(), 'claude', 'overlay', '.claude', 'skills', 'synapse-query', 'SKILL.md'),
+      join(injected(), 'claude', 'overlay', '.claude', 'skills', 'synapse-vault', 'SKILL.md'),
     ),
   ).toBe(true)
 })

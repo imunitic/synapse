@@ -225,17 +225,6 @@ package body Acceptance.Fixtures is
       return False;
    end Has_Line_Starting;
 
-   function Prose_Before_Sources (Text : String) return String is
-      Result : Unbounded_String;
-   begin
-      for Item of Lines (Text) loop
-         exit when To_String (Item) = "## Sources";
-         Append (Result, Item);
-         Append (Result, LF);
-      end loop;
-      return To_String (Result);
-   end Prose_Before_Sources;
-
    function Root (F : Fixture) return String is (To_String (F.Root_Dir));
 
    function Repo (F : Fixture) return String is (Root (F) & "/repo");
@@ -314,16 +303,6 @@ package body Acceptance.Fixtures is
          Unset_Env (F, To_String (Name));
       end loop;
    end Keep_Only_Path;
-
-   procedure Use_Schema_Content_Root (F : in out Fixture) is
-      Content : constant String := Root (F) & "/content";
-   begin
-      Write_File
-        (Content & "/schema/graph-node/v1.yaml",
-         Read_File
-           (Start_Dir & "/packages/synapse/schema/graph-node/v1.yaml"));
-      Set_Env (F, "SYNAPSE_CONTENT_ROOT", Content);
-   end Use_Schema_Content_Root;
 
    ---------------------------------------------------------------------------
    --  Lifetime
@@ -639,13 +618,14 @@ package body Acceptance.Fixtures is
    function Default_Work_Dir (F : Fixture) return String is
      (Home (F) & "/.cache/synapse/work/" & Repo_Name (F));
 
-   procedure Write_Synapse_Index (F : Fixture; Namespace, Remote : String) is
-      Branch  : constant String :=
-        Trim
-          (To_String
-             (Run_Fake (F, "namespace", "--repo", Repo (F), "--branch")
-                .Output));
+   procedure Write_Code_Index
+     (F : Fixture; Work_Dir, Namespace, Key, Name, Path : String)
+   is
       At_Sign : Natural         := Namespace'Last + 1;
+      Head    : constant String :=
+        (if Exists (Repo (F) & "/.git") then
+           Git_Output (F, "rev-parse", "HEAD")
+         else "");
    begin
       for I in reverse Namespace'Range loop
          if Namespace (I) = '@' then
@@ -654,31 +634,18 @@ package body Acceptance.Fixtures is
          end if;
       end loop;
       Write_File
-        (Vault (F) & "/synapse/" & Namespace & "/Index.md",
-         "---" & LF & "title: """ & Namespace & " " & Dash &
-         " Synapse index""" & LF & "node_type: synapse-index" & LF &
-         "project: " & Namespace (Namespace'First .. At_Sign - 1) & LF &
-         "branch: " & Branch & LF & "remote: """ & Remote & """" & LF &
-         "built_at: ""test""" & LF & "---" & LF & "# " & Namespace & " " &
-         Dash & " Synapse index" & LF);
-   end Write_Synapse_Index;
-
-   procedure Write_Index_Bin (F : Fixture; Work_Dir, Pairs : String) is
-      Unassigned : constant String := Work_Dir & "/.unassigned-fixture";
-      R          : Result;
-   begin
-      Write_File (Unassigned, "");
-      R :=
-        Run
-          (F, Synapse_Fake_Bin,
-           Args
-             ("index", "build", "--unassigned", Unassigned, "--out",
-              Work_Dir & "/_index.bin"),
-           Repo (F), Pairs, True);
-      if R.Exit_Code /= 0 then
-         raise Program_Error with "index build failed: " & Both (R);
-      end if;
-      Ada.Directories.Delete_File (Unassigned);
-   end Write_Index_Bin;
+        (Work_Dir & "/_code_index.json",
+         "{""version"":1,""repo"":""" &
+         Namespace (Namespace'First .. At_Sign - 1) & """,""branch"":""" &
+         (if At_Sign > Namespace'Last then ""
+          else Namespace (At_Sign + 1 .. Namespace'Last)) &
+         """,""remote"":"""",""head"":""" & Head &
+         """,""boilerplate"":[],""clusters"":[" &
+         "{""key"":""" & Key & """,""folder"":""" & Key &
+         """,""namespace"":"""",""name"":""" & Name &
+         """,""files"":[""" & Path &
+         """],""words"":[],""entry_symbols"":[],""related"":[],"
+         & """reading_set"":[]}]}" & LF);
+   end Write_Code_Index;
 
 end Acceptance.Fixtures;

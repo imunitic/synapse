@@ -76,7 +76,6 @@ fn config() -> AppConfig {
         env: BTreeMap::new(),
         recent_vaults: vec![],
         terminal_folder: None,
-        graph_repos: BTreeMap::new(),
         home_cards: vec![],
         home_layout: HomeLayout {
             left: vec![],

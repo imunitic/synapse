@@ -121,7 +121,6 @@ fn the_settings_that_hold_a_folder_have_the_tilde_expanded_and_the_others_stay()
         env: BTreeMap::from([("KEEP".into(), "~/not-a-path".into())]),
         recent_vaults: vec![],
         terminal_folder: Some("~".into()),
-        graph_repos: BTreeMap::from([("a@main".into(), "~/code/a".into())]),
         home_cards: vec![],
         home_layout: HomeLayout {
             left: vec![],
@@ -145,7 +144,6 @@ fn the_settings_that_hold_a_folder_have_the_tilde_expanded_and_the_others_stay()
         vec!["/Users/me/defs", "/abs/defs"]
     );
     assert_eq!(expanded.terminal_folder.as_deref(), Some("/Users/me"));
-    assert_eq!(expanded.graph_repos["a@main"], "/Users/me/code/a");
     assert_eq!(expanded.env["KEEP"], "~/not-a-path");
 }
 
