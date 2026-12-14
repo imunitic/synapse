@@ -51,9 +51,52 @@ package body Synapse.Adapters.Code_Index_Store is
                 ("cannot be read: " & Ada.Exceptions.Exception_Message (E)));
    end Read;
 
+   LF : constant Character := Character'Val (10);
+
+   function Stamp_Path (Work_Dir : String) return String is
+     (Work_Dir & "/_code_index.head");
+
    procedure Write (Work_Dir : String; Index : Core.Code_Index.Index) is
    begin
       Atomic_File.Write (Path (Work_Dir), Core.Code_Index.To_JSON (Index));
+      Atomic_File.Write
+        (Stamp_Path (Work_Dir),
+         To_String (Index.Branch) & LF & To_String (Index.Head) & LF);
    end Write;
+
+   function Read_Stamp (Work_Dir : String) return Stamp is
+      File : constant String := Stamp_Path (Work_Dir);
+   begin
+      if not Ada.Directories.Exists (File) then
+         return (others => <>);
+      end if;
+      declare
+         Text  : constant String := File_Bytes.Read (File, 4_096);
+         First : Natural := 0;
+         Last  : Natural := 0;
+      begin
+         for I in Text'Range loop
+            if Text (I) = LF then
+               if First = 0 then
+                  First := I;
+               elsif Last = 0 then
+                  Last := I;
+               else
+                  return (others => <>);
+               end if;
+            end if;
+         end loop;
+         if First = 0 or else Last = 0 or else Last /= Text'Last then
+            return (others => <>);
+         end if;
+         return
+           (Found  => True,
+            Branch => To_Unbounded_String (Text (Text'First .. First - 1)),
+            Head   => To_Unbounded_String (Text (First + 1 .. Last - 1)));
+      end;
+   exception
+      when others =>
+         return (others => <>);
+   end Read_Stamp;
 
 end Synapse.Adapters.Code_Index_Store;

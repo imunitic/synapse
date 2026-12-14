@@ -44,7 +44,24 @@ package Synapse.Adapters.Code_Index_Store is
    function Read (Work_Dir : String) return Read_Outcome;
 
    --  Writes the index through Atomic_File, so a reader sees the old file
-   --  or the new one whole. Exceptions of the file system are raised.
+   --  or the new one whole, and then its stamp. Exceptions of the file
+   --  system are raised.
    procedure Write (Work_Dir : String; Index : Core.Code_Index.Index);
+
+   --  `<work>/_code_index.head`: the branch and the commit of the index
+   --  beside it, one a line, so that a check on every prompt reads a few
+   --  bytes and not an index of megabytes. Written after the index, so a
+   --  stamp never names an index that is not there yet.
+   function Stamp_Path (Work_Dir : String) return String;
+
+   type Stamp is record
+      Found  : Boolean := False;
+      Branch : Unbounded_String;
+      Head   : Unbounded_String;
+   end record;
+
+   --  The stamp in Work_Dir; not Found when there is none or it is not two
+   --  lines, as for an index an older version wrote.
+   function Read_Stamp (Work_Dir : String) return Stamp;
 
 end Synapse.Adapters.Code_Index_Store;
