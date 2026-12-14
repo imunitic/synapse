@@ -8,7 +8,7 @@ FROM node:24-bookworm-slim
 # task/diff workflow. Agent CLIs and their authentication are provisioned
 # separately; never include user credentials in this image.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git ca-certificates \
+    && apt-get install -y --no-install-recommends git ca-certificates procps \
     && rm -rf /var/lib/apt/lists/*
 
 # Provide the first usable agent harness and Synapse's CLI integration.
@@ -30,6 +30,7 @@ COPY synapse_desktop/shared ./shared
 
 ENV NODE_ENV=production
 ENV SYNAPSE_DESKTOP_HOST_MODE=local
+ENV PATH=/home/node/.local/bin:$PATH
 
 # The private host must not execute agent commands or PTYs as root. Keep
 # writable user state outside the image; mount an isolated workspace/home for
