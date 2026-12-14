@@ -2,17 +2,11 @@
 description: Compile a Ready design note into one tracked task note in Synapse Vault.
 ---
 
-# Synapse Task Note: Compile a Design into a Tracked Checklist
+# Synapse Task Note: Compile a Design into a Task Note
 
-Compiles a `Ready` design note (from `/synapse-design-note`) into a single tracked task, using the
-vault's existing task-tracking machinery instead of a bespoke format: creation goes through
-`/synapse-note --task`, and status transitions from then on belong entirely to the `synapse-task`
-skill. This command's only job is the compile step — turning a design into an ordered checklist —
-not tracking progress itself.
+This command turns a `Ready` design note into one task note. A design note (`schema: vault-design-note/v1`, under `designs/{project}/`) records a discussed approach; its `## Status` line is `Discussing`, `Ready` or `Reference`. A task note tracks the work as a checklist. The `synapse-task` skill owns the task note's template, id, Notes format and status rules. This command only compiles the design into a checklist and creates the note by that skill's procedure.
 
-One design compiles into **one** task note, one `task_id`, and the checklist items *are* the
-steps — matching how every other task in the vault already works (see `synapse-task`'s "Task file
-structure").
+One design note compiles into exactly one task note with one `task_id`. The checklist items are the steps.
 
 ## Usage
 
@@ -20,116 +14,58 @@ structure").
 /synapse-task-note "topic"    # Compile the task note for a Ready design note
 ```
 
-No `--continue`/`--list` here — once created, the task note's own progress (checked items,
-`status:` frontmatter) is what `/synapse-note --list` and the `synapse-task` skill already track.
-Use those instead of reinventing a parallel view.
+`$ARGUMENTS` is the topic. To see progress later, use `/synapse-note --list` or read the task note.
 
 ## Prerequisites
 
-- Requires a matching design note (`designs/`) with `Status: Ready`.
-- No matching note → "No Ready design note found for '{topic}'. Run
-  `/synapse-design-note \"{topic}\"` first." Never generate a checklist from scratch.
-- Matching note but `Status: Discussing` → "Design note for '{topic}' is still in Discussing. Finish
-  it first."
-- Matching note but `Status: Reference` → "Design note for '{topic}' concluded as Reference —
-  nothing to compile. Reopen it with `/synapse-design-note \"{topic}\"` and mark it Ready if that's
-  changed."
-- A task note already exists for this design (check the design note's `> Compiled task:` annotation,
-  or `synapse vault-search-text` for a `tasks/` note linking to it) → show its current state (title, `status:`,
-  checked/total) and ask: view it, or recompile (only on explicit confirmation — recompiling rewrites
-  the checklist, so any progress on items that no longer exist is lost).
+Find the design note with `synapse vault-search-text "{topic}"` and keep only results under `designs/`.
 
-  **A recompile updates the existing note in place. It never creates a second one and never bumps
-  the `task_id`.** One design has exactly one task note for its whole life; a design that gets
-  revised mid-implementation is the normal case, not a new task. Preserve `task_id`, `created`,
-  `status`, the filename, and any `## Notes` content the human added; replace the checklist and the
-  pre-implementation notes. Carry forward `- [x]` marks for items that survive the recompile
-  unchanged — work already done doesn't become undone because the plan around it grew.
+- No matching design note: reply "No Ready design note found for '{topic}'. Run `/synapse-design-note "{topic}"` first." Never write a checklist without a design.
+- Status `Discussing`: reply "Design note for '{topic}' is still in Discussing. Finish it first."
+- Status `Reference`: reply "Design note for '{topic}' concluded as Reference, so there is nothing to compile. Reopen it with `/synapse-design-note "{topic}"` and mark it Ready if that has changed."
+- A task note already exists for this design: the design note has a `> Compiled task:` line, or `synapse vault-backlinks "{design note path}"` lists a `tasks/` note. Show its title, `status` and checked/total items, and ask: view it, or recompile. Recompile only after the user confirms.
 
-  Record *why* in the note itself, in one line at the top of the body: what the old plan got wrong
-  and what changed. A recompiled task with no explanation reads like a plan that was always this
-  shape, which hides the fact that implementation found a gap.
+### Recompiling
+
+A recompile updates the existing task note in place with `synapse vault-write`. It never creates a second note and never changes the `task_id`.
+
+- Keep `task_id`, `created`, `status`, the filename and every dated `###` entry under `## Notes`.
+- Replace the checklist and the flat pre-work bullets under `## Notes`.
+- Keep `- [x]` on items that survive the recompile unchanged.
+- Add one dated entry under `## Notes`, `### YYYY-MM-DD — Recompiled: {short reason}`, with bullets on what the old plan got wrong and what changed.
+- Set `updated` from `synapse now`.
 
 ## Compiling the checklist
 
-1. Read the design note in full.
-2. Break the approach into an ordered list of small, sequential, independently-completable steps.
-3. For each step, write it the way `synapse-task`'s own checklist convention expects: a short
-   `- [ ] {Do}` line; for substantive steps (type definitions, API surfaces, interface signatures)
-   add a one-line nested description plus a fenced code block showing the exact interface, per that
-   skill's "Inline code examples in checklist items". Don't invent separate Files/Tests/AC fields —
-   fold what matters into the item's own description instead (e.g. "...; test: X returns Y").
-4. Note explicit exclusions — things a reasonable implementer might also attempt that are out of
-   scope — for the `## Notes` section below, not a separate heading.
+1. Read the design note in full with `synapse vault-read`.
+2. Break the approach into small, ordered steps that can each be finished on their own.
+3. Write each step as one flat `- [ ] {Do}` item. For a substantive code step, add the description and code block the `synapse-task` skill's "Note shape" section describes. Fold files, tests and acceptance checks into the item's own text (for example "...; test: X returns Y"); do not add separate fields or headings.
+4. List explicit exclusions: things an implementer might also try that are out of scope. They go into `## Notes`.
 
 ## Creating the note
 
-Follow `/synapse-note`'s task-mode procedure exactly (its "Creating the note" section) — don't
-duplicate that scaffolding here, just supply its inputs:
+Follow the `synapse-task` skill's "Creating a task note" section, with these inputs:
 
-- **Title:** a short, plain description of the compiled plan (e.g. "Rollup direct storage
-  implementation") — stays exactly this, never prefixed with the resolved `task_id`; `/synapse-note
-  --task` resolves the project prefix and `task_id` itself and puts them in frontmatter only.
-- **Project:** derive from the source design note's `project:` frontmatter — that prefix is already
-  resolved (the design note went through `/synapse-design-note`'s resolution when it was created,
-  which reads and adds to the project list with `synapse projects`),
-  so supply it directly instead of
-  re-deriving or re-asking. This is the *prefix* (`ecs`, `sb`, ...), not the `tasks/{project}/`
-  folder name — `/synapse-note --task`'s own "Resolving the project folder" step turns it into
-  the folder name. Never hardcode a specific project/prefix pair in this command's own
-  instructions — the conf file is machine-local and deliberately outside the portable
-  Synapse package, so projects from unrelated contexts (e.g. personal vs. work) must
-  never end up in the same place.
-- **Body:** the checklist from "Compiling the checklist" above, under the single top-level heading —
-  exactly the structure `synapse-task`'s "Task file structure" requires (no `## Step` sub-headings).
-- **`## Notes` (pre-implementation):** populate per `synapse-task`'s own convention —
-  - Key constraints the implementor must not miss
-  - Deliberate exclusions (from step 4 above) and why
-
-  No separate "Design reference" bullet here — `## Linking forward` below already puts that pointer
-  right after the task note's own title, not buried after the checklist.
-
-## Linking forward
-
-Immediately after creation, patch the new task note: add `> Design note: [[{design note title}]]`
-right after its own `# {title}` heading, before the lead description:
-
-```
-printf '> Design note: [[%s]]\n\n' "{design note title}" | \
-  synapse vault-patch "{task note path}" --heading "{task note title}" --prepend
-```
-
-The task note's mirror of `## Linking back` below — a compiled task's design is now visible in the
-first line, the same way the design note's own compiled-task backlink already is, instead of
-requiring a scroll past the whole checklist to find it.
+- **Title:** a short plain description of the plan, such as "Rollup direct storage implementation". No id in it.
+- **Search first (step 1):** already done. "Prerequisites" looked for an existing task note for this design through the `> Compiled task:` line and `vault-backlinks`. Also run `synapse vault-search-text "{title}"` once to catch a task note for the same work that does not link to this design.
+- **Project (step 2):** the design note's `project` frontmatter holds the prefix (for example `project: "core"`). Use it as is; do not ask again.
+- **Body:** `> Design note: [[{design note title}]]` directly after the `# ` heading, then lead prose, then `## Checklist` with the compiled items.
+- **`## Notes`:** flat bullets with the key constraints and the exclusions from step 4 with their reasons.
 
 ## Linking back
 
-After creation, patch the design note: add `> Compiled task: [[{task note title}]]` near the top —
-right after the `# {title}` heading, before `## Status`:
+Add a link from the design note to the task note, directly after the design note's `# ` heading:
 
 ```
 printf '> Compiled task: [[%s]]\n\n' "{task note title}" | \
   synapse vault-patch "{design note path}" --heading "{design note title}" --prepend
 ```
 
-A small annotation line, same idea as any other cross-reference you'd drop near a note's title. This
-is a one-time link; the design note's `Status` itself does not change and does not need to track the
-task's progress — a plain `synapse vault-search-text` for the task
-note's title already surfaces the live task note from the design note, and
-the task's `status:` frontmatter is the authoritative progress signal from here on.
+Do not change the design note's status. From here on the task note's `status` tracks progress.
 
 ## Confirm
 
-Report the created path and title, and remind the user that `status:` transitions (TODO →
-IN-PROGRESS → REVIEW) happen automatically via the `synapse-task` skill once work starts — this
-command doesn't set or watch that field itself.
-
-## Integration
-
-- Reads `/synapse-design-note`'s `Ready` output only — never invents a design.
-- Delegates note creation to `/synapse-note --task` and status tracking to the `synapse-task` skill
-  — this command owns only the design → checklist compile step.
+Report the path, title and `task_id` of the task note. Tell the user that the `synapse-task` skill moves `status` from `TODO` to `IN-PROGRESS` to `REVIEW` once work starts, and that a person sets `DONE`.
 
 ---
 
@@ -139,7 +75,7 @@ command doesn't set or watch that field itself.
 User: /synapse-task-note "rollup direct storage"
 
 Claude: [reads designs/{project}/Rollup direct storage.md, Status: Ready]
-        [no existing linked task note]
+        [no linked task note]
 
         Compiled checklist:
         - [ ] Add ReplacingMergeTree target table for the daily rollup
@@ -147,11 +83,8 @@ Claude: [reads designs/{project}/Rollup direct storage.md, Status: Ready]
         - [ ] Migrate existing daily/monthly rollups (drop+recreate, sort-key change)
         - [ ] Update the 5 retrofitted dashboards' rollup queries to drop argMaxMerge
 
-        Project already known: {PROJECT} → {prefix}-005.
-
         Created: tasks/{project}/Rollup direct storage implementation.md (task_id: {prefix}-005)
-        Linked forward to the design note, and linked back from
-        designs/{project}/Rollup direct storage.md.
+        Linked from designs/{project}/Rollup direct storage.md.
 
-        Status transitions happen automatically via the synapse-task skill once you start work.
+        The synapse-task skill moves the status once you start work.
 ```

@@ -22,7 +22,8 @@ package body Synapse.Hooks.Stop_Nudge is
    --  Turns between check-ins.
    N : constant Natural := 25;
 
-   --  The heading of `synapse-claude.md` the nudge points at, named once.
+   --  The heading of `synapse-instructions.md` the nudge points at, named
+   --  once.
    Vault_Note_Heading : constant String := "Synapse Vault as permanent memory";
 
    function Read_Count (Env : Environment; Path : String) return Natural is

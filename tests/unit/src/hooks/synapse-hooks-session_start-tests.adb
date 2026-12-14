@@ -333,15 +333,25 @@ package body Synapse.Hooks.Session_Start.Tests is
       Pin (F, Dir);
       Ada.Directories.Create_Path (Path (Dir, "content"));
       Synapse.Adapters.File_Bytes.Write
-        (Path (Dir, "content/synapse-claude.md"), "FROM CONTENT" & LF);
+        (Path (Dir, "content/synapse-claude.md"), "FROM OLD NAME" & LF);
       Assert
         (Has
            (To_String (Build (Hook_Env (F, Dir), Repo (Dir)).Value),
-            "FROM CONTENT"),
-         "the content root");
+            "FROM OLD NAME"),
+         "the name from before the rename, when the new one is missing");
+      Synapse.Adapters.File_Bytes.Write
+        (Path (Dir, "content/synapse-instructions.md"), "FROM CONTENT" & LF);
+      Assert
+        (Has
+           (To_String (Build (Hook_Env (F, Dir), Repo (Dir)).Value),
+            "FROM CONTENT")
+         and then not Has
+           (To_String (Build (Hook_Env (F, Dir), Repo (Dir)).Value),
+            "FROM OLD NAME"),
+         "the content root, the new name before the old");
       Ada.Directories.Create_Path (Path (Dir, "plugin"));
       Synapse.Adapters.File_Bytes.Write
-        (Path (Dir, "plugin/synapse-claude.md"), "FROM PLUGIN" & LF);
+        (Path (Dir, "plugin/synapse-instructions.md"), "FROM PLUGIN" & LF);
       F.Vars.Set ("CLAUDE_PLUGIN_ROOT", Path (Dir, "plugin"));
       Assert
         (Has

@@ -129,7 +129,7 @@ broken install; it's idempotent and safe to run repeatedly.
 
 ## Synapse Vault — the notes
 
-- `packages/synapse/synapse-claude.md` — the global memory-system instructions: when to write a note, where it
+- `packages/synapse/synapse-instructions.md` — the global memory-system instructions: when to write a note, where it
   goes, and the linking rules. Injected directly by the `SessionStart` hook every session (the same
   mechanism that injects `Index.md`), not via a `CLAUDE.md` `@import` line — `~/.claude/CLAUDE.md`
   stays entirely yours, untouched.

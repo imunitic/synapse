@@ -64,6 +64,15 @@ package body Synapse.Hooks.Session_Start is
    --  process however it was launched, `SYNAPSE_CONTENT_ROOT` is what an npm
    --  install sets since npm never sets the former, and the invoked path is
    --  all a setup that sets neither has.
+   type Name_Access is access constant String;
+
+   New_Instructions : aliased constant String := "synapse-instructions.md";
+   Old_Instructions : aliased constant String := "synapse-claude.md";
+
+   --  The file of standing instructions, by the name it has now first.
+   Instruction_Files : constant array (1 .. 2) of Name_Access :=
+     [New_Instructions'Access, Old_Instructions'Access];
+
    function Shipped_Path
      (Env : Environment; Name : String) return Common.Maybe_Text
    is
@@ -195,21 +204,26 @@ package body Synapse.Hooks.Session_Start is
       Vault     : constant String            :=
         (if Vault_Dir.Found then To_String (Vault_Dir.Value) else "");
 
-      Claude_Md, Vault_Warning, Base, Code_Text : Unbounded_String;
+      Instructions, Vault_Warning, Base, Code_Text : Unbounded_String;
    begin
-      --  Synapse's own standing instructions, independent of the vault.
-      declare
-         Where   : constant Common.Maybe_Text :=
-           Shipped_Path (Env, "synapse-claude.md");
-         Content : constant Common.Maybe_Text :=
-           (if Where.Found then
-              Read_Or_None (To_String (Where.Value), 1_024 * 1_024)
-            else (Found => False));
-      begin
-         if Content.Found then
-            Claude_Md := Content.Value;
-         end if;
-      end;
+      --  Synapse's own standing instructions, independent of the vault and
+      --  the same for every harness. A package from before the rename ships
+      --  them as `synapse-claude.md`, read when the new name is not there.
+      for Name of Instruction_Files loop
+         declare
+            Where   : constant Common.Maybe_Text :=
+              Shipped_Path (Env, Name.all);
+            Content : constant Common.Maybe_Text :=
+              (if Where.Found then
+                 Read_Or_None (To_String (Where.Value), 1_024 * 1_024)
+               else (Found => False));
+         begin
+            if Content.Found then
+               Instructions := Content.Value;
+               exit;
+            end if;
+         end;
+      end loop;
 
       --  The one precondition every other section here depends on, said and
       --  not implied by silence: nothing at install time prints anything.
@@ -284,7 +298,7 @@ package body Synapse.Hooks.Session_Start is
             end if;
          end Add;
       begin
-         Add (Claude_Md);
+         Add (Instructions);
          Add (Vault_Warning);
          Add (Base);
          Add (Code_Text);

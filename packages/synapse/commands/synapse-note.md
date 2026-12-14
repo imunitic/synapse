@@ -2,184 +2,79 @@
 description: Create a plain or task note in Synapse Vault, list tracked tasks, or search existing notes.
 ---
 
-Create a note in Synapse Vault with the title and options, list existing notes, or search existing notes: $ARGUMENTS
+Create a note in Synapse Vault, list tracked tasks, or search existing notes: $ARGUMENTS
 
 ## Argument parsing
 
-If `$ARGUMENTS` is `--list` (or starts with `--list`) → **list mode**: see "List mode" below, skip note creation entirely.
+- `$ARGUMENTS` starts with `--list`: **list mode**. Follow "List mode" and create nothing.
+- `$ARGUMENTS` starts with `--search`: **search mode**. Everything after `--search` (trimmed, quotes stripped) is the query. Follow "Search mode" and create nothing.
+- `$ARGUMENTS` contains `--task`: **task mode**. Create a tracked task note under `tasks/`. The title is everything before `--task`, trimmed.
+- Otherwise: **bare mode**. Create a plain note in a category folder. The title is all of `$ARGUMENTS`, trimmed.
 
-If `$ARGUMENTS` starts with `--search` → **search mode**: see "Search mode" below, skip note creation entirely. This is also the mode to reach for programmatically (not just when the user explicitly asks to search) — per the Synapse Vault CLAUDE.md instructions, linking to an existing note is the highest-priority step before creating a new one, so run a search here before every bare-mode note creation, not only when a search is requested outright.
+Examples:
 
-Otherwise, split `$ARGUMENTS` on `--task`:
+- `/synapse-note "My idea"` creates a bare note titled "My idea".
+- `/synapse-note "Implement Foo" --task` creates a task note titled "Implement Foo". It is created as the `synapse-task` skill says, and its `task_id` comes from the id procedure, never from the title.
 
-- If `--task` is present → **task mode**: scaffold the note as a tracked task, following the `synapse-task` skill's conventions. Task notes always live under `tasks/`.
-- Otherwise → **bare mode**: create an empty node (title + frontmatter only). Which category folder it lands in is resolved from `Index.md`, per "Choosing a category (bare mode only)" below — not a fixed set. The typical categories are `research/`, `scratchpad/`, or `inbox/` — any plain note that isn't a task or design note.
-
-The title is everything before `--task` (trimmed). Example:
-
-- `/synapse-note "My idea"` → bare note titled "My idea"
-- `/synapse-note "proj-035 — Implement Foo" --task` → task note titled "proj-035 — Implement Foo"
-
-In task mode, also attempt to extract a task ID from the title by matching a `{prefix}-\d+` pattern (letters, a hyphen, then digits). Use it as `task_id` in frontmatter.
-
-If no match is found, **don't just leave it blank** — see "Resolving a missing task ID" below before proceeding.
+The title is the plain topic. It never carries an id.
 
 ## List mode
 
-Run `synapse vault-search --fields frontmatter.task_id,frontmatter.status,frontmatter.title` with the JsonLogic query `{"var": "frontmatter.task_id"}` on stdin — one call returns every file that has a `task_id` set, each row already carrying `task_id`/`status`/`title` together, no second query or extra read needed.
+List mode lists tracked tasks: notes with a `task_id`.
 
-Categorize:
-- **Prefixed notes**: `task_id` matches `{prefix}-\d+`. Group by the distinct prefix found (whatever
-  prefixes actually appear — don't assume a fixed set). Within each prefix, split further into:
-  - **Open**: `status` is `TODO`, `IN-PROGRESS`, or `REVIEW` (or missing — treat as open)
-  - **Closed**: `status` is `DONE` or `CANCELED`
-- **Other notes**: no `task_id`, or one that doesn't match `{prefix}-\d+`
+Run `synapse vault-search --fields frontmatter.task_id,frontmatter.status,frontmatter.title` with `{"var": "frontmatter.task_id"}` on stdin. Each row carries the task id, status and title.
 
-Sort each prefix group's notes numerically by task id (`{prefix}-9` before `{prefix}-10`); sort other notes alphabetically by title. Report one section per prefix found — "{prefix} notes — open", "{prefix} notes — closed" — plus "Other notes", each line as `{task-id or filename} — {title} [{status}]`. Omit a section header if it has zero entries. End with a total count.
+Group the rows by prefix (the part of `task_id` before the last `-NNN`), using whatever prefixes appear. Within each prefix, split into:
 
-Do not modify any files in list mode.
+- **Open**: `status` is `TODO`, `IN-PROGRESS` or `REVIEW`, or missing.
+- **Closed**: `status` is `DONE` or `CANCELED`.
+
+Sort each group numerically by task id (`proj-009` before `proj-010`). Report one section per prefix and state, titled `{prefix} — open` and `{prefix} — closed`, one line per task as `{task_id} — {title} [{status}]`. Leave out empty sections. End with the total count.
+
+Do not modify any file in list mode.
 
 ## Search mode
 
-Everything after `--search` (trimmed, quotes stripped) is the query.
+1. Run `synapse vault-search-text "{query}"` for full-text, relevance-ranked matches.
+2. If the query targets metadata (a tag, a task id, a status), also run `synapse vault-search --fields frontmatter.title` with a matching JsonLogic filter on stdin, for example `{"==": [{"var": "frontmatter.task_id"}, "proj-032"]}`.
+3. Report each match once as `{title} — {path relative to the vault root}`. If nothing matches, say so plainly, so the caller knows it may create a new note.
 
-1. Run `synapse vault-search-text "{query}"` — this gives full-text relevance-ranked matches (path, score, matching line ranges), the closest equivalent to a title/body search.
-2. If the query looks like it's targeting metadata specifically (a tag, a task ID, a status value) rather than free text, also run `synapse vault-search --fields frontmatter.title` with an appropriate JsonLogic filter on stdin (e.g. `{"==": [{"var": "frontmatter.task_id"}, "proj-032"]}`).
-3. Report matches as `{title} — {file path relative to vault root}`, deduped across both. If nothing matches, say so plainly — the caller (agent or user) needs a clear "no existing note" signal to proceed with `--task`-less creation.
+Do not modify any file in search mode.
 
-Do not modify any files in search mode.
+## Creating a note
 
-## Resolving a missing task ID (task mode only)
+**Task mode** follows the `synapse-task` skill's "Creating a task note" from start to end: search, prefix, id, folder, template and status. Nothing below applies to it.
 
-Triggered when `--task` is given but the title doesn't match `{prefix}-\d+`.
+**Bare mode** follows these steps in order. Load the `synapse-vault` skill first; it holds the shared procedures named here.
 
-The known project/prefix pairs live in a plain local file named `synapse-projects.conf` (one
-`project-name=prefix` line each), outside the vault. It is deliberately **not** part of the portable
-Synapse package and never copied between machines, so contexts that shouldn't mix (e.g.
-personal vs. work projects) never end up in the same file. It's self-managed — this command adds
-newly resolved pairs to it — but also plain text, so the user can add, fix, or remove a line by hand
-at any time.
+### 1. Search first
 
-`synapse projects list` prints the pairs, one `project-name=prefix` line each (`--format json` also
-names the file), and `synapse projects add <name> <prefix>` adds one. The program finds the file
-through the same tiered lookup every `synapse-*.conf` file uses, makes it where one belongs when
-there is none, and refuses a name or prefix that is malformed or already taken. Use these two
-commands and do not edit the file yourself.
+Run search mode on the title's topic. If an existing note covers it, tell the user and link to or extend that note instead of writing a duplicate. Create a new note only when nothing covers the topic.
 
-1. Identify the current project from context: the repo's `CLAUDE.md` (title/"About" section) or
-   `git remote`.
-2. Check `synapse projects list` for a line whose project name matches (loosely —
-   case/whitespace-insensitive). If found, use that prefix directly — no need to ask.
-3. If the file doesn't have it yet, fall back to deducing from the vault itself (useful the first
-   time this runs, or for a project whose notes predate this file): `synapse vault-search-text` for
-   the project/repo name across existing notes, and/or `synapse vault-search` on
-   `{"var": "frontmatter.task_id"}` to see which prefixes exist, then check whether any of those
-   prefixed notes reference this project. If exactly one prefix confidently matches, use it.
-4. If nothing confidently matches (new project, or an ambiguous/multiple match), ask the user
-   directly: "What's the project prefix for this task?" — plain free-text, not a multiple-choice
-   list. Don't offer or hint at any other project's prefix as an option.
-5. Whenever step 3 or step 4 resolves a pair not already in the list (including a fresh
-   `project-name=prefix` pair matching what was just deduced or asked), add it with
-   `synapse projects add <name> <prefix>` — so the next task
-   for this project resolves from step 2 without a search or a question.
-6. Once the prefix is known, find the next number. `task_id` and `note_id` (the id every note gets —
-   see "Assigning a note_id" below) share one counter per prefix, so this has to check both fields,
-   not just `task_id` alone: run `synapse vault-search --fields frontmatter.task_id,frontmatter.note_id`
-   with `{"or": [{"!=": [{"var": "frontmatter.task_id"}, null]}, {"!=": [{"var": "frontmatter.note_id"}, null]}]}`
-   on stdin, filter both returned columns client-side for values matching `{prefix}-\d+`, take the
-   highest number found across both, add 1. If none exist yet for that prefix, start at 1.
-7. Format the new task ID **zero-padded to 3 digits** (`{prefix}-001`, `{prefix}-030`,
-   `{prefix}-037`, ...), matching the org-roam-era convention — widening
-   naturally past 3 digits if a prefix ever needs it.
-8. **The title itself is never prefixed with the task ID.** `task_id` lives in frontmatter only —
-   the same convention `note_id` already uses for bare and design notes, now consistent across all
-   three kinds. `title`, the `# ` heading, and the filename all stay exactly the given topic.
+### 2. Prefix and id
 
-`/synapse-design-note`/`/synapse-task-note` read the same conf file directly for the same reason —
-they don't duplicate this resolution logic, just this file.
+Resolve the project prefix as `synapse-vault`'s "The project prefix" says, then take the `note_id` from its "The next id". Bare mode never asks for either: with no prefix, the id is `note-NNN`.
 
-## Choosing a category (bare mode only)
+### 3. Choose the category
 
-Task mode always uses `tasks/` — skip this step entirely in task mode.
+`Index.md` is the authority on the vault's folders. Every top-level folder it lists, except `designs/` and `tasks/`, is a category. Offer those categories with the description `Index.md` gives each one. Do not hardcode a list; a fresh vault has `research/`, `scratchpad/` and `inbox/`, but the owner may have changed them.
 
-In bare mode, ask the user which category the note belongs to. Read
-`Index.md`'s folder list first — every top-level folder listed there
-except `designs`/`tasks`/`synapse` (structurally fixed, not a bare-mode
-destination — see `synapse-claude.md`'s Folders bullet) is a candidate
-category, offered with that folder's own `Index.md` description as the
-option's description. Don't hardcode a fixed option set: a fresh vault's
-`Index.md` lists `research`/`scratchpad`/`inbox` (see
-`${CLAUDE_PLUGIN_ROOT}/Index.md.template`), but a vault owner's own `Index.md` may have
-renamed or restructured these, and whatever it currently says is what gets
-offered.
+Ask the user for the category only when it is not clear from what the user said. Bare mode asks for nothing else.
 
-Resolve this to a `category` matching the folder name exactly as
-`Index.md` currently spells it, before moving on to the creation steps
-below. No project-slug question is needed here — vault filenames are
-the title itself, not a slug-prefixed timestamp, so there's no separate
-namespacing concern to resolve. The note always lands flat at
-`{category}/{filename}.md` — never inferred into a subfolder such as a
-triage/priority one a vault owner might maintain by hand (e.g.
-`inbox/{high,medium,low}/`, per that folder's own `Index.md` description);
-sorting a note into one of those, if a category has one, is never an
-agent's call to make.
+Use the folder name exactly as `Index.md` spells it. The note goes flat at `{category}/{filename}.md`. Never put it into a subfolder of a category (such as `inbox/high/`); sorting notes into those is the owner's call.
 
-## Assigning a note_id (bare mode only)
+### 4. Write the note
 
-Task mode already gets its id via "Resolving a missing task ID" above. Bare mode needs one too —
-every note gets a `note_id`, not just tasks — but unlike task mode, this step never blocks with a
-question: a quick bare note shouldn't require an interrupt just to get an id.
+1. Filename: the title with `/ : * ? " < > |` replaced by `-` and repeated whitespace collapsed. No timestamp, slug or number.
+2. Tags: choose only entries from the configured vocabulary, following the tag procedure in the `synapse-vault` skill. The `tags` field is required; an empty list is fine.
+3. Time: run `synapse now` once and use that value for both `created` and `updated`. Never infer the time.
+4. Build the content. Quote frontmatter values as the template shows (rule in the `synapse-vault` skill's Frontmatter section). A bare note always has a `## Summary` with real content; never write an empty skeleton to fill in later.
 
-1. Try steps 1-3 of "Resolving a missing task ID" above (repo context, `synapse projects list`,
-   then deducing from the vault itself) to resolve a project prefix. Skip
-   step 4 entirely — if none of the first three resolve one, fall through to step 2 below instead of
-   asking.
-2. If a prefix resolved: mint the next number the same shared-counter way as that section's step 6
-   (checking both `task_id` and `note_id` across the vault for that prefix). If no prefix resolved:
-   mint `note-NNN` instead — its own flat, project-less counter, found the same way (`synapse
-   vault-search --fields frontmatter.note_id`, filter for `note-\d+`, take the highest, add 1; start
-   at 1 if none exist yet).
-3. Carry the resolved `{id}` into "Creating the note" below as `note_id`. Unlike task mode, the title
-   itself is untouched — no id prefix on the visible title or the `title` frontmatter field for a bare
-   note.
-
-## Resolving the project folder (task mode only)
-
-Task notes are grouped one level deeper by project, `tasks/{project}/{filename}.md` — see
-`Index.md`'s `tasks/` section. The prefix (`proj`, `sb`, ...) is not itself the folder name — it
-names the *task*, not the *project* — so resolve what project it belongs to, regardless of how
-the prefix became known (matched from the title, resolved in "Resolving a missing task ID" above,
-or supplied directly by a caller like `/synapse-task-note`):
-
-1. Reverse-lookup the prefix in `synapse projects list` — find the line whose value after `=`
-   equals the prefix; its key is the project name.
-2. If no line matches, check `Index.md`'s `tasks/` section, which documents the prefix-to-project
-   mapping directly (e.g. `proj-NNN` → `widget`).
-3. If still unresolved (a genuinely new prefix with no mapping anywhere), ask the user for the
-   project name and add it with `synapse projects add {project-name} {prefix}` — so the next task note
-   under this prefix resolves without asking.
-
-## Creating the note
-
-1. Sanitize the title into a filename: replace filesystem-illegal
-   characters (`/ : * ? " < > |`) with `-`, collapse repeated whitespace.
-   No timestamp prefix, no project-slug prefix — the filename is just the
-   (sanitized) title.
-2. Resolve tags through the `synapse-vault` skill's configured
-   `synapse-tag-vocabulary.conf` procedure. Choose only entries already in that vocabulary; an
-   empty list is valid when no tag applies, but the `tags` field itself is mandatory.
-3. Fetch machine local time once: `synapse now` — never use inferred time. Use the
-   exact same value for `created` and `updated`.
-4. Build the file content. A bare note needs a concise Summary. A task note needs lead prose and
-   at least one real flat checklist item before it can be written; never create an invalid empty
-   skeleton and promise to populate it later.
-
-   **Bare mode:**
    ```
    ---
    schema: vault-note/v1
    title: "{title}"
-   note_id: {id}
+   note_id: "{id}"
    created: "{now}"
    updated: "{now}"
    tags: [{comma-separated tags, or empty}]
@@ -196,50 +91,13 @@ or supplied directly by a caller like `/synapse-task-note`):
    - [[Wikilink]] mentioned above
    ```
 
-   `## References` is optional — omit it entirely on a note with no wikilinks yet rather than
-   leaving it as an empty heading. Add it (or add to it) the moment the note's first `[[wikilink]]`
-   is written, and keep it a plain mirror of every wikilink already used elsewhere in the body —
-   not a place to introduce a new one.
+   `## References` is optional. Leave it out while the note has no wikilinks. Once the body has wikilinks, list each of them there; do not introduce new links in References.
 
-   **Task mode:**
-   ```
-   ---
-   schema: vault-task-note/v1
-   title: "{title}"
-   project: {prefix}
-   task_id: {task-id}
-   created: "{now}"
-   updated: "{now}"
-   tags: [{comma-separated tags, or empty}]
-   status: TODO
-   ---
-
-   # {title}
-
-   {task description}
-
-   ## Checklist
-
-   - [ ] {first implementation step}
-
-   ## Notes
-
-   {constraints or context}
-   ```
-
-   Quote every scalar string value. In particular, a value that is all digits
-   (a numeric-looking `title`, or any future numeric id) must be quoted — an
-   unquoted all-digit value is parsed as an integer and fails a `type: string`
-   schema field.
-5. Write it with `synapse vault-write <path>` (content on stdin). Task mode: path
-   `tasks/{project}/{filename}.md` (project resolved in "Resolving the
-   project folder" above). Bare mode: path `{category}/{filename}.md`
-   (category resolved above).
+5. Write it with `synapse vault-write "{category}/{filename}.md"`, content on stdin.
 
 ## Confirm
 
-Report the file path back to the user.
+Report the file path and the id.
 
-- Bare mode: report the Summary that was captured.
-- Task mode: note the task ID extracted or resolved, and remind the user
-  that future status transitions are managed by the `synapse-task` skill.
+- Bare mode: also report the Summary that was written.
+- Task mode: remind the user that the `synapse-task` skill manages later status changes.

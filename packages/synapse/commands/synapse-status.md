@@ -2,13 +2,9 @@
 description: Read-only report of what in Synapse Vault currently needs a human decision.
 ---
 
-# Synapse Status: Vault-Wide Attention Report
+# Synapse Status
 
-A read-only report of what in Synapse Vault currently needs a human decision, produced by the `synapse
-status` command: an org-agenda-style check-in, printed as plain chat text. Run it on demand, or from a
-scheduled `/loop`/cron invocation of this same command -- never wired into `SessionStart`: the report
-reads the content of design notes, which unlike `Index.md` is not something the agent needs injected
-every session to behave correctly.
+`synapse status` prints what in Synapse Vault currently needs a human decision. It looks only at `designs/` and `tasks/` and writes nothing. Run it on demand or from a schedule the user sets up. Do not run it at session start.
 
 ## Usage
 
@@ -18,28 +14,21 @@ every session to behave correctly.
 
 ## Producing the report
 
-Run `synapse status` and print what it prints, directly in the response and not left only in
-tool-call output the user would have to go dig for. If it fails (no vault configured), say so and
-stop -- there is no other fallback.
+Run `synapse status` and print its output in your reply, so the user does not have to open the tool output. If it fails (for example, no vault is configured), say so and stop. There is no fallback.
 
-The report has up to five sections, left out when empty, and says "Vault is clear -- nothing
-outstanding." when there is nothing:
+The report has up to five sections. A section with no items is left out. When every section is empty, the report is the single line "Vault is clear -- nothing outstanding."
 
-- **Discussing:** design notes whose `## Status` is `Discussing`.
-- **Ready, not yet compiled:** `Ready` design notes with no `> Compiled task:` line.
-- **Open questions:** `Ready` design notes with a non-empty `## Open Questions`, naming the compiled
-  task or saying there is none, and leaving out those whose compiled task is `DONE`.
-- **In progress (unchecked items):** `TODO`/`IN-PROGRESS` tasks, with how many items are unchecked.
-- **Awaiting review:** tasks in `REVIEW`.
+- **Discussing:** design notes whose status is `Discussing`.
+- **Ready, not yet compiled:** `Ready` design notes with no `Compiled task:` line.
+- **Open questions:** `Ready` design notes with a non-empty `## Open Questions`. Each line names the compiled task, or says "not compiled". A note whose compiled task is `DONE` is left out.
+- **In progress (unchecked items):** task notes with status `TODO` or `IN-PROGRESS`, with the number of unchecked checklist items.
+- **Awaiting review:** task notes with status `REVIEW`.
 
-Each line leads with the note's own id in brackets (`note_id` for a design note, `task_id` for a task
-note) so that a human can act on it directly ("open sb-068"). `synapse status --format json` gives the
-same report as `synapse-status/v1`, with the path of every note, for a tool that reads it.
+Each line starts with the note's id in brackets (`note_id` for a design note, `task_id` for a task note), so the user can refer to it directly ("open proj-007").
+
+For a tool that reads the report, `synapse status --format json` prints `synapse-status/v1`: the fields `format`, `vault`, `clear` and `categories`. Each category has a `key` (`discussing`, `ready_uncompiled`, `open_questions`, `in_progress`, `awaiting_review`), a `title` and its `items`. Every category is present, empty or not. Each item has `path`, `id` and `title`; open-question items add `compiled_task` (null when there is none), and in-progress items add `unchecked`.
 
 ## Constraints
 
-- Read-only end to end. Never calls `vault-write`/`vault-patch` -- if a step here ever seems to need
-  one, that step is out of scope, not a case to special-case around.
-- No Artifact/web-UI output. No `SessionStart` wiring.
-- Scoped to `designs/`/`tasks/` only -- never `inbox/`/`research/`/`scratchpad/`, which are per-install
-  and for the vault owner's own periodic look.
+- Read-only. Never call `vault-write`, `vault-edit`, `vault-patch` or any other command that changes the vault. A step that seems to need one is out of scope.
+- Print plain chat text. Do not produce an artifact or web page.
