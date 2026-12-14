@@ -8,6 +8,8 @@ export interface RunVisit {
   step: string
   // Whether the step ran more than once in the run.
   repeated: boolean
+  // Which visit to its own step this is, from 1: the run-wide n counts the other steps too.
+  pass: number
   outcome: string
   running: boolean
   sessions: {
@@ -78,12 +80,18 @@ export function runVisits(
   const sessions = sessionsOf(events)
   const counts = new Map<string, number>()
   for (const visit of visits) counts.set(visit.step, (counts.get(visit.step) ?? 0) + 1)
-  return visits.map((visit, i) => ({
-    n: visit.n,
-    step: visit.step,
-    repeated: (counts.get(visit.step) ?? 0) > 1,
-    outcome: visitText(visit, summary.status),
-    running: visit.outcome === null && visit.failure === null && summary.status === 'running',
-    sessions: sessions[i] ?? [],
-  }))
+  const passes = new Map<string, number>()
+  return visits.map((visit, i) => {
+    const pass = (passes.get(visit.step) ?? 0) + 1
+    passes.set(visit.step, pass)
+    return {
+      n: visit.n,
+      step: visit.step,
+      repeated: (counts.get(visit.step) ?? 0) > 1,
+      pass,
+      outcome: visitText(visit, summary.status),
+      running: visit.outcome === null && visit.failure === null && summary.status === 'running',
+      sessions: sessions[i] ?? [],
+    }
+  })
 }

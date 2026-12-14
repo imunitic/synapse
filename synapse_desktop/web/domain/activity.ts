@@ -159,6 +159,18 @@ export function shownPath(path: string, folder: string): string {
   return folder !== '' && path.startsWith(`${folder}/`) ? path.slice(folder.length + 1) : path
 }
 
+// A command as its row shows it: without a first `cd` into the folder the session worked in, or
+// one above it, which only says where the command ran. The opened row shows the whole command.
+export function shownCommand(command: string, folder: string): string {
+  if (folder === '') return command
+  const found = /^cd\s+(?:"([^"]+)"|'([^']+)'|(\S+))\s*(?:&&|;)\s*/.exec(command)
+  if (found === null) return command
+  const dir = (found[1] ?? found[2] ?? found[3] ?? '').replace(/\/+$/, '')
+  const rest = command.slice(found[0].length)
+  if (dir === '' || rest === '') return command
+  return folder === dir || folder.startsWith(`${dir}/`) ? rest : command
+}
+
 // A patch in the form Claude gives it: hunks of lines that start with ` `,
 // `+` or `-`.
 function patchText(patch: unknown): string | null {
@@ -182,6 +194,18 @@ function isResultEnvelope(text: string): boolean {
     return parsed !== null && typeof parsed.outcome === 'string'
   } catch {
     return false
+  }
+}
+
+// What a message says. A step that asks a person writes its question as `{"question": "..."}`;
+// that is shown as the question itself, the way the run page shows it.
+function saidText(text: string): string {
+  try {
+    const parsed = obj(JSON.parse(text))
+    if (parsed === null || Object.keys(parsed).length !== 1) return text
+    return str(parsed.question) ?? text
+  } catch {
+    return text
   }
 }
 
@@ -298,7 +322,7 @@ function readClaude(events: readonly Json[], conversation = false): Activity {
               kind: 'message',
               title: 'Said',
               target: null,
-              detail: text,
+              detail: saidText(text),
               status: 'ok',
             })
           }
@@ -414,7 +438,13 @@ function readCodex(events: readonly Json[]): Activity {
       if (kind === 'agent_message') {
         const text = str(item.text) ?? ''
         if (finished && text.trim() !== '' && !isResultEnvelope(text)) {
-          actions.push({ kind: 'message', title: 'Said', target: null, detail: text, status: 'ok' })
+          actions.push({
+            kind: 'message',
+            title: 'Said',
+            target: null,
+            detail: saidText(text),
+            status: 'ok',
+          })
         }
       } else if (kind === 'command_execution') {
         let action = byId.get(id)
@@ -553,7 +583,13 @@ function readOpencode(events: readonly Json[]): Activity {
     if (type === 'text' && part !== null) {
       const text = str(part.text) ?? ''
       if (text.trim() !== '' && !isResultEnvelope(text)) {
-        actions.push({ kind: 'message', title: 'Said', target: null, detail: text, status: 'ok' })
+        actions.push({
+          kind: 'message',
+          title: 'Said',
+          target: null,
+          detail: saidText(text),
+          status: 'ok',
+        })
       }
     } else if (type === 'tool_use' && part !== null) {
       const state = obj(part.state) ?? {}
@@ -725,7 +761,13 @@ function readCodexRollout(events: readonly Json[]): Activity {
         if (item.role === 'user') {
           actions.push({ kind: 'prompt', title: 'You', target: null, detail: text, status: 'ok' })
         } else if (item.role === 'assistant') {
-          actions.push({ kind: 'message', title: 'Said', target: null, detail: text, status: 'ok' })
+          actions.push({
+            kind: 'message',
+            title: 'Said',
+            target: null,
+            detail: saidText(text),
+            status: 'ok',
+          })
         }
         break
       }
@@ -868,7 +910,7 @@ function readOpencodeSession(events: readonly Json[]): Activity {
               kind: 'message',
               title: 'Said',
               target: null,
-              detail: text,
+              detail: saidText(text),
               status: 'ok',
             })
           }

@@ -32,6 +32,7 @@ describe('runVisits', () => {
         n: 1,
         step: 'Develop',
         repeated: false,
+        pass: 1,
         outcome: 'going on',
         running: true,
         sessions: [{ attempt: 1, succeeded: null, transcript: '/w/1.jsonl' }],
@@ -63,13 +64,14 @@ describe('runVisits', () => {
       n: 1,
       step: 'Develop',
       repeated: false,
+      pass: 1,
       outcome: 'Done → Test',
       running: false,
       sessions: [{ attempt: 1, succeeded: true, transcript: '/w/finished.jsonl' }],
     })
   })
 
-  it('marks a step that ran twice as repeated, with its own sessions per visit', () => {
+  it('marks a step that ran twice as repeated, counting its passes apart from the run-wide visits', () => {
     const visits = runVisits(
       [
         begin(1, 'Develop'),
@@ -84,10 +86,10 @@ describe('runVisits', () => {
       ],
       running,
     )
-    expect(visits.map((v) => [v.n, v.step, v.repeated])).toEqual([
-      [1, 'Develop', true],
-      [2, 'Review', false],
-      [3, 'Develop', true],
+    expect(visits.map((v) => [v.n, v.step, v.repeated, v.pass])).toEqual([
+      [1, 'Develop', true, 1],
+      [2, 'Review', false, 1],
+      [3, 'Develop', true, 2],
     ])
     expect(visits.map((v) => v.sessions[0]?.transcript)).toEqual([
       '/w/a.jsonl',
