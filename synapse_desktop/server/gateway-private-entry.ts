@@ -26,7 +26,11 @@ export interface PrivateGatewayOptions
   readonly trustedProxyAddresses?: readonly string[]
 }
 
-export function attachPrivateGateway(server: Server, options: PrivateGatewayOptions): void {
+// Returns what a shutdown needs: a way to end every relayed connection.
+export function attachPrivateGateway(
+  server: Server,
+  options: PrivateGatewayOptions,
+): { readonly disconnectAll: () => void } {
   // Multiple request listeners are invoked independently by Node. Do not
   // compose this dispatcher with a preexisting HTTP route handler.
   if (server.listenerCount('request') !== 0 || server.listenerCount('upgrade') !== 0) {
@@ -86,4 +90,5 @@ export function attachPrivateGateway(server: Server, options: PrivateGatewayOpti
     heartbeatMs: options.heartbeatMs,
     flowOptions: options.flowOptions,
   })
+  return { disconnectAll: disconnectSession.disconnectAll }
 }

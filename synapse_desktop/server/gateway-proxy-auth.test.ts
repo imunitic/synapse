@@ -72,6 +72,44 @@ describe('authenticated proxy ingress', () => {
   })
 })
 
+describe('authenticated proxy ingress refused upgrade', () => {
+  it('survives a client resetting the connection while the refusal is written', async () => {
+    const server = createAuthenticatedProxyServer(createServer(), token)
+    // Runs before the wrapper's own handler; the reset lands after the 403 is queued.
+    const reset = new Promise<void>((resolve) => {
+      server.prependOnceListener('upgrade', (_request, socket) => {
+        queueMicrotask(() => {
+          socket.destroy(new Error('fixture connection reset'))
+          resolve()
+        })
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('missing test port')
+    const raw = connect(address.port, '127.0.0.1')
+    raw.on('error', () => raw.destroy())
+    try {
+      raw.write(
+        'GET / HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n',
+      )
+      await reset
+      const status = await new Promise<number>((resolve, reject) => {
+        const req = request({ host: '127.0.0.1', port: address.port, path: '/healthz' }, (res) => {
+          res.resume()
+          resolve(res.statusCode ?? 0)
+        })
+        req.on('error', reject)
+        req.end()
+      })
+      expect(status).toBe(200)
+    } finally {
+      raw.destroy()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+})
+
 describe('authenticated proxy ingress health endpoint', () => {
   it('answers /healthz without the proxy credential and dispatches nothing', async () => {
     const dispatcher = createServer()

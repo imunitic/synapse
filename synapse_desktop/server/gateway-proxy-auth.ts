@@ -39,6 +39,11 @@ export function createAuthenticatedProxyServer(dispatcher: Server, token: string
     dispatcher.emit('request', request, response)
   })
   server.on('upgrade', (request, socket, head) => {
+    // Node drops its own socket error handler before emitting 'upgrade'. A
+    // client resetting the connection while the refusal is written would
+    // otherwise raise an uncaught error and stop the gateway for every user.
+    // The gateway's upgrade handler registers the same listener on dispatch.
+    socket.on('error', () => socket.destroy())
     if (!authorized(request)) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
       return

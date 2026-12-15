@@ -24,6 +24,7 @@ let stallBackendA: boolean
 let stalledSockets: Set<Duplex>
 let clients: WebSocket[]
 let upstreams: WebSocket[]
+let disconnectAll: () => void
 
 async function listen(server: Server): Promise<number> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -156,7 +157,7 @@ beforeEach(async () => {
       },
     ],
   ])
-  attachGateway(gateway, {
+  disconnectAll = attachGateway(gateway, {
     publicHost: `127.0.0.1:${gatewayPort}`,
     publicOrigin: ORIGIN,
     hosts,
@@ -170,7 +171,7 @@ beforeEach(async () => {
       return userId ? { userId, sessionId: instance ? `${userId}-${instance}` : userId } : null
     },
     sessionValid: async (session) => !revoked.has(session.sessionId),
-  })
+  }).disconnectAll
 })
 
 afterEach(async () => {
@@ -237,6 +238,22 @@ describe('private Synapse WebSocket gateway', () => {
     } finally {
       raw.destroy()
     }
+  })
+
+  it("ends every user's relayed connections on disconnectAll and frees their slots", async () => {
+    const a = await connect('sid=a; instance=1')
+    const b = await connect('sid=b; instance=1')
+    if (!('socket' in a) || !('socket' in b)) throw new Error('fixture connections failed')
+    await a.next()
+    await b.next()
+    const closed = [a, b].map(
+      (result) => new Promise<void>((resolve) => result.socket.once('close', () => resolve())),
+    )
+    disconnectAll()
+    await Promise.all(closed)
+    const again = await connect('sid=a; instance=2')
+    if (!('socket' in again)) throw new Error('slot was not released')
+    expect(await again.next()).toEqual({ kind: 'hello', from: 'a' })
   })
 
   it('releases the connection slot when the upstream closes first', async () => {

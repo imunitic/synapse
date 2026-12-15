@@ -166,5 +166,13 @@ describe('private gateway executable', () => {
         })
       ).status,
     ).toBe(200)
+    // docker stop sends SIGTERM; the gateway, PID 1 in its container, must leave
+    // by itself well before the 10 s kill instead of ignoring it.
+    const started = Date.now()
+    const stopped = new Promise<number | null>((resolve) => child.once('close', resolve))
+    child.kill('SIGTERM')
+    expect(await stopped).toBe(0)
+    expect(Date.now() - started).toBeLessThan(5000)
+    expect(output).toContain('private gateway stopping on SIGTERM')
   }, 20_000)
 })

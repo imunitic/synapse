@@ -289,10 +289,18 @@ export function attachGateway(server: Server, options: GatewayOptions) {
       abort()
     })
   })
-  return (session: GatewaySession) => {
+  const disconnect = (session: GatewaySession) => {
     const connections = activeByUser.get(session.userId)
     for (const entry of connections ?? []) {
       if (entry.sessionId === session.sessionId) entry.terminate()
     }
   }
+  // Ends every relayed and pending connection, as a shutdown does; browsers
+  // see the socket close and reconnect once the gateway is back.
+  const disconnectAll = () => {
+    for (const connections of [...activeByUser.values()]) {
+      for (const entry of [...connections]) entry.terminate()
+    }
+  }
+  return Object.assign(disconnect, { disconnectAll })
 }
