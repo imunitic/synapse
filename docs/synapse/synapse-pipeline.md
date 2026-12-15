@@ -91,6 +91,84 @@ refused with exit code 2. It cannot be given together with `--input`.
 starts its child run: the run, step and visit that started it, kept in the child's record, and how
 deep the child is nested, 1 to 5 (1 without it). A depth above 5 is refused with exit code 1.
 
+## Sharing a pipeline
+
+`export` writes a pipeline and every definition it needs as one JSON document, and `import` brings
+that document into another machine's definitions:
+
+```sh
+synapse-pipeline export Develop_Feature --out Develop_Feature.json   # standard output without --out
+synapse-pipeline import Develop_Feature.json --dry-run               # show what it would do
+synapse-pipeline import Develop_Feature.json                         # do it
+```
+
+**Read the prompts before you import.** An imported pipeline runs agents that may change files in your
+repositories. `import` without `--dry-run` does not ask for confirmation.
+
+### What an export holds
+
+The systems, agents and prompts the pipeline's steps use, the pipelines they run, and what those need
+in turn. A definition the pipeline does not reach stays out. The pipeline is checked first, as `check`
+does it. One that does not pass is not exported: its problems are on standard error and the exit code
+is 1.
+
+```json
+{
+  "format": "synapse-pipeline-export/v1",
+  "pipeline": "Develop_Feature",
+  "exported_by": "synapse-pipeline 0.42.0",
+  "harnesses": ["claude", "codex"],
+  "models": [],
+  "definitions": [
+    {"kind": "pipeline", "name": "Develop_Feature", "text": "Pipeline Develop_Feature {\n ..."},
+    {"kind": "agent", "name": "Reviewer", "text": "Agent Reviewer ..."}
+  ]
+}
+```
+
+- `format` names the version of the format. `import` refuses one it does not know.
+- `definitions` starts with the pipeline itself. Each `text` is the whole text of the definition's
+  file, comments and layout included.
+- `harnesses` and `models` are those the definitions name. A default harness from the environment is
+  not one of them.
+
+### Importing
+
+`import <file>` reads a file and `import -` reads standard input. It first prints one line per
+definition, with its state, kind, name and file:
+
+```
+new pipeline Develop_Feature  /home/a/.config/synapse-pipeline/Develop_Feature.synapse
+different agent Reviewer  /home/a/.config/synapse-pipeline/Reviewer.synapse
+warning: codex is not installed here, and the pipeline uses it
+warning: prompts may rely on skills that have to be installed here; they cannot be found reliably, so read the prompts
+error: agent Reviewer is different here; nothing was imported (replace it with --replace Reviewer)
+```
+
+| State | Meaning | What `import` does |
+|---|---|---|
+| `new` | No definition has this name here. | Writes it to `~/.config/synapse-pipeline/` (under `XDG_CONFIG_HOME` when that is set). |
+| `same` | It is here with exactly the same text. | Leaves it as it is. |
+| `different` | It is here with another text, or as another kind of definition. | Replaces it in its own file when `--replace` names it. Otherwise nothing at all is imported, and the exit code is 1. |
+
+- `--replace <name>...` names the definitions to replace. It takes every argument up to the next one
+  that starts with `--`, so put the file before it: `import Develop_Feature.json --replace Reviewer`.
+- `--dry-run` stops after this preview and writes nothing.
+- `--json` prints one document at the end instead of the preview. It holds the same states and
+  warnings, each definition's text, and the text that is here now, so the two can be compared.
+
+The warnings say what this machine lacks for the pipeline. They never stop an import:
+
+- a harness the pipeline uses whose program is not on `PATH`
+- an OpenCode model that `opencode models` does not list
+- the models that could not be checked. Claude Code and Codex accept model names their lists do not
+  show, so their models are always among these.
+- a reminder that prompts may rely on skills. It is always there, because `import` cannot find out
+  which skills a prompt needs.
+
+After writing the definitions, `import` checks the pipeline as `check` does. When the check fails, the
+definitions stay written, the problems are on standard error and the exit code is 1.
+
 ## What a run does
 
 1. **Resolve.** The configuration and the pipeline, with every system, agent and prompt it names, are

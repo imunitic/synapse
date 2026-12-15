@@ -4,11 +4,13 @@ import { describeDefinition, valueLabel, type DefinitionInfo } from '../domain/d
 import { transport } from '../transport/index.ts'
 import { DEFINITION_LABELS, type DefinitionKind, type Page } from '../state/state.ts'
 import { useLoad, type LoadState } from '../state/useLoad.ts'
+import { useWatch } from '../state/useWatch.ts'
 
 // A definition's file as it is on disk.
 export function SourceCard({ path }: { path: string }) {
   const load = useCallback(() => transport.readText(path), [path])
-  const { state } = useLoad(load)
+  const { state, reload } = useLoad(load)
+  useWatch('definitions', reload)
   return (
     <section className="card" aria-label="Source">
       <h2 className="card-title">Source</h2>
@@ -133,7 +135,8 @@ export function DefinitionPage({
         : describeDefinition(transport, name).then((info): DefinitionInfo | null => info),
     [described, name],
   )
-  const { state } = useLoad(load)
+  const { state, reload } = useLoad(load)
+  useWatch('definitions', reload)
   const description = state.status === 'ready' ? descriptionOf(state.data) : null
   return (
     <div className="page">

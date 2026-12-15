@@ -27,13 +27,6 @@ package body Synapse.Pipeline.Commands.Definitions is
    function Member (Key : String; Item : JSON.Value) return JSON.Member is
      (Key => To_Unbounded_String (Key), Item => Item);
 
-   function Kind_Word (Kind : Syn.Definition_Kind) return String is
-     (case Kind is
-        when Syn.Pipeline_Definition => "pipeline",
-        when Syn.System_Definition   => "system",
-        when Syn.Agent_Definition    => "agent",
-        when Syn.Prompt_Definition   => "prompt");
-
    --  The text of a definition's Description, or null when it has none.
    function Description_JSON (Item : Syn.Definition) return JSON.Value is
    begin
@@ -82,7 +75,7 @@ package body Synapse.Pipeline.Commands.Definitions is
                Name   : constant String := To_String (Names (I));
                Loaded : constant Namespaces.Loaded :=
                  Namespaces.Element (Report.Definitions, Name);
-               Kind   : constant String := Kind_Word (Loaded.Item.Kind);
+               Kind   : constant String := Syn.Kind_Word (Loaded.Item.Kind);
             begin
                Found (I) :=
                  JSON.Make_Object

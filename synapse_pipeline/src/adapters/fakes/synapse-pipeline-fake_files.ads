@@ -25,6 +25,9 @@ package Synapse.Pipeline.Fake_Files is
       --  Paths whose end can be read but not the whole file.
       Unreadable_Whole : Names.Set;
 
+      --  Paths that Write cannot write.
+      Unwritable  : Names.Set;
+
       --  What Current_Directory says.
       Here        : Ada.Strings.Unbounded.Unbounded_String :=
         Ada.Strings.Unbounded.To_Unbounded_String ("/work");

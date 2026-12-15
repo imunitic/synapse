@@ -91,6 +91,6 @@ The page and a host talk by messages over one bus: requests that are answered, t
 
 ## How the Node host protects itself
 
-Any web page can open a connection to a localhost server, so a WebSocket must come from an allowed `Host` and `Origin` and carry the per-launch token; this is checked once, when it opens. File access is limited to the work directory's `pipelines` folder and the definition directories, with symbolic links resolved first. The `cli` message runs only the listed subcommands of the listed programs, with no shell.
+Any web page can open a connection to a localhost server, so a WebSocket must come from an allowed `Host` and `Origin` and carry the per-launch token; this is checked once, when it opens. File access is limited to the work directory's `pipelines` folder and the definition directories, with symbolic links resolved first. The `cli` message runs only the listed subcommands of the listed programs, with no shell. `synapse-pipeline import` is given the text of an export on standard input and never a path, so the page cannot make it read a file.
 
 The Node host serves the web build. The desktop build runs the Rust host in its own process and needs no Node at run time.

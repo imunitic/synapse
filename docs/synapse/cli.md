@@ -484,6 +484,10 @@ usage: synapse-pipeline <subcommand> [args]
          describe a pipeline (its steps, settings, edges and limits), a system, an agent or a prompt
   definitions [--format json|text]
          every pipeline, system, agent and prompt there is, and what is wrong with a file
+  export <pipeline> [--out <file>]
+         a pipeline and every definition it needs, as one JSON file to share
+  import <file>|- [--dry-run] [--replace <name>...] [--json]
+         write the definitions of an exported pipeline that are not here yet
   next <pipeline> [--input <file>|-] | --state <file>|- (--result <file>|- | --answer yes|no|take | --instructions <text>)
          the state a run starts in, or the state after a step's result or an answer
   result --outcome <word> --summary <text> [--data <json>|-] [--pipeline <name> --step <step>]
@@ -613,6 +617,57 @@ Nothing is validated beyond loading, and the exit code is 0 whatever is found.
 
 Environment:
   SYNAPSE_PIPELINE_PATH     directories of .synapse files besides the default
+```
+
+### synapse-pipeline export
+
+```
+usage: synapse-pipeline export <pipeline> [--out <file>]
+
+Writes one JSON document that holds the pipeline and every definition it needs:
+the systems, agents and prompts its steps use, the pipelines they run, and what
+those need in turn. Each definition is the text of its file, comments included.
+The pipeline is checked first, as 'check' does it: one that does not pass is not
+exported, its problems are on standard error, and the exit code is 1.
+
+  --out <file>  write to this file instead of standard output, replacing one that
+                is there
+
+Environment:
+  SYNAPSE_PIPELINE_PATH     directories of .synapse files besides the default
+  SYNAPSE_PIPELINE_HARNESS  the harness of a step that names none: Claude, Codex
+                            or Opencode
+```
+
+### synapse-pipeline import
+
+```
+usage: synapse-pipeline import <file>|- [--dry-run] [--replace <name>...] [--json]
+
+Imports a pipeline that 'synapse-pipeline export' wrote, from a file or, with -, from
+standard input. First it prints each definition of the export with its state and its
+file, and what this machine lacks for the pipeline as warnings:
+  new        no definition has this name here; it is written to the configuration
+             directory
+  same       it is here with the same text and is left as it is
+  different  it is here with another text; it is replaced only when --replace names
+             it. Otherwise nothing is imported, and the exit code is 1.
+Then it writes the definitions and checks the pipeline, as 'check' does it. The exit
+code is 1 when the pipeline cannot run. An imported pipeline runs agents that may
+change files, so read its prompts first.
+
+  --dry-run            print what would be imported and write nothing
+  --replace <name>...  replace these definitions when they are different here; every
+                       argument up to the next one that starts with -- is a name
+  --json               print one JSON document at the end instead, with the text of
+                       each definition
+
+Environment:
+  XDG_CONFIG_HOME           new definitions go to its synapse-pipeline directory;
+                            ~/.config when not set
+  SYNAPSE_PIPELINE_PATH     directories of .synapse files besides the default
+  SYNAPSE_PIPELINE_HARNESS  the harness of a step that names none: Claude, Codex
+                            or Opencode
 ```
 
 ### synapse-pipeline next
