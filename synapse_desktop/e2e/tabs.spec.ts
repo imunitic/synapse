@@ -205,6 +205,56 @@ test.describe('closing a tab with the middle button', () => {
   })
 })
 
+test.describe('switching tabs from the keyboard', () => {
+  const selected = (page: Page, name: string) =>
+    expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true')
+
+  test('goes to Home with 0, to a tab by its number and to the last with 9', async ({ page }) => {
+    await openThree(page)
+    await page.keyboard.press('ControlOrMeta+Digit1')
+    await selected(page, 'General settings')
+    await page.keyboard.press('ControlOrMeta+Digit0')
+    await selected(page, 'Home')
+    await page.keyboard.press('ControlOrMeta+Digit9')
+    await selected(page, 'New terminal')
+    // A number past the tabs goes nowhere.
+    await page.keyboard.press('ControlOrMeta+Digit5')
+    await selected(page, 'New terminal')
+  })
+
+  test('goes to the tab before and after with Shift and a bracket, round from the ends', async ({
+    page,
+  }) => {
+    await openThree(page)
+    await page.keyboard.press('ControlOrMeta+Shift+BracketRight')
+    await selected(page, 'Home')
+    await page.keyboard.press('ControlOrMeta+Shift+BracketLeft')
+    await selected(page, 'New terminal')
+    await page.keyboard.press('ControlOrMeta+Shift+BracketLeft')
+    await selected(page, 'General settings')
+  })
+
+  test('works while a terminal has the focus', async ({ page }) => {
+    await page.goto('/')
+    await startShell(page)
+    await page.locator('.terminal-view:not([hidden]) .terminal-host').click()
+    await page.keyboard.press('ControlOrMeta+Digit0')
+    await selected(page, 'Home')
+  })
+
+  test("names each tab's digit in its tooltip", async ({ page }) => {
+    await openThree(page)
+    await expect(page.getByRole('tab', { name: 'Home', exact: true })).toHaveAttribute(
+      'title',
+      /^Home \((⌘|Ctrl\+)0\)$/,
+    )
+    await expect(page.getByRole('tab', { name: 'New terminal', exact: true })).toHaveAttribute(
+      'title',
+      /^New terminal \((⌘|Ctrl\+)2\)$/,
+    )
+  })
+})
+
 test('asks first for the page of a run that is going on, and says it goes on', async ({ page }) => {
   // The step takes a while, so that the run is still going when its tab is closed.
   const answers = readFileSync(world().script, 'utf8')
