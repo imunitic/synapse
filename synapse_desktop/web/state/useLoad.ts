@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { hiddenReads } from '../domain/hidden-reads.ts'
 import { usePageVisible } from './page-visible.tsx'
+import { useReconnected } from './reconnected.ts'
 
 export type LoadState<T> =
   { status: 'loading' } | { status: 'ready'; data: T } | { status: 'failed'; error: string }
 
 // Runs `load` when the component appears and again on `reload`, or every
-// `refreshMs` when given, and when `reloadKey` changes. `load` must be the same
-// function on every render.
+// `refreshMs` when given, when `reloadKey` changes, and when the connection
+// comes back. `load` must be the same function on every render.
 // A reload keeps the data on screen until the new data arrives.
 // While the page is hidden it does not reload; it reloads once when the page shows.
 export function useLoad<T>(
@@ -48,5 +49,8 @@ export function useLoad<T>(
   }, [refreshMs, reads])
 
   const reload = useCallback(() => setVersion((v) => v + 1), [])
+  // What was read before the connection dropped may be stale, and a read that failed while it
+  // was down would stay failed.
+  useReconnected(() => (showing.current ? reload() : reads.change()))
   return { state, reload }
 }

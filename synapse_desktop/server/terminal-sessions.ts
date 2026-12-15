@@ -12,6 +12,7 @@ import headlessPackage from '@xterm/headless'
 import type { TerminalHostStream, TerminalInfo, TerminalStartParams } from '../shared/terminal.ts'
 import { HostError } from '../shared/dispatch.ts'
 import { prepare, type Pty, type TerminalDeps } from './terminal.ts'
+import { batchLines, TranscriptTail } from './transcript-batches.ts'
 import { watchTranscripts, type Watcher } from './transcripts.ts'
 
 // A session with no client attached for this long is ended. A fixed value.
@@ -24,9 +25,6 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // What the screen keeps above what shows, which a client that attaches is given.
 const SCROLLBACK_LINES = 100
-
-// What of a conversation is kept to give a client that attaches again.
-const MAX_TRANSCRIPT_LINES = 5000
 
 interface Headless {
   write(data: string, done?: () => void): void
@@ -82,7 +80,8 @@ interface Session {
   sessionsDir: string
   // What the conversations followed in it said, for a client that attaches later.
   sources: Map<string, TerminalHostStream & { type: 'transcript-source' }>
-  lines: Map<string, string[]>
+  // Held to sizes that fit the bus; see transcript-batches.ts.
+  lines: Map<string, TranscriptTail>
   cancelExpiry: (() => void) | null
 }
 
@@ -226,9 +225,15 @@ export function createSessions(deps: SessionsDeps): Sessions {
             deliver(session, message)
           },
           onLines: (id, lines) => {
-            const kept = [...(session.lines.get(id) ?? []), ...lines]
-            session.lines.set(id, kept.slice(-MAX_TRANSCRIPT_LINES))
-            deliver(session, { type: 'transcript', id, lines })
+            let tail = session.lines.get(id)
+            if (tail === undefined) {
+              tail = new TranscriptTail()
+              session.lines.set(id, tail)
+            }
+            // A resumed conversation is read from its start, which can be megabytes at once.
+            for (const batch of batchLines(tail.add(lines))) {
+              deliver(session, { type: 'transcript', id, lines: batch })
+            }
           },
         },
       })
@@ -255,8 +260,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
           data: session.serializer.serialize({ scrollback: SCROLLBACK_LINES }),
         })
         for (const source of session.sources.values()) sink.send(id, source)
-        for (const [lineId, lines] of session.lines) {
-          sink.send(id, { type: 'transcript', id: lineId, lines })
+        for (const [lineId, tail] of session.lines) {
+          for (const lines of tail.batches())
+            sink.send(id, { type: 'transcript', id: lineId, lines })
         }
         for (const message of attached.buffer.splice(0)) sink.send(id, message)
         attached.waiting = false

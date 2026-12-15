@@ -14,6 +14,7 @@ import { hashGatewayPassword } from './gateway-password-verifier.ts'
 import { createGatewaySessions, sessionCookie } from './gateway-sessions.ts'
 import { createNoteRuns } from './note-runs.ts'
 import { createSessions } from './terminal-sessions.ts'
+import type { TranscriptEvents } from './transcripts.ts'
 
 const ORIGIN = 'https://synapse.example.test'
 const BACKEND_ORIGIN = 'http://gateway.internal'
@@ -39,139 +40,159 @@ afterEach(async () => {
   }
   await Promise.all(directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
-
-describe('authenticated gateway to real Node bus', () => {
-  it('starts a terminal, echoes input, and lists it using real bus handlers', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'synapse-gateway-bus-'))
-    directories.push(home)
-    const work = join(home, 'work')
-    await mkdir(work)
-    const configFile = join(home, 'config.json')
-    await writeFile(
-      configFile,
-      JSON.stringify({ workDir: work, definitionPaths: [], defaultHarness: null }),
-    )
-    let output: ((text: string) => void) | undefined
-    let killed = false
-    const sessions = createSessions({
-      environment: { env: {}, home },
-      configFile,
-      sessionsRoot: join(home, 'sessions'),
-      maxTerminals: 2,
-      plan: async () => ({ command: 'fake-shell', args: [], env: {}, loaded: false, note: '' }),
-      spawn: () => ({
-        onData: (listener) => {
-          output = listener
-        },
-        onExit: () => undefined,
-        write: (data) => output?.(data),
-        resize: () => undefined,
-        kill: () => {
-          killed = true
-        },
-        signal: () => undefined,
-      }),
-      watch: () => ({
+// A real bus and its terminal sessions behind the private gateway, with a fake PTY and a
+// transcript watcher whose events the test sends itself.
+async function stack() {
+  const home = await mkdtemp(join(tmpdir(), 'synapse-gateway-bus-'))
+  directories.push(home)
+  const work = join(home, 'work')
+  await mkdir(work)
+  const configFile = join(home, 'config.json')
+  await writeFile(
+    configFile,
+    JSON.stringify({ workDir: work, definitionPaths: [], defaultHarness: null }),
+  )
+  let output: ((text: string) => void) | undefined
+  let killed = false
+  const transcripts: TranscriptEvents[] = []
+  const sessions = createSessions({
+    environment: { env: {}, home },
+    configFile,
+    sessionsRoot: join(home, 'sessions'),
+    maxTerminals: 2,
+    plan: async () => ({ command: 'fake-shell', args: [], env: {}, loaded: false, note: '' }),
+    spawn: () => ({
+      onData: (listener) => {
+        output = listener
+      },
+      onExit: () => undefined,
+      write: (data) => output?.(data),
+      resize: () => undefined,
+      kill: () => {
+        killed = true
+      },
+      signal: () => undefined,
+    }),
+    watch: ({ events }) => {
+      transcripts.push(events)
+      return {
         stop: () => undefined,
         poll: async () => undefined,
         register: () => undefined,
-      }),
-    })
-    const backend = createServer((_req, res) => res.writeHead(404).end())
-    const allowedHosts = new Set<string>()
-    attachBus(backend, {
-      policy: {
-        allowedHosts,
-        allowedOrigins: new Set([BACKEND_ORIGIN]),
-        token: TOKEN,
+      }
+    },
+  })
+  const backend = createServer((_req, res) => res.writeHead(404).end())
+  const allowedHosts = new Set<string>()
+  attachBus(backend, {
+    policy: {
+      allowedHosts,
+      allowedOrigins: new Set([BACKEND_ORIGIN]),
+      token: TOKEN,
+    },
+    sessions,
+    context: {
+      environment: { env: { XDG_CONFIG_HOME: join(home, 'xdg') }, home },
+      configFile,
+      runCli: async () => ({ code: 0, stdout: '', stderr: '' }),
+      openFile: async () => {
+        throw new Error('opening files disabled in gateway integration test')
       },
-      sessions,
-      context: {
-        environment: { env: { XDG_CONFIG_HOME: join(home, 'xdg') }, home },
-        configFile,
-        runCli: async () => ({ code: 0, stdout: '', stderr: '' }),
-        openFile: async () => {
-          throw new Error('opening files disabled in gateway integration test')
-        },
-        runs: {
-          start: async () => {
-            throw new Error('agent execution disabled in gateway integration test')
-          },
-          stop: () => {
-            throw new Error('agent execution disabled in gateway integration test')
-          },
-          stopAll: () => undefined,
-        },
-        agent: async () => {
+      runs: {
+        start: async () => {
           throw new Error('agent execution disabled in gateway integration test')
         },
-        noteRuns: createNoteRuns(),
-        noteSession: async () => {
+        stop: () => {
           throw new Error('agent execution disabled in gateway integration test')
         },
+        stopAll: () => undefined,
       },
-      report: () => undefined,
-    })
-    const backendPort = await listen(backend)
-    allowedHosts.add(`127.0.0.1:${backendPort}`)
+      agent: async () => {
+        throw new Error('agent execution disabled in gateway integration test')
+      },
+      noteRuns: createNoteRuns(),
+      noteSession: async () => {
+        throw new Error('agent execution disabled in gateway integration test')
+      },
+    },
+    report: () => undefined,
+  })
+  const backendPort = await listen(backend)
+  allowedHosts.add(`127.0.0.1:${backendPort}`)
 
-    const gateway = createServer()
-    const gatewayPort = await listen(gateway)
-    const gatewayHost = `127.0.0.1:${gatewayPort}`
-    const auth = createGatewaySessions()
-    const issued = auth.issue('fixture-user')
-    attachPrivateGateway(gateway, {
-      publicHost: gatewayHost,
-      publicOrigin: ORIGIN,
-      sessions: auth,
-      accounts: [
+  const gateway = createServer()
+  const gatewayPort = await listen(gateway)
+  const gatewayHost = `127.0.0.1:${gatewayPort}`
+  const auth = createGatewaySessions()
+  const issued = auth.issue('fixture-user')
+  attachPrivateGateway(gateway, {
+    publicHost: gatewayHost,
+    publicOrigin: ORIGIN,
+    sessions: auth,
+    accounts: [
+      {
+        username: 'fixture-user',
+        userId: 'fixture-user',
+        passwordHash: await hashGatewayPassword('fixture-only-password'),
+      },
+    ],
+    hosts: new Map([
+      [
+        'fixture-user',
         {
-          username: 'fixture-user',
           userId: 'fixture-user',
-          passwordHash: await hashGatewayPassword('fixture-only-password'),
+          backend: `http://127.0.0.1:${backendPort}`,
+          backendOrigin: BACKEND_ORIGIN,
+          backendToken: TOKEN,
         },
       ],
-      hosts: new Map([
-        [
-          'fixture-user',
-          {
-            userId: 'fixture-user',
-            backend: `http://127.0.0.1:${backendPort}`,
-            backendOrigin: BACKEND_ORIGIN,
-            backendToken: TOKEN,
-          },
-        ],
-      ]),
-      assets: new Map([['/', { content: '<html></html>', contentType: 'text/html' }]]),
-    })
-    const socket = new WebSocket(`ws://127.0.0.1:${gatewayPort}${BUS_PATH}`, {
-      origin: ORIGIN,
-      headers: { Cookie: sessionCookie(issued.token).split(';')[0] ?? '' },
-    })
-    clients.push(socket)
-    const pending: unknown[] = []
-    const waiters: Array<(value: unknown) => void> = []
-    socket.on('message', (data) => {
-      const message: unknown = JSON.parse(String(data))
-      const waiter = waiters.shift()
-      if (waiter) waiter(message)
-      else pending.push(message)
-    })
-    const next = () =>
-      new Promise<unknown>((resolve, reject) => {
-        const value = pending.shift()
-        if (value !== undefined) return resolve(value)
-        const timeout = setTimeout(() => reject(new Error('real bus reply timeout')), 5000)
-        waiters.push((message) => {
-          clearTimeout(timeout)
-          resolve(message)
-        })
+    ]),
+    assets: new Map([['/', { content: '<html></html>', contentType: 'text/html' }]]),
+  })
+  const cookie = sessionCookie(issued.token).split(';')[0] ?? ''
+  return { home, gatewayPort, cookie, transcripts, killed: () => killed }
+}
+
+// A browser's bus connection through the gateway, and the messages it receives in order.
+async function connectBus(gatewayPort: number, cookie: string) {
+  const socket = new WebSocket(`ws://127.0.0.1:${gatewayPort}${BUS_PATH}`, {
+    origin: ORIGIN,
+    headers: { Cookie: cookie },
+  })
+  clients.push(socket)
+  const queue: unknown[] = []
+  // The size of each message received, as sent on the wire.
+  const frames: number[] = []
+  const waiters: Array<(value: unknown) => void> = []
+  socket.on('message', (data) => {
+    frames.push(Buffer.byteLength(String(data)))
+    const message: unknown = JSON.parse(String(data))
+    const waiter = waiters.shift()
+    if (waiter) waiter(message)
+    else queue.push(message)
+  })
+  const next = () =>
+    new Promise<unknown>((resolve, reject) => {
+      const value = queue.shift()
+      if (value !== undefined) return resolve(value)
+      const timeout = setTimeout(() => reject(new Error('real bus reply timeout')), 5000)
+      waiters.push((message) => {
+        clearTimeout(timeout)
+        resolve(message)
       })
-    await new Promise<void>((resolve, reject) => {
-      socket.once('open', () => resolve())
-      socket.once('error', reject)
     })
-    expect(await next()).toMatchObject({ kind: 'hello', capabilities: { host: 'node' } })
+  await new Promise<void>((resolve, reject) => {
+    socket.once('open', () => resolve())
+    socket.once('error', reject)
+  })
+  expect(await next()).toMatchObject({ kind: 'hello', capabilities: { host: 'node' } })
+  return { socket, next, frames }
+}
+
+describe('authenticated gateway to real Node bus', () => {
+  it('starts a terminal, echoes input, and lists it using real bus handlers', async () => {
+    const { home, gatewayPort, cookie, killed } = await stack()
+    const { socket, next } = await connectBus(gatewayPort, cookie)
     socket.send(
       JSON.stringify({
         kind: 'request',
@@ -221,38 +242,11 @@ describe('authenticated gateway to real Node bus', () => {
     const disconnected = new Promise<void>((resolve) => socket.once('close', () => resolve()))
     socket.close()
     await disconnected
-    expect(killed).toBe(false)
+    expect(killed()).toBe(false)
 
     // A new browser connection uses the same authenticated session and must
     // re-attach to the existing terminal, receiving its saved screen snapshot.
-    const returned = new WebSocket(`ws://127.0.0.1:${gatewayPort}${BUS_PATH}`, {
-      origin: ORIGIN,
-      headers: { Cookie: sessionCookie(issued.token).split(';')[0] ?? '' },
-    })
-    clients.push(returned)
-    const returnedQueue: unknown[] = []
-    const returnedWaiters: Array<(value: unknown) => void> = []
-    returned.on('message', (data) => {
-      const message: unknown = JSON.parse(String(data))
-      const waiter = returnedWaiters.shift()
-      if (waiter) waiter(message)
-      else returnedQueue.push(message)
-    })
-    const nextReturned = () =>
-      new Promise<unknown>((resolve, reject) => {
-        const value = returnedQueue.shift()
-        if (value !== undefined) return resolve(value)
-        const timeout = setTimeout(() => reject(new Error('reconnected bus timeout')), 5000)
-        returnedWaiters.push((message) => {
-          clearTimeout(timeout)
-          resolve(message)
-        })
-      })
-    await new Promise<void>((resolve, reject) => {
-      returned.once('open', () => resolve())
-      returned.once('error', reject)
-    })
-    expect(await nextReturned()).toMatchObject({ kind: 'hello', capabilities: { host: 'node' } })
+    const { socket: returned, next: nextReturned } = await connectBus(gatewayPort, cookie)
     returned.send(
       JSON.stringify({
         kind: 'request',
@@ -301,6 +295,81 @@ describe('authenticated gateway to real Node bus', () => {
       }),
     )
     expect(await nextReturned()).toMatchObject({ kind: 'reply', id: 'r3', result: null })
-    expect(killed).toBe(true)
+    expect(killed()).toBe(true)
+  })
+
+  // A conversation followed overnight grows to megabytes, more than the gateway lets one
+  // message carry. It must reach the page in batches, live and again on a reconnect, and leave
+  // the connection open.
+  it('sends a conversation larger than one gateway frame in batches, live and on re-attach', async () => {
+    const { home, gatewayPort, cookie, transcripts } = await stack()
+    const first = await connectBus(gatewayPort, cookie)
+    first.socket.send(
+      JSON.stringify({
+        kind: 'request',
+        id: 'start',
+        name: 'terminal.start',
+        params: {
+          session: 'fixture',
+          title: 'Fixture',
+          kind: 'Shell',
+          cwd: home,
+          cols: 80,
+          rows: 24,
+        },
+      }),
+    )
+    expect(await first.next()).toMatchObject({ kind: 'reply', id: 'start' })
+
+    const lines = Array.from({ length: 30 }, (_, index) =>
+      JSON.stringify({ index, text: 'x'.repeat(100 * 1024) }),
+    )
+    const tooLarge = JSON.stringify({ text: 'y'.repeat(600 * 1024) })
+    transcripts[0]?.onSource({ id: 'conversation', harness: 'Claude', cwd: home })
+    transcripts[0]?.onLines('conversation', [...lines.slice(0, 10), tooLarge, ...lines.slice(10)])
+
+    // Every line arrives once, in order, and the oversized one is left out.
+    const received = async (bus: Awaited<ReturnType<typeof connectBus>>, until: number) => {
+      const got: string[] = []
+      while (got.length < until) {
+        const message = (await bus.next()) as {
+          kind: string
+          data?: { type?: string; lines?: string[] }
+        }
+        if (message.kind === 'stream' && message.data?.type === 'transcript') {
+          got.push(...(message.data.lines ?? []))
+        }
+      }
+      return got
+    }
+    expect(await received(first, lines.length)).toEqual(lines)
+    expect(Math.max(...first.frames)).toBeLessThan(1024 * 1024)
+
+    first.socket.close()
+    await new Promise<void>((resolve) => first.socket.once('close', () => resolve()))
+    const second = await connectBus(gatewayPort, cookie)
+    second.socket.send(
+      JSON.stringify({
+        kind: 'request',
+        id: 'attach',
+        name: 'terminal.attach',
+        params: { session: 'fixture', cols: 80, rows: 24 },
+      }),
+    )
+    expect(await received(second, lines.length)).toEqual(lines)
+    expect(Math.max(...second.frames)).toBeLessThan(1024 * 1024)
+
+    // The connection is still open and the terminal still answers.
+    second.socket.send(
+      JSON.stringify({
+        kind: 'stream',
+        session: 'fixture',
+        data: { type: 'input', data: 'again' },
+      }),
+    )
+    let echoed: unknown
+    do echoed = await second.next()
+    while ((echoed as { data?: { type?: string } }).data?.type !== 'output')
+    expect(echoed).toMatchObject({ data: { type: 'output', data: 'again' } })
   })
 })
