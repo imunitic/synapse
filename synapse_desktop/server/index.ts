@@ -7,7 +7,7 @@ import { BUS_PATH } from '../shared/constants.ts'
 import { ports } from '../shared/ports.ts'
 import { runCli, runCliBytes } from './cli.ts'
 import { configFile } from './config-store.ts'
-import { attachBus } from './bus.ts'
+import { attachBus, nodeCapabilities } from './bus.ts'
 import { dropUnclaimedUpgrades } from './upgrade.ts'
 import { runAgent } from './generate.ts'
 import { createModelStore, modelCacheFile } from './model-store.ts'
@@ -21,6 +21,7 @@ import { requireSupportedHostMode } from './host-mode.ts'
 import { privateBackendOrigin } from './private-backend-origin.ts'
 import { privateNetworkBind } from './private-network-bind.ts'
 import { createUsage, systemProviders } from './usage.ts'
+import { hostRelease } from './release.ts'
 
 requireSupportedHostMode(process.env)
 
@@ -80,7 +81,14 @@ const sessions = createSessions({
   // A harness that just ended has likely changed its usage.
   onExit: usage.nudge,
 })
-attachBus(server, { policy, context, sessions })
+// A private user container also tells the page which release it runs.
+const release = hostRelease(process.env)
+attachBus(server, {
+  policy,
+  context,
+  sessions,
+  capabilities: release === undefined ? nodeCapabilities : { ...nodeCapabilities, release },
+})
 server.listen(SERVER_PORT, bindAddress, () => {
   console.log(`synapse-desktop server listening on ${bindAddress}:${SERVER_PORT}`)
   // The models of the harnesses are read again, behind whatever is kept of them.

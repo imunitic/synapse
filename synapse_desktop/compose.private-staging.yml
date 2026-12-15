@@ -50,6 +50,8 @@ services:
     build:
       context: ..
       dockerfile: synapse_desktop/Dockerfile.private-host
+      args:
+        SYNAPSE_RELEASE: ${SYNAPSE_RELEASE:-dev}
     image: synapse-live/backend_a:${SYNAPSE_RELEASE:-dev}
     # A TCP connection proves the Node host listens; no token is sent.
     healthcheck:
@@ -83,6 +85,8 @@ services:
     build:
       context: ..
       dockerfile: synapse_desktop/Dockerfile.private-host
+      args:
+        SYNAPSE_RELEASE: ${SYNAPSE_RELEASE:-dev}
     image: synapse-live/backend_b:${SYNAPSE_RELEASE:-dev}
     # A TCP connection proves the Node host listens; no token is sent.
     healthcheck:

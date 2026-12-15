@@ -54,6 +54,14 @@ export const capabilitiesSchema = z.object({
   shell: z.boolean(),
   // The programs and skills can be installed into the harnesses from the app.
   installActions: z.boolean(),
+  // What this host runs, when it knows: the release commit it was built from and
+  // the Synapse version. Only the private user containers send it.
+  release: z
+    .object({
+      commit: z.string().max(64).optional(),
+      synapse: z.string().max(64).optional(),
+    })
+    .optional(),
 })
 
 export type Capabilities = z.infer<typeof capabilitiesSchema>

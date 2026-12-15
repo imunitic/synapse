@@ -63,6 +63,12 @@ COPY synapse_desktop/server ./server
 COPY synapse_desktop/shared ./shared
 COPY synapse_desktop/private-host ./bin
 
+# The release this image is built from, shown in the app. Set by
+# scripts/live-deploy.sh through Compose; late, so a new release rebuilds only
+# the layers below.
+ARG SYNAPSE_RELEASE=dev
+ENV SYNAPSE_RELEASE=${SYNAPSE_RELEASE}
+
 ENV NODE_ENV=production
 ENV SYNAPSE_DESKTOP_HOST_MODE=local
 # Global npm installs and harness self-updates go to the user's home volume.

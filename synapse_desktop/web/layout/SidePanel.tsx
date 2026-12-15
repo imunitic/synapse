@@ -5,6 +5,18 @@ import { ResizeHandle } from './ResizeHandle.tsx'
 import { useResizableWidth } from './use-resizable-width.ts'
 import { VaultPanel } from './VaultPanel.tsx'
 import { SETTINGS_SECTIONS, type Action, type ShellState } from '../state/state.ts'
+import { useCapabilities } from '../state/capabilities.ts'
+
+// The Synapse version and release the connected host runs, when it says so.
+function ReleaseLine() {
+  const { release } = useCapabilities()
+  if (release === undefined) return null
+  const parts = [
+    release.synapse === undefined ? null : `Synapse ${release.synapse}`,
+    release.commit === undefined ? null : `release ${release.commit.slice(0, 12)}`,
+  ].filter((part) => part !== null)
+  return <p className="muted small release-line">{parts.join(' · ')}</p>
+}
 
 function SettingsPanel({ dispatch }: { dispatch: Dispatch<Action> }) {
   return (
@@ -24,6 +36,7 @@ function SettingsPanel({ dispatch }: { dispatch: Dispatch<Action> }) {
           </button>
         ))}
       </div>
+      <ReleaseLine />
     </>
   )
 }
