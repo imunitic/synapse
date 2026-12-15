@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { AccountIcon } from '../components/icons.tsx'
 import { inTauri } from '../transport/tauri-link.ts'
 import { gatewayLogin, type GatewayLogin, signOut } from './sign-out.ts'
 
@@ -17,6 +18,20 @@ export function useGatewayLogin(): GatewayLogin | null {
     }
   }, [])
   return login
+}
+
+// The login found once by the app, for the places that show it: the rail and Settings.
+const LoginContext = createContext<GatewayLogin | null>(null)
+
+export function GatewayLoginProvider(props: {
+  readonly login: GatewayLogin | null
+  readonly children: ReactNode
+}) {
+  return <LoginContext.Provider value={props.login}>{props.children}</LoginContext.Provider>
+}
+
+export function useSignedIn(): GatewayLogin | null {
+  return useContext(LoginContext)
 }
 
 export function useSignOut(): { signingOut: boolean; failed: boolean; start: () => void } {
@@ -47,8 +62,8 @@ export function SignOutButton(props: {
   readonly onSignOut: () => void
 }) {
   return (
-    <div>
-      <button disabled={props.signingOut} onClick={props.onSignOut}>
+    <div className="sign-out">
+      <button className="secondary" disabled={props.signingOut} onClick={props.onSignOut}>
         Sign out
       </button>
       {props.failed && <span role="alert">Sign out failed. Please retry.</span>}
@@ -56,11 +71,90 @@ export function SignOutButton(props: {
   )
 }
 
-// Sign-out for a gateway login, and nothing without one: never in the desktop app.
-export function SignOut(props: { readonly login: GatewayLogin | null }) {
-  const state = useSignOut()
-  if (props.login === null) return null
+// Who is signed in, said the same way in the menu and in Settings.
+export function SignedInLine({ login }: { readonly login: GatewayLogin }) {
   return (
-    <SignOutButton signingOut={state.signingOut} failed={state.failed} onSignOut={state.start} />
+    <p className="account-who">
+      {login.userId === null ? (
+        'Signed in'
+      ) : (
+        <>
+          Signed in as <strong>{login.userId}</strong>
+        </>
+      )}
+    </p>
+  )
+}
+
+function SignOutFor({ login }: { readonly login: GatewayLogin }) {
+  const state = useSignOut()
+  return (
+    <>
+      <SignedInLine login={login} />
+      <SignOutButton signingOut={state.signingOut} failed={state.failed} onSignOut={state.start} />
+    </>
+  )
+}
+
+// The account menu the rail's account button opens. Escape and a click outside close it.
+export function AccountMenu(props: { readonly login: GatewayLogin; readonly onClose: () => void }) {
+  const menu = useRef<HTMLDivElement>(null)
+  const { onClose } = props
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    const pointer = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (menu.current?.contains(target)) return
+      // A click on the account button toggles the menu itself.
+      if (target instanceof Element && target.closest('.account-button') !== null) return
+      onClose()
+    }
+    document.addEventListener('keydown', keys)
+    document.addEventListener('pointerdown', pointer)
+    return () => {
+      document.removeEventListener('keydown', keys)
+      document.removeEventListener('pointerdown', pointer)
+    }
+  }, [onClose])
+  return (
+    <div className="account-menu" role="dialog" aria-label="Account" ref={menu}>
+      <SignOutFor login={props.login} />
+    </div>
+  )
+}
+
+// The account button at the foot of the rail, for a gateway login only: never in the desktop app.
+export function AccountButton() {
+  const login = useSignedIn()
+  const [open, setOpen] = useState(false)
+  if (login === null) return null
+  return (
+    <div className="rail-account">
+      <button
+        className="rail-button account-button"
+        aria-label="Account"
+        title={login.userId === null ? 'Account' : `Account: ${login.userId}`}
+        aria-expanded={open}
+        aria-pressed={open}
+        onClick={() => setOpen((was) => !was)}
+      >
+        <AccountIcon />
+      </button>
+      {open && <AccountMenu login={login} onClose={() => setOpen(false)} />}
+    </div>
+  )
+}
+
+// The account group at the top of the Settings panel, for a gateway login only.
+export function AccountSettings() {
+  const login = useSignedIn()
+  if (login === null) return null
+  return (
+    <section className="account-settings" aria-label="Account">
+      <h3 className="account-heading">Account</h3>
+      <SignOutFor login={login} />
+    </section>
   )
 }

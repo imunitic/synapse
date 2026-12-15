@@ -9,6 +9,7 @@ import {
   VaultIcon,
 } from '../components/icons.tsx'
 import type { Action, RailSection, ShellState } from '../state/state.ts'
+import { AccountButton } from '../app/SignOut.tsx'
 
 const SECTIONS: { section: RailSection; label: string; icon: ComponentType }[] = [
   { section: 'definitions', label: 'Definitions', icon: DefinitionsIcon },
@@ -68,6 +69,8 @@ export function Rail({ state, dispatch }: { state: ShellState; dispatch: Dispatc
           <Glyph />
         </button>
       ))}
+      {/* At the foot of the rail; shown only for a gateway login. */}
+      <AccountButton />
     </nav>
   )
 }

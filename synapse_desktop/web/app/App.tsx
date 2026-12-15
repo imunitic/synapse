@@ -6,7 +6,7 @@ import { ConfigProvider } from '../state/ConfigProvider.tsx'
 import { DiagnosisProvider } from '../state/DiagnosisProvider.tsx'
 import { Shell } from '../layout/Shell.tsx'
 import { ConnectionNotice, SessionExpiredDialog } from './SessionPrompt.tsx'
-import { SignOut, useGatewayLogin } from './SignOut.tsx'
+import { GatewayLoginProvider, useGatewayLogin } from './SignOut.tsx'
 
 export function App() {
   const login = useGatewayLogin()
@@ -56,13 +56,14 @@ export function App() {
       {/* While the login has ended, the app behind the dialog can be neither
           read nor reached by keyboard or screen reader. */}
       <div className="app-root" inert={expired} aria-hidden={expired || undefined}>
-        <SignOut login={login} />
         {privateSession && <ConnectionNotice state={connection} />}
-        <ConfigProvider>
-          <DiagnosisProvider>
-            <Shell />
-          </DiagnosisProvider>
-        </ConfigProvider>
+        <GatewayLoginProvider login={login}>
+          <ConfigProvider>
+            <DiagnosisProvider>
+              <Shell />
+            </DiagnosisProvider>
+          </ConfigProvider>
+        </GatewayLoginProvider>
       </div>
       {expired && (
         <SessionExpiredDialog userId={userId} onResumed={() => socketConnection()?.resume()} />

@@ -6,6 +6,7 @@ import { useResizableWidth } from './use-resizable-width.ts'
 import { VaultPanel } from './VaultPanel.tsx'
 import { SETTINGS_SECTIONS, type Action, type ShellState } from '../state/state.ts'
 import { useCapabilities } from '../state/capabilities.ts'
+import { AccountSettings } from '../app/SignOut.tsx'
 
 // The Synapse version and release the connected host runs, when it says so.
 function ReleaseLine() {
@@ -24,6 +25,7 @@ function SettingsPanel({ dispatch }: { dispatch: Dispatch<Action> }) {
       <div className="panel-header">
         <h2 className="panel-title">Settings</h2>
       </div>
+      <AccountSettings />
       <div className="menu">
         {SETTINGS_SECTIONS.map(({ section, label, about }) => (
           <button
