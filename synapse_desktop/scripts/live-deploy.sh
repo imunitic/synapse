@@ -431,7 +431,25 @@ fetch_commit() {
   fi
 }
 
-checkout() { git_repo checkout --quiet --detach "$1" >&2; }
+# The images copy the checkout with its file modes, and their non-root user
+# must read it: a checkout under the run's umask 077 left every changed file
+# readable by synapse-deploy alone, and each container failed with EACCES.
+# Source files get a normal umask, and tracked files and directories an
+# earlier run wrote owner-only are repaired. Untracked files such as
+# .env.live and symlinks are left as they are.
+checkout() {
+  (umask 022 && git_repo checkout --quiet --detach "$1") >&2
+  local entry mode path files=() dirs=()
+  while IFS= read -r -d '' entry; do
+    mode=${entry%% *}
+    path=${entry#*$'\t'}
+    [[ $mode == 120000 || $mode == 160000 ]] || files+=("$path")
+  done < <(git_repo ls-files -s -z)
+  while IFS= read -r -d '' path; do dirs+=("$path"); done < <(git_repo ls-tree -r -d -z --name-only HEAD)
+  ((${#files[@]} == 0)) || (cd "$REPO" && printf '%s\0' "${files[@]}" | xargs -0 chmod go+rX --)
+  ((${#dirs[@]} == 0)) || (cd "$REPO" && printf '%s\0' "${dirs[@]}" | xargs -0 chmod go+rx --)
+}
+
 
 # ---------------------------------------------------------------- actions
 

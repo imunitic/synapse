@@ -189,6 +189,10 @@ function lastReport(): Record<string, unknown> & {
 
 function commit(message: string) {
   writeFileSync(join(origin, 'release.txt'), message)
+  mkdirSync(join(origin, 'synapse_desktop', 'private-host'), { recursive: true })
+  const start = join(origin, 'synapse_desktop', 'private-host', 'start')
+  writeFileSync(start, `#!/bin/sh\n# ${message}\n`)
+  chmodSync(start, 0o755)
   git(origin, 'add', '-A')
   git(origin, 'commit', '-q', '-m', message)
   commits.push(git(origin, 'rev-parse', 'HEAD'))
@@ -211,6 +215,7 @@ beforeEach(() => {
   git(repo, 'checkout', '-q', '--detach', commits[0] ?? '')
   writeFileSync(join(repo, '.git', 'info', 'exclude'), '.env.live\n')
   writeFileSync(join(repo, '.env.live'), `SYNAPSE_BACKEND_A_TOKEN=${SECRET}\n`)
+  chmodSync(join(repo, '.env.live'), 0o600)
   for (const n of [2, 3, 4, 5]) commit(`release ${n}`)
 
   const bin = join(root, 'bin')
@@ -297,6 +302,20 @@ describe('live-deploy.sh', { timeout: 120_000 }, () => {
     expect(run('adopt').status).toBe(0)
     expect(state().images[`synapse-live/backend_a:${commits[0]?.slice(0, 12)}`]).toBeDefined()
     expect(run('adopt').status).not.toBe(0)
+  })
+
+  it('checks out readable source files although the run uses umask 077', () => {
+    // An earlier owner-only checkout, as the first live deploys left it.
+    chmodSync(join(repo, 'release.txt'), 0o600)
+    expect(run('adopt').status).toBe(0)
+    expect(run('deploy', commits[1] ?? '').status).toBe(0)
+    const mode = (path: string) => statSync(join(repo, path)).mode & 0o777
+    expect(mode('release.txt')).toBe(0o644)
+    expect(mode('synapse_desktop/private-host/start')).toBe(0o755)
+    expect(mode('synapse_desktop/private-host')).toBe(0o755)
+    expect(mode('synapse_desktop/compose.private-staging.yml')).toBe(0o644)
+    // Untracked secrets keep their own mode.
+    expect(mode('.env.live')).toBe(0o600)
   })
 
   it('deploys, backs up both homes, verifies and records the release', () => {
