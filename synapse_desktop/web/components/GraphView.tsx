@@ -1,12 +1,21 @@
 import type { KeyboardEvent } from 'react'
-import { NODE_HEIGHT, PIPELINE_ICON_ROOM, type Graph } from '../domain/graph.ts'
+import {
+  fitText,
+  NODE_HEIGHT,
+  NODE_PADDING,
+  PIPELINE_ICON_ROOM,
+  type Graph,
+  type MeasureText,
+} from '../domain/graph.ts'
+import { measureGraphText } from './measure-text.ts'
 import { PipelineIcon } from './icons.tsx'
 
 // The steps and edges of a pipeline. A step can be chosen; `subtitles` gives
 // each step a second line, and `subtitleLinks` makes a step's second line a link to a run, the
 // child run of a pipeline step. A pipeline step's box has the pipeline icon before its title.
 // Handlers stand in their own row: a dashed line joins each to the steps whose own `on_fail`
-// names it, and the pipeline's handler says it catches all instead.
+// names it, and the pipeline's handler says it catches all instead. A second line wider than its
+// box is cut with an ellipsis, and the whole of it is the line's tooltip.
 export function GraphView({
   graph,
   selected,
@@ -18,6 +27,7 @@ export function GraphView({
   arcCounts,
   flowCounts,
   caughtBy,
+  measure = measureGraphText,
 }: {
   graph: Graph
   selected?: string
@@ -36,6 +46,8 @@ export function GraphView({
   // The handler that caught each step's last caught failure: a failed step says so in place of
   // its subtitle.
   caughtBy?: Record<string, string>
+  // How wide a text is drawn; the browser's measure unless a test gives another.
+  measure?: MeasureText
 }) {
   const sub = (name: string): string | undefined =>
     states?.[name] === 'failed' && caughtBy?.[name] !== undefined
@@ -167,7 +179,8 @@ export function GraphView({
               onSubtitleSelect === undefined ||
               sub(node.name) !== subtitles?.[node.name] ? (
                 <text className="graph-sub" x={node.x + 12} y={node.y + 45}>
-                  {sub(node.name)}
+                  <title>{sub(node.name)}</title>
+                  {fitText(sub(node.name)!, node.width - 2 * NODE_PADDING, measure)}
                 </text>
               ) : (
                 <text
@@ -185,7 +198,8 @@ export function GraphView({
                   }}
                   onKeyDown={(event) => onLinkKey(event, subtitleLinks[node.name]!)}
                 >
-                  {sub(node.name)}
+                  <title>{sub(node.name)}</title>
+                  {fitText(sub(node.name)!, node.width - 2 * NODE_PADDING, measure)}
                 </text>
               ))}
           </g>

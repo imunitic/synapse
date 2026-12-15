@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEVELOP_FEATURE_SHOW } from './fixtures.ts'
 import type { MeasureText } from './graph.ts'
-import { layoutGraph, NODE_HEIGHT, NODE_MIN_WIDTH, PIPELINE_ICON_ROOM } from './graph.ts'
+import { fitText, layoutGraph, NODE_HEIGHT, NODE_MIN_WIDTH, PIPELINE_ICON_ROOM } from './graph.ts'
 import type { PipelineDescription } from './pipelines.ts'
 
 // Eight pixels a character, whatever the kind of text.
@@ -455,5 +455,25 @@ describe('layoutGraph', () => {
         }
       }
     })
+  })
+})
+
+describe('fitText', () => {
+  it('keeps a text that fits', () => {
+    expect(fitText('on Review', 72, measure)).toBe('on Review')
+  })
+
+  it('cuts a text that does not fit, with an ellipsis that fits too', () => {
+    const cut = fitText('on Wait_One · step 1', 80, measure)
+    expect(cut).toBe('on Wait_O…')
+    expect(measure(cut, 'sub')).toBeLessThanOrEqual(80)
+  })
+
+  it('drops the space before the ellipsis', () => {
+    expect(fitText('on Wait_One', 32, measure)).toBe('on…')
+  })
+
+  it('gives the ellipsis alone when nothing else fits', () => {
+    expect(fitText('anything', 4, measure)).toBe('…')
   })
 })

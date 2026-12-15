@@ -1927,6 +1927,11 @@ div.activity-row::before {
   margin: 4px 0 8px 18px;
 }
 
+/* The line of a pipeline step's child run, indented as the step's sessions are. */
+.run-visit-child {
+  margin: 4px 0 4px 18px;
+}
+
 /* The files a conversation changed: one line each, the name and then the folder, cut to fit. The
    section stays at the top while the transcript under it scrolls, and its rows scroll in their own
    box. */

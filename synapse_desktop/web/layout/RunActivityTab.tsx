@@ -9,6 +9,7 @@ import { AnswerBox } from '../components/AnswerBox.tsx'
 import { ChevronIcon } from '../components/icons.tsx'
 import { readRecordedSession } from '../domain/activity.ts'
 import { readExecution, waitOf } from '../domain/executions.ts'
+import { childLine } from '../domain/child-runs.ts'
 import { childRunsOf, visitsOf, type ChildRun } from '../domain/progress.ts'
 import { runVisits, type RunVisit } from '../domain/run-activity.ts'
 import { transport } from '../transport/index.ts'
@@ -95,11 +96,14 @@ function VisitSection({
           </span>
         </button>
       </h3>
-      {/* While the child runs, the step has no session of its own yet. */}
-      {open && child !== undefined && child.ended === null && (
-        <p className="small">
+      {/* While the child runs, the step has no session of its own yet; once it has ended, the
+          step's session follows the line that says how it ended. */}
+      {open && child !== undefined && (
+        <p className="small run-visit-child">
           <button type="button" className="link" onClick={() => onOpenRun(child.child)}>
-            Running {child.pipeline}
+            {child.ended === null
+              ? `Running ${child.pipeline}`
+              : `Ran ${child.pipeline} · ${childLine(child, null)}`}
           </button>
         </p>
       )}
