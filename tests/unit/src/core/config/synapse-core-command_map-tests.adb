@@ -102,6 +102,18 @@ package body Synapse.Core.Command_Map.Tests is
         (Occurrences (Text, "`synapse index lookup <path>`") = 1,
          "index lookup");
       Assert (Occurrences (Text, "`synapse index map`") = 1, "index map");
+      Assert
+        (Occurrences
+           (Text,
+            "- the areas of this checkout, and the words that tell them "
+            & "apart: `synapse index map`") = 1,
+         "the area map entry");
+      Assert
+        (Occurrences
+           (Text,
+            "- what an area or a cluster holds, and which files to read "
+            & "first: `synapse index show <area|cluster>`") = 1,
+         "the show entry, for an area or a cluster");
       Assert (Occurrences (Text, "`synapse callers <name>`") = 1, "callers");
       Assert
         (Occurrences (Text, "`synapse callers <name> --all`") = 1,

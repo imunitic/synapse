@@ -266,53 +266,90 @@ package body Synapse.Core.Refs is
       end loop;
    end For_Each_Row;
 
-   package String_Sets is new Ada.Containers.Indefinite_Ordered_Sets (String);
+   type Line_Span is record
+      First : Positive;
+      Last  : Natural;
+   end record;
 
-   function Sort_Unique (Unsorted : String) return Sorted_Index is
-      Lines  : String_Sets.Set;
-      Paths  : String_Sets.Set;
-      Result : Sorted_Index;
-      Start  : Positive := Unsorted'First;
+   package Span_Vectors is new Ada.Containers.Vectors (Positive, Line_Span);
+
+   procedure For_Each_Unique_Line (Unsorted : String) is
+      function Before (L, R : Line_Span) return Boolean is
+        (Unsorted (L.First .. L.Last) < Unsorted (R.First .. R.Last));
+
+      package Span_Sorting is new Span_Vectors.Generic_Sorting (Before);
+
+      Spans : Span_Vectors.Vector;
+      Start : Positive := Unsorted'First;
+      Count : Natural  := 0;
    begin
+      for I in Unsorted'Range loop
+         if Unsorted (I) = LF then
+            Count := Count + 1;
+         end if;
+      end loop;
+      Spans.Reserve_Capacity (Ada.Containers.Count_Type (Count + 1));
       for I in Unsorted'First .. Unsorted'Last + 1 loop
          if I > Unsorted'Last or else Unsorted (I) = LF then
             if I > Start then
-               Lines.Include (Unsorted (Start .. I - 1));
+               Spans.Append (Line_Span'(First => Start, Last => I - 1));
             end if;
             Start := I + 1;
          end if;
       end loop;
-
-      for Line of Lines loop
-         Append (Result.Text, Line & LF);
-         Result.Tally.Tags := Result.Tally.Tags + 1;
+      Span_Sorting.Sort (Spans);
+      for K in Spans.First_Index .. Spans.Last_Index loop
          declare
-            Parsed : constant Maybe_Row := Parse_Row (Line);
+            S : constant Line_Span := Spans (K);
          begin
-            if Parsed.Found then
-               declare
-                  Dir        : constant String := To_String (Parsed.Value.Dir);
-                  Site : constant String := To_String (Parsed.Value.Site);
-                  Last_Colon : Natural         := 0;
-               begin
-                  if Dir = "def" then
-                     Result.Tally.Defs := Result.Tally.Defs + 1;
-                  elsif Dir = "ref" then
-                     Result.Tally.Refs := Result.Tally.Refs + 1;
-                  end if;
-                  for I in reverse Site'Range loop
-                     if Site (I) = ':' then
-                        Last_Colon := I;
-                        exit;
-                     end if;
-                  end loop;
-                  Paths.Include
-                    (if Last_Colon = 0 then Site
-                     else Site (Site'First .. Last_Colon - 1));
-               end;
+            if K = Spans.First_Index
+              or else Unsorted (S.First .. S.Last)
+                /= Unsorted (Spans (K - 1).First .. Spans (K - 1).Last)
+            then
+               Emit (Unsorted (S.First .. S.Last));
             end if;
          end;
       end loop;
+   end For_Each_Unique_Line;
+
+   package String_Sets is new Ada.Containers.Indefinite_Ordered_Sets (String);
+
+   function Sort_Unique (Unsorted : String) return Sorted_Index is
+      Paths  : String_Sets.Set;
+      Result : Sorted_Index;
+
+      procedure Take (Line : String) is
+         Parsed : constant Maybe_Row := Parse_Row (Line);
+      begin
+         Append (Result.Text, Line & LF);
+         Result.Tally.Tags := Result.Tally.Tags + 1;
+         if Parsed.Found then
+            declare
+               Dir        : constant String := To_String (Parsed.Value.Dir);
+               Site       : constant String := To_String (Parsed.Value.Site);
+               Last_Colon : Natural         := 0;
+            begin
+               if Dir = "def" then
+                  Result.Tally.Defs := Result.Tally.Defs + 1;
+               elsif Dir = "ref" then
+                  Result.Tally.Refs := Result.Tally.Refs + 1;
+               end if;
+               for I in reverse Site'Range loop
+                  if Site (I) = ':' then
+                     Last_Colon := I;
+                     exit;
+                  end if;
+               end loop;
+               Paths.Include
+                 (if Last_Colon = 0 then Site
+                  else Site (Site'First .. Last_Colon - 1));
+            end;
+         end if;
+      end Take;
+
+      procedure Each is new For_Each_Unique_Line (Take);
+   begin
+      Each (Unsorted);
       Result.Tally.Files := Natural (Paths.Length);
       return Result;
    end Sort_Unique;

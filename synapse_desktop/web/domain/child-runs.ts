@@ -15,16 +15,17 @@ function endingText(ended: ChildEnding): string {
 }
 
 // The line under a pipeline step's name: where its child run is while it runs, read from the
-// child's summary, and how it ended once the parent has recorded that. The visit is the child's
-// count of steps, as its own page numbers them.
+// child's summary, and how it ended once the parent has recorded that. The box already names the
+// step and shows the pipeline icon, and the line links to the child run, so the child pipeline's
+// name is left out. The step number is the child's count of steps, as its own page numbers them.
 export function childLine(child: ChildRun, summary: ChildSummary | null): string {
-  if (child.ended !== null) return `${child.pipeline} · ${endingText(child.ended)}`
-  if (summary === null || summary.currentStep === null) return `${child.pipeline} · starting`
+  if (child.ended !== null) return endingText(child.ended)
+  if (summary === null || summary.currentStep === null) return 'starting'
   if (summary.status === 'failed') {
-    return `${child.pipeline} · Failed at ${summary.failureStep ?? summary.currentStep}`
+    return `Failed at ${summary.failureStep ?? summary.currentStep}`
   }
-  if (summary.status === 'interrupted') return `${child.pipeline} · interrupted`
-  return `${child.pipeline} · on ${summary.currentStep}, visit ${(summary.stepsRun ?? 0) + 1}`
+  if (summary.status === 'interrupted') return 'interrupted'
+  return `on ${summary.currentStep} · step ${(summary.stepsRun ?? 0) + 1}`
 }
 
 // Whether the summaries of the runs `wanted` are worth reading again: one of them still runs, or

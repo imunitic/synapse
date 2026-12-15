@@ -47,8 +47,9 @@ package body Acceptance.Index_Refresh_Tests is
          "index refresh");
    end Refresh;
 
-   --  The key `index lookup` gives each tracked file: the text before the
-   --  tab of its one output line.
+   --  The cluster key `index lookup` gives each tracked file: the first of
+   --  the four tab-separated columns of its one output line (cluster key and
+   --  name, area key and name).
    function Cluster_Keys (F : Fixture) return Sets.Set is
       Keys : Sets.Set;
    begin
@@ -62,11 +63,27 @@ package body Acceptance.Index_Refresh_Tests is
          begin
             Assert_Exit (R, 0, "index lookup " & Path);
             Assert (Tab > Text'First, "a key for " & Path & ": " & Text);
+            Assert_Equal
+              (Natural'Image
+                 (Ada.Strings.Fixed.Count (Text, "" & ASCII.HT)),
+               Natural'Image (3), "four columns for " & Path & ": " & Text);
             Keys.Include (Text (Text'First .. Tab - 1));
          end;
       end loop;
       return Keys;
    end Cluster_Keys;
+
+   --  The number of `- ` entry lines in a map.
+   function Entries (Map : String) return Natural is
+      N : Natural := 0;
+   begin
+      for Item of Lines (Map) loop
+         if Starts_With (To_String (Item), "- ") then
+            N := N + 1;
+         end if;
+      end loop;
+      return N;
+   end Entries;
 
    procedure Refresh_Writes_The_Index (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -102,19 +119,15 @@ package body Acceptance.Index_Refresh_Tests is
       Make_Scratch (F);
       Refresh (F);
       declare
-         Keys    : constant Sets.Set := Cluster_Keys (F);
-         R       : constant Result   := Run_Fake (F, "index", "map");
-         Map     : constant String   := To_String (R.Output);
-         Entries : Natural           := 0;
+         Keys : constant Sets.Set := Cluster_Keys (F);
+         R    : constant Result   :=
+           Run_Fake (F, "index", "map", "--clusters");
+         Map  : constant String   := To_String (R.Output);
       begin
-         Assert_Exit (R, 0, "index map");
-         for Item of Lines (Map) loop
-            if Starts_With (To_String (Item), "- ") then
-               Entries := Entries + 1;
-            end if;
-         end loop;
+         Assert_Exit (R, 0, "index map --clusters");
          Assert_Equal
-           (Natural'Image (Entries), Natural'Image (Natural (Keys.Length)),
+           (Natural'Image (Entries (Map)),
+            Natural'Image (Natural (Keys.Length)),
             "map lines against clusters: " & Map);
          Assert_Contains
            (Map,
@@ -122,6 +135,54 @@ package body Acceptance.Index_Refresh_Tests is
             "the count in the heading");
       end;
    end Map_Prints_One_Line_Per_Cluster;
+
+   --  Two clusters are fewer than the area limit, so each is its own area,
+   --  keyed by the cluster's key, and each cluster names it.
+   procedure Refresh_Writes_One_Area_Per_Cluster
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Make_Scratch (F);
+      Refresh (F);
+      declare
+         Text : constant String := Read_File (Index_File (F));
+      begin
+         Assert_Contains (Text, """version"":2", "the version-2 document");
+         Assert_Contains (Text, """areas"":[", "the area list");
+         Assert_Contains (Text, "{""key"":""lib"",""folder"":""lib""",
+                          "the lib area");
+         Assert_Contains (Text, "{""key"":""src"",""folder"":""src""",
+                          "the src area");
+         Assert_Contains (Text, """area"":""lib""", "the lib cluster's area");
+         Assert_Contains (Text, """area"":""src""", "the src cluster's area");
+      end;
+   end Refresh_Writes_One_Area_Per_Cluster;
+
+   --  Two clusters give two areas, one each: the map heads with both counts
+   --  and has one line per area.
+   procedure Map_Prints_One_Line_Per_Area (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Make_Scratch (F);
+      Refresh (F);
+      declare
+         R   : constant Result := Run_Fake (F, "index", "map");
+         Map : constant String := To_String (R.Output);
+      begin
+         Assert_Exit (R, 0, "index map");
+         Assert_Contains (Map, "(2 areas, 2 clusters):", "the area heading");
+         Assert_Equal
+           (Natural'Image (Entries (Map)), Natural'Image (2),
+            "one line per area: " & Map);
+         Assert_Contains (Map, "- lib -- lib/ | 1 cluster, 24 files",
+                          "the lib area");
+         Assert_Contains (Map, "synapse index show <area>",
+                          "the closing line");
+      end;
+   end Map_Prints_One_Line_Per_Area;
 
    procedure A_Second_Refresh_Changes_Nothing (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -137,6 +198,20 @@ package body Acceptance.Index_Refresh_Tests is
            (Read_File (Index_File (F)), First, "the index after a refresh");
       end;
    end A_Second_Refresh_Changes_Nothing;
+
+   procedure Refresh_With_Repo_Builds_Another_Checkout
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Make_Scratch (F);
+      Assert_Exit
+        (Run (F, Synapse_Fake_Bin,
+              Args ("index", "refresh", "--repo", Repo (F)), Root (F)),
+         0, "index refresh --repo, run outside the repository");
+      Assert (Exists (Index_File (F)), "_code_index.json in its work dir");
+   end Refresh_With_Repo_Builds_Another_Checkout;
 
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -157,8 +232,17 @@ package body Acceptance.Index_Refresh_Tests is
         (T, Map_Prints_One_Line_Per_Cluster'Access,
          "index map prints one line per cluster");
       Register_Routine
+        (T, Map_Prints_One_Line_Per_Area'Access,
+         "index map prints one line per area");
+      Register_Routine
+        (T, Refresh_Writes_One_Area_Per_Cluster'Access,
+         "a refresh writes one area per cluster");
+      Register_Routine
         (T, A_Second_Refresh_Changes_Nothing'Access,
          "a second refresh changes nothing");
+      Register_Routine
+        (T, Refresh_With_Repo_Builds_Another_Checkout'Access,
+         "index refresh --repo builds the index of another checkout");
    end Register_Tests;
 
 end Acceptance.Index_Refresh_Tests;

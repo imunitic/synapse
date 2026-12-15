@@ -89,50 +89,53 @@ package body Synapse.Core.Links is
    package Outer_Maps is new Ada.Containers.Indefinite_Ordered_Maps
      (String, Inner_Maps.Map, "<", Inner_Maps."=");
 
-   function Compute
-     (Refs          : in out Ports.Byte_Source.Source'Class;
-      Path_To_Nodes :        Path_Nodes.Map; Node_Count : Natural;
-      Opts          :    Options := Default_Options) return Edge_Vectors.Vector
+   --  Counts R for the nodes of Path_To_Nodes that own its path: a def or a
+   --  ref of its name. Any other row, or one whose path no node owns, adds
+   --  nothing.
+   procedure Add_Row
+     (By_Name : in out Name_Maps.Map; Path_To_Nodes : Path_Nodes.Map;
+      R       :        Core.Refs.Row)
    is
-      By_Name : Name_Maps.Map;
-
-      procedure Take (R : Core.Refs.Row) is
-         Direction : constant String := To_String (R.Dir);
+      Direction : constant String := To_String (R.Dir);
+   begin
+      if Direction /= "def" and then Direction /= "ref" then
+         return;
+      end if;
+      declare
+         Owners : constant Name_Lists.Vector :=
+           Owners_Of (Path_To_Nodes, To_String (R.Site));
+         Name   : constant String            := To_String (R.Name);
+         Place  : Name_Maps.Cursor           := By_Name.Find (Name);
       begin
-         if Direction /= "def" and then Direction /= "ref" then
+         if Owners.Is_Empty then
             return;
          end if;
-         declare
-            Owners : constant Name_Lists.Vector :=
-              Owners_Of (Path_To_Nodes, To_String (R.Site));
-            Name   : constant String            := To_String (R.Name);
-            Place  : Name_Maps.Cursor           := By_Name.Find (Name);
-         begin
-            if Owners.Is_Empty then
-               return;
+         if not Name_Maps.Has_Element (Place) then
+            By_Name.Insert (Name, (others => <>));
+            Place := By_Name.Find (Name);
+         end if;
+         for Node of Owners loop
+            if Direction = "def" then
+               By_Name.Reference (Place).Defs.Include (To_String (Node));
+            else
+               By_Name.Reference (Place).Refs.Include (To_String (Node));
             end if;
-            if not Name_Maps.Has_Element (Place) then
-               By_Name.Insert (Name, (others => <>));
-               Place := By_Name.Find (Name);
-            end if;
-            for Node of Owners loop
-               if Direction = "def" then
-                  By_Name.Reference (Place).Defs.Include (To_String (Node));
-               else
-                  By_Name.Reference (Place).Refs.Include (To_String (Node));
-               end if;
-            end loop;
-         end;
-      end Take;
+         end loop;
+      end;
+   end Add_Row;
 
-      procedure Scan is new Core.Refs.For_Each_Row (Take);
-
+   --  The edges of a counted index: for each name read by no more nodes
+   --  than the rarity floor of Node_Count allows and defined by exactly one,
+   --  an edge from each reader to the definer, sorted and capped as Compute
+   --  says.
+   function Edges_Of
+     (By_Name : Name_Maps.Map; Node_Count : Natural; Opts : Options)
+      return Edge_Vectors.Vector
+   is
       Rare_Max : constant Positive := Rarity.Rare_Max (Node_Count);
       Pairs    : Outer_Maps.Map;
       Result   : Edge_Vectors.Vector;
    begin
-      Scan (Refs);
-
       for Place in By_Name.Iterate loop
          declare
             Sets :
@@ -189,7 +192,195 @@ package body Synapse.Core.Links is
          Cap_Per_Node (Result, Opts.Top);
       end if;
       return Result;
+   end Edges_Of;
+
+   function Compute
+     (Refs          : in out Ports.Byte_Source.Source'Class;
+      Path_To_Nodes :        Path_Nodes.Map; Node_Count : Natural;
+      Opts          :    Options := Default_Options) return Edge_Vectors.Vector
+   is
+      By_Name : Name_Maps.Map;
+
+      procedure Take (R : Core.Refs.Row) is
+      begin
+         Add_Row (By_Name, Path_To_Nodes, R);
+      end Take;
+
+      procedure Scan is new Core.Refs.For_Each_Row (Take);
+   begin
+      Scan (Refs);
+      return Edges_Of (By_Name, Node_Count, Opts);
    end Compute;
+
+   package Counted_Maps is new Ada.Containers.Indefinite_Ordered_Maps
+     (String, Name_Maps.Map, "<", Name_Maps."=");
+
+   package Path_Partitions is new Ada.Containers.Indefinite_Ordered_Maps
+     (String, String);
+
+   function Compute_Partitioned
+     (Refs       : in out Ports.Byte_Source.Source'Class;
+      Partitions :        Partition_Maps.Map;
+      Opts       :        Options := Default_Options)
+      return Partition_Edges.Map
+   is
+      Owner   : Path_Partitions.Map;
+      Counted : Counted_Maps.Map;
+      Result  : Partition_Edges.Map;
+
+      procedure Take (R : Core.Refs.Row) is
+         Place : constant Path_Partitions.Cursor :=
+           Owner.Find (Path_Of (To_String (R.Site)));
+      begin
+         if Path_Partitions.Has_Element (Place) then
+            declare
+               Key : constant String := Path_Partitions.Element (Place);
+            begin
+               Add_Row
+                 (Counted.Reference (Key), Partitions.Element (Key), R);
+            end;
+         end if;
+      end Take;
+
+      procedure Scan is new Core.Refs.For_Each_Row (Take);
+   begin
+      for P in Partitions.Iterate loop
+         Counted.Insert (Partition_Maps.Key (P), Name_Maps.Empty_Map);
+         for C in Partition_Maps.Element (P).Iterate loop
+            if not Owner.Contains (Path_Nodes.Key (C)) then
+               Owner.Insert (Path_Nodes.Key (C), Partition_Maps.Key (P));
+            end if;
+         end loop;
+      end loop;
+      Scan (Refs);
+      for P in Partitions.Iterate loop
+         declare
+            Key   : constant String := Partition_Maps.Key (P);
+            Nodes : Text_Lists.Set;
+         begin
+            for C in Partition_Maps.Element (P).Iterate loop
+               for N of Path_Nodes.Element (C) loop
+                  Nodes.Include (To_String (N));
+               end loop;
+            end loop;
+            Result.Insert
+              (Key,
+               Edges_Of
+                 (Counted.Element (Key), Natural (Nodes.Length), Opts));
+         end;
+      end loop;
+      return Result;
+   end Compute_Partitioned;
+
+   --  Counts a def or a ref of Name for Node.
+   procedure Add_For
+     (By_Name : in out Name_Maps.Map; Node, Name : String; Is_Def : Boolean)
+   is
+      Place : Name_Maps.Cursor := By_Name.Find (Name);
+   begin
+      if not Name_Maps.Has_Element (Place) then
+         By_Name.Insert (Name, (others => <>));
+         Place := By_Name.Find (Name);
+      end if;
+      if Is_Def then
+         By_Name.Reference (Place).Defs.Include (Node);
+      else
+         By_Name.Reference (Place).Refs.Include (Node);
+      end if;
+   end Add_For;
+
+   function Compute_Layered
+     (Refs   : in out Ports.Byte_Source.Source'Class;
+      Layers :        Partition_Maps.Map;
+      Opts   :        Options := Default_Options)
+      return Partition_Edges.Map
+   is
+      type Counted_Array is array (Positive range <>) of Name_Maps.Map;
+
+      Count  : constant Natural := Natural (Layers.Length);
+      Keys   : Text_Lists.Vector;
+      --  A path to its node in each layer, "" where a layer has none: one
+      --  lookup a row, whatever the number of layers.
+      Owners : Path_Nodes.Map;
+      Result : Partition_Edges.Map;
+   begin
+      for P in Layers.Iterate loop
+         Keys.Append (To_Unbounded_String (Partition_Maps.Key (P)));
+      end loop;
+      for K in 1 .. Count loop
+         for C in Layers.Constant_Reference (To_String (Keys (K))).Iterate loop
+            declare
+               Path : constant String := Path_Nodes.Key (C);
+               Node : constant Text_Lists.Vector := Path_Nodes.Element (C);
+            begin
+               if not Owners.Contains (Path) then
+                  Owners.Insert
+                    (Path,
+                     Text_Lists.Vectors.To_Vector
+                       (Null_Unbounded_String,
+                        Ada.Containers.Count_Type (Count)));
+               end if;
+               if not Node.Is_Empty then
+                  Owners.Reference (Path) (K) := Node.First_Element;
+               end if;
+            end;
+         end loop;
+      end loop;
+
+      declare
+         Counted : Counted_Array (1 .. Count);
+
+         procedure Take (R : Core.Refs.Row) is
+            Direction : constant String := To_String (R.Dir);
+         begin
+            if Direction /= "def" and then Direction /= "ref" then
+               return;
+            end if;
+            declare
+               Place : constant Path_Nodes.Cursor :=
+                 Owners.Find (Path_Of (To_String (R.Site)));
+            begin
+               if not Path_Nodes.Has_Element (Place) then
+                  return;
+               end if;
+               declare
+                  Nodes : Text_Lists.Vector renames
+                    Owners.Constant_Reference (Place).Element.all;
+                  Name  : constant String := To_String (R.Name);
+               begin
+                  for K in 1 .. Count loop
+                     if Length (Nodes (K)) > 0 then
+                        Add_For
+                          (Counted (K), To_String (Nodes (K)), Name,
+                           Direction = "def");
+                     end if;
+                  end loop;
+               end;
+            end;
+         end Take;
+
+         procedure Scan is new Core.Refs.For_Each_Row (Take);
+      begin
+         Scan (Refs);
+         for K in 1 .. Count loop
+            declare
+               Nodes : Text_Lists.Set;
+            begin
+               for C in Layers.Constant_Reference (To_String (Keys (K)))
+                          .Iterate
+               loop
+                  for N of Path_Nodes.Element (C) loop
+                     Nodes.Include (To_String (N));
+                  end loop;
+               end loop;
+               Result.Insert
+                 (To_String (Keys (K)),
+                  Edges_Of (Counted (K), Natural (Nodes.Length), Opts));
+            end;
+         end loop;
+      end;
+      return Result;
+   end Compute_Layered;
 
    type Occurrence is record
       Path : Unbounded_String;

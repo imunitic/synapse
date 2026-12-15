@@ -12,6 +12,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push to a pull request cancels the run of the older one, so runs of
+# superseded commits do not hold runners (above all macOS ones, of which GitHub
+# allows few at once). Runs on main and on tags are never cancelled.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Builds the programs, runs the AUnit suite with contracts checked at run
   # time and proves the SPARK units, on the platforms that have a release, then
@@ -137,7 +144,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
+        # A pull request leaves macOS out: GitHub allows an account few macOS
+        # runners at once, `unit` already runs on macOS for every pull
+        # request, and main and every tag package on macOS too.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "macos-15", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
 
     steps:

@@ -180,6 +180,29 @@ package body Synapse.Core.Refs.Tests is
       Assert (Sorted.Tally.Files = 3, "three distinct paths");
    end Sort_Unique_Drops_Duplicates_And_Counts_What_Survives;
 
+   procedure Unique_Lines_Sort_Prefixes_First_And_Keep_A_Last_Line
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Seen : Unbounded_String;
+
+      procedure Emit (Line : String) is
+      begin
+         Append (Seen, Line & "|");
+      end Emit;
+
+      procedure Each is new For_Each_Unique_Line (Emit);
+   begin
+      Each ("abc" & LF & "ab" & LF & LF & "b" & LF & "ab" & LF & "a");
+      Assert
+        (To_String (Seen) = "a|ab|abc|b|",
+         "a prefix before what it starts, duplicates once, empty lines "
+         & "dropped, a last line with no line feed kept");
+      Seen := Null_Unbounded_String;
+      Each ("");
+      Assert (To_String (Seen) = "", "nothing from nothing");
+   end Unique_Lines_Sort_Prefixes_First_And_Keep_A_Last_Line;
+
    procedure The_File_Count_Is_Distinct_Paths_Not_Distinct_Rows
      (T : in out Test_Cases_Class)
    is
@@ -378,6 +401,9 @@ package body Synapse.Core.Refs.Tests is
       Register_Routine
         (T, Sort_Unique_Drops_Duplicates_And_Counts_What_Survives'Access,
          "Sort_Unique drops duplicates and counts what survives");
+      Register_Routine
+        (T, Unique_Lines_Sort_Prefixes_First_And_Keep_A_Last_Line'Access,
+         "Unique lines sort prefixes first and keep a last line");
       Register_Routine
         (T, The_File_Count_Is_Distinct_Paths_Not_Distinct_Rows'Access,
          "The file count is distinct paths, not distinct rows");

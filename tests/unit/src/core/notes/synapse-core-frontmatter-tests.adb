@@ -422,7 +422,7 @@ is
         (Scalar_Of_Raw ("""a" & Backslash & "tb""") = "a" & Backslash & "tb",
          "an unknown escape is kept");
       Assert
-        (Scalar_Of_Raw ("fw-core") = "fw-core",
+        (Scalar_Of_Raw ("widget-core") = "widget-core",
          "an unquoted scalar as written");
       Assert (Scalar_Of_Raw ("""") = """", "a lone quote is not a pair");
       declare

@@ -58,8 +58,8 @@ is
    --  children are packed, in key order, into groups within `B.Max`. A
    --  packed group is keyed by that key when it holds the files directly
    --  there, by its one member's key when it holds a single small group, and
-   --  else by that key, or `<key>#<last segment of its first member>` once
-   --  the key is taken. A packed group still under `B.Min` is passed further
+   --  else by that key, or `<key>#<first member's key below that key>` once
+   --  the key is taken, so two packs never share a key. A packed group still under `B.Min` is passed further
    --  up; what is under it at the root stays as it is. The files directly
    --  at one key are one group marked `Flat` when they are more than
    --  `B.Max`.

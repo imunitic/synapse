@@ -120,12 +120,6 @@ package body Synapse.Commands.Rank is
 
    --  Every usable grammar path of the repository, bucketed by module: one
    --  listing shared by every node's declarative ranking.
-   package Key_Vectors is new Ada.Containers.Vectors
-     (Positive, Core.Rank.Key, Core.Rank."=");
-
-   package Module_Maps is new Ada.Containers.Indefinite_Hashed_Maps
-     (String, Key_Vectors.Vector, Ada.Strings.Hash, "=", Key_Vectors."=");
-
    function Dsl_Index
      (Env : Environment; Root : String; Usable : Lists.Vector)
       return Module_Maps.Map
@@ -230,15 +224,34 @@ package body Synapse.Commands.Rank is
       return Rows;
    end Rank_Dsl;
 
-   function Summary_Pool
-     (Env   :        Environment; Repo_Root : String;
-      Cache : in out Cache_Adapter.Cache; Paths : Lists.Vector; Top : Natural)
-      return Lists.Vector
+   procedure Prepare
+     (Env : Environment; Repo_Root : String; Ctx : in out Pool_Context)
    is
       Registry      : Core.Grammar_Registry.Registry;
       Registry_Path : Unbounded_String;
       Status        : Tagging.Load_Status;
-      Result        : Lists.Vector;
+   begin
+      Ctx.Loaded := False;
+      Ctx.Usable.Clear;
+      Ctx.Index.Clear;
+      Ctx.Root := To_Unbounded_String (Repo_Root);
+      Tagging.Load_Registry (Env, Registry, Registry_Path, Status);
+      if Status /= Tagging.Loaded then
+         return;
+      end if;
+      Ctx.Loaded := True;
+      Ctx.Usable := Core.Grammar_Registry.Usable_Extensions (Registry);
+      if not Ctx.Usable.Is_Empty then
+         Ctx.Index := Dsl_Index (Env, Repo_Root, Ctx.Usable);
+      end if;
+   end Prepare;
+
+   function Summary_Pool
+     (Ctx   :        Pool_Context;
+      Cache : in out Cache_Adapter.Cache; Paths : Lists.Vector; Top : Natural)
+      return Lists.Vector
+   is
+      Result : Lists.Vector;
 
       procedure Take (Rows : Row_Vectors.Vector) is
          Limit : constant Natural :=
@@ -249,23 +262,29 @@ package body Synapse.Commands.Rank is
             Result.Append (Rows (I).Path);
          end loop;
       end Take;
+
+      Code, Noncode : Lists.Vector;
    begin
-      Tagging.Load_Registry (Env, Registry, Registry_Path, Status);
-      if Status /= Tagging.Loaded then
+      if not Ctx.Loaded then
          return Result;
       end if;
-      declare
-         Usable        : constant Lists.Vector :=
-           Core.Grammar_Registry.Usable_Extensions (Registry);
-         Code, Noncode : Lists.Vector;
-      begin
-         Split_Code (Paths, Usable, Code, Noncode);
-         Take (Rank_Code (Cache, Repo_Root, Code));
-         if not Usable.Is_Empty and then not Noncode.Is_Empty then
-            Take (Rank_Dsl (Dsl_Index (Env, Repo_Root, Usable), Noncode));
-         end if;
-      end;
+      Split_Code (Paths, Ctx.Usable, Code, Noncode);
+      Take (Rank_Code (Cache, To_String (Ctx.Root), Code));
+      if not Ctx.Usable.Is_Empty and then not Noncode.Is_Empty then
+         Take (Rank_Dsl (Ctx.Index, Noncode));
+      end if;
       return Result;
+   end Summary_Pool;
+
+   function Summary_Pool
+     (Env   :        Environment; Repo_Root : String;
+      Cache : in out Cache_Adapter.Cache; Paths : Lists.Vector; Top : Natural)
+      return Lists.Vector
+   is
+      Ctx : Pool_Context;
+   begin
+      Prepare (Env, Repo_Root, Ctx);
+      return Summary_Pool (Ctx, Cache, Paths, Top);
    end Summary_Pool;
 
 end Synapse.Commands.Rank;

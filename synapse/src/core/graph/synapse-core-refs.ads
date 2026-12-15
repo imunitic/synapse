@@ -87,6 +87,14 @@ package Synapse.Core.Refs is
       Tally : Counts;
    end record;
 
+   --  Calls Emit with each distinct non-empty line of Unsorted once, in
+   --  bytewise order, without its line feed. It sorts the positions of the
+   --  lines in Unsorted, never copies of them, so beyond Unsorted itself it
+   --  needs a few bytes a line.
+   generic
+      with procedure Emit (Line : String);
+   procedure For_Each_Unique_Line (Unsorted : String);
+
    --  The lines of Unsorted in bytewise order, each once and ending in a line
    --  feed, with what survived counted. Empty lines are dropped. Two
    --  identical tags on one line of one file are one fact.

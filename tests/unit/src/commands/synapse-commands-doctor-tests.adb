@@ -133,7 +133,7 @@ package body Synapse.Commands.Doctor.Tests is
       I.Clusters.Append (C);
       Ada.Directories.Create_Path (Path (Dir, Synapse.Test_Repo.Work_Rel));
       Synapse.Adapters.Code_Index_Store.Write
-        (Path (Dir, Synapse.Test_Repo.Work_Rel), I);
+        (Path (Dir, Synapse.Test_Repo.Work_Rel), I, "2026-12-15 09:00");
    end Put_Index;
 
    procedure Doctor_Passes_A_Configured_Machine (T : in out Test_Cases_Class)

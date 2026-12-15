@@ -90,13 +90,15 @@ package body Synapse.Core.Clustering is
    --  Cutting
    ---------------------------------------------------------------------------
 
-   --  What follows the last `/` of a key, the whole key when it has none.
-   function Last_Segment (Key : String) return String is
-      Slash : constant Natural :=
-        Ada.Strings.Fixed.Index (Key, "/", Ada.Strings.Backward);
-   begin
-      return (if Slash = 0 then Key else Key (Slash + 1 .. Key'Last));
-   end Last_Segment;
+   --  Member as a path below Key: its whole key when Key is the root or
+   --  Member is not under Key. Two members of one pack have different keys,
+   --  so this is unique among the packs at Key where a last segment is not
+   --  (`a/ui` and `b/ui`).
+   function Below (Key, Member : String) return String is
+     (if Key /= Root and then Member'Length > Key'Length + 1
+        and then Member (Member'First .. Member'First + Key'Length) = Key & "/"
+      then Member (Member'First + Key'Length + 1 .. Member'Last)
+      else Member);
 
    --  Packs the files directly at Key and the groups under `B.Min` that its
    --  children passed up, in key order, into groups within `B.Max`. A group
@@ -105,7 +107,7 @@ package body Synapse.Core.Clustering is
    --
    --  A packed group is keyed Key when it holds the files at Key, by its one
    --  member's key when it holds a single child group, and else Key, or
-   --  `Key#<last segment of its first member>` once Key is taken.
+   --  `Key#<first member's key below Key>` once Key is taken.
    procedure Pack
      (Key   : String; Own : Text_Lists.Vector; Small : Group_Vectors.Vector;
       B     : Budget; Into : in out Group_Vectors.Vector;
@@ -134,7 +136,7 @@ package body Synapse.Core.Clustering is
          else
             Packed.Key :=
               To_Unbounded_String
-                (Key & "#" & Last_Segment (To_String (First_Key)));
+                (Key & "#" & Below (Key, To_String (First_Key)));
          end if;
          Packed.Files := Files;
          Text_Sorting.Sort (Packed.Files);

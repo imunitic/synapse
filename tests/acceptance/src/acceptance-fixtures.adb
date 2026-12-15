@@ -618,6 +618,11 @@ package body Acceptance.Fixtures is
    function Default_Work_Dir (F : Fixture) return String is
      (Home (F) & "/.cache/synapse/work/" & Repo_Name (F));
 
+   --  The branch of Namespace after the `@` at At_Sign; "" without one.
+   function Branch_Of (Namespace : String; At_Sign : Natural) return String is
+     (if At_Sign > Namespace'Last then ""
+      else Namespace (At_Sign + 1 .. Namespace'Last));
+
    procedure Write_Code_Index
      (F : Fixture; Work_Dir, Namespace, Key, Name, Path : String)
    is
@@ -635,17 +640,26 @@ package body Acceptance.Fixtures is
       end loop;
       Write_File
         (Work_Dir & "/_code_index.json",
-         "{""version"":1,""repo"":""" &
+         "{""version"":2,""repo"":""" &
          Namespace (Namespace'First .. At_Sign - 1) & """,""branch"":""" &
-         (if At_Sign > Namespace'Last then ""
-          else Namespace (At_Sign + 1 .. Namespace'Last)) &
+         Branch_Of (Namespace, At_Sign) &
          """,""remote"":"""",""head"":""" & Head &
-         """,""boilerplate"":[],""clusters"":[" &
+         """,""root"":""" & Repo (F) &
+         """,""boilerplate"":[],""areas"":[" &
+         "{""key"":""" & Key & """,""folder"":""" & Key &
+         """,""name"":""" & Name & """,""parent"":"""",""children"":[]," &
+         """clusters"":[""" & Key & """],""file_count"":1,""words"":[],""entry_symbols"":[]," &
+         """related"":[]}],""clusters"":[" &
          "{""key"":""" & Key & """,""folder"":""" & Key &
          """,""namespace"":"""",""name"":""" & Name &
          """,""files"":[""" & Path &
          """],""words"":[],""entry_symbols"":[],""related"":[],"
-         & """reading_set"":[]}]}" & LF);
+         & """reading_set"":[],""area"":""" & Key & """}]}" & LF);
+      --  The stamp: branch, head, root, build time, clusters, areas.
+      Write_File
+        (Work_Dir & "/_code_index.head",
+         Branch_Of (Namespace, At_Sign) & LF & Head & LF & Repo (F) & LF &
+         "2026-12-15 09:00" & LF & "1" & LF & "1" & LF);
    end Write_Code_Index;
 
 end Acceptance.Fixtures;

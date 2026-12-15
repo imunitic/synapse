@@ -641,6 +641,74 @@ package body Synapse.Core.Links.Tests is
          "nothing merged is nothing");
    end Merge_Concatenates_Resorts_And_Recaps;
 
+   procedure Partitions_Read_Once_Give_Each_Its_Own_Edges
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      --  Helper is defined in both partitions: counted together it would
+      --  be defined by two nodes and make no edge, counted per partition
+      --  it makes one in each.
+      Table  : constant String :=
+        Def ("Helper", "a/y.ext:1") & Def ("Helper", "b/v.ext:1") &
+        Ref ("Helper", "a/x.ext:2") & Ref ("Helper", "b/u.ext:2") &
+        Ref ("Helper", "c/outside.ext:3");
+      P1, P2, P3 : Path_Nodes.Map;
+      Parts      : Partition_Maps.Map;
+      Source     : Memory.Source := Memory.Create (Table);
+      Result     : Partition_Edges.Map;
+   begin
+      P1.Insert ("a/x.ext", Nodes_Of ("X"));
+      P1.Insert ("a/y.ext", Nodes_Of ("Y"));
+      P2.Insert ("b/u.ext", Nodes_Of ("U"));
+      P2.Insert ("b/v.ext", Nodes_Of ("V"));
+      P3.Insert ("d/lonely.ext", Nodes_Of ("L"));
+      Parts.Insert ("one", P1);
+      Parts.Insert ("two", P2);
+      Parts.Insert ("three", P3);
+      Result := Compute_Partitioned (Source, Parts);
+      Assert (Shown (Result.Element ("one")) = "X>Y: 1 Helper;", "one");
+      Assert (Shown (Result.Element ("two")) = "U>V: 1 Helper;", "two");
+      Assert
+        (Shown (Result.Element ("one")) = Shown (Edges_Of (Table, P1, 2)),
+         "one equals Compute over its own map");
+      Assert
+        (Result.Contains ("three") and then Result.Element ("three").Is_Empty,
+         "a partition with no edges has an empty entry");
+   end Partitions_Read_Once_Give_Each_Its_Own_Edges;
+
+   procedure Layers_Read_Once_Equal_Compute_On_Each
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Table  : constant String :=
+        Def ("Helper", "a/y.ext:1") & Ref ("Helper", "a/x.ext:2") &
+        Def ("Tool", "b/u.ext:1") & Ref ("Tool", "a/x.ext:3") &
+        Ref ("Tool", "c/outside.ext:3");
+      Fine, Coarse : Path_Nodes.Map;
+      Layers       : Partition_Maps.Map;
+      Source       : Memory.Source := Memory.Create (Table);
+      Result       : Partition_Edges.Map;
+   begin
+      Fine.Insert ("a/x.ext", Nodes_Of ("X"));
+      Fine.Insert ("a/y.ext", Nodes_Of ("Y"));
+      Fine.Insert ("b/u.ext", Nodes_Of ("U"));
+      Coarse.Insert ("a/x.ext", Nodes_Of ("A"));
+      Coarse.Insert ("a/y.ext", Nodes_Of ("A"));
+      Coarse.Insert ("b/u.ext", Nodes_Of ("B"));
+      Layers.Insert ("1", Coarse);
+      Layers.Insert ("2", Fine);
+      Result := Compute_Layered (Source, Layers);
+      Assert
+        (Shown (Result.Element ("1")) = Shown (Edges_Of (Table, Coarse, 2)),
+         "the coarse layer: " & Shown (Result.Element ("1")));
+      Assert
+        (Shown (Result.Element ("2")) = Shown (Edges_Of (Table, Fine, 3)),
+         "the fine layer: " & Shown (Result.Element ("2")));
+      Assert
+        (Shown (Result.Element ("1")) = "A>B: 1 Tool;",
+         "a row counts in both layers");
+   end Layers_Read_Once_Equal_Compute_On_Each;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -653,6 +721,12 @@ package body Synapse.Core.Links.Tests is
       Register_Routine
         (T, A_Ref_In_A_To_A_Def_In_B_Is_An_Edge'Access,
          "A ref in A to a def in B is an edge");
+      Register_Routine
+        (T, Layers_Read_Once_Equal_Compute_On_Each'Access,
+         "Layers read once equal Compute on each");
+      Register_Routine
+        (T, Partitions_Read_Once_Give_Each_Its_Own_Edges'Access,
+         "Partitions read once give each its own edges");
       Register_Routine
         (T, A_Ref_And_A_Def_In_The_Same_Node_Make_No_Self_Edge'Access,
          "A ref and a def in the same node make no self-edge");

@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Adapters.Code_Index_Store;
 with Synapse.Adapters.Git_Identity;
 with Synapse.Adapters.System_Spawner;
+with Synapse.Core.Identity;
 with Synapse.Hooks.Common;
 
 package body Synapse.Hooks.Prompt_Context is
@@ -53,19 +54,24 @@ package body Synapse.Hooks.Prompt_Context is
             return True;
          end if;
          declare
-            Read : constant Store.Read_Outcome :=
-              Store.Read (To_String (Work.Value));
-            Head : constant String :=
+            Head  : constant String :=
               Adapters.Git_Identity.Head_Commit (To_String (Ns.Repo_Root));
+            Stamp : constant Store.Stamp :=
+              Store.Read_Stamp (To_String (Work.Value));
          begin
-            --  An index that cannot be read is one the refresh rewrites.
-            if not Read.Index.Found then
+            --  The stamp is a few bytes; the index itself is never read.
+            --  A missing stamp, or one an older version wrote, is one the
+            --  refresh rewrites, with the checkout's root.
+            --  The index names its branch as HEAD does (`feature/x`), the
+            --  namespace as a directory (`feature-x`).
+            if not Stamp.Found then
                return True;
             end if;
             return
-              Read.Index.Value.Branch /= Ns.Branch
+              Core.Identity.Sanitize_Branch (To_String (Stamp.Branch))
+                /= To_String (Ns.Branch)
               or else (Head'Length > 0
-                       and then To_String (Read.Index.Value.Head) /= Head);
+                       and then To_String (Stamp.Head) /= Head);
          end;
       end;
    exception

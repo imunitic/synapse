@@ -21,10 +21,12 @@ usage: synapse <subcommand> [args]
   tags-cache --repo-root <dir> --cache <file> --paths <tsv>
   tags-cache --dump <file>   what the cache holds
   tags-cache --refs <file>   _refs.tsv rows from the cache
-  index refresh [--no-describe]  brings the code index up to date
+  index refresh [--repo <dir> | --namespace <repo>@<branch>]
+                             brings a code index up to date
   index lookup <path>        the cluster holding one path
-  index map                  the cluster map
-  index describe             names and describes clusters (started by refresh)
+  index map                  the area map
+  index show <area|cluster>  what an area or a cluster holds
+  index list [--json]        every code index on this machine
   enumerate [--reenumerate]  tracked files worth graphing, into the work dir
   frontmatter get <path> <key>             read one frontmatter field
   frontmatter set <path> <key> <value>    set one frontmatter field, byte-preserving
@@ -61,7 +63,7 @@ usage: synapse <subcommand> [args]
   callers <name> [--all]     repo-wide sites of an exact name
   namespace [--repo <dir>]   the {repo}@{branch} key for a checkout
   now [--built-at]           machine-local timestamp, RFC3339 or built_at's shape
-  context                    this checkout's graph path and the question-to-command map
+  context                    this checkout's area map and the commands that answer questions about the code
   doctor [--repo <dir>] [--format text|json]
                              check every precondition the rest of the system
                              tolerates silently, the harnesses among them
@@ -88,25 +90,40 @@ usage: synapse tags-cache --repo-root <dir> --cache <file> --paths <tsv>
 ### synapse index
 
 ```
-usage: synapse index refresh
+usage: synapse index refresh [--repo <dir> | --namespace <repo>@<branch>]
+       synapse index list [--json]
        synapse index lookup <path> [--namespace <repo>@<branch>]
-       synapse index map [--namespace <repo>@<branch>]
-       synapse index show <cluster> [--namespace <repo>@<branch>]
+       synapse index map [--clusters] [--json] [--namespace <repo>@<branch>]
+       synapse index show <area|cluster> [--cluster] [--json] [--namespace <repo>@<branch>]
 
   refresh      brings this checkout's code index up to date
-  lookup       the key and name of the cluster holding a path
-  map          the cluster map
-  show         what a cluster holds: its words, entry symbols, the
-               clusters it uses, what to read first and its files;
-               <cluster> is its key, a file in it, or its name or
-               folder when only one cluster has it
-  --namespace  read forms only -- another checkout's already-built index,
+  list         every code index on this machine: its namespace,
+               checkout, build time, head, counts, and whether it
+               is current, behind or gone
+  lookup       the key and name of the cluster holding a path, then
+               the key and name of each area holding it, from the
+               top level down, tab-separated
+  map          the area map: one line per top-level area, at most 30
+  show         what an area holds: its line, then one line per
+               sub-area, or per cluster when it has none; or what a
+               cluster holds: its words, entry
+               symbols, the clusters it uses, what to read first
+               and its files. A cluster is its key, a file in it,
+               or its name or folder when only one cluster has it;
+               an area is its key, or its name or folder when only
+               one area has it. An area wins over a cluster
+  --clusters   map only -- the cluster map instead of the area map
+  --cluster    show only -- the cluster, even when an area has the name
+  --json       map, show and list only -- the same as compact JSON
+  --repo       refresh only -- that checkout's index, not the cwd's
+  --namespace  read forms -- another checkout's already-built index,
                not the cwd's; read-only, no checkout of it needs to exist
+               refresh -- refreshes the checkout that index names
 
 Synapse commands by question:
 - which cluster holds a file: `synapse index lookup <path>`
-- the clusters of this checkout, and the words that tell them apart: `synapse index map`
-- what a cluster holds, and which of its files to read first: `synapse index show <cluster>`
+- the areas of this checkout, and the words that tell them apart: `synapse index map`
+- what an area or a cluster holds, and which files to read first: `synapse index show <area|cluster>`
 ```
 
 ### synapse enumerate

@@ -147,6 +147,24 @@ package body Synapse.Core.Clustering.Tests is
          "twelve small siblings in packs");
    end Small_Siblings_Are_Packed_Together;
 
+   --  Packs whose first members end in the same folder name (`a/ui` and
+   --  `l/ui`) still get different keys: the gate merge keeps groups by key,
+   --  and two with one key lost the files of one of them.
+   procedure Packs_With_Same_Named_First_Members_Get_Different_Keys
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Files : Keyed_File_Vectors.Vector;
+   begin
+      Add (Files, "c", 36);
+      for C in Character range 'a' .. 'v' loop
+         Add (Files, "c/" & C & "/ui", 4);
+      end loop;
+      Expect
+        (Cut (Files), "[c: 40][c#b/ui: 40][c#l/ui: 40][c/v/ui: 4]",
+         "two packs after c, keyed by their first member below c");
+   end Packs_With_Same_Named_First_Members_Get_Different_Keys;
+
    --  The Ada layout: one folder of many one-package units under a parent
    --  that has its own files only through them.
    procedure Small_Groups_Pass_Up_Until_They_Fit
@@ -761,6 +779,9 @@ package body Synapse.Core.Clustering.Tests is
    begin
       Register_Routine
         (T, Group_Key_Is_The_Folder'Access, "Group_Key is the folder");
+      Register_Routine
+        (T, Packs_With_Same_Named_First_Members_Get_Different_Keys'Access,
+         "Packs with same-named first members get different keys");
       Register_Routine
         (T, Small_Siblings_Are_Packed_Together'Access,
          "Small siblings are packed together");

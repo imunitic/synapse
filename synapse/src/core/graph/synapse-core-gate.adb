@@ -131,7 +131,11 @@ package body Synapse.Core.Gate is
                            end if;
                            declare
                               Where : constant Positive := By_Name (Name);
-                              Item  : Cluster := Result.Clusters (Where);
+                              --  Updated in place: a copy per line costs
+                              --  every word of the group, quadratic for a
+                              --  group of many files.
+                              Item  : Cluster renames
+                                Result.Clusters.Reference (Where);
                            begin
                               if Item.Index.Contains (Word) then
                                  declare
@@ -156,7 +160,6 @@ package body Synapse.Core.Gate is
                                     Result.Doc_Freq.Insert (Word, 1);
                                  end if;
                               end if;
-                              Result.Clusters.Replace_Element (Where, Item);
                            end;
                         end if;
                      end;

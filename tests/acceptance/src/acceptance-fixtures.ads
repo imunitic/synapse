@@ -220,7 +220,10 @@ package Acceptance.Fixtures is
 
    --  A `_code_index.json` in Work_Dir for Namespace (`{repo}@{branch}`) at
    --  the repository's `HEAD`, if it is a git repository: one cluster, Key,
-   --  named Name, holding the one file Path.
+   --  named Name, holding the one file Path, in one area of the same key
+   --  and name, with the repository as its root. Beside it the six-line
+   --  `_code_index.head` stamp: branch, head, root, build time
+   --  `2026-12-15 09:00`, 1 cluster, 1 area.
    procedure Write_Code_Index
      (F : Fixture; Work_Dir, Namespace, Key, Name, Path : String);
 

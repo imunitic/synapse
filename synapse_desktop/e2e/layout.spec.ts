@@ -52,9 +52,10 @@ test.describe('more tabs than fit', () => {
     for (const tab of await page.locator('.tabbar .tab').all()) {
       expect((await tab.boundingBox())!.width).toBeGreaterThan(100)
     }
+    // The whole name, then the tab's shortcut when a digit reaches it.
     await expect(page.getByRole('tab', { name: 'Conventions settings' })).toHaveAttribute(
       'title',
-      'Conventions settings',
+      /^Conventions settings( \((⌘|Ctrl\+)[0-9]\))?$/,
     )
   })
 })

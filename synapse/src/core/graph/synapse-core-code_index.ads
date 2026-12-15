@@ -37,16 +37,48 @@ is
       Related         : Text_Lists.Vector;
       --  At most 3 paths.
       Reading_Set     : Text_Lists.Vector;
+      --  The key of the deepest area holding it.
+      Area            : Unbounded_String;
    end record;
 
    package Cluster_Vectors is new Ada.Containers.Vectors (Positive, Cluster);
 
+   --  A group of clusters cut from the folder tree above them, so that a
+   --  large repository fits in one overview.
+   type Area is record
+      --  Its folder, or the cluster's key when each cluster is an area.
+      Key           : Unbounded_String;
+      Folder        : Unbounded_String;
+      --  Folder_Name (Folder, Boilerplate), or the cluster's name.
+      Name          : Unbounded_String;
+      --  The key of the area it is in; "" at the top level.
+      Parent        : Unbounded_String;
+      --  The keys of its sub-areas, sorted; empty when its clusters are
+      --  its children.
+      Children      : Text_Lists.Vector;
+      --  Cluster keys, sorted: every cluster under it, at any depth.
+      Clusters      : Text_Lists.Vector;
+      File_Count    : Natural := 0;
+      --  At most 5, most telling first.
+      Words         : Text_Lists.Vector;
+      --  At most 5.
+      Entry_Symbols : Text_Lists.Vector;
+      --  Keys of other areas, at most 3.
+      Related       : Text_Lists.Vector;
+   end record;
+
+   package Area_Vectors is new Ada.Containers.Vectors (Positive, Area);
+
    type Index is record
       Repo, Branch, Remote, Head : Unbounded_String;
+      --  The absolute path of the checkout that built it; "" for an index
+      --  an older version wrote.
+      Root                       : Unbounded_String;
       --  The boilerplate chains (`src/main/java`) the index was built with,
       --  which the map shows as `...`.
       Boilerplate                : Text_Lists.Vector;
       Clusters                   : Cluster_Vectors.Vector;
+      Areas                      : Area_Vectors.Vector;
    end record;
 
    --  Why an index document was refused, naming the member at fault, such
@@ -54,17 +86,21 @@ is
    --  positions count from 0, as in the document.
    package Index_Results is new Synapse.Core.Results (Index, Unbounded_String);
 
-   --  The version-1 document: `{"version": 1, "repo", "branch", "remote",
-   --  "head", "boilerplate", "clusters": [{"key", "folder", "namespace",
-   --  "name", "files",
-   --  "words", "entry_symbols", "related", "reading_set"}]}`, compact,
-   --  clusters in key order and every list sorted but `words`, which keeps
-   --  its order.
+   --  The version-2 document: `{"version": 2, "repo", "branch", "remote",
+   --  "head", "root", "boilerplate", "areas": [{"key", "folder", "name",
+   --  "clusters", "file_count", "words", "entry_symbols", "related"}],
+   --  "clusters": [{"key", "folder", "namespace", "name", "files", "words",
+   --  "entry_symbols", "related", "reading_set", "area"}]}`, compact, areas
+   --  and clusters in key order and every list sorted but `words` and
+   --  `boilerplate`, which keep their order.
    function To_JSON (I : Index) return String;
 
-   --  A version-1 document read back. A member that is missing or of the
-   --  wrong type, and a version other than 1, are refused with the member
-   --  named. Members it does not know are ignored.
+   --  A version-2 document read back. A member that is missing or of the
+   --  wrong type, and a version other than 2, are refused with the member
+   --  named, so an index an older version wrote is unreadable and the next
+   --  refresh rebuilds it. The one exception is "root": an index written
+   --  before it existed reads with Root = "". Members it does not know are
+   --  ignored.
    function From_JSON (Text : String) return Index_Results.Result with
      Pre => Text'Last < Positive'Last;
 
@@ -77,6 +113,22 @@ is
    --  else the only one with that name or that folder. `.` and the root's
    --  name stand for the key "".
    function Find (I : Index; Name : String) return Natural;
+
+   --  The position in I.Areas of the deepest area whose Clusters hold
+   --  Cluster_Key (one with no sub-areas), 0 when none does.
+   function Area_Of (I : Index; Cluster_Key : String) return Natural;
+
+   package Position_Lists is new Ada.Containers.Vectors (Positive, Positive);
+
+   --  The positions in I.Areas of the areas holding Cluster_Key, from the
+   --  top level down; empty when none does.
+   function Area_Chain
+     (I : Index; Cluster_Key : String) return Position_Lists.Vector;
+
+   --  The position of the area Name stands for, 0 when none or several:
+   --  the area with that key, else the only one with that name or that
+   --  folder.
+   function Find_Area (I : Index; Name : String) return Natural;
 
    --  What Folder_Name calls the root, whose key is "".
    Root_Name : constant String := "(root)";
@@ -94,7 +146,7 @@ is
       Chains : Text_Lists.Vector := Text_Lists.Vectors.Empty_Vector)
       return String;
 
-   --  The cluster map the SessionStart hook injects: a heading line
+   --  The cluster map `synapse index map --clusters` prints: a heading line
    --  `Code index for <repo>@<branch> (<n> clusters):`, one line per
    --  cluster in key order, and a closing line on how to go further.
    --
@@ -114,8 +166,47 @@ is
    --  `synapse index map` lists them all. The heading counts every cluster.
    function Render_Map (I : Index; Limit : Natural := 0) return String;
 
-   --  The most clusters the SessionStart hook shows.
-   Injected_Map_Limit : constant := 60;
+   --  The area map: a heading line `Code index for <repo>@<branch> (<a>
+   --  areas, <c> clusters):`, one line per top-level area in key order and
+   --  a closing line on how to go further, separated by LF, with no LF
+   --  after the last. <a> counts the top-level areas.
+   --
+   --  An area line is `- <name> -- <folder>/ | <n> clusters, <f> files`,
+   --  the root folder as `./` and boilerplate chains as `...`, a count of
+   --  one in the singular. Then, each only when there are any, its words,
+   --  entry symbols and the names of the areas it uses:
+   --  ` | words: a, b | entry: X, Y | uses: c, d`. An area with sub-areas
+   --  adds ` | <s> sub-areas` after its counts. Every top-level area is
+   --  shown: there are at most 30.
+   function Render_Area_Map (I : Index) return String;
+
+   --  What `synapse index show` prints for one area: its area-map line,
+   --  then the area-map line of each of its sub-areas, or, when it has
+   --  none, the cluster-map line of each of its clusters, in key order.
+   --  Every line ends in LF.
+   function Show_Area (I : Index; A : Area) return String;
+
+   --  The area map as compact JSON: `{"repo", "branch", "areas": [{"key",
+   --  "name", "folder", "parent", "cluster_count", "file_count",
+   --  "sub_areas", "words", "entry_symbols", "uses"}]}`, the top-level
+   --  areas in key order, `uses` holding keys and `sub_areas` the keys of
+   --  its sub-areas.
+   function Map_JSON (I : Index) return String;
+
+   --  The cluster map as compact JSON: `{"repo", "branch", "clusters":
+   --  [{"key", "name", "folder", "area", "file_count", "words",
+   --  "entry_symbols", "uses"}]}`, clusters in key order, `uses` holding
+   --  keys.
+   function Cluster_Map_JSON (I : Index) return String;
+
+   --  One area as Map_JSON writes it, with `"areas"` holding its sub-areas
+   --  as Map_JSON writes them when it has any, else `"clusters"` holding
+   --  its clusters as Cluster_Map_JSON writes them, in key order.
+   function Show_Area_JSON (I : Index; A : Area) return String;
+
+   --  One cluster as Cluster_Map_JSON writes it, with `"files"` and
+   --  `"reading_set"` added.
+   function Show_JSON (I : Index; C : Cluster) return String;
 
    --  What `synapse index show` prints for one cluster: `cluster: <name>`,
    --  `key:`, then `folder:`, `namespace:`, `words:`, `entry symbols:`,
