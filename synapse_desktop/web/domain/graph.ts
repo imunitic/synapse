@@ -19,7 +19,7 @@ const END = 'End'
 // Between the arcs below the step row and the row of handlers.
 const HANDLER_GAP = 32
 // The text is drawn 12 in from a box's left edge, so 12 on each side.
-const NODE_PADDING = 12
+export const NODE_PADDING = 12
 // Beside an arc's label, for the halo drawn around its letters.
 const LABEL_PADDING = 4
 // Before the title of a pipeline step: the icon and the gap after it.
@@ -27,6 +27,25 @@ export const PIPELINE_ICON_ROOM = 18
 
 // The width in pixels of a text as it is drawn: 'name' is a step's bold title, 'sub' the smaller line below it.
 export type MeasureText = (text: string, kind: 'name' | 'sub') => number
+
+// Text cut to fit Width as drawn in Kind, with an ellipsis where it was cut: the whole text when it
+// fits, else its longest start that fits with the ellipsis after it, at least the ellipsis alone.
+export function fitText(
+  text: string,
+  width: number,
+  measure: MeasureText,
+  kind: 'name' | 'sub' = 'sub',
+): string {
+  if (measure(text, kind) <= width) return text
+  let low = 0
+  let high = text.length
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    if (measure(text.slice(0, mid).trimEnd() + '…', kind) <= width) low = mid
+    else high = mid - 1
+  }
+  return text.slice(0, low).trimEnd() + '…'
+}
 
 export interface GraphNode {
   name: string

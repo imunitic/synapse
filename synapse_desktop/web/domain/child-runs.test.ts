@@ -26,13 +26,13 @@ const summary = {
 }
 
 describe('childLine', () => {
-  it('says where a running child is: its step and its visit', () => {
-    expect(childLine(running, summary)).toBe('Build_Task · on Review, visit 2')
+  it('says where a running child is: its step and its step number', () => {
+    expect(childLine(running, summary)).toBe('on Review · step 2')
   })
 
   it('says a child is starting before its summary names a step', () => {
-    expect(childLine(running, null)).toBe('Build_Task · starting')
-    expect(childLine(running, { ...summary, currentStep: null })).toBe('Build_Task · starting')
+    expect(childLine(running, null)).toBe('starting')
+    expect(childLine(running, { ...summary, currentStep: null })).toBe('starting')
   })
 
   it('gives the outcome of a child that completed', () => {
@@ -40,7 +40,7 @@ describe('childLine', () => {
       ...running,
       ended: { status: 'completed' as const, outcome: 'All_Implemented' },
     }
-    expect(childLine(ended, summary)).toBe('Build_Task · Completed: All_Implemented')
+    expect(childLine(ended, summary)).toBe('Completed: All_Implemented')
   })
 
   it('gives the step a child failed at', () => {
@@ -48,17 +48,17 @@ describe('childLine', () => {
       ...running,
       ended: { status: 'failed' as const, kind: 'execution_error', step: 'Review', message: 'x' },
     }
-    expect(childLine(ended, null)).toBe('Build_Task · Failed at Review')
+    expect(childLine(ended, null)).toBe('Failed at Review')
   })
 
   it('says a child failed before its first step when the failure names none', () => {
     const ended = { ...running, ended: { status: 'failed' as const, step: '' } }
-    expect(childLine(ended, null)).toBe('Build_Task · Failed before its first step')
+    expect(childLine(ended, null)).toBe('Failed before its first step')
   })
 
   it('takes a failure from the summary before the parent has recorded it', () => {
     expect(childLine(running, { ...summary, status: 'failed', failureStep: 'Test' })).toBe(
-      'Build_Task · Failed at Test',
+      'Failed at Test',
     )
   })
 })

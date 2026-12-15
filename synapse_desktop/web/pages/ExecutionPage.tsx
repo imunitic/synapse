@@ -393,20 +393,48 @@ function RunGraph({
   )
 }
 
-// The definition files the run's record keeps, as they were when it began. A
-// record made before it kept them has none, and shows nothing here.
-function RecordedFiles({ id, records }: { id: string; records?: string }) {
-  const load = useCallback(() => listRecordedDefinitions(transport, id, records), [id, records])
+// The definition files the run's record keeps, as they were when it began, and those of each child
+// run its pipeline steps started, as they were when that child began. A record made before it kept
+// them has none, and shows nothing here.
+function RecordedFiles({
+  id,
+  records,
+  childIds,
+}: {
+  id: string
+  records?: string
+  childIds: readonly string[]
+}) {
+  const childKey = childIds.join(' ')
+  const load = useCallback(async () => {
+    const own = await listRecordedDefinitions(transport, id, records)
+    const children = await Promise.all(
+      childKey === ''
+        ? []
+        : childKey.split(' ').map((child) => listRecordedDefinitions(transport, child, records)),
+    )
+    return { own: own.definitions, children: children.map((c) => c.definitions) }
+  }, [id, records, childKey])
   const { state } = useLoad(load)
   const [open, setOpen] = useState<string | null>(null)
   if (state.status !== 'ready') return null
-  const { definitions } = state.data
-  if (definitions.length === 0) return null
-  const files = definitions.map((d) => ({ label: `${d.kind} ${d.name}`, path: d.path }))
+  const files = state.data.own.map((d) => ({ label: `${d.kind} ${d.name}`, path: d.path }))
+  const shown = new Set(files.map((f) => f.label))
+  for (const definitions of state.data.children) {
+    for (const d of definitions) {
+      const label = `${d.kind} ${d.name}`
+      if (shown.has(label)) continue
+      shown.add(label)
+      files.push({ label: `${label} · child run`, path: d.path })
+    }
+  }
+  if (files.length === 0) return null
   return (
     <section className="card" aria-label="Definitions it ran">
       <h2 className="card-title">Definitions it ran</h2>
-      <p className="muted small">The files as they were when the run began.</p>
+      <p className="muted small">
+        The files as they were when the run began, and a child run's as they were when it began.
+      </p>
       <div className="chips">
         {files.map((file) => (
           <button
@@ -801,7 +829,7 @@ export function ExecutionPage({
           <dd>{summary.stepsRun ?? '—'}</dd>
         </dl>
       </section>
-      <RecordedFiles id={id} records={records} />
+      <RecordedFiles id={id} records={records} childIds={children.map((c) => c.child)} />
       <Outcomes
         id={id}
         records={records}
