@@ -125,6 +125,11 @@ export function TerminalView({
         if (submits) terminal.input('\r')
         terminal.focus()
       },
+      insert: (text) => {
+        // A path may hold a line break, which would submit what is before it.
+        terminal.paste(text.replace(/\p{Cc}/gu, ' '))
+        terminal.focus()
+      },
       submits,
       harness: HARNESS_KINDS.has(session.kind),
     })

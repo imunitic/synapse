@@ -57,13 +57,6 @@ package body Synapse.Pipeline.Commands.Show is
    function Member (Key : String; Item : JSON.Value) return JSON.Member is
      (Key => To_Unbounded_String (Key), Item => Item);
 
-   function Kind_Word (Kind : Syn.Definition_Kind) return String is
-     (case Kind is
-        when Syn.Pipeline_Definition => "pipeline",
-        when Syn.System_Definition   => "system",
-        when Syn.Agent_Definition    => "agent",
-        when Syn.Prompt_Definition   => "prompt");
-
    function Value_JSON (Item : Syn.Value) return JSON.Value is
      (case Item.Kind is
         when Syn.Name_Value    => JSON.Make_String (To_String (Item.Name)),
@@ -165,7 +158,7 @@ package body Synapse.Pipeline.Commands.Show is
                Items (Last) :=
                  JSON.Make_Object
                    ([Member ("kind", JSON.Make_String
-                                       (Kind_Word (Other.Item.Kind))),
+                                       (Syn.Kind_Word (Other.Item.Kind))),
                      Member ("name", JSON.Make_String (To_String (N))),
                      Member ("file", JSON.Make_String
                                        (To_String (Other.Path))),
@@ -196,7 +189,7 @@ package body Synapse.Pipeline.Commands.Show is
       end loop;
       return JSON.Make_Object
         ([Member ("format", JSON.Make_String (Definition_Format)),
-          Member ("kind", JSON.Make_String (Kind_Word (Loaded.Item.Kind))),
+          Member ("kind", JSON.Make_String (Syn.Kind_Word (Loaded.Item.Kind))),
           Member ("name", JSON.Make_String (Name)),
           Member ("file", JSON.Make_String (To_String (Loaded.Path))),
           Member ("attributes", JSON.Make_Array (Written)),

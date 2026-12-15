@@ -6,7 +6,8 @@ use crate::agents::{
     set_note_status, vault_dir_of, Access, AgentChoice, AgentRunner, GenerateRequest, NoteSession,
     NoteSessionRun, OnLine,
 };
-use crate::cli::{refuse_cli, CliBytesRunner, CliRun, CliRunner};
+use crate::cli::{cli_environment, refuse_cli, CliBytesRunner, CliRun, CliRunner};
+use crate::code_index::CodeIndexes;
 use crate::config::{config_file, default_work_dir, load_config, load_stored, merged, save_config};
 use crate::definitions::{preview_draft, write_definition};
 use crate::dispatch::{Handlers, HostError};
@@ -28,7 +29,9 @@ use crate::registries::{
 use crate::runs::{
     ask_run, runs_folders, socket_path, stop_child_run, AnswerError, AskError, RunReply, RunStarter,
 };
-use crate::status::{diagnose, find_content_root, inspect_integrations, LoginPath, VersionOf};
+use crate::status::{
+    diagnose, find_content_root, inspect_integrations, LoginEnvironment, LoginPath, VersionOf,
+};
 use crate::usage::Usage;
 use crate::vault::{inspect_vault, seed_vault, vault_image};
 use std::path::{Path, PathBuf};
@@ -58,6 +61,8 @@ pub struct Context {
     pub note_session: NoteSession,
     /// The runs of an agent on a note, a new note or a definition, which a client can watch and stop.
     pub note_runs: NoteRuns,
+    /// The refreshes of code indexes the host started.
+    pub code_indexes: CodeIndexes,
     /// The folders the app is bundled with, where its skills and harness files are when no program
     /// on the PATH says.
     pub bundled_roots: Vec<PathBuf>,
@@ -86,7 +91,8 @@ impl Context {
                 login_path.clone(),
             ),
             login_path,
-            runs: RunStarter::new("synapse-pipeline", environment.env.clone()),
+            runs: RunStarter::new("synapse-pipeline", environment.env.clone())
+                .with_login_environment(LoginEnvironment::shell(&environment)),
             version_of: VersionOf::program(),
             agent: AgentRunner::system(environment.env.clone()),
             note_session: NoteSession::system(InjectDeps {
@@ -95,6 +101,7 @@ impl Context {
                 environment: environment.clone(),
             }),
             note_runs: NoteRuns::new(),
+            code_indexes: CodeIndexes::new(),
             bundled_roots,
             environment,
         }
@@ -229,6 +236,28 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
                 params.parent.unwrap_or(false),
             )
             .await
+        }
+    });
+
+    let c = context.clone();
+    handlers.on::<CodeStatesParams, CodeStates, _, _>("code.states", move |params| {
+        let c = c.clone();
+        async move {
+            let states = c
+                .code_indexes
+                .states(&params.folders, &c.cli, c.config()?)
+                .await?;
+            Ok(CodeStates { states })
+        }
+    });
+
+    let c = context.clone();
+    handlers.on::<CodeRefreshParams, (), _, _>("code.refresh", move |params| {
+        let c = c.clone();
+        async move {
+            let folder = absolute_folder(&params.folder)?;
+            let env = cli_environment(&c.environment.env, &c.config()?);
+            c.code_indexes.refresh(&folder, env).await
         }
     });
 

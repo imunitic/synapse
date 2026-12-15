@@ -26,6 +26,7 @@ usage: synapse <subcommand> [args]
   index lookup <path>        the cluster holding one path
   index map                  the area map
   index show <area|cluster>  what an area or a cluster holds
+  index find <text>          the files, areas and clusters matching a text
   index list [--json]        every code index on this machine
   enumerate [--reenumerate]  tracked files worth graphing, into the work dir
   frontmatter get <path> <key>             read one frontmatter field
@@ -60,7 +61,7 @@ usage: synapse <subcommand> [args]
   build-refs [--cache <f>] [--out <f>]   _refs.tsv from the tags cache
   build-deps [--repo <dir>] [--out <f>]  _deps.tsv, per-file declared dependencies
   build-namespaces [--repo <dir>] [--out <f>]  _namespaces.tsv, per-file declared namespace
-  callers <name> [--all]     repo-wide sites of an exact name
+  callers <name> [--all|--defs] [--json]   repo-wide sites of an exact name
   namespace [--repo <dir>]   the {repo}@{branch} key for a checkout
   now [--built-at]           machine-local timestamp, RFC3339 or built_at's shape
   context                    this checkout's area map and the commands that answer questions about the code
@@ -95,6 +96,7 @@ usage: synapse index refresh [--repo <dir> | --namespace <repo>@<branch>]
        synapse index lookup <path> [--namespace <repo>@<branch>]
        synapse index map [--clusters] [--json] [--namespace <repo>@<branch>]
        synapse index show <area|cluster> [--cluster] [--json] [--namespace <repo>@<branch>]
+       synapse index find <text> [--limit <n>] [--json] [--namespace <repo>@<branch>]
 
   refresh      brings this checkout's code index up to date
   list         every code index on this machine: its namespace,
@@ -112,9 +114,17 @@ usage: synapse index refresh [--repo <dir> | --namespace <repo>@<branch>]
                or its name or folder when only one cluster has it;
                an area is its key, or its name or folder when only
                one area has it. An area wins over a cluster
+  find         the files whose path contains the text, and the
+               areas and clusters whose name, folder or words do,
+               ASCII case ignored, the best match first: one line
+               per hit, file, area or cluster, then a tab and the
+               path or the key
   --clusters   map only -- the cluster map instead of the area map
   --cluster    show only -- the cluster, even when an area has the name
-  --json       map, show and list only -- the same as compact JSON
+  --limit      find only -- at most that many files, areas and
+               clusters each, 1 to 500, default 50
+  --json       map, show, find and list only -- the same as compact JSON;
+               find adds whether the limit left any out
   --repo       refresh only -- that checkout's index, not the cwd's
   --namespace  read forms -- another checkout's already-built index,
                not the cwd's; read-only, no checkout of it needs to exist
@@ -386,11 +396,18 @@ usage: synapse build-namespaces [--repo <path>] [--out <path>]
 ### synapse callers
 
 ```
-usage: synapse callers <name> [--all] [--namespace <repo>@<branch>]
+usage: synapse callers <name> [--all | --defs] [--json [--limit <n>]]
+                       [--namespace <repo>@<branch>]
 
   <name>       exact symbol name (not a prefix, not a regex)
   (default)    calls only, as path:line<TAB>calling expression
   --all        every def and ref, as def|ref<TAB>kind<TAB>path:line<TAB>expression
+  --defs       definitions only, as path:line<TAB>expression
+  --json       the same sites as compact JSON, each with its role, kind,
+               cluster and area, whether the limit left any out, and
+               whether the index knows any symbol at all
+  --limit      with --json only -- at most that many sites, 1 to 1000,
+               default 200
   --namespace  read another checkout's already-built index, not the cwd's --
                read-only, no checkout of it needs to exist on disk
 ```
@@ -467,6 +484,10 @@ usage: synapse-pipeline <subcommand> [args]
          describe a pipeline (its steps, settings, edges and limits), a system, an agent or a prompt
   definitions [--format json|text]
          every pipeline, system, agent and prompt there is, and what is wrong with a file
+  export <pipeline> [--out <file>]
+         a pipeline and every definition it needs, as one JSON file to share
+  import <file>|- [--dry-run] [--replace <name>...] [--json]
+         write the definitions of an exported pipeline that are not here yet
   next <pipeline> [--input <file>|-] | --state <file>|- (--result <file>|- | --answer yes|no|take | --instructions <text>)
          the state a run starts in, or the state after a step's result or an answer
   result --outcome <word> --summary <text> [--data <json>|-] [--pipeline <name> --step <step>]
@@ -596,6 +617,57 @@ Nothing is validated beyond loading, and the exit code is 0 whatever is found.
 
 Environment:
   SYNAPSE_PIPELINE_PATH     directories of .synapse files besides the default
+```
+
+### synapse-pipeline export
+
+```
+usage: synapse-pipeline export <pipeline> [--out <file>]
+
+Writes one JSON document that holds the pipeline and every definition it needs:
+the systems, agents and prompts its steps use, the pipelines they run, and what
+those need in turn. Each definition is the text of its file, comments included.
+The pipeline is checked first, as 'check' does it: one that does not pass is not
+exported, its problems are on standard error, and the exit code is 1.
+
+  --out <file>  write to this file instead of standard output, replacing one that
+                is there
+
+Environment:
+  SYNAPSE_PIPELINE_PATH     directories of .synapse files besides the default
+  SYNAPSE_PIPELINE_HARNESS  the harness of a step that names none: Claude, Codex
+                            or Opencode
+```
+
+### synapse-pipeline import
+
+```
+usage: synapse-pipeline import <file>|- [--dry-run] [--replace <name>...] [--json]
+
+Imports a pipeline that 'synapse-pipeline export' wrote, from a file or, with -, from
+standard input. First it prints each definition of the export with its state and its
+file, and what this machine lacks for the pipeline as warnings:
+  new        no definition has this name here; it is written to the configuration
+             directory
+  same       it is here with the same text and is left as it is
+  different  it is here with another text; it is replaced only when --replace names
+             it. Otherwise nothing is imported, and the exit code is 1.
+Then it writes the definitions and checks the pipeline, as 'check' does it. The exit
+code is 1 when the pipeline cannot run. An imported pipeline runs agents that may
+change files, so read its prompts first.
+
+  --dry-run            print what would be imported and write nothing
+  --replace <name>...  replace these definitions when they are different here; every
+                       argument up to the next one that starts with -- is a name
+  --json               print one JSON document at the end instead, with the text of
+                       each definition
+
+Environment:
+  XDG_CONFIG_HOME           new definitions go to its synapse-pipeline directory;
+                            ~/.config when not set
+  SYNAPSE_PIPELINE_PATH     directories of .synapse files besides the default
+  SYNAPSE_PIPELINE_HARNESS  the harness of a step that names none: Claude, Codex
+                            or Opencode
 ```
 
 ### synapse-pipeline next

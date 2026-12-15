@@ -110,7 +110,7 @@ pub struct ChangesCommitParams {
     pub path: Option<String>,
 }
 
-/// One version of an image file, which `path` names from the root of the repository: with `at`, a
+/// One version of a file, which `path` names from the root of the repository: with `at`, a
 /// commit or a tree, the one in it, and with `parent` too the one in its first parent; without `at`,
 /// the file on disk. It is what is read, and what is opened outside the app.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -128,6 +128,53 @@ pub struct ChangesFileParams {
 pub struct ChangedFileBytes {
     pub size: u64,
     pub base64: Option<String>,
+}
+
+/// The folders whose code indexes are asked for.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CodeStatesParams {
+    pub folders: Vec<String>,
+}
+
+/// The folder whose repository's code index is brought up to date.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CodeRefreshParams {
+    pub folder: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum CodeIndexStatus {
+    /// The folder is in no repository.
+    None,
+    /// The repository has no index.
+    Missing,
+    Current,
+    Behind,
+    /// The host is refreshing it.
+    Running,
+    /// The host's last refresh failed and there is no index.
+    Failed,
+}
+
+/// How the code index of the repository a folder is in stands.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CodeIndexState {
+    pub folder: String,
+    pub state: CodeIndexStatus,
+    /// The index that can be read, also while it is refreshed.
+    pub namespace: Option<String>,
+    /// When that index was built and of which commit: another text is another index.
+    pub stamp: Option<String>,
+    /// The repository's top folder.
+    pub root: Option<String>,
+    /// Why the last refresh failed, while the index is not current.
+    pub error: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CodeStates {
+    pub states: Vec<CodeIndexState>,
 }
 
 /// A commit, as the Git tab lists it.
@@ -1388,6 +1435,23 @@ impl Validate for ChangesDiffParams {
     }
 }
 
+impl Validate for CodeStatesParams {
+    fn check(&self) -> Result<(), String> {
+        if !(1..=32).contains(&self.folders.len()) {
+            return Err("there are 1 to 32 folders".into());
+        }
+        self.folders
+            .iter()
+            .try_for_each(|folder| within("the folder", folder, 1, 4096))
+    }
+}
+
+impl Validate for CodeRefreshParams {
+    fn check(&self) -> Result<(), String> {
+        within("the folder", &self.folder, 1, 4096)
+    }
+}
+
 impl Validate for VaultPathParams {
     fn check(&self) -> Result<(), String> {
         within("the path", &self.path, 1, 4096)
@@ -1554,6 +1618,8 @@ messages! {
     "changes.commit" => ChangesCommitParams, FolderChanges;
     "changes.file" => ChangesFileParams, ChangedFileBytes;
     "changes.open" => ChangesFileParams, ();
+    "code.states" => CodeStatesParams, CodeStates;
+    "code.refresh" => CodeRefreshParams, ();
     "vault.inspect" => VaultPathParams, VaultInfo;
     "vault.seed" => VaultPathParams, VaultInfo;
     "vault.image" => VaultImageParams, VaultImage;

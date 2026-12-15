@@ -16,6 +16,7 @@ import {
   sessionFoldersOf,
   showFolder,
   startSessionFolder,
+  worksIn,
 } from './session-folders.ts'
 
 const TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
@@ -150,6 +151,7 @@ describe('a session moved to a folder a person typed', () => {
     expect(asked).toStrictEqual([['/w/b']])
     expect(sessionFoldersOf('s1')).toEqual({
       folder: '/w/b',
+      works: '/w/a',
       head: 'dev',
       source: 'claude-1',
       known: ['/w/a'],
@@ -165,11 +167,30 @@ describe('a session moved to a folder a person typed', () => {
     expect(await followFolder(transport, 's1', '/w/b')).toBeNull()
     expect(sessionFoldersOf('s1')).toEqual({
       folder: '/w/b',
+      works: '/w/a',
       head: 'dev',
       source: 'codex-2',
       harness: 'Codex',
       known: ['/w/a'],
     })
+  })
+
+  it('leaves its program where it works, until a harness works elsewhere', async () => {
+    const works = () => worksIn(sessionFoldersOf('s1')!)
+    startSessionFolder('s1', '/w/a')
+    expect(works()).toBe('/w/a')
+    const { transport } = host('dev')
+    await followFolder(transport, 's1', '/w/b')
+    await followFolder(transport, 's1', '/w/c')
+    await showFolder(transport, 's1', '/w/d')
+    followHead('s1', 'topic')
+    expect(works()).toBe('/w/a')
+    await followFolder(transport, 's1', '/w/a')
+    expect(works()).toBe('/w/a')
+    expect(sessionFoldersOf('s1')?.works).toBeUndefined()
+    await followFolder(transport, 's1', '/w/b')
+    followHarnessFolder('s1', '/w/e', 'codex-2', 'Codex')
+    expect(works()).toBe('/w/e')
   })
 
   it('says why it did not move, and changes nothing', async () => {

@@ -42,6 +42,34 @@ To make a new definition, click the plus at the top of the panel. It makes one o
 
 Click the copy button on a pipeline's row in the Pipelines list, between its run and delete buttons, to make a copy of it under a new name. The name starts as the pipeline's name with "_Copy" added; change it as you like. A name has letters, digits and underscores and starts with a letter. A name that another definition already has is refused, and so is a name that breaks the rule: the dialog says why, and "Clone" stays disabled. Only the pipeline's own name changes in the copy. The copy uses the same systems, agents and prompts. Systems, agents and prompts have no copy button. When the copy is written, its page opens; click "Edit" there to change it.
 
+## Share a pipeline
+
+You can give a pipeline to someone else as one JSON file. The file holds the pipeline and every system, agent, prompt and other pipeline it needs.
+
+To export, open the pipeline's page and click "Export". The desktop app asks where to save the file; in a browser it is downloaded. A pipeline that has an error cannot be exported, so the button is disabled.
+
+To import, do one of these:
+
+- Click "Import a pipeline" at the top of the Definitions panel and pick the file under "Export file".
+- Drop the file on the Definitions panel, one file at a time.
+- Click "Import a pipeline", open "Paste the export instead", paste the content of the file and click "Preview".
+
+The app then shows what the import would do. Nothing is written yet.
+
+**Read the prompts before you import.** A pipeline runs agents that may change files in your repositories. The preview shows the whole text of every definition, prompts included.
+
+Each definition has one of three states:
+
+- new: you have no definition with this name. The import adds it.
+- same: you have it with exactly the same text. The import leaves it as it is.
+- different: you have a definition with this name, but with another text or of another kind. "Compare" shows yours and the imported one side by side. Check "Replace mine" to overwrite yours with the imported one. "Import" stays disabled until you have checked it for every definition that is different. To keep yours, click "Cancel"; nothing is imported.
+
+The warnings above the definitions say what the pipeline may lack on your machine: a harness that is not installed, a model that was not found or could not be checked, and a reminder that prompts may rely on skills you have to install yourself. They do not stop the import.
+
+Click "Import" to write the definitions. The app then checks the pipeline and says "Imported. It can run.", or lists what is still wrong with it. The definitions stay written in both cases. The button "Open" with the pipeline's name opens its page.
+
+On the command line, `synapse-pipeline export` and `synapse-pipeline import` do the same; see [Sharing a pipeline](../synapse/synapse-pipeline.md#sharing-a-pipeline).
+
 ## Delete a definition
 
 Click the bin next to a name. A definition that another one uses cannot be deleted: the app says which pipelines, systems or agents use it, and you delete those first. Otherwise it asks once, and "Yes, delete" removes the file. It cannot be undone.

@@ -15,11 +15,72 @@ describe('refuseCli', () => {
     expect(refuseCli('synapse-pipeline', ['name', 'synapse-001'])).toBeNull()
   })
 
+  it('export takes one pipeline name', () => {
+    expect(refuseCli('synapse-pipeline', ['export', 'Develop_Feature'])).toBeNull()
+    for (const rest of [[], ['A', 'B'], ['../a'], ['1a'], ['a-b'], ['A\n'], ['']]) {
+      expect(refuseCli('synapse-pipeline', ['export', ...rest]), rest.join(' ')).toMatch(
+        /one pipeline name/,
+      )
+    }
+    expect(refuseCli('synapse', ['export', 'A'])).toMatch(/not allowed/)
+  })
+
+  it('export --out is refused', () => {
+    for (const rest of [['A', '--out', '/tmp/a.json'], ['--out', '/tmp/a.json', 'A'], ['--out']]) {
+      expect(refuseCli('synapse-pipeline', ['export', ...rest]), rest.join(' ')).toMatch(
+        /one pipeline name/,
+      )
+    }
+  })
+
+  it('import reads standard input only', () => {
+    for (const rest of [
+      ['-', '--json'],
+      ['-', '--json', '--dry-run'],
+      ['-', '--json', '--replace', 'Developer', 'Reviewer'],
+      ['-', '--json', '--dry-run', '--replace', 'Developer'],
+    ]) {
+      expect(refuseCli('synapse-pipeline', ['import', ...rest]), rest.join(' ')).toBeNull()
+    }
+    for (const rest of [[], ['/tmp/a.json', '--json'], ['a.json'], ['--json', '-']]) {
+      expect(refuseCli('synapse-pipeline', ['import', ...rest]), rest.join(' ')).toMatch(
+        /only standard input/,
+      )
+    }
+  })
+
+  it('import may replace more than 32 definitions', () => {
+    const replacing = (count: number) => [
+      ...['import', '-', '--json', '--replace'],
+      ...Array<string>(count).fill('Developer'),
+    ]
+    expect(refuseCli('synapse-pipeline', replacing(40))).toBeNull()
+    expect(refuseCli('synapse-pipeline', replacing(996))).toBeNull()
+    expect(refuseCli('synapse-pipeline', replacing(997))).toMatch(/too many/)
+  })
+
+  it('import refuses any other flag', () => {
+    for (const rest of [
+      [],
+      ['--dry-run'],
+      ['--json', '--force'],
+      ['--json', '--dry-run', '--dry-run'],
+      ['--json', '/tmp/a.json'],
+      ['--json', '--replace'],
+      ['--json', '--replace', 'A', '--dry-run'],
+      ['--json', '--replace', '../a'],
+    ]) {
+      expect(refuseCli('synapse-pipeline', ['import', '-', ...rest]), rest.join(' ')).toMatch(
+        /import takes only/,
+      )
+    }
+  })
+
   it('refuses run, which is started through startRun', () => {
     expect(refuseCli('synapse-pipeline', ['run', 'p'])).toMatch(/not allowed/)
   })
 
-  it('allows of synapse only config, status and the read-only commands of the vault', () => {
+  it('allows config, status and the read-only commands of the vault', () => {
     expect(refuseCli('synapse', ['write-node'])).toMatch(/not allowed/)
     expect(refuseCli('synapse', ['vault-delete', 'a.md'])).toMatch(/not allowed/)
     expect(refuseCli('synapse', ['vault-list'])).toBeNull()
@@ -71,13 +132,85 @@ describe('refuseCli', () => {
     expect(refuseCli('synapse-pipeline', ['projects'])).toMatch(/not allowed/)
   })
 
-  it('refuses the commands of the code index and of the work directory', () => {
+  describe('of the code index', () => {
+    const ns = ['--namespace', 'widget@main']
+    const refused = (...args: string[]) =>
+      expect(refuseCli('synapse', args), args.join(' ')).toMatch(/of the code index only/)
+
+    it('allows each form that reads an index', () => {
+      for (const args of [
+        ['index', 'map', '--json', ...ns],
+        ['index', 'show', 'src/app', '--json', ...ns],
+        ['index', 'show', '(root)', '--json', ...ns],
+        ['index', 'show', '.', '--cluster', '--json', ...ns],
+        ['index', 'find', 'two words', '--limit', '50', '--json', ...ns],
+        ['callers', 'Resolve', '--json', '--limit', '200', ...ns],
+        ['callers', 'Resolve', '--defs', '--json', '--limit', '200', ...ns],
+      ]) {
+        expect(refuseCli('synapse', args), args.join(' ')).toBeNull()
+      }
+    })
+
+    it('refuses its other commands and flags', () => {
+      refused('index')
+      refused('index', 'refresh')
+      refused('index', 'refresh', ...ns)
+      refused('index', 'refresh', '--repo', '/work/widget')
+      refused('index', 'list', '--json')
+      refused('index', 'lookup', 'src/a.adb', ...ns)
+      refused('index', 'map', '--clusters', '--json', ...ns)
+      refused('callers', 'Resolve', '--all', '--json', '--limit', '200', ...ns)
+      refused('callers', 'Resolve', '--refs', '/x/_refs.tsv', '--json', '--limit', '200')
+    })
+
+    it('takes a namespace with a space, as of a folder without a remote', () => {
+      expect(
+        refuseCli('synapse', ['index', 'map', '--json', '--namespace', 'my repo@main']),
+      ).toBeNull()
+    })
+
+    it('refuses a form without --json, a limit or a namespace', () => {
+      refused('index', 'map', ...ns)
+      refused('index', 'map', '--json')
+      refused('index', 'show', 'src', ...ns)
+      refused('index', 'find', 'a', '--json', ...ns)
+      refused('callers', 'Resolve', ...ns)
+      refused('callers', 'Resolve', '--json', ...ns)
+    })
+
+    it('refuses a flag, nothing or too much as what is looked for', () => {
+      const find = (text: string) => ['index', 'find', text, '--limit', '50', '--json', ...ns]
+      refused('index', 'show', '--cluster', '--json', ...ns)
+      refused(...find('--help'))
+      refused(...find(''))
+      refused(...find('a'.repeat(1025)))
+      expect(refuseCli('synapse', find('é'.repeat(1024)))).toBeNull()
+      refused('callers', '--refs', '--json', '--limit', '200', ...ns)
+    })
+
+    it('refuses a bad limit, a bad namespace and an extra argument', () => {
+      refused('index', 'find', 'a', '--limit', '-1', '--json', ...ns)
+      refused('index', 'find', 'a', '--limit', 'x', '--json', ...ns)
+      for (const bad of [
+        'widget',
+        '@main',
+        'widget@',
+        '../x@y',
+        '-a@b',
+        'a\tb@c',
+        'a@b\n',
+        'a\\b@c',
+        '',
+      ]) {
+        refused('index', 'map', '--json', '--namespace', bad)
+      }
+      refused('index', 'map', '--json', ...ns, 'extra')
+      refused('index', 'show', 'a', 'b', '--json', ...ns)
+    })
+  })
+
+  it('refuses the commands that build an index and those of the work directory', () => {
     expect(refuseCli('synapse', ['work-dir', '--list'])).toMatch(/not allowed/)
-    expect(refuseCli('synapse', ['callers', 'Resolve', '--namespace', 'a@b'])).toMatch(
-      /not allowed/,
-    )
-    expect(refuseCli('synapse', ['index', 'lookup', 'src/a.adb'])).toMatch(/not allowed/)
-    expect(refuseCli('synapse', ['index', 'refresh'])).toMatch(/not allowed/)
     expect(refuseCli('synapse', ['tags-cache', '--dump', 'x'])).toMatch(/not allowed/)
     expect(refuseCli('synapse', ['build-refs'])).toMatch(/not allowed/)
   })

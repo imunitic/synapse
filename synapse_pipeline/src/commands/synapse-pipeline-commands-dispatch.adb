@@ -9,6 +9,8 @@ with Synapse.Pipeline.Commands.Check;
 with Synapse.Pipeline.Commands.Cleanup;
 with Synapse.Pipeline.Commands.Configure;
 with Synapse.Pipeline.Commands.Definitions;
+with Synapse.Pipeline.Commands.Export;
+with Synapse.Pipeline.Commands.Import;
 with Synapse.Pipeline.Commands.Info;
 with Synapse.Pipeline.Commands.List;
 with Synapse.Pipeline.Commands.Name;
@@ -36,6 +38,8 @@ package body Synapse.Pipeline.Commands.Dispatch is
       elsif Name = "cleanup" then Usage.Cleanup_Help
       elsif Name = "configure" then Usage.Configure_Help
       elsif Name = "definitions" then Usage.Definitions_Help
+      elsif Name = "export" then Usage.Export_Help
+      elsif Name = "import" then Usage.Import_Help
       else Usage.Run_Help);
 
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
@@ -48,7 +52,7 @@ package body Synapse.Pipeline.Commands.Dispatch is
       begin
          if Name in "check" | "show" | "next" | "result" | "list" | "info"
            | "run" | "cleanup" | "configure" | "definitions" | "changes"
-           | "name" | "answer" | "attach"
+           | "name" | "answer" | "attach" | "export" | "import"
          then
             declare
                Rest : Lists.Vector := Args;
@@ -86,6 +90,10 @@ package body Synapse.Pipeline.Commands.Dispatch is
                        elsif Name = "definitions"
                        then Synapse.Pipeline.Commands.Definitions.Run
                               (Env, Rest)
+                       elsif Name = "export"
+                       then Synapse.Pipeline.Commands.Export.Run (Env, Rest)
+                       elsif Name = "import"
+                       then Synapse.Pipeline.Commands.Import.Run (Env, Rest)
                        else Synapse.Pipeline.Commands.Run.Run (Env, Rest));
             end;
          elsif Name = "--help" or else Name = "-h" or else Name = "help" then

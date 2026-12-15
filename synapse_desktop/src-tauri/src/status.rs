@@ -200,6 +200,24 @@ pub fn harness_environment(
     environment
 }
 
+/// The environment a run without a terminal is started with: as `harness_environment`, but with this
+/// host's own PATH first, so that the `synapse-pipeline` the app is bundled with is the one started,
+/// not another copy the login shell finds.
+pub fn run_environment(
+    captured: Option<&BTreeMap<String, String>>,
+    own: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut environment = harness_environment(captured, own);
+    if let Some(captured) = captured {
+        let path = combined_path(
+            own.get("PATH").map(String::as_str),
+            captured.get("PATH").map(String::as_str),
+        );
+        environment.insert("PATH".into(), path);
+    }
+    environment
+}
+
 type Captured = Pin<Box<dyn Future<Output = Option<BTreeMap<String, String>>> + Send>>;
 
 /// How the environment of the login shell is had for a harness; the real one asks the user's shell

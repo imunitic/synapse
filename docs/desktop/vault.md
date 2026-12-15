@@ -28,7 +28,7 @@ A note's page shows, from the top:
 - The images the note links with a relative link into the vault, such as `![alt](../assets/name.png)`: PNG, JPEG, GIF or WebP, up to 10 MB each. An image that is missing shows its alt text and "image not found". Click an image to see it over the whole window, as large as fits and never larger than it is; click it again for its full size, with scrolling. Escape, Close or a click beside it closes it.
 - Links: the notes this note links to. Linked from: the notes that link to it.
 
-"Wide" lets the note use the full width of the page. Each note keeps its own choice. The refresh button reads the note again; the page also does this by itself when the note changes on disk.
+"Wide" lets the note use the full width of the page. Each note keeps its own choice. The copy button copies the note's id, to paste in a prompt or a commit; it is there only for a note with a schema and an id. The refresh button reads the note again; the page also does this by itself when the note changes on disk.
 
 To search a note, press Cmd+F on macOS, Ctrl+F elsewhere. A search box opens at the top of the page and stays there as you scroll. Type to mark every match, whatever its case, in all the text the page shows. The first match on screen or below it is shown first, and the box says which of how many it is. Enter, or the down arrow, goes to the next match; Shift+Enter, or the up arrow, to the one before. A match in the folded properties opens them. Escape closes the box.
 

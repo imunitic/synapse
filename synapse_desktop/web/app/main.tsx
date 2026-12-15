@@ -4,6 +4,7 @@ import { App } from './App.tsx'
 import './index.css'
 import { startTheme } from '../state/theme.ts'
 import { startPlainTyping } from '../state/plain-typing.ts'
+import { startFileDropGuard } from '../state/file-drop.ts'
 
 const root = document.getElementById('root')
 if (root === null) throw new Error('index.html has no #root element')
@@ -12,6 +13,8 @@ if (root === null) throw new Error('index.html has no #root element')
 startTheme()
 // What is typed in a field stays as typed: no capitalizing or correcting by macOS.
 startPlainTyping()
+// A file dropped beside the place that takes it does not replace the app.
+startFileDropGuard()
 
 createRoot(root).render(
   <StrictMode>

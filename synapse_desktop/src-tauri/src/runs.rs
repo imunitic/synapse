@@ -6,6 +6,7 @@ use crate::cli::cli_environment;
 use crate::environment::program_path;
 use crate::home_cards::is_card_records;
 use crate::messages::{AppConfig, RunAnswer, RunRequest};
+use crate::status::{run_environment, LoginEnvironment};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -117,7 +118,7 @@ fn draw_id() -> String {
 /// its parent's group, is ended with every process below it, read from `ps`, so that its agent does
 /// not go on alone. An id of 1 or less is never signalled: -1 would reach every process of the user,
 /// and 0 this app's own group.
-fn kill_tree(pid: u32) {
+pub(crate) fn kill_tree(pid: u32) {
     if pid <= 1 || pid > i32::MAX as u32 {
         return;
     }
@@ -241,6 +242,7 @@ pub async fn stop_child_run(execution_id: &str, folders: &[PathBuf]) -> Result<(
 pub struct RunStarter {
     binary: String,
     base_env: BTreeMap<String, String>,
+    login_environment: Option<LoginEnvironment>,
     children: Arc<Mutex<HashMap<String, u32>>>,
 }
 
@@ -250,8 +252,17 @@ impl RunStarter {
         RunStarter {
             binary: binary.into(),
             base_env,
+            login_environment: None,
             children: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    /// The same starter, which gives each run what the user's start-up files export, such as the
+    /// token of a server its agents use: an app opened from Finder or the Dock has none of it. It is
+    /// read for each run, so a change to those files reaches the next one.
+    pub fn with_login_environment(mut self, login: LoginEnvironment) -> RunStarter {
+        self.login_environment = Some(login);
+        self
     }
 
     /// The folder a run given `folder` works in: a missing or blank one is the home folder of the
@@ -283,7 +294,8 @@ impl RunStarter {
         }
     }
 
-    /// Starts a run that works in `folder`, as `folder` resolves it.
+    /// Starts a run that works in `folder`, as `folder` resolves it. A run given `records` is a Home
+    /// card's: nobody watches it, so it is unattended, and does not wait for an answer.
     pub async fn start(
         &self,
         pipeline: &str,
@@ -310,14 +322,21 @@ impl RunStarter {
             .join("pipelines")
             .join(&id);
 
-        let mut env = cli_environment(&self.base_env, config);
-        if let Some(records) = records {
-            env.insert("SYNAPSE_PIPELINE_WORK_DIR".into(), records.into());
-        }
+        let captured = match &self.login_environment {
+            Some(login) => login.read().await,
+            None => None,
+        };
+        let mut env = cli_environment(&run_environment(captured.as_ref(), &self.base_env), config);
+        // Always said, so that one the user's start-up files export does not move the record.
+        env.insert(
+            "SYNAPSE_PIPELINE_WORK_DIR".into(),
+            records.unwrap_or(work_dir).into(),
+        );
         let mut command = tokio::process::Command::new(program_path(&self.binary, &env));
         command
             .args(["run", pipeline, "--input", "-", "--id", &id])
             .args(run_name.map(|name| ["--name", name]).into_iter().flatten())
+            .args(records.map(|_| "--unattended"))
             .current_dir(&folder)
             .env_clear()
             .envs(env)

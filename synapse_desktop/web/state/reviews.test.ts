@@ -71,6 +71,7 @@ describe('the terminal of a session', () => {
     const stop = onTerminalInputChange(() => (told += 1))
     const unregister = registerTerminal('s1', {
       send: (t) => pasted.push(t),
+      insert: () => undefined,
       submits: false,
       harness: false,
     })
@@ -87,8 +88,18 @@ describe('the terminal of a session', () => {
   })
 
   it('is not let go by a view that was replaced by another for the same session', () => {
-    const first = registerTerminal('s2', { send: () => undefined, submits: false, harness: false })
-    registerTerminal('s2', { send: () => undefined, submits: true, harness: true })
+    const first = registerTerminal('s2', {
+      send: () => undefined,
+      insert: () => undefined,
+      submits: false,
+      harness: false,
+    })
+    registerTerminal('s2', {
+      send: () => undefined,
+      insert: () => undefined,
+      submits: true,
+      harness: true,
+    })
     first()
     expect(terminalInput('s2')?.harness).toBe(true)
   })

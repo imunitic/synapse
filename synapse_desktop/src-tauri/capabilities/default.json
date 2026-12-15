@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the window may do on its own: show itself, ask for a folder in the system's dialog, which gives back only the path chosen, show a system notification, and open an http or https address in the system browser. Everything else the app does on the machine is done by the host, which the page reaches only by the messages of the protocol.",
+  "description": "What the window may do on its own: show itself, ask for a folder or where to save a file in the system's dialogs, which give back only the path chosen, show a system notification, and open an http or https address in the system browser. Everything else the app does on the machine is done by the host, which the page reaches only by the messages of the protocol.",
   "windows": ["main"],
   "permissions": [
     "core:window:default",
     "dialog:allow-open",
+    "dialog:allow-save",
     "notification:allow-is-permission-granted",
     "notification:allow-request-permission",
     "notification:allow-notify",

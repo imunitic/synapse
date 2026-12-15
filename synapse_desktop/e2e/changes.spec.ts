@@ -1880,7 +1880,8 @@ test("a run's sidebar says a changed image is binary, and reads none of it", asy
     const diff = added.getByRole('region', { name: 'Changes in b.png' })
     await expect(diff).toContainText('A binary file: there are no lines to show.')
     await expect(diff.getByRole('img')).toHaveCount(0)
-    expect(sent).toHaveLength(0)
+    // Its text files are read, for the views of whole files; a picture never is.
+    expect(sent.filter((request) => request.includes('.png'))).toHaveLength(0)
   } finally {
     rmSync(other, { recursive: true, force: true })
     putBack()
@@ -1977,7 +1978,8 @@ test("the Git tab of a run says a commit's changed image is binary, and reads no
     const diff = changesIn(page, 'a.png')
     await expect(diff).toContainText('A binary file: there are no lines to show.')
     await expect(diff.getByRole('img')).toHaveCount(0)
-    expect(sent).toHaveLength(0)
+    // Its text files are read, for the views of whole files; a picture never is.
+    expect(sent.filter((request) => request.includes('.png'))).toHaveLength(0)
   } finally {
     rmSync(other, { recursive: true, force: true })
     putBack()
@@ -2159,6 +2161,540 @@ test('a picture of a diff opens in a viewer, which switches between old and new'
     await viewer.locator('.image-viewer-stage').click({ position: { x: 3, y: 3 } })
     await expect(viewer).toHaveCount(0)
     await expect(diff.getByRole('img')).toHaveCount(2)
+
+    // So do Escape and a click beside the viewer.
+    await version(diff, 'New').getByRole('img').click()
+    await expect(picture).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(viewer).toHaveCount(0)
+    await version(diff, 'New').getByRole('img').click()
+    await expect(picture).toBeVisible()
+    await page.mouse.click(2, 2)
+    await expect(viewer).toHaveCount(0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// A text of numbered lines, with some of them replaced.
+const numbered = (count: number, changed: Record<number, string> = {}) =>
+  Array.from(
+    { length: count },
+    (_, i) => `${changed[i + 1] ?? `const n${i + 1} = ${i + 1}`}\n`,
+  ).join('')
+
+const bothVersions = (page: Page, path: string) =>
+  page.getByRole('dialog', { name: `Both versions of ${path}`, exact: true })
+const pane = (view: Locator, side: 'a' | 'b') => view.locator(`.cm-merge-${side}`)
+const markedIn = (within: Locator) => within.locator('.cm-marked-line')
+const textOfRow = (diff: Locator, kind: 'add' | 'remove' | 'context') =>
+  diff.locator(`.diff-row[data-kind="${kind}"] .diff-text`)
+const opensView = (diff: Locator) =>
+  diff.getByRole('button', { name: /^Open (side by side|file)$/ })
+
+test('side by side: a clicked line opens both versions at it, read-only', async ({ page }) => {
+  const dir = repositoryHolding({ 'long.ts': numbered(200) })
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'long.ts'), numbered(200, { 150: 'const changed = 0' }))
+    await toggle(page).click()
+    const diff = changesIn(page, 'long.ts')
+    await expect(opensView(diff)).toHaveText('Open side by side')
+
+    await textOfRow(diff, 'add').click()
+    const view = bothVersions(page, 'long.ts')
+    await expect(view).toContainText(basename(dir))
+    await expect(markedIn(pane(view, 'b'))).toHaveText('const changed = 0')
+    await expect(markedIn(pane(view, 'b'))).toBeInViewport()
+    await expect(markedIn(pane(view, 'a'))).toHaveCount(0)
+    for (const side of ['Old', 'New']) {
+      await expect(
+        view.getByRole('textbox', { name: `${side} version of long.ts` }),
+      ).toHaveAttribute('aria-readonly', 'true')
+    }
+
+    // What did not change is folded, and a click unfolds it.
+    const folds = pane(view, 'b').locator('.cm-collapsedLines')
+    await expect(folds).toHaveCount(2)
+    await folds.last().click()
+    await expect(folds).toHaveCount(1)
+
+    await page.keyboard.press('Escape')
+    await expect(view).toHaveCount(0)
+
+    // A line that did not change is in both versions.
+    await textOfRow(diff, 'context').first().click()
+    await expect(markedIn(pane(view, 'a'))).toHaveText('const n147 = 147')
+    await expect(markedIn(pane(view, 'b'))).toHaveText('const n147 = 147')
+    await expect(markedIn(pane(view, 'b'))).toBeInViewport()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('side by side: the button opens the first change', async ({ page }) => {
+  const dir = repositoryHolding({ 'long.ts': numbered(400) })
+  try {
+    await startShellIn(page, dir)
+    // Further apart than the window is high, so that only one of them can be in sight.
+    const changed: Record<number, string> = { 350: 'const second = 0' }
+    for (let line = 100; line < 200; line += 1) changed[line] = `const first${line} = 0`
+    writeFileSync(join(dir, 'long.ts'), numbered(400, changed))
+    await toggle(page).click()
+    await opensView(changesIn(page, 'long.ts')).click()
+    const view = bothVersions(page, 'long.ts')
+    await expect(pane(view, 'b').getByText('const first100 = 0')).toBeInViewport()
+    await expect(pane(view, 'b').getByText('const second = 0')).not.toBeInViewport()
+    await expect(markedIn(view)).toHaveCount(0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('side by side: an added and a deleted file open alone', async ({ page }) => {
+  // Nothing like the new file, or git would call it renamed.
+  const goneText = numbered(100).replaceAll('const n', 'let gone')
+  const dir = repositoryHolding({ 'gone.ts': goneText })
+  try {
+    await startShellIn(page, dir)
+    rmSync(join(dir, 'gone.ts'))
+    writeFileSync(join(dir, 'new.ts'), numbered(100))
+    await toggle(page).click()
+
+    await fileRow(page, 'new.ts').click()
+    const added = changesIn(page, 'new.ts')
+    await expect(opensView(added)).toHaveText('Open file')
+    await textOfRow(added, 'add').nth(79).click()
+    const newView = page.getByRole('dialog', { name: 'Added file: new.ts', exact: true })
+    await expect(newView.getByRole('textbox', { name: 'Text of new.ts' })).toBeVisible()
+    await expect(newView.locator('.cm-editor')).toHaveCount(1)
+    await expect(markedIn(newView)).toHaveText('const n80 = 80')
+    await expect(markedIn(newView)).toBeInViewport()
+
+    // Escape closes an open search first, and then the view.
+    const search = newView.getByRole('textbox', { name: 'Find' })
+    await page.keyboard.press('ControlOrMeta+F')
+    await expect(search).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(search).toHaveCount(0)
+    await expect(newView).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(newView).toHaveCount(0)
+
+    await fileRow(page, 'gone.ts').click()
+    const deleted = changesIn(page, 'gone.ts')
+    await expect(opensView(deleted)).toHaveText('Open file')
+    await textOfRow(deleted, 'remove').nth(59).click()
+    const oldView = page.getByRole('dialog', { name: 'Deleted file: gone.ts', exact: true })
+    await expect(oldView.locator('.cm-editor')).toHaveCount(1)
+    await expect(markedIn(oldView)).toHaveText('let gone60 = 60')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("side by side: a commit's file shows the commit's versions", async ({ page }) => {
+  const dir = repositoryHolding({ 'a.ts': 'const a = 1\n' })
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+      cwd: dir,
+    })
+  try {
+    writeFileSync(join(dir, 'a.ts'), 'const a = 2\n')
+    git('commit', '-q', '-a', '-m', 'second value')
+    writeFileSync(join(dir, 'a.ts'), 'const a = 3\n')
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await openCommit(page, 'second value')
+    await opensView(changesIn(page, 'a.ts')).click()
+    const view = bothVersions(page, 'a.ts')
+    await expect(view).toContainText(basename(dir))
+    await expect(pane(view, 'a').locator('.cm-content')).toContainText('const a = 1')
+    await expect(pane(view, 'b').locator('.cm-content')).toContainText('const a = 2')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('side by side: a binary file, a file over 5 MB and an ended run offer none', async ({
+  page,
+}) => {
+  const large = (first: string) => `${first}\n${`${'x'.repeat(1023)}\n`.repeat(5 * 1024)}`
+  const dir = repositoryHolding({ 'data.bin': Buffer.from([0, 1, 2]), 'large.txt': large('old') })
+  const sent = fileReads(page)
+  // Every version asked for so far has been answered.
+  let answered = 0
+  page.on('websocket', (socket) =>
+    socket.on('framereceived', ({ payload }) => {
+      if (String(payload).includes('"base64"')) answered += 1
+    }),
+  )
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'data.bin'), Buffer.from([0, 3, 4]))
+    writeFileSync(join(dir, 'large.txt'), large('new'))
+    writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
+    await toggle(page).click()
+    // A file that does offer it, so that the others are not looked at before they could.
+    await fileRow(page, 'a.txt').click()
+    await expect(opensView(changesIn(page, 'a.txt'))).toBeVisible()
+
+    await fileRow(page, 'data.bin').click()
+    const binary = changesIn(page, 'data.bin')
+    await expect(binary).toContainText('A binary file')
+    await expect(opensView(binary)).toHaveCount(0)
+
+    await fileRow(page, 'large.txt').click()
+    const largeDiff = changesIn(page, 'large.txt')
+    await expect(textOfRow(largeDiff, 'add')).toHaveText('new')
+    await expect
+      .poll(() => sent.filter((request) => request.includes('large.txt')).length)
+      .toBeGreaterThanOrEqual(2)
+    await expect.poll(() => answered).toBe(sent.length)
+    await expect(opensView(largeDiff)).toHaveCount(0)
+    await expect(largeDiff.locator('[data-opens]')).toHaveCount(0)
+
+    await openFixtureChanges(page)
+    await expect(sidebar(page)).toContainText('as saved when it ended')
+    const saved = changesIn(page, 'src/render.adb')
+    await textOfRow(saved, 'add').first().click()
+    await expect(opensView(saved)).toHaveCount(0)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+const switchOf = (view: Locator) => view.getByRole('radiogroup', { name: 'How the versions show' })
+const unifiedPane = (view: Locator, path: string) =>
+  view.getByRole('textbox', { name: `Unified versions of ${path}` })
+
+test('side by side: the switch shows the versions unified, and the next file opens that way', async ({
+  page,
+}) => {
+  const dir = repositoryHolding({ 'a.ts': 'const a = 1\n', 'b.ts': 'const b = 1\n' })
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'a.ts'), 'const a = 2\n')
+    writeFileSync(join(dir, 'b.ts'), 'const b = 2\n')
+    await toggle(page).click()
+    await fileRow(page, 'a.ts').click()
+    await opensView(changesIn(page, 'a.ts')).click()
+    const view = bothVersions(page, 'a.ts')
+    await expect(view.locator('.cm-editor')).toHaveCount(2)
+    await expect(switchOf(view).getByRole('radio', { name: 'Side by side' })).toBeChecked()
+
+    await switchOf(view).getByRole('radio', { name: 'Unified' }).click()
+    await expect(view.locator('.cm-editor')).toHaveCount(1)
+    await expect(unifiedPane(view, 'a.ts')).toHaveAttribute('aria-readonly', 'true')
+    const removed = view.locator('.cm-deletedLine')
+    const added = view.locator('.cm-changedLine')
+    await expect(removed).toHaveText('const a = 1')
+    await expect(added).toHaveText('const a = 2')
+    // Both lines have the colours of the language, and the removed one is above.
+    await expect(removed.locator('.tok-keyword')).toHaveText('const')
+    await expect(added.locator('.tok-keyword')).toHaveText('const')
+    expect((await removed.boundingBox())!.y).toBeLessThan((await added.boundingBox())!.y)
+    const colour = (of: Locator) => of.evaluate((e) => getComputedStyle(e).backgroundColor)
+    expect(await colour(view.locator('.cm-deletedChunk'))).toBe('rgba(239, 68, 68, 0.16)')
+    expect(await colour(added)).toBe('rgba(34, 197, 94, 0.14)')
+    await expect(view.getByRole('button', { name: /Accept|Reject/ })).toHaveCount(0)
+
+    await switchOf(view).getByRole('radio', { name: 'Side by side' }).click()
+    await expect(pane(view, 'a').locator('.cm-content')).toContainText('const a = 1')
+    await expect(pane(view, 'b').locator('.cm-content')).toContainText('const a = 2')
+    await switchOf(view).getByRole('radio', { name: 'Unified' }).click()
+    await page.keyboard.press('Escape')
+    await expect(view).toHaveCount(0)
+
+    await fileRow(page, 'b.ts').click()
+    await opensView(changesIn(page, 'b.ts')).click()
+    const next = bothVersions(page, 'b.ts')
+    await expect(switchOf(next).getByRole('radio', { name: 'Unified' })).toBeChecked()
+    await expect(next.locator('.cm-editor')).toHaveCount(1)
+    await expect(next.locator('.cm-deletedLine')).toHaveText('const b = 1')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// The line of the new version nearest to the middle of what scrolls.
+const middleLine = (view: Locator) =>
+  view.evaluate((dialog) => {
+    const scroller = dialog.querySelector('.cm-mergeView') ?? dialog.querySelector('.cm-scroller')!
+    const { top, height } = scroller.getBoundingClientRect()
+    const away = (line: Element) => {
+      const box = line.getBoundingClientRect()
+      return Math.abs(box.top + box.height / 2 - top - height / 2)
+    }
+    const lines = [...dialog.querySelectorAll('.cm-merge-b .cm-line')]
+    return lines.reduce((a, b) => (away(b) < away(a) ? b : a)).textContent
+  })
+
+test('side by side: the switch keeps the place and the folds', async ({ page }) => {
+  const dir = repositoryHolding({ 'long.ts': numbered(900) })
+  try {
+    await startShellIn(page, dir)
+    // Lines above the place that only one version has, so that it is at another height in each view.
+    const changed: Record<number, string> = { 850: 'const last = 0' }
+    for (let line = 100; line < 160; line += 1) changed[line] = `const first${line} = 0`
+    for (let line = 400; line < 500; line += 1) changed[line] = `const second${line} = 0`
+    writeFileSync(
+      join(dir, 'long.ts'),
+      numbered(900, changed).replace(/(const n2\d\d = .*\n){40}/, ''),
+    )
+    await toggle(page).click()
+    const diff = changesIn(page, 'long.ts')
+    await expect(opensView(diff)).toBeVisible()
+    await textOfRow(diff, 'add').filter({ hasText: 'const second450 = 0' }).click()
+    const view = bothVersions(page, 'long.ts')
+    const folds = view.locator('.cm-merge-b .cm-collapsedLines')
+    await expect.poll(() => middleLine(view)).toBe('const second450 = 0')
+
+    // Another place than the one it was opened at.
+    await pane(view, 'b').locator('.cm-content').hover()
+    await page.mouse.wheel(0, 300)
+    await expect.poll(() => middleLine(view)).not.toBe('const second450 = 0')
+    const place = await middleLine(view)
+    for (const mode of ['Unified', 'Side by side', 'Unified']) {
+      await switchOf(view).getByRole('radio', { name: mode }).click()
+      await expect(view.locator('.cm-editor')).toHaveCount(mode === 'Unified' ? 1 : 2)
+      await expect.poll(() => middleLine(view)).toBe(place)
+    }
+
+    // A stretch that was folded still is, and one that was unfolded is not folded again.
+    await unifiedPane(view, 'long.ts').hover()
+    await page.mouse.wheel(0, -10_000)
+    await expect(folds.first()).toHaveText('96 unchanged lines')
+    await expect(folds.first()).toBeInViewport()
+    await folds.first().click()
+    await expect(view.getByText('96 unchanged lines')).toHaveCount(0)
+    await switchOf(view).getByRole('radio', { name: 'Side by side' }).click()
+    await expect(view.locator('.cm-editor')).toHaveCount(2)
+    await pane(view, 'b').locator('.cm-content').hover()
+    await page.mouse.wheel(0, -10_000)
+    await expect(pane(view, 'b').getByText('const n1 = 1', { exact: true })).toBeVisible()
+    await page.mouse.wheel(0, 100_000)
+    await expect(folds.last()).toHaveText('48 unchanged lines')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('side by side: a removed line opens the unified view at what follows it', async ({ page }) => {
+  const dir = repositoryHolding({ 'long.ts': numbered(400) })
+  try {
+    await page.addInitScript(() => localStorage.setItem('synapse-desktop.versions-view', 'unified'))
+    await startShellIn(page, dir)
+    const changed: Record<number, string> = {}
+    for (let line = 50; line < 150; line += 1) changed[line] = `const first${line} = 0`
+    for (let line = 310; line < 360; line += 1) changed[line] = `const second${line} = 0`
+    writeFileSync(join(dir, 'long.ts'), numbered(400, changed).replace('const n300 = 300\n', ''))
+    await toggle(page).click()
+    const diff = changesIn(page, 'long.ts')
+    await expect(opensView(diff)).toBeVisible()
+    await textOfRow(diff, 'remove').filter({ hasText: 'const n300 = 300' }).click()
+    const view = bothVersions(page, 'long.ts')
+    await expect(
+      view.locator('.cm-deletedLine').filter({ hasText: 'const n300 = 300' }),
+    ).toBeInViewport()
+    await expect.poll(() => middleLine(view)).toBe('const n301 = 301')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('side by side: the view stays open when an earlier file changes', async ({ page }) => {
+  const dir = repositoryHolding({ 'b.ts': 'const b = 1\n' })
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'b.ts'), 'const b = 2\n')
+    await toggle(page).click()
+    // No row is chosen: it is the file shown by default.
+    await opensView(changesIn(page, 'b.ts')).click()
+    const view = bothVersions(page, 'b.ts')
+    await expect(pane(view, 'b').locator('.cm-content')).toContainText('const b = 2')
+
+    // The list behind it then shows the earlier file, and its diff instead.
+    writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
+    await expect(sidebar(page)).toContainText('2 files changed', { timeout: 15_000 })
+    await expect(sidebar(page).locator('.changes-diff-title')).toContainText('a.txt')
+    await expect(view).toBeVisible()
+    await expect(view).toContainText(basename(dir))
+    await expect(pane(view, 'a').locator('.cm-content')).toContainText('const b = 1')
+    await expect(pane(view, 'b').locator('.cm-content')).toContainText('const b = 2')
+
+    await page.keyboard.press('Escape')
+    await expect(view).toHaveCount(0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('side by side: the view stays open when its file is committed', async ({ page }) => {
+  const dir = repositoryHolding({ 'b.ts': 'const b = 1\n' })
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'b.ts'), 'const b = 2\n')
+    await toggle(page).click()
+    await opensView(changesIn(page, 'b.ts')).click()
+    const view = bothVersions(page, 'b.ts')
+    await expect(pane(view, 'b').locator('.cm-content')).toContainText('const b = 2')
+
+    execFileSync(
+      'git',
+      ['-c', 'user.name=A', '-c', 'user.email=a@example.com', 'commit', '-q', '-a', '-m', 'done'],
+      { cwd: dir },
+    )
+    await expect(sidebar(page)).toContainText('Everything is committed.', { timeout: 15_000 })
+    await expect(view).toBeVisible()
+    await expect(pane(view, 'a').locator('.cm-content')).toContainText('const b = 1')
+    await expect(pane(view, 'b').locator('.cm-content')).toContainText('const b = 2')
+
+    await view.getByRole('button', { name: 'Close' }).click()
+    await expect(view).toHaveCount(0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('side by side: the line numbers still choose lines for a comment', async ({ page }) => {
+  const dir = repository()
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
+    await toggle(page).click()
+    const diff = changesIn(page, 'a.txt')
+    await expect(opensView(diff)).toBeVisible()
+    await diff
+      .locator('.diff-row[data-kind="add"]')
+      .getByRole('button', { name: 'Choose line 2' })
+      .click()
+    const box = diff.getByRole('group', { name: 'Comment on the chosen lines' })
+    await box.getByRole('textbox', { name: 'Comment' }).fill('Use lower case.')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    // The view leaves the chosen line and the comment being written as they were.
+    await textOfRow(diff, 'add').click()
+    await expect(bothVersions(page, 'a.txt')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(bothVersions(page, 'a.txt')).toHaveCount(0)
+    await expect(box.getByRole('textbox', { name: 'Comment' })).toHaveValue('Use lower case.')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+const coloured = (within: Locator) => within.locator('[class*="tok-"]')
+const backgroundOf = (diff: Locator, kind: 'add' | 'remove') =>
+  diff
+    .locator(`.diff-row[data-kind="${kind}"]`)
+    .evaluate((row) => getComputedStyle(row).backgroundColor)
+
+test('diff colours: a hunk inside a block comment is coloured as a comment', async ({ page }) => {
+  const commented = (changed: string) =>
+    [
+      '/*',
+      ...Array.from({ length: 30 }, (_, i) => (i === 20 ? changed : `about line ${i}`)),
+      '*/',
+      'export const a = 1',
+      '',
+    ].join('\n')
+  const dir = repositoryHolding({ 'a.ts': commented('the const before') })
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'a.ts'), commented('the const after'))
+    await toggle(page).click()
+    const diff = changesIn(page, 'a.ts')
+    await expect(textOfRow(diff, 'remove').locator('.tok-comment')).toHaveText('the const before')
+    await expect(textOfRow(diff, 'add').locator('.tok-comment')).toHaveText('the const after')
+    await expect(diff.locator('.tok-keyword')).toHaveCount(0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('diff colours: removed and added lines keep their text and background', async ({ page }) => {
+  const dir = repositoryHolding({ 'a.ts': 'const a = 1\n', 'b.txt': 'one\n' })
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'a.ts'), "  const a = 'two' // now a text\n")
+    writeFileSync(join(dir, 'b.txt'), 'two\n')
+    await toggle(page).click()
+    const code = changesIn(page, 'a.ts')
+    await expect(textOfRow(code, 'remove').locator('.tok-keyword')).toHaveText('const')
+    await expect(textOfRow(code, 'add').locator('.tok-keyword')).toHaveText('const')
+    // The exact text, as `toHaveText` would let the spaces differ.
+    expect(await textOfRow(code, 'remove').textContent()).toBe('const a = 1')
+    expect(await textOfRow(code, 'add').textContent()).toBe("  const a = 'two' // now a text")
+    const colours = [await backgroundOf(code, 'remove'), await backgroundOf(code, 'add')]
+
+    await fileRow(page, 'b.txt').click()
+    const text = changesIn(page, 'b.txt')
+    await expect(textOfRow(text, 'add')).toHaveText('two')
+    expect([await backgroundOf(text, 'remove'), await backgroundOf(text, 'add')]).toEqual(colours)
+    expect(colours[0]).not.toBe(colours[1])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('diff colours: a file of an unknown language stays plain', async ({ page }) => {
+  const dir = repositoryHolding({ 'a.unknown': 'A : constant := 1;\n', 'b.ts': 'const b = 1\n' })
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'a.unknown'), 'A : constant := 2;\n')
+    writeFileSync(join(dir, 'b.ts'), 'const b = 2\n')
+    await toggle(page).click()
+    // Colours do show for the file beside it, so that their absence below means something.
+    await fileRow(page, 'b.ts').click()
+    await expect(coloured(changesIn(page, 'b.ts'))).not.toHaveCount(0)
+
+    await fileRow(page, 'a.unknown').click()
+    const diff = changesIn(page, 'a.unknown')
+    // Its versions have been read by the time it can be opened.
+    await expect(opensView(diff)).toBeVisible()
+    await expect(textOfRow(diff, 'add')).toHaveText('A : constant := 2;')
+    await expect(coloured(diff)).toHaveCount(0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("diff colours: a commit's file is coloured in the Git tab", async ({ page }) => {
+  const dir = repositoryHolding({ 'a.ts': 'const a = 1\n' })
+  try {
+    writeFileSync(join(dir, 'a.ts'), 'const a = 2\n')
+    execFileSync(
+      'git',
+      [
+        ...['-c', 'user.name=A', '-c', 'user.email=a@example.com'],
+        ...['commit', '-q', '-a', '-m', 'second value'],
+      ],
+      { cwd: dir },
+    )
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await openCommit(page, 'second value')
+    const diff = changesIn(page, 'a.ts')
+    await expect(textOfRow(diff, 'remove').locator('.tok-number')).toHaveText('1')
+    await expect(textOfRow(diff, 'add').locator('.tok-number')).toHaveText('2')
+    await expect(textOfRow(diff, 'add').locator('.tok-keyword')).toHaveText('const')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('diff colours: a long diff shows and colours its first 3000 lines', async ({ page }) => {
+  const dir = repositoryHolding({ 'long.ts': 'const first = 1\n' })
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'long.ts'), `const first = 1\n${numbered(3009)}`)
+    await toggle(page).click()
+    const diff = changesIn(page, 'long.ts')
+    await expect(diff.locator('.diff-row')).toHaveCount(3000)
+    await expect(diff).toContainText('10 more lines are not shown.')
+    await expect(textOfRow(diff, 'add').last().locator('.tok-keyword')).toHaveText('const')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

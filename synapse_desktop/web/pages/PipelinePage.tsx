@@ -18,8 +18,10 @@ import { SourceCard } from './DefinitionPage.tsx'
 import { GraphView } from '../components/GraphView.tsx'
 import { measureGraphText } from '../components/measure-text.ts'
 import { PromptView } from '../components/PromptView.tsx'
+import { saveExport } from '../components/save-export.ts'
 import type { Page } from '../state/state.ts'
 import { useLoad } from '../state/useLoad.ts'
+import { useWatch } from '../state/useWatch.ts'
 
 function ProblemList({ problems }: { problems: Problem[] }) {
   return (
@@ -209,9 +211,11 @@ export function PipelinePage({
     async () => ({ described: await describePipeline(transport, name) }),
     [name],
   )
-  const { state } = useLoad(load)
+  const { state, reload } = useLoad(load)
+  useWatch('definitions', reload)
   const [chosen, setChosen] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
   const { state: config } = useConfig()
   const hasWorkDir = config.status === 'ready' && config.config.workDir !== null
 
@@ -222,6 +226,15 @@ export function PipelinePage({
     [description],
   )
   const selected = description?.steps.find((s) => s.name === chosen) ?? description?.steps[0]
+
+  async function handleExport() {
+    setExportError(null)
+    try {
+      await saveExport(name)
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : String(error))
+    }
+  }
 
   return (
     <div className="page full">
@@ -234,6 +247,13 @@ export function PipelinePage({
           {description !== null && !hasWorkDir && (
             <span className="muted small">Set a work directory first.</span>
           )}
+          <button
+            className="secondary"
+            disabled={description === null}
+            onClick={() => void handleExport()}
+          >
+            Export
+          </button>
           <button className="secondary" onClick={onEdit}>
             Edit
           </button>
@@ -246,6 +266,11 @@ export function PipelinePage({
           </button>
         </div>
       </div>
+      {exportError !== null && (
+        <p className="alert" role="alert">
+          Could not export the pipeline: {exportError}
+        </p>
+      )}
       {running && (
         <RunDialog
           pipeline={name}

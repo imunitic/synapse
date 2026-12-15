@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { describeStepPrompt, splitPrompt } from '../domain/pipelines.ts'
 import { transport } from '../transport/index.ts'
 import { useLoad } from '../state/useLoad.ts'
+import { useWatch } from '../state/useWatch.ts'
 
 // A value that follows its source after it has stopped changing for a moment.
 function useSettled<T>(value: T, ms: number): T {
@@ -32,7 +33,8 @@ function PromptText({
     () => describeStepPrompt(transport, pipeline, step, settled, answering),
     [pipeline, step, settled, answering],
   )
-  const { state } = useLoad(load)
+  const { state, reload } = useLoad(load)
+  useWatch('definitions', reload)
   if (state.status === 'loading') return <p className="muted">Building the prompt…</p>
   if (state.status === 'failed')
     return <p role="alert">Could not build the prompt: {state.error}</p>

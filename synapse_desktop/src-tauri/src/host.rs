@@ -61,11 +61,12 @@ impl Host {
         self.context.models.refresh_all().await;
     }
 
-    /// Stops the runs this app started and ends every terminal session; returns by `limit`, whatever
-    /// the sessions do.
+    /// Stops the runs and the refreshes of code indexes this app started and ends every terminal
+    /// session; returns by `limit`, whatever the sessions do.
     pub async fn shutdown(&self, limit: Duration) {
         let _ = tokio::time::timeout(limit, async {
             self.context.runs.stop_all();
+            self.context.code_indexes.stop_all();
             self.sessions.shutdown(SESSION_GRACE).await;
         })
         .await;

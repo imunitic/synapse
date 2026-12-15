@@ -10,6 +10,7 @@ import type {
   CliBinary,
   CliOptions,
   CliResult,
+  CodeIndexState,
   ConventionList,
   Diagnosis,
   DirEntry,
@@ -138,6 +139,14 @@ export class BusTransport implements Transport {
     version?: { at: string; parent?: boolean },
   ): Promise<void> {
     await this.bus.request('changes.open', { folder, path, ...version })
+  }
+
+  async codeStates(folders: string[]): Promise<CodeIndexState[]> {
+    return (await this.bus.request('code.states', { folders })).states
+  }
+
+  async refreshCodeIndex(folder: string): Promise<void> {
+    await this.bus.request('code.refresh', { folder })
   }
 
   async generateDefinition(request: GenerateRequest): Promise<{ text: string }> {

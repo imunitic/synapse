@@ -72,6 +72,13 @@ export const readingHeight = EditorView.theme({
   '.cm-scroller': { maxHeight: '70vh' },
 })
 
+// A read-only editor that takes all of the dialog it is in, and scrolls inside.
+export const fillingHeight = EditorView.theme({
+  '&': { height: '100%', border: 'none', borderRadius: '0' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-scroller': { overflow: 'auto' },
+})
+
 export const editorTheme = EditorView.theme(
   {
     '&': {
@@ -88,8 +95,22 @@ export const editorTheme = EditorView.theme(
     '.cm-gutters': { backgroundColor: 'var(--code-bg)', color: 'var(--faint)', border: 'none' },
     '.cm-activeLine': { backgroundColor: 'var(--active-line)' },
     '.cm-activeLineGutter': { backgroundColor: 'var(--active-line)' },
+    '.cm-marked-line': {
+      backgroundColor: 'color-mix(in srgb, var(--accent) 22%, transparent)',
+    },
     '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
       backgroundColor: 'var(--selection)',
+    },
+    '.cm-panels': {
+      backgroundColor: 'var(--card)',
+      color: 'var(--text)',
+      borderBottom: '1px solid var(--border)',
+    },
+    '.cm-panels input, .cm-panels button': {
+      backgroundColor: 'var(--card)',
+      backgroundImage: 'none',
+      color: 'var(--text)',
+      border: '1px solid var(--border-strong)',
     },
     '.cm-tooltip': {
       backgroundColor: 'var(--card)',

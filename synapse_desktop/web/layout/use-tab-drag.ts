@@ -5,8 +5,8 @@ import { indexAfterMove, insertionAt } from '../domain/tabs.ts'
 const DRAG_THRESHOLD_PX = 4
 
 // Dragging the tabs of one row into another order. It follows the pointer and not the browser's
-// drag and drop, which the desktop window keeps for files dropped on it. A press past a few pixels
-// is a drag, which ends with no move on Escape, or when the pointer is let go off the row.
+// drag and drop, which the app uses only for files dropped on it. A press past a few pixels is a
+// drag, which ends with no move on Escape, or when the pointer is let go off the row.
 // `ids` are the tabs left to right; each tab is a direct child of `row` that matches `tabSelector`.
 // No tab goes before the index `first`, for a row whose first tabs are pinned.
 export function useTabDrag({

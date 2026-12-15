@@ -67,6 +67,7 @@ with Synapse.Core.Gate.Tests;
 with Synapse.Core.Rank.Tests;
 with Synapse.Core.Graph_Clean.Tests;
 with Synapse.Core.Code_Index.Tests;
+with Synapse.Core.Index_Search.Tests;
 with Synapse.Core.Areas.Tests;
 with Synapse.Core.Clustering.Tests;
 with Synapse.Core.Grammar_Registry.Tests;
@@ -120,6 +121,8 @@ with Synapse.Pipeline.Git_Working_Trees.Tests;
 with Synapse.Pipeline.Patches.Tests;
 with Synapse.Pipeline.Recording_Runners.Tests;
 with Synapse.Pipeline.Resolution.Tests;
+with Synapse.Pipeline.Exports.Tests;
+with Synapse.Pipeline.Imports.Tests;
 with Synapse.Pipeline.Selections.Tests;
 with Synapse.Pipeline.Retrying_Registry.Tests;
 with Synapse.Pipeline.Guards.Tests;
@@ -142,6 +145,9 @@ with Synapse.Pipeline.Commands.Answer.Tests;
 with Synapse.Pipeline.Commands.Attach.Tests;
 with Synapse.Pipeline.Commands.Configure.Tests;
 with Synapse.Pipeline.Commands.Definitions.Tests;
+with Synapse.Pipeline.Commands.Export.Tests;
+with Synapse.Pipeline.Commands.Import.Tests;
+with Synapse.Pipeline.Commands.Requirements.Tests;
 with Synapse.Pipeline.Outcomes.Tests;
 with Synapse.Pipeline.Inputs.Tests;
 with Synapse.Pipeline.Prompts.Tests;
@@ -318,6 +324,7 @@ package body Test_Suites is
    Rank_Tests                     : aliased Synapse.Core.Rank.Tests.Test_Case;
    Graph_Clean_Tests : aliased Synapse.Core.Graph_Clean.Tests.Test_Case;
    Code_Index_Tests : aliased Synapse.Core.Code_Index.Tests.Test_Case;
+   Index_Search_Tests : aliased Synapse.Core.Index_Search.Tests.Test_Case;
    Areas_Tests : aliased Synapse.Core.Areas.Tests.Test_Case;
    Clustering_Tests : aliased Synapse.Core.Clustering.Tests.Test_Case;
    Grammar_Registry_Tests         :
@@ -398,6 +405,10 @@ package body Test_Suites is
      aliased Synapse.Pipeline.Recording_Runners.Tests.Test_Case;
    Pipeline_Resolution_Tests :
      aliased Synapse.Pipeline.Resolution.Tests.Test_Case;
+   Pipeline_Exports_Tests :
+     aliased Synapse.Pipeline.Exports.Tests.Test_Case;
+   Pipeline_Imports_Tests :
+     aliased Synapse.Pipeline.Imports.Tests.Test_Case;
    Pipeline_Selections_Tests :
      aliased Synapse.Pipeline.Selections.Tests.Test_Case;
    Pipeline_Retrying_Registry_Tests :
@@ -445,6 +456,12 @@ package body Test_Suites is
      aliased Synapse.Pipeline.Prompts.Tests.Test_Case;
    Pipeline_Definitions_Command_Tests :
      aliased Synapse.Pipeline.Commands.Definitions.Tests.Test_Case;
+   Pipeline_Export_Command_Tests :
+     aliased Synapse.Pipeline.Commands.Export.Tests.Test_Case;
+   Pipeline_Import_Command_Tests :
+     aliased Synapse.Pipeline.Commands.Import.Tests.Test_Case;
+   Pipeline_Requirements_Tests :
+     aliased Synapse.Pipeline.Commands.Requirements.Tests.Test_Case;
    Pipeline_Show_Tests :
      aliased Synapse.Pipeline.Commands.Show.Tests.Test_Case;
    Pipeline_Next_Tests :
@@ -587,6 +604,8 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Patches_Tests'Access);
       Result.Add_Test (Pipeline_Recording_Runners_Tests'Access);
       Result.Add_Test (Pipeline_Resolution_Tests'Access);
+      Result.Add_Test (Pipeline_Exports_Tests'Access);
+      Result.Add_Test (Pipeline_Imports_Tests'Access);
       Result.Add_Test (Pipeline_Selections_Tests'Access);
       Result.Add_Test (Pipeline_Retrying_Registry_Tests'Access);
       Result.Add_Test (Pipeline_Guards_Tests'Access);
@@ -613,6 +632,9 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Inputs_Tests'Access);
       Result.Add_Test (Pipeline_Prompts_Tests'Access);
       Result.Add_Test (Pipeline_Definitions_Command_Tests'Access);
+      Result.Add_Test (Pipeline_Export_Command_Tests'Access);
+      Result.Add_Test (Pipeline_Import_Command_Tests'Access);
+      Result.Add_Test (Pipeline_Requirements_Tests'Access);
       Result.Add_Test (Pipeline_Show_Tests'Access);
       Result.Add_Test (Pipeline_Next_Tests'Access);
       Result.Add_Test (Pipeline_Result_Tests'Access);
@@ -680,6 +702,7 @@ package body Test_Suites is
       Result.Add_Test (Rank_Tests'Access);
       Result.Add_Test (Graph_Clean_Tests'Access);
       Result.Add_Test (Code_Index_Tests'Access);
+      Result.Add_Test (Index_Search_Tests'Access);
       Result.Add_Test (Areas_Tests'Access);
       Result.Add_Test (Clustering_Tests'Access);
       Result.Add_Test (Vocab_Tests'Access);

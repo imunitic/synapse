@@ -2,7 +2,7 @@
 // in its Changes tab for a session or a run and in its Git tab for a commit. A new file is a row that
 // is opened to be read, through `readFile`; a run has every file's content in its patch already.
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   baseName,
   groupByFolder,
@@ -11,9 +11,15 @@ import {
   type ChangeSet,
 } from '../domain/changes.ts'
 import { imageVersions, type ImageFiles } from '../domain/change-image.ts'
+import type { FileTexts, TextFiles } from '../domain/file-texts.ts'
 import { quoteOf, type ReviewComment } from '../domain/review.ts'
 import type { FileDiff, PatchLine } from '../domain/unified-diff.ts'
+import { useDiffColours } from '../state/useDiffColours.ts'
+import { useFileTexts } from '../state/useFileTexts.ts'
+import { CodeView } from './CodeView.tsx'
+import { diffLineTokens, type LineToken } from './editor/highlight-lines.ts'
 import { ImageDiff } from './ImageDiff.tsx'
+import { SideBySide } from './SideBySide.tsx'
 
 // A file with more lines than this shows the first of them, so that the page stays quick.
 const MOST_LINES = 3000
@@ -92,19 +98,57 @@ function chosenLines(lines: readonly PatchLine[], choice: Choice): PatchLine[] {
     .filter((line) => line.kind !== 'note' && sideOf(line) === sideOf(anchor))
 }
 
+// The diff with the lines that are shown of it.
+function shownOf(diff: FileDiff): FileDiff {
+  let room = MOST_LINES
+  const hunks = diff.hunks.map((hunk) => {
+    const lines = hunk.lines.slice(0, room)
+    room -= lines.length
+    return { ...hunk, lines }
+  })
+  return { ...diff, hunks }
+}
+
+function lineCount(diff: FileDiff | null): number {
+  return (diff?.hunks ?? []).reduce((sum, hunk) => sum + hunk.lines.length, 0)
+}
+
+// A line's text with the colours of its language; plain when it has none.
+function colouredText(text: string, tokens: readonly LineToken[] | null): ReactNode {
+  if (tokens === null) return text
+  const parts: ReactNode[] = []
+  let at = 0
+  for (const { from, to, classes } of tokens) {
+    if (from > at) parts.push(text.slice(at, from))
+    parts.push(
+      <span key={from} className={classes}>
+        {text.slice(from, to)}
+      </span>,
+    )
+    at = to
+  }
+  if (at < text.length) parts.push(text.slice(at))
+  return parts
+}
+
 function Lines({
   lines,
+  colours,
   chosen,
   commented,
   onChoose,
+  onOpen,
   after,
   box,
 }: {
   lines: PatchLine[]
+  colours: ReturnType<typeof useDiffColours>
   chosen: ReadonlySet<PatchLine>
   commented: (line: PatchLine) => boolean
   // A line's number was clicked, with shift or not; none when lines cannot be chosen.
   onChoose: ((index: number, extend: boolean) => void) | null
+  // A line was clicked, to open the whole file at it; none when the file cannot be opened.
+  onOpen: ((line: PatchLine) => void) | null
   // The row the box goes under: the last chosen line, so that it shows where the person is looking.
   after: number | null
   box: ReactNode
@@ -113,6 +157,7 @@ function Lines({
     <>
       {lines.map((line, index) => {
         const number = numberOf(line)
+        const opens = onOpen !== null && line.kind !== 'note'
         const own = (n: number | null, side: 'new' | 'old') =>
           onChoose !== null && line.kind !== 'note' && n !== null && sideOf(line) === side ? (
             <button
@@ -132,13 +177,26 @@ function Lines({
               data-kind={line.kind}
               data-chosen={chosen.has(line) || undefined}
               data-commented={(number !== null && commented(line)) || undefined}
+              data-opens={opens || undefined}
+              onClick={
+                opens
+                  ? (event) => {
+                      // A line's number chooses it, and dragging over text selects it.
+                      if ((event.target as Element).closest('button') !== null) return
+                      if (window.getSelection()?.isCollapsed === false) return
+                      onOpen(line)
+                    }
+                  : undefined
+              }
             >
               {own(line.oldNumber, 'old')}
               {own(line.newNumber, 'new')}
               <span className="diff-sign">
                 {line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : ''}
               </span>
-              <span className="diff-text">{line.text}</span>
+              <span className="diff-text">
+                {colouredText(line.text, diffLineTokens(line, colours))}
+              </span>
             </div>
             {after === index && box}
           </Fragment>
@@ -201,11 +259,55 @@ function CommentBox({
   )
 }
 
+// What is open over the window: the versions and their repository as they were when it was opened,
+// and the line it was opened at. It is kept outside the lists of changes, so that reading them again
+// neither changes the text under the reader nor closes it.
+export interface OpenedTexts {
+  texts: FileTexts
+  repository: { name: string; folder: string }
+  line: { old: number | null; new: number | null } | null
+}
+
+export function OpenedView({
+  opened: { texts, repository, line },
+  onClose,
+}: {
+  opened: OpenedTexts
+  onClose: () => void
+}) {
+  if (texts.old !== null && texts.new !== null) {
+    return (
+      <SideBySide
+        old={texts.old}
+        new={texts.new}
+        repository={repository}
+        line={line}
+        onClose={onClose}
+      />
+    )
+  }
+  const only = texts.new ?? texts.old
+  if (only === null) return null
+  const added = texts.new !== null
+  return (
+    <CodeView
+      path={only.path}
+      repository={repository}
+      text={only.text}
+      line={(added ? line?.new : line?.old) ?? null}
+      note={added ? 'Added file' : 'Deleted file'}
+      onClose={onClose}
+    />
+  )
+}
+
 function DiffView({
   file,
   diff,
   review,
   imageFiles,
+  textFiles,
+  onOpenTexts,
   scope,
   readOn,
 }: {
@@ -213,6 +315,8 @@ function DiffView({
   diff: FileDiff | null
   review: DiffReview | null
   imageFiles: ImageFiles | null
+  textFiles: TextFiles | null
+  onOpenTexts: (opened: OpenedTexts) => void
   scope: string
   readOn: ChangeSet
 }) {
@@ -220,12 +324,35 @@ function DiffView({
   const [choice, setChoice] = useState<Choice | null>(null)
   // The comment being written on the chosen lines; a new choice starts it again, extending keeps it.
   const [draft, setDraft] = useState('')
+  const key = useMemo(
+    () =>
+      [
+        scope,
+        file.path,
+        ...(diff?.hunks ?? []).flatMap((hunk) => [
+          hunk.header,
+          ...hunk.lines.map((line) => `${line.kind} ${line.text}`),
+        ]),
+      ].join('\n'),
+    [scope, file.path, diff],
+  )
+  const texts = useFileTexts(textFiles, file, diff, key)
+  const shown = useMemo(() => (diff === null ? null : shownOf(diff)), [diff])
+  const cut = lineCount(diff) - lineCount(shown)
+  const colours = useDiffColours(texts, shown)
+  const open =
+    texts === null || textFiles === null
+      ? null
+      : (line: OpenedTexts['line']) =>
+          onOpenTexts({
+            texts,
+            repository: { name: textFiles.repository, folder: textFiles.folder },
+            line,
+          })
   const clear = () => {
     setChoice(null)
     setDraft('')
   }
-  let shown = 0
-  let cut = 0
   const mine = (review?.comments ?? []).filter(
     (c) => c.path === file.path && c.commit === (review?.commit ?? null),
   )
@@ -235,10 +362,17 @@ function DiffView({
   }
   return (
     <section className="changes-diff" aria-label={`Changes in ${file.path}`}>
-      <h3 className="changes-diff-title mono">
-        {file.oldPath !== null && <span className="muted">{file.oldPath} → </span>}
-        {file.path}
-      </h3>
+      <div className="changes-diff-title">
+        <h3 className="mono">
+          {file.oldPath !== null && <span className="muted">{file.oldPath} → </span>}
+          {file.path}
+        </h3>
+        {texts !== null && open !== null && (
+          <button className="secondary small" onClick={() => open(null)}>
+            {texts.old !== null && texts.new !== null ? 'Open side by side' : 'Open file'}
+          </button>
+        )}
+      </div>
       {images !== null && imageFiles !== null && (
         <ImageDiff
           // Pictures of a file of the same name in another list are not this one's.
@@ -263,13 +397,9 @@ function DiffView({
       {diff !== null && !file.binary && !diff.notKept && diff.hunks.length === 0 && (
         <p className="muted small">No lines changed.</p>
       )}
-      {diff !== null && diff.hunks.length > 0 && (
+      {shown !== null && shown.hunks.length > 0 && (
         <div className="diff-hunks">
-          {diff.hunks.map((hunk, index) => {
-            const room = Math.max(0, MOST_LINES - shown)
-            const lines = hunk.lines.slice(0, room)
-            shown += lines.length
-            cut += hunk.lines.length - lines.length
+          {shown.hunks.map(({ header, lines }, index) => {
             const here = choice !== null && choice.hunk === index
             const chosen = here ? chosenLines(lines, choice) : []
             const first = chosen[0]
@@ -300,9 +430,10 @@ function DiffView({
               ) : null
             return (
               <div key={index} className="diff-hunk">
-                <div className="diff-header mono">{hunk.header}</div>
+                <div className="diff-header mono">{header}</div>
                 <Lines
                   lines={lines}
+                  colours={colours}
                   chosen={new Set(chosen)}
                   commented={commented}
                   onChoose={
@@ -316,6 +447,11 @@ function DiffView({
                             setDraft('')
                           }
                         }
+                  }
+                  onOpen={
+                    open === null
+                      ? null
+                      : ({ oldNumber, newNumber }) => open({ old: oldNumber, new: newNumber })
                   }
                   after={here && box !== null ? Math.max(choice.anchor, choice.other) : null}
                   box={box}
@@ -346,6 +482,8 @@ export function FileChanges({
   scope,
   review = null,
   imageFiles = null,
+  texts = null,
+  onOpenTexts,
 }: {
   set: ChangeSet
   // The file an activity asked for, by the whole path it names it with.
@@ -361,6 +499,10 @@ export function FileChanges({
   review?: DiffReview | null
   // The versions of a changed image, which then shows as pictures; none where it does not.
   imageFiles?: ImageFiles | null
+  // Where the whole versions of a changed file are read; none where they cannot be.
+  texts?: TextFiles | null
+  // The versions of a file are to be opened over the window.
+  onOpenTexts: (opened: OpenedTexts) => void
 }) {
   const [selection, setSelection] = useState<{ key: string; path: string } | null>(null)
   const [opened, setOpened] = useState<{ path: string; diff: FileDiff | null } | null>(null)
@@ -442,6 +584,8 @@ export function FileChanges({
           diff={diff}
           review={review}
           imageFiles={imageFiles}
+          textFiles={texts}
+          onOpenTexts={onOpenTexts}
           scope={scope}
           readOn={set}
         />

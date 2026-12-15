@@ -82,7 +82,110 @@ fn synapse_pipeline_name_is_allowed() {
 }
 
 #[test]
-fn of_synapse_only_config_status_and_the_read_only_commands_of_the_vault_are_allowed() {
+fn export_takes_one_pipeline_name() {
+    allowed(SynapsePipeline, &["export", "Develop_Feature"]);
+    for rest in [
+        &[][..],
+        &["A", "B"],
+        &["../a"],
+        &["1a"],
+        &["a-b"],
+        &["A\n"],
+        &[""],
+        &["--out"],
+    ] {
+        refuses(
+            SynapsePipeline,
+            &[&["export"], rest].concat(),
+            "one pipeline name",
+        );
+    }
+    refuses(Synapse, &["export", "A"], "not allowed");
+}
+
+#[test]
+fn export_writes_only_to_an_absolute_json_path() {
+    let root = if cfg!(windows) { "C:\\" } else { "/" };
+    let json = format!("{root}my files/A.json");
+    allowed(SynapsePipeline, &["export", "A", "--out", &json]);
+    let other = format!("{root}my files/A.synapse");
+    for path in ["A.json", "../A.json", "", "--json", &other, root] {
+        refuses(
+            SynapsePipeline,
+            &["export", "A", "--out", path],
+            "an absolute path that ends in .json",
+        );
+    }
+    for rest in [
+        &["A", "--out"][..],
+        &["--out", &json],
+        &["--out", &json, "A"],
+        &["../a", "--out", &json],
+        &["A", "--to", &json],
+        &["A", "--out", &json, "--out", &json],
+    ] {
+        refuses(
+            SynapsePipeline,
+            &[&["export"], rest].concat(),
+            "one pipeline name",
+        );
+    }
+}
+
+#[test]
+fn import_reads_standard_input_only() {
+    for rest in [
+        &["-", "--json"][..],
+        &["-", "--json", "--dry-run"],
+        &["-", "--json", "--replace", "Developer", "Reviewer"],
+        &["-", "--json", "--dry-run", "--replace", "Developer"],
+    ] {
+        allowed(SynapsePipeline, &[&["import"], rest].concat());
+    }
+    for rest in [
+        &[][..],
+        &["/tmp/a.json", "--json"],
+        &["a.json"],
+        &["--json", "-"],
+    ] {
+        refuses(
+            SynapsePipeline,
+            &[&["import"], rest].concat(),
+            "only standard input",
+        );
+    }
+    for rest in [
+        &[][..],
+        &["--dry-run"],
+        &["--json", "--force"],
+        &["--json", "--dry-run", "--dry-run"],
+        &["--json", "/tmp/a.json"],
+        &["--json", "--replace"],
+        &["--json", "--replace", "A", "--dry-run"],
+        &["--json", "--replace", "../a"],
+    ] {
+        refuses(
+            SynapsePipeline,
+            &[&["import", "-"], rest].concat(),
+            "import takes only",
+        );
+    }
+}
+
+#[test]
+fn import_may_replace_more_than_32_definitions() {
+    let replacing = |count: usize| {
+        let mut list = vec!["import", "-", "--json", "--replace"];
+        list.extend(std::iter::repeat_n("Developer", count));
+        list
+    };
+    allowed(SynapsePipeline, &replacing(40));
+    allowed(SynapsePipeline, &replacing(996));
+    refuses(SynapsePipeline, &replacing(997), "too many");
+}
+
+#[test]
+fn config_status_and_the_read_only_commands_of_the_vault_are_allowed() {
     refuses(Synapse, &["write-node"], "not allowed");
     refuses(Synapse, &["vault-delete", "a.md"], "not allowed");
     allowed(Synapse, &["vault-list"]);
@@ -157,22 +260,109 @@ fn projects_may_be_listed_and_one_added_and_nothing_else_of_it() {
     refuses(SynapsePipeline, &["projects"], "not allowed");
 }
 
+const NS: [&str; 2] = ["--namespace", "widget@main"];
+
+/// The words before the namespace, and the namespace.
+fn in_namespace<'a>(form: &[&'a str]) -> Vec<&'a str> {
+    [form, &NS].concat()
+}
+
+fn refuses_index(list: &[&str]) {
+    refuses(Synapse, list, "of the code index only");
+}
+
 #[test]
-fn the_reads_of_the_old_code_graph_are_not_allowed() {
-    let ns = ["--namespace", "synapse@main"];
+fn each_form_that_reads_a_code_index_is_allowed() {
+    for form in [
+        &["index", "map", "--json"][..],
+        &["index", "show", "src/app", "--json"],
+        &["index", "show", "(root)", "--json"],
+        &["index", "show", ".", "--cluster", "--json"],
+        &["index", "find", "two words", "--limit", "50", "--json"],
+        &["callers", "Resolve", "--json", "--limit", "200"],
+        &["callers", "Resolve", "--defs", "--json", "--limit", "200"],
+    ] {
+        allowed(Synapse, &in_namespace(form));
+    }
+}
+
+#[test]
+fn the_other_commands_and_flags_of_the_code_index_are_refused() {
+    refuses_index(&["index"]);
+    refuses_index(&["index", "refresh"]);
+    refuses_index(&in_namespace(&["index", "refresh"]));
+    refuses_index(&["index", "refresh", "--repo", "/work/widget"]);
+    refuses_index(&["index", "list", "--json"]);
+    refuses_index(&in_namespace(&["index", "lookup", "src/a.adb"]));
+    refuses_index(&in_namespace(&["index", "map", "--clusters", "--json"]));
+    refuses_index(&in_namespace(&[
+        "callers", "Resolve", "--all", "--json", "--limit", "200",
+    ]));
+    refuses_index(&[
+        "callers",
+        "Resolve",
+        "--refs",
+        "/x/_refs.tsv",
+        "--json",
+        "--limit",
+        "200",
+    ]);
+}
+
+#[test]
+fn a_form_of_the_code_index_without_json_a_limit_or_a_namespace_is_refused() {
+    refuses_index(&in_namespace(&["index", "map"]));
+    refuses_index(&["index", "map", "--json"]);
+    refuses_index(&in_namespace(&["index", "show", "src"]));
+    refuses_index(&in_namespace(&["index", "find", "a", "--json"]));
+    refuses_index(&in_namespace(&["callers", "Resolve"]));
+    refuses_index(&in_namespace(&["callers", "Resolve", "--json"]));
+}
+
+#[test]
+fn a_flag_nothing_or_too_much_is_refused_as_what_is_looked_for_in_the_code_index() {
+    let find = |text: &str| {
+        refused(
+            Synapse,
+            &in_namespace(&["index", "find", text, "--limit", "50", "--json"]),
+        )
+    };
+    assert!(find("--help").is_some());
+    assert!(find("").is_some());
+    assert!(find(&"a".repeat(1025)).is_some());
+    assert!(find(&"é".repeat(1024)).is_none());
+    refuses_index(&in_namespace(&["index", "show", "--cluster", "--json"]));
+    refuses_index(&in_namespace(&[
+        "callers", "--refs", "--json", "--limit", "200",
+    ]));
+}
+
+#[test]
+fn a_namespace_with_a_space_is_taken_as_of_a_folder_without_a_remote() {
+    let args = ["index", "map", "--json", "--namespace", "my repo@main"];
+    allowed(Synapse, &args);
+}
+
+#[test]
+fn a_bad_limit_a_bad_namespace_and_an_extra_argument_are_refused_for_the_code_index() {
+    for limit in ["-1", "x"] {
+        refuses_index(&in_namespace(&[
+            "index", "find", "a", "--limit", limit, "--json",
+        ]));
+    }
+    for bad in [
+        "widget", "@main", "widget@", "../x@y", "-a@b", "a\tb@c", "a@b\n", "a\\b@c", "",
+    ] {
+        refuses_index(&["index", "map", "--json", "--namespace", bad]);
+    }
+    refuses_index(&["index", "map", "--json", NS[0], NS[1], "extra"]);
+    refuses_index(&in_namespace(&["index", "show", "a", "b", "--json"]));
+}
+
+#[test]
+fn the_commands_that_build_an_index_and_those_of_the_work_directory_are_not_allowed() {
     refuses(Synapse, &["work-dir", "--list"], "not allowed");
     refuses(Synapse, &["work-dir", "--root"], "not allowed");
-    refuses(
-        Synapse,
-        &["callers", "Resolve", ns[0], ns[1]],
-        "not allowed",
-    );
-    refuses(Synapse, &["index", "nodes", ns[0], ns[1]], "not allowed");
-    refuses(
-        Synapse,
-        &["index", "lookup", "src/a.adb", ns[0], ns[1]],
-        "not allowed",
-    );
     refuses(Synapse, &["tags-cache", "--dump", "x"], "not allowed");
     refuses(Synapse, &["build-refs"], "not allowed");
 }

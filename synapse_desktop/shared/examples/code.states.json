@@ -1,0 +1,34 @@
+{
+  "name": "code.states",
+  "params": {
+    "folders": ["/work/widget/src", "/work/gadget", "/work/notes"]
+  },
+  "result": {
+    "states": [
+      {
+        "folder": "/work/widget/src",
+        "state": "behind",
+        "namespace": "widget@main",
+        "stamp": "2026-12-15 10:26 1111111111111111111111111111111111111111",
+        "root": "/work/widget",
+        "error": null
+      },
+      {
+        "folder": "/work/gadget",
+        "state": "failed",
+        "namespace": null,
+        "stamp": null,
+        "root": "/work/gadget",
+        "error": "synapse-index: no files to index"
+      },
+      {
+        "folder": "/work/notes",
+        "state": "none",
+        "namespace": null,
+        "stamp": null,
+        "root": null,
+        "error": null
+      }
+    ]
+  }
+}

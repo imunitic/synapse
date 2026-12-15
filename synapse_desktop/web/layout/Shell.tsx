@@ -26,9 +26,11 @@ import {
   onRepositoryChange,
   onSessionFoldersChange,
   showFolder,
+  worksIn,
 } from '../state/session-folders.ts'
 import { isLiveRun, openRunTerminal, reduce, startState, sidebarOf } from '../state/state.ts'
 import { fileCount, ownerOf, useChanges, type ChangesSource } from '../state/useChanges.ts'
+import { useCodeIndexes } from '../state/useCodeIndexes.ts'
 import { useCommits } from '../state/useCommits.ts'
 import { clearReview } from '../state/reviews.ts'
 import { useNoteReview } from '../state/note-reviews.ts'
@@ -160,7 +162,7 @@ export function Shell() {
         : null
   // Whose folders the sidebar shows, and by which what is chosen and shut in it is kept.
   const owner = changesSource === null ? null : ownerOf(changesSource)
-  // The terminal session that is looked at, which alone has the Activity tab and a review.
+  // The terminal session that is looked at, which alone has the Code tab and a review.
   const session = changesSource?.kind === 'session' ? changesSource.session : null
   // The running session of the run whose page shows, followed through its transcript.
   const liveRun = useLiveRun(
@@ -212,6 +214,10 @@ export function Shell() {
   const gitCommit = owner === null ? null : (state.gitCommits[owner] ?? null)
   const gitQuery = owner === null ? '' : (state.gitQueries[owner] ?? '')
   const commits = useCommits(reading, sidebarOpen && changesTab === 'git', gitCommit, gitQuery)
+  const codeIndexes = useCodeIndexes(
+    session === null || folders === null ? null : [folders.folder, ...folders.added],
+    sidebarOpen && changesTab === 'code',
+  )
   // On a note page the sidebar is the note's outline, with its review comments.
   const notePath = active?.page.kind === 'note' ? active.page.path : null
   const noteComments = useNoteReview(notePath)
@@ -460,6 +466,16 @@ export function Shell() {
                   : {
                       tab: changesTab,
                       onTab: (tab) => dispatch({ type: 'setChangesTab', owner, tab }),
+                    }
+              }
+              code={
+                session === null
+                  ? null
+                  : {
+                      state: codeIndexes.state,
+                      works: kept === null ? null : worksIn(kept),
+                      onReadAgain: codeIndexes.readAgain,
+                      onRefreshIndex: codeIndexes.refreshIndex,
                     }
               }
               git={

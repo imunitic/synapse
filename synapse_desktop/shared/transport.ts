@@ -29,6 +29,19 @@ export interface DirEntry {
   mtimeMs: number
 }
 
+// How the code index of the repository a folder is in stands. `namespace` is the index that can be
+// read, `stamp` when it was built and of which commit (another text is another index), `root` the
+// repository's top folder, `error` why the last refresh failed; each is null when there is nothing
+// to say.
+export interface CodeIndexState {
+  folder: string
+  state: 'none' | 'missing' | 'current' | 'behind' | 'running' | 'failed'
+  namespace: string | null
+  stamp: string | null
+  root: string | null
+  error: string | null
+}
+
 export interface AppConfig {
   // Where runs keep their records; null until set.
   workDir: string | null
@@ -497,7 +510,7 @@ export interface Transport {
   // it; and what one of them changed.
   listCommits(folder: string, before?: string, query?: string): Promise<CommitLog>
   commitChanges(folder: string, commit: string, path?: string): Promise<FolderChanges>
-  // One version of an image file, named from the root of the repository: the file on disk, or the
+  // One version of a file, named from the root of the repository: the file on disk, or the
   // one in the commit or tree `at`, or with `parent` in its first parent.
   readChangedFile(
     folder: string,
@@ -511,6 +524,10 @@ export interface Transport {
     path: string,
     version?: { at: string; parent?: boolean },
   ): Promise<void>
+  // How the code index of each folder's repository stands, in the order asked; and starting to bring
+  // one up to date, which does not wait for it.
+  codeStates(folders: string[]): Promise<CodeIndexState[]>
+  refreshCodeIndex(folder: string): Promise<void>
   generateDefinition(request: GenerateRequest): Promise<{ text: string }>
   // Has an agent write a note of the vault; the note's path when it is written.
   createNote(request: NoteRequest): Promise<{ path: string }>

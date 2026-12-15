@@ -4,12 +4,15 @@ use crate::environment::{join_paths, program_path, split_paths};
 use crate::messages::{AppConfig, CliBinary, CliResult};
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const MAX_ARGS: usize = 32;
+/// `import` names each definition it replaces in an argument of its own.
+const MAX_IMPORT_ARGS: usize = 1000;
 const MAX_ARG_LENGTH: usize = 4096;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
@@ -26,9 +29,13 @@ fn allowed_subcommands(binary: CliBinary) -> &'static [&'static str] {
             "changes",
             "cleanup",
             "name",
+            "export",
+            "import",
         ],
         CliBinary::Synapse => &[
+            "callers",
             "config",
+            "index",
             "projects",
             "status",
             "vault-list",
@@ -151,6 +158,101 @@ fn refuse_vault(args: &[String]) -> Option<String> {
     None
 }
 
+/// A namespace of the code index, `repo@branch`, which is also the name of a folder. The name of a
+/// repository without a remote is that of its folder, so it can hold spaces.
+fn is_namespace(text: &str) -> bool {
+    !text.starts_with('-')
+        && !text
+            .chars()
+            .any(|c| c.is_control() || c == '/' || c == '\\')
+        && text
+            .char_indices()
+            .any(|(at, c)| c == '@' && at > 0 && at + 1 < text.len())
+}
+
+/// What is looked for in a code index: one argument that is not a flag, at most 1024 characters,
+/// counted in UTF-16 units as the Node host counts.
+fn is_term(text: &str) -> bool {
+    !text.is_empty() && !text.starts_with('-') && text.encode_utf16().count() <= 1024
+}
+
+fn is_count(text: &str) -> bool {
+    (1..=6).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The only forms of `index` and `callers` that run: they read an index that is there. A refresh is
+/// `code.refresh`, which has no time limit.
+fn refuse_index(args: &[String]) -> Option<String> {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let fits = match words.as_slice() {
+        [form @ .., "--namespace", namespace] if is_namespace(namespace) => match form {
+            ["index", "map", "--json"] => true,
+            ["index", "show", key, "--json"] | ["index", "show", key, "--cluster", "--json"] => {
+                is_term(key)
+            }
+            ["index", "find", text, "--limit", count, "--json"] => is_term(text) && is_count(count),
+            ["callers", name, "--json", "--limit", count]
+            | ["callers", name, "--defs", "--json", "--limit", count] => {
+                is_term(name) && is_count(count)
+            }
+            _ => false,
+        },
+        _ => false,
+    };
+    if fits {
+        None
+    } else {
+        Some(
+            "of the code index only map, show, find and callers run, with --json and --namespace"
+                .into(),
+        )
+    }
+}
+
+/// The name of a definition, such as a pipeline or an agent.
+fn is_definition_name(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_alphabetic())
+        && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// `export <name> [--out <path>]`. The path is the one the system's save dialog gave the window, so
+/// it is absolute and that of a JSON file. The Node host has no `--out`.
+fn refuse_export(args: &[String]) -> Option<String> {
+    let (name, out) = match &args[1..] {
+        [name] => (name, None),
+        [name, flag, path] if flag == "--out" => (name, Some(path)),
+        _ => return Some("export takes one pipeline name".into()),
+    };
+    if !is_definition_name(name) {
+        return Some("export takes one pipeline name".into());
+    }
+    if out.is_some_and(|path| !Path::new(path).is_absolute() || !path.ends_with(".json")) {
+        return Some("export --out takes an absolute path that ends in .json".into());
+    }
+    None
+}
+
+/// `import - --json [--dry-run] [--replace <name>...]`. The page sends the text of an export, so a
+/// file is never read here.
+fn refuse_import(args: &[String]) -> Option<String> {
+    let words: Vec<&str> = args[1..].iter().map(String::as_str).collect();
+    let ["-", given @ ..] = words.as_slice() else {
+        return Some("import reads only standard input".into());
+    };
+    let fits = match given {
+        ["--json"] | ["--json", "--dry-run"] => true,
+        ["--json", "--dry-run", "--replace", names @ ..] | ["--json", "--replace", names @ ..] => {
+            !names.is_empty() && names.iter().all(|name| is_definition_name(name))
+        }
+        _ => false,
+    };
+    if fits {
+        None
+    } else {
+        Some("import takes only - and --json, then --dry-run and --replace with names".into())
+    }
+}
+
 /// A search term or a path: one argument that is not a flag.
 fn plain(arg: Option<&String>, max: usize) -> bool {
     arg.is_some_and(|a| !a.is_empty() && !a.starts_with('-') && a.len() <= max)
@@ -171,7 +273,9 @@ pub fn refuse_cli(binary: CliBinary, args: &[String]) -> Option<String> {
     if !allowed_subcommands(binary).contains(&subcommand.as_str()) {
         return Some(format!("{} {subcommand} is not allowed", name_of(binary)));
     }
-    if args.len() > MAX_ARGS {
+    let importing = binary == CliBinary::SynapsePipeline && subcommand == "import";
+    let max_args = if importing { MAX_IMPORT_ARGS } else { MAX_ARGS };
+    if args.len() > max_args {
         return Some("too many arguments".into());
     }
     if args
@@ -180,12 +284,17 @@ pub fn refuse_cli(binary: CliBinary, args: &[String]) -> Option<String> {
     {
         return Some("an argument is too long or holds a NUL".into());
     }
-    if binary != CliBinary::Synapse {
-        return None;
+    if binary == CliBinary::SynapsePipeline {
+        return match subcommand.as_str() {
+            "export" => refuse_export(args),
+            "import" => refuse_import(args),
+            _ => None,
+        };
     }
     match subcommand.as_str() {
         "status" => refuse_status(args),
         "projects" => refuse_projects(args),
+        "index" | "callers" => refuse_index(args),
         s if s.starts_with("vault-") => refuse_vault(args),
         _ => refuse_config(args),
     }

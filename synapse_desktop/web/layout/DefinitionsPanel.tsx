@@ -1,10 +1,19 @@
-import { useState, type Dispatch } from 'react'
+import { useState, type Dispatch, type DragEvent } from 'react'
 import { definitionUse, type DefinitionUse } from '../domain/definition-use.ts'
 import { loadDefinitions } from '../domain/definitions.ts'
 import { filterByName } from '../domain/filter.ts'
 import { transport } from '../transport/index.ts'
 import { CloneDialog } from '../components/CloneDialog.tsx'
-import { CopyIcon, PlayIcon, PlusIcon, RefreshIcon, TrashIcon } from '../components/icons.tsx'
+import {
+  CopyIcon,
+  ImportIcon,
+  PlayIcon,
+  PlusIcon,
+  RefreshIcon,
+  TrashIcon,
+} from '../components/icons.tsx'
+import { ImportDialog } from '../components/ImportDialog.tsx'
+import { dragsFiles } from '../state/file-drop.ts'
 import {
   DEFINITION_KINDS,
   DEFINITION_LABELS,
@@ -233,6 +242,34 @@ export function DefinitionsPanel({
   const kind = state.definitionKind
   const labels = DEFINITION_LABELS[kind]
   const [filter, setFilter] = useState('')
+  // The import dialog, and the file it was opened with when one was dropped.
+  const [importing, setImporting] = useState<{ dropped: File | null } | null>(null)
+  const [dropping, setDropping] = useState(false)
+  const [tooManyFiles, setTooManyFiles] = useState(false)
+
+  function openImport(dropped: File | null) {
+    setTooManyFiles(false)
+    setImporting({ dropped })
+  }
+
+  function handleDragOver(event: DragEvent<HTMLElement>) {
+    if (dragsFiles(event.dataTransfer.types)) setDropping(true)
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLElement>) {
+    // Going from one part of the panel to another leaves the first one, not the panel.
+    const to = event.relatedTarget
+    if (!(to instanceof Node && event.currentTarget.contains(to))) setDropping(false)
+  }
+
+  // The browser does not open the files: see `startFileDropGuard`.
+  function handleDrop(event: DragEvent<HTMLElement>) {
+    setDropping(false)
+    const [file, ...others] = event.dataTransfer.files
+    if (file === undefined) return
+    if (others.length > 0) setTooManyFiles(true)
+    else openImport(file)
+  }
 
   let items: Item[] = []
   if (load.status === 'ready') {
@@ -243,83 +280,117 @@ export function DefinitionsPanel({
 
   return (
     <>
-      <div className="panel-header">
-        <h2 className="panel-title">Definitions</h2>
-        <div className="row">
-          <button className="icon-button" aria-label="Refresh the lists" onClick={reload}>
-            <RefreshIcon />
-          </button>
-          <button
-            className="icon-button"
-            aria-label={`New ${labels.singular}`}
-            onClick={() =>
-              dispatch({ type: 'openPage', page: { kind: 'create', definition: kind } })
-            }
-          >
-            <PlusIcon />
-          </button>
+      <div
+        className={dropping ? 'definitions-panel dropping' : 'definitions-panel'}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        <div className="panel-header">
+          <h2 className="panel-title">Definitions</h2>
+          <div className="row">
+            <button className="icon-button" aria-label="Refresh the lists" onClick={reload}>
+              <RefreshIcon />
+            </button>
+            <button
+              className="icon-button"
+              aria-label="Import a pipeline"
+              title="Import a pipeline"
+              onClick={() => openImport(null)}
+            >
+              <ImportIcon />
+            </button>
+            <button
+              className="icon-button"
+              aria-label={`New ${labels.singular}`}
+              onClick={() =>
+                dispatch({ type: 'openPage', page: { kind: 'create', definition: kind } })
+              }
+            >
+              <PlusIcon />
+            </button>
+          </div>
         </div>
-      </div>
-      <div className="subtabs" role="group" aria-label="Kind of definition">
-        {DEFINITION_KINDS.map((k) => (
-          <button
-            key={k}
-            className="subtab"
-            aria-pressed={kind === k}
-            onClick={() => dispatch({ type: 'selectDefinitionKind', kind: k })}
-          >
-            {DEFINITION_LABELS[k].plural}
-          </button>
-        ))}
-      </div>
-      <div className="panel-search">
-        <input
-          type="search"
-          aria-label={`Filter the ${labels.plural.toLowerCase()}`}
-          placeholder="Filter…"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-        />
-      </div>
-      {load.status === 'loading' && <p className="panel-empty">Loading…</p>}
-      {load.status === 'failed' && (
-        <p className="panel-empty" role="alert">
-          {load.error}
-        </p>
-      )}
-      {load.status === 'ready' && items.length === 0 && (
-        <p className="panel-empty">No {labels.plural.toLowerCase()} found.</p>
-      )}
-      {load.status === 'ready' && items.length > 0 && shown.length === 0 && (
-        <p className="panel-empty">
-          No {labels.plural.toLowerCase()} match “{filter.trim()}”.
-        </p>
-      )}
-      <div className="list">
-        {shown.map((item) => (
-          <DefinitionRow
-            key={item.path}
-            kind={kind}
-            item={item}
-            active={state.activeId === `definition:${kind}:${item.name}`}
-            dispatch={dispatch}
+        <div className="subtabs" role="group" aria-label="Kind of definition">
+          {DEFINITION_KINDS.map((k) => (
+            <button
+              key={k}
+              className="subtab"
+              aria-pressed={kind === k}
+              onClick={() => dispatch({ type: 'selectDefinitionKind', kind: k })}
+            >
+              {DEFINITION_LABELS[k].plural}
+            </button>
+          ))}
+        </div>
+        <div className="panel-search">
+          <input
+            type="search"
+            aria-label={`Filter the ${labels.plural.toLowerCase()}`}
+            placeholder="Filter…"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
           />
-        ))}
+        </div>
+        {tooManyFiles && (
+          <p className="panel-empty" role="alert">
+            Drop one file at a time: an export is a single file.
+          </p>
+        )}
+        {load.status === 'loading' && <p className="panel-empty">Loading…</p>}
+        {load.status === 'failed' && (
+          <p className="panel-empty" role="alert">
+            {load.error}
+          </p>
+        )}
+        {load.status === 'ready' && items.length === 0 && (
+          <p className="panel-empty">No {labels.plural.toLowerCase()} found.</p>
+        )}
+        {load.status === 'ready' && items.length > 0 && shown.length === 0 && (
+          <p className="panel-empty">
+            No {labels.plural.toLowerCase()} match “{filter.trim()}”.
+          </p>
+        )}
+        <div className="list">
+          {shown.map((item) => (
+            <DefinitionRow
+              key={item.path}
+              kind={kind}
+              item={item}
+              active={state.activeId === `definition:${kind}:${item.name}`}
+              dispatch={dispatch}
+            />
+          ))}
+        </div>
+        {load.status === 'ready' && load.data.problems.length > 0 && (
+          <section className="panel-problems" aria-label="Files that did not load">
+            <h3 className="panel-subtitle">Did not load</h3>
+            <ul>
+              {load.data.problems.map((problem) => (
+                <li key={`${problem.file}:${problem.line}:${problem.column}:${problem.message}`}>
+                  <span className="mono" title={problem.file}>
+                    {problem.file === '' ? 'a directory' : baseName(problem.file)}
+                  </span>
+                  <span className="muted small"> {problem.message}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
-      {load.status === 'ready' && load.data.problems.length > 0 && (
-        <section className="panel-problems" aria-label="Files that did not load">
-          <h3 className="panel-subtitle">Did not load</h3>
-          <ul>
-            {load.data.problems.map((problem) => (
-              <li key={`${problem.file}:${problem.line}:${problem.column}:${problem.message}`}>
-                <span className="mono" title={problem.file}>
-                  {problem.file === '' ? 'a directory' : baseName(problem.file)}
-                </span>
-                <span className="muted small"> {problem.message}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {importing !== null && (
+        <ImportDialog
+          dropped={importing.dropped}
+          onClose={() => setImporting(null)}
+          onImported={() => dispatch({ type: 'definitionsChanged' })}
+          onOpenPipeline={(name, path) => {
+            setImporting(null)
+            dispatch({
+              type: 'openPage',
+              page: { kind: 'definition', definition: 'pipeline', name, path },
+            })
+          }}
+        />
       )}
     </>
   )

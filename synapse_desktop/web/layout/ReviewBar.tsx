@@ -26,10 +26,10 @@ export function useReview(session: string | null): ReviewComment[] {
 }
 
 // Whether a harness runs in the session's terminal, and whether that terminal is on the page.
-function useHarness(session: string): { present: boolean; harness: boolean } {
+export function useHarness(session: string | null): { present: boolean; harness: boolean } {
   const [, setTick] = useState(0)
   useEffect(() => onTerminalInputChange(() => setTick((n) => n + 1)), [])
-  const input = terminalInput(session)
+  const input = session === null ? null : terminalInput(session)
   return { present: input !== null, harness: input?.harness ?? false }
 }
 

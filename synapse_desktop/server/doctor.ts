@@ -114,6 +114,25 @@ export function harnessEnvironment(
   return environment
 }
 
+// The environment a run without a terminal is started with: as `harnessEnvironment`, but with
+// this host's own PATH first, so that the `synapse-pipeline` it finds is the one started, not
+// another copy the login shell finds.
+export function runEnvironment(
+  captured: Record<string, string> | null,
+  own: Record<string, string | undefined>,
+): Record<string, string | undefined> {
+  if (captured === null) return own
+  return { ...harnessEnvironment(captured, own), PATH: combinedPath(own.PATH, captured.PATH) }
+}
+
+// Asks the user's own shell for its environment; there is none to ask on Windows.
+export function askLoginShell(
+  env: Record<string, string | undefined>,
+): Promise<Record<string, string> | null> {
+  if (process.platform === 'win32') return Promise.resolve(null)
+  return readLoginEnvironment(env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh'))
+}
+
 // The directories of `first`, then those of `then` that are not there.
 export function combinedPath(
   first: string | null | undefined,

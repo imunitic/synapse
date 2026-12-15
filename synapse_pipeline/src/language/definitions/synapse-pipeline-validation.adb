@@ -16,13 +16,6 @@ package body Synapse.Pipeline.Validation is
    use type Syntax.Definition_Kind;
    use type Syntax.Value_Kind;
 
-   function Kind_Word (Kind : Syntax.Definition_Kind) return String is
-     (case Kind is
-        when Syntax.Pipeline_Definition => "pipeline",
-        when Syntax.System_Definition   => "system",
-        when Syntax.Agent_Definition    => "agent",
-        when Syntax.Prompt_Definition   => "prompt");
-
    function Article (Kind : Syntax.Definition_Kind) return String is
      (if Kind = Syntax.Agent_Definition then "an " else "a ");
 
@@ -232,7 +225,7 @@ package body Synapse.Pipeline.Validation is
          Expected : Syntax.Definition_Kind) return Boolean
       is
          Referred : constant String := To_String (Reference.Item.Name);
-         Wanted   : constant String := Kind_Word (Expected);
+         Wanted   : constant String := Syntax.Kind_Word (Expected);
 
          procedure Fail (Message : String) is
          begin
@@ -256,7 +249,8 @@ package body Synapse.Pipeline.Validation is
             Fail
               ("'" & Referred & "' is "
                & Article (Namespaces.Element (Defs, Referred).Item.Kind)
-               & Kind_Word (Namespaces.Element (Defs, Referred).Item.Kind)
+               & Syntax.Kind_Word
+                   (Namespaces.Element (Defs, Referred).Item.Kind)
                & ", not " & Article (Expected) & Wanted);
             return False;
          end if;
@@ -994,7 +988,8 @@ package body Synapse.Pipeline.Validation is
               (Source_Errors.Make
                  ("'" & Name & "' is "
                   & Article (Namespaces.Element (Defs, Name).Item.Kind)
-                  & Kind_Word (Namespaces.Element (Defs, Name).Item.Kind)
+                  & Syntax.Kind_Word
+                      (Namespaces.Element (Defs, Name).Item.Kind)
                   & ", not a pipeline", 1, 1),
                To_String (Namespaces.Element (Defs, Name).Path)));
       else

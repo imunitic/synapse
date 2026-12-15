@@ -24,6 +24,8 @@ package Synapse.Commands.Usage is
       "  index map                  the area map" & LF &
       "  index show <area|cluster>  what an area or a cluster holds" &
       LF &
+      "  index find <text>          the files, areas and clusters mat" &
+      "ching a text" & LF &
       "  index list [--json]        every code index on this machine" &
       LF &
 
@@ -91,8 +93,8 @@ package Synapse.Commands.Usage is
       "le declared dependencies" & LF &
       "  build-namespaces [--repo <dir>] [--out <f>]  _namespaces" &
       ".tsv, per-file declared namespace" & LF &
-      "  callers <name> [--all]     repo-wide sites of an exact n" &
-      "ame" & LF &
+      "  callers <name> [--all|--defs] [--json]   repo-wide sites" &
+      " of an exact name" & LF &
       "  namespace [--repo <dir>]   the {repo}@{branch} key for a" &
       " checkout" & LF &
       "  now [--built-at]           machine-local timestamp, RFC3" &

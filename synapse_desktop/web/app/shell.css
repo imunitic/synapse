@@ -124,6 +124,18 @@
   overflow: auto;
 }
 
+/* The Definitions panel fills its side, so that a file can be dropped anywhere on it. */
+.definitions-panel {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.definitions-panel.dropping {
+  outline: 2px dashed var(--accent-text);
+  outline-offset: -4px;
+}
+
 .panel-resize {
   position: absolute;
   top: 0;
@@ -1115,6 +1127,43 @@
   padding: 8px 10px;
 }
 
+/* The import of a pipeline shows whole definitions, so it is wider than the other dialogs. */
+.dialog.import-dialog {
+  width: 60rem;
+}
+
+.import-dialog > .card-title {
+  margin-bottom: 12px;
+}
+
+.import-paste,
+.import-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.import-paste {
+  margin-top: 8px;
+}
+
+.import-dialog summary {
+  cursor: pointer;
+}
+
+.import-definitions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-file {
+  overflow-wrap: anywhere;
+}
+
 /* The pipeline page gives the graph the width of the page and keeps the rest readable. */
 .page.full {
   max-width: none;
@@ -1314,6 +1363,58 @@
 
 .code-editor .cm-bracket-depth-2 {
   color: var(--caution);
+}
+
+/* Code coloured by its language, in an editor and in a diff */
+.tok-keyword {
+  color: var(--accent-text);
+}
+
+.tok-string,
+.tok-string2 {
+  color: var(--good);
+}
+
+.tok-number,
+.tok-bool,
+.tok-atom,
+.tok-literal {
+  color: var(--caution);
+}
+
+.tok-propertyName,
+.tok-typeName,
+.tok-className,
+.tok-namespace,
+.tok-labelName,
+.tok-macroName,
+.tok-link,
+.tok-url {
+  color: var(--info);
+}
+
+.tok-comment {
+  color: var(--faint);
+  font-style: italic;
+}
+
+.tok-operator,
+.tok-punctuation,
+.tok-meta {
+  color: var(--muted);
+}
+
+.tok-heading,
+.tok-strong {
+  font-weight: 600;
+}
+
+.tok-emphasis {
+  font-style: italic;
+}
+
+.tok-invalid {
+  color: var(--bad);
 }
 
 .diagram-note {
@@ -3606,8 +3707,20 @@ button.activity-file:hover {
 }
 
 .changes-diff-title {
-  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   padding: 0 12px 8px;
+}
+
+.changes-diff-title button {
+  flex: none;
+}
+
+.changes-diff-title h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   font-size: 0.8125rem;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -3656,7 +3769,7 @@ a img.viewable {
 }
 
 /* The image viewer: the whole window, a bar above the picture. */
-.image-viewer {
+.window-dialog {
   width: 96vw;
   height: 94vh;
   max-width: none;
@@ -3668,16 +3781,16 @@ a img.viewable {
   border-radius: 12px;
 }
 
-.image-viewer[open] {
+.window-dialog[open] {
   display: flex;
   flex-direction: column;
 }
 
-.image-viewer::backdrop {
+.window-dialog::backdrop {
   background: rgba(0, 0, 0, 0.75);
 }
 
-.image-viewer-bar {
+.window-dialog-bar {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3685,14 +3798,103 @@ a img.viewable {
   border-bottom: 1px solid var(--border);
 }
 
-.image-viewer-bar button[aria-pressed='true'] {
+.window-dialog-bar button[aria-pressed='true'] {
   border-color: var(--text);
 }
 
-.image-viewer-name {
+.window-dialog-name {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* A file's text in the dialog: the editor takes what the bar leaves. */
+.code-view {
+  flex: 1;
+  min-height: 0;
+}
+
+.code-view .code-editor {
+  height: 100%;
+  margin-bottom: 0;
+}
+
+/* Two versions of a file in the dialog, below the headings of the panes and the switch between
+   side by side, which scrolls both panes as one, and unified. */
+.versions-headings {
+  position: relative;
+  display: flex;
+  min-height: 2rem;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+
+.versions-headings > span {
+  flex: 1;
+  padding: 4px 12px;
+}
+
+/* Out of the row's flow, so that each heading stays above its pane. */
+.versions-switch {
+  position: absolute;
+  right: 12px;
+  display: flex;
+  gap: 12px;
+}
+
+.versions-switch label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.versions {
+  flex: 1;
+  min-height: 0;
+  background: var(--code-bg);
+}
+
+.versions .cm-mergeView {
+  height: 100%;
+  overflow-y: auto;
+}
+
+.versions .cm-mergeView .cm-editor {
+  border: none;
+  border-radius: 0;
+  outline: none;
+}
+
+/* These name every class down to the pane, to win over the merge package's own colours. The
+   unified view is a new version's pane with the removed lines in chunks of their own. */
+.versions .cm-editor.cm-merge-a .cm-changedLine,
+.versions .cm-editor.cm-merge-b .cm-deletedChunk {
+  background-color: rgba(239, 68, 68, 0.16);
+}
+
+.versions .cm-editor.cm-merge-b .cm-changedLine {
+  background-color: rgba(34, 197, 94, 0.14);
+}
+
+.versions .cm-editor.cm-merge-a .cm-changedText,
+.versions .cm-editor.cm-merge-b .cm-deletedChunk .cm-deletedText {
+  background: rgba(239, 68, 68, 0.35);
+}
+
+.versions .cm-editor.cm-merge-b .cm-changedText {
+  background: rgba(34, 197, 94, 0.35);
+}
+
+/* The marked line keeps its mark over the colour of a change. */
+.versions .cm-editor .cm-changedLine.cm-marked-line {
+  --mark: color-mix(in srgb, var(--accent) 22%, transparent);
+  background-image: linear-gradient(var(--mark), var(--mark));
+}
+
+.versions .cm-editor .cm-content .cm-collapsedLines {
+  background: var(--raised);
+  color: var(--muted);
 }
 
 /* Fitted: the picture scales down to the stage and never past its own size. */
@@ -3784,6 +3986,11 @@ a img.viewable {
 .diff-row[data-kind='note'] {
   color: var(--muted);
   font-style: italic;
+}
+
+/* A line that opens the whole file at it */
+.diff-row[data-opens='true'] {
+  cursor: pointer;
 }
 
 /* A line's number that chooses it for a review comment */
@@ -4030,6 +4237,206 @@ a img.viewable {
   border-bottom-color: var(--strong);
 }
 
+/* The Code tab: the repositories whose code index is not up to date */
+.code-indexes {
+  margin: 0;
+  padding: 8px 14px;
+  list-style: none;
+}
+
+.code-index {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.code-index-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.code-index .secondary {
+  padding: 4px 10px;
+  font-size: 0.8125rem;
+}
+
+/* The search over the repositories, and below it their results or the areas of the one chosen */
+.code-browse {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.code-search {
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.code-search select {
+  flex: none;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.code-search input {
+  flex: 1;
+  min-width: 0;
+}
+
+.code-results {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 8px 8px;
+}
+
+.code-results-name {
+  margin: 8px 0 2px;
+  padding: 0 6px;
+  font-size: 0.875rem;
+}
+
+.code-results .area-note {
+  margin: 0;
+  padding: 4px 6px;
+}
+
+.code-hits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.code-hits button.area-row {
+  width: 100%;
+  cursor: pointer;
+}
+
+.code-hit-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.code-hit-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The areas of the repository chosen */
+.area-tree {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  padding: 0 8px 8px;
+}
+
+.area-tree,
+.area-tree ul {
+  list-style: none;
+}
+
+.area-tree ul {
+  margin: 0;
+  padding: 0;
+}
+
+.area-tree [role='treeitem']:focus-visible {
+  outline: none;
+}
+
+.area-tree [role='treeitem']:focus-visible > .action-row > .area-row {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.area-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: default;
+}
+
+.action-row:hover > .area-row {
+  background: var(--raised);
+}
+
+.area-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.area-name,
+.area-folder,
+.area-more {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The button to ask the agent about a row, over the end of the row it is pointed at */
+.action-row {
+  position: relative;
+}
+
+.action-row > .ask-agent {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+  opacity: 0;
+}
+
+.action-row:hover > .ask-agent,
+.action-row > .ask-agent:focus-visible,
+.area-tree [role='treeitem']:focus-visible > .action-row > .ask-agent {
+  opacity: 1;
+}
+
+/* What the button would cover in part */
+.action-row:hover .area-counts,
+.area-tree [role='treeitem']:focus-visible > .action-row .area-counts {
+  visibility: hidden;
+}
+
+.ask-agent:disabled {
+  color: var(--muted);
+}
+
+/* The folder gives way before the name does */
+.area-name {
+  flex: 0 1 auto;
+}
+
+.area-folder {
+  flex: 1 1000 0;
+  min-width: 0;
+}
+
+.area-counts {
+  flex: none;
+  margin-left: auto;
+}
+
+.area-more {
+  margin-left: 16px;
+}
+
+.area-note {
+  padding: 4px 14px;
+  overflow-wrap: anywhere;
+}
+
 /* The Git tab: the commits of a repository's branch, and one commit */
 .git-commits {
   flex: 1;
@@ -4138,6 +4545,7 @@ a img.viewable {
 .folder-bar > .folder-form,
 .folder-added {
   flex: 1 0 100%;
+  min-width: 0;
 }
 
 /* The box takes the line, with its buttons after it and what is wrong with the folder under it */
@@ -4219,8 +4627,14 @@ a img.viewable {
   text-align: left;
 }
 
+/* A long branch loses its end before the folder loses its name; the whole is in the title. */
 .folder-head {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 0 0.375rem;
   background: var(--chip);
   border-radius: 0.25rem;

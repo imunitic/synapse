@@ -92,6 +92,30 @@ package body Synapse.Pipeline.Commands.Dispatch.Tests is
          "the help of name, to standard output: " & F.Base.Console.Out_Text);
    end Name_Help_Prints_Its_Help;
 
+   procedure Export_Help_Prints_Its_Help (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Assert (Run (Env (F), Args ("export", "--help")) = 0, "it succeeds");
+      Assert
+        (F.Base.Console.Out_Text = Usage.Export_Help
+         and then F.Base.Console.Err_Text = "",
+         "the help of export, to standard output: "
+         & F.Base.Console.Out_Text);
+   end Export_Help_Prints_Its_Help;
+
+   procedure Import_Help_Prints_Its_Help (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Assert (Run (Env (F), Args ("import", "--help")) = 0, "it succeeds");
+      Assert
+        (F.Base.Console.Out_Text = Usage.Import_Help
+         and then F.Base.Console.Err_Text = "",
+         "the help of import, to standard output: "
+         & F.Base.Console.Out_Text);
+   end Import_Help_Prints_Its_Help;
+
    procedure A_Usage_Error_Prints_Only_The_Synopsis
      (T : in out Test_Cases_Class)
    is
@@ -165,6 +189,12 @@ package body Synapse.Pipeline.Commands.Dispatch.Tests is
          "Every subcommand has its own help");
       Register_Routine
         (T, Name_Help_Prints_Its_Help'Access, "name --help prints its help");
+      Register_Routine
+        (T, Export_Help_Prints_Its_Help'Access,
+         "export --help prints its help");
+      Register_Routine
+        (T, Import_Help_Prints_Its_Help'Access,
+         "import --help prints its help");
       Register_Routine
         (T, A_Usage_Error_Prints_Only_The_Synopsis'Access,
          "A usage error prints only the synopsis");

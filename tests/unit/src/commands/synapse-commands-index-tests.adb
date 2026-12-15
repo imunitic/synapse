@@ -482,6 +482,170 @@ package body Synapse.Commands.Index.Tests is
          raise;
    end Map_And_Show_Take_Areas_And_Clusters;
 
+   procedure Find_Prints_Files_Areas_And_Clusters
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Work (F, Dir);
+      declare
+         I : constant Code_Index.Index := Area_Index (Dir);
+         pragma Unreferenced (I);
+      begin
+         Assert (Run (Env (F), Args ("find", "SRC")) = 0, "find");
+         Assert
+           (F.Console.Out_Text =
+              "file" & HT & "src/main.ext" & LF &
+              "file" & HT & "src/core/a.ext" & LF &
+              "area" & HT & "src" & LF &
+              "cluster" & HT & "src" & LF &
+              "cluster" & HT & "src/core" & LF,
+            "one line per hit: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert
+           (Run (Env (F), Args ("find", "src", "--limit", "1")) = 0, "limit");
+         Assert
+           (F.Console.Out_Text =
+              "file" & HT & "src/main.ext" & LF &
+              "area" & HT & "src" & LF & "cluster" & HT & "src" & LF,
+            "one of each: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert
+           (Run (Env (F), Args ("find", "main", "--namespace", "widget@main"))
+            = 0
+            and then F.Console.Out_Text = "file" & HT & "src/main.ext" & LF,
+            "by namespace: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert (Run (Env (F), Args ("find", "nothing")) = 0, "no hit");
+         Assert (F.Console.Out_Text = "", "no line: " & F.Console.Out_Text);
+         Assert
+           (Run (Env (F), Args ("find", "src", "--namespace", "no@where")) = 1,
+            "no such namespace");
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Find_Prints_Files_Areas_And_Clusters;
+
+   procedure Find_Json_Gives_Areas_And_Clusters_As_The_Maps_Do
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      --  The value of Key in the one JSON line the last command printed.
+      function Printed (Key : String) return JSON.Value is
+         Text : constant String := F.Console.Out_Text;
+      begin
+         Assert (JSON_Line (Text), "one JSON line: " & Text);
+         return
+           JSON.Member_Value
+             (JSON.Parse (Text (Text'First .. Text'Last - 1)).Item, Key);
+      end Printed;
+
+      use type JSON.Value;
+   begin
+      Use_Work (F, Dir);
+      declare
+         I             : constant Code_Index.Index := Area_Index (Dir);
+         pragma Unreferenced (I);
+         Map, Clusters : JSON.Value;
+      begin
+         Assert (Run (Env (F), Args ("map", "--json")) = 0, "map");
+         Map := Printed ("areas");
+         F.Console.Clear;
+         Assert
+           (Run (Env (F), Args ("map", "--clusters", "--json")) = 0,
+            "map --clusters");
+         Clusters := Printed ("clusters");
+         F.Console.Clear;
+         Assert (Run (Env (F), Args ("find", "src", "--json")) = 0, "find");
+         Assert
+           (JSON.As_String (Printed ("repo")) = "widget"
+            and then JSON.As_String (Printed ("branch")) = "main",
+            "the header: " & F.Console.Out_Text);
+         Assert
+           (Printed ("areas") = Map and then Printed ("clusters") = Clusters,
+            "as the maps give them: " & F.Console.Out_Text);
+         Assert
+           (JSON.Length (Printed ("files")) = 2
+            and then JSON.To_String (JSON.Element (Printed ("files"), 2)) =
+              "{""path"":""src/core/a.ext"",""cluster"":""src/core""," &
+              """cluster_name"":""The core"",""area"":""src""," &
+              """area_name"":""Sources""}",
+            "the files: " & F.Console.Out_Text);
+         Assert
+           (JSON.To_String (Printed ("more")) =
+              "{""files"":false,""areas"":false,""clusters"":false}",
+            "nothing left out: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert
+           (Run (Env (F), Args ("find", "src", "--limit", "1", "--json")) = 0,
+            "find --limit");
+         Assert
+           (JSON.To_String (Printed ("more")) =
+              "{""files"":true,""areas"":false,""clusters"":true}",
+            "what the limit cut: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert
+           (Run (Env (F), Args ("find", "nothing", "--json")) = 0, "none");
+         Assert
+           (F.Console.Out_Text =
+              "{""repo"":""widget"",""branch"":""main"",""files"":[]," &
+              """areas"":[],""clusters"":[],""more"":{""files"":false," &
+              """areas"":false,""clusters"":false}}" & LF,
+            "empty lists: " & F.Console.Out_Text);
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Find_Json_Gives_Areas_And_Clusters_As_The_Maps_Do;
+
+   procedure Find_Takes_A_Limit_From_1_To_500 (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      function Code (Limit : String) return Exit_Code is
+        (Run (Env (F), Args ("find", "src", "--limit", Limit)));
+   begin
+      Use_Work (F, Dir);
+      declare
+         I : constant Code_Index.Index := Area_Index (Dir);
+         pragma Unreferenced (I);
+      begin
+         Assert (Code ("1") = 0 and then Code ("500") = 0, "the bounds");
+         Assert (Code ("0") = 2, "0");
+         Assert (Code ("501") = 2, "501");
+         Assert (Code ("99999999999999999999") = 2, "a very large number");
+         Assert (Code ("-1") = 2 and then Code ("ten") = 2, "no number");
+         Assert (Code ("") = 2, "empty");
+         Assert
+           (Run (Env (F), Args ("find", "src", "--limit")) = 2, "dangling");
+         Assert
+           (Run (Env (F), Args ("map", "--limit", "5")) = 2,
+            "--limit is find's");
+         Assert (Run (Env (F), Args ("find")) = 2, "no text");
+         Assert (Run (Env (F), Args ("find", "")) = 2, "an empty text");
+         Assert (Run (Env (F), Args ("find", "a", "b")) = 2, "two texts");
+         Assert
+           (Run (Env (F), Args ("find", "a", "--clusters")) = 2,
+            "--clusters is map's");
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Find_Takes_A_Limit_From_1_To_500;
+
    procedure Index_Arguments_It_Does_Not_Know_Are_A_Usage_Error
      (T : in out Test_Cases_Class)
    is
@@ -732,6 +896,15 @@ package body Synapse.Commands.Index.Tests is
       Register_Routine
         (T, Map_And_Show_Take_Areas_And_Clusters'Access,
          "Map and show take areas and clusters");
+      Register_Routine
+        (T, Find_Prints_Files_Areas_And_Clusters'Access,
+         "Find prints files, areas and clusters");
+      Register_Routine
+        (T, Find_Json_Gives_Areas_And_Clusters_As_The_Maps_Do'Access,
+         "Find json gives areas and clusters as the maps do");
+      Register_Routine
+        (T, Find_Takes_A_Limit_From_1_To_500'Access,
+         "Find takes a limit from 1 to 500");
       Register_Routine
         (T, Index_Arguments_It_Does_Not_Know_Are_A_Usage_Error'Access,
          "Index arguments it does not know are a usage error");
