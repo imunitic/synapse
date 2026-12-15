@@ -28,3 +28,24 @@ Before an authorized private staging deployment:
 5. Only after separate authorization, select a private staging hostname and TLS/auth approach, review VPS resource isolation with ReadBack, and perform a reversible staging rollout with no shared-service modifications.
 
 No commands in this document have been executed on a VPS. Repository CI and smoke tests do not establish that a particular VPS proxy, network, or secret configuration is safe.
+
+## Live deployment
+
+The private live containers on the VPS are the Compose project `synapse_desktop` (fixed by `name:` in `compose.private-staging.yml`), with the home volumes `synapse_desktop_home_a` and `synapse_desktop_home_b`. They are changed only by `scripts/live-deploy.sh`, run as `synapse-deploy` in `/opt/synapse` against rootless Docker, either by hand on the VPS or from the manually started GitHub workflow "Deploy private Synapse live" (`.github/workflows/deploy-private-staging.yml`).
+
+```sh
+live-deploy.sh status [--json]     # releases, health, backups, running terminals, last run
+live-deploy.sh adopt               # once: tag the running images as the current release
+live-deploy.sh deploy <commit>     # build, stop, back up homes, start, verify, roll back on failure
+live-deploy.sh rollback [<commit>] # back to the previous or a named kept release
+```
+
+- A release is a commit; its images are tagged `synapse-live/{service}:{first 12 characters}`. The images of the last 3 releases are kept, so a rollback needs no build.
+- A deployment stops both user containers for about a minute and ends every open terminal. It lists the terminal processes it found in its report.
+- Before the new release starts, both home volumes are backed up to `~/synapse-backups/{UTC time}-{release}/` (mode 700, archives 600, tested with `gzip -t`). The last 5 backups are kept. They contain agent login credentials and stay on the VPS. The script never restores a home; a restore is a manual step, done only with that user's agreement.
+- Verification, within 120 seconds: every container running and healthy without restarts and on the expected image, the pinned Synapse version in both backends, memory, process limits and `init` as in the Compose file, the expected home volumes, `GET /healthz` answering on the published gateway address, and no change to the daemon's other containers. A failed verification starts the previous release again.
+- Each run writes a JSON report to `~/synapse-releases/reports/`; `~/synapse-releases/last-report` names the newest. Reports and output contain no token, environment value or file content.
+- The workflow deploys only a commit whose `tests.yml` run succeeded. It runs the script of the commit being deployed, or of the branch head for the other actions, and puts the report into the run summary.
+- The script never runs `docker compose down -v`, `docker volume rm` or any prune, and never touches other Compose projects such as ReadBack or Caddy.
+
+The gateway answers `GET /healthz` with `{"status":"ok"}` without a login, proxy credential, Host or Origin check, and with nothing else. Each service has a Compose `healthcheck`: the gateway fetches `/healthz` on its bind address; a backend opens a TCP connection to its private address without a token.

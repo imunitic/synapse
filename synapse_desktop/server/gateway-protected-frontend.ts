@@ -17,7 +17,7 @@ export interface ProtectedFrontendOptions {
   readonly assets: ReadonlyMap<string, ProtectedAsset>
 }
 
-const RESERVED = ['/auth/session', '/auth/logout', '/auth/me', '/api/bus']
+const RESERVED = ['/auth/session', '/auth/logout', '/auth/me', '/healthz', '/api/bus']
 
 function validPath(path: string): boolean {
   return (
@@ -55,7 +55,7 @@ export function createProtectedFrontendHandler(options: ProtectedFrontendOptions
 
   return (request: IncomingMessage, response: ServerResponse) => {
     const path = request.url ?? ''
-    // Only the three auth endpoints have a separate HTTP request handler.
+    // The auth endpoints and /healthz have separate HTTP request handlers.
     // The WebSocket bus is handled by an upgrade listener, not plain HTTP.
     if (RESERVED.includes(path) && path !== '/api/bus') return
 

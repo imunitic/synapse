@@ -1,20 +1,88 @@
 name: Deploy private Synapse live
+# Started by hand only. Every action runs synapse_desktop/scripts/live-deploy.sh
+# on the VPS, which backs up the homes, verifies the release and rolls back by
+# itself when verification fails. See synapse_desktop/PRIVATE_STAGING.md.
 on:
-  push:
-    branches: [feature/pwa-remote-host-foundation]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do on the VPS
+        type: choice
+        options: [deploy, rollback, status, adopt]
+        default: deploy
+      commit:
+        description: >-
+          deploy: commit to deploy (empty: head of feature/pwa-remote-host-foundation).
+          rollback: kept release to return to (empty: the previous release).
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: synapse-private-live
   cancel-in-progress: false
+env:
+  BRANCH: feature/pwa-remote-host-foundation
 jobs:
-  deploy:
-    if: vars.SYNAPSE_LIVE_ENABLED == 'true'
+  resolve:
     runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
+      script_commit: ${{ steps.resolve.outputs.script_commit }}
+    steps:
+      - name: Resolve the commit and require passed CI for a deployment
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          ACTION: ${{ inputs.action }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$COMMIT" && ! "$COMMIT" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::commit must be a hexadecimal commit id"
+            exit 1
+          fi
+          head=$(gh api "repos/$REPOSITORY/commits/$BRANCH" --jq .sha)
+          commit=""
+          script_commit="$head"
+          case "$ACTION" in
+            deploy)
+              commit=$(gh api "repos/$REPOSITORY/commits/${COMMIT:-$head}" --jq .sha)
+              passed=$(gh api "repos/$REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$commit&status=success&per_page=1" --jq .total_count)
+              if [[ "$passed" -lt 1 ]]; then
+                echo "::error::no successful tests.yml run for $commit; deploy only a commit whose CI passed"
+                exit 1
+              fi
+              script_commit="$commit"
+              ;;
+            rollback)
+              commit="$COMMIT"
+              ;;
+            status | adopt)
+              if [[ -n "$COMMIT" ]]; then
+                echo "::error::$ACTION takes no commit"
+                exit 1
+              fi
+              ;;
+          esac
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "script_commit=$script_commit" >> "$GITHUB_OUTPUT"
+          echo "Action $ACTION, commit ${commit:-none}, script from $script_commit"
+
+  live:
+    needs: resolve
+    runs-on: ubuntu-latest
+    # Starting this workflow by hand is the approval; the environment holds
+    # the SSH secrets and requires no reviewer.
     environment: live
     env:
       DEPLOY_REPOSITORY: ${{ github.repository }}
-      DEPLOY_COMMIT: ${{ github.sha }}
+      DEPLOY_ACTION: ${{ inputs.action }}
+      DEPLOY_COMMIT: ${{ needs.resolve.outputs.commit }}
+      DEPLOY_SCRIPT_COMMIT: ${{ needs.resolve.outputs.script_commit }}
     steps:
       - name: Prepare temporary repository authentication
         env:
@@ -23,7 +91,8 @@ jobs:
           auth="$(printf 'x-access-token:%s' "$DEPLOY_TOKEN" | base64 -w0)"
           echo "::add-mask::$auth"
           echo "DEPLOY_GIT_AUTH=$auth" >> "$GITHUB_ENV"
-      - name: Deploy private live project
+      - name: Run live-deploy.sh on the VPS
+        id: remote
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -31,22 +100,45 @@ jobs:
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
           fingerprint: ${{ secrets.VPS_FINGERPRINT }}
-          envs: DEPLOY_REPOSITORY,DEPLOY_COMMIT,DEPLOY_GIT_AUTH
+          command_timeout: 45m
+          capture_stdout: true
+          envs: DEPLOY_REPOSITORY,DEPLOY_ACTION,DEPLOY_COMMIT,DEPLOY_SCRIPT_COMMIT,DEPLOY_GIT_AUTH
           script: |
             set -eu
             test "$(whoami)" = synapse-deploy
             export DOCKER_HOST=unix:///run/user/1001/docker.sock
             unset DOCKER_CONTEXT
-            test -S /run/user/1001/docker.sock
-            docker info --format '{{json .SecurityOptions}}' | grep -q '"name=rootless"'
             cd /opt/synapse
-            test -d .git
-            test -f .env.live
             git remote set-url origin "https://github.com/${DEPLOY_REPOSITORY}.git"
+            # The live checkout may predate the script, so it always comes from
+            # the resolved commit. Fetching changes no checkout.
             GIT_TERMINAL_PROMPT=0 git -c credential.helper= \
               -c http.https://github.com/.extraheader= \
               -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $DEPLOY_GIT_AUTH" \
-              fetch --no-tags origin "$DEPLOY_COMMIT"
-            unset DEPLOY_GIT_AUTH
-            git checkout --detach "$DEPLOY_COMMIT"
-            docker compose --env-file .env.live -f synapse_desktop/compose.private-staging.yml -p synapse-live up -d --build
+              fetch --quiet --no-tags origin "$DEPLOY_SCRIPT_COMMIT"
+            script=$(mktemp)
+            trap 'rm -f "$script" "$script.out"' EXIT
+            git show "$DEPLOY_SCRIPT_COMMIT:synapse_desktop/scripts/live-deploy.sh" > "$script"
+            status=0
+            if [ "$DEPLOY_ACTION" = status ]; then
+              bash "$script" status --json > "$script.out" || status=$?
+              echo '---report---'
+              cat "$script.out"
+              exit "$status"
+            fi
+            SYNAPSE_LIVE_GIT_AUTH="$DEPLOY_GIT_AUTH" bash "$script" "$DEPLOY_ACTION" ${DEPLOY_COMMIT:+"$DEPLOY_COMMIT"} || status=$?
+            echo '---report---'
+            cat "$(cat "$HOME/synapse-releases/last-report")" 2>/dev/null || echo '{}'
+            exit "$status"
+      - name: Add the report to the run summary
+        if: always()
+        env:
+          REMOTE_STDOUT: ${{ steps.remote.outputs.stdout }}
+        run: |
+          {
+            echo "### live-deploy.sh $DEPLOY_ACTION ${DEPLOY_COMMIT:-}"
+            echo
+            echo '```json'
+            printf '%s\n' "$REMOTE_STDOUT" | sed -n '/^---report---$/,$p' | sed '1d'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

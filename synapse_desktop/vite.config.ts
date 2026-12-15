@@ -26,6 +26,11 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['web/**/*.test.ts', 'server/**/*.test.ts', 'shared/**/*.test.ts'],
+    include: [
+      'web/**/*.test.ts',
+      'server/**/*.test.ts',
+      'shared/**/*.test.ts',
+      'scripts/**/*.test.ts',
+    ],
   },
 })

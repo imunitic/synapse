@@ -163,6 +163,10 @@ The detached `server/gateway-vite-assets.ts` loader accepts an operator-supplied
 - Unit tests cover exact asset selection, malicious paths, malformed manifests, symlinks escaping the build directory and oversize files.
 - The loader has **not** been wired to a live operator configuration, gateway listener, container or reverse proxy. The existing authenticated frontend handler takes this map as an input; deploy-time asset lifecycle and browser/PWA validation remain outstanding.
 
+## Live deployment
+
+The live containers are deployed, verified and rolled back only by `scripts/live-deploy.sh`, started by hand on the VPS or from the manually triggered workflow `deploy-private-staging.yml`. Each deployment backs up both home volumes on the VPS, verifies health, limits, versions and volumes, and starts the previous release again when verification fails. Its JSON status and reports are the interface a later in-app update page will use; the gateway itself never receives Docker access. Details: `PRIVATE_STAGING.md`, "Live deployment".
+
 ## Host and deployment constraints
 
 - The new remote mode must continue to fail closed until these protections are implemented and tested.

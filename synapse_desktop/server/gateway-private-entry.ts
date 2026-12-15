@@ -11,6 +11,7 @@ import {
 import { createPasswordVerifier, type PasswordAccount } from './gateway-password-verifier.ts'
 import { createTrustedPeerKey } from './gateway-trusted-peer.ts'
 import { createGatewayLoginPageHandler } from './gateway-login-page.ts'
+import { GATEWAY_HEALTH_PATH, handleGatewayHealth } from './gateway-health.ts'
 
 export interface PrivateGatewayOptions
   extends
@@ -55,6 +56,9 @@ export function attachPrivateGateway(server: Server, options: PrivateGatewayOpti
 
   server.on('request', (request, response) => {
     switch (request.url) {
+      case GATEWAY_HEALTH_PATH:
+        handleGatewayHealth(request, response)
+        break
       case '/auth/session':
       case '/auth/logout':
       case '/auth/me':

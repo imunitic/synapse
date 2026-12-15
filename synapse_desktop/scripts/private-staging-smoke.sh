@@ -49,6 +49,17 @@ JS
 chmod 644 "$config"
 "${compose[@]}" config --quiet
 "${compose[@]}" up -d --build
+# Every service defines a healthcheck; the live deployment waits for the same.
+for service in gateway backend_a backend_b; do
+  health=
+  for _ in $(seq 60); do
+    health=$(docker inspect -f '{{.State.Health.Status}}' "$("${compose[@]}" ps -q "$service")")
+    [[ "$health" == healthy ]] && break
+    sleep 2
+  done
+  [[ "$health" == healthy ]] || { echo "$service is $health, not healthy" >&2; exit 1; }
+done
+[[ "$(curl -fsS http://127.0.0.1:5180/healthz)" == '{"status":"ok"}' ]]
 # Verify effective users and distinct writable homes in the running containers.
 for service in gateway backend_a backend_b; do
   [[ "$("${compose[@]}" exec -T "$service" id -u)" != 0 ]]

@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
+import { GATEWAY_HEALTH_PATH, handleGatewayHealth } from './gateway-health.ts'
 
 const header = 'x-synapse-proxy-token'
 const digest = (value: string) => createHash('sha256').update(value).digest()
@@ -25,6 +26,12 @@ export function createAuthenticatedProxyServer(dispatcher: Server, token: string
     return valid
   }
   const server = createServer((request, response) => {
+    // Container healthchecks and the deployment script reach the gateway
+    // without the proxy credential. The answer reveals only liveness.
+    if (request.url === GATEWAY_HEALTH_PATH) {
+      handleGatewayHealth(request, response)
+      return
+    }
     if (!authorized(request)) {
       response.writeHead(403, { Connection: 'close', 'Content-Length': '0' }).end()
       return

@@ -71,3 +71,40 @@ describe('authenticated proxy ingress', () => {
     }
   })
 })
+
+describe('authenticated proxy ingress health endpoint', () => {
+  it('answers /healthz without the proxy credential and dispatches nothing', async () => {
+    const dispatcher = createServer()
+    let dispatched = 0
+    dispatcher.on('request', (_req, res) => {
+      dispatched++
+      res.writeHead(204).end()
+    })
+    const server = createAuthenticatedProxyServer(dispatcher, token)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('missing test port')
+    const get = (path: string, method = 'GET') =>
+      new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = request({ host: '127.0.0.1', port: address.port, path, method }, (res) => {
+          let body = ''
+          res.setEncoding('utf8')
+          res.on('data', (chunk: string) => (body += chunk))
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body }))
+        })
+        req.on('error', reject)
+        req.end()
+      })
+    try {
+      expect(await get('/healthz')).toEqual({ status: 200, body: '{"status":"ok"}' })
+      expect((await get('/healthz', 'POST')).status).toBe(405)
+      expect((await get('/healthz/x')).status).toBe(403)
+      expect((await get('/healthz?x=1')).status).toBe(403)
+      expect((await get('/')).status).toBe(403)
+      expect(dispatched).toBe(0)
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+})
