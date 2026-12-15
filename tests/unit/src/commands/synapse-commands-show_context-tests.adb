@@ -59,7 +59,7 @@ package body Synapse.Commands.Show_Context.Tests is
       I   : constant Core.Code_Index.Index := Sample;
    begin
       Synapse.Test_Repo.Use_Work (F, Dir);
-      Store.Write (Work (Dir), I);
+      Store.Write (Work (Dir), I, "2026-12-15 09:00");
       Assert (Run (Env (F), Args) = 0, "success: " & F.Console.Err_Text);
       declare
          Shown : constant String := F.Console.Out_Text;
@@ -122,7 +122,7 @@ package body Synapse.Commands.Show_Context.Tests is
       F   : aliased Fixture;
    begin
       Synapse.Test_Repo.Use_Work (F, Dir);
-      Store.Write (Work (Dir), Sample);
+      Store.Write (Work (Dir), Sample, "2026-12-15 09:00");
       Adapters.File_Bytes.Write (Store.Path (Work (Dir)), "{""version"": 2}");
       Assert (Run (Env (F), Args) = 1, "code 1");
       Assert (F.Console.Out_Text = "", "nothing on standard output");

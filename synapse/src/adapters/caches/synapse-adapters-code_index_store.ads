@@ -44,24 +44,30 @@ package Synapse.Adapters.Code_Index_Store is
    function Read (Work_Dir : String) return Read_Outcome;
 
    --  Writes the index through Atomic_File, so a reader sees the old file
-   --  or the new one whole, and then its stamp. Exceptions of the file
-   --  system are raised.
-   procedure Write (Work_Dir : String; Index : Core.Code_Index.Index);
+   --  or the new one whole, and then its stamp. Built is the build time
+   --  (`YYYY-MM-DD HH:MM`, as `synapse now --built-at` prints it); it goes
+   --  into the stamp only, so an unchanged index keeps the same bytes.
+   --  Exceptions of the file system are raised.
+   procedure Write
+     (Work_Dir : String; Index : Core.Code_Index.Index; Built : String);
 
-   --  `<work>/_code_index.head`: the branch and the commit of the index
-   --  beside it, one a line, so that a check on every prompt reads a few
-   --  bytes and not an index of megabytes. Written after the index, so a
-   --  stamp never names an index that is not there yet.
+   --  `<work>/_code_index.head`: six lines, one value a line: the branch,
+   --  the commit, the checkout root, the build time, the number of clusters
+   --  and the number of areas of the index beside it. A check on every
+   --  prompt and `index list` read these few bytes and not an index of
+   --  megabytes. Written after the index, so a stamp never names an index
+   --  that is not there yet.
    function Stamp_Path (Work_Dir : String) return String;
 
    type Stamp is record
-      Found  : Boolean := False;
-      Branch : Unbounded_String;
-      Head   : Unbounded_String;
+      Found                     : Boolean := False;
+      Branch, Head, Root, Built : Unbounded_String;
+      Clusters, Areas           : Natural := 0;
    end record;
 
-   --  The stamp in Work_Dir; not Found when there is none or it is not two
-   --  lines, as for an index an older version wrote.
+   --  The stamp in Work_Dir; not Found when there is none, or it is not
+   --  exactly six lines whose last two are decimal numbers, as for the
+   --  two-line stamp an older version wrote.
    function Read_Stamp (Work_Dir : String) return Stamp;
 
 end Synapse.Adapters.Code_Index_Store;

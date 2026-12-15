@@ -17,12 +17,16 @@ package Synapse.Commands.Usage is
       ">" & LF &
       "  tags-cache --dump <file>   what the cache holds" & LF &
       "  tags-cache --refs <file>   _refs.tsv rows from the cache" & LF &
-      "  index refresh [--no-describe]  brings the code index up t" &
-      "o date" & LF &
+      "  index refresh [--repo <dir> | --namespace <repo>@<branch>]" &
+      LF &
+      "                             brings a code index up to date" & LF &
       "  index lookup <path>        the cluster holding one path" & LF &
       "  index map                  the area map" & LF &
-      "  index describe             names and describes clusters " &
-      "(started by refresh)" & LF &
+      "  index show <area|cluster>  what an area or a cluster holds" &
+      LF &
+      "  index list [--json]        every code index on this machine" &
+      LF &
+
       "  enumerate [--reenumerate]  tracked files worth graphing," &
       " into the work dir" & LF &
       "  frontmatter get <path> <key>             read one frontm" &
@@ -93,8 +97,8 @@ package Synapse.Commands.Usage is
       " checkout" & LF &
       "  now [--built-at]           machine-local timestamp, RFC3" &
       "339 or built_at's shape" & LF &
-      "  context                    this checkout's graph path an" &
-      "d the question-to-command map" & LF &
+      "  context                    this checkout's area map and t" &
+      "he commands that answer questions about the code" & LF &
       "  doctor [--repo <dir>] [--format text|json]" & LF &
       "                             check every precondition the " &
       "rest of the system" & LF &

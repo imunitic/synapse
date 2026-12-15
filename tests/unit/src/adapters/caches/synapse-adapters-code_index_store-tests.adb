@@ -19,7 +19,8 @@ package body Synapse.Adapters.Code_Index_Store.Tests is
       Files  : Core.Text_Lists.Vector;
       Result : Code_Index.Index :=
         (Repo   => U ("synapse"), Branch => U ("main"),
-         Remote => U ("origin"), Head => U ("dfe877df"), others => <>);
+         Remote => U ("origin"), Head => U ("dfe877df"),
+         Root   => U ("/tmp/synapse"), others => <>);
    begin
       Files.Append (U ("synapse/src/commands/a.adb"));
       Files.Append (U ("synapse/src/commands/b.adb"));
@@ -39,7 +40,7 @@ package body Synapse.Adapters.Code_Index_Store.Tests is
       Dir : constant Scratch := Make;
       Work : constant String := Test_Scratch.Path (Dir, "work");
    begin
-      Write (Work, Sample);
+      Write (Work, Sample, "2026-12-15 09:12");
       declare
          Got : constant Read_Outcome := Read (Work);
       begin
@@ -61,7 +62,7 @@ package body Synapse.Adapters.Code_Index_Store.Tests is
          raise;
    end Write_Then_Read_Gives_The_Same_Index;
 
-   procedure A_Write_Leaves_A_Stamp_Of_Branch_And_Head
+   procedure A_Write_Leaves_A_Stamp_Of_The_Index
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -69,7 +70,7 @@ package body Synapse.Adapters.Code_Index_Store.Tests is
       Work : constant String  := Test_Scratch.Path (Dir, "work");
    begin
       Assert (not Read_Stamp (Work).Found, "no stamp before a write");
-      Write (Work, Sample);
+      Write (Work, Sample, "2026-12-15 09:12");
       declare
          Got : constant Stamp := Read_Stamp (Work);
       begin
@@ -77,6 +78,11 @@ package body Synapse.Adapters.Code_Index_Store.Tests is
          Assert
            (Got.Branch = "main" and then Got.Head = "dfe877df",
             "the index's branch and head");
+         Assert (Got.Root = "/tmp/synapse", "the index's root");
+         Assert (Got.Built = "2026-12-15 09:12", "the build time");
+         Assert
+           (Got.Clusters = 1 and then Got.Areas = 0,
+            "the numbers of clusters and areas");
       end;
       Assert
         (Stamp_Path (Work) = Work & "/_code_index.head", "the stamp path");
@@ -87,7 +93,29 @@ package body Synapse.Adapters.Code_Index_Store.Tests is
       when others =>
          Remove (Dir);
          raise;
-   end A_Write_Leaves_A_Stamp_Of_Branch_And_Head;
+   end A_Write_Leaves_A_Stamp_Of_The_Index;
+
+   procedure A_Two_Line_Stamp_From_An_Older_Version_Is_Not_A_Stamp
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      Work : constant String  := Test_Scratch.Path (Dir);
+      LF   : constant Character := Character'Val (10);
+   begin
+      File_Bytes.Write (Stamp_Path (Work), "main" & LF & "dfe877df" & LF);
+      Assert (not Read_Stamp (Work).Found, "a two-line stamp");
+      File_Bytes.Write
+        (Stamp_Path (Work),
+         "main" & LF & "dfe877df" & LF & "/tmp/synapse" & LF
+         & "2026-12-15 09:12" & LF & "many" & LF & "0" & LF);
+      Assert (not Read_Stamp (Work).Found, "a count that is not a number");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Two_Line_Stamp_From_An_Older_Version_Is_Not_A_Stamp;
 
    procedure A_Missing_File_Reads_As_None (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -135,8 +163,12 @@ package body Synapse.Adapters.Code_Index_Store.Tests is
         (T, Write_Then_Read_Gives_The_Same_Index'Access,
          "Write then read gives the same index");
       Register_Routine
-        (T, A_Write_Leaves_A_Stamp_Of_Branch_And_Head'Access,
-         "A write leaves a stamp of branch and head");
+        (T, A_Write_Leaves_A_Stamp_Of_The_Index'Access,
+         "A write leaves a stamp of branch, head, root, build time and "
+         & "counts");
+      Register_Routine
+        (T, A_Two_Line_Stamp_From_An_Older_Version_Is_Not_A_Stamp'Access,
+         "A two-line stamp from an older version is not a stamp");
       Register_Routine
         (T, A_Missing_File_Reads_As_None'Access,
          "A missing file reads as none");

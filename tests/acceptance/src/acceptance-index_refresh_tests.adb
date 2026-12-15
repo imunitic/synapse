@@ -199,6 +199,20 @@ package body Acceptance.Index_Refresh_Tests is
       end;
    end A_Second_Refresh_Changes_Nothing;
 
+   procedure Refresh_With_Repo_Builds_Another_Checkout
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Make_Scratch (F);
+      Assert_Exit
+        (Run (F, Synapse_Fake_Bin,
+              Args ("index", "refresh", "--repo", Repo (F)), Root (F)),
+         0, "index refresh --repo, run outside the repository");
+      Assert (Exists (Index_File (F)), "_code_index.json in its work dir");
+   end Refresh_With_Repo_Builds_Another_Checkout;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -226,6 +240,9 @@ package body Acceptance.Index_Refresh_Tests is
       Register_Routine
         (T, A_Second_Refresh_Changes_Nothing'Access,
          "a second refresh changes nothing");
+      Register_Routine
+        (T, Refresh_With_Repo_Builds_Another_Checkout'Access,
+         "index refresh --repo builds the index of another checkout");
    end Register_Tests;
 
 end Acceptance.Index_Refresh_Tests;

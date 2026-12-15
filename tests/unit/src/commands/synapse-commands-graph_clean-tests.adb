@@ -30,7 +30,8 @@ package body Synapse.Commands.Graph_Clean.Tests is
       I.Repo   := Ada.Strings.Unbounded.To_Unbounded_String ("widget");
       I.Branch := Ada.Strings.Unbounded.To_Unbounded_String (Branch);
       Ada.Directories.Create_Path (Folder (Dir, Name));
-      Synapse.Adapters.Code_Index_Store.Write (Folder (Dir, Name), I);
+      Synapse.Adapters.Code_Index_Store.Write
+        (Folder (Dir, Name), I, "2026-12-15 09:00");
    end Namespace;
 
    --  A namespace folder with no index in it.

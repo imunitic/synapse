@@ -14,6 +14,8 @@ Synapse Vault is the user's permanent knowledge base: a folder of markdown notes
 
 The code index is not part of the vault. Use `synapse index lookup <path>`, `synapse index map`, `synapse index show <area>`, `synapse index show <cluster>` and `synapse callers <name>` for questions about the code.
 
+For work across repositories, `synapse index list` shows the other indexes on this machine, with their checkout and whether they are current. `--namespace <repo>@<branch>` reads one of them with `index map`, `index show`, `index lookup` and `callers`. `synapse index refresh --repo <dir>` builds or updates one that is missing or `behind`. A first build of a large repository takes minutes, so start it in the background and carry on.
+
 ## When to write a note
 
 The vault is the user's main long-term memory, so using it is part of the work, not an extra. You must write or update a note, without asking for permission, when:
