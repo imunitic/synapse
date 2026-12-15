@@ -20,7 +20,7 @@ package Synapse.Commands.Usage is
       "  index refresh [--no-describe]  brings the code index up t" &
       "o date" & LF &
       "  index lookup <path>        the cluster holding one path" & LF &
-      "  index map                  the cluster map" & LF &
+      "  index map                  the area map" & LF &
       "  index describe             names and describes clusters " &
       "(started by refresh)" & LF &
       "  enumerate [--reenumerate]  tracked files worth graphing," &

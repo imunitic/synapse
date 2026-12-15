@@ -109,6 +109,19 @@ package Synapse.Core.Links is
       Opts       :        Options := Default_Options)
       return Partition_Edges.Map;
 
+   --  Compute for several node maps that may share paths, over one pass of
+   --  Refs: the edges of layer K equal Compute (Refs, Layers (K), N, Opts),
+   --  N the number of distinct nodes Layers (K) names. Unlike
+   --  Compute_Partitioned, a row counts for every layer that owns its path:
+   --  the levels of a hierarchy over the same files. A path counts for the
+   --  first node a layer gives it, as each level of a hierarchy gives one.
+   --  Every layer has an entry, empty when it has no edges.
+   function Compute_Layered
+     (Refs   : in out Ports.Byte_Source.Source'Class;
+      Layers :        Partition_Maps.Map;
+      Opts   :        Options := Default_Options)
+      return Partition_Edges.Map;
+
    --  Recovers an edge for a name Compute dropped for being defined by more
    --  than one node, from two facts per file that Compute never uses: what
    --  each candidate definition's file declares itself to be (a set, since

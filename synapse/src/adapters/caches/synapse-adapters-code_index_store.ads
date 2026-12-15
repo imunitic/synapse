@@ -39,7 +39,7 @@ package Synapse.Adapters.Code_Index_Store is
    end record;
 
    --  The index in Work_Dir. A missing file is none and not an error; one
-   --  that cannot be read or is not a version-1 index is none too, with Why
+   --  that cannot be read or is not a version-2 index is none too, with Why
    --  saying what was wrong: the next refresh rewrites it.
    function Read (Work_Dir : String) return Read_Outcome;
 

@@ -12,7 +12,7 @@ Synapse Vault is the user's permanent knowledge base: a folder of markdown notes
 - The prompt hook injects nothing. It only keeps the code index current.
 - After you edit a file in a repository, a hook may list declarations in it whose docstring or declaration changed. Check that each docstring still matches its code.
 
-The code index is not part of the vault. Use `synapse index lookup <path>`, `synapse index map`, `synapse index show <cluster>` and `synapse callers <name>` for questions about the code.
+The code index is not part of the vault. Use `synapse index lookup <path>`, `synapse index map`, `synapse index show <area>`, `synapse index show <cluster>` and `synapse callers <name>` for questions about the code.
 
 ## When to write a note
 

@@ -6,6 +6,7 @@ with Synapse.Adapters.File_Bytes;
 with Synapse.Adapters.Git_Identity;
 with Synapse.Commands.Index_Refresh;
 with Synapse.Core.Code_Index;
+with Synapse.Core.JSON;
 with Synapse.Core.Text_Lists;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
@@ -26,6 +27,7 @@ package body Synapse.Commands.Index.Tests is
 
    package Store renames Synapse.Adapters.Code_Index_Store;
    package Code_Index renames Synapse.Core.Code_Index;
+   package JSON renames Synapse.Core.JSON;
 
    LF : constant Character := Character'Val (10);
    HT : constant Character := ASCII.HT;
@@ -264,6 +266,7 @@ package body Synapse.Commands.Index.Tests is
       F   : aliased Fixture;
       I   : Code_Index.Index;
       C   : Code_Index.Cluster;
+      A   : Code_Index.Area;
    begin
       Use_Work (F, Dir);
       Assert (Run (Env (F), Args ("map")) = 1, "no index yet");
@@ -275,22 +278,30 @@ package body Synapse.Commands.Index.Tests is
       C.Folder := To_Unbounded_String ("src/core");
       C.Name   := To_Unbounded_String ("The core");
       C.Files.Append (To_Unbounded_String ("src/core/a.ext"));
+      C.Area   := To_Unbounded_String ("src");
+      A.Key    := To_Unbounded_String ("src");
+      A.Folder := To_Unbounded_String ("src");
+      A.Clusters.Append (To_Unbounded_String ("src/core"));
+      A.File_Count := 1;
       I.Repo   := To_Unbounded_String ("widget");
       I.Branch := To_Unbounded_String ("main");
       I.Clusters.Append (C);
+      I.Areas.Append (A);
       Store.Write (Work (Dir), I);
       F.Console.Clear;
       Assert (Run (Env (F), Args ("lookup", "src/core/a.ext")) = 0, "found");
       Assert
-        (F.Console.Out_Text = "src/core" & HT & "The core" & LF,
-         "key and name: " & F.Console.Out_Text);
+        (F.Console.Out_Text =
+           "src/core" & HT & "The core" & HT & "src" & HT & "src" & LF,
+         "cluster key and name, area key and folder name: " &
+         F.Console.Out_Text);
       F.Console.Clear;
       Assert (Run (Env (F), Args ("lookup", "src/other.ext")) = 1, "none");
       Assert (F.Console.Out_Text = "", "nothing printed");
       Assert (Run (Env (F), Args ("map")) = 0, "map");
       Assert
-        (F.Console.Out_Text = Code_Index.Render_Map (I) & LF,
-         "the map: " & F.Console.Out_Text);
+        (F.Console.Out_Text = Code_Index.Render_Area_Map (I) & LF,
+         "the area map: " & F.Console.Out_Text);
       F.Console.Clear;
       F.Console.Clear;
       Assert (Run (Env (F), Args ("show", "src/core")) = 0, "show by key");
@@ -309,7 +320,7 @@ package body Synapse.Commands.Index.Tests is
         (Run (Env (F), Args ("map", "--namespace", "widget@main")) = 0,
          "by namespace");
       Assert
-        (F.Console.Out_Text = Code_Index.Render_Map (I) & LF,
+        (F.Console.Out_Text = Code_Index.Render_Area_Map (I) & LF,
          "the same map");
       Put_Work (Dir, "_code_index.json", "{""version"": 2}");
       F.Console.Clear;
@@ -325,6 +336,136 @@ package body Synapse.Commands.Index.Tests is
          Remove (Dir);
          raise;
    end Lookup_And_Map_Read_The_Index;
+
+   --  The cluster `src` and the cluster `src/core` in the area `src`, named
+   --  `Sources`: `src` is both a cluster's key and the area's.
+   function Area_Index (Dir : Scratch) return Code_Index.Index is
+      I         : Code_Index.Index;
+      Top, Core : Code_Index.Cluster;
+      A         : Code_Index.Area;
+   begin
+      Top.Key    := To_Unbounded_String ("src");
+      Top.Folder := To_Unbounded_String ("src");
+      Top.Name   := To_Unbounded_String ("Top");
+      Top.Area   := To_Unbounded_String ("src");
+      Top.Files.Append (To_Unbounded_String ("src/main.ext"));
+      Core.Key    := To_Unbounded_String ("src/core");
+      Core.Folder := To_Unbounded_String ("src/core");
+      Core.Name   := To_Unbounded_String ("The core");
+      Core.Area   := To_Unbounded_String ("src");
+      Core.Files.Append (To_Unbounded_String ("src/core/a.ext"));
+      A.Key    := To_Unbounded_String ("src");
+      A.Folder := To_Unbounded_String ("src");
+      A.Name   := To_Unbounded_String ("Sources");
+      A.Clusters.Append (To_Unbounded_String ("src"));
+      A.Clusters.Append (To_Unbounded_String ("src/core"));
+      A.File_Count := 2;
+      I.Repo   := To_Unbounded_String ("widget");
+      I.Branch := To_Unbounded_String ("main");
+      I.Clusters.Append (Top);
+      I.Clusters.Append (Core);
+      I.Areas.Append (A);
+      Store.Write (Work (Dir), I);
+      return I;
+   end Area_Index;
+
+   --  Whether Text is one JSON value followed by LF.
+   function JSON_Line (Text : String) return Boolean is
+     (Text'Length > 0 and then Text (Text'Last) = LF
+      and then JSON.Parse (Text (Text'First .. Text'Last - 1)).Ok);
+
+   procedure Map_And_Show_Take_Areas_And_Clusters
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Work (F, Dir);
+      declare
+         I : constant Code_Index.Index := Area_Index (Dir);
+      begin
+         Assert (Run (Env (F), Args ("map")) = 0, "map");
+         Assert
+           (F.Console.Out_Text = Code_Index.Render_Area_Map (I) & LF,
+            "the area map: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert (Run (Env (F), Args ("map", "--clusters")) = 0, "clusters");
+         Assert
+           (F.Console.Out_Text = Code_Index.Render_Map (I) & LF,
+            "the cluster map: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert (Run (Env (F), Args ("show", "Sources")) = 0, "an area");
+         Assert
+           (F.Console.Out_Text = Code_Index.Show_Area (I, I.Areas (1)),
+            "the area's clusters: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert (Run (Env (F), Args ("show", "src")) = 0, "both");
+         Assert
+           (F.Console.Out_Text = Code_Index.Show_Area (I, I.Areas (1)),
+            "the area wins: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert
+           (Run (Env (F), Args ("show", "src", "--cluster")) = 0, "--cluster");
+         Assert
+           (F.Console.Out_Text = Code_Index.Show (I.Clusters (1)),
+            "the cluster when asked: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert (Run (Env (F), Args ("show", "nothing")) = 1, "neither");
+         Assert
+           (F.Console.Err_Text =
+              "synapse-index: no single area or cluster is nothing;"
+              & " synapse index map lists them" & LF,
+            "says so: " & F.Console.Err_Text);
+         F.Console.Clear;
+         Assert
+           (Run (Env (F), Args ("show", "Sources", "--cluster")) = 1,
+            "an area's name is no cluster");
+         Assert
+           (F.Console.Err_Text =
+              "synapse-index: no single cluster is Sources;"
+              & " synapse index map lists them" & LF,
+            "says so: " & F.Console.Err_Text);
+         F.Console.Clear;
+         Assert (Run (Env (F), Args ("map", "--json")) = 0, "map --json");
+         Assert
+           (F.Console.Out_Text = Code_Index.Map_JSON (I) & LF
+            and then JSON_Line (F.Console.Out_Text),
+            "the area map as JSON: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert
+           (Run (Env (F), Args ("map", "--clusters", "--json")) = 0
+            and then F.Console.Out_Text = Code_Index.Cluster_Map_JSON (I) & LF
+            and then JSON_Line (F.Console.Out_Text),
+            "the cluster map as JSON: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert
+           (Run (Env (F), Args ("show", "src", "--cluster", "--json")) = 0
+            and then F.Console.Out_Text =
+              Code_Index.Show_JSON (I, I.Clusters (1)) & LF
+            and then JSON_Line (F.Console.Out_Text),
+            "a cluster as JSON: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert
+           (Run (Env (F), Args ("show", "--json", "src")) = 0
+            and then F.Console.Out_Text =
+              Code_Index.Show_Area_JSON (I, I.Areas (1)) & LF
+            and then JSON_Line (F.Console.Out_Text),
+            "an area as JSON: " & F.Console.Out_Text);
+         F.Console.Clear;
+         Assert
+           (Run (Env (F), Args ("lookup", "src/core/a.ext")) = 0, "lookup");
+         Assert
+           (F.Console.Out_Text =
+              "src/core" & HT & "The core" & HT & "src" & HT & "Sources" & LF,
+            "four columns: " & F.Console.Out_Text);
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Map_And_Show_Take_Areas_And_Clusters;
 
    procedure Index_Arguments_It_Does_Not_Know_Are_A_Usage_Error
      (T : in out Test_Cases_Class)
@@ -346,6 +487,16 @@ package body Synapse.Commands.Index.Tests is
       Assert (Run (Env (F), Args ("map", "x")) = 2, "map takes no path");
       Assert (Run (Env (F), Args ("map", "--namespace")) = 2, "dangling");
       Assert (Run (Env (F), Args ("show")) = 2, "show needs a cluster");
+      Assert
+        (Run (Env (F), Args ("map", "--cluster")) = 2, "--cluster is show's");
+      Assert
+        (Run (Env (F), Args ("show", "x", "--clusters")) = 2,
+         "--clusters is map's");
+      Assert
+        (Run (Env (F), Args ("lookup", "x", "--json")) = 2,
+         "--json is map's and show's");
+      Assert
+        (Run (Env (F), Args ("refresh", "--json")) = 2, "refresh has none");
       Assert
         (Run (Env (F), Args ("refresh", "--no-describe")) = 2,
          "describing is gone");
@@ -391,6 +542,9 @@ package body Synapse.Commands.Index.Tests is
       Register_Routine
         (T, Lookup_And_Map_Read_The_Index'Access,
          "Lookup and map read the index");
+      Register_Routine
+        (T, Map_And_Show_Take_Areas_And_Clusters'Access,
+         "Map and show take areas and clusters");
       Register_Routine
         (T, Index_Arguments_It_Does_Not_Know_Are_A_Usage_Error'Access,
          "Index arguments it does not know are a usage error");

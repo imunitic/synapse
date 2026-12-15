@@ -35,12 +35,12 @@ package body Synapse.Core.Doctor.Tests is
       Checks : Check_Vectors.Vector;
    begin
       Checks.Append (Make ("vault", Ok, "/Users/x/Vault/Claude"));
-      Checks.Append (Make ("namespace", Warn, "none for fw-core@wip"));
+      Checks.Append (Make ("namespace", Warn, "none for widget@wip"));
       Checks.Append (Make ("certificate", Fail, "absent: run setup-cert.sh"));
       Assert
         (Report (Checks) =
          "ok    vault        /Users/x/Vault/Claude" & LF &
-         "warn  namespace    none for fw-core@wip" & LF &
+         "warn  namespace    none for widget@wip" & LF &
          "FAIL  certificate  absent: run setup-cert.sh" & LF & LF &
          "1 ok, 1 warning(s), 1 failure(s)" & LF,
          "the report");

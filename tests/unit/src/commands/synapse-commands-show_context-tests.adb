@@ -31,18 +31,26 @@ package body Synapse.Commands.Show_Context.Tests is
    function Sample return Core.Code_Index.Index is
       I : Core.Code_Index.Index;
       C : Core.Code_Index.Cluster;
+      A : Core.Code_Index.Area;
    begin
       C.Key    := To_Unbounded_String ("src/core");
       C.Folder := To_Unbounded_String ("src/core");
       C.Name   := To_Unbounded_String ("The core");
+      C.Area   := To_Unbounded_String ("src/core");
       C.Files.Append (To_Unbounded_String ("src/core/a.ext"));
+      A.Key        := To_Unbounded_String ("src/core");
+      A.Folder     := To_Unbounded_String ("src/core");
+      A.Name       := To_Unbounded_String ("The core");
+      A.File_Count := 1;
+      A.Clusters.Append (To_Unbounded_String ("src/core"));
       I.Repo   := To_Unbounded_String ("widget");
       I.Branch := To_Unbounded_String ("main");
       I.Clusters.Append (C);
+      I.Areas.Append (A);
       return I;
    end Sample;
 
-   procedure It_Prints_The_Cluster_Map_And_The_Command_Map
+   procedure It_Prints_The_Area_Map_And_The_Command_Map
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -58,14 +66,22 @@ package body Synapse.Commands.Show_Context.Tests is
       begin
          Assert
            (Shown =
-            Core.Code_Index.Render_Map (I) & LF & Core.Command_Map.Render,
-            "the cluster map, then the command map: " & Shown);
+            Core.Code_Index.Render_Area_Map (I) & LF
+            & Core.Command_Map.Render,
+            "the area map, then the command map: " & Shown);
          Assert
-           (Ada.Strings.Fixed.Index (Shown, "Code index for widget@main") = 1,
-            "the cluster map first");
+           (Ada.Strings.Fixed.Index
+              (Shown, "Code index for widget@main (1 areas, 1 clusters):") =
+            1,
+            "the area heading first");
          Assert
-           (Ada.Strings.Fixed.Index (Shown, "- The core") > 0,
-            "with its cluster");
+           (Ada.Strings.Fixed.Index
+              (Shown, "- The core -- src/core/ | 1 cluster, 1 file") > 0,
+            "with its area");
+         Assert
+           (Ada.Strings.Fixed.Index
+              (Shown, "`synapse index show <area>` lists its sub-areas") > 0,
+            "and the closing line");
          Assert
            (Ada.Strings.Fixed.Index (Shown, "Synapse graph") = 0,
             "and no graph directory");
@@ -77,7 +93,7 @@ package body Synapse.Commands.Show_Context.Tests is
       when others =>
          Remove (Dir);
          raise;
-   end It_Prints_The_Cluster_Map_And_The_Command_Map;
+   end It_Prints_The_Area_Map_And_The_Command_Map;
 
    procedure A_Checkout_With_No_Index_Says_So
      (T : in out Test_Cases_Class)
@@ -162,8 +178,8 @@ package body Synapse.Commands.Show_Context.Tests is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
-        (T, It_Prints_The_Cluster_Map_And_The_Command_Map'Access,
-         "It prints the cluster map and the command map");
+        (T, It_Prints_The_Area_Map_And_The_Command_Map'Access,
+         "It prints the area map and the command map");
       Register_Routine
         (T, A_Checkout_With_No_Index_Says_So'Access,
          "A checkout with no index says so");

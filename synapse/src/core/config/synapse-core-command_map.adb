@@ -8,15 +8,17 @@ package body Synapse.Core.Command_Map is
 
    function Question_Of (I : Entry_Index) return String is
      (case I is when 1 => "which cluster holds a file",
-        when 2 => "the clusters of this checkout, and the words that tell "
+        when 2 => "the areas of this checkout, and the words that tell "
                   & "them apart",
-        when 3 => "what a cluster holds, and which of its files to read first",
+        when 3 => "what an area or a cluster holds, and which files to read "
+                  & "first",
         when 4 => "who calls a name",
         when others => "every definition and reference of a name, repo-wide");
 
    function Command_Of (I : Entry_Index) return String is
      (case I is when 1 => "synapse index lookup <path>",
-        when 2 => "synapse index map", when 3 => "synapse index show <cluster>",
+        when 2 => "synapse index map",
+        when 3 => "synapse index show <area|cluster>",
         when 4 => "synapse callers <name>",
         when others => "synapse callers <name> --all");
 

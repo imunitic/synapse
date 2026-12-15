@@ -108,15 +108,23 @@ package body Synapse.Hooks.Session_Start.Tests is
    function Sample return Synapse.Core.Code_Index.Index is
       I : Synapse.Core.Code_Index.Index;
       C : Synapse.Core.Code_Index.Cluster;
+      A : Synapse.Core.Code_Index.Area;
    begin
       C.Key    := To_Unbounded_String ("src");
       C.Folder := To_Unbounded_String ("src");
       C.Name   := To_Unbounded_String ("The engine");
+      C.Area   := To_Unbounded_String ("src");
       C.Files.Append (To_Unbounded_String ("src/engine.ext"));
       C.Files.Append (To_Unbounded_String ("src/render.ext"));
+      A.Key        := To_Unbounded_String ("src");
+      A.Folder     := To_Unbounded_String ("src");
+      A.Name       := To_Unbounded_String ("The engine");
+      A.File_Count := 2;
+      A.Clusters.Append (To_Unbounded_String ("src"));
       I.Repo   := To_Unbounded_String ("widget");
       I.Branch := To_Unbounded_String ("main");
       I.Clusters.Append (C);
+      I.Areas.Append (A);
       return I;
    end Sample;
 
@@ -153,9 +161,14 @@ package body Synapse.Hooks.Session_Start.Tests is
          Assert
            (Has
               (Text,
-               Synapse.Core.Code_Index.Render_Map (Sample) & LF &
+               Synapse.Core.Code_Index.Render_Area_Map (Sample) & LF &
                Synapse.Core.Command_Map.Render),
-            "the cluster map, then the command map: " & Text);
+            "the area map, then the command map: " & Text);
+         Assert
+           (Has (Text, "Code index for widget@main (1 areas, 1 clusters):")
+            and then Has (Text, "- The engine -- src/ | 1 cluster, 2 files")
+            and then Has (Text, "`synapse index show <area>` lists its"),
+            "the area heading, its line and the closing line: " & Text);
          Assert (not Has (Text, Building), "nothing is being built");
          Assert (not Has (Text, "Synapse namespace"), "and no graph pointer");
       end;
@@ -187,7 +200,7 @@ package body Synapse.Hooks.Session_Start.Tests is
          Assert
            (Has (Text, Synapse.Core.Command_Map.Render),
             "and the command map");
-         Assert (not Has (Text, "Code index for"), "but no cluster map");
+         Assert (not Has (Text, "Code index for"), "but no area map");
       end;
       if not On_Windows then
          Assert
@@ -217,8 +230,8 @@ package body Synapse.Hooks.Session_Start.Tests is
       begin
          Assert (Has (Text, "isn't configured"), "the warning: " & Text);
          Assert
-           (Has (Text, Synapse.Core.Code_Index.Render_Map (Sample)),
-            "and the cluster map");
+           (Has (Text, Synapse.Core.Code_Index.Render_Area_Map (Sample)),
+            "and the area map");
          Assert
            (Has (Text, Synapse.Core.Command_Map.Render),
             "and the command map");

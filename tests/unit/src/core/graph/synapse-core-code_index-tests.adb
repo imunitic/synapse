@@ -3,6 +3,8 @@ with Ada.Strings.Fixed;
 
 with AUnit.Assertions;
 
+with Synapse.Core.JSON;
+
 package body Synapse.Core.Code_Index.Tests is
 
    use AUnit.Assertions;
@@ -37,14 +39,33 @@ package body Synapse.Core.Code_Index.Tests is
        Entry_Symbols => List ([U ("activityRows"), U ("searchActivity")]),
        Related       => List ([1 => U ("synapse_desktop/web/state")]),
        Reading_Set   =>
-         List ([1 => U ("synapse_desktop/web/domain/activity.ts")])));
+         List ([1 => U ("synapse_desktop/web/domain/activity.ts")]),
+       Area          => U ("synapse_desktop/web")));
 
    function Commands return Cluster is
      ((Key           => U ("Synapse/Commands"),
        Folder        => U ("synapse/src/commands"),
        Namespace     => U ("Synapse.Commands"), Name => U ("Commands"),
        Files         => List ([1 => U ("synapse/src/commands/a.adb")]),
-       Entry_Symbols => List ([1 => U ("Run")]), others => <>));
+       Entry_Symbols => List ([1 => U ("Run")]), Area => U ("synapse"),
+       others        => <>));
+
+   function Web return Area is
+     ((Key           => U ("synapse_desktop/web"),
+       Folder        => U ("synapse_desktop/web"),
+       Name          => U ("web"),
+       Clusters      =>
+         List ([1 => U ("synapse_desktop/web/domain#activity")]),
+       File_Count    => 2,
+       Words         => List ([U ("activity"), U ("rows")]),
+       Entry_Symbols => List ([U ("searchActivity"), U ("activityRows")]),
+       Related       => List ([1 => U ("synapse")]), others => <>));
+
+   function Core_Area return Area is
+     ((Key        => U ("synapse"), Folder => U ("synapse"),
+       Name       => U ("synapse"),
+       Clusters   => List ([1 => U ("Synapse/Commands")]),
+       File_Count => 1, others => <>));
 
    function Sample (First, Second : Cluster) return Index is
       Result : Index :=
@@ -55,6 +76,14 @@ package body Synapse.Core.Code_Index.Tests is
       Result.Clusters.Append (Second);
       return Result;
    end Sample;
+
+   function With_Areas (First, Second : Area) return Index is
+      Result : Index := Sample (Domain, Commands);
+   begin
+      Result.Areas.Append (First);
+      Result.Areas.Append (Second);
+      return Result;
+   end With_Areas;
 
    function Contains (Text, Part : String) return Boolean is
      (Ada.Strings.Fixed.Index (Text, Part) > 0);
@@ -70,7 +99,7 @@ package body Synapse.Core.Code_Index.Tests is
 
    procedure An_Index_Round_Trips (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
-      Original : constant Index  := Sample (Domain, Commands);
+      Original : constant Index  := With_Areas (Web, Core_Area);
       Text     : constant String := To_JSON (Original);
       Back     : constant Index_Results.Result := From_JSON (Text);
    begin
@@ -95,6 +124,24 @@ package body Synapse.Core.Code_Index.Tests is
            (To_String (I.Clusters (2).Files (1)) =
             "synapse_desktop/web/domain/activity-search.ts",
             "files are sorted");
+         Assert
+           (To_String (I.Clusters (2).Area) = "synapse_desktop/web",
+            "a cluster keeps its area");
+         Assert (Natural (I.Areas.Length) = 2, "both areas");
+         Assert
+           (To_String (I.Areas (1).Key) = "synapse"
+            and then To_String (I.Areas (2).Name) = "web"
+            and then To_String (I.Areas (2).Folder) = "synapse_desktop/web"
+            and then I.Areas (2).File_Count = 2
+            and then I.Areas (2).Clusters = Web.Clusters
+            and then I.Areas (2).Related = Web.Related,
+            "the areas survive, in key order");
+         Assert
+           (I.Areas (2).Words = Web.Words,
+            "area words keep their order");
+         Assert
+           (To_String (I.Areas (2).Entry_Symbols (1)) = "activityRows",
+            "area entry symbols are sorted");
          Assert (To_JSON (I) = Text, "a second write is byte-identical");
       end;
    end An_Index_Round_Trips;
@@ -108,13 +155,17 @@ package body Synapse.Core.Code_Index.Tests is
         (To_JSON (Sample (Domain, Commands)) =
          To_JSON (Sample (Commands, Domain)),
          "the same clusters in another order serialise identically");
+      Assert
+        (To_JSON (With_Areas (Web, Core_Area)) =
+         To_JSON (With_Areas (Core_Area, Web)),
+         "the same areas in another order serialise identically");
    end Cluster_Order_Does_Not_Change_The_Text;
 
    procedure Bad_Documents_Are_Refused_With_The_Member_Named
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
-      Good : constant String := To_JSON (Sample (Domain, Commands));
+      Good : constant String := To_JSON (With_Areas (Web, Core_Area));
 
       function Replaced (From, To : String) return String is
          At_Pos : constant Natural := Ada.Strings.Fixed.Index (Good, From);
@@ -124,8 +175,12 @@ package body Synapse.Core.Code_Index.Tests is
            Good (At_Pos + From'Length .. Good'Last);
       end Replaced;
 
-      Version_2 : constant String :=
-        Refusal (Replaced ("""version"":1", """version"":2"));
+      Version_1 : constant String :=
+        Refusal (Replaced ("""version"":2", """version"":1"));
+      String_Count : constant String :=
+        Refusal
+          (Replaced
+             ("""file_count"":1", """file_count"":""1"""));
       No_Files : constant String :=
         Refusal
           (Replaced
@@ -137,7 +192,14 @@ package body Synapse.Core.Code_Index.Tests is
               """files"":""synapse/src/commands/a.adb"""));
    begin
       Assert (Refusal (Good) = "", "the good document reads");
-      Assert (Contains (Version_2, "version"), "version 2: " & Version_2);
+      Assert
+        (Contains (Version_1, "version")
+         and then Contains (Version_1, "expected 2"),
+         "version 1: " & Version_1);
+      Assert
+        (Contains (String_Count, "areas[0].file_count")
+         and then Contains (String_Count, "integer"),
+         "file_count as a string: " & String_Count);
       Assert
         (Contains (No_Files, "clusters[0].files")
          and then Contains (No_Files, "missing"),
@@ -341,6 +403,228 @@ package body Synapse.Core.Code_Index.Tests is
       Assert (Find (I, "Synapse/Other") = 3, "a key is still one");
    end Find_Takes_A_Key_A_File_A_Name_Or_A_Folder;
 
+   procedure Area_Of_Finds_The_Area_Holding_A_Cluster
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      I : constant Index := With_Areas (Web, Core_Area);
+   begin
+      Assert (Area_Of (I, "Synapse/Commands") = 2, "a known cluster");
+      Assert
+        (Area_Of (I, "synapse_desktop/web/domain#activity") = 1,
+         "a cluster of the first area");
+      Assert (Area_Of (I, "nothing") = 0, "an unknown cluster");
+   end Area_Of_Finds_The_Area_Holding_A_Cluster;
+
+   procedure Find_Area_Takes_A_Key_A_Name_Or_A_Folder
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Renamed : Area  := Web;
+      I       : Index := With_Areas (Web, Core_Area);
+      Twin    : Area  := Web;
+   begin
+      Renamed.Name := U ("Desktop");
+      I.Areas.Replace_Element (1, Renamed);
+      Assert (Find_Area (I, "synapse") = 2, "by key");
+      Assert (Find_Area (I, "Desktop") = 1, "by name");
+      Assert (Find_Area (I, "synapse_desktop/web") = 1, "by key or folder");
+      Assert (Find_Area (I, "nothing") = 0, "none");
+      Twin.Key    := U ("other/web");
+      Twin.Folder := U ("other/web");
+      Twin.Name   := U ("Desktop");
+      I.Areas.Append (Twin);
+      Assert (Find_Area (I, "Desktop") = 0, "a name two areas have");
+      Assert (Find_Area (I, "other/web") = 3, "a key is still one");
+   end Find_Area_Takes_A_Key_A_Name_Or_A_Folder;
+
+   function Object_Keys (V : Synapse.Core.JSON.Value) return String is
+      use type Synapse.Core.JSON.Kind;
+      Result : Unbounded_String;
+   begin
+      if Synapse.Core.JSON.Kind_Of (V) /= Synapse.Core.JSON.JSON_Object then
+         return "not an object";
+      end if;
+      for K in 1 .. Synapse.Core.JSON.Length (V) loop
+         if K > 1 then
+            Append (Result, ",");
+         end if;
+         Append (Result, Synapse.Core.JSON.Member_Key (V, K));
+      end loop;
+      return To_String (Result);
+   end Object_Keys;
+
+   Area_Closing : constant String :=
+     "Inside an area, `synapse index show <area>` lists its sub-areas or "
+     & "its clusters and `synapse index show <cluster>` the files of one; "
+     & "`synapse index lookup <path>` names a file's cluster and area; "
+     & "`synapse callers <name>` gives call sites from the code cache.";
+
+   Web_Line : constant String :=
+     "- web -- synapse_desktop/web/ | 1 cluster, 2 files"
+     & " | words: activity, rows | entry: searchActivity, activityRows"
+     & " | uses: synapse";
+
+   procedure The_Area_Map_Has_One_Line_Per_Area
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      LF   : constant Character := Ada.Characters.Latin_1.LF;
+      Root : constant Area      :=
+        (Key        => U (""), Folder => U (""), Name => U (""),
+         Clusters   => List ([U ("a"), U ("b")]), File_Count => 1234,
+         others     => <>);
+      I    : Index := With_Areas (Web, Core_Area);
+   begin
+      I.Areas.Append (Root);
+      Assert
+        (Render_Area_Map (I) =
+           "Code index for synapse@main (3 areas, 2 clusters):" & LF
+           & "- (root) -- ./ | 2 clusters, 1234 files" & LF
+           & "- synapse -- synapse/ | 1 cluster, 1 file" & LF
+           & Web_Line & LF
+           & Area_Closing,
+         "area map: " & Render_Area_Map (I));
+   end The_Area_Map_Has_One_Line_Per_Area;
+
+   procedure Show_Area_Lists_The_Area_Then_Its_Clusters
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      LF : constant Character := Ada.Characters.Latin_1.LF;
+      I  : constant Index     := With_Areas (Web, Core_Area);
+   begin
+      Assert
+        (Show_Area (I, Web) =
+           Web_Line & LF
+           & "- Activity -- synapse_desktop/web/domain/"
+           & " | words: activity, search, rows"
+           & " | entry: activityRows, searchActivity | uses: state" & LF,
+         "show area: " & Show_Area (I, Web));
+   end Show_Area_Lists_The_Area_Then_Its_Clusters;
+
+   --  An area with sub-areas: the map shows the top level only, `show`
+   --  its sub-areas, and the chain of a cluster runs from the top down.
+   procedure Sub_Areas_Are_Shown_One_Level_At_A_Time
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      LF    : constant Character := Ada.Characters.Latin_1.LF;
+      Outer : constant Area :=
+        (Key        => U ("synapse_desktop"), Folder => U ("synapse_desktop"),
+         Name       => U ("synapse_desktop"),
+         Children   => List ([1 => U ("synapse_desktop/web")]),
+         Clusters   =>
+           List ([1 => U ("synapse_desktop/web/domain#activity")]),
+         File_Count => 2, others => <>);
+      Inner : Area := Web;
+      I     : Index := Sample (Domain, Commands);
+   begin
+      Inner.Parent := U ("synapse_desktop");
+      I.Areas.Append (Outer);
+      I.Areas.Append (Inner);
+      I.Areas.Append (Core_Area);
+      Assert
+        (Render_Area_Map (I) =
+           "Code index for synapse@main (2 areas, 2 clusters):" & LF
+           & "- synapse -- synapse/ | 1 cluster, 1 file" & LF
+           & "- synapse_desktop -- synapse_desktop/ | 1 cluster, 2 files"
+           & " | 1 sub-area" & LF
+           & Area_Closing,
+         "top level only: " & Render_Area_Map (I));
+      Assert
+        (Show_Area (I, Outer) =
+           "- synapse_desktop -- synapse_desktop/ | 1 cluster, 2 files"
+           & " | 1 sub-area" & LF & Web_Line & LF,
+         "show lists the sub-area: " & Show_Area (I, Outer));
+      declare
+         Chain : constant Position_Lists.Vector :=
+           Area_Chain (I, "synapse_desktop/web/domain#activity");
+      begin
+         Assert
+           (Natural (Chain.Length) = 2
+            and then I.Areas (Chain (1)).Key = U ("synapse_desktop")
+            and then I.Areas (Chain (2)).Key = U ("synapse_desktop/web"),
+            "the chain from the top down");
+      end;
+   end Sub_Areas_Are_Shown_One_Level_At_A_Time;
+
+   --  The member keys of Text's top-level object, joined by ",", or a
+   --  message when Text is not a JSON object.
+   function Keys (Text : String) return String is
+      Parsed : constant JSON.Parse_Result := JSON.Parse (Text);
+   begin
+      if not Parsed.Ok then
+         return "not JSON: " & Text;
+      end if;
+      return Object_Keys (Parsed.Item);
+   end Keys;
+
+   procedure The_JSON_Forms_Parse_With_Their_Members
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      I            : constant Index := With_Areas (Web, Core_Area);
+      Area_Keys    : constant String :=
+        "key,name,folder,parent,cluster_count,file_count,sub_areas,words,"
+        & "entry_symbols,uses";
+      Cluster_Keys : constant String :=
+        "key,name,folder,area,file_count,words,entry_symbols,uses";
+   begin
+      Assert (Keys (Map_JSON (I)) = "repo,branch,areas", "map members");
+      declare
+         Doc   : constant JSON.Value :=
+           JSON.Parse (Map_JSON (I)).Item;
+         Areas : constant JSON.Value := JSON.Member_Value (Doc, "areas");
+      begin
+         Assert (JSON.Length (Areas) = 2, "two areas");
+         Assert
+           (Object_Keys (JSON.Element (Areas, 1)) = Area_Keys,
+            "area members: " & Map_JSON (I));
+         Assert
+           (JSON.As_String
+              (JSON.Member_Value (JSON.Element (Areas, 1), "key"))
+            = "synapse",
+            "areas in key order");
+         Assert
+           (JSON.As_String
+              (JSON.Element
+                 (JSON.Member_Value (JSON.Element (Areas, 2), "uses"), 1))
+            = "synapse",
+            "uses holds keys");
+      end;
+      Assert
+        (Keys (Cluster_Map_JSON (I)) = "repo,branch,clusters",
+         "cluster map members");
+      declare
+         Doc      : constant JSON.Value :=
+           JSON.Parse (Cluster_Map_JSON (I)).Item;
+         Clusters : constant JSON.Value :=
+           JSON.Member_Value (Doc, "clusters");
+      begin
+         Assert (JSON.Length (Clusters) = 2, "two clusters");
+         Assert
+           (Object_Keys (JSON.Element (Clusters, 1)) = Cluster_Keys,
+            "cluster members: " & Cluster_Map_JSON (I));
+      end;
+      Assert
+        (Keys (Show_Area_JSON (I, Web)) = Area_Keys & ",clusters",
+         "show area members: " & Show_Area_JSON (I, Web));
+      declare
+         Clusters : constant JSON.Value :=
+           JSON.Member_Value
+             (JSON.Parse (Show_Area_JSON (I, Web)).Item, "clusters");
+      begin
+         Assert
+           (JSON.Length (Clusters) = 1
+            and then Object_Keys (JSON.Element (Clusters, 1)) = Cluster_Keys,
+            "the area's clusters only, in the cluster form");
+      end;
+      Assert
+        (Keys (Show_JSON (I, Domain)) = Cluster_Keys & ",files,reading_set",
+         "show members: " & Show_JSON (I, Domain));
+   end The_JSON_Forms_Parse_With_Their_Members;
+
    overriding procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -357,6 +641,18 @@ package body Synapse.Core.Code_Index.Tests is
         (T, Show_Lists_What_A_Cluster_Holds'Access,
          "Show lists what a cluster holds");
       Register_Routine
+        (T, The_Area_Map_Has_One_Line_Per_Area'Access,
+         "The area map has one line per area");
+      Register_Routine
+        (T, Sub_Areas_Are_Shown_One_Level_At_A_Time'Access,
+         "Sub-areas are shown one level at a time");
+      Register_Routine
+        (T, Show_Area_Lists_The_Area_Then_Its_Clusters'Access,
+         "Show_Area lists the area, then its clusters");
+      Register_Routine
+        (T, The_JSON_Forms_Parse_With_Their_Members'Access,
+         "The JSON forms parse with their members");
+      Register_Routine
         (T, Find_Takes_A_Key_A_File_A_Name_Or_A_Folder'Access,
          "Find takes a key, a file, a name or a folder");
       Register_Routine
@@ -370,6 +666,12 @@ package body Synapse.Core.Code_Index.Tests is
       Register_Routine
         (T, Cluster_Of_Finds_The_Cluster_Holding_A_Path'Access,
          "Cluster_Of finds the cluster holding a path");
+      Register_Routine
+        (T, Area_Of_Finds_The_Area_Holding_A_Cluster'Access,
+         "Area_Of finds the area holding a cluster");
+      Register_Routine
+        (T, Find_Area_Takes_A_Key_A_Name_Or_A_Folder'Access,
+         "Find_Area takes a key, a name or a folder");
       Register_Routine
         (T, Folder_Name_Is_The_Last_Segment_With_The_Stem'Access,
          "Folder_Name is the last segment with the stem");

@@ -21,19 +21,36 @@ package body Synapse.Commands.Index is
      "usage: synapse index refresh" & LF &
      "       synapse index lookup <path> [--namespace <repo>@<branch>]" &
      LF &
-     "       synapse index map [--namespace <repo>@<branch>]" & LF &
-     "       synapse index show <cluster> [--namespace <repo>@<branch>]" &
-     LF & LF &
+     "       synapse index map [--clusters] [--json]" &
+     " [--namespace <repo>@<branch>]" & LF &
+     "       synapse index show <area|cluster> [--cluster] [--json]" &
+     " [--namespace <repo>@<branch>]" & LF & LF &
      "  refresh      brings this checkout's code index up to date" & LF &
-     "  lookup       the key and name of the cluster holding a path" & LF &
-     "  map          the cluster map" & LF &
-     "  show         what a cluster holds: its words, entry symbols, the" &
+     "  lookup       the key and name of the cluster holding a path, then" &
      LF &
-     "               clusters it uses, what to read first and its files;" &
+     "               the key and name of each area holding it, from the" &
      LF &
-     "               <cluster> is its key, a file in it, or its name or" &
+     "               top level down, tab-separated" & LF &
+     "  map          the area map: one line per top-level area, at most 30" &
      LF &
-     "               folder when only one cluster has it" & LF &
+     "  show         what an area holds: its line, then one line per" & LF &
+     "               sub-area, or per cluster when it has none; or what a" &
+     LF &
+     "               cluster holds: its words, entry" &
+     LF &
+     "               symbols, the clusters it uses, what to read first" & LF &
+     "               and its files. A cluster is its key, a file in it," &
+     LF &
+     "               or its name or folder when only one cluster has it;" &
+     LF &
+     "               an area is its key, or its name or folder when only" &
+     LF &
+     "               one area has it. An area wins over a cluster" & LF &
+     "  --clusters   map only -- the cluster map instead of the area map" &
+     LF &
+     "  --cluster    show only -- the cluster, even when an area has the" &
+     " name" & LF &
+     "  --json       map and show only -- the same as compact JSON" & LF &
      "  --namespace  read forms only -- another checkout's already-built " &
      "index," & LF &
      "               not the cwd's; read-only, no checkout of it needs to " &
@@ -74,9 +91,19 @@ package body Synapse.Commands.Index is
       end if;
    end Read_Index;
 
+   --  `<key>TAB<name>` of an area, the name from its folder when it has
+   --  none, as the area map names it.
+   function Area_Columns
+     (Index : Core.Code_Index.Index; A : Core.Code_Index.Area) return String
+   is (To_String (A.Key) & HT &
+       (if Length (A.Name) > 0 then To_String (A.Name)
+        else Core.Code_Index.Folder_Name
+            (To_String (A.Folder), Index.Boilerplate)));
+
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
       Positional, Namespace         : Unbounded_String;
       Has_Positional, Has_Namespace : Boolean  := False;
+      Clusters, Cluster_Only, As_JSON : Boolean := False;
       I                             : Positive := 2;
    begin
       if Args.Is_Empty then
@@ -105,6 +132,12 @@ package body Synapse.Commands.Index is
                   I             := I + 1;
                   Namespace     := Args (I);
                   Has_Namespace := True;
+               elsif Arg = "--clusters" and then Form = "map" then
+                  Clusters := True;
+               elsif Arg = "--cluster" and then Form = "show" then
+                  Cluster_Only := True;
+               elsif Arg = "--json" and then Form in "map" | "show" then
+                  As_JSON := True;
                elsif Cli_Args.Is_Flag (Arg) then
                   return Usage (Env);
                elsif Form in "lookup" | "show" and then not Has_Positional then
@@ -140,24 +173,60 @@ package body Synapse.Commands.Index is
                return 1;
             end if;
             if Form = "map" then
-               Say (Env, Core.Code_Index.Render_Map (Read.Index.Value) & LF);
-               return 0;
+               declare
+                  Index : constant Core.Code_Index.Index := Read.Index.Value;
+               begin
+                  if As_JSON then
+                     Say
+                       (Env,
+                        (if Clusters then
+                           Core.Code_Index.Cluster_Map_JSON (Index)
+                         else Core.Code_Index.Map_JSON (Index)) & LF);
+                  elsif Clusters then
+                     Say (Env, Core.Code_Index.Render_Map (Index) & LF);
+                  else
+                     Say (Env, Core.Code_Index.Render_Area_Map (Index) & LF);
+                  end if;
+                  return 0;
+               end;
             end if;
             if Form = "show" then
                declare
                   Index : constant Core.Code_Index.Index := Read.Index.Value;
+                  Name  : constant String := To_String (Positional);
+                  --  An area wins over a cluster of the same name: it is the
+                  --  way down, and the cluster is one of its parts.
+                  At_A  : constant Natural :=
+                    (if Cluster_Only then 0
+                     else Core.Code_Index.Find_Area (Index, Name));
                   At_C  : constant Natural :=
-                    Core.Code_Index.Find (Index, To_String (Positional));
+                    (if At_A > 0 then 0
+                     else Core.Code_Index.Find (Index, Name));
                begin
-                  if At_C = 0 then
+                  if At_C > 0 then
+                     Say
+                       (Env,
+                        (if As_JSON then
+                           Core.Code_Index.Show_JSON
+                             (Index, Index.Clusters (At_C)) & LF
+                         else Core.Code_Index.Show (Index.Clusters (At_C))));
+                  elsif At_A > 0 then
+                     Say
+                       (Env,
+                        (if As_JSON then
+                           Core.Code_Index.Show_Area_JSON
+                             (Index, Index.Areas (At_A)) & LF
+                         else Core.Code_Index.Show_Area
+                             (Index, Index.Areas (At_A))));
+                  else
                      Complain
                        (Env,
-                        Prog & ": no single cluster is " &
-                        To_String (Positional) &
-                        "; synapse index map lists them" & LF);
+                        Prog & ": no single " &
+                        (if Cluster_Only then "" else "area or ") &
+                        "cluster is " &
+                        Name & "; synapse index map lists them" & LF);
                      return 1;
                   end if;
-                  Say (Env, Core.Code_Index.Show (Index.Clusters (At_C)));
                   return 0;
                end;
             end if;
@@ -175,8 +244,19 @@ package body Synapse.Commands.Index is
                   Name : constant String                  :=
                     (if Length (C.Name) > 0 then To_String (C.Name)
                      else Core.Code_Index.Folder_Name (To_String (C.Key)));
+                  Chain : constant Core.Code_Index.Position_Lists.Vector :=
+                    Core.Code_Index.Area_Chain (Index, To_String (C.Key));
+                  Line  : Unbounded_String :=
+                    To_Unbounded_String (To_String (C.Key) & HT & Name);
                begin
-                  Say (Env, To_String (C.Key) & HT & Name & LF);
+                  if Chain.Is_Empty then
+                     Append (Line, HT & "" & HT);
+                  end if;
+                  for At_A of Chain loop
+                     Append
+                       (Line, HT & Area_Columns (Index, Index.Areas (At_A)));
+                  end loop;
+                  Say (Env, To_String (Line) & LF);
                   return 0;
                end;
             end;

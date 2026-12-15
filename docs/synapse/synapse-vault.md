@@ -14,7 +14,7 @@ The boxes name the vault-relevant hooks; what each one does is here rather than 
 
 | Hook | Fires | What it does |
 |---|---|---|
-| `synapse-hook session-start` | `SessionStart` | Injects `Index.md`. In a repository it also refreshes the code index and injects its cluster map, which needs no vault (see [synapse-graph.md](synapse-graph.md#how-agents-use-it)). Also spawns a detached vault pull, a no-op unless the resolved backend is `git`. |
+| `synapse-hook session-start` | `SessionStart` | Injects `Index.md`. In a repository it also refreshes the code index and injects its area map, which needs no vault (see [synapse-graph.md](synapse-graph.md#how-agents-use-it)). Also spawns a detached vault pull, a no-op unless the resolved backend is `git`. |
 | `synapse-hook stop-nudge` | `Stop`, every 25 turns | Forces a real "did anything here belong in the vault?" check-in rather than relying on the agent to remember unprompted. |
 
 ## The vault
@@ -123,7 +123,7 @@ Nothing here runs on a schedule; everything is triggered by an actual session ev
 **`SessionStart` → `synapse-hook session-start`**
 Injects the vault's top-level `Index.md` into context at the start of every session, so its
 contents are live information from turn one rather than something Claude has to remember to go
-read. In a repository it also refreshes the code index and injects its cluster map; that part needs
+read. In a repository it also refreshes the code index and injects its area map; that part needs
 no vault and is described in [synapse-graph.md](synapse-graph.md#how-agents-use-it). It also spawns a detached vault pull (`synapse-hook vault-pull`) — a no-op unless the resolved
 backend is `git`, see [Version control](#version-control-synapse_vault_integrationsgit) above.
 

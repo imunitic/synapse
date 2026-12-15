@@ -23,7 +23,7 @@ usage: synapse <subcommand> [args]
   tags-cache --refs <file>   _refs.tsv rows from the cache
   index refresh [--no-describe]  brings the code index up to date
   index lookup <path>        the cluster holding one path
-  index map                  the cluster map
+  index map                  the area map
   index describe             names and describes clusters (started by refresh)
   enumerate [--reenumerate]  tracked files worth graphing, into the work dir
   frontmatter get <path> <key>             read one frontmatter field
@@ -90,23 +90,32 @@ usage: synapse tags-cache --repo-root <dir> --cache <file> --paths <tsv>
 ```
 usage: synapse index refresh
        synapse index lookup <path> [--namespace <repo>@<branch>]
-       synapse index map [--namespace <repo>@<branch>]
-       synapse index show <cluster> [--namespace <repo>@<branch>]
+       synapse index map [--clusters] [--json] [--namespace <repo>@<branch>]
+       synapse index show <area|cluster> [--cluster] [--json] [--namespace <repo>@<branch>]
 
   refresh      brings this checkout's code index up to date
-  lookup       the key and name of the cluster holding a path
-  map          the cluster map
-  show         what a cluster holds: its words, entry symbols, the
-               clusters it uses, what to read first and its files;
-               <cluster> is its key, a file in it, or its name or
-               folder when only one cluster has it
+  lookup       the key and name of the cluster holding a path, then
+               the key and name of each area holding it, from the
+               top level down, tab-separated
+  map          the area map: one line per top-level area, at most 30
+  show         what an area holds: its line, then one line per
+               sub-area, or per cluster when it has none; or what a
+               cluster holds: its words, entry
+               symbols, the clusters it uses, what to read first
+               and its files. A cluster is its key, a file in it,
+               or its name or folder when only one cluster has it;
+               an area is its key, or its name or folder when only
+               one area has it. An area wins over a cluster
+  --clusters   map only -- the cluster map instead of the area map
+  --cluster    show only -- the cluster, even when an area has the name
+  --json       map and show only -- the same as compact JSON
   --namespace  read forms only -- another checkout's already-built index,
                not the cwd's; read-only, no checkout of it needs to exist
 
 Synapse commands by question:
 - which cluster holds a file: `synapse index lookup <path>`
-- the clusters of this checkout, and the words that tell them apart: `synapse index map`
-- what a cluster holds, and which of its files to read first: `synapse index show <cluster>`
+- the areas of this checkout, and the words that tell them apart: `synapse index map`
+- what an area or a cluster holds, and which files to read first: `synapse index show <area|cluster>`
 ```
 
 ### synapse enumerate

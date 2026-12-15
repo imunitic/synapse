@@ -1,5 +1,7 @@
+with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Directories;
 with Ada.Strings.Fixed;
+with Ada.Strings.Hash;
 with Ada.Strings.Maps;
 with Ada.Strings.Unbounded;
 
@@ -17,6 +19,7 @@ with Synapse.Commands.Rank;
 with Synapse.Commands.Tagging_Support;
 with Synapse.Commands.Tags_Cache;
 with Synapse.Commands.Vocab;
+with Synapse.Core.Areas;
 with Synapse.Core.Clustering;
 with Synapse.Core.Code_Index;
 with Synapse.Core.Decimal_Image;
@@ -46,6 +49,7 @@ package body Synapse.Commands.Index_Refresh is
 
    Prog : constant String    := "index refresh";
    LF   : constant Character := Character'Val (10);
+   HT   : constant Character := Character'Val (9);
 
    --  What a test file is keyed under while the groups it may reference are
    --  counted: no group key starts with a NUL, so the two cannot meet.
@@ -452,6 +456,333 @@ package body Synapse.Commands.Index_Refresh is
       return To_String (Common);
    end Common_Namespace;
 
+   package Positions is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type        => String,
+      Element_Type    => Positive,
+      Hash            => Ada.Strings.Hash,
+      Equivalent_Keys => "=");
+
+   package Word_Counts is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type        => String,
+      Element_Type    => Long_Long_Integer,
+      Hash            => Ada.Strings.Hash,
+      Equivalent_Keys => "=");
+
+   package Cluster_Words is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type        => String,
+      Element_Type    => Word_Counts.Map,
+      Hash            => Ada.Strings.Hash,
+      Equivalent_Keys => "=",
+      "="             => Word_Counts."=");
+
+   --  The `group<TAB>word<TAB>count` table as counts per group.
+   function Counts_Of (Table : String) return Cluster_Words.Map is
+      Result : Cluster_Words.Map;
+      Start  : Positive := Table'First;
+   begin
+      for I in Table'First .. Table'Last + 1 loop
+         if I > Table'Last or else Table (I) = LF then
+            declare
+               Line  : constant String  := Table (Start .. I - 1);
+               Tab_1 : constant Natural :=
+                 Ada.Strings.Fixed.Index (Line, "" & HT);
+               Tab_2 : constant Natural :=
+                 (if Tab_1 = 0 then 0
+                  else Ada.Strings.Fixed.Index (Line, "" & HT, Tab_1 + 1));
+            begin
+               if Tab_2 > 0 then
+                  declare
+                     Group : constant String := Line (Line'First .. Tab_1 - 1);
+                     Word  : constant String := Line (Tab_1 + 1 .. Tab_2 - 1);
+                     Tab_3 : constant Natural :=
+                       Ada.Strings.Fixed.Index (Line, "" & HT, Tab_2 + 1);
+                     Count : constant Long_Long_Integer :=
+                       Long_Long_Integer'Value
+                         (Line (Tab_2 + 1 ..
+                                  (if Tab_3 = 0 then Line'Last
+                                   else Tab_3 - 1)));
+                  begin
+                     if not Result.Contains (Group) then
+                        Result.Insert (Group, Word_Counts.Empty_Map);
+                     end if;
+                     declare
+                        Counts : Word_Counts.Map renames
+                          Result.Reference (Group);
+                     begin
+                        if Counts.Contains (Word) then
+                           Counts.Replace (Word, Counts (Word) + Count);
+                        else
+                           Counts.Insert (Word, Count);
+                        end if;
+                     end;
+                  exception
+                     when Constraint_Error =>
+                        null;
+                  end;
+               end if;
+            end;
+            Start := I + 1;
+         end if;
+      end loop;
+      return Result;
+   end Counts_Of;
+
+   --  The areas of Index at every level, cut from its clusters' folders, and
+   --  on each cluster the key of the deepest area holding it. An area is
+   --  named by its folder, or by its cluster when each cluster is an area.
+   --  Its words are summed from its clusters' and scored among its
+   --  siblings; its entry symbols and uses come from the edges between the
+   --  areas of its level, every level from one pass over the refs index at
+   --  Refs_Path.
+   procedure Add_Areas
+     (Vocab_Table :        String;
+      Refs_Path :        String;
+      Chains    :        Lists.Vector;
+      Index     : in out Code_Index.Index)
+   is
+      Placed    : Core.Areas.Placed_Vectors.Vector;
+      Position  : Positions.Map;
+      Area_At   : Positions.Map;
+      Depth     : Positions.Map;
+      Max_Depth : Natural := 0;
+   begin
+      for I in Index.Clusters.First_Index .. Index.Clusters.Last_Index loop
+         declare
+            Key  : constant String := To_String (Index.Clusters (I).Key);
+            Hash : constant Natural := Ada.Strings.Fixed.Index (Key, "#");
+         begin
+            --  A cluster sits at the folder of its key, its own source
+            --  folder: the folder all its files share is the root for
+            --  most clusters once tests from another tree are attached.
+            Placed.Append
+              (Core.Areas.Placed_Cluster'
+                 (Key    => Index.Clusters (I).Key,
+                  Folder =>
+                    To_Unbounded_String
+                      (if Hash = 0 then Key
+                       else Key (Key'First .. Hash - 1))));
+         end;
+         Position.Include (To_String (Index.Clusters (I).Key), I);
+      end loop;
+
+      --  The areas, their names, counts and parents; Tree gives them in key
+      --  order, a parent before or after its sub-areas.
+      for G of Core.Areas.Tree (Placed) loop
+         declare
+            A   : Code_Index.Area;
+            Key : constant String := To_String (G.Key);
+         begin
+            A.Key      := G.Key;
+            A.Folder   := G.Folder;
+            A.Parent   := G.Parent;
+            A.Clusters := G.Clusters;
+            for K of G.Clusters loop
+               A.File_Count :=
+                 A.File_Count
+                 + Natural
+                     (Index.Clusters (Position.Element (To_String (K)))
+                        .Files.Length);
+            end loop;
+            if Natural (G.Clusters.Length) = 1
+              and then G.Clusters.First_Element = G.Key
+            then
+               A.Name :=
+                 Index.Clusters (Position.Element (Key)).Name;
+            else
+               A.Name :=
+                 To_Unbounded_String
+                   (Code_Index.Folder_Name (To_String (G.Folder), Chains)
+                    & (if Ada.Strings.Fixed.Index (Key, "#(other)") > 0
+                       and then Key'Length >= 8
+                       and then Key (Key'Last - 7 .. Key'Last) = "#(other)"
+                       then " (other)"
+                       elsif Key'Length >= 6
+                       and then Key (Key'Last - 5 .. Key'Last) = "#(own)"
+                       then " (own)"
+                       else ""));
+            end if;
+            Index.Areas.Append (A);
+            Area_At.Include (Key, Natural (Index.Areas.Length));
+         end;
+      end loop;
+
+      --  Children and depths.
+      for K in Index.Areas.First_Index .. Index.Areas.Last_Index loop
+         declare
+            Parent : constant String := To_String (Index.Areas (K).Parent);
+         begin
+            if Parent /= "" then
+               Index.Areas (Area_At.Element (Parent)).Children.Append
+                 (Index.Areas (K).Key);
+            end if;
+         end;
+      end loop;
+      for K in Index.Areas.First_Index .. Index.Areas.Last_Index loop
+         declare
+            D : Natural := 1;
+            P : Unbounded_String := Index.Areas (K).Parent;
+         begin
+            while Length (P) > 0 loop
+               D := D + 1;
+               P := Index.Areas (Area_At.Element (To_String (P))).Parent;
+            end loop;
+            Depth.Include (To_String (Index.Areas (K).Key), D);
+            Max_Depth := Natural'Max (Max_Depth, D);
+            if Index.Areas (K).Children.Is_Empty then
+               for C of Index.Areas (K).Clusters loop
+                  Index.Clusters (Position.Element (To_String (C))).Area :=
+                    Index.Areas (K).Key;
+               end loop;
+            end if;
+         end;
+      end loop;
+
+      --  Words: each cluster's counts once, summed per area and scored
+      --  among the area's siblings.
+      begin
+         declare
+            Per_Cluster : constant Cluster_Words.Map :=
+              Counts_Of (Vocab_Table);
+            Parents     : Lists.Set;
+         begin
+            for A of Index.Areas loop
+               Parents.Include (To_String (A.Parent));
+            end loop;
+            for Parent of Parents loop
+               declare
+                  Table : Core.Text_Buffers.Buffer;
+
+                  procedure Score (Text : String) is
+                  begin
+                     for W of Core.Gate.Distinctive_Words (Text) loop
+                        Index.Areas (Area_At.Element (To_String (W.Group)))
+                          .Words := W.Words;
+                     end loop;
+                  end Score;
+               begin
+                  for A of Index.Areas loop
+                     if A.Parent = Parent then
+                        declare
+                           Sum : Word_Counts.Map;
+                        begin
+                           for C of A.Clusters loop
+                              if Per_Cluster.Contains (To_String (C)) then
+                                 for P in Per_Cluster.Constant_Reference
+                                            (To_String (C)).Iterate
+                                 loop
+                                    declare
+                                       Word : constant String :=
+                                         Word_Counts.Key (P);
+                                       N    : constant Long_Long_Integer :=
+                                         Word_Counts.Element (P);
+                                    begin
+                                       if Sum.Contains (Word) then
+                                          Sum.Replace (Word, Sum (Word) + N);
+                                       else
+                                          Sum.Insert (Word, N);
+                                       end if;
+                                    end;
+                                 end loop;
+                              end if;
+                           end loop;
+                           for P in Sum.Iterate loop
+                              Core.Text_Buffers.Append
+                                (Table,
+                                 To_String (A.Key) & HT & Word_Counts.Key (P)
+                                 & HT
+                                 & Core.Decimal_Image.Image
+                                     (Natural'Min
+                                        (Natural (Long_Long_Integer'Min
+                                           (Word_Counts.Element (P),
+                                            Long_Long_Integer
+                                              (Natural'Last))),
+                                         Natural'Last))
+                                 & LF);
+                           end loop;
+                        end;
+                     end if;
+                  end loop;
+                  Core.Text_Buffers.Read (Table, Score'Access);
+               end;
+            end loop;
+         end;
+      end;
+
+      --  Entry symbols and uses: the edges between the areas of each
+      --  level, a file at a level below its deepest area counted for that
+      --  area, every level from one pass.
+      declare
+         Layers : Links.Partition_Maps.Map;
+      begin
+         for D in 1 .. Max_Depth loop
+            declare
+               Nodes : Links.Path_Nodes.Map;
+            begin
+               for C of Index.Clusters loop
+                  declare
+                     --  Its areas from the top down, from its deepest area
+                     --  up the parents.
+                     Chain : Code_Index.Position_Lists.Vector;
+                     At_K  : Unbounded_String := C.Area;
+                  begin
+                     while Length (At_K) > 0 loop
+                        Chain.Prepend (Area_At.Element (To_String (At_K)));
+                        At_K :=
+                          Index.Areas (Area_At.Element (To_String (At_K)))
+                            .Parent;
+                     end loop;
+                     if not Chain.Is_Empty then
+                        declare
+                           At_D : constant Positive :=
+                             Chain (Natural'Min (D, Natural (Chain.Length)));
+                           Node : constant Unbounded_String :=
+                             Index.Areas (At_D).Key;
+                        begin
+                           for F of C.Files loop
+                              Nodes.Include
+                                (To_String (F),
+                                 Lists.Vectors.To_Vector (Node, 1));
+                           end loop;
+                        end;
+                     end if;
+                  end;
+               end loop;
+               Layers.Include (Core.Decimal_Image.Image (D), Nodes);
+            end;
+         end loop;
+         declare
+            Source : Adapters.File_Byte_Source.Source;
+            Edges  : Links.Partition_Edges.Map;
+         begin
+            begin
+               Adapters.File_Byte_Source.Open (Source, Refs_Path);
+               Edges :=
+                 Links.Compute_Layered
+                   (Source, Layers, (Top => 0, Symbols_Shown => 0));
+            exception
+               when others =>
+                  Edges.Clear;
+            end;
+            for A of Index.Areas loop
+               declare
+                  Level : constant String :=
+                    Core.Decimal_Image.Image
+                      (Depth.Element (To_String (A.Key)));
+               begin
+                  if Edges.Contains (Level) then
+                     A.Entry_Symbols :=
+                       Clustering.Entry_Symbols
+                         (To_String (A.Key), Edges.Element (Level));
+                     A.Related :=
+                       Clustering.Related
+                         (To_String (A.Key), Edges.Element (Level));
+                  end if;
+               end;
+            end loop;
+         end;
+      end;
+   end Add_Areas;
+
    function Refresh
      (Env : Environment; Repo : String := ".")
       return Exit_Code
@@ -690,6 +1021,9 @@ package body Synapse.Commands.Index_Refresh is
                                 Final_Map;
                               Words : Core.Gate.Group_Words_Vectors.Vector;
                               Ranking : Rank.Pool_Context;
+                              --  Read once, for the clusters' words and,
+                              --  summed, the areas'.
+                              Vocab_Table : Unbounded_String;
 
                               function Words_Of
                                 (Key : String) return Lists.Vector is
@@ -705,9 +1039,12 @@ package body Synapse.Commands.Index_Refresh is
                               for T of Tests loop
                                  Source_Map.Exclude (To_String (T));
                               end loop;
+                              Vocab_Table :=
+                                To_Unbounded_String
+                                  (Vocab.Group_Words (Env, Cache, Source_Map));
                               Words :=
                                 Core.Gate.Distinctive_Words
-                                  (Vocab.Group_Words (Env, Cache, Source_Map));
+                                  (To_String (Vocab_Table));
                               Rank.Prepare (Env, Root, Ranking);
                               for G of Final loop
                                  declare
@@ -745,6 +1082,9 @@ package body Synapse.Commands.Index_Refresh is
                                     Index.Clusters.Append (C);
                                  end;
                               end loop;
+                              Add_Areas
+                                (To_String (Vocab_Table), Refs_Path, Chains,
+                                 Index);
                            end;
 
                            Index.Boilerplate := Chains;

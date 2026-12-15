@@ -113,7 +113,7 @@ package body Synapse.Hooks.Session_Start is
      "The code index for this checkout is being built; synapse index map " &
      "shows it when it is done.";
 
-   --  The code part: this checkout's cluster map and the question-to-command
+   --  The code part: this checkout's area map and the question-to-command
    --  map. An index that exists is refreshed first and waited for, since its
    --  deterministic layer takes seconds; the first one of a checkout is built
    --  detached, so a large repository's first tagging never holds up the
@@ -190,9 +190,8 @@ package body Synapse.Hooks.Session_Start is
                  (Found => True,
                   Value =>
                     To_Unbounded_String
-                      (Core.Code_Index.Render_Map
-                         (Read.Index.Value,
-                          Core.Code_Index.Injected_Map_Limit) & LF) &
+                      (Core.Code_Index.Render_Area_Map (Read.Index.Value)
+                       & LF) &
                     Core.Command_Map.Render);
             end;
          end;
