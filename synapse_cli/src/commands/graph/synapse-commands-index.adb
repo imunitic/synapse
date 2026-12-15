@@ -1,10 +1,18 @@
+with Ada.Directories;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
 with Synapse.Adapters.Code_Index_Store;
+with Synapse.Adapters.Git_Identity;
+with Synapse.Adapters.Work_Dirs;
 with Synapse.Commands.Cli_Args;
 with Synapse.Commands.Graph_Support;
 with Synapse.Commands.Index_Refresh;
 with Synapse.Core.Code_Index;
+with Synapse.Core.Identity;
+with Synapse.Core.JSON;
+with Synapse.Core.Text_Lists;
+with Synapse.Core.UTF8;
 
 package body Synapse.Commands.Index is
 
@@ -18,7 +26,9 @@ package body Synapse.Commands.Index is
    HT   : constant Character := ASCII.HT;
 
    Usage_Text : constant String :=
-     "usage: synapse index refresh" & LF &
+     "usage: synapse index refresh" &
+     " [--repo <dir> | --namespace <repo>@<branch>]" & LF &
+     "       synapse index list [--json]" & LF &
      "       synapse index lookup <path> [--namespace <repo>@<branch>]" &
      LF &
      "       synapse index map [--clusters] [--json]" &
@@ -26,6 +36,11 @@ package body Synapse.Commands.Index is
      "       synapse index show <area|cluster> [--cluster] [--json]" &
      " [--namespace <repo>@<branch>]" & LF & LF &
      "  refresh      brings this checkout's code index up to date" & LF &
+     "  list         every code index on this machine: its namespace," &
+     LF &
+     "               checkout, build time, head, counts, and whether it" &
+     LF &
+     "               is current, behind or gone" & LF &
      "  lookup       the key and name of the cluster holding a path, then" &
      LF &
      "               the key and name of each area holding it, from the" &
@@ -50,11 +65,16 @@ package body Synapse.Commands.Index is
      LF &
      "  --cluster    show only -- the cluster, even when an area has the" &
      " name" & LF &
-     "  --json       map and show only -- the same as compact JSON" & LF &
-     "  --namespace  read forms only -- another checkout's already-built " &
+     "  --json       map, show and list only -- the same as compact JSON" &
+     LF &
+     "  --repo       refresh only -- that checkout's index, not the cwd's" &
+     LF &
+     "  --namespace  read forms -- another checkout's already-built " &
      "index," & LF &
      "               not the cwd's; read-only, no checkout of it needs to " &
-     "exist" & LF;
+     "exist" & LF &
+     "               refresh -- refreshes the checkout that index names" &
+     LF;
 
    function Usage (Env : Environment) return Exit_Code is
    begin
@@ -100,9 +120,184 @@ package body Synapse.Commands.Index is
         else Core.Code_Index.Folder_Name
             (To_String (A.Folder), Index.Boilerplate)));
 
+   --  How an index stands against the checkout its stamp names: `gone`
+   --  when that is no longer a checkout of the stamp's branch, `behind`
+   --  when its head has moved on, else `current`. Reads the checkout's git
+   --  files and spawns nothing.
+   function State_Of (S : Code_Index_Store.Stamp) return String is
+      Root : constant String := To_String (S.Root);
+   begin
+      if Root = "" then
+         return "gone";
+      end if;
+      declare
+         Resolved : constant Core.Identity.Resolved :=
+           Adapters.Git_Identity.Resolve (Root);
+      begin
+         if Core.Identity.Sanitize_Branch (To_String (S.Branch)) /=
+           To_String (Resolved.Branch_Key)
+         then
+            return "gone";
+         end if;
+      end;
+      if Adapters.Git_Identity.Head_Commit (Root) /= To_String (S.Head) then
+         return "behind";
+      end if;
+      return "current";
+   exception
+      when others =>
+         return "gone";
+   end State_Of;
+
+   --  The namespaces under Root that have a code index, sorted by name.
+   function Indexed_Namespaces (Root : String) return Core.Text_Lists.Vector
+   is
+      use type Ada.Directories.File_Kind;
+      Names  : Core.Text_Lists.Sets.Set;
+      Result : Core.Text_Lists.Vector;
+      Search : Ada.Directories.Search_Type;
+      Item   : Ada.Directories.Directory_Entry_Type;
+   begin
+      if not Ada.Directories.Exists (Root)
+        or else Ada.Directories.Kind (Root) /= Ada.Directories.Directory
+      then
+         return Result;
+      end if;
+      Ada.Directories.Start_Search
+        (Search, Root, "",
+         [Ada.Directories.Directory => True, others => False]);
+      while Ada.Directories.More_Entries (Search) loop
+         Ada.Directories.Get_Next_Entry (Search, Item);
+         declare
+            Name : constant String := Ada.Directories.Simple_Name (Item);
+         begin
+            if Name not in "." | ".."
+              and then (for some C of Name => C = '@')
+              and then Ada.Directories.Exists
+                (Code_Index_Store.Path (Root & "/" & Name))
+            then
+               Names.Include (Name);
+            end if;
+         end;
+      end loop;
+      Ada.Directories.End_Search (Search);
+      for Name of Names loop
+         Result.Append (To_Unbounded_String (Name));
+      end loop;
+      return Result;
+   exception
+      when Ada.Directories.Name_Error | Ada.Directories.Use_Error =>
+         return Result;
+   end Indexed_Namespaces;
+
+   function Image (N : Natural) return String is
+     (Ada.Strings.Fixed.Trim (N'Image, Ada.Strings.Left));
+
+   --  `synapse index list`: one line, or one JSON object, per namespace
+   --  with a code index, from its stamp alone.
+   function List (Env : Environment; As_JSON : Boolean) return Exit_Code is
+      package JSON renames Core.JSON;
+      Root  : constant String := Adapters.Work_Dirs.Root (Env.Vars.all);
+   begin
+      if Root = "" then
+         Complain (Env, Prog & ": no HOME, so no default work dir" & LF);
+         return 1;
+      end if;
+      declare
+         Names : constant Core.Text_Lists.Vector := Indexed_Namespaces (Root);
+         Items : JSON.Value_Array (1 .. Natural (Names.Length));
+         Text  : Unbounded_String;
+      begin
+         for K in Items'Range loop
+            declare
+               Name  : constant String := To_String (Names (K));
+               S     : constant Code_Index_Store.Stamp :=
+                 Code_Index_Store.Read_Stamp (Root & "/" & Name);
+               State : constant String :=
+                 (if S.Found then State_Of (S) else "unknown");
+               Head  : constant String := To_String (S.Head);
+
+               function Str (V : String) return JSON.Value is
+                 (JSON.Make_String
+                    (if Core.UTF8.Is_Valid (V) then V else ""));
+
+               function Member
+                 (Key : String; Item : JSON.Value) return JSON.Member is
+                 ((Key => To_Unbounded_String (Key), Item => Item));
+            begin
+               Items (K) :=
+                 JSON.Make_Object
+                   ([Member ("namespace", Str (Name)),
+                     Member ("root", Str (To_String (S.Root))),
+                     Member ("built", Str (To_String (S.Built))),
+                     Member ("head", Str (Head)),
+                     Member
+                       ("clusters",
+                        JSON.Make_Integer (Long_Long_Integer (S.Clusters))),
+                     Member
+                       ("areas",
+                        JSON.Make_Integer (Long_Long_Integer (S.Areas))),
+                     Member ("state", Str (State))]);
+               if not S.Found then
+                  Append
+                    (Text,
+                     "- " & Name & " -- unknown: its stamp is from an older" &
+                     " version; index refresh in its checkout records it" &
+                     LF);
+               else
+                  Append
+                    (Text,
+                     "- " & Name & " -- " & To_String (S.Root) & " | built " &
+                     To_String (S.Built) & " at " &
+                     Head (Head'First ..
+                             Head'First - 1 + Natural'Min (8, Head'Length)) &
+                     " | " & Image (S.Clusters) & " clusters, " &
+                     Image (S.Areas) & " areas | " & State & LF);
+               end if;
+            end;
+         end loop;
+         if As_JSON then
+            Say (Env, JSON.To_String (JSON.Make_Array (Items)) & LF);
+         else
+            Say (Env, To_String (Text));
+         end if;
+      end;
+      return 0;
+   end List;
+
+   --  `index refresh --namespace`: refreshes the checkout the namespace's
+   --  stamp names, when it is still a checkout of that branch.
+   function Refresh_Namespace
+     (Env : Environment; Namespace : String) return Exit_Code
+   is
+      Work : constant Support.Maybe_Path :=
+        Support.Work_Dir_For_Namespace (Env, Namespace, Prog);
+   begin
+      if not Work.Found then
+         return 1;
+      end if;
+      declare
+         S    : constant Code_Index_Store.Stamp :=
+           Code_Index_Store.Read_Stamp (To_String (Work.Value));
+         Root : constant String := To_String (S.Root);
+      begin
+         if S.Found and then State_Of (S) in "current" | "behind" then
+            return Index_Refresh.Refresh (Env, Root);
+         end if;
+         Complain
+           (Env,
+            Prog & ": no checkout of " & Namespace & " to refresh (" &
+            (if S.Found and then Root /= "" then Root
+             else "no root recorded") &
+            "); index refresh --repo <dir> refreshes one" & LF);
+         return 1;
+      end;
+   end Refresh_Namespace;
+
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
-      Positional, Namespace         : Unbounded_String;
+      Positional, Namespace, Repo   : Unbounded_String;
       Has_Positional, Has_Namespace : Boolean  := False;
+      Has_Repo                      : Boolean  := False;
       Clusters, Cluster_Only, As_JSON : Boolean := False;
       I                             : Positive := 2;
    begin
@@ -118,25 +313,33 @@ package body Synapse.Commands.Index is
             Cli_Args.Print_Map_For (Env, "index");
             return 0;
          end if;
-         if Form not in "refresh" | "lookup" | "map" | "show" then
+         if Form not in "refresh" | "lookup" | "map" | "show" | "list" then
             return Usage (Env);
          end if;
          while I <= Natural (Args.Length) loop
             declare
                Arg : constant String := To_String (Args (I));
             begin
-               if Arg = "--namespace" and then Form /= "refresh" then
+               if Arg = "--namespace" and then Form /= "list" then
                   if I = Natural (Args.Length) then
                      return Usage (Env);
                   end if;
                   I             := I + 1;
                   Namespace     := Args (I);
                   Has_Namespace := True;
+               elsif Arg = "--repo" and then Form = "refresh" then
+                  if I = Natural (Args.Length) then
+                     return Usage (Env);
+                  end if;
+                  I        := I + 1;
+                  Repo     := Args (I);
+                  Has_Repo := True;
                elsif Arg = "--clusters" and then Form = "map" then
                   Clusters := True;
                elsif Arg = "--cluster" and then Form = "show" then
                   Cluster_Only := True;
-               elsif Arg = "--json" and then Form in "map" | "show" then
+               elsif Arg = "--json" and then Form in "map" | "show" | "list"
+               then
                   As_JSON := True;
                elsif Cli_Args.Is_Flag (Arg) then
                   return Usage (Env);
@@ -151,7 +354,17 @@ package body Synapse.Commands.Index is
          end loop;
 
          if Form = "refresh" then
+            if Has_Repo and then Has_Namespace then
+               return Usage (Env);
+            elsif Has_Repo then
+               return Index_Refresh.Refresh (Env, To_String (Repo));
+            elsif Has_Namespace then
+               return Refresh_Namespace (Env, To_String (Namespace));
+            end if;
             return Index_Refresh.Refresh (Env);
+         end if;
+         if Form = "list" then
+            return List (Env, As_JSON);
          end if;
          if Form in "lookup" | "show" and then not Has_Positional then
             return Usage (Env);

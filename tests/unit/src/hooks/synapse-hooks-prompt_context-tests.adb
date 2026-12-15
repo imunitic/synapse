@@ -102,7 +102,7 @@ package body Synapse.Hooks.Prompt_Context.Tests is
       I.Remote := To_Unbounded_String (Remote);
       I.Head   := To_Unbounded_String (Head);
       Synapse.Adapters.Code_Index_Store.Write
-        (Path (Dir, Synapse.Test_Repo.Work_Rel), I);
+        (Path (Dir, Synapse.Test_Repo.Work_Rel), I, "2026-12-15 09:00");
    end Put_Index;
 
    function Head_Of (Dir : Scratch) return String is
@@ -181,9 +181,9 @@ package body Synapse.Hooks.Prompt_Context.Tests is
          raise;
    end A_Moved_Head_Starts_A_Refresh;
 
-   --  An index an older version wrote has no stamp: the index itself is
-   --  read, and a moved head still starts a refresh.
-   procedure An_Index_Without_A_Stamp_Is_Read_Whole
+   --  An index without a stamp is not read whole: the refresh rewrites
+   --  it, and the stamp with it, even at the same head.
+   procedure An_Index_Without_A_Stamp_Starts_A_Refresh
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -196,20 +196,42 @@ package body Synapse.Hooks.Prompt_Context.Tests is
         (Synapse.Adapters.Code_Index_Store.Stamp_Path
            (Path (Dir, Synapse.Test_Repo.Work_Rel)));
       Prompt (F, Hook_Env (F, Dir), Repo (Dir));
-      Assert (Nothing_Ran (Dir), "the same head starts nothing");
-      Put_File (Dir, "src/render.ext", "paint" & LF);
-      Commit_All (Dir);
-      Prompt (F, Hook_Env (F, Dir), Repo (Dir));
       if not On_Windows then
          Assert (Ran (Dir) = "index refresh" & LF,
-                 "a moved head starts a refresh: " & Ran (Dir));
+                 "a refresh was started: " & Ran (Dir));
       end if;
       Remove (Dir);
    exception
       when others =>
          Remove (Dir);
          raise;
-   end An_Index_Without_A_Stamp_Is_Read_Whole;
+   end An_Index_Without_A_Stamp_Starts_A_Refresh;
+
+   --  The two-line stamp an older version wrote (branch, head) names no
+   --  root: the refresh rewrites it, even at the same head.
+   procedure A_Two_Line_Stamp_Starts_A_Refresh (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Pin (F, Dir);
+      Put_Index (Dir, Head_Of (Dir));
+      Synapse.Adapters.File_Bytes.Write
+        (Synapse.Adapters.Code_Index_Store.Stamp_Path
+           (Path (Dir, Synapse.Test_Repo.Work_Rel)),
+         "main" & LF & Head_Of (Dir) & LF);
+      Prompt (F, Hook_Env (F, Dir), Repo (Dir));
+      if not On_Windows then
+         Assert (Ran (Dir) = "index refresh" & LF,
+                 "a refresh was started: " & Ran (Dir));
+      end if;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Two_Line_Stamp_Starts_A_Refresh;
 
    procedure A_Missing_Index_Starts_A_Refresh (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -287,8 +309,11 @@ package body Synapse.Hooks.Prompt_Context.Tests is
         (T, A_Missing_Index_Starts_A_Refresh'Access,
          "A missing index starts a refresh");
       Register_Routine
-        (T, An_Index_Without_A_Stamp_Is_Read_Whole'Access,
-         "An index without a stamp is read whole");
+        (T, An_Index_Without_A_Stamp_Starts_A_Refresh'Access,
+         "An index without a stamp starts a refresh");
+      Register_Routine
+        (T, A_Two_Line_Stamp_Starts_A_Refresh'Access,
+         "A two-line stamp starts a refresh");
       Register_Routine
         (T, Outside_A_Repository_Nothing_Happens'Access,
          "Outside a repository nothing happens");

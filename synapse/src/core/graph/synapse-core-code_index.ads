@@ -71,6 +71,9 @@ is
 
    type Index is record
       Repo, Branch, Remote, Head : Unbounded_String;
+      --  The absolute path of the checkout that built it; "" for an index
+      --  an older version wrote.
+      Root                       : Unbounded_String;
       --  The boilerplate chains (`src/main/java`) the index was built with,
       --  which the map shows as `...`.
       Boilerplate                : Text_Lists.Vector;
@@ -84,7 +87,7 @@ is
    package Index_Results is new Synapse.Core.Results (Index, Unbounded_String);
 
    --  The version-2 document: `{"version": 2, "repo", "branch", "remote",
-   --  "head", "boilerplate", "areas": [{"key", "folder", "name",
+   --  "head", "root", "boilerplate", "areas": [{"key", "folder", "name",
    --  "clusters", "file_count", "words", "entry_symbols", "related"}],
    --  "clusters": [{"key", "folder", "namespace", "name", "files", "words",
    --  "entry_symbols", "related", "reading_set", "area"}]}`, compact, areas
@@ -95,7 +98,9 @@ is
    --  A version-2 document read back. A member that is missing or of the
    --  wrong type, and a version other than 2, are refused with the member
    --  named, so an index an older version wrote is unreadable and the next
-   --  refresh rebuilds it. Members it does not know are ignored.
+   --  refresh rebuilds it. The one exception is "root": an index written
+   --  before it existed reads with Root = "". Members it does not know are
+   --  ignored.
    function From_JSON (Text : String) return Index_Results.Result with
      Pre => Text'Last < Positive'Last;
 

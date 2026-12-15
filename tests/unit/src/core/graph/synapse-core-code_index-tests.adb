@@ -161,6 +161,50 @@ package body Synapse.Core.Code_Index.Tests is
          "the same areas in another order serialise identically");
    end Cluster_Order_Does_Not_Change_The_Text;
 
+   procedure Root_Survives_A_Write_And_A_Read (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Original : Index := Sample (Domain, Commands);
+   begin
+      Original.Root := U ("/tmp/x");
+      declare
+         Text : constant String := To_JSON (Original);
+         Back : constant Index_Results.Result := From_JSON (Text);
+      begin
+         Assert
+           (Contains (Text, """head"":""dfe877df"",""root"":""/tmp/x"""),
+            "root follows head: " & Text);
+         Assert
+           (Index_Results.Is_Success (Back), "read back: " & Refusal (Text));
+         Assert
+           (To_String (Index_Results.Value (Back).Root) = "/tmp/x",
+            "the root survives");
+      end;
+   end Root_Survives_A_Write_And_A_Read;
+
+   procedure An_Index_Without_Root_Reads_With_An_Empty_Root
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Good   : constant String := To_JSON (Sample (Domain, Commands));
+      From   : constant String := """root"":"""",";
+      At_Pos : constant Natural := Ada.Strings.Fixed.Index (Good, From);
+   begin
+      Assert (At_Pos > 0, "the written index holds root: " & Good);
+      declare
+         Old  : constant String :=
+           Good (Good'First .. At_Pos - 1)
+           & Good (At_Pos + From'Length .. Good'Last);
+         Back : constant Index_Results.Result := From_JSON (Old);
+      begin
+         Assert
+           (Index_Results.Is_Success (Back), "read back: " & Refusal (Old));
+         Assert
+           (To_String (Index_Results.Value (Back).Root) = "",
+            "the root is empty");
+      end;
+   end An_Index_Without_Root_Reads_With_An_Empty_Root;
+
    procedure Bad_Documents_Are_Refused_With_The_Member_Named
      (T : in out Test_Cases_Class)
    is
@@ -657,6 +701,12 @@ package body Synapse.Core.Code_Index.Tests is
          "Find takes a key, a file, a name or a folder");
       Register_Routine
         (T, An_Index_Round_Trips'Access, "An index round-trips");
+      Register_Routine
+        (T, Root_Survives_A_Write_And_A_Read'Access,
+         "Root survives a write and a read");
+      Register_Routine
+        (T, An_Index_Without_Root_Reads_With_An_Empty_Root'Access,
+         "An index without root reads with an empty root");
       Register_Routine
         (T, Cluster_Order_Does_Not_Change_The_Text'Access,
          "Cluster order does not change the text");

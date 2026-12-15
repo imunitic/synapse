@@ -129,7 +129,7 @@ From the area map, the agent goes down to the clusters and files it needs, then 
 - `--json` on `map` and `show` prints the same as compact JSON. The area map lists each area's key, name, folder, cluster count, file count, words, entry symbols and the area keys it uses; the cluster map does the same per cluster, with its area. `show --json` gives one area with its cluster objects, or one cluster with its files and reading set.
 - `synapse callers <name>` gives a symbol's call sites from the code cache, across the repository.
 
-`lookup`, `show` and `map` take `--namespace <repo>@<branch>` to read another checkout's index.
+`lookup`, `show` and `map` take `--namespace <repo>@<branch>` to read another checkout's index. `synapse index list` shows which indexes exist, where their checkouts are and whether they are current; [synapse-code-cache.md](synapse-code-cache.md) describes it.
 
 ## Grammars
 

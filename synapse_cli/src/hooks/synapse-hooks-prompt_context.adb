@@ -59,32 +59,19 @@ package body Synapse.Hooks.Prompt_Context is
             Stamp : constant Store.Stamp :=
               Store.Read_Stamp (To_String (Work.Value));
          begin
-            --  The stamp is a few bytes; the index itself is read only when
-            --  an older version wrote it without one.
+            --  The stamp is a few bytes; the index itself is never read.
+            --  A missing stamp, or one an older version wrote, is one the
+            --  refresh rewrites, with the checkout's root.
             --  The index names its branch as HEAD does (`feature/x`), the
             --  namespace as a directory (`feature-x`).
-            if Stamp.Found then
-               return
-                 Core.Identity.Sanitize_Branch (To_String (Stamp.Branch))
-                   /= To_String (Ns.Branch)
-                 or else (Head'Length > 0
-                          and then To_String (Stamp.Head) /= Head);
+            if not Stamp.Found then
+               return True;
             end if;
-            declare
-               Read : constant Store.Read_Outcome :=
-                 Store.Read (To_String (Work.Value));
-            begin
-               --  An index that cannot be read is one the refresh rewrites.
-               if not Read.Index.Found then
-                  return True;
-               end if;
-               return
-                 Core.Identity.Sanitize_Branch
-                   (To_String (Read.Index.Value.Branch))
-                   /= To_String (Ns.Branch)
-                 or else (Head'Length > 0
-                          and then To_String (Read.Index.Value.Head) /= Head);
-            end;
+            return
+              Core.Identity.Sanitize_Branch (To_String (Stamp.Branch))
+                /= To_String (Ns.Branch)
+              or else (Head'Length > 0
+                       and then To_String (Stamp.Head) /= Head);
          end;
       end;
    exception

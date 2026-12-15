@@ -131,7 +131,7 @@ package body Synapse.Hooks.Session_Start.Tests is
    procedure Put_Index (Dir : Scratch) is
    begin
       Synapse.Adapters.Code_Index_Store.Write
-        (Path (Dir, Synapse.Test_Repo.Work_Rel), Sample);
+        (Path (Dir, Synapse.Test_Repo.Work_Rel), Sample, "2026-12-15 09:00");
    end Put_Index;
 
    Building : constant String :=

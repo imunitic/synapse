@@ -143,6 +143,49 @@ One command reads the cache directly:
 **`callers` needs no index and no vault.** Filling the cache is worth doing on its own, independently
 of the code index.
 
+## The index, its stamp and other checkouts
+
+The code index sits next to the cache in the same work directory, as `_code_index.json`. Besides the
+repository, branch, remote and head commit, it records `root`: the absolute path of the checkout that
+built it. An index written by an older version has no `root` and reads with an empty one. Two clones
+of one repository on one branch share a namespace, so `root` is the one that refreshed last.
+
+After each refresh, `index refresh` writes a stamp, `_code_index.head`, with six lines:
+
+1. the branch;
+2. the head commit;
+3. the root;
+4. the build time, `YYYY-MM-DD HH:MM` (the shape of `synapse now --built-at`);
+5. the number of clusters;
+6. the number of areas.
+
+The build time is only in the stamp. In `_code_index.json` it would change the file on every refresh,
+and a second refresh with no change writes the same index bytes. Anything else, such as the two-line
+stamp of an older version, is not a stamp: the prompt hook then starts a refresh, which writes a new
+one.
+
+`synapse index list` shows every index on this machine, one line per namespace in name order:
+
+```
+- widget@main -- /Users/me/widget | built 2026-12-15 09:12 at 4d726c45 | 412 clusters, 27 areas | current
+```
+
+It reads only the stamps and a few files under each checkout's `.git`, never an index and never a git
+process, so it stays fast with many large indexes. The state is one of three:
+
+- `current`: the checkout at `root` is on the stamp's branch at the stamp's head;
+- `behind`: it is on that branch, at another commit;
+- `gone`: there is no checkout at `root`, it has a detached head, or it is on another branch.
+
+A namespace with an older stamp shows as `unknown`, with a hint to refresh in its checkout; one with
+no index is not listed. `--json` prints the same fields as one array.
+
+`index refresh` takes one of two options to refresh another checkout than the current directory's:
+
+- `--repo <dir>` builds or updates the index of the checkout at `<dir>`;
+- `--namespace <repo>@<branch>` refreshes the checkout the namespace's stamp names, when `index list`
+  would call it `current` or `behind`. Otherwise it fails and points at `--repo`.
+
 ## What this buys, priced against the alternative
 
 Precision measured on a real repo: for one common method name, 38% of raw `grep` hits were noise; for

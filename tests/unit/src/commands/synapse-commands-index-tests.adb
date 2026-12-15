@@ -59,6 +59,8 @@ package body Synapse.Commands.Index.Tests is
    procedure Setup (F : aliased in out Fixture; Dir : Scratch) is
    begin
       Use_Work (F, Dir);
+      --  A refresh stamps its index with the clock's build time.
+      F.Clock.Now := To_Unbounded_String ("2026-12-15T09:12:00+01:00");
       Synapse.Test_Vault.Put_Config (Dir, "synapse-grammars.conf", Registry);
       for I in 1 .. 20 loop
          Put_File (Dir, "alpha/a" & Two (I) & ".ext", "a" & Two (I));
@@ -145,6 +147,18 @@ package body Synapse.Commands.Index.Tests is
               Trimmed (Git (Repo (Dir), "rev-parse", "HEAD")),
             "the checkout: " & To_String (I.Repo) & " " &
             To_String (I.Branch) & " " & To_String (I.Head));
+         declare
+            S : constant Store.Stamp := Store.Read_Stamp (Work (Dir));
+         begin
+            Assert
+              (S.Found and then To_String (I.Root) = Repo (Dir)
+               and then To_String (S.Root) = Repo (Dir)
+               and then To_String (S.Built) = "2026-12-15 09:12"
+               and then S.Clusters = 2
+               and then S.Areas = Natural (I.Areas.Length),
+               "the stamp: " & To_String (S.Root) & " " &
+               To_String (S.Built) & S.Clusters'Image & S.Areas'Image);
+         end;
       end;
       Remove (Dir);
    exception
@@ -219,7 +233,8 @@ package body Synapse.Commands.Index.Tests is
          I.Remote := To_Unbounded_String (Remote);
          I.Head   := To_Unbounded_String (Head);
          I.Clusters.Append (C);
-         Store.Write (Path (Dir, Root_Rel & "/" & Namespace), I);
+         Store.Write
+           (Path (Dir, Root_Rel & "/" & Namespace), I, "2026-12-15 09:00");
          Synapse.Adapters.File_Bytes.Write
            (Path (Dir, Root_Rel & "/" & Namespace & "/_tags_cache.bin"), "");
       end Sibling;
@@ -287,7 +302,7 @@ package body Synapse.Commands.Index.Tests is
       I.Branch := To_Unbounded_String ("main");
       I.Clusters.Append (C);
       I.Areas.Append (A);
-      Store.Write (Work (Dir), I);
+      Store.Write (Work (Dir), I, "2026-12-15 09:00");
       F.Console.Clear;
       Assert (Run (Env (F), Args ("lookup", "src/core/a.ext")) = 0, "found");
       Assert
@@ -365,7 +380,7 @@ package body Synapse.Commands.Index.Tests is
       I.Clusters.Append (Top);
       I.Clusters.Append (Core);
       I.Areas.Append (A);
-      Store.Write (Work (Dir), I);
+      Store.Write (Work (Dir), I, "2026-12-15 09:00");
       return I;
    end Area_Index;
 
@@ -480,8 +495,10 @@ package body Synapse.Commands.Index.Tests is
       Assert (Run (Env (F), Args ("build")) = 2, "build is gone");
       Assert (Run (Env (F), Args ("refresh", "--wat")) = 2, "unknown flag");
       Assert
-        (Run (Env (F), Args ("refresh", "--namespace", "w@m")) = 2,
-         "refresh is this checkout's");
+        (Run (Env (F), Args ("refresh", "--repo")) = 2, "--repo no value");
+      Assert
+        (Run (Env (F), Args ("list", "--clusters")) = 2,
+         "--clusters is map's");
       Assert (Run (Env (F), Args ("lookup")) = 2, "no path");
       Assert (Run (Env (F), Args ("lookup", "a", "b")) = 2, "two paths");
       Assert (Run (Env (F), Args ("map", "x")) = 2, "map takes no path");
@@ -504,12 +521,15 @@ package body Synapse.Commands.Index.Tests is
       Assert (Run (Env (F), Args ("--help")) = 0, "help");
       Assert
         (Ada.Strings.Fixed.Index
-           (F.Console.Err_Text, "usage: synapse index refresh" & LF)
+           (F.Console.Err_Text,
+            "usage: synapse index refresh [--repo <dir> | --namespace")
          = 1,
          "its usage: " & F.Console.Err_Text);
       Assert
         (Ada.Strings.Fixed.Index
-           (F.Console.Err_Text, "synapse index map") > 0,
+           (F.Console.Err_Text, "synapse index map") > 0
+         and then Ada.Strings.Fixed.Index
+           (F.Console.Err_Text, "synapse index list [--json]") > 0,
          "every form");
       Remove (Dir);
    exception
@@ -517,6 +537,173 @@ package body Synapse.Commands.Index.Tests is
          Remove (Dir);
          raise;
    end Index_Arguments_It_Does_Not_Know_Are_A_Usage_Error;
+
+   --  The line `index list` prints for the test repository's namespace,
+   --  after a refresh, with State at its end.
+   function List_Line (Dir : Scratch; State : String) return String is
+      S    : constant Store.Stamp := Store.Read_Stamp (Work (Dir));
+      Head : constant String      := To_String (S.Head);
+   begin
+      return
+        "- widget@main -- " & Repo (Dir) & " | built 2026-12-15 09:12 at " &
+        Head (Head'First .. Head'First + 7) & " | 2 clusters," &
+        S.Areas'Image & " areas | " & State & LF;
+   end List_Line;
+
+   procedure List_Shows_A_Current_Index_With_Its_Root_And_Counts
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Setup (F, Dir);
+      Assert (Index_Refresh.Refresh (Env (F), Repo (Dir)) = 0, "refresh");
+      F.Console.Clear;
+      Assert
+        (Run (Env (F), Args ("list")) = 0, "list: " & F.Console.Err_Text);
+      Assert
+        (F.Console.Out_Text = List_Line (Dir, "current"),
+         "the line: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end List_Shows_A_Current_Index_With_Its_Root_And_Counts;
+
+   procedure List_Says_Behind_After_A_New_Commit
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Setup (F, Dir);
+      Assert (Index_Refresh.Refresh (Env (F), Repo (Dir)) = 0, "refresh");
+      Put_File (Dir, "alpha/new.ext", "n");
+      Git (Repo (Dir), "add", "-A");
+      Git (Repo (Dir), "commit", "-q", "-m", "more");
+      F.Console.Clear;
+      Assert (Run (Env (F), Args ("list")) = 0, "list");
+      Assert
+        (F.Console.Out_Text = List_Line (Dir, "behind"),
+         "behind: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end List_Says_Behind_After_A_New_Commit;
+
+   procedure List_Says_Gone_When_The_Checkout_Is_Removed
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Setup (F, Dir);
+      Assert (Index_Refresh.Refresh (Env (F), Repo (Dir)) = 0, "refresh");
+      Git (Repo (Dir), "checkout", "-q", "-b", "other");
+      F.Console.Clear;
+      Assert (Run (Env (F), Args ("list")) = 0, "list, another branch");
+      Assert
+        (F.Console.Out_Text = List_Line (Dir, "gone"),
+         "gone, another branch: " & F.Console.Out_Text);
+      declare
+         Line : constant String := List_Line (Dir, "gone");
+      begin
+         Delete_Tree (Repo (Dir));
+         F.Console.Clear;
+         Assert (Run (Env (F), Args ("list")) = 0, "list, no checkout");
+         Assert
+           (F.Console.Out_Text = Line,
+            "gone, no checkout: " & F.Console.Out_Text);
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end List_Says_Gone_When_The_Checkout_Is_Removed;
+
+   procedure A_Namespace_With_Only_Refs_And_Tags_Is_Not_Listed
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Work (F, Dir);
+      Assert (Run (Env (F), Args ("list")) = 0, "no work root");
+      Assert (F.Console.Out_Text = "", "nothing: " & F.Console.Out_Text);
+      Put_Work (Dir, "../other@main/_refs.tsv", "");
+      Put_Work (Dir, "../other@main/_tags_cache.bin", "");
+      Put_Work (Dir, "../noat/_code_index.json", "{}");
+      Assert (Run (Env (F), Args ("list")) = 0, "refs and tags");
+      Assert
+        (F.Console.Out_Text = "", "not listed: " & F.Console.Out_Text);
+      Put_Work (Dir, "_code_index.json", "{}");
+      Put_Work (Dir, "_code_index.head", "main" & LF & "abc" & LF);
+      Assert (Run (Env (F), Args ("list")) = 0, "an old stamp");
+      Assert
+        (F.Console.Out_Text =
+           "- widget@main -- unknown: its stamp is from an older version;" &
+           " index refresh in its checkout records it" & LF,
+         "unknown: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Namespace_With_Only_Refs_And_Tags_Is_Not_Listed;
+
+   procedure List_Json_Gives_The_Same_Fields (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Setup (F, Dir);
+      Assert (Index_Refresh.Refresh (Env (F), Repo (Dir)) = 0, "refresh");
+      F.Console.Clear;
+      Assert (Run (Env (F), Args ("list", "--json")) = 0, "list --json");
+      declare
+         Out_Text : constant String := F.Console.Out_Text;
+         Parsed   : constant JSON.Parse_Result :=
+           JSON.Parse (Out_Text (Out_Text'First .. Out_Text'Last - 1));
+         S        : constant Store.Stamp := Store.Read_Stamp (Work (Dir));
+      begin
+         Assert
+           (Out_Text (Out_Text'Last) = LF and then Parsed.Ok
+            and then JSON.Length (Parsed.Item) = 1,
+            "one entry: " & Out_Text);
+         declare
+            E : constant JSON.Value := JSON.Element (Parsed.Item, 1);
+
+            function Text (Key : String) return String is
+              (JSON.As_String (JSON.Member_Value (E, Key)));
+
+            function Number (Key : String) return Long_Long_Integer is
+              (JSON.As_Integer (JSON.Member_Value (E, Key)));
+         begin
+            Assert
+              (Text ("namespace") = "widget@main"
+               and then Text ("root") = Repo (Dir)
+               and then Text ("built") = "2026-12-15 09:12"
+               and then Text ("head") = To_String (S.Head)
+               and then Number ("clusters") = 2
+               and then Number ("areas") = Long_Long_Integer (S.Areas)
+               and then Text ("state") = "current",
+               "the fields: " & Out_Text);
+         end;
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end List_Json_Gives_The_Same_Fields;
 
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -548,6 +735,21 @@ package body Synapse.Commands.Index.Tests is
       Register_Routine
         (T, Index_Arguments_It_Does_Not_Know_Are_A_Usage_Error'Access,
          "Index arguments it does not know are a usage error");
+      Register_Routine
+        (T, List_Shows_A_Current_Index_With_Its_Root_And_Counts'Access,
+         "List shows a current index with its root and counts");
+      Register_Routine
+        (T, List_Says_Behind_After_A_New_Commit'Access,
+         "List says behind after a new commit");
+      Register_Routine
+        (T, List_Says_Gone_When_The_Checkout_Is_Removed'Access,
+         "List says gone when the checkout is removed");
+      Register_Routine
+        (T, A_Namespace_With_Only_Refs_And_Tags_Is_Not_Listed'Access,
+         "A namespace with only refs and tags is not listed");
+      Register_Routine
+        (T, List_Json_Gives_The_Same_Fields'Access,
+         "List json gives the same fields");
    end Register_Tests;
 
 end Synapse.Commands.Index.Tests;

@@ -32,6 +32,7 @@ with Synapse.Core.Links;
 with Synapse.Core.Rank;
 with Synapse.Core.Refs;
 with Synapse.Core.Text_Buffers;
+with Synapse.Core.Timestamps;
 with Synapse.Ports.Process_Runner;
 
 package body Synapse.Commands.Index_Refresh is
@@ -1095,8 +1096,12 @@ package body Synapse.Commands.Index_Refresh is
                            Index.Branch := Resolved.Branch;
                            Index.Remote := Resolved.Remote;
                            Index.Head   := To_Unbounded_String (Head);
+                           Index.Root   := To_Unbounded_String (Root);
                            begin
-                              Store.Write (Work, Index);
+                              Store.Write
+                                (Work, Index,
+                                 Core.Timestamps.Built_At
+                                   (Env.Clock.Timestamp));
                            exception
                               when others =>
                                  Complain

@@ -112,6 +112,7 @@ package body Synapse.Core.Code_Index is
                   Member ("branch", Text (I.Branch)),
                   Member ("remote", Text (I.Remote)),
                   Member ("head", Text (I.Head)),
+                  Member ("root", Text (I.Root)),
                   Member ("boilerplate", Ordered_Value (I.Boilerplate)),
                   Member ("areas", JSON.Make_Array (Area_Items)),
                   Member ("clusters", JSON.Make_Array (Items))]));
@@ -248,6 +249,10 @@ package body Synapse.Core.Code_Index is
       Result.Branch := String_Member (Document, "", "branch");
       Result.Remote := String_Member (Document, "", "remote");
       Result.Head := String_Member (Document, "", "head");
+      --  Optional: an index written before "root" existed reads with "".
+      if JSON.Has_Member (Document, "root") then
+         Result.Root := String_Member (Document, "", "root");
+      end if;
       Result.Boilerplate := List_Member (Document, "", "boilerplate");
       declare
          Areas : constant JSON.Value := Required (Document, "", "areas");
