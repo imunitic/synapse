@@ -64,6 +64,21 @@ export const cliResultSchema = z.object({
   stderr: z.string(),
 })
 
+// How the code index of a folder's repository stands: `none` without a repository, `missing` without
+// an index, `failed` when the host's last refresh failed and there is no index.
+export const codeIndexStateSchema = z.object({
+  folder: z.string(),
+  state: z.enum(['none', 'missing', 'current', 'behind', 'running', 'failed']),
+  // The index that can be read, also while it is refreshed.
+  namespace: z.string().nullable(),
+  // When that index was built and of which commit: another text is another index.
+  stamp: z.string().nullable(),
+  // The repository's top folder.
+  root: z.string().nullable(),
+  // Why the last refresh failed, while the index is not current.
+  error: z.string().nullable(),
+})
+
 export const appPathsSchema = z.object({
   definitionDirs: z.array(z.string()),
   recordsDir: z.string().nullable(),
@@ -477,6 +492,16 @@ export const messages = {
   // Opens one version of a PNG, JPEG, GIF or WebP file, named as for `changes.file`, in the
   // system's default application for it. A version in a commit is opened from a temporary file.
   'changes.open': { params: fileVersionParams, result: nullResult },
+
+  // The code index of the repository each folder is in, in the order asked. What an index holds is
+  // read through `cli`.
+  'code.states': {
+    params: z.object({ folders: z.array(path).min(1).max(32) }),
+    result: z.object({ states: z.array(codeIndexStateSchema) }),
+  },
+  // Starts bringing the index of the folder's repository up to date and answers at once; while one
+  // runs for that repository nothing more is started. `code.states` says how it goes.
+  'code.refresh': { params: z.object({ folder: path }), result: nullResult },
 
   // The host itself.
   diagnose: { params: z.object({}), result: diagnosisSchema },

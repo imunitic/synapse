@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChangedFileBytes } from '../../shared/changes.ts'
 import type { ChangedFile } from './changes.ts'
-import { readFileTexts, type TextFiles } from './file-texts.ts'
+import { readDiskText, readFileTexts, type TextFiles } from './file-texts.ts'
 
 function changed(
   status: ChangedFile['status'],
@@ -34,6 +34,30 @@ function reading(versions: Record<string, ChangedFileBytes>) {
   }
   return { asked, read }
 }
+
+describe('readDiskText', () => {
+  const host = (bytes: ChangedFileBytes, asked: unknown[][] = []) => ({
+    readChangedFile: async (...args: unknown[]) => {
+      asked.push(args)
+      return bytes
+    },
+  })
+
+  it('reads the file on disk', async () => {
+    const asked: unknown[][] = []
+    expect(await readDiskText(host(bytesOf('é\n'), asked), '/work/shop', 'a/b.ts')).toBe('é\n')
+    expect(asked).toEqual([['/work/shop', 'a/b.ts']])
+  })
+
+  it('says why a file that is too large or binary is not shown', async () => {
+    await expect(readDiskText(host(TOO_LARGE), '/work/shop', 'a')).rejects.toThrow(
+      'This file is over 5 MB, too large to show.',
+    )
+    await expect(
+      readDiskText(host(fileBytes(new Uint8Array([1, 0, 2]))), '/work/shop', 'a'),
+    ).rejects.toThrow('This is a binary file, which cannot be shown as text.')
+  })
+})
 
 describe('readFileTexts', () => {
   it('reads both versions of a modified file at its path', async () => {

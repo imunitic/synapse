@@ -6,6 +6,7 @@
 pub mod agents;
 pub mod changes;
 pub mod cli;
+pub mod code_index;
 pub mod config;
 pub mod definitions;
 pub mod dispatch;

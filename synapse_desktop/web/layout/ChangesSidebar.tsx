@@ -8,12 +8,17 @@ import { parseUnifiedDiff } from '../domain/unified-diff.ts'
 import type { ChangesTab } from '../state/state.ts'
 import type { CommitListState, CommitViewState } from '../state/useCommits.ts'
 import type { ChangeGroup, ChangesState } from '../state/useChanges.ts'
+import { useAreaTree } from '../state/useAreaTree.ts'
+import type { CodeIndexesState } from '../state/useCodeIndexes.ts'
+import { CodeView } from '../components/CodeView.tsx'
+import { terminalInput } from '../state/terminal-input.ts'
+import { CodeTab, type OpenedFile } from './CodeTab.tsx'
 import { GitTab } from './GitTab.tsx'
 import { ActivityTab } from './ActivityTab.tsx'
 import { RunActivityTab } from './RunActivityTab.tsx'
 import type { ActionKind } from '../domain/activity.ts'
 import { FolderBar, type FolderBarProps } from './FolderBar.tsx'
-import { ReviewBar, useReview } from './ReviewBar.tsx'
+import { ReviewBar, useHarness, useReview } from './ReviewBar.tsx'
 import type { DiffReview } from '../components/FileChanges.tsx'
 import { isOfRepository, nameComments, type ReviewComment } from '../domain/review.ts'
 import { addComment } from '../state/reviews.ts'
@@ -26,6 +31,7 @@ import { ResizeHandle } from './ResizeHandle.tsx'
 const TAB_NAMES: Record<ChangesTab, string> = {
   changes: 'Changes',
   git: 'Git',
+  code: 'Code',
   activity: 'Activity',
 }
 
@@ -79,6 +85,15 @@ export interface SessionGit {
   onSearch: (query: string) => void
   onLoadMore: () => void
   onRefresh: () => void
+}
+
+// The code indexes of the repositories in the folder bar: the Code tab.
+export interface SessionCode {
+  state: CodeIndexesState
+  // The folder the session's program works in; null while it is not known.
+  works: string | null
+  onReadAgain: () => void
+  onRefreshIndex: (folder: string) => void
 }
 
 // How a file of a group that is new is read: its patch from the group's commit to the working tree
@@ -171,7 +186,7 @@ function RepositoryGroup({
 // The changes of what is being looked at, one group for each repository: a list of the files, and
 // the diff of the one chosen. A file that is new is a row that is opened to be read. The Git tab has
 // the commits of the chosen repository, the session's folder or one added to it. A terminal session
-// also has the Activity tab, and its diffs can be commented on. Each of these is there only when its
+// also has the Code and Activity tabs, and its diffs can be commented on. Each of these is there only when its
 // prop is given.
 export function ChangesSidebar({
   state,
@@ -179,6 +194,7 @@ export function ChangesSidebar({
   focusFile,
   tabs,
   git,
+  code,
   comments: reviewSession,
   folders,
   activity,
@@ -194,6 +210,8 @@ export function ChangesSidebar({
   // The Git tab's commits; none when nothing with a folder is looked at, or the run's changes are
   // saved.
   git: SessionGit | null
+  // The Code tab of a terminal session; none on a run's page.
+  code: SessionCode | null
   // The terminal session whose diffs can be commented on and sent to its agent; none for a run.
   comments: string | null
   // The folder bar: the folder the changes are of and the repositories added to it.
@@ -230,16 +248,34 @@ export function ChangesSidebar({
   // A tab that this page has not is the changes: a run's saved changes have no Git tab.
   const chosen = tabs === null ? 'changes' : tabs.tab
   const tab =
-    (chosen === 'git' && git === null) || (chosen === 'activity' && !hasActivity)
+    (chosen === 'git' && git === null) ||
+    (chosen === 'code' && code === null) ||
+    (chosen === 'activity' && !hasActivity)
       ? 'changes'
       : chosen
   const onGit = git !== null && tab === 'git'
+  const onCode = code !== null && tab === 'code'
   const onActivity = hasActivity && tab === 'activity'
+  const areas = useAreaTree(code?.state.indexes ?? null, onCode ? (folders?.chosen ?? null) : null)
+  const again = onGit
+    ? { label: 'Read the commits again', read: git.onRefresh }
+    : onCode
+      ? {
+          label: 'Read the code index again',
+          read: () => {
+            code.onReadAgain()
+            areas.readAgain()
+          },
+        }
+      : { label: 'Read the changes again', read: onRefresh }
   const comments = useReview(reviewSession)
+  const { harness } = useHarness(reviewSession)
   // The file of a comment chosen in the review bar, shown in the tab it was written in.
   const [shown, setShown] = useState<{ path: string; commit: string | null } | null>(null)
   // The file open over the window. It stays until it is closed, whatever the lists show by then.
   const [opened, setOpened] = useState<OpenedTexts | null>(null)
+  // The same for a file chosen in the Code tab.
+  const [openedFile, setOpenedFile] = useState<OpenedFile | null>(null)
   // The folders the repositories are named among.
   const shownFolders = folders === null ? [] : [folders.folder, ...folders.added]
   // Each repository's diff marks only the lines of its own comments, and a new comment keeps the
@@ -299,9 +335,12 @@ export function ChangesSidebar({
           <h2 className="panel-title">Changes</h2>
         ) : (
           <div className="changes-tabs" role="tablist" aria-label="What the sidebar shows">
-            {(['changes', 'git', 'activity'] as const)
-              .filter((name) =>
-                name === 'git' ? git !== null : name !== 'activity' || hasActivity,
+            {(['changes', 'git', 'code', 'activity'] as const)
+              .filter(
+                (name) =>
+                  (name !== 'git' || git !== null) &&
+                  (name !== 'code' || code !== null) &&
+                  (name !== 'activity' || hasActivity),
               )
               .map((name) => (
                 <button
@@ -320,15 +359,17 @@ export function ChangesSidebar({
         {!onActivity && !saved && (
           <button
             className="icon-button"
-            aria-label={onGit ? 'Read the commits again' : 'Read the changes again'}
-            title={onGit ? 'Read the commits again' : 'Read the changes again'}
-            onClick={onGit ? git.onRefresh : onRefresh}
+            aria-label={again.label}
+            title={again.label}
+            onClick={again.read}
           >
             <RefreshIcon />
           </button>
         )}
       </div>
-      {folders !== null && !onActivity && <FolderBar {...folders} selecting={onGit} />}
+      {folders !== null && !onActivity && (
+        <FolderBar {...folders} selecting={onGit ? 'commits' : onCode ? 'code' : null} />
+      )}
       {onActivity && runActivity !== null && (
         <RunActivityTab
           executionId={runActivity.executionId}
@@ -375,7 +416,29 @@ export function ChangesSidebar({
           focusFile={shown !== null && shown.commit === git.commit ? shown.path : null}
         />
       )}
-      {!onGit && !onActivity && (
+      {onCode && (
+        // Another session starts with an empty search.
+        <CodeTab
+          key={reviewSession}
+          state={code.state}
+          folders={shownFolders}
+          works={code.works}
+          chosen={folders?.chosen ?? null}
+          tree={areas.view}
+          onReveal={({ folder, root }, above, node) => {
+            folders?.onChoose(folder)
+            areas.reveal(root, above, node)
+          }}
+          onOpened={setOpenedFile}
+          onAsk={
+            harness && reviewSession !== null
+              ? (text) => terminalInput(reviewSession)?.insert(text)
+              : null
+          }
+          onRefreshIndex={code.onRefreshIndex}
+        />
+      )}
+      {!onGit && !onCode && !onActivity && (
         <>
           {state.status === 'waiting' && (
             <p className="panel-empty">The folder is not known yet.</p>
@@ -449,6 +512,7 @@ export function ChangesSidebar({
         />
       )}
       {opened !== null && <OpenedView opened={opened} onClose={() => setOpened(null)} />}
+      {openedFile !== null && <CodeView {...openedFile} onClose={() => setOpenedFile(null)} />}
     </aside>
   )
 }

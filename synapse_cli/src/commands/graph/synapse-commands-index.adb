@@ -10,6 +10,7 @@ with Synapse.Commands.Graph_Support;
 with Synapse.Commands.Index_Refresh;
 with Synapse.Core.Code_Index;
 with Synapse.Core.Identity;
+with Synapse.Core.Index_Search;
 with Synapse.Core.JSON;
 with Synapse.Core.Text_Lists;
 with Synapse.Core.UTF8;
@@ -34,6 +35,8 @@ package body Synapse.Commands.Index is
      "       synapse index map [--clusters] [--json]" &
      " [--namespace <repo>@<branch>]" & LF &
      "       synapse index show <area|cluster> [--cluster] [--json]" &
+     " [--namespace <repo>@<branch>]" & LF &
+     "       synapse index find <text> [--limit <n>] [--json]" &
      " [--namespace <repo>@<branch>]" & LF & LF &
      "  refresh      brings this checkout's code index up to date" & LF &
      "  list         every code index on this machine: its namespace," &
@@ -61,12 +64,23 @@ package body Synapse.Commands.Index is
      "               an area is its key, or its name or folder when only" &
      LF &
      "               one area has it. An area wins over a cluster" & LF &
+     "  find         the files whose path contains the text, and the" & LF &
+     "               areas and clusters whose name, folder or words do," &
+     LF &
+     "               ASCII case ignored, the best match first: one line" &
+     LF &
+     "               per hit, file, area or cluster, then a tab and the" &
+     LF &
+     "               path or the key" & LF &
      "  --clusters   map only -- the cluster map instead of the area map" &
      LF &
      "  --cluster    show only -- the cluster, even when an area has the" &
      " name" & LF &
-     "  --json       map, show and list only -- the same as compact JSON" &
-     LF &
+     "  --limit      find only -- at most that many files, areas and" & LF &
+     "               clusters each, 1 to 500, default 50" & LF &
+     "  --json       map, show, find and list only -- the same as compact" &
+     " JSON;" & LF &
+     "               find adds whether the limit left any out" & LF &
      "  --repo       refresh only -- that checkout's index, not the cwd's" &
      LF &
      "  --namespace  read forms -- another checkout's already-built " &
@@ -265,6 +279,134 @@ package body Synapse.Commands.Index is
       return 0;
    end List;
 
+   Default_Find_Limit : constant := 50;
+   Max_Find_Limit     : constant := 500;
+
+   --  The value of `--limit`, 0 when it is not a number from 1 to
+   --  Max_Find_Limit.
+   function Find_Limit (Text : String) return Natural is
+      N : Natural := 0;
+   begin
+      for C of Text loop
+         if C not in '0' .. '9' then
+            return 0;
+         end if;
+         N := N * 10 + Character'Pos (C) - Character'Pos ('0');
+         if N > Max_Find_Limit then
+            return 0;
+         end if;
+      end loop;
+      return N;
+   end Find_Limit;
+
+   --  What `index find` found, as compact JSON. An area and a cluster have
+   --  the members `index map` gives them.
+   function Hits_JSON
+     (Index : Core.Code_Index.Index; Found : Core.Index_Search.Hits)
+      return String
+   is
+      package JSON renames Core.JSON;
+
+      function Member (Key : String; Item : JSON.Value) return JSON.Member is
+        ((Key => To_Unbounded_String (Key), Item => Item));
+
+      function Text (S : Unbounded_String) return JSON.Value is
+        (JSON.Make_String (To_String (S)));
+
+      --  The object `index show --json` prints, without the lists of what
+      --  the area or the cluster holds: what is left is its map entry.
+      function Map_Entry (Shown : String) return JSON.Value is
+         Whole : constant JSON.Value := JSON.Parse (Shown).Item;
+         Kept  : JSON.Member_Array (1 .. JSON.Length (Whole));
+         Last  : Natural := 0;
+      begin
+         for K in Kept'Range loop
+            if JSON.Member_Key (Whole, K) not in
+              "files" | "reading_set" | "clusters" | "areas"
+            then
+               Last        := Last + 1;
+               Kept (Last) :=
+                 Member
+                   (JSON.Member_Key (Whole, K), JSON.Member_At (Whole, K));
+            end if;
+         end loop;
+         return JSON.Make_Object (Kept (1 .. Last));
+      end Map_Entry;
+
+      --  Index without its areas and clusters, so that showing an area does
+      --  not gather everything it holds.
+      Bare     : constant Core.Code_Index.Index :=
+        (Boilerplate => Index.Boilerplate, others => <>);
+      Files    : JSON.Value_Array (1 .. Natural (Found.Files.Length));
+      Areas    : JSON.Value_Array (1 .. Natural (Found.Areas.Length));
+      Clusters : JSON.Value_Array (1 .. Natural (Found.Clusters.Length));
+   begin
+      for K in Files'Range loop
+         declare
+            Hit : Core.Index_Search.File_Hit renames Found.Files (K);
+         begin
+            Files (K) :=
+              JSON.Make_Object
+                ([Member ("path", Text (Hit.Path)),
+                  Member ("cluster", Text (Hit.Cluster_Key)),
+                  Member ("cluster_name", Text (Hit.Cluster_Name)),
+                  Member ("area", Text (Hit.Area_Key)),
+                  Member ("area_name", Text (Hit.Area_Name))]);
+         end;
+      end loop;
+      for K in Areas'Range loop
+         Areas (K) :=
+           Map_Entry
+             (Core.Code_Index.Show_Area_JSON
+                (Bare, Index.Areas (Found.Areas (K))));
+      end loop;
+      for K in Clusters'Range loop
+         Clusters (K) :=
+           Map_Entry
+             (Core.Code_Index.Show_JSON
+                (Bare, Index.Clusters (Found.Clusters (K))));
+      end loop;
+      return
+        JSON.To_String
+          (JSON.Make_Object
+             ([Member ("repo", Text (Index.Repo)),
+               Member ("branch", Text (Index.Branch)),
+               Member ("files", JSON.Make_Array (Files)),
+               Member ("areas", JSON.Make_Array (Areas)),
+               Member ("clusters", JSON.Make_Array (Clusters)),
+               Member
+                 ("more",
+                  JSON.Make_Object
+                    ([Member ("files", JSON.Make_Boolean (Found.More_Files)),
+                      Member ("areas", JSON.Make_Boolean (Found.More_Areas)),
+                      Member
+                        ("clusters",
+                         JSON.Make_Boolean (Found.More_Clusters))]))]));
+   end Hits_JSON;
+
+   --  What `index find` found, one line per hit: its kind, a tab, then the
+   --  path or the key.
+   function Hits_Text
+     (Index : Core.Code_Index.Index; Found : Core.Index_Search.Hits)
+      return String
+   is
+      Result : Unbounded_String;
+   begin
+      for Hit of Found.Files loop
+         Append (Result, "file" & HT & To_String (Hit.Path) & LF);
+      end loop;
+      for At_A of Found.Areas loop
+         Append
+           (Result, "area" & HT & To_String (Index.Areas (At_A).Key) & LF);
+      end loop;
+      for At_C of Found.Clusters loop
+         Append
+           (Result,
+            "cluster" & HT & To_String (Index.Clusters (At_C).Key) & LF);
+      end loop;
+      return To_String (Result);
+   end Hits_Text;
+
    --  `index refresh --namespace`: refreshes the checkout the namespace's
    --  stamp names, when it is still a checkout of that branch.
    function Refresh_Namespace
@@ -299,6 +441,7 @@ package body Synapse.Commands.Index is
       Has_Positional, Has_Namespace : Boolean  := False;
       Has_Repo                      : Boolean  := False;
       Clusters, Cluster_Only, As_JSON : Boolean := False;
+      Limit                         : Natural  := Default_Find_Limit;
       I                             : Positive := 2;
    begin
       if Args.Is_Empty then
@@ -313,7 +456,9 @@ package body Synapse.Commands.Index is
             Cli_Args.Print_Map_For (Env, "index");
             return 0;
          end if;
-         if Form not in "refresh" | "lookup" | "map" | "show" | "list" then
+         if Form not in
+           "refresh" | "lookup" | "map" | "show" | "list" | "find"
+         then
             return Usage (Env);
          end if;
          while I <= Natural (Args.Length) loop
@@ -338,12 +483,24 @@ package body Synapse.Commands.Index is
                   Clusters := True;
                elsif Arg = "--cluster" and then Form = "show" then
                   Cluster_Only := True;
-               elsif Arg = "--json" and then Form in "map" | "show" | "list"
+               elsif Arg = "--limit" and then Form = "find" then
+                  if I = Natural (Args.Length) then
+                     return Usage (Env);
+                  end if;
+                  I     := I + 1;
+                  Limit := Find_Limit (To_String (Args (I)));
+                  if Limit = 0 then
+                     return Usage (Env);
+                  end if;
+               elsif Arg = "--json"
+                 and then Form in "map" | "show" | "list" | "find"
                then
                   As_JSON := True;
                elsif Cli_Args.Is_Flag (Arg) then
                   return Usage (Env);
-               elsif Form in "lookup" | "show" and then not Has_Positional then
+               elsif Form in "lookup" | "show" | "find"
+                 and then not Has_Positional
+               then
                   Positional     := Args (I);
                   Has_Positional := True;
                else
@@ -367,6 +524,9 @@ package body Synapse.Commands.Index is
             return List (Env, As_JSON);
          end if;
          if Form in "lookup" | "show" and then not Has_Positional then
+            return Usage (Env);
+         end if;
+         if Form = "find" and then Length (Positional) = 0 then
             return Usage (Env);
          end if;
 
@@ -400,6 +560,20 @@ package body Synapse.Commands.Index is
                   else
                      Say (Env, Core.Code_Index.Render_Area_Map (Index) & LF);
                   end if;
+                  return 0;
+               end;
+            end if;
+            if Form = "find" then
+               declare
+                  Index : constant Core.Code_Index.Index := Read.Index.Value;
+                  Found : constant Core.Index_Search.Hits :=
+                    Core.Index_Search.Find
+                      (Index, To_String (Positional), Limit);
+               begin
+                  Say
+                    (Env,
+                     (if As_JSON then Hits_JSON (Index, Found) & LF
+                      else Hits_Text (Index, Found)));
                   return 0;
                end;
             end if;

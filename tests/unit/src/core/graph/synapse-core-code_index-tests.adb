@@ -482,6 +482,29 @@ package body Synapse.Core.Code_Index.Tests is
       Assert (Find_Area (I, "other/web") = 3, "a key is still one");
    end Find_Area_Takes_A_Key_A_Name_Or_A_Folder;
 
+   --  A folder that is all chain, such as src/main/resources, has the name
+   --  of the root too.
+   procedure Find_Area_Takes_The_Root_Name_For_The_Root_First
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Root  : Area := Web;
+      Chain : Area := Web;
+      I     : Index;
+   begin
+      Chain.Key    := U ("src/main/resources");
+      Chain.Folder := U ("src/main/resources");
+      Chain.Name   := U (Root_Name);
+      Root.Key     := U ("");
+      Root.Folder  := U ("");
+      Root.Name    := U (Root_Name);
+      I := With_Areas (Chain, Core_Area);
+      Assert (Find_Area (I, Root_Name) = 1, "by name without a root area");
+      I.Areas.Append (Root);
+      Assert (Find_Area (I, Root_Name) = 3, "the root before the name");
+      Assert (Find_Area (I, "src/main/resources") = 1, "the other by key");
+   end Find_Area_Takes_The_Root_Name_For_The_Root_First;
+
    function Object_Keys (V : Synapse.Core.JSON.Value) return String is
       use type Synapse.Core.JSON.Kind;
       Result : Unbounded_String;
@@ -722,6 +745,9 @@ package body Synapse.Core.Code_Index.Tests is
       Register_Routine
         (T, Find_Area_Takes_A_Key_A_Name_Or_A_Folder'Access,
          "Find_Area takes a key, a name or a folder");
+      Register_Routine
+        (T, Find_Area_Takes_The_Root_Name_For_The_Root_First'Access,
+         "Find_Area takes the root's name for the root first");
       Register_Routine
         (T, Folder_Name_Is_The_Last_Segment_With_The_Stem'Access,
          "Folder_Name is the last segment with the stem");

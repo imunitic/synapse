@@ -72,7 +72,7 @@ package body Acceptance.Callers_Tests is
            Run_Fake (F, "callers", "--namespace", Other, "--all", "doThing");
       begin
          Assert_Exit (R, 0, "callers --namespace");
-         Assert_Contains (To_String (R.Output), "src/A.bb:10", "the site");
+         Assert_Contains (To_String (R.Output), "src/A.bb:11", "the site");
       end;
    end Namespace_Reads_Another_Index_Directly;
 

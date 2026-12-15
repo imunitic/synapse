@@ -2640,18 +2640,18 @@ test('diff colours: removed and added lines keep their text and background', asy
 })
 
 test('diff colours: a file of an unknown language stays plain', async ({ page }) => {
-  const dir = repositoryHolding({ 'a.adb': 'A : constant := 1;\n', 'b.ts': 'const b = 1\n' })
+  const dir = repositoryHolding({ 'a.unknown': 'A : constant := 1;\n', 'b.ts': 'const b = 1\n' })
   try {
     await startShellIn(page, dir)
-    writeFileSync(join(dir, 'a.adb'), 'A : constant := 2;\n')
+    writeFileSync(join(dir, 'a.unknown'), 'A : constant := 2;\n')
     writeFileSync(join(dir, 'b.ts'), 'const b = 2\n')
     await toggle(page).click()
     // Colours do show for the file beside it, so that their absence below means something.
     await fileRow(page, 'b.ts').click()
     await expect(coloured(changesIn(page, 'b.ts'))).not.toHaveCount(0)
 
-    await fileRow(page, 'a.adb').click()
-    const diff = changesIn(page, 'a.adb')
+    await fileRow(page, 'a.unknown').click()
+    const diff = changesIn(page, 'a.unknown')
     // Its versions have been read by the time it can be opened.
     await expect(opensView(diff)).toBeVisible()
     await expect(textOfRow(diff, 'add')).toHaveText('A : constant := 2;')

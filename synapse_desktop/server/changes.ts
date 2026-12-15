@@ -469,7 +469,7 @@ function refuseVersion(path: string, at: string | undefined, parent: boolean): s
 }
 
 // The root of the working tree the folder is in; refused when there is none.
-async function repositoryRoot(folder: string): Promise<string> {
+export async function repositoryRoot(folder: string): Promise<string> {
   if (!(await inRepository(folder))) {
     throw new HostError('not_found', 'the folder is not in a git repository')
   }

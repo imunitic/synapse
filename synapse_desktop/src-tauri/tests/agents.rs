@@ -1429,6 +1429,7 @@ impl Rig {
                 "synapse-pipeline",
                 Default::default(),
             ),
+            code_indexes: synapse_desktop_host::code_index::CodeIndexes::new(),
             bundled_roots: vec![],
             usage: synapse_desktop_host::usage::Usage::none(),
             environment: env,

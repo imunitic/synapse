@@ -77,6 +77,8 @@ A request has a `name` from the table below, and its `params` are the object tha
 | `changes.log`                                                          | The commits of a branch, a page at a time, or a search of them, below.               |
 | `changes.file`                                                         | One version of a file of the repository, as base64; a path inside `.git` is refused. |
 | `changes.open`                                                         | Open one version of a raster image in the system's default application.              |
+| `code.states`                                                          | How the code index of each folder's repository stands.                               |
+| `code.refresh`                                                         | Start bringing the code index of a folder's repository up to date, without waiting.  |
 | `diagnose`, `integrations`                                             | What is set up on this machine, and what Synapse is installed into.                  |
 
 ### Stopping a run

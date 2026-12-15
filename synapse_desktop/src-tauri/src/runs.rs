@@ -117,7 +117,7 @@ fn draw_id() -> String {
 /// its parent's group, is ended with every process below it, read from `ps`, so that its agent does
 /// not go on alone. An id of 1 or less is never signalled: -1 would reach every process of the user,
 /// and 0 this app's own group.
-fn kill_tree(pid: u32) {
+pub(crate) fn kill_tree(pid: u32) {
     if pid <= 1 || pid > i32::MAX as u32 {
         return;
     }

@@ -10,6 +10,7 @@ export type LanguageId =
   | 'synapse'
   | 'json'
   | 'plain'
+  | 'ada'
   | 'python'
   | 'cpp'
   | 'java'
@@ -41,6 +42,7 @@ export interface LoadedLanguage {
 const extensions: Record<Exclude<LanguageId, 'plain'>, readonly string[]> = {
   synapse: ['synapse'],
   json: ['json', 'webmanifest'],
+  ada: ['ada', 'adb', 'ads', 'gpr'],
   python: ['py', 'pyi', 'pyw'],
   cpp: ['c', 'h', 'cc', 'cpp', 'cxx', 'hh', 'hpp', 'hxx'],
   java: ['java'],
@@ -108,6 +110,7 @@ const loaders: Record<LanguageId, () => Promise<LoadedLanguage>> = {
       parser: base.jsonLanguage.parser,
     }
   },
+  ada: async () => streamed((await import('./ada-language.ts')).ada),
   python: async () => supported((await import('@codemirror/lang-python')).python()),
   cpp: async () => supported((await import('@codemirror/lang-cpp')).cpp()),
   java: async () => supported((await import('@codemirror/lang-java')).java()),

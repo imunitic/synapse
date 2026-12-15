@@ -17,7 +17,7 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
 
 // The tabs of the Changes sidebar for a terminal session: its changes, the commits of a
 // repository's branch, and what its harness did.
-export type ChangesTab = 'changes' | 'git' | 'activity'
+export type ChangesTab = 'changes' | 'git' | 'code' | 'activity'
 
 export const DEFINITION_KINDS: readonly DefinitionKind[] = ['pipeline', 'system', 'agent', 'prompt']
 

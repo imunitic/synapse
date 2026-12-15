@@ -1,3 +1,4 @@
+import { classHighlighter, highlightTree } from '@lezer/highlight'
 import { describe, expect, it } from 'vitest'
 import { languageOfPath, loadedLanguage, loadLanguage } from './languages.ts'
 import type { LanguageId } from './languages.ts'
@@ -5,6 +6,7 @@ import type { LanguageId } from './languages.ts'
 const names: Record<Exclude<LanguageId, 'plain'>, string[]> = {
   synapse: ['a.synapse'],
   json: ['a.json', 'a.webmanifest'],
+  ada: ['a.ada', 'a.adb', 'a.ads', 'a.gpr'],
   python: ['a.py', 'a.pyi', 'a.pyw'],
   cpp: ['a.c', 'a.h', 'a.cc', 'a.cpp', 'a.cxx', 'a.hh', 'a.hpp', 'a.hxx'],
   java: ['a.java'],
@@ -39,7 +41,7 @@ describe('languageOfPath', () => {
     },
   )
 
-  it.each(['a.adb', 'Makefile', 'a', 'src.py/a', 'py', 'a.constructor'])('%s is plain', (file) => {
+  it.each(['a.txt', 'Makefile', 'a', 'src.py/a', 'py', 'a.constructor'])('%s is plain', (file) => {
     expect(languageOfPath(file)).toBe('plain')
   })
 })
@@ -57,5 +59,36 @@ describe('loadLanguage', () => {
 
   it('gives plain text no parser', async () => {
     expect((await loadLanguage('plain')).parser).toBeNull()
+  })
+})
+
+describe('Ada', () => {
+  // The coloured words of a text, each with its class.
+  async function coloured(text: string): Promise<[string, string][]> {
+    const { parser } = await loadLanguage('ada')
+    const found: [string, string][] = []
+    highlightTree(parser!.parse(text), classHighlighter, (from, to, classes) =>
+      found.push([text.slice(from, to), classes]),
+    )
+    return found
+  }
+
+  it('tells an attribute from a character', async () => {
+    const found = await coloured(
+      `if S (S'First) = ''' or C = 'x' then Run (P.all'Access, (A)'Size);`,
+    )
+    expect(found).toContainEqual([`'First`, 'tok-propertyName'])
+    expect(found).toContainEqual([`'''`, 'tok-string'])
+    expect(found).toContainEqual([`'x'`, 'tok-string'])
+    expect(found).toContainEqual([`'Access`, 'tok-propertyName'])
+    expect(found).toContainEqual([`'Size`, 'tok-propertyName'])
+  })
+
+  it('colours reserved words in any case, numbers, strings and comments', async () => {
+    const found = await coloured('PROCEDURE X is N := 16#FF_0#; -- is it\nS := "a -- b";')
+    expect(found).toContainEqual(['PROCEDURE', 'tok-keyword'])
+    expect(found).toContainEqual(['16#FF_0#', 'tok-number'])
+    expect(found).toContainEqual(['-- is it', 'tok-comment'])
+    expect(found).toContainEqual(['"a -- b"', 'tok-string'])
   })
 })

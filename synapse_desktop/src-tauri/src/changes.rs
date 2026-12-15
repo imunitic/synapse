@@ -800,7 +800,7 @@ fn refuse_version(path: &str, at: Option<&str>, parent: bool) -> Option<&'static
 }
 
 /// The root of the working tree the folder is in; refused when there is none.
-async fn repository_root(folder: &Path) -> Result<PathBuf, HostError> {
+pub(crate) async fn repository_root(folder: &Path) -> Result<PathBuf, HostError> {
     if !in_repository(folder).await? {
         return Err(HostError::not_found(
             "the folder is not in a git repository",

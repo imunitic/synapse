@@ -28,7 +28,9 @@ fn allowed_subcommands(binary: CliBinary) -> &'static [&'static str] {
             "name",
         ],
         CliBinary::Synapse => &[
+            "callers",
             "config",
+            "index",
             "projects",
             "status",
             "vault-list",
@@ -151,6 +153,57 @@ fn refuse_vault(args: &[String]) -> Option<String> {
     None
 }
 
+/// A namespace of the code index, `repo@branch`, which is also the name of a folder. The name of a
+/// repository without a remote is that of its folder, so it can hold spaces.
+fn is_namespace(text: &str) -> bool {
+    !text.starts_with('-')
+        && !text
+            .chars()
+            .any(|c| c.is_control() || c == '/' || c == '\\')
+        && text
+            .char_indices()
+            .any(|(at, c)| c == '@' && at > 0 && at + 1 < text.len())
+}
+
+/// What is looked for in a code index: one argument that is not a flag, at most 1024 characters,
+/// counted in UTF-16 units as the Node host counts.
+fn is_term(text: &str) -> bool {
+    !text.is_empty() && !text.starts_with('-') && text.encode_utf16().count() <= 1024
+}
+
+fn is_count(text: &str) -> bool {
+    (1..=6).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The only forms of `index` and `callers` that run: they read an index that is there. A refresh is
+/// `code.refresh`, which has no time limit.
+fn refuse_index(args: &[String]) -> Option<String> {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let fits = match words.as_slice() {
+        [form @ .., "--namespace", namespace] if is_namespace(namespace) => match form {
+            ["index", "map", "--json"] => true,
+            ["index", "show", key, "--json"] | ["index", "show", key, "--cluster", "--json"] => {
+                is_term(key)
+            }
+            ["index", "find", text, "--limit", count, "--json"] => is_term(text) && is_count(count),
+            ["callers", name, "--json", "--limit", count]
+            | ["callers", name, "--defs", "--json", "--limit", count] => {
+                is_term(name) && is_count(count)
+            }
+            _ => false,
+        },
+        _ => false,
+    };
+    if fits {
+        None
+    } else {
+        Some(
+            "of the code index only map, show, find and callers run, with --json and --namespace"
+                .into(),
+        )
+    }
+}
+
 /// A search term or a path: one argument that is not a flag.
 fn plain(arg: Option<&String>, max: usize) -> bool {
     arg.is_some_and(|a| !a.is_empty() && !a.starts_with('-') && a.len() <= max)
@@ -186,6 +239,7 @@ pub fn refuse_cli(binary: CliBinary, args: &[String]) -> Option<String> {
     match subcommand.as_str() {
         "status" => refuse_status(args),
         "projects" => refuse_projects(args),
+        "index" | "callers" => refuse_index(args),
         s if s.starts_with("vault-") => refuse_vault(args),
         _ => refuse_config(args),
     }
