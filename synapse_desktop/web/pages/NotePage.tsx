@@ -28,7 +28,7 @@ import {
   withoutTitleHeading,
 } from '../domain/notes.ts'
 import { outsideUrl } from '../domain/web-links.ts'
-import { noteSummary } from '../domain/note-summary.ts'
+import { noteSummary, schemaId } from '../domain/note-summary.ts'
 import { duplicatePaths, noteOutline, pairHeadings } from '../domain/outline.ts'
 import { recordOpened } from '../domain/recent.ts'
 import { isWide, setWide } from '../domain/wide-notes.ts'
@@ -36,6 +36,7 @@ import { isImageAddress } from '../domain/vault-image.ts'
 import { transport } from '../transport/index.ts'
 import type { VaultImage } from '../../shared/transport.ts'
 import { RefreshIcon } from '../components/icons.tsx'
+import { CopyNoteId } from '../components/CopyNoteId.tsx'
 import { EditNote } from '../components/EditNote.tsx'
 import { WideSwitch } from '../components/WideSwitch.tsx'
 import { WebLink } from '../components/WebLink.tsx'
@@ -363,6 +364,7 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
   const { title, frontmatter } = note.state.data
   const properties = Object.entries(frontmatter ?? {}).filter(([key]) => key !== 'title')
   const summary = noteSummary(frontmatter, new Date())
+  const id = schemaId(frontmatter)
   // A task note has a task id and a status, which a person can set to DONE from here.
   const taskStatus =
     frontmatter !== null && 'task_id' in frontmatter && typeof frontmatter.status === 'string'
@@ -403,6 +405,7 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
           tools={
             <>
               {wideSwitch}
+              {id !== null && <CopyNoteId id={id} />}
               {taskStatus !== null && (
                 <TaskStatus path={path} status={taskStatus} onChanged={readAgain} />
               )}
