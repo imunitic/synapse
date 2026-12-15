@@ -33,6 +33,8 @@ STATE=${SYNAPSE_LIVE_STATE:-$HOME/synapse-releases}
 BACKUPS=${SYNAPSE_LIVE_BACKUPS:-$HOME/synapse-backups}
 DEPLOY_USER=${SYNAPSE_LIVE_USER:-synapse-deploy}
 HEALTH_TIMEOUT=${SYNAPSE_LIVE_HEALTH_TIMEOUT:-120}
+# Lines of a failed container's own output kept in the run log and report.
+LOG_LINES=${SYNAPSE_LIVE_LOG_LINES:-40}
 POLL_SECONDS=${SYNAPSE_LIVE_POLL_SECONDS:-5}
 MIN_FREE_KB=${SYNAPSE_LIVE_MIN_FREE_KB:-2097152}
 
@@ -77,6 +79,7 @@ OUTCOME=
 STEPS_JSON=()
 CHECKS_JSON=()
 TERMINALS_JSON=()
+FAILURES_JSON=()
 STEP_NAME=
 STEP_START=0
 
@@ -117,6 +120,7 @@ write_report() {
     printf '"outcome":%s,' "$(json_str "${OUTCOME:-interrupted}")"
     printf '"steps":%s,' "$(join_json "${STEPS_JSON[@]}")"
     printf '"checks":%s,' "$(join_json "${CHECKS_JSON[@]}")"
+    printf '"failures":%s,' "$(join_json "${FAILURES_JSON[@]}")"
     printf '"terminals":%s}\n' "$(join_json "${TERMINALS_JSON[@]}")"
   } >"$file.tmp"
   mv "$file.tmp" "$file"
@@ -255,6 +259,21 @@ publish_address() {
 
 # ---------------------------------------------------------------- verification
 
+# Why a service failed, recorded before a rollback replaces its container:
+# Docker's exit code, out-of-memory kill and error, the last healthcheck
+# output and the last lines the container wrote.
+record_failure() {
+  local s=$1 id=$2 code oom err probe output
+  read -r code oom < <(docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' "$id" 2>/dev/null || echo '? ?')
+  err=$(docker inspect -f '{{.State.Error}}' "$id" 2>/dev/null || true)
+  probe=$(docker inspect -f '{{if .State.Health}}{{range .State.Health.Log}}{{.Output}}{{end}}{{end}}' "$id" 2>/dev/null | tail -c 300 || true)
+  output=$(docker logs --tail "$LOG_LINES" "$id" 2>&1 | tail -n "$LOG_LINES" || true)
+  log "  $s: exit code ${code:-?}, out of memory ${oom:-?}${err:+, error: $err}"
+  [[ -z $probe ]] || log "  $s: last healthcheck: $probe"
+  [[ -z $output ]] || printf '%s\n' "$output" | sed "s/^/    $s| /" >&2
+  FAILURES_JSON+=("{\"service\":$(json_str "$s"),\"exit_code\":$(json_str "${code:-?}"),\"oom_killed\":$(json_str "${oom:-?}"),\"error\":$(json_str "$err"),\"healthcheck\":$(json_str "$probe"),\"output\":$(json_str "$output")}")
+}
+
 # Verifies the running release. Expectations come from the checkout, which
 # is the release being verified.
 verify_release() {
@@ -292,6 +311,7 @@ verify_release() {
     else
       check "$s running and healthy" false "state=$state health=$health restarts=$restarts"
       failed=1
+      record_failure "$s" "$id"
     fi
     # Compare image IDs: adopted containers run the tagged image under its old name.
     local image want_image

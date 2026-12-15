@@ -16,7 +16,7 @@ on:
           rollback: kept release to return to (empty: the previous release).
         type: string
         required: false
-        default: ''
+        default: ""
 permissions:
   contents: read
   actions: read
@@ -93,7 +93,7 @@ jobs:
           echo "DEPLOY_GIT_AUTH=$auth" >> "$GITHUB_ENV"
       - name: Run live-deploy.sh on the VPS
         id: remote
-        uses: appleboy/ssh-action@v1.2.0
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5, first with capture_stdout from v1.2.1
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}

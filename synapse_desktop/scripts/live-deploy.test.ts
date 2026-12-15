@@ -103,6 +103,9 @@ else if (cmd === 'inspect') {
   else if (format.includes('HostConfig.Memory')) out(c.limits.join(' '))
   else if (format.includes('Mounts')) out(c.mounts)
   else if (format === '{{.Image}}') out(c.imageId)
+  else if (format.includes('State.ExitCode')) out(c.state === 'running' ? '0 false' : '1 false')
+  else if (format.includes('State.Error')) out('')
+  else if (format.includes('Health.Log')) out('connect ECONNREFUSED')
   else fail(3)
 } else if (cmd === 'image' && rest[0] === 'inspect') {
   const names = rest.slice(1).filter((a, i, all) => a !== '-f' && all[i - 1] !== '-f')
@@ -125,6 +128,10 @@ else if (cmd === 'inspect') {
     const target = rest[rest.indexOf('-czf') + 1].replace('/to/', '')
     fs.writeFileSync(to + '/' + target, zlib.gzipSync('home'))
   }
+} else if (cmd === 'logs') {
+  const c = byId(rest[rest.length - 1])
+  if (!c) fail()
+  out(c.service + ' output line')
 } else if (cmd === 'ps') {
   for (const c of s.containers) out(c.id + ' ' + c.service + ' ' + c.state + ' ' + (c.project || ''))
 } else fail(3)
@@ -168,7 +175,11 @@ function run(...args: string[]): Run {
   return { status: result.status ?? -1, stdout: result.stdout, stderr: result.stderr }
 }
 
-function lastReport(): Record<string, unknown> & { outcome: string; checks: { ok: boolean }[] } {
+function lastReport(): Record<string, unknown> & {
+  outcome: string
+  checks: { ok: boolean }[]
+  failures: Record<string, string>[]
+} {
   const reports = join(root, 'state', 'reports')
   const files = readdirSync(reports).sort()
   const text = readFileSync(join(reports, files[files.length - 1] ?? ''), 'utf8')
@@ -360,11 +371,21 @@ describe('live-deploy.sh', { timeout: 120_000 }, () => {
   it('rolls back by itself when the new release fails verification', () => {
     expect(run('adopt').status).toBe(0)
     patchState({ unhealthy: [commits[1]?.slice(0, 12)] })
-    expect(run('deploy', commits[1] ?? '').status).not.toBe(0)
+    const result = run('deploy', commits[1] ?? '')
+    expect(result.status).not.toBe(0)
     const report = lastReport()
     expect(report.outcome).toBe('rolled-back')
     expect(report.release_after).toBe(commits[0])
     expect(report.checks.some((c) => !c.ok)).toBe(true)
+    // Why each service failed is kept, though the rollback replaces its container.
+    expect(report.failures.map((f) => f.service)).toEqual(['gateway', 'backend_a', 'backend_b'])
+    expect(report.failures[0]).toMatchObject({
+      exit_code: '0',
+      oom_killed: 'false',
+      healthcheck: 'connect ECONNREFUSED',
+      output: 'gateway output line',
+    })
+    expect(result.stderr).toContain('gateway| gateway output line')
     expect(readFileSync(join(root, 'state', 'current'), 'utf8').trim()).toBe(commits[0])
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(commits[0])
     const tag = commits[0]?.slice(0, 12)
