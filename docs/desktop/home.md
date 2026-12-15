@@ -41,7 +41,7 @@ The Continue where you left off card lists the notes you opened in the app latel
 
 ## Follow what is running
 
-The Running now card lists the pipeline runs that are going, with the step they are on, and the terminals that are open. Click a run to open its page, and a terminal to go to its tab. The card is not shown while nothing runs.
+The Running now card lists the pipeline runs that are going, with the step they are on, and the terminals whose program is running. A terminal that has ended is not listed, though its tab stays until you close it. Click a run to open its page, and a terminal to go to its tab. The card is not shown while nothing runs.
 
 ## Read the vault and pipelines cards
 
@@ -55,6 +55,8 @@ The pipeline cards are the cards you added on the [Home settings page](settings.
 The line under the title says how long ago the result was made. When it is older than the refresh interval, a "Stale" mark shows next to it.
 
 While the app runs, every card starts a run of its pipeline once per refresh interval, two hours unless you set another. The refresh button in the card's corner starts one now. Neither starts a run while the card's last run is still going; the button then shows "Running". The app starts no run when it opens.
+
+Nobody watches a card's run, so it is started as an [unattended run](../synapse/synapse-pipeline.md#runs-without-a-terminal): its steps cannot ask a question, and a run that cannot get its data ends instead of waiting. Give a pipeline for a card a way to fail when its source cannot be reached, so that the card keeps its last rows and does not show an empty list.
 
 When the latest run failed, the card keeps the rows of the last run that worked and shows "The last refresh failed." with "Open the run", which opens that run's page. A card that never ran says so and has the refresh button. A card whose pipeline is no longer defined says so, with buttons that open the Home settings page to edit or remove the card.
 

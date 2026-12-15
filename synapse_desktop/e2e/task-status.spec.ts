@@ -103,3 +103,20 @@ test('a note that is not a task has no button for it', async ({ page }) => {
   await openNote(page, ['research'], 'Plain')
   await expect(page.getByRole('button', { name: 'Mark as done' })).toHaveCount(0)
 })
+
+test('the id of a note with a schema can be copied, and a note without one has no button', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await openNote(page, ['tasks', 'p'], 'Make the widget')
+  const note = showingPage(page)
+  await note.getByRole('button', { name: 'Copy sb-901' }).click()
+  await expect(note.getByRole('button', { name: 'Copied sb-901' })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('sb-901')
+  await expect(note.getByRole('button', { name: 'Copy sb-901' })).toBeVisible()
+
+  await openNote(page, ['research'], 'Plain')
+  await expect(note.getByRole('button', { name: 'Read the note again' })).toBeVisible()
+  await expect(note.getByRole('button', { name: /^Copy / })).toHaveCount(0)
+})

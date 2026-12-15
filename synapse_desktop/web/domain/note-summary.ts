@@ -15,6 +15,18 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null
 }
 
+// The id a note can be named by elsewhere: only a note that declares a schema has one, since the
+// schema is what makes it an id and not just a property of that name.
+export function schemaId(frontmatter: Record<string, unknown> | null | undefined): string | null {
+  const found = frontmatter ?? {}
+  return text(found.schema) === null ? null : idOf(found)
+}
+
+// A task note has a task id and a note id, and the task id is the one it is known by.
+function idOf(found: Record<string, unknown>): string | null {
+  return text(found.task_id) ?? text(found.note_id)
+}
+
 export function noteSummary(
   frontmatter: Record<string, unknown> | null | undefined,
   now: Date,
@@ -23,8 +35,7 @@ export function noteSummary(
   const updated = text(found.updated)
   const ago = updated === null ? '' : timeAgo(updated, now)
   return {
-    // A task note has a task id and a note id, and the task id is the one it is known by.
-    id: text(found.task_id) ?? text(found.note_id),
+    id: idOf(found),
     status: text(found.status),
     updated: ago === '' ? null : ago,
     tags: Array.isArray(found.tags)

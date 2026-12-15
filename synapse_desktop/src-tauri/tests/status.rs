@@ -19,8 +19,8 @@ use synapse_desktop_host::messages::{
 use synapse_desktop_host::protocol::ErrorCode;
 use synapse_desktop_host::status::{
     combined_path, compare_versions, diagnose, harness_environment, hook_of, inspect_integrations,
-    parse_login_environment, read_login_environment, read_login_path, user_shell, version_in,
-    with_login_path, LoginPath, VersionOf,
+    parse_login_environment, read_login_environment, read_login_path, run_environment, user_shell,
+    version_in, with_login_path, LoginPath, VersionOf,
 };
 use tempfile::tempdir;
 
@@ -222,6 +222,29 @@ fn a_harness_has_the_login_environment_without_the_shells_own_and_its_path_first
         ])
     );
     assert_eq!(harness_environment(None, &own), own);
+}
+
+#[test]
+fn a_run_has_the_login_environment_with_this_hosts_own_path_first() {
+    let separator = if cfg!(windows) { ";" } else { ":" };
+    let join = |parts: &[&str]| parts.join(separator);
+    let own = variables(&[("PATH", &join(&["/app/bundled", "/usr/bin"]))]);
+    let captured = variables(&[
+        ("PATH", &join(&["/opt/homebrew/bin", "/usr/bin"])),
+        ("FROM_RC", "r"),
+        ("PWD", "/x"),
+    ]);
+    assert_eq!(
+        run_environment(Some(&captured), &own),
+        variables(&[
+            (
+                "PATH",
+                &join(&["/app/bundled", "/usr/bin", "/opt/homebrew/bin"])
+            ),
+            ("FROM_RC", "r"),
+        ])
+    );
+    assert_eq!(run_environment(None, &own), own);
 }
 
 #[test]
