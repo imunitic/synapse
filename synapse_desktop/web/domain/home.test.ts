@@ -98,6 +98,15 @@ describe('the sessions of the running card', () => {
     ])
   })
 
+  it('leaves out a session whose program has ended', () => {
+    const sessions = [
+      session('a', 'Shell', { ended: true }),
+      session('p', 'Pipeline', { executionId: 'exec-1', ended: true }),
+      session('b', 'Shell'),
+    ]
+    expect(sessionRows(sessions, []).map((row) => row.id)).toEqual(['b'])
+  })
+
   it('does not list a run twice when the card already lists it as running', () => {
     const listed = run('exec-1', 'running', '2026-11-08T11:00:00Z')
     expect(sessionRows([session('p', 'Pipeline', { executionId: 'exec-1' })], [listed])).toEqual([])

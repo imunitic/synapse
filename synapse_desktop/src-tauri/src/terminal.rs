@@ -479,7 +479,9 @@ struct State {
 struct Session {
     info: TerminalInfo,
     owner: String,
-    pty: Box<dyn Pty>,
+    /// None once the program has ended: the session is kept to be read, and its pty is given back to
+    /// the system, which has a limited number of them.
+    pty: Mutex<Option<Box<dyn Pty>>>,
     state: Mutex<State>,
     watcher: Mutex<Option<Arc<dyn TranscriptWatcher>>>,
     sessions_dir: PathBuf,
@@ -508,6 +510,13 @@ impl Session {
         let mut info = self.info.clone();
         info.exited = self.state.lock().unwrap().exited;
         info
+    }
+
+    /// Does `action` with the pty, while there is one.
+    fn with_pty(&self, action: impl FnOnce(&dyn Pty)) {
+        if let Some(pty) = self.pty.lock().unwrap().as_deref() {
+            action(pty);
+        }
     }
 
     fn deliver(&self, state: &State, message: TerminalHostStream) {
@@ -551,7 +560,7 @@ impl Sessions {
             cancel();
         }
         if exited.is_none() {
-            session.pty.kill();
+            session.with_pty(|pty| pty.kill());
         }
         if let Some(watcher) = session.watcher.lock().unwrap().take() {
             watcher.stop();
@@ -647,7 +656,7 @@ impl Sessions {
                 exited: None,
             },
             owner: owner.to_string(),
-            pty: prepared.pty,
+            pty: Mutex::new(Some(prepared.pty)),
             state: Mutex::new(State {
                 screen: Screen::new(params.cols, params.rows),
                 sinks: vec![sink],
@@ -685,6 +694,8 @@ impl Sessions {
                             session.deliver(&state, TerminalHostStream::Exit { code });
                             let unattended = state.sinks.is_empty();
                             drop(state);
+                            let ended = session.pty.lock().unwrap().take();
+                            drop(ended);
                             if unattended {
                                 sessions.expire_when_unattended(&session);
                             }
@@ -754,7 +765,7 @@ impl Sessions {
             // is either in the snapshot or after it.
             let mut state = session.state.lock().unwrap();
             if state.exited.is_none() {
-                session.pty.resize(cols, rows);
+                session.with_pty(|pty| pty.resize(cols, rows));
                 state.screen.resize(cols, rows);
             }
             state.sinks.retain(|s| !same_sink(s, &sink));
@@ -818,7 +829,7 @@ impl Sessions {
         let session = self.owned(id, owner)?;
         let state = session.state.lock().unwrap();
         if state.sinks.iter().any(|s| same_sink(s, sink)) && state.exited.is_none() {
-            session.pty.write(data);
+            session.with_pty(|pty| pty.write(data));
         }
         Ok(())
     }
@@ -836,7 +847,7 @@ impl Sessions {
         if !state.sinks.iter().any(|s| same_sink(s, sink)) || state.exited.is_some() {
             return Ok(());
         }
-        session.pty.resize(cols, rows);
+        session.with_pty(|pty| pty.resize(cols, rows));
         state.screen.resize(cols, rows);
         Ok(())
     }
@@ -855,14 +866,14 @@ impl Sessions {
         let running = |session: &Arc<Session>| session.state.lock().unwrap().exited.is_none();
         let ending: Vec<Arc<Session>> = all.iter().filter(|s| running(s)).cloned().collect();
         for session in &ending {
-            session.pty.signal(EndSignal::Terminate);
+            session.with_pty(|pty| pty.signal(EndSignal::Terminate));
         }
         let deadline = tokio::time::Instant::now() + grace;
         while ending.iter().any(running) && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         for session in ending.iter().filter(|s| running(s)) {
-            session.pty.signal(EndSignal::Kill);
+            session.with_pty(|pty| pty.signal(EndSignal::Kill));
         }
         for session in &all {
             self.destroy(session);
