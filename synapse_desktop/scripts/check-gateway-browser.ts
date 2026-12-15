@@ -27,7 +27,13 @@ const fakeTerminals = new Map<string, Record<string, unknown>>()
 const terminalScreens = new Map<string, string>()
 let terminalStarts = 0
 let terminalAttaches = 0
+// While true, the fake host refuses connections, as a stopped container would.
+let backendDown = false
 backend.on('upgrade', (request, socket, head) => {
+  if (backendDown) {
+    socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n')
+    return
+  }
   if (
     request.url !== BUS_PATH ||
     request.headers[TOKEN_HEADER] !== backendToken ||
@@ -164,6 +170,13 @@ backend.on('upgrade', (request, socket, head) => {
 })
 
 const server = createServer()
+// Upgraded WebSocket connections are not closed by closeAllConnections, so the
+// test tracks every socket to stop the gateway completely.
+const gatewaySockets = new Set<import('node:net').Socket>()
+server.on('connection', (socket) => {
+  gatewaySockets.add(socket)
+  socket.on('close', () => gatewaySockets.delete(socket))
+})
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
 try {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -185,6 +198,11 @@ try {
         username: 'browser-test',
         userId: 'browser-test',
         passwordHash: await hashGatewayPassword('browser-test-only-password'),
+      },
+      {
+        username: 'browser-other',
+        userId: 'browser-other',
+        passwordHash: await hashGatewayPassword('browser-other-only-password'),
       },
     ],
     hosts: new Map([
@@ -340,6 +358,104 @@ try {
       'logout did not revoke access to the bundle',
     )
     console.log('Chromium: protected production UI mounted, logout revoked access')
+
+    // Login lifetime and connection feedback, on a new sign-in.
+    await page.locator('#username').fill('browser-test')
+    await page.locator('#password').fill('browser-test-only-password')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.locator('.shell').waitFor({ timeout: 15_000 })
+    await page.evaluate(() => {
+      ;(window as unknown as { synapseMarker?: number }).synapseMarker = 1
+    })
+    const marker = () =>
+      page.evaluate(() => (window as unknown as { synapseMarker?: number }).synapseMarker)
+
+    // Real use is reported once, and not again within the interval.
+    const activityRequests: string[] = []
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/auth/activity')
+        activityRequests.push(request.method())
+    })
+    await page.keyboard.press('Shift')
+    await page.waitForTimeout(500)
+    assert.deepEqual(activityRequests, ['POST'], 'activity was not reported exactly once')
+
+    // A stopped host is told apart from an ended login, and recovers.
+    backendDown = true
+    for (const client of backendSockets.clients) client.terminate()
+    await page
+      .locator('.connection-notice[data-state="host-unavailable"]')
+      .waitFor({ timeout: 15_000 })
+    backendDown = false
+    await page.locator('.connection-notice').waitFor({ state: 'detached', timeout: 30_000 })
+
+    // A stopped gateway is told apart too, and the app reconnects once it is back.
+    const stopped = new Promise<void>((resolve) => server.close(() => resolve()))
+    for (const socket of gatewaySockets) socket.destroy()
+    await stopped
+    await page
+      .locator('.connection-notice[data-state="gateway-unavailable"]')
+      .waitFor({ timeout: 15_000 })
+    await new Promise<void>((resolve) => server.listen(address.port, '127.0.0.1', resolve))
+    await page.locator('.connection-notice').waitFor({ state: 'detached', timeout: 30_000 })
+    assert.equal(await marker(), 1, 'the app reloaded while reconnecting')
+
+    // An ended login shows the sign-in dialog, covers the app and stops retrying.
+    sessions.revokeUser('browser-test')
+    const dialog = page.getByRole('dialog', {
+      name: 'Your session has expired. Please sign in again.',
+    })
+    await dialog.waitFor({ timeout: 15_000 })
+    assert.equal(
+      await page.locator('.app-root').getAttribute('inert'),
+      '',
+      'app behind the dialog is not inert',
+    )
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id),
+      'session-username',
+      'dialog does not hold keyboard focus',
+    )
+    const connectionsWhileExpired = backendConnections
+    await page.waitForTimeout(3000)
+    assert.equal(backendConnections, connectionsWhileExpired, 'the app kept retrying after expiry')
+
+    // Signing in again as the same account reconnects in place.
+    await dialog.locator('#session-username').fill('browser-test')
+    await dialog.locator('#session-password').fill('browser-test-only-password')
+    await dialog.getByRole('button', { name: 'Sign in' }).click()
+    await dialog.waitFor({ state: 'detached', timeout: 15_000 })
+    assert.equal(await marker(), 1, 'signing in again reloaded the page')
+    await page.waitForFunction(() => document.querySelector('.app-root[inert]') === null)
+    const reconnected = backendConnections
+    await page.waitForFunction(() => document.querySelector('.connection-notice') === null)
+    assert.ok(reconnected > connectionsWhileExpired, 'the app did not reconnect after signing in')
+
+    // Another account signing in through the dialog clears stored state and reloads.
+    await page.evaluate(() => {
+      sessionStorage.setItem('synapse-test', 'previous user')
+      localStorage.setItem('synapse-test', 'previous user')
+    })
+    sessions.revokeUser('browser-test')
+    await dialog.waitFor({ timeout: 15_000 })
+    await dialog.locator('#session-username').fill('browser-other')
+    await dialog.locator('#session-password').fill('browser-other-only-password')
+    await dialog.getByRole('button', { name: 'Sign in' }).click()
+    await page.waitForFunction(
+      () => (window as unknown as { synapseMarker?: number }).synapseMarker === undefined,
+      undefined,
+      { timeout: 15_000 },
+    )
+    assert.deepEqual(
+      await page.evaluate(() => [
+        sessionStorage.getItem('synapse-test'),
+        localStorage.getItem('synapse-test'),
+      ]),
+      [null, null],
+      'stored state of the previous account survived',
+    )
+    assert.deepEqual(pageErrors, [], 'uncaught page errors during login lifetime checks')
+    console.log('Chromium: activity, host and gateway failures, expiry and signing in again')
   } finally {
     await context.close()
   }

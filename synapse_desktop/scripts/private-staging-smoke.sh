@@ -49,15 +49,30 @@ JS
 chmod 644 "$config"
 "${compose[@]}" config --quiet
 "${compose[@]}" up -d --build
-# Every service defines a healthcheck; the live deployment waits for the same.
-for service in gateway backend_a backend_b; do
-  health=
+wait_healthy() {
+  local service=$1 health=
   for _ in $(seq 60); do
     health=$(docker inspect -f '{{.State.Health.Status}}' "$("${compose[@]}" ps -q "$service")")
-    [[ "$health" == healthy ]] && break
+    [[ "$health" == healthy ]] && return 0
     sleep 2
   done
-  [[ "$health" == healthy ]] || { echo "$service is $health, not healthy" >&2; exit 1; }
+  echo "$service is $health, not healthy" >&2
+  return 1
+}
+restart_gateway() {
+  "${compose[@]}" restart gateway
+  wait_healthy gateway
+}
+# Every service defines a healthcheck; the live deployment waits for the same.
+for service in gateway backend_a backend_b; do
+  wait_healthy "$service"
+done
+# The gateway's login volume is never mounted in a user container.
+for backend in backend_a backend_b; do
+  if docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$("${compose[@]}" ps -q "$backend")" | grep -q synapse-gateway; then
+    echo "$backend mounts the gateway's login volume" >&2
+    exit 1
+  fi
 done
 [[ "$(curl -fsS http://127.0.0.1:5180/healthz)" == '{"status":"ok"}' ]]
 # Verify effective users and distinct writable homes in the running containers.
@@ -226,6 +241,9 @@ session_status() {
     -H "Cookie: $cookie" "$@"
 }
 [[ "$(session_status http://127.0.0.1:5180/auth/me)" == 200 ]]
+# A login survives a gateway restart, from its private volume.
+restart_gateway
+[[ "$(session_status http://127.0.0.1:5180/auth/me)" == 200 ]]
 for origin in '' 'https://attacker.example.test'; do
   [[ "$(proxy_curl -sS -o /dev/null -w '%{http_code}' \
     -X POST -H 'Host: staging.example.test' -H "Origin: $origin" \
@@ -237,6 +255,10 @@ done
   http://127.0.0.1:5180/auth/me)" == 403 ]]
 [[ "$(session_status -X POST http://127.0.0.1:5180/auth/logout)" == 200 ]]
 [[ "$(session_status http://127.0.0.1:5180/auth/me)" == 401 ]]
+# A signed-out login stays ended after a restart.
+restart_gateway
+[[ "$(session_status http://127.0.0.1:5180/auth/me)" == 401 ]]
+echo 'Logins survive a gateway restart; signed-out logins do not.'
 unset cookie
 echo 'Composed session authenticates and rejects the revoked cookie after logout.'
 

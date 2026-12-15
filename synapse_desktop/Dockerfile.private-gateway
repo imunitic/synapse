@@ -13,5 +13,8 @@ COPY --from=build /opt/synapse/dist ./dist
 COPY synapse_desktop/server ./server
 COPY synapse_desktop/shared ./shared
 ENV NODE_ENV=production
+# A new named volume copies this folder's owner, so the non-root gateway can
+# write its login file there.
+RUN mkdir -p /var/lib/synapse-gateway && chown node:node /var/lib/synapse-gateway && chmod 700 /var/lib/synapse-gateway
 USER node
 CMD ["node", "server/private-gateway-server.ts"]

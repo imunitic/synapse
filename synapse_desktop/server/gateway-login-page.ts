@@ -21,6 +21,7 @@ const LOGIN_HTML = `<!doctype html>
 <input id="username" name="username" type="text" autocomplete="username" maxlength="128" required>
 <label for="password">Password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" maxlength="1024" required>
+<label class="remember"><input id="remember" name="remember" type="checkbox"> Remember me</label>
 <button type="submit">Sign in</button>
 <p id="status" role="status" aria-live="polite"></p>
 </form>
@@ -38,13 +39,14 @@ form.addEventListener('submit', async (event) => {
   status.textContent = ''
   const username = form.elements.namedItem('username').value
   const password = form.elements.namedItem('password').value
+  const remember = form.elements.namedItem('remember').checked
   form.elements.namedItem('password').value = ''
   try {
     const response = await fetch('/auth/session', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, remember }),
       cache: 'no-store',
     })
     if (response.ok) {
@@ -65,7 +67,7 @@ form.addEventListener('submit', async (event) => {
 })
 `
 
-const LOGIN_CSS = `body{font:1rem system-ui,sans-serif;max-width:26rem;margin:12vh auto;padding:1.5rem;color:#eaeaf7;background:#151523}main{padding:1.5rem;border:1px solid #42425c;border-radius:1rem}form{display:grid;gap:.75rem}input,button{font:inherit;padding:.7rem;border-radius:.4rem}button{cursor:pointer}#status{min-height:1.5em}`
+const LOGIN_CSS = `body{font:1rem system-ui,sans-serif;max-width:26rem;margin:12vh auto;padding:1.5rem;color:#eaeaf7;background:#151523}main{padding:1.5rem;border:1px solid #42425c;border-radius:1rem}form{display:grid;gap:.75rem}input,button{font:inherit;padding:.7rem;border-radius:.4rem}button{cursor:pointer}#status{min-height:1.5em}.remember{display:flex;gap:.5rem;align-items:center}`
 
 const ASSETS = new Map([
   ['/login', { content: LOGIN_HTML, type: 'text/html; charset=utf-8' }],

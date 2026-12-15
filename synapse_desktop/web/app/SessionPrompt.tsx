@@ -1,0 +1,151 @@
+// What a private session shows about its login and connection: a notice
+// while the host or the gateway is unavailable, and a sign-in dialog once the
+// login has ended. Signing in again reconnects in place, keeping the view and
+// unsent text; when another account signs in, stored state is cleared and the
+// page reloads so that nothing of the previous user remains.
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import type { ConnectionState } from '../transport/connection.ts'
+
+export const EXPIRED_MESSAGE = 'Your session has expired. Please sign in again.'
+
+const NOTICES: Partial<Record<ConnectionState, string>> = {
+  'host-unavailable': 'Your workspace is not responding. Reconnecting…',
+  'gateway-unavailable': 'Synapse cannot be reached. Check your connection. Reconnecting…',
+}
+
+export function ConnectionNotice({ state }: { readonly state: ConnectionState }) {
+  const text = NOTICES[state]
+  if (text === undefined) return null
+  return (
+    <div className="connection-notice" role="status" data-state={state}>
+      {text}
+    </div>
+  )
+}
+
+interface DialogProps {
+  // The account signed in before the login ended.
+  readonly userId: string | null
+  // Signed in again as the same account: reconnect without reloading.
+  readonly onResumed: () => void
+}
+
+function signInError(status: number): string {
+  if (status === 429) return 'Too many attempts. Please try again later.'
+  if (status === 503) return 'Sign in is temporarily unavailable.'
+  return 'Unable to sign in. Check your credentials.'
+}
+
+export function SessionExpiredDialog({ userId, onResumed }: DialogProps) {
+  const dialog = useRef<HTMLFormElement>(null)
+  const username = useRef<HTMLInputElement>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    username.current?.focus()
+  }, [])
+
+  // Keep keyboard focus inside the dialog.
+  function trapFocus(event: KeyboardEvent<HTMLFormElement>) {
+    if (event.key !== 'Tab' || dialog.current === null) return
+    const items = [...dialog.current.querySelectorAll<HTMLElement>('input, button')].filter(
+      (item) => !item.hasAttribute('disabled'),
+    )
+    const first = items[0]
+    const last = items[items.length - 1]
+    if (first === undefined || last === undefined) return
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement
+    const credentials = {
+      username: field('username').value,
+      password: field('password').value,
+      remember: field('remember').checked,
+    }
+    field('password').value = ''
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/auth/session', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(credentials),
+        cache: 'no-store',
+      })
+      if (!response.ok) {
+        setError(signInError(response.status))
+        return
+      }
+      const me = await fetch('/auth/me', { cache: 'no-store', credentials: 'same-origin' })
+      const who = me.ok ? ((await me.json()) as { userId?: unknown }).userId : undefined
+      if (typeof who === 'string' && who === userId) {
+        onResumed()
+        return
+      }
+      // Another account: nothing of the previous one may stay on screen.
+      sessionStorage.clear()
+      localStorage.clear()
+      window.location.reload()
+    } catch {
+      setError('Connection unavailable. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="session-expired-backdrop">
+      <form
+        ref={dialog}
+        className="session-expired"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="session-expired-title"
+        onKeyDown={trapFocus}
+        onSubmit={(event) => void submit(event)}
+      >
+        <h1 id="session-expired-title">{EXPIRED_MESSAGE}</h1>
+        <label htmlFor="session-username">Username</label>
+        <input
+          ref={username}
+          id="session-username"
+          name="username"
+          type="text"
+          autoComplete="username"
+          maxLength={128}
+          required
+        />
+        <label htmlFor="session-password">Password</label>
+        <input
+          id="session-password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          maxLength={1024}
+          required
+        />
+        <label className="session-remember">
+          <input name="remember" type="checkbox" /> Remember me
+        </label>
+        <button type="submit" disabled={busy}>
+          Sign in
+        </button>
+        <p role="alert" className="session-error">
+          {error}
+        </p>
+      </form>
+    </div>
+  )
+}

@@ -62,6 +62,7 @@ export function attachPrivateGateway(server: Server, options: PrivateGatewayOpti
       case '/auth/session':
       case '/auth/logout':
       case '/auth/me':
+      case '/auth/activity':
         auth(request, response)
         break
       case '/login':

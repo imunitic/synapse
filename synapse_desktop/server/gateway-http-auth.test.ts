@@ -267,3 +267,63 @@ describe('private gateway HTTP authentication', () => {
     expect(f.checks()).toBe(0)
   })
 })
+
+describe('private gateway login lifetime', () => {
+  const login = (f: Awaited<ReturnType<typeof fixture>>, extra: object = {}) =>
+    f.request(
+      '/auth/session',
+      'POST',
+      JSON.stringify({ username: 'alice', password: 'fixture-password', ...extra }),
+    )
+  const cookieOf = (response: Response) => (response.headers.get('set-cookie') ?? '').split(';')[0]
+  const maxAgeOf = (response: Response) =>
+    Number(/Max-Age=(\d+)/.exec(response.headers.get('set-cookie') ?? '')?.[1])
+
+  it('gives standard and remembered logins a cookie Max-Age matching their idle limit', async () => {
+    const f = await fixture(20)
+    const standard = await login(f)
+    expect(standard.status).toBe(200)
+    expect(standard.headers.get('set-cookie')).toContain('HttpOnly; Secure; SameSite=Strict')
+    expect(maxAgeOf(standard)).toBe(24 * 60 * 60)
+    const remembered = await login(f, { remember: true })
+    expect(maxAgeOf(remembered)).toBe(30 * 24 * 60 * 60)
+    expect((await login(f, { remember: false })).status).toBe(200)
+    for (const remember of ['yes', 1, null, {}]) {
+      expect((await login(f, { remember })).status).toBe(400)
+    }
+  })
+
+  it('extends a login on reported activity and renews its cookie', async () => {
+    const f = await fixture()
+    const cookie = cookieOf(await login(f))
+    const activity = await f.request('/auth/activity', 'POST', undefined, cookie)
+    expect(activity.status).toBe(200)
+    expect(cookieOf(activity)).toBe(cookie)
+    expect(maxAgeOf(activity)).toBeGreaterThan(24 * 60 * 60 - 5)
+    expect((await f.request('/auth/activity', 'GET', undefined, cookie)).status).toBe(405)
+    expect((await f.request('/auth/activity', 'POST')).status).toBe(401)
+  })
+
+  it('refuses activity from a foreign Origin and never revives an ended login', async () => {
+    const f = await fixture()
+    const cookie = cookieOf(await login(f))
+    expect(
+      (await f.request('/auth/activity', 'POST', undefined, cookie, 'https://evil.example')).status,
+    ).toBe(403)
+    expect((await f.request('/auth/activity', 'POST', undefined, cookie, null)).status).toBe(403)
+    expect((await f.request('/auth/logout', 'POST', undefined, cookie)).status).toBe(200)
+    const after = await f.request('/auth/activity', 'POST', undefined, cookie)
+    expect(after.status).toBe(401)
+    expect(after.headers.get('set-cookie')).toBeNull()
+  })
+
+  it('returns the user ID from /auth/me when signed in, and nothing else otherwise', async () => {
+    const f = await fixture()
+    const cookie = cookieOf(await login(f))
+    const me = await f.request('/auth/me', 'GET', undefined, cookie)
+    expect(await me.json()).toEqual({ authenticated: true, userId: 'alice' })
+    const anonymous = await f.request('/auth/me')
+    expect(anonymous.status).toBe(401)
+    expect(await anonymous.json()).toEqual({ authenticated: false })
+  })
+})

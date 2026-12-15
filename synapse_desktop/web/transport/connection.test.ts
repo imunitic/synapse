@@ -1,0 +1,212 @@
+import { describe, expect, it } from 'vitest'
+import {
+  ACTIVITY_INTERVAL_MS,
+  ActivityReporter,
+  diagnoseClose,
+  LOCAL_RETRY_MS,
+  MAX_RETRY_MS,
+  Reconnector,
+  retryDelay,
+  type ConnectionState,
+} from './connection.ts'
+
+const answer = (status: number) => () => Promise.resolve({ status })
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+// A Reconnector with a manual clock and a connection the test opens and closes.
+function harness(status: number | 'offline' = 401) {
+  const timers: { run: () => void; ms: number }[] = []
+  const connections: { opened(): void; closed(): void }[] = []
+  const states: ConnectionState[] = []
+  let meCalls = 0
+  const reconnector = new Reconnector({
+    connect: (events) => connections.push(events),
+    fetch: () => {
+      meCalls += 1
+      return status === 'offline' ? Promise.reject(new Error('offline')) : answer(status)()
+    },
+    setTimeout: (run, ms) => {
+      const timer = { run, ms }
+      timers.push(timer)
+      return timer
+    },
+    clearTimeout: (handle) => {
+      const index = timers.indexOf(handle as (typeof timers)[number])
+      if (index >= 0) timers.splice(index, 1)
+    },
+  })
+  reconnector.onChange((state) => states.push(state))
+  reconnector.start()
+  return {
+    reconnector,
+    timers,
+    connections,
+    states,
+    meCalls: () => meCalls,
+    last: () => connections[connections.length - 1],
+    fire: () => timers.shift()?.run(),
+    setStatus: (next: number | 'offline') => {
+      status = next
+    },
+  }
+}
+
+describe('connection diagnosis', () => {
+  it('maps the /auth/me answer to the reason the connection closed', async () => {
+    expect(await diagnoseClose(answer(401))).toBe('expired')
+    expect(await diagnoseClose(answer(200))).toBe('host-unavailable')
+    expect(await diagnoseClose(answer(502))).toBe('gateway-unavailable')
+    expect(await diagnoseClose(answer(403))).toBe('gateway-unavailable')
+    expect(await diagnoseClose(() => Promise.reject(new Error('offline')))).toBe(
+      'gateway-unavailable',
+    )
+  })
+
+  it('waits longer each time, up to a limit', () => {
+    expect([0, 1, 2, 3, 4, 5, 6].map(retryDelay)).toEqual([
+      1000, 2000, 4000, 8000, 16_000, 30_000, 30_000,
+    ])
+    expect(retryDelay(100)).toBe(MAX_RETRY_MS)
+  })
+})
+
+describe('Reconnector', () => {
+  it('keeps the fixed retry outside a private session and never asks /auth/me', async () => {
+    const h = harness(401)
+    h.last()?.closed()
+    await flush()
+    expect(h.timers.map((t) => t.ms)).toEqual([LOCAL_RETRY_MS])
+    expect(h.meCalls()).toBe(0)
+    expect(h.reconnector.current()).toBe('connected')
+  })
+
+  it('stops retrying once the login has ended', async () => {
+    const h = harness(401)
+    h.reconnector.setPrivateSession(true)
+    h.last()?.closed()
+    await flush()
+    expect(h.reconnector.current()).toBe('expired')
+    expect(h.timers).toEqual([])
+    h.reconnector.retryNow()
+    expect(h.connections).toHaveLength(1)
+  })
+
+  it('reports an unavailable host or gateway and retries with growing waits', async () => {
+    const h = harness(200)
+    h.reconnector.setPrivateSession(true)
+    h.last()?.closed()
+    await flush()
+    expect(h.reconnector.current()).toBe('host-unavailable')
+    expect(h.timers.map((t) => t.ms)).toEqual([1000])
+    h.setStatus('offline')
+    h.fire()
+    h.last()?.closed()
+    await flush()
+    expect(h.reconnector.current()).toBe('gateway-unavailable')
+    expect(h.timers.map((t) => t.ms)).toEqual([2000])
+    h.fire()
+    h.last()?.closed()
+    await flush()
+    expect(h.timers.map((t) => t.ms)).toEqual([4000])
+  })
+
+  it('starts again from the shortest wait after a successful connection', async () => {
+    const h = harness(200)
+    h.reconnector.setPrivateSession(true)
+    for (let i = 0; i < 3; i++) {
+      h.last()?.closed()
+      await flush()
+      h.fire()
+    }
+    h.last()?.opened()
+    expect(h.reconnector.current()).toBe('connected')
+    h.last()?.closed()
+    await flush()
+    expect(h.timers.map((t) => t.ms)).toEqual([1000])
+    expect(h.states).toEqual(['host-unavailable', 'connected', 'host-unavailable'])
+  })
+
+  it('retries at once when asked, for instance on returning online', async () => {
+    const h = harness(200)
+    h.reconnector.setPrivateSession(true)
+    h.last()?.closed()
+    await flush()
+    expect(h.connections).toHaveLength(1)
+    h.reconnector.retryNow()
+    expect(h.connections).toHaveLength(2)
+    expect(h.timers).toEqual([])
+  })
+
+  it('reconnects in place after signing in again', async () => {
+    const h = harness(401)
+    h.reconnector.setPrivateSession(true)
+    h.last()?.closed()
+    await flush()
+    expect(h.reconnector.current()).toBe('expired')
+    h.reconnector.resume()
+    expect(h.reconnector.current()).toBe('connected')
+    expect(h.connections).toHaveLength(2)
+    // A close from the old connection no longer counts.
+    h.connections[0]?.closed()
+    await flush()
+    expect(h.timers).toEqual([])
+  })
+
+  it('can be marked expired by an activity answer', () => {
+    const h = harness(200)
+    h.reconnector.setPrivateSession(true)
+    h.reconnector.markExpired()
+    expect(h.reconnector.current()).toBe('expired')
+  })
+})
+
+describe('ActivityReporter', () => {
+  function reporter(status = 200) {
+    let time = 0
+    const calls: { input: string; init?: RequestInit }[] = []
+    let expired = 0
+    const r = new ActivityReporter({
+      fetch: (input, init) => {
+        calls.push({ input, init })
+        return Promise.resolve({ status })
+      },
+      now: () => time,
+      onExpired: () => {
+        expired += 1
+      },
+    })
+    return {
+      r,
+      calls,
+      expired: () => expired,
+      advance: (ms: number) => {
+        time += ms
+      },
+    }
+  }
+
+  it('sends nothing for an untouched tab', () => {
+    const { calls } = reporter()
+    expect(calls).toEqual([])
+  })
+
+  it('reports use at most once per interval', async () => {
+    const h = reporter()
+    h.r.activity()
+    await flush()
+    h.advance(1000)
+    h.r.activity()
+    expect(h.calls).toHaveLength(1)
+    expect(h.calls[0]).toMatchObject({ input: '/auth/activity', init: { method: 'POST' } })
+    h.advance(ACTIVITY_INTERVAL_MS)
+    h.r.activity()
+    expect(h.calls).toHaveLength(2)
+  })
+
+  it('reports an ended login', async () => {
+    const h = reporter(401)
+    h.r.activity()
+    await flush()
+    expect(h.expired()).toBe(1)
+  })
+})

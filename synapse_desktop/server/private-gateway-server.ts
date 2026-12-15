@@ -1,11 +1,13 @@
 // Opt-in private gateway, loopback by default. No default accounts or secrets.
 // An operator supplies an external JSON config and an already-built frontend.
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { attachPrivateGateway } from './gateway-private-entry.ts'
 import { createAuthenticatedProxyServer } from './gateway-proxy-auth.ts'
-import { createGatewaySessions } from './gateway-sessions.ts'
+import { createGatewaySessions, sessionPolicyFrom, type SessionPolicy } from './gateway-sessions.ts'
+import { createSessionFile } from './gateway-session-file.ts'
 import { loadViteProtectedAssets } from './gateway-vite-assets.ts'
 import type { GatewayHost } from './gateway.ts'
 import type { PasswordAccount } from './gateway-password-verifier.ts'
@@ -21,6 +23,8 @@ interface PrivateGatewayConfig {
   readonly proxyToken?: string
   readonly accounts: PasswordAccount[]
   readonly hosts: GatewayHost[]
+  // Optional login durations; defaults in DEFAULT_SESSION_POLICY.
+  readonly sessionPolicy?: SessionPolicy
 }
 
 function validateConfig(value: unknown): PrivateGatewayConfig {
@@ -73,6 +77,8 @@ function validateConfig(value: unknown): PrivateGatewayConfig {
       throw new Error('private host must use a loopback or RFC1918 IPv4 backend')
     }
   }
+  // Refuse a bad policy before listening.
+  sessionPolicyFrom(config.sessionPolicy)
   return config
 }
 
@@ -92,7 +98,20 @@ async function main(): Promise<void> {
     throw new Error('dedicated ingress requires proxy authentication')
   }
   const assets = await loadViteProtectedAssets(resolve(config.buildDirectory))
-  const sessions = createGatewaySessions()
+  // A login records a digest of its account's password hash, so that
+  // changing the password ends the logins kept across a restart.
+  const fingerprints = new Map(
+    config.accounts.map((account) => [
+      account.userId,
+      createHash('sha256').update(account.passwordHash).digest('hex'),
+    ]),
+  )
+  const sessionFile = process.env.SYNAPSE_PRIVATE_GATEWAY_SESSION_FILE
+  const sessions = createGatewaySessions({
+    policy: sessionPolicyFrom(config.sessionPolicy),
+    credentialFingerprint: (userId) => fingerprints.get(userId) ?? null,
+    ...(sessionFile ? { persistence: createSessionFile(resolve(sessionFile)) } : {}),
+  })
   const dispatcher = createServer()
   const server = config.proxyToken
     ? createAuthenticatedProxyServer(dispatcher, config.proxyToken)

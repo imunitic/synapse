@@ -163,6 +163,10 @@ The detached `server/gateway-vite-assets.ts` loader accepts an operator-supplied
 - Unit tests cover exact asset selection, malicious paths, malformed manifests, symlinks escaping the build directory and oversize files.
 - The loader has **not** been wired to a live operator configuration, gateway listener, container or reverse proxy. The existing authenticated frontend handler takes this map as an input; deploy-time asset lifecycle and browser/PWA validation remain outstanding.
 
+## Logins
+
+The private gateway ends a login after an idle limit and a total limit (defaults: 24 hours and 30 days, or 30 and 90 days with "Remember me"), extends it only on activity the app reports through `POST /auth/activity`, gives the cookie a matching `Max-Age`, and keeps logins across restarts in a file of token digests on its own volume. The PWA tells an ended login apart from an unavailable host or gateway by asking `/auth/me` after a closed connection, and signs in again in place. Details: `PRIVATE_STAGING.md`, "Logins".
+
 ## Live deployment
 
 The live containers are deployed, verified and rolled back only by `scripts/live-deploy.sh`, started by hand on the VPS or from the manually triggered workflow `deploy-private-staging.yml`. Each deployment backs up both home volumes on the VPS, verifies health, limits, versions and volumes, and starts the previous release again when verification fails. Its JSON status and reports are the interface a later in-app update page will use; the gateway itself never receives Docker access. Details: `PRIVATE_STAGING.md`, "Live deployment".

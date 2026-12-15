@@ -203,3 +203,62 @@ input:focus-visible {
 .muted {
   color: var(--muted);
 }
+
+/* Wraps the app so it can be made inert while the sign-in dialog is open; adds no box. */
+.app-root {
+  display: contents;
+}
+
+.connection-notice {
+  padding: 0.4rem 0.8rem;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn-border);
+  color: var(--warn-text);
+}
+
+/* Covers the whole app: what is behind it must not be readable. */
+.session-expired-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: var(--ground);
+}
+
+.session-expired {
+  display: grid;
+  gap: 0.6rem;
+  width: min(26rem, 100%);
+  padding: 1.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 1rem;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.session-expired h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+.session-expired input[type='text'],
+.session-expired input[type='password'],
+.session-expired button {
+  font: inherit;
+  padding: 0.6rem;
+  border-radius: 0.4rem;
+}
+
+.session-remember {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.session-error {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--bad);
+}

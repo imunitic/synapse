@@ -8,11 +8,19 @@ import { VERIFIER_BUSY } from './gateway-password-verifier.ts'
 import {
   clearSessionCookie,
   createGatewaySessions,
+  type IssuedSession,
   sessionCookie,
   sessionTokenFromCookie,
 } from './gateway-sessions.ts'
 
 type SessionStore = ReturnType<typeof createGatewaySessions>
+
+export const AUTH_PATHS = ['/auth/session', '/auth/logout', '/auth/me', '/auth/activity']
+
+// The cookie lives exactly as long as the server accepts the login.
+function cookieFor(issued: IssuedSession): string {
+  return sessionCookie(issued.token, Math.ceil(issued.remainingMs / 1000))
+}
 
 export interface GatewayHttpAuthOptions {
   readonly publicHost: string
@@ -50,7 +58,7 @@ function respond(response: ServerResponse, status: number, body: object, cookie?
 async function readCredentials(
   request: IncomingMessage,
   timeoutMs: number,
-): Promise<{ username: string; password: string } | null> {
+): Promise<{ username: string; password: string; remember: boolean } | null> {
   if (request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
     return null
   const chunks: Buffer[] = []
@@ -82,10 +90,15 @@ async function readCredentials(
       fields.username.length < 1 ||
       fields.username.length > 128 ||
       fields.password.length < 1 ||
-      fields.password.length > 1024
+      fields.password.length > 1024 ||
+      (fields.remember !== undefined && typeof fields.remember !== 'boolean')
     )
       return null
-    return { username: fields.username, password: fields.password }
+    return {
+      username: fields.username,
+      password: fields.password,
+      remember: fields.remember === true,
+    }
   } catch {
     return null
   }
@@ -103,7 +116,7 @@ export function createGatewayHttpAuthHandler(options: GatewayHttpAuthOptions) {
     maxPeers: options.maxTrackedPeers ?? 1024,
   })
   return (request: IncomingMessage, response: ServerResponse) => {
-    if (!['/auth/session', '/auth/logout', '/auth/me'].includes(request.url ?? '')) return
+    if (!AUTH_PATHS.includes(request.url ?? '')) return
 
     if (
       request.headers.host !== options.publicHost ||
@@ -155,8 +168,24 @@ export function createGatewayHttpAuthHandler(options: GatewayHttpAuthOptions) {
             respond(response, 401, { error: 'invalid_credentials' })
             return
           }
-          const issued = options.sessions.issue(userId)
-          respond(response, 200, { authenticated: true }, sessionCookie(issued.token))
+          const issued = options.sessions.issue(userId, credentials.remember)
+          respond(response, 200, { authenticated: true }, cookieFor(issued))
+          return
+        }
+        if (request.url === '/auth/activity') {
+          if (request.method !== 'POST') {
+            respond(response, 405, { error: 'method_not_allowed' })
+            return
+          }
+          // Real use reported by the app extends the login and renews its
+          // cookie. An ended login is never revived.
+          const token = sessionTokenFromCookie(request.headers.cookie)
+          const touched = token === null ? null : options.sessions.touch(token)
+          if (touched === null) {
+            respond(response, 401, { authenticated: false })
+            return
+          }
+          respond(response, 200, { authenticated: true }, cookieFor(touched))
           return
         }
         if (request.url === '/auth/logout') {
@@ -183,7 +212,9 @@ export function createGatewayHttpAuthHandler(options: GatewayHttpAuthOptions) {
         respond(
           response,
           session === null ? 401 : 200,
-          session === null ? { authenticated: false } : { authenticated: true },
+          session === null
+            ? { authenticated: false }
+            : { authenticated: true, userId: session.userId },
         )
       } catch {
         if (!response.headersSent && !response.destroyed) {

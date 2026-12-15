@@ -17,7 +17,14 @@ export interface ProtectedFrontendOptions {
   readonly assets: ReadonlyMap<string, ProtectedAsset>
 }
 
-const RESERVED = ['/auth/session', '/auth/logout', '/auth/me', '/healthz', '/api/bus']
+const RESERVED = [
+  '/auth/session',
+  '/auth/logout',
+  '/auth/me',
+  '/auth/activity',
+  '/healthz',
+  '/api/bus',
+]
 
 function validPath(path: string): boolean {
   return (
