@@ -20,6 +20,7 @@ export const nodeCapabilities: Capabilities = {
   host: 'node',
   shell: true,
   installActions: true,
+  transcriptPages: true,
 }
 
 // A WebSocket as the host's end of a Link: JSON in each direction.

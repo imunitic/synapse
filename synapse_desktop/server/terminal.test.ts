@@ -555,6 +555,25 @@ describe('a session that is held by the host', () => {
     expect((await second.bus.request('terminal.list', {})).sessions).toHaveLength(1)
   })
 
+  it('leaves out the scrollback of a screen too large for one message', async () => {
+    const first = connect()
+    await begin(first, { session: 'main', cols: 1000, rows: 4 })
+    // Each character in a colour of its own: about 10 bytes a cell, over 1 MB with the scrollback.
+    const line = Array.from({ length: 1000 }, (_, i) => `\x1b[3${i % 8}mx`).join('')
+    for (let n = 0; n < 104; n++) ptys[0]?.print(`${n === 0 ? '' : '\r\n'}${line}`)
+    ptys[0]?.print('\r\n\x1b[0mlast')
+    first.close()
+
+    const second = connect()
+    second.watch('main')
+    await second.bus.request('terminal.attach', { session: 'main', cols: 1000, rows: 4 })
+    await until(() => second.watch('main').length > 0)
+    const [snapshot] = second.watch('main')
+    const data = (snapshot as { data: string }).data
+    expect(data).toContain('last')
+    expect(Buffer.byteLength(JSON.stringify(data))).toBeLessThanOrEqual(512 * 1024)
+  })
+
   it('gives the screen as the program drew it when a client attaches, then what it prints', async () => {
     const first = connect()
     await begin(first, { session: 'main', cols: 20, rows: 4 })
@@ -742,12 +761,12 @@ describe('following the conversation of a harness', () => {
     watchEvents[0]?.onLines(id, ['{"a":1}', '{"b":2}'])
     await until(() => client.watch('main').length >= 2)
     expect(client.watch('main')).toEqual([
-      { type: 'transcript-source', id, harness: 'Claude', cwd: dir },
-      { type: 'transcript', id, lines: ['{"a":1}', '{"b":2}'] },
+      { type: 'transcript-source', id, harness: 'Claude', cwd: dir, first: 0, next: 0 },
+      { type: 'transcript', id, lines: ['{"a":1}', '{"b":2}'], from: 0 },
     ])
   })
 
-  it('gives it all again to a client that attaches later', async () => {
+  it('names the conversation to a client that attaches later and pages its lines', async () => {
     const first = connect()
     await begin(first, { session: 'main' })
     const id = spawned[0]?.args[2] ?? ''
@@ -758,17 +777,37 @@ describe('following the conversation of a harness', () => {
     const second = connect()
     second.watch('main')
     await second.bus.request('terminal.attach', { session: 'main', cols: 80, rows: 24 })
-    await until(() => second.watch('main').length >= 3)
-    expect(second.watch('main').map((m) => m.type)).toEqual([
-      'snapshot',
-      'transcript-source',
-      'transcript',
+    await until(() => second.watch('main').length >= 2)
+    // No lines come with the attach: only what is kept of them.
+    expect(second.watch('main').map((m) => m.type)).toEqual(['snapshot', 'transcript-source'])
+    expect(second.watch('main')[1]).toMatchObject({ first: 0, next: 2 })
+
+    second.bus.stream('main', { type: 'transcript-page', id })
+    second.bus.stream('main', { type: 'transcript-page', id, after: 1 })
+    second.bus.stream('main', { type: 'transcript-page', id: 'unknown' })
+    await until(() => second.watch('main').length >= 5)
+    expect(second.watch('main').slice(2)).toEqual([
+      { type: 'transcript-page', id, lines: ['{"a":1}', '{"b":2}'], from: 0, first: 0, next: 2 },
+      { type: 'transcript-page', id, lines: ['{"b":2}'], from: 1, first: 0, next: 2 },
+      { type: 'transcript-page', id: 'unknown', lines: [], from: 0, first: 0, next: 0 },
     ])
-    expect(second.watch('main')[2]).toEqual({
-      type: 'transcript',
-      id,
-      lines: ['{"a":1}', '{"b":2}'],
-    })
+
+    // Lines that follow are numbered on from there.
+    watchEvents[0]?.onLines(id, ['{"c":3}'])
+    await until(() => second.watch('main').length >= 6)
+    expect(second.watch('main')[5]).toEqual({ type: 'transcript', id, lines: ['{"c":3}'], from: 2 })
+  })
+
+  it('answers no page to a client that is not attached', async () => {
+    const first = connect()
+    await begin(first, { session: 'main' })
+    const id = spawned[0]?.args[2] ?? ''
+    watchEvents[0]?.onLines(id, ['{"a":1}'])
+    const other = connect()
+    other.watch('main')
+    other.bus.stream('main', { type: 'transcript-page', id })
+    await sleep(20)
+    expect(other.watch('main')).toEqual([])
   })
 
   it('notes a Codex tab by where it started and where it keeps its sessions', async () => {

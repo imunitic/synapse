@@ -301,7 +301,7 @@ describe('authenticated gateway to real Node bus', () => {
   // A conversation followed overnight grows to megabytes, more than the gateway lets one
   // message carry. It must reach the page in batches, live and again on a reconnect, and leave
   // the connection open.
-  it('sends a conversation larger than one gateway frame in batches, live and on re-attach', async () => {
+  it('sends a conversation larger than one gateway frame in batches, and pages it after a reconnect', async () => {
     const { home, gatewayPort, cookie, transcripts } = await stack()
     const first = await connectBus(gatewayPort, cookie)
     first.socket.send(
@@ -347,29 +347,72 @@ describe('authenticated gateway to real Node bus', () => {
 
     first.socket.close()
     await new Promise<void>((resolve) => first.socket.once('close', () => resolve()))
+    // Two lines are written while the browser is away.
+    const missed = ['{"missed":1}', '{"missed":2}']
+    transcripts[0]?.onLines('conversation', missed)
+
     const second = await connectBus(gatewayPort, cookie)
-    second.socket.send(
-      JSON.stringify({
-        kind: 'request',
-        id: 'attach',
-        name: 'terminal.attach',
-        params: { session: 'fixture', cols: 80, rows: 24 },
-      }),
-    )
-    expect(await received(second, lines.length)).toEqual(lines)
+    const send = (message: unknown) => second.socket.send(JSON.stringify(message))
+    send({
+      kind: 'request',
+      id: 'attach',
+      name: 'terminal.attach',
+      params: { session: 'fixture', cols: 80, rows: 24 },
+    })
+    // The workspace is answered while the terminal is attached again.
+    send({ kind: 'request', id: 'list', name: 'terminal.list', params: {} })
+    type Message = {
+      kind: string
+      id?: string
+      data?: { type?: string; lines?: string[]; from?: number; first?: number; next?: number }
+    }
+    const until = async (match: (message: Message) => boolean) => {
+      for (;;) {
+        const message = (await second.next()) as Message
+        if (match(message)) return message
+      }
+    }
+    let source: Message | undefined
+    let listed = false
+    while (source === undefined || !listed) {
+      const message = await until(
+        (m) => m.data?.type === 'transcript-source' || (m.kind === 'reply' && m.id === 'list'),
+      )
+      if (message.kind === 'reply') listed = true
+      else source = message
+    }
+    // The attach names the conversation and sends none of its lines.
+    expect(source.data).toMatchObject({ first: 0, next: lines.length + missed.length })
+
+    // The page has lines up to 30 and asks only for what it missed.
+    const page = (query: { before?: number; after?: number }) => {
+      send({
+        kind: 'stream',
+        session: 'fixture',
+        data: { type: 'transcript-page', id: 'conversation', ...query },
+      })
+      return until((m) => m.data?.type === 'transcript-page')
+    }
+    expect((await page({ after: lines.length })).data).toMatchObject({
+      lines: missed,
+      from: lines.length,
+    })
+
+    // A page that has nothing reads the whole history back, most recent first, page by page.
+    const history: string[] = []
+    let answer = await page({})
+    for (;;) {
+      history.unshift(...(answer.data?.lines ?? []))
+      if ((answer.data?.from ?? 0) === 0) break
+      answer = await page({ before: answer.data?.from ?? 0 })
+    }
+    expect(history).toEqual([...lines, ...missed])
     expect(Math.max(...second.frames)).toBeLessThan(1024 * 1024)
 
     // The connection is still open and the terminal still answers.
-    second.socket.send(
-      JSON.stringify({
-        kind: 'stream',
-        session: 'fixture',
-        data: { type: 'input', data: 'again' },
-      }),
-    )
-    let echoed: unknown
-    do echoed = await second.next()
-    while ((echoed as { data?: { type?: string } }).data?.type !== 'output')
-    expect(echoed).toMatchObject({ data: { type: 'output', data: 'again' } })
+    send({ kind: 'stream', session: 'fixture', data: { type: 'input', data: 'again' } })
+    expect(await until((m) => m.data?.type === 'output')).toMatchObject({
+      data: { type: 'output', data: 'again' },
+    })
   })
 })

@@ -54,6 +54,9 @@ export const capabilitiesSchema = z.object({
   shell: z.boolean(),
   // The programs and skills can be installed into the harnesses from the app.
   installActions: z.boolean(),
+  // Followed conversations are paged on the terminal stream (`transcript-page`); a host without
+  // it sends them whole on attach.
+  transcriptPages: z.boolean().optional(),
   // What this host runs, when it knows: the release commit it was built from and
   // the Synapse version. Only the private user containers send it.
   release: z

@@ -43,12 +43,30 @@ export function batchLines(
   return batches
 }
 
+// What one page of a conversation is: its lines, the number of the first, and what the host
+// keeps of the conversation, from `first` up to but not including `next`.
+export interface TranscriptPage {
+  lines: string[]
+  from: number
+  first: number
+  next: number
+}
+
+// Which page: the lines just before `before`, the lines from `after` on, or the most recent.
+export interface PageQuery {
+  before?: number
+  after?: number
+}
+
 // The last lines of one conversation, within MAX_KEPT_TRANSCRIPT_LINES and
-// MAX_KEPT_TRANSCRIPT_BYTES. Lines too large to send are not kept.
+// MAX_KEPT_TRANSCRIPT_BYTES, each with a number: the first line kept is 0, each later one the
+// next. Lines too large to send get no number and are not kept.
 export class TranscriptTail {
   private lines: string[] = []
   private sizes: number[] = []
   private total = 0
+  // The number of lines[0].
+  private start = 0
   private readonly maxLines: number
   private readonly maxBytes: number
 
@@ -57,8 +75,20 @@ export class TranscriptTail {
     this.maxBytes = maxBytes
   }
 
-  // Keeps the lines and returns those that can be sent, in the order given.
-  add(lines: readonly string[]): string[] {
+  // The number of the oldest line kept.
+  get first(): number {
+    return this.start
+  }
+
+  // The number the next line will get.
+  get next(): number {
+    return this.start + this.lines.length
+  }
+
+  // Keeps the lines and returns those that can be sent, in the order given, with the number
+  // of the first.
+  add(lines: readonly string[]): { from: number; lines: string[] } {
+    const from = this.next
     const added: string[] = []
     for (const line of lines) {
       const size = lineBytes(line)
@@ -79,12 +109,42 @@ export class TranscriptTail {
     if (drop > 0) {
       this.lines.splice(0, drop)
       this.sizes.splice(0, drop)
+      this.start += drop
     }
-    return added
+    return { from, lines: added }
   }
 
-  // What is kept, in batches that each fit one message.
-  batches(budget = TRANSCRIPT_BATCH_BYTES): string[][] {
-    return batchLines(this.lines, budget, this.sizes)
+  // One page of at most `budget` bytes, and at least one line when there is one to give.
+  page(query: PageQuery, budget = TRANSCRIPT_BATCH_BYTES): TranscriptPage {
+    const clamp = (n: number) => Math.min(Math.max(n - this.start, 0), this.lines.length)
+    let begin: number
+    let end: number
+    if (query.after !== undefined) {
+      begin = clamp(query.after)
+      end = begin
+      let used = 0
+      while (end < this.lines.length) {
+        const size = this.sizes[end] ?? 0
+        if (end > begin && used + size > budget) break
+        used += size
+        end += 1
+      }
+    } else {
+      end = clamp(query.before ?? this.next)
+      begin = end
+      let used = 0
+      while (begin > 0) {
+        const size = this.sizes[begin - 1] ?? 0
+        if (begin < end && used + size > budget) break
+        used += size
+        begin -= 1
+      }
+    }
+    return {
+      lines: this.lines.slice(begin, end),
+      from: this.start + begin,
+      first: this.first,
+      next: this.next,
+    }
   }
 }

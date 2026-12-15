@@ -3,7 +3,7 @@
 // full, and chosen by kind of action. It stays at the bottom while new actions come, unless the
 // person has scrolled up.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ActivityBody, KindChips, type RowMarks } from '../components/ActivityView.tsx'
 import { SearchBox } from '../components/SearchBox.tsx'
 import {
@@ -15,7 +15,7 @@ import {
 } from '../domain/activity-search.ts'
 import { matchSummary } from '../domain/search.ts'
 import { readSessionLog, samePath, type ActionKind } from '../domain/activity.ts'
-import { conversationsOf, onConversationsChange } from '../state/conversations.ts'
+import { conversationsOf, loadEarlier, onConversationsChange } from '../state/conversations.ts'
 import { baseName } from '../domain/changes.ts'
 
 export function ActivityTab({
@@ -54,6 +54,15 @@ export function ActivityTab({
     [current?.id, current?.lines],
   )
   const shown = useMemo(() => new Set(kinds), [kinds])
+
+  // Earlier lines go above what is read: the distance from the bottom stays as it was.
+  const fromBottom = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const element = body.current
+    if (element === null || fromBottom.current === null) return
+    element.scrollTop = element.scrollHeight - fromBottom.current
+    fromBottom.current = null
+  }, [current?.lines])
 
   // The search, while it is open: how often it has been asked for, the word, the match chosen and
   // how often the person has moved to one.
@@ -201,6 +210,18 @@ export function ActivityTab({
           atBottom.current = e.scrollHeight - e.scrollTop - e.clientHeight < 24
         }}
       >
+        {current.earlier === true && (
+          <button
+            className="link activity-earlier"
+            onClick={() => {
+              const element = body.current
+              if (element !== null) fromBottom.current = element.scrollHeight - element.scrollTop
+              loadEarlier(session, current.id)
+            }}
+          >
+            Load earlier
+          </button>
+        )}
         <ActivityBody
           activity={activity}
           expanded={expanded}
