@@ -75,7 +75,7 @@ A request has a `name` from the table below, and its `params` are the object tha
 | `vault.image`                                                          | One image of the vault, as base64.                                                   |
 | `terminal.start`, `terminal.attach`, `terminal.list`, `terminal.close` | The terminal sessions, below.                                                        |
 | `changes.log`                                                          | The commits of a branch, a page at a time, or a search of them, below.               |
-| `changes.file`                                                         | One version of a changed image file, as base64.                                      |
+| `changes.file`                                                         | One version of a file of the repository, as base64; a path inside `.git` is refused. |
 | `changes.open`                                                         | Open one version of a raster image in the system's default application.              |
 | `diagnose`, `integrations`                                             | What is set up on this machine, and what Synapse is installed into.                  |
 

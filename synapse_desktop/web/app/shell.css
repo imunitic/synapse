@@ -1262,6 +1262,58 @@
   color: var(--caution);
 }
 
+/* Code coloured by its language, in an editor and in a diff */
+.tok-keyword {
+  color: var(--accent-text);
+}
+
+.tok-string,
+.tok-string2 {
+  color: var(--good);
+}
+
+.tok-number,
+.tok-bool,
+.tok-atom,
+.tok-literal {
+  color: var(--caution);
+}
+
+.tok-propertyName,
+.tok-typeName,
+.tok-className,
+.tok-namespace,
+.tok-labelName,
+.tok-macroName,
+.tok-link,
+.tok-url {
+  color: var(--info);
+}
+
+.tok-comment {
+  color: var(--faint);
+  font-style: italic;
+}
+
+.tok-operator,
+.tok-punctuation,
+.tok-meta {
+  color: var(--muted);
+}
+
+.tok-heading,
+.tok-strong {
+  font-weight: 600;
+}
+
+.tok-emphasis {
+  font-style: italic;
+}
+
+.tok-invalid {
+  color: var(--bad);
+}
+
 .diagram-note {
   margin: 0 24px 8px;
 }
@@ -3552,8 +3604,20 @@ button.activity-file:hover {
 }
 
 .changes-diff-title {
-  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   padding: 0 12px 8px;
+}
+
+.changes-diff-title button {
+  flex: none;
+}
+
+.changes-diff-title h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   font-size: 0.8125rem;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -3602,7 +3666,7 @@ a img.viewable {
 }
 
 /* The image viewer: the whole window, a bar above the picture. */
-.image-viewer {
+.window-dialog {
   width: 96vw;
   height: 94vh;
   max-width: none;
@@ -3614,16 +3678,16 @@ a img.viewable {
   border-radius: 12px;
 }
 
-.image-viewer[open] {
+.window-dialog[open] {
   display: flex;
   flex-direction: column;
 }
 
-.image-viewer::backdrop {
+.window-dialog::backdrop {
   background: rgba(0, 0, 0, 0.75);
 }
 
-.image-viewer-bar {
+.window-dialog-bar {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3631,14 +3695,103 @@ a img.viewable {
   border-bottom: 1px solid var(--border);
 }
 
-.image-viewer-bar button[aria-pressed='true'] {
+.window-dialog-bar button[aria-pressed='true'] {
   border-color: var(--text);
 }
 
-.image-viewer-name {
+.window-dialog-name {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* A file's text in the dialog: the editor takes what the bar leaves. */
+.code-view {
+  flex: 1;
+  min-height: 0;
+}
+
+.code-view .code-editor {
+  height: 100%;
+  margin-bottom: 0;
+}
+
+/* Two versions of a file in the dialog, below the headings of the panes and the switch between
+   side by side, which scrolls both panes as one, and unified. */
+.versions-headings {
+  position: relative;
+  display: flex;
+  min-height: 2rem;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+
+.versions-headings > span {
+  flex: 1;
+  padding: 4px 12px;
+}
+
+/* Out of the row's flow, so that each heading stays above its pane. */
+.versions-switch {
+  position: absolute;
+  right: 12px;
+  display: flex;
+  gap: 12px;
+}
+
+.versions-switch label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.versions {
+  flex: 1;
+  min-height: 0;
+  background: var(--code-bg);
+}
+
+.versions .cm-mergeView {
+  height: 100%;
+  overflow-y: auto;
+}
+
+.versions .cm-mergeView .cm-editor {
+  border: none;
+  border-radius: 0;
+  outline: none;
+}
+
+/* These name every class down to the pane, to win over the merge package's own colours. The
+   unified view is a new version's pane with the removed lines in chunks of their own. */
+.versions .cm-editor.cm-merge-a .cm-changedLine,
+.versions .cm-editor.cm-merge-b .cm-deletedChunk {
+  background-color: rgba(239, 68, 68, 0.16);
+}
+
+.versions .cm-editor.cm-merge-b .cm-changedLine {
+  background-color: rgba(34, 197, 94, 0.14);
+}
+
+.versions .cm-editor.cm-merge-a .cm-changedText,
+.versions .cm-editor.cm-merge-b .cm-deletedChunk .cm-deletedText {
+  background: rgba(239, 68, 68, 0.35);
+}
+
+.versions .cm-editor.cm-merge-b .cm-changedText {
+  background: rgba(34, 197, 94, 0.35);
+}
+
+/* The marked line keeps its mark over the colour of a change. */
+.versions .cm-editor .cm-changedLine.cm-marked-line {
+  --mark: color-mix(in srgb, var(--accent) 22%, transparent);
+  background-image: linear-gradient(var(--mark), var(--mark));
+}
+
+.versions .cm-editor .cm-content .cm-collapsedLines {
+  background: var(--raised);
+  color: var(--muted);
 }
 
 /* Fitted: the picture scales down to the stage and never past its own size. */
@@ -3730,6 +3883,11 @@ a img.viewable {
 .diff-row[data-kind='note'] {
   color: var(--muted);
   font-style: italic;
+}
+
+/* A line that opens the whole file at it */
+.diff-row[data-opens='true'] {
+  cursor: pointer;
 }
 
 /* A line's number that chooses it for a review comment */

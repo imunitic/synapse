@@ -469,7 +469,8 @@ export const messages = {
     params: z.object({ folder: path, commit: commitIdSchema, path: path.optional() }),
     result: folderChangesSchema,
   },
-  // The bytes of one version of an image file, which `path` names from the root of the repository.
+  // The bytes of one version of a file, which `path` names from the root of the repository; a path
+  // inside `.git` is refused.
   // With `at`, a commit or a tree, they are that object's, and with `parent` too those of its first
   // parent; without `at`, those of the file on disk. Read-only.
   'changes.file': { params: fileVersionParams, result: changedFileBytesSchema },

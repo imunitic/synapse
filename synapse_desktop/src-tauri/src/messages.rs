@@ -110,7 +110,7 @@ pub struct ChangesCommitParams {
     pub path: Option<String>,
 }
 
-/// One version of an image file, which `path` names from the root of the repository: with `at`, a
+/// One version of a file, which `path` names from the root of the repository: with `at`, a
 /// commit or a tree, the one in it, and with `parent` too the one in its first parent; without `at`,
 /// the file on disk. It is what is read, and what is opened outside the app.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react'
 import { RefreshIcon } from '../components/icons.tsx'
-import { FileChanges, type Shut } from '../components/FileChanges.tsx'
+import { FileChanges, OpenedView, type OpenedTexts, type Shut } from '../components/FileChanges.tsx'
 import { imageFiles, type ImageFiles } from '../domain/change-image.ts'
 import { baseName, groupTotals, pathMatches, repositoryName } from '../domain/changes.ts'
+import type { TextFiles } from '../domain/file-texts.ts'
 import { parseUnifiedDiff } from '../domain/unified-diff.ts'
 import type { ChangesTab } from '../state/state.ts'
 import type { CommitListState, CommitViewState } from '../state/useCommits.ts'
@@ -97,6 +98,13 @@ function groupImages(origin: NonNullable<ChangeGroup['origin']>): ImageFiles {
   return imageFiles(transport, origin.folder, { before: origin.before })
 }
 
+// Where the whole versions of a group's changed files are read; none for a run's saved changes,
+// which have no repository behind them.
+function groupTexts(group: ChangeGroup, name: string): TextFiles | null {
+  if (group.origin === null) return null
+  return { repository: name, folder: group.folder, read: groupImages(group.origin).read }
+}
+
 // One repository's changes when several are shown: a heading with its name and its totals, which
 // opens and shuts the list below it.
 function RepositoryGroup({
@@ -106,6 +114,7 @@ function RepositoryGroup({
   shut,
   review,
   images,
+  onOpenTexts,
 }: {
   group: ChangeGroup
   name: string
@@ -114,6 +123,7 @@ function RepositoryGroup({
   review: DiffReview | null
   // Whether changed images show as pictures.
   images: boolean
+  onOpenTexts: (opened: OpenedTexts) => void
 }) {
   const open = !shut.items.includes(group.id)
   const readFile = useMemo(
@@ -150,6 +160,8 @@ function RepositoryGroup({
           scope={group.id}
           review={review}
           imageFiles={pictures}
+          texts={groupTexts(group, name)}
+          onOpenTexts={onOpenTexts}
         />
       )}
     </section>
@@ -226,6 +238,8 @@ export function ChangesSidebar({
   const comments = useReview(reviewSession)
   // The file of a comment chosen in the review bar, shown in the tab it was written in.
   const [shown, setShown] = useState<{ path: string; commit: string | null } | null>(null)
+  // The file open over the window. It stays until it is closed, whatever the lists show by then.
+  const [opened, setOpened] = useState<OpenedTexts | null>(null)
   // The folders the repositories are named among.
   const shownFolders = folders === null ? [] : [folders.folder, ...folders.added]
   // Each repository's diff marks only the lines of its own comments, and a new comment keeps the
@@ -341,6 +355,16 @@ export function ChangesSidebar({
           commit={git.commit}
           readFile={git.readFile}
           imageFiles={images ? git.imageFiles : null}
+          texts={
+            git.imageFiles === null || folders === null
+              ? null
+              : {
+                  repository: repositoryName(folders.chosen, shownFolders),
+                  folder: folders.chosen,
+                  read: git.imageFiles.read,
+                }
+          }
+          onOpenTexts={setOpened}
           onCommit={git.onCommit}
           query={git.query}
           searchKey={git.searchKey}
@@ -394,6 +418,8 @@ export function ChangesSidebar({
               scope={single.id}
               review={changesReview(single.folder)}
               imageFiles={pictures}
+              texts={groupTexts(single, repositoryName(single.folder, shownFolders))}
+              onOpenTexts={setOpened}
             />
           )}
           {/* Several repositories scroll together, so the ones below the first can be reached. */}
@@ -408,6 +434,7 @@ export function ChangesSidebar({
                   shut={shut}
                   review={changesReview(g.folder)}
                   images={images}
+                  onOpenTexts={setOpened}
                 />
               ))}
             </div>
@@ -421,6 +448,7 @@ export function ChangesSidebar({
           onShow={showComment}
         />
       )}
+      {opened !== null && <OpenedView opened={opened} onClose={() => setOpened(null)} />}
     </aside>
   )
 }

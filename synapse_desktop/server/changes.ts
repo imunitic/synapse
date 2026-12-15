@@ -15,7 +15,7 @@ import {
   utimes,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, sep } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { HostError } from '../shared/dispatch.ts'
 import {
   MAX_FILE_BYTES,
@@ -452,7 +452,9 @@ export async function commitChanges(
   return { repository: true, ...changes, head: await headPosition(folder) }
 }
 
-const IMAGE_PATH = /\.(png|jpe?g|gif|webp|svg)$/i
+// Git's own folder or file, whose config may hold credentials. The case does not matter, as it does
+// not on the disks of macOS and Windows.
+const isGitPart = (part: string) => part.toLowerCase() === '.git'
 
 // The reason a version of a file is refused, or null when it may be read. `path` is named from the
 // root of the repository.
@@ -461,7 +463,7 @@ function refuseVersion(path: string, at: string | undefined, parent: boolean): s
   if (path.startsWith('/') || /^[A-Za-z]:/.test(path)) return 'the path must be relative'
   if (path.includes('\\') || path.includes('\0')) return 'the path holds a backslash or a NUL'
   if (path.split('/').includes('..')) return 'the path must stay inside the repository'
-  if (!IMAGE_PATH.test(path)) return 'only a PNG, JPEG, GIF, WebP or SVG image can be read'
+  if (path.split('/').some(isGitPart)) return 'the path is inside .git'
   if (parent && at === undefined) return 'only a commit has a parent'
   return null
 }
@@ -501,15 +503,19 @@ function missingFile(path: string): (error: unknown) => never {
 }
 
 // A file of the working tree. A symbolic link is not followed, and neither is a folder on the way
-// that leads out of the repository.
+// that leads out of the repository or into `.git`.
 async function fileOnDisk(root: string, path: string): Promise<FileVersion> {
   const missing = missingFile(path)
   const named = join(root, path)
   const info = await lstat(named).catch(missing)
   if (info.isSymbolicLink()) throw new HostError('forbidden', `${path} is a symbolic link`)
   const real = await realpath(named).catch(missing)
-  if (!real.startsWith(join(await realpath(root), sep))) {
+  const realRoot = await realpath(root)
+  if (!real.startsWith(join(realRoot, sep))) {
     throw new HostError('forbidden', `${path} is outside the repository`)
+  }
+  if (relative(realRoot, real).split(sep).some(isGitPart)) {
+    throw new HostError('forbidden', `${path} is inside .git`)
   }
   if (!info.isFile()) throw new HostError('not_found', `there is no file ${path}`)
   return { size: info.size, file: real }
@@ -537,7 +543,7 @@ async function fileInObject(
   return { size: Number(size), root, blob }
 }
 
-// Where one version of an image file is: the one on disk, or with `at` the one in that commit or
+// Where one version of a file is: the one on disk, or with `at` the one in that commit or
 // tree, or with `parent` too the one in its first parent. Nothing of its content is read.
 export async function findVersion(
   folder: string,
@@ -578,7 +584,7 @@ export async function writeBlob(root: string, blob: string, target: string): Pro
   }
 }
 
-// The bytes of one version of an image file. A version over the limit has its size only.
+// The bytes of one version of a file. A version over the limit has its size only.
 export async function changedFile(
   folder: string,
   path: string,

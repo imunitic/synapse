@@ -484,7 +484,7 @@ export interface Transport {
   // it; and what one of them changed.
   listCommits(folder: string, before?: string, query?: string): Promise<CommitLog>
   commitChanges(folder: string, commit: string, path?: string): Promise<FolderChanges>
-  // One version of an image file, named from the root of the repository: the file on disk, or the
+  // One version of a file, named from the root of the repository: the file on disk, or the
   // one in the commit or tree `at`, or with `parent` in its first parent.
   readChangedFile(
     folder: string,
