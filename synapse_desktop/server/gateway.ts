@@ -39,22 +39,31 @@ export interface GatewayOptions {
   readonly flowOptions?: GatewayFlowOptions
 }
 
+// The reason phrase of each status a refused upgrade can get; anything else is reported as 502.
+const REFUSAL_REASONS: Readonly<Record<number, string>> = {
+  401: 'Unauthorized',
+  403: 'Forbidden',
+  429: 'Too Many Requests',
+  502: 'Bad Gateway',
+}
+
+// A 429 here means all of the user's connection slots are taken. A slot frees when a tab closes
+// or its heartbeat fails, so a few seconds is the wait before one is likely free again; the
+// browser's own reconnect backoff decides the actual retry.
+const CONNECTION_LIMIT_RETRY_SECONDS = 5
+
 function refusal(socket: Duplex, status: number): void {
   if (socket.destroyed) return
-  const reason =
-    status === 401
-      ? 'Unauthorized'
-      : status === 403
-        ? 'Forbidden'
-        : status === 429
-          ? 'Too Many Requests'
-          : 'Bad Gateway'
-  const retryAfter = status === 429 ? 'Retry-After: 5\r\n' : ''
+  const reason = REFUSAL_REASONS[status] ?? REFUSAL_REASONS[502]
+  const retryAfter = status === 429 ? `Retry-After: ${CONNECTION_LIMIT_RETRY_SECONDS}\r\n` : ''
   socket.end(
     `HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\n${retryAfter}Content-Length: 0\r\n\r\n`,
   )
 }
 
+// A second line only: the config check (`validateConfig` in private-gateway-config.ts) is the
+// authority on which backends are allowed, loopback or RFC1918 IPv4, and refuses startup
+// otherwise. This rechecks the shape of the URL before any connection is made.
 function targetUrl(host: GatewayHost): string {
   const url = new URL(host.backend)
   if (
@@ -135,7 +144,7 @@ export function attachGateway(server: Server, options: GatewayOptions) {
       const verifiedSession = session
       let host: GatewayHost
       try {
-        host = hostForPrincipal(session, options.hosts) as GatewayHost
+        host = hostForPrincipal(session, options.hosts)
         if (!(await options.sessionValid(verifiedSession))) {
           refusal(socket, 401)
           return

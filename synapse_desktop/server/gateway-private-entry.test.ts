@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import { afterEach, describe, expect, it } from 'vitest'
 import { attachPrivateGateway } from './gateway-private-entry.ts'
+import { AUTH_PATHS } from './gateway-http-auth.ts'
 import { hashGatewayPassword } from './gateway-password-verifier.ts'
 import { createGatewaySessions } from './gateway-sessions.ts'
 
@@ -109,6 +110,42 @@ describe('private PWA gateway HTTP composition', () => {
     ).toBe(200)
     expect((await request('/', { headers: { Cookie: cookie } })).status).toBe(401)
     expect((await request('/auth/unknown', { headers: { Cookie: cookie } })).status).toBe(401)
+  })
+
+  it('sends every auth route, and only those, to the auth handler', async () => {
+    const server = createServer()
+    servers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('invalid test address')
+    const host = `127.0.0.1:${address.port}`
+    attachPrivateGateway(server, {
+      publicHost: host,
+      publicOrigin: ORIGIN,
+      sessions: createGatewaySessions(),
+      accounts: [
+        {
+          username: 'alice',
+          userId: 'alice',
+          passwordHash: await hashGatewayPassword('fixture-password-long'),
+        },
+      ],
+      hosts: new Map(),
+      assets: new Map([['/', { content: '<html></html>', contentType: 'text/html' }]]),
+    })
+    // A method no auth route takes: the auth handler answers 405 in JSON with Allow, where the
+    // frontend would answer a plain 405 with GET and HEAD.
+    for (const path of AUTH_PATHS) {
+      const answer = await fetch(`http://${host}${path}`, {
+        method: 'PUT',
+        headers: { Origin: ORIGIN },
+      })
+      expect(answer.status, path).toBe(405)
+      expect(answer.headers.get('Allow'), path).not.toBe('GET, HEAD')
+      expect(await answer.json(), path).toEqual({ error: 'method_not_allowed' })
+    }
+    const other = await fetch(`http://${host}/auth/unknown`, { method: 'PUT' })
+    expect(other.headers.get('Allow')).toBe('GET, HEAD')
   })
 
   it('refuses composition on an already claimed HTTP server', async () => {

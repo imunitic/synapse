@@ -3,7 +3,11 @@
 // user container or remote desktop host is started here.
 import type { Server } from 'node:http'
 import { attachSessionGateway, type SessionGatewayOptions } from './gateway-session-adapter.ts'
-import { createGatewayHttpAuthHandler, type GatewayHttpAuthOptions } from './gateway-http-auth.ts'
+import {
+  AUTH_PATHS,
+  createGatewayHttpAuthHandler,
+  type GatewayHttpAuthOptions,
+} from './gateway-http-auth.ts'
 import {
   createProtectedFrontendHandler,
   type ProtectedFrontendOptions,
@@ -59,15 +63,14 @@ export function attachPrivateGateway(
   })
 
   server.on('request', (request, response) => {
+    // The auth handler's own list, so a route cannot be added to one and not the other.
+    if (AUTH_PATHS.includes(request.url ?? '')) {
+      auth(request, response)
+      return
+    }
     switch (request.url) {
       case GATEWAY_HEALTH_PATH:
         handleGatewayHealth(request, response)
-        break
-      case '/auth/session':
-      case '/auth/logout':
-      case '/auth/me':
-      case '/auth/activity':
-        auth(request, response)
         break
       case '/login':
       case '/login.js':

@@ -106,6 +106,7 @@ export function validateConfig(value: unknown): PrivateGatewayConfig {
   const backendEndpoints = new Set<string>()
   for (const host of config.hosts) {
     const backend = parsedUrl(host.backend)
+    // The authority on allowed backends; `targetUrl` in gateway.ts only rechecks the URL shape.
     if (!backend || !isPrivateBackendUrl(backend)) {
       throw new Error('private host must use a loopback or RFC1918 IPv4 backend')
     }
