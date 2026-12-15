@@ -15,6 +15,14 @@ name: release
 # instead, for the one run that creates a new package; after that run each new
 # package is given its Trusted Publisher and the input is not used again.
 #
+# The release notes start with what changed: the `notes` job renders the
+# squash commits since the previous tag with git-cliff (cliff.toml), grouped as
+# Added, Fixed, Changed and Documentation and skills; tests, CI and chores are
+# left out. A pull request whose change needs users to act ends its body (the
+# squash commit's message) with a paragraph `BREAKING CHANGE: <what to do>`,
+# which the notes show first, under "Upgrading to <tag>". Preview the notes of
+# the next tag with `npx git-cliff --unreleased`.
+#
 # The `desktop` job builds Synapse Desktop for each platform in its matrix around
 # the programs of `build` (`ci/desktop-release.sh`), checks that they and the
 # app report the tag's version, and puts the installer on the tag's GitHub
@@ -34,6 +42,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/release.yml"
+      - "cliff.toml"
       - "ci/**"
       - "synapse/**"
       - "synapse_cli/**"
@@ -61,6 +70,35 @@ permissions:
   id-token: write
 
 jobs:
+  # What changed since the previous tag, rendered by git-cliff from the squash
+  # commits between the two tags (rules in cliff.toml): the part of the
+  # release notes above the installer instructions. A pull request renders the
+  # notes of the latest tag too, so a broken cliff.toml shows before a release.
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          # Every commit and tag: the range starts at the previous tag.
+          fetch-depth: 0
+
+      - name: Render what changed since the previous tag
+        # Pinned to the commit of v4.9.1: a third-party action, in a workflow that
+        # can write releases and publish to npm.
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        with:
+          config: cliff.toml
+          args: --latest
+        env:
+          OUTPUT: changes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-changes
+          path: changes.md
+          if-no-files-found: error
+
   build:
     strategy:
       fail-fast: false
@@ -228,7 +266,7 @@ jobs:
   # `dry_run` they are kept as an artifact. It does not wait for `publish`, so
   # either can fail without stopping the other.
   desktop:
-    needs: build
+    needs: [build, notes]
     name: desktop (${{ matrix.platform }})
     strategy:
       fail-fast: false
@@ -443,13 +481,20 @@ jobs:
 
       # The platforms reach this at about the same time, so creating the
       # release must not fail when another got there first.
+      - name: Get what changed since the previous tag
+        if: steps.what.outputs.publish == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-changes
+
       - name: Put the installers on the tag's GitHub Release
         if: steps.what.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.what.outputs.tag }}
         run: |
-          sed "s|@TAG@|$TAG|" ci/release-notes.md > release-notes.md
+          # What changed first, then how to install.
+          { cat changes.md; printf '\n'; sed "s|@TAG@|$TAG|" ci/release-notes.md; } > release-notes.md
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md ||
             gh release view "$TAG" >/dev/null
           gh release upload "$TAG" installers/* --clobber
