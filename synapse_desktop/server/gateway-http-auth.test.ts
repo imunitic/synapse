@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { attachGatewayHttpAuth } from './gateway-http-auth.ts'
 import { createGatewaySessions } from './gateway-sessions.ts'
 import { VERIFIER_BUSY } from './gateway-password-verifier.ts'
+import { MAX_AGGREGATE_ATTEMPTS } from './gateway-login-limiter.ts'
 import { within } from './gateway-test-waits.ts'
 
 // The sign-in body deadline of the stalled-request test, and so the wait for its cut.
@@ -440,5 +441,72 @@ describe('sign-in bodies the gateway does not take', () => {
       status: 400,
       body: JSON.stringify({ error: 'invalid_request' }),
     })
+  })
+})
+
+describe('sign-in attempts from many addresses (accepted risk, pwa-013 M3)', () => {
+  it('refuses a real sign-in once rotated addresses use up the aggregate bound, and logs it once', async () => {
+    const server = createServer()
+    openServers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('invalid address')
+    const host = `127.0.0.1:${address.port}`
+    const checked: string[] = []
+    attachGatewayHttpAuth(server, {
+      publicHost: host,
+      publicOrigin: ORIGIN,
+      sessions: createGatewaySessions(),
+      // Test-only: each attempt names its address, as a trusted proxy would report it.
+      peerKey: (request) => String(request.headers['x-test-peer']),
+      verifyCredentials: async (username, password) => {
+        checked.push(password)
+        return username === 'alice' && password === 'right' ? 'alice' : null
+      },
+    })
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const attempt = (peer: string, password: string) =>
+      fetch(`http://${host}/auth/session`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json', 'X-Test-Peer': peer },
+        body: JSON.stringify({ username: 'alice', password }),
+      })
+    try {
+      // One guess from each of 30 addresses: each is under its own limit of 5.
+      for (let i = 0; i < MAX_AGGREGATE_ATTEMPTS; i++) {
+        expect((await attempt(`198.51.100.${i}`, 'guess')).status).toBe(401)
+      }
+      expect(errors).not.toHaveBeenCalled()
+      // The real user, from an address never seen, with the right password: refused, and the
+      // password is not even checked.
+      const refused = await attempt('203.0.113.7', 'right')
+      expect(refused.status).toBe(429)
+      expect(Number(refused.headers.get('Retry-After'))).toBeGreaterThan(0)
+      expect(checked).not.toContain('right')
+      expect(errors).toHaveBeenCalledTimes(1)
+      const message = String(errors.mock.calls[0]?.[0])
+      expect(message).toContain(`reached ${MAX_AGGREGATE_ATTEMPTS}`)
+      expect(message).toContain(`${MAX_AGGREGATE_ATTEMPTS} addresses`)
+      // No address, name or password in the log.
+      expect(message).not.toMatch(/198\.51|203\.0|alice|right|guess/)
+      // Logged at most once a minute.
+      expect((await attempt('203.0.113.8', 'right')).status).toBe(429)
+      expect(errors).toHaveBeenCalledTimes(1)
+    } finally {
+      errors.mockRestore()
+    }
+  })
+
+  it('does not log a refusal by the limit of a single address', async () => {
+    const f = await fixture(2)
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const credentials = JSON.stringify({ username: 'alice', password: 'wrong' })
+      for (let i = 0; i < 2; i++) await f.request('/auth/session', 'POST', credentials)
+      expect((await f.request('/auth/session', 'POST', credentials)).status).toBe(429)
+      expect(errors).not.toHaveBeenCalled()
+    } finally {
+      errors.mockRestore()
+    }
   })
 })

@@ -10,6 +10,11 @@ export interface LoginLimiterOptions {
   readonly now?: () => number
 }
 
+// Attempts admitted per window across every address together. With two users this is far above
+// real use; reaching it means attempts from many addresses, which also refuses the real users
+// until the window passes (accepted risk, see pwa-013 M3).
+export const MAX_AGGREGATE_ATTEMPTS = 30
+
 export function createLoginLimiter(options: LoginLimiterOptions) {
   const { maxAttempts, windowMs } = options
   const maxPeers = options.maxPeers ?? 1024
@@ -27,7 +32,7 @@ export function createLoginLimiter(options: LoginLimiterOptions) {
 
   const peers = new Map<string, { start: number; count: number }>()
   // Aggregate admissions remain bounded even when peer records are evicted.
-  const maxGlobalAttempts = 30
+  const maxGlobalAttempts = MAX_AGGREGATE_ATTEMPTS
   const admissions: number[] = []
   return {
     allow(peer: string): boolean {
@@ -54,6 +59,16 @@ export function createLoginLimiter(options: LoginLimiterOptions) {
       admissions.push(time)
       entry.count += 1
       return true
+    },
+    // Whether the aggregate bound is what refuses now, rather than one address's own limit.
+    aggregateFull(): boolean {
+      const time = now()
+      while (admissions.length > 0 && time - admissions[0]! >= windowMs) admissions.shift()
+      return admissions.length >= maxGlobalAttempts
+    },
+    // The number of addresses with attempts in their window, for the log.
+    trackedPeers(): number {
+      return peers.size
     },
     // How long until `allow(peer)` admits again, after it refused: the later of the peer's window
     // and the oldest aggregate admission ending. At least 1 ms; 0 while it would admit.

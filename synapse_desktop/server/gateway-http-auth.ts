@@ -18,7 +18,8 @@
 //   401 `invalid_credentials`.
 //   429 `too_many_attempts` with `retryAfterSeconds` and `Retry-After`: more than `maxAttempts`
 //       (default 5) per peer in `attemptWindowMs` (default 60 s), every attempt counted, or the
-//       aggregate bound of 30. Checked before the body is read; the verifier is not run.
+//       aggregate bound of 30. Checked before the body is read; the verifier is not run. The aggregate
+//       bound refusing is logged at most once a minute, with no address or name.
 //   503 `service_unavailable`: no trusted client address (logged, at most once a minute);
 //       `service_busy`: the password verifier is at its limit.
 // POST /auth/activity  The app reports real use. 200 `{ authenticated: true }` and a renewed
@@ -32,7 +33,7 @@
 //                      the answer 401, where logout reports an outcome and is 200 either way.
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { GatewaySession } from './gateway.ts'
-import { createLoginLimiter } from './gateway-login-limiter.ts'
+import { createLoginLimiter, MAX_AGGREGATE_ATTEMPTS } from './gateway-login-limiter.ts'
 import { VERIFIER_BUSY } from './gateway-password-verifier.ts'
 import {
   clearSessionCookie,
@@ -184,6 +185,7 @@ async function readCredentials(
 
 export function createGatewayHttpAuthHandler(options: GatewayHttpAuthOptions) {
   let lastPeerWarningAt = Number.NEGATIVE_INFINITY
+  let lastAggregateWarningAt = Number.NEGATIVE_INFINITY
   const readTimeoutMs = options.loginBodyTimeoutMs ?? 10_000
   if (!Number.isSafeInteger(readTimeoutMs) || readTimeoutMs < 1 || readTimeoutMs > 60_000) {
     throw new Error('invalid login body deadline')
@@ -228,6 +230,17 @@ export function createGatewayHttpAuthHandler(options: GatewayHttpAuthOptions) {
             return
           }
           if (!limiter.allow(peer)) {
+            // The aggregate bound refusing means attempts from many addresses; it refuses real
+            // sign-ins too. Logged at most once a minute, without any address or name.
+            if (limiter.aggregateFull()) {
+              const time = Date.now()
+              if (time - lastAggregateWarningAt >= 60_000) {
+                lastAggregateWarningAt = time
+                console.error(
+                  `Synapse gateway: sign-in attempts from all addresses reached ${MAX_AGGREGATE_ATTEMPTS} in a window (${limiter.trackedPeers()} addresses); sign-ins are refused until it passes`,
+                )
+              }
+            }
             // Whole seconds, rounded up, so that a client that waits that long is admitted.
             const seconds = Math.max(1, Math.ceil(limiter.retryAfterMs(peer) / 1000))
             respond(
