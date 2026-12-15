@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { attachGatewayHttpAuth } from './gateway-http-auth.ts'
 import { createGatewaySessions } from './gateway-sessions.ts'
 import { VERIFIER_BUSY } from './gateway-password-verifier.ts'
+import { within } from './gateway-test-waits.ts'
+
+// The sign-in body deadline of the stalled-request test, and so the wait for its cut.
+const BODY_TIMEOUT_MS = 75
 
 const ORIGIN = 'https://synapse.example.test'
 const openServers: Server[] = []
@@ -227,14 +231,17 @@ describe('private gateway HTTP authentication', () => {
       publicHost: `127.0.0.1:${address.port}`,
       publicOrigin: ORIGIN,
       sessions: createGatewaySessions(),
-      loginBodyTimeoutMs: 75,
+      loginBodyTimeoutMs: BODY_TIMEOUT_MS,
       verifyCredentials: async () => {
         verifications += 1
         return 'alice'
       },
     })
     await new Promise<void>((resolve, reject) => {
-      const watchdog = setTimeout(() => reject(new Error('stalled request was not cut off')), 1500)
+      const watchdog = setTimeout(
+        () => reject(new Error('stalled request was not cut off')),
+        within(BODY_TIMEOUT_MS),
+      )
       const req = httpRequest({
         hostname: '127.0.0.1',
         port: address.port,

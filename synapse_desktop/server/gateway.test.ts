@@ -5,10 +5,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
 import { BUS_PATH, TOKEN_HEADER } from '../shared/constants.ts'
 import { attachGateway, type GatewayHost, type GatewaySession } from './gateway.ts'
+import { closeOf, until, within } from './gateway-test-waits.ts'
 
 const ORIGIN = 'https://synapse.example.test'
 const TOKEN_A = 'private-token-a'
 const TOKEN_B = 'private-token-b'
+// The gateway's intervals in these tests; every wait below is derived from them.
+const RECHECK_MS = 20
+const HEARTBEAT_MS = 80
 
 let gateway: Server
 let backendA: Server
@@ -161,8 +165,8 @@ beforeEach(async () => {
     publicHost: `127.0.0.1:${gatewayPort}`,
     publicOrigin: ORIGIN,
     hosts,
-    recheckMs: 20,
-    heartbeatMs: 80,
+    recheckMs: RECHECK_MS,
+    heartbeatMs: HEARTBEAT_MS,
     authenticate: async (request): Promise<GatewaySession | null> => {
       // This is a test-only session store stub, not production login logic.
       const match = /(?:^|;\s*)sid=(a|b)(?:;|$)/.exec(request.headers.cookie ?? '')
@@ -176,10 +180,18 @@ beforeEach(async () => {
 
 afterEach(async () => {
   for (const socket of stalledSockets) socket.destroy()
-  for (const socket of [...clients, ...upstreams]) socket.terminate()
+  // Every socket is closed, and seen closed, before the servers go, so that nothing a test opened
+  // outlives it.
+  const sockets = [...clients.splice(0), ...upstreams.splice(0)]
+  for (const socket of sockets) socket.terminate()
+  await Promise.all(sockets.map((socket) => closeOf(socket, 1000, 'test socket did not close')))
   await Promise.all(
     [gateway, backendA, backendB].map(
-      (server) => new Promise<void>((resolve) => server.close(() => resolve())),
+      (server) =>
+        new Promise<void>((resolve) => {
+          server.closeAllConnections()
+          server.close(() => resolve())
+        }),
     ),
   )
 })
@@ -423,15 +435,16 @@ describe('private Synapse WebSocket gateway', () => {
     if (!('socket' in first)) throw new Error('expected open first connection')
     first.socket.terminate()
     await new Promise<void>((resolve) => first.socket.once('close', resolve))
-    // Give the gateway a bounded chance to observe the TCP close rather
-    // than relying on a fixed wall-clock sleep on slower CI runners.
-    const deadline = Date.now() + 1500
-    let reconnect = await connect('sid=a; instance=6')
-    while (!('socket' in reconnect) && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 25))
-      reconnect = await connect('sid=a; instance=6')
-    }
-    if (!('socket' in reconnect)) throw new Error('reconnect did not reclaim freed slot')
+    // The gateway frees the slot when it sees the close, at the latest at its next heartbeat.
+    const reconnect = await until(
+      async () => {
+        const attempt = await connect('sid=a; instance=6')
+        return 'socket' in attempt ? attempt : null
+      },
+      RECHECK_MS,
+      within(HEARTBEAT_MS, 2),
+      'reconnect did not reclaim freed slot',
+    )
     expect(await reconnect.next()).toEqual({ kind: 'hello', from: 'a' })
   })
 
@@ -447,13 +460,12 @@ describe('private Synapse WebSocket gateway', () => {
     if (!('socket' in first) || !('socket' in second)) {
       throw new Error('missing initial WebSocket')
     }
-    const firstClosed = new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('old session socket remained open')), 1500)
-      first.socket.once('close', () => {
-        clearTimeout(timeout)
-        resolve()
-      })
-    })
+    // Replaced at once, as the new socket is admitted.
+    const firstClosed = closeOf(
+      first.socket,
+      within(RECHECK_MS, 2),
+      'old session socket remained open',
+    )
     const replacement = await connect('sid=a; instance=1')
     if (!('socket' in replacement)) throw new Error('same-session reconnect was refused')
     expect(await replacement.next()).toEqual({ kind: 'hello', from: 'a' })
@@ -468,21 +480,9 @@ describe('private Synapse WebSocket gateway', () => {
     await result.next()
     const backend = upstreams[upstreams.length - 1]
     if (!backend) throw new Error('missing backend socket')
+    // A missed pong is noticed at the second heartbeat after the last answered one.
     const closed = (socket: WebSocket) =>
-      new Promise<void>((resolve, reject) => {
-        if (socket.readyState === WebSocket.CLOSED) {
-          resolve()
-          return
-        }
-        const timeout = setTimeout(
-          () => reject(new Error('gateway did not close both sockets')),
-          1500,
-        )
-        socket.once('close', () => {
-          clearTimeout(timeout)
-          resolve()
-        })
-      })
+      closeOf(socket, within(HEARTBEAT_MS, 2), 'gateway did not close both sockets')
     await Promise.all([closed(result.socket), closed(backend)])
     const reconnected = await connect('sid=a')
     if (!('socket' in reconnected)) throw new Error('heartbeat shutdown did not free user slot')
@@ -493,13 +493,8 @@ describe('private Synapse WebSocket gateway', () => {
     const result = await connect('sid=a')
     if (!('socket' in result)) throw new Error('gateway refused the authenticated session')
     await result.next()
-    const closed = new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('revoked socket remained open')), 1000)
-      result.socket.once('close', () => {
-        clearTimeout(timeout)
-        resolve()
-      })
-    })
+    // A revocation is seen at the next recheck.
+    const closed = closeOf(result.socket, within(RECHECK_MS, 2), 'revoked socket remained open')
     revoked.add('a')
     await closed
   })

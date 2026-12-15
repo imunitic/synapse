@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { hashGatewayPassword } from './gateway-password-verifier.ts'
+import { stopChild } from './gateway-test-waits.ts'
 
 const children: ChildProcess[] = []
 const directories: string[] = []
@@ -22,7 +23,8 @@ async function freePort(): Promise<number> {
 }
 
 afterEach(async () => {
-  for (const child of children.splice(0)) child.kill()
+  // Each gateway process is seen to exit, so none outlives its test.
+  await Promise.all(children.splice(0).map((child) => stopChild(child)))
   await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true })))
 })
 

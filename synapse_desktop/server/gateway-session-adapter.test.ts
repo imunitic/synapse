@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
 import { BUS_PATH, TOKEN_HEADER } from '../shared/constants.ts'
 import { attachPrivateGateway } from './gateway-private-entry.ts'
+import { closeOf, within } from './gateway-test-waits.ts'
 import { hashGatewayPassword } from './gateway-password-verifier.ts'
 import { attachSessionGateway } from './gateway-session-adapter.ts'
 import { createGatewaySessions, sessionCookie } from './gateway-sessions.ts'
@@ -10,6 +11,8 @@ import { createGatewaySessions, sessionCookie } from './gateway-sessions.ts'
 const ORIGIN = 'https://synapse.example.test'
 const INTERNAL_ORIGIN = 'http://gateway.internal'
 const TOKEN = 'private-host-token'
+// The session recheck interval of the tests that wait for a revocation to be seen.
+const RECHECK_MS = 20
 
 const openServers: Server[] = []
 const openSockets: WebSocket[] = []
@@ -84,7 +87,7 @@ describe('gateway session integration', () => {
         ],
       ]),
       sessions,
-      recheckMs: 20,
+      recheckMs: RECHECK_MS,
     })
 
     expect(await connect(gatewayPort)).toBe(401)
@@ -111,13 +114,8 @@ describe('gateway session integration', () => {
     reconnected.send(reloadMessage)
     expect(await afterReload).toBe(reloadMessage)
 
-    const closed = new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('revoked session stayed connected')), 1000)
-      reconnected.once('close', () => {
-        clearTimeout(timeout)
-        resolve()
-      })
-    })
+    // A revocation is seen at the next recheck.
+    const closed = closeOf(reconnected, within(RECHECK_MS, 2), 'revoked session stayed connected')
     sessions.revoke(issued.token)
     await closed
     expect(await connect(gatewayPort, sessionCookie(issued.token).split(';')[0])).toBe(401)
@@ -234,7 +232,7 @@ describe('gateway session integration', () => {
       publicOrigin: ORIGIN,
       hosts,
       sessions,
-      recheckMs: 20,
+      recheckMs: RECHECK_MS,
     })
 
     const users = [
