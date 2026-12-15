@@ -61,6 +61,34 @@ package body Synapse.Adapters.Code_Index_Store.Tests is
          raise;
    end Write_Then_Read_Gives_The_Same_Index;
 
+   procedure A_Write_Leaves_A_Stamp_Of_Branch_And_Head
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      Work : constant String  := Test_Scratch.Path (Dir, "work");
+   begin
+      Assert (not Read_Stamp (Work).Found, "no stamp before a write");
+      Write (Work, Sample);
+      declare
+         Got : constant Stamp := Read_Stamp (Work);
+      begin
+         Assert (Got.Found, "a stamp");
+         Assert
+           (Got.Branch = "main" and then Got.Head = "dfe877df",
+            "the index's branch and head");
+      end;
+      Assert
+        (Stamp_Path (Work) = Work & "/_code_index.head", "the stamp path");
+      File_Bytes.Write (Stamp_Path (Work), "main" & Character'Val (10));
+      Assert (not Read_Stamp (Work).Found, "one line is not a stamp");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Write_Leaves_A_Stamp_Of_Branch_And_Head;
+
    procedure A_Missing_File_Reads_As_None (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Dir : constant Scratch := Make;
@@ -106,6 +134,9 @@ package body Synapse.Adapters.Code_Index_Store.Tests is
       Register_Routine
         (T, Write_Then_Read_Gives_The_Same_Index'Access,
          "Write then read gives the same index");
+      Register_Routine
+        (T, A_Write_Leaves_A_Stamp_Of_Branch_And_Head'Access,
+         "A write leaves a stamp of branch and head");
       Register_Routine
         (T, A_Missing_File_Reads_As_None'Access,
          "A missing file reads as none");

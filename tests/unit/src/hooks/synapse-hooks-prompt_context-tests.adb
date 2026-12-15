@@ -91,12 +91,14 @@ package body Synapse.Hooks.Prompt_Context.Tests is
       return not Ada.Directories.Exists (Path (Dir, "ran.txt"));
    end Nothing_Ran;
 
-   --  An index for `main` built at Head.
-   procedure Put_Index (Dir : Scratch; Head : String) is
+   --  An index for Branch built at Head.
+   procedure Put_Index
+     (Dir : Scratch; Head : String; Branch : String := "main")
+   is
       I : Synapse.Core.Code_Index.Index;
    begin
       I.Repo   := To_Unbounded_String ("widget");
-      I.Branch := To_Unbounded_String ("main");
+      I.Branch := To_Unbounded_String (Branch);
       I.Remote := To_Unbounded_String (Remote);
       I.Head   := To_Unbounded_String (Head);
       Synapse.Adapters.Code_Index_Store.Write
@@ -136,6 +138,27 @@ package body Synapse.Hooks.Prompt_Context.Tests is
          raise;
    end The_Same_Head_Starts_Nothing_And_Says_Nothing;
 
+   --  The index names a branch as HEAD does and the namespace as a
+   --  directory: `feature/x` and `feature-x` are the same branch.
+   procedure A_Branch_With_A_Slash_At_The_Same_Head_Starts_Nothing
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Pin (F, Dir);
+      F.Vars.Set ("SYNAPSE_BRANCH", "feature-x");
+      Put_Index (Dir, Head_Of (Dir), Branch => "feature/x");
+      Prompt (F, Hook_Env (F, Dir), Repo (Dir));
+      Assert (Nothing_Ran (Dir), "no refresh was started");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Branch_With_A_Slash_At_The_Same_Head_Starts_Nothing;
+
    procedure A_Moved_Head_Starts_A_Refresh (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Dir : constant Scratch := Make;
@@ -157,6 +180,36 @@ package body Synapse.Hooks.Prompt_Context.Tests is
          Remove (Dir);
          raise;
    end A_Moved_Head_Starts_A_Refresh;
+
+   --  An index an older version wrote has no stamp: the index itself is
+   --  read, and a moved head still starts a refresh.
+   procedure An_Index_Without_A_Stamp_Is_Read_Whole
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Pin (F, Dir);
+      Put_Index (Dir, Head_Of (Dir));
+      Ada.Directories.Delete_File
+        (Synapse.Adapters.Code_Index_Store.Stamp_Path
+           (Path (Dir, Synapse.Test_Repo.Work_Rel)));
+      Prompt (F, Hook_Env (F, Dir), Repo (Dir));
+      Assert (Nothing_Ran (Dir), "the same head starts nothing");
+      Put_File (Dir, "src/render.ext", "paint" & LF);
+      Commit_All (Dir);
+      Prompt (F, Hook_Env (F, Dir), Repo (Dir));
+      if not On_Windows then
+         Assert (Ran (Dir) = "index refresh" & LF,
+                 "a moved head starts a refresh: " & Ran (Dir));
+      end if;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end An_Index_Without_A_Stamp_Is_Read_Whole;
 
    procedure A_Missing_Index_Starts_A_Refresh (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -228,8 +281,14 @@ package body Synapse.Hooks.Prompt_Context.Tests is
         (T, A_Moved_Head_Starts_A_Refresh'Access,
          "A moved head starts a refresh");
       Register_Routine
+        (T, A_Branch_With_A_Slash_At_The_Same_Head_Starts_Nothing'Access,
+         "A branch with a slash at the same head starts nothing");
+      Register_Routine
         (T, A_Missing_Index_Starts_A_Refresh'Access,
          "A missing index starts a refresh");
+      Register_Routine
+        (T, An_Index_Without_A_Stamp_Is_Read_Whole'Access,
+         "An index without a stamp is read whole");
       Register_Routine
         (T, Outside_A_Repository_Nothing_Happens'Access,
          "Outside a repository nothing happens");

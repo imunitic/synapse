@@ -8,4 +8,12 @@ package Synapse.Adapters.Atomic_File is
    --  removed when anything fails.
    procedure Write (Path, Bytes : String);
 
+   --  As Write, with the bytes given in pieces: Produce calls Put with each
+   --  piece in order. The pieces go out in blocks, so a file of a gigabyte
+   --  is never held whole a second time.
+   procedure Write_Pieces
+     (Path    : String;
+      Produce : not null access procedure
+        (Put : not null access procedure (Bytes : String)));
+
 end Synapse.Adapters.Atomic_File;
