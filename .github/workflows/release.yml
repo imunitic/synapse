@@ -69,7 +69,57 @@ permissions:
   # on npmjs.com must name this workflow file.
   id-token: write
 
+# A newer push to a pull request cancels the run of the older one, so runs of
+# superseded commits do not hold runners (above all macOS ones, of which GitHub
+# allows few at once). A tag or a dispatched release is never cancelled.
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.event.inputs.tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # The platforms to build. A pull request leaves macOS out: GitHub allows an
+  # account few macOS runners at once, the tests workflow already runs the
+  # suite on macOS for every pull request, and a release builds every platform
+  # before anything is published.
+  platforms:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.pick.outputs.build }}
+      desktop: ${{ steps.pick.outputs.desktop }}
+    steps:
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          # macos-15, not macos-latest: the macOS 26 image's SDK lists an
+          # architecture that the linker of the GNAT toolchain rejects.
+          build='[
+            {"os": "ubuntu-latest", "plat": "linux-x64"},
+            {"os": "ubuntu-24.04-arm", "plat": "linux-arm64"},
+            {"os": "macos-15", "plat": "darwin-arm64"},
+            {"os": "windows-latest", "plat": "win32-x64"}
+          ]'
+          # `programs` names the platform of the `build` job whose programs
+          # the app bundles. `installers` lists what Tauri builds as <folder
+          # and glob>=<end of the installer's name on the Release>, separated
+          # by spaces. Linux uses the oldest Ubuntu runner: the app links the
+          # glibc and WebKitGTK of the machine it is built on.
+          desktop='[
+            {"platform": "macos-arm64", "runner": "macos-15", "programs": "darwin-arm64",
+             "exe": "", "bundles": "app,dmg", "installers": "dmg/*.dmg=.dmg"},
+            {"platform": "linux-x64", "runner": "ubuntu-22.04", "programs": "linux-x64",
+             "exe": "", "bundles": "deb,appimage",
+             "installers": "deb/*.deb=.deb appimage/*.AppImage=.AppImage"},
+            {"platform": "windows-x64", "runner": "windows-latest", "programs": "win32-x64",
+             "exe": ".exe", "bundles": "nsis", "installers": "nsis/*-setup.exe=-setup.exe"}
+          ]'
+          keep='.'
+          if [ "$EVENT" = pull_request ]; then
+            keep='map(select((.os // .runner) | startswith("macos") | not))'
+          fi
+          echo "build=$(jq -c "$keep" <<<"$build")" >> "$GITHUB_OUTPUT"
+          echo "desktop=$(jq -c "$keep" <<<"$desktop")" >> "$GITHUB_OUTPUT"
+
   # What changed since the previous tag, rendered by git-cliff from the squash
   # commits between the two tags (rules in cliff.toml): the part of the
   # release notes above the installer instructions. A pull request renders the
@@ -100,16 +150,11 @@ jobs:
           if-no-files-found: error
 
   build:
+    needs: platforms
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, plat: linux-x64 }
-          - { os: ubuntu-24.04-arm, plat: linux-arm64 }
-          # macos-15, not macos-latest: the macOS 26 image's SDK lists an
-          # architecture that the linker of the GNAT toolchain rejects.
-          - { os: macos-15, plat: darwin-arm64 }
-          - { os: windows-latest, plat: win32-x64 }
+        include: ${{ fromJSON(needs.platforms.outputs.build) }}
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -266,36 +311,12 @@ jobs:
   # `dry_run` they are kept as an artifact. It does not wait for `publish`, so
   # either can fail without stopping the other.
   desktop:
-    needs: [build, notes]
+    needs: [platforms, build, notes]
     name: desktop (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
-        # `programs` names the platform of the `build` job whose programs the app
-        # bundles. `installers` lists what Tauri builds as <folder and glob>=<end
-        # of the installer's name on the Release>, separated by spaces.
-        include:
-          # macos-15 like the macOS build above, whose programs it bundles.
-          - platform: macos-arm64
-            runner: macos-15
-            programs: darwin-arm64
-            exe: ""
-            bundles: app,dmg
-            installers: "dmg/*.dmg=.dmg"
-          # The oldest Ubuntu runner: the app links the glibc and WebKitGTK of
-          # the machine it is built on.
-          - platform: linux-x64
-            runner: ubuntu-22.04
-            programs: linux-x64
-            exe: ""
-            bundles: deb,appimage
-            installers: "deb/*.deb=.deb appimage/*.AppImage=.AppImage"
-          - platform: windows-x64
-            runner: windows-latest
-            programs: win32-x64
-            exe: .exe
-            bundles: nsis
-            installers: "nsis/*-setup.exe=-setup.exe"
+        include: ${{ fromJSON(needs.platforms.outputs.desktop) }}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
