@@ -12,6 +12,7 @@ import type { AppConfig, RunSelection } from '../shared/transport.ts'
 import { cliEnvironment } from './cli.ts'
 import { selectionArgs } from '../shared/selection.ts'
 import { isCardRecords } from './card-folder.ts'
+import { runEnvironment } from './doctor.ts'
 import { askRun, socketPath } from './run-socket.ts'
 import { sendInput } from './stdin.ts'
 
@@ -200,7 +201,8 @@ async function removeOtherRuns(records: string, keep: string): Promise<void> {
 
 export interface RunStarter {
   // A missing or blank folder is the user's home folder. `records` is a card's records folder, where
-  // the run is recorded instead of in the work directory.
+  // the run is recorded instead of in the work directory; nobody watches such a run, so it is
+  // unattended, and does not wait for an answer.
   start(
     pipeline: string,
     input: unknown,
@@ -245,11 +247,14 @@ export async function answerRun(
 }
 
 // `binary` is looked up on PATH unless it is a path. `home` is the folder a run
-// works in when it is given none.
+// works in when it is given none. `loginEnvironment` gives each run what the
+// user's start-up files export, such as the token of a server its agents use,
+// which an app opened from the desktop does not have; it is read for each run.
 export function createRunStarter(
   binary: string,
   baseEnv: NodeJS.ProcessEnv,
   home: string = homedir(),
+  loginEnvironment: () => Promise<Record<string, string> | null> = () => Promise.resolve(null),
 ): RunStarter {
   const children = new Map<string, ChildProcess>()
 
@@ -267,13 +272,13 @@ export function createRunStarter(
 
       const args = ['run', pipeline, '--input', '-', '--id', id]
       if (runName !== undefined) args.push('--name', runName)
+      if (records !== undefined) args.push('--unattended')
       args.push(...selectionArgs(selection))
+      const env = cliEnvironment(runEnvironment(await loginEnvironment(), baseEnv), config)
       const child = spawn(binary, args, {
         cwd,
-        env:
-          records === undefined
-            ? cliEnvironment(baseEnv, config)
-            : { ...cliEnvironment(baseEnv, config), SYNAPSE_PIPELINE_WORK_DIR: records },
+        // Always said, so that one the user's start-up files export does not move the record.
+        env: { ...env, SYNAPSE_PIPELINE_WORK_DIR: records ?? config.workDir },
         stdio: ['pipe', 'ignore', 'pipe'],
         // Its own process group, so that stop can end the whole tree.
         detached: process.platform !== 'win32',

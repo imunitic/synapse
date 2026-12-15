@@ -56,6 +56,8 @@ The line under the title says how long ago the result was made. When it is older
 
 While the app runs, every card starts a run of its pipeline once per refresh interval, two hours unless you set another. The refresh button in the card's corner starts one now. Neither starts a run while the card's last run is still going; the button then shows "Running". The app starts no run when it opens.
 
+Nobody watches a card's run, so it is started as an [unattended run](../synapse/synapse-pipeline.md#runs-without-a-terminal): its steps cannot ask a question, and a run that cannot get its data ends instead of waiting. Give a pipeline for a card a way to fail when its source cannot be reached, so that the card keeps its last rows and does not show an empty list.
+
 When the latest run failed, the card keeps the rows of the last run that worked and shows "The last refresh failed." with "Open the run", which opens that run's page. A card that never ran says so and has the refresh button. A card whose pipeline is no longer defined says so, with buttons that open the Home settings page to edit or remove the card.
 
 The runs are ordinary pipeline runs named `Home: ` and the card's title, so they also show on the [Executions](executions.md) page. Each card's runs work in a scratchpad folder of their own, which the app keeps under the work directory at `home/<card id>`. Removing a card leaves its folder and its runs.

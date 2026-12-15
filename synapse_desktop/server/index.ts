@@ -14,6 +14,7 @@ import { createModelStore, modelCacheFile } from './model-store.ts'
 import { createNoteSession } from './note-agent.ts'
 import { createNoteRuns } from './note-runs.ts'
 import { systemOpener } from './open-file.ts'
+import { askLoginShell } from './doctor.ts'
 import { createRunStarter } from './runs.ts'
 import { defaultPlan, sessionsRoot, spawnPty } from './terminal.ts'
 import { createSessions } from './terminal-sessions.ts'
@@ -42,7 +43,9 @@ const context = {
   runCliBytes,
   openFile: systemOpener(process.platform, process.env),
   agent: runAgent,
-  runs: createRunStarter('synapse-pipeline', process.env),
+  runs: createRunStarter('synapse-pipeline', process.env, undefined, () =>
+    askLoginShell(process.env),
+  ),
   noteRuns: createNoteRuns(),
   noteSession: createNoteSession((harness) => defaultPlan(environment)(harness)),
   usage,

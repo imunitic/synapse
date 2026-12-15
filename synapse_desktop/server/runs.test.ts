@@ -358,13 +358,33 @@ describe.skipIf(process.platform === 'win32')('createRunStarter', () => {
     const records = join(work, 'home-records', 'card-1')
     await mkdir(records, { recursive: true })
     const card = await starter.start('P', {}, config(), undefined, undefined, undefined, records)
-    await readWhenWritten(join(records, 'pipelines', card.executionId, 'args'))
+    const cardArgs = await readWhenWritten(join(records, 'pipelines', card.executionId, 'args'))
+    expect(cardArgs).toContain('--unattended')
     expect(await readdir(join(work, 'pipelines'))).toEqual([])
     const plain = await starter.start('P', {}, config())
-    await readWhenWritten(join(work, 'pipelines', plain.executionId, 'args'))
+    const plainArgs = await readWhenWritten(join(work, 'pipelines', plain.executionId, 'args'))
+    expect(plainArgs).not.toContain('--unattended')
     expect(await readdir(join(records, 'pipelines'))).toEqual([card.executionId])
     starter.stop(card.executionId)
     starter.stop(plain.executionId)
+  })
+
+  it('gives each run what the login shell exports, and records it where the app looks', async () => {
+    let token = 'first'
+    const own = { PATH: process.env.PATH, ONLY_OWN: 'own' }
+    const starter = createRunStarter(
+      await script('stub', STUB.replace('echo $$ >', 'echo "$TOKEN" > "$dir/token"\necho $$ >')),
+      own,
+      dir,
+      () => Promise.resolve({ TOKEN: token, SYNAPSE_PIPELINE_WORK_DIR: join(dir, 'elsewhere') }),
+    )
+    const tokenOf = (id: string) => readWhenWritten(join(work, 'pipelines', id, 'token'))
+    const first = await starter.start('P', {}, config())
+    expect(await tokenOf(first.executionId)).toBe('first\n')
+    token = 'second'
+    const second = await starter.start('P', {}, config())
+    expect(await tokenOf(second.executionId)).toBe('second\n')
+    starter.stopAll()
   })
 
   describe('a card keeps its last completed run', () => {
