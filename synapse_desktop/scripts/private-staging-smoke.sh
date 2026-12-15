@@ -67,10 +67,10 @@ restart_gateway() {
 for service in gateway backend_a backend_b; do
   wait_healthy "$service"
 done
-# The gateway's login volume is never mounted in a user container.
+# The gateway's login volume and its config secret are never mounted in a user container.
 for backend in backend_a backend_b; do
-  if docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$("${compose[@]}" ps -q "$backend")" | grep -q synapse-gateway; then
-    echo "$backend mounts the gateway's login volume" >&2
+  if docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$("${compose[@]}" ps -q "$backend")" | grep -q 'synapse-gateway\|/run/secrets'; then
+    echo "$backend mounts the gateway's login volume or config" >&2
     exit 1
   fi
 done
