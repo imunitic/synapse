@@ -3,7 +3,7 @@ import { Bus } from '../../shared/bus.ts'
 import { HostError, serve, type Handlers } from '../../shared/dispatch.ts'
 import { linkPair } from '../../shared/link.ts'
 import { examples } from '../../shared/examples.ts'
-import { BusTransport } from './bus-transport.ts'
+import { BusTransport, TERMINAL_GONE } from './bus-transport.ts'
 
 // A host that answers every message with its example, and records what it was asked.
 function host() {
@@ -399,7 +399,9 @@ describe('the Transport over a bus', () => {
 
       refusal = new HostError('not_found', 'there is no session t1')
       await reconnect(second, host)
-      expect(seen.at(-1)).toMatch(/^error The session is gone/)
+      // Said plainly, without the host's own words or the session id.
+      expect(seen.at(-1)).toBe(`error ${TERMINAL_GONE}`)
+      expect(TERMINAL_GONE).not.toContain('t1')
     })
 
     it('pages a conversation with a host that announces it', async () => {

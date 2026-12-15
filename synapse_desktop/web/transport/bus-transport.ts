@@ -46,6 +46,13 @@ import { ConversationPages } from './transcript-pages.ts'
 // How many commits the Git tab asks for at a time.
 const COMMIT_PAGE = 50
 
+// What a terminal says when its host no longer has its session: the host restarted (as an update
+// does), which ends every running terminal, or the session ended while the app was away.
+export const TERMINAL_GONE =
+  'This terminal ended because its host restarted, for example after an update. Open a new terminal or resume the conversation.'
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
 export class BusTransport implements Transport {
   private readonly get: () => Bus
 
@@ -413,8 +420,9 @@ export class BusTransport implements Transport {
       attach().then(onClaimed, (error: unknown) => {
         if (ended) return
         const gone = error instanceof BusError && error.code === 'not_found'
-        if (gone || listener.onDetached === undefined) {
-          fail(new Error(`The session is gone: ${String(error)}`))
+        if (gone) fail(new Error(TERMINAL_GONE))
+        else if (listener.onDetached === undefined) {
+          fail(new Error(`This terminal could not reconnect: ${errorText(error)}`))
         } else listener.onDetached(error instanceof Error ? error.message : String(error))
       })
     }
