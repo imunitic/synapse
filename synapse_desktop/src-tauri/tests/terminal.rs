@@ -30,6 +30,7 @@ struct FakePty {
     written: Mutex<Vec<String>>,
     resized: Mutex<Vec<(u16, u16)>>,
     killed: AtomicBool,
+    released: AtomicBool,
     signals: Mutex<Vec<EndSignal>>,
     ignores_terminate: AtomicBool,
     on_event: Mutex<Option<OnEvent>>,
@@ -63,6 +64,12 @@ impl FakePty {
 }
 
 struct Handle(Arc<FakePty>);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.0.released.store(true, Ordering::SeqCst);
+    }
+}
 
 impl Pty for Handle {
     fn write(&self, data: &str) {
@@ -829,12 +836,15 @@ async fn a_session_says_how_its_program_ended_and_is_kept_until_its_tab_is_close
     rig.begin(&client, json!({ "session": "main" }))
         .await
         .unwrap();
+    assert!(!rig.pty(0).released.load(Ordering::SeqCst));
     rig.pty(0).end(3);
     until(|| !client.watch("main").is_empty()).await;
     assert_eq!(
         client.watch("main"),
         vec![json!({ "type": "exit", "code": 3 })]
     );
+    // The session stays for its output to be read, and its pty goes back to the system.
+    until(|| rig.pty(0).released.load(Ordering::SeqCst)).await;
     let listed = client.request("terminal.list", json!({})).await.unwrap();
     assert_eq!(listed["sessions"][0]["session"], "main");
     assert_eq!(listed["sessions"][0]["exited"], 3);

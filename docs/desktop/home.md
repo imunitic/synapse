@@ -41,7 +41,7 @@ The Continue where you left off card lists the notes you opened in the app latel
 
 ## Follow what is running
 
-The Running now card lists the pipeline runs that are going, with the step they are on, and the terminals that are open. Click a run to open its page, and a terminal to go to its tab. The card is not shown while nothing runs.
+The Running now card lists the pipeline runs that are going, with the step they are on, and the terminals whose program is running. A terminal that has ended is not listed, though its tab stays until you close it. Click a run to open its page, and a terminal to go to its tab. The card is not shown while nothing runs.
 
 ## Read the vault and pipelines cards
 
