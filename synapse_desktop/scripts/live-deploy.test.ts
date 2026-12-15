@@ -55,7 +55,7 @@ function compose(rest) {
   }
   if (sub === 'build') {
     if (s.failBuild) fail()
-    for (const name of services) s.images['synapse-live/' + name + ':' + tag] = { id: 'img-' + tag + '-' + name, version: s.buildVersion }
+    for (const name of services) s.images['synapse-live/' + name + ':' + tag] = { id: 'img-' + tag + '-' + name, version: s.buildVersion, harnesses: true }
     return
   }
   if (sub === 'stop') { for (const c of project()) c.state = 'exited'; return }
@@ -80,6 +80,9 @@ function compose(rest) {
     const c = project().find((c) => c.service === tail[1])
     if (!c || c.state !== 'running') fail()
     if (tail.includes('--version')) { out('synapse ' + (c.version || s.images[c.image].version)); return }
+    const harnesses = !c.version && s.images[c.image] && s.images[c.image].harnesses
+    if (tail.includes('command -v synapse-harnesses')) { if (!harnesses) fail(); return }
+    if (tail.includes('synapse-harnesses')) { if (!harnesses || (s.missingHarness || []).includes(c.service)) fail(); out('{}'); return }
     out('    1     0 docker-init     /sbin/docker-init -- node server/index.ts')
     out('    7     1 node            node server/index.ts')
     for (const line of s.processes[c.service] || []) out(line)
@@ -369,6 +372,17 @@ describe('live-deploy.sh', { timeout: 120_000 }, () => {
       state().containers.filter((c) => c.image === `synapse-live/backend_a:${tag}`),
     ).toHaveLength(1)
     expectNoDestructiveCalls()
+  })
+
+  it('rolls back when a backend of the new release misses a harness', () => {
+    expect(run('adopt').status).toBe(0)
+    patchState({ missingHarness: ['backend_b'] })
+    expect(run('deploy', commits[1] ?? '').status).not.toBe(0)
+    const report = lastReport()
+    expect(report.outcome).toBe('rolled-back')
+    expect(JSON.stringify(report.checks)).toContain('backend_b harnesses present')
+    // The adopted release predates synapse-harnesses, so its check is skipped.
+    expect(report.checks.filter((c) => !c.ok)).toHaveLength(1)
   })
 
   it('reports rollback-failed when the old release fails too', () => {

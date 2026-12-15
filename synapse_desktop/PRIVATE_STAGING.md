@@ -49,3 +49,13 @@ live-deploy.sh rollback [<commit>] # back to the previous or a named kept releas
 - The script never runs `docker compose down -v`, `docker volume rm` or any prune, and never touches other Compose projects such as ReadBack or Caddy.
 
 The gateway answers `GET /healthz` with `{"status":"ok"}` without a login, proxy credential, Host or Origin check, and with nothing else. Each service has a Compose `healthcheck`: the gateway fetches `/healthz` on its bind address; a backend opens a TCP connection to its private address without a token.
+
+## Agent harnesses
+
+Claude Code, Codex, OpenCode (`opencode-ai`) and the GitHub CLI belong to each user and live only in that user's home volume, under `~/.local`. The image installs none of them globally; it owns only the Debian packages (`git`, `procps`, `ca-certificates`) and the pinned Synapse and synapse-pipeline that `scripts/live-deploy.sh` verifies.
+
+- The image carries pinned copies in `/opt/harness-seed` (versions in `Dockerfile.private-host`, `gh` verified against its release checksums). The container's start script, `private-host/synapse-host-start` (in the image `/opt/synapse/bin`), copies every harness whose command is missing from `~/.local/bin` and then starts the Node host. It never replaces an existing installation, needs no network, and a failure is logged to `~/.local/state/synapse-harnesses.log` without stopping the host.
+- `NPM_CONFIG_PREFIX=/home/node/.local` and `/home/node/.local/bin` first on `PATH`, so `npm install -g` and the harnesses' self-updates write to the home without root.
+- `synapse-harnesses status [--json]` lists each harness with its version and whether it is the seeded copy or a user update, and warns about files in `~/.local/bin` that hide image programs such as `ps`. `synapse-harnesses update [claude|codex|opencode|gh|all]` updates into the home (`gh` from its latest release, checksum verified). `synapse-harnesses reseed <name>` replaces a broken installation with the image's copy.
+- Each user signs in to every harness and to GitHub (`gh auth login`) in their own container. No credential is part of the image or the seed.
+- A deployment's verification requires `synapse-harnesses status --json` to report all four harnesses in both backends.

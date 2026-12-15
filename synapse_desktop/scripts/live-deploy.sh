@@ -338,6 +338,15 @@ verify_release() {
       check "$s home volume ${PROJECT}_${HOMES[$i]}" false "$mounts"
       failed=1
     fi
+    # Releases from before user-local harnesses have no synapse-harnesses.
+    if dc "$tag" exec -T "$s" sh -c 'command -v synapse-harnesses' >/dev/null 2>&1; then
+      if dc "$tag" exec -T "$s" synapse-harnesses status --json >/dev/null 2>&1; then
+        check "$s harnesses present" true
+      else
+        check "$s harnesses present" false "synapse-harnesses status reports a missing harness"
+        failed=1
+      fi
+    fi
   done
 
   # Releases from before the health endpoint have no /healthz.

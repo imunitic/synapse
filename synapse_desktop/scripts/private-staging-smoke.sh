@@ -75,6 +75,12 @@ for service in gateway backend_a backend_b; do
 done
 for backend in backend_a backend_b; do
   "${compose[@]}" exec -T "$backend" sh -ec 'test ! -e /home/node/.synapse-ci-isolation'
+  # Harnesses are seeded into each home and updates land there too.
+  "${compose[@]}" exec -T "$backend" bash -ec '
+    synapse-harnesses status
+    for h in claude codex opencode gh; do test "$(command -v "$h")" = "/home/node/.local/bin/$h"; done
+    test "$(npm config get prefix)" = /home/node/.local
+  '
 done
 "${compose[@]}" exec -T backend_a sh -ec 'printf a > /home/node/.synapse-ci-isolation'
 "${compose[@]}" exec -T backend_b sh -ec 'test ! -e /home/node/.synapse-ci-isolation; printf b > /home/node/.synapse-ci-isolation'

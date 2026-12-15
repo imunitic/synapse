@@ -2,35 +2,72 @@
 # The Node host binds 127.0.0.1 INSIDE its network namespace. A gateway must
 # share that namespace (or use a private loopback sidecar arrangement) to reach it.
 # Do not publish ports or set SYNAPSE_DESKTOP_HOST_MODE=remote.
+
+# Pinned copies of the agent harnesses. They are copied into a user's home on
+# first start (private-host/synapse-host-start) and belong to the user from then on;
+# the image never runs them from here.
+FROM node:24-bookworm-slim AS harness-seed
+ARG CLAUDE_CODE_VERSION=2.1.347
+ARG CODEX_VERSION=0.177.4
+ARG OPENCODE_VERSION=1.19.6
+ARG GH_VERSION=2.107.0
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+RUN npm install -g --prefix /opt/harness-seed --no-fund --no-audit \
+        "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+        "@openai/codex@${CODEX_VERSION}" \
+        "opencode-ai@${OPENCODE_VERSION}" \
+    && npm cache clean --force
+RUN set -eu; \
+    arch="$(dpkg --print-architecture)"; \
+    archive="gh_${GH_VERSION}_linux_${arch}.tar.gz"; \
+    cd /tmp; \
+    curl -fsSLO "https://github.com/cli/cli/releases/download/v${GH_VERSION}/${archive}"; \
+    curl -fsSLO "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_checksums.txt"; \
+    grep " ${archive}\$" "gh_${GH_VERSION}_checksums.txt" | sha256sum -c -; \
+    tar -xzf "${archive}"; \
+    install -m 755 "gh_${GH_VERSION}_linux_${arch}/bin/gh" /opt/harness-seed/bin/gh; \
+    rm -rf /tmp/gh_*
+RUN printf 'claude %s\ncodex %s\nopencode %s\ngh %s\n' \
+        "${CLAUDE_CODE_VERSION}" "${CODEX_VERSION}" "${OPENCODE_VERSION}" "${GH_VERSION}" \
+        > /opt/harness-seed/versions \
+    && test "$(/opt/harness-seed/bin/gh --version | sed -n '1s/^gh version \([0-9.]*\).*/\1/p')" = "${GH_VERSION}" \
+    && test -L /opt/harness-seed/bin/claude \
+    && test -L /opt/harness-seed/bin/codex \
+    && test -L /opt/harness-seed/bin/opencode
+
 FROM node:24-bookworm-slim
 
 # The remote host must be able to clone repositories and run the Git-backed
-# task/diff workflow. Agent CLIs and their authentication are provisioned
-# separately; never include user credentials in this image.
+# task/diff workflow. Agent credentials are never part of this image.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates procps \
     && rm -rf /var/lib/apt/lists/*
 
-# Provide the first usable agent harness and Synapse's CLI integration.
-# Configure and authenticate separately in each user's persistent home.
-# Keep the Synapse programs at the release this desktop code is based on. An
-# unpinned install can reuse an older version from a cached image layer.
-RUN npm install -g @openai/codex @imunitic/synapse@0.40.0 @imunitic/synapse-pipeline@0.40.0 \
+# Synapse is part of the release: global, pinned, and verified by
+# scripts/live-deploy.sh. An unpinned install can reuse an older version from
+# a cached image layer. The agent harnesses are not installed globally.
+RUN npm install -g @imunitic/synapse@0.40.0 @imunitic/synapse-pipeline@0.40.0 \
     && npm cache clean --force \
-    && command -v codex \
     && command -v synapse-setup \
     && command -v synapse \
     && command -v synapse-pipeline
+
+COPY --from=harness-seed /opt/harness-seed /opt/harness-seed
 
 WORKDIR /opt/synapse
 COPY synapse_desktop/package.json synapse_desktop/package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY synapse_desktop/server ./server
 COPY synapse_desktop/shared ./shared
+COPY synapse_desktop/private-host ./bin
 
 ENV NODE_ENV=production
 ENV SYNAPSE_DESKTOP_HOST_MODE=local
-ENV PATH=/home/node/.local/bin:$PATH
+# Global npm installs and harness self-updates go to the user's home volume.
+ENV NPM_CONFIG_PREFIX=/home/node/.local
+ENV PATH=/home/node/.local/bin:/opt/synapse/bin:$PATH
 
 # The private host must not execute agent commands or PTYs as root. Keep
 # writable user state outside the image; mount an isolated workspace/home for
@@ -40,4 +77,4 @@ USER node
 
 # No EXPOSE and no published ports: the gateway and per-user isolation are not
 # yet wired into a deployable stack. Never bake backend tokens into this image.
-CMD ["node", "server/index.ts"]
+CMD ["/opt/synapse/bin/synapse-host-start"]
