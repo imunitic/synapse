@@ -17,6 +17,7 @@ use synapse_desktop_host::runs::{
     ask_run, fnv1a_64_hex, runs_folders, socket_endpoint, socket_path, stop_child_run, AskError,
     NotStartedHere, RunNotStarted, RunStarter, MAX_SOCKET_PATH,
 };
+use synapse_desktop_host::status::LoginEnvironment;
 use tempfile::tempdir;
 
 fn config(work: Option<&Path>) -> AppConfig {
@@ -316,14 +317,60 @@ wait
             .unwrap();
         assert!(records.join("pipelines").join(&card).is_dir());
         assert!(!work.join("pipelines").join(&card).exists());
+        let card_args =
+            read_when_written(&records.join("pipelines").join(&card).join("args")).await;
+        assert!(card_args.contains("--unattended"), "{card_args}");
         let plain = starter
             .start("P", &json!({}), &cfg, None, None, None)
             .await
             .unwrap();
         assert!(work.join("pipelines").join(&plain).is_dir());
         assert!(!records.join("pipelines").join(&plain).exists());
+        let plain_args = read_when_written(&work.join("pipelines").join(&plain).join("args")).await;
+        assert!(!plain_args.contains("--unattended"), "{plain_args}");
         starter.stop(&card).unwrap();
         starter.stop(&plain).unwrap();
+    }
+
+    #[tokio::test]
+    async fn each_run_is_given_what_the_login_shell_exports_and_is_recorded_where_the_app_looks() {
+        let (dir, work) = setup();
+        let token = std::sync::Arc::new(std::sync::Mutex::new("first".to_string()));
+        let (now, elsewhere) = (token.clone(), dir.path().join("elsewhere"));
+        let stub = STUB.replace("echo $$ >", "echo \"$TOKEN\" > \"$dir/token\"\necho $$ >");
+        let starter = RunStarter::new(
+            &script(dir.path(), "stub", &stub),
+            std::env::vars().collect(),
+        )
+        .with_login_environment(LoginEnvironment::new(move || {
+            let captured = BTreeMap::from([
+                ("TOKEN".to_string(), now.lock().unwrap().clone()),
+                (
+                    "SYNAPSE_PIPELINE_WORK_DIR".to_string(),
+                    elsewhere.to_string_lossy().to_string(),
+                ),
+            ]);
+            async move { Some(captured) }
+        }));
+        // The shell's environment replaces this process's, so the folder to work in is given.
+        let folder = dir.path().to_string_lossy().to_string();
+        for expected in ["first", "second"] {
+            *token.lock().unwrap() = expected.into();
+            let id = starter
+                .start(
+                    "P",
+                    &json!({}),
+                    &config(Some(&work)),
+                    Some(&folder),
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+            let given = read_when_written(&work.join("pipelines").join(&id).join("token")).await;
+            assert_eq!(given.trim(), expected);
+            starter.stop(&id).unwrap();
+        }
     }
 
     /// The stub, ending with `status` as soon as it has made the record.

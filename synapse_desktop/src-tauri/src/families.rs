@@ -28,7 +28,9 @@ use crate::registries::{
 use crate::runs::{
     ask_run, runs_folders, socket_path, stop_child_run, AnswerError, AskError, RunReply, RunStarter,
 };
-use crate::status::{diagnose, find_content_root, inspect_integrations, LoginPath, VersionOf};
+use crate::status::{
+    diagnose, find_content_root, inspect_integrations, LoginEnvironment, LoginPath, VersionOf,
+};
 use crate::usage::Usage;
 use crate::vault::{inspect_vault, seed_vault, vault_image};
 use std::path::{Path, PathBuf};
@@ -86,7 +88,8 @@ impl Context {
                 login_path.clone(),
             ),
             login_path,
-            runs: RunStarter::new("synapse-pipeline", environment.env.clone()),
+            runs: RunStarter::new("synapse-pipeline", environment.env.clone())
+                .with_login_environment(LoginEnvironment::shell(&environment)),
             version_of: VersionOf::program(),
             agent: AgentRunner::system(environment.env.clone()),
             note_session: NoteSession::system(InjectDeps {

@@ -8,6 +8,7 @@ import {
   diagnose,
   forgetLoginPath,
   harnessEnvironment,
+  runEnvironment,
   parseLoginEnvironment,
   readLoginEnvironment,
   readLoginPath,
@@ -114,6 +115,17 @@ describe('the environment of a login shell, for a harness', () => {
       FROM_RC: 'r',
     })
     expect(harnessEnvironment(null, own)).toEqual(own)
+  })
+
+  it('is given to a run with this host’s own PATH first', () => {
+    const join = (parts: string[]) => parts.join(delimiter)
+    const own = { PATH: join(['/app/bundled', '/usr/bin']) }
+    const captured = { PATH: join(['/opt/homebrew/bin', '/usr/bin']), FROM_RC: 'r', PWD: '/x' }
+    expect(runEnvironment(captured, own)).toEqual({
+      PATH: join(['/app/bundled', '/usr/bin', '/opt/homebrew/bin']),
+      FROM_RC: 'r',
+    })
+    expect(runEnvironment(null, own)).toEqual(own)
   })
 })
 

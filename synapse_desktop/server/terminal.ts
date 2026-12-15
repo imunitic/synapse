@@ -12,7 +12,7 @@ import type { TerminalStartParams } from '../shared/terminal.ts'
 import type { TerminalKind } from '../shared/transport.ts'
 import { cliEnvironment } from './cli.ts'
 import { selectionArgs } from '../shared/selection.ts'
-import { harnessEnvironment, readLoginEnvironment } from './doctor.ts'
+import { askLoginShell, harnessEnvironment } from './doctor.ts'
 import { expandHome } from './home.ts'
 import { loadConfig } from './config-store.ts'
 import { planSession, planShell, type SessionPlan } from './inject.ts'
@@ -97,13 +97,6 @@ export interface TerminalDeps {
   // The environment of the user's login shell, read for each harness that is started, so
   // that what the user's start-up files export reaches it; the real one asks the shell.
   loginEnvironment?: () => Promise<Record<string, string> | null>
-}
-
-// Asks the user's own shell; there is none to ask on Windows.
-function askLoginShell(environment: Environment): Promise<Record<string, string> | null> {
-  if (process.platform === 'win32') return Promise.resolve(null)
-  const shell = environment.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh')
-  return readLoginEnvironment(shell)
 }
 
 // Where the app keeps what it makes for the harnesses it injects Synapse into.
@@ -260,7 +253,7 @@ export async function prepare(
     message.kind === 'Shell'
       ? deps.environment.env
       : harnessEnvironment(
-          await (deps.loginEnvironment ?? (() => askLoginShell(deps.environment)))(),
+          await (deps.loginEnvironment ?? (() => askLoginShell(deps.environment.env)))(),
           deps.environment.env,
         )
   const env: Record<string, string> = {
