@@ -70,6 +70,7 @@ fn world_in(dir: TempDir) -> World {
         note_session: NoteSession::new(|_| async { Err("not used".to_string()) }),
         note_runs: synapse_desktop_host::note_runs::NoteRuns::new(),
         runs: RunStarter::new("synapse-pipeline", Default::default()),
+        code_indexes: synapse_desktop_host::code_index::CodeIndexes::new(),
         bundled_roots: vec![],
         // One provider that says Codex is not installed, so that a subscription to `usage` shows
         // that it reached the usage.

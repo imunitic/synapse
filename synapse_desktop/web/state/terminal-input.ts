@@ -7,6 +7,8 @@
 export interface TerminalInput {
   // Pastes the text into the session's terminal, and submits it when `submits` says it is safe to.
   send: (text: string) => void
+  // Pastes the text for the person to edit and submit: it is never submitted from here.
+  insert: (text: string) => void
   // Whether the session's own program is a harness, so that Enter goes to its prompt.
   submits: boolean
   // Whether a harness runs in the session: pasted text goes to its prompt, not to a shell.

@@ -41,7 +41,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 // Ends the process and everything it started. The `synapse-pipeline` that is
 // on PATH after an npm install is a shim that runs the real binary as its
 // child and passes no signal on, so killing the shim alone leaves the run going.
-function killTree(child: ChildProcess): void {
+export function killTree(child: ChildProcess): void {
   if (child.pid !== undefined) killTreeOf(child.pid)
 }
 

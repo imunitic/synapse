@@ -127,7 +127,8 @@ is
 
    --  The position of the area Name stands for, 0 when none or several:
    --  the area with that key, else the only one with that name or that
-   --  folder.
+   --  folder. The root's name stands for the key "" first, since a folder
+   --  that is all chain has that name too.
    function Find_Area (I : Index; Name : String) return Natural;
 
    --  What Folder_Name calls the root, whose key is "".

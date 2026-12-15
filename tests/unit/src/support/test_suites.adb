@@ -67,6 +67,7 @@ with Synapse.Core.Gate.Tests;
 with Synapse.Core.Rank.Tests;
 with Synapse.Core.Graph_Clean.Tests;
 with Synapse.Core.Code_Index.Tests;
+with Synapse.Core.Index_Search.Tests;
 with Synapse.Core.Areas.Tests;
 with Synapse.Core.Clustering.Tests;
 with Synapse.Core.Grammar_Registry.Tests;
@@ -318,6 +319,7 @@ package body Test_Suites is
    Rank_Tests                     : aliased Synapse.Core.Rank.Tests.Test_Case;
    Graph_Clean_Tests : aliased Synapse.Core.Graph_Clean.Tests.Test_Case;
    Code_Index_Tests : aliased Synapse.Core.Code_Index.Tests.Test_Case;
+   Index_Search_Tests : aliased Synapse.Core.Index_Search.Tests.Test_Case;
    Areas_Tests : aliased Synapse.Core.Areas.Tests.Test_Case;
    Clustering_Tests : aliased Synapse.Core.Clustering.Tests.Test_Case;
    Grammar_Registry_Tests         :
@@ -680,6 +682,7 @@ package body Test_Suites is
       Result.Add_Test (Rank_Tests'Access);
       Result.Add_Test (Graph_Clean_Tests'Access);
       Result.Add_Test (Code_Index_Tests'Access);
+      Result.Add_Test (Index_Search_Tests'Access);
       Result.Add_Test (Areas_Tests'Access);
       Result.Add_Test (Clustering_Tests'Access);
       Result.Add_Test (Vocab_Tests'Access);

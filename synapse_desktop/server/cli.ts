@@ -18,7 +18,9 @@ const ALLOWED_SUBCOMMANDS: Record<CliBinary, readonly string[]> = {
     'name',
   ],
   synapse: [
+    'callers',
     'config',
+    'index',
     'projects',
     'status',
     'vault-list',
@@ -112,6 +114,42 @@ function plain(arg: string | undefined, max: number): boolean {
   return arg !== undefined && arg !== '' && !arg.startsWith('-') && arg.length <= max
 }
 
+// A namespace of the code index, `repo@branch`, which is also the name of a folder. The name of a
+// repository without a remote is that of its folder, so it can hold spaces.
+const NAMESPACE = /^[^/\\\p{Cc}-][^/\\\p{Cc}]*@[^/\\\p{Cc}]+$/u
+
+// What an argument has to be: this word, or one that passes the test.
+type Expected = string | ((arg: string) => boolean)
+
+const term: Expected = (arg) => plain(arg, 1024)
+const count: Expected = (arg) => /^[0-9]{1,6}$/.test(arg)
+const inNamespace: readonly Expected[] = ['--namespace', (arg) => NAMESPACE.test(arg)]
+
+// The only forms of `index` and `callers` that run: they read an index that is there. A refresh is
+// `code.refresh`, which has no time limit.
+const INDEX_FORMS: readonly (readonly Expected[])[] = [
+  ['index', 'map', '--json', ...inNamespace],
+  ['index', 'show', term, '--json', ...inNamespace],
+  ['index', 'show', term, '--cluster', '--json', ...inNamespace],
+  ['index', 'find', term, '--limit', count, '--json', ...inNamespace],
+  ['callers', term, '--json', '--limit', count, ...inNamespace],
+  ['callers', term, '--defs', '--json', '--limit', count, ...inNamespace],
+]
+
+function refuseIndex(args: readonly string[]): string | null {
+  const fits = INDEX_FORMS.some(
+    (form) =>
+      form.length === args.length &&
+      form.every((expected, at) => {
+        const arg = args[at] ?? ''
+        return typeof expected === 'string' ? arg === expected : expected(arg)
+      }),
+  )
+  return fits
+    ? null
+    : 'of the code index only map, show, find and callers run, with --json and --namespace'
+}
+
 // The reason the call is refused, or null when it may run.
 export function refuseCli(binary: CliBinary, args: readonly string[]): string | null {
   const [subcommand] = args
@@ -126,6 +164,7 @@ export function refuseCli(binary: CliBinary, args: readonly string[]): string | 
   if (binary !== 'synapse') return null
   if (subcommand === 'status') return refuseStatus(args)
   if (subcommand === 'projects') return refuseProjects(args)
+  if (subcommand === 'index' || subcommand === 'callers') return refuseIndex(args)
   if (subcommand?.startsWith('vault-')) return refuseVault(args)
   return refuseConfig(args)
 }

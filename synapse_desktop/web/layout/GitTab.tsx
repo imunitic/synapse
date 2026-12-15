@@ -5,8 +5,15 @@
 
 import { useState } from 'react'
 import type { Commit } from '../../shared/changes.ts'
-import { Counts, FileChanges, type DiffReview, type Shut } from '../components/FileChanges.tsx'
+import {
+  Counts,
+  FileChanges,
+  type DiffReview,
+  type OpenedTexts,
+  type Shut,
+} from '../components/FileChanges.tsx'
 import type { ImageFiles } from '../domain/change-image.ts'
+import type { TextFiles } from '../domain/file-texts.ts'
 import { timeAgo } from '../domain/format.ts'
 import type { FileDiff } from '../domain/unified-diff.ts'
 import type { CommitListState, CommitViewState } from '../state/useCommits.ts'
@@ -88,6 +95,8 @@ export function GitTab({
   commit,
   readFile,
   imageFiles,
+  texts,
+  onOpenTexts,
   onCommit,
   query,
   searchKey,
@@ -104,6 +113,9 @@ export function GitTab({
   readFile: ((path: string) => Promise<FileDiff | null>) | null
   // The versions of a changed image of the shown commit; none where it does not show as pictures.
   imageFiles: ImageFiles | null
+  // Where the whole versions of a changed file of the shown commit are read; none while no commit is.
+  texts: TextFiles | null
+  onOpenTexts: (opened: OpenedTexts) => void
   onCommit: (commit: string | null) => void
   // What the commits are searched for; empty is no search.
   query: string
@@ -160,6 +172,8 @@ export function GitTab({
             resetKey={`${view.hash}|${focusFile ?? ''}`}
             readFile={readFile}
             imageFiles={imageFiles}
+            texts={texts}
+            onOpenTexts={onOpenTexts}
             shut={shut}
             scope={view.hash}
             review={review}

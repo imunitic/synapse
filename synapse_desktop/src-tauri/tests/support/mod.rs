@@ -218,6 +218,7 @@ impl Host {
                 Default::default(),
             ),
             note_runs: synapse_desktop_host::note_runs::NoteRuns::new(),
+            code_indexes: synapse_desktop_host::code_index::CodeIndexes::new(),
             bundled_roots: vec![],
             usage: synapse_desktop_host::usage::Usage::none(),
             environment,

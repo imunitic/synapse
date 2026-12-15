@@ -983,6 +983,29 @@ async fn each_image_extension_is_read_in_any_case() {
 }
 
 #[tokio::test]
+async fn a_file_of_any_kind_is_read_also_with_a_name_that_only_looks_like_gits() {
+    let dir = repository();
+    let names = ["notes.txt", "a.bmp", "png", ".gitignore", "a.git/config"];
+    for name in names {
+        put_bytes(dir.path(), name, &bytes(0));
+    }
+    let hash = commit_all(dir.path());
+    for name in names {
+        put_bytes(dir.path(), name, &bytes(3));
+        assert_eq!(
+            read(dir.path(), name, None, false).await,
+            base64(&bytes(3)),
+            "{name}"
+        );
+        assert_eq!(
+            read(dir.path(), name, Some(&hash), false).await,
+            base64(&bytes(0)),
+            "{name}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_version_that_may_not_be_read_is_refused_before_anything_is_read() {
     // The folder is not there, so a refusal that came after looking would be another one.
     let dir = tempdir().unwrap();
@@ -995,9 +1018,9 @@ async fn a_version_that_may_not_be_read_is_refused_before_anything_is_read() {
         ("pictures/../a.png", None, false),
         ("pictures\\a.png", None, false),
         ("a\0.png", None, false),
-        ("a.txt", None, false),
-        ("a.bmp", None, false),
-        ("png", None, false),
+        (".git/config", None, false),
+        ("sub/.GIT/config", None, false),
+        (".git", Some("abcdef0"), false),
         ("a.png", None, true),
         ("a.png", Some("HEAD"), false),
         ("a.png", Some("--all"), false),
@@ -1014,7 +1037,7 @@ async fn a_version_that_may_not_be_read_is_refused_before_anything_is_read() {
 // Making a symbolic link needs a privilege on Windows.
 #[cfg(unix)]
 #[tokio::test]
-async fn a_symbolic_link_on_disk_and_a_folder_that_leads_out_of_the_repository_are_refused() {
+async fn a_symbolic_link_and_a_folder_that_leads_out_of_the_repository_or_into_git_are_refused() {
     use std::os::unix::fs::symlink;
     let dir = repository();
     let outside = tempdir().unwrap();
@@ -1022,7 +1045,8 @@ async fn a_symbolic_link_on_disk_and_a_folder_that_leads_out_of_the_repository_a
     put_bytes(dir.path(), "real.png", &bytes(0));
     symlink(dir.path().join("real.png"), dir.path().join("link.png")).unwrap();
     symlink(outside.path(), dir.path().join("out")).unwrap();
-    for path in ["link.png", "out/secret.png"] {
+    symlink(dir.path().join(".git"), dir.path().join("inner")).unwrap();
+    for path in ["link.png", "out/secret.png", "inner/config"] {
         let refused = changed_file(dir.path(), path, None, false)
             .await
             .unwrap_err();

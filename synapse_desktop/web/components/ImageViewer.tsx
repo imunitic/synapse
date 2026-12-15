@@ -13,7 +13,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from 'react'
-import { createPortal } from 'react-dom'
+import { WindowDialog } from './WindowDialog.tsx'
 
 export interface ViewedPicture {
   // What tells it from the others, on its switch button.
@@ -56,16 +56,11 @@ export function ImageViewer({
   onShow: (index: number) => void
   onClose: () => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const image = useRef<HTMLImageElement>(null)
   const [full, setFull] = useState(false)
   // Whether the fitted picture is smaller than it really is.
   const [scaled, setScaled] = useState(false)
   const picture = pictures[shown]
-
-  useEffect(() => {
-    dialog.current?.showModal()
-  }, [])
 
   const measure = useCallback(() => {
     const element = image.current
@@ -82,67 +77,61 @@ export function ImageViewer({
   }, [measure, picture?.src])
 
   if (picture === undefined) return null
-  const close = () => dialog.current?.close()
   const resizable = full || scaled
   const several = pictures.length > 1
-  return createPortal(
-    <dialog
-      ref={dialog}
-      className="image-viewer"
-      aria-label={picture.alt === '' ? 'Image' : picture.alt}
-      onClose={onClose}
-      // What happens in here is not for what the viewer was opened from.
-      onClick={(event) => event.stopPropagation()}
+  return (
+    <WindowDialog
+      label={picture.alt === '' ? 'Image' : picture.alt}
+      name={<span className="mono small">{picture.alt}</span>}
+      actions={
+        <>
+          {several &&
+            pictures.map((one, index) => (
+              <button
+                key={one.label}
+                className="secondary small"
+                aria-pressed={index === shown}
+                onClick={() => onShow(index)}
+              >
+                {one.label}
+              </button>
+            ))}
+          {resizable && (
+            <button className="secondary small" onClick={() => setFull(!full)}>
+              {full ? 'Fit' : 'Full size'}
+            </button>
+          )}
+        </>
+      }
       onKeyDown={(event) => {
-        event.stopPropagation()
         if (!several || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
         event.preventDefault()
         const step = event.key === 'ArrowLeft' ? -1 : 1
         onShow((shown + step + pictures.length) % pictures.length)
       }}
+      onClose={onClose}
     >
-      <header className="image-viewer-bar">
-        <span className="image-viewer-name mono small">{picture.alt}</span>
-        {several &&
-          pictures.map((one, index) => (
-            <button
-              key={one.label}
-              className="secondary small"
-              aria-pressed={index === shown}
-              onClick={() => onShow(index)}
-            >
-              {one.label}
-            </button>
-          ))}
-        {resizable && (
-          <button className="secondary small" onClick={() => setFull(!full)}>
-            {full ? 'Fit' : 'Full size'}
-          </button>
-        )}
-        <button className="secondary small" onClick={close}>
-          Close
-        </button>
-      </header>
-      <div
-        className="image-viewer-stage"
-        data-full={full}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) close()
-        }}
-      >
-        <img
-          ref={image}
-          src={picture.src}
-          alt={picture.alt}
-          data-resizable={resizable}
-          onLoad={measure}
-          onClick={() => {
-            if (resizable) setFull(!full)
+      {(close) => (
+        <div
+          className="image-viewer-stage"
+          data-full={full}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) close()
           }}
-        />
-      </div>
-    </dialog>,
-    document.body,
+        >
+          <img
+            ref={image}
+            src={picture.src}
+            alt={picture.alt}
+            data-resizable={resizable}
+            onLoad={measure}
+            onClick={() => {
+              if (resizable) setFull(!full)
+            }}
+          />
+        </div>
+      )}
+    </WindowDialog>
   )
 }
 

@@ -8,7 +8,9 @@ import type { Transport } from '../../shared/transport.ts'
 export interface SessionFolders {
   // The folder shown: the one the session or the run works in, unless another was typed.
   folder: string
-  // Where HEAD is in it: a branch, or a commit when HEAD is detached; null until the changes are
+  // The folder the session's program works in, when the one shown is another that was typed.
+  works?: string
+  // Where HEAD is in the folder shown: a branch, or a commit when HEAD is detached; null until the changes are
   // read, and outside a git repository.
   head: string | null
   // The conversation of a harness in the session that the folder was taken from, when it was: a
@@ -166,7 +168,13 @@ async function takeTyped(
   }
 }
 
-// Moves a session to the folder a person typed. The folder it leaves stays known.
+// The folder the session's program works in, whatever folder is shown.
+export function worksIn(folders: SessionFolders): string {
+  return folders.works ?? folders.folder
+}
+
+// Moves a session to the folder a person typed. The folder it leaves stays known. Its program goes
+// on where it is.
 export async function followFolder(
   transport: Pick<Transport, 'snapshotChanges'>,
   session: string,
@@ -182,6 +190,7 @@ export async function followFolder(
       const shown = (now.shown ?? []).filter((one) => one !== folder)
       return withShownHeads({
         folder,
+        ...(worksIn(now) === folder ? {} : { works: worksIn(now) }),
         head,
         ...(now.source === undefined ? {} : { source: now.source }),
         ...(now.harness === undefined ? {} : { harness: now.harness }),

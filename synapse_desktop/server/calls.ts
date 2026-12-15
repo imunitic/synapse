@@ -47,6 +47,7 @@ import {
   headPosition,
   headTree,
 } from './changes.ts'
+import { createCodeIndexes, type CodeIndexes } from './code-index.ts'
 import { openChangedFile, type Opener } from './open-file.ts'
 import { previewDraft } from './preview.ts'
 import { fillRunInput } from './run-input.ts'
@@ -115,6 +116,18 @@ function modelsOf(context: Context): ModelStore {
     stores.set(context, store)
   }
   return store
+}
+
+// The refreshes of code indexes a context has started, kept for it.
+const codeIndexes = new WeakMap<Context, CodeIndexes>()
+
+function codeIndexesOf(context: Context): CodeIndexes {
+  let indexes = codeIndexes.get(context)
+  if (indexes === undefined) {
+    indexes = createCodeIndexes()
+    codeIndexes.set(context, indexes)
+  }
+  return indexes
 }
 
 // A headless session of a harness for a note of the vault: it runs in the environment
@@ -536,6 +549,21 @@ const handlers: Handlers = {
   async 'changes.open'({ folder, path, at, parent }, context) {
     if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
     await openChangedFile(context.openFile, folder, path, at, parent)
+    return null
+  },
+
+  async 'code.states'({ folders }, context) {
+    if (!folders.every((folder) => isAbsolute(folder))) {
+      throw new HostError('bad_request', 'the folder must be absolute')
+    }
+    const config = await loadConfig(context.configFile, context.environment)
+    return { states: await codeIndexesOf(context).states(folders, context.runCli, config) }
+  },
+
+  async 'code.refresh'({ folder }, context) {
+    if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
+    const config = await loadConfig(context.configFile, context.environment)
+    await codeIndexesOf(context).refresh(folder, context.environment.env, config)
     return null
   },
 

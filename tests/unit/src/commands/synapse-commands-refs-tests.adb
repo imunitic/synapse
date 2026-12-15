@@ -2,7 +2,9 @@ with Synapse.Test_Repo;
 with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
+with Synapse.Adapters.Code_Index_Store;
 with Synapse.Adapters.File_Bytes;
+with Synapse.Core.Code_Index;
 with Synapse.Core.Graph_Model;
 with Synapse.Core.Tag_Payload;
 with Synapse.Ports.Extractor;
@@ -206,7 +208,7 @@ package body Synapse.Commands.Refs.Tests is
       Assert (Run_Callers (Env (F), Args ("run")) = 0, "success");
       Assert
         (F.Console.Out_Text =
-         "a.ext:5" & HT & "run()" & LF & "b.ext:2" & HT & "run()" & LF,
+         "a.ext:6" & HT & "run()" & LF & "b.ext:3" & HT & "run()" & LF,
          "only the calls: " & F.Console.Out_Text);
       Remove (Dir);
    exception
@@ -226,10 +228,10 @@ package body Synapse.Commands.Refs.Tests is
       Assert (Run_Callers (Env (F), Args ("run", "--all")) = 0, "success");
       Assert
         (F.Console.Out_Text =
-         "def" & HT & "function" & HT & "a.ext:1" & HT & "run()" & LF & "ref" &
-         HT & "call" & HT & "a.ext:5" & HT & "run()" & LF & "ref" & HT &
-         "call" & HT & "b.ext:2" & HT & "run()" & LF & "ref" & HT &
-         "implementation" & HT & "b.ext:8" & HT & "run()" & LF,
+         "def" & HT & "function" & HT & "a.ext:2" & HT & "run()" & LF & "ref" &
+         HT & "call" & HT & "a.ext:6" & HT & "run()" & LF & "ref" & HT &
+         "call" & HT & "b.ext:3" & HT & "run()" & LF & "ref" & HT &
+         "implementation" & HT & "b.ext:9" & HT & "run()" & LF,
          "every row: " & F.Console.Out_Text);
       Remove (Dir);
    exception
@@ -281,7 +283,7 @@ package body Synapse.Commands.Refs.Tests is
          "by namespace");
       Assert
         (F.Console.Out_Text =
-         "a.ext:5" & HT & "run()" & LF & "b.ext:2" & HT & "run()" & LF,
+         "a.ext:6" & HT & "run()" & LF & "b.ext:3" & HT & "run()" & LF,
          "the same rows: " & F.Console.Out_Text);
       Remove (Dir);
    exception
@@ -328,7 +330,7 @@ package body Synapse.Commands.Refs.Tests is
       Assert (Run_Callers (Env (F), Args ("--help")) = 0, "help");
       Assert
         (Ada.Strings.Fixed.Index
-           (F.Console.Err_Text, "usage: synapse callers <name> [--all]") =
+           (F.Console.Err_Text, "usage: synapse callers <name> [--all | --defs]") =
          1,
          "usage");
       Remove (Dir);
@@ -337,6 +339,237 @@ package body Synapse.Commands.Refs.Tests is
          Remove (Dir);
          raise;
    end Callers_Arguments;
+
+   --  A code index beside the refs table: a.ext in the named cluster `lib` of
+   --  the area `lib`, b.ext in no cluster.
+   procedure Put_Index (Dir : Scratch) is
+      I : Synapse.Core.Code_Index.Index;
+      C : Synapse.Core.Code_Index.Cluster;
+      A : Synapse.Core.Code_Index.Area;
+   begin
+      C.Key  := To_Unbounded_String ("lib");
+      C.Name := To_Unbounded_String ("The library");
+      C.Area := To_Unbounded_String ("lib");
+      C.Files.Append (To_Unbounded_String ("a.ext"));
+      A.Key        := To_Unbounded_String ("lib");
+      A.Folder     := To_Unbounded_String ("lib");
+      A.File_Count := 1;
+      A.Clusters.Append (To_Unbounded_String ("lib"));
+      I.Repo   := To_Unbounded_String ("widget");
+      I.Branch := To_Unbounded_String ("main");
+      I.Clusters.Append (C);
+      I.Areas.Append (A);
+      Synapse.Adapters.Code_Index_Store.Write
+        (Path (Dir, Synapse.Test_Repo.Work_Rel), I, "2026-12-15 09:00");
+   end Put_Index;
+
+   --  One row of the JSON form. Cluster and Area are the last four members.
+   function Row_JSON
+     (Role, Kind, Path, Line, Text : String; Placed : Boolean) return String
+   is ("{""role"":""" & Role & """,""kind"":""" & Kind & """,""path"":""" &
+       Path & """,""line"":" & Line & ",""text"":""" & Text & """," &
+       (if Placed then
+          """cluster"":""lib"",""cluster_name"":""The library""," &
+          """area"":""lib"",""area_name"":""lib""}"
+        else """cluster"":"""",""cluster_name"":"""",""area"":""""," &
+          """area_name"":""""}"));
+
+   procedure Callers_Defs_Prints_The_Definitions
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Build_Everything (F, Dir);
+      Assert (Run_Callers (Env (F), Args ("run", "--defs")) = 0, "success");
+      Assert
+        (F.Console.Out_Text = "a.ext:2" & HT & "run()" & LF,
+         "only the definition: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Callers_Defs_Prints_The_Definitions;
+
+   procedure Callers_Json_Says_Where_Each_Site_Belongs
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      procedure Check (Given : Lists.Vector; Wanted, Why : String) is
+      begin
+         F.Console.Clear;
+         Assert (Run_Callers (Env (F), Given) = 0, Why);
+         Assert
+           (F.Console.Out_Text = Wanted & LF, Why & ": " & F.Console.Out_Text);
+      end Check;
+
+      Head : constant String := "{""name"":""run"",""rows"":[";
+   begin
+      Build_Everything (F, Dir);
+      Put_Index (Dir);
+      Check
+        (Args ("run", "--defs", "--json"),
+         Head & Row_JSON ("def", "function", "a.ext", "2", "run()", True) &
+         "],""more"":false,""symbols"":true}",
+         "definitions");
+      Check
+        (Args ("run", "--json"),
+         Head & Row_JSON ("ref", "call", "a.ext", "6", "run()", True) & "," &
+         Row_JSON ("ref", "call", "b.ext", "3", "run()", False) &
+         "],""more"":false,""symbols"":true}",
+         "calls, one in no cluster");
+      Check
+        (Args ("run", "--all", "--json", "--limit", "1"),
+         Head & Row_JSON ("def", "function", "a.ext", "2", "run()", True) &
+         "],""more"":true,""symbols"":true}",
+         "cut by the limit");
+      Check
+        (Args ("run", "--json", "--limit", "2"),
+         Head & Row_JSON ("ref", "call", "a.ext", "6", "run()", True) & "," &
+         Row_JSON ("ref", "call", "b.ext", "3", "run()", False) &
+         "],""more"":false,""symbols"":true}",
+         "as many as the limit");
+      Check
+        (Args ("nothing", "--json"),
+         "{""name"":""nothing"",""rows"":[],""more"":false,""symbols"":true}", "no site");
+      Check
+        (Args
+           ("run", "--defs", "--json", "--refs",
+            Path (Dir, Synapse.Test_Repo.Work_Rel & "/_refs.tsv")),
+         Head & Row_JSON ("def", "function", "a.ext", "2", "run()", False) &
+         "],""more"":false,""symbols"":true}",
+         "no cluster with --refs");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Callers_Json_Says_Where_Each_Site_Belongs;
+
+   procedure Callers_Json_Needs_No_Code_Index (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir    : constant Scratch := Make;
+      F      : aliased Fixture;
+      Wanted : constant String  :=
+        "{""name"":""run"",""rows"":[" &
+        Row_JSON ("def", "function", "a.ext", "2", "run()", False) &
+        "],""more"":false,""symbols"":true}" & LF;
+   begin
+      Build_Everything (F, Dir);
+      Assert
+        (Run_Callers (Env (F), Args ("run", "--defs", "--json")) = 0
+         and then F.Console.Out_Text = Wanted,
+         "no index file: " & F.Console.Out_Text);
+      Synapse.Adapters.File_Bytes.Write
+        (Path (Dir, Synapse.Test_Repo.Work_Rel & "/_code_index.json"),
+         "not an index");
+      F.Console.Clear;
+      Assert
+        (Run_Callers (Env (F), Args ("run", "--defs", "--json")) = 0
+         and then F.Console.Out_Text = Wanted,
+         "an unreadable one: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Callers_Json_Needs_No_Code_Index;
+
+   procedure Callers_Json_Says_When_No_Symbol_Is_Known
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Synapse.Adapters.File_Bytes.Write (Path (Dir, "r.tsv"), "");
+      Assert
+        (Run_Callers
+           (Env (F), Args ("run", "--json", "--refs", Path (Dir, "r.tsv"))) =
+         0,
+         "success: " & F.Console.Err_Text);
+      Assert
+        (F.Console.Out_Text =
+         "{""name"":""run"",""rows"":[],""more"":false,""symbols"":false}" &
+         LF,
+         "an empty table: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Callers_Json_Says_When_No_Symbol_Is_Known;
+
+   procedure Callers_Json_Takes_Any_Path_And_Any_Bytes
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Synapse.Adapters.File_Bytes.Write
+        (Path (Dir, "r.tsv"),
+         "run" & HT & "ref" & HT & "call" & HT & "C:/x/a.ext:12" & HT &
+         "run(" & Character'Val (16#E9#) & ")" & LF);
+      Assert
+        (Run_Callers
+           (Env (F), Args ("run", "--json", "--refs", Path (Dir, "r.tsv"))) =
+         0,
+         "success: " & F.Console.Err_Text);
+      Assert
+        (F.Console.Out_Text =
+         "{""name"":""run"",""rows"":[" &
+         Row_JSON
+           ("ref", "call", "C:/x/a.ext", "13",
+            "run(" & Character'Val (16#EF#) & Character'Val (16#BF#) &
+            Character'Val (16#BD#) & ")",
+            False) &
+         "],""more"":false,""symbols"":true}" & LF,
+         "the drive letter stays, a stray byte is replaced: " &
+         F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Callers_Json_Takes_Any_Path_And_Any_Bytes;
+
+   procedure Callers_Json_Arguments (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      function Limit (Text : String) return Exit_Code is
+        (Run_Callers (Env (F), Args ("run", "--json", "--limit", Text)));
+   begin
+      Build_Everything (F, Dir);
+      Assert (Limit ("1") = 0 and then Limit ("1000") = 0, "the bounds");
+      Assert (Limit ("0") = 2 and then Limit ("1001") = 2, "beyond them");
+      Assert (Limit ("99999999999999999999") = 2, "a very large number");
+      Assert
+        (Limit ("-1") = 2 and then Limit ("ten") = 2 and then Limit ("") = 2,
+         "no number");
+      Assert
+        (Run_Callers (Env (F), Args ("run", "--json", "--limit")) = 2,
+         "dangling");
+      Assert
+        (Run_Callers (Env (F), Args ("run", "--limit", "5")) = 2,
+         "--limit without --json");
+      Assert
+        (Run_Callers (Env (F), Args ("run", "--all", "--defs")) = 2,
+         "--all and --defs");
+      Assert (Run_Callers (Env (F), Args ("--json")) = 2, "no name");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Callers_Json_Arguments;
 
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -374,6 +607,23 @@ package body Synapse.Commands.Refs.Tests is
         (T, Callers_Says_When_There_Is_No_Index'Access,
          "Callers says when there is no index");
       Register_Routine (T, Callers_Arguments'Access, "Callers arguments");
+      Register_Routine
+        (T, Callers_Defs_Prints_The_Definitions'Access,
+         "Callers defs prints the definitions");
+      Register_Routine
+        (T, Callers_Json_Says_Where_Each_Site_Belongs'Access,
+         "Callers json says where each site belongs");
+      Register_Routine
+        (T, Callers_Json_Needs_No_Code_Index'Access,
+         "Callers json needs no code index");
+      Register_Routine
+        (T, Callers_Json_Says_When_No_Symbol_Is_Known'Access,
+         "Callers json says when no symbol is known");
+      Register_Routine
+        (T, Callers_Json_Takes_Any_Path_And_Any_Bytes'Access,
+         "Callers json takes any path and any bytes");
+      Register_Routine
+        (T, Callers_Json_Arguments'Access, "Callers json arguments");
    end Register_Tests;
 
 end Synapse.Commands.Refs.Tests;

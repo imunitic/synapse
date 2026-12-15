@@ -787,9 +787,9 @@ describe('changedFile', () => {
     ['pictures/../a.png', undefined, undefined],
     ['pictures\\a.png', undefined, undefined],
     ['a\0.png', undefined, undefined],
-    ['a.txt', undefined, undefined],
-    ['a.bmp', undefined, undefined],
-    ['png', undefined, undefined],
+    ['.git/config', undefined, undefined],
+    ['sub/.GIT/config', undefined, undefined],
+    ['.git', 'abcdef0', undefined],
     ['a.png', undefined, true],
     ['a.png', 'HEAD', undefined],
     ['a.png', '--all', undefined],
@@ -800,9 +800,21 @@ describe('changedFile', () => {
     })
   })
 
+  it("reads a file of any kind, also with a name that only looks like git's", async () => {
+    for (const name of ['notes.txt', 'a.bmp', 'png', '.gitignore', 'a.git/config']) {
+      await putBytes(name, OLD)
+    }
+    const hash = commit()
+    for (const name of ['notes.txt', 'a.bmp', 'png', '.gitignore', 'a.git/config']) {
+      await putBytes(name, NEW)
+      expect(await read(dir, name)).toEqual(NEW)
+      expect(await read(dir, name, hash)).toEqual(OLD)
+    }
+  })
+
   // Making a symbolic link needs a privilege on Windows.
   it.skipIf(process.platform === 'win32')(
-    'refuses a symbolic link on disk, and a folder that leads out of the repository',
+    'refuses a symbolic link on disk, and a folder that leads out of the repository or into .git',
     async () => {
       const outside = await mkdtemp(join(tmpdir(), 'synapse-outside-'))
       try {
@@ -810,6 +822,8 @@ describe('changedFile', () => {
         await putBytes('real.png', OLD)
         await symlink(join(dir, 'real.png'), join(dir, 'link.png'))
         await symlink(outside, join(dir, 'out'))
+        await symlink(join(dir, '.git'), join(dir, 'inner'))
+        await expect(changedFile(dir, 'inner/config')).rejects.toMatchObject({ code: 'forbidden' })
         await expect(changedFile(dir, 'link.png')).rejects.toMatchObject({ code: 'forbidden' })
         await expect(changedFile(dir, 'out/secret.png')).rejects.toMatchObject({
           code: 'forbidden',

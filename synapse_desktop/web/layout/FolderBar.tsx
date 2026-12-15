@@ -15,7 +15,7 @@ export interface FolderBarProps {
   known: string[]
   // The other repositories shown next to the folder, in the order they were added.
   added: string[]
-  // The repository the Git tab shows: the folder or one of those added.
+  // The repository the Git and Code tabs show: the folder or one of those added.
   chosen: string
   // Moves to another folder.
   onChange: (typed: string) => Promise<string | null>
@@ -25,6 +25,9 @@ export interface FolderBarProps {
   onRemove: (folder: string) => void
   onChoose: (folder: string) => void
 }
+
+// What the tab below the bar shows of the repository chosen.
+type Selecting = 'commits' | 'code'
 
 // The box is right-to-left so that a long path loses its start, not its end; the path inside keeps
 // its own left-to-right order, or the leading slash would be drawn at the end.
@@ -113,23 +116,25 @@ function FolderForm({
   )
 }
 
-// Chooses the repository of a row for the Git tab. The chosen one is told by aria-pressed and its
+// Chooses the repository of a row for the Git and Code tabs. The chosen one is told by aria-pressed and its
 // highlight: the check mark is also what confirms a typed folder.
 function SelectButton({
   folder,
   chosen,
+  selecting,
   onChoose,
 }: {
   folder: string
   chosen: string
+  selecting: Selecting
   onChoose: (folder: string) => void
 }) {
   return (
     <button
       className="icon-button folder-select"
       aria-pressed={folder === chosen}
-      aria-label={`Show the commits of ${folder}`}
-      title={`Show the commits of ${folder}`}
+      aria-label={`Show the ${selecting} of ${folder}`}
+      title={`Show the ${selecting} of ${folder}`}
       onClick={() => onChoose(folder)}
     >
       <CheckIcon />
@@ -140,7 +145,7 @@ function SelectButton({
 // The folder a terminal session's or a run's changes are of, and the other repositories shown next
 // to it, a row each. Clicking a row's path changes it: work done in a worktree of its own is looked
 // at by typing that folder's path. The + adds a repository, typed the same way. When selecting, each
-// of several rows can be chosen as the one the Git tab shows.
+// of several rows can be chosen as the one the tab below shows.
 export function FolderBar({
   folder,
   head,
@@ -154,11 +159,11 @@ export function FolderBar({
   onChangeAdded,
   onRemove,
   onChoose,
-}: FolderBarProps & { selecting: boolean }) {
+}: FolderBarProps & { selecting: Selecting | null }) {
   const [typing, setTyping] = useState<Typing | null>(null)
   const close = () => setTyping(null)
   const offered = known.filter((one) => one !== folder && !added.includes(one))
-  const choosing = selecting && added.length > 0
+  const choosing = added.length > 0 ? selecting : null
 
   return (
     <div className="folder-bar">
@@ -179,9 +184,20 @@ export function FolderBar({
             onClick={() => setTyping({ row: 'folder' })}
           >
             <FolderPath path={folder} />
-            {head !== null && <span className="folder-head">{head}</span>}
+            {head !== null && (
+              <span className="folder-head" title={head}>
+                {head}
+              </span>
+            )}
           </button>
-          {choosing && <SelectButton folder={folder} chosen={chosen} onChoose={onChoose} />}
+          {choosing !== null && (
+            <SelectButton
+              folder={folder}
+              chosen={chosen}
+              selecting={choosing}
+              onChoose={onChoose}
+            />
+          )}
           <button
             className="icon-button"
             aria-label="Add a repository"
@@ -213,9 +229,20 @@ export function FolderBar({
                     onClick={() => setTyping({ row: 'added', folder: one })}
                   >
                     <FolderPath path={one} />
-                    {heads[one] !== undefined && <span className="folder-head">{heads[one]}</span>}
+                    {heads[one] !== undefined && (
+                      <span className="folder-head" title={heads[one]}>
+                        {heads[one]}
+                      </span>
+                    )}
                   </button>
-                  {choosing && <SelectButton folder={one} chosen={chosen} onChoose={onChoose} />}
+                  {choosing !== null && (
+                    <SelectButton
+                      folder={one}
+                      chosen={chosen}
+                      selecting={choosing}
+                      onChoose={onChoose}
+                    />
+                  )}
                   <button
                     className="icon-button"
                     aria-label={`Remove ${one}`}

@@ -386,10 +386,11 @@ package body Synapse.Core.Code_Index is
    end Area_Chain;
 
    function Find_Area (I : Index; Name : String) return Natural is
-      Found : Natural := 0;
+      Key   : constant String := (if Name = Root_Name then "" else Name);
+      Found : Natural         := 0;
    begin
       for K in 1 .. Natural (I.Areas.Length) loop
-         if To_String (I.Areas (K).Key) = Name then
+         if To_String (I.Areas (K).Key) = Key then
             return K;
          end if;
       end loop;

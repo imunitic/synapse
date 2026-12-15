@@ -126,10 +126,11 @@ From the area map, the agent goes down to the clusters and files it needs, then 
 - A name can be both an area and a cluster. Then `show` takes the area, the way down; `show --cluster <name>` takes the cluster.
 - `synapse index lookup <path>` prints tab-separated columns: the key and name of the cluster that holds a file, then the key and name of each area holding it, from the top level down.
 - `synapse index map` prints the area map; `synapse index map --clusters` prints the cluster map, every cluster with no cap.
+- `synapse index find <text>` prints the files whose path contains the text, and the areas and clusters whose name, folder or words do, ignoring ASCII case, the best match first. Each line is `file`, `area` or `cluster`, a tab, and the path or the key. `--limit <n>` sets the most it prints of each, 50 unless given. `--json` gives each file with its cluster and area, the areas and clusters with their facts, and whether the limit left any out.
 - `--json` on `map` and `show` prints the same as compact JSON. The area map lists each area's key, name, folder, cluster count, file count, words, entry symbols and the area keys it uses; the cluster map does the same per cluster, with its area. `show --json` gives one area with its cluster objects, or one cluster with its files and reading set.
-- `synapse callers <name>` gives a symbol's call sites from the code cache, across the repository.
+- `synapse callers <name>` gives a symbol's call sites from the code cache, across the repository; `--defs` gives its definitions instead, `--all` both and every other reference. Lines count from 1, as in an editor. `--json` gives the same sites as compact JSON, each with its role, kind, path, line, source text, cluster and area, whether the limit left any out, and whether the index knows any symbol at all, which it does not without a grammar; `--limit <n>`, only with `--json`, sets it, 200 unless given. The cluster and area are empty when there is no index or it does not hold the file.
 
-`lookup`, `show` and `map` take `--namespace <repo>@<branch>` to read another checkout's index. `synapse index list` shows which indexes exist, where their checkouts are and whether they are current; [synapse-code-cache.md](synapse-code-cache.md) describes it.
+`lookup`, `show`, `map`, `find` and `callers` take `--namespace <repo>@<branch>` to read another checkout's index. `synapse index list` shows which indexes exist, where their checkouts are and whether they are current; [synapse-code-cache.md](synapse-code-cache.md) describes it.
 
 ## Grammars
 

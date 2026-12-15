@@ -766,6 +766,12 @@ pub async fn commit_changes(
     })
 }
 
+/// Whether a part of a path is git's own folder or file, whose config may hold credentials. The case
+/// does not matter, as it does not on the disks of macOS and Windows.
+fn is_git_part(part: &str) -> bool {
+    part.eq_ignore_ascii_case(".git")
+}
+
 /// The reason a version of a file is refused, or none when it may be read. The same rules and
 /// messages as the Node host's `refuseVersion`.
 fn refuse_version(path: &str, at: Option<&str>, parent: bool) -> Option<&'static str> {
@@ -784,14 +790,8 @@ fn refuse_version(path: &str, at: Option<&str>, parent: bool) -> Option<&'static
     if path.split('/').any(|part| part == "..") {
         return Some("the path must stay inside the repository");
     }
-    let image = path.rsplit_once('.').is_some_and(|(_, end)| {
-        matches!(
-            end.to_ascii_lowercase().as_str(),
-            "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg"
-        )
-    });
-    if !image {
-        return Some("only a PNG, JPEG, GIF, WebP or SVG image can be read");
+    if path.split('/').any(is_git_part) {
+        return Some("the path is inside .git");
     }
     if parent && at.is_none() {
         return Some("only a commit has a parent");
@@ -800,7 +800,7 @@ fn refuse_version(path: &str, at: Option<&str>, parent: bool) -> Option<&'static
 }
 
 /// The root of the working tree the folder is in; refused when there is none.
-async fn repository_root(folder: &Path) -> Result<PathBuf, HostError> {
+pub(crate) async fn repository_root(folder: &Path) -> Result<PathBuf, HostError> {
     if !in_repository(folder).await? {
         return Err(HostError::not_found(
             "the folder is not in a git repository",
@@ -858,7 +858,7 @@ fn missing_file(path: &str, error: io::Error) -> HostError {
 }
 
 /// A file of the working tree. A symbolic link is not followed, and neither is a folder on the way
-/// that leads out of the repository.
+/// that leads out of the repository or into `.git`.
 async fn file_on_disk(root: &Path, path: &str) -> Result<FileVersion, HostError> {
     let missing = |error| missing_file(path, error);
     let named = root.join(path);
@@ -867,10 +867,17 @@ async fn file_on_disk(root: &Path, path: &str) -> Result<FileVersion, HostError>
         return Err(HostError::forbidden(format!("{path} is a symbolic link")));
     }
     let real = tokio::fs::canonicalize(&named).await.map_err(missing)?;
-    if !real.starts_with(tokio::fs::canonicalize(root).await.map_err(missing)?) {
+    let real_root = tokio::fs::canonicalize(root).await.map_err(missing)?;
+    let Ok(inside) = real.strip_prefix(&real_root) else {
         return Err(HostError::forbidden(format!(
             "{path} is outside the repository"
         )));
+    };
+    if inside
+        .iter()
+        .any(|part| part.to_str().is_some_and(is_git_part))
+    {
+        return Err(HostError::forbidden(format!("{path} is inside .git")));
     }
     if !info.is_file() {
         return Err(no_file(path));
@@ -939,7 +946,7 @@ async fn file_in_object(
     })
 }
 
-/// Where one version of an image file is: the one on disk, or with `at` the one in that commit or
+/// Where one version of a file is: the one on disk, or with `at` the one in that commit or
 /// tree, or with `parent` too the one in its first parent. Nothing of its content is read.
 pub(crate) async fn find_version(
     folder: &Path,
@@ -980,7 +987,7 @@ pub(crate) async fn write_blob(root: &Path, blob: &str, target: &Path) -> Result
     Ok(())
 }
 
-/// The bytes of one version of an image file. A version over the limit has its size only.
+/// The bytes of one version of a file. A version over the limit has its size only.
 pub async fn changed_file(
     folder: &Path,
     path: &str,
