@@ -635,17 +635,21 @@ package body Acceptance.Fixtures is
       end loop;
       Write_File
         (Work_Dir & "/_code_index.json",
-         "{""version"":1,""repo"":""" &
+         "{""version"":2,""repo"":""" &
          Namespace (Namespace'First .. At_Sign - 1) & """,""branch"":""" &
          (if At_Sign > Namespace'Last then ""
           else Namespace (At_Sign + 1 .. Namespace'Last)) &
          """,""remote"":"""",""head"":""" & Head &
-         """,""boilerplate"":[],""clusters"":[" &
+         """,""boilerplate"":[],""areas"":[" &
+         "{""key"":""" & Key & """,""folder"":""" & Key &
+         """,""name"":""" & Name & """,""parent"":"""",""children"":[]," &
+         """clusters"":[""" & Key & """],""file_count"":1,""words"":[],""entry_symbols"":[]," &
+         """related"":[]}],""clusters"":[" &
          "{""key"":""" & Key & """,""folder"":""" & Key &
          """,""namespace"":"""",""name"":""" & Name &
          """,""files"":[""" & Path &
          """],""words"":[],""entry_symbols"":[],""related"":[],"
-         & """reading_set"":[]}]}" & LF);
+         & """reading_set"":[],""area"":""" & Key & """}]}" & LF);
    end Write_Code_Index;
 
 end Acceptance.Fixtures;

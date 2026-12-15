@@ -24,8 +24,8 @@ package body Synapse.Commands.Show_Context is
      "No code index yet; synapse index refresh builds one." & LF;
 
    function Text (Index : Core.Code_Index.Index) return String is
-     (Core.Code_Index.Render_Map (Index, Core.Code_Index.Injected_Map_Limit)
-      & LF & Core.Command_Map.Render);
+     (Core.Code_Index.Render_Area_Map (Index) & LF
+      & Core.Command_Map.Render);
 
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
    begin

@@ -211,8 +211,8 @@ package body Synapse.Pipeline.Git_Working_Trees.Tests is
    function Contains (Text, Part : String) return Boolean is
      (Ada.Strings.Fixed.Index (Text, Part) > 0);
 
-   --  A repository whose own .gitignore ignores every dotfile, as fw-core's
-   --  does, while it tracks some of them: a snapshot made from an empty index
+   --  A repository whose own .gitignore ignores every dotfile, as some
+   --  large repositories do, while it tracks some of them: a snapshot made from an empty index
    --  would leave them out, and every one would show as added.
    procedure A_Tracked_File_An_Ignore_Rule_Matches_Stays_In_The_Snapshot
      (T : in out Test_Cases_Class)

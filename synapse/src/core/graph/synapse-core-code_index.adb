@@ -5,6 +5,7 @@ with Ada.Exceptions;
 with Ada.Strings.Fixed;
 
 with Synapse.Core.Clustering;
+with Synapse.Core.Decimal_Image;
 with Synapse.Core.JSON;
 
 package body Synapse.Core.Code_Index is
@@ -12,12 +13,17 @@ package body Synapse.Core.Code_Index is
    package JSON renames Synapse.Core.JSON;
 
    use type JSON.Kind;
+   use type JSON.Member_Array;
 
    package Text_Sorting is new Text_Lists.Vectors.Generic_Sorting;
 
    function Key_Before (L, R : Cluster) return Boolean is (L.Key < R.Key);
 
    package Cluster_Sorting is new Cluster_Vectors.Generic_Sorting (Key_Before);
+
+   function Area_Before (L, R : Area) return Boolean is (L.Key < R.Key);
+
+   package Area_Sorting is new Area_Vectors.Generic_Sorting (Area_Before);
 
    ---------------------------------------------------------------------------
    --  Writing
@@ -65,27 +71,49 @@ package body Synapse.Core.Code_Index is
           Member ("words", Ordered_Value (C.Words)),
           Member ("entry_symbols", List_Value (C.Entry_Symbols)),
           Member ("related", List_Value (C.Related)),
-          Member ("reading_set", List_Value (C.Reading_Set))]));
+          Member ("reading_set", List_Value (C.Reading_Set)),
+          Member ("area", Text (C.Area))]));
+
+   function Area_Value (A : Area) return JSON.Value is
+     (JSON.Make_Object
+        ([Member ("key", Text (A.Key)), Member ("folder", Text (A.Folder)),
+          Member ("name", Text (A.Name)),
+          Member ("parent", Text (A.Parent)),
+          Member ("children", List_Value (A.Children)),
+          Member ("clusters", List_Value (A.Clusters)),
+          Member
+            ("file_count",
+             JSON.Make_Integer (Long_Long_Integer (A.File_Count))),
+          Member ("words", Ordered_Value (A.Words)),
+          Member ("entry_symbols", List_Value (A.Entry_Symbols)),
+          Member ("related", List_Value (A.Related))]));
 
    function To_JSON (I : Index) return String is
       Ordered : Cluster_Vectors.Vector := I.Clusters;
+      Areas   : Area_Vectors.Vector    := I.Areas;
    begin
       Cluster_Sorting.Sort (Ordered);
+      Area_Sorting.Sort (Areas);
       declare
-         Items : JSON.Value_Array (1 .. Natural (Ordered.Length));
+         Items      : JSON.Value_Array (1 .. Natural (Ordered.Length));
+         Area_Items : JSON.Value_Array (1 .. Natural (Areas.Length));
       begin
          for K in Items'Range loop
             Items (K) := Cluster_Value (Ordered (K));
          end loop;
+         for K in Area_Items'Range loop
+            Area_Items (K) := Area_Value (Areas (K));
+         end loop;
          return
            JSON.To_String
              (JSON.Make_Object
-                ([Member ("version", JSON.Make_Integer (1)),
+                ([Member ("version", JSON.Make_Integer (2)),
                   Member ("repo", Text (I.Repo)),
                   Member ("branch", Text (I.Branch)),
                   Member ("remote", Text (I.Remote)),
                   Member ("head", Text (I.Head)),
                   Member ("boilerplate", Ordered_Value (I.Boilerplate)),
+                  Member ("areas", JSON.Make_Array (Area_Items)),
                   Member ("clusters", JSON.Make_Array (Items))]));
       end;
    end To_JSON;
@@ -165,8 +193,41 @@ package body Synapse.Core.Code_Index is
          Words         => List_Member (V, Prefix, "words"),
          Entry_Symbols => List_Member (V, Prefix, "entry_symbols"),
          Related       => List_Member (V, Prefix, "related"),
-         Reading_Set   => List_Member (V, Prefix, "reading_set"));
+         Reading_Set   => List_Member (V, Prefix, "reading_set"),
+         Area          => String_Member (V, Prefix, "area"));
    end Read_Cluster;
+
+   function Natural_Member
+     (Object : JSON.Value; Prefix, Key : String) return Natural
+   is
+      V : constant JSON.Value := Required (Object, Prefix, Key);
+   begin
+      if JSON.Kind_Of (V) /= JSON.JSON_Integer
+        or else JSON.As_Integer (V)
+                  not in 0 .. Long_Long_Integer (Natural'Last)
+      then
+         Refuse (Path (Prefix, Key), "expected a non-negative integer");
+      end if;
+      return Natural (JSON.As_Integer (V));
+   end Natural_Member;
+
+   function Read_Area (V : JSON.Value; Prefix : String) return Area is
+   begin
+      if JSON.Kind_Of (V) /= JSON.JSON_Object then
+         Refuse (Prefix, "expected an object");
+      end if;
+      return
+        (Key           => String_Member (V, Prefix, "key"),
+         Folder        => String_Member (V, Prefix, "folder"),
+         Name          => String_Member (V, Prefix, "name"),
+         Parent        => String_Member (V, Prefix, "parent"),
+         Children      => List_Member (V, Prefix, "children"),
+         Clusters      => List_Member (V, Prefix, "clusters"),
+         File_Count    => Natural_Member (V, Prefix, "file_count"),
+         Words         => List_Member (V, Prefix, "words"),
+         Entry_Symbols => List_Member (V, Prefix, "entry_symbols"),
+         Related       => List_Member (V, Prefix, "related"));
+   end Read_Area;
 
    function Read_Index (Document : JSON.Value) return Index is
       Result : Index;
@@ -178,9 +239,9 @@ package body Synapse.Core.Code_Index is
          Version : constant JSON.Value := Required (Document, "", "version");
       begin
          if JSON.Kind_Of (Version) /= JSON.JSON_Integer
-           or else JSON.As_Integer (Version) /= 1
+           or else JSON.As_Integer (Version) /= 2
          then
-            Refuse ("version", "expected 1");
+            Refuse ("version", "expected 2");
          end if;
       end;
       Result.Repo := String_Member (Document, "", "repo");
@@ -188,6 +249,18 @@ package body Synapse.Core.Code_Index is
       Result.Remote := String_Member (Document, "", "remote");
       Result.Head := String_Member (Document, "", "head");
       Result.Boilerplate := List_Member (Document, "", "boilerplate");
+      declare
+         Areas : constant JSON.Value := Required (Document, "", "areas");
+      begin
+         if JSON.Kind_Of (Areas) /= JSON.JSON_Array then
+            Refuse ("areas", "expected an array");
+         end if;
+         for K in 1 .. JSON.Length (Areas) loop
+            Result.Areas.Append
+              (Read_Area
+                 (JSON.Element (Areas, K), "areas[" & Image (K - 1) & "]"));
+         end loop;
+      end;
       declare
          Clusters : constant JSON.Value :=
            Required (Document, "", "clusters");
@@ -267,6 +340,66 @@ package body Synapse.Core.Code_Index is
          return Found;
       end;
    end Find;
+
+   function Area_Of (I : Index; Cluster_Key : String) return Natural is
+   begin
+      for K in 1 .. Natural (I.Areas.Length) loop
+         if I.Areas (K).Children.Is_Empty
+           and then I.Areas (K).Clusters.Contains
+                      (To_Unbounded_String (Cluster_Key))
+         then
+            return K;
+         end if;
+      end loop;
+      return 0;
+   end Area_Of;
+
+   function Area_Chain
+     (I : Index; Cluster_Key : String) return Position_Lists.Vector
+   is
+      Result : Position_Lists.Vector;
+      At_K   : Natural := Area_Of (I, Cluster_Key);
+   begin
+      --  From the deepest area up its parents, then reversed.
+      while At_K /= 0 loop
+         Result.Prepend (At_K);
+         declare
+            Parent : constant Unbounded_String := I.Areas (At_K).Parent;
+         begin
+            At_K := 0;
+            if Length (Parent) > 0 then
+               for K in 1 .. Natural (I.Areas.Length) loop
+                  if I.Areas (K).Key = Parent then
+                     At_K := K;
+                     exit;
+                  end if;
+               end loop;
+            end if;
+         end;
+      end loop;
+      return Result;
+   end Area_Chain;
+
+   function Find_Area (I : Index; Name : String) return Natural is
+      Found : Natural := 0;
+   begin
+      for K in 1 .. Natural (I.Areas.Length) loop
+         if To_String (I.Areas (K).Key) = Name then
+            return K;
+         end if;
+      end loop;
+      for K in 1 .. Natural (I.Areas.Length) loop
+         if To_String (I.Areas (K).Name) = Name
+           or else To_String (I.Areas (K).Folder) = Name
+         then
+            if Found > 0 then
+               return 0;
+            end if;
+            Found := K;
+         end if;
+      end loop;
+      return Found;
+   end Find_Area;
 
    --  Folder with a chain at its end taken off, as often as one is there.
    function Before_Chains
@@ -585,5 +718,243 @@ package body Synapse.Core.Code_Index is
       end loop;
       return To_String (Result);
    end Show;
+
+   ---------------------------------------------------------------------------
+   --  The area map
+   ---------------------------------------------------------------------------
+
+   function Area_Name (I : Index; A : Area) return String is
+     (if Length (A.Name) > 0 then To_String (A.Name)
+      else Folder_Name (To_String (A.Folder), I.Boilerplate));
+
+   --  N and the noun, the noun in the plural unless N is 1.
+   function Counted (N : Natural; Noun : String) return String is
+     (Decimal_Image.Image (N) & " " & Noun & (if N = 1 then "" else "s"));
+
+   function Area_Line (I : Index; A : Area) return String is
+      Folder : constant String := To_String (A.Folder);
+      Line   : Unbounded_String :=
+        To_Unbounded_String
+          ("- " & Area_Name (I, A) & " -- "
+           & (if Folder = "" then "./"
+              else Shown_Folder (Folder, I.Boilerplate) & "/")
+           & " | " & Counted (Natural (A.Clusters.Length), "cluster") & ", "
+           & Counted (A.File_Count, "file")
+           & (if A.Children.Is_Empty then ""
+              else " | " & Counted (Natural (A.Children.Length), "sub-area")));
+
+      --  A related area by the name it has in this index.
+      function Named (Key : String) return String is
+      begin
+         for Other of I.Areas loop
+            if To_String (Other.Key) = Key then
+               return Area_Name (I, Other);
+            end if;
+         end loop;
+         return Folder_Name (Key, I.Boilerplate);
+      end Named;
+   begin
+      if not A.Words.Is_Empty then
+         Append (Line, " | words: " & Joined (A.Words));
+      end if;
+      if not A.Entry_Symbols.Is_Empty then
+         Append (Line, " | entry: " & Joined (A.Entry_Symbols));
+      end if;
+      if not A.Related.Is_Empty then
+         Append (Line, " | uses: " & Joined (A.Related, Named'Access));
+      end if;
+      return To_String (Line);
+   end Area_Line;
+
+   --  The number of top-level areas.
+   function Top_Count (I : Index) return Natural is
+      N : Natural := 0;
+   begin
+      for A of I.Areas loop
+         if Length (A.Parent) = 0 then
+            N := N + 1;
+         end if;
+      end loop;
+      return N;
+   end Top_Count;
+
+   function Render_Area_Map (I : Index) return String is
+      LF      : constant Character := Ada.Characters.Latin_1.LF;
+      Ordered : Area_Vectors.Vector := I.Areas;
+      Result  : Unbounded_String;
+   begin
+      Area_Sorting.Sort (Ordered);
+      Append
+        (Result,
+         "Code index for " & To_String (I.Repo) & "@" & To_String (I.Branch)
+         & " (" & Decimal_Image.Image (Top_Count (I)) & " areas, "
+         & Decimal_Image.Image (Natural (I.Clusters.Length))
+         & " clusters):");
+      for A of Ordered loop
+         if Length (A.Parent) = 0 then
+            Append (Result, LF & Area_Line (I, A));
+         end if;
+      end loop;
+      Append
+        (Result,
+         LF & "Inside an area, `synapse index show <area>` lists its "
+         & "sub-areas or its clusters and `synapse index show <cluster>` "
+         & "the files of one; "
+         & "`synapse index lookup <path>` names a file's cluster and area; "
+         & "`synapse callers <name>` gives call sites from the code cache.");
+      return To_String (Result);
+   end Render_Area_Map;
+
+   --  The sub-areas of A, in key order.
+   function Sub_Areas_Of (I : Index; A : Area) return Area_Vectors.Vector is
+      Result : Area_Vectors.Vector;
+   begin
+      for Other of I.Areas loop
+         if A.Children.Contains (Other.Key) then
+            Result.Append (Other);
+         end if;
+      end loop;
+      Area_Sorting.Sort (Result);
+      return Result;
+   end Sub_Areas_Of;
+
+   --  The clusters of A, in key order.
+   function Clusters_Of (I : Index; A : Area) return Cluster_Vectors.Vector
+   is
+      Result : Cluster_Vectors.Vector;
+   begin
+      for C of I.Clusters loop
+         if A.Clusters.Contains (C.Key) then
+            Result.Append (C);
+         end if;
+      end loop;
+      Cluster_Sorting.Sort (Result);
+      return Result;
+   end Clusters_Of;
+
+   function Show_Area (I : Index; A : Area) return String is
+      LF     : constant Character := Ada.Characters.Latin_1.LF;
+      Result : Unbounded_String := To_Unbounded_String (Area_Line (I, A) & LF);
+   begin
+      if A.Children.Is_Empty then
+         for C of Clusters_Of (I, A) loop
+            Append (Result, Map_Line (I, C) & LF);
+         end loop;
+      else
+         for Sub of Sub_Areas_Of (I, A) loop
+            Append (Result, Area_Line (I, Sub) & LF);
+         end loop;
+      end if;
+      return To_String (Result);
+   end Show_Area;
+
+   ---------------------------------------------------------------------------
+   --  The JSON forms
+   ---------------------------------------------------------------------------
+
+   function Count (N : Natural) return JSON.Value is
+     (JSON.Make_Integer (Long_Long_Integer (N)));
+
+   function Area_Members (I : Index; A : Area) return JSON.Member_Array is
+     ([Member ("key", Text (A.Key)),
+       Member ("name", JSON.Make_String (Area_Name (I, A))),
+       Member ("folder", Text (A.Folder)),
+       Member ("parent", Text (A.Parent)),
+       Member ("cluster_count", Count (Natural (A.Clusters.Length))),
+       Member ("file_count", Count (A.File_Count)),
+       Member ("sub_areas", List_Value (A.Children)),
+       Member ("words", Ordered_Value (A.Words)),
+       Member ("entry_symbols", List_Value (A.Entry_Symbols)),
+       Member ("uses", List_Value (A.Related))]);
+
+   function Cluster_Members (C : Cluster) return JSON.Member_Array is
+     ([Member ("key", Text (C.Key)),
+       Member ("name", JSON.Make_String (Name_Of (C))),
+       Member ("folder", Text (C.Folder)), Member ("area", Text (C.Area)),
+       Member ("file_count", Count (Natural (C.Files.Length))),
+       Member ("words", Ordered_Value (C.Words)),
+       Member ("entry_symbols", List_Value (C.Entry_Symbols)),
+       Member ("uses", List_Value (C.Related))]);
+
+   function Cluster_Array (Clusters : Cluster_Vectors.Vector) return JSON.Value
+   is
+      Ordered : Cluster_Vectors.Vector := Clusters;
+   begin
+      Cluster_Sorting.Sort (Ordered);
+      declare
+         Items : JSON.Value_Array (1 .. Natural (Ordered.Length));
+      begin
+         for K in Items'Range loop
+            Items (K) := JSON.Make_Object (Cluster_Members (Ordered (K)));
+         end loop;
+         return JSON.Make_Array (Items);
+      end;
+   end Cluster_Array;
+
+   function Area_Array (I : Index; Areas : Area_Vectors.Vector)
+      return JSON.Value
+   is
+      Ordered : Area_Vectors.Vector := Areas;
+   begin
+      Area_Sorting.Sort (Ordered);
+      declare
+         Items : JSON.Value_Array (1 .. Natural (Ordered.Length));
+      begin
+         for K in Items'Range loop
+            Items (K) := JSON.Make_Object (Area_Members (I, Ordered (K)));
+         end loop;
+         return JSON.Make_Array (Items);
+      end;
+   end Area_Array;
+
+   function Map_JSON (I : Index) return String is
+      Ordered : Area_Vectors.Vector;
+   begin
+      for A of I.Areas loop
+         if Length (A.Parent) = 0 then
+            Ordered.Append (A);
+         end if;
+      end loop;
+      Area_Sorting.Sort (Ordered);
+      declare
+         Items : JSON.Value_Array (1 .. Natural (Ordered.Length));
+      begin
+         for K in Items'Range loop
+            Items (K) := JSON.Make_Object (Area_Members (I, Ordered (K)));
+         end loop;
+         return
+           JSON.To_String
+             (JSON.Make_Object
+                ([Member ("repo", Text (I.Repo)),
+                  Member ("branch", Text (I.Branch)),
+                  Member ("areas", JSON.Make_Array (Items))]));
+      end;
+   end Map_JSON;
+
+   function Cluster_Map_JSON (I : Index) return String is
+     (JSON.To_String
+        (JSON.Make_Object
+           ([Member ("repo", Text (I.Repo)),
+             Member ("branch", Text (I.Branch)),
+             Member ("clusters", Cluster_Array (I.Clusters))])));
+
+   function Show_Area_JSON (I : Index; A : Area) return String is
+     (JSON.To_String
+        (JSON.Make_Object
+           (Area_Members (I, A)
+            & (if A.Children.Is_Empty
+               then Member ("clusters", Cluster_Array (Clusters_Of (I, A)))
+               else Member ("areas", Area_Array (I, Sub_Areas_Of (I, A)))))));
+
+   function Show_JSON (I : Index; C : Cluster) return String is
+      pragma Unreferenced (I);
+   begin
+      return
+        JSON.To_String
+          (JSON.Make_Object
+             (Cluster_Members (C)
+              & Member ("files", List_Value (C.Files))
+              & Member ("reading_set", List_Value (C.Reading_Set))));
+   end Show_JSON;
 
 end Synapse.Core.Code_Index;

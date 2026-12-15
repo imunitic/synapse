@@ -93,7 +93,7 @@ package body Synapse.Core.Clustering is
    --  Member as a path below Key: its whole key when Key is the root or
    --  Member is not under Key. Two members of one pack have different keys,
    --  so this is unique among the packs at Key where a last segment is not
-   --  (`a/ui_service` and `b/ui_service`).
+   --  (`a/ui` and `b/ui`).
    function Below (Key, Member : String) return String is
      (if Key /= Root and then Member'Length > Key'Length + 1
         and then Member (Member'First .. Member'First + Key'Length) = Key & "/"

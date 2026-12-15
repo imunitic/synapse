@@ -676,6 +676,39 @@ package body Synapse.Core.Links.Tests is
          "a partition with no edges has an empty entry");
    end Partitions_Read_Once_Give_Each_Its_Own_Edges;
 
+   procedure Layers_Read_Once_Equal_Compute_On_Each
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Table  : constant String :=
+        Def ("Helper", "a/y.ext:1") & Ref ("Helper", "a/x.ext:2") &
+        Def ("Tool", "b/u.ext:1") & Ref ("Tool", "a/x.ext:3") &
+        Ref ("Tool", "c/outside.ext:3");
+      Fine, Coarse : Path_Nodes.Map;
+      Layers       : Partition_Maps.Map;
+      Source       : Memory.Source := Memory.Create (Table);
+      Result       : Partition_Edges.Map;
+   begin
+      Fine.Insert ("a/x.ext", Nodes_Of ("X"));
+      Fine.Insert ("a/y.ext", Nodes_Of ("Y"));
+      Fine.Insert ("b/u.ext", Nodes_Of ("U"));
+      Coarse.Insert ("a/x.ext", Nodes_Of ("A"));
+      Coarse.Insert ("a/y.ext", Nodes_Of ("A"));
+      Coarse.Insert ("b/u.ext", Nodes_Of ("B"));
+      Layers.Insert ("1", Coarse);
+      Layers.Insert ("2", Fine);
+      Result := Compute_Layered (Source, Layers);
+      Assert
+        (Shown (Result.Element ("1")) = Shown (Edges_Of (Table, Coarse, 2)),
+         "the coarse layer: " & Shown (Result.Element ("1")));
+      Assert
+        (Shown (Result.Element ("2")) = Shown (Edges_Of (Table, Fine, 3)),
+         "the fine layer: " & Shown (Result.Element ("2")));
+      Assert
+        (Shown (Result.Element ("1")) = "A>B: 1 Tool;",
+         "a row counts in both layers");
+   end Layers_Read_Once_Equal_Compute_On_Each;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -688,6 +721,9 @@ package body Synapse.Core.Links.Tests is
       Register_Routine
         (T, A_Ref_In_A_To_A_Def_In_B_Is_An_Edge'Access,
          "A ref in A to a def in B is an edge");
+      Register_Routine
+        (T, Layers_Read_Once_Equal_Compute_On_Each'Access,
+         "Layers read once equal Compute on each");
       Register_Routine
         (T, Partitions_Read_Once_Give_Each_Its_Own_Edges'Access,
          "Partitions read once give each its own edges");
