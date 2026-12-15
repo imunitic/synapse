@@ -68,6 +68,21 @@ Claude Code, Codex, OpenCode (`opencode-ai`) and the GitHub CLI belong to each u
 - `GET /auth/me` returns `{ authenticated: true, userId }` when signed in and only `{ authenticated: false }` otherwise.
 - When the connection closes, the PWA asks `/auth/me`: 401 shows a sign-in dialog ("Your session has expired. Please sign in again.") and stops retrying; 200 says the workspace is not responding; anything else says Synapse cannot be reached. Retries wait 1 s, doubling up to 30 s, and happen at once when the browser comes back online or the app returns to the foreground. Signing in again as the same account reconnects without reloading; another account clears stored state and reloads. The desktop app and localhost development keep their one-second retry.
 
+## Reset a password
+
+There is no reset by email: the operator sets a new password on the VPS, as `synapse-deploy` in `/opt/synapse`.
+
+1. Make the hash of the new password in the running gateway container, which has the tool and Node. The password is typed twice and not shown; it is never passed on the command line. Only the hash is printed.
+
+   ```sh
+   docker exec -it synapse_desktop-gateway-1 node server/gateway-password-hash.ts
+   ```
+
+2. In the gateway config file (the path `SYNAPSE_GATEWAY_CONFIG` names in `.env.live`; never commit or print the file), replace that account's `passwordHash` with the printed hash. Keep the file's owner and mode.
+3. Restart the gateway alone: `docker restart synapse_desktop-gateway-1`. This changes no container or release, so `scripts/live-deploy.sh` stays the only way to change them; the backends and their terminals keep running, and open tabs reconnect by themselves. A wrong config stops the gateway at startup with one line naming the failed step (`docker logs synapse_desktop-gateway-1`).
+
+The new hash ends every existing login of that account at startup, since the session file keeps a digest of the hash each login was made with. So a reset also signs out a lost or stolen device; the other account's logins are kept.
+
 ## Version shown in the app
 
 Each user container's image carries the release it was built from: `live-deploy.sh` sets `SYNAPSE_RELEASE` to the first 12 characters of the commit, and Compose passes it to `Dockerfile.private-host` as a build argument. At startup the Node host reads it and `synapse --version`, and sends both as the optional `release` of its hello capabilities. The Settings panel shows them as "Synapse {version} · release {commit}". The desktop app's Rust host sends no `release`, and the line is not shown.
