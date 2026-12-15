@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { hiddenReads } from '../domain/hidden-reads.ts'
 import { usePageVisible } from './page-visible.tsx'
-import { useReconnected } from './reconnected.ts'
+import { useConnected } from './reconnected.ts'
 
 export type LoadState<T> =
   { status: 'loading' } | { status: 'ready'; data: T } | { status: 'failed'; error: string }
@@ -51,6 +51,10 @@ export function useLoad<T>(
   const reload = useCallback(() => setVersion((v) => v + 1), [])
   // What was read before the connection dropped may be stale, and a read that failed while it
   // was down would stay failed.
-  useReconnected(() => (showing.current ? reload() : reads.change()))
+  useConnected((reconnect) => {
+    if (!reconnect && state.status !== 'failed') return
+    if (showing.current) reload()
+    else reads.change()
+  })
   return { state, reload }
 }

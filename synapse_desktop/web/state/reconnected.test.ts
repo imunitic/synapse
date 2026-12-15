@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Capabilities } from '../../shared/protocol.ts'
-import { onReconnected, type Greeted } from './reconnected.ts'
+import { onConnected, type Greeted } from './reconnected.ts'
 
 // A bus that remembers its last hello and passes it to a new handler at once, as Bus does.
 function fakeBus(greeted: boolean) {
@@ -22,33 +22,34 @@ function fakeBus(greeted: boolean) {
   }
 }
 
-describe('onReconnected', () => {
-  it('does not run for the connection in place, and runs on each reconnect', () => {
+describe('onConnected', () => {
+  it('runs for the connection in place, and tells each reconnect after it apart', () => {
     const { bus, hello } = fakeBus(true)
-    let runs = 0
-    onReconnected(bus, () => (runs += 1))
-    expect(runs).toBe(0)
+    const seen: boolean[] = []
+    onConnected(bus, (reconnect) => seen.push(reconnect))
     hello()
     hello()
-    expect(runs).toBe(2)
+    expect(seen).toEqual([false, true, true])
   })
 
-  it('does not run for the first connection when the bus has not been greeted yet', () => {
+  // A first connection refused before its hello leaves a failed read: the first hello that comes
+  // is the one that can read it again.
+  it('runs on the first hello of a bus not greeted yet, which is no reconnect', () => {
     const { bus, hello } = fakeBus(false)
-    let runs = 0
-    onReconnected(bus, () => (runs += 1))
+    const seen: boolean[] = []
+    onConnected(bus, (reconnect) => seen.push(reconnect))
+    expect(seen).toEqual([])
     hello()
-    expect(runs).toBe(0)
     hello()
-    expect(runs).toBe(1)
+    expect(seen).toEqual([false, true])
   })
 
   it('stops when unsubscribed', () => {
     const { bus, hello } = fakeBus(true)
-    let runs = 0
-    const stop = onReconnected(bus, () => (runs += 1))
+    const seen: boolean[] = []
+    const stop = onConnected(bus, (reconnect) => seen.push(reconnect))
     stop()
     hello()
-    expect(runs).toBe(0)
+    expect(seen).toEqual([false])
   })
 })
