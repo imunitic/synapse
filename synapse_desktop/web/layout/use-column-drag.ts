@@ -15,7 +15,7 @@ interface Drop {
 }
 
 // Dragging items between the columns of a grid. It follows the pointer and not the browser's drag
-// and drop, which the desktop window keeps for files dropped on it. A press past a few pixels is a
+// and drop, which the app uses only for files dropped on it. A press past a few pixels is a
 // drag, which ends with no move on Escape, on `pointercancel`, or when let go outside every column.
 // The columns are the children of `grid` that match `columnSelector`, left then right; the items
 // of a column match `itemSelector` and stand in the order of `columns`. A drop index counts the

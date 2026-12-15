@@ -22,6 +22,12 @@ package Synapse.Pipeline.Commands.Usage is
      & "  definitions [--format json|text]" & LF
      & "         every pipeline, system, agent and prompt there is, and what "
      & "is wrong with a file" & LF
+     & "  export <pipeline> [--out <file>]" & LF
+     & "         a pipeline and every definition it needs, as one JSON file "
+     & "to share" & LF
+     & "  import <file>|- [--dry-run] [--replace <name>...] [--json]" & LF
+     & "         write the definitions of an exported pipeline that are not "
+     & "here yet" & LF
      & "  next <pipeline> [--input <file>|-] | --state <file>|- (--result "
      & "<file>|- | --answer yes|no|take | --instructions <text>)" & LF
      & "         the state a run starts in, or the state after a step's "
@@ -426,6 +432,68 @@ package Synapse.Pipeline.Commands.Usage is
      & "                             it is also given to every session" & LF
      & "  SYNAPSE_VAULT_DIR, SYNAPSE_CONTENT_ROOT" & LF
      & "                             given to every session" & LF;
+
+   Export_Help : constant String :=
+     "usage: synapse-pipeline export <pipeline> [--out <file>]" & LF & LF
+     & "Writes one JSON document that holds the pipeline and every "
+     & "definition it needs:" & LF
+     & "the systems, agents and prompts its steps use, the pipelines they "
+     & "run, and what" & LF
+     & "those need in turn. Each definition is the text of its file, "
+     & "comments included." & LF
+     & "The pipeline is checked first, as 'check' does it: one that does "
+     & "not pass is not" & LF
+     & "exported, its problems are on standard error, and the exit code is "
+     & "1." & LF & LF
+     & "  --out <file>  write to this file instead of standard output, "
+     & "replacing one that" & LF
+     & "                is there" & LF & LF
+     & "Environment:" & LF
+     & "  SYNAPSE_PIPELINE_PATH     directories of .synapse files besides "
+     & "the default" & LF
+     & "  SYNAPSE_PIPELINE_HARNESS  the harness of a step that names none: "
+     & "Claude, Codex" & LF
+     & "                            or Opencode" & LF;
+
+   Import_Help : constant String :=
+     "usage: synapse-pipeline import <file>|- [--dry-run] "
+     & "[--replace <name>...] [--json]" & LF & LF
+     & "Imports a pipeline that 'synapse-pipeline export' wrote, from a file "
+     & "or, with -, from" & LF
+     & "standard input. First it prints each definition of the export with "
+     & "its state and its" & LF
+     & "file, and what this machine lacks for the pipeline as warnings:" & LF
+     & "  new        no definition has this name here; it is written to the "
+     & "configuration" & LF
+     & "             directory" & LF
+     & "  same       it is here with the same text and is left as it is" & LF
+     & "  different  it is here with another text; it is replaced only when "
+     & "--replace names" & LF
+     & "             it. Otherwise nothing is imported, and the exit code is "
+     & "1." & LF
+     & "Then it writes the definitions and checks the pipeline, as 'check' "
+     & "does it. The exit" & LF
+     & "code is 1 when the pipeline cannot run. An imported pipeline runs "
+     & "agents that may" & LF
+     & "change files, so read its prompts first." & LF & LF
+     & "  --dry-run            print what would be imported and write nothing"
+     & LF
+     & "  --replace <name>...  replace these definitions when they are "
+     & "different here; every" & LF
+     & "                       argument up to the next one that starts with "
+     & "-- is a name" & LF
+     & "  --json               print one JSON document at the end instead, "
+     & "with the text of" & LF
+     & "                       each definition" & LF & LF
+     & "Environment:" & LF
+     & "  XDG_CONFIG_HOME           new definitions go to its "
+     & "synapse-pipeline directory;" & LF
+     & "                            ~/.config when not set" & LF
+     & "  SYNAPSE_PIPELINE_PATH     directories of .synapse files besides "
+     & "the default" & LF
+     & "  SYNAPSE_PIPELINE_HARNESS  the harness of a step that names none: "
+     & "Claude, Codex" & LF
+     & "                            or Opencode" & LF;
 
    Definitions_Help : constant String :=
      "usage: synapse-pipeline definitions [--format json|text]" & LF & LF

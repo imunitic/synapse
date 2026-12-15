@@ -162,8 +162,10 @@ package body Synapse.Pipeline.Fake_Files is
    procedure Write
      (F : in out Fake_Files; Path, Text : String; Done : out Boolean) is
    begin
-      Add_File (F, Path, Text);
-      Done := True;
+      Done := not F.Unwritable.Contains (Path);
+      if Done then
+         Add_File (F, Path, Text);
+      end if;
    end Write;
 
    --  Whether Path is Root or something below it.

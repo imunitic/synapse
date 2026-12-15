@@ -82,6 +82,109 @@ fn synapse_pipeline_name_is_allowed() {
 }
 
 #[test]
+fn export_takes_one_pipeline_name() {
+    allowed(SynapsePipeline, &["export", "Develop_Feature"]);
+    for rest in [
+        &[][..],
+        &["A", "B"],
+        &["../a"],
+        &["1a"],
+        &["a-b"],
+        &["A\n"],
+        &[""],
+        &["--out"],
+    ] {
+        refuses(
+            SynapsePipeline,
+            &[&["export"], rest].concat(),
+            "one pipeline name",
+        );
+    }
+    refuses(Synapse, &["export", "A"], "not allowed");
+}
+
+#[test]
+fn export_writes_only_to_an_absolute_json_path() {
+    let root = if cfg!(windows) { "C:\\" } else { "/" };
+    let json = format!("{root}my files/A.json");
+    allowed(SynapsePipeline, &["export", "A", "--out", &json]);
+    let other = format!("{root}my files/A.synapse");
+    for path in ["A.json", "../A.json", "", "--json", &other, root] {
+        refuses(
+            SynapsePipeline,
+            &["export", "A", "--out", path],
+            "an absolute path that ends in .json",
+        );
+    }
+    for rest in [
+        &["A", "--out"][..],
+        &["--out", &json],
+        &["--out", &json, "A"],
+        &["../a", "--out", &json],
+        &["A", "--to", &json],
+        &["A", "--out", &json, "--out", &json],
+    ] {
+        refuses(
+            SynapsePipeline,
+            &[&["export"], rest].concat(),
+            "one pipeline name",
+        );
+    }
+}
+
+#[test]
+fn import_reads_standard_input_only() {
+    for rest in [
+        &["-", "--json"][..],
+        &["-", "--json", "--dry-run"],
+        &["-", "--json", "--replace", "Developer", "Reviewer"],
+        &["-", "--json", "--dry-run", "--replace", "Developer"],
+    ] {
+        allowed(SynapsePipeline, &[&["import"], rest].concat());
+    }
+    for rest in [
+        &[][..],
+        &["/tmp/a.json", "--json"],
+        &["a.json"],
+        &["--json", "-"],
+    ] {
+        refuses(
+            SynapsePipeline,
+            &[&["import"], rest].concat(),
+            "only standard input",
+        );
+    }
+    for rest in [
+        &[][..],
+        &["--dry-run"],
+        &["--json", "--force"],
+        &["--json", "--dry-run", "--dry-run"],
+        &["--json", "/tmp/a.json"],
+        &["--json", "--replace"],
+        &["--json", "--replace", "A", "--dry-run"],
+        &["--json", "--replace", "../a"],
+    ] {
+        refuses(
+            SynapsePipeline,
+            &[&["import", "-"], rest].concat(),
+            "import takes only",
+        );
+    }
+}
+
+#[test]
+fn import_may_replace_more_than_32_definitions() {
+    let replacing = |count: usize| {
+        let mut list = vec!["import", "-", "--json", "--replace"];
+        list.extend(std::iter::repeat_n("Developer", count));
+        list
+    };
+    allowed(SynapsePipeline, &replacing(40));
+    allowed(SynapsePipeline, &replacing(996));
+    refuses(SynapsePipeline, &replacing(997), "too many");
+}
+
+#[test]
 fn config_status_and_the_read_only_commands_of_the_vault_are_allowed() {
     refuses(Synapse, &["write-node"], "not allowed");
     refuses(Synapse, &["vault-delete", "a.md"], "not allowed");

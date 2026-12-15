@@ -70,6 +70,18 @@
   overflow: auto;
 }
 
+/* The Definitions panel fills its side, so that a file can be dropped anywhere on it. */
+.definitions-panel {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.definitions-panel.dropping {
+  outline: 2px dashed var(--accent-text);
+  outline-offset: -4px;
+}
+
 .panel-resize {
   position: absolute;
   top: 0;
@@ -1059,6 +1071,43 @@
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   padding: 8px 10px;
+}
+
+/* The import of a pipeline shows whole definitions, so it is wider than the other dialogs. */
+.dialog.import-dialog {
+  width: 60rem;
+}
+
+.import-dialog > .card-title {
+  margin-bottom: 12px;
+}
+
+.import-paste,
+.import-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.import-paste {
+  margin-top: 8px;
+}
+
+.import-dialog summary {
+  cursor: pointer;
+}
+
+.import-definitions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-file {
+  overflow-wrap: anywhere;
 }
 
 /* The pipeline page gives the graph the width of the page and keeps the rest readable. */

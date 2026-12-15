@@ -15,6 +15,67 @@ describe('refuseCli', () => {
     expect(refuseCli('synapse-pipeline', ['name', 'synapse-001'])).toBeNull()
   })
 
+  it('export takes one pipeline name', () => {
+    expect(refuseCli('synapse-pipeline', ['export', 'Develop_Feature'])).toBeNull()
+    for (const rest of [[], ['A', 'B'], ['../a'], ['1a'], ['a-b'], ['A\n'], ['']]) {
+      expect(refuseCli('synapse-pipeline', ['export', ...rest]), rest.join(' ')).toMatch(
+        /one pipeline name/,
+      )
+    }
+    expect(refuseCli('synapse', ['export', 'A'])).toMatch(/not allowed/)
+  })
+
+  it('export --out is refused', () => {
+    for (const rest of [['A', '--out', '/tmp/a.json'], ['--out', '/tmp/a.json', 'A'], ['--out']]) {
+      expect(refuseCli('synapse-pipeline', ['export', ...rest]), rest.join(' ')).toMatch(
+        /one pipeline name/,
+      )
+    }
+  })
+
+  it('import reads standard input only', () => {
+    for (const rest of [
+      ['-', '--json'],
+      ['-', '--json', '--dry-run'],
+      ['-', '--json', '--replace', 'Developer', 'Reviewer'],
+      ['-', '--json', '--dry-run', '--replace', 'Developer'],
+    ]) {
+      expect(refuseCli('synapse-pipeline', ['import', ...rest]), rest.join(' ')).toBeNull()
+    }
+    for (const rest of [[], ['/tmp/a.json', '--json'], ['a.json'], ['--json', '-']]) {
+      expect(refuseCli('synapse-pipeline', ['import', ...rest]), rest.join(' ')).toMatch(
+        /only standard input/,
+      )
+    }
+  })
+
+  it('import may replace more than 32 definitions', () => {
+    const replacing = (count: number) => [
+      ...['import', '-', '--json', '--replace'],
+      ...Array<string>(count).fill('Developer'),
+    ]
+    expect(refuseCli('synapse-pipeline', replacing(40))).toBeNull()
+    expect(refuseCli('synapse-pipeline', replacing(996))).toBeNull()
+    expect(refuseCli('synapse-pipeline', replacing(997))).toMatch(/too many/)
+  })
+
+  it('import refuses any other flag', () => {
+    for (const rest of [
+      [],
+      ['--dry-run'],
+      ['--json', '--force'],
+      ['--json', '--dry-run', '--dry-run'],
+      ['--json', '/tmp/a.json'],
+      ['--json', '--replace'],
+      ['--json', '--replace', 'A', '--dry-run'],
+      ['--json', '--replace', '../a'],
+    ]) {
+      expect(refuseCli('synapse-pipeline', ['import', '-', ...rest]), rest.join(' ')).toMatch(
+        /import takes only/,
+      )
+    }
+  })
+
   it('refuses run, which is started through startRun', () => {
     expect(refuseCli('synapse-pipeline', ['run', 'p'])).toMatch(/not allowed/)
   })

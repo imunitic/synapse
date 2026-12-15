@@ -101,6 +101,15 @@ package Synapse.Pipeline.Syntax is
         when Agent_Definition    => "Agent",
         when Prompt_Definition   => "Prompt");
 
+   --  The kind as a message or a JSON document says it: `pipeline`,
+   --  `system`, `agent` or `prompt`.
+   function Kind_Word (Kind : Definition_Kind) return String is
+     (case Kind is
+        when Pipeline_Definition => "pipeline",
+        when System_Definition   => "system",
+        when Agent_Definition    => "agent",
+        when Prompt_Definition   => "prompt");
+
    --  Where an edge leads to end the run. It is not a step: an edge to it
    --  completes the run, and nothing can leave it.
    End_Name : constant String := "End";

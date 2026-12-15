@@ -49,11 +49,15 @@ export function WindowDialog({
       ref={dialog}
       className="window-dialog"
       aria-label={label}
-      onClose={onClose}
+      // What happens in here is not for what the dialog was opened from, which may be a dialog too:
+      // React passes events on to it through the portal, even `close`.
+      onClose={(event) => {
+        event.stopPropagation()
+        onClose()
+      }}
       onMouseDown={(event) => {
         pressedBackdrop.current = onBackdrop(event)
       }}
-      // What happens in here is not for what the dialog was opened from.
       onClick={(event) => {
         event.stopPropagation()
         if (pressedBackdrop.current && onBackdrop(event)) close()
