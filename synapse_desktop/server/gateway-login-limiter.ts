@@ -1,5 +1,8 @@
 // Bounded, in-memory limiter for the private gateway login endpoint.
 // Keys must come from the trusted TCP peer, never client-supplied proxy headers.
+// Every admitted attempt counts, a successful sign-in included: the limit bounds the password
+// verifier's work, which is the same whether the password is right or not. A refusal says how
+// long to wait (`retryAfterMs`), which the login answer sends as Retry-After.
 export interface LoginLimiterOptions {
   readonly maxAttempts: number
   readonly windowMs: number
@@ -51,6 +54,20 @@ export function createLoginLimiter(options: LoginLimiterOptions) {
       admissions.push(time)
       entry.count += 1
       return true
+    },
+    // How long until `allow(peer)` admits again, after it refused: the later of the peer's window
+    // and the oldest aggregate admission ending. At least 1 ms; 0 while it would admit.
+    retryAfterMs(peer: string): number {
+      const time = now()
+      const entry = peers.get(peer)
+      const peerWait = entry && entry.count >= maxAttempts ? entry.start + windowMs - time : 0
+      const oldest = admissions[0]
+      const globalWait =
+        admissions.length >= maxGlobalAttempts && oldest !== undefined
+          ? oldest + windowMs - time
+          : 0
+      const wait = Math.max(peerWait, globalWait)
+      return wait > 0 ? Math.max(1, wait) : 0
     },
   }
 }

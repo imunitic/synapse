@@ -1,9 +1,12 @@
-import { createServer, type Server } from 'node:http'
+import { createServer, get, type IncomingHttpHeaders, type Server } from 'node:http'
+import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
 import { attachProtectedFrontend } from './gateway-protected-frontend.ts'
 import { createGatewaySessions, sessionCookie } from './gateway-sessions.ts'
 
 const servers: Server[] = []
+// A bundle large enough to be compressed.
+const APP_JS = 'export const value = "synapse";\n'.repeat(200)
 
 async function fixture() {
   const server = createServer()
@@ -19,11 +22,13 @@ async function fixture() {
     assets: new Map([
       ['/', { content: '<html>Synapse</html>', contentType: 'text/html; charset=utf-8' }],
       ['/assets/main.js', { content: 'console.log("ok")', contentType: 'text/javascript' }],
+      ['/assets/app-abc123.js', { content: APP_JS, contentType: 'text/javascript; charset=utf-8' }],
       ['/manifest.webmanifest', { content: '{}', contentType: 'application/manifest+json' }],
     ]),
   })
   return {
     sessions,
+    host,
     request: (
       path: string,
       cookie?: string,
@@ -76,7 +81,9 @@ describe('protected PWA frontend assets', () => {
     const head = await f.request('/', cookie, 'HEAD')
     expect(head.status).toBe(200)
     expect(await head.text()).toBe('')
-    expect((await f.request('/', cookie, 'POST')).status).toBe(405)
+    const posted = await f.request('/', cookie, 'POST')
+    expect(posted.status).toBe(405)
+    expect(posted.headers.get('Allow')).toBe('GET, HEAD')
     f.sessions.revoke(issued.token)
     expect((await f.request('/', cookie)).status).toBe(401)
   })
@@ -104,5 +111,102 @@ describe('protected PWA frontend assets', () => {
         }),
       ).toThrow()
     }
+  })
+})
+
+// The raw answer, not decompressed as fetch does.
+function raw(host: string, path: string, headers: Record<string, string>) {
+  const [hostname, port] = host.split(':')
+  return new Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }>(
+    (resolve, reject) => {
+      const request = get({ hostname, port: Number(port), path, headers }, (response) => {
+        const chunks: Buffer[] = []
+        response.on('data', (chunk: Buffer) => chunks.push(chunk))
+        response.on('end', () =>
+          resolve({
+            status: response.statusCode ?? 0,
+            headers: response.headers,
+            body: Buffer.concat(chunks),
+          }),
+        )
+      })
+      request.on('error', reject)
+    },
+  )
+}
+
+describe('caching and compression of protected assets', () => {
+  async function signedIn() {
+    const f = await fixture()
+    const cookie = sessionCookie(f.sessions.issue('alice').token).split(';')[0] ?? ''
+    return { ...f, cookie }
+  }
+
+  it('lets the browser keep a hashed asset, compressed as it accepts', async () => {
+    const f = await signedIn()
+    const answer = await raw(f.host, '/assets/app-abc123.js', {
+      Cookie: f.cookie,
+      'Accept-Encoding': 'gzip, br',
+    })
+    expect(answer.status).toBe(200)
+    expect(answer.headers['cache-control']).toBe('private, max-age=31536000, immutable')
+    expect(answer.headers['content-encoding']).toBe('br')
+    expect(answer.headers.vary).toBe('Accept-Encoding')
+    expect(answer.headers.etag).toMatch(/^"[A-Za-z0-9_-]{43}-br"$/)
+    expect(Number(answer.headers['content-length'])).toBe(answer.body.length)
+    expect(brotliDecompressSync(answer.body).toString()).toBe(APP_JS)
+
+    const gzip = await raw(f.host, '/assets/app-abc123.js', {
+      Cookie: f.cookie,
+      'Accept-Encoding': 'gzip, br;q=0',
+    })
+    expect(gzip.headers['content-encoding']).toBe('gzip')
+    expect(gunzipSync(gzip.body).toString()).toBe(APP_JS)
+
+    const plain = await raw(f.host, '/assets/app-abc123.js', { Cookie: f.cookie })
+    expect(plain.headers['content-encoding']).toBeUndefined()
+    expect(plain.body.toString()).toBe(APP_JS)
+  })
+
+  it('answers 304 to a kept copy, only to a signed-in browser', async () => {
+    const f = await signedIn()
+    const first = await raw(f.host, '/assets/app-abc123.js', {
+      Cookie: f.cookie,
+      'Accept-Encoding': 'br',
+    })
+    const etag = String(first.headers.etag)
+    const again = await raw(f.host, '/assets/app-abc123.js', {
+      Cookie: f.cookie,
+      'Accept-Encoding': 'br',
+      'If-None-Match': etag,
+    })
+    expect(again.status).toBe(304)
+    expect(again.body.length).toBe(0)
+    expect(again.headers.etag).toBe(etag)
+    // Without the login, a kept copy is no reason to answer anything but 401.
+    const signedOut = await raw(f.host, '/assets/app-abc123.js', { 'If-None-Match': etag })
+    expect(signedOut.status).toBe(401)
+    expect(signedOut.headers['cache-control']).toBe('no-store')
+  })
+
+  it('never lets the browser keep the page, which names the current build', async () => {
+    const f = await signedIn()
+    const page = await raw(f.host, '/', { Cookie: f.cookie, 'Accept-Encoding': 'br' })
+    expect(page.status).toBe(200)
+    expect(page.headers['cache-control']).toBe('private, no-store')
+    expect(page.headers.etag).toBeUndefined()
+    const asked = await raw(f.host, '/', { Cookie: f.cookie, 'If-None-Match': '*' })
+    expect(asked.status).toBe(200)
+  })
+
+  it('sends a small file as it is', async () => {
+    const f = await signedIn()
+    const small = await raw(f.host, '/assets/main.js', {
+      Cookie: f.cookie,
+      'Accept-Encoding': 'br',
+    })
+    expect(small.headers['content-encoding']).toBeUndefined()
+    expect(small.headers.vary).toBeUndefined()
+    expect(small.body.toString()).toBe('console.log("ok")')
   })
 })

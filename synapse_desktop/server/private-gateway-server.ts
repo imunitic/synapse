@@ -8,6 +8,7 @@ import { attachPrivateGateway } from './gateway-private-entry.ts'
 import { createAuthenticatedProxyServer } from './gateway-proxy-auth.ts'
 import { createGatewaySessions, sessionPolicyFrom } from './gateway-sessions.ts'
 import { installGatewayShutdown } from './gateway-shutdown.ts'
+import { StartupError, startupMessage, startupStep } from './gateway-startup-error.ts'
 import { createSessionFile } from './gateway-session-file.ts'
 import { loadViteProtectedAssets } from './gateway-vite-assets.ts'
 import { validateConfig } from './private-gateway-config.ts'
@@ -15,9 +16,22 @@ import { privateGatewayBind, requireIngressProxy } from './private-gateway-bind.
 
 async function main(): Promise<void> {
   const path = process.env.SYNAPSE_PRIVATE_GATEWAY_CONFIG
-  if (!path) throw new Error('SYNAPSE_PRIVATE_GATEWAY_CONFIG is required')
-  const config = validateConfig(JSON.parse(await readFile(resolve(path), 'utf8')) as unknown)
-  const bindAddress = privateGatewayBind(process.env)
+  if (!path) throw new StartupError('SYNAPSE_PRIVATE_GATEWAY_CONFIG is required')
+  const text = await startupStep('cannot read the gateway config file', 'code', () =>
+    readFile(resolve(path), 'utf8'),
+  )
+  // A parse error quotes the text, which holds password hashes and tokens: it is not shown.
+  const parsed = await startupStep(
+    'the gateway config file is not valid JSON',
+    'none',
+    () => JSON.parse(text) as unknown,
+  )
+  const config = await startupStep('invalid gateway config', 'message', () =>
+    validateConfig(parsed),
+  )
+  const bindAddress = await startupStep('invalid gateway bind', 'message', () =>
+    privateGatewayBind(process.env),
+  )
   try {
     requireIngressProxy(bindAddress, config.trustedProxyAddresses)
   } catch {
@@ -26,9 +40,11 @@ async function main(): Promise<void> {
     return
   }
   if (bindAddress !== '127.0.0.1' && bindAddress !== '::1' && !config.proxyToken) {
-    throw new Error('dedicated ingress requires proxy authentication')
+    throw new StartupError('dedicated ingress requires proxy authentication')
   }
-  const assets = await loadViteProtectedAssets(resolve(config.buildDirectory))
+  const assets = await startupStep('cannot load the frontend build', 'message', () =>
+    loadViteProtectedAssets(resolve(config.buildDirectory)),
+  )
   // A login records a digest of its account's password hash, so that
   // changing the password ends the logins kept across a restart.
   const fingerprints = new Map(
@@ -69,7 +85,7 @@ async function main(): Promise<void> {
   installGatewayShutdown({ server, disconnectAll: gateway.disconnectAll })
 }
 
-void main().catch(() => {
-  console.error('private gateway startup failed; check configuration and frontend assets')
+void main().catch((error: unknown) => {
+  console.error(startupMessage(error))
   process.exitCode = 1
 })

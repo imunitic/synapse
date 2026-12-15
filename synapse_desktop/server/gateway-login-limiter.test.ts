@@ -65,3 +65,28 @@ describe('bounded private login rate limiter', () => {
     expect(() => createLoginLimiter({ maxAttempts: 1, windowMs: 100, maxPeers: 0 })).toThrow()
   })
 })
+
+describe('how long a refused peer waits', () => {
+  it('is the rest of its window, and nothing while it is admitted', () => {
+    let clock = 1000
+    const limiter = createLoginLimiter({ maxAttempts: 1, windowMs: 60_000, now: () => clock })
+    expect(limiter.retryAfterMs('peer-a')).toBe(0)
+    expect(limiter.allow('peer-a')).toBe(true)
+    clock = 1000 + 45_000
+    expect(limiter.allow('peer-a')).toBe(false)
+    expect(limiter.retryAfterMs('peer-a')).toBe(15_000)
+    expect(limiter.retryAfterMs('peer-b')).toBe(0)
+  })
+
+  it('is the end of the oldest admission when the aggregate bound refuses', () => {
+    let clock = 0
+    const limiter = createLoginLimiter({ maxAttempts: 1, windowMs: 1000, now: () => clock })
+    for (let n = 0; n < 30; n++) {
+      clock = n
+      expect(limiter.allow(`peer-${n}`)).toBe(true)
+    }
+    clock = 500
+    expect(limiter.allow('peer-new')).toBe(false)
+    expect(limiter.retryAfterMs('peer-new')).toBe(500)
+  })
+})

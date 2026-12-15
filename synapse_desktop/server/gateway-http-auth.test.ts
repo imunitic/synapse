@@ -28,6 +28,7 @@ async function fixture(maxAttempts = 5, onLogout?: () => void) {
     },
   })
   return {
+    host,
     sessions,
     checks: () => checks,
     request: (
@@ -133,9 +134,17 @@ describe('private gateway HTTP authentication', () => {
       (await f.request('/auth/logout', 'POST', undefined, undefined, 'https://attacker.example'))
         .status,
     ).toBe(403)
-    expect((await f.request('/auth/session', 'GET')).status).toBe(405)
-    expect((await f.request('/auth/logout', 'GET')).status).toBe(405)
-    expect((await f.request('/auth/me', 'POST')).status).toBe(405)
+    // Each refusal says what the route takes.
+    for (const [path, method, allow] of [
+      ['/auth/session', 'GET', 'POST'],
+      ['/auth/logout', 'GET', 'POST'],
+      ['/auth/activity', 'GET', 'POST'],
+      ['/auth/me', 'POST', 'GET'],
+    ] as const) {
+      const refused = await f.request(path, method)
+      expect(refused.status, `${method} ${path}`).toBe(405)
+      expect(refused.headers.get('Allow'), `${method} ${path}`).toBe(allow)
+    }
     expect(f.checks()).toBe(0)
   })
 
@@ -255,7 +264,13 @@ describe('private gateway HTTP authentication', () => {
     const body = JSON.stringify({ username: 'alice', password: 'wrong' })
     expect((await f.request('/auth/session', 'POST', body)).status).toBe(401)
     expect((await f.request('/auth/session', 'POST', body)).status).toBe(401)
-    expect((await f.request('/auth/session', 'POST', body)).status).toBe(429)
+    const refused = await f.request('/auth/session', 'POST', body)
+    expect(refused.status).toBe(429)
+    // The wait is the rest of the peer's minute, in whole seconds, in the header and the body.
+    const seconds = Number(refused.headers.get('Retry-After'))
+    expect(Number.isInteger(seconds) && seconds >= 1 && seconds <= 60).toBe(true)
+    expect(await refused.json()).toEqual({ error: 'too_many_attempts', retryAfterSeconds: seconds })
+    expect(refused.headers.get('Cache-Control')).toBe('no-store')
     expect(f.checks()).toBe(2)
   })
 
@@ -325,5 +340,98 @@ describe('private gateway login lifetime', () => {
     const anonymous = await f.request('/auth/me')
     expect(anonymous.status).toBe(401)
     expect(await anonymous.json()).toEqual({ authenticated: false })
+  })
+})
+
+describe('sign-in bodies the gateway does not take', () => {
+  // A POST to /auth/session sent by hand: `chunks` are written one by one, with no declared length
+  // unless `length` is given. Resolves with the status and the body, or the error.
+  function post(
+    host: string,
+    chunks: string[],
+    headers: Record<string, string>,
+  ): Promise<{ status: number; body: string; connection?: string } | { error: string }> {
+    const [hostname, port] = host.split(':')
+    return new Promise((resolve) => {
+      const request = httpRequest(
+        {
+          hostname,
+          port: Number(port),
+          path: '/auth/session',
+          method: 'POST',
+          headers: { Origin: ORIGIN, ...headers },
+        },
+        (response) => {
+          let body = ''
+          response.on('data', (chunk: Buffer) => (body += chunk.toString()))
+          response.on('end', () =>
+            resolve({
+              status: response.statusCode ?? 0,
+              body,
+              ...(response.headers.connection === undefined
+                ? {}
+                : { connection: response.headers.connection }),
+            }),
+          )
+        },
+      )
+      request.on('error', (error) => resolve({ error: error.message }))
+      for (const chunk of chunks) request.write(chunk)
+      request.end()
+    })
+  }
+
+  it('answers 415 to a body that is not JSON, without checking it', async () => {
+    const f = await fixture()
+    const answer = await post(f.host, ['username=alice&password=x'], {
+      'Content-Type': 'application/x-www-form-urlencoded',
+    })
+    expect(answer).toEqual({
+      status: 415,
+      body: JSON.stringify({ error: 'unsupported_media_type' }),
+      connection: 'close',
+    })
+    expect(f.checks()).toBe(0)
+  })
+
+  it('answers 413 to a declared length over the limit before reading it', async () => {
+    const f = await fixture()
+    const body = JSON.stringify({ username: 'alice', password: 'x'.repeat(5000) })
+    const answer = await post(f.host, [body], {
+      'Content-Type': 'application/json',
+      'Content-Length': String(Buffer.byteLength(body)),
+    })
+    expect(answer).toMatchObject({
+      status: 413,
+      body: JSON.stringify({ error: 'payload_too_large' }),
+      connection: 'close',
+    })
+    expect(f.checks()).toBe(0)
+  })
+
+  it('answers 413 to a streamed body once it passes the limit', async () => {
+    const f = await fixture()
+    const answer = await post(f.host, ['{"username":"alice","password":"', 'x'.repeat(5000)], {
+      'Content-Type': 'application/json',
+    })
+    // The answer may race the rest of the upload; either way nothing is checked.
+    if ('status' in answer) {
+      expect(answer).toMatchObject({
+        status: 413,
+        body: JSON.stringify({ error: 'payload_too_large' }),
+      })
+    }
+    expect(f.checks()).toBe(0)
+  })
+
+  it('still answers 400 to JSON that is not credentials', async () => {
+    const f = await fixture()
+    const answer = await post(f.host, ['{"username":"alice"}'], {
+      'Content-Type': 'application/json',
+    })
+    expect(answer).toMatchObject({
+      status: 400,
+      body: JSON.stringify({ error: 'invalid_request' }),
+    })
   })
 })

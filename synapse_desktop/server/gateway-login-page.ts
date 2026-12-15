@@ -54,8 +54,12 @@ form.addEventListener('submit', async (event) => {
       window.location.replace('/')
       return
     }
+    const wait = response.headers.get('Retry-After')
+    const seconds = wait === null ? 0 : Number(wait)
     status.textContent = response.status === 429
-      ? 'Too many attempts. Please try again later.'
+      ? Number.isInteger(seconds) && seconds >= 1
+        ? 'Too many attempts. Try again in ' + seconds + (seconds === 1 ? ' second.' : ' seconds.')
+        : 'Too many attempts. Please try again later.'
       : response.status === 503
         ? 'Sign in is temporarily unavailable.'
         : 'Unable to sign in. Check your credentials.'

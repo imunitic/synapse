@@ -3,6 +3,13 @@
 // path traversal, directory listing, implicit index fallback, or dynamic proxy.
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { createGatewaySessions } from './gateway-sessions.ts'
+import {
+  chooseEncoding,
+  etagOf,
+  IMMUTABLE_CACHE,
+  notModified,
+  prepareAsset,
+} from './gateway-asset-encodings.ts'
 
 type SessionStore = Pick<ReturnType<typeof createGatewaySessions>, 'authenticate'>
 
@@ -16,6 +23,9 @@ export interface ProtectedFrontendOptions {
   readonly sessions: SessionStore
   readonly assets: ReadonlyMap<string, ProtectedAsset>
 }
+
+const CSP =
+  "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; base-uri 'none'; object-src 'none'; frame-ancestors 'none'"
 
 const RESERVED = [
   '/auth/session',
@@ -59,6 +69,13 @@ export function createProtectedFrontendHandler(options: ProtectedFrontendOptions
       throw new Error('invalid protected frontend manifest')
     }
   }
+  // Compressed and tagged once, here, not on each request.
+  const prepared = new Map(
+    [...options.assets].map(([path, asset]) => [
+      path,
+      prepareAsset(path, asset.content, asset.contentType),
+    ]),
+  )
 
   return (request: IncomingMessage, response: ServerResponse) => {
     const path = request.url ?? ''
@@ -66,8 +83,9 @@ export function createProtectedFrontendHandler(options: ProtectedFrontendOptions
     // The WebSocket bus is handled by an upgrade listener, not plain HTTP.
     if (RESERVED.includes(path) && path !== '/api/bus') return
 
-    const respond = (status: number, body = '') => {
+    const respond = (status: number, body = '', extra: Readonly<Record<string, string>> = {}) => {
       response.writeHead(status, {
+        ...extra,
         'Content-Type': 'text/plain; charset=utf-8',
         'Content-Length': Buffer.byteLength(body),
         'Cache-Control': 'no-store',
@@ -81,7 +99,7 @@ export function createProtectedFrontendHandler(options: ProtectedFrontendOptions
       return
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
-      respond(405)
+      respond(405, '', { Allow: 'GET, HEAD' })
       return
     }
     if (!validPath(path)) {
@@ -113,19 +131,34 @@ export function createProtectedFrontendHandler(options: ProtectedFrontendOptions
           respond(401)
           return
         }
-        const asset = options.assets.get(path)
+        // Only after the login is checked: a kept file is still asked for, and refused, without it.
+        const asset = prepared.get(path)
         if (!asset) {
           respond(404)
           return
         }
-        const bytes = Buffer.isBuffer(asset.content) ? asset.content : Buffer.from(asset.content)
+        const encoding = chooseEncoding(request.headers['accept-encoding'], asset.encoded)
+        const bytes =
+          encoding === null ? asset.identity : (asset.encoded[encoding] ?? asset.identity)
+        const kept = asset.cacheControl === IMMUTABLE_CACHE
+        const headers = {
+          'Cache-Control': asset.cacheControl,
+          // The same path is sent compressed or not by what the browser accepts.
+          ...(Object.keys(asset.encoded).length > 0 ? { Vary: 'Accept-Encoding' } : {}),
+          ...(kept ? { ETag: etagOf(asset, encoding) } : {}),
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': CSP,
+        }
+        if (kept && notModified(request.headers['if-none-match'], asset)) {
+          response.writeHead(304, headers)
+          response.end()
+          return
+        }
         response.writeHead(200, {
+          ...headers,
           'Content-Type': asset.contentType,
           'Content-Length': bytes.length,
-          'Cache-Control': 'private, no-store',
-          'X-Content-Type-Options': 'nosniff',
-          'Content-Security-Policy':
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+          ...(encoding === null ? {} : { 'Content-Encoding': encoding }),
         })
         response.end(request.method === 'HEAD' ? undefined : bytes)
       } catch {

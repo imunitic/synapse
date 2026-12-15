@@ -1,6 +1,35 @@
 // Private gateway HTTP auth endpoints. This file never starts a public listener.
 // The operator MUST provide a secure, externally configured credentials verifier.
 // Do not mount these handlers on the existing localhost Node or Tauri hosts.
+//
+// The contract. Every answer is JSON with `Cache-Control: no-store` and `nosniff`. Every route
+// first needs the exact public Host, and the exact public Origin (a GET may leave Origin out),
+// else 403 `forbidden`. A method a route does not take gets 405 `method_not_allowed` with `Allow`.
+// An unexpected failure gets 503 `service_unavailable`.
+//
+// POST /auth/session   Sign in. Body: application/json `{ username, password, remember? }`, at
+//                      most 4096 bytes, read within `loginBodyTimeoutMs` (default 10 s).
+//   200 `{ authenticated: true }` and the session cookie, its Max-Age the login's lifetime.
+//   400 `invalid_request`: JSON that is not that object, or fields out of bounds (username 1-128,
+//       password 1-1024 characters, remember a boolean).
+//   413 `payload_too_large`: a declared or streamed body over 4096 bytes; 415
+//       `unsupported_media_type`: another content type. Neither body is read to its end, so both
+//       answers close the connection. A body past the deadline ends it without an answer.
+//   401 `invalid_credentials`.
+//   429 `too_many_attempts` with `retryAfterSeconds` and `Retry-After`: more than `maxAttempts`
+//       (default 5) per peer in `attemptWindowMs` (default 60 s), every attempt counted, or the
+//       aggregate bound of 30. Checked before the body is read; the verifier is not run.
+//   503 `service_unavailable`: no trusted client address (logged, at most once a minute);
+//       `service_busy`: the password verifier is at its limit.
+// POST /auth/activity  The app reports real use. 200 `{ authenticated: true }` and a renewed
+//                      cookie; 401 `{ authenticated: false }` for no login or an ended one, which
+//                      is never revived.
+// POST /auth/logout    Ends the login of the cookie, if any, and its live connections. Always 200
+//                      `{ authenticated: false }` with a cleared cookie, signed in or not, so that
+//                      signing out twice is not an error.
+// GET  /auth/me        200 `{ authenticated: true, userId }` while signed in, else 401
+//                      `{ authenticated: false }`: a question about the login, so its absence is
+//                      the answer 401, where logout reports an outcome and is 200 either way.
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { GatewaySession } from './gateway.ts'
 import { createLoginLimiter } from './gateway-login-limiter.ts'
@@ -43,46 +72,92 @@ export interface GatewayHttpAuthOptions {
   readonly loginBodyTimeoutMs?: number
 }
 
-function respond(response: ServerResponse, status: number, body: object, cookie?: string): void {
+function respond(
+  response: ServerResponse,
+  status: number,
+  body: object,
+  headers: Readonly<Record<string, string>> = {},
+): void {
   const payload = JSON.stringify(body)
   response.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(payload),
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-    ...(cookie === undefined ? {} : { 'Set-Cookie': cookie }),
+    ...headers,
   })
   response.end(payload)
+}
+
+// The largest sign-in body read.
+const MAX_LOGIN_BODY_BYTES = 4096
+
+type Credentials = { username: string; password: string; remember: boolean }
+
+// What reading a sign-in body came to: the credentials, or why there are none. `gone` is a body
+// cut off, or not done by the deadline, after which the connection is ended without an answer.
+type CredentialsRead =
+  | { kind: 'credentials'; credentials: Credentials }
+  | { kind: 'unsupported_media_type' }
+  | { kind: 'too_large' }
+  | { kind: 'invalid' }
+  | { kind: 'gone' }
+
+// The body, or `too_large` as soon as it passes the limit (the rest is left unread), or `gone`.
+function readBody(
+  request: IncomingMessage,
+  timeoutMs: number,
+): Promise<Buffer | 'too_large' | 'gone'> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = []
+    let size = 0
+    let done = false
+    const finish = (value: Buffer | 'too_large' | 'gone') => {
+      if (done) return
+      done = true
+      clearTimeout(deadline)
+      request.off('data', onData)
+      resolve(value)
+    }
+    // Total read deadline, not merely an idle-socket timeout. Closing a slow
+    // request releases the parser; no login verification runs on a partial body.
+    const deadline = setTimeout(() => {
+      finish('gone')
+      request.destroy()
+    }, timeoutMs)
+    deadline.unref()
+    const onData = (part: Buffer | string) => {
+      const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part)
+      size += chunk.length
+      if (size > MAX_LOGIN_BODY_BYTES) {
+        request.pause()
+        finish('too_large')
+        return
+      }
+      chunks.push(chunk)
+    }
+    request.on('data', onData)
+    request.once('end', () => finish(Buffer.concat(chunks)))
+    request.once('error', () => finish('gone'))
+    request.once('close', () => finish('gone'))
+  })
 }
 
 async function readCredentials(
   request: IncomingMessage,
   timeoutMs: number,
-): Promise<{ username: string; password: string; remember: boolean } | null> {
+): Promise<CredentialsRead> {
   if (request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
-    return null
-  const chunks: Buffer[] = []
-  let size = 0
-  // Total read deadline, not merely an idle-socket timeout. Closing a slow
-  // request releases the parser; no login verification runs on a partial body.
-  const deadline = setTimeout(() => request.destroy(), timeoutMs)
-  deadline.unref()
+    return { kind: 'unsupported_media_type' }
+  // A declared length over the limit is refused before anything is read.
+  const declared = Number(request.headers['content-length'])
+  if (Number.isFinite(declared) && declared > MAX_LOGIN_BODY_BYTES) return { kind: 'too_large' }
+  const body = await readBody(request, timeoutMs)
+  if (body === 'too_large' || body === 'gone') return { kind: body }
   try {
-    for await (const part of request) {
-      const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part as Uint8Array)
-      size += chunk.length
-      if (size > 4096) {
-        request.destroy()
-        return null
-      }
-      chunks.push(chunk)
-    }
-  } finally {
-    clearTimeout(deadline)
-  }
-  try {
-    const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+    const value: unknown = JSON.parse(body.toString('utf8'))
+    if (value === null || typeof value !== 'object' || Array.isArray(value))
+      return { kind: 'invalid' }
     const fields = value as Record<string, unknown>
     if (
       typeof fields.username !== 'string' ||
@@ -93,14 +168,17 @@ async function readCredentials(
       fields.password.length > 1024 ||
       (fields.remember !== undefined && typeof fields.remember !== 'boolean')
     )
-      return null
+      return { kind: 'invalid' }
     return {
-      username: fields.username,
-      password: fields.password,
-      remember: fields.remember === true,
+      kind: 'credentials',
+      credentials: {
+        username: fields.username,
+        password: fields.password,
+        remember: fields.remember === true,
+      },
     }
   } catch {
-    return null
+    return { kind: 'invalid' }
   }
 }
 
@@ -133,7 +211,7 @@ export function createGatewayHttpAuthHandler(options: GatewayHttpAuthOptions) {
       try {
         if (request.url === '/auth/session') {
           if (request.method !== 'POST') {
-            respond(response, 405, { error: 'method_not_allowed' })
+            respond(response, 405, { error: 'method_not_allowed' }, { Allow: 'POST' })
             return
           }
           const peer = options.peerKey ? options.peerKey(request) : request.socket.remoteAddress
@@ -150,14 +228,34 @@ export function createGatewayHttpAuthHandler(options: GatewayHttpAuthOptions) {
             return
           }
           if (!limiter.allow(peer)) {
-            respond(response, 429, { error: 'too_many_attempts' })
+            // Whole seconds, rounded up, so that a client that waits that long is admitted.
+            const seconds = Math.max(1, Math.ceil(limiter.retryAfterMs(peer) / 1000))
+            respond(
+              response,
+              429,
+              { error: 'too_many_attempts', retryAfterSeconds: seconds },
+              { 'Retry-After': String(seconds) },
+            )
             return
           }
-          const credentials = await readCredentials(request, readTimeoutMs)
-          if (!credentials) {
-            if (!response.destroyed) respond(response, 400, { error: 'invalid_request' })
+          const read = await readCredentials(request, readTimeoutMs)
+          if (read.kind === 'gone') return
+          if (read.kind !== 'credentials') {
+            if (response.destroyed) return
+            const [status, error] =
+              read.kind === 'too_large'
+                ? [413, 'payload_too_large']
+                : read.kind === 'unsupported_media_type'
+                  ? [415, 'unsupported_media_type']
+                  : [400, 'invalid_request']
+            // A body that is not read to its end is not read at all: the connection closes after
+            // the answer instead of waiting for the rest.
+            const unread = read.kind !== 'invalid'
+            respond(response, status, { error }, unread ? { Connection: 'close' } : {})
+            if (unread) response.once('finish', () => request.destroy())
             return
           }
+          const { credentials } = read
           // A verifier must establish identity independently of the browser.
           const userId = await options.verifyCredentials(credentials.username, credentials.password)
           if (userId === VERIFIER_BUSY) {
@@ -169,12 +267,12 @@ export function createGatewayHttpAuthHandler(options: GatewayHttpAuthOptions) {
             return
           }
           const issued = options.sessions.issue(userId, credentials.remember)
-          respond(response, 200, { authenticated: true }, cookieFor(issued))
+          respond(response, 200, { authenticated: true }, { 'Set-Cookie': cookieFor(issued) })
           return
         }
         if (request.url === '/auth/activity') {
           if (request.method !== 'POST') {
-            respond(response, 405, { error: 'method_not_allowed' })
+            respond(response, 405, { error: 'method_not_allowed' }, { Allow: 'POST' })
             return
           }
           // Real use reported by the app extends the login and renews its
@@ -185,12 +283,12 @@ export function createGatewayHttpAuthHandler(options: GatewayHttpAuthOptions) {
             respond(response, 401, { authenticated: false })
             return
           }
-          respond(response, 200, { authenticated: true }, cookieFor(touched))
+          respond(response, 200, { authenticated: true }, { 'Set-Cookie': cookieFor(touched) })
           return
         }
         if (request.url === '/auth/logout') {
           if (request.method !== 'POST') {
-            respond(response, 405, { error: 'method_not_allowed' })
+            respond(response, 405, { error: 'method_not_allowed' }, { Allow: 'POST' })
             return
           }
           const token = sessionTokenFromCookie(request.headers.cookie)
@@ -201,11 +299,11 @@ export function createGatewayHttpAuthHandler(options: GatewayHttpAuthOptions) {
           } catch {
             console.error('Synapse gateway: logout connection cleanup failed')
           }
-          respond(response, 200, { authenticated: false }, clearSessionCookie())
+          respond(response, 200, { authenticated: false }, { 'Set-Cookie': clearSessionCookie() })
           return
         }
         if (request.method !== 'GET') {
-          respond(response, 405, { error: 'method_not_allowed' })
+          respond(response, 405, { error: 'method_not_allowed' }, { Allow: 'GET' })
           return
         }
         const session = await options.sessions.authenticate(request)

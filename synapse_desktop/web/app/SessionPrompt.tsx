@@ -5,6 +5,7 @@
 // page reloads so that nothing of the previous user remains.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { ConnectionState } from '../transport/connection.ts'
+import { signInError } from '../domain/sign-in.ts'
 
 export const EXPIRED_MESSAGE = 'Your session has expired. Please sign in again.'
 
@@ -28,12 +29,6 @@ interface DialogProps {
   readonly userId: string | null
   // Signed in again as the same account: reconnect without reloading.
   readonly onResumed: () => void
-}
-
-function signInError(status: number): string {
-  if (status === 429) return 'Too many attempts. Please try again later.'
-  if (status === 503) return 'Sign in is temporarily unavailable.'
-  return 'Unable to sign in. Check your credentials.'
 }
 
 export function SessionExpiredDialog({ userId, onResumed }: DialogProps) {
@@ -85,7 +80,7 @@ export function SessionExpiredDialog({ userId, onResumed }: DialogProps) {
         cache: 'no-store',
       })
       if (!response.ok) {
-        setError(signInError(response.status))
+        setError(signInError(response.status, response.headers.get('Retry-After')))
         return
       }
       const me = await fetch('/auth/me', { cache: 'no-store', credentials: 'same-origin' })

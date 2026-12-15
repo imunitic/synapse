@@ -71,6 +71,53 @@ describe('private gateway executable', () => {
     expect(output).not.toContain('listening')
   })
 
+  // Starts the gateway with `text` as its config file and returns its exit code and output.
+  async function startWith(text: string) {
+    const root = await mkdtemp(join(tmpdir(), 'synapse-gateway-startup-'))
+    directories.push(root)
+    const configPath = join(root, 'gateway.json')
+    await writeFile(configPath, text)
+    const child = spawn(process.execPath, ['server/private-gateway-server.ts'], {
+      cwd: join(import.meta.dirname, '..'),
+      env: { ...process.env, SYNAPSE_PRIVATE_GATEWAY_CONFIG: configPath },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    children.push(child)
+    let output = ''
+    child.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()))
+    child.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()))
+    const code = await new Promise<number | null>((resolve, reject) => {
+      child.once('error', reject)
+      child.once('close', resolve)
+    })
+    return { code, output }
+  }
+
+  it('says which configuration rule failed', async () => {
+    const { code, output } = await startWith(
+      JSON.stringify({
+        port: 5180,
+        publicHost: 'staging.example.test',
+        publicOrigin: 'http://staging.example.test',
+        buildDirectory: '/nowhere',
+        accounts: [],
+        hosts: [],
+      }),
+    )
+    expect(code).toBe(1)
+    expect(output.trim()).toBe(
+      'private gateway startup failed: invalid gateway config: private gateway requires an exact HTTPS public Origin',
+    )
+  })
+
+  it('does not print the config when it is not valid JSON', async () => {
+    const { code, output } = await startWith('{"backendToken": "fixture-secret-token",')
+    expect(code).toBe(1)
+    expect(output.trim()).toBe(
+      'private gateway startup failed: the gateway config file is not valid JSON',
+    )
+  })
+
   it('serves protected assets only after authenticating with fixture credentials', async () => {
     const root = await mkdtemp(join(tmpdir(), 'synapse-gateway-process-'))
     directories.push(root)

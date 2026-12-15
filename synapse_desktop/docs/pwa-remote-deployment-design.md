@@ -1,6 +1,8 @@
-# Private PWA remote-host design (proposed)
+# Private PWA remote-host design
 
-**Status:** detached implementation under review. Remote mode remains disabled and is not safe to expose.
+**Status:** live for two users on a private VPS since 2026-12-14, behind HTTPS, deployed only by `scripts/live-deploy.sh` (see "Live deployment"). The branch is under review and not merged.
+
+Sections headed with a date record the design and its status at that date and are historical: their "not yet implemented", "not deployable" and "remote mode refuses startup" statements describe that day. Where they disagree with the sections without a date ("Logins", "Live deployment"), those describe what runs now.
 
 ## Preserve the current architecture
 
@@ -42,7 +44,7 @@ The backend must not be reachable directly from the public interface or another 
 - Separate live agents from deployment lifecycle. Rebuilds/restarts must account for work in progress and not discard unpushed changes.
 - Keep user-owned remote Git repositories as the durable source of project content; no sole-copy manuscript or source work in disposable container storage.
 
-## Provisional 8 GB VPS resource budget (not yet deployed)
+## Provisional 8 GB VPS resource budget (as first planned; the live limits are in `compose.private-staging.yml`)
 
 These are **initial caps, not measured requirements**. Both users may run at the same time. Limit the Synapse workloads while retaining room for ReadBack and the operating system:
 
@@ -59,7 +61,7 @@ The total configured Synapse memory ceiling is **3.25 GiB**; it is not a reserva
 - If an agent exceeds its cap, expect possible termination rather than weakening container isolation or letting Synapse exhaust host RAM. Revise caps based on actual observed demand.
 - No automatic user container restart while work is running, unless required for safety; preserve and sync unsent work first.
 
-## Authenticated gateway contract (planning, not running)
+## Authenticated gateway contract (as first planned)
 
 - The browser continues using the existing same-origin `/api/bus` WebSocket URL. No new client-provided backend IDs or changes to Synapse bus messages.
 - The gateway validates a real server-side authenticated session before any WebSocket upgrade, maps the verified user ID to a fixed operator-owned backend allowlist, and refuses unknown or mismatched mappings. See `server/gateway-routing.ts` for a **pure routing-policy helper only**, not an actual gateway or auth implementation.
@@ -95,7 +97,7 @@ The development branch adds `server/gateway-sessions.ts` with tests. It is a bou
 - Enforce a configurable fixed expiry (default eight hours), bounded active sessions (default 32), per-user cap (default eight), per-session revocation and per-user revocation. When a user reaches their cap, the oldest _same-user_ session is evicted, and the WebSocket revalidation callback sees it as revoked.
 - The gateway revalidates active WebSockets periodically. The opt-in private gateway entrypoint now wires session issuance and revocation to the HTTP authentication handlers; this does not provision a public listener or HTTPS termination.
 
-**Not a production authentication system:** the private gateway has operator-provisioned password verification, bounded login throttling, authenticated HTTP/WebSocket routing, and live-socket logout. Durable session persistence, HTTPS termination, and verified runtime container isolation remain deployment concerns. Restarting the gateway clears all sessions.
+**Not a production authentication system:** the private gateway has operator-provisioned password verification, bounded login throttling, authenticated HTTP/WebSocket routing, and live-socket logout. Durable session persistence, HTTPS termination, and verified runtime container isolation remain deployment concerns. (Historical: logins now survive a gateway restart in a file of token digests; see "Logins".)
 
 ## Detached HTTP authentication handlers (2026-11-20)
 
@@ -106,10 +108,10 @@ The feature branch includes `server/gateway-http-auth.ts` and integration tests 
 - Logout revokes the presented token and issues a clearing cookie. In the composed private gateway, logout also disconnects live WebSockets for that session. Session status returns only authenticated true/false, not credential or container details.
 - Requests require exact Host; state-changing POST requires exact Origin. GET `/auth/me` accepts an absent Origin, as normal same-origin browser GET does, while rejecting a mismatched supplied Origin.
 - Login accepts JSON media types with a charset parameter, limits request bytes, and enforces a 10-second total request-body read deadline (slow clients are disconnected).
-- Login uses a bounded in-memory per-peer limiter. `gateway-trusted-peer.ts` accepts forwarded client addresses only from configured trusted TCP proxies, and rejects ambiguous or malformed forwarded addresses. Operators must configure the reverse proxy to strip untrusted forwarding headers. All login attempts, including successful ones, remain counted to bound expensive authentication work.
+- Login uses a bounded in-memory per-peer limiter. `gateway-trusted-peer.ts` accepts forwarded client addresses only from configured trusted TCP proxies, and rejects ambiguous or malformed forwarded addresses. Operators must configure the reverse proxy to strip untrusted forwarding headers. All login attempts, including successful ones, remain counted to bound expensive authentication work. A refused attempt gets 429 with `Retry-After` (whole seconds until the peer's window, or the aggregate bound, admits again) and `retryAfterSeconds` in the body; both sign-in screens show that wait.
 - Tests cover valid and invalid credentials, missing/expired cookies, logout reuse, origin rejection, method rejection, and rate limiting.
 
-**Deployment verification still required:** provision and protect operator credentials; configure HTTPS termination with the exact public Host/Origin; verify authenticated asset delivery, login throttling, connection limits, and request timeout/body-size handling through the intended ingress; deliberately operate a single gateway instance while sessions and limiter state remain in memory; and verify lifecycle cleanup and container network isolation. The trusted-proxy resolver requires an explicit proxy IP allowlist, and the reverse proxy must replace untrusted forwarding headers. Attaching these handlers alone does not authorize remote mode or deployment.
+**Deployment verification still required:** provision and protect operator credentials; configure HTTPS termination with the exact public Host/Origin; verify authenticated asset delivery, login throttling, connection limits, and request timeout/body-size handling through the intended ingress; deliberately operate a single gateway instance while limiter state remains in memory (logins are kept in the session file, see "Logins"); and verify lifecycle cleanup and container network isolation. The trusted-proxy resolver requires an explicit proxy IP allowlist, and the reverse proxy must replace untrusted forwarding headers. Attaching these handlers alone does not authorize remote mode or deployment.
 
 ## Operator-provisioned password verifier (2026-11-20)
 
@@ -129,7 +131,7 @@ The feature branch adds `server/gateway-protected-frontend.ts` and tests. It is 
 - Requests for `/`, versioned frontend scripts, and the web manifest must present a valid server-side session cookie. Missing or revoked sessions are rejected.
 - Frontend content comes from an explicit operator-supplied in-memory asset manifest. Request paths are matched exactly: no filesystem traversal, directory listing, implicit SPA fallback, or user-controlled filesystem paths.
 - Only exact known authentication endpoints pass to the separate HTTP authentication handler. Other unhandled paths fail closed; the WebSocket bus remains an upgrade-only route.
-- Valid authenticated assets receive no-store cache headers and restrictive browser security headers. Only GET and HEAD are accepted.
+- Valid authenticated assets receive restrictive browser security headers. The page (`/`) is `private, no-store`, so a deploy or a sign-out takes effect at the next load. Content-hashed files under `/assets/` are `private, max-age=31536000, immutable` with a strong ETag per representation and a 304 for a matching If-None-Match; text over 1 KiB is sent Brotli or gzip compressed by Accept-Encoding, with `Vary: Accept-Encoding`. All of it is prepared once at startup. The login is checked before any of it, a 304 included. Only GET and HEAD are accepted.
 - Integration tests cover denial before login, delivery after session issuance, revocation, unexpected paths, malformed/encoded paths, reserved paths and missing assets.
 
 **Remaining work:** securely load a real Vite build manifest and assets, compose the detached frontend/auth/WebSocket handlers on a single HTTPS-only gateway, ensure correct CSP and service-worker behavior, implement an unauthenticated login view without exposing the application bundle, and perform a browser/PWA integration test. Remote mode still refuses startup; no live listener, private containers, or deployment exists.
@@ -186,16 +188,11 @@ The live containers are deployed, verified and rolled back only by `scripts/live
 3. A direct request to a backend without the gateway's trusted credentials is rejected.
 4. Container policy forbids cross-user mounts, Docker socket, host root, privileged capabilities and unbounded resource usage.
 5. Browser Node/Rust localhost E2E tests and desktop build checks remain green.
-6. Nothing is deployed or merged upstream before review.
+6. Nothing is merged upstream before review, and nothing is deployed without the owner's approval.
 
 ## Work tracking
 
-The design and intake task are in the separate private `dainalogue/aeris-synapse-vault` repository:
-
-- `research/Synapse PWA architecture - initial audit.md`
-- `inbox/Secure remote Node host for Synapse PWA - task draft.md`
-
-Formal Synapse task registration still requires a configured local Synapse CLI.
+The design notes, research and tasks are in the separate private `dainalogue/aeris-synapse-vault` repository: the work is tracked as `pwa-*` task notes under `tasks/synapse/`, with design notes under `designs/synapse/` and the first audit in `research/Synapse PWA architecture - initial audit.md`.
 
 ## Opt-in production Chromium smoke test (2026-11-21)
 
