@@ -309,7 +309,7 @@ package body Acceptance.Index_Refresh_Tests is
       Assert_Contains (Callers, "src/unlinked.ml", "a caller before");
 
       Assert_Exit (Git (F, "rm", "-q", "src/removed.ml"), 0, "git rm");
-      Assert_Exit (Git (F, "commit", "-q", "-m", "remove"), 0, "commit");
+      Commit_All (F, "remove");
       Ada.Directories.Delete_File (Repo (F) & "/src/unlinked.ml");
       Refresh (F);
       declare
