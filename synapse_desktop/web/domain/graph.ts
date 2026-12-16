@@ -6,7 +6,7 @@
 // the arcs, an edge out of one is drawn like an edge back, and a dashed line
 // joins each step whose own `on_fail` names a handler to it.
 
-import type { PipelineDescription } from './pipelines.ts'
+import type { PipelineChoice, PipelineDescription } from './pipelines.ts'
 import { guardLabel } from './pipelines.ts'
 
 export const NODE_MIN_WIDTH = 150
@@ -53,6 +53,8 @@ export interface GraphNode {
   isEnd: boolean
   // The pipeline a pipeline step runs as a child run; null for any other step and for End.
   pipeline: string | null
+  // The pipelines a step chooses its child run from; null for any other step and for End.
+  choice: PipelineChoice | null
   // The step is a handler, in the second row.
   handler: boolean
   // The pipeline's own `on_fail` names it: it catches a failure of any step without its own.
@@ -119,14 +121,14 @@ export function layoutGraph(
       NODE_MIN_WIDTH,
       Math.ceil(
         Math.max(
-          measure(step.name, 'name') + (step.pipeline == null ? 0 : PIPELINE_ICON_ROOM),
+          measure(step.name, 'name') +
+            (step.pipeline == null && step.choice == null ? 0 : PIPELINE_ICON_ROOM),
           measure(step.harness, 'sub'),
         ),
       ) +
         2 * NODE_PADDING,
     )
   const names = rowSteps.map((s) => s.name)
-  const pipelines: (string | null)[] = rowSteps.map((s) => s.pipeline ?? null)
   const widths = rowSteps.map(widthOf)
   const hasEnd = description.edges.some((e) => e.to === END)
   if (hasEnd) {
@@ -138,6 +140,8 @@ export function layoutGraph(
   const all = [...names, ...handlerSteps.map((s) => s.name)]
   const allWidths = [...widths, ...handlerSteps.map(widthOf)]
   const isHandler = (i: number) => i >= rowCount
+  // Undefined for End.
+  const stepAt = (i: number) => (isHandler(i) ? handlerSteps[i - rowCount] : rowSteps[i])
   const indexOf = new Map(all.map((name, i) => [name, i]))
 
   const edges = description.edges.flatMap((edge) => {
@@ -164,9 +168,8 @@ export function layoutGraph(
   const nodes = all.map((name, i) => ({
     name,
     isEnd: name === END && hasEnd && i === rowCount - 1,
-    pipeline: isHandler(i)
-      ? (handlerSteps[i - rowCount]!.pipeline ?? null)
-      : (pipelines[i] ?? null),
+    pipeline: stepAt(i)?.pipeline ?? null,
+    choice: stepAt(i)?.choice ?? null,
     handler: isHandler(i),
     catchesAll: isHandler(i) && description.on_fail === name,
     x: xs[i]!,

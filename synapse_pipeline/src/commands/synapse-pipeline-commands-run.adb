@@ -157,7 +157,7 @@ package body Synapse.Pipeline.Commands.Run is
    begin
       for Item of Pipeline.Steps loop
          if To_String (Item.Name) = Name then
-            return Length (Item.Pipeline) > 0;
+            return Resolved.Runs_Child (Item);
          end if;
       end loop;
       return False;

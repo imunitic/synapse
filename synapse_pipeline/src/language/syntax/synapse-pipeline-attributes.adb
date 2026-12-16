@@ -3,6 +3,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Core.Object_Schema;
 with Synapse.Core.JSON;
 with Synapse.Core.Text_Lists;
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Data_Shapes;
 with Synapse.Pipeline.Durations;
 with Synapse.Pipeline.Guards;
@@ -73,7 +74,10 @@ package body Synapse.Pipeline.Attributes is
          return
            (True, Both, [Syntax.Integer_Value => True, others => False]);
       elsif Name = "Pipeline" then
-         return (True, [Step_Context => True, others => False], Name_Only);
+         return
+           (True, [Step_Context => True, others => False],
+            [Syntax.Name_Value | Syntax.JSON_Value => True,
+             others => False]);
       elsif Name = "On_Fail" then
          return
            (True,
@@ -307,6 +311,13 @@ package body Synapse.Pipeline.Attributes is
            (Item,
             "'When': "
             & To_String (Guards.Problem (Item.Item.Json).Value));
+      elsif Name = "Pipeline" and then Item.Item.Kind = Syntax.JSON_Value
+        and then Choices.Problem (Item.Item.Json).Found
+      then
+         return At_Value
+           (Item,
+            "'Pipeline': "
+            & To_String (Choices.Problem (Item.Item.Json).Value));
       end if;
       return Error_Options.None;
    end Check;

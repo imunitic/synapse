@@ -14,7 +14,13 @@ with Synapse.Pipeline.Selections;
 --      may hold, and none is given twice;
 --    * every `Pipeline =>`, `System =>`, `Agent =>` and `Prompt =>` that
 --      names a definition names one of that kind, and not one that failed
---      to load, in which case the reason is given;
+--      to load, in which case the reason is given; a `Pipeline` that is a
+--      choice is followed to the pipeline of every case and of its `else`;
+--    * every step that gives a choosing step its data, and the pipeline's
+--      `Input` for the first step, declares the data fields the conditions
+--      read and the required `Input` fields of every pipeline the choice
+--      names; one that declares no data is not held to it, and neither is
+--      what a handler that chooses is given;
 --    * no pipeline runs itself through its steps' `Pipeline`, directly or
 --      through other pipelines; each such cycle is reported once;
 --    * a step with `On_Fail => Continue` has a `Pipeline` and at least two
@@ -48,9 +54,10 @@ package Synapse.Pipeline.Validation is
    --  What is worth saying about the pipeline called Name that does not stop
    --  it running, each in its file: a step with edges that test its outcome
    --  and no `Outcomes`, where a declared set would turn a misspelt outcome
-   --  into an error, and a data field the pipeline's `Data` declares that
-   --  no step's `Data` and no outcome's `data` names, its own or its
-   --  system's. Empty when the pipeline is not there.
+   --  into an error, a case of a step's choice that is always true with
+   --  cases after it, which never run, and a data field the pipeline's
+   --  `Data` declares that no step's `Data` and no outcome's `data` names,
+   --  its own or its system's. Empty when the pipeline is not there.
    function Advise
      (Defs : Namespaces.Namespace; Name : String)
       return Definitions.Problem_Vectors.Vector;

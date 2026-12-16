@@ -2,6 +2,7 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Inputs;
 with Synapse.Pipeline.Outcomes;
@@ -304,6 +305,10 @@ package body Synapse.Pipeline.Descriptions is
             ("pipeline",
              (if Length (Item.Pipeline) > 0 then Text (Item.Pipeline)
               else JSON.Null_Value)),
+          Member
+            ("choice",
+             (if Choices.Is_Given (Item.Choice)
+              then Choices.To_JSON (Item.Choice) else JSON.Null_Value)),
           Member
             ("on_fail",
              (if Item.On_Fail_Continue then JSON.Make_String ("continue")

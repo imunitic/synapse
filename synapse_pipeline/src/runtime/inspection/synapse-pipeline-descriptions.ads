@@ -23,10 +23,13 @@ with Synapse.Pipeline.Resolved;
 --    steps    in the order declared: name, harness, model, effort (null
 --             when the step asks for none), permissions (the level in
 --             effect), timeout_seconds (the limit in effect), retries,
---             pipeline (the pipeline the step runs as a child run, or
---             null), on_fail (the step's handler, "continue", or null),
---             handler (whether some On_Fail names the step), data,
---             outcomes, role, assignment, origins
+--             pipeline (the one pipeline the step runs as a child run, or
+--             null), choice (the pipelines it chooses its child run from,
+--             {"cases": [{"when": rule, "pipeline": name}], "else": name},
+--             or null; pipeline is null for a step with a choice), on_fail
+--             (the step's handler, "continue", or null), handler (whether
+--             some On_Fail names the step), data, outcomes, role,
+--             assignment, origins
 --    edges    in the order declared: index, from, to, guard, max_iterations,
 --             while_decreasing, max_extensions, ask
 --    limits   default_timeout_seconds, step_ceiling, runner

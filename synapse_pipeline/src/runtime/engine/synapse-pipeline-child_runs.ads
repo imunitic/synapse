@@ -1,12 +1,14 @@
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Failures;
 
 --  The port a pipeline step runs its child run through: a step with
---  `Pipeline => Name` first runs the named pipeline as a run of its own and
---  waits for it to end. The engine knows nothing of processes; the runner
---  that starts `synapse-pipeline run` lives with the commands.
+--  `Pipeline` first runs the pipeline it names, or the one its choice picks,
+--  as a run of its own and waits for it to end. The engine knows nothing of
+--  processes; the runner that starts `synapse-pipeline run` lives with the
+--  commands.
 
 package Synapse.Pipeline.Child_Runs is
 
@@ -19,6 +21,10 @@ package Synapse.Pipeline.Child_Runs is
       --  The data the child's input is filled from: the data of the result
       --  the step is given, or the run's input for a first step.
       Data     : Synapse.Core.JSON.Value := Synapse.Core.JSON.Null_Value;
+      --  How Pipeline was decided, and the case's position from 1 when a
+      --  case was true.
+      Picked_By : Choices.Pick_Source := Choices.No_Choice;
+      Position  : Natural := 0;
    end record;
 
    type Child_Ending is (Child_Completed, Child_Failed);

@@ -13,8 +13,8 @@ import {
   type ExecutionRecord,
 } from '../domain/executions.ts'
 import {
-  childLine,
   childOutcomeLine,
+  childSubtitle,
   lastChildByStep,
   partOfLine,
   terminalFor,
@@ -352,7 +352,7 @@ function RunGraph({
         k,
         child === undefined
           ? subtitle(v)
-          : childLine(child, childSummaries.get(child.child) ?? null),
+          : childSubtitle(child, childSummaries.get(child.child) ?? null),
       ]
     }),
   )

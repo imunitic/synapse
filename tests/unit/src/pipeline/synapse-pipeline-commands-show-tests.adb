@@ -317,6 +317,60 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       end;
    end A_Pipeline_Step_Shows_Its_Pipeline_And_On_Fail;
 
+   procedure A_Choosing_Step_Shows_Its_Cases (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      Cases : constant String :=
+        "  pipeline Docs_Change when {""=="":[{""var"":""data.kind""},"
+        & """docs""]}, Small_Fix when {""<"":[{""var"":""data.size""},3]}, "
+        & "else Full_Feature";
+
+      --  What `show` prints for a pipeline whose step chooses, with On_Fail
+      --  written after the choice.
+      function Shown_With (On_Fail : String) return String is
+         F : aliased Fixture;
+
+         procedure Add_Child (Name : String) is
+         begin
+            F.Files.Add_File
+              ("/defs/" & Name & ".synapse",
+               "Pipeline " & Name & " {"
+               & " Work [Harness => Claude, Prompt => ""Do it.""]; }");
+         end Add_Child;
+      begin
+         Set_Up (F);
+         Add_Child ("Docs_Change");
+         Add_Child ("Small_Fix");
+         Add_Child ("Full_Feature");
+         F.Files.Add_File
+           ("/defs/Parent.synapse",
+            "Pipeline Parent {"
+            & " Build [Harness => Claude, Prompt => ""Report it."","
+            & " Pipeline => {""cases"": ["
+            & "{""when"": {""=="": [{""var"": ""data.kind""}, ""docs""]},"
+            & " ""pipeline"": ""Docs_Change""},"
+            & " {""when"": {""<"": [{""var"": ""data.size""}, 3]},"
+            & " ""pipeline"": ""Small_Fix""}],"
+            & " ""else"": ""Full_Feature""}," & On_Fail
+            & " Outcomes => {""Built"": ""it worked"","
+            & " ""Not_Built"": ""it did not""}]; }");
+         Assert
+           (Run (Env (F), Args ("Parent")) = 0,
+            "it can run: " & F.Base.Console.Err_Text);
+         return F.Base.Console.Out_Text;
+      end Shown_With;
+
+      Plain     : constant String := Shown_With ("");
+      Continued : constant String := Shown_With (" On_Fail => Continue,");
+   begin
+      Assert
+        (Has (Plain, Cases & LF),
+         "the step's line ends with the cases and the else: " & Plain);
+      Assert
+        (Has (Continued, Cases & "  on_fail continue" & LF),
+         "on_fail follows the cases: " & Continued);
+   end A_Choosing_Step_Shows_Its_Cases;
+
    procedure Handlers_Are_Shown_With_On_Fail (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -1269,6 +1323,9 @@ package body Synapse.Pipeline.Commands.Show.Tests is
       Register_Routine
         (T, A_Pipeline_Step_Shows_Its_Pipeline_And_On_Fail'Access,
          "A pipeline step shows its pipeline and On_Fail on its line");
+      Register_Routine
+        (T, A_Choosing_Step_Shows_Its_Cases'Access,
+         "A choosing step shows its cases and the else on its line");
       Register_Routine
         (T, Handlers_Are_Shown_With_On_Fail'Access,
          "Handlers are shown with On_Fail: the header, the step and the "

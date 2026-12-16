@@ -129,7 +129,7 @@ Pipeline Name [Description => "..."] {
 | `Retries` | step, system | integer | Extra tries after an execution error or a result that breaks the contract. |
 | `Outcomes` | step, system | JSON object | The outcomes the step may end with, each with what it means and, optionally, the data it hands on. Optional; see [Declaring outcomes](#declaring-outcomes). |
 | `Data` | pipeline, step, system | JSON object; on a step or system also a list of names | On a pipeline, the shapes of the fields its steps hand on, declared once. On a step, the fields it puts in `data` whatever its outcome, each with what it means, or the names of fields the pipeline declares. Optional; see [Declaring data](#declaring-data). |
-| `Pipeline` | step | name of a pipeline | The step first runs this pipeline as a child run of its own and waits for it; its session then gets the child's result and ends with one of the step's own outcomes. |
+| `Pipeline` | step | name of a pipeline, or a JSON object of cases | The step first runs this pipeline as a child run of its own and waits for it; its session then gets the child's result and ends with one of the step's own outcomes. With cases, a condition picks the pipeline; see [Choosing the pipeline by a condition](#choosing-the-pipeline-by-a-condition). |
 | `On_Fail` | step, pipeline | name of a step, or `Continue` on a step with `Pipeline` | A step name: a failure of the step, or on the pipeline of any step without its own, goes to that handler step instead of failing the run. `Continue`: with `Pipeline`, a failed child run goes to the step's session to report, instead of failing the step; needs two or more declared outcomes. |
 | `Max_Steps` | pipeline | integer, 1 to 10000 | The most steps a run may take. Without it, `SYNAPSE_PIPELINE_MAX_STEPS`, else 100. |
 | `When` | edge | outcome name or JSON | The guard. |
@@ -606,6 +606,49 @@ Build [Pipeline => Build_Task, Harness => Claude,
 - **The work directory.** A child run needs a work directory to keep its record in, and a step with
   `Pipeline` in a run without one fails. There is one unless there is no home directory either.
 
+### Choosing the pipeline by a condition
+
+A step can choose its child's pipeline from several. `Pipeline` then takes a JSON object of cases in
+place of a name:
+
+```
+Build [Pipeline => {
+         "cases": [
+           {"when": {"==": [{"var": "data.kind"}, "docs"]}, "pipeline": "Docs_Change"},
+           {"when": {"<": [{"var": "data.size"}, 3]}, "pipeline": "Small_Fix"}
+         ],
+         "else": "Full_Feature"
+       },
+       Harness => Claude,
+       Prompt => "Report whether the change was built.",
+       Outcomes => {"Built": "The child run built the change.",
+                    "Not_Built": {"description": "The child run did not build it.",
+                                  "data": {"reason": {"type": "string", "required": true, "description": "Why not."}}}}];
+```
+
+- **Order.** The cases are tried in the order they are written. The first whose `when` is true names
+  the pipeline to run. When none is true, the pipeline under `else` runs.
+- **What `when` reads.** It is a JsonLogic rule, as the `When` of an edge can be. It reads the
+  `outcome`, `summary` and `data` of the result the step is given, and has to give true or false. For
+  a first step there is no such result: `data` is the run's input, and `outcome` and `summary` read as
+  empty text (`""`), not as `null`.
+- **What a case holds.** A case has `when` and `pipeline` and nothing else. The step keeps one harness,
+  prompt, `Outcomes` and `Data` for all of them. Two cases may name the same pipeline.
+- **`else` is required**, and `cases` has at least one case. When running nothing is one of the
+  possibilities, route around the step with an edge.
+- **No session is spent.** The run chooses by itself, before the child starts.
+- **One choice per visit.** The tries that `Retries` gives run the same pipeline again. A later visit to
+  the step chooses again, on the result it is given then.
+- **A condition that cannot be evaluated**, or that gives something other than true or false, fails the
+  step with `execution_error` before any child run or session starts. A
+  [handler](#when-a-step-fails-handlers) can catch that failure. `On_Fail => Continue` does not cover
+  it, since no child run failed.
+
+Everything after the choice is as for a step that names one pipeline.
+
+Use several steps joined by edges instead when the cases need different prompts, outcomes or settings.
+When the choice needs judgement, let the step before make it and hand on the field the cases test.
+
 ### When the child fails: `On_Fail => Continue`
 
 `On_Fail => Continue` turns a failed child run into an outcome of the step, instead of a failure of
@@ -704,7 +747,8 @@ a failed child run.
 
 - the grammar, with the file, line and column of every error;
 - that every step, edge, system, agent and prompt that is named exists, and is of the right kind (an edge may also lead to `End`);
-- that every pipeline a step's `Pipeline` names exists and passes these checks itself, and that no pipeline runs itself through its steps, directly or through others; the error names the whole cycle, such as `pipeline 'A' runs itself: A -> B -> A`;
+- that every pipeline a step's `Pipeline` names exists and passes these checks itself, and that no pipeline runs itself through its steps, directly or through others; the error names the whole cycle, such as `pipeline 'A' runs itself: A -> B -> A`. For a step that [chooses its pipeline](#choosing-the-pipeline-by-a-condition), this goes for the pipeline of every case and the one under `else`;
+- that a step that chooses its pipeline is given what the choice needs: every data field its conditions read, and every required `Input` field of each pipeline it can run. Each step that can lead to it has to declare them, and for the first step the pipeline's `Input`. A step or a pipeline that declares no data is not checked, and neither is a handler that chooses;
 - that `On_Fail => Continue` is only on a step with `Pipeline`, and only on a step that declares at least two outcomes;
 - that every other `On_Fail` names a step of the pipeline, that a handler has no `On_Fail` of its own, that no edge leads into a handler, that every edge from a handler to a step has `Max_Iterations`, and that a pipeline has at least one step that is not a handler;
 - that every step has a harness, a known permission level and a well-formed duration;
@@ -719,3 +763,6 @@ a failed child run.
 - that a pipeline's `Input` uses only the known rules, gives every field a `description`, has well-formed patterns, and has checks the evaluator can run.
 
 All the problems found are reported together.
+
+A case that can never run is a warning, which does not stop a run: when a case before the last one is
+always true, whatever the result, the cases after it are never tried.

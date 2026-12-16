@@ -6,6 +6,7 @@ with AUnit.Assertions;
 with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Child_Runs;
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Contexts;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Fake_Process;
@@ -68,6 +69,9 @@ package body Synapse.Pipeline.Commands.Children.Tests is
       Errors      : Unbounded_String;
       --  False when the child's program cannot be started.
       Starts      : Boolean := True;
+      --  How the step decided the child's pipeline.
+      Picked_By   : Choices.Pick_Source := Choices.No_Choice;
+      Position    : Natural := 0;
    end record;
 
    function Initial_State return States.State is
@@ -137,11 +141,13 @@ package body Synapse.Pipeline.Commands.Children.Tests is
          declare
             Result : constant Child_Runs.Child_Result :=
               R.Run_Child
-                ((Pipeline => To_Unbounded_String ("Task"),
-                  Step     => To_Unbounded_String ("Build"),
-                  Visit    => 2,
-                  Attempt  => 1,
-                  Data     => Parsed (To_String (S.Data))));
+                ((Pipeline  => To_Unbounded_String ("Task"),
+                  Step      => To_Unbounded_String ("Build"),
+                  Visit     => 2,
+                  Attempt   => 1,
+                  Data      => Parsed (To_String (S.Data)),
+                  Picked_By => S.Picked_By,
+                  Position  => S.Position));
          begin
             Check (F, Result, R.Last);
          end;
@@ -314,6 +320,51 @@ package body Synapse.Pipeline.Commands.Children.Tests is
    begin
       Run_One ((others => <>), Check'Access);
    end A_Completed_Child_Gives_Its_Output;
+
+   procedure A_Chosen_Child_Says_Which_Case_Picked_It
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      --  child.started ends in Ending, and only it has a case.
+      procedure Check_Event (F : Fixture; Ending : String) is
+         Text : constant String := Events (F);
+      begin
+         Assert
+           (Has
+              (Text,
+               """kind"":""child.started"",""step"":""Build"",""detail"":"
+               & "{""pipeline"":""Task"",""child"":""exec-child"","
+               & """visit"":2,""attempt"":1,""case"":" & Ending & "}"),
+            "child.started: " & Text);
+         Assert
+           (Has (Text, "child.finished")
+            and then Ada.Strings.Fixed.Count (Text, """case"":") = 1,
+            "child.finished has no case: " & Text);
+      end Check_Event;
+
+      procedure Check_Case
+        (F : in out Fixture; Result, Last : Child_Runs.Child_Result)
+      is
+         pragma Unreferenced (Result, Last);
+      begin
+         Check_Event (F, "2");
+      end Check_Case;
+
+      procedure Check_Else
+        (F : in out Fixture; Result, Last : Child_Runs.Child_Result)
+      is
+         pragma Unreferenced (Result, Last);
+      begin
+         Check_Event (F, """else""");
+      end Check_Else;
+   begin
+      Run_One
+        ((Picked_By => Choices.By_Case, Position => 2, others => <>),
+         Check_Case'Access);
+      Run_One
+        ((Picked_By => Choices.By_Else, others => <>), Check_Else'Access);
+   end A_Chosen_Child_Says_Which_Case_Picked_It;
 
    procedure A_Failed_Child_Gives_Its_Failure (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -538,6 +589,9 @@ package body Synapse.Pipeline.Commands.Children.Tests is
       Register_Routine
         (T, A_Completed_Child_Gives_Its_Output'Access,
          "A completed child gives its output");
+      Register_Routine
+        (T, A_Chosen_Child_Says_Which_Case_Picked_It'Access,
+         "A chosen child says which case picked it");
       Register_Routine
         (T, A_Failed_Child_Gives_Its_Failure'Access,
          "A failed child gives its failure");

@@ -167,6 +167,24 @@ describe('layoutGraph', () => {
     expect(runs.width).toBe(plain.width + PIPELINE_ICON_ROOM)
   })
 
+  it('gives a choosing step its choice and the same room for the icon', () => {
+    const name = 'Build_The_Whole_Task'
+    const choice = {
+      cases: [{ when: { '==': [{ var: 'data.kind' }, 'docs'] }, pipeline: 'Docs_Change' }],
+      else: 'Full_Feature',
+    }
+    const toEnd: [string, string, unknown] = [name, 'End', { '==': [{ var: 'outcome' }, 'Done'] }]
+    const [plain, plainEnd] = layoutGraph(pipeline([name], [toEnd]), measure).nodes
+    const described = pipeline([name], [toEnd])
+    described.steps[0]!.choice = choice
+    const [chooses, end] = layoutGraph(described, measure).nodes
+    expect(plain!.choice).toBeNull()
+    expect(plainEnd).toMatchObject({ isEnd: true, choice: null })
+    expect(chooses).toMatchObject({ choice, pipeline: null })
+    expect(chooses!.width).toBe(plain!.width + PIPELINE_ICON_ROOM)
+    expect(end!.choice).toBeNull()
+  })
+
   describe('room for the labels of the arcs', () => {
     const more = { '==': [{ var: 'outcome' }, 'Changes_Requested'] }
     // A label is drawn centred on its place: where it starts and ends along the row.

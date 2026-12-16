@@ -239,6 +239,21 @@ package body Synapse.Pipeline.Guards.Tests is
       Assert (Seen = "w", "only the literal path, says " & Seen);
    end Data_Fields_Read_Skips_A_Non_Literal;
 
+   procedure Always_True_Needs_No_Result (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Assert (Always_True (Rule ("{""=="": [1, 1]}")), "one is one");
+      Assert (not Always_True (Rule ("{""=="": [1, 2]}")), "never true");
+      Assert
+        (not Always_True (Rule ("{""=="": [{""var"": ""data.x""}, null]}")),
+         "a rule that reads the result, though it is true without one");
+      Assert
+        (not Always_True
+               (Rule ("{""or"": [{""=="": [1, 1]}, {""missing"": [""x""]}]}")),
+         "a rule with missing");
+      Assert (not Always_True (Rule ("{""and"": [1, 2]}")), "a number");
+   end Always_True_Needs_No_Result;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -277,6 +292,9 @@ package body Synapse.Pipeline.Guards.Tests is
       Register_Routine
         (T, Data_Fields_Read_Skips_A_Non_Literal'Access,
          "Data_Fields_Read skips a var that is not a literal");
+      Register_Routine
+        (T, Always_True_Needs_No_Result'Access,
+         "Always_True needs no result to be true");
    end Register_Tests;
 
 end Synapse.Pipeline.Guards.Tests;

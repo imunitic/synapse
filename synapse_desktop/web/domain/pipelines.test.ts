@@ -3,6 +3,8 @@ import type { CliResult, Transport } from '../../shared/transport.ts'
 import { fakeTransport } from './fake-transport.ts'
 import { BROKEN_ONE_STDERR, DEVELOP_FEATURE_SHOW } from './fixtures.ts'
 import {
+  caseRows,
+  choiceText,
   describePipeline,
   describeStepPrompt,
   splitPrompt,
@@ -259,6 +261,44 @@ describe('a step that runs another pipeline', () => {
     expect(steps?.[1]).toMatchObject({ pipeline: null, on_fail: null })
     expect(steps?.[2]?.pipeline).toBeUndefined()
     expect(steps?.[2]?.on_fail).toBeUndefined()
+  })
+})
+
+describe('a step that chooses its pipeline', () => {
+  const small = { '<': [{ var: 'data.files' }, 3] }
+  const choice = {
+    cases: [
+      { when: { '==': [{ var: 'outcome' }, 'Docs_Only'] }, pipeline: 'Docs_Change' },
+      { when: small, pipeline: 'Small_Fix' },
+    ],
+    else: 'Full_Feature',
+  }
+
+  it('keeps the choice of a step, and reads a step with null and one without it', () => {
+    const description = JSON.parse(DEVELOP_FEATURE_SHOW) as { steps: Record<string, unknown>[] }
+    description.steps[0]!.pipeline = null
+    description.steps[0]!.choice = choice
+    description.steps[1]!.choice = null
+    const steps = parseDescription(description)?.steps
+    expect(steps?.[0]).toMatchObject({ pipeline: null, choice })
+    expect(steps?.[1]?.choice).toBeNull()
+    expect(steps?.[2]).toBeDefined()
+    expect(steps?.[2]?.choice).toBeUndefined()
+  })
+
+  it('has a row per case, in order, and a last one without a condition', () => {
+    expect(caseRows(choice)).toEqual([
+      { condition: 'Docs_Only', pipeline: 'Docs_Change' },
+      { condition: '{"<":[{"var":"data.files"},3]}', pipeline: 'Small_Fix' },
+      { condition: null, pipeline: 'Full_Feature' },
+    ])
+  })
+
+  it('is one line with each rule as JSON, as show prints it', () => {
+    expect(choiceText(choice)).toBe(
+      'Docs_Change when {"==":[{"var":"outcome"},"Docs_Only"]}, ' +
+        'Small_Fix when {"<":[{"var":"data.files"},3]}, else Full_Feature',
+    )
   })
 })
 

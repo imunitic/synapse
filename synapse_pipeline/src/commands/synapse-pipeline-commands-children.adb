@@ -3,6 +3,7 @@ with Ada.Strings.Fixed;
 
 with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Configs;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Harnesses;
@@ -17,6 +18,7 @@ package body Synapse.Pipeline.Commands.Children is
 
    use Ada.Strings.Unbounded;
    use type Synapse.Core.JSON.Kind;
+   use type Synapse.Core.JSON.Member_Array;
    use type Prompts.Answer_Mode;
 
    package JSON renames Synapse.Core.JSON;
@@ -191,6 +193,19 @@ package body Synapse.Pipeline.Commands.Children is
        Member ("visit", Number (Request.Visit)),
        Member ("attempt", Number (Request.Attempt))]);
 
+   --  What `child.started` also says of a child picked by a choice: the
+   --  case that was true, or "else"; nothing for a step that names its
+   --  pipeline.
+   function Picked_Members
+     (Request : Child_Runs.Child_Request) return JSON.Member_Array
+   is
+     (case Request.Picked_By is
+         when Choices.No_Choice => [],
+         when Choices.By_Case   =>
+           [Member ("case", Number (Request.Position))],
+         when Choices.By_Else   =>
+           [Member ("case", JSON.Make_String ("else"))]);
+
    function Finished_Members
      (Result : Child_Runs.Child_Result) return JSON.Member_Array
    is
@@ -301,7 +316,8 @@ package body Synapse.Pipeline.Commands.Children is
                end if;
                R.Recorder.Record_Event
                  ("child.started", Step,
-                  JSON.Make_Object (Child_Members (Request, Id)));
+                  JSON.Make_Object
+                    (Child_Members (Request, Id) & Picked_Members (Request)));
 
                Command.Program := R.Env.Argv0;
                Add ("run");
@@ -376,8 +392,6 @@ package body Synapse.Pipeline.Commands.Children is
                end if;
 
                declare
-                  use type JSON.Member_Array;
-
                   Result : constant Child_Runs.Child_Result :=
                     (if Started
                      then

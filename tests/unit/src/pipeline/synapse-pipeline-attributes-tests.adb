@@ -802,13 +802,39 @@ package body Synapse.Pipeline.Attributes.Tests is
          "On_Fail => Continue on a pipeline");
    end On_Fail_Continue_Is_Refused_On_A_Pipeline;
 
-   procedure Pipeline_Takes_A_Name (T : in out Test_Cases_Class) is
+   procedure Pipeline_Takes_A_Name_Or_A_Choice
+     (T : in out Test_Cases_Class)
+   is
       pragma Unreferenced (T);
+      Cases  : constant String :=
+        "{""cases"": [{""when"": {""=="": [{""var"": ""data.kind""}, "
+        & """docs""]}, ""pipeline"": ""Docs_Change""}]";
+      Choice : constant Syntax.Attribute :=
+        Named ("Pipeline", A_JSON (Cases & ", ""else"": ""Full_Feature""}"));
    begin
+      Assert_Fine
+        (Step_Context, Named ("Pipeline", A_Name ("Build_Task")),
+         "Pipeline => a name");
+      Assert_Fine (Step_Context, Choice, "Pipeline => a choice");
+      Assert_Wrong
+        (System_Context, Choice, 1,
+         "'Pipeline' is not an attribute of a system", "a choice on a system");
+      Assert_Wrong
+        (Edge_Context, Choice, 1,
+         "'Pipeline' is not an attribute of an edge", "a choice on an edge");
+      Assert_Wrong
+        (Pipeline_Context, Choice, 1,
+         "'Pipeline' is not an attribute of a pipeline",
+         "a choice on a pipeline");
+      Assert_Wrong
+        (Step_Context, Named ("Pipeline", A_JSON (Cases & "}")), 9,
+         "'Pipeline': ""else"" is required: the name of the pipeline to run "
+         & "when no case is true", "a choice without else");
       Assert_Wrong
         (Step_Context, Named ("Pipeline", A_String ("Build_Task")), 9,
-         "'Pipeline' takes a name, not a string", "Pipeline => a string");
-   end Pipeline_Takes_A_Name;
+         "'Pipeline' takes a name or a JSON value, not a string",
+         "Pipeline => a string");
+   end Pipeline_Takes_A_Name_Or_A_Choice;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -946,7 +972,8 @@ package body Synapse.Pipeline.Attributes.Tests is
         (T, On_Fail_Continue_Is_Refused_On_A_Pipeline'Access,
          "On_Fail => Continue is refused on a pipeline");
       Register_Routine
-        (T, Pipeline_Takes_A_Name'Access, "Pipeline takes a name");
+        (T, Pipeline_Takes_A_Name_Or_A_Choice'Access,
+         "Pipeline takes a name or a choice");
    end Register_Tests;
 
 end Synapse.Pipeline.Attributes.Tests;
