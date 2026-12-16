@@ -63,11 +63,15 @@ RUN apt-get update \
 # Synapse is part of the release: global, pinned, and verified by
 # scripts/live-deploy.sh. An unpinned install can reuse an older version from
 # a cached image layer. The agent harnesses are not installed globally.
+# /opt/synapse-pinned links its commands and comes first on PATH, so that a copy
+# installed into the home volume (npm installs go there) cannot hide the pin.
 RUN npm install -g @imunitic/synapse@0.42.0 @imunitic/synapse-pipeline@0.42.0 \
     && npm cache clean --force \
     && command -v synapse-setup \
     && command -v synapse \
-    && command -v synapse-pipeline
+    && command -v synapse-pipeline \
+    && mkdir /opt/synapse-pinned \
+    && for command in /usr/local/bin/synapse*; do ln -s "$command" /opt/synapse-pinned/; done
 
 COPY --from=harness-seed /opt/harness-seed /opt/harness-seed
 
@@ -88,7 +92,9 @@ ENV NODE_ENV=production
 ENV SYNAPSE_DESKTOP_HOST_MODE=local
 # Global npm installs and harness self-updates go to the user's home volume.
 ENV NPM_CONFIG_PREFIX=/home/node/.local
-ENV PATH=/home/node/.local/bin:/opt/synapse/bin:$PATH
+ENV PATH=/opt/synapse-pinned:/home/node/.local/bin:/opt/synapse/bin:$PATH
+RUN test "$(command -v synapse)" = /opt/synapse-pinned/synapse \
+    && test "$(command -v synapse-pipeline)" = /opt/synapse-pinned/synapse-pipeline
 
 # The private host must not execute agent commands or PTYs as root. Keep
 # writable user state outside the image; mount an isolated workspace/home for
