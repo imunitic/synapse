@@ -17,6 +17,7 @@ package body Synapse.Commands.Rank is
 
    use Ada.Strings.Unbounded;
    use type Core.Graph_Model.Role;
+   use type Core.Rank.Name_Match;
    use type Tagging_Support.Load_Status;
 
    package Support renames Synapse.Commands.Graph_Support;
@@ -26,8 +27,11 @@ package body Synapse.Commands.Rank is
    LF : constant Character := Character'Val (10);
 
    --  One ranked file. The score is a fraction for code and a whole count
-   --  for the declarative tier.
+   --  for the declarative tier, which leaves Match and Uses at their
+   --  defaults.
    type Row is record
+      Match : Core.Rank.Name_Match := Core.Rank.Unrelated;
+      Uses  : Natural              := 0;
       Score : Long_Float;
       Path  : Unbounded_String;
    end record;
@@ -35,7 +39,10 @@ package body Synapse.Commands.Rank is
    package Row_Vectors is new Ada.Containers.Vectors (Positive, Row);
 
    function Better (A, B : Row) return Boolean is
-     (if A.Score /= B.Score then A.Score > B.Score else A.Path < B.Path);
+     (if A.Match /= B.Match then A.Match < B.Match
+      elsif A.Uses /= B.Uses then A.Uses > B.Uses
+      elsif A.Score /= B.Score then A.Score > B.Score
+      else A.Path < B.Path);
 
    package Row_Sorting is new Row_Vectors.Generic_Sorting ("<" => Better);
 
@@ -61,11 +68,14 @@ package body Synapse.Commands.Rank is
       end loop;
    end Split_Code;
 
-   --  Definitions per kilobyte from the cache, which is never written. A
-   --  path with no entry, or one no grammar could read, scores zero and stays
-   --  in its tier. An empty or missing file is left out.
+   --  By name match with Cluster_Key, then by count in Outside, then by
+   --  definitions per kilobyte from the cache, which is never written. A path
+   --  with no entry, or one no grammar could read, scores zero and stays in
+   --  its tier. An empty or missing file is left out.
    function Rank_Code
-     (Cache : in out Cache_Adapter.Cache; Root : String; Paths : Lists.Vector)
+     (Cache       : in out Cache_Adapter.Cache; Root : String;
+      Paths       :        Lists.Vector; Cluster_Key : String;
+      Outside     :        Core.Clustering.Path_Counts.Map)
       return Row_Vectors.Vector
    is
       Rows : Row_Vectors.Vector;
@@ -104,7 +114,11 @@ package body Synapse.Commands.Rank is
                   --  by what is printed.
                   Rows.Append
                     (Row'
-                       (Score =>
+                       (Match => Core.Rank.Match_Name (Path, Cluster_Key),
+                        Uses  =>
+                          (if Outside.Contains (Path) then Outside (Path)
+                           else 0),
+                        Score =>
                           Long_Float'Rounding
                             (Core.Rank.Density (Definitions, Positive (Size)) *
                              1_000.0) /
@@ -217,8 +231,9 @@ package body Synapse.Commands.Rank is
       for Position in Served.Iterate loop
          Rows.Append
            (Row'
-              (Score => Long_Float (Served_Maps.Element (Position)),
-               Path  => To_Unbounded_String (Served_Maps.Key (Position))));
+              (Score  => Long_Float (Served_Maps.Element (Position)),
+               Path   => To_Unbounded_String (Served_Maps.Key (Position)),
+               others => <>));
       end loop;
       Row_Sorting.Sort (Rows);
       return Rows;
@@ -247,9 +262,13 @@ package body Synapse.Commands.Rank is
    end Prepare;
 
    function Summary_Pool
-     (Ctx   :        Pool_Context;
-      Cache : in out Cache_Adapter.Cache; Paths : Lists.Vector; Top : Natural)
-      return Lists.Vector
+     (Ctx         :        Pool_Context;
+      Cache       : in out Cache_Adapter.Cache;
+      Paths       :        Lists.Vector;
+      Top         :        Natural;
+      Cluster_Key :        String := "";
+      Outside     :        Core.Clustering.Path_Counts.Map :=
+        Core.Clustering.Path_Counts.Empty_Map) return Lists.Vector
    is
       Result : Lists.Vector;
 
@@ -269,7 +288,8 @@ package body Synapse.Commands.Rank is
          return Result;
       end if;
       Split_Code (Paths, Ctx.Usable, Code, Noncode);
-      Take (Rank_Code (Cache, To_String (Ctx.Root), Code));
+      Take
+        (Rank_Code (Cache, To_String (Ctx.Root), Code, Cluster_Key, Outside));
       if not Ctx.Usable.Is_Empty and then not Noncode.Is_Empty then
          Take (Rank_Dsl (Ctx.Index, Noncode));
       end if;

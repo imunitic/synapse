@@ -35,7 +35,7 @@ is
       Entry_Symbols   : Text_Lists.Vector;
       --  Keys of other clusters, at most 3.
       Related         : Text_Lists.Vector;
-      --  At most 3 paths.
+      --  At most 3 paths, the one most worth reading first.
       Reading_Set     : Text_Lists.Vector;
       --  The key of the deepest area holding it.
       Area            : Unbounded_String;
@@ -91,8 +91,8 @@ is
    --  "clusters", "file_count", "words", "entry_symbols", "related"}],
    --  "clusters": [{"key", "folder", "namespace", "name", "files", "words",
    --  "entry_symbols", "related", "reading_set", "area"}]}`, compact, areas
-   --  and clusters in key order and every list sorted but `words` and
-   --  `boilerplate`, which keep their order.
+   --  and clusters in key order and every list sorted but `words`,
+   --  `reading_set` and `boilerplate`, which keep their order.
    function To_JSON (I : Index) return String;
 
    --  A version-2 document read back. A member that is missing or of the
@@ -206,7 +206,7 @@ is
    function Show_Area_JSON (I : Index; A : Area) return String;
 
    --  One cluster as Cluster_Map_JSON writes it, with `"files"` and
-   --  `"reading_set"` added.
+   --  `"reading_set"` added, the latter in its own order.
    function Show_JSON (I : Index; C : Cluster) return String;
 
    --  What `synapse index show` prints for one cluster: `cluster: <name>`,

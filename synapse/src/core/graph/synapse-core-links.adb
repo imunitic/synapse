@@ -18,7 +18,6 @@ package body Synapse.Core.Links is
 
    package Name_Sorting is new Text_Lists.Vectors.Generic_Sorting;
 
-   --  The path of a refs site: before its last colon, so a drive letter stays.
    function Path_Of (Site : String) return String is
    begin
       for I in reverse Site'Range loop

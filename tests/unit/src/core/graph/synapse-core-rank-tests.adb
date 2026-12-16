@@ -172,6 +172,38 @@ package body Synapse.Core.Rank.Tests is
       Assert (Density (0, 1) = 0.0, "no definitions");
    end Density_Normalises_By_Size;
 
+   procedure A_File_Is_Matched_To_Its_Cluster_By_Name
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Check (Path, Cluster_Key : String; Expected : Name_Match) is
+         Actual : constant Name_Match := Match_Name (Path, Cluster_Key);
+      begin
+         Assert
+           (Actual = Expected,
+            Path & " in '" & Cluster_Key & "': " & Actual'Image);
+      end Check;
+
+   begin
+      Check ("p/server/bus.ts", "p/server#bus", Exact);
+      Check ("p/server/server.ts", "p/server#bus", Exact);
+      Check ("p/server/bus-transport.ts", "p/server#bus", Prefixed);
+      Check ("p/server/bus_x.ts", "p/server#bus", Prefixed);
+      Check ("p/server/terminal-bus.ts", "p/server#bus", Unrelated);
+      Check ("p/server/busy.ts", "p/server#bus", Unrelated);
+      Check ("p/server/Bus.ts", "p/server#bus", Unrelated);
+      Check ("web/state/state.ts", "web/state", Exact);
+      Check ("p/a/ui/ui.ts", "p#a/ui", Exact);
+      Check ("bus.ts", "", Unrelated);
+      Check ("-bus.ts", "", Unrelated);
+      Check ("p/server/bus.ts", "", Unrelated);
+      Assert
+        (Match_Name ("bus.ts", "bus") < Match_Name ("bus-x.ts", "bus")
+         and then Match_Name ("bus-x.ts", "bus") < Match_Name ("x.ts", "bus"),
+         "best comes first");
+   end A_File_Is_Matched_To_Its_Cluster_By_Name;
+
    subtype Letter is Character range 'a' .. 'z';
 
    package Letters is new Ada.Numerics.Discrete_Random (Letter);
@@ -313,6 +345,9 @@ package body Synapse.Core.Rank.Tests is
          "A stem under three characters makes no hop");
       Register_Routine
         (T, Density_Normalises_By_Size'Access, "Density normalises by size");
+      Register_Routine
+        (T, A_File_Is_Matched_To_Its_Cluster_By_Name'Access,
+         "A file is matched to its cluster by name");
       Register_Routine
         (T, A_Test_Suffix_Is_Caught_Whatever_The_Stem'Access,
          "A test suffix is caught whatever the stem");

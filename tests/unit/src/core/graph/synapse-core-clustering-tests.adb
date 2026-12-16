@@ -2,6 +2,8 @@ with Ada.Strings.Fixed;
 
 with AUnit.Assertions;
 
+with Synapse.Adapters.Memory_Byte_Source;
+
 package body Synapse.Core.Clustering.Tests is
 
    use AUnit.Assertions;
@@ -757,6 +759,100 @@ package body Synapse.Core.Clustering.Tests is
          & Joined (Entry_Symbols ("x", Edges)));
    end Entry_Symbols_Are_At_Most_Five;
 
+   --  One row of a refs index.
+   function Refs_Row (Name, Dir, Site : String) return String
+   is (Name & ASCII.HT & Dir & ASCII.HT & "k" & ASCII.HT & Site & ASCII.HT
+       & "x" & ASCII.LF);
+
+   --  Outside_References for the cluster `x` over Table, bytewise sorted, and
+   --  Symbols, separated by spaces, as `path=count` items. `x` owns x/1.ts
+   --  and x/2.ts, `a` owns a/1.ts and `b` owns b/1.ts.
+   function Outside (Table, Symbols : String) return String is
+      Source : Adapters.Memory_Byte_Source.Source :=
+        Adapters.Memory_Byte_Source.Create (Table);
+      Edges  : Links.Edge_Vectors.Vector;
+      Owner  : Path_To_Key.Map;
+      Result : Text_Lists.Vector;
+   begin
+      Owner.Insert ("x/1.ts", "x");
+      Owner.Insert ("x/2.ts", "x");
+      Owner.Insert ("a/1.ts", "a");
+      Owner.Insert ("b/1.ts", "b");
+      Referenced (Edges, "a", "x", Symbols);
+      for C in Outside_References (Source, "x", Edges (1).Symbols, Owner)
+        .Iterate
+      loop
+         Result.Append
+           (U (Path_Counts.Key (C) & "="
+               & Ada.Strings.Fixed.Trim
+                   (Path_Counts.Element (C)'Image, Ada.Strings.Left)));
+      end loop;
+      return Joined (Result);
+   end Outside;
+
+   procedure Expect_Outside (Table, Symbols, Expected, What : String) is
+      Got : constant String := Outside (Table, Symbols);
+   begin
+      Assert
+        (Got = Expected, What & ": expected " & Expected & ", got " & Got);
+   end Expect_Outside;
+
+   procedure Outside_References_Count_Other_Clusters_Only
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Expect_Outside
+        (Refs_Row ("Open", "def", "x/1.ts:1")
+         & Refs_Row ("Open", "ref", "a/1.ts:2")
+         & Refs_Row ("Open", "ref", "a/1.ts:3")
+         & Refs_Row ("Open", "ref", "b/1.ts:4")
+         & Refs_Row ("Open", "ref", "x/1.ts:5")
+         & Refs_Row ("Open", "ref", "x/2.ts:6"),
+         "Open", "x/1.ts=3", "two clusters add up, x itself does not count");
+      Expect_Outside
+        (Refs_Row ("Open", "def", "x/1.ts:1")
+         & Refs_Row ("Open", "ref", "x/2.ts:6"),
+         "Open", "", "references from inside only");
+   end Outside_References_Count_Other_Clusters_Only;
+
+   procedure Outside_References_Go_To_Each_Defining_File
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Expect_Outside
+        (Refs_Row ("Open", "def", "x/1.ts:1")
+         & Refs_Row ("Open", "ref", "a/1.ts:2")
+         & Refs_Row ("Shut", "def", "x/1.ts:9")
+         & Refs_Row ("Shut", "ref", "a/1.ts:3")
+         & Refs_Row ("Shut", "ref", "b/1.ts:3"),
+         "Open Shut", "x/1.ts=3", "a file defining two symbols gets both");
+      Expect_Outside
+        (Refs_Row ("Open", "def", "b/1.ts:1")
+         & Refs_Row ("Open", "def", "x/1.ts:1")
+         & Refs_Row ("Open", "def", "x/1.ts:7")
+         & Refs_Row ("Open", "def", "x/2.ts:1")
+         & Refs_Row ("Open", "ref", "a/1.ts:2")
+         & Refs_Row ("Open", "ref", "b/1.ts:3"),
+         "Open", "x/1.ts=2 x/2.ts=2",
+         "each file of x that defines it, once however often it does");
+   end Outside_References_Go_To_Each_Defining_File;
+
+   procedure Outside_References_Skip_Unknown_Symbols_And_Paths
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Expect_Outside
+        (Refs_Row ("Open", "def", "x/1.ts:1")
+         & Refs_Row ("Open", "def", "z/9.ts:1")
+         & Refs_Row ("Open", "ref", "a/1.ts:2")
+         & Refs_Row ("Open", "ref", "z/9.ts:3"),
+         "Missing Open", "x/1.ts=1",
+         "a symbol not in the table and a path with no owner");
+   end Outside_References_Skip_Unknown_Symbols_And_Paths;
+
    procedure Related_Is_The_Three_Heaviest_In_Order
      (T : in out Test_Cases_Class)
    is
@@ -876,6 +972,15 @@ package body Synapse.Core.Clustering.Tests is
       Register_Routine
         (T, Entry_Symbols_Are_At_Most_Five'Access,
          "Entry symbols are at most five");
+      Register_Routine
+        (T, Outside_References_Count_Other_Clusters_Only'Access,
+         "Outside references count other clusters only");
+      Register_Routine
+        (T, Outside_References_Go_To_Each_Defining_File'Access,
+         "Outside references go to each defining file");
+      Register_Routine
+        (T, Outside_References_Skip_Unknown_Symbols_And_Paths'Access,
+         "Outside references skip unknown symbols and paths");
       Register_Routine
         (T, Related_Is_The_Three_Heaviest_In_Order'Access,
          "Related is the three heaviest in order");
