@@ -19,6 +19,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 const SCRIPT = resolve(import.meta.dirname, 'live-deploy.sh')
 const DESKTOP = resolve(import.meta.dirname, '..')
+// The Synapse version the image pins; the fake images report it, as real ones built from it would.
+const SYNAPSE_VERSION =
+  /@imunitic\/synapse@([0-9][0-9.]*)/.exec(
+    readFileSync(join(DESKTOP, 'Dockerfile.private-host'), 'utf8'),
+  )?.[1] ?? 'missing'
 const SECRET = 'live-token-must-never-appear-0123456789'
 
 // The fake Docker keeps its state in a JSON file and logs every call.
@@ -232,7 +237,7 @@ beforeEach(() => {
     project: 'synapse_desktop',
     image: `synapse_desktop-${service}`,
     imageId: `img-live-${service}`,
-    version: '0.40.0',
+    version: SYNAPSE_VERSION,
     state: 'running',
     health: 'none',
     limits: {
@@ -255,7 +260,7 @@ beforeEach(() => {
       images: {},
       volumes: ['synapse_desktop_home_a', 'synapse_desktop_home_b'],
       processes: {},
-      buildVersion: '0.40.0',
+      buildVersion: SYNAPSE_VERSION,
       counter: 10,
       log: [],
     }),
