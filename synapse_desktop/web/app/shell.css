@@ -3809,18 +3809,31 @@ a img.viewable {
   background-color: rgba(34, 197, 94, 0.14);
 }
 
+/* The changed text is as dark as 35% of its colour over its line's, and opaque: the padding below
+   makes highlights on following lines overlap, which would show if the colour let through. */
 .versions .cm-editor.cm-merge-a .cm-changedText,
 .versions .cm-editor.cm-merge-b .cm-deletedChunk .cm-deletedText {
-  background: rgba(239, 68, 68, 0.35);
+  background: color-mix(in srgb, rgb(239, 68, 68) 45.4%, var(--code-bg));
 }
 
 .versions .cm-editor.cm-merge-b .cm-changedText {
-  background: rgba(34, 197, 94, 0.35);
+  background: color-mix(in srgb, rgb(34, 197, 94) 44.1%, var(--code-bg));
+}
+
+/* An inline background is as high as the text, not the line; the padding fills the line without
+   moving anything, so changed text on lines that follow each other has no stripes between. */
+.versions .cm-editor .cm-changedText,
+.versions .cm-editor .cm-deletedText {
+  padding-block: 0.15em;
 }
 
 /* The marked line keeps its mark over the colour of a change. */
 .versions .cm-editor .cm-changedLine.cm-marked-line {
   --mark: color-mix(in srgb, var(--accent) 22%, transparent);
+  background-image: linear-gradient(var(--mark), var(--mark));
+}
+
+.versions .cm-editor .cm-changedLine.cm-marked-line .cm-changedText {
   background-image: linear-gradient(var(--mark), var(--mark));
 }
 
