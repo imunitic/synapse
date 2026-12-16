@@ -225,6 +225,33 @@ package body Synapse.Commands.Index_Refresh is
       Core.Text_Buffers.Append (Rows, Row);
    end Collect;
 
+   --  Removes from Cache every path not in Present: a file that was deleted
+   --  or moved would otherwise stay in `_refs.tsv`.
+   procedure Drop_Gone
+     (Env     :        Environment; Cache : in out Cache_Adapter.Cache;
+      Present :        Lists.Sets.Set)
+   is
+      Gone    : Lists.Vector;
+      Path    : Unbounded_String;
+      Item    : Cache_Adapter.Value;
+      Ignored : Natural;
+   begin
+      for I in 1 .. Cache_Adapter.Count (Cache) loop
+         Cache_Adapter.Entry_At (Cache, I, Path, Item);
+         if not Present.Contains (To_String (Path)) then
+            Gone.Append (Path);
+         end if;
+      end loop;
+      if not Gone.Is_Empty then
+         Ignored :=
+           Cache_Adapter.Commit
+             (Cache, Cache_Adapter.Update_Vectors.Empty_Vector, Gone);
+      end if;
+   exception
+      when others =>
+         Complain (Env, Prog & ": tags cache write failed (non-fatal)" & LF);
+   end Drop_Gone;
+
    --  `_refs.tsv` rebuilt from the cache, as `build-refs` builds it. The rows
    --  are held once: sorted by their positions and written out in pieces,
    --  so a table of a gigabyte is not copied whole along the way. Defined
@@ -904,6 +931,8 @@ package body Synapse.Commands.Index_Refresh is
                      Tests     : Lists.Vector;
                      Sources    : Lists.Vector;
                      Defined   : Vocab.Name_Sets.Set;
+                     --  The listed files, without those that cannot be read.
+                     Present   : Lists.Sets.Set;
                   begin
                      --  Tag what the cache lacks at the current hash.
                      Cache_Adapter.Open (Cache, Work & "/_tags_cache.bin");
@@ -913,6 +942,7 @@ package body Synapse.Commands.Index_Refresh is
                            Content : Unbounded_String;
                            Got     : Boolean;
                         begin
+                           Present.Include (File);
                            if not Core.Enumerate.Is_Noise (File)
                              and then Support.Has_Usable_Extension
                                (File, Usable)
@@ -927,6 +957,8 @@ package body Synapse.Commands.Index_Refresh is
                                        Hash =>
                                          Core.Hashing.Blob_Hash
                                            (To_String (Content))));
+                              else
+                                 Present.Exclude (File);
                               end if;
                            end if;
                         end;
@@ -945,6 +977,7 @@ package body Synapse.Commands.Index_Refresh is
                               Prog & ": tags cache write failed (non-fatal)" &
                               LF);
                      end case;
+                     Drop_Gone (Env, Cache, Present);
                      Write_Refs (Cache, Refs_Path, Defined);
                      Adapters.Dir_Lock.Renew (Lock);
 

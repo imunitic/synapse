@@ -1,3 +1,4 @@
+with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
@@ -282,6 +283,44 @@ package body Acceptance.Index_Refresh_Tests is
       end;
    end A_Refresh_Tells_A_Cluster_By_Its_Own_Names;
 
+   --  One caller is removed with git, one is only deleted from the working
+   --  tree, and one stays.
+   procedure A_Refresh_Forgets_Deleted_Files (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : Fixture;
+
+      function Callers return String is
+        (To_String (Run_Fake (F, "callers", "shared").Output));
+   begin
+      Write_File
+        (Home (F) & "/.claude/synapse-grammars.conf",
+         "{""ml"": {""repo"": ""https://example.invalid/tree-sitter-ocaml"", "
+         & """scope"": ""source.ocaml""}}");
+      Set_Env (F, "SYNAPSE_GRAMMARS_DIR", Root (F) & "/grammars");
+      Make_Dir (Root (F) & "/grammars/repos/tree-sitter-ocaml");
+      Write_Repo_File (F, "src/def.ml", "symbol:shared" & LF);
+      Write_Repo_File (F, "src/removed.ml", "ref:shared" & LF);
+      Write_Repo_File (F, "src/unlinked.ml", "ref:shared" & LF);
+      Write_Repo_File (F, "src/kept.ml", "ref:shared" & LF);
+      Make_Repo (F, "ssh://git@example.invalid/x/repo.git");
+      Set_Env (F, "SYNAPSE_WORK_DIR", Work_Root (F));
+      Refresh (F);
+      Assert_Contains (Callers, "src/removed.ml", "a caller before");
+      Assert_Contains (Callers, "src/unlinked.ml", "a caller before");
+
+      Assert_Exit (Git (F, "rm", "-q", "src/removed.ml"), 0, "git rm");
+      Commit_All (F, "remove");
+      Ada.Directories.Delete_File (Repo (F) & "/src/unlinked.ml");
+      Refresh (F);
+      declare
+         After : constant String := Callers;
+      begin
+         Assert_Contains (After, "src/kept.ml", "the caller that stays");
+         Assert_Lacks (After, "src/removed.ml", "a removed file");
+         Assert_Lacks (After, "src/unlinked.ml", "a deleted file");
+      end;
+   end A_Refresh_Forgets_Deleted_Files;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -312,6 +351,9 @@ package body Acceptance.Index_Refresh_Tests is
       Register_Routine
         (T, A_Refresh_Tells_A_Cluster_By_Its_Own_Names'Access,
          "a refresh tells a cluster by its own names");
+      Register_Routine
+        (T, A_Refresh_Forgets_Deleted_Files'Access,
+         "a refresh forgets deleted files");
       Register_Routine
         (T, Refresh_With_Repo_Builds_Another_Checkout'Access,
          "index refresh --repo builds the index of another checkout");
