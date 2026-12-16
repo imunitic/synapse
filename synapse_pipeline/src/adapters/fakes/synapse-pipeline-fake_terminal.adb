@@ -34,11 +34,16 @@ package body Synapse.Pipeline.Fake_Terminal is
          Path : constant String := To_String (Now.Path);
       begin
          if Path /= "" and then T.Files /= null then
-            T.Files.Add_File
-              (Path,
-               (if T.Files.Files.Contains (Path)
-                then T.Files.Files.Element (Path) else "")
-               & To_String (Now.Text));
+            --  Joined on the heap: a test may hold more than a stack does.
+            declare
+               Grown : Unbounded_String;
+            begin
+               if T.Files.Files.Contains (Path) then
+                  Append (Grown, T.Files.Files.Element (Path));
+               end if;
+               Append (Grown, Now.Text);
+               T.Files.Add_File (Path, To_String (Grown));
+            end;
          end if;
          if Now.Ends then
             return (Running => False, Exit_Code => Now.Code);

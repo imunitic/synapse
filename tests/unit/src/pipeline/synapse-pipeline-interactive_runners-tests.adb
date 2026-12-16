@@ -942,6 +942,60 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
       end;
    end Instructions_Reopen_The_Session_Of_The_Visit;
 
+   --  A session that reads images writes a transcript larger than the main
+   --  thread's stack, which is 8 MiB. It is kept whole when the session ends
+   --  and when it is reopened.
+   procedure A_Transcript_Larger_Than_The_Stack_Is_Kept
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      W        : World;
+      Terminal : aliased Fake_Terminal.Fake_Terminal;
+      Runner   : Interactive_Runner
+        (W.Process'Access, Terminal'Access, W.Files'Access,
+         W.Registry'Access);
+      Request  : Sessions.Session_Request :=
+        Instructed (Step_Of, "use the branch");
+      Opening  : Sessions.Session_Request := Request_Of (Step_Of);
+      Whole    : Unbounded_String := To_Unbounded_String (Asked ("go"));
+
+      function Is_Kept return Boolean is
+        (Whole = W.Registry.Held.Element ("exec-1").Transcripts
+                   .First_Element);
+   begin
+      --  Twelve lines of 1 MiB, then the result.
+      for I in 1 .. 12 loop
+         Append (Whole, (1024 * 1024) * 'x');
+         Append (Whole, LF);
+      end loop;
+      Append (Whole, Result_Said ("m1", "Blocked"));
+
+      Assert (W.Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Opening.Execution_Id := To_Unbounded_String ("exec-1");
+      Request.Execution_Id := To_Unbounded_String ("exec-1");
+      Terminal.Files := W.Files'Unchecked_Access;
+      Runner.Home := To_Unbounded_String ("/home/u");
+      Runner.Session_Id := To_Unbounded_String ("u-1");
+      Runner.Poll := 0.0;
+      Terminal.Ticks.Append
+        (Fake_Terminal.Tick'
+           (Path => To_Unbounded_String (Transcript), Text => Whole,
+            Ends => False, Code => 0));
+      Assert
+        (To_String (Runner.Run_Session (Opening).Result.Outcome) = "Blocked",
+         "the first session ended Blocked");
+      Assert (Is_Kept, "its transcript is kept whole");
+
+      Next_Session (Terminal);
+      Terminal.Ticks.Append (Tick (Transcript, Asked ("use the branch")));
+      Terminal.Ticks.Append (Tick (Transcript, Result_Said ("m2", "Done")));
+      Append (Whole, Asked ("use the branch") & Result_Said ("m2", "Done"));
+      Assert
+        (To_String (Runner.Run_Session (Request).Result.Outcome) = "Done",
+         "the reopened session came to the new result");
+      Assert (Is_Kept, "the kept transcript holds both sessions");
+   end A_Transcript_Larger_Than_The_Stack_Is_Kept;
+
    procedure A_Session_That_Cannot_Be_Reopened_Starts_Anew
      (T : in out Test_Cases_Class)
    is
@@ -1089,6 +1143,9 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
       Register_Routine
         (T, Instructions_Reopen_The_Session_Of_The_Visit'Access,
          "Instructions reopen the session of the visit");
+      Register_Routine
+        (T, A_Transcript_Larger_Than_The_Stack_Is_Kept'Access,
+         "A transcript larger than the stack is kept");
       Register_Routine
         (T, A_Session_That_Cannot_Be_Reopened_Starts_Anew'Access,
          "A session that cannot be reopened starts anew");
