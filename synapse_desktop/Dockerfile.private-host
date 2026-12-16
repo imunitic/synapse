@@ -63,7 +63,7 @@ RUN apt-get update \
 # Synapse is part of the release: global, pinned, and verified by
 # scripts/live-deploy.sh. An unpinned install can reuse an older version from
 # a cached image layer. The agent harnesses are not installed globally.
-RUN npm install -g @imunitic/synapse@0.40.0 @imunitic/synapse-pipeline@0.40.0 \
+RUN npm install -g @imunitic/synapse@0.42.0 @imunitic/synapse-pipeline@0.42.0 \
     && npm cache clean --force \
     && command -v synapse-setup \
     && command -v synapse \
