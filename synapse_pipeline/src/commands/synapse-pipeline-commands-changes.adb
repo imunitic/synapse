@@ -341,6 +341,32 @@ package body Synapse.Pipeline.Commands.Changes is
          Known  : Boolean := False;
          Items  : Name_Vectors.Vector;
          Parsed : Patch_Name;
+
+         --  The patch of Item. One that cannot be read is empty, and that is
+         --  said. A patch can be larger than the stack, so it is kept in an
+         --  Unbounded_String and never joined with `&`.
+         function Patch_Of (Item : Patch_Name) return Unbounded_String is
+         begin
+            if Item.Live then
+               return Item.Text;
+            end if;
+            declare
+               Held : constant Registry_Store.Maybe_Content :=
+                 Env.Registry.Read_Patch
+                   (To_String (Id), To_String (Item.Name));
+            begin
+               if Held.Found then
+                  return Held.Value;
+               end if;
+            end;
+            Complain
+              (Env,
+               "warning: the changes of step " & To_String (Item.Step)
+               & " (visit " & Image (Item.Visit) & ", attempt "
+               & Image (Item.Attempt)
+               & ") are left out: they cannot be read or are too large" & LF);
+            return Null_Unbounded_String;
+         end Patch_Of;
       begin
          Clients.Work_Directory (Env, Work, Found);
          if not Found then
@@ -391,12 +417,7 @@ package body Synapse.Pipeline.Commands.Changes is
                              (Long_Long_Integer (Item.Attempt))),
                         Member
                           ("patch",
-                           JSON.Make_String
-                             (if Item.Live then To_String (Item.Text)
-                              else To_String
-                                (Env.Registry.Read_Patch
-                                   (To_String (Id), To_String (Item.Name))
-                                 .Value)))]);
+                           JSON.Make_String (To_String (Patch_Of (Item))))]);
                end loop;
                Say
                  (Env,
@@ -412,8 +433,8 @@ package body Synapse.Pipeline.Commands.Changes is
                            ("directory",
                             Directory_Of
                               (Env.Registry.Read_Summary (To_String (Id)))),
-                         Member ("steps", JSON.Make_Array (Steps))]))
-                  & LF);
+                         Member ("steps", JSON.Make_Array (Steps))])));
+               Say (Env, [1 => LF]);
             end;
             return 0;
          end if;
@@ -428,21 +449,19 @@ package body Synapse.Pipeline.Commands.Changes is
          end if;
          for Item of Items loop
             declare
-               Held : constant Registry_Store.Maybe_Content :=
-                 (if Item.Live then (Found => False)
-                  else Env.Registry.Read_Patch
-                         (To_String (Id), To_String (Item.Name)));
-               Text : constant String :=
-                 (if Item.Live then To_String (Item.Text)
-                  elsif Held.Found then To_String (Held.Value) else "");
+               Text : constant Unbounded_String := Patch_Of (Item);
             begin
                Say
                  (Env,
                   "== step " & To_String (Item.Step) & " (visit "
                   & Image (Item.Visit) & ", attempt " & Image (Item.Attempt)
-                  & ")" & LF & Text
-                  & (if Text'Length > 0 and then Text (Text'Last) /= LF
-                     then String'(1 => LF) else ""));
+                  & ")" & LF);
+               Say (Env, To_String (Text));
+               if Length (Text) > 0
+                 and then Element (Text, Length (Text)) /= LF
+               then
+                  Say (Env, [1 => LF]);
+               end if;
             end;
          end loop;
          return 0;
