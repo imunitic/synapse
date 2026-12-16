@@ -744,15 +744,6 @@
   color: var(--caution);
 }
 
-/* Pages */
-.page.home {
-  max-width: 68.75rem;
-}
-
-.page.wide {
-  max-width: 62.5rem;
-}
-
 .alert {
   padding: 12px 16px;
   background: var(--bad-bg);
@@ -883,7 +874,7 @@
 
 .prompt {
   display: inline-block;
-  max-width: 40rem;
+  max-width: 90ch;
 }
 
 /* The data a step reported: names with their values, lists numbered, nested values indented */
@@ -1110,13 +1101,24 @@
   overflow-wrap: anywhere;
 }
 
-/* The pipeline page gives the graph the width of the page and keeps the rest readable. */
+/* A full page gives every card its whole width, for code, diagrams, tables and lists. Only prose
+   keeps a reading width inside the cards: text written as Markdown, paragraphs, and the prompt of
+   a step. The text of an attribute has it from `.prompt`. */
 .page.full {
   max-width: none;
 }
 
-.page.full > :not(.graph-card) {
-  max-width: 62.5rem;
+.page.full .markdown,
+.page.full
+  :is(.card, .alert, .page-head, .vault-section-head)
+  p:not(.attention-banner, .terminal-note),
+.page.full .card :is(.prompt-text, .prompt-added-text) {
+  max-width: 90ch;
+}
+
+/* The box to describe a definition in keeps its width when its card is wider. */
+.page.full:not(.execution-page) > .agent-card textarea {
+  max-width: 60rem;
 }
 
 .graph-card {
@@ -1715,21 +1717,6 @@ div.activity-row::before {
   display: none;
 }
 
-/* The terminal takes the whole page, not the width of the cards. */
-.page.full.terminals-page > * {
-  max-width: none;
-}
-
-/* Every part of an execution page takes the width of the page, as its graph does. Text written as
-   Markdown, a step's summary and the text in its data, keeps a reading width inside it. */
-.page.full.execution-page > * {
-  max-width: none;
-}
-
-.execution-page .markdown {
-  max-width: 90ch;
-}
-
 /* The tabs of the terminals page */
 .terminals-page {
   height: 100%;
@@ -2148,7 +2135,6 @@ button.activity-file:hover {
 }
 
 .page.home {
-  max-width: 77.5rem;
   gap: 20px;
 }
 
@@ -3046,7 +3032,7 @@ button.activity-file:hover {
 }
 
 .launch-form .field {
-  flex: 1;
+  flex: 0 1 32.5rem;
 }
 
 .workspace-list {

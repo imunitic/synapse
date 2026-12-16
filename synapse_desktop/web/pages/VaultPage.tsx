@@ -30,7 +30,7 @@ export function VaultPage({ onOpen }: { onOpen: (page: Page) => void }) {
   const sections = vaultSections(groups)
 
   return (
-    <div className="page">
+    <div className="page full">
       <div className="page-head">
         <div>
           <p className="eyebrow">Vault</p>
