@@ -135,6 +135,48 @@ package body Synapse.Pipeline.Commands.Changes.Tests is
       end;
    end A_Program_Gets_The_Patches_As_Data;
 
+   --  A patch can be larger than the main thread's stack, which is 8 MiB.
+   procedure A_Patch_Larger_Than_The_Stack_Is_Printed
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F     : aliased Fixture;
+      Patch : constant Unbounded_String := (12 * 1024 * 1024) * 'x';
+   begin
+      Set_Up (F);
+      Assert
+        (F.Registry.Write_Patch
+           ("exec-1", "3-Build-1.patch", To_String (Patch)),
+         "a large patch");
+      Assert (Run (Env (F), Args ("exec-1", "--step", "Build")) = 0, "text");
+      declare
+         Wanted : Unbounded_String :=
+           To_Unbounded_String ("== step Build (visit 3, attempt 1)" & LF);
+      begin
+         Append (Wanted, Patch);
+         Append (Wanted, LF);
+         Assert (F.Base.Console.Out_Text = To_String (Wanted), "whole");
+      end;
+      F.Base.Console.Clear;
+      Assert
+        (Run (Env (F), Args ("exec-1", "--step", "Build", "--format", "json"))
+         = 0,
+         "json");
+      declare
+         Parsed : constant JSON.Parse_Result :=
+           JSON.Parse (F.Base.Console.Out_Text);
+      begin
+         Assert (Parsed.Ok, "it is JSON");
+         Assert
+           (JSON.As_String
+              (JSON.Member_Value
+                 (JSON.Element (JSON.Member_Value (Parsed.Item, "steps"), 1),
+                  "patch"))
+            = To_String (Patch),
+            "with the whole patch");
+      end;
+   end A_Patch_Larger_Than_The_Stack_Is_Printed;
+
    --  The events of a run in which Develop began its second try, and ended
    --  the first; Ended adds the end of the second.
    procedure Start_Session
@@ -375,6 +417,9 @@ package body Synapse.Pipeline.Commands.Changes.Tests is
       Register_Routine
         (T, A_Program_Gets_The_Patches_As_Data'Access,
          "A program gets the patches as data");
+      Register_Routine
+        (T, A_Patch_Larger_Than_The_Stack_Is_Printed'Access,
+         "A patch larger than the stack is printed");
       Register_Routine
         (T, A_Run_With_No_Patch_Says_So'Access,
          "A run with no patch says so");

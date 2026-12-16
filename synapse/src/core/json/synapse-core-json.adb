@@ -593,6 +593,26 @@ is
       return Result;
    end Escape;
 
+   --  Appends S to Into in double quotes, escaped. Escape builds its result
+   --  on the stack, so a long S is given to it in pieces.
+   procedure Append_Quoted (S : String; Into : in out Unbounded_String) is
+      Most  : constant := 4096;
+      First : Natural := S'First;
+   begin
+      Append (Into, '"');
+      while First <= S'Last loop
+         declare
+            Last : constant Natural :=
+              (if S'Last - First < Most then S'Last else First + Most - 1);
+         begin
+            Append (Into, Escape (S (First .. Last)));
+            exit when Last = S'Last;
+            First := Last + 1;
+         end;
+      end loop;
+      Append (Into, '"');
+   end Append_Quoted;
+
    --  The fewest digits that read back as F, in JSON number syntax with a
    --  fraction or exponent.
    function Float_Text (F : Long_Float) return String is
@@ -677,9 +697,7 @@ is
             Append (Into, V.Ref.Text);
 
          when JSON_String =>
-            Append (Into, '"');
-            Append (Into, Escape (To_String (V.Ref.Text)));
-            Append (Into, '"');
+            Append_Quoted (To_String (V.Ref.Text), Into);
 
          when JSON_Array =>
             Append (Into, '[');
@@ -697,9 +715,7 @@ is
                if I /= V.Ref.Members.First_Index then
                   Append (Into, ',');
                end if;
-               Append (Into, '"');
-               Append (Into, Escape (To_String (V.Ref.Members (I).Key)));
-               Append (Into, '"');
+               Append_Quoted (To_String (V.Ref.Members (I).Key), Into);
                Append (Into, ':');
                Write (V.Ref.Members (I).Item, Into);
             end loop;
