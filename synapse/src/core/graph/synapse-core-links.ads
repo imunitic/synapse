@@ -64,6 +64,9 @@ package Synapse.Core.Links is
 
    Default_Options : constant Options := (Top => 8, Symbols_Shown => 5);
 
+   --  The path of a refs site: before its last colon, so a drive letter stays.
+   function Path_Of (Site : String) return String;
+
    --  Path to the titles of the nodes that claim it: several for a path more
    --  than one subsystem cites.
    package Path_Nodes is new Ada.Containers.Indefinite_Ordered_Maps

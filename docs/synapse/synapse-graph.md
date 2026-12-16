@@ -21,10 +21,10 @@ The file records the repository, branch, remote and the `HEAD` commit it was bui
 - its namespace, when all its files declare the same one;
 - a name: the last segment of its key;
 - its files;
-- its words: the at most five words its code uses most that few other clusters use;
+- its words: at most five, the ones it uses most that few other clusters use. They come from the names its code defines, the names it uses that are defined anywhere in the repository, and its file names;
 - its entry symbols: at most five of its symbols that other clusters reference most;
 - its related clusters: the three it references most;
-- its reading set: the three files, tests left out, most worth reading first;
+- its reading set: at most three code files most worth reading first, tests left out, the file named after the cluster first;
 - its area: the key of the deepest area that holds it.
 
 An area is a group of clusters, cut from the folder tree above them (see "How clusters become areas"). An area has:
@@ -36,11 +36,11 @@ An area is a group of clusters, cut from the folder tree above them (see "How cl
 - its sub-areas, by key, none when its clusters are its children;
 - its clusters, by key: every cluster under it, at any depth;
 - its file count;
-- its words: the at most five words its code uses most that few of its sibling areas use;
+- its words: at most five, the ones it uses most that few of its sibling areas use, from the same names as a cluster's;
 - its entry symbols: at most five of its symbols that other areas reference most;
 - its related areas: the three it references most.
 
-Areas and clusters are written in key order and every list but the words is sorted, so the same index always gives the same bytes. The file is written atomically.
+Areas and clusters are written in key order. Every list is sorted but the words and the reading set, which are written best first, with equals in alphabetical order. So the same index always gives the same bytes. The file is written atomically.
 
 ## `index refresh`
 
@@ -56,10 +56,13 @@ Clusters come from the code. The same tree always gives the same clusters. These
 2. **Grouping key: the folder.** A file is grouped by its folder. The namespace its code declares (from `synapse-namespace-rules.conf`) is only a label: where a cluster's namespace differs from its folder, the map shows both. It is not a key, because in some languages a namespace is one unit and not a folder; every Ada package declares its own.
 3. **Size budget.** The folder tree is cut at 8 to 40 files a cluster. A folder that holds only one folder is skipped, so a cluster is keyed by the deepest folder of such a chain. A subtree within 40 files is one cluster; a larger one splits into its subfolders. A group under 8 files does not stand alone: it is passed up, and at each folder the files directly in it and the small groups passed up from below are packed, in key order, into clusters within 40 files. A packed cluster is keyed by that folder when it holds its own files, by its one member's key when it holds a single small group, and else by that folder, or `<folder>#<first member's path below the folder>` once the folder's key is taken (`p#a/ui`), so two packs never share a key.
 4. **Flat folders.** More than 40 files directly in one folder are split by file stem, the base name up to its first `.` (`activity.ts` and `activity.test.ts` share `activity`). A stem first joins the shortest stem it starts with at a `-` or `_` (`activity-search` joins `activity`). Stems are then joined along the strongest reference edges between them while each part stays within 40 files, and the parts still under 8 are packed. A part's key is `<folder>#<smallest stem>`.
-5. **Gate.** A cluster that owns no vocabulary of its own (all its top terms are common across the repository) joins the cluster it references most, but only one under the same top-level folder, and only while the two stay within 40 files. Otherwise it stays as it is, and so does one whose files cannot be parsed.
+5. **Gate.** A cluster that owns no vocabulary of its own (all its top terms are common across the repository) joins the cluster it references most, but only one under the same top-level folder, and only while the two stay within 40 files. Otherwise it stays as it is, and so does one whose files cannot be parsed. The gate judges by the words of every name in the code, library calls included, and not by the narrower words of rule 8.
 6. **Tests.** Each test joins the cluster of the file it tests. First by its mirror: where the test's folder and a source folder are the same once the boilerplate chains are set aside (see below), a source file there with the test's stem is the one, so `mod/src/test/java/a/UtilsTest.java` goes with `mod/src/main/java/a/Utils.java` even when other folders have a `Utils` too. Else by stem: the file whose stem is the test's stem without its test marker, looked for in the whole tree, since test trees often mirror the source tree elsewhere (`tests/unit/src/core/a-tests.adb` goes with `synapse/src/core/a.adb`). When several files have that stem, the one whose folder shares most with the test's wins, and when none shares a segment the stem counts only if it is unique. Otherwise the test goes to the cluster it references most, else to the nearest cluster by key. Tests that match nothing are cut and packed by their folders like sources. Tests never tip a cluster, so a cluster with its tests can be over 40 files.
 7. **Every file in exactly one cluster.** A refresh checks this. A file left out or in two clusters is an error that names the files, never a silent drop. So `index lookup` always gives one cluster.
-8. **What each cluster records.** Its words, from the vocabulary of its source files (tests left out): each word scores its count in the cluster times `log (clusters / clusters using it)`, and a word more than a quarter of the clusters use is left out as the language's or the project's. Its entry symbols, related clusters and reading set, from the reference edges between the final clusters and the summary ranking of their files.
+8. **What each cluster records.** Its words, its entry symbols, its related clusters and its reading set.
+   - **Words** come from its source files, tests left out. Every name a file defines counts. A name it references counts only when the repository defines that name, so a library call counts for nothing. The words of a file's name count once for each distinct name the file defines, at most 20 times. Words of three letters count here; the gate needs four. Each word scores its count in the cluster times `log (clusters / clusters using it)`, and a word more than a quarter of the clusters use is left out as the language's or the project's.
+   - **Entry symbols** and **related clusters** come from the reference edges between the final clusters.
+   - **The reading set** orders the code files in three steps. First by name: a file whose stem is the last segment of the cluster's folder or of its `#` part, then one whose stem starts with such a name and a `-` or `_`. Then by outside use: how often other clusters reference the entry symbols the file defines. Then by definitions per kilobyte. When that gives fewer than three files, the code files that use the cluster's declarative files follow, the one that uses most first.
 
 ### What the per-machine files do
 

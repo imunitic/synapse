@@ -227,11 +227,28 @@ package body Synapse.Commands.Index_Refresh is
 
    --  `_refs.tsv` rebuilt from the cache, as `build-refs` builds it. The rows
    --  are held once: sorted by their positions and written out in pieces,
-   --  so a table of a gigabyte is not copied whole along the way.
+   --  so a table of a gigabyte is not copied whole along the way. Defined
+   --  gets the name of every definition among them.
    procedure Write_Refs
-     (Cache : in out Cache_Adapter.Cache; Refs_Path : String)
+     (Cache   : in out Cache_Adapter.Cache; Refs_Path : String;
+      Defined : in out Vocab.Name_Sets.Set)
    is
       Ignored : Natural;
+      --  The rows of one name are adjacent, so this one is in Defined already.
+      Last    : Unbounded_String;
+
+      procedure Note_Definition (Line : String) is
+         Tab : constant Natural := Ada.Strings.Fixed.Index (Line, [1 => HT]);
+      begin
+         if Tab > Line'First
+           and then Ada.Strings.Fixed.Head
+             (Line (Tab + 1 .. Line'Last), 4) = "def" & HT
+           and then Line (Line'First .. Tab - 1) /= Last
+         then
+            Last := To_Unbounded_String (Line (Line'First .. Tab - 1));
+            Defined.Include (Line (Line'First .. Tab - 1));
+         end if;
+      end Note_Definition;
 
       procedure Write_Sorted (Unsorted : String) is
          procedure Produce
@@ -241,6 +258,7 @@ package body Synapse.Commands.Index_Refresh is
             begin
                Put (Line);
                Put ([1 => LF]);
+               Note_Definition (Line);
             end Emit;
 
             procedure Each is new Core.Refs.For_Each_Unique_Line (Emit);
@@ -287,6 +305,22 @@ package body Synapse.Commands.Index_Refresh is
       when others =>
          return Links.Edge_Vectors.Empty_Vector;
    end Edges_Over;
+
+   --  `Clustering.Outside_References` over Refs, the opened refs index. None
+   --  when it cannot be read.
+   function Outside_Uses
+     (Refs    : in out Adapters.File_Byte_Source.Source;
+      Key     :        String;
+      Symbols :        Lists.Vector;
+      Owner   :        Clustering.Path_To_Key.Map)
+      return Clustering.Path_Counts.Map
+   is
+   begin
+      return Clustering.Outside_References (Refs, Key, Symbols, Owner);
+   exception
+      when others =>
+         return Clustering.Path_Counts.Empty_Map;
+   end Outside_Uses;
 
    function Map_Of
      (Groups : Clustering.Group_Vectors.Vector)
@@ -869,6 +903,7 @@ package body Synapse.Commands.Index_Refresh is
                      Requested : Cache_Adapter.Path_Hash_Vectors.Vector;
                      Tests     : Lists.Vector;
                      Sources    : Lists.Vector;
+                     Defined   : Vocab.Name_Sets.Set;
                   begin
                      --  Tag what the cache lacks at the current hash.
                      Cache_Adapter.Open (Cache, Work & "/_tags_cache.bin");
@@ -910,7 +945,7 @@ package body Synapse.Commands.Index_Refresh is
                               Prog & ": tags cache write failed (non-fatal)" &
                               LF);
                      end case;
-                     Write_Refs (Cache, Refs_Path);
+                     Write_Refs (Cache, Refs_Path, Defined);
                      Adapters.Dir_Lock.Renew (Lock);
 
                      --  Tests are set aside so they never form or tip a
@@ -1022,6 +1057,7 @@ package body Synapse.Commands.Index_Refresh is
                                 Final_Map;
                               Words : Core.Gate.Group_Words_Vectors.Vector;
                               Ranking : Rank.Pool_Context;
+                              Refs    : Adapters.File_Byte_Source.Source;
                               --  Read once, for the clusters' words and,
                               --  summed, the areas'.
                               Vocab_Table : Unbounded_String;
@@ -1042,19 +1078,25 @@ package body Synapse.Commands.Index_Refresh is
                               end loop;
                               Vocab_Table :=
                                 To_Unbounded_String
-                                  (Vocab.Group_Words (Env, Cache, Source_Map));
+                                  (Vocab.Telling_Words
+                                     (Env, Cache, Source_Map, Defined));
                               Words :=
                                 Core.Gate.Distinctive_Words
                                   (To_String (Vocab_Table));
                               Rank.Prepare (Env, Root, Ranking);
+                              begin
+                                 Adapters.File_Byte_Source.Open
+                                   (Refs, Refs_Path);
+                              exception
+                                 when others =>
+                                    --  Outside_Uses then finds none.
+                                    null;
+                              end;
                               for G of Final loop
                                  declare
                                     Key  : constant String :=
                                       To_String (G.Key);
-                                    Pool : constant Lists.Vector :=
-                                      Rank.Summary_Pool
-                                        (Ranking, Cache,
-                                         Without_Tests (G.Files), 3);
+                                    Pool : Lists.Vector;
                                     C    : Code_Index.Cluster;
                                  begin
                                     C.Key       := G.Key;
@@ -1075,6 +1117,15 @@ package body Synapse.Commands.Index_Refresh is
                                       Clustering.Entry_Symbols (Key, Edges);
                                     C.Related   :=
                                       Clustering.Related (Key, Edges);
+                                    Pool        :=
+                                      Rank.Summary_Pool
+                                        (Ranking, Cache,
+                                         Without_Tests (G.Files), 3,
+                                         Cluster_Key => Key,
+                                         Outside     =>
+                                           Outside_Uses
+                                             (Refs, Key, C.Entry_Symbols,
+                                              Final_Map));
                                     for I in 1 .. Natural'Min
                                         (3, Natural (Pool.Length))
                                     loop

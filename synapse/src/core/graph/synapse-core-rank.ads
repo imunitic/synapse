@@ -2,10 +2,10 @@ with Ada.Strings.Unbounded;
 
 --  Which of a node's sources are worth reading first when its prose is
 --  written. Reading order only: `sources` stays exhaustive, so coverage,
---  staleness and search are unaffected. Three decisions that are functions of
---  a path: is it a test, what stem and module does it key under, and which
---  code file consumes a declaration. Tagging, sizing and printing belong to
---  the command.
+--  staleness and search are unaffected. Four decisions that are functions of
+--  a path: is it a test, what stem and module does it key under, which code
+--  file consumes a declaration, and is it named after its cluster. Tagging,
+--  sizing and printing belong to the command.
 
 package Synapse.Core.Rank is
 
@@ -53,5 +53,19 @@ package Synapse.Core.Rank is
    --  rank a generated table of constants first.
    function Density
      (Definitions : Natural; Size_Bytes : Positive) return Long_Float;
+
+   --  How a file's stem names its cluster, best first, so that ordering by
+   --  this type orders the files.
+   type Name_Match is
+     (Exact,       --  the stem is one of the cluster's names
+      Prefixed,    --  the stem starts with one of them at a `-` or `_`
+      Unrelated);
+
+   --  How the file at Path is named after the cluster at Cluster_Key. The
+   --  stem is `Core.Clustering.Stem_Of`. A cluster `<folder>#<part>` has two
+   --  names, the last segment of the part and that of the folder; a cluster
+   --  with no part has the folder's only. The root cluster (key "") has no
+   --  name and matches nothing. Compared byte for byte, letter case included.
+   function Match_Name (Path, Cluster_Key : String) return Name_Match;
 
 end Synapse.Core.Rank;

@@ -1,12 +1,15 @@
 --  The files of a cluster in the order they are worth reading. Code is
---  ranked by its definitions per kilobyte from the tags cache, never tagged
---  here. Declarative files are ranked by the code that consumes them.
+--  ranked by how it is named after the cluster, then by how much other
+--  clusters use it, then by its definitions per kilobyte from the tags cache,
+--  never tagged here. Declarative files are ranked by the code that consumes
+--  them.
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Vectors;
 with Ada.Strings.Hash;
 with Ada.Strings.Unbounded;
 
 with Synapse.Adapters.Tags_Cache;
+with Synapse.Core.Clustering;
 with Synapse.Core.Rank;
 
 package Synapse.Commands.Rank is
@@ -30,12 +33,21 @@ package Synapse.Commands.Rank is
    procedure Prepare
      (Env : Environment; Repo_Root : String; Ctx : in out Pool_Context);
 
-   --  Summary_Pool over a context Prepare filled: the same pool, for many
-   --  path lists, at the cost of one listing.
+   --  Summary_Pool over a context Prepare filled, for many path lists at the
+   --  cost of one listing. The code files are ordered by how they are named
+   --  after Cluster_Key (`Core.Rank.Match_Name`), then by their count in
+   --  Outside, the highest first and 0 when absent, then by definitions per
+   --  kilobyte, then by path. With the defaults the first two tell nothing
+   --  apart, and the pool is the one above. The declarative files are ordered
+   --  as above whatever the two say.
    function Summary_Pool
-     (Ctx   :        Pool_Context;
-      Cache : in out Synapse.Adapters.Tags_Cache.Cache; Paths : Lists.Vector;
-      Top   :        Natural) return Lists.Vector;
+     (Ctx         :        Pool_Context;
+      Cache       : in out Synapse.Adapters.Tags_Cache.Cache;
+      Paths       :        Lists.Vector;
+      Top         :        Natural;
+      Cluster_Key :        String := "";
+      Outside     :        Core.Clustering.Path_Counts.Map :=
+        Core.Clustering.Path_Counts.Empty_Map) return Lists.Vector;
 
 private
 

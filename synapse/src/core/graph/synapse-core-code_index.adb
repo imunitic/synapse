@@ -71,7 +71,7 @@ package body Synapse.Core.Code_Index is
           Member ("words", Ordered_Value (C.Words)),
           Member ("entry_symbols", List_Value (C.Entry_Symbols)),
           Member ("related", List_Value (C.Related)),
-          Member ("reading_set", List_Value (C.Reading_Set)),
+          Member ("reading_set", Ordered_Value (C.Reading_Set)),
           Member ("area", Text (C.Area))]));
 
    function Area_Value (A : Area) return JSON.Value is
@@ -960,7 +960,7 @@ package body Synapse.Core.Code_Index is
           (JSON.Make_Object
              (Cluster_Members (C)
               & Member ("files", List_Value (C.Files))
-              & Member ("reading_set", List_Value (C.Reading_Set))));
+              & Member ("reading_set", Ordered_Value (C.Reading_Set))));
    end Show_JSON;
 
 end Synapse.Core.Code_Index;

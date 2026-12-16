@@ -1,11 +1,11 @@
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Vectors;
-with Ada.Strings.Hash;
 with Ada.Strings.Unbounded;
 
 with Synapse.Adapters.Conf_Files;
 with Synapse.Core.Decimal_Image;
 with Synapse.Core.Enumerate;
+with Synapse.Core.Graph_Model;
 with Synapse.Core.Tag_Payload;
 with Synapse.Core.Words;
 
@@ -21,12 +21,14 @@ package body Synapse.Commands.Vocab is
    package Count_Maps is new Ada.Containers.Indefinite_Hashed_Maps
      (String, Natural, Ada.Strings.Hash, "=");
 
-   procedure Bump (Counts : in out Count_Maps.Map; Key : String) is
+   procedure Bump
+     (Counts : in out Count_Maps.Map; Key : String; Amount : Natural := 1)
+   is
    begin
       if Counts.Contains (Key) then
-         Counts.Replace (Key, Counts (Key) + 1);
+         Counts.Replace (Key, Counts (Key) + Amount);
       else
-         Counts.Insert (Key, 1);
+         Counts.Insert (Key, Amount);
       end if;
    end Bump;
 
@@ -139,6 +141,83 @@ package body Synapse.Commands.Vocab is
       end loop;
       return Group_Table_Text (Pairs);
    end Group_Words;
+
+   --  Bumps `group<TAB>word` in Pairs for the words that tell File, as
+   --  Telling_Words says. A file the cache lacks or could not parse adds
+   --  nothing.
+   procedure Count_Telling_Words
+     (Cache   : in out Cache_Adapter.Cache; File, Group : String;
+      Defined :        Name_Sets.Set; Stopwords : Core.Text_Lists.Set;
+      Pairs   : in out Count_Maps.Map)
+   is
+      use type Core.Graph_Model.Role;
+
+      procedure Count (Word : String; Amount : Positive) is
+      begin
+         if Core.Words.Keep (Word, Stopwords, Min_Length => 3) then
+            Bump (Pairs, Group & HT & Word, Amount);
+         end if;
+      end Count;
+
+      Got        : constant Cache_Adapter.Maybe_Value :=
+        Cache_Adapter.Get (Cache, File);
+      Own_Names  : Name_Sets.Set;
+      Stem_Words : Core.Text_Lists.Set;
+   begin
+      if not Got.Found or else Got.Value.Unsupported then
+         return;
+      end if;
+      for Tag of Core.Tag_Payload.Decode (To_String (Got.Value.Tags)) loop
+         declare
+            Name : constant String := To_String (Tag.Name);
+         begin
+            if Tag.Which = Core.Graph_Model.Def then
+               Own_Names.Include (Name);
+            end if;
+            if Tag.Which = Core.Graph_Model.Def or else Defined.Contains (Name)
+            then
+               for Word of Core.Words.Split_Words (Name) loop
+                  Count (To_String (Word), 1);
+               end loop;
+            end if;
+         end;
+      end loop;
+      if not Own_Names.Is_Empty then
+         for Word of Core.Words.Split_Words (Core.Clustering.Stem_Of (File))
+         loop
+            Stem_Words.Include (To_String (Word));
+         end loop;
+         for Word of Stem_Words loop
+            Count
+              (Word,
+               Positive'Min (Name_Weight_Cap, Natural (Own_Names.Length)));
+         end loop;
+      end if;
+   end Count_Telling_Words;
+
+   function Telling_Words
+     (Env           :        Environment; Cache : in out Cache_Adapter.Cache;
+      Path_To_Group :        Core.Clustering.Path_To_Key.Map;
+      Defined       :        Name_Sets.Set) return String
+   is
+      Stopwords : constant Core.Text_Lists.Set :=
+        Adapters.Conf_Files.Load_Stopwords (Env.Vars.all);
+      Pairs     : Count_Maps.Map;
+   begin
+      for Position in Path_To_Group.Iterate loop
+         declare
+            File : constant String :=
+              Core.Clustering.Path_To_Key.Key (Position);
+         begin
+            if not Core.Enumerate.Is_Noise (File) then
+               Count_Telling_Words
+                 (Cache, File, Path_To_Group (Position), Defined, Stopwords,
+                  Pairs);
+            end if;
+         end;
+      end loop;
+      return Group_Table_Text (Pairs);
+   end Telling_Words;
 
    function Unparseable
      (Cache         : in out Cache_Adapter.Cache;

@@ -13,9 +13,11 @@ package Synapse.Core.Words is
    --  Only ASCII letters are lowercased.
    function Split_Words (Text : String) return Text_Lists.Vector;
 
-   --  A word is kept when it has at least four characters, is not made only
-   --  of digits and is not a stopword.
-   function Keep (Word : String; Stopwords : Text_Lists.Set) return Boolean;
+   --  A word is kept when it has at least Min_Length characters, is not made
+   --  only of digits and is not a stopword.
+   function Keep
+     (Word : String; Stopwords : Text_Lists.Set; Min_Length : Positive := 4)
+      return Boolean;
 
    --  The kept words of Query, each once, in the order first seen.
    function Query_Terms
