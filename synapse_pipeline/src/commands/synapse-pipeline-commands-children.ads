@@ -24,7 +24,9 @@ with Synapse.Pipeline.Selections;
 --  asks by question, so the child can ask too. How the child ended is
 --  read from its record's summary, not from what it printed, since an
 --  interactive child prints to the terminal. The parent's record gets
---  `child.started` and `child.finished`.
+--  `child.started` and `child.finished`. When the step chose the child's
+--  pipeline, the detail of `child.started` ends in `case`: the position of
+--  the case that was true, from 1, or "else".
 
 package Synapse.Pipeline.Commands.Children is
 

@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Durations;
 with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Limits;
@@ -62,8 +63,13 @@ package Synapse.Pipeline.Resolved is
       Retries     : Limits.Repeat_Count := 0;
 
       --  The pipeline the step runs as a child run before its own session;
-      --  empty for an ordinary step.
+      --  empty for an ordinary step and for one with a Choice.
       Pipeline         : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  The pipelines the step chooses its child run from; not given
+      --  (Choices.Is_Given) for an ordinary step and for one that names a
+      --  single Pipeline.
+      Choice           : Choices.Choice;
 
       --  Whether a failed child run goes to the step's session as something to
       --  report (On_Fail => Continue) instead of failing the step.
@@ -98,6 +104,12 @@ package Synapse.Pipeline.Resolved is
       --  The system, the agent and the prompts the step's values came from.
       Origins     : Origin_Vectors.Vector;
    end record;
+
+   --  Whether the step runs a child run before its own session: the pipeline
+   --  it names, or one it picks.
+   function Runs_Child (Item : Step) return Boolean is
+     (Ada.Strings.Unbounded.Length (Item.Pipeline) > 0
+      or else Choices.Is_Given (Item.Choice));
 
    package Step_Vectors is new Ada.Containers.Vectors (Positive, Step);
 

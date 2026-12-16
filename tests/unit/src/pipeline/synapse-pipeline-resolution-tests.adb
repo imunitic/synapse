@@ -6,6 +6,7 @@ with AUnit.Assertions;
 with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Definitions;
 with Synapse.Pipeline.Fake_Files;
 with Synapse.Pipeline.Search_Paths;
@@ -174,6 +175,15 @@ package body Synapse.Pipeline.Resolution.Tests is
          "Pipeline Parent { A [Harness => Claude, Prompt => ""x"", "
          & "Pipeline => Child, On_Fail => Continue];"
          & " B [Harness => Claude, Prompt => ""x""]; }");
+      F.Add_File
+        ("/defs/Choosing.synapse",
+         "Pipeline Choosing { A [Harness => Claude, Prompt => ""x"", "
+         & "Pipeline => {""cases"": ["
+         & "{""when"": {""=="": [{""var"": ""data.kind""}, ""docs""]}, "
+         & """pipeline"": ""Docs_Change""}, "
+         & "{""when"": {""<"": [{""var"": ""data.size""}, 3]}, "
+         & """pipeline"": ""Small_Fix""}], "
+         & """else"": ""Full_Feature""}]; }");
       F.Add_File
         ("/defs/Handled.synapse",
          "Pipeline Handled { Build [Harness => Claude, Prompt => ""x"", "
@@ -989,6 +999,37 @@ package body Synapse.Pipeline.Resolution.Tests is
          "an ordinary step runs no pipeline and does not continue");
    end A_Step_Carries_The_Pipeline_It_Runs_And_On_Fail;
 
+   procedure A_Step_Carries_The_Pipelines_It_Chooses_From
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Choosing : constant Resolved.Step := Resolve_OK ("Choosing").Steps (1);
+      Parent   : constant Resolved.Pipeline := Resolve_OK ("Parent");
+   begin
+      Assert
+        (JSON.To_String (Choices.To_JSON (Choosing.Choice))
+         = "{""cases"":["
+           & "{""when"":{""=="":[{""var"":""data.kind""},""docs""]},"
+           & """pipeline"":""Docs_Change""},"
+           & "{""when"":{""<"":[{""var"":""data.size""},3]},"
+           & """pipeline"":""Small_Fix""}],"
+           & """else"":""Full_Feature""}",
+         "the step has both cases in order and the else");
+      Assert
+        (To_String (Choosing.Pipeline) = "",
+         "a step that chooses names no single pipeline");
+      Assert
+        (Resolved.Runs_Child (Choosing), "a step that chooses runs a child");
+      Assert
+        (not Choices.Is_Given (Parent.Steps (1).Choice)
+         and then Resolved.Runs_Child (Parent.Steps (1)),
+         "a step that names one pipeline has no choice and runs a child");
+      Assert
+        (not Choices.Is_Given (Parent.Steps (2).Choice)
+         and then not Resolved.Runs_Child (Parent.Steps (2)),
+         "an ordinary step has no choice and runs no child");
+   end A_Step_Carries_The_Pipelines_It_Chooses_From;
+
    procedure A_Steps_On_Fail_Names_Its_Handler (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       P : constant Resolved.Pipeline := Resolve_OK ("Handled");
@@ -1160,6 +1201,9 @@ package body Synapse.Pipeline.Resolution.Tests is
       Register_Routine
         (T, A_Step_Carries_The_Pipeline_It_Runs_And_On_Fail'Access,
          "A step carries the pipeline it runs and On_Fail => Continue");
+      Register_Routine
+        (T, A_Step_Carries_The_Pipelines_It_Chooses_From'Access,
+         "A step carries the pipelines it chooses from");
    end Register_Tests;
 
 end Synapse.Pipeline.Resolution.Tests;

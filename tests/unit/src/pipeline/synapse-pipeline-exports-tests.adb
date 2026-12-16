@@ -20,8 +20,9 @@ package body Synapse.Pipeline.Exports.Tests is
      & "Prompt   Lint [" & LF
      & "   Prompt => ""Lint \""it\"".""" & LF & "];" & LF;
 
-   --  Main reaches everything but Stray and Stray_Text. Its step B overrides
-   --  the agent of the system Base.
+   --  Main does not reach Stray and Stray_Text. Its step B overrides
+   --  the agent of the system Base. Choosing picks one of Docs_Change,
+   --  Small_Fix and Child.
    procedure Add_Definitions (F : in out Fake_Files.Fake_Files) is
    begin
       F.Add_File
@@ -57,6 +58,24 @@ package body Synapse.Pipeline.Exports.Tests is
       F.Add_File
         ("/defs/Overrides.synapse",
          "Pipeline Overrides { A [System => Base, Agent => Writer]; }");
+      F.Add_File
+        ("/defs/Choosing.synapse",
+         "Pipeline Choosing { A [Harness => Claude, Prompt => ""x"","
+         & " Pipeline => {""cases"": ["
+         & "{""when"": {""=="": [{""var"": ""data.kind""}, ""docs""]},"
+         & " ""pipeline"": ""Docs_Change""},"
+         & " {""when"": {""=="": [{""var"": ""data.kind""}, ""small""]},"
+         & " ""pipeline"": ""Small_Fix""},"
+         & " {""when"": {""=="": [{""var"": ""data.kind""}, ""text""]},"
+         & " ""pipeline"": ""Docs_Change""}],"
+         & " ""else"": ""Child""}]; }");
+      F.Add_File
+        ("/defs/Docs_Change.synapse",
+         "Pipeline Docs_Change { A [Harness => Claude, Prompt => Role]; }");
+      F.Add_File
+        ("/defs/Small_Fix.synapse",
+         "Pipeline Small_Fix { A [Harness => Claude, Prompt => Lint];"
+         & " B [Harness => Claude, Prompt => Role]; }");
    end Add_Definitions;
 
    function Defs_Of (F : Fake_Files.Fake_Files) return Namespaces.Namespace is
@@ -167,6 +186,25 @@ package body Synapse.Pipeline.Exports.Tests is
          & "prompt Role;",
          "the overridden agent and its prompt are in: " & Listing (Made));
    end A_Systems_Agent_That_The_Step_Overrides_Goes_In;
+
+   procedure Every_Pipeline_Of_A_Choice_Goes_In_Once
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Made : constant Export := Export_Of ("Choosing");
+      Read : constant Export_Results.Result := Parse (To_Text (Made));
+   begin
+      Assert
+        (Listing (Made) =
+         "pipeline Choosing;pipeline Child;pipeline Docs_Change;"
+         & "pipeline Small_Fix;prompt Child_Task;prompt Lint;prompt Role;",
+         "those of the cases and the else, with their prompts: "
+         & Listing (Made));
+      Assert
+        (Export_Results.Is_Success (Read)
+         and then Export_Results.Value (Read) = Made,
+         "and the export is read back the same");
+   end Every_Pipeline_Of_A_Choice_Goes_In_Once;
 
    procedure The_Pipeline_Is_First_Then_Kind_And_Name
      (T : in out Test_Cases_Class)
@@ -485,6 +523,9 @@ package body Synapse.Pipeline.Exports.Tests is
       Register_Routine
         (T, A_Systems_Agent_That_The_Step_Overrides_Goes_In'Access,
          "A system's agent that the step overrides goes in");
+      Register_Routine
+        (T, Every_Pipeline_Of_A_Choice_Goes_In_Once'Access,
+         "Every pipeline of a choice goes in once");
       Register_Routine
         (T, The_Pipeline_Is_First_Then_Kind_And_Name'Access,
          "The pipeline is first, then kind and name");

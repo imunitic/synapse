@@ -45,4 +45,8 @@ package Synapse.Pipeline.Guards is
    function Holds
      (Guard : JSON.Value; Result : JSON.Value) return Guard_Results.Result;
 
+   --  Whether Guard is true whatever the result: no operator in it reads one
+   --  (`var`, `missing` and `missing_some`), and it comes to true.
+   function Always_True (Guard : JSON.Value) return Boolean;
+
 end Synapse.Pipeline.Guards;

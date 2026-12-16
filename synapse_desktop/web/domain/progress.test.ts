@@ -234,6 +234,18 @@ describe('childRunsOf', () => {
     ])
   })
 
+  it('says which case picked the pipeline, and nothing for a step that names one', () => {
+    const picked = (by?: number | 'else') => {
+      const event = started('exec-c1', 1)
+      const detail = by === undefined ? event.detail : { ...event.detail, case: by }
+      return childRunsOf(parseEvents(childEvents([...STEPS, { ...event, detail }])))[0]
+    }
+    expect(picked(2)).toMatchObject({ pipeline: 'Compile', pickedBy: 2 })
+    expect(picked('else')).toMatchObject({ pipeline: 'Compile', pickedBy: 'else' })
+    expect(picked()).toBeDefined()
+    expect(picked()).not.toHaveProperty('pickedBy')
+  })
+
   it('gives none for a run without pipeline steps', () => {
     expect(childRunsOf(parseEvents(LOOP_EVENTS))).toEqual([])
   })

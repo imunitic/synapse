@@ -351,7 +351,9 @@ package Synapse.Pipeline.Commands.Usage is
      & "'list' shows" & LF
      & "the child under its parent, and stopping the parent stops it. Runs "
      & "nest at most" & LF
-     & "5 levels deep." & LF & LF
+     & "5 levels deep. A step whose Pipeline is a choice runs the first "
+     & "pipeline whose" & LF
+     & "condition is true, else the one under ""else""." & LF & LF
      & "  --input <file>   JSON handed to the first step; '-' reads it from "
      & "standard" & LF
      & "                   input" & LF

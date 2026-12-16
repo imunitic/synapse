@@ -28,6 +28,13 @@ export function childLine(child: ChildRun, summary: ChildSummary | null): string
   return `on ${summary.currentStep} · step ${(summary.stepsRun ?? 0) + 1}`
 }
 
+// `childLine`, after the child's pipeline when the step chose it: the box then shows only that
+// there is a choice, not what was picked.
+export function childSubtitle(child: ChildRun, summary: ChildSummary | null): string {
+  const line = childLine(child, summary)
+  return child.pickedBy === undefined ? line : `${child.pipeline} · ${line}`
+}
+
 // Whether the summaries of the runs `wanted` are worth reading again: one of them still runs, or
 // one could not be read and is `pending`, a child run its parent has not yet recorded as ended. A
 // run that could not be read and is not pending (a child whose process never started, one that

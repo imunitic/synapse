@@ -102,9 +102,9 @@ export const DSL_ATTRIBUTES: readonly DslAttribute[] = [
   {
     name: 'Pipeline',
     on: ['step'],
-    value: 'a pipeline name',
+    value: 'a pipeline name, or a JSON object of cases',
     meaning:
-      "The step first runs this pipeline as a child run of its own and waits for it; its session then gets the child's result and ends with one of the step's own outcomes.",
+      "The step first runs this pipeline as a child run of its own and waits for it; its session then gets the child's result and ends with one of the step's own outcomes. With cases, the first whose condition is true is run, else the one under `else`.",
   },
   {
     name: 'On_Fail',
@@ -189,6 +189,7 @@ export const DSL_RULES: Record<DslKind, readonly string[]> = {
     'The harness comes from the step, else its system, else the `SYNAPSE_PIPELINE_HARNESS` variable. A step with none is an error.',
     'A run can replace the harness, model and effort of every step: `synapse-pipeline run --harness H --model M --effort E`, or the run dialog. A model or an effort needs a harness; fields left out are the harness’s own default.',
     'A pipeline may not run itself through its steps: a `Pipeline` attribute that leads back to the pipeline, directly or through other pipelines, is an error.',
+    'A step chooses its pipeline by a condition with `Pipeline => {"cases": [{"when": rule, "pipeline": "Name"}], "else": "Name"}`. A rule is JsonLogic over the result the step is given, and `else` is required.',
     'A field several steps hand on is declared once in the pipeline’s `Data` and named in each step: `Data => ["task_note"]`. A name means one thing in the whole pipeline.',
   ],
   system: [

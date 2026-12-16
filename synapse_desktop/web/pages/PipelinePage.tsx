@@ -1,11 +1,14 @@
 import { useCallback, useMemo, useState } from 'react'
+import { listDefinitions, type Definition } from '../domain/definitions.ts'
 import { formatDuration } from '../domain/format.ts'
 import { layoutGraph } from '../domain/graph.ts'
 import { fallThrough, routesFrom } from '../domain/outcomes.ts'
 import {
+  caseRows,
   describePipeline,
   guardLabel,
   type Instruction,
+  type PipelineChoice,
   type PipelineDescription,
   type PipelineStep,
   type Problem,
@@ -76,13 +79,58 @@ function Routes({ description, step }: { description: PipelineDescription; step:
   )
 }
 
+// The pipelines a step chooses from, in the order their conditions are tried. One that is not
+// among the definitions has no page to open.
+function Cases({
+  choice,
+  definitions,
+  onOpen,
+}: {
+  choice: PipelineChoice
+  definitions: Definition[]
+  onOpen: (page: Page) => void
+}) {
+  return (
+    <ul className="routes">
+      {caseRows(choice).map(({ condition, pipeline }, i) => {
+        const found = definitions.find((d) => d.kind === 'pipeline' && d.name === pipeline)
+        return (
+          <li key={i}>
+            <span className="mono">{condition ?? 'otherwise'}</span>
+            <span className="muted"> → </span>
+            {found === undefined ? (
+              <span className="mono">{pipeline}</span>
+            ) : (
+              <button
+                className="link mono"
+                onClick={() =>
+                  onOpen({
+                    kind: 'definition',
+                    definition: 'pipeline',
+                    name: pipeline,
+                    path: found.path,
+                  })
+                }
+              >
+                {pipeline}
+              </button>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 function StepDetails({
   description,
   step,
+  definitions,
   onOpen,
 }: {
   description: PipelineDescription
   step: PipelineStep
+  definitions: Definition[]
   onOpen: (page: Page) => void
 }) {
   return (
@@ -101,6 +149,14 @@ function StepDetails({
         <dd className="mono">{formatDuration(step.timeout_seconds)}</dd>
         <dt>Retries</dt>
         <dd className="mono">{step.retries}</dd>
+        {!!step.choice && (
+          <>
+            <dt>Runs</dt>
+            <dd>
+              <Cases choice={step.choice} definitions={definitions} onOpen={onOpen} />
+            </dd>
+          </>
+        )}
         <dt>Built from</dt>
         <dd>
           {step.origins.length === 0 && <span className="muted">the step alone</span>}
@@ -207,10 +263,14 @@ export function PipelinePage({
     selection?: RunSelection,
   ) => void
 }) {
-  const load = useCallback(
-    async () => ({ described: await describePipeline(transport, name) }),
-    [name],
-  )
+  const load = useCallback(async () => {
+    const [described, definitions] = await Promise.all([
+      describePipeline(transport, name),
+      // Only for the links to a step's pipelines, so the page opens without it.
+      listDefinitions(transport).catch(() => []),
+    ])
+    return { described, definitions }
+  }, [name])
   const { state, reload } = useLoad(load)
   useWatch('definitions', reload)
   const [chosen, setChosen] = useState<string | null>(null)
@@ -308,7 +368,12 @@ export function PipelinePage({
                 subtitles={Object.fromEntries(description.steps.map((s) => [s.name, s.harness]))}
               />
             </section>
-            <StepDetails description={description} step={selected} onOpen={onOpen} />
+            <StepDetails
+              description={description}
+              step={selected}
+              definitions={state.data.definitions}
+              onOpen={onOpen}
+            />
             <Edges description={description} />
           </>
         )}

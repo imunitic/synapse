@@ -7,6 +7,7 @@ with AUnit.Assertions;
 with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Child_Runs;
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Fake_Children;
 with Synapse.Pipeline.Routing;
@@ -26,6 +27,7 @@ package body Synapse.Pipeline.Engine.Tests is
    package JSON renames Synapse.Core.JSON;
 
    use type Child_Runs.Child_Ending;
+   use type Choices.Pick_Source;
    use type JSON.Kind;
    use type Routing.Count_Vectors.Vector;
 
@@ -1737,6 +1739,9 @@ package body Synapse.Pipeline.Engine.Tests is
             and then Asked.Visit = 1 and then Asked.Attempt = 1,
             "the child request has the pipeline, step, visit and attempt");
          Assert
+           (Asked.Picked_By = Choices.No_Choice and then Asked.Position = 0,
+            "a single pipeline is not picked by a choice");
+         Assert
            (JSON.As_String (JSON.Member_Value (Asked.Data, "task"))
             = "from before",
             "and the data of the previous output");
@@ -1958,6 +1963,237 @@ package body Synapse.Pipeline.Engine.Tests is
      & "fixed.""}";
 
    Fixed : constant String := "{""=="": [{""var"": ""outcome""}, ""Fixed""]}";
+
+   Small_Or_Docs : constant String :=
+     "{""cases"": [{""when"": {""=="": [{""var"": ""data.kind""}, ""docs""]}, "
+     & """pipeline"": ""Docs_Change""}, "
+     & "{""when"": {""=="": [{""var"": ""data.kind""}, ""small""]}, "
+     & """pipeline"": ""Small_Fix""}], ""else"": ""Full_Feature""}";
+
+   --  Child_Pipeline, whose step Build chooses the pipeline it runs.
+   function Choosing_Pipeline
+     (Choice : String := Small_Or_Docs; Retries : Natural := 0)
+      return Resolved.Pipeline
+   is
+      P : Resolved.Pipeline := Child_Pipeline (Retries => Retries);
+   begin
+      P.Steps (1).Pipeline := Null_Unbounded_String;
+      P.Steps (1).Choice := Choices.From_JSON (JSON.Parse (Choice).Item);
+      return P;
+   end Choosing_Pipeline;
+
+   --  A run of P at its first step, whose input is of Kind.
+   function Start_With_Kind
+     (P : Resolved.Pipeline; Kind : String) return States.State is
+     (States.Initial
+        (P, JSON.Parse ("{""kind"":""" & Kind & """}").Item));
+
+   --  What a step is given by a step before it whose data is of Kind.
+   function Result_With_Kind (Kind : String) return String is
+     ("{""outcome"":""Built"",""summary"":""s"",""data"":{""kind"":"""
+      & Kind & """}}");
+
+   --  That Asked is for Pipeline, picked as said.
+   procedure Expect_Picked
+     (Asked    : Child_Runs.Child_Request;
+      Pipeline : String;
+      Source   : Choices.Pick_Source;
+      Position : Natural;
+      Label    : String) is
+   begin
+      Assert
+        (To_String (Asked.Pipeline) = Pipeline
+         and then Asked.Picked_By = Source
+         and then Asked.Position = Position,
+         Label & ": " & To_String (Asked.Pipeline) & " "
+         & Asked.Picked_By'Image & Asked.Position'Image);
+   end Expect_Picked;
+
+   procedure A_Choosing_Step_Runs_The_Case_That_Is_True
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P        : constant Resolved.Pipeline := Choosing_Pipeline;
+      R        : Recording_Runner :=
+        Recording
+          ("{""Build"":[" & Done ("Built", "mapped") & "," & Done ("Built")
+           & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Before   : States.State := Start_With_Kind (P, "docs");
+      Run      : States.State;
+   begin
+      Children.Results.Append (Completed_Child ("exec-1"));
+      Children.Results.Append (Completed_Child ("exec-2"));
+      Before.Previous_Output := JSON.Parse (Result_With_Kind ("small")).Item;
+      Run := Execute_Step (P, Before, Settings, R, Children'Access);
+      Expect (Run, "at Report", "the session's result routes");
+      Assert
+        (Summary_Of (Run.Previous_Output) = "mapped"
+         and then Natural (R.Seen.Length) = 1
+         and then To_String (R.Seen (1).Child.Ended.Execution_Id) = "exec-1",
+         "the one session is told of the child, and the run holds its result");
+      Assert
+        (Natural (Children.Requests.Length) = 1,
+         "one child run is asked for");
+      Expect_Picked
+        (Children.Requests (1), "Small_Fix", Choices.By_Case, 2,
+         "the second case is true for the previous output");
+
+      Before.Previous_Output := JSON.Parse (Result_With_Kind ("large")).Item;
+      Run := Execute_Step (P, Before, Settings, R, Children'Access);
+      Expect (Run, "at Report", "the else routes the same way");
+      Expect_Picked
+        (Children.Requests (2), "Full_Feature", Choices.By_Else, 0,
+         "no case is true");
+   end A_Choosing_Step_Runs_The_Case_That_Is_True;
+
+   procedure A_First_Step_Chooses_From_The_Runs_Input
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P        : constant Resolved.Pipeline := Choosing_Pipeline;
+      R        : Recording_Runner :=
+        Recording ("{""Build"":[" & Done ("Built") & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Run      : States.State;
+   begin
+      Children.Results.Append (Completed_Child ("exec-c"));
+      Run :=
+        Execute_Step
+          (P, Start_With_Kind (P, "docs"), Settings, R, Children'Access);
+      Expect (Run, "at Report", "the step routes on");
+      Expect_Picked
+        (Children.Requests (1), "Docs_Change", Choices.By_Case, 1,
+         "the run's input is the data the case reads");
+   end A_First_Step_Chooses_From_The_Runs_Input;
+
+   procedure A_Retry_Runs_The_Picked_Pipeline_Again
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P        : constant Resolved.Pipeline :=
+        Choosing_Pipeline (Retries => 1);
+      R        : Recording_Runner :=
+        Recording ("{""Build"":[" & Done ("Built") & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Run      : States.State;
+   begin
+      Children.Results.Append (Failed_Child ("exec-1"));
+      Children.Results.Append (Completed_Child ("exec-2"));
+      Run :=
+        Execute_Step
+          (P, Start_With_Kind (P, "small"), Settings, R, Children'Access);
+      Expect (Run, "at Report", "the second child completes");
+      Assert
+        (Natural (Children.Requests.Length) = 2
+         and then Children.Requests (2).Attempt = 2,
+         "two child runs, the second in attempt 2");
+      for Asked of Children.Requests loop
+         Expect_Picked
+           (Asked, "Small_Fix", Choices.By_Case, 2, "the same pick");
+      end loop;
+   end A_Retry_Runs_The_Picked_Pipeline_Again;
+
+   procedure A_Failed_Childs_Message_Names_The_Picked_Pipeline
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P : constant Resolved.Pipeline := Choosing_Pipeline;
+
+      --  That a child failing with Kind names Small_Fix in the step's failure.
+      procedure Expect_Named (Kind : Failures.Failure_Kind) is
+         R        : Recording_Runner :=
+           Recording ("{""Build"":[" & Done ("Built") & "]}");
+         Children : aliased Fake_Children.Fake_Children;
+         Run      : States.State;
+      begin
+         Children.Results.Append (Failed_Child ("exec-c", Kind => Kind));
+         Run :=
+           Execute_Step
+             (P, Start_With_Kind (P, "small"), Settings, R, Children'Access);
+         Assert
+           (Run.Status = States.Failed and then Run.Failure.Kind = Kind
+            and then To_String (Run.Failure.Message) =
+                     "child run exec-c of Small_Fix failed at step Review: "
+                     & Failures.Name_Of (Kind) & ": it took too long",
+            "the failure names the pipeline: "
+            & To_String (Run.Failure.Message));
+      end Expect_Named;
+   begin
+      Expect_Named (Failures.Execution_Error);
+      Expect_Named (Failures.Quota_Exhausted);
+   end A_Failed_Childs_Message_Names_The_Picked_Pipeline;
+
+   procedure A_Condition_That_Fails_Fails_The_Step
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P        : Resolved.Pipeline :=
+        Choosing_Pipeline
+          ("{""cases"": [{""when"": {""var"": ""data.n""}, "
+           & """pipeline"": ""Docs_Change""}], ""else"": ""Full_Feature""}",
+           Retries => 1);
+      R        : Recording_Runner :=
+        Recording ("{""Build"":[" & Done ("Built") & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Before   : States.State;
+      Run      : States.State;
+      Expected : constant String := "the condition of case 1 failed: ";
+   begin
+      Before := States.Initial (P, JSON.Parse ("{""n"":3}").Item);
+      Run := Execute_Step (P, Before, Settings, R, Children'Access);
+      Assert
+        (Run.Status = States.Failed
+         and then Run.Failure.Kind = Failures.Execution_Error
+         and then To_String (Run.Failure.Step) = "Build"
+         and then Ada.Strings.Fixed.Index
+                    (To_String (Run.Failure.Message), Expected) = 1,
+         "a condition that gives a number fails the step: "
+         & To_String (Run.Failure.Message));
+
+      Add_Step (P, "Diagnose", Outcomes => Handler_Outcomes);
+      P.Steps (3).Is_Handler := True;
+      P.Steps (1).On_Fail := To_Unbounded_String ("Diagnose");
+      Before := States.Initial (P, JSON.Parse ("{""n"":3}").Item);
+      Run := Execute_Step (P, Before, Settings, R, Children'Access);
+      Expect (Run, "at Diagnose", "a handler catches it");
+      Assert
+        (Ada.Strings.Fixed.Index
+           (To_String (Run.Caught.Failure.Message), Expected) = 1,
+         "holding the same failure");
+      Assert
+        (Children.Requests.Is_Empty and then R.Seen.Is_Empty,
+         "and neither a child run nor a session is asked");
+   end A_Condition_That_Fails_Fails_The_Step;
+
+   procedure Each_Visit_Chooses_Again (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      P        : Resolved.Pipeline := Choosing_Pipeline;
+      R        : Recording_Runner :=
+        Recording
+          ("{""Build"":[" & Result_With_Kind ("small") & "," & Done ("Built")
+           & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Run      : States.State;
+   begin
+      Add_Edge
+        (P, "Build", "Build",
+         "{""=="": [{""var"": ""outcome""}, ""Built""]}", Max => 1);
+      Children.Results.Append (Completed_Child ("exec-1"));
+      Children.Results.Append (Completed_Child ("exec-2"));
+      Run :=
+        Execute_Step
+          (P, Start_With_Kind (P, "docs"), Settings, R, Children'Access);
+      Expect (Run, "at Build", "the step goes back to itself");
+      Run := Execute_Step (P, Run, Settings, R, Children'Access);
+      Expect (Run, "at Report", "and then on");
+      Expect_Picked
+        (Children.Requests (1), "Docs_Change", Choices.By_Case, 1,
+         "the first visit");
+      Expect_Picked
+        (Children.Requests (2), "Small_Fix", Choices.By_Case, 2,
+         "the second visit, given other data");
+   end Each_Visit_Chooses_Again;
    Gave_Up : constant String :=
      "{""=="": [{""var"": ""outcome""}, ""Gave_Up""]}";
 
@@ -2408,6 +2644,24 @@ package body Synapse.Pipeline.Engine.Tests is
       Register_Routine
         (T, A_Continued_Step_Keeps_Its_Child'Access,
          "A continued step keeps its child");
+      Register_Routine
+        (T, A_Choosing_Step_Runs_The_Case_That_Is_True'Access,
+         "A choosing step runs the case that is true");
+      Register_Routine
+        (T, A_First_Step_Chooses_From_The_Runs_Input'Access,
+         "A first step chooses from the run's input");
+      Register_Routine
+        (T, A_Retry_Runs_The_Picked_Pipeline_Again'Access,
+         "A retry runs the picked pipeline again");
+      Register_Routine
+        (T, A_Failed_Childs_Message_Names_The_Picked_Pipeline'Access,
+         "A failed child's message names the picked pipeline");
+      Register_Routine
+        (T, A_Condition_That_Fails_Fails_The_Step'Access,
+         "A condition that fails fails the step");
+      Register_Routine
+        (T, Each_Visit_Chooses_Again'Access,
+         "Each visit chooses again");
       Register_Routine
         (T, A_Failed_Step_Goes_To_Its_Handler'Access,
          "A failed step goes to its handler");

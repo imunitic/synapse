@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Core.Text_Lists;
 with Synapse.Core.JSON;
 with Synapse.Pipeline.Attributes;
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Data_Shapes;
 with Synapse.Pipeline.Guards;
 with Synapse.Pipeline.Outcomes;
@@ -114,6 +115,55 @@ package body Synapse.Pipeline.Validation is
       return Synapse.Core.Text_Lists.Vectors.Empty_Vector;
    end Fields_Of;
 
+   --  The fields of Declaration, as Fields_Of reads it, that are required.
+   function Required_Fields_Of
+     (Declaration : Synapse.Core.JSON.Value)
+      return Synapse.Core.Text_Lists.Vector
+   is
+      use type Synapse.Core.JSON.Kind;
+      Result : Synapse.Core.Text_Lists.Vector;
+   begin
+      for Field of Fields_Of (Declaration) loop
+         declare
+            Rules : constant Synapse.Core.JSON.Value :=
+              Synapse.Core.JSON.Member_Value
+                (Synapse.Core.JSON.Member_Value (Declaration, "fields"),
+                 To_String (Field));
+         begin
+            if Synapse.Core.JSON.Kind_Of (Rules) =
+               Synapse.Core.JSON.JSON_Object
+              and then Synapse.Core.JSON.Has_Member (Rules, "required")
+            then
+               declare
+                  Need : constant Synapse.Core.JSON.Value :=
+                    Synapse.Core.JSON.Member_Value (Rules, "required");
+               begin
+                  if Synapse.Core.JSON.Kind_Of (Need) =
+                     Synapse.Core.JSON.JSON_Boolean
+                    and then Synapse.Core.JSON.As_Boolean (Need)
+                  then
+                     Result.Append (Field);
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+      return Result;
+   end Required_Fields_Of;
+
+   --  The choice Given holds, or none when it holds anything else or a
+   --  choice that is not sound, which checking the attribute reports.
+   function Sound_Choice (Given : Syntax.Value) return Choices.Choice is
+      None : Choices.Choice;
+   begin
+      if Given.Kind = Syntax.JSON_Value
+        and then not Choices.Problem (Given.Json).Found
+      then
+         return Choices.From_JSON (Given.Json);
+      end if;
+      return None;
+   end Sound_Choice;
+
    --  The outcome the guard of Item tests and where it is written, when the
    --  edge has a guard that does nothing but test the outcome.
    procedure Tested_Outcome
@@ -218,26 +268,21 @@ package body Synapse.Pipeline.Validation is
          end loop;
       end Check_Attributes;
 
-      --  What is wrong with a reference to the Expected kind of definition,
-      --  said at the reference. True when it names one that can be used.
+      --  What is wrong with Referred as the name of the Expected kind of
+      --  definition, said at Line and Column. True when it names one that can
+      --  be used.
       function Resolves
-        (File     : String; Reference : Syntax.Attribute;
+        (File     : String; Referred : String; Line, Column : Positive;
          Expected : Syntax.Definition_Kind) return Boolean
       is
-         Referred : constant String := To_String (Reference.Item.Name);
-         Wanted   : constant String := Syntax.Kind_Word (Expected);
+         Wanted : constant String := Syntax.Kind_Word (Expected);
 
          procedure Fail (Message : String) is
          begin
-            Add
-              (File,
-               Source_Errors.Make
-                 (Message, Reference.Item.Line, Reference.Item.Column));
+            Add (File, Source_Errors.Make (Message, Line, Column));
          end Fail;
       begin
-         if Reference.Item.Kind /= Syntax.Name_Value then
-            return False;
-         elsif Namespaces.Has_Failed (Defs, Referred) then
+         if Namespaces.Has_Failed (Defs, Referred) then
             Fail
               (Wanted & " '" & Referred & "' failed to load: "
                & Source_Errors.Image (Namespaces.Failure (Defs, Referred)));
@@ -256,6 +301,16 @@ package body Synapse.Pipeline.Validation is
          end if;
          return True;
       end Resolves;
+
+      --  The same for the name an attribute holds, said at its value. False
+      --  when it holds something else, which checking the attribute reports.
+      function Resolves
+        (File     : String; Reference : Syntax.Attribute;
+         Expected : Syntax.Definition_Kind) return Boolean is
+        (Reference.Item.Kind = Syntax.Name_Value
+         and then Resolves
+                    (File, To_String (Reference.Item.Name),
+                     Reference.Item.Line, Reference.Item.Column, Expected));
 
       procedure Check_Definition (Referred : String);
 
@@ -453,6 +508,26 @@ package body Synapse.Pipeline.Validation is
             return Result;
          end Outcome_Fields;
 
+         --  Whether S declares any data, in its Data or with an outcome.
+         function Declares_Data (S : Syntax.Step) return Boolean is
+            use type Synapse.Core.JSON.Kind;
+         begin
+            return Synapse.Core.JSON.Kind_Of (Resolved_Data (S)) /=
+                   Synapse.Core.JSON.JSON_Null
+              or else not Outcome_Fields (S).Is_Empty;
+         end Declares_Data;
+
+         --  Every data field S declares, in its Data or with an outcome.
+         function Data_Fields (S : Syntax.Step)
+            return Synapse.Core.Text_Lists.Vector
+         is
+            Result : Synapse.Core.Text_Lists.Vector :=
+              Fields_Of (Resolved_Data (S));
+         begin
+            Result.Append (Outcome_Fields (S));
+            return Result;
+         end Data_Fields;
+
          --  Reports every data field S declares twice: in its Data and an
          --  outcome's data.
          procedure Check_Declared_Once (S : Syntax.Step) is
@@ -529,17 +604,10 @@ package body Synapse.Pipeline.Validation is
          --  Reports every data field a guard on E reads that the step it
          --  leaves, From, does not declare, when From declares data at all.
          procedure Check_Guard_Data (E : Syntax.Edge; From : Syntax.Step) is
-            use type Synapse.Core.JSON.Kind;
-            Data     : constant Synapse.Core.JSON.Value :=
-              Resolved_Data (From);
-            Own      : constant Synapse.Core.Text_Lists.Vector :=
-              Fields_Of (Data);
-            By_Words : constant Synapse.Core.Text_Lists.Vector :=
-              Outcome_Fields (From);
+            Declared : constant Synapse.Core.Text_Lists.Vector :=
+              Data_Fields (From);
          begin
-            if Synapse.Core.JSON.Kind_Of (Data) = Synapse.Core.JSON.JSON_Null
-              and then By_Words.Is_Empty
-            then
+            if not Declares_Data (From) then
                return;
             end if;
             for A of E.Attributes loop
@@ -547,9 +615,7 @@ package body Synapse.Pipeline.Validation is
                  and then A.Item.Kind = Syntax.JSON_Value
                then
                   for Field of Guards.Data_Fields_Read (A.Item.Json) loop
-                     if not Own.Contains (Field)
-                       and then not By_Words.Contains (Field)
-                     then
+                     if not Declared.Contains (Field) then
                         Add
                           (File,
                            Source_Errors.Make
@@ -660,26 +726,24 @@ package body Synapse.Pipeline.Validation is
             end loop;
          end Check_Decreasing;
 
-         --  Checks the pipeline S's `Pipeline` names, once, and reports a
-         --  pipeline that runs itself through it, at the name: the pipelines
-         --  from that one on, then that one again.
+         --  Checks each pipeline S's `Pipeline` names, the one or those of
+         --  its choice, once, and reports a pipeline that runs itself through
+         --  it, at the value: the pipelines from that one on, then that one
+         --  again. A choice that is not sound names none; checking the
+         --  attribute reports it.
          procedure Follow_Pipeline (S : Syntax.Step) is
             C : constant Syntax.Attribute_Vectors.Cursor :=
               Find (S.Attributes, "Pipeline");
-         begin
-            if C = Syntax.Attribute_Vectors.No_Element then
-               return;
-            end if;
-            declare
-               Reference : constant Syntax.Attribute :=
-                 Syntax.Attribute_Vectors.Element (C);
-               Referred  : constant String := To_String (Reference.Item.Name);
-               On_Stack  : constant
+
+            procedure Follow_One (Referred : String; Where : Syntax.Value) is
+               On_Stack : constant
                  Synapse.Core.Text_Lists.Vectors.Extended_Index :=
                    Stack.Find_Index (To_Unbounded_String (Referred));
-               Cycle     : Unbounded_String;
+               Cycle    : Unbounded_String;
             begin
-               if not Resolves (File, Reference, Syntax.Pipeline_Definition)
+               if not Resolves
+                        (File, Referred, Where.Line, Where.Column,
+                         Syntax.Pipeline_Definition)
                then
                   return;
                elsif On_Stack /= Synapse.Core.Text_Lists.Vectors.No_Index then
@@ -691,9 +755,25 @@ package body Synapse.Pipeline.Validation is
                      Source_Errors.Make
                        ("pipeline '" & Referred & "' runs itself: "
                         & To_String (Cycle) & Referred,
-                        Reference.Item.Line, Reference.Item.Column));
+                        Where.Line, Where.Column));
                elsif not Checked.Contains (Referred) then
                   Check_Pipeline (Namespaces.Element (Defs, Referred));
+               end if;
+            end Follow_One;
+         begin
+            if C = Syntax.Attribute_Vectors.No_Element then
+               return;
+            end if;
+            declare
+               Given : constant Syntax.Value :=
+                 Syntax.Attribute_Vectors.Element (C).Item;
+            begin
+               if Given.Kind = Syntax.Name_Value then
+                  Follow_One (To_String (Given.Name), Given);
+               else
+                  for Referred of Choices.Names_In (Sound_Choice (Given)) loop
+                     Follow_One (To_String (Referred), Given);
+                  end loop;
                end if;
             end;
          end Follow_Pipeline;
@@ -792,6 +872,162 @@ package body Synapse.Pipeline.Validation is
                  (To_String (Syntax.Attribute_Vectors.Element (C).Item.Name));
             end if;
          end Collect_Handler;
+
+         --  Whether control can move from S to the next declared step: not
+         --  when an edge is always taken, nor when every outcome S declares
+         --  has an edge that is always taken for it.
+         function Can_Fall_Through (S : Syntax.Step) return Boolean is
+            Words  : constant Synapse.Core.Text_Lists.Vector :=
+              Keys_Of (Declared_Outcomes (Defs, S));
+            Routed : Synapse.Core.Text_Lists.Set;
+         begin
+            for E of Item.Edges loop
+               if Name_Of (E.From) = Name_Of (S.Name)
+                 and then not Has_Attribute (E.Attributes, "Max_Iterations")
+                 and then not Has_Attribute (E.Attributes, "While_Decreasing")
+               then
+                  if not Has_Attribute (E.Attributes, "When") then
+                     return False;
+                  end if;
+                  declare
+                     Tests : Boolean;
+                     Word  : Unbounded_String;
+                     Where : Syntax.Value;
+                  begin
+                     Tested_Outcome (E, Tests, Word, Where);
+                     if Tests then
+                        Routed.Include (To_String (Word));
+                     end if;
+                  end;
+               end if;
+            end loop;
+            return Words.Is_Empty
+              or else (for some Word of Words =>
+                         not Routed.Contains (To_String (Word)));
+         end Can_Fall_Through;
+
+         --  Reports, at S's choice, every data field its conditions read and
+         --  every required input field of the pipelines it names that
+         --  something S is given its data by does not declare. Those givers
+         --  are the pipeline's `Input` for the first step, every step with
+         --  an edge to S, and the step before S when control can move on from
+         --  it; handlers are not in the step order. One that declares no
+         --  data is not looked at.
+         procedure Check_Choice_Data (S : Syntax.Step) is
+            C : constant Syntax.Attribute_Vectors.Cursor :=
+              Find (S.Attributes, "Pipeline");
+         begin
+            if C = Syntax.Attribute_Vectors.No_Element
+              or else Handlers.Contains (Name_Of (S.Name))
+            then
+               return;
+            end if;
+            declare
+               Given  : constant Syntax.Value :=
+                 Syntax.Attribute_Vectors.Element (C).Item;
+               Choice : constant Choices.Choice := Sound_Choice (Given);
+
+               --  The fields the conditions read, each once.
+               Read   : Synapse.Core.Text_Lists.Vector;
+
+               --  The steps looked at, so that each is once.
+               Seen   : Synapse.Core.Text_Lists.Set;
+
+               --  Reports what Fields lacks; Giver ends each message.
+               procedure Compare
+                 (Fields : Synapse.Core.Text_Lists.Vector; Giver : String)
+               is
+                  procedure Report (Message : String) is
+                  begin
+                     Add
+                       (File,
+                        Source_Errors.Make
+                          (Message & ", which " & Giver & " does not declare",
+                           Given.Line, Given.Column));
+                  end Report;
+               begin
+                  for Field of Read loop
+                     if not Fields.Contains (Field) then
+                        Report
+                          ("a case of step '" & Name_Of (S.Name)
+                           & "' reads the data field '" & To_String (Field)
+                           & "'");
+                     end if;
+                  end loop;
+                  for Named of Choices.Names_In (Choice) loop
+                     if Namespaces.Contains (Defs, To_String (Named))
+                       and then Namespaces.Element
+                                  (Defs, To_String (Named)).Item.Kind =
+                                Syntax.Pipeline_Definition
+                     then
+                        for Field of Required_Fields_Of
+                          (Json_Of
+                             (Namespaces.Element
+                                (Defs, To_String (Named)).Item.Attributes,
+                              "Input"))
+                        loop
+                           if not Fields.Contains (Field) then
+                              Report
+                                ("pipeline '" & To_String (Named)
+                                 & "' needs the input field '"
+                                 & To_String (Field) & "'");
+                           end if;
+                        end loop;
+                     end if;
+                  end loop;
+               end Compare;
+
+               procedure Compare_Step (Giver : Syntax.Step) is
+                  Giver_Name : constant String := Name_Of (Giver.Name);
+               begin
+                  if not Seen.Contains (Giver_Name) then
+                     Seen.Include (Giver_Name);
+                     if Declares_Data (Giver) then
+                        Compare
+                          (Data_Fields (Giver), "step '" & Giver_Name & "'");
+                     end if;
+                  end if;
+               end Compare_Step;
+
+               --  The place of the step before S that is not a handler.
+               Before : Natural := 0;
+            begin
+               if not Choices.Is_Given (Choice) then
+                  return;
+               end if;
+               for One of Choice.Cases loop
+                  for Field of Guards.Data_Fields_Read (One.Condition) loop
+                     if not Read.Contains (Field) then
+                        Read.Append (Field);
+                     end if;
+                  end loop;
+               end loop;
+
+               for I in Item.Steps.First_Index .. Item.Steps.Last_Index loop
+                  exit when Name_Of (Item.Steps (I).Name) = Name_Of (S.Name);
+                  if not Handlers.Contains (Name_Of (Item.Steps (I).Name))
+                  then
+                     Before := I;
+                  end if;
+               end loop;
+               if Before = 0 then
+                  if Has_Attribute (Item.Attributes, "Input") then
+                     Compare
+                       (Fields_Of (Json_Of (Item.Attributes, "Input")),
+                        "the pipeline's Input");
+                  end if;
+               elsif Can_Fall_Through (Item.Steps (Before)) then
+                  Compare_Step (Item.Steps (Before));
+               end if;
+               for E of Item.Edges loop
+                  if Name_Of (E.To) = Name_Of (S.Name)
+                    and then Has_Step (Item, Name_Of (E.From))
+                  then
+                     Compare_Step (Step_Called (Item, Name_Of (E.From)));
+                  end if;
+               end loop;
+            end;
+         end Check_Choice_Data;
       begin
          Stack.Append (To_Unbounded_String (Name_Of (Item.Name)));
          Checked.Include (Name_Of (Item.Name));
@@ -859,6 +1095,7 @@ package body Synapse.Pipeline.Validation is
                end if;
             end;
             Follow_Pipeline (S);
+            Check_Choice_Data (S);
             Check_On_Fail (S);
             Check_Named_Data (S);
             Check_Declared_Once (S);
@@ -1017,6 +1254,34 @@ package body Synapse.Pipeline.Validation is
          Item   : Syntax.Definition renames Loaded.Item;
          Said   : Synapse.Core.Text_Lists.Set;
          Named  : Synapse.Core.Text_Lists.Set;
+
+         --  Says which case of S's choice is the first that is always true,
+         --  when there are cases after it.
+         procedure Advise_On_Choice (S : Syntax.Step) is
+         begin
+            for A of S.Attributes loop
+               if Name_Of (A.Name) = "Pipeline" then
+                  declare
+                     Cases : constant Choices.Case_Vectors.Vector :=
+                       Sound_Choice (A.Item).Cases;
+                  begin
+                     for N in Cases.First_Index .. Cases.Last_Index - 1 loop
+                        if Guards.Always_True (Cases (N).Condition) then
+                           Advice.Append
+                             (Source_Errors.With_File
+                                (Source_Errors.Make
+                                   ("step '" & Name_Of (S.Name) & "': case"
+                                    & N'Image & " is always true, so the "
+                                    & "cases after it never run",
+                                    A.Item.Line, A.Item.Column),
+                                 To_String (Loaded.Path)));
+                           return;
+                        end if;
+                     end loop;
+                  end;
+               end if;
+            end loop;
+         end Advise_On_Choice;
       begin
          for E of Item.Edges loop
             declare
@@ -1053,6 +1318,7 @@ package body Synapse.Pipeline.Validation is
          end loop;
 
          for S of Item.Steps loop
+            Advise_On_Choice (S);
             for Field of
               Data_Shapes.Names_Of (Step_Or_System_Json (Defs, S, "Data"))
             loop
