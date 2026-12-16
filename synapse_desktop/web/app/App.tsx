@@ -56,7 +56,9 @@ export function App() {
       {/* While the login has ended, the app behind the dialog can be neither
           read nor reached by keyboard or screen reader. */}
       <div className="app-root" inert={expired} aria-hidden={expired || undefined}>
-        {privateSession && <ConnectionNotice state={connection} />}
+        {privateSession && (
+          <ConnectionNotice state={connection} onUseHere={() => socketConnection()?.useHere()} />
+        )}
         <GatewayLoginProvider login={login}>
           <ConfigProvider>
             <DiagnosisProvider>

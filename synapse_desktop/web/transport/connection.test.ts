@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { CLOSE_REPLACED, CLOSE_TOO_MANY } from '../../shared/constants.ts'
 import {
   ACTIVITY_INTERVAL_MS,
   ActivityReporter,
@@ -16,7 +17,7 @@ const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 // A Reconnector with a manual clock and a connection the test opens and closes.
 function harness(status: number | 'offline' = 401) {
   const timers: { run: () => void; ms: number }[] = []
-  const connections: { opened(): void; closed(): void }[] = []
+  const connections: { opened(): void; closed(code?: number): void }[] = []
   const states: ConnectionState[] = []
   let meCalls = 0
   const reconnector = new Reconnector({
@@ -71,6 +72,52 @@ describe('connection diagnosis', () => {
 })
 
 describe('Reconnector', () => {
+  it('waits for the person after another tab of the login took the connection', async () => {
+    const h = harness(200)
+    h.reconnector.setPrivateSession(true)
+    h.last()?.opened()
+    h.last()?.closed(CLOSE_REPLACED)
+    await flush()
+    expect(h.reconnector.current()).toBe('replaced')
+    expect(h.timers).toEqual([])
+    expect(h.meCalls()).toBe(0)
+    // Coming back online or to the foreground does not take the connection back.
+    h.reconnector.retryNow()
+    expect(h.connections).toHaveLength(1)
+    h.reconnector.useHere()
+    expect(h.connections).toHaveLength(2)
+    h.last()?.opened()
+    expect(h.reconnector.current()).toBe('connected')
+    // Only a replaced connection is taken back.
+    h.reconnector.useHere()
+    expect(h.connections).toHaveLength(2)
+  })
+
+  it('says the account has too many connections and retries with growing waits', async () => {
+    const h = harness(200)
+    h.reconnector.setPrivateSession(true)
+    h.last()?.closed(CLOSE_TOO_MANY)
+    await flush()
+    expect(h.reconnector.current()).toBe('too-many')
+    expect(h.meCalls()).toBe(0)
+    expect(h.timers.map((t) => t.ms)).toEqual([retryDelay(0)])
+    h.fire()
+    h.last()?.closed(CLOSE_TOO_MANY)
+    await flush()
+    expect(h.timers.map((t) => t.ms)).toEqual([retryDelay(1)])
+    h.fire()
+    h.last()?.opened()
+    expect(h.reconnector.current()).toBe('connected')
+  })
+
+  it('keeps the fixed local retry for close codes outside a private session', async () => {
+    const h = harness(200)
+    h.last()?.closed(CLOSE_REPLACED)
+    await flush()
+    expect(h.timers.map((t) => t.ms)).toEqual([LOCAL_RETRY_MS])
+    expect(h.reconnector.current()).toBe('connected')
+  })
+
   it('keeps the fixed retry outside a private session and never asks /auth/me', async () => {
     const h = harness(401)
     h.last()?.closed()

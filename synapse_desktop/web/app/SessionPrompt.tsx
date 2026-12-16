@@ -9,17 +9,33 @@ import { signInError } from '../domain/sign-in.ts'
 
 export const EXPIRED_MESSAGE = 'Your session has expired. Please sign in again.'
 
+export const REPLACED_MESSAGE = 'Synapse is open in another tab or window.'
+
 const NOTICES: Partial<Record<ConnectionState, string>> = {
   'host-unavailable': 'Your workspace is not responding. Reconnecting…',
   'gateway-unavailable': 'Synapse cannot be reached. Check your connection. Reconnecting…',
+  'too-many':
+    'Synapse is open in too many tabs or on too many devices. Close one you no longer use. Reconnecting…',
+  replaced: REPLACED_MESSAGE,
 }
 
-export function ConnectionNotice({ state }: { readonly state: ConnectionState }) {
+interface NoticeProps {
+  readonly state: ConnectionState
+  // Connect this tab again, in place of the one that took its connection.
+  readonly onUseHere?: () => void
+}
+
+export function ConnectionNotice({ state, onUseHere }: NoticeProps) {
   const text = NOTICES[state]
   if (text === undefined) return null
   return (
     <div className="connection-notice" role="status" data-state={state}>
       {text}
+      {state === 'replaced' && onUseHere && (
+        <button type="button" className="connection-use-here" onClick={onUseHere}>
+          Use here
+        </button>
+      )}
     </div>
   )
 }

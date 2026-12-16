@@ -7,8 +7,17 @@
 // 401 means the login has ended and retrying stops; 200 means the login is
 // fine and the user's host is not answering; anything else, or no answer,
 // means the gateway or the network is unavailable.
+//
+// The gateway's close code says the rest: CLOSE_REPLACED means a newer
+// connection of the same login took this one's place, and the page waits
+// until the person asks to use it here (`useHere`), so that open tabs do not
+// keep replacing each other; CLOSE_TOO_MANY means the account has as many
+// connections as allowed, and the page retries with growing waits.
 
-export type ConnectionState = 'connected' | 'expired' | 'host-unavailable' | 'gateway-unavailable'
+import { CLOSE_REPLACED, CLOSE_TOO_MANY } from '../../shared/constants.ts'
+
+export type ConnectionState =
+  'connected' | 'expired' | 'host-unavailable' | 'gateway-unavailable' | 'replaced' | 'too-many'
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<{ readonly status: number }>
 
@@ -36,8 +45,9 @@ type Listener = (state: ConnectionState) => void
 
 export interface ReconnectorOptions {
   // Opens a new connection. Must call `opened` once it is open and `closed`
-  // once it has closed (also when it never opened).
-  readonly connect: (events: { opened(): void; closed(): void }) => void
+  // once it has closed (also when it never opened), with the close code if
+  // there is one.
+  readonly connect: (events: { opened(): void; closed(code?: number): void }) => void
   readonly fetch: FetchLike
   readonly setTimeout: (run: () => void, ms: number) => unknown
   readonly clearTimeout: (handle: unknown) => void
@@ -90,6 +100,14 @@ export class Reconnector {
     this.open()
   }
 
+  // Connect again after another tab of this login took the connection's
+  // place; that tab is then the one replaced.
+  useHere(): void {
+    if (this.state !== 'replaced') return
+    this.attempt = 0
+    this.open()
+  }
+
   // After signing in again: start from the shortest wait.
   resume(): void {
     this.cancelTimer()
@@ -106,19 +124,30 @@ export class Reconnector {
         this.attempt = 0
         this.set('connected')
       },
-      closed: () => {
+      closed: (code) => {
         if (generation !== this.generation) return
-        void this.handleClose(generation)
+        void this.handleClose(generation, code)
       },
     })
   }
 
-  private async handleClose(generation: number): Promise<void> {
+  private async handleClose(generation: number, code?: number): Promise<void> {
     if (!this.privateSession) {
       this.schedule(LOCAL_RETRY_MS)
       return
     }
     if (this.state === 'expired') return
+    if (code === CLOSE_REPLACED) {
+      this.cancelTimer()
+      this.set('replaced')
+      return
+    }
+    if (code === CLOSE_TOO_MANY) {
+      this.set('too-many')
+      this.schedule(retryDelay(this.attempt))
+      this.attempt += 1
+      return
+    }
     const state = await diagnoseClose(this.options.fetch)
     // The login may have been marked expired while /auth/me was asked.
     if (generation !== this.generation || this.current() === 'expired') return

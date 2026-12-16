@@ -6,8 +6,14 @@ import { Bus } from '../../shared/bus.ts'
 import type { ClientLink } from '../../shared/link.ts'
 import { Reconnector } from './connection.ts'
 
-export function socketLink(url: string, onOpen?: () => void): ClientLink {
+// `onClosed` gets the close code, which tells a gateway's reasons apart.
+export function socketLink(
+  url: string,
+  onOpen?: () => void,
+  onClosed?: (code: number) => void,
+): ClientLink {
   const socket = new WebSocket(url)
+  if (onClosed) socket.addEventListener('close', (event) => onClosed(event.code))
   const waiting: string[] = []
   socket.addEventListener('open', () => {
     for (const text of waiting.splice(0)) socket.send(text)
@@ -56,8 +62,14 @@ export function connectBus(): Bus {
   const bus = new Bus()
   reconnector = new Reconnector({
     connect: ({ opened, closed }) => {
-      const link = socketLink(url, opened)
-      link.onClose(closed)
+      const link = socketLink(url, undefined, closed)
+      // Connected once the host has spoken, not when the socket opens: the gateway opens a
+      // socket only to close it with a reason when the account has too many connections, and
+      // that must not reset the reconnect backoff.
+      const stop = link.onMessage(() => {
+        stop()
+        opened()
+      })
       bus.attach(link)
     },
     fetch: (input, init) => fetch(input, init),

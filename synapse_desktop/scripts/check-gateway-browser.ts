@@ -7,9 +7,10 @@ import { join } from 'node:path'
 import { chromium } from '@playwright/test'
 import { WebSocketServer } from 'ws'
 import { BUS_PATH, TOKEN_HEADER } from '../shared/constants.ts'
+import { DEFAULT_MAX_CONNECTIONS_PER_USER } from '../server/gateway.ts'
 import { attachPrivateGateway } from '../server/gateway-private-entry.ts'
 import { hashGatewayPassword } from '../server/gateway-password-verifier.ts'
-import { createGatewaySessions } from '../server/gateway-sessions.ts'
+import { createGatewaySessions, sessionCookie } from '../server/gateway-sessions.ts'
 import { loadViteProtectedAssets } from '../server/gateway-vite-assets.ts'
 
 const assets = await loadViteProtectedAssets(join(import.meta.dirname, '..', 'dist'))
@@ -458,6 +459,57 @@ try {
     console.log('Chromium: activity, host and gateway failures, expiry and signing in again')
   } finally {
     await context.close()
+  }
+
+  // One tab more than the per-user cap: the oldest is replaced once and waits for the person,
+  // instead of the tabs replacing each other in turn.
+  const tabs = await browser.newContext()
+  const device = await browser.newContext()
+  try {
+    // A login of its own for each browser, issued directly: the form is rate limited.
+    const signIn = async (where: typeof tabs) => {
+      const [name = '', value = ''] = (
+        sessionCookie(sessions.issue('browser-test').token).split(';')[0] ?? ''
+      ).split('=')
+      await where.addCookies([{ name, value, url: origin, secure: true, httpOnly: true }])
+      const page = await where.newPage()
+      await page.goto(origin, { waitUntil: 'domcontentloaded' })
+      await page.locator('.shell').waitFor({ timeout: 15_000 })
+      return page
+    }
+    const connectedTabs = [await signIn(tabs)]
+    for (let n = 1; n < DEFAULT_MAX_CONNECTIONS_PER_USER; n++) {
+      const page = await tabs.newPage()
+      await page.goto(origin, { waitUntil: 'domcontentloaded' })
+      await page.locator('.shell').waitFor({ timeout: 15_000 })
+      connectedTabs.push(page)
+    }
+    const replacedNotice = '.connection-notice[data-state="replaced"]'
+    const oldest = connectedTabs[0]
+    const newest = await tabs.newPage()
+    await newest.goto(origin, { waitUntil: 'domcontentloaded' })
+    await newest.locator('.shell').waitFor({ timeout: 15_000 })
+    await oldest?.locator(replacedNotice).waitFor({ timeout: 15_000 })
+    const settled = backendConnections
+    await newest.waitForTimeout(3000)
+    assert.equal(backendConnections, settled, 'open tabs kept replacing each other')
+    // Using the replaced tab again replaces the next oldest one, once.
+    await oldest?.getByRole('button', { name: 'Use here' }).click()
+    await oldest?.locator('.connection-notice').waitFor({ state: 'detached', timeout: 15_000 })
+    await connectedTabs[1]?.locator(replacedNotice).waitFor({ timeout: 15_000 })
+    await newest.waitForTimeout(3000)
+    assert.equal(backendConnections, settled + 1, 'using a replaced tab started a rotation')
+
+    // Another device of the same account is told the account has too many connections, and
+    // connects once a tab closes.
+    const other = await signIn(device)
+    await other.locator('.connection-notice[data-state="too-many"]').waitFor({ timeout: 15_000 })
+    await newest.close()
+    await other.locator('.connection-notice').waitFor({ state: 'detached', timeout: 40_000 })
+    console.log('Chromium: connections over the per-user cap settle and say why')
+  } finally {
+    await tabs.close()
+    await device.close()
   }
 } finally {
   await browser?.close()

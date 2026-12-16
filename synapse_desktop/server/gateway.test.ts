@@ -3,9 +3,9 @@ import { createConnection } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
-import { BUS_PATH, TOKEN_HEADER } from '../shared/constants.ts'
+import { BUS_PATH, CLOSE_REPLACED, CLOSE_TOO_MANY, TOKEN_HEADER } from '../shared/constants.ts'
 import { attachGateway, type GatewayHost, type GatewaySession } from './gateway.ts'
-import { closeOf, until, within } from './gateway-test-waits.ts'
+import { closeOf, nextEvent, until, within } from './gateway-test-waits.ts'
 
 const ORIGIN = 'https://synapse.example.test'
 const TOKEN_A = 'private-token-a'
@@ -118,6 +118,26 @@ function connect(
   })
 }
 
+// The per-user cap of the test gateway, smaller than the default to keep the tests short.
+const CAP = 4
+
+// A connection over the cap: the gateway upgrades it only to close it with a code, relaying nothing.
+function capped(cookie: string): Promise<{ code: number; messages: number }> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${gatewayPort}${BUS_PATH}`, {
+      origin: ORIGIN,
+      headers: { cookie },
+    })
+    clients.push(socket)
+    let messages = 0
+    socket.on('message', () => messages++)
+    socket.once('close', (code) => resolve({ code, messages }))
+    socket.once('unexpected-response', (_request, response) =>
+      reject(new Error(`refused with HTTP ${response.statusCode}`)),
+    )
+  })
+}
+
 beforeEach(async () => {
   clients = []
   upstreams = []
@@ -167,6 +187,7 @@ beforeEach(async () => {
     hosts,
     recheckMs: RECHECK_MS,
     heartbeatMs: HEARTBEAT_MS,
+    maxConnectionsPerUser: CAP,
     authenticate: async (request): Promise<GatewaySession | null> => {
       // This is a test-only session store stub, not production login logic.
       const match = /(?:^|;\s*)sid=(a|b)(?:;|$)/.exec(request.headers.cookie ?? '')
@@ -303,7 +324,7 @@ describe('private Synapse WebSocket gateway', () => {
       if (!('socket' in result)) throw new Error('connection slot was not released after timeout')
       expect(await result.next()).toEqual({ kind: 'hello', from: 'a' })
     }
-    expect(await connect('sid=a; instance=6')).toEqual({ refused: 429, retryAfter: '5' })
+    expect(await capped('sid=a; instance=6')).toEqual({ code: CLOSE_TOO_MANY, messages: 0 })
   }, 10000)
 
   it('refuses a shared Node backend for separate authenticated accounts', () => {
@@ -418,7 +439,7 @@ describe('private Synapse WebSocket gateway', () => {
     expect(aCount).toBe(0)
   })
 
-  it('reserves reconnect headroom and returns retry advice at the per-user cap', async () => {
+  it('tells a connection over the per-user cap why it is closed, and frees slots on close', async () => {
     const first = await connect('sid=a; instance=1')
     const second = await connect('sid=a; instance=2')
     const third = await connect('sid=a; instance=3')
@@ -427,7 +448,7 @@ describe('private Synapse WebSocket gateway', () => {
       if (!('socket' in result)) throw new Error('expected initial connections')
       expect(await result.next()).toEqual({ kind: 'hello', from: 'a' })
     }
-    expect(await connect('sid=a; instance=5')).toEqual({ refused: 429, retryAfter: '5' })
+    expect(await capped('sid=a; instance=5')).toEqual({ code: CLOSE_TOO_MANY, messages: 0 })
     const other = await connect('sid=b')
     if (!('socket' in other)) throw new Error('other user incorrectly blocked')
     expect(await other.next()).toEqual({ kind: 'hello', from: 'b' })
@@ -460,18 +481,19 @@ describe('private Synapse WebSocket gateway', () => {
     if (!('socket' in first) || !('socket' in second)) {
       throw new Error('missing initial WebSocket')
     }
-    // Replaced at once, as the new socket is admitted.
-    const firstClosed = closeOf(
+    // Replaced at once, as the new socket is admitted, and told why.
+    const firstClosed = nextEvent<number>(
       first.socket,
+      'close',
       within(RECHECK_MS, 2),
       'old session socket remained open',
     )
     const replacement = await connect('sid=a; instance=1')
     if (!('socket' in replacement)) throw new Error('same-session reconnect was refused')
     expect(await replacement.next()).toEqual({ kind: 'hello', from: 'a' })
-    await firstClosed
+    expect(await firstClosed).toBe(CLOSE_REPLACED)
     expect(second.socket.readyState).toBe(WebSocket.OPEN)
-    expect(await connect('sid=a; instance=5')).toEqual({ refused: 429, retryAfter: '5' })
+    expect(await capped('sid=a; instance=5')).toEqual({ code: CLOSE_TOO_MANY, messages: 0 })
   })
 
   it('tears down both gateway sides after an actual missed heartbeat, then permits reconnect', async () => {

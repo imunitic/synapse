@@ -5,7 +5,7 @@
 import type { IncomingMessage, Server } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer } from 'ws'
-import { BUS_PATH, TOKEN_HEADER } from '../shared/constants.ts'
+import { BUS_PATH, CLOSE_REPLACED, CLOSE_TOO_MANY, TOKEN_HEADER } from '../shared/constants.ts'
 import { hostForPrincipal, RouteDenied, type PrivateHost } from './gateway-routing.ts'
 import {
   attachGatewayFlow,
@@ -47,10 +47,24 @@ const REFUSAL_REASONS: Readonly<Record<number, string>> = {
   502: 'Bad Gateway',
 }
 
-// A 429 here means all of the user's connection slots are taken. A slot frees when a tab closes
-// or its heartbeat fails, so a few seconds is the wait before one is likely free again; the
-// browser's own reconnect backoff decides the actual retry.
+// A 429 here means all of the user's connection slots are taken and the WebSocket close with
+// CLOSE_TOO_MANY could not be sent. A slot frees when a tab closes or its heartbeat fails, so a
+// few seconds is the wait before one is likely free again; the browser's own reconnect backoff
+// decides the actual retry.
 const CONNECTION_LIMIT_RETRY_SECONDS = 5
+
+// Open connections per account by default: a laptop and a phone with a few tabs each.
+export const DEFAULT_MAX_CONNECTIONS_PER_USER = 8
+
+// How long a connection closed with a code has to finish the closing handshake before it is cut.
+const CLOSE_GRACE_MS = 1000
+
+// Ends a browser connection with a close code its page can read, then cuts it if the browser
+// does not answer in time.
+function closeWith(client: WebSocket, code: number, reason: string): void {
+  client.close(code, reason)
+  setTimeout(() => client.terminate(), CLOSE_GRACE_MS).unref()
+}
 
 function refusal(socket: Duplex, status: number): void {
   if (socket.destroyed) return
@@ -92,8 +106,13 @@ export function attachGateway(server: Server, options: GatewayOptions) {
   validateGatewayHeartbeat(options.heartbeatMs)
   const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME })
   const interval = options.recheckMs ?? 15_000
-  const maxConnectionsPerUser = options.maxConnectionsPerUser ?? 4
-  const activeByUser = new Map<string, Set<{ sessionId: string; terminate: () => void }>>()
+  const maxConnectionsPerUser = options.maxConnectionsPerUser ?? DEFAULT_MAX_CONNECTIONS_PER_USER
+  // `replace` ends a connection whose place a newer one of the same login takes; `terminate`
+  // ends it for any other reason.
+  const activeByUser = new Map<
+    string,
+    Set<{ sessionId: string; terminate: () => void; replace: () => void }>
+  >()
   // The Node host currently owns terminals as one local user. Sharing its
   // backend across gateway accounts would therefore share their terminal
   // namespace. Reject even an accidental duplicate private host mapping.
@@ -174,10 +193,17 @@ export function attachGateway(server: Server, options: GatewayOptions) {
           (entry) => entry.sessionId === verifiedSession.sessionId,
         )
         if (!previous) {
-          refusal(socket, 429)
+          // Upgrade only to say why, so the page can tell the person; nothing is relayed.
+          try {
+            sockets.handleUpgrade(req, socket, head, (client) => {
+              closeWith(client, CLOSE_TOO_MANY, 'too many connections')
+            })
+          } catch {
+            refusal(socket, 429)
+          }
           return
         }
-        previous.terminate()
+        previous.replace()
         // Terminating a single-slot user removes their empty tracking set.
         activeByUser.set(verifiedSession.userId, userConnections)
       }
@@ -195,6 +221,7 @@ export function attachGateway(server: Server, options: GatewayOptions) {
           release()
           socket.destroy()
         },
+        replace: () => tracked.terminate(),
       }
       connections.add(tracked)
       abort = () => tracked.terminate()
@@ -251,24 +278,28 @@ export function attachGateway(server: Server, options: GatewayOptions) {
             let validating = false
             let stopFlow = () => {}
             let stopHeartbeat = () => {}
-            const shut = () => {
+            // With a code, the browser is told why before the connection ends.
+            const shut = (code?: number) => {
               if (closing) return
               closing = true
               stopSessionCheck()
               stopFlow()
               stopHeartbeat()
               release()
-              client.terminate()
+              if (code === undefined) client.terminate()
+              else closeWith(client, code, 'replaced by a newer connection')
               upstream.terminate()
             }
-            tracked.terminate = shut
-            client.on('close', shut)
-            upstream.on('close', shut)
-            client.on('error', shut)
-            upstream.on('error', shut)
+            tracked.terminate = () => shut()
+            tracked.replace = () => shut(CLOSE_REPLACED)
+            const end = () => shut()
+            client.on('close', end)
+            upstream.on('close', end)
+            client.on('error', end)
+            upstream.on('error', end)
             try {
-              stopFlow = attachGatewayFlow(client, upstream, shut, options.flowOptions)
-              stopHeartbeat = attachGatewayHeartbeat(client, upstream, shut, options.heartbeatMs)
+              stopFlow = attachGatewayFlow(client, upstream, end, options.flowOptions)
+              stopHeartbeat = attachGatewayHeartbeat(client, upstream, end, options.heartbeatMs)
             } catch {
               shut()
               return
@@ -282,7 +313,7 @@ export function attachGateway(server: Server, options: GatewayOptions) {
                 .then((valid) => {
                   if (!valid) shut()
                 })
-                .catch(shut)
+                .catch(end)
                 .finally(() => {
                   validating = false
                 })

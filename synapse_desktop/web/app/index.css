@@ -216,6 +216,10 @@ input:focus-visible {
   color: var(--warn-text);
 }
 
+.connection-use-here {
+  margin-left: 0.6rem;
+}
+
 /* Covers the whole app: what is behind it must not be readable. */
 .session-expired-backdrop {
   position: fixed;
