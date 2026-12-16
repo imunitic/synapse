@@ -544,7 +544,7 @@ export function HomePage({
   }
 
   return (
-    <div className="page home">
+    <div className="page full home">
       <header className="home-head">
         <h1 className="page-title">Home</h1>
         <QuickActions onOpen={onOpen} onStartTerminal={onStartTerminal} />

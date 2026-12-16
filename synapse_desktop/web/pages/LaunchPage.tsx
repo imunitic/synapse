@@ -267,7 +267,7 @@ export function LaunchPage({ onStart }: { onStart: Start }) {
   const { state: sessions } = useLoad(loadSessions)
   const capabilities = useCapabilities()
   return (
-    <div className="page">
+    <div className="page full">
       <div className="page-head">
         <h1 className="page-title">Terminals</h1>
       </div>

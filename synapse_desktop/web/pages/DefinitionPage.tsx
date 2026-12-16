@@ -139,7 +139,7 @@ export function DefinitionPage({
   useWatch('definitions', reload)
   const description = state.status === 'ready' ? descriptionOf(state.data) : null
   return (
-    <div className="page">
+    <div className="page full">
       <div className="page-head">
         <div>
           <p className="eyebrow">{DEFINITION_LABELS[definition].singular}</p>
