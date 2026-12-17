@@ -65,7 +65,7 @@ RUN apt-get update \
 # a cached image layer. The agent harnesses are not installed globally.
 # /opt/synapse-pinned links its commands and comes first on PATH, so that a copy
 # installed into the home volume (npm installs go there) cannot hide the pin.
-RUN npm install -g @imunitic/synapse@0.42.0 @imunitic/synapse-pipeline@0.42.0 \
+RUN npm install -g @imunitic/synapse@0.43.0 @imunitic/synapse-pipeline@0.43.0 \
     && npm cache clean --force \
     && command -v synapse-setup \
     && command -v synapse \
