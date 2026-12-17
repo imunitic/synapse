@@ -113,6 +113,13 @@ package body Synapse.Core.Words.Tests is
       Assert (not Keep ("with", Words), "a stopword");
       Assert (not Keep ("", Words), "empty");
       Assert (Keep ("with", Stop), "no stopwords");
+
+      Words.Insert ("the");
+      Assert (Keep ("bus", Words, Min_Length => 3), "three is in from three");
+      Assert (not Keep ("io", Words, Min_Length => 3), "two is out");
+      Assert (not Keep ("123", Words, Min_Length => 3), "three digits");
+      Assert (not Keep ("the", Words, Min_Length => 3),
+              "a three-letter stopword");
    end Keep_Drops_Short_Digit_And_Stop_Words;
 
    procedure Keep_Counts_Characters_Not_Bytes (T : in out Test_Cases_Class) is

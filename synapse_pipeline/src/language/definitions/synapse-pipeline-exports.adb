@@ -3,6 +3,7 @@ with Ada.Characters.Handling;
 with Synapse.Core.JSON;
 with Synapse.Core.JSON_Indent;
 with Synapse.Core.UTF8;
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Parser;
 with Synapse.Pipeline.Source_Errors;
 
@@ -71,6 +72,14 @@ package body Synapse.Pipeline.Exports is
                  and then A.Item.Kind = Syntax.Name_Value
                then
                   Reach (Value);
+               elsif Key = "Pipeline"
+                 and then A.Item.Kind = Syntax.JSON_Value
+               then
+                  for Named of
+                    Choices.Names_In (Choices.From_JSON (A.Item.Json))
+                  loop
+                     Reach (To_String (Named));
+                  end loop;
                end if;
             end;
          end loop;

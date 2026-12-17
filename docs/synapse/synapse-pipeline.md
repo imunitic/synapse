@@ -108,9 +108,10 @@ repositories. `import` without `--dry-run` does not ask for confirmation.
 ### What an export holds
 
 The systems, agents and prompts the pipeline's steps use, the pipelines they run, and what those need
-in turn. A definition the pipeline does not reach stays out. The pipeline is checked first, as `check`
-does it. One that does not pass is not exported: its problems are on standard error and the exit code
-is 1.
+in turn. For a step that [chooses its pipeline](synapse-pipeline-language.md#choosing-the-pipeline-by-a-condition),
+the pipelines of every case and the one under `else` are included. A definition the pipeline does not
+reach stays out. The pipeline is checked first, as `check` does it. One that does not pass is not
+exported: its problems are on standard error and the exit code is 1.
 
 ```json
 {
@@ -836,10 +837,14 @@ fixed names, and a change to them is a new format.
 | `name` | the pipeline's name |
 | `input` | the pipeline's `Input`, or null when it has none: `fields` in the order declared, each with `name`, `type`, `required`, `description`, and `min_length`, `const`, `pattern`, `enum` and `items` when written (`items` is a type name or `{"fields": [...]}` in the same shape); `checks` as written; and `single_text_field`, the field a plain string fills, or null |
 | `data` | the pipeline's `Data`, or null when it has none: `fields` in the order declared, in the shape of `input`'s fields |
-| `steps` | in the order declared: `name`, `harness`, `model`, `effort`, `permissions` (the level in effect), `timeout_seconds` (the limit in effect), `retries`, `data`, `outcomes`, `role`, `assignment`, `origins` |
+| `steps` | in the order declared: `name`, `harness`, `model`, `effort`, `permissions` (the level in effect), `timeout_seconds` (the limit in effect), `retries`, `pipeline`, `choice`, `data`, `outcomes`, `role`, `assignment`, `origins` |
 | `edges` | in the order declared: `index`, `from`, `to`, `guard` (a JsonLogic rule; null when unconditional), `max_iterations` (null when no number bounds it), `while_decreasing` (the data field named, or null), `max_extensions` (null when the edge has none) |
 | `limits` | `default_timeout_seconds`, `step_ceiling`, `runner` |
 
+`pipeline` is the one pipeline the step runs as a child run, or null. `choice` is the pipelines the step
+[chooses from](synapse-pipeline-language.md#choosing-the-pipeline-by-a-condition), as
+`{"cases": [{"when": <rule>, "pipeline": <name>}], "else": <name>}`, or null. A step with a `choice` has
+`pipeline` null.
 `data` is the step's `Data`, or null when it has none: `fields` in the order declared, in the shape
 of `input`'s fields, and `checks` as written. `outcomes` is null when the step declares none, or a list
 of `{"word", "meaning", "data"}`, where `data` is that outcome's fields in the same shape, or null.
@@ -856,7 +861,8 @@ Events are `run.started`, `step.started`, `session.started`, `session.finished`,
 the step and a detail object; the last 200 are kept.
 `child.started` is recorded when a pipeline step starts its child run, and `child.finished` when the child has
 ended. The detail of both has the `pipeline` the child runs, its execution id as `child`, and the step's `visit`
-and `attempt`. That of `child.finished` also has `status`: `completed` with the child's `outcome`, or `failed`
+and `attempt`. That of `child.started` also has `case` when the step chose the pipeline: the position of the case
+that was true, counted from 1, or `"else"`. That of `child.finished` also has `status`: `completed` with the child's `outcome`, or `failed`
 with the failure's `kind`, the `step` it failed at (empty when it failed before its first step) and the
 `message`. A child that is refused before it would start, such as one whose input is refused or that would be nested too
 deep, records neither.

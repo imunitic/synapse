@@ -16,6 +16,10 @@ package body Synapse.Pipeline.Interactive_Runners is
    package Interactive renames Interactive_Harnesses;
    package Support renames Session_Support;
 
+   --  A transcript here is an Unbounded_String, never a String that is
+   --  declared or joined with `&`: those may lie on the stack, and a session
+   --  that reads images writes more than the stack holds.
+
    --  How much of the end of a transcript file is read each time. A turn is
    --  at the end, and a long session writes far more than this.
    Tail_Bytes : constant := 1024 * 1024;
@@ -32,7 +36,7 @@ package body Synapse.Pipeline.Interactive_Runners is
       Adapter : Interactive.Interactive'Class;
       Session : Interactive.Session_Handle;
       Whole   : Boolean := False;
-      From    : Natural := 0) return String
+      From    : Natural := 0) return Unbounded_String
    is
       use type Interactive.Source_Kind;
       Source : constant Interactive.Transcript_Source :=
@@ -40,7 +44,7 @@ package body Synapse.Pipeline.Interactive_Runners is
    begin
       case Source.Kind is
          when Interactive.Not_Yet =>
-            return "";
+            return Null_Unbounded_String;
          when Interactive.From_File =>
             declare
                Read : constant File_System.Maybe_Content :=
@@ -49,7 +53,8 @@ package body Synapse.Pipeline.Interactive_Runners is
                   elsif Whole then R.Files.Read_All (To_String (Source.Path))
                   else R.Files.Read_End (To_String (Source.Path), Tail_Bytes));
             begin
-               return (if Read.Found then To_String (Read.Value) else "");
+               return (if Read.Found then Read.Value
+                       else Null_Unbounded_String);
             end;
          when Interactive.From_Command =>
             declare
@@ -62,7 +67,7 @@ package body Synapse.Pipeline.Interactive_Runners is
                Asked.Timeout_Seconds := Export_Seconds;
                Ended := R.Process.Run (Asked);
                return (if Ended.Started and then Ended.Exit_Code = 0
-                       then To_String (Ended.Output) else "");
+                       then Ended.Output else Null_Unbounded_String);
             end;
       end case;
    end Transcript_Of;
@@ -74,7 +79,7 @@ package body Synapse.Pipeline.Interactive_Runners is
      (R       : Interactive_Runner;
       Adapter : Interactive.Interactive'Class;
       Session : Interactive.Session_Handle;
-      Last    : String) return String
+      Last    : Unbounded_String) return Unbounded_String
    is
       use type Interactive.Source_Kind;
       Source : constant Interactive.Transcript_Source :=
@@ -86,7 +91,7 @@ package body Synapse.Pipeline.Interactive_Runners is
               R.Files.Read_All (To_String (Source.Path));
          begin
             if Read.Found then
-               return To_String (Read.Value);
+               return Read.Value;
             end if;
          end;
       end if;
@@ -166,13 +171,14 @@ package body Synapse.Pipeline.Interactive_Runners is
                     Session));
 
          --  What the visit's transcript held before this session.
-         Earlier    : constant String :=
-           (if Same_Visit then To_String (R.Last_Kept) else "");
+         Earlier    : constant Unbounded_String :=
+           (if Same_Visit then R.Last_Kept else Null_Unbounded_String);
 
          --  What is kept before this session's own transcript: the earlier
          --  session's, when this one is a new session in the same visit. A
          --  reopened session's file holds both already.
-         Prefix     : constant String := (if Resumes then "" else Earlier);
+         Prefix     : constant Unbounded_String :=
+           (if Resumes then Null_Unbounded_String else Earlier);
       begin
          if not Commands.Command_Results.Is_Success (Made) then
             return Support.Failed_Session
@@ -183,7 +189,7 @@ package body Synapse.Pipeline.Interactive_Runners is
          R.Last_Session := Session;
          R.Last_Step := Step.Name;
          R.Last_Visit := Request.Visit;
-         R.Last_Kept := To_Unbounded_String (Earlier);
+         R.Last_Kept := Earlier;
          declare
             Command  : constant Commands.Command :=
               Commands.Command_Results.Value (Made);
@@ -191,10 +197,10 @@ package body Synapse.Pipeline.Interactive_Runners is
             Began    : constant Ada.Calendar.Time := Ada.Calendar.Clock;
 
             --  What a reopened session's transcript held before it began.
-            Opened   : constant String :=
+            Opened   : constant Unbounded_String :=
               (if Resumes
                then Transcript_Of (R, Adapter.all, Session, Whole => True)
-               else "");
+               else Null_Unbounded_String);
 
             --  Where polling a reopened session's file starts: past what it
             --  held, so the old result is never read again and the file is
@@ -203,19 +209,19 @@ package body Synapse.Pipeline.Interactive_Runners is
               (if Resumes
                  and then Adapter.Locate (Session, R.Files.all).Kind
                           = Interactive.From_File
-               then Opened'Length
+               then Length (Opened)
                else 0);
 
             --  What polling gives before what it reads.
-            Shown    : constant String :=
-              (if Offset > 0 then Opened else "");
+            Shown    : constant Unbounded_String :=
+              (if Offset > 0 then Opened else Null_Unbounded_String);
 
             --  The turns the transcript held before this session began, for
             --  a transcript polling reads whole; only a turn finished after
             --  them can end it.
             Baseline : constant Natural :=
               (if Resumes and then Offset = 0
-               then Adapter.Read_Turns (Opened).Finished_Turns
+               then Adapter.Read_Turns (To_String (Opened)).Finished_Turns
                else 0);
          begin
             Asked.Program := Command.Program;
@@ -249,24 +255,23 @@ package body Synapse.Pipeline.Interactive_Runners is
 
                   --  Keeps the visit's transcript in the record, and as what
                   --  a continued session follows on from.
-                  function Keep (Text : String)
+                  function Keep (Text : Unbounded_String)
                      return Synapse.Core.Optional_Text.Option is
                   begin
-                     R.Last_Kept := To_Unbounded_String (Prefix & Text);
+                     R.Last_Kept := Prefix & Text;
                      return Support.Keep_Transcript
-                       (R.Registry.all, Request, Prefix & Text);
+                       (R.Registry.all, Request, To_String (R.Last_Kept));
                   end Keep;
 
                   function Kept return Synapse.Core.Optional_Text.Option is
                     (Keep
                        (Whole_Transcript_Of
-                          (R, Adapter.all, Session,
-                           Shown & To_String (Heard))));
+                          (R, Adapter.all, Session, Shown & Heard)));
 
                   --  Keeps Text in the record while the session goes on. A
                   --  write that fails changes nothing: the final save is
                   --  made when the session ends.
-                  procedure Follow (Text : String) is
+                  procedure Follow (Text : Unbounded_String) is
                      Ignored : constant Synapse.Core.Optional_Text.Option :=
                        Keep (Text);
                   begin
@@ -297,7 +302,8 @@ package body Synapse.Pipeline.Interactive_Runners is
                         declare
                            Ignored : constant Synapse.Core.Optional_Text
                              .Option := Support.Keep_Transcript
-                               (R.Registry.all, Request, Earlier);
+                               (R.Registry.all, Request,
+                                To_String (Earlier));
                         begin
                            null;
                         end;
@@ -317,15 +323,15 @@ package body Synapse.Pipeline.Interactive_Runners is
                      declare
                         Progress : constant Terminal_Process.Progress :=
                           R.Terminal.Look (Id);
-                        Text     : constant String :=
+                        Text     : constant Unbounded_String :=
                           Transcript_Of
                             (R, Adapter.all, Session, Whole => Resumes,
                              From => Offset);
                         Turn     : constant Interactive.Turn_State :=
-                          Adapter.Read_Turns (Text);
+                          Adapter.Read_Turns (To_String (Text));
                      begin
-                        if Text /= "" and then Text /= Heard then
-                           Heard := To_Unbounded_String (Text);
+                        if Length (Text) > 0 and then Text /= Heard then
+                           Heard := Text;
                            Follow (Shown & Text);
                         end if;
                         if Turn.Finished

@@ -3,6 +3,7 @@ with Ada.Strings.Unbounded;
 
 with AUnit.Assertions;
 
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Resolved;
 
@@ -192,6 +193,51 @@ package body Synapse.Pipeline.Descriptions.Tests is
             "an ordinary step has both, null");
       end;
    end A_Pipeline_Step_Names_Its_Pipeline_And_On_Fail;
+
+   procedure A_Choosing_Step_Lists_Its_Cases (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Written  : constant String :=
+        "{""cases"":[{""when"":{""=="":[{""var"":""data.kind""},""docs""]},"
+        & """pipeline"":""Docs_Change""},"
+        & "{""when"":{""<"":[{""var"":""data.size""},3]},"
+        & """pipeline"":""Small_Fix""}],"
+        & """else"":""Full_Feature""}";
+      Settings : Configs.Config;
+      Item     : Resolved.Pipeline := Sample;
+   begin
+      Item.Steps.Append
+        (Resolved.Step'
+           (Name => U ("C"), Harness => Harnesses.Claude,
+            Pipeline => U ("Child"), others => <>));
+      Item.Steps.Append
+        (Resolved.Step'
+           (Name => U ("D"), Harness => Harnesses.Claude,
+            Choice => Choices.From_JSON (Parsed (Written)), others => <>));
+      declare
+         Steps : constant JSON.Value :=
+           JSON.Member_Value (Describe (Item, Settings), "steps");
+         D     : constant JSON.Value := JSON.Element (Steps, 4);
+      begin
+         Assert
+           (JSON.Has_Member (D, "pipeline")
+            and then JSON.Kind_Of (JSON.Member_Value (D, "pipeline")) =
+                     JSON.JSON_Null,
+            "a choosing step has a null pipeline");
+         Assert
+           (JSON.To_String (JSON.Member_Value (D, "choice")) = Written,
+            "its choice has the cases in order and the else: "
+            & JSON.To_String (JSON.Member_Value (D, "choice")));
+         for I in 1 .. 3 loop
+            Assert
+              (JSON.Has_Member (JSON.Element (Steps, I), "choice")
+               and then JSON.Kind_Of
+                          (JSON.Member_Value
+                             (JSON.Element (Steps, I), "choice")) =
+                        JSON.JSON_Null,
+               "a step without a choice has a null choice: step" & I'Image);
+         end loop;
+      end;
+   end A_Choosing_Step_Lists_Its_Cases;
 
    procedure A_Handler_Is_Named_By_On_Fail_And_Marked
      (T : in out Test_Cases_Class)
@@ -734,6 +780,9 @@ package body Synapse.Pipeline.Descriptions.Tests is
         (T, A_Pipeline_Step_Names_Its_Pipeline_And_On_Fail'Access,
          "A pipeline step names its pipeline and On_Fail, an ordinary step "
          & "has both null");
+      Register_Routine
+        (T, A_Choosing_Step_Lists_Its_Cases'Access,
+         "A choosing step lists its cases, any other step has a null choice");
       Register_Routine
         (T, A_Handler_Is_Named_By_On_Fail_And_Marked'Access,
          "A handler is named by On_Fail and marked, the pipeline's On_Fail "

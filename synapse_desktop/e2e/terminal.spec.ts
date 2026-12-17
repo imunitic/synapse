@@ -538,7 +538,7 @@ test('a terminal tab is named by double-clicking it, and keeps the name after a 
 test.describe('in a wide window', () => {
   test.use({ viewport: { width: 1900, height: 900 } })
 
-  test('the terminal takes the width of the page, not the width of the cards', async ({ page }) => {
+  test('the terminal takes the width of the page', async ({ page }) => {
     await openTerminals(page)
     await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
     await expect(page.getByRole('tab', { name: 'Shell 1' })).toBeVisible()
@@ -547,7 +547,7 @@ test.describe('in a wide window', () => {
     const content = await page
       .locator('.terminals-page')
       .evaluate((element) => element.getBoundingClientRect().width)
-    // 62.5rem, the width of the cards, is 1125px at the default text size.
+    // Wider than 62.5rem, which is 1125px at the default text size.
     expect(content).toBeGreaterThan(1125)
     expect(await width('.terminal-view:not([hidden])')).toBe(content)
   })

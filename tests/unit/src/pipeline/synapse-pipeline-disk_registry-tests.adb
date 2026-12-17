@@ -289,6 +289,32 @@ package body Synapse.Pipeline.Disk_Registry.Tests is
          "and a registry with nothing in it is empty");
    end A_Registry_That_Cannot_Be_Made_Fails_Quietly;
 
+   --  A run that changes a large file leaves a patch larger than the main
+   --  thread's stack, which is 8 MiB.
+   procedure A_Patch_Larger_Than_The_Stack_Is_Read_Back
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Scratch : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make;
+      R       : Disk_Registry;
+      Patch   : constant Unbounded_String := (12 * 1024 * 1024 + 7) * 'x';
+   begin
+      R.Open (Synapse.Test_Scratch.Path (Scratch));
+      Assert (R.Create ("exec-1") = Registry_Store.Created, "made");
+      Assert
+        (R.Write_Patch ("exec-1", "1-Build-1.patch", To_String (Patch)),
+         "written");
+      declare
+         Got : constant Registry_Store.Maybe_Content :=
+           R.Read_Patch ("exec-1", "1-Build-1.patch");
+      begin
+         Assert (Got.Found, "it is found");
+         Assert (Got.Value = Patch, "and read back whole");
+      end;
+      Synapse.Test_Scratch.Remove (Scratch);
+   end A_Patch_Larger_Than_The_Stack_Is_Read_Back;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -302,6 +328,9 @@ package body Synapse.Pipeline.Disk_Registry.Tests is
    begin
       Register_Routine
         (T, It_Meets_The_Contract'Access, "It meets the registry contract");
+      Register_Routine
+        (T, A_Patch_Larger_Than_The_Stack_Is_Read_Back'Access,
+         "A patch larger than the stack is read back");
       Register_Routine
         (T, An_Output_Path_Is_The_File_In_The_Execution_Directory'Access,
          "An output path is the file in the execution directory");

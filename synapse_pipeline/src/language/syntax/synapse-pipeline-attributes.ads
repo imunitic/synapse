@@ -19,7 +19,8 @@ with Synapse.Pipeline.Syntax;
 --    Permissions      step, system   a name
 --    Timeout          step, system   a string such as "30m", at most 30 days
 --    Retries          step, system   an integer, at most 100
---    Pipeline         step           a name
+--    Pipeline         step           a name, or a JSON object of cases, see
+--                                    Choices
 --    On_Fail          step, pipeline  a step name, or Continue on a step
 --    Outcomes         step, system   a JSON object from each outcome to its
 --                                    meaning, see Outcomes

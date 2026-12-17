@@ -2,6 +2,7 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Routing;
@@ -534,6 +535,27 @@ package body Synapse.Pipeline.Engine is
       then Synapse.Core.JSON.Member_Value (Run.Previous_Output, "data")
       else Synapse.Core.JSON.Null_Value);
 
+   --  The pipeline Step runs as its child run: the one it names, or the one
+   --  its choice picks on the result the step is given. A first step has no
+   --  such result, only its data, the run's input.
+   function Child_Pipeline
+     (Step : Resolved.Step; Run : States.State)
+      return Choices.Pick_Results.Result
+   is
+     (if not Choices.Is_Given (Step.Choice)
+      then Choices.Pick_Results.Success
+             ((Pipeline => Step.Pipeline,
+               Source   => Choices.No_Choice,
+               Position => 0))
+      elsif Synapse.Core.JSON.Kind_Of (Run.Previous_Output)
+              = Synapse.Core.JSON.JSON_Null
+      then Choices.Pick
+             (Step.Choice,
+              Synapse.Core.JSON.Make_Object
+                ([(Key  => To_Unbounded_String ("data"),
+                   Item => Run.Initial_Input)]))
+      else Choices.Pick (Step.Choice, Run.Previous_Output));
+
    --  What a failed child run says about itself, for the step it failed.
    function Child_Failure_Message
      (Pipeline : String; Ended : Child_Runs.Child_Result) return String
@@ -574,7 +596,10 @@ package body Synapse.Pipeline.Engine is
          Answer  : Sessions.Session_Result;
 
          --  Whether the step first runs a pipeline as a child run.
-         Runs_Child : constant Boolean := Length (Step.Pipeline) > 0;
+         Runs_Child : constant Boolean := Resolved.Runs_Child (Step);
+
+         --  The pipeline of that child run, the same for every attempt.
+         Picked  : Choices.Picked;
 
          --  The child run that completed, kept for the session's retries.
          Kept    : Sessions.Child_Report := (Present => False);
@@ -596,6 +621,22 @@ package body Synapse.Pipeline.Engine is
             Refused := Problems;
          end Refuse;
       begin
+         if Runs_Child then
+            declare
+               Choosing : constant Choices.Pick_Results.Result :=
+                 Child_Pipeline (Step, Run);
+            begin
+               if not Choices.Pick_Results.Is_Success (Choosing) then
+                  return Catch
+                    (Pipeline,
+                     Failed_Run
+                       (Run, Failures.Execution_Error, Name,
+                        To_String (Choices.Pick_Results.Error (Choosing))));
+               end if;
+               Picked := Choices.Pick_Results.Value (Choosing);
+            end;
+         end if;
+
          for Attempt in 1 .. Step.Retries + 1 loop
             declare
                --  The child run this attempt's session reports on.
@@ -612,11 +653,13 @@ package body Synapse.Pipeline.Engine is
                   declare
                      Ended : constant Child_Runs.Child_Result :=
                        Children.Run_Child
-                         ((Pipeline => Step.Pipeline,
-                           Step     => Step.Name,
-                           Visit    => Run.Steps_Run + 1,
-                           Attempt  => Attempt,
-                           Data     => Child_Data (Run)));
+                         ((Pipeline  => Picked.Pipeline,
+                           Step      => Step.Name,
+                           Visit     => Run.Steps_Run + 1,
+                           Attempt   => Attempt,
+                           Data      => Child_Data (Run),
+                           Picked_By => Picked.Source,
+                           Position  => Picked.Position));
                   begin
                      case Ended.Ending is
                         when Child_Runs.Child_Completed =>
@@ -632,7 +675,7 @@ package body Synapse.Pipeline.Engine is
                                   Message =>
                                     To_Unbounded_String
                                       (Child_Failure_Message
-                                         (To_String (Step.Pipeline), Ended)),
+                                         (To_String (Picked.Pipeline), Ended)),
                                   Reset   => Ended.Failure.Reset));
                            elsif Attempt <= Step.Retries then
                               --  The next attempt starts a new child run.
@@ -643,7 +686,7 @@ package body Synapse.Pipeline.Engine is
                                  Failed_Run
                                    (Run, Failures.Execution_Error, Name,
                                     Child_Failure_Message
-                                      (To_String (Step.Pipeline), Ended)),
+                                      (To_String (Picked.Pipeline), Ended)),
                                  Child => To_String (Ended.Execution_Id));
                            else
                               Report := (Present => True, Ended => Ended);

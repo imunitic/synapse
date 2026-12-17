@@ -30,6 +30,10 @@ package body Synapse.Pipeline.Disk_Registry is
    --  The most a summary or an event history is read back as.
    Largest_Read : constant := 16 * 1024 * 1024;
 
+   --  A file can be larger than the stack, so it is read in pieces of at most
+   --  this many bytes and collected on the heap.
+   subtype Piece_Length is Natural range 0 .. 65_536;
+
    overriding
    procedure Open (R : in out Disk_Registry; Work_Directory : String) is
    begin
@@ -106,11 +110,20 @@ package body Synapse.Pipeline.Disk_Registry is
             return (Found => False);
          end if;
          declare
-            Text : String (1 .. Size);
+            Text : Unbounded_String;
          begin
-            String'Read (Streams.Stream (File), Text);
+            while Length (Text) < Size loop
+               declare
+                  Count : constant Piece_Length :=
+                    Natural'Min (Size - Length (Text), Piece_Length'Last);
+                  Piece : String (1 .. Count);
+               begin
+                  String'Read (Streams.Stream (File), Piece);
+                  Append (Text, Piece);
+               end;
+            end loop;
             Streams.Close (File);
-            return (Found => True, Value => To_Unbounded_String (Text));
+            return (Found => True, Value => Text);
          end;
       end;
    exception

@@ -131,6 +131,28 @@ package body Synapse.Commands.Rank.Tests is
       return To_String (Result);
    end Pool;
 
+   --  The context form of Summary_Pool over the fixture's cache, all of it,
+   --  one path a line.
+   function Cluster_Pool
+     (F           : aliased in out Fixture; Dir : Scratch; Listing : String;
+      Cluster_Key : String; Outside : Core.Clustering.Path_Counts.Map)
+      return String
+   is
+      Cache  : Synapse.Adapters.Tags_Cache.Cache;
+      Ctx    : Pool_Context;
+      Result : Unbounded_String;
+   begin
+      Synapse.Adapters.Tags_Cache.Open
+        (Cache, Path (Dir, Synapse.Test_Repo.Work_Rel & "/_tags_cache.bin"));
+      Prepare (Env (F), Repo (Dir), Ctx);
+      for Item of Summary_Pool
+        (Ctx, Cache, Paths_Of (Listing), 0, Cluster_Key, Outside)
+      loop
+         Append (Result, Item & LF);
+      end loop;
+      return To_String (Result);
+   end Cluster_Pool;
+
    procedure Summary_Pool_Orders_Code_By_Definitions_Per_Kilobyte
      (T : in out Test_Cases_Class)
    is
@@ -227,6 +249,110 @@ package body Synapse.Commands.Rank.Tests is
          raise;
    end Summary_Pool_Is_Empty_Without_A_Registry;
 
+   procedure Summary_Pool_Puts_Files_Named_After_The_Cluster_First
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir     : constant Scratch := Make;
+      F       : aliased Fixture;
+      Outside : Core.Clustering.Path_Counts.Map;
+   begin
+      Setup (F, Dir);
+      --  Not in the cache, so it has the lowest density there is.
+      Put_File (Dir, "src/big-part.ext", [1 .. 100 => 'x']);
+      Outside.Insert ("src/dense.ext", 9);
+      Outside.Insert ("src/big-part.ext", 4);
+      declare
+         Got : constant String :=
+           Cluster_Pool
+             (F, Dir,
+              "src/dense.ext" & LF & "src/engine_test.ext" & LF &
+              "src/big-part.ext" & LF & "src/big.ext" & LF,
+              "src#big", Outside);
+      begin
+         Assert
+           (Got =
+            "src/big.ext" & LF & "src/big-part.ext" & LF & "src/dense.ext" &
+            LF & "src/engine_test.ext" & LF,
+            "the exact name, the prefixed one, then the rest: " & Got);
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Summary_Pool_Puts_Files_Named_After_The_Cluster_First;
+
+   procedure Summary_Pool_Orders_The_Rest_By_Outside_Use
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir     : constant Scratch := Make;
+      F       : aliased Fixture;
+      Outside : Core.Clustering.Path_Counts.Map;
+   begin
+      Setup (F, Dir);
+      Outside.Insert ("src/plain.ext", 3);
+      Outside.Insert ("src/big.ext", 1);
+      Outside.Insert ("src/dense.ext", 1);
+      --  The declarative tier looks at neither the name nor the count.
+      Outside.Insert ("src/WidgetHandler.ext", 9);
+      declare
+         Got : constant String :=
+           Cluster_Pool
+             (F, Dir,
+              "src/Widget.decl" & LF & "src/big.ext" & LF & "src/dense.ext" &
+              LF & "src/engine_test.ext" & LF & "src/plain.ext" & LF,
+              "src#WidgetHandler", Outside);
+      begin
+         Assert
+           (Got =
+            "src/plain.ext" & LF & "src/dense.ext" & LF & "src/big.ext" & LF &
+            "src/engine_test.ext" & LF & "src/WidgetHandler.ext" & LF,
+            "most used, equal counts by density, unused, then the consumer: " &
+            Got);
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Summary_Pool_Orders_The_Rest_By_Outside_Use;
+
+   procedure Summary_Pool_Orders_Equal_Files_By_Path
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir     : constant Scratch := Make;
+      F       : aliased Fixture;
+      Outside : Core.Clustering.Path_Counts.Map;
+
+      --  None of the three has a definition in the cache.
+      Want : constant String :=
+        "src/WidgetHandler.ext" & LF & "src/odd.ext" & LF & "src/plain.ext" &
+        LF;
+   begin
+      Setup (F, Dir);
+      Outside.Insert ("src/WidgetHandler.ext", 2);
+      Outside.Insert ("src/odd.ext", 2);
+      Outside.Insert ("src/plain.ext", 2);
+      Assert
+        (Cluster_Pool
+           (F, Dir,
+            "src/plain.ext" & LF & "src/odd.ext" & LF &
+            "src/WidgetHandler.ext" & LF,
+            "src#bus", Outside) = Want,
+         "by path, listed backwards");
+      Assert
+        (Cluster_Pool (F, Dir, Want, "src#bus", Outside) = Want,
+         "by path, listed in order");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Summary_Pool_Orders_Equal_Files_By_Path;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -248,6 +374,15 @@ package body Synapse.Commands.Rank.Tests is
       Register_Routine
         (T, Summary_Pool_Is_Empty_Without_A_Registry'Access,
          "Summary pool is empty without a registry");
+      Register_Routine
+        (T, Summary_Pool_Puts_Files_Named_After_The_Cluster_First'Access,
+         "Summary pool puts files named after the cluster first");
+      Register_Routine
+        (T, Summary_Pool_Orders_The_Rest_By_Outside_Use'Access,
+         "Summary pool orders the rest by outside use");
+      Register_Routine
+        (T, Summary_Pool_Orders_Equal_Files_By_Path'Access,
+         "Summary pool orders equal files by path");
    end Register_Tests;
 
 end Synapse.Commands.Rank.Tests;

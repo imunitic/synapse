@@ -78,8 +78,10 @@ package body Synapse.Core.Words is
       return Count;
    end Characters;
 
-   function Keep (Word : String; Stopwords : Text_Lists.Set) return Boolean
-   is (Characters (Word) >= 4
+   function Keep
+     (Word : String; Stopwords : Text_Lists.Set; Min_Length : Positive := 4)
+      return Boolean
+   is (Characters (Word) >= Min_Length
        and then not (for all C of Word => C in '0' .. '9')
        and then not Stopwords.Contains (Word));
 

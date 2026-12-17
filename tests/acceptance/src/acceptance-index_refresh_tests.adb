@@ -1,3 +1,4 @@
+with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
@@ -9,6 +10,7 @@ with Synapse.Core.Text_Lists;
 package body Acceptance.Index_Refresh_Tests is
 
    use Acceptance.Fixtures;
+   use Ada.Strings.Fixed;
    use Ada.Strings.Unbounded;
    use AUnit.Assertions;
 
@@ -213,6 +215,112 @@ package body Acceptance.Index_Refresh_Tests is
       Assert (Exists (Index_File (F)), "_code_index.json in its work dir");
    end Refresh_With_Repo_Builds_Another_Checkout;
 
+   --  Two folders of tagged files. In `bus`, the file named after it is full
+   --  of calls to a library, `wire.ml` is used from `app`, and both are far
+   --  less dense than the eight files beside them. `app` is large enough that
+   --  the repository does not fit in one cluster.
+   procedure A_Refresh_Tells_A_Cluster_By_Its_Own_Names
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      Filler : constant String := 40 * ("filler line" & LF);
+      F      : Fixture;
+   begin
+      Write_File
+        (Home (F) & "/.claude/synapse-grammars.conf",
+         "{""ml"": {""repo"": ""https://example.invalid/tree-sitter-ocaml"", "
+         & """scope"": ""source.ocaml""}}");
+      Set_Env (F, "SYNAPSE_GRAMMARS_DIR", Root (F) & "/grammars");
+      Make_Dir (Root (F) & "/grammars/repos/tree-sitter-ocaml");
+      Write_Repo_File
+        (F, "bus/bus.ml",
+         "symbol:busOpen" & LF & "symbol:busClose" & LF
+         & 30 * ("ref:useEffect" & LF) & Filler);
+      Write_Repo_File
+        (F, "bus/wire.ml", "symbol:dispatchFrame" & LF & Filler);
+      for I in 1 .. 8 loop
+         declare
+            N : constant String := Trim (Natural'Image (I));
+         begin
+            Write_Repo_File
+              (F, "bus/h" & N & ".ml", "symbol:helper" & N & LF);
+         end;
+      end loop;
+      for I in 1 .. 31 loop
+         declare
+            N : constant String := Trim (Natural'Image (I));
+         begin
+            Write_Repo_File
+              (F, "app/a" & N & ".ml",
+               "symbol:screen" & N & LF
+               & (if I = 1 then "ref:dispatchFrame" & LF else ""));
+         end;
+      end loop;
+      Make_Repo (F, "ssh://git@example.invalid/x/repo.git");
+      Set_Env (F, "SYNAPSE_WORK_DIR", Work_Root (F));
+      Refresh (F);
+      declare
+         R     : constant Result  :=
+           Run_Fake (F, "index", "show", "--cluster", "bus", "--json");
+         Text  : constant String  := To_String (R.Output);
+         From  : constant Natural :=
+           Index (Text, """words"":[");
+         Upto  : constant Natural :=
+           (if From = 0 then 0
+            else Index (Text, "]", From));
+      begin
+         Assert_Exit (R, 0, "index show --cluster bus");
+         Assert_Contains
+           (Text,
+            """reading_set"":[""bus/bus.ml"",""bus/wire.ml"",""bus/h1.ml""]",
+            "the named file, then the used one, then the densest");
+         Assert (Upto > From, "a word list: " & Text);
+         Assert_Contains
+           (Text (From .. Upto), """bus""", "the cluster's own word");
+         Assert_Lacks
+           (Text (From .. Upto), """effect""", "a word of a library call");
+      end;
+   end A_Refresh_Tells_A_Cluster_By_Its_Own_Names;
+
+   --  One caller is removed with git, one is only deleted from the working
+   --  tree, and one stays.
+   procedure A_Refresh_Forgets_Deleted_Files (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : Fixture;
+
+      function Callers return String is
+        (To_String (Run_Fake (F, "callers", "shared").Output));
+   begin
+      Write_File
+        (Home (F) & "/.claude/synapse-grammars.conf",
+         "{""ml"": {""repo"": ""https://example.invalid/tree-sitter-ocaml"", "
+         & """scope"": ""source.ocaml""}}");
+      Set_Env (F, "SYNAPSE_GRAMMARS_DIR", Root (F) & "/grammars");
+      Make_Dir (Root (F) & "/grammars/repos/tree-sitter-ocaml");
+      Write_Repo_File (F, "src/def.ml", "symbol:shared" & LF);
+      Write_Repo_File (F, "src/removed.ml", "ref:shared" & LF);
+      Write_Repo_File (F, "src/unlinked.ml", "ref:shared" & LF);
+      Write_Repo_File (F, "src/kept.ml", "ref:shared" & LF);
+      Make_Repo (F, "ssh://git@example.invalid/x/repo.git");
+      Set_Env (F, "SYNAPSE_WORK_DIR", Work_Root (F));
+      Refresh (F);
+      Assert_Contains (Callers, "src/removed.ml", "a caller before");
+      Assert_Contains (Callers, "src/unlinked.ml", "a caller before");
+
+      Assert_Exit (Git (F, "rm", "-q", "src/removed.ml"), 0, "git rm");
+      Commit_All (F, "remove");
+      Ada.Directories.Delete_File (Repo (F) & "/src/unlinked.ml");
+      Refresh (F);
+      declare
+         After : constant String := Callers;
+      begin
+         Assert_Contains (After, "src/kept.ml", "the caller that stays");
+         Assert_Lacks (After, "src/removed.ml", "a removed file");
+         Assert_Lacks (After, "src/unlinked.ml", "a deleted file");
+      end;
+   end A_Refresh_Forgets_Deleted_Files;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -240,6 +348,12 @@ package body Acceptance.Index_Refresh_Tests is
       Register_Routine
         (T, A_Second_Refresh_Changes_Nothing'Access,
          "a second refresh changes nothing");
+      Register_Routine
+        (T, A_Refresh_Tells_A_Cluster_By_Its_Own_Names'Access,
+         "a refresh tells a cluster by its own names");
+      Register_Routine
+        (T, A_Refresh_Forgets_Deleted_Files'Access,
+         "a refresh forgets deleted files");
       Register_Routine
         (T, Refresh_With_Repo_Builds_Another_Checkout'Access,
          "index refresh --repo builds the index of another checkout");

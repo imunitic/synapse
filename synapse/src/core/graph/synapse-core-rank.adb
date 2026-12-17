@@ -1,3 +1,6 @@
+with Ada.Strings.Fixed;
+
+with Synapse.Core.Clustering;
 with Synapse.Core.String_Match;
 with Synapse.Core.Vocab;
 
@@ -136,5 +139,28 @@ package body Synapse.Core.Rank is
    function Density
      (Definitions : Natural; Size_Bytes : Positive) return Long_Float is
      (Long_Float (Definitions) * 1_000.0 / Long_Float (Size_Bytes));
+
+   function Match_Name (Path, Cluster_Key : String) return Name_Match is
+      Stem : constant String := Clustering.Stem_Of (Path);
+
+      function Match (Name : String) return Name_Match is
+        (if Name = "" then Unrelated
+         elsif Stem = Name then Exact
+         elsif Starts_With (Stem, Name & "-")
+           or else Starts_With (Stem, Name & "_")
+         then Prefixed
+         else Unrelated);
+
+      Hash : constant Natural := Ada.Strings.Fixed.Index (Cluster_Key, "#");
+   begin
+      if Hash = 0 then
+         return Match (Base_Name (Cluster_Key));
+      end if;
+      return
+        Name_Match'Min
+          (Match (Base_Name (Cluster_Key (Hash + 1 .. Cluster_Key'Last))),
+           Match
+             (Base_Name (Cluster_Key (Cluster_Key'First .. Hash - 1))));
+   end Match_Name;
 
 end Synapse.Core.Rank;

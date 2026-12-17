@@ -208,4 +208,38 @@ package body Synapse.Pipeline.Guards is
                & Ada.Exceptions.Exception_Message (E)));
    end Holds;
 
+   --  Whether an operator anywhere in Item reads the result.
+   function Reads_Result (Item : JSON.Value) return Boolean is
+   begin
+      case JSON.Kind_Of (Item) is
+         when JSON.JSON_Array =>
+            return (for some I in 1 .. JSON.Length (Item) =>
+                      Reads_Result (JSON.Element (Item, I)));
+
+         when JSON.JSON_Object =>
+            return (JSON.Length (Item) = 1
+                    and then JSON.Member_Key (Item, 1) in
+                               "var" | "missing" | "missing_some")
+              or else (for some I in 1 .. JSON.Length (Item) =>
+                         Reads_Result (JSON.Member_At (Item, I)));
+
+         when others =>
+            return False;
+      end case;
+   end Reads_Result;
+
+   function Always_True (Guard : JSON.Value) return Boolean is
+   begin
+      if Reads_Result (Guard) then
+         return False;
+      end if;
+      declare
+         Answer : constant Guard_Results.Result :=
+           Holds (Guard, JSON.Null_Value);
+      begin
+         return Guard_Results.Is_Success (Answer)
+           and then Guard_Results.Value (Answer);
+      end;
+   end Always_True;
+
 end Synapse.Pipeline.Guards;

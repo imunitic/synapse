@@ -62,6 +62,18 @@ const dataDeclarationSchema = z.object({
 
 export type DataDeclaration = z.infer<typeof dataDeclarationSchema>
 
+// The pipelines a step chooses from: the first case whose condition, a JsonLogic rule over the
+// result before the step, is true, else the pipeline under `else`.
+export interface PipelineChoice {
+  cases: { when: unknown; pipeline: string }[]
+  else: string
+}
+
+const choiceSchema: z.ZodType<PipelineChoice> = z.object({
+  cases: z.array(z.object({ when: z.unknown(), pipeline: z.string() })),
+  else: z.string(),
+})
+
 const stepSchema = z.object({
   name: z.string(),
   harness: z.string(),
@@ -75,8 +87,11 @@ const stepSchema = z.object({
   outcomes: z.array(outcomeSchema).nullable().default(null),
   role: instructionSchema,
   assignment: instructionSchema,
-  // The pipeline the step first runs as a child run; null, or absent, for an ordinary step.
+  // The pipeline the step first runs as a child run; null, or absent, for an ordinary step and
+  // for one that chooses its pipeline.
   pipeline: z.string().nullish(),
+  // The pipelines the step chooses its child run from; null, or absent, when it does not choose.
+  choice: choiceSchema.nullish(),
   // The handler step a failure of this step goes to, or `continue`: a failed child run goes to
   // the step's session instead of failing the step. Null, or absent, when the step has neither.
   on_fail: z.string().nullish(),
@@ -185,6 +200,22 @@ export function outcomeOf(guard: unknown): string | null {
 export function guardLabel(guard: unknown): string | null {
   if (guard === null || guard === undefined) return null
   return outcomeOf(guard) ?? JSON.stringify(guard)
+}
+
+// One row per case in order, then the else, whose condition is null.
+export function caseRows(choice: PipelineChoice): { condition: string | null; pipeline: string }[] {
+  return [
+    ...choice.cases.map((c) => ({ condition: guardLabel(c.when), pipeline: c.pipeline })),
+    { condition: null, pipeline: choice.else },
+  ]
+}
+
+// The choice in one line, as `show` prints it.
+export function choiceText(choice: PipelineChoice): string {
+  return [
+    ...choice.cases.map((c) => `${c.pipeline} when ${JSON.stringify(c.when)}`),
+    `else ${choice.else}`,
+  ].join(', ')
 }
 
 export type Described =

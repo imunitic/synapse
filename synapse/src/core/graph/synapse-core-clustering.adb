@@ -1,5 +1,7 @@
 with Ada.Strings.Fixed;
 
+with Synapse.Core.Refs;
+
 package body Synapse.Core.Clustering is
 
    package Text_Sorting is new Text_Lists.Vectors.Generic_Sorting;
@@ -1116,6 +1118,51 @@ package body Synapse.Core.Clustering is
       end loop;
       return Top (Scores, 5);
    end Entry_Symbols;
+
+   function Outside_References
+     (Refs    : in out Ports.Byte_Source.Source'Class;
+      Key     :        String;
+      Symbols :        Text_Lists.Vector;
+      Owner   :        Path_To_Key.Map) return Path_Counts.Map
+   is
+      Result : Path_Counts.Map;
+   begin
+      for Symbol of Symbols loop
+         declare
+            Definers : Text_Lists.Set;
+            Outside  : Natural := 0;
+         begin
+            for R of Core.Refs.Find (Refs, To_String (Symbol)) loop
+               declare
+                  Path      : constant String :=
+                    Links.Path_Of (To_String (R.Site));
+                  Direction : constant String := To_String (R.Dir);
+                  Place     : constant Path_To_Key.Cursor := Owner.Find (Path);
+               begin
+                  if Path_To_Key.Has_Element (Place) then
+                     if Path_To_Key.Element (Place) = Key then
+                        if Direction = "def" then
+                           Definers.Include (Path);
+                        end if;
+                     elsif Direction = "ref" then
+                        Outside := Outside + 1;
+                     end if;
+                  end if;
+               end;
+            end loop;
+            if Outside > 0 then
+               for Path of Definers loop
+                  if Result.Contains (Path) then
+                     Result.Replace (Path, Result (Path) + Outside);
+                  else
+                     Result.Insert (Path, Outside);
+                  end if;
+               end loop;
+            end if;
+         end;
+      end loop;
+      return Result;
+   end Outside_References;
 
    function Related
      (Key : String; Edges : Links.Edge_Vectors.Vector)

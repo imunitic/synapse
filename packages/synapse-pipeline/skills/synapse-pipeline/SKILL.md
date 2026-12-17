@@ -98,7 +98,7 @@ Pipeline Review_Change {
 | `Permissions` | step, system | `Read_Only`, `Workspace_Write` (default) or `Full_Access` |
 | `Timeout` | step, system | quoted duration: `"90s"`, `"30m"`, `"2h"` (default 30 minutes) |
 | `Retries` | step, system | integer: extra tries after an execution error or a result that breaks the contract |
-| `Pipeline` | step | pipeline name: the step first runs that pipeline as a child run (see "Reusing a pipeline") |
+| `Pipeline` | step | pipeline name, or a JSON object of cases that choose one by a condition: the step first runs that pipeline as a child run (see "Reusing a pipeline") |
 | `On_Fail` | step, pipeline | the name of a handler step (see "When a step fails"), or `Continue` on a step with `Pipeline` (see "Reusing a pipeline") |
 | `Outcomes` | step, system | JSON object from each outcome word to a one-line meaning, or to `{"description": <meaning>, "data": <fields>}` for an outcome that hands on data of its own |
 | `Data` | pipeline, step, system | on a pipeline, `{"fields": {...}}` declaring once the fields its steps hand on; on a step or system, the fields the step puts in `data` whatever its outcome, inline or as a list of names the pipeline declares (see "Declaring data") |
@@ -210,6 +210,9 @@ Pipeline Build_Task [Data => {"fields": {
 - When part of a workflow is already a pipeline, run it from a step with `Pipeline => Name` instead of copying its steps. The named pipeline runs as a child run with its own record and execution id. Its input is taken from the `data` the step is given (or the run's input for a first step). It can still be run on its own.
 - The step keeps its own contract: give it a harness, a short prompt and `Outcomes` (and `Data` when it hands data on) that map the child's result to what this pipeline routes on. Its session starts once the child has ended, with the child's result and execution id in place of the previous step's result. The edges test the step's outcomes, never the child's words.
 - A failed child fails the step by default. To route a failed child instead, add `On_Fail => Continue` and an outcome for it, such as `Child_Failed` (the step then needs at least two outcomes). Route that outcome back to the step with `Max_Iterations` to try again, or to `End` with `Ask => True` so a person decides.
+- To choose the child by a condition, give cases in place of the name: `Pipeline => {"cases": [{"when": {"==": [{"var": "data.kind"}, "docs"]}, "pipeline": "Docs_Change"}], "else": "Full_Feature"}`. The run tries the cases in order, without a session, and runs the pipeline of the first whose `when` is true, else the one under `else`, which is required. A `when` is a JsonLogic rule over the `outcome`, `summary` and `data` the step is given (for a first step, `data` is the run's input) and must give true or false. Declare the fields the rules read, and the input the pipelines require, on every step that leads here.
+  - Use a choice when the cases share one prompt and one set of outcomes. Use several steps joined by edges when they do not.
+  - When the choice needs judgement, let the step before decide and hand on the field the cases test.
 
 ## When a step fails
 

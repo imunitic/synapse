@@ -1,6 +1,7 @@
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Commands.Loading;
 with Synapse.Pipeline.Definitions;
 with Synapse.Pipeline.Namespaces;
@@ -290,14 +291,33 @@ package body Synapse.Pipeline.Commands.Show is
       else "    data:" & LF
            & Field_Lines (JSON.Member_Value (Declared, "fields"), "      "));
 
+   --  A described choice on one line: `Docs_Change when <rule>, Small_Fix
+   --  when <rule>, else Full_Feature`, each rule as JSON.
+   function Choice_Text (Described : JSON.Value) return String is
+      Choice : constant Choices.Choice := Choices.From_JSON (Described);
+      Result : Unbounded_String;
+   begin
+      for One of Choice.Cases loop
+         Append
+           (Result,
+            To_String (One.Pipeline) & " when "
+            & JSON.To_String (One.Condition) & ", ");
+      end loop;
+      return To_String (Result) & "else " & To_String (Choice.Otherwise);
+   end Choice_Text;
+
    --  What a step adds to its line for a child run and a failure: the
-   --  pipeline it runs, and `on_fail <value>` when it names a handler, or
-   --  `on_fail continue` when a failed child run goes on to the step's own
-   --  session; nothing for a step with neither.
+   --  pipeline it runs or those it chooses from, and `on_fail <value>` when
+   --  it names a handler, or `on_fail continue` when a failed child run goes
+   --  on to the step's own session; nothing for a step with neither.
    function Child_Run (Step : JSON.Value) return String is
      ((if JSON.Kind_Of (JSON.Member_Value (Step, "pipeline")) =
           JSON.JSON_Null
        then "" else "  pipeline " & Text_Of (Step, "pipeline"))
+      & (if JSON.Kind_Of (JSON.Member_Value (Step, "choice")) =
+            JSON.JSON_Null
+         then ""
+         else "  pipeline " & Choice_Text (JSON.Member_Value (Step, "choice")))
       & (if JSON.Kind_Of (JSON.Member_Value (Step, "on_fail")) =
             JSON.JSON_Null
          then "" else "  on_fail " & Text_Of (Step, "on_fail")));

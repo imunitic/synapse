@@ -5,14 +5,23 @@ import {
   NODE_PADDING,
   PIPELINE_ICON_ROOM,
   type Graph,
+  type GraphNode,
   type MeasureText,
 } from '../domain/graph.ts'
+import { choiceText } from '../domain/pipelines.ts'
 import { measureGraphText } from './measure-text.ts'
 import { PipelineIcon } from './icons.tsx'
 
+// What a pipeline step runs: its pipeline, or the cases it chooses from; null for any other step.
+function runsText(node: GraphNode): string | null {
+  if (node.choice !== null) return `Runs the pipeline ${choiceText(node.choice)}`
+  return node.pipeline === null ? null : `Runs the pipeline ${node.pipeline}`
+}
+
 // The steps and edges of a pipeline. A step can be chosen; `subtitles` gives
 // each step a second line, and `subtitleLinks` makes a step's second line a link to a run, the
-// child run of a pipeline step. A pipeline step's box has the pipeline icon before its title.
+// child run of a pipeline step. A pipeline step's box has the pipeline icon before its title,
+// and the box of a step that chooses its pipeline has the cases as its tooltip.
 // Handlers stand in their own row: a dashed line joins each to the steps whose own `on_fail`
 // names it, and the pipeline's handler says it catches all instead. A second line wider than its
 // box is cut with an ellipsis, and the whole of it is the line's tooltip.
@@ -148,6 +157,7 @@ export function GraphView({
             onClick={() => onSelect?.(node.name)}
             onKeyDown={(event) => onKey(event, node.name)}
           >
+            {node.choice !== null && <title>{runsText(node)}</title>}
             <rect
               x={node.x}
               y={node.y}
@@ -161,15 +171,15 @@ export function GraphView({
                 catches all
               </text>
             )}
-            {node.pipeline !== null && (
+            {runsText(node) !== null && (
               <g transform={`translate(${node.x + 12} ${node.y + 14})`}>
-                <title>{`Runs the pipeline ${node.pipeline}`}</title>
+                <title>{runsText(node)}</title>
                 <PipelineIcon />
               </g>
             )}
             <text
               className="graph-name"
-              x={node.x + 12 + (node.pipeline === null ? 0 : PIPELINE_ICON_ROOM)}
+              x={node.x + 12 + (runsText(node) === null ? 0 : PIPELINE_ICON_ROOM)}
               y={node.y + 26}
             >
               {node.name}

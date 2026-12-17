@@ -692,6 +692,33 @@ package body Synapse.Core.Code_Index.Tests is
          "show members: " & Show_JSON (I, Domain));
    end The_JSON_Forms_Parse_With_Their_Members;
 
+   procedure A_Reading_Set_Keeps_Its_Order (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Ranked : constant Text_Lists.Vector :=
+        List ([U ("p/wire.ts"), U ("p/bus.ts"), U ("p/a.ts")]);
+      C      : Cluster := Domain;
+      Member : constant String :=
+        """reading_set"":[""p/wire.ts"",""p/bus.ts"",""p/a.ts""]";
+   begin
+      C.Reading_Set := Ranked;
+      declare
+         I    : constant Index  := Sample (C, Commands);
+         Back : constant Index_Results.Result := From_JSON (To_JSON (I));
+      begin
+         Assert (Contains (To_JSON (I), Member), "written as ranked");
+         Assert (Index_Results.Is_Success (Back), "read back");
+         declare
+            Again : constant Index := Index_Results.Value (Back);
+         begin
+            Assert
+              (Again.Clusters (2).Reading_Set = Ranked, "read back as ranked");
+         end;
+         Assert
+           (Contains (Show_JSON (I, C), Member),
+            "shown as ranked: " & Show_JSON (I, C));
+      end;
+   end A_Reading_Set_Keeps_Its_Order;
+
    overriding procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -724,6 +751,9 @@ package body Synapse.Core.Code_Index.Tests is
          "Find takes a key, a file, a name or a folder");
       Register_Routine
         (T, An_Index_Round_Trips'Access, "An index round-trips");
+      Register_Routine
+        (T, A_Reading_Set_Keeps_Its_Order'Access,
+         "A reading set keeps its order");
       Register_Routine
         (T, Root_Survives_A_Write_And_A_Read'Access,
          "Root survives a write and a read");

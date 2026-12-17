@@ -3,6 +3,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
+with Synapse.Pipeline.Choices;
 with Synapse.Pipeline.Data_Shapes;
 with Synapse.Pipeline.Durations;
 with Synapse.Pipeline.Efforts;
@@ -337,8 +338,12 @@ package body Synapse.Pipeline.Resolution is
             Made.Retries := Limits.Repeat_Count (Picked ("Retries").Number);
          end if;
          if Given ("Pipeline") then
-            Made.Pipeline :=
-              To_Unbounded_String (Text_Of (Picked ("Pipeline")));
+            if Picked ("Pipeline").Kind = Syntax.JSON_Value then
+               Made.Choice := Choices.From_JSON (Picked ("Pipeline").Json);
+            else
+               Made.Pipeline :=
+                 To_Unbounded_String (Text_Of (Picked ("Pipeline")));
+            end if;
          end if;
          if Given ("On_Fail") then
             if To_String (Picked ("On_Fail").Name) = Syntax.Continue_Name then
@@ -463,7 +468,8 @@ package body Synapse.Pipeline.Resolution is
                   Assignment => <>, Model => <>, Effort => <>,
                   Permissions => <>,
                   Timeout_Seconds => 0, Retries => 0,
-                  Pipeline => <>, On_Fail_Continue => False, On_Fail => <>,
+                  Pipeline => <>, Choice => <>,
+                  On_Fail_Continue => False, On_Fail => <>,
                   Is_Handler => False, Outcomes => <>,
                   Data => <>, Named_Fields => <>, Origins => <>);
                Merged : constant Resolve_Results.Result :=

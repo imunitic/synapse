@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   childLine,
   childOutcomeLine,
+  childSubtitle,
   lastChildByStep,
   partOfLine,
   readAgain,
@@ -60,6 +61,23 @@ describe('childLine', () => {
     expect(childLine(running, { ...summary, status: 'failed', failureStep: 'Test' })).toBe(
       'Failed at Test',
     )
+  })
+})
+
+describe('childSubtitle', () => {
+  const ended = { status: 'completed' as const, outcome: 'Approved' }
+
+  it('names the pipeline a choice picked, while it runs and once it ended', () => {
+    const picked: ChildRun = { ...running, pipeline: 'Small_Fix', pickedBy: 2 }
+    expect(childSubtitle(picked, summary)).toBe('Small_Fix · on Review · step 2')
+    expect(childSubtitle({ ...picked, pickedBy: 'else', ended }, summary)).toBe(
+      'Small_Fix · Completed: Approved',
+    )
+  })
+
+  it('is the line alone for a step that names one pipeline', () => {
+    expect(childSubtitle(running, summary)).toBe('on Review · step 2')
+    expect(childSubtitle({ ...running, ended }, summary)).toBe('Completed: Approved')
   })
 })
 

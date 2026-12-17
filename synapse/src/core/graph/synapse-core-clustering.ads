@@ -5,6 +5,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Core.Gate;
 with Synapse.Core.Links;
 with Synapse.Core.Text_Lists;
+with Synapse.Ports.Byte_Source;
 
 --  How a checkout's files fall into clusters before any model sees them.
 --  Pure: the refresh tags the files and hands each one's grouping key in.
@@ -177,6 +178,21 @@ is
    function Entry_Symbols
      (Key : String; Edges : Links.Edge_Vectors.Vector)
       return Text_Lists.Vector;
+
+   package Path_Counts is new Ada.Containers.Indefinite_Ordered_Maps
+     (String, Natural);
+
+   --  How much other clusters use each file of the cluster `Key` through
+   --  `Symbols`, each named once: for every symbol a file defines, the number
+   --  of references to it in `Refs`, the refs index, from files that `Owner`,
+   --  path to cluster key, puts in another cluster. A path `Owner` does not
+   --  hold counts for nothing, and a file with no such reference is left out.
+   --  Each symbol is looked up by bisection; the index is never read whole.
+   function Outside_References
+     (Refs    : in out Ports.Byte_Source.Source'Class;
+      Key     :        String;
+      Symbols :        Text_Lists.Vector;
+      Owner   :        Path_To_Key.Map) return Path_Counts.Map;
 
    --  The clusters a cluster leans on: the `To` of the three heaviest edges
    --  in `Edges` from `Key` to another cluster, heaviest first, ties by key.

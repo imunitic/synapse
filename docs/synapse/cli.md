@@ -790,7 +790,8 @@ started again, with its own execution id and record, in the same working
 directory and, for an interactive run, on the same terminal. The run waits for
 it; then the step's own session starts with the child's result. 'list' shows
 the child under its parent, and stopping the parent stops it. Runs nest at most
-5 levels deep.
+5 levels deep. A step whose Pipeline is a choice runs the first pipeline whose
+condition is true, else the one under "else".
 
   --input <file>   JSON handed to the first step; '-' reads it from standard
                    input

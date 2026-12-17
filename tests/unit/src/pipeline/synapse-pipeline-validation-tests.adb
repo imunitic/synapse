@@ -1417,6 +1417,331 @@ package body Synapse.Pipeline.Validation.Tests is
       end;
    end On_Fail_Needs_A_Pipeline_And_Two_Outcomes;
 
+   --  The one problem in P is at the first Needle of Text.
+   procedure Assert_At
+     (P : Problem_List; Text, Needle, Label : String) is
+   begin
+      Assert
+        (P.First_Element.Line = 1
+         and then P.First_Element.Column =
+                    Ada.Strings.Fixed.Index (Text, Needle),
+         Label & ": at '" & Needle & "': " & Describe (P));
+   end Assert_At;
+
+   --  A `Pipeline` that chooses First when data.kind is "a", Second when it
+   --  is "b", and Otherwise when it is neither.
+   function Choice_Of (First, Second, Otherwise : String) return String is
+     ("Pipeline => {""cases"": ["
+      & "{""when"": {""=="": [{""var"": ""data.kind""}, ""a""]}, "
+      & """pipeline"": """ & First & """}, "
+      & "{""when"": {""=="": [{""var"": ""data.kind""}, ""b""]}, "
+      & """pipeline"": """ & Second & """}], "
+      & """else"": """ & Otherwise & """}");
+
+   --  The text of the pipeline P whose one step has the `Pipeline` Choice
+   --  and the attributes More.
+   function Choosing_Text (Choice : String; More : String := "")
+      return String is
+     ("Pipeline P { S [Prompt => ""x"", " & Choice & More & "]; }");
+
+   --  The problems of P, as Choosing_Text gives it, among the sound files,
+   --  Child, and Other, which is the text Other_Text.
+   function Problems_Of_Choice
+     (Choice     : String; More : String := "";
+      Other_Text : String :=
+        "Pipeline Other { Build [Prompt => ""Build it.""]; }")
+      return Problem_List
+   is
+      F : Fake_Files.Fake_Files;
+   begin
+      Add_Sound_Files (F);
+      Add_Parent_And_Child (F);
+      F.Add_File ("/defs/Other.synapse", Other_Text);
+      F.Add_File ("/defs/P.synapse", Choosing_Text (Choice, More));
+      return Problems_Of (F, "P");
+   end Problems_Of_Choice;
+
+   --  P has one problem, which says Message at the start of the choice.
+   procedure Assert_At_Choice (P : Problem_List; Message, Label : String) is
+   begin
+      Assert_Count (P, 1, Label);
+      Assert_Has (P, "/defs/P.synapse", Message, Label);
+      Assert
+        (P.First_Element.Line = 1
+         and then P.First_Element.Column =
+                    Ada.Strings.Fixed.Index
+                      ("Pipeline P { S [Prompt => ""x"", Pipeline => {", "=> {")
+                    + 3,
+         Label & ": at the value: " & Describe (P));
+   end Assert_At_Choice;
+
+   procedure Every_Pipeline_Of_A_Choice_Is_Followed
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Broken : constant String :=
+        "Pipeline Other { Build [Prompt => ""Build it."", Colour => Red]; }";
+   begin
+      Assert_Count
+        (Problems_Of_Choice (Choice_Of ("Child", "Other", "Other")), 0,
+         "a sound choice of two pipelines");
+      Assert_Count
+        (Problems_Of_Choice (Choice_Of ("Child", "Child", "Other")), 0,
+         "two cases that name the same pipeline");
+      Assert_At_Choice
+        (Problems_Of_Choice (Choice_Of ("Child", "Missing", "Other")),
+         "there is no pipeline named 'Missing'", "missing in a case");
+      Assert_At_Choice
+        (Problems_Of_Choice (Choice_Of ("Child", "Other", "Missing")),
+         "there is no pipeline named 'Missing'", "missing in else");
+      Assert_At_Choice
+        (Problems_Of_Choice (Choice_Of ("Strict_Reviewer", "Child", "Other")),
+         "'Strict_Reviewer' is a system, not a pipeline", "a system");
+      Assert_At_Choice
+        (Problems_Of_Choice ("Pipeline => {""cases"": []}"),
+         """cases"" is a list of at least one case",
+         "a choice that is not sound is reported once and not followed");
+      declare
+         P : constant Problem_List :=
+           Problems_Of_Choice
+             (Choice_Of ("Other", "Child", "Other"), Other_Text => Broken);
+      begin
+         Assert_Count (P, 1, "a problem in a case's pipeline, once");
+         Assert_Has
+           (P, "/defs/Other.synapse", "Colour", "in that pipeline's file");
+      end;
+   end Every_Pipeline_Of_A_Choice_Is_Followed;
+
+   procedure A_Case_That_Leads_Back_Is_An_Error (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Back : constant String :=
+        "Pipeline Other { Again [Prompt => ""x"", Pipeline => P]; }";
+      P    : constant Problem_List :=
+        Problems_Of_Choice
+          (Choice_Of ("Child", "Other", "Child"), Other_Text => Back);
+   begin
+      Assert_At_Choice
+        (Problems_Of_Choice (Choice_Of ("P", "Child", "Other")),
+         "pipeline 'P' runs itself: P -> P", "a case that names P itself");
+      Assert_Count (P, 1, "a case whose pipeline runs P");
+      Assert_Has
+        (P, "/defs/Other.synapse",
+         "pipeline 'P' runs itself: P -> Other -> P",
+         "a case whose pipeline runs P");
+      Assert_At (P, Back, "P]", "a case whose pipeline runs P");
+   end A_Case_That_Leads_Back_Is_An_Error;
+
+   procedure On_Fail_Continue_Goes_With_A_Choice
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert_Count
+        (Problems_Of_Choice
+           (Choice_Of ("Child", "Other", "Child"),
+            ", On_Fail => Continue, Outcomes => {""Built"": ""Built."", "
+            & """Child_Failed"": ""Failed.""}"),
+         0, "a choice with On_Fail => Continue and two outcomes");
+   end On_Fail_Continue_Goes_With_A_Choice;
+
+   procedure A_Case_That_Can_Never_Run_Is_A_Warning
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      Always : constant String := "{""=="": [1, 1]}";
+      Reads  : constant String := "{""=="": [{""var"": ""data.kind""}, 1]}";
+
+      --  Two cases, Child when First and Other when Second.
+      function Two_Cases (First, Second : String) return String is
+        ("Pipeline => {""cases"": [{""when"": " & First
+         & ", ""pipeline"": ""Child""}, {""when"": " & Second
+         & ", ""pipeline"": ""Other""}], ""else"": ""Other""}");
+
+      function Advice_On (Choice : String) return Problem_List is
+         F : Fake_Files.Fake_Files;
+      begin
+         F.Add_File ("/defs/P.synapse", Choosing_Text (Choice));
+         return Advise (Definitions.Load (F, Defs_Roots).Definitions, "P");
+      end Advice_On;
+   begin
+      Assert_At_Choice
+        (Advice_On (Two_Cases (Always, Reads)),
+         "step 'S': case 1 is always true, so the cases after it never run",
+         "an always true first case");
+      Assert_Count
+        (Problems_Of_Choice (Two_Cases (Always, Reads)), 0,
+         "which is no error");
+      Assert_Count
+        (Advice_On (Two_Cases (Reads, Always)), 0, "an always true last case");
+      Assert_Count
+        (Advice_On (Choice_Of ("Child", "Child", "Other")), 0,
+         "two cases that name one pipeline");
+   end A_Case_That_Can_Never_Run_Is_A_Warning;
+
+   --  A field declaration as Field writes it, but required.
+   function Required_Field (Name : String) return String is
+     ("""" & Name & """: {""type"": ""string"", ""description"": ""A "
+      & Name & "."", ""required"": true}");
+
+   --  An attribute `Data` or `Input`, Key, that declares Fields.
+   function Fields_In (Key, Fields : String) return String is
+     (Key & " => {""fields"": {" & Fields & "}}");
+
+   --  A step S that runs Needs_Note when data.kind is "a", else Needs_Plan.
+   Choosing : constant String :=
+     "S [Prompt => ""x"", Pipeline => {""cases"": ["
+     & "{""when"": {""=="": [{""var"": ""data.kind""}, ""a""]}, "
+     & """pipeline"": ""Needs_Note""}], ""else"": ""Needs_Plan""}]; ";
+
+   --  Every field S and its two pipelines need.
+   All_Needed : constant String :=
+     Field ("kind") & ", " & Field ("note") & ", " & Field ("plan");
+
+   --  The problems of the pipeline P, which is Text, among Needs_Note, whose
+   --  Input requires note and may have extra, Needs_Plan, whose Input
+   --  requires plan, and Child.
+   function Problems_Of_Giving (Text : String) return Problem_List is
+      F : Fake_Files.Fake_Files;
+   begin
+      Add_Sound_Files (F);
+      Add_Parent_And_Child (F);
+      F.Add_File
+        ("/defs/Needs_Note.synapse",
+         "Pipeline Needs_Note ["
+         & Fields_In ("Input", Required_Field ("note") & ", "
+                      & Field ("extra"))
+         & "] { Build [Prompt => ""x""]; }");
+      F.Add_File
+        ("/defs/Needs_Plan.synapse",
+         "Pipeline Needs_Plan ["
+         & Fields_In ("Input", Required_Field ("plan"))
+         & "] { Build [Prompt => ""x""]; }");
+      F.Add_File ("/defs/P.synapse", Text);
+      return Problems_Of (F, "P");
+   end Problems_Of_Giving;
+
+   --  Text has one problem, which says Message at the start of the choice.
+   procedure Assert_Lacks (Text, Message, Label : String) is
+      P : constant Problem_List := Problems_Of_Giving (Text);
+   begin
+      Assert_Count (P, 1, Label);
+      Assert_Has (P, "/defs/P.synapse", Message, Label);
+      Assert_At (P, Text, "{""cases""", Label);
+   end Assert_Lacks;
+
+   procedure A_First_Choosing_Step_Is_Given_The_Input
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      function With_Input (Fields : String) return String is
+        ("Pipeline P [" & Fields_In ("Input", Fields) & "] { " & Choosing
+         & "}");
+   begin
+      Assert_Count
+        (Problems_Of_Giving (With_Input (All_Needed)), 0,
+         "Input has every field, and an optional one is not needed");
+      Assert_Lacks
+        (With_Input (Field ("note") & ", " & Field ("plan")),
+         "a case of step 'S' reads the data field 'kind', which the "
+         & "pipeline's Input does not declare", "a field a case reads");
+      Assert_Lacks
+        (With_Input (Field ("kind") & ", " & Field ("plan")),
+         "pipeline 'Needs_Note' needs the input field 'note', which the "
+         & "pipeline's Input does not declare", "a case's pipeline");
+      Assert_Lacks
+        (With_Input (Field ("kind") & ", " & Field ("note")),
+         "pipeline 'Needs_Plan' needs the input field 'plan', which the "
+         & "pipeline's Input does not declare", "the else pipeline");
+      Assert_Count
+        (Problems_Of_Giving ("Pipeline P { " & Choosing & "}"), 0,
+         "without Input nothing is known");
+      Assert_Count
+        (Problems_Of_Giving
+           ("Pipeline P [" & Fields_In ("Input", Field ("kind"))
+            & "] { S [Prompt => ""x"", Pipeline => Needs_Note]; }"),
+         0, "a single Pipeline is not checked");
+   end A_First_Choosing_Step_Is_Given_The_Input;
+
+   procedure A_Choosing_Step_Is_Given_The_Step_Before_It
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Lacking : constant String :=
+        Fields_In ("Data", Field ("note") & ", " & Field ("plan"));
+      Message : constant String :=
+        "a case of step 'S' reads the data field 'kind', which step 'A' "
+        & "does not declare";
+
+      --  P: the step A with the attributes More, then Between, S and Edges.
+      function After_A
+        (More : String; Between, Edges : String := "") return String is
+        ("Pipeline P { A [Prompt => ""x""" & More & "]; " & Between
+         & Choosing & Edges & "}");
+
+      Two_Words : constant String :=
+        ", " & Lacking
+        & ", Outcomes => {""Done"": ""Done."", ""Stuck"": ""Stuck.""}";
+   begin
+      Assert_Lacks (After_A (", " & Lacking), Message, "A lacks kind");
+      Assert_Count
+        (Problems_Of_Giving
+           (After_A
+              (", " & Lacking & ", Outcomes => {""Done"": {"
+               & """description"": ""Done."", ""data"": {" & Field ("kind")
+               & "}}}")),
+         0, "a field in an outcome's data is declared");
+      Assert_Count
+        (Problems_Of_Giving (After_A ("")), 0, "A declares no data");
+      Assert_Lacks
+        (After_A
+           (", " & Lacking & ", On_Fail => H",
+            Between => "H [Prompt => ""x""]; "),
+         Message, "a handler between them is not in the step order");
+
+      Assert_Count
+        (Problems_Of_Giving
+           (After_A
+              (Two_Words,
+               Edges => "A -> End [When => Done]; A -> End [When => Stuck]; ")),
+         0, "every outcome is routed elsewhere");
+      Assert_Count
+        (Problems_Of_Giving (After_A (", " & Lacking, Edges => "A -> End; ")),
+         0, "an edge that is always taken leads elsewhere");
+      Assert_Lacks
+        (After_A (Two_Words, Edges => "A -> End [When => Done]; "),
+         Message, "one outcome is not routed");
+      Assert_Lacks
+        (After_A
+           (Two_Words,
+            Edges =>
+              "A -> End [When => Done]; "
+              & "A -> A [When => Stuck, Max_Iterations => 2]; "),
+         Message, "an edge with a limit is passed over in the end");
+   end A_Choosing_Step_Is_Given_The_Step_Before_It;
+
+   procedure A_Choosing_Step_Is_Given_What_Its_Edges_Bring
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Lacking : constant String :=
+        Fields_In ("Data", Field ("note") & ", " & Field ("plan"));
+   begin
+      Assert_Lacks
+        ("Pipeline P { A [Prompt => ""x"", " & Lacking & "]; "
+         & "B [Prompt => ""x"", " & Fields_In ("Data", All_Needed) & "]; "
+         & Choosing & "A -> S; B -> S; }",
+         "a case of step 'S' reads the data field 'kind', which step 'A' "
+         & "does not declare", "only the step that lacks it is named");
+      Assert_Lacks
+        ("Pipeline P { A [Prompt => ""x"", " & Lacking & "]; " & Choosing
+         & "A -> S; }",
+         "which step 'A' does not declare",
+         "a step before S with an edge to it is looked at once");
+   end A_Choosing_Step_Is_Given_What_Its_Edges_Bring;
+
    --  The design's example: a pipeline whose handler Diagnose catches every
    --  step's failure, and leads back into the run or to End.
    Build_Feature : constant String :=
@@ -1439,17 +1764,6 @@ package body Synapse.Pipeline.Validation.Tests is
       F.Add_File ("/defs/P.synapse", Text);
       return Problems_Of (F, "P");
    end Problems_Of_Text;
-
-   --  The one problem in P is at the first Needle of Text.
-   procedure Assert_At
-     (P : Problem_List; Text, Needle, Label : String) is
-   begin
-      Assert
-        (P.First_Element.Line = 1
-         and then P.First_Element.Column =
-                    Ada.Strings.Fixed.Index (Text, Needle),
-         Label & ": at '" & Needle & "': " & Describe (P));
-   end Assert_At;
 
    procedure A_Handler_Named_By_On_Fail_Is_Accepted
      (T : in out Test_Cases_Class)
@@ -1752,6 +2066,27 @@ package body Synapse.Pipeline.Validation.Tests is
       Register_Routine
         (T, A_Pipeline_Needs_A_Step_That_Is_Not_A_Handler'Access,
          "A pipeline needs a step that is not a handler");
+      Register_Routine
+        (T, Every_Pipeline_Of_A_Choice_Is_Followed'Access,
+         "Every pipeline of a choice is followed");
+      Register_Routine
+        (T, A_Case_That_Leads_Back_Is_An_Error'Access,
+         "A case that leads back is an error");
+      Register_Routine
+        (T, On_Fail_Continue_Goes_With_A_Choice'Access,
+         "On_Fail => Continue goes with a choice");
+      Register_Routine
+        (T, A_Case_That_Can_Never_Run_Is_A_Warning'Access,
+         "A case that can never run is a warning");
+      Register_Routine
+        (T, A_First_Choosing_Step_Is_Given_The_Input'Access,
+         "A first choosing step is given the Input");
+      Register_Routine
+        (T, A_Choosing_Step_Is_Given_The_Step_Before_It'Access,
+         "A choosing step is given the step before it");
+      Register_Routine
+        (T, A_Choosing_Step_Is_Given_What_Its_Edges_Bring'Access,
+         "A choosing step is given what its edges bring");
    end Register_Tests;
 
 end Synapse.Pipeline.Validation.Tests;

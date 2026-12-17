@@ -178,6 +178,8 @@ const childStartedSchema = z.object({
   child: z.string(),
   visit: z.number(),
   attempt: z.number(),
+  // What picked the pipeline of a step that chooses: a case's position from 1, or the else.
+  case: z.union([z.number(), z.literal('else')]).optional(),
 })
 
 const childFinishedSchema = childStartedSchema.extend({
@@ -202,6 +204,8 @@ export interface ChildRun {
   attempt: number
   child: string
   pipeline: string
+  // The case that picked the pipeline, from 1, or the else; absent when the step names only one.
+  pickedBy?: number | 'else'
   // Null while the child run goes on.
   ended: ChildEnding | null
 }
@@ -213,8 +217,15 @@ export function childRunsOf(events: readonly RunEvent[]): ChildRun[] {
     if (event.kind === 'child.started') {
       const started = childStartedSchema.safeParse(event.detail)
       if (!started.success) continue
-      const { visit, attempt, child, pipeline } = started.data
-      runs.push({ visit, attempt, child, pipeline, ended: null })
+      const { visit, attempt, child, pipeline, case: pickedBy } = started.data
+      runs.push({
+        visit,
+        attempt,
+        child,
+        pipeline,
+        ...(pickedBy === undefined ? {} : { pickedBy }),
+        ended: null,
+      })
     } else if (event.kind === 'child.finished') {
       const finished = childFinishedSchema.safeParse(event.detail)
       if (!finished.success) continue

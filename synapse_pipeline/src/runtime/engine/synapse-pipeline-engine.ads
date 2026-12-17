@@ -47,6 +47,9 @@ with Synapse.Pipeline.States;
 --  its quota fails the step at once. A child that completed is kept: a
 --  conversion session that fails, or gives a result that fails its checks,
 --  is asked again with the same child, as an ordinary step's session is.
+--  When `Pipeline` is a choice, the pipeline is picked once per visit, before
+--  the first attempt and without a session, so every attempt runs the same
+--  one.
 --
 --  An edge with Ask asks before it is taken at all. The answer is to take
 --  it, or instructions for the step's agent: Continue_Step then runs one
@@ -195,14 +198,17 @@ package Synapse.Pipeline.Engine is
       Run      : States.State;
       Settings : Configs.Config) return States.State;
 
-   --  Runs the run's current step, as the package comment says, and routes
-   --  its result as Advance does. Children runs the child run of a step with
+   --  Runs the run's current step, as the package comment says, and routes its
+   --  result as Advance does. Children runs the child run of a step with
    --  `Pipeline`, whose request has the step, its visit, the attempt and the
-   --  data its input is filled from; without one, such a step fails with an
-   --  execution error. A step without `Pipeline` never uses it. A failure
-   --  the step ends with is passed through Catch, with the id of the child
-   --  run when it is a child's that failed, so a step with a handler goes on
-   --  at the handler. Continue_Step does the same with its failures.
+   --  data its input is filled from, and how its pipeline was picked; without
+   --  one, such a step fails with an execution error. So does a step with a
+   --  choice one of whose conditions cannot be evaluated or gives neither true
+   --  nor false, before any child run or session. A step without `Pipeline`
+   --  never uses Children. A failure the step ends with is passed through
+   --  Catch, with the id of the child run when it is a child's that failed, so
+   --  a step with a handler goes on at the handler. Continue_Step does the
+   --  same with its failures.
    function Execute_Step
      (Pipeline : Resolved.Pipeline;
       Run      : States.State;
