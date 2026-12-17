@@ -132,6 +132,7 @@ with Synapse.Pipeline.Routing.Tests;
 with Synapse.Pipeline.Failures.Tests;
 with Synapse.Pipeline.States.Tests;
 with Synapse.Pipeline.Waits.Tests;
+with Synapse.Pipeline.News.Tests;
 with Synapse.Pipeline.Configs.Tests;
 with Synapse.Pipeline.Envelopes.Tests;
 with Synapse.Pipeline.Sessions.Tests;
@@ -144,6 +145,9 @@ with Synapse.Pipeline.Commands.Cleanup.Tests;
 with Synapse.Pipeline.Commands.Name.Tests;
 with Synapse.Pipeline.Commands.Answer.Tests;
 with Synapse.Pipeline.Commands.Attach.Tests;
+with Synapse.Pipeline.Commands.Pause.Tests;
+with Synapse.Pipeline.Commands.Resume.Tests;
+with Synapse.Pipeline.Commands.Wait.Tests;
 with Synapse.Pipeline.Commands.Configure.Tests;
 with Synapse.Pipeline.Commands.Definitions.Tests;
 with Synapse.Pipeline.Commands.Export.Tests;
@@ -425,6 +429,7 @@ package body Test_Suites is
      aliased Synapse.Pipeline.Failures.Tests.Test_Case;
    Pipeline_States_Tests : aliased Synapse.Pipeline.States.Tests.Test_Case;
    Pipeline_Waits_Tests : aliased Synapse.Pipeline.Waits.Tests.Test_Case;
+   Pipeline_News_Tests : aliased Synapse.Pipeline.News.Tests.Test_Case;
    Pipeline_Configs_Tests : aliased Synapse.Pipeline.Configs.Tests.Test_Case;
    Pipeline_Envelopes_Tests :
      aliased Synapse.Pipeline.Envelopes.Tests.Test_Case;
@@ -447,6 +452,12 @@ package body Test_Suites is
      aliased Synapse.Pipeline.Commands.Answer.Tests.Test_Case;
    Pipeline_Attach_Tests :
      aliased Synapse.Pipeline.Commands.Attach.Tests.Test_Case;
+   Pipeline_Pause_Tests :
+     aliased Synapse.Pipeline.Commands.Pause.Tests.Test_Case;
+   Pipeline_Resume_Tests :
+     aliased Synapse.Pipeline.Commands.Resume.Tests.Test_Case;
+   Pipeline_Wait_Tests :
+     aliased Synapse.Pipeline.Commands.Wait.Tests.Test_Case;
    Pipeline_Configure_Tests :
      aliased Synapse.Pipeline.Commands.Configure.Tests.Test_Case;
    Pipeline_Data_Shapes_Tests :
@@ -618,6 +629,7 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Failures_Tests'Access);
       Result.Add_Test (Pipeline_States_Tests'Access);
       Result.Add_Test (Pipeline_Waits_Tests'Access);
+      Result.Add_Test (Pipeline_News_Tests'Access);
       Result.Add_Test (Pipeline_Configs_Tests'Access);
       Result.Add_Test (Pipeline_Envelopes_Tests'Access);
       Result.Add_Test (Pipeline_Sessions_Tests'Access);
@@ -630,6 +642,9 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Name_Tests'Access);
       Result.Add_Test (Pipeline_Answer_Tests'Access);
       Result.Add_Test (Pipeline_Attach_Tests'Access);
+      Result.Add_Test (Pipeline_Pause_Tests'Access);
+      Result.Add_Test (Pipeline_Resume_Tests'Access);
+      Result.Add_Test (Pipeline_Wait_Tests'Access);
       Result.Add_Test (Pipeline_Configure_Tests'Access);
       Result.Add_Test (Pipeline_Data_Shapes_Tests'Access);
       Result.Add_Test (Pipeline_Outcomes_Tests'Access);

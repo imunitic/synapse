@@ -1,5 +1,6 @@
 with Ada.Strings.Unbounded;
 
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Waits;
 
 --  What a runner calls when a step asks a person. A step that answers with a
@@ -17,6 +18,9 @@ package Synapse.Pipeline.Escalations is
    type Reply_Kind is (Answered, Took, Final, Unanswered);
 
    type Reply (Kind : Reply_Kind := Unanswered) is record
+      --  Who answered or took the edge for the person, when it was not the
+      --  person themselves; only Answered and Took have it.
+      By : Synapse.Core.Optional_Text.Option;
       case Kind is
          when Answered =>
             --  The person's answer.

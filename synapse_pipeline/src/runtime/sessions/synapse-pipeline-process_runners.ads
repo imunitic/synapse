@@ -1,5 +1,6 @@
 with Ada.Strings.Unbounded;
 
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Escalations;
 with Synapse.Pipeline.File_System;
 with Synapse.Pipeline.Registry_Store;
@@ -31,7 +32,7 @@ with Synapse.Pipeline.Sessions;
 --  transcript, in the registry under the execution the request names. A
 --  session that is continued keeps one transcript: each process adds what it
 --  printed, after a `synapse.answer` line holding the message it continued
---  with.
+--  with, and `by` when someone gave that message for the person.
 --
 --  Nothing here raises: a harness that is not installed, one that times out,
 --  one that reports a quota and one that answers badly each come back as the
@@ -50,6 +51,11 @@ package Synapse.Pipeline.Process_Runners is
       --  The home directory of the user, where a harness keeps its sessions;
       --  told to a person who attaches to one.
       Home         : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  Who gave the instructions of the next request that has them, when it
+      --  was not the person themselves; set by whoever makes the request, and
+      --  told to the transcript only.
+      Instructed_By : Synapse.Core.Optional_Text.Option;
 
       --  The last session the runner kept, which instructions continue: its
       --  step, visit and attempt, the harness's id for it, the day it

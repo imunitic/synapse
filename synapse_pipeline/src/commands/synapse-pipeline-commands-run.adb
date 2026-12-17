@@ -7,7 +7,6 @@ with Synapse.Pipeline.Configs;
 with Synapse.Pipeline.Contexts;
 with Synapse.Pipeline.Definition_Copies;
 with Synapse.Pipeline.Descriptions;
-with Synapse.Pipeline.Durations;
 with Synapse.Pipeline.Engine;
 with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Escalations;
@@ -37,6 +36,7 @@ with Synapse.Pipeline.States;
 with Synapse.Pipeline.Waits;
 with Synapse.Ports.Console;
 with Synapse.Pipeline.Commands.Children;
+with Synapse.Pipeline.Commands.Clients;
 with Synapse.Pipeline.Commands.Loading;
 with Synapse.Pipeline.Commands.Progress;
 with Synapse.Pipeline.Commands.Questions;
@@ -57,6 +57,9 @@ package body Synapse.Pipeline.Commands.Run is
 
    Usage : constant String :=
      Commands.Usage.Synopsis (Commands.Usage.Run_Help);
+
+   --  How often a run that is paused reads whether it may go on.
+   Pause_Poll : constant Duration := 1.0;
 
    --  What a finished step's result says its outcome was.
    function Outcome_Of (Item : States.State) return String is
@@ -198,21 +201,6 @@ package body Synapse.Pipeline.Commands.Run is
       return (if Last = 0 then Text else Text (Text'First .. Last - 1));
    end Without_Prompt;
 
-   --  Whether Text is a duration of nothing, such as `0s`, which
-   --  Durations.Seconds does not tell from something that is not one.
-   function Is_No_Time (Text : String) return Boolean is
-   begin
-      if Text'Length < 2 or else Text (Text'Last) not in 's' | 'm' | 'h' then
-         return False;
-      end if;
-      for C of Text (Text'First .. Text'Last - 1) loop
-         if C /= '0' then
-            return False;
-         end if;
-      end loop;
-      return True;
-   end Is_No_Time;
-
    --  The escalation a runner is made with before the run's record exists:
    --  each call is handed to Target, the run's own escalation, which is set
    --  once the run has started. With no Target, nobody answers.
@@ -237,7 +225,7 @@ package body Synapse.Pipeline.Commands.Run is
       return Escalations.Reply is
    begin
       if E.Target = null then
-         return (Kind => Escalations.Unanswered);
+         return (Kind => Escalations.Unanswered, others => <>);
       end if;
       return E.Target.Ask (Wait);
    end Ask;
@@ -429,22 +417,50 @@ package body Synapse.Pipeline.Commands.Run is
                     ("edge.asked", Step, JSON.Make_Object (Asked));
                end Record_Asked;
 
-               procedure Record_Answered (Answer : JSON.Member_Array) is
+               --  Records Answer, and By, who gave it, when there is one.
+               procedure Record_Answered
+                 (Answer : JSON.Member_Array;
+                  By     : Synapse.Core.Optional_Text.Option :=
+                    Synapse.Core.Optional_Text.None)
+               is
+                  Giver : constant JSON.Member_Array :=
+                    (if By.Found
+                     then [1 => Member
+                                  ("by",
+                                   JSON.Make_String (To_String (By.Value)))]
+                     else []);
                begin
                   Recorder.Record_Event
                     ("edge.answered", Step,
-                     JSON.Make_Object (Asked & Answer));
+                     JSON.Make_Object (Asked & Answer & Giver));
                end Record_Answered;
 
-               --  Records Text as the person's instructions for the step, and
-               --  goes on with its session with them.
-               procedure Continue_With (Text : String) is
+               --  Tells a runner that keeps sessions who gives the
+               --  instructions of the next request, for its transcript.
+               procedure Instructed_By
+                 (By : Synapse.Core.Optional_Text.Option) is
+               begin
+                  if Runner in Process_Runners.Process_Runner'Class then
+                     Process_Runners.Process_Runner'Class (Runner)
+                       .Instructed_By := By;
+                  end if;
+               end Instructed_By;
+
+               --  Records Text as the instructions for the step, given by the
+               --  person or by By for them, and goes on with its session with
+               --  them.
+               procedure Continue_With
+                 (Text : String;
+                  By   : Synapse.Core.Optional_Text.Option :=
+                    Synapse.Core.Optional_Text.None) is
                begin
                   Record_Answered
                     ([Member ("answer", JSON.Make_String ("instructions")),
-                      Member ("instructions", JSON.Make_String (Text))]);
+                      Member ("instructions", JSON.Make_String (Text))],
+                     By);
+                  Instructed_By (By);
                   Run := Engine.Continue_Step
-                    (Pipeline, Run, Before, Text,
+                    (Pipeline, Run, Before, Prompts.Answer_Text (Text, By),
                      Recording.Last_Attempt, Settings, Recording,
                      Child    =>
                        (if Runs_Pipeline (Pipeline, Step)
@@ -453,6 +469,7 @@ package body Synapse.Pipeline.Commands.Run is
                            Ended   => Child_Runner.Last)
                         else (Present => False)),
                      Children => Child_Runner'Access);
+                  Instructed_By (Synapse.Core.Optional_Text.None);
                   if Run.Status /= States.Failed then
                      Keep_Output.all;
                   end if;
@@ -529,13 +546,14 @@ package body Synapse.Pipeline.Commands.Run is
                            when Escalations.Took =>
                               Record_Answered
                                 ([Member
-                                    ("answer", JSON.Make_String ("take"))]);
+                                    ("answer", JSON.Make_String ("take"))],
+                                 Reply.By);
                               Run := Engine.Answer_Question
                                 (Pipeline, Run, True, Before);
                               return;
 
                            when Escalations.Answered =>
-                              Continue_With (To_String (Reply.Text));
+                              Continue_With (To_String (Reply.Text), Reply.By);
                               return;
 
                            when Escalations.Final =>
@@ -655,6 +673,50 @@ package body Synapse.Pipeline.Commands.Run is
          end loop;
       end Answer_Questions;
 
+      --  What the run's record asks for, when it has one.
+      function Pause_Asked return Waits.Pause_Options.Option is
+        (if Claimed.Registered
+         then Waits.Pause_Asked (Env.Registry.all, Id)
+         else Waits.Pause_Options.None);
+
+      procedure Remove_Pause is
+      begin
+         if Claimed.Registered then
+            declare
+               Removed : constant Boolean := Env.Registry.Remove_Pause (Id);
+               pragma Unreferenced (Removed);
+            begin
+               null;
+            end;
+         end if;
+      end Remove_Pause;
+
+      --  Holds the run before Step, the step that comes next, for as long as
+      --  its record asks for a pause. A request that was taken back before
+      --  the run came here is removed, and leaves nothing in the record.
+      procedure Hold_While_Paused (Step : String) is
+         Request : Waits.Pause_Options.Option := Pause_Asked;
+      begin
+         if not Request.Found then
+            return;
+         end if;
+         if not Request.Value.Paused then
+            Remove_Pause;
+            return;
+         end if;
+         Recorder.Pause (Step, Request.Value.By);
+         loop
+            Request := Pause_Asked;
+            exit when not Request.Found or else not Request.Value.Paused;
+            delay Pause_Poll;
+         end loop;
+         Remove_Pause;
+         Recorder.Resume
+           (Step,
+            (if Request.Found then Request.Value.By
+             else Synapse.Core.Optional_Text.None));
+      end Hold_While_Paused;
+
       --  The run itself: every step, with what happens recorded for whoever
       --  asks and a line for whoever is watching.
       procedure Go (Listening : Boolean; Reason : String) is
@@ -691,6 +753,7 @@ package body Synapse.Pipeline.Commands.Run is
                      JSON.To_String (Run.Previous_Output));
                end Keep_Output;
             begin
+               Hold_While_Paused (Step);
                Recorder.Record_Event ("step.started", Step, JSON.Null_Value);
                if Attended = null then
                   declare
@@ -791,6 +854,8 @@ package body Synapse.Pipeline.Commands.Run is
                end if;
             end;
          end loop;
+         --  A pause asked for during the last step has nothing to hold.
+         Remove_Pause;
       end Go;
    begin
       Recording.Id := To_Unbounded_String (Id);
@@ -990,18 +1055,13 @@ package body Synapse.Pipeline.Commands.Run is
       end if;
       if Has_Limit then
          declare
-            Text    : constant String := To_String (Limit_Text);
-            Seconds : constant Durations.Timeout_Seconds :=
-              Durations.Seconds (Text);
+            Ok : Boolean;
          begin
-            if Seconds = 0 and then not Is_No_Time (Text) then
-               Complain
-                 (Env,
-                  "error: --wait-limit must be a duration such as 90s, 30m "
-                  & "or 2h, at most 30 days" & LF);
+            Clients.Read_Limit
+              (Env, "--wait-limit", To_String (Limit_Text), Wait_Limit, Ok);
+            if not Ok then
                return Usage_Error (Env, Usage);
             end if;
-            Wait_Limit := Duration (Seconds);
          end;
       end if;
       Picked := Loading.Selection_Of (Env, Flags, Chosen);

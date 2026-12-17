@@ -495,7 +495,7 @@ package body Synapse.Pipeline.Process_Runners.Tests is
       E.Asked.Append (Wait);
       delay E.Pause;
       if E.Next > Natural (E.Replies.Length) then
-         return (Kind => Escalations.Unanswered);
+         return (Kind => Escalations.Unanswered, others => <>);
       end if;
       E.Next := E.Next + 1;
       return E.Replies (E.Next - 1);
@@ -514,10 +514,14 @@ package body Synapse.Pipeline.Process_Runners.Tests is
    end Result_Taken;
 
    function Answered (Text : String) return Escalations.Reply is
-     (Kind => Escalations.Answered, Text => To_Unbounded_String (Text));
+     (Kind   => Escalations.Answered,
+      Text   => To_Unbounded_String (Text),
+      others => <>);
 
    function Final (Text : String) return Escalations.Reply is
-     (Kind => Escalations.Final, Said => To_Unbounded_String (Text));
+     (Kind   => Escalations.Final,
+      Said   => To_Unbounded_String (Text),
+      others => <>);
 
    --  A process that takes a while, as a harness does.
    type Slow_Process is limited new Session_Process.Process with record
@@ -734,6 +738,54 @@ package body Synapse.Pipeline.Process_Runners.Tests is
            & Codex_Said (Codex_Done, "t-9"),
          "the transcript holds both outputs with the answer between");
    end An_Answered_Question_Continues_The_Codex_Thread;
+
+   --  What the agent is told, and the line in the transcript, when claude
+   --  gave "use main" for the person.
+   Told_By_Claude : constant String :=
+     "Answered by claude, an agent that watches this run for the person:"
+     & LF & LF & "use main";
+
+   Line_By_Claude : constant String :=
+     J ("{'type':'synapse.answer','text':'Answered by claude, an agent that "
+        & "watches this run for the person:\n\nuse main','by':'claude'}")
+     & LF;
+
+   procedure An_Answer_Given_For_The_Person_Says_So
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process  : aliased Fake_Process.Fake_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Person   : aliased Fake_Escalation;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+   begin
+      Runner.Escalation := Person'Unchecked_Access;
+      Assert (Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Person.Replies.Append
+        (Escalations.Reply'
+           (Kind => Escalations.Answered,
+            By   => Synapse.Core.Optional_Text.Of_Value
+                      (To_Unbounded_String ("claude")),
+            Text => To_Unbounded_String ("use main")));
+      Process.Outcomes.Append
+        (Fake_Process.Exited (Claude_Asked ("Which branch?", "sess-1")));
+      Process.Outcomes.Append (Fake_Process.Exited (Claude_Said ("Done")));
+      Assert (Runner.Run_Session (Recorded_Request).Succeeded, "it ends");
+      Assert
+        (Is_Command
+           (Process.Requests (2),
+            Harness_Commands.For_Harness (Harnesses.Claude).Resume
+              (Prompt_Step, "sess-1", Told_By_Claude, May_Ask => True)),
+         "the agent is told who answered: "
+         & Arguments_Of (Process.Requests (2)));
+      Assert
+        (Transcript_Of (Registry)
+         = Claude_Asked ("Which branch?", "sess-1") & LF
+           & Line_By_Claude & Claude_Said ("Done"),
+         "and the transcript's line has it: " & Transcript_Of (Registry));
+   end An_Answer_Given_For_The_Person_Says_So;
 
    procedure A_Question_Nobody_Answers_Fails_As_Unanswered
      (T : in out Test_Cases_Class)
@@ -1002,6 +1054,9 @@ package body Synapse.Pipeline.Process_Runners.Tests is
       Register_Routine
         (T, An_Answered_Question_Continues_The_Codex_Thread'Access,
          "An answered question continues the Codex thread");
+      Register_Routine
+        (T, An_Answer_Given_For_The_Person_Says_So'Access,
+         "An answer given for the person says so");
       Register_Routine
         (T, A_Question_Nobody_Answers_Fails_As_Unanswered'Access,
          "A question nobody answers fails as unanswered");

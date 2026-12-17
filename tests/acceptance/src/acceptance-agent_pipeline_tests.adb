@@ -1291,6 +1291,239 @@ package body Acceptance.Agent_Pipeline_Tests is
    end A_Dead_Runs_Endpoint_Is_Not_Listed;
 
    ---------------------------------------------------------------------------
+   --  Watching a run: wait, answer --by, pause and resume
+   ---------------------------------------------------------------------------
+
+   --  In these tests every program that was started has ended before the
+   --  first assertion: one that still goes on would keep the test from
+   --  ending when an assertion fails.
+
+   function Record_Of (F : Fixture; Id : String) return String is
+     (Work (F) & "/pipelines/" & Id);
+
+   --  Starts Pipeline as the run Id, which may ask, and returns once it has
+   --  a record.
+   procedure Start_Recorded
+     (F : Fixture; Goes : in out Background; Pipeline, Id : String) is
+   begin
+      Start
+        (Goes, Pipeline_Bin,
+         Args ("run", Pipeline, "--id", Id, "--wait-limit", "30s"), Repo (F));
+      for Try in 1 .. 100 loop
+         exit when Exists (Record_Of (F, Id) & "/execution.json");
+         delay 0.1;
+      end loop;
+   end Start_Recorded;
+
+   function Events_Of (F : Fixture; Id : String) return String is
+     (Out_Of (Run_Pipeline (F, "info", Id, "--events")));
+
+   --  What `--after` takes from the report of a `wait`.
+   function After_In (Report : String) return String is
+      Label : constant String := "after: ";
+   begin
+      for Line of Lines (Report) loop
+         if Starts_With (To_String (Line), Label) then
+            return Slice (Line, Label'Length + 1, Length (Line));
+         end if;
+      end loop;
+      return "";
+   end After_In;
+
+   procedure Wait_Ends_With_A_Question_And_Then_With_The_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F      : Fixture;
+      Goes   : Background;
+      Waiter : Background;
+      Id     : constant String := "asking-1";
+      Before, Asked, Answered, Ended, Done : Result;
+   begin
+      Set_Up (F);
+      Define
+        (F, "Asking",
+         "Pipeline Asking {" & LF
+         & "   Plan [Harness => Claude, Prompt => ""Plan.""];" & LF
+         & "   Ask  [Harness => Claude, Prompt => ""Ask.""];" & LF & "}" & LF);
+      Use_Script
+        (F,
+         "{""Plan"":[" & Answer ("Done", "planned", "3")
+         & "],""Ask"":[{""question"":""Go on?""},"
+         & Answer ("Done", "went on", "1") & "]}");
+      Start_Recorded (F, Goes, "Asking", Id);
+      Start
+        (Waiter, Pipeline_Bin, Args ("wait", Id, "--timeout", "30s"),
+         Repo (F));
+      Before := Run_Pipeline (F, "info", Id, "--events");
+      Asked := Await (Waiter);
+      Answered := Run_Pipeline (F, "answer", Id, "--by", "claude", "yes");
+      Ended :=
+        Run_Pipeline
+          (F, "wait", Id, "--after", After_In (Out_Of (Asked)), "--timeout",
+           "30s");
+      Done := Await (Goes);
+
+      Assert_Lacks
+        (Out_Of (Before), "Go on?", "wait starts before the run asks");
+      Assert_Exit (Asked, 0, "wait ends when the run asks");
+      Assert_Contains (Out_Of (Asked), "status     question", "with that");
+      Assert_Contains (Out_Of (Asked), "step       Ask", "the step");
+      Assert_Contains (Out_Of (Asked), "Go on?", "and the question");
+      Assert
+        (Starts_With (After_In (Out_Of (Asked)), Id & ":"),
+         "and where the next wait starts: " & Out_Of (Asked));
+      Assert_Exit (Answered, 0, "answer --by");
+      Assert_Exit (Ended, 0, "the next wait ends with the run");
+      Assert_Contains
+        (Out_Of (Ended), "status     completed",
+         "the answered question is not reported again");
+      Assert_Contains (Out_Of (Ended), "went on", "with the run's result");
+      Assert_Exit (Done, 0, "the run");
+      declare
+         Events : constant String := Events_Of (F, Id);
+         Found  : Boolean := False;
+      begin
+         for Line of Lines (Events) loop
+            Found := Found
+              or else
+                (Contains (To_String (Line), """kind"":""session.answered""")
+                 and then Contains (To_String (Line), """by"":""claude"""));
+         end loop;
+         Assert (Found, "the event says who answered: " & Events);
+      end;
+   end Wait_Ends_With_A_Question_And_Then_With_The_Run;
+
+   procedure A_Paused_Run_Holds_Between_Two_Steps_Until_It_Is_Resumed
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F       : Fixture;
+      Goes    : Background;
+      Id      : constant String := "holding-1";
+      Request : constant String := Record_Of (F, Id) & "/pause.json";
+      Starts  : constant String :=
+        """kind"":""step.started"",""step"":""Second""";
+      Asked, Held, Holding, Resumed, Ended, Done : Result;
+   begin
+      Set_Up (F);
+      Define
+        (F, "Holding",
+         "Pipeline Holding {" & LF
+         & "   First  [Harness => Claude, Prompt => ""Begin.""];" & LF
+         & "   Second [Harness => Claude, Prompt => ""End.""];" & LF & "}"
+         & LF);
+      Use_Script
+        (F,
+         "{""First"":[" & Answer ("Done", "began", "3") & "],""Second"":["
+         & Answer ("Done", "ended") & "]}");
+      Start_Recorded (F, Goes, "Holding", Id);
+      Asked := Run_Pipeline (F, "pause", Id, "--by", "claude");
+      Held := Run_Pipeline (F, "wait", Id, "--timeout", "30s");
+      --  Longer than the run takes to look at the request again.
+      delay 2.0;
+      Holding := Run_Pipeline (F, "info", Id, "--events");
+      Resumed := Run_Pipeline (F, "resume", Id);
+      Ended :=
+        Run_Pipeline
+          (F, "wait", Id, "--after", After_In (Out_Of (Held)), "--timeout",
+           "30s");
+      if Ended.Exit_Code /= 0 and then Exists (Request) then
+         --  It would hold for ever, and this test with it.
+         Delete_File (Request);
+      end if;
+      Done := Await (Goes);
+
+      Assert_Exit (Asked, 0, "pause");
+      Assert_Equal
+        (Out_Of (Asked), Id & " holds after the step First" & LF,
+         "pause says where the run will hold");
+      Assert_Exit (Held, 0, "wait ends when the run holds");
+      Assert_Contains (Out_Of (Held), "status     paused", "with that");
+      Assert_Contains
+        (Out_Of (Held), "step       Second", "and the step that comes next");
+      Assert_Contains
+        (Out_Of (Holding), """kind"":""run.paused""", "the pause is recorded");
+      Assert_Contains
+        (Out_Of (Holding), """by"":""claude""", "with who asked for it");
+      Assert_Lacks
+        (Out_Of (Holding), Starts, "the next step does not start");
+      Assert_Exit (Resumed, 0, "resume");
+      Assert_Equal
+        (Out_Of (Resumed), Id & " goes on with the step Second" & LF,
+         "resume says where the run goes on");
+      Assert_Exit (Ended, 0, "the resumed run comes to its end");
+      Assert_Contains (Out_Of (Ended), "status     completed", "completed");
+      Assert_Exit (Done, 0, "the run");
+      declare
+         Events : constant String := Events_Of (F, Id);
+         Again  : constant Natural :=
+           Ada.Strings.Fixed.Index (Events, """kind"":""run.resumed""");
+      begin
+         Assert
+           (Again > 0
+            and then Ada.Strings.Fixed.Index (Events, Starts) > Again,
+            "the step starts once the run was resumed: " & Events);
+      end;
+      Assert (not Exists (Request), "and the request is gone");
+   end A_Paused_Run_Holds_Between_Two_Steps_Until_It_Is_Resumed;
+
+   --  The process id in the summary of the run Id, "" when there is none.
+   function Pid_Of (F : Fixture; Id : String) return String is
+      Label   : constant String := """pid"":";
+      Summary : constant String :=
+        Read_File (Record_Of (F, Id) & "/execution.json");
+      Start   : constant Natural := Ada.Strings.Fixed.Index (Summary, Label);
+      First   : constant Natural := Start + Label'Length;
+      Last    : Natural := First - 1;
+   begin
+      if Start = 0 then
+         return "";
+      end if;
+      while Last < Summary'Last and then Summary (Last + 1) in '0' .. '9' loop
+         Last := Last + 1;
+      end loop;
+      return Summary (First .. Last);
+   end Pid_Of;
+
+   procedure Wait_Ends_When_The_Run_Was_Killed (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F      : Fixture;
+      Goes   : Background;
+      Waiter : Background;
+      Id     : constant String := "killed-1";
+      Killed, Ended, Done : Result;
+   begin
+      Set_Up (F);
+      Define
+        (F, "Long",
+         "Pipeline Long { Work [Harness => Claude, Prompt => ""Work.""]; }"
+         & LF);
+      Use_Script (F, "{""Work"":[" & Answer ("Done", "worked", "20") & "]}");
+      Start_Recorded (F, Goes, "Long", Id);
+      Start
+        (Waiter, Pipeline_Bin, Args ("wait", Id, "--timeout", "15s"),
+         Repo (F));
+      --  Long enough for wait to have read the run while it goes.
+      delay 1.5;
+      declare
+         Pid : constant String := Pid_Of (F, Id);
+      begin
+         --  Without a number, kill would be given none and only fail.
+         Killed := Run (F, "/bin/kill", Args ("-KILL", Pid), Repo (F));
+      end;
+      Ended := Await (Waiter);
+      Done := Await (Goes);
+
+      Assert_Exit (Killed, 0, "the run is killed");
+      Assert (Done.Exit_Code /= 0, "and does not end by itself");
+      Assert_Exit (Ended, 1, "wait ends");
+      Assert_Contains
+        (Out_Of (Ended), "status     interrupted", "and says why");
+   end Wait_Ends_When_The_Run_Was_Killed;
+
+   ---------------------------------------------------------------------------
    --  result
    ---------------------------------------------------------------------------
 
@@ -1733,6 +1966,15 @@ package body Acceptance.Agent_Pipeline_Tests is
       Register_Routine
         (T, A_Dead_Runs_Endpoint_Is_Not_Listed'Access,
          "a dead run's endpoint is not listed");
+      Register_Routine
+        (T, Wait_Ends_With_A_Question_And_Then_With_The_Run'Access,
+         "wait ends with a question and then with the run");
+      Register_Routine
+        (T, A_Paused_Run_Holds_Between_Two_Steps_Until_It_Is_Resumed'Access,
+         "a paused run holds between two steps until it is resumed");
+      Register_Routine
+        (T, Wait_Ends_When_The_Run_Was_Killed'Access,
+         "wait ends when the run was killed");
       Register_Routine
         (T, A_Run_Leaves_A_Record_That_Can_Be_Read_And_Removed'Access,
          "A run leaves a record that can be read and removed");

@@ -238,6 +238,38 @@ package body Synapse.Pipeline.Recorders is
       end if;
    end Attend;
 
+   --  Who asked for a pause or its end, as the detail of its event.
+   function Asked_By (By : Synapse.Core.Optional_Text.Option)
+      return JSON.Value
+   is
+     (if By.Found
+      then JSON.Make_Object
+             ([1 => Member
+                      ("by", JSON.Make_String (To_String (By.Value)))])
+      else JSON.Null_Value);
+
+   procedure Pause
+     (R    : in out Recorder;
+      Step : String;
+      By   : Synapse.Core.Optional_Text.Option) is
+   begin
+      R.Attend (Step, Inspection.Paused, In_Session => False);
+      R.Record_Event ("run.paused", Step, Asked_By (By));
+   end Pause;
+
+   procedure Resume
+     (R    : in out Recorder;
+      Step : String;
+      By   : Synapse.Core.Optional_Text.Option) is
+   begin
+      R.Attend
+        (Step,
+         (if R.Answering = Prompts.Nobody then Inspection.Absent
+          else Inspection.Running),
+         In_Session => False);
+      R.Record_Event ("run.resumed", Step, Asked_By (By));
+   end Resume;
+
    procedure Record_Event
      (R      : in out Recorder;
       Kind   : String;

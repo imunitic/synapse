@@ -243,6 +243,9 @@ export const runReplyParamsSchema = z
 
 export type RunReplyParams = z.infer<typeof runReplyParamsSchema>
 
+// The run that `run.pause` holds and `run.resume` lets go on.
+export const runPauseParamsSchema = z.object({ id: executionIdSchema })
+
 // A definition's name is its file's name: an identifier.
 export const definitionNameSchema = z
   .string()

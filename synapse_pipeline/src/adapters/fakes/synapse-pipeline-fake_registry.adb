@@ -367,6 +367,44 @@ package body Synapse.Pipeline.Fake_Registry is
    end Remove_Reply;
 
    overriding
+   function Replace_Pause
+     (F : in out Fake_Registry; Id, Content : String) return Boolean
+   is
+      Found : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         Item.Pause := To_Unbounded_String (Content);
+         Item.Has_Pause := True;
+      end Change;
+   begin
+      if not Attempt (F, Pause_Op) then
+         return False;
+      end if;
+      Update (F, Id, Change'Access, Found);
+      return Found;
+   end Replace_Pause;
+
+   overriding
+   function Remove_Pause
+     (F : in out Fake_Registry; Id : String) return Boolean
+   is
+      Found : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         Item.Pause := Null_Unbounded_String;
+         Item.Has_Pause := False;
+      end Change;
+   begin
+      if not Attempt (F, Pause_Op) then
+         return False;
+      end if;
+      Update (F, Id, Change'Access, Found);
+      return True;
+   end Remove_Pause;
+
+   overriding
    function Remove (F : in out Fake_Registry; Id : String) return Boolean is
    begin
       if not Attempt (F, Remove_Op) then
@@ -445,6 +483,21 @@ package body Synapse.Pipeline.Fake_Registry is
       end if;
       return Registry_Store.Maybe_Content'(Found => False);
    end Read_Reply;
+
+   overriding
+   function Read_Pause
+     (F : Fake_Registry; Id : String) return Registry_Store.Maybe_Content
+   is
+      Place : constant Executions.Cursor := F.Held.Find (Id);
+   begin
+      if Executions.Has_Element (Place)
+        and then Executions.Element (Place).Has_Pause
+      then
+         return Registry_Store.Maybe_Content'
+           (Found => True, Value => Executions.Element (Place).Pause);
+      end if;
+      return Registry_Store.Maybe_Content'(Found => False);
+   end Read_Pause;
 
    overriding
    function Read_Events

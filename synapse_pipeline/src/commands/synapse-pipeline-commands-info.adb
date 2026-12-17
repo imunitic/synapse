@@ -26,10 +26,13 @@ package body Synapse.Pipeline.Commands.Info is
    function Member (Key : String; Item : JSON.Value) return JSON.Member is
      (Key => To_Unbounded_String (Key), Item => Item);
 
-   --  The run in brief for a person, with its name when Name holds one.
+   --  The run Id in brief for a person, with its name when it has one. The
+   --  registry is open.
    function Describe
-     (Brief : JSON.Value; Name : Registry_Store.Maybe_Content) return String
+     (Env : Environment; Id : String; Brief : JSON.Value) return String
    is
+      Name   : constant Registry_Store.Maybe_Content :=
+        Env.Registry.Read_Name (Id);
       Result : Unbounded_String;
    begin
       Append (Result, "execution  " & Text_Of (Brief, "execution_id") & LF);
@@ -37,7 +40,9 @@ package body Synapse.Pipeline.Commands.Info is
          Append (Result, "name       " & To_String (Name.Value) & LF);
       end if;
       Append (Result, "pipeline   " & Text_Of (Brief, "pipeline") & LF);
-      Append (Result, "status     " & Text_Of (Brief, "status") & LF);
+      Append
+        (Result,
+         "status     " & Clients.Shown_Status (Env, Id, Brief) & LF);
       Append (Result, "step       " & Text_Of (Brief, "current_step") & LF);
       if JSON.Has_Member (Brief, "parent")
         and then JSON.Kind_Of (JSON.Member_Value (Brief, "parent")) =
@@ -220,9 +225,7 @@ package body Synapse.Pipeline.Commands.Info is
                     (Env,
                      (if To_String (Format) = "json"
                       then JSON.To_String (Brief) & LF
-                      else
-                        Describe
-                          (Brief, Env.Registry.Read_Name (To_String (Id)))));
+                      else Describe (Env, To_String (Id), Brief)));
                   return 0;
                end;
             end if;
@@ -241,9 +244,7 @@ package body Synapse.Pipeline.Commands.Info is
                   & LF);
             else
                Env.Registry.Open (To_String (Work));
-               Say
-                 (Env,
-                  Describe (Result, Env.Registry.Read_Name (To_String (Id))));
+               Say (Env, Describe (Env, To_String (Id), Result));
             end if;
             return 0;
          end;

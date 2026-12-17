@@ -482,7 +482,9 @@ takes the same two flags with `--step`.
 
 While a run goes, it can be asked about itself from another process. It is read-only: nothing can be
 started, stopped or changed this way. `answer` and `attach` reach a run that waits for a person through
-its record, not through its socket (see [Runs without a terminal](#runs-without-a-terminal)).
+its record, not through its socket (see [Runs without a terminal](#runs-without-a-terminal)), and so do
+[`pause` and `resume`](#pausing-a-run). [`wait`](#watching-a-run) ends when a run needs a person, is paused
+or is over.
 
 ```sh
 $ synapse-pipeline list
@@ -518,7 +520,10 @@ refuse is refused the same way, with exit code 2. `definitions` lists every defi
 `list` shows the runs that are going. A run that has ended, or that died without cleaning up, is not
 shown. The NAME column holds the run's name, and is empty for a run that has none. The PARENT column is
 `<execution-id>/<step>` for a child run, one that a pipeline step started, and empty for any other.
-`list --top-level` leaves child runs out, with or without `--all`. `info` prints a line
+`list --top-level` leaves child runs out, with or without `--all`. The STATUS of a run that holds between
+two steps is `paused`, and `pausing after <step>` while the step before the pause still runs; `info` prints
+the same. In the JSON form `status` stays `running`, and `attention` has the state `paused` once the run
+holds. `info` prints a line
 `parent <execution-id> step <step> visit <n>` for a child run, and its JSON form has `parent`: an
 object with `execution`, `step` and `visit`, or null. `info` prints a `name`
 line after the `execution` line when the run has a name, and none when it has not; the JSON form does not
@@ -557,7 +562,12 @@ can make, for an answer, or for a command the permission system denied.
   run waits as long as it takes. A question is not a refused result, and it does not use `Retries`.
 - **`answer <execution-id> <text>`** answers the question. The session is resumed headless with the text
   as its next message, and the step goes on. It may ask again. `answer <execution-id> -- <text>` is the
-  same, and the text after `--` is always a text, even `--take`.
+  same, and the text after `--` is always a text, even `--take` or `--by`.
+- **`--by <name>`**, before the text or `--take`, says who answers when it is not the person themselves, such
+  as an agent that watches the run: `answer <execution-id> --by claude "use the main branch"`. The name is one
+  line of 1 to 120 characters. The run's events keep it, and the step's agent is told: the answer it gets
+  starts with `Answered by claude, an agent that watches this run for the person:`. The name is what the
+  caller says of itself. It is there for reading the run later and protects nothing.
 - **`attach <execution-id>`** opens the session on the terminal `attach` was run in, and the person
   carries the step on there. The run watches the session's transcript. The first turn that ends with a
   valid result ends the step: `attach` closes the session and prints
@@ -573,7 +583,7 @@ can make, for an answer, or for a command the permission system denied.
 - **An edge with `Max_Extensions`** that is past its own limit does not wait: the run answers no at once.
 - **The wait has no limit**, unless `--wait-limit <duration>` gives one, such as `30m` or `2h`. A wait
   past the limit fails the run as `unanswered`. The time spent waiting does not count against the step's
-  `Timeout`.
+  `Timeout`. The time of a [pause](#pausing-a-run) counts against neither of the two limits.
 - **Who can answer.** `answer` and `attach` read and write the run's record, not its socket, so they work
   from any terminal of the same user with the same work directory. Neither waits for the run: the run
   reads the reply. `list` and `info` show the run as `waiting`, and
@@ -609,6 +619,100 @@ synapse-pipeline answer <execution-id> "use the main branch"  # from another ter
 synapse-pipeline attach <execution-id>                        # or carry the step on yourself
 synapse-pipeline run Develop_Feature --unattended --input input.json
 ```
+
+### Watching a run
+
+`wait <execution-id>...` blocks until one of the runs needs a person, is paused or is over, prints which run
+and why, and ends. When that is so already, it ends at once. It reads the runs' records once a second and
+changes nothing, so it works for every kind of run that has a record.
+
+```
+$ synapse-pipeline wait exec-13a7d7cb
+execution  exec-13a7d7cb
+name       Fix login
+status     question
+step       Implement
+Which branch should the fix go to?
+after: exec-13a7d7cb:4
+```
+
+- **What it reports.** The status is `question`, `edge` (an edge with `Ask`, with the step's result),
+  `paused`, `completed` with the outcome and summary, `failed` with the failure, or `interrupted` when the
+  run's program is gone although its record says `running`.
+- **`--after <sequence>`** leaves out what happened up to that event. The last line of each report has the
+  number for the next call. Without it, a `wait` right after `answer` or `resume` can report the same question
+  or pause again, because the run has not read the reply yet. With several runs, or with child runs, it takes
+  `<execution-id>:<sequence>` for each, as the last line has them. A run that is over is reported all the same,
+  so leave it out of the next call.
+- **`--steps`** also ends it when a step has finished, one step a call. Without `--after`, the steps that
+  finished before are reported too.
+- **Several runs and child runs.** The first run with something to report ends it. The child runs of a run are
+  watched as well: one that needs a person or is paused is reported with its own id, which is what `answer` and
+  `resume` take. One that is over is not reported, since its parent goes on from there.
+- **`--timeout <duration>`**, such as `90s`, `30m` or `2h`, ends it when nothing happened in that time. `0s`
+  looks once.
+- **The exit code** is 0 when a run needs a person, is paused, finished a step or completed, 1 when it failed
+  or was interrupted or an id is not recorded, 2 for a usage error and 3 when the timeout passed.
+- **`--format json`** prints one object:
+
+  ```json
+  {"format": "synapse-pipeline-wait/v1", "kind": "question", "execution_id": "exec-13a7d7cb",
+   "name": "Fix login", "step": "Implement", "text": "Which branch should the fix go to?",
+   "sequence": 4, "after": ["exec-13a7d7cb:4"]}
+  ```
+
+  `kind` is the status above, or `step_finished`, `resumed` (only with `--follow`) or `timeout`, which has only
+  `format`, `kind` and `after`. `name` is null for a run without one.
+
+`wait --follow` does not end at the first report. It prints what each run waits for now, then every question,
+pause, resumed pause and finished step as it happens, and ends when every run it was given is over, with exit
+code 1 when one of them failed or was interrupted. A question, an edge and a pause are printed with the commands
+that go on from them, in place of the `after:` line. A run started with `--interactive` is answered in its own
+terminal, and `answer` and `attach` do not work for it, so for its questions and edges `wait` says that instead.
+On a terminal a question, an edge, a pause, a failure and an interrupted run also ring the bell. `--follow`
+cannot be given together with `--steps`.
+
+This makes it possible to run a pipeline in a split terminal and be called when it needs you. The run goes in
+one pane, with an id you choose:
+
+```sh
+synapse-pipeline run Develop_Feature --id fix-login --input input.json
+```
+
+`wait` stays open in the second pane:
+
+```sh
+synapse-pipeline wait fix-login --follow
+```
+
+The third pane is for the answers:
+
+```sh
+synapse-pipeline answer fix-login "use the main branch"
+```
+
+### Pausing a run
+
+`pause <execution-id>` holds a run between two steps, for example to change the task before the next step reads
+it. `resume <execution-id>` lets it go on. Both work for every kind of run that has a record.
+
+```
+$ synapse-pipeline pause exec-13a7d7cb
+exec-13a7d7cb holds after the step Implement
+$ synapse-pipeline resume exec-13a7d7cb
+exec-13a7d7cb goes on with the step Review
+```
+
+- **No session is interrupted.** The running step goes on to its end, with its retries, its questions and the
+  answer to an edge with `Ask`. Its result is recorded and the next step is chosen. The run then holds before
+  that step starts, for as long as it takes. When the step was the last one, the run completes as usual.
+- **`pause` does not wait** for the step to end. `wait` ends when the run holds.
+- **`resume` before the step has ended** takes the request back, and the run does not hold at all.
+- **Only the run that is named holds.** A parent that is paused while its child runs holds after the step that
+  started the child. To pause the child, give its own id.
+- **`--by <name>`** says who asks when it is not the person themselves, as for `answer`.
+- **Errors**, with exit code 1: a run that is not recorded or not running, `pause` for a run that is paused or
+  about to be, and `resume` for one that is not.
 
 ### Interactive runs
 
@@ -686,6 +790,7 @@ outputs/
   1-Develop-1.json    the result that step visit reported, as the run read it when it chose the route
 waiting.json        what a run without a terminal waits for, only while it waits
 reply.json          the reply `answer` or `attach` gives it, until the run has read it
+pause.json          what `pause` or `resume` asks of it, until the run has read that it may go on
 ```
 
 `name` holds the run's name as it was given, with no line break after it. `run --name` writes it when the run
@@ -697,7 +802,7 @@ goes, and a rename there could be lost. A run that was never named has no `name`
 `execution.json` has `format` `synapse-pipeline-execution/v1`, the execution's `id` and `pipeline`, the
 `directory` the steps worked in, when it `started` and `ended`, its `status` (`running`, `completed` or `failed`), its `current_step` and the run's
 `state`, `attention` while a run that a person can answer goes on (an interactive run or a run without a
-terminal), and `selection` when the run was started with
+terminal) and while any run is paused, and `selection` when the run was started with
 `--harness`: an object with the `harness` (`Claude`, `Codex` or `Opencode`) and, when chosen, the `model` and
 `effort`. It also has `pid`, the process id of the `synapse-pipeline run` that records it, so a program can stop
 that run, and, for a child run, `parent`: an object with the parent's `execution` id, the `step` that started
@@ -759,13 +864,26 @@ with the question as its reason and `kind`: `question` for a step's question, `e
 `permissions`, `model` and `effort` are the step's, and `session` is the harness's id of the step's
 session (null when there is none, as in a scripted run), so `attach` can open it as the step ran it.
 `answer` and `attach` write `reply.json`: `{"answer": "<text>"}`, `{"take": true}`,
-`{"attached": <process id>}` or `{"detached": true}`. The run writes `{"done": true}` there when an
+`{"attached": <process id>}` or `{"detached": true}`. The first two also have `"by": "<name>"` when `answer`
+was given `--by`. The run writes `{"done": true}` there when an
 attached session gave the step's result, so that `attach` lets go. `answer` and `attach` write the reply
 only when there is none, so of two people answering at once one is refused, and `{"attached": ...}` stays
 while the session is open, so a second `answer` or `attach` is refused. The run stops watching an
 attached session when `attach` ends, or when its process is gone, and waits again. The run removes both
 files when the wait is over, and a new wait removes a reply left from an earlier one. A session resumed with an answer writes into the same transcript, after a line
-`{"type": "synapse.answer", "text": "<answer>"}`.
+`{"type": "synapse.answer", "text": "<answer>"}`. For an answer given with `--by`, that line also has `by`, and
+its `text` is the whole message the session got, with the line that names who answered.
+
+`pause` and `resume` write `pause.json`, for every kind of run:
+
+```json
+{"paused": true, "by": "claude", "since": "2026-12-17T13:50:00+01:00"}
+```
+
+`paused` is `false` once `resume` was called and until the run has read it. `by` is left out when the person
+asked. The run reads the file before it starts a step, and once a second while it holds. It removes the file
+when it goes on and when it is over. While it holds, its `attention` has the state `paused` and no reason, and
+its `current_step` is the step that comes next. A file that is not such a request counts as none.
 
 `description.json` is the `synapse-pipeline-description/v1` document that `show --format json` prints, as the
 run resolved it when it began: its steps and edges with the harness, permissions and timeout each step runs with,
@@ -780,7 +898,8 @@ they are when it starts, so running a pipeline again runs the files as they are 
 record kept.
 
 - `list --all` lists the executions that are over as well, with the status they ended in. One whose record
-  says `running` while nothing answers on its socket is shown as `interrupted`, and one with no summary as
+  says `running` while nothing answers on its socket is shown as `interrupted`, unless it is paused or about to
+  be and its process (`pid`) is still there; it is then shown as that. One with no summary is shown as
   `incomplete`.
 - `changes <execution-id>` prints what the steps of a run changed, from its record.
 - `info <execution-id>` reads the record when nothing answers, and `info <execution-id> --events` prints the
@@ -857,7 +976,8 @@ The configuration's environment values are not part of it.
 
 Events are `run.started`, `step.started`, `session.started`, `session.finished`, `session.waiting`,
 `session.resumed`, `session.answered`, `session.attached`, `session.detached`, `edge.asked`, `edge.answered`,
-`child.started`, `child.finished`, `failure.caught`, `step.finished`, `run.completed` and `run.failed`, each with a sequence number,
+`child.started`, `child.finished`, `failure.caught`, `step.finished`, `run.paused`, `run.resumed`, `run.completed`
+and `run.failed`, each with a sequence number,
 the step and a detail object; the last 200 are kept.
 `child.started` is recorded when a pipeline step starts its child run, and `child.finished` when the child has
 ended. The detail of both has the `pipeline` the child runs, its execution id as `child`, and the step's `visit`
@@ -878,12 +998,16 @@ open is recorded as any session, and its `session.started` has `continued: true`
 interactive run, a question about an edge records no `session.waiting` or `session.resumed`, since no
 session is open while it is asked. In a run without a terminal, an edge with `Ask` records
 `session.waiting` with `kind` `edge`, and `edge.answered` is `take`, `instructions`, or `attached` when an
-attached session gave the step's new result.
+attached session gave the step's new result. `take` and `instructions` also have `by` when the answer was
+given with `--by`; `instructions` is the text as it was given.
 `session.waiting` is recorded when a run starts to wait for a person, with the reason and, in a run without
 a terminal, the `kind`. `session.answered` is recorded when a run without a terminal reads an answer, with
-`answer` (the text) or `take: true` in its detail. `session.attached` is recorded when `attach` opens the
+`answer` (the text) or `take: true` in its detail, and `by` when the answer was given with `--by`. `session.attached` is recorded when `attach` opens the
 session, with the `pid` of the `attach` process, and `session.detached` when the person left it without a
 result.
+`run.paused` is recorded when a run begins to hold before a step, and `run.resumed` when it goes on. The step of
+both is the one that comes next, and their detail has `by` when `pause` or `resume` was given `--by`, and is null
+otherwise. A pause that was taken back before the run held records neither.
 Any other command is an error.
 A request over 4 KiB is refused and an answer over 1 MiB is replaced by an error. A client that
 connects and says nothing is dropped after two seconds. A client that misbehaves, or an error in

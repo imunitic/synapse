@@ -8,6 +8,7 @@ with Synapse.Pipeline.Commands.List;
 with Synapse.Pipeline.Fake_Registry;
 with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Inspection;
+with Synapse.Pipeline.Process_Ids;
 with Synapse.Pipeline.Recorders;
 with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Resolved;
@@ -596,6 +597,149 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
          "and info's JSON has it: " & F.Base.Console.Out_Text);
    end A_Recorded_Brief_Keeps_The_Parent;
 
+   Asked_To_Pause : constant String :=
+     "{""paused"":true,""since"":""2026-11-04T10:01:00+00:00""}";
+
+   Let_Go : constant String :=
+     "{""paused"":false,""since"":""2026-11-04T10:02:00+00:00""}";
+
+   --  Listen, with exec-1 paused before its step B and exec-2 asked to pause
+   --  while it runs B.
+   procedure Listen_With_Pauses (F : in out Fixture) is
+      Held : Inspection.Snapshot := Run_Of ("exec-1", "Dev");
+   begin
+      Listen (F);
+      Held.Attention :=
+        (State => Inspection.Paused,
+         Since => To_Unbounded_String ("2026-11-04T10:01:00+00:00"),
+         others => <>);
+      F.Inspector.Runs.Include ("exec-1", Held);
+      Keep (F, "exec-1", States.Running);
+      Keep (F, "exec-2", States.Running);
+      Assert (F.Registry.Replace_Pause ("exec-1", Asked_To_Pause), "asked");
+      Assert (F.Registry.Replace_Pause ("exec-2", Asked_To_Pause), "asked");
+   end Listen_With_Pauses;
+
+   --  Keeps the record of the running execution Id at its step B, run by the
+   --  process Pid, or with none recorded when that is 0. It holds before B
+   --  when Holds is True, and Request is its `pause.json`, if any.
+   procedure Keep_Going
+     (F       : in out Fixture;
+      Id      : String;
+      Pid     : Natural;
+      Holds   : Boolean := False;
+      Request : String := "") is
+   begin
+      Assert (F.Registry.Create (Id) = Registry_Store.Created, "made");
+      Assert
+        (F.Registry.Replace_Summary
+           (Id,
+            "{""pipeline"":""Dev"",""status"":""running"","
+            & """current_step"":""B"""
+            & (if Pid = 0 then "" else ",""pid"":" & Natural'Image (Pid))
+            & (if Holds
+               then ",""attention"":{""state"":""paused"",""reason"":null,"
+                    & """since"":""2026-11-04T10:01:00+00:00""}"
+               else "")
+            & "}"),
+         "its summary");
+      if Request /= "" then
+         Assert (F.Registry.Replace_Pause (Id, Request), "its request");
+      end if;
+   end Keep_Going;
+
+   procedure List_Shows_A_Pause (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Listen_With_Pauses (F);
+      Assert (List.Run (Env (F), Args) = 0, "list succeeds");
+      Assert
+        (F.Base.Console.Out_Text =
+         "EXECUTION  NAME  PIPELINE  STATUS           STEP  PARENT" & LF
+         & "exec-1           Dev       paused           B" & LF
+         & "exec-2           Release   pausing after B  B" & LF,
+         "a run that holds and one that is about to: "
+         & F.Base.Console.Out_Text);
+      Assert (F.Registry.Replace_Pause ("exec-2", Let_Go), "resumed");
+      F.Base.Console.Clear;
+      Assert (List.Run (Env (F), Args) = 0, "list succeeds again");
+      Assert
+        (Has (F.Base.Console.Out_Text, "exec-2           Release   running"),
+         "a request that was taken back is not shown: "
+         & F.Base.Console.Out_Text);
+   end List_Shows_A_Pause;
+
+   procedure Info_Shows_A_Pause (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Listen_With_Pauses (F);
+      Assert (Info.Run (Env (F), Args ("exec-1")) = 0, "it succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text, "status     paused" & LF),
+         "a run that holds: " & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert (Info.Run (Env (F), Args ("exec-2")) = 0, "it succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text, "status     pausing after B" & LF),
+         "a run that is about to: " & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert
+        (Info.Run (Env (F), Args ("exec-1", "--format", "json")) = 0
+         and then Has (F.Base.Console.Out_Text, """status"":""running""")
+         and then Has (F.Base.Console.Out_Text, """state"":""paused"""),
+         "the JSON says it in the attention: " & F.Base.Console.Out_Text);
+   end Info_Shows_A_Pause;
+
+   procedure A_Pause_Is_Read_From_The_Record (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      Keep_Going
+        (F, "exec-1", Process_Ids.Current, Holds => True,
+         Request => Asked_To_Pause);
+      Keep_Going
+        (F, "exec-2", Process_Ids.Current, Request => Asked_To_Pause);
+      Keep_Going (F, "exec-3", Process_Ids.Current);
+      --  No process has the largest number there is.
+      Keep_Going
+        (F, "exec-4", Positive'Last, Holds => True,
+         Request => Asked_To_Pause);
+      Keep_Going (F, "exec-5", 0, Holds => True, Request => Asked_To_Pause);
+      Assert (List.Run (Env (F), Args ("--all")) = 0, "list succeeds");
+      Assert
+        (F.Base.Console.Out_Text =
+         "EXECUTION  NAME  PIPELINE  STATUS           STEP  PARENT" & LF
+         & "exec-1           Dev       paused           B" & LF
+         & "exec-2           Dev       pausing after B  B" & LF
+         & "exec-3           Dev       interrupted      B" & LF
+         & "exec-4           Dev       interrupted      B" & LF
+         & "exec-5           Dev       interrupted      B" & LF,
+         "only a run whose program is there can be paused: "
+         & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert (Info.Run (Env (F), Args ("exec-1")) = 0, "info succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text, "status     paused" & LF),
+         "info of a run that holds: " & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert (Info.Run (Env (F), Args ("exec-2")) = 0, "info succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text, "status     pausing after B" & LF),
+         "info of a run that is about to: " & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert
+        (Info.Run (Env (F), Args ("exec-1", "--format", "json")) = 0
+         and then Has (F.Base.Console.Out_Text, """status"":""running""")
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     """attention"":{""state"":""paused"""),
+         "its JSON is that of a run that answers: "
+         & F.Base.Console.Out_Text);
+   end A_Pause_Is_Read_From_The_Record;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -696,6 +840,11 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Register_Routine
         (T, A_Recorded_Brief_Keeps_The_Parent'Access,
          "A recorded brief keeps the parent");
+      Register_Routine (T, List_Shows_A_Pause'Access, "list shows a pause");
+      Register_Routine (T, Info_Shows_A_Pause'Access, "info shows a pause");
+      Register_Routine
+        (T, A_Pause_Is_Read_From_The_Record'Access,
+         "A pause is read from the record");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Clients.Tests;

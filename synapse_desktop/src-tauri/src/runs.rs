@@ -34,10 +34,10 @@ pub enum RunReply {
     Take,
 }
 
-/// Why `answer_run` did not answer: the command refused, saying why on standard error, or could not
-/// be run.
+/// Why a command that tells a run something did not: it refused, saying why on standard error, or
+/// could not be run.
 #[derive(Debug, PartialEq)]
-pub enum AnswerError {
+pub enum CommandError {
     Refused(String),
     NotRun(String),
 }
@@ -436,22 +436,51 @@ impl RunStarter {
     }
 
     /// Answers a run that waits without a terminal, or tells it to take its edge: runs
-    /// `answer <id> -- <text>` or `answer <id> --take` and waits for it to end. The command finds
-    /// the run's record in the work directory of `config`.
+    /// `answer <id> -- <text>` or `answer <id> --take`.
     pub async fn answer_run(
         &self,
         execution_id: &str,
         answer: &RunReply,
         config: &AppConfig,
-    ) -> Result<(), AnswerError> {
-        let env = cli_environment(&self.base_env, config);
+    ) -> Result<(), CommandError> {
         // `--` keeps a text that is `--take` a text.
         let last: &[&str] = match answer {
             RunReply::Text(text) => &["--", text.as_str()],
             RunReply::Take => &["--take"],
         };
+        self.tell_run("answer", execution_id, last, config).await
+    }
+
+    /// Holds a run before its next step: runs `pause <id>`.
+    pub async fn pause_run(
+        &self,
+        execution_id: &str,
+        config: &AppConfig,
+    ) -> Result<(), CommandError> {
+        self.tell_run("pause", execution_id, &[], config).await
+    }
+
+    /// Lets a paused run go on: runs `resume <id>`.
+    pub async fn resume_run(
+        &self,
+        execution_id: &str,
+        config: &AppConfig,
+    ) -> Result<(), CommandError> {
+        self.tell_run("resume", execution_id, &[], config).await
+    }
+
+    /// Runs a command that tells a run something through its record, and waits for it to end. The
+    /// command finds the record in the work directory of `config`.
+    async fn tell_run(
+        &self,
+        command: &str,
+        execution_id: &str,
+        last: &[&str],
+        config: &AppConfig,
+    ) -> Result<(), CommandError> {
+        let env = cli_environment(&self.base_env, config);
         let output = tokio::process::Command::new(program_path(&self.binary, &env))
-            .args(["answer", execution_id])
+            .args([command, execution_id])
             .args(last)
             .env_clear()
             .envs(env)
@@ -460,13 +489,13 @@ impl RunStarter {
             .stderr(std::process::Stdio::piped())
             .output()
             .await
-            .map_err(|_| AnswerError::NotRun(format!("{} could not be run", self.binary)))?;
+            .map_err(|_| CommandError::NotRun(format!("{} could not be run", self.binary)))?;
         if output.status.success() {
             return Ok(());
         }
         let said = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        Err(AnswerError::Refused(if said.is_empty() {
-            format!("{} answer ended with {}", self.binary, output.status)
+        Err(CommandError::Refused(if said.is_empty() {
+            format!("{} {command} ended with {}", self.binary, output.status)
         } else {
             said
         }))

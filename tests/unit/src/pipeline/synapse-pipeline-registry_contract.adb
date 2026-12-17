@@ -322,12 +322,36 @@ package body Synapse.Pipeline.Registry_Contract is
          "which stays: " & Text_Of (S.Read_Reply (A)));
       Assert (S.Remove_Reply (A), "it is removed again");
 
+      --  The request to pause is written, replaced whole, read back and
+      --  removed.
+      Assert
+        (not S.Read_Pause (A).Found,
+         "nobody asked a fresh execution to pause");
+      Assert
+        (S.Replace_Pause (A, "{""paused"":true,""by"":""claude""}"),
+         "a request to pause is written");
+      Assert
+        (Text_Of (S.Read_Pause (A)) = "{""paused"":true,""by"":""claude""}",
+         "and read back: " & Text_Of (S.Read_Pause (A)));
+      Assert (S.Replace_Pause (A, "{""paused"":false}"), "it is replaced");
+      Assert
+        (Text_Of (S.Read_Pause (A)) = "{""paused"":false}",
+         "the new request is all there is: " & Text_Of (S.Read_Pause (A)));
+      Assert
+        (not S.Read_Reply (A).Found and then not S.Read_Waiting (A).Found,
+         "and it is kept apart from the reply and what the run waits for");
+      Assert (S.Remove_Pause (A), "it is removed");
+      Assert (not S.Read_Pause (A).Found, "and is gone");
+      Assert
+        (S.Remove_Pause (A), "removing a request that is gone works");
+
       Assert
         (not S.Replace_Summary (B, "x") and then not S.Append_Event (B, "x")
          and then not S.Replace_Name (B, "x")
          and then not S.Replace_Waiting (B, "x")
          and then not S.Replace_Reply (B, "x")
          and then not S.Create_Reply (B, "x")
+         and then not S.Replace_Pause (B, "x")
          and then not S.Write_Transcript (B, "t", "x")
          and then not S.Append_Transcript (B, "t", "x")
          and then not S.Write_Description (B, "x")
@@ -345,6 +369,7 @@ package body Synapse.Pipeline.Registry_Contract is
          and then not S.Read_Name (B).Found
          and then not S.Read_Waiting (B).Found
          and then not S.Read_Reply (B).Found
+         and then not S.Read_Pause (B).Found
          and then not S.Read_Definition (B, "synapse-pipeline/P.synapse").Found,
          "and nothing is read for it");
 

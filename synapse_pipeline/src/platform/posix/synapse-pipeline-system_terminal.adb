@@ -251,4 +251,8 @@ package body Synapse.Pipeline.System_Terminal is
    function Error_Is_Terminal (T : System_Terminal) return Boolean is
      (Is_A_Terminal (C.int (T.Error)) = 1);
 
+   overriding
+   function Output_Is_Terminal (T : System_Terminal) return Boolean is
+     (Is_A_Terminal (C.int (T.Output)) = 1);
+
 end Synapse.Pipeline.System_Terminal;

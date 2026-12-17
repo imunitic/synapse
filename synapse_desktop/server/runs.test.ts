@@ -6,12 +6,14 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig } from '../shared/calls.ts'
 import {
-  AnswerRefused,
   answerRun,
+  CommandRefused,
   createRunStarter,
   FolderNotFound,
   NotStartedHere,
+  pauseRun,
   RecordsRefused,
+  resumeRun,
   RunNotStarted,
   runsFolders,
   stopChildRun,
@@ -552,7 +554,7 @@ if [ "$2" = "exec-taken" ]; then
 fi
 `
 
-describe.skipIf(process.platform === 'win32')('answerRun', () => {
+describe.skipIf(process.platform === 'win32')('answerRun, pauseRun and resumeRun', () => {
   let dir: string
 
   beforeEach(async () => {
@@ -589,7 +591,7 @@ describe.skipIf(process.platform === 'win32')('answerRun', () => {
 
   it('is an error with what the command said when it refuses', async () => {
     const answered = answerRun(await stub(), env(), 'exec-taken', { text: 'hello' })
-    await expect(answered).rejects.toBeInstanceOf(AnswerRefused)
+    await expect(answered).rejects.toBeInstanceOf(CommandRefused)
     await expect(answered).rejects.toThrow('error: exec-taken already has an answer or is attached')
   })
 
@@ -597,5 +599,20 @@ describe.skipIf(process.platform === 'win32')('answerRun', () => {
     await expect(
       answerRun(join(dir, 'missing'), env(), 'exec-1', { text: 'hello' }),
     ).rejects.toBeInstanceOf(RunNotStarted)
+  })
+
+  it('runs pause and resume with the id of the run', async () => {
+    await pauseRun(await stub(), env(), 'exec-1')
+    expect((await readFile(join(dir, 'args'), 'utf8')).trim()).toBe('pause exec-1')
+    await resumeRun(await stub(), env(), 'exec-1')
+    expect((await readFile(join(dir, 'args'), 'utf8')).trim()).toBe('resume exec-1')
+  })
+
+  it('is an error with what pause or resume said when it refuses', async () => {
+    for (const tell of [pauseRun, resumeRun]) {
+      const told = tell(await stub(), env(), 'exec-taken')
+      await expect(told).rejects.toBeInstanceOf(CommandRefused)
+      await expect(told).rejects.toThrow('error: exec-taken already has an answer')
+    }
   })
 })

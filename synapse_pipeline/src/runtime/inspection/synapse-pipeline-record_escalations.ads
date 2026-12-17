@@ -19,6 +19,8 @@ with Synapse.Ports.Clock;
 --  * `{"take": true}` takes the edge of an edge wait (`session.answered`,
 --    with `"take": true`). For a question wait it is removed unread and the
 --    run waits on.
+--  * Either of the two may have `"by": name`, who gave it when that was not
+--    the person themselves: the event and the reply then have it too.
 --  * `{"attached": pid}` is a person's terminal holding the step's session
 --    (`session.attached`, with the pid). The reply stays while the session
 --    is held, so that a second `answer` or `attach` finds it and is refused.

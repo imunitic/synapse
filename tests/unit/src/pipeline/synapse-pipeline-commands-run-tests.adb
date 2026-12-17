@@ -2514,6 +2514,98 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          & "result: " & Routing_Events_Of (R));
    end A_Person_Instructs_The_Step_Through_The_Record;
 
+   procedure An_Edge_Taken_For_The_Person_Says_By_Whom
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Replying_Registry;
+   begin
+      Set_Up_Held_Script
+        (F, "{""Develop"":[" & Done ("Blocked", "stuck") & "]}");
+      R.Replies.Append ("{""take"": true, ""by"": ""claude""}");
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Held")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (Routing_Events_Of (R)
+         = Held (Taken & ",""by"":""claude""") & Blocked_Ended,
+         "the answer has who gave it: " & Routing_Events_Of (R));
+   end An_Edge_Taken_For_The_Person_Says_By_Whom;
+
+   --  Develop is blocked and is given instructions, then blocked again and
+   --  its edge is taken: what its resumed session is told, what the record
+   --  says, and what the transcript keeps, for a Reply with By, "" for the
+   --  person's own.
+   procedure Check_Instructions_By (By : String) is
+      F : aliased Fixture;
+      R : aliased Replying_Registry;
+
+      Told : constant String :=
+        (if By = "" then "fix the test"
+         else "Answered by " & By & ", an agent that watches this run for "
+              & "the person:" & LF & LF & "fix the test");
+
+      --  The member that says who answered, "" for the person's own.
+      Giver : constant String :=
+        (if By = "" then "" else ",""by"":""" & By & """");
+
+      function Text (Item : String) return String is
+        (JSON.To_String (JSON.Make_String (Item)));
+
+      --  What OpenCode prints for a turn that ends with Result.
+      function Said (Result : String) return Session_Process.Process_Outcome is
+        (Fake_Process.Exited
+           ("{""type"":""text"",""sessionID"":""ses_1"",""part"":{"
+            & """messageID"":""m"",""text"":" & Text (Result) & "}}" & LF));
+
+      --  Whether the process of request Index is given Part, as an argument
+      --  or on its standard input.
+      function Given (Index : Positive; Part : String) return Boolean is
+        (Has (To_String (F.Sessions.Requests (Index).Standard_Input), Part)
+         or else (for some A of F.Sessions.Requests (Index).Arguments =>
+                    Has (To_String (A), Part)));
+   begin
+      F.Base.Vars.Set ("SYNAPSE_PIPELINE_PATH", "/defs");
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      F.Files.Add_File ("/defs/Held.synapse", Gate_With_Ask);
+      F.Sessions.Outcomes.Append (Said (Done ("Blocked", "stuck")));
+      F.Sessions.Outcomes.Append (Said (Done ("Blocked", "still stuck")));
+      R.Replies.Append ("{""answer"":""fix the test""" & Giver & "}");
+      R.Replies.Append ("{""take"":true}");
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Held")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (Natural (F.Sessions.Requests.Length) = 2
+         and then Given (2, Told)
+         and then (By /= "" or else not Given (2, "Answered by")),
+         "the resumed session is told " & Told);
+      Assert
+        (Routing_Events_Of (R)
+         = Held ("""answer"":""instructions"","
+                 & """instructions"":""fix the test""" & Giver)
+           & Held (Taken) & Blocked_Ended,
+         "the record has the instructions as they were given: "
+         & Routing_Events_Of (R));
+      Assert
+        (Has
+           (R.Held.Element (To_String (R.Ids.First_Element))
+              .Transcripts.Element ("1-Develop-1.jsonl"),
+            "{""type"":""synapse.answer"",""text"":" & Text (Told) & Giver
+            & "}" & LF),
+         "the transcript has what the session was told");
+   end Check_Instructions_By;
+
+   procedure Instructions_Given_For_The_Person_Say_By_Whom
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Check_Instructions_By ("claude");
+      Check_Instructions_By ("");
+   end Instructions_Given_For_The_Person_Say_By_Whom;
+
    procedure Unattended_And_A_Wait_Limit_Are_Checked
      (T : in out Test_Cases_Class)
    is
@@ -2535,6 +2627,319 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Refuse ("--wait-limit", "soon", "");
       Refuse ("--unattended", "--unattended", "");
    end Unattended_And_A_Wait_Limit_Are_Checked;
+
+   ---------------------------------------------------------------------------
+   --  A run that is paused between two steps
+   ---------------------------------------------------------------------------
+
+   --  What happens to `pause.json` when the run records an event whose line
+   --  has Seen in it: Content is written there, or the file goes when
+   --  Content is empty.
+   type Pause_Change is record
+      Seen    : Unbounded_String;
+      Content : Unbounded_String;
+   end record;
+
+   package Pause_Change_Vectors is new Ada.Containers.Vectors
+     (Positive, Pause_Change);
+
+   --  A registry in which a person pauses the run and lets it go on as its
+   --  events come, each of Changes once and in order. It notes the summary
+   --  and whether there is a `pause.json` as each event is recorded.
+   type Pausing_Registry is limited new Fake_Registry.Fake_Registry with
+   record
+      Changes   : Pause_Change_Vectors.Vector;
+
+      --  After so many reads of `pause.json` it says that the run may go
+      --  on; 0 never does.
+      Held_For  : Natural := 0;
+      Lines     : Fake_Registry.Texts.Vector;
+      Summaries : Fake_Registry.Texts.Vector;
+      Requests  : Fake_Registry.Texts.Vector;
+   end record;
+
+   --  How often a Pausing_Registry read `pause.json`.
+   Pause_Reads : Natural := 0;
+
+   overriding
+   function Append_Event
+     (F : in out Pausing_Registry; Id, Line : String) return Boolean;
+
+   overriding
+   function Read_Pause
+     (F : Pausing_Registry; Id : String) return Registry_Store.Maybe_Content;
+
+   Pause_It  : constant String :=
+     "{""paused"":true,""since"":""2026-12-17T13:50:00+01:00""}";
+   Let_It_Go : constant String :=
+     "{""paused"":false,""since"":""2026-12-17T13:51:00+01:00""}";
+   Claude_Pauses : constant String :=
+     "{""paused"":true,""by"":""claude"","
+     & """since"":""2026-12-17T13:50:00+01:00""}";
+   Claude_Lets_Go : constant String :=
+     "{""paused"":false,""by"":""claude"","
+     & """since"":""2026-12-17T13:51:00+01:00""}";
+
+   overriding
+   function Append_Event
+     (F : in out Pausing_Registry; Id, Line : String) return Boolean
+   is
+      Request : constant Registry_Store.Maybe_Content :=
+        Fake_Registry.Fake_Registry (F).Read_Pause (Id);
+      Changed : Boolean := True;
+   begin
+      F.Lines.Append (Line);
+      F.Summaries.Append (To_String (F.Read_Summary (Id).Value));
+      F.Requests.Append
+        (if Request.Found then To_String (Request.Value) else "");
+      if not F.Changes.Is_Empty
+        and then Has (Line, To_String (F.Changes.First_Element.Seen))
+      then
+         declare
+            Content : constant String :=
+              To_String (F.Changes.First_Element.Content);
+         begin
+            F.Changes.Delete_First;
+            Changed :=
+              (if Content = "" then F.Remove_Pause (Id)
+               else F.Replace_Pause (Id, Content));
+         end;
+      end if;
+      return Fake_Registry.Fake_Registry (F).Append_Event (Id, Line)
+        and then Changed;
+   end Append_Event;
+
+   overriding
+   function Read_Pause
+     (F : Pausing_Registry; Id : String) return Registry_Store.Maybe_Content
+   is
+   begin
+      Pause_Reads := Pause_Reads + 1;
+      if F.Held_For > 0 and then Pause_Reads > F.Held_For then
+         return (Found => True, Value => To_Unbounded_String (Claude_Lets_Go));
+      end if;
+      return Fake_Registry.Fake_Registry (F).Read_Pause (Id);
+   end Read_Pause;
+
+   --  When the event Kind of Step is recorded, Content is asked for.
+   procedure On
+     (R : in out Pausing_Registry; Kind, Step, Content : String) is
+   begin
+      R.Changes.Append
+        (Pause_Change'
+           (Seen    =>
+              To_Unbounded_String
+                ("""kind"":""" & Kind & """,""step"":""" & Step & """"),
+            Content => To_Unbounded_String (Content)));
+   end On;
+
+   --  The place of the event Kind of Step among those R recorded, 0 when it
+   --  is not there.
+   function Place
+     (R : Pausing_Registry; Kind, Step : String) return Natural is
+   begin
+      for I in R.Lines.First_Index .. R.Lines.Last_Index loop
+         if Has (R.Lines (I),
+                 """kind"":""" & Kind & """,""step"":""" & Step & """")
+         then
+            return I;
+         end if;
+      end loop;
+      return 0;
+   end Place;
+
+   --  Whether R recorded that the run held right before Step started, and
+   --  each of the two events with Detail.
+   function Held_Before
+     (R : Pausing_Registry; Step, Detail : String) return Boolean
+   is
+      Paused : constant Natural := Place (R, "run.paused", Step);
+   begin
+      return Paused > 0
+        and then Place (R, "run.resumed", Step) = Paused + 1
+        and then Place (R, "step.started", Step) = Paused + 2
+        and then Has (R.Lines (Paused), """detail"":" & Detail & "}")
+        and then Has (R.Lines (Paused + 1), """detail"":" & Detail & "}");
+   end Held_Before;
+
+   function Never_Held (R : Pausing_Registry) return Boolean is
+     (not Has (Events_Of (R), """kind"":""run.paused""")
+      and then not Has (Events_Of (R), """kind"":""run.resumed"""));
+
+   function Request_Is_Gone (R : Pausing_Registry) return Boolean is
+     (not Fake_Registry.Fake_Registry (R).Read_Pause
+            (To_String (R.Ids.First_Element)).Found);
+
+   Is_Paused : constant String := """attention"":{""state"":""paused"",";
+
+   --  Develop, then Review, which approves.
+   Straight : constant String :=
+     "{""Develop"":[" & Done ("Done", "first") & "],""Review"":["
+     & Done ("Approved", "looks good") & "]}";
+
+   procedure Set_Up_Pausing (F : in out Fixture; Script : String) is
+   begin
+      Pause_Reads := 0;
+      Set_Up (F, Script);
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+   end Set_Up_Pausing;
+
+   procedure A_Paused_Run_Holds_Between_Two_Steps
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Pausing_Registry;
+   begin
+      Set_Up_Pausing (F, Straight);
+      On (R, "step.started", "Develop", Claude_Pauses);
+      --  Read before Develop, before Review, as the run starts to hold, and
+      --  once more a second later.
+      R.Held_For := 3;
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Dev")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (Held_Before (R, "Review", "{""by"":""claude""}")
+         and then Place (R, "run.paused", "Review")
+                  = Place (R, "step.finished", "Develop") + 1,
+         "Develop ended, then the run held before Review: " & Events_Of (R));
+      Assert (Pause_Reads = 4, "it read again until it could go on");
+      declare
+         Paused : constant Positive := Place (R, "run.paused", "Review");
+      begin
+         Assert
+           (Has (R.Summaries (Paused), Is_Paused)
+            and then Has (R.Summaries (Paused), """status"":""running""")
+            and then Has
+                       (R.Summaries (Paused), """current_step"":""Review"""),
+            "the record says so: " & R.Summaries (Paused));
+         Assert
+           (Has (R.Summaries (Paused + 1),
+                 """attention"":{""state"":""running"",")
+            and then R.Requests (Paused + 1) = "",
+            "then it runs again, with the request gone: "
+            & R.Summaries (Paused + 1));
+      end;
+   end A_Paused_Run_Holds_Between_Two_Steps;
+
+   procedure A_Run_Can_Hold_Before_Its_First_Step
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Pausing_Registry;
+   begin
+      Set_Up_Pausing (F, Straight);
+      On (R, "run.started", "Develop", Pause_It);
+      On (R, "run.paused", "Develop", "");
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Dev")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (Held_Before (R, "Develop", "null"),
+         "it held until the request was gone, for the person: "
+         & Events_Of (R));
+   end A_Run_Can_Hold_Before_Its_First_Step;
+
+   procedure A_Pause_Taken_Back_In_Time_Holds_Nothing
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Pausing_Registry;
+   begin
+      Set_Up_Pausing (F, Straight);
+      On (R, "step.started", "Develop", Pause_It);
+      On (R, "step.finished", "Develop", Let_It_Go);
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Dev")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert (Never_Held (R), "it never held: " & Events_Of (R));
+      Assert
+        (R.Requests (Place (R, "step.finished", "Develop")) = Pause_It
+         and then R.Requests (Place (R, "step.started", "Review")) = "",
+         "and the request was gone before the next step");
+   end A_Pause_Taken_Back_In_Time_Holds_Nothing;
+
+   procedure A_Pause_During_The_Last_Step_Is_Ignored
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Check (Script : String; Code : Exit_Code) is
+         F : aliased Fixture;
+         R : aliased Pausing_Registry;
+      begin
+         Set_Up_Pausing (F, Script);
+         On (R, "step.started", "Review", Pause_It);
+         Assert
+           (Run (Env_With (F, R'Access), Args ("Dev")) = Code,
+            "it ends as it would have: " & F.Base.Console.Err_Text);
+         Assert
+           (R.Changes.Is_Empty and then Never_Held (R),
+            "it never held: " & Events_Of (R));
+         Assert (Request_Is_Gone (R), "and the request is gone");
+      end Check;
+   begin
+      Check (Straight, 0);
+      Check
+        ("{""Develop"":[" & Done ("Done", "first") & "],""Review"":["
+         & "{""fail"":""quota_exhausted"",""message"":""limit""}]}",
+         1);
+   end A_Pause_During_The_Last_Step_Is_Ignored;
+
+   procedure A_Run_Can_Hold_After_A_Caught_Failure
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Pausing_Registry;
+   begin
+      Pause_Reads := 0;
+      Set_Up_Handled
+        (F,
+         "{" & Build_Fails & ",""Diagnose"":["
+         & Done ("Gave_Up", "cannot fix") & "]}");
+      On (R, "step.started", "Build", Pause_It);
+      On (R, "run.paused", "Diagnose", Let_It_Go);
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Handled")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (Held_Before (R, "Diagnose", "null")
+         and then Place (R, "run.paused", "Diagnose")
+                  = Place (R, "failure.caught", "Build") + 1,
+         "it held before the handler: " & Events_Of (R));
+   end A_Run_Can_Hold_After_A_Caught_Failure;
+
+   procedure An_Unattended_Run_Says_It_Is_Paused
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Pausing_Registry;
+   begin
+      Set_Up_Pausing (F, Straight);
+      On (R, "step.started", "Develop", Pause_It);
+      On (R, "run.paused", "Review", Let_It_Go);
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Dev", "--unattended")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (Held_Before (R, "Review", "null"),
+         "it held before Review: " & Events_Of (R));
+      declare
+         Paused : constant Positive := Place (R, "run.paused", "Review");
+      begin
+         Assert
+           (not Has (R.Summaries (Paused - 1), """attention""")
+            and then Has (R.Summaries (Paused), Is_Paused)
+            and then not Has (R.Summaries (Paused + 1), """attention"""),
+            "it has attention only while it holds: "
+            & R.Summaries (Paused));
+      end;
+   end An_Unattended_Run_Says_It_Is_Paused;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -2606,6 +3011,12 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Register_Routine
         (T, A_Person_Instructs_The_Step_Through_The_Record'Access,
          "A person instructs the step through the record");
+      Register_Routine
+        (T, An_Edge_Taken_For_The_Person_Says_By_Whom'Access,
+         "An edge taken for the person says by whom");
+      Register_Routine
+        (T, Instructions_Given_For_The_Person_Say_By_Whom'Access,
+         "Instructions given for the person say by whom");
       Register_Routine
         (T, Unattended_And_A_Wait_Limit_Are_Checked'Access,
          "Unattended and a wait limit are checked");
@@ -2769,6 +3180,24 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Register_Routine
         (T, A_Yes_Past_The_Step_Ceiling_Fails_The_Run'Access,
          "A yes past the step ceiling fails the run");
+      Register_Routine
+        (T, A_Paused_Run_Holds_Between_Two_Steps'Access,
+         "A paused run holds between two steps");
+      Register_Routine
+        (T, A_Run_Can_Hold_Before_Its_First_Step'Access,
+         "A run can hold before its first step");
+      Register_Routine
+        (T, A_Pause_Taken_Back_In_Time_Holds_Nothing'Access,
+         "A pause taken back in time holds nothing");
+      Register_Routine
+        (T, A_Pause_During_The_Last_Step_Is_Ignored'Access,
+         "A pause during the last step is ignored");
+      Register_Routine
+        (T, A_Run_Can_Hold_After_A_Caught_Failure'Access,
+         "A run can hold after a caught failure");
+      Register_Routine
+        (T, An_Unattended_Run_Says_It_Is_Paused'Access,
+         "An unattended run says it is paused");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Run.Tests;

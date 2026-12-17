@@ -1,4 +1,5 @@
 with Synapse.Core.JSON;
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Attached_Sessions;
 with Synapse.Pipeline.Inspection;
 with Synapse.Pipeline.Interactive_Harnesses;
@@ -68,9 +69,20 @@ package body Synapse.Pipeline.Record_Escalations is
       null;
    end Remove_Waiting;
 
-   --  The wait is over: both files go and the run works again.
-   procedure Answered (E : in out Record_Escalation; Detail : JSON.Value) is
-      Step : constant String := To_String (E.Current.Step);
+   --  The wait is over: both files go and the run works again. Said is what
+   --  the reply holds, recorded with By, who gave it, when there is one.
+   procedure Answered
+     (E    : in out Record_Escalation;
+      Said : JSON.Member;
+      By   : Synapse.Core.Optional_Text.Option)
+   is
+      Step   : constant String := To_String (E.Current.Step);
+      Detail : constant JSON.Value :=
+        (if By.Found
+         then JSON.Make_Object
+                ([Said,
+                  Member ("by", JSON.Make_String (To_String (By.Value)))])
+         else JSON.Make_Object ([1 => Said]));
    begin
       Remove_Reply (E);
       Remove_Waiting (E);
@@ -165,7 +177,9 @@ package body Synapse.Pipeline.Record_Escalations is
             begin
                E.Turns := Seen.Turns;
                if Seen.Found then
-                  return (Kind => Escalations.Final, Said => Seen.Final);
+                  return (Kind   => Escalations.Final,
+                          Said   => Seen.Final,
+                          others => <>);
                end if;
             end;
             E.Attached := False;
@@ -189,20 +203,21 @@ package body Synapse.Pipeline.Record_Escalations is
                   when Waits.Answer =>
                      Answered
                        (E,
-                        JSON.Make_Object
-                          ([Member
-                              ("answer",
-                               JSON.Make_String
-                                 (To_String (Now.Value.Text)))]));
+                        Member
+                          ("answer",
+                           JSON.Make_String (To_String (Now.Value.Text))),
+                        Now.Value.By);
                      return (Kind => Escalations.Answered,
+                             By   => Now.Value.By,
                              Text => Now.Value.Text);
                   when Waits.Take =>
                      if E.Current.Kind = Waits.Edge then
                         Answered
                           (E,
-                           JSON.Make_Object
-                             ([Member ("take", JSON.Make_Boolean (True))]));
-                        return (Kind => Escalations.Took);
+                           Member ("take", JSON.Make_Boolean (True)),
+                           Now.Value.By);
+                        return (Kind => Escalations.Took,
+                                By   => Now.Value.By);
                      end if;
                      Remove_Reply (E);
                   when Waits.Attached =>
@@ -238,7 +253,7 @@ package body Synapse.Pipeline.Record_Escalations is
             then
                Remove_Waiting (E);
                Remove_Reply (E);
-               return (Kind => Escalations.Unanswered);
+               return (Kind => Escalations.Unanswered, others => <>);
             end if;
             delay E.Poll;
          end if;
@@ -259,7 +274,9 @@ package body Synapse.Pipeline.Record_Escalations is
       Written : constant Boolean :=
         E.Store.Replace_Reply
           (To_String (E.Id),
-           JSON.To_String (Waits.To_JSON (Waits.Reply'(Kind => Waits.Done))));
+           JSON.To_String
+             (Waits.To_JSON
+                (Waits.Reply'(Kind => Waits.Done, others => <>))));
       pragma Unreferenced (Written);
    begin
       E.Attached := False;

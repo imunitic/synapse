@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with AUnit.Assertions;
 
 with Synapse.Core.JSON;
+with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Child_Runs;
 with Synapse.Pipeline.Failures;
@@ -666,6 +667,24 @@ package body Synapse.Pipeline.Prompts.Tests is
          "without instructions there is no continue part");
    end Instructions_Add_The_Continue_Part;
 
+   procedure An_Answer_Names_Who_Gave_It_For_The_Person
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      package Optional_Text renames Synapse.Core.Optional_Text;
+   begin
+      Assert
+        (Answer_Text ("use main", Optional_Text.None) = "use main",
+         "the person's own answer is told as it is");
+      Assert
+        (Answer_Text
+           ("use main",
+            Optional_Text.Of_Value (To_Unbounded_String ("claude")))
+         = "Answered by claude, an agent that watches this run for the "
+           & "person:" & LF & LF & "use main",
+         "an answer given for the person says who gave it first");
+   end An_Answer_Names_Who_Gave_It_For_The_Person;
+
    --  The parts of a prompt for the conversion session of a step that ran
    --  a child, given the result of the step before all the same.
    function With_Child (Ended : Child_Runs.Child_Result)
@@ -938,6 +957,9 @@ package body Synapse.Pipeline.Prompts.Tests is
       Register_Routine
         (T, Instructions_Add_The_Continue_Part'Access,
          "Instructions add the continue part");
+      Register_Routine
+        (T, An_Answer_Names_Who_Gave_It_For_The_Person'Access,
+         "An answer names who gave it for the person");
       Register_Routine
         (T, A_Completed_Child_Takes_The_Previous_Part_s_Place'Access,
          "A completed child takes the previous part's place");

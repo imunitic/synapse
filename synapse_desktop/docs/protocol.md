@@ -70,6 +70,7 @@ A request has a `name` from the table below, and its `params` are the object tha
 | `note.restore`                                                         | Put a note back as it was before an edit.                                            |
 | `definition.preview`, `definition.write`                               | Check and save a definition.                                                         |
 | `run.start`, `run.stop`, `run.ask`                                     | Start a run of a pipeline, stop it, and ask it about itself.                         |
+| `run.answer`, `run.pause`, `run.resume`                                | Answer a run that waits, hold a run before its next step, and let it go on, below.   |
 | `home.folder`                                                          | The scratchpad folder of a Home card, made when it is not there.                     |
 | `vault.inspect`, `vault.seed`                                          | What a folder holds as a vault, and make it one.                                     |
 | `vault.image`                                                          | One image of the vault, as base64.                                                   |
@@ -84,6 +85,10 @@ A request has a `name` from the table below, and its `params` are the object tha
 ### Stopping a run
 
 `run.stop` stops a run the host started, with everything that run started. A run the host did not start is stopped only when it is a child run, one another run started for a pipeline step. The host looks for its record in the work directory's `pipelines` folder, then in the `pipelines` folder of each Home card's records folder. The record must have a `parent` object, a `pid` above 1 and the status `running`, and the run must answer on its socket. A record that a killed run left behind can name a process id the system has since given to another program; the socket check leaves that program alone. The host then ends the child's process and every process below it, its agent included, so a child can be stopped from its own page. Any other run, a top-level run started outside the app included, is `not_found`, as before. The host reads its configuration only for a run it did not start.
+
+### Answering, pausing and resuming a run
+
+`run.answer`, `run.pause` and `run.resume` run `synapse-pipeline answer`, `pause` and `resume` with the run's `id`, and answer `{ "ok": true }` when the command did it. They work for every run of the work directory, also one the host did not start, since the commands leave what they say in the run's record. The host never gives `--by`: what is said in the app is said by the person. A command that refuses, such as `pause` for a run that is over, is a `conflict` with what it said on standard error; so is a host with no work directory set. A program that cannot be run is `unavailable`.
 
 ### Searching commits
 

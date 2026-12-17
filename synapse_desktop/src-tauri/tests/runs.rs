@@ -1333,12 +1333,12 @@ async fn through_the_host_a_run_is_asked_in_the_records_folder_of_its_card_and_o
     }
 }
 
-/// Answering a run that waits without a terminal: `synapse-pipeline answer`, as the Node host's
-/// `answerRun` cases.
+/// Answering a run that waits without a terminal, pausing one and letting it go on:
+/// `synapse-pipeline answer`, `pause` and `resume`, as the Node host's cases of the same.
 #[cfg(unix)]
 mod answering {
     use super::*;
-    use synapse_desktop_host::runs::{AnswerError, RunReply};
+    use synapse_desktop_host::runs::{CommandError, RunReply};
 
     /// A stand-in for `synapse-pipeline answer`: it notes its arguments, and refuses a run named
     /// exec-taken as the real command refuses one that already has an answer.
@@ -1419,7 +1419,7 @@ fi
             .unwrap_err();
         assert_eq!(
             error,
-            AnswerError::Refused("error: exec-taken already has an answer or is attached".into())
+            CommandError::Refused("error: exec-taken already has an answer or is attached".into())
         );
     }
 
@@ -1434,6 +1434,30 @@ fi
             .answer_run("exec-1", &RunReply::Take, &config(Some(dir.path())))
             .await
             .unwrap_err();
-        assert!(matches!(error, AnswerError::NotRun(_)));
+        assert!(matches!(error, CommandError::NotRun(_)));
+    }
+
+    #[tokio::test]
+    async fn pause_and_resume_run_with_the_id_of_the_run() {
+        let dir = tempdir().unwrap();
+        let starter = starter(dir.path());
+        let config = config(Some(dir.path()));
+        starter.pause_run("exec-1", &config).await.unwrap();
+        assert_eq!(said(dir.path()), "pause exec-1");
+        starter.resume_run("exec-1", &config).await.unwrap();
+        assert_eq!(said(dir.path()), "resume exec-1");
+    }
+
+    #[tokio::test]
+    async fn a_refused_pause_or_resume_is_an_error_with_what_the_command_said() {
+        let dir = tempdir().unwrap();
+        let starter = starter(dir.path());
+        let config = config(Some(dir.path()));
+        let refused =
+            CommandError::Refused("error: exec-taken already has an answer or is attached".into());
+        let paused = starter.pause_run("exec-taken", &config).await;
+        assert_eq!(paused.unwrap_err(), refused);
+        let resumed = starter.resume_run("exec-taken", &config).await;
+        assert_eq!(resumed.unwrap_err(), refused);
     }
 }

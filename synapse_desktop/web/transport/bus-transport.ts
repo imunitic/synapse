@@ -297,6 +297,14 @@ export class BusTransport implements Transport {
     await this.bus.request('run.answer', { id: executionId, ...answer })
   }
 
+  async pauseRun(executionId: string): Promise<void> {
+    await this.bus.request('run.pause', { id: executionId })
+  }
+
+  async resumeRun(executionId: string): Promise<void> {
+    await this.bus.request('run.resume', { id: executionId })
+  }
+
   homeCardFolder(card: string): Promise<{ path: string; records: string }> {
     return this.bus.request('home.folder', { card })
   }

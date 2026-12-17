@@ -34,6 +34,7 @@ import { describeRun, type RunGraph as RunDescription } from '../domain/run-grap
 import { visitText } from '../domain/run-activity.ts'
 import { canRestart, restartRun } from '../domain/restart.ts'
 import { dataFieldsFor } from '../domain/step-data.ts'
+import { questionsOf, type RunQuestion } from '../domain/run-questions.ts'
 import type { VisitOutputRead } from '../domain/visit-outputs.ts'
 import { isLiveRun, type Page, type Restart, type TerminalSession } from '../state/state.ts'
 import { transport } from '../transport/index.ts'
@@ -124,12 +125,13 @@ function formatTime(iso: string | null): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString()
 }
 
-// What a step's box says about the run, in words.
-function subtitle(step: StepProgress): string {
+// What a step's box says about the run, in words. A run that is held has not started its current
+// step yet.
+function subtitle(step: StepProgress, held: boolean): string {
   const visits = step.visits > 1 ? ` ×${step.visits}` : ''
   switch (step.state) {
     case 'current':
-      return `running${visits}`
+      return held ? 'paused' : `running${visits}`
     case 'interrupted':
       return `interrupted${visits}`
     case 'failed':
@@ -300,6 +302,64 @@ function Outcomes({
   )
 }
 
+// What one question was answered, in words; a text is shown as it was given.
+function answerText(question: RunQuestion, waiting: boolean): string {
+  switch (question.answer?.kind) {
+    case 'text':
+      return question.answer.text
+    case 'take':
+      return 'Took the edge'
+    case 'yes':
+      return 'Yes'
+    case 'no':
+      return 'No'
+    case 'terminal':
+      return 'Answered in the terminal'
+    case undefined:
+      return waiting ? 'No answer yet' : 'Not answered'
+  }
+}
+
+// What the run asked, each question with its answer. An answer that was given for the person is
+// marked with the name of who gave it. A run that asked nothing shows nothing here.
+function Questions({
+  questions,
+  waiting,
+}: {
+  questions: readonly RunQuestion[]
+  // Whether the run waits for an answer to its last question.
+  waiting: boolean
+}) {
+  if (questions.length === 0) return null
+  return (
+    <FoldingCard
+      label="Questions"
+      count={String(questions.length)}
+      storageKey="questions"
+      openByDefault
+    >
+      <ol className="run-questions">
+        {questions.map((question, index) => (
+          <li key={question.sequence}>
+            <p className="muted small mono">{question.step}</p>
+            <p className="review-text">{question.text}</p>
+            <div className="run-answer">
+              {question.by !== null && (
+                <span className="badge" data-status="by-agent">
+                  answered by {question.by}
+                </span>
+              )}
+              <p className={question.answer?.kind === 'text' ? 'review-text' : 'review-text muted'}>
+                {answerText(question, waiting && index === questions.length - 1)}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </FoldingCard>
+  )
+}
+
 // The run on its pipeline: where it has been, which edges it took, where it is.
 function RunGraph({
   record,
@@ -350,8 +410,8 @@ function RunGraph({
       const child = childByStep[k]
       return [
         k,
-        child === undefined
-          ? subtitle(v)
+        child === undefined || (record.pause === 'held' && v.state === 'current')
+          ? subtitle(v, record.pause === 'held')
           : childSubtitle(child, childSummaries.get(child.child) ?? null),
       ]
     }),
@@ -512,7 +572,7 @@ export function ExecutionPage({
     state.status === 'ready' && state.data.summary.status === 'running',
     records,
   )
-  // What went wrong when the run was stopped, renamed, restarted or deleted.
+  // What went wrong when the run was stopped, paused, resumed, renamed, restarted or deleted.
   const [actionError, setActionError] = useState<string | null>(null)
   // Whether the person opened or closed the card of the terminal; until then it is open while the
   // run goes on.
@@ -572,6 +632,17 @@ export function ExecutionPage({
     }
   }
 
+  async function setPaused(paused: boolean) {
+    try {
+      await (paused ? transport.pauseRun(id) : transport.resumeRun(id))
+      setActionError(null)
+    } catch (error) {
+      setActionError(`Could not ${paused ? 'pause' : 'resume'} the run: ${messageOf(error)}`)
+    }
+    // Also after an error: the run may have been paused, resumed or ended elsewhere.
+    reload()
+  }
+
   async function rename(name: string) {
     try {
       await setRunName(transport, id, name)
@@ -614,7 +685,7 @@ export function ExecutionPage({
   if (state.status === 'failed') return <p role="alert">Could not read the run: {state.error}</p>
 
   const record = state.data
-  const { summary, events } = record
+  const { summary, events, pause } = record
   const visits = visitsOf(events)
   const childByStep = lastChildByStep(visits, children)
   // The child run a failed step started last, named with the failure.
@@ -637,6 +708,12 @@ export function ExecutionPage({
         )
   const heldWaiting =
     heldElsewhere === null || held === undefined || held === null ? null : waitingFor(held)
+  // The run's command finds it in the work directory only, so a card's run has no button.
+  const pauseButton = summary.status === 'running' && records === undefined && (
+    <button className="secondary" onClick={() => void setPaused(pause === null)}>
+      {pause === null ? 'Pause' : 'Resume'}
+    </button>
+  )
   return (
     <div className="page full execution-page">
       <div className="page-head run-head">
@@ -660,6 +737,7 @@ export function ExecutionPage({
         </div>
         {terminal !== undefined && terminalLive && (
           <div className="head-actions">
+            {pauseButton}
             <button
               className="danger"
               onClick={() => {
@@ -677,6 +755,7 @@ export function ExecutionPage({
         )}
         {summary.status === 'running' && terminal === undefined && (
           <div className="head-actions">
+            {pauseButton}
             <button className="danger" onClick={() => void stop()}>
               Stop run
             </button>
@@ -738,8 +817,20 @@ export function ExecutionPage({
         </p>
       )}
       <div className="row">
-        <StatusBadge status={summary.status} />
+        {pause === 'held' ? (
+          <span className="badge" data-status="paused">
+            paused
+          </span>
+        ) : (
+          <StatusBadge status={summary.status} />
+        )}
         <span>{summary.pipeline ?? 'unknown pipeline'}</span>
+        {pause !== null && (
+          <span className="muted" role="status">
+            {pause === 'held' ? 'Paused before' : 'Pausing after'} the step{' '}
+            {summary.currentStep ?? '—'}
+          </span>
+        )}
       </div>
       {summary.failure !== null && (
         <div className="alert" role="alert">
@@ -829,6 +920,10 @@ export function ExecutionPage({
           <dd>{summary.stepsRun ?? '—'}</dd>
         </dl>
       </section>
+      <Questions
+        questions={questionsOf(events, summary.interactive)}
+        waiting={waitingText !== null}
+      />
       <RecordedFiles id={id} records={records} childIds={children.map((c) => c.child)} />
       <Outcomes
         id={id}

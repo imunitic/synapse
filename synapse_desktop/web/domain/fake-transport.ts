@@ -106,6 +106,8 @@ export function fakeTransport(world: FakeWorld): FakeTransport {
     startRun: world.startRun ?? unavailable,
     stopRun: unavailable,
     answerRun: unavailable,
+    pauseRun: unavailable,
+    resumeRun: unavailable,
     homeCardFolder(card) {
       const records = world.cardRecords?.[card]
       return records === undefined

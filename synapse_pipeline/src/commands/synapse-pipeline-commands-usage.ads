@@ -50,12 +50,19 @@ package Synapse.Pipeline.Commands.Usage is
      & "         what a pipeline says about itself, running or not" & LF
      & "  name <execution-id> [<text>]" & LF
      & "         name a run, or remove its name when no text is given" & LF
-     & "  answer <execution-id> [--] <text> | --take" & LF
+     & "  answer <execution-id> [--by <name>] [--] <text> | --take" & LF
      & "         answer a run that waits for a person, or take the edge it "
      & "waits on" & LF
      & "  attach <execution-id>" & LF
      & "         open in this terminal the session of a run that waits for "
      & "a person" & LF
+     & "  pause <execution-id> [--by <name>]" & LF
+     & "         hold a run before its next step" & LF
+     & "  resume <execution-id> [--by <name>]" & LF
+     & "         let a paused run go on" & LF
+     & "  wait <execution-id>... [--steps | --follow] [--after <sequence>] "
+     & "[--timeout <duration>] [--format json|text]" & LF
+     & "         wait until a run needs a person, is paused or is over" & LF
      & "  changes <execution-id> [--step <name>] [--format json|text]" & LF
      & "         what the steps of a run changed in the folder they worked in"
      & LF
@@ -530,16 +537,21 @@ package Synapse.Pipeline.Commands.Usage is
      & "<execution-id>/<step>" & LF
      & "for a child run, one that a pipeline step started, and empty for "
      & "any other. A" & LF
-     & "run that has ended, or that died without cleaning up, is not listed. "
-     & "Nothing is" & LF
-     & "printed when there is none." & LF & LF
+     & "run that holds between two steps has the status paused, and one that "
+     & "was asked to" & LF
+     & "and still runs a step 'pausing after <step>'. A run that has ended, "
+     & "or that died" & LF
+     & "without cleaning up, is not listed. Nothing is printed when there is "
+     & "none." & LF & LF
      & "  --all         also list the executions that are over and the ones "
      & "whose" & LF
      & "                record is kept, with the status they ended in: "
      & "completed," & LF
      & "                failed, or interrupted when the record says running "
      & "and" & LF
-     & "                nothing answers" & LF
+     & "                nothing answers; one that is paused, or about to "
+     & "be, and whose" & LF
+     & "                program is still there is shown as that" & LF
      & "  --top-level   leave child runs out" & LF & LF
      & "Environment:" & LF
      & "  SYNAPSE_WORK_DIR  the work directory runs are recorded under "
@@ -568,6 +580,12 @@ package Synapse.Pipeline.Commands.Usage is
      & "the answer to a JsonLogic rule that the run evaluates over its brief, "
      & "its state" & LF
      & "under 'state' and its events under 'events'." & LF
+     & "The status is paused while the run holds between two steps, and "
+     & "'pausing after" & LF
+     & "<step>' when it was asked to and that step still runs. In the JSON "
+     & "the status is" & LF
+     & "running meanwhile, and 'attention' has the state paused once the run "
+     & "holds." & LF
      & "Nothing can be started, stopped or changed this way." & LF & LF
      & "  --format text   for a person (the default); a string answer is "
      & "printed bare" & LF
@@ -609,8 +627,8 @@ package Synapse.Pipeline.Commands.Usage is
      & "                    the work directory)" & LF;
 
    Answer_Help : constant String :=
-     "usage: synapse-pipeline answer <execution-id> [--] <text> | --take"
-     & LF
+     "usage: synapse-pipeline answer <execution-id> [--by <name>] [--] "
+     & "<text> | --take" & LF
      & LF
      & "Answers a run without a terminal that waits for a person. A step's "
      & "agent asked" & LF
@@ -628,8 +646,14 @@ package Synapse.Pipeline.Commands.Usage is
      & "nothing, --take" & LF
      & "on a question, and a run that already has an answer or is attached "
      & "are errors." & LF & LF
-     & "  --take   take the edge the run waits on" & LF
-     & "  --       what follows is the text, even one that is --take" & LF
+     & "  --by <name>  who answers, when it is not the person themselves, "
+     & "such as an" & LF
+     & "               agent: one line of 1 to 120 characters. It stands "
+     & "before the text" & LF
+     & "               or --take" & LF
+     & "  --take       take the edge the run waits on" & LF
+     & "  --           what follows is the text, even one that is --take or "
+     & "--by" & LF
      & LF
      & "Environment:" & LF
      & "  SYNAPSE_WORK_DIR  the work directory the run was recorded under "
@@ -668,6 +692,159 @@ package Synapse.Pipeline.Commands.Usage is
      & "  SYNAPSE_PIPELINE_WORK_DIR" & LF
      & "                    where the runs are recorded instead, when set "
      & "(default:" & LF
+     & "                    the work directory)" & LF;
+
+   Pause_Help : constant String :=
+     "usage: synapse-pipeline pause <execution-id> [--by <name>]" & LF
+     & LF
+     & "Holds a run between two steps. The step that runs now is not "
+     & "interrupted: it" & LF
+     & "ends, its result is recorded and the next step is chosen. The run "
+     & "then holds" & LF
+     & "before that step starts, for as long as it takes, until "
+     & "'synapse-pipeline" & LF
+     & "resume' lets it go on. When the step turns out to be the last one, "
+     & "the run" & LF
+     & "completes as usual." & LF & LF
+     & "The request is kept in the run's record, and the run itself is not "
+     & "asked; this" & LF
+     & "command does not wait for the step to end. It prints "
+     & "'<execution-id> holds" & LF
+     & "after the step <Step>'. Only the run that is named holds: to pause "
+     & "a child run," & LF
+     & "name the child. A run that is not recorded or not running, and one "
+     & "that is" & LF
+     & "paused already, are errors." & LF & LF
+     & "  --by <name>  who asks, when it is not the person themselves, "
+     & "such as an agent:" & LF
+     & "               one line of 1 to 120 characters" & LF & LF
+     & "Environment:" & LF
+     & "  SYNAPSE_WORK_DIR  the work directory the run was recorded under "
+     & "(default" & LF
+     & "                    ~/.cache/synapse/work)" & LF
+     & "  SYNAPSE_PIPELINE_WORK_DIR" & LF
+     & "                    where the runs are recorded instead, when set "
+     & "(default:" & LF
+     & "                    the work directory)" & LF;
+
+   Resume_Help : constant String :=
+     "usage: synapse-pipeline resume <execution-id> [--by <name>]" & LF
+     & LF
+     & "Lets a run go on that 'synapse-pipeline pause' holds. When the run "
+     & "does not hold" & LF
+     & "yet, because the step before the pause still runs, the request is "
+     & "taken back and" & LF
+     & "the run does not hold at all." & LF & LF
+     & "This is kept in the run's record, and the run itself is not asked; "
+     & "it goes on" & LF
+     & "within about a second. It prints '<execution-id> goes on with the "
+     & "step <Step>'," & LF
+     & "or '<execution-id> no longer holds after the step <Step>'. A run "
+     & "that is not" & LF
+     & "recorded or not running, and one that is not paused, are errors."
+     & LF & LF
+     & "  --by <name>  who asks, when it is not the person themselves, "
+     & "such as an agent:" & LF
+     & "               one line of 1 to 120 characters" & LF & LF
+     & "Environment:" & LF
+     & "  SYNAPSE_WORK_DIR  the work directory the run was recorded under "
+     & "(default" & LF
+     & "                    ~/.cache/synapse/work)" & LF
+     & "  SYNAPSE_PIPELINE_WORK_DIR" & LF
+     & "                    where the runs are recorded instead, when set "
+     & "(default:" & LF
+     & "                    the work directory)" & LF;
+
+   Wait_Help : constant String :=
+     "usage: synapse-pipeline wait <execution-id>... [--steps | --follow] "
+     & "[--after <sequence>] [--timeout <duration>] [--format json|text]" & LF
+     & LF
+     & "Waits until one of the runs needs a person, is paused or is "
+     & "over, prints which" & LF
+     & "run and why, and ends. When that is so already, it ends at "
+     & "once. It reads the" & LF
+     & "runs' records once a second and changes nothing." & LF & LF
+     & "It prints the run's id, its name when it has one, what happened "
+     & "and at which" & LF
+     & "step: the question; the edge with the step's result; the "
+     & "outcome and summary of" & LF
+     & "a completed run; or the failure. A run whose program is gone "
+     & "although its" & LF
+     & "record says running is interrupted. With several runs the first "
+     & "one that has" & LF
+     & "something to report ends it. Child runs are watched too: one "
+     & "that needs a" & LF
+     & "person or is paused is reported with its own id, which is what "
+     & "'answer' and" & LF
+     & "'resume' take. One that is over is not reported; its parent "
+     & "goes on." & LF & LF
+     & "The last line is 'after: <execution-id>:<sequence>', with the "
+     & "number of the" & LF
+     & "last event seen of each run. Give it to the next call with "
+     & "--after, so that" & LF
+     & "nothing is reported twice, such as a question whose answer the "
+     & "run has not" & LF
+     & "read yet." & LF & LF
+     & "  --steps               end also when a step has finished. "
+     & "Steps that finished" & LF
+     & "                        before are reported too, one a call, "
+     & "unless --after" & LF
+     & "                        leaves them out" & LF
+     & "  --follow              go on until every run is over, for a person "
+     & "who keeps" & LF
+     & "                        it open in a terminal beside the run. It "
+     & "prints what" & LF
+     & "                        each run waits for now, then each question, "
+     & "pause," & LF
+     & "                        finished step, resumed pause and end as it "
+     & "happens," & LF
+     & "                        with the commands that go on from it in "
+     & "place of the" & LF
+     & "                        last line. A run started with "
+     & "--interactive is" & LF
+     & "                        answered in its own terminal, so for its "
+     & "questions" & LF
+     & "                        and edges it says that instead. On a "
+     & "terminal a" & LF
+     & "                        question, an edge, a pause and a failure "
+     & "ring the bell" & LF
+     & "  --after <sequence>    leave out what happened up to this "
+     & "event. With several" & LF
+     & "                        runs, or child runs, give "
+     & "<execution-id>:<sequence>" & LF
+     & "                        for each, one after the other as the "
+     & "last line has" & LF
+     & "                        them. A run that is over is reported "
+     & "all the same." & LF
+     & "                        With --follow, a run given here is reported "
+     & "from that" & LF
+     & "                        event on, with the steps that finished since"
+     & LF
+     & "  --timeout <duration>  end after this time when nothing "
+     & "happened, such as" & LF
+     & "                        90s, 30m or 2h; 0s looks once" & LF
+     & "  --format text         for a person (the default)" & LF
+     & "  --format json         one object, format "
+     & "synapse-pipeline-wait/v1; with" & LF
+     & "                        --follow one for each report, on a line of "
+     & "its own" & LF & LF
+     & "The exit code is 0 when a run needs a person, is paused, "
+     & "finished a step or" & LF
+     & "completed, 1 when it failed or was interrupted or an id is not "
+     & "recorded, 2 for" & LF
+     & "a usage error and 3 when the timeout passed and nothing "
+     & "happened. With" & LF
+     & "--follow it is 0 when every run completed, 1 when one of them "
+     & "failed or was" & LF
+     & "interrupted, and 3 when the timeout passed before they were over."
+     & LF & LF
+     & "Environment:" & LF
+     & "  SYNAPSE_WORK_DIR  the work directory the runs were recorded "
+     & "under (default" & LF
+     & "                    ~/.cache/synapse/work)" & LF
+     & "  SYNAPSE_PIPELINE_WORK_DIR" & LF
+     & "                    where the runs are recorded instead, when "
+     & "set (default:" & LF
      & "                    the work directory)" & LF;
 
    Changes_Help : constant String :=
