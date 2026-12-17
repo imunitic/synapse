@@ -229,14 +229,22 @@ test('a second link for a run leaves the open run dialog as it is until the pers
 test('a run that a link filled in starts in a terminal when the person starts it', async ({
   page,
 }) => {
-  await page.goto(`/#open=${runLink('Held_Run', { name: 'From a link', folder: world().root })}`)
-  await startRun(page).click()
-  await expect(showingPage(page).locator('h1.page-title')).toHaveText('From a link', {
-    timeout: 30_000,
-  })
-  await expect(page.getByRole('region', { name: 'Terminal', exact: true })).toBeVisible()
+  const earlier = executions()
+  try {
+    await page.goto(`/#open=${runLink('Held_Run', { name: 'From a link', folder: world().root })}`)
+    await startRun(page).click()
+    await expect(showingPage(page).locator('h1.page-title')).toHaveText('From a link', {
+      timeout: 30_000,
+    })
+    await expect(page.getByRole('region', { name: 'Terminal', exact: true })).toBeVisible()
 
-  page.once('dialog', (d) => void d.accept())
-  await page.getByRole('button', { name: 'Stop run' }).click()
-  await expect(page.getByRole('region', { name: 'Terminal', exact: true })).toHaveCount(0)
+    page.once('dialog', (d) => void d.accept())
+    await page.getByRole('button', { name: 'Stop run' }).click()
+    await expect(page.getByRole('region', { name: 'Terminal', exact: true })).toHaveCount(0)
+  } finally {
+    // A stopped run needs attention on the home page, which other tests expect to be empty.
+    for (const id of executions().filter((id) => !earlier.includes(id))) {
+      rmSync(join(world().work, 'pipelines', id), { recursive: true, force: true })
+    }
+  }
 })
