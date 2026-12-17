@@ -34,7 +34,7 @@ import { RunInputEditor } from './RunInputEditor.tsx'
 // a person can watch it and answer what its agents ask, or, when that is chosen, without a terminal,
 // where it asks on its page only when a step needs a person. A pipeline that cannot run in a
 // terminal, as `check --interactive` says, is offered only the run without one, and the dialog says
-// why. The choice is not kept: each time the dialog opens it is a terminal again. A pipeline that
+// why. The choice is not kept: each time the dialog opens it is a terminal again, unless a link chose. A pipeline that
 // declares its input gets a sample to fill in, a reference of its fields, and its problems while they
 // are typed; it starts only once there are none. Its JSON editor also has a pencil: a sentence that
 // describes the run, from which an agent writes the JSON. That goes into the editor as one change
@@ -44,7 +44,8 @@ import { RunInputEditor } from './RunInputEditor.tsx'
 // line says what is chosen, so a choice is never out of sight; the choice starts empty each time the dialog opens, a model and an effort can only
 // be given once a harness is chosen, and the check of the pipeline is made with the choice, so a
 // refusal shows before the run starts. A link can give the input, the name and the folder to start
-// with; the dialog says so, and treats them like anything typed.
+// with, and choose a run without a terminal; the dialog says so, and treats them like anything the
+// person gave.
 
 // How long the input has to stay the same before it is checked.
 const checkDelayMs = 400
@@ -125,8 +126,8 @@ export function RunDialog({
   // Why the pipeline cannot be run interactively, once that is known.
   const [problem, setProblem] = useState<string | null>(null)
   const [checked, setChecked] = useState(false)
-  // Whether the person chose a run without a terminal.
-  const [withoutTerminal, setWithoutTerminal] = useState(false)
+  // Whether a run without a terminal is chosen, by the person or by a link.
+  const [withoutTerminal, setWithoutTerminal] = useState(link?.terminal === false)
 
   useEffect(() => {
     dialog.current?.showModal()

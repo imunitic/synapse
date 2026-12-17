@@ -128,9 +128,12 @@ test('a link leaves an open dialog as it is until the person asks to see it', as
 })
 
 // A link that fills in the run dialog.
-function runLink(pipeline: string, values: { input?: unknown; name?: string; folder?: string }) {
-  const { input, name, folder } = values
-  const parameters = Object.entries({ input: JSON.stringify(input), name, folder }).flatMap(
+function runLink(
+  pipeline: string,
+  values: { input?: unknown; name?: string; folder?: string; terminal?: 'yes' | 'no' },
+) {
+  const { input, ...rest } = values
+  const parameters = Object.entries({ input: JSON.stringify(input), ...rest }).flatMap(
     ([key, value]) => (value === undefined ? [] : [`${key}=${encodeURIComponent(value)}`]),
   )
   return `synapse://run/${pipeline}?${parameters.join('&')}`
@@ -161,9 +164,28 @@ test('a link for a run fills in the run dialog over the page of the pipeline and
   await expect(dialog.getByLabel('Input as JSON')).toContainText('"attempts": 3')
   await expect(dialog.getByLabel('Name (optional)')).toHaveValue('Fix login')
   await expect(dialog.getByLabel(/Folder its agents work in/)).toHaveValue(world().root)
+  await expect(dialog.getByRole('radio', { name: 'In a terminal' })).toBeChecked()
   await expect(startRun(page)).toBeEnabled()
   await expect(problems(page)).toHaveText('')
   expect(executions()).toEqual(before)
+})
+
+test('a link chooses a run without a terminal, and the person can choose again', async ({
+  page,
+}) => {
+  await page.goto(`/#open=${runLink('Held_Run', { terminal: 'no' })}`)
+  const dialog = runDialog(page)
+  await expect(dialog.getByRole('note')).toHaveText(filledIn)
+  const without = dialog.getByRole('radio', { name: /^Without a terminal/ })
+  await expect(startRun(page)).toBeEnabled()
+  await expect(without).toBeChecked()
+  await dialog.getByRole('radio', { name: 'In a terminal' }).check()
+  await expect(without).not.toBeChecked()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  // The next opening starts with a terminal again.
+  await showingPage(page).getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(dialog.getByRole('radio', { name: 'In a terminal' })).toBeChecked()
 })
 
 test('a link for a run gives a sentence on the Text tab, and one without values says nothing', async ({

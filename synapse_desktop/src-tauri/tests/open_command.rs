@@ -143,6 +143,7 @@ fn the_options_of_a_run_are_in_one_order() {
         "--name",
         "a & b",
         "Develop_Feature",
+        "--without-terminal",
         "--input",
         "in.json",
     ];
@@ -156,6 +157,7 @@ fn the_options_of_a_run_are_in_one_order() {
     };
     let folder = link
         .strip_prefix("synapse://run/Develop_Feature?input=%22x%22&name=a%20%26%20b&folder=")
+        .and_then(|rest| rest.strip_suffix("&terminal=no"))
         .unwrap_or_else(|| panic!("{link}"));
     assert_eq!(folder, encoded_path(&here.join("a b")));
 }
@@ -194,6 +196,20 @@ fn the_input_is_written_without_spaces_and_in_its_order() {
         ask_with_input("{ \"z\": 1,\n  \"a\": \"b c\" }\n", LINK_LIMIT),
         opens("synapse://run/Develop_Feature?input=%7B%22z%22%3A1%2C%22a%22%3A%22b%20c%22%7D")
     );
+}
+
+#[test]
+fn a_run_can_be_asked_for_without_a_terminal() {
+    assert_eq!(
+        ask(&["run", "A", "--without-terminal"]),
+        opens("synapse://run/A?terminal=no")
+    );
+    for kind in ["note", "execution", "pipeline"] {
+        refuses(
+            &[kind, "A", "--without-terminal"],
+            "--without-terminal is only for run",
+        );
+    }
 }
 
 #[test]

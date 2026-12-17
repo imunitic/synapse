@@ -272,6 +272,8 @@ There are three kinds of run:
 echo '<input as JSON>' | synapse-open run <Pipeline> --input - --name <text> --folder .
 ```
 
+Add `--without-terminal` when the user wants you to watch the run and to answer: the dialog then starts with "Without a terminal". The questions of a run in a terminal go to that terminal, and `answer` does not reach them. If `synapse-open` does not know the option, tell the user to choose it, before you open the dialog.
+
 It opens the app's run dialog, filled in, and starts nothing. Say that the dialog is open and that the person has to start the run; `synapse-pipeline list` then shows its id. Start the run yourself with `synapse-pipeline run` when the person says so, when `synapse-open` is not there or refuses the input as too long, and for a run nobody is there to start.
 
 `synapse-open execution <id>` and `synapse-open pipeline <Pipeline>` show a run or a pipeline in the app when the person asks to see it. Use `synapse-open` only for what the person asked: it takes the focus from what they are doing.
