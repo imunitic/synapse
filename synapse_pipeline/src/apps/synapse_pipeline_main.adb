@@ -12,6 +12,7 @@ with Synapse.Pipeline.Retrying_Registry;
 with Synapse.Pipeline.System_Files;
 with Synapse.Pipeline.System_Inspector;
 with Synapse.Pipeline.System_Process;
+with Synapse.Pipeline.System_Process_Times;
 with Synapse.Pipeline.System_Terminal;
 
 --  The `synapse-pipeline` executable: the subcommands over the real console,
@@ -31,6 +32,8 @@ procedure Synapse_Pipeline_Main is
    Trees    :
      aliased Synapse.Pipeline.Git_Working_Trees.Git_Working_Trees
        (Sessions'Access);
+
+   Times    : aliased Synapse.Pipeline.System_Process_Times.System_Reader;
 
    --  What the registry says when it gives up on a write, and how it waits.
    procedure Warn (Message : String) is
@@ -55,6 +58,7 @@ procedure Synapse_Pipeline_Main is
       Files   => Files'Access, Inspector => Inspector'Access,
       Sessions => Sessions'Access, Registry => Registry'Access,
       Terminal => Terminal'Access, Trees => Trees'Access,
+      Times   => Times'Access,
       Argv0   =>
         Ada.Strings.Unbounded.To_Unbounded_String
           (Ada.Command_Line.Command_Name));

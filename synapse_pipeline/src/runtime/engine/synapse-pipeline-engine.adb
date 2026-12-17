@@ -63,11 +63,17 @@ package body Synapse.Pipeline.Engine is
      (if Run.Steps_Run + Run.Instructed > Run.Uncounted_Steps
       then Run.Steps_Run + Run.Instructed - Run.Uncounted_Steps else 0);
 
+   --  Whether the run has taken as many steps as it may; never when it has no
+   --  limit.
    function Over_Ceiling
      (Pipeline : Resolved.Pipeline;
       Run      : States.State;
-      Settings : Configs.Config) return Boolean is
-     (Counted (Run) >= Configs.Ceiling_Of (Settings, Pipeline));
+      Settings : Configs.Config) return Boolean
+   is
+      Ceiling : constant Natural := Configs.Ceiling_Of (Settings, Pipeline);
+   begin
+      return Ceiling > 0 and then Counted (Run) - Run.Extra_Steps >= Ceiling;
+   end Over_Ceiling;
 
    function Ceiling_Reached (Run : States.State) return States.State is
      (Failed_Run
@@ -83,6 +89,16 @@ package body Synapse.Pipeline.Engine is
      (if Run.Status = States.Running
         and then Over_Ceiling (Pipeline, Run, Settings)
       then Ceiling_Reached (Run) else Run);
+
+   --  The steps taken so far are the extra ones, so that the ceiling counts
+   --  from here. A ceiling that has been lowered since is none the less a
+   --  whole one more.
+   function Allow_More_Steps (Run : States.State) return States.State is
+      Result : States.State := Run;
+   begin
+      Result.Extra_Steps := Counted (Run);
+      return Result;
+   end Allow_More_Steps;
 
    procedure Count_One
      (Counts : in out Routing.Count_Vectors.Vector; Edge : Positive) is
@@ -472,7 +488,12 @@ package body Synapse.Pipeline.Engine is
       if Index = 0 then
          return Unknown_Step (Run);
       elsif Over_Ceiling (Pipeline, Instructed, Settings) then
-         return Ceiling_Reached (Instructed);
+         declare
+            Held : States.State := Before;
+         begin
+            Held.Instructed := Instructed.Instructed;
+            return Ceiling_Reached (Held);
+         end;
       end if;
 
       declare

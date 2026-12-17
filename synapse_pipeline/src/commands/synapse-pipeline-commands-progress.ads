@@ -12,10 +12,15 @@ with Synapse.Pipeline.Waits;
 --
 --    run <id>
 --    step <Step> (<harness>, <model or "default model">)
---    <the question a step asks, or that an edge asks>
+--    <the question a step asks, or that an edge or a long command asks>
 --    answer with: synapse-pipeline answer <id> "<text>"
 --    or open it: synapse-pipeline attach <id>
 --    take the edge: synapse-pipeline answer <id> --take   (an edge only)
+--
+--  A command that runs very long has these lines after its question instead:
+--
+--    wait longer: synapse-pipeline answer <id> --take
+--    or stop it: synapse-pipeline answer <id> "<what to do instead>"
 --
 --  When standard error is a terminal, a status line under the step's line is
 --  drawn again every second while the step runs: how long it has run and
@@ -63,9 +68,9 @@ package Synapse.Pipeline.Commands.Progress is
    function Printable (Text : String; Keep_Lines : Boolean) return String;
 
    --  The lines that say how to answer the run Id, which waits for a person:
-   --  the ones above that follow the question. Edge says whether it waits on
-   --  an edge, which can also be taken.
-   function How_To_Answer (Id : String; Edge : Boolean) return String;
+   --  the ones above that follow the question. Kind is what it waits for.
+   function How_To_Answer
+     (Id : String; Kind : Waits.Wait_Kind) return String;
 
 private
 

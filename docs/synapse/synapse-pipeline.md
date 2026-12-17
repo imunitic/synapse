@@ -203,13 +203,36 @@ A step that fails ends the run, except that `Retries` gives an `execution_error`
 contract with "Your last answer was refused:" and one line per problem, such as
 `- data.remaining: required field is missing`, so the session knows what to fix. When an earlier try of the
 same visit asked questions that were answered, the next try is told each question with its answer, and who
-gave it when that was not the person themselves, so it does not ask again. A
-`quota_exhausted` and a [`repository_changed`](#read_only) are never retried. A run is held to the pipeline's `Max_Steps` steps in all, else
-`SYNAPSE_PIPELINE_MAX_STEPS`, else 100, which catches a loop that never ends; the rounds a
-`While_Decreasing` edge starts on its own are not counted. The failures are
+gave it when that was not the person themselves, so it does not ask again. A text given for a command that
+ran very long is told in the same way. A
+`quota_exhausted` and a [`repository_changed`](#read_only) are never retried. The failures are
 listed in [the language reference](synapse-pipeline-language.md#failures). A step with a
 [handler](synapse-pipeline-language.md#when-a-step-fails-handlers) does not end the run when it fails:
 the run goes on at the handler, and prints `step <name> failed: <kind>: <message> -> <handler>`.
+
+**Silence.** A headless session is stopped when nobody is at work in it, and not for its length. The program
+reads the session's output as it comes and measures how long it has printed nothing:
+
+- **No command runs.** After the step's `Idle_Timeout`, 15 minutes unless it is set, the session is stopped
+  and the step fails with `execution_error`.
+- **A command or another call of the agent has begun and has no result.** The limit is then the step's
+  `Command_Timeout`, 2 hours unless it is set. A run without a terminal
+  [asks a person](#a-command-that-runs-very-long) whether to wait longer, while the command goes on. An
+  unattended run stops the session, and the step fails with `execution_error`.
+- **OpenCode** prints a command only when it has ended, so a running command cannot be told from silence. Its
+  sessions get the `Command_Timeout` for every silence.
+
+The message says which limit it was and what the agent did: `stopped after 15 minutes without output and without
+a running command; last action: editing a.adb`, or `stopped because the command "just test" ran for more than 2
+hours`. The lines Claude prints every 30 seconds only to say that a command still runs do not count as output.
+Time in which the machine slept does not count either. A session has a limit on its whole length only when the
+step has a `Timeout` or `SYNAPSE_PIPELINE_TIMEOUT` is set. An interactive session has only that limit.
+
+**Steps.** A run takes as many steps as it needs, unless the pipeline has `Max_Steps` or
+`SYNAPSE_PIPELINE_MAX_STEPS` is set. The rounds a `While_Decreasing` edge starts on its own are not counted. A
+run that has taken that many steps asks whether it may take as many again: a run without a terminal
+[waits for `answer --take`](#more-steps), and an interactive run asks on its terminal. An unattended run fails as
+`ceiling_reached`.
 
 A failed run prints
 `error: step <name> failed: <kind>: <message>` and, for a quota, when the harness says it resets. A run that
@@ -232,8 +255,10 @@ Everything is read from the environment when a run starts.
 |---|---|---|
 | `SYNAPSE_PIPELINE_PATH` | Directories of `.synapse` files, besides the default directory. | |
 | `SYNAPSE_PIPELINE_HARNESS` | The harness of a step that names none: `Claude`, `Codex` or `Opencode`. | |
-| `SYNAPSE_PIPELINE_TIMEOUT` | The time limit of a session whose step has no `Timeout`, such as `90s` or `30m`. | `30m` |
-| `SYNAPSE_PIPELINE_MAX_STEPS` | The most steps one run may take, for a pipeline without `Max_Steps`. | `100` |
+| `SYNAPSE_PIPELINE_TIMEOUT` | The time limit of a session whose step has no `Timeout`, such as `90s` or `30m`. | no limit |
+| `SYNAPSE_PIPELINE_IDLE_TIMEOUT` | How long a headless session may print nothing while no command runs, for a step without `Idle_Timeout`. | `15m` |
+| `SYNAPSE_PIPELINE_COMMAND_TIMEOUT` | The same while a command runs, for a step without `Command_Timeout`. | `2h` |
+| `SYNAPSE_PIPELINE_MAX_STEPS` | The most steps one run may take, for a pipeline without `Max_Steps`. | no limit |
 | `SYNAPSE_PIPELINE_RUNNER` | `process` runs the harnesses; `scripted` answers from a file. | `process` |
 | `SYNAPSE_PIPELINE_SCRIPT` | The file a scripted run answers from. | |
 | `SYNAPSE_PIPELINE_CHANGES_FILE_LIMIT` | The most bytes of a new file that a step's recorded changes keep. | `1000000` |
@@ -248,7 +273,8 @@ Synapse's own configuration files give (see [synapse-config.md](synapse-config.m
 ## Harnesses
 
 A session is the harness's own program, run headless in the working directory the run was started in,
-with the variables above added to its environment and held to the session's time limit. When the limit
+with the variables above added to its environment and held to the session's limits (see
+[What a run does](#what-a-run-does)). When one
 passes the program and everything it started are stopped. The program is looked up on `PATH` when its
 step starts, so a harness that is not installed fails that step and names the harness.
 
@@ -493,8 +519,8 @@ or is over.
 
 ```sh
 $ synapse-pipeline list
-EXECUTION      NAME       PIPELINE         STATUS   STEP    PARENT
-exec-13a7d7cb  Fix login  Develop_Feature  running  Review
+EXECUTION      NAME       PIPELINE         STATUS   STEP    STEPS  TIME   PARENT
+exec-13a7d7cb  Fix login  Develop_Feature  running  Review  1      1h24m
 
 $ synapse-pipeline info exec-13a7d7cb
 execution  exec-13a7d7cb
@@ -503,6 +529,10 @@ pipeline   Develop_Feature
 status     running
 step       Review
 steps run  1
+running for 1h24m
+command    running just test, for 1h15m
+processor  not used by its programs for 1h12m
+files      none changed in the working folder for 1h15m
 
 $ synapse-pipeline info exec-13a7d7cb --query '{"var": "current_step"}'
 Review
@@ -521,6 +551,23 @@ and a step's or outcome's field line that came from the pipeline's `Data` ends w
 <step>` prints the prompt the step is started with, a marked slot standing for the result of the step
 before. With `--input`, that prompt shows the input as `run` would write it, and an input `run` would
 refuse is refused the same way, with exit code 2. `definitions` lists every definition with its file and the files that did not load.
+
+`info` prints how long the run has been going, `running for 1h24m`, or how long it took once it is over,
+`took       5m00s`. The STEPS and TIME columns of `list` hold the steps run and this time. The time of a run that was
+continued counts from its first start. An interrupted run has no time, since nobody knows when it stopped. The
+JSON form has `started` and, once the run is over, `ended`.
+
+While the agent of a headless session waits for a command or another call, `info` prints what it is and for how
+long, with up to two clues about whether it still works:
+
+- `processor` says for how long the programs the call started have used no processor time. It is left out while
+  they use some, and when that is not known.
+- `files` says for how long no file in the working folder has changed, `.git` left out. It is left out when the
+  folder is too large to look through in 3 seconds.
+
+The clues are only for judging the command. They never stop anything. In the JSON form, `command` is
+`{"text": "running just test", "since": <time>, "cpu_idle_since": <time or null>}`; the clue about files is not
+in it.
 
 `list` shows the runs that are going. A run that has ended, or that died without cleaning up, is not
 shown. The NAME column holds the run's name, and is empty for a run that has none. The PARENT column is
@@ -588,10 +635,14 @@ can make, for an answer, or for a command the permission system denied.
   step's agent as instructions: its session is resumed with them, and the step goes on in the same visit,
   as with an interactive run's instructions. `attach` opens the session the step kept, and a valid
   result the person gets there is the step's new result (`edge.answered` is then `attached`).
+- **A command that runs very long** and **a run that has taken all its steps** are questions too; see
+  [below](#a-command-that-runs-very-long).
 - **An edge with `Max_Extensions`** that is past its own limit does not wait: the run answers no at once.
 - **The wait has no limit**, unless `--wait-limit <duration>` gives one, such as `30m` or `2h`. A wait
   past the limit fails the run as `unanswered`. The time spent waiting does not count against the step's
-  `Timeout`, and the `Timeout` starts over with each answer, so a step that asks late has time to use it. The time of a [pause](#pausing-a-run) counts against neither of the two limits.
+  `Timeout`, and the `Timeout` starts over with each answer, so a step that asks late has time to use it. Only a
+  [command that runs very long](#a-command-that-runs-very-long) goes on while the run waits, so there the `Timeout`
+  counts on. The time of a [pause](#pausing-a-run) counts against neither of the two limits.
 - **Who can answer.** `answer` and `attach` read and write the run's record, not its socket, so they work
   from any terminal of the same user with the same work directory. Neither waits for the run: the run
   reads the reply. `list` and `info` show the run as `waiting`, and
@@ -618,7 +669,8 @@ step Implement: Done -> Review
 An edge's wait also prints `take the edge: synapse-pipeline answer <execution-id> --take`.
 
 An unattended run, `run --unattended`, asks nobody. Its prompts tell the agent that nobody can answer, a
-question is not a valid result, and an edge with `Ask` is taken at once. It keeps no harness session. It
+question is not a valid result, and an edge with `Ask` is taken at once. A command that runs past its limit is
+stopped, and a run that has taken all its steps fails. It keeps no harness session. It
 is the kind of run for a script or a CI job, where nobody would see a question.
 
 ```sh
@@ -627,6 +679,49 @@ synapse-pipeline answer <execution-id> "use the main branch"  # from another ter
 synapse-pipeline attach <execution-id>                        # or carry the step on yourself
 synapse-pipeline run Develop_Feature --unattended --input input.json
 ```
+
+#### A command that runs very long
+
+When a command has run for the step's `Command_Timeout` without any output of the session, the run asks whether to
+wait longer. The session is not stopped, and the command goes on while the question is open:
+
+```
+The command "just test" has run for 2h00m. Wait longer, or stop it and tell the agent what to do instead?
+The programs it started have used no processor time for 1h12m.
+No file in the working folder has changed for 1h15m.
+wait longer: synapse-pipeline answer exec-13a7d7cb --take
+or stop it: synapse-pipeline answer exec-13a7d7cb "<what to do instead>"
+```
+
+The lines about processor time and files are the clues [`info` prints](#inspecting-a-run), each left out when it is
+not known.
+
+- **`answer <execution-id> --take`** waits for another `Command_Timeout`, and then the run asks again. A `Timeout`
+  of the step starts over.
+- **`answer <execution-id> <text>`** stops the command and the session, and resumes the session with the text as its
+  next message. When the harness had not given the session an id yet, it cannot be resumed and the step fails with
+  `execution_error`.
+- **The question goes away by itself** when the session prints something again, when it ends and when its `Timeout`
+  passes. Nobody has to answer it then.
+- **`attach` is refused**, with `the session is still running; use answer`.
+- **`--wait-limit`** applies. When it passes, the session is stopped and the run fails as `unanswered`.
+- **An unattended run** does not ask. The session is stopped and the step fails with `execution_error`.
+
+The same question is asked about a call that is no command, such as a subagent, and about every long silence of an
+OpenCode session.
+
+#### More steps
+
+A run with a limit on its steps, from `Max_Steps` or `SYNAPSE_PIPELINE_MAX_STEPS`, asks when it has taken that many:
+
+```
+The run has taken 100 steps, the most it may. May it take 100 more?
+allow more steps: synapse-pipeline answer exec-13a7d7cb --take
+```
+
+`--take` is the only answer; a text and `attach` are refused. After as many steps again the run asks once more. To
+leave it at that, stop the run. When the `--wait-limit` passes, the run fails as `ceiling_reached`. What was allowed
+stays allowed when the run is [continued](#continuing-a-run).
 
 ### Watching a run
 
@@ -645,7 +740,8 @@ after: exec-13a7d7cb:4
 ```
 
 - **What it reports.** The status is `question`, `edge` (an edge with `Ask`, with the step's result),
-  `paused`, `completed` with the outcome and summary, `failed` with the failure, or `interrupted` when the
+  `command` ([a command that runs very long](#a-command-that-runs-very-long), with its clues), `steps` (the run
+  [asks for more steps](#more-steps)), `paused`, `completed` with the outcome and summary, `failed` with the failure, or `interrupted` when the
   run's program is gone although its record says `running`.
 - **`--after <sequence>`** leaves out what happened up to that event. The last line of each report has the
   number for the next call. Without it, a `wait` right after `answer` or `resume` can report the same question
@@ -674,10 +770,10 @@ after: exec-13a7d7cb:4
 
 `wait --follow` does not end at the first report. It prints what each run waits for now, then every question,
 pause, resumed pause and finished step as it happens, and ends when every run it was given is over, with exit
-code 1 when one of them failed or was interrupted. A question, an edge and a pause are printed with the commands
-that go on from them, in place of the `after:` line. A run started with `--interactive` is answered in its own
-terminal, and `answer` and `attach` do not work for it, so for its questions and edges `wait` says that instead.
-On a terminal a question, an edge, a pause, a failure and an interrupted run also ring the bell. `--follow`
+code 1 when one of them failed or was interrupted. Everything a person is asked, and a pause, is printed with the
+commands that go on from it, in place of the `after:` line. A run started with `--interactive` is answered in its own
+terminal, and `answer` and `attach` do not work for it, so for what it asks `wait` says that instead.
+On a terminal everything a person is asked, a pause, a failure and an interrupted run also ring the bell. `--follow`
 cannot be given together with `--steps`.
 
 This makes it possible to run a pipeline in a split terminal and be called when it needs you. The run goes in
@@ -754,6 +850,7 @@ repeated, and each edge keeps the count of how often it was taken. The step star
   there is taken. After a question, the step is tried again instead when its session cannot go on: the run is
   continued with `--unattended` or `--interactive`, the step has another harness now, or the record has no
   session. With `--unattended`, an edge with `Ask` is taken at once.
+- **A run that asked about a long command** tries the step again. One that asked for more steps asks again.
 - **An edge that was answered with instructions** is not asked about or taken again when the program was gone
   before the instructed session ended. The step is tried again, and its prompt has the instructions. When that
   session itself waited for an answer, its question is asked again instead, as above.
@@ -786,7 +883,11 @@ same result as in a headless run.
 - **A result is refused** when a message that starts with `{`, inside a code fence or not, is not a valid result.
   The session stays open and the reason is `the result was refused: ` followed by every problem, so that a person
   can ask the agent to correct it.
-- **A step fails** when the harness exits without a valid result, or runs past the step's time limit.
+- **A step fails** when the harness exits without a valid result, or runs past the step's `Timeout` when it has one.
+  The limits for silence do not apply.
+- **More steps.** A run that has taken as many steps as it may asks on its terminal whether it may take as many
+  again. `y` or `yes` allows them. An empty answer, `n`, `no` and the end of the input fail the run as
+  `ceiling_reached`.
 - **An edge asks.** When an edge with `Max_Extensions` is past its own limit, the run asks on its terminal, after
   the step's harness has stopped, whether the edge may be taken once more. The question names the step, the edge
   (`Review -> Implement`) and the extension (`extension 1 of 3`) and shows the step's outcome, summary and data,
@@ -861,7 +962,8 @@ goes, and a rename there could be lost. A run that was never named has no `name`
 `execution.json` has `format` `synapse-pipeline-execution/v1`, the execution's `id` and `pipeline`, the
 `directory` the steps worked in, when it `started` and `ended`, its `status` (`running`, `completed` or `failed`), its `current_step` and the run's
 `state`, `attention` while a run that a person can answer goes on (an interactive run or a run without a
-terminal) and while any run is paused, and `selection` when the run was started with
+terminal) and while any run is paused, `command` while a call of the agent is open in a headless session, as
+[`info` gives it](#inspecting-a-run), and `selection` when the run was started with
 `--harness`: an object with the `harness` (`Claude`, `Codex` or `Opencode`) and, when chosen, the `model` and
 `effort`. It also has `pid`, the process id of the `synapse-pipeline run` that records it, so a program can stop
 that run, and, for a child run, `parent`: an object with the parent's `execution` id, the `step` that started
@@ -914,7 +1016,9 @@ the first question, so it can be read while the run waits, and it stays if the r
 
 While a run without a terminal [waits for a person](#runs-without-a-terminal), its `attention` is `waiting`
 with the question as its reason and `kind`: `question` for a step's question, `edge` for an edge with
-`Ask`. An interactive run's attention has no `kind`. The run also writes `waiting.json`:
+`Ask`, `command` for a command that runs very long and `steps` for a run that asks for more steps. While it is
+`command`, the step's session still runs. An interactive run's attention has no `kind`. The run also writes
+`waiting.json`, whose `kind` is the same word:
 
 ```json
 {"kind": "question", "step": "Implement", "visit": 2, "attempt": 1,
@@ -927,13 +1031,14 @@ with the question as its reason and `kind`: `question` for a step's question, `e
 `permissions`, `model` and `effort` are the step's, and `session` is the harness's id of the step's
 session (null when there is none, as in a scripted run), so `attach` can open it as the step ran it.
 `answer` and `attach` write `reply.json`: `{"answer": "<text>"}`, `{"take": true}`,
-`{"attached": <process id>}` or `{"detached": true}`. The first two also have `"by": "<name>"` when `answer`
+`{"attached": <process id>}` or `{"detached": true}`. A question takes no `take`, `steps` takes no `answer`, and
+only `question` and `edge` can be attached to; the run removes a reply that does not fit. The first two also have `"by": "<name>"` when `answer`
 was given `--by`. The run writes `{"done": true}` there when an
 attached session gave the step's result, so that `attach` lets go. `answer` and `attach` write the reply
 only when there is none, so of two people answering at once one is refused, and `{"attached": ...}` stays
 while the session is open, so a second `answer` or `attach` is refused. The run stops watching an
 attached session when `attach` ends, or when its process is gone, and waits again. The run removes both
-files when the wait is over, and a new wait removes a reply left from an earlier one. Only a
+files when the wait is over, also when a question about a command goes away by itself, and a new wait removes a reply left from an earlier one. Only a
 [continued](#continuing-a-run) run that asks again takes an answer that is already there. A session resumed with an answer writes into the same transcript, after a line
 `{"type": "synapse.answer", "text": "<answer>"}`. For an answer given with `--by`, that line also has `by`, and
 its `text` is the whole message the session got, with the line that names who answered.
@@ -950,7 +1055,7 @@ when it goes on and when it is over. While it holds, its `attention` has the sta
 its `current_step` is the step that comes next. A file that is not such a request counts as none.
 
 `description.json` is the `synapse-pipeline-description/v1` document that `show --format json` prints, as the
-run resolved it when it began: its steps and edges with the harness, permissions and timeout each step runs with,
+run resolved it when it began: its steps and edges with the harness, permissions and timeouts each step runs with,
 and the limits. `definitions/` holds the files as they were when the run began, so editing or removing a
 definition afterwards does not change what the record says. `run --continue` writes both again, so after it the
 record has the definitions of the last start and not those of the earlier ones. A file that cannot be read when the
@@ -1005,7 +1110,7 @@ end of what it sends) and reads one JSON answer: `{"ok": true, "result": ...}` o
 
 | Request | Answer |
 |---|---|
-| `{"command": "info"}` | execution id, pipeline, status, current step, steps run, failure |
+| `{"command": "info"}` | execution id, pipeline, status, current step, steps run, `started`, `ended`, failure, and `command` while a call of the agent is open |
 | `{"command": "state"}` | the run's state |
 | `{"command": "pipeline"}` | the pipeline the run executes: its steps, edges and limits |
 | `{"command": "events", "after": 12}` | the events after sequence number 12 (all, without `after`) |
@@ -1021,9 +1126,9 @@ fixed names, and a change to them is a new format.
 | `name` | the pipeline's name |
 | `input` | the pipeline's `Input`, or null when it has none: `fields` in the order declared, each with `name`, `type`, `required`, `description`, and `min_length`, `const`, `pattern`, `enum` and `items` when written (`items` is a type name or `{"fields": [...]}` in the same shape); `checks` as written; and `single_text_field`, the field a plain string fills, or null |
 | `data` | the pipeline's `Data`, or null when it has none: `fields` in the order declared, in the shape of `input`'s fields |
-| `steps` | in the order declared: `name`, `harness`, `model`, `effort`, `permissions` (the level in effect), `timeout_seconds` (the limit in effect), `retries`, `pipeline`, `choice`, `data`, `outcomes`, `role`, `assignment`, `origins` |
+| `steps` | in the order declared: `name`, `harness`, `model`, `effort`, `permissions` (the level in effect), `timeout_seconds` (the limit in effect, or null without one), `idle_timeout_seconds` and `command_timeout_seconds` (how long a headless session may print nothing without and with a running command), `retries`, `pipeline`, `choice`, `data`, `outcomes`, `role`, `assignment`, `origins` |
 | `edges` | in the order declared: `index`, `from`, `to`, `guard` (a JsonLogic rule; null when unconditional), `max_iterations` (null when no number bounds it), `while_decreasing` (the data field named, or null), `max_extensions` (null when the edge has none) |
-| `limits` | `default_timeout_seconds`, `step_ceiling`, `runner` |
+| `limits` | `default_timeout_seconds` (null without one), `default_idle_timeout_seconds`, `default_command_timeout_seconds`, `step_ceiling` (null without one), `runner` |
 
 `pipeline` is the one pipeline the step runs as a child run, or null. `choice` is the pipelines the step
 [chooses from](synapse-pipeline-language.md#choosing-the-pipeline-by-a-condition), as
@@ -1040,7 +1145,8 @@ its text. `origins` lists the system, the agent and the prompts a step was built
 The configuration's environment values are not part of it.
 
 Events are `run.started`, `step.started`, `session.started`, `session.finished`, `session.waiting`,
-`session.resumed`, `session.answered`, `session.attached`, `session.detached`, `edge.asked`, `edge.answered`,
+`session.resumed`, `session.answered`, `session.withdrawn`, `session.attached`, `session.detached`, `edge.asked`,
+`edge.answered`,
 `child.started`, `child.finished`, `failure.caught`, `step.finished`, `run.paused`, `run.resumed`, `run.continued`,
 `run.completed` and `run.failed`, each with a sequence number,
 the step and a detail object; the last 200 are kept.
@@ -1069,7 +1175,9 @@ attached session gave the step's new result. `take` and `instructions` also have
 given with `--by`; `instructions` is the text as it was given.
 `session.waiting` is recorded when a run starts to wait for a person, with the reason and, in a run without
 a terminal, the `kind`. `session.answered` is recorded when a run without a terminal reads an answer, with
-`answer` (the text) or `take: true` in its detail, and `by` when the answer was given with `--by`. `session.attached` is recorded when `attach` opens the
+`answer` (the text) or `take: true` in its detail, and `by` when the answer was given with `--by`.
+`session.withdrawn` is recorded when a question about a command goes away without an answer, because the session
+printed something again or ended; its detail is null. `session.attached` is recorded when `attach` opens the
 session, with the `pid` of the `attach` process, and `session.detached` when the person left it without a
 result.
 `run.paused` is recorded when a run begins to hold before a step, and `run.resumed` when it goes on. The step of
@@ -1080,7 +1188,7 @@ detail has `after`, `interrupted` or `failed`, and `failure`, the failure as `<k
 numbers go on after the last recorded event, and no second `run.started` is recorded:
 
 ```json
-{"after": "failed", "failure": "execution_error: timed out after 1800 seconds"}
+{"after": "failed", "failure": "execution_error: stopped after 15 minutes without output and without a running command"}
 ```
 
 Any other command is an error.
@@ -1094,7 +1202,7 @@ What differs on Windows:
 
 - A session's program is looked up on `PATH` with the extensions in `PATHEXT`, and a `.cmd` or `.bat` file is
   run through `cmd.exe` with its arguments quoted. A program and everything it starts are one job, which is
-  stopped as a whole at the time limit.
+  stopped as a whole when a limit passes.
 - A run listens on a named pipe, `\\.\pipe\synapse-pipeline-<execution-id>`, in place of a socket. `list`,
   `info` and `cleanup` find and ask it as they do a socket. The pipe refuses clients on other machines but has
   the default access of a pipe, so another user of the same machine can ask a run what it is doing.

@@ -1,6 +1,11 @@
+with Ada.Calendar.Formatting;
 with Ada.Directories;
+with Ada.Real_Time;
 with Ada.Streams.Stream_IO;
 with Ada.Strings.Unbounded;
+
+with GNAT.Directory_Operations;
+with GNAT.OS_Lib;
 
 package body Synapse.Pipeline.System_Files is
 
@@ -231,6 +236,103 @@ package body Synapse.Pipeline.System_Files is
       when Ada.Directories.Name_Error | Ada.Directories.Use_Error =>
          return Result;
    end Subdirectories;
+
+   --  Item as Ada.Calendar counts time.
+   function To_Time
+     (Item : GNAT.OS_Lib.OS_Time) return Ada.Calendar.Time
+   is
+      Year   : GNAT.OS_Lib.Year_Type;
+      Month  : GNAT.OS_Lib.Month_Type;
+      Day    : GNAT.OS_Lib.Day_Type;
+      Hour   : GNAT.OS_Lib.Hour_Type;
+      Minute : GNAT.OS_Lib.Minute_Type;
+      Second : GNAT.OS_Lib.Second_Type;
+   begin
+      GNAT.OS_Lib.GM_Split (Item, Year, Month, Day, Hour, Minute, Second);
+      return
+        Ada.Calendar.Formatting.Time_Of
+          (Year, Month, Day, Hour, Minute, Second, Time_Zone => 0);
+   end To_Time;
+
+   --  GNAT.Directory_Operations and GNAT.OS_Lib and not Ada.Directories,
+   --  which takes longer for each entry: there can be 100 000 of them.
+   overriding
+   function Newest_Change
+     (F : System_Files; Directory : String; Within : Duration)
+      return File_System.Time_Options.Option
+   is
+      package Listing renames GNAT.Directory_Operations;
+      use type Ada.Real_Time.Time;
+      use type GNAT.OS_Lib.OS_Time;
+
+      Until_Then : constant Ada.Real_Time.Time :=
+        Ada.Real_Time.Clock + Ada.Real_Time.To_Time_Span (Within);
+
+      --  The directories that are still to be looked at.
+      Left       : Synapse.Core.Text_Lists.Vector;
+      Newest     : GNAT.OS_Lib.OS_Time;
+
+      --  Looks at what is directly in the directory Path. What is gone by
+      --  now or cannot be read is passed over.
+      procedure Look_In (Path : String; In_Time : out Boolean) is
+         Open : Listing.Dir_Type;
+         Name : String (1 .. 1_024);
+         Last : Natural;
+      begin
+         In_Time := True;
+         Listing.Open (Open, Path);
+         loop
+            Listing.Read (Open, Name, Last);
+            exit when Last = 0;
+            if Ada.Real_Time.Clock >= Until_Then then
+               In_Time := False;
+               exit;
+            end if;
+            if Name (1 .. Last) not in "." | ".." | ".git" then
+               declare
+                  Item    : constant String := Path & "/" & Name (1 .. Last);
+                  Changed : constant GNAT.OS_Lib.OS_Time :=
+                    GNAT.OS_Lib.File_Time_Stamp (Item);
+               begin
+                  if Changed > Newest then
+                     Newest := Changed;
+                  end if;
+                  if GNAT.OS_Lib.Is_Directory (Item)
+                    and then not GNAT.OS_Lib.Is_Symbolic_Link (Item)
+                  then
+                     Left.Append
+                       (Ada.Strings.Unbounded.To_Unbounded_String (Item));
+                  end if;
+               end;
+            end if;
+         end loop;
+         Listing.Close (Open);
+      exception
+         when Listing.Directory_Error =>
+            null;
+      end Look_In;
+
+      In_Time : Boolean;
+   begin
+      if not Is_Directory (F, Directory) then
+         return File_System.Time_Options.None;
+      end if;
+      Newest := GNAT.OS_Lib.File_Time_Stamp (Directory);
+      Left.Append (Ada.Strings.Unbounded.To_Unbounded_String (Directory));
+      while not Left.Is_Empty loop
+         declare
+            Next : constant String :=
+              Ada.Strings.Unbounded.To_String (Left.Last_Element);
+         begin
+            Left.Delete_Last;
+            Look_In (Next, In_Time);
+            if not In_Time then
+               return File_System.Time_Options.None;
+            end if;
+         end;
+      end loop;
+      return File_System.Time_Options.Of_Value (To_Time (Newest));
+   end Newest_Change;
 
    overriding
    procedure Write

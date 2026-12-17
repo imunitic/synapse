@@ -154,7 +154,11 @@ package body Synapse.Pipeline.News is
               and then not Answered
             then
                return Report
-                 ((if Asks_For_Edge then Edge else Question),
+                 ((if Asks_For_Edge then Edge
+                   elsif Text_Member (Attention, "kind") = "command"
+                   then Command
+                   elsif Text_Member (Attention, "kind") = "steps" then Steps
+                   else Question),
                   Text_Member (Held_By, "step"),
                   Text_Member (Attention, "reason"), Sequence_Of (Held_By));
             end if;

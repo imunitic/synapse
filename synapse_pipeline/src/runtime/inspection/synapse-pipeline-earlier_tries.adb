@@ -55,17 +55,24 @@ package body Synapse.Pipeline.Earlier_Tries is
          elsif Kind = "session.waiting"
            and then Inside
            and then not Open.Found
-           and then Text_Member (Detail, "kind") = "question"
+           and then Text_Member (Detail, "kind") in "question" | "command"
          then
             Open := Optional_Text.Of_Value
               (To_Unbounded_String (Text_Member (Detail, "reason")));
+         elsif Kind = "session.withdrawn" then
+            Open := Optional_Text.None;
          elsif Kind = "session.answered" and then Open.Found then
-            Result.Questions.Append
-              (Answered_Question'
-                 (Question => Open.Value,
-                  Answer   =>
-                    To_Unbounded_String (Text_Member (Detail, "answer")),
-                  By       => Giver_Of (Detail)));
+            --  A take lets a long command go on and has no text.
+            if JSON.Kind_Of (Object_Member (Detail, "answer"))
+              = JSON.JSON_String
+            then
+               Result.Questions.Append
+                 (Answered_Question'
+                    (Question => Open.Value,
+                     Answer   =>
+                       To_Unbounded_String (Text_Member (Detail, "answer")),
+                     By       => Giver_Of (Detail)));
+            end if;
             Open := Optional_Text.None;
          elsif Kind = "edge.answered"
            and then Inside

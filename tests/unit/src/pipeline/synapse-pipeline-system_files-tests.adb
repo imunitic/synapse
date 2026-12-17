@@ -1,8 +1,11 @@
+with Ada.Calendar;
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
 with Ada.Strings.Unbounded;
 
 with AUnit.Assertions;
+
+with GNAT.OS_Lib;
 
 with Synapse.Pipeline.Definitions;
 with Synapse.Pipeline.Namespaces;
@@ -292,6 +295,77 @@ package body Synapse.Pipeline.System_Files.Tests is
       Synapse.Test_Scratch.Remove (S);
    end Definitions_Load_From_A_Real_Directory;
 
+   --  Has the file at Path changed at the beginning of Year.
+   procedure Change_In (Path : String; Year : GNAT.OS_Lib.Year_Type) is
+   begin
+      GNAT.OS_Lib.Set_File_Last_Modify_Time_Stamp
+        (Path, GNAT.OS_Lib.GM_Time_Of (Year, 1, 2, 12, 0, 0));
+   end Change_In;
+
+   procedure The_Newest_Change_In_A_Tree (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      use type Ada.Calendar.Time;
+      S   : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make;
+      F   : System_Files;
+      Dir : constant String := Synapse.Test_Scratch.Path (S, "tree");
+
+      function Newest return Ada.Calendar.Time is
+         Got : constant File_System.Time_Options.Option :=
+           F.Newest_Change (Dir, 30.0);
+      begin
+         Assert (Got.Found, "the tree was looked at");
+         return Got.Value;
+      end Newest;
+
+      Before : Ada.Calendar.Time;
+   begin
+      Ada.Directories.Create_Path (Dir & "/a/deep");
+      Ada.Directories.Create_Path (Dir & "/.git/objects");
+      Write (Dir & "/old.txt", "old");
+      Change_In (Dir & "/old.txt", 2001);
+      Write (Dir & "/a/deep/file.txt", "old");
+      Change_In (Dir & "/a/deep/file.txt", 2001);
+      Write (Dir & "/.git/objects/one", "git");
+      Change_In (Dir & "/.git/objects/one", 2037);
+      Before := Newest;
+      Assert
+        (abs (Ada.Calendar.Clock - Before) < 60.0,
+         "the folders are from now, and .git does not count");
+
+      delay 1.1;
+      Ada.Directories.Delete_File (Dir & "/a/deep/file.txt");
+      Assert (Newest > Before, "a deleted file is a change of its folder");
+
+      Write (Dir & "/a/deep/new.txt", "new");
+      Change_In (Dir & "/a/deep/new.txt", 2036);
+      Assert
+        (Ada.Calendar.Year (Newest) = 2036, "a file far down is found");
+      Synapse.Test_Scratch.Remove (S);
+   end The_Newest_Change_In_A_Tree;
+
+   procedure No_Newest_Change_Without_Time_Or_Folder
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      S   : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make;
+      F   : System_Files;
+      Dir : constant String := Synapse.Test_Scratch.Path (S, "tree");
+   begin
+      Ada.Directories.Create_Directory (Dir);
+      Write (Dir & "/file.txt", "text");
+      Assert
+        (not F.Newest_Change (Dir, 0.0).Found,
+         "nothing when the time is over");
+      Assert
+        (not F.Newest_Change (Dir & "/none", 30.0).Found
+         and then not F.Newest_Change (Dir & "/file.txt", 30.0).Found
+         and then not F.Newest_Change ("", 30.0).Found,
+         "nothing for what is no folder");
+      Synapse.Test_Scratch.Remove (S);
+   end No_Newest_Change_Without_Time_Or_Folder;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -326,6 +400,12 @@ package body Synapse.Pipeline.System_Files.Tests is
       Register_Routine
         (T, Definitions_Load_From_A_Real_Directory'Access,
          "Definitions load from a real directory");
+      Register_Routine
+        (T, The_Newest_Change_In_A_Tree'Access,
+         "The newest change in a tree");
+      Register_Routine
+        (T, No_Newest_Change_Without_Time_Or_Folder'Access,
+         "No newest change without time or a folder");
    end Register_Tests;
 
 end Synapse.Pipeline.System_Files.Tests;

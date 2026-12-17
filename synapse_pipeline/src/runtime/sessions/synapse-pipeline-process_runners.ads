@@ -1,19 +1,25 @@
+with Ada.Calendar;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Escalations;
 with Synapse.Pipeline.File_System;
+with Synapse.Pipeline.Process_Times;
 with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Session_Process;
 with Synapse.Pipeline.Session_Runner;
+with Synapse.Pipeline.Session_Watches;
 with Synapse.Pipeline.Sessions;
 with Synapse.Pipeline.Waits;
 
 --  Runs a session as a process of the step's harness. The step's role and
 --  assignment become the prompt; the harness is run in the configuration's
---  working directory with the configuration's environment added, held to
---  the session's time limit; and what it answers is checked as every result
---  is.
+--  working directory with the configuration's environment added; and what it
+--  answers is checked as every result is.
+--
+--  Every process is watched (see Session_Watches): it is stopped, and the
+--  session fails, when it has been silent for longer than the session allows
+--  or has run past the session's time limit, if it has one.
 --
 --  With an escalation, the step may ask a person. The harness keeps the
 --  session and the agent is offered the question form of the envelope. An
@@ -28,8 +34,12 @@ with Synapse.Pipeline.Waits;
 --  step, visit and attempt of the last session continues that session the
 --  same way. A run that is continued while such a question was open puts it to
 --  the escalation again, without a process, and goes on from there (see
---  Go_On_With). Without an escalation, nobody answers: the session is thrown
---  away when it ends and a question is an answer that is not a result.
+--  Go_On_With). A session in which a command runs very long goes on while the
+--  escalation asks whether to wait longer (see Session_Watches): a text stops
+--  the process and continues the session as an answer does, and a question
+--  nobody answered fails it as `unanswered`. Without an escalation, nobody
+--  answers: the session is thrown away when it ends and a question is an
+--  answer that is not a result.
 --
 --  What the harness printed is kept, as it was printed, as the session's
 --  transcript, in the registry under the execution the request names. A
@@ -37,7 +47,7 @@ with Synapse.Pipeline.Waits;
 --  printed, after a `synapse.answer` line holding the message it continued
 --  with, and `by` when someone gave that message for the person.
 --
---  Nothing here raises: a harness that is not installed, one that times out,
+--  Nothing here raises: a harness that is not installed, one that is stopped,
 --  one that reports a quota and one that answers badly each come back as the
 --  failure that says so.
 
@@ -59,6 +69,17 @@ package Synapse.Pipeline.Process_Runners is
       --  was not the person themselves; set by whoever makes the request, and
       --  told to the transcript only.
       Instructed_By : Synapse.Core.Optional_Text.Option;
+
+      --  What the limits of a session are measured with.
+      Clock        : not null Session_Watches.Time_Source :=
+        Ada.Calendar.Clock'Access;
+
+      --  Says what processor time the programs of a session use; null when
+      --  nothing does.
+      Times        : access Process_Times.Reader'Class;
+
+      --  Told of the call that is open in a session; null tells nobody.
+      Listener     : access Session_Watches.Call_Listener'Class;
 
       --  The last session the runner kept, which instructions continue: its
       --  step, visit and attempt, the harness's id for it, the day it

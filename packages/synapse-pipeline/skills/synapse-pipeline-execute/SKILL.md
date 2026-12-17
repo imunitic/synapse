@@ -12,7 +12,7 @@ Requires `synapse-pipeline` on `PATH` (check with `synapse-pipeline --help`) and
 ## What this mode does not do
 
 - `Harness` is ignored: every step runs in this host, as a subagent. `Model` and `Effort` apply only where the host lets you start a subagent with them.
-- `Permissions` and `Timeout` are not enforced. A `Read_Only` step is only told not to change anything; nothing checks it afterwards. If a step has `Read_Only` or a `Timeout`, tell the user once before starting and offer `synapse-pipeline run` instead, which enforces both.
+- `Permissions`, `Timeout`, `Idle_Timeout` and `Command_Timeout` are not enforced. A `Read_Only` step is only told not to change anything; nothing checks it afterwards. If a step has `Read_Only` or a `Timeout`, tell the user once before starting and offer `synapse-pipeline run` instead, which enforces both.
 - `Retries` is applied by you, as the procedure below says.
 - The routing is not yours. Never choose the next step, skip `next`, or edit a state by hand.
 
@@ -45,7 +45,7 @@ Keep the files below in a scratch directory outside the repository.
    In both cases: if `next` exits 0, move `next.json` to `state.json`; the new state may ask again, and that is a new question for the user. If it exits 1, report the reason from standard error and stop.
 6. **When `status` is `completed`**, report `previous_output` (the last step's `outcome`, `summary` and `data`). **When it is `failed`**, report the failure: its `kind`, `step` and `message`, and when it resets if it has a `reset`. Then stop.
 
-The state is what `next` printed last. Pass it back unchanged; it holds everything about the run, including how often each edge has fired and the step limit.
+The state is what `next` printed last. Pass it back unchanged; it holds everything about the run, including how often each edge has fired and how many steps have run. A pipeline has a limit on its steps only when it has `Max_Steps` or `SYNAPSE_PIPELINE_MAX_STEPS` is set; `next` then fails the run as `ceiling_reached` instead of asking for more.
 
 ## A step that runs a pipeline
 

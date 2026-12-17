@@ -61,6 +61,8 @@ package body Acceptance.Agent_Pipeline_Tests is
    begin
       Unset_Env (F, "SYNAPSE_PIPELINE_HARNESS");
       Unset_Env (F, "SYNAPSE_PIPELINE_TIMEOUT");
+      Unset_Env (F, "SYNAPSE_PIPELINE_IDLE_TIMEOUT");
+      Unset_Env (F, "SYNAPSE_PIPELINE_COMMAND_TIMEOUT");
       Unset_Env (F, "SYNAPSE_PIPELINE_MAX_STEPS");
       Unset_Env (F, "SYNAPSE_PIPELINE_RUNNER");
       Unset_Env (F, "SYNAPSE_PIPELINE_SCRIPT");
@@ -1791,6 +1793,158 @@ package body Acceptance.Agent_Pipeline_Tests is
    end A_Killed_Parent_Continues_Its_Child;
 
    ---------------------------------------------------------------------------
+   --  Silence: a session is stopped when nobody is at work in it
+   ---------------------------------------------------------------------------
+
+   --  As above, every program that was started has ended before the first
+   --  assertion.
+
+   --  One step that may be silent for two seconds, or for three while a
+   --  command runs.
+   procedure Define_Quiet (F : Fixture) is
+   begin
+      Define
+        (F, "Quiet",
+         "Pipeline Quiet {" & LF
+         & "   Work [Harness => Claude, Prompt => ""Work."", "
+         & "Idle_Timeout => ""2s"", Command_Timeout => ""3s""];" & LF & "}"
+         & LF);
+   end Define_Quiet;
+
+   --  A line of a stand-in's script: prints that `just test` was started,
+   --  which has no result yet.
+   Starts_A_Command : constant String :=
+     "echo '{""type"":""assistant"",""message"":{""content"":["
+     & "{""type"":""tool_use"",""id"":""toolu_1"",""name"":""Bash"","
+     & """input"":{""command"":""just test""}}]}}'" & LF;
+
+   procedure Silence_Stops_A_Session_That_Prints_Nothing
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F       : Fixture;
+      Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+   begin
+      Set_Up (F);
+      Define_Quiet (F);
+      Install_Claude (F, "sleep 60");
+      declare
+         R     : constant Result := Run_Pipeline (F, "run", "Quiet");
+         Taken : constant Duration :=
+           Ada.Calendar."-" (Ada.Calendar.Clock, Started);
+      begin
+         Assert_Exit (R, 1, "run");
+         Assert_Contains
+           (Err_Of (R),
+            "step Work failed: execution_error: stopped after 2 seconds "
+            & "without output and without a running command",
+            "it says which limit");
+         Assert
+           (Taken < 30.0,
+            "and did not wait for the program:" & Taken'Image);
+      end;
+   end Silence_Stops_A_Session_That_Prints_Nothing;
+
+   procedure Silence_Of_A_Long_Command_Is_A_Question
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F    : Fixture;
+      Goes : Background;
+      Id   : constant String := "silent-1";
+      Asked, Taken, Done : Result;
+   begin
+      Set_Up (F);
+      Define_Quiet (F);
+      --  The command ends once the test says so, or after 20 seconds.
+      Install_Claude
+        (F,
+         Starts_A_Command & "for i in $(seq 100); do" & LF
+         & "   [ -e """ & Root (F) & "/ready"" ] && break" & LF
+         & "   sleep 0.2" & LF & "done" & LF & Says_Done);
+      Start_Recorded (F, Goes, "Quiet", Id);
+      Asked := Run_Pipeline (F, "wait", Id, "--timeout", "15s");
+      Taken := Run_Pipeline (F, "answer", Id, "--take");
+      Write_File (Root (F) & "/ready", "");
+      Done := Await (Goes);
+
+      Assert_Exit (Asked, 0, "wait ends when the run asks");
+      Assert_Contains
+        (Out_Of (Asked), "status     command",
+         "the open command is asked about and not stopped as idle");
+      Assert_Contains
+        (Out_Of (Asked), "The command ""just test"" has run for 0m0",
+         "the question names it");
+      Assert_Exit (Taken, 0, "answer --take: " & Both (Taken));
+      Assert_Exit (Done, 0, "the run: " & Both (Done));
+      Assert_Contains
+        (Out_Of (Done), "did it", "the same session ends by itself");
+   end Silence_Of_A_Long_Command_Is_A_Question;
+
+   procedure Silence_Answered_With_A_Text_Resumes_The_Session
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F       : Fixture;
+      Goes    : Background;
+      Id      : constant String := "silent-2";
+      Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+      Ended   : Ada.Calendar.Time;
+      Asked, Answered, Done : Result;
+   begin
+      Set_Up (F);
+      Define_Quiet (F);
+      --  Hangs in a command when its session begins, and is done when that
+      --  is resumed.
+      Install_Claude
+        (F,
+         "case "" $* "" in" & LF & "*' --resume '*)" & LF
+         & "   echo ""$* $prompt"" > """ & Root (F) & "/resumed.log""" & LF
+         & "   " & Says_Done & LF & "   exit ;;" & LF & "esac" & LF
+         & Starts_A_Command & "sleep 60");
+      Start_Recorded (F, Goes, "Quiet", Id);
+      Asked := Run_Pipeline (F, "wait", Id, "--timeout", "15s");
+      Answered := Run_Pipeline (F, "answer", Id, "Run one test only.");
+      Done := Await (Goes);
+      Ended := Ada.Calendar.Clock;
+
+      Assert_Contains
+        (Out_Of (Asked), "status     command", "the run asks");
+      Assert_Exit (Answered, 0, "answer: " & Both (Answered));
+      Assert_Exit (Done, 0, "the run: " & Both (Done));
+      Assert_Contains
+        (Out_Of (Done), "did it", "with the result of the resumed session");
+      Assert_Contains
+        (Read_File (Root (F) & "/resumed.log"), "Run one test only.",
+         "which was given the text");
+      Assert
+        (Ada.Calendar."-" (Ended, Started) < 40.0,
+         "and the command was stopped, not waited for");
+   end Silence_Answered_With_A_Text_Resumes_The_Session;
+
+   procedure Silence_Of_A_Command_Fails_An_Unattended_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Set_Up (F);
+      Define_Quiet (F);
+      Install_Claude (F, Starts_A_Command & "sleep 60");
+      declare
+         R : constant Result :=
+           Run_Pipeline (F, "run", "Quiet", "--unattended");
+      begin
+         Assert_Exit (R, 1, "run");
+         Assert_Contains
+           (Err_Of (R),
+            "step Work failed: execution_error: stopped because the command "
+            & """just test"" ran for more than 3 seconds",
+            "it names the command");
+      end;
+   end Silence_Of_A_Command_Fails_An_Unattended_Run;
+
+   ---------------------------------------------------------------------------
    --  result
    ---------------------------------------------------------------------------
 
@@ -2327,6 +2481,18 @@ package body Acceptance.Agent_Pipeline_Tests is
       Register_Routine
         (T, Check_Warns_About_A_Declared_Data_Field_No_Step_Names'Access,
          "check warns about a declared data field no step names");
+      Register_Routine
+        (T, Silence_Stops_A_Session_That_Prints_Nothing'Access,
+         "silence: a session that prints nothing is stopped");
+      Register_Routine
+        (T, Silence_Of_A_Long_Command_Is_A_Question'Access,
+         "silence: a long command is a question, and --take lets it end");
+      Register_Routine
+        (T, Silence_Answered_With_A_Text_Resumes_The_Session'Access,
+         "silence: a text stops a long command and resumes the session");
+      Register_Routine
+        (T, Silence_Of_A_Command_Fails_An_Unattended_Run'Access,
+         "silence: a long command fails an unattended run");
    end Register_Tests;
 
 end Acceptance.Agent_Pipeline_Tests;

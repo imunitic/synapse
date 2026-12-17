@@ -11,7 +11,8 @@ package body Synapse.Pipeline.Contexts is
          Description : Synapse.Core.JSON.Value;
          Initial     : States.State;
          Parent      : Inspection.Parent_Link := (others => <>);
-         First_Event : Positive := 1) is
+         First_Event : Positive := 1;
+         Started     : String := "") is
       begin
          Data.Execution_Id := To_Unbounded_String (Id);
          Data.Description := Description;
@@ -19,14 +20,19 @@ package body Synapse.Pipeline.Contexts is
          Data.Events.Clear;
          Data.Attention := (others => <>);
          Data.Parent := Parent;
+         Data.Command := (others => <>);
+         Data.Started := To_Unbounded_String (Started);
+         Data.Ended := Null_Unbounded_String;
          Next := First_Event;
       end Start;
 
-      procedure Publish (Item : States.State) is
+      procedure Publish (Item : States.State; Ended : String := "") is
       begin
          Data.Run := Item;
+         Data.Ended := To_Unbounded_String (Ended);
          if States.Is_Terminal (Item) then
             Data.Attention := (others => <>);
+            Data.Command := (others => <>);
          end if;
       end Publish;
 
@@ -34,6 +40,11 @@ package body Synapse.Pipeline.Contexts is
       begin
          Data.Attention := Item;
       end Set_Attention;
+
+      procedure Set_Command (Item : Inspection.Running_Command) is
+      begin
+         Data.Command := Item;
+      end Set_Command;
 
       procedure Record_Event
         (Kind, Step : String; Detail : Synapse.Core.JSON.Value) is

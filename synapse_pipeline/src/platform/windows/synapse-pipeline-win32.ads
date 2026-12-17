@@ -153,6 +153,21 @@ package Synapse.Pipeline.Win32 is
    end record
    with Convention => C;
 
+   --  PROCESSENTRY32W: one process of a snapshot.
+   type PROCESSENTRY32W is record
+      Size              : DWORD := 0;
+      Usage             : DWORD := 0;
+      Process_Id        : DWORD := 0;
+      Default_Heap      : C.size_t := 0;
+      Module_Id         : DWORD := 0;
+      Threads           : DWORD := 0;
+      Parent_Process_Id : DWORD := 0;
+      Base_Priority     : C.long := 0;
+      Flags             : DWORD := 0;
+      Exe_File          : C.wchar_array (0 .. 259) := [others => C.wide_nul];
+   end record
+   with Convention => C;
+
    ---------------------------------------------------------------------------
    --  Functions
    ---------------------------------------------------------------------------
@@ -302,6 +317,37 @@ package Synapse.Pipeline.Win32 is
    function Open_Process
      (Access_Mask : DWORD; Inherit : BOOL; Process_Id : DWORD) return HANDLE
    with Import, Convention => Stdcall, External_Name => "OpenProcess";
+
+   Process_Query_Limited_Information : constant DWORD := 16#1000#;
+
+   --  What a snapshot holds: every process.
+   Th32cs_Snap_Process : constant DWORD := 16#2#;
+
+   function Create_Toolhelp32_Snapshot
+     (Flags : DWORD; Process_Id : DWORD) return HANDLE
+   with Import, Convention => Stdcall,
+        External_Name => "CreateToolhelp32Snapshot";
+
+   function Process32_First
+     (Snapshot : HANDLE; Item : System.Address) return BOOL
+   with Import, Convention => Stdcall, External_Name => "Process32FirstW";
+
+   function Process32_Next
+     (Snapshot : HANDLE; Item : System.Address) return BOOL
+   with Import, Convention => Stdcall, External_Name => "Process32NextW";
+
+   --  Each address is that of a FILETIME; Kernel and User are lengths.
+   function Get_Process_Times
+     (Process : HANDLE;
+      Created : System.Address;
+      Ended   : System.Address;
+      Kernel  : System.Address;
+      User    : System.Address) return BOOL
+   with Import, Convention => Stdcall, External_Name => "GetProcessTimes";
+
+   procedure Get_System_Time_As_File_Time (Item : System.Address)
+   with Import, Convention => Stdcall,
+        External_Name => "GetSystemTimeAsFileTime";
 
    Std_Input_Handle  : constant DWORD := 16#FFFF_FFF6#;
    Std_Output_Handle : constant DWORD := 16#FFFF_FFF5#;

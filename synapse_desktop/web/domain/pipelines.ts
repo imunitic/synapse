@@ -79,7 +79,12 @@ const stepSchema = z.object({
   harness: z.string(),
   model: z.string().nullable(),
   permissions: z.string(),
-  timeout_seconds: z.number(),
+  // The most one session may take; null for no limit.
+  timeout_seconds: z.number().nullable(),
+  // How long a session without a terminal may print nothing, while no command runs and while one
+  // does. Absent from a CLI that does not know these limits.
+  idle_timeout_seconds: z.number().nullish(),
+  command_timeout_seconds: z.number().nullish(),
   retries: z.number(),
   // Null when the step declares no `Data` and its result's data is not checked.
   data: dataDeclarationSchema.nullable().default(null),
@@ -137,8 +142,13 @@ const descriptionSchema = z.object({
   // The handler step a failure of any step without its own goes to; null, or absent, for none.
   on_fail: z.string().nullish(),
   limits: z.object({
-    default_timeout_seconds: z.number(),
-    step_ceiling: z.number(),
+    // Null for no limit.
+    default_timeout_seconds: z.number().nullable(),
+    // Absent from a CLI that does not know these limits.
+    default_idle_timeout_seconds: z.number().nullish(),
+    default_command_timeout_seconds: z.number().nullish(),
+    // Null for no limit.
+    step_ceiling: z.number().nullable(),
     runner: z.string(),
   }),
 })

@@ -25,6 +25,10 @@ package body Synapse.Pipeline.Descriptions is
    function Count (Item : Natural) return JSON.Value is
      (JSON.Make_Integer (Long_Long_Integer (Item)));
 
+   --  A limit of so many, null for 0, which is no limit.
+   function Limit (Item : Natural) return JSON.Value is
+     (if Item > 0 then Count (Item) else JSON.Null_Value);
+
    function Instruction_JSON (Item : Resolved.Instruction) return JSON.Value is
    begin
       if not Item.Present then
@@ -297,9 +301,19 @@ package body Synapse.Pipeline.Descriptions is
                      (Permission_Levels.Name_Of (Permission_Levels.Default)))),
           Member
             ("timeout_seconds",
-             Count
+             Limit
                (if Item.Timeout_Seconds > 0 then Item.Timeout_Seconds
                 else Settings.Default_Timeout_Seconds)),
+          Member
+            ("idle_timeout_seconds",
+             Count
+               (if Item.Idle_Seconds > 0 then Item.Idle_Seconds
+                else Settings.Default_Idle_Seconds)),
+          Member
+            ("command_timeout_seconds",
+             Count
+               (if Item.Command_Seconds > 0 then Item.Command_Seconds
+                else Settings.Default_Command_Seconds)),
           Member ("retries", Count (Item.Retries)),
           Member
             ("pipeline",
@@ -356,10 +370,16 @@ package body Synapse.Pipeline.Descriptions is
              JSON.Make_Object
                ([Member
                    ("default_timeout_seconds",
-                    Count (Settings.Default_Timeout_Seconds)),
+                    Limit (Settings.Default_Timeout_Seconds)),
+                 Member
+                   ("default_idle_timeout_seconds",
+                    Count (Settings.Default_Idle_Seconds)),
+                 Member
+                   ("default_command_timeout_seconds",
+                    Count (Settings.Default_Command_Seconds)),
                  Member
                    ("step_ceiling",
-                    Count (Configs.Ceiling_Of (Settings, Pipeline))),
+                    Limit (Configs.Ceiling_Of (Settings, Pipeline))),
                  Member
                    ("runner",
                     JSON.Make_String (Runner_Name (Settings.Runner)))]))]);

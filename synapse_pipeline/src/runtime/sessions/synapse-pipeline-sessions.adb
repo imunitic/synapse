@@ -20,6 +20,12 @@ package body Synapse.Pipeline.Sessions is
       Timeout_Seconds =>
         (if Item.Timeout_Seconds > 0 then Item.Timeout_Seconds
          else Settings.Default_Timeout_Seconds),
+      Idle_Seconds    =>
+        (if Item.Idle_Seconds > 0 then Item.Idle_Seconds
+         else Settings.Default_Idle_Seconds),
+      Command_Seconds =>
+        (if Item.Command_Seconds > 0 then Item.Command_Seconds
+         else Settings.Default_Command_Seconds),
       Attempt         => Attempt,
       Visit           => Run.Steps_Run + 1,
       Execution_Id    => <>,

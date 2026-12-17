@@ -159,6 +159,14 @@ package body Synapse.Pipeline.Fake_Files is
    end Subdirectories;
 
    overriding
+   function Newest_Change
+     (F : Fake_Files; Directory : String; Within : Duration)
+      return File_System.Time_Options.Option is
+     (if F.Changed.Contains (Directory)
+      then File_System.Time_Options.Of_Value (F.Changed (Directory))
+      else File_System.Time_Options.None);
+
+   overriding
    procedure Write
      (F : in out Fake_Files; Path, Text : String; Done : out Boolean) is
    begin

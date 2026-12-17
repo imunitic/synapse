@@ -1,3 +1,4 @@
+with Ada.Characters.Handling;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
@@ -229,6 +230,16 @@ package body Synapse.Pipeline.Commands.Run is
       return Escalations.Reply;
 
    overriding
+   procedure Put (E : in out Deferred_Escalation; Wait : Waits.Wait);
+
+   overriding
+   function Reply_So_Far
+     (E : in out Deferred_Escalation) return Escalations.Reply;
+
+   overriding
+   procedure Withdraw (E : in out Deferred_Escalation);
+
+   overriding
    procedure Not_A_Result (E : in out Deferred_Escalation; Reason : String);
 
    overriding
@@ -244,6 +255,32 @@ package body Synapse.Pipeline.Commands.Run is
       end if;
       return E.Target.Ask (Wait);
    end Ask;
+
+   overriding
+   procedure Put (E : in out Deferred_Escalation; Wait : Waits.Wait) is
+   begin
+      if E.Target /= null then
+         E.Target.Put (Wait);
+      end if;
+   end Put;
+
+   overriding
+   function Reply_So_Far
+     (E : in out Deferred_Escalation) return Escalations.Reply is
+   begin
+      if E.Target = null then
+         return (Kind => Escalations.Unanswered, others => <>);
+      end if;
+      return E.Target.Reply_So_Far;
+   end Reply_So_Far;
+
+   overriding
+   procedure Withdraw (E : in out Deferred_Escalation) is
+   begin
+      if E.Target /= null then
+         E.Target.Withdraw;
+      end if;
+   end Withdraw;
 
    overriding
    procedure Not_A_Result (E : in out Deferred_Escalation; Reason : String)
@@ -446,7 +483,7 @@ package body Synapse.Pipeline.Commands.Run is
          Clock     => Env.Clock, Files => Env.Files,
          Inspector => Env.Inspector, Sessions => Env.Sessions,
          Registry  => Env.Registry, Terminal => Env.Terminal,
-         Trees     => Env.Trees, Argv0 => Env.Argv0);
+         Trees     => Env.Trees, Times => Env.Times, Argv0 => Env.Argv0);
       Child_Runner : aliased Children.Runner
         (Child_Env'Access, Recorder'Access);
 
@@ -474,6 +511,82 @@ package body Synapse.Pipeline.Commands.Run is
          end if;
       end Tell;
 
+      --  A wait of Kind for a person, who is asked Question about the step
+      --  called Step, with no session.
+      function Wait_For
+        (Kind           : Waits.Wait_Kind;
+         Step           : String;
+         Visit, Attempt : Positive;
+         Question       : String) return Waits.Wait
+      is
+         Item  : Resolved.Step;
+         Found : Boolean;
+      begin
+         Find_Step (Pipeline, Step, Item, Found);
+         return
+           (Kind        => Kind,
+            Step        => To_Unbounded_String (Step),
+            Visit       => Visit,
+            Attempt     => Attempt,
+            Question    => To_Unbounded_String (Question),
+            Harness     => Item.Harness,
+            Permissions => Level_Of (Item),
+            Model       => Item.Model,
+            Effort      => Item.Effort,
+            Session     => Synapse.Core.Optional_Text.None,
+            Directory   => Settings.Working_Directory,
+            Home        => Null_Unbounded_String,
+            Day         => To_Unbounded_String (Session_Support.Today),
+            Since       => Null_Unbounded_String);
+      end Wait_For;
+
+      --  Asks whether the run may take more steps when Next, the run as it
+      --  would go on with a session of its step, has taken as many as it may.
+      --  A yes allows them in Next, and Allowed is True. Otherwise Next is
+      --  unchanged: it is below its limit, or nobody can answer, or the
+      --  answer was no, or none came within the wait limit, and the engine
+      --  then fails the run when it is to start the session.
+      procedure Ask_For_Steps
+        (Next    : in out States.State;
+         Visit   : Positive;
+         Attempt : Positive;
+         Allowed : out Boolean)
+      is
+         Held : constant States.State :=
+           Engine.Hold_To_Ceiling (Pipeline, Next, Settings);
+         Step : constant String := To_String (Next.Current_Step);
+
+         --  Why the run would fail, as the question.
+         function Question return String is
+            Reason : constant String := To_String (Held.Failure.Message);
+         begin
+            return
+              Ada.Characters.Handling.To_Upper (Reason (Reason'First))
+              & Reason (Reason'First + 1 .. Reason'Last) & ". May it take "
+              & Image (Configs.Ceiling_Of (Settings, Pipeline)) & " more?";
+         end Question;
+      begin
+         Allowed := False;
+         if Held.Status /= States.Failed then
+            return;
+         elsif Attended /= null then
+            Recorder.Attend (Step, Inspection.Waiting, Question);
+            Allowed := Questions.Ask (Env, Question & " [y/N] ");
+            Recorder.Attend (Step, Inspection.Running);
+         elsif Deferred /= null then
+            declare
+               Reply : constant Escalations.Reply :=
+                 Escalation.Ask
+                   (Wait_For (Waits.Steps, Step, Visit, Attempt, Question));
+            begin
+               Allowed := Reply.Kind = Escalations.Took;
+            end;
+         end if;
+         if Allowed then
+            Next := Engine.Allow_More_Steps (Next);
+         end if;
+      end Ask_For_Steps;
+
       --  Answers what the run asks after Step, which was run from Before,
       --  until it asks nothing. An interactive run waits for the person at
       --  its terminal, with the run said to be waiting for them. A run that
@@ -487,10 +600,11 @@ package body Synapse.Pipeline.Commands.Run is
       --  Keep_Output keeps the result it ends with, and the run is routed on
       --  that result. A person attached to the step's session can give its
       --  result there instead. Unanswered is the question the run failed on
-      --  because nobody answered it, if it did.
+      --  because nobody answered it, if it did. Before gets the steps a
+      --  person allows beyond the run's limit.
       procedure Answer_Questions
         (Step        : String;
-         Before      : States.State;
+         Before      : in out States.State;
          Unanswered  : out Recorders.Open_Question;
          Keep_Output : not null access procedure)
       is
@@ -553,6 +667,7 @@ package body Synapse.Pipeline.Commands.Run is
                     Synapse.Core.Optional_Text.None)
                is
                   In_Step : States.State := Before;
+                  Allowed : Boolean;
                begin
                   Record_Answered
                     ([Member ("answer", JSON.Make_String ("instructions")),
@@ -560,6 +675,14 @@ package body Synapse.Pipeline.Commands.Run is
                      By);
                   In_Step.Instructed := Run.Instructed + 1;
                   Recorder.Publish (In_Step);
+                  Ask_For_Steps
+                    (In_Step, Before.Steps_Run + 1, Recording.Last_Attempt,
+                     Allowed);
+                  if Allowed then
+                     Recorder.Publish (In_Step);
+                     Run.Extra_Steps := In_Step.Extra_Steps;
+                     Before.Extra_Steps := In_Step.Extra_Steps;
+                  end if;
                   Instructed_By (By);
                   Run := Engine.Continue_Step
                     (Pipeline, Run, Before, Prompts.Answer_Text (Text, By),
@@ -618,24 +741,9 @@ package body Synapse.Pipeline.Commands.Run is
                   Wait    : Waits.Wait;
                begin
                   Find_Step (Pipeline, Step, Item, Found);
-                  Wait :=
-                    (Kind        => Waits.Edge,
-                     Step        => To_Unbounded_String (Step),
-                     Visit       => Visit,
-                     Attempt     => Attempt,
-                     Question    =>
-                       To_Unbounded_String
-                         (Without_Prompt (Questions.Text (Run))),
-                     Harness     => Item.Harness,
-                     Permissions => Level_Of (Item),
-                     Model       => Item.Model,
-                     Effort      => Item.Effort,
-                     Session     => Synapse.Core.Optional_Text.None,
-                     Directory   => Settings.Working_Directory,
-                     Home        => Null_Unbounded_String,
-                     Day         =>
-                       To_Unbounded_String (Session_Support.Today),
-                     Since       => Null_Unbounded_String);
+                  Wait := Wait_For
+                    (Waits.Edge, Step, Visit, Attempt,
+                     Without_Prompt (Questions.Text (Run)));
                   Add_Session (Wait, Visit, Attempt);
                   Recorder.Publish (Run, Question_Asked);
                   Record_Asked;
@@ -701,6 +809,9 @@ package body Synapse.Pipeline.Commands.Run is
                                       & "the wait limit"),
                                  Reset   => <>);
                               return;
+
+                           when Escalations.Not_Yet =>
+                              null;  --  Ask never says so.
                         end case;
                      end;
                   end loop;
@@ -845,7 +956,7 @@ package body Synapse.Pipeline.Commands.Run is
          end if;
          while not States.Is_Terminal (Run) loop
             declare
-               Before : constant States.State :=
+               Before : States.State :=
                  (if Finished then Start.From.Before else Run);
                Step   : constant String := To_String (Run.Current_Step);
                --  The visit's number, as Sessions.Request_For gives it to
@@ -866,7 +977,13 @@ package body Synapse.Pipeline.Commands.Run is
 
                --  Runs the step, unless the run is to pause before it.
                procedure Run_Step is
+                  Allowed : Boolean;
                begin
+                  Ask_For_Steps (Run, Visit, First_Attempt, Allowed);
+                  if Allowed then
+                     Before := Run;
+                     Recorder.Publish (Run);
+                  end if;
                   Hold_While_Paused (Step);
                   Recorder.Record_Event
                     ("step.started", Step, JSON.Null_Value);
@@ -1058,6 +1175,9 @@ package body Synapse.Pipeline.Commands.Run is
       if Attended /= null then
          Attended.Observer := Observer'Unchecked_Access;
          Recorder.Attend (To_String (Run.Current_Step), Inspection.Running);
+      elsif Runner in Process_Runners.Process_Runner'Class then
+         Process_Runners.Process_Runner'Class (Runner).Listener :=
+           Observer'Unchecked_Access;
       end if;
       if Length (Settings.Records_Root) > 0 then
          Inspectors.Serve_While
@@ -1279,6 +1399,7 @@ package body Synapse.Pipeline.Commands.Run is
               (Env.Sessions, Env.Files, Env.Registry);
          begin
             Runner.Escalation := To_Person;
+            Runner.Times := Env.Times.all'Unchecked_Access;
             Runner.Home := Interactive_Runners.Home_Of (Env.Vars.all);
             if Start.Continues and then Start.From.Pending.Found then
                Runner.Go_On_With

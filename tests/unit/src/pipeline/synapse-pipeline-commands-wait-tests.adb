@@ -437,6 +437,7 @@ package body Synapse.Pipeline.Commands.Wait.Tests is
          Files   => F.Files'Access, Inspector => F.Inspector'Access,
          Sessions => F.Sessions'Access, Registry => R'Access,
          Terminal => F.Terminal'Access, Trees => F.Trees'Access,
+         Times => F.Times'Access,
          Argv0   => <>);
    begin
       Set_Up (F);
@@ -492,6 +493,7 @@ package body Synapse.Pipeline.Commands.Wait.Tests is
          Files   => F.Files'Access, Inspector => F.Inspector'Access,
          Sessions => F.Sessions'Access, Registry => R'Access,
          Terminal => F.Terminal'Access, Trees => F.Trees'Access,
+         Times => F.Times'Access,
          Argv0   => <>);
    begin
       Followed := R'Unchecked_Access;
@@ -638,6 +640,72 @@ package body Synapse.Pipeline.Commands.Wait.Tests is
          & "step       Test" & LF & "Take it?" & LF & "after: exec-a:3" & LF,
          "without --follow nothing rings");
    end Follow_Rings_Only_On_A_Terminal;
+
+   procedure A_Long_Command_Ends_It (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      F.Terminal.Output_Terminal := True;
+      Add
+        (F.Registry, "exec-a",
+         Summary
+           ("exec-a", "running",
+            "'attention':{'state':'waiting','kind':'command',"
+            & "'reason':'Wait longer?'}"));
+      Event (F.Registry, "exec-a", 3, "session.waiting", "Test");
+      Gives
+        (Env (F), F, Args ("exec-a"), 0,
+         Block
+           ("exec-a", "command", "Test", "Wait longer?" & LF
+            & "after: exec-a:3"), "as text");
+      Gives
+        (Env (F), F, Args ("exec-a", "--format", "json"), 0,
+         J ("{'format':'synapse-pipeline-wait/v1','kind':'command',"
+            & "'execution_id':'exec-a','name':null,'step':'Test',"
+            & "'text':'Wait longer?','sequence':3,'after':['exec-a:3']}")
+         & LF, "as JSON");
+      Gives
+        (Env (F), F, Args ("exec-a", "--follow", "--timeout", "0s"), 3,
+         Block
+           ("exec-a", "command", "Test",
+            "Wait longer?" & LF
+            & "wait longer: synapse-pipeline answer exec-a --take" & LF
+            & "or stop it: synapse-pipeline answer exec-a "
+            & """<what to do instead>""" & LF)
+         & Bell & Timeout ("exec-a:3"),
+         "followed, with both commands and the bell");
+   end A_Long_Command_Ends_It;
+
+   procedure A_Run_That_Asks_For_Steps_Ends_It
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F);
+      F.Terminal.Output_Terminal := True;
+      Add
+        (F.Registry, "exec-a",
+         Summary
+           ("exec-a", "running",
+            "'attention':{'state':'waiting','kind':'steps',"
+            & "'reason':'May it take 2 more?'}"));
+      Event (F.Registry, "exec-a", 3, "session.waiting", "Test");
+      Gives
+        (Env (F), F, Args ("exec-a"), 0,
+         Block
+           ("exec-a", "steps", "Test", "May it take 2 more?" & LF
+            & "after: exec-a:3"), "as text");
+      Gives
+        (Env (F), F, Args ("exec-a", "--follow", "--timeout", "0s"), 3,
+         Block
+           ("exec-a", "steps", "Test",
+            "May it take 2 more?" & LF
+            & "allow more steps: synapse-pipeline answer exec-a --take" & LF)
+         & Bell & Timeout ("exec-a:3"),
+         "followed, with its one command and the bell");
+   end A_Run_That_Asks_For_Steps_Ends_It;
 
    --  The run exec-b, which goes on, starts a child and then completes; the
    --  child finishes a step.
@@ -816,6 +884,12 @@ package body Synapse.Pipeline.Commands.Wait.Tests is
       Register_Routine
         (T, A_Run_That_Needs_A_Person_Ends_It'Access,
          "A question and an edge end it");
+      Register_Routine
+        (T, A_Long_Command_Ends_It'Access,
+         "A command that runs long ends it, with its own two commands");
+      Register_Routine
+        (T, A_Run_That_Asks_For_Steps_Ends_It'Access,
+         "A run that asks for more steps ends it, with --take only");
       Register_Routine
         (T, A_Paused_Run_Ends_It'Access, "A paused run ends it");
       Register_Routine

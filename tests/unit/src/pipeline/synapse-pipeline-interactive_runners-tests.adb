@@ -116,7 +116,7 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
    end Step_Of;
 
    function Request_Of
-     (Step : Resolved.Step; Seconds : Positive := 90)
+     (Step : Resolved.Step; Seconds : Natural := 90)
       return Sessions.Session_Request
    is
       Result : Sessions.Session_Request;
@@ -383,6 +383,31 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
          Assert (Terminal.Stopped, "and the harness was stopped");
       end;
    end A_Session_Past_Its_Limit_Is_Stopped;
+
+   procedure A_Session_Without_A_Limit_Goes_On (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      W        : World;
+      Terminal : aliased Fake_Terminal.Fake_Terminal;
+      Runner   : Interactive_Runner
+        (W.Process'Access, Terminal'Access, W.Files'Access,
+         W.Registry'Access);
+      Request  : Sessions.Session_Request := Request_Of (Step_Of, 0);
+   begin
+      --  Neither is a limit for a session in a terminal.
+      Request.Idle_Seconds := 1;
+      Request.Command_Seconds := 1;
+      Terminal.Files := W.Files'Unchecked_Access;
+      Runner.Home := To_Unbounded_String ("/home/u");
+      Runner.Session_Id := To_Unbounded_String ("u-1");
+      Runner.Poll := 0.6;
+      Terminal.Ticks.Append (Tick ("", ""));
+      Terminal.Ticks.Append (Tick ("", ""));
+      Terminal.Ticks.Append (Tick (Transcript, Result_Said ("m1", "Done")));
+      Assert
+        (Runner.Run_Session (Request).Succeeded,
+         "a silence of more than a second does not end it");
+   end A_Session_Without_A_Limit_Goes_On;
 
    type Ending_Kind is (Succeeds, Ends_Without_Result, Times_Out);
 
@@ -1122,6 +1147,9 @@ package body Synapse.Pipeline.Interactive_Runners.Tests is
       Register_Routine
         (T, A_Session_Past_Its_Limit_Is_Stopped'Access,
          "A session past its limit is stopped");
+      Register_Routine
+        (T, A_Session_Without_A_Limit_Goes_On'Access,
+         "A session without a limit goes on");
       Register_Routine
         (T, A_Long_Transcript_Is_Saved_Whole'Access,
          "A long transcript is saved whole");

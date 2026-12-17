@@ -335,6 +335,44 @@ package body Synapse.Pipeline.Commands.Next.Tests is
       end;
    end A_Run_That_Reaches_The_Ceiling_Is_A_Failed_State;
 
+   procedure Without_A_Limit_No_State_Is_Over_It
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use Ada.Strings.Unbounded;
+      Many    : constant String := """steps_run"":100000,";
+      Given   : Unbounded_String := To_Unbounded_String (Started);
+      Printed : Unbounded_String;
+      Code    : Exit_Code;
+      At_Run  : constant Natural :=
+        Index (Given, """steps_run"":0,");
+   begin
+      Replace_Slice
+        (Given, At_Run, At_Run + String'("""steps_run"":0,")'Length - 1,
+         Many);
+      Advance_By
+        ("Dev", To_String (Given), Done ("Done", "a"), "", Printed, Code);
+      Assert
+        (Code = 0
+         and then Has (To_String (Printed), """status"":""running"""),
+         "no limit by default: " & To_String (Printed));
+      Advance_By
+        ("Dev", To_String (Given), Done ("Done", "a"), "5", Printed, Code);
+      Assert
+        (Has (To_String (Printed), """kind"":""ceiling_reached"""),
+         "a limit that is set holds: " & To_String (Printed));
+      Replace_Slice
+        (Given, At_Run, At_Run + Many'Length - 1,
+         Many & """extra_steps"":100000,");
+      Advance_By
+        ("Dev", To_String (Given), Done ("Done", "a"), "5", Printed, Code);
+      Assert
+        (Has (To_String (Printed), """status"":""running""")
+         and then Has (To_String (Printed), """extra_steps"":100000"),
+         "unless a person allowed more, which is kept: "
+         & To_String (Printed));
+   end Without_A_Limit_No_State_Is_Over_It;
+
    procedure Next_Is_In_The_Usage (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
    begin
@@ -1428,6 +1466,9 @@ package body Synapse.Pipeline.Commands.Next.Tests is
       Register_Routine
         (T, A_Run_That_Reaches_The_Ceiling_Is_A_Failed_State'Access,
          "A run that reaches the ceiling is a failed state");
+      Register_Routine
+        (T, Without_A_Limit_No_State_Is_Over_It'Access,
+         "Without a limit no state is over it");
       Register_Routine
         (T, Next_Is_In_The_Usage'Access, "Next is in the usage");
       Register_Routine

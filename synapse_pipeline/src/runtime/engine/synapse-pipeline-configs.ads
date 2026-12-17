@@ -18,6 +18,8 @@ package Synapse.Pipeline.Configs is
 
    --  The variables a configuration is read from.
    Timeout_Variable : constant String := "SYNAPSE_PIPELINE_TIMEOUT";
+   Idle_Variable    : constant String := "SYNAPSE_PIPELINE_IDLE_TIMEOUT";
+   Command_Variable : constant String := "SYNAPSE_PIPELINE_COMMAND_TIMEOUT";
    Ceiling_Variable : constant String := "SYNAPSE_PIPELINE_MAX_STEPS";
    Runner_Variable  : constant String := "SYNAPSE_PIPELINE_RUNNER";
    Script_Variable  : constant String := "SYNAPSE_PIPELINE_SCRIPT";
@@ -43,19 +45,25 @@ package Synapse.Pipeline.Configs is
    package Environment_Maps is new Ada.Containers.Indefinite_Ordered_Maps
      (String, String);
 
-   Default_Timeout : constant := 30 * 60;
-   Default_Ceiling : constant := 100;
+   Default_Idle_Timeout    : constant := 15 * 60;
+   Default_Command_Timeout : constant := 2 * 60 * 60;
 
    type Config is record
       --  The variables sessions are started with, by name.
       Environment             : Environment_Maps.Map;
 
-      --  How long a session may take when its step does not say.
-      Default_Timeout_Seconds : Positive := Default_Timeout;
+      --  How long a session may take when its step does not say; 0 for no
+      --  limit.
+      Default_Timeout_Seconds : Natural := 0;
+
+      --  How long a session may be silent when its step does not say: with no
+      --  command running, and with one.
+      Default_Idle_Seconds    : Positive := Default_Idle_Timeout;
+      Default_Command_Seconds : Positive := Default_Command_Timeout;
 
       --  How many steps a run may take in all, when its pipeline does not
-      --  say.
-      Step_Ceiling            : Positive := Default_Ceiling;
+      --  say; 0 for no limit.
+      Step_Ceiling            : Natural := 0;
 
       Runner                  : Runner_Kind := Process_Runner;
 
@@ -81,14 +89,14 @@ package Synapse.Pipeline.Configs is
      (Config, Ada.Strings.Unbounded.Unbounded_String);
 
    --  How many steps a run of Pipeline may take: its Max_Steps, else the
-   --  configuration's.
+   --  configuration's; 0 for no limit.
    function Ceiling_Of
-     (Settings : Config; Pipeline : Resolved.Pipeline) return Positive is
+     (Settings : Config; Pipeline : Resolved.Pipeline) return Natural is
      (if Pipeline.Max_Steps > 0 then Pipeline.Max_Steps
       else Settings.Step_Ceiling);
 
    --  The configuration the variables give, or what is wrong with them. The
-   --  timeout is a duration such as `30m`, the ceiling a positive whole
+   --  three timeouts are durations such as `30m`, the ceiling a positive whole
    --  number, the runner `process` or `scripted`, and a scripted runner needs
    --  a script. Working_Directory is where the caller is.
    function Resolve

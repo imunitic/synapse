@@ -18,6 +18,8 @@ with Synapse.Pipeline.Syntax;
 --    Effort           step, system   a name or a string, not empty
 --    Permissions      step, system   a name
 --    Timeout          step, system   a string such as "30m", at most 30 days
+--    Idle_Timeout     step, system   the same
+--    Command_Timeout  step, system   the same
 --    Retries          step, system   an integer, at most 100
 --    Pipeline         step           a name, or a JSON object of cases, see
 --                                    Choices

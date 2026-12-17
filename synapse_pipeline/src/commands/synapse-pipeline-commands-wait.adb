@@ -11,6 +11,7 @@ with Synapse.Pipeline.Commands.Usage;
 with Synapse.Pipeline.Json_Lines;
 with Synapse.Pipeline.News;
 with Synapse.Pipeline.Registry_Store;
+with Synapse.Pipeline.Waits;
 
 package body Synapse.Pipeline.Commands.Wait is
 
@@ -329,6 +330,8 @@ package body Synapse.Pipeline.Commands.Wait is
          when News.Nothing       => "timeout",
          when News.Question      => "question",
          when News.Edge          => "edge",
+         when News.Command       => "command",
+         when News.Steps         => "steps",
          when News.Paused        => "paused",
          when News.Step_Finished => "step_finished",
          when News.Resumed       => "resumed",
@@ -416,7 +419,7 @@ package body Synapse.Pipeline.Commands.Wait is
             Progress.Printable (To_String (Seen.Text), Keep_Lines => True));
          if Follow then
             case Seen.Kind is
-               when News.Question | News.Edge =>
+               when News.Question | News.Edge | News.Command | News.Steps =>
                   --  'answer' and 'attach' refuse a run that asks in its own
                   --  terminal.
                   Append
@@ -425,7 +428,11 @@ package body Synapse.Pipeline.Commands.Wait is
                       then "answer it in the run's own terminal" & LF
                       else Progress.How_To_Answer
                              (To_String (Seen.Id),
-                              Edge => Seen.Kind = News.Edge)));
+                              (case Seen.Kind is
+                                  when News.Edge    => Waits.Edge,
+                                  when News.Command => Waits.Command,
+                                  when News.Steps   => Waits.Steps,
+                                  when others       => Waits.Question))));
                when News.Paused =>
                   Append
                     (Result,
@@ -537,8 +544,9 @@ package body Synapse.Pipeline.Commands.Wait is
                     or else Seen.Kind in News.Failed | News.Interrupted;
                   if not Given.Follow then
                      return (if Broken then 1 else 0);
-                  elsif Seen.Kind in News.Question | News.Edge | News.Paused
-                                     | News.Failed | News.Interrupted
+                  elsif Seen.Kind in News.Question | News.Edge | News.Command
+                                     | News.Steps | News.Paused | News.Failed
+                                     | News.Interrupted
                     and then Env.Terminal.Output_Is_Terminal
                   then
                      Say (Env, Bell);

@@ -14,6 +14,7 @@ with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.States;
 with Synapse.Pipeline.Test_Environment;
+with Synapse.Pipeline.Timestamps;
 
 package body Synapse.Pipeline.Commands.Clients.Tests is
 
@@ -32,7 +33,8 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
    function Has (Text, Part : String) return Boolean is
      (Ada.Strings.Fixed.Index (Text, Part) > 0);
 
-   --  A run of pipeline Name at its second step, one step behind it.
+   --  A run of pipeline Name at its second step, one step behind it, that
+   --  began at 10:00.
    function Run_Of (Id, Name : String) return Inspection.Snapshot is
       Pipeline : Resolved.Pipeline;
       Result   : Inspection.Snapshot;
@@ -53,11 +55,14 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Result.Run := States.Initial (Pipeline, Input.Item);
       Result.Run.Current_Step := To_Unbounded_String ("B");
       Result.Run.Steps_Run := 1;
+      Result.Started := To_Unbounded_String ("2026-11-04T10:00:00+00:00");
       return Result;
    end Run_Of;
 
+   --  Two runs in progress, at 12:05.
    procedure Listen (F : in out Fixture) is
    begin
+      F.Base.Clock.Now := To_Unbounded_String ("2026-11-04T12:05:00+00:00");
       F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
       F.Inspector.Runs.Include ("exec-2", Run_Of ("exec-2", "Release"));
       F.Inspector.Runs.Include ("exec-1", Run_Of ("exec-1", "Dev"));
@@ -71,9 +76,9 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args) = 0, "it succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME  PIPELINE  STATUS   STEP  PARENT" & LF
-         & "exec-1           Dev       running  B" & LF
-         & "exec-2           Release   running  B" & LF,
+         "EXECUTION  NAME  PIPELINE  STATUS   STEP  STEPS  TIME   PARENT" & LF
+         & "exec-1           Dev       running  B     1      2h05m" & LF
+         & "exec-2           Release   running  B     1      2h05m" & LF,
          "each run, in order, with its step: " & F.Base.Console.Out_Text);
    end A_Live_Run_Is_Listed;
 
@@ -184,13 +189,14 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args ("--all")) = 0, "it succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME  PIPELINE  STATUS       STEP  PARENT" & LF
-         & "exec-0           Dev       completed    " & LF
-         & "exec-1           Dev       running      B" & LF
-         & "exec-2           Release   running      B" & LF
-         & "exec-3           Dev       failed       " & LF
-         & "exec-4           Dev       interrupted  B" & LF
-         & "exec-5                     incomplete   " & LF,
+         "EXECUTION  NAME  PIPELINE  STATUS       "
+         & "STEP  STEPS  TIME   PARENT" & LF
+         & "exec-0           Dev       completed          1      5m00s" & LF
+         & "exec-1           Dev       running      B     1      2h05m" & LF
+         & "exec-2           Release   running      B     1      2h05m" & LF
+         & "exec-3           Dev       failed             1      5m00s" & LF
+         & "exec-4           Dev       interrupted  B     1      " & LF
+         & "exec-5                     incomplete                " & LF,
          "live and recorded, each with the status it has: "
          & F.Base.Console.Out_Text);
    end List_All_Adds_What_Is_Recorded;
@@ -229,7 +235,7 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert
         (Has
            (F.Base.Console.Out_Text,
-            "exec-1/B" & LF & Continue_Line ("exec-1")
+            "5m00s  exec-1/B" & LF & Continue_Line ("exec-1")
             & Continue_Line ("exec-2") & Continue_Line ("exec-4"))
          and then not Has (F.Base.Console.Out_Text, "--continue exec-0")
          and then not Has (F.Base.Console.Out_Text, "--continue exec-3"),
@@ -375,7 +381,7 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
         (F.Base.Console.Out_Text =
          "execution  exec-1" & LF & "pipeline   Dev" & LF
          & "status     running" & LF & "step       B" & LF
-         & "steps run  1" & LF,
+         & "steps run  1" & LF & "running for 2h05m" & LF,
          "for a person: " & F.Base.Console.Out_Text);
    end A_Run_Is_Described;
 
@@ -505,9 +511,10 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args) = 0, "list succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME       PIPELINE  STATUS   STEP  PARENT" & LF
-         & "exec-1     Fix login  Dev       running  B" & LF
-         & "exec-2                Release   running  B" & LF,
+         "EXECUTION  NAME       PIPELINE  STATUS   "
+         & "STEP  STEPS  TIME   PARENT" & LF
+         & "exec-1     Fix login  Dev       running  B     1      2h05m" & LF
+         & "exec-2                Release   running  B     1      2h05m" & LF,
          "a live run with its name, one without an empty name: "
          & F.Base.Console.Out_Text);
       F.Base.Console.Clear;
@@ -594,16 +601,20 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args) = 0, "list succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME  PIPELINE    STATUS   STEP  PARENT" & LF
-         & "exec-1           Dev         running  B" & LF
-         & "exec-2           Release     running  B" & LF
-         & "exec-3           Build_Task  running  B     exec-a/Build" & LF,
+         "EXECUTION  NAME  PIPELINE    STATUS   "
+         & "STEP  STEPS  TIME   PARENT" & LF
+         & "exec-1           Dev         running  B     1      2h05m" & LF
+         & "exec-2           Release     running  B     1      2h05m" & LF
+         & "exec-3           Build_Task  running  "
+         & "B     1      2h05m  exec-a/Build" & LF,
          "a child run names its parent and step, a top-level run nothing: "
          & F.Base.Console.Out_Text);
       F.Base.Console.Clear;
       Assert (List.Run (Env (F), Args ("--all")) = 0, "list --all succeeds");
       Assert
-        (Has (F.Base.Console.Out_Text, "completed        exec-a/Build")
+        (Has
+           (F.Base.Console.Out_Text,
+            "completed        1      5m00s  exec-a/Build")
          and then Has (F.Base.Console.Out_Text, "exec-4"),
          "a recorded child run names its parent too: "
          & F.Base.Console.Out_Text);
@@ -748,9 +759,12 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args) = 0, "list succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME  PIPELINE  STATUS           STEP  PARENT" & LF
-         & "exec-1           Dev       paused           B" & LF
-         & "exec-2           Release   pausing after B  B" & LF,
+         "EXECUTION  NAME  PIPELINE  STATUS           "
+         & "STEP  STEPS  TIME   PARENT" & LF
+         & "exec-1           Dev       paused           "
+         & "B     1      2h05m" & LF
+         & "exec-2           Release   pausing after B  "
+         & "B     1      2h05m" & LF,
          "a run that holds and one that is about to: "
          & F.Base.Console.Out_Text);
       Assert (F.Registry.Replace_Pause ("exec-2", Let_Go), "resumed");
@@ -803,12 +817,13 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args ("--all")) = 0, "list succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME  PIPELINE  STATUS           STEP  PARENT" & LF
-         & "exec-1           Dev       paused           B" & LF
-         & "exec-2           Dev       pausing after B  B" & LF
-         & "exec-3           Dev       interrupted      B" & LF
-         & "exec-4           Dev       interrupted      B" & LF
-         & "exec-5           Dev       interrupted      B" & LF,
+         "EXECUTION  NAME  PIPELINE  STATUS           "
+         & "STEP  STEPS  TIME  PARENT" & LF
+         & "exec-1           Dev       paused           B            " & LF
+         & "exec-2           Dev       pausing after B  B            " & LF
+         & "exec-3           Dev       interrupted      B            " & LF
+         & "exec-4           Dev       interrupted      B            " & LF
+         & "exec-5           Dev       interrupted      B            " & LF,
          "only a run whose program is there can be paused: "
          & F.Base.Console.Out_Text);
       F.Base.Console.Clear;
@@ -897,6 +912,113 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
         (Has (F.Base.Console.Out_Text, "status     interrupted" & LF),
          "another program has its process id: " & F.Base.Console.Out_Text);
    end A_Paused_Run_Nobody_Holds_Is_Interrupted;
+
+   procedure Info_Describes_The_Open_Call (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+
+      --  What `info` prints of the run while Command is open.
+      function Told
+        (Command : Inspection.Running_Command; Format : String := "text")
+         return String
+      is
+         Run : Inspection.Snapshot := Run_Of ("exec-1", "Dev");
+      begin
+         Run.Command := Command;
+         F.Inspector.Runs.Include ("exec-1", Run);
+         F.Base.Console.Clear;
+         Assert
+           (Info.Run (Env (F), Args ("exec-1", "--format", Format)) = 0,
+            "it succeeds");
+         return F.Base.Console.Out_Text;
+      end Told;
+
+      Call : Inspection.Running_Command :=
+        (Text           => To_Unbounded_String ("running just test"),
+         Since          =>
+           To_Unbounded_String ("2026-12-17T13:00:00+01:00"),
+         Cpu_Idle_Since =>
+           To_Unbounded_String ("2026-12-17T13:50:00+01:00"));
+   begin
+      Listen (F);
+      F.Base.Clock.Now := To_Unbounded_String ("2026-12-17T15:05:00+01:00");
+      Assert
+        (not Has (Told ((others => <>)), "command"), "no call is open");
+      Keep (F, "exec-1", States.Running, Directory => "/project");
+      Assert
+        (Has
+           (Told (Call),
+            LF & "command    running just test, for 2h05m" & LF
+            & "processor  not used by its programs for 1h15m" & LF)
+         and then not Has (Told (Call), "files "),
+         "the call and its programs: " & Told (Call));
+      F.Files.Changed.Include
+        ("/project",
+         Timestamps.Time_Of ("2026-12-17T14:52:30+01:00").Value);
+      Call.Cpu_Idle_Since := Null_Unbounded_String;
+      Assert
+        (Has
+           (Told (Call),
+            LF & "command    running just test, for 2h05m" & LF
+            & "files      none changed in the working folder for 12m30s"
+            & LF),
+         "the files, without programs that are idle: " & Told (Call));
+      Assert
+        (Has
+           (Told (Call, "json"),
+            """command"":{""text"":""running just test"",""since"":"
+            & """2026-12-17T13:00:00+01:00"",""cpu_idle_since"":null}"),
+         "as JSON: " & Told (Call, "json"));
+   end Info_Describes_The_Open_Call;
+
+   procedure Info_Says_How_Long_A_Run_Took (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+
+      --  What `info` prints of the run Id, in Format.
+      function Told (Id : String; Format : String := "text") return String is
+      begin
+         F.Base.Console.Clear;
+         Assert
+           (Info.Run (Env (F), Args (Id, "--format", Format)) = 0,
+            Id & " is described");
+         return F.Base.Console.Out_Text;
+      end Told;
+
+      Started : constant String :=
+        """started"":""2026-11-04T10:00:00+00:00""";
+      Ended   : constant String :=
+        """ended"":""2026-11-04T10:05:00+00:00""";
+   begin
+      Listen (F);
+      Keep (F, "exec-0", States.Completed);
+      Keep (F, "exec-3", States.Failed);
+      Keep (F, "exec-4", States.Running);
+      Assert
+        (Has (Told ("exec-1"), LF & "running for 2h05m" & LF)
+         and then Has (Told ("exec-1", "json"), Started)
+         and then not Has (Told ("exec-1", "json"), """ended"""),
+         "a run in progress counts from its start: " & Told ("exec-1"));
+      for Id of Synapse.Pipeline.Commands.Lists.Vector'
+        (Args ("exec-0", "exec-3"))
+      loop
+         declare
+            Name : constant String := To_String (Id);
+         begin
+            Assert
+              (Has (Told (Name), LF & "took       5m00s" & LF)
+               and then Has (Told (Name, "json"), Started & "," & Ended),
+               "one that is over says what it took: " & Told (Name));
+         end;
+      end loop;
+      Assert
+        (Has (Told ("exec-4"), "status     interrupted")
+         and then not Has (Told ("exec-4"), "running for")
+         and then not Has (Told ("exec-4"), "took")
+         and then Has (Told ("exec-4", "json"), Started)
+         and then not Has (Told ("exec-4", "json"), """ended"""),
+         "nobody knows when an interrupted one stopped: " & Told ("exec-4"));
+   end Info_Says_How_Long_A_Run_Took;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -1015,6 +1137,12 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Register_Routine
         (T, A_Pause_Is_Read_From_The_Record'Access,
          "A pause is read from the record");
+      Register_Routine
+        (T, Info_Describes_The_Open_Call'Access,
+         "Info describes the open call with its clues");
+      Register_Routine
+        (T, Info_Says_How_Long_A_Run_Took'Access,
+         "Info says how long a run has been going or took");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Clients.Tests;

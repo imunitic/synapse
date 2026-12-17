@@ -50,6 +50,15 @@ package body Synapse.Pipeline.Commands.Show is
       then JSON.As_String (JSON.Member_Value (Item, Key))
       else JSON.To_String (JSON.Member_Value (Item, Key)));
 
+   --  A limit with its Unit, such as `90s`, or `none` for no limit.
+   function Limit_Shown
+     (Item : JSON.Value; Key, Unit : String) return String is
+     (if JSON.Kind_Of (JSON.Member_Value (Item, Key)) = JSON.JSON_Null
+      then "none" else Shown (Item, Key) & Unit);
+
+   function Seconds_Shown (Item : JSON.Value; Key : String) return String is
+     (Limit_Shown (Item, Key, "s"));
+
    package Syn renames Synapse.Pipeline.Syntax;
 
    use type Syn.Definition_Kind;
@@ -353,7 +362,10 @@ package body Synapse.Pipeline.Commands.Show is
                & Text_Of (S, "harness") & "  model " & Shown (S, "model")
                & "  effort " & Shown (S, "effort") & "  permissions "
                & Text_Of (S, "permissions") & "  timeout "
-               & Shown (S, "timeout_seconds") & "s  retries "
+               & Seconds_Shown (S, "timeout_seconds") & "  idle timeout "
+               & Seconds_Shown (S, "idle_timeout_seconds")
+               & "  command timeout "
+               & Seconds_Shown (S, "command_timeout_seconds") & "  retries "
                & Shown (S, "retries") & Child_Run (S) & Handler_Mark (S) & LF
                & "    role " & Instruction_Line (S, "role") & LF
                & "    assignment " & Instruction_Line (S, "assignment") & LF
@@ -423,8 +435,13 @@ package body Synapse.Pipeline.Commands.Show is
       end loop;
       Append
         (Result,
-         "  limits  timeout " & Shown (Limits, "default_timeout_seconds")
-         & "s  steps " & Shown (Limits, "step_ceiling") & "  runner "
+         "  limits  timeout "
+         & Seconds_Shown (Limits, "default_timeout_seconds")
+         & "  idle timeout "
+         & Seconds_Shown (Limits, "default_idle_timeout_seconds")
+         & "  command timeout "
+         & Seconds_Shown (Limits, "default_command_timeout_seconds")
+         & "  steps " & Limit_Shown (Limits, "step_ceiling", "") & "  runner "
          & Text_Of (Limits, "runner") & LF);
       Append (Result, Input_Lines (JSON.Member_Value (Document, "input")));
       Append (Result, Shapes_Lines (JSON.Member_Value (Document, "data")));

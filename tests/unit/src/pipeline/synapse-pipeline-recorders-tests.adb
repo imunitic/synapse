@@ -8,7 +8,9 @@ with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Fake_Registry;
 with Synapse.Pipeline.Harnesses;
 with Synapse.Pipeline.Inspection;
+with Synapse.Pipeline.Recording_Observers;
 with Synapse.Pipeline.Resolved;
+with Synapse.Pipeline.Timestamps;
 
 package body Synapse.Pipeline.Recorders.Tests is
 
@@ -602,8 +604,10 @@ package body Synapse.Pipeline.Recorders.Tests is
             "it began and ended at the times the clock gave");
       end;
       Assert
-        (Context.Current.Run.Status = States.Completed,
-         "and the context has the new state");
+        (Context.Current.Run.Status = States.Completed
+         and then Context.Current.Started = "2026-11-04T12:00:01+00:00"
+         and then Context.Current.Ended = "2026-11-04T12:00:02+00:00",
+         "and the context has the new state and the same times");
    end A_Run_That_Ends_Is_Recorded_As_Ended;
 
    procedure A_Continued_Run_Goes_On_With_Its_Record
@@ -654,6 +658,10 @@ package body Synapse.Pipeline.Recorders.Tests is
             and then Text (S, "current_step") = "A"
             and then Text (S, "ended") = "<JSON_NULL>",
             "it runs again and has not ended");
+         Assert
+           (Again.Current.Started = "2026-11-04T12:00:01+00:00"
+            and then Length (Again.Current.Ended) = 0,
+            "and its context says the same");
          Assert
            (JSON.As_Integer (JSON.Member_Value (S, "pid")) = 22
             and then Text (S, "directory") = "/work",
@@ -951,6 +959,60 @@ package body Synapse.Pipeline.Recorders.Tests is
       Check (Prompts.Nobody, "");
    end A_Run_That_Is_Paused_Says_So;
 
+   procedure The_Open_Call_Is_In_The_Record (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      use type Timestamps.Time_Options.Option;
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Clock   : aliased Counting_Clock;
+      R       : aliased Recorder (Context'Access, Store'Access, Clock'Access);
+      O       : Recording_Observers.Recording_Observer (R'Access);
+      Began   : constant Timestamps.Time_Options.Option :=
+        Timestamps.Time_Of ("2026-12-17T12:00:00Z");
+      Run     : States.State := Initial_State;
+
+      --  Whether the summary and the context have an open call, or neither.
+      function Has_Command return Boolean is
+         Recorded : constant Boolean :=
+           JSON.Has_Member (Summary_Of (Store, "exec-1"), "command");
+      begin
+         Assert
+           (Recorded = Inspection.Is_Running (Context.Current.Command),
+            "the summary and the context say the same");
+         return Recorded;
+      end Has_Command;
+   begin
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Start ("exec-1", True, JSON.Null_Value, Run);
+      Assert (not Has_Command, "no call is open");
+      O.Call_Open
+        ((Text       => To_Unbounded_String ("running just test"),
+          Since      => Began.Value,
+          Idle_Since => Began));
+      Assert (Has_Command, "a call is open");
+      declare
+         Command : constant JSON.Value :=
+           JSON.Member_Value (Summary_Of (Store, "exec-1"), "command");
+      begin
+         Assert
+           (Text (Command, "text") = "running just test"
+            and then Timestamps.Time_Of (Text (Command, "since")) = Began
+            and then Timestamps.Time_Of (Text (Command, "cpu_idle_since")) =
+                     Began,
+            "with its times: " & JSON.To_String (Command));
+      end;
+      O.Call_Ended;
+      Assert (not Has_Command, "and no more when it has ended");
+      O.Call_Open
+        ((Text       => To_Unbounded_String ("Agent"),
+          Since      => Began.Value,
+          Idle_Since => Timestamps.Time_Options.None));
+      Assert (Has_Command, "another one");
+      Run.Status := States.Completed;
+      R.Publish (Run);
+      Assert (not Has_Command, "a run that is over has none");
+   end The_Open_Call_Is_In_The_Record;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1032,6 +1094,9 @@ package body Synapse.Pipeline.Recorders.Tests is
       Register_Routine
         (T, A_Run_That_Is_Paused_Says_So'Access,
          "A run that is paused says so");
+      Register_Routine
+        (T, The_Open_Call_Is_In_The_Record'Access,
+         "The open call is in the record");
    end Register_Tests;
 
 end Synapse.Pipeline.Recorders.Tests;

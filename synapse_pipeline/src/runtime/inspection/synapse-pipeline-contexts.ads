@@ -15,15 +15,19 @@ package Synapse.Pipeline.Contexts is
       --  Begins the context: the run's identity, the description of the
       --  pipeline it executes, which stays as given, where it starts and the
       --  run that started it, if one did. First_Event numbers the first event
-      --  it records, after those a continued run has already recorded.
+      --  it records, after those a continued run has already recorded. Started
+      --  is when the run first began, empty when that is not known.
       procedure Start
         (Id          : String;
          Description : Synapse.Core.JSON.Value;
          Initial     : States.State;
          Parent      : Inspection.Parent_Link := (others => <>);
-         First_Event : Positive := 1);
+         First_Event : Positive := 1;
+         Started     : String := "");
 
-      procedure Publish (Item : States.State);
+      --  The run has a new state. Ended is when it ended, empty while it goes
+      --  on.
+      procedure Publish (Item : States.State; Ended : String := "");
 
       --  Records an event after the ones before it. Past Max_Events the
       --  oldest is forgotten.
@@ -32,6 +36,9 @@ package Synapse.Pipeline.Contexts is
 
       --  Whether the run is waiting for a person or held between two steps.
       procedure Set_Attention (Item : Inspection.Attention);
+
+      --  Which call of the agent is open in the run's session, if one is.
+      procedure Set_Command (Item : Inspection.Running_Command);
 
       function Current return Inspection.Snapshot;
 

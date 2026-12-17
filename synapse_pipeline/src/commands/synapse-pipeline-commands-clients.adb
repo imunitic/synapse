@@ -1,8 +1,11 @@
+with Ada.Calendar;
+
 with Synapse.Pipeline.Configs;
 with Synapse.Pipeline.Continuations;
 with Synapse.Pipeline.Durations;
 with Synapse.Pipeline.Process_Ids;
 with Synapse.Pipeline.Registry_Store;
+with Synapse.Pipeline.Timestamps;
 
 package body Synapse.Pipeline.Commands.Clients is
 
@@ -158,19 +161,31 @@ package body Synapse.Pipeline.Commands.Clients is
                Member ("steps_run", Of_Item (State, "steps_run")),
                Member ("failure", Of_Item (State, "failure")),
                Member ("parent", Of_Item (Summary, "parent"))];
+
+            --  The time under Key, or nothing when the record has none.
+            function Time_Member (Key : String) return JSON.Member_Array is
+              (if Text_Of (Summary, Key) = ""
+               then JSON.Member_Array'(1 .. 0 => <>)
+               else [Member (Key, Of_Item (Summary, Key))]);
+
+            Known : constant JSON.Member_Array :=
+              Base & Time_Member ("started")
+              & (if Status = "running"
+                 then JSON.Member_Array'(1 .. 0 => <>)
+                 else Time_Member ("ended"));
          begin
             Brief :=
               JSON.Make_Object
                 (if Pausing and then JSON.Has_Member (Summary, "attention")
-                 then Base
+                 then Known
                       & JSON.Member_Array'
                           [Member
                              ("attention", Of_Item (Summary, "attention"))]
                  elsif Can_Continue (Env, Work, Id, Summary)
-                 then Base
+                 then Known
                       & JSON.Member_Array'
                           [Member ("can_continue", JSON.Make_Boolean (True))]
-                 else Base);
+                 else Known);
          end;
       end;
    end Recorded_Brief;
@@ -190,6 +205,22 @@ package body Synapse.Pipeline.Commands.Clients is
          return Status;
       end if;
    end Shown_Status;
+
+   function Run_Time (Env : Environment; Brief : JSON.Value) return String is
+      use type Ada.Calendar.Time;
+
+      Started : constant Timestamps.Time_Options.Option :=
+        Timestamps.Time_Of (Text_Of (Brief, "started"));
+      Until_Time : constant Timestamps.Time_Options.Option :=
+        Timestamps.Time_Of
+          (if Text_Of (Brief, "status") = "running"
+           then Env.Clock.Timestamp else Text_Of (Brief, "ended"));
+   begin
+      return
+        (if Started.Found and then Until_Time.Found
+         then Timestamps.Length_Of (Until_Time.Value - Started.Value)
+         else "");
+   end Run_Time;
 
    procedure Read_Answer
      (Text    : String;

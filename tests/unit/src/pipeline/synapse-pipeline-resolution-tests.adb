@@ -48,7 +48,8 @@ package body Synapse.Pipeline.Resolution.Tests is
         ("/defs/Base.synapse",
          "System Base [Agent => Reviewer, Harness => Codex, "
          & "Model => ""big-model"", Permissions => Read_Only, "
-         & "Timeout => ""10m"", Retries => 2, "
+         & "Timeout => ""10m"", Idle_Timeout => ""5m"", "
+         & "Command_Timeout => ""3h"", Retries => 2, "
          & "Prompt => ""System task.""];");
       F.Add_File
         ("/defs/Plain.synapse",
@@ -59,7 +60,8 @@ package body Synapse.Pipeline.Resolution.Tests is
         ("/defs/Inherits.synapse",
          "Pipeline Inherits { A [System => Base];"
          & " B [System => Base, Harness => Claude, Retries => 0, "
-         & "Timeout => ""1h"", Agent => Tester, Prompt => Own_Task];"
+         & "Timeout => ""1h"", Idle_Timeout => ""90s"", "
+         & "Command_Timeout => ""30m"", Agent => Tester, Prompt => Own_Task];"
          & " C [System => Base, Prompt => ""Own text.""]; }");
       F.Add_File
         ("/defs/Named.synapse",
@@ -285,6 +287,9 @@ package body Synapse.Pipeline.Resolution.Tests is
       Assert
         (S.Timeout_Seconds = 90 and then S.Retries = 1,
          "a timeout in seconds, and retries");
+      Assert
+        (S.Idle_Seconds = 0 and then S.Command_Seconds = 0,
+         "nothing for the limits it does not name");
       Assert (S.Origins.Is_Empty, "nothing came from a definition");
    end A_Step_With_Everything_Inline_Needs_No_System;
 
@@ -310,6 +315,9 @@ package body Synapse.Pipeline.Resolution.Tests is
         (S.Timeout_Seconds = 600 and then S.Retries = 2,
          "timeout and retries");
       Assert
+        (S.Idle_Seconds = 300 and then S.Command_Seconds = 10_800,
+         "the limits for silence and for a command");
+      Assert
         (Natural (S.Origins.Length) = 2
          and then S.Origins (1).Kind = Resolved.System_Origin
          and then To_String (S.Origins (1).Name) = "Base"
@@ -328,6 +336,9 @@ package body Synapse.Pipeline.Resolution.Tests is
       Assert
         (S.Retries = 0 and then S.Timeout_Seconds = 3600,
          "its own retries, even none, and timeout");
+      Assert
+        (S.Idle_Seconds = 90 and then S.Command_Seconds = 1_800,
+         "its own limits for silence and for a command");
       Assert
         (Is_Instruction (S.Role, "You are a tester."),
          "its own agent, not the system's");

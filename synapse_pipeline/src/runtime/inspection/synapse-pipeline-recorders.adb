@@ -42,7 +42,8 @@ package body Synapse.Pipeline.Recorders is
       Selection          : Selections.Selection := Selections.No_Selection;
       Parent             : Inspection.Parent_Link := (others => <>);
       Pid                : Natural := 0;
-      Asked              : Open_Question := (Present => False))
+      Asked              : Open_Question := (Present => False);
+      Command            : Inspection.Running_Command := (others => <>))
       return JSON.Value
    is
       use type Inspection.Attention_State;
@@ -94,9 +95,13 @@ package body Synapse.Pipeline.Recorders is
                JSON.Make_Object
                  ([Member ("state", States.To_JSON (Asked.State)),
                    Member ("before", States.To_JSON (Asked.Before))]))]);
+      Running : constant JSON.Member_Array :=
+        (if not Inspection.Is_Running (Command)
+         then JSON.Member_Array'(1 .. 0 => <>)
+         else [Member ("command", Inspection.Command_JSON (Command))]);
       Members : constant JSON.Member_Array :=
         Head & Where & Chosen & Tail & Process & Started_By & Attending
-        & Open;
+        & Open & Running;
    begin
       return JSON.Make_Object (Members);
    end Summary;
@@ -105,17 +110,16 @@ package body Synapse.Pipeline.Recorders is
    procedure Write_Summary
      (R : in out Recorder; Item : States.State)
    is
-      Ended   : constant String :=
-        (if States.Is_Terminal (Item) then R.Clock.Timestamp else "");
       Written : constant Boolean :=
         R.Store.Replace_Summary
           (To_String (R.Id),
            JSON.To_String
              (Summary
-                (To_String (R.Id), To_String (R.Started), Ended, Item,
+                (To_String (R.Id), To_String (R.Started),
+                 To_String (R.Context.Current.Ended), Item,
                  R.Context.Current.Attention, To_String (R.Directory),
                  R.Answering = Prompts.In_Terminal, R.Selection, R.Parent,
-                 R.Pid, R.Asked)));
+                 R.Pid, R.Asked, R.Context.Current.Command)));
       pragma Unreferenced (Written);
    begin
       null;
@@ -146,7 +150,9 @@ package body Synapse.Pipeline.Recorders is
       R.Id := To_Unbounded_String (Id);
       R.Directory := To_Unbounded_String (Directory);
       R.Registered := Registered;
-      R.Context.Start (Id, Description, Initial, Parent, First_Event);
+      R.Context.Start
+        (Id, Description, Initial, Parent, First_Event,
+         To_String (R.Started));
       if Answering /= Prompts.Nobody then
          R.Context.Set_Attention
            ((State  => Inspection.Running,
@@ -302,7 +308,10 @@ package body Synapse.Pipeline.Recorders is
       Asked : Open_Question := (Present => False)) is
    begin
       R.Asked := Asked;
-      R.Context.Publish (Item);
+      R.Context.Publish
+        (Item,
+         Ended =>
+           (if States.Is_Terminal (Item) then R.Clock.Timestamp else ""));
       if R.Registered then
          Write_Summary (R, Item);
       end if;
@@ -338,9 +347,7 @@ package body Synapse.Pipeline.Recorders is
                   else
                     JSON.Member_Array'[Member
                        ("kind",
-                        JSON.Make_String
-                          (if Kind = Inspection.Question then "question"
-                           else "edge"))])));
+                        JSON.Make_String (Inspection.Name_Of (Kind)))])));
       elsif In_Session and then Before = Inspection.Waiting then
          R.Record_Event ("session.resumed", Step, JSON.Null_Value);
       end if;
@@ -348,6 +355,15 @@ package body Synapse.Pipeline.Recorders is
          Write_Summary (R, R.Context.Current.Run);
       end if;
    end Attend;
+
+   procedure Follow_Command
+     (R : in out Recorder; Item : Inspection.Running_Command) is
+   begin
+      R.Context.Set_Command (Item);
+      if R.Registered then
+         Write_Summary (R, R.Context.Current.Run);
+      end if;
+   end Follow_Command;
 
    --  Who asked for a pause or its end, as the detail of its event.
    function Asked_By (By : Synapse.Core.Optional_Text.Option)

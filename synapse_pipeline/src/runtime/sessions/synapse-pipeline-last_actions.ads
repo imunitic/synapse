@@ -1,3 +1,4 @@
+with Synapse.Core.JSON;
 with Synapse.Pipeline.Harnesses;
 
 --  What an agent did last, read from the transcript its harness writes while
@@ -14,6 +15,8 @@ with Synapse.Pipeline.Harnesses;
 
 package Synapse.Pipeline.Last_Actions is
 
+   package JSON renames Synapse.Core.JSON;
+
    --  The most characters an action is given; a longer one is cut and ends
    --  in `...`.
    Most : constant := 60;
@@ -23,5 +26,15 @@ package Synapse.Pipeline.Last_Actions is
    --  is ignored, and a line break in a command reads as a space.
    function Of_Transcript
      (Harness : Harnesses.Harness_Kind; Text : String) return String;
+
+   --  The action of one call, cut and on one line as above: a block of a
+   --  message for Claude, an item for Codex, the part of a `tool_use` line
+   --  for OpenCode. Empty when Call is no tool use, or an item of Codex that
+   --  neither runs a command nor changes a file.
+   function Of_Call
+     (Harness : Harnesses.Harness_Kind; Call : JSON.Value) return String;
+
+   --  Text on one line and cut to Most characters.
+   function Short_Line (Text : String) return String;
 
 end Synapse.Pipeline.Last_Actions;

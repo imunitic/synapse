@@ -50,8 +50,12 @@ package body Synapse.Pipeline.Configs.Tests is
       C : constant Config := Resolved_From (V);
    begin
       Assert
-        (C.Default_Timeout_Seconds = 1800 and then C.Step_Ceiling = 100,
-         "30 minutes and 100 steps");
+        (C.Default_Timeout_Seconds = 0 and then C.Step_Ceiling = 0,
+         "no time limit and no limit on the steps");
+      Assert
+        (C.Default_Idle_Seconds = 900
+         and then C.Default_Command_Seconds = 7_200,
+         "15 minutes of silence, and 2 hours with a running command");
       Assert
         (C.Runner = Process_Runner and then Length (C.Script) = 0
          and then not C.Default_Harness.Found,
@@ -70,6 +74,8 @@ package body Synapse.Pipeline.Configs.Tests is
       V : Synapse.Adapters.Fake_Variables.Fake_Variables;
    begin
       V.Set (Timeout_Variable, "45m");
+      V.Set (Idle_Variable, "90s");
+      V.Set (Command_Variable, "3h");
       V.Set (Ceiling_Variable, "12");
       V.Set (Changes_Variable, "250000");
       V.Set (Runner_Variable, "scripted");
@@ -85,6 +91,10 @@ package body Synapse.Pipeline.Configs.Tests is
          Assert
            (C.Default_Timeout_Seconds = 2700 and then C.Step_Ceiling = 12,
             "the limits");
+         Assert
+           (C.Default_Idle_Seconds = 90
+            and then C.Default_Command_Seconds = 10_800,
+            "the limits for silence and for a command");
          Assert
            (C.Changes_File_Limit = 250_000,
             "the most of a new file a patch keeps");
@@ -120,6 +130,16 @@ package body Synapse.Pipeline.Configs.Tests is
         (V, "SYNAPSE_PIPELINE_TIMEOUT is 'soon', which is not a duration",
          "a timeout");
       V.Set (Timeout_Variable, "30m");
+      V.Set (Idle_Variable, "0m");
+      Assert_Fails
+        (V, "SYNAPSE_PIPELINE_IDLE_TIMEOUT is '0m', which is not a duration",
+         "no time for silence");
+      V.Set (Idle_Variable, "15m");
+      V.Set (Command_Variable, "2");
+      Assert_Fails
+        (V, "SYNAPSE_PIPELINE_COMMAND_TIMEOUT is '2', which is not a duration",
+         "a limit for commands without a unit");
+      V.Set (Command_Variable, "");
       V.Set (Ceiling_Variable, "0");
       Assert_Fails
         (V, "SYNAPSE_PIPELINE_MAX_STEPS is '0'", "a ceiling of nothing");

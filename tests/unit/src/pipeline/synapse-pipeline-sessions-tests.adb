@@ -94,6 +94,30 @@ package body Synapse.Pipeline.Sessions.Tests is
       Assert
         (Request_For (Step_With (0), Run_At_A, Settings).Timeout_Seconds = 600,
          "none given, so the configuration's");
+      Settings.Default_Timeout_Seconds := 0;
+      Assert
+        (Request_For (Step_With (0), Run_At_A, Settings).Timeout_Seconds = 0,
+         "none anywhere, so no limit");
+      declare
+         Item  : Resolved.Step := Step_With (0);
+         Asked : Session_Request := Request_For (Item, Run_At_A, Settings);
+      begin
+         Assert
+           (Asked.Idle_Seconds = 900 and then Asked.Command_Seconds = 7_200,
+            "the defaults for silence and for a command");
+         Settings.Default_Idle_Seconds := 60;
+         Settings.Default_Command_Seconds := 120;
+         Asked := Request_For (Item, Run_At_A, Settings);
+         Assert
+           (Asked.Idle_Seconds = 60 and then Asked.Command_Seconds = 120,
+            "the configuration's");
+         Item.Idle_Seconds := 5;
+         Item.Command_Seconds := 10;
+         Asked := Request_For (Item, Run_At_A, Settings);
+         Assert
+           (Asked.Idle_Seconds = 5 and then Asked.Command_Seconds = 10,
+            "the step's own");
+      end;
    end The_Step_Limit_Beats_The_Default;
 
    procedure A_Result_Holds_What_It_Was_Given (T : in out Test_Cases_Class) is

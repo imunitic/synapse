@@ -61,8 +61,14 @@ package Synapse.Pipeline.Sessions is
       Refused         : Synapse.Core.Text_Lists.Vector;
 
       --  How long the session may take: the step's own limit, else the
-      --  configuration's.
-      Timeout_Seconds : Positive := Configs.Default_Timeout;
+      --  configuration's; 0 for no limit.
+      Timeout_Seconds : Natural := 0;
+
+      --  How long the session may be silent, settled the same way: with no
+      --  command running, and with one. A session in a terminal has neither
+      --  limit, since a person sits in front of it.
+      Idle_Seconds    : Positive := Configs.Default_Idle_Timeout;
+      Command_Seconds : Positive := Configs.Default_Command_Timeout;
 
       --  Which try this is for the step, from 1.
       Attempt         : Positive := 1;

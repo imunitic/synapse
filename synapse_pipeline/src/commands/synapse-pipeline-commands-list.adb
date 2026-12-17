@@ -20,7 +20,8 @@ package body Synapse.Pipeline.Commands.List is
      Commands.Usage.Synopsis (Commands.Usage.List_Help);
 
    type Row is record
-      Id, Name, Pipeline, Status, Step, Parent : Unbounded_String;
+      Id, Name, Pipeline, Status, Step, Steps, Time, Parent :
+        Unbounded_String;
       Can_Continue : Boolean;
    end record;
 
@@ -44,10 +45,18 @@ package body Synapse.Pipeline.Commands.List is
            & Text_Of (JSON.Member_Value (Brief, "parent"), "step")
       else "");
 
+   --  How many steps the run has taken, empty when that is not known.
+   function Steps_Of (Brief : JSON.Value) return String is
+     (if JSON.Has_Member (Brief, "steps_run")
+        and then JSON.Kind_Of (JSON.Member_Value (Brief, "steps_run")) =
+                 JSON.JSON_Integer
+      then JSON.To_String (JSON.Member_Value (Brief, "steps_run")) else "");
+
    function Row_Of
      (Id     : String;
       Name   : Registry_Store.Maybe_Content;
       Status : String;
+      Time   : String;
       Brief  : JSON.Value) return Row
    is
      (Id       => To_Unbounded_String (Id),
@@ -56,6 +65,8 @@ package body Synapse.Pipeline.Commands.List is
       Pipeline => To_Unbounded_String (Text_Of (Brief, "pipeline")),
       Status   => To_Unbounded_String (Status),
       Step     => To_Unbounded_String (Text_Of (Brief, "current_step")),
+      Steps    => To_Unbounded_String (Steps_Of (Brief)),
+      Time     => To_Unbounded_String (Time),
       Parent   => To_Unbounded_String (Parent_Of (Brief)),
       Can_Continue => JSON.Has_Member (Brief, "can_continue"));
 
@@ -72,7 +83,8 @@ package body Synapse.Pipeline.Commands.List is
          Item : constant Row :=
            Row_Of
              (Id, Env.Registry.Read_Name (Id),
-              Clients.Shown_Status (Env, Id, Brief), Brief);
+              Clients.Shown_Status (Env, Id, Brief),
+              Clients.Run_Time (Env, Brief), Brief);
       begin
          if not Top or else Length (Item.Parent) = 0 then
             Rows.Append (Item);
@@ -135,8 +147,8 @@ package body Synapse.Pipeline.Commands.List is
          return 0;
       end if;
       declare
-         Widths : array (1 .. 5) of Natural :=
-           [1 => 9, 2 => 4, 3 => 8, 4 => 6, 5 => 4];
+         Widths : array (1 .. 7) of Natural :=
+           [1 => 9, 2 => 4, 3 => 8, 4 => 6, 5 => 4, 6 => 5, 7 => 4];
       begin
          for R of Rows loop
             Widths (1) := Natural'Max (Widths (1), Length (R.Id));
@@ -144,6 +156,8 @@ package body Synapse.Pipeline.Commands.List is
             Widths (3) := Natural'Max (Widths (3), Length (R.Pipeline));
             Widths (4) := Natural'Max (Widths (4), Length (R.Status));
             Widths (5) := Natural'Max (Widths (5), Length (R.Step));
+            Widths (6) := Natural'Max (Widths (6), Length (R.Steps));
+            Widths (7) := Natural'Max (Widths (7), Length (R.Time));
          end loop;
          Say
            (Env,
@@ -151,7 +165,9 @@ package body Synapse.Pipeline.Commands.List is
             & Padded ("NAME", Widths (2)) & "  "
             & Padded ("PIPELINE", Widths (3)) & "  "
             & Padded ("STATUS", Widths (4)) & "  "
-            & Padded ("STEP", Widths (5)) & "  PARENT" & LF);
+            & Padded ("STEP", Widths (5)) & "  "
+            & Padded ("STEPS", Widths (6)) & "  "
+            & Padded ("TIME", Widths (7)) & "  PARENT" & LF);
          for R of Rows loop
             Say
               (Env,
@@ -159,10 +175,11 @@ package body Synapse.Pipeline.Commands.List is
                & Padded (To_String (R.Name), Widths (2)) & "  "
                & Padded (To_String (R.Pipeline), Widths (3)) & "  "
                & Padded (To_String (R.Status), Widths (4)) & "  "
-               --  A run without a parent ends at its step, as before the
-               --  PARENT column.
-               & (if Length (R.Parent) = 0 then To_String (R.Step)
-                  else Padded (To_String (R.Step), Widths (5)) & "  "
+               & Padded (To_String (R.Step), Widths (5)) & "  "
+               & Padded (To_String (R.Steps), Widths (6)) & "  "
+               --  A run without a parent ends at its time.
+               & (if Length (R.Parent) = 0 then To_String (R.Time)
+                  else Padded (To_String (R.Time), Widths (7)) & "  "
                        & To_String (R.Parent))
                & LF);
          end loop;

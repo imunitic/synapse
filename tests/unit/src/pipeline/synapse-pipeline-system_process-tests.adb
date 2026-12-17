@@ -9,6 +9,8 @@ with AUnit.Assertions;
 
 with GNAT.OS_Lib;
 
+with Synapse.Core.Text_Lists;
+with Synapse.Pipeline.Fake_Process;
 with Synapse.Pipeline.Process_Ids;
 with Synapse.Test_Scratch;
 
@@ -525,6 +527,285 @@ package body Synapse.Pipeline.System_Process.Tests is
       Synapse.Test_Scratch.Remove (Scratch);
    end Too_Much_Output_Does_Not_Keep_The_File;
 
+   ---------------------------------------------------------------------------
+   --  Watching
+   ---------------------------------------------------------------------------
+
+   --  Keeps what it is shown. Says Stop once it has seen Stop_At, when that
+   --  is not empty, and raises at every look when Raises.
+   type Recording_Watcher is limited new Session_Process.Watcher with record
+      Stop_At  : Unbounded_String;
+      Raises   : Boolean := False;
+      Looks    : Natural := 0;
+      Last_Pid : Natural := 0;
+      Pieces   : Synapse.Core.Text_Lists.Vector;
+      Seen     : Unbounded_String;
+   end record;
+
+   overriding
+   function Look
+     (W : in out Recording_Watcher; Pid : Natural; Written : String)
+      return Session_Process.Verdict;
+
+   overriding
+   function Look
+     (W : in out Recording_Watcher; Pid : Natural; Written : String)
+      return Session_Process.Verdict is
+   begin
+      W.Looks := W.Looks + 1;
+      W.Last_Pid := Natural'Max (W.Last_Pid, Pid);
+      if Written /= "" then
+         W.Pieces.Append (To_Unbounded_String (Written));
+         Append (W.Seen, Written);
+      end if;
+      if W.Raises then
+         raise Program_Error with "a watcher that fails";
+      end if;
+      return
+        (if Length (W.Stop_At) > 0
+           and then Has (To_String (W.Seen), To_String (W.Stop_At))
+         then Session_Process.Stop else Session_Process.Go_On);
+   end Look;
+
+   procedure A_Watcher_Stops_A_Program_With_What_It_Started
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Scratch : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make_Outside_Git;
+      Late    : constant String :=
+        Synapse.Test_Scratch.Path (Scratch, "late");
+      Watcher : aliased Recording_Watcher;
+      Request : Session_Process.Process_Request :=
+        Shell ("(sleep 6; : >'" & Late & "') & echo begun; wait",
+               Seconds => 60);
+      Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+      Got     : Session_Process.Process_Outcome;
+      Taken   : Duration;
+   begin
+      if not Has_Posix then
+         return;
+      end if;
+      Watcher.Stop_At := To_Unbounded_String ("begun");
+      Request.Watch := Watcher'Unchecked_Access;
+      Assert
+        (Left_In_Temp (Scratch, Request, Got) = 0,
+         "no temporary file is left behind");
+      Taken := Ada.Calendar."-" (Ada.Calendar.Clock, Started);
+      Assert
+        (Got.Started and then Got.Stopped and then not Got.Timed_Out,
+         "it was stopped by its watcher and not by its limit: stopped="
+         & Got.Stopped'Image & " timed_out=" & Got.Timed_Out'Image);
+      Assert
+        (To_String (Got.Output) = "begun" & LF,
+         "what it wrote is kept: " & To_String (Got.Output));
+      Assert (Taken < 6.0, "it was not waited for:" & Taken'Image);
+      delay Duration'Max (0.0, 8.0 - Taken);
+      Assert
+        (not Ada.Directories.Exists (Late),
+         "what it started was stopped with it");
+      Synapse.Test_Scratch.Remove (Scratch);
+   end A_Watcher_Stops_A_Program_With_What_It_Started;
+
+   procedure A_Watcher_Is_Shown_All_The_Output_In_Pieces
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Scratch : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make_Outside_Git;
+      Target  : constant String :=
+        Synapse.Test_Scratch.Path (Scratch, "watched.jsonl");
+      P       : System_Process;
+      Watcher : aliased Recording_Watcher;
+      First   : Session_Process.Process_Request := Shell ("echo before");
+      Second  : Session_Process.Process_Request :=
+        Shell ("echo $$; sleep 3; echo two; exit 4");
+   begin
+      if not Has_Posix then
+         return;
+      end if;
+      First.Output_Path := To_Unbounded_String (Target);
+      Second.Output_Path := To_Unbounded_String (Target);
+      Second.Append_Output := True;
+      Second.Watch := Watcher'Unchecked_Access;
+      declare
+         Before : constant Session_Process.Process_Outcome := P.Run (First);
+         Got    : constant Session_Process.Process_Outcome := P.Run (Second);
+         Pid    : constant String :=
+           Ada.Strings.Fixed.Trim (Watcher.Last_Pid'Image, Ada.Strings.Both);
+      begin
+         Assert (Before.Started, "the first program ran");
+         Assert
+           (Got.Started and then Got.Exit_Code = 4
+            and then not Got.Stopped and then not Got.Timed_Out,
+            "it ended by itself:" & Got.Exit_Code'Image);
+         Assert
+           (Watcher.Seen = Got.Output
+            and then To_String (Got.Output) = Pid & LF & "two" & LF,
+            "the pieces are the output of this program, whose first line is "
+            & "the process id the watcher was given: "
+            & To_String (Watcher.Seen) & " pid " & Pid);
+         Assert
+           (Natural (Watcher.Pieces.Length) = 2 and then Watcher.Looks >= 3,
+            "each line was shown when it was there, and it was looked at "
+            & "without new output too:" & Watcher.Looks'Image);
+      end;
+      Synapse.Test_Scratch.Remove (Scratch);
+   end A_Watcher_Is_Shown_All_The_Output_In_Pieces;
+
+   procedure The_Limit_Holds_With_A_Watcher (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      P       : System_Process;
+      Watcher : aliased Recording_Watcher;
+      Request : Session_Process.Process_Request :=
+        Shell ("sleep 60 & wait", Seconds => 2);
+      Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+   begin
+      if not Has_Posix then
+         return;
+      end if;
+      Request.Watch := Watcher'Unchecked_Access;
+      declare
+         Got : constant Session_Process.Process_Outcome := P.Run (Request);
+      begin
+         Assert
+           (Got.Timed_Out and then not Got.Stopped,
+            "it was stopped by its limit");
+         Assert
+           (Ada.Calendar."-" (Ada.Calendar.Clock, Started) < 20.0,
+            "and not waited for");
+      end;
+   end The_Limit_Holds_With_A_Watcher;
+
+   procedure A_Watcher_That_Raises_Ends_Nothing
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P       : System_Process;
+      Watcher : aliased Recording_Watcher;
+      Request : Session_Process.Process_Request :=
+        Shell ("echo one; sleep 3; echo two");
+   begin
+      if not Has_Posix then
+         return;
+      end if;
+      Watcher.Raises := True;
+      Request.Watch := Watcher'Unchecked_Access;
+      declare
+         Got : constant Session_Process.Process_Outcome := P.Run (Request);
+      begin
+         Assert
+           (Got.Started and then not Got.Stopped and then not Got.Timed_Out
+            and then Got.Exit_Code = 0
+            and then To_String (Got.Output) = "one" & LF & "two" & LF,
+            "the program ran to its end: " & To_String (Got.Output));
+         Assert
+           (Watcher.Looks >= 2,
+            "and the watcher was still called:" & Watcher.Looks'Image);
+      end;
+   end A_Watcher_That_Raises_Ends_Nothing;
+
+   procedure On_Windows_A_Program_Is_Watched (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      P : System_Process;
+   begin
+      if not On_Windows then
+         return;
+      end if;
+      declare
+         Watcher : aliased Recording_Watcher;
+         Asked   : Session_Process.Process_Request :=
+           Program ("ping", "-n", "60", "127.0.0.1", Seconds => 50);
+         Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+      begin
+         Watcher.Stop_At := To_Unbounded_String ("127.0.0.1");
+         Asked.Watch := Watcher'Unchecked_Access;
+         declare
+            Got : constant Session_Process.Process_Outcome := P.Run (Asked);
+         begin
+            Assert
+              (Got.Started and then Got.Stopped and then not Got.Timed_Out,
+               "the watcher stopped it: " & To_String (Got.Problem));
+            Assert
+              (Ada.Calendar."-" (Ada.Calendar.Clock, Started) < 30.0,
+               "and it was not waited for");
+            Assert (Watcher.Last_Pid > 0, "the watcher got its process id");
+         end;
+      end;
+      declare
+         Watcher : aliased Recording_Watcher;
+         Asked   : Session_Process.Process_Request :=
+           Program ("ping", "-n", "4", "127.0.0.1");
+      begin
+         Asked.Watch := Watcher'Unchecked_Access;
+         declare
+            Got : constant Session_Process.Process_Outcome := P.Run (Asked);
+         begin
+            Assert
+              (Got.Started and then not Got.Stopped
+               and then not Got.Timed_Out,
+               "it ended by itself: " & To_String (Got.Problem));
+            Assert
+              (Length (Got.Output) > 0 and then Watcher.Seen = Got.Output,
+               "the pieces add up to the output: "
+               & To_String (Watcher.Seen));
+         end;
+      end;
+      declare
+         Watcher : aliased Recording_Watcher;
+         Asked   : Session_Process.Process_Request :=
+           Program ("ping", "-n", "60", "127.0.0.1", Seconds => 2);
+      begin
+         Asked.Watch := Watcher'Unchecked_Access;
+         declare
+            Got : constant Session_Process.Process_Outcome := P.Run (Asked);
+         begin
+            Assert
+              (Got.Timed_Out and then not Got.Stopped,
+               "the limit holds with a watcher");
+         end;
+      end;
+   end On_Windows_A_Program_Is_Watched;
+
+   procedure The_Fake_Shows_A_Watcher_Its_Pieces
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P       : Fake_Process.Fake_Process;
+      Watcher : aliased Recording_Watcher;
+      Request : Session_Process.Process_Request;
+      Pieces  : Synapse.Core.Text_Lists.Vector;
+   begin
+      Pieces.Append (To_Unbounded_String ("one"));
+      Pieces.Append (To_Unbounded_String ("two"));
+      Pieces.Append (To_Unbounded_String ("three"));
+      for Run in 1 .. 2 loop
+         P.Written.Append (Pieces);
+         P.Outcomes.Append (Fake_Process.Exited ("onetwothree"));
+      end loop;
+      Request.Watch := Watcher'Unchecked_Access;
+      declare
+         Got : constant Session_Process.Process_Outcome := P.Run (Request);
+      begin
+         Assert
+           (not Got.Stopped and then Watcher.Seen = Got.Output
+            and then Watcher.Looks = 3
+            and then Watcher.Last_Pid = Fake_Process.Pid,
+            "each piece is one look: " & To_String (Watcher.Seen));
+      end;
+      Watcher.Seen := Null_Unbounded_String;
+      Watcher.Stop_At := To_Unbounded_String ("two");
+      declare
+         Got : constant Session_Process.Process_Outcome := P.Run (Request);
+      begin
+         Assert
+           (Got.Started and then Got.Stopped
+            and then To_String (Got.Output) = "onetwo",
+            "a stopped program wrote the pieces so far: "
+            & To_String (Got.Output));
+      end;
+   end The_Fake_Shows_A_Watcher_Its_Pieces;
+
    procedure The_Process_Id_Is_Above_Zero_And_Stays_The_Same
      (T : in out Test_Cases_Class)
    is
@@ -593,6 +874,24 @@ package body Synapse.Pipeline.System_Process.Tests is
       Register_Routine
         (T, On_Windows_A_Command_Script_Is_Run'Access,
          "On Windows a command script is run");
+      Register_Routine
+        (T, A_Watcher_Stops_A_Program_With_What_It_Started'Access,
+         "A watcher stops a program with what it started");
+      Register_Routine
+        (T, A_Watcher_Is_Shown_All_The_Output_In_Pieces'Access,
+         "A watcher is shown all the output in pieces");
+      Register_Routine
+        (T, The_Limit_Holds_With_A_Watcher'Access,
+         "The limit holds with a watcher");
+      Register_Routine
+        (T, A_Watcher_That_Raises_Ends_Nothing'Access,
+         "A watcher that raises ends nothing");
+      Register_Routine
+        (T, On_Windows_A_Program_Is_Watched'Access,
+         "On Windows a program is watched");
+      Register_Routine
+        (T, The_Fake_Shows_A_Watcher_Its_Pieces'Access,
+         "The fake shows a watcher its pieces");
       Register_Routine
         (T, The_Process_Id_Is_Above_Zero_And_Stays_The_Same'Access,
          "The process id is above 0 and stays the same");

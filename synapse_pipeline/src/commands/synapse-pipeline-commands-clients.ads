@@ -29,7 +29,8 @@ package Synapse.Pipeline.Commands.Clients is
    --  summary is missing or cannot be read as `incomplete`. A run that is
    --  paused, or asked to pause, and whose process is still there stays
    --  `running`, with the `attention` its record has. A run that can be
-   --  continued has `can_continue`, which is true; no other run has it.
+   --  continued has `can_continue`, which is true; no other run has it. The
+   --  times are those of the record, and `ended` only a run that is over has.
    procedure Recorded_Brief
      (Env   : Environment;
       Work  : String;
@@ -45,6 +46,12 @@ package Synapse.Pipeline.Commands.Clients is
      (Env   : Environment;
       Id    : String;
       Brief : Synapse.Core.JSON.Value) return String;
+
+   --  For how long the run in Brief has been going, or how long it took when
+   --  it is over, as Timestamps writes a length. Empty when that is not
+   --  known, as for an interrupted run: nobody knows when it stopped.
+   function Run_Time
+     (Env : Environment; Brief : Synapse.Core.JSON.Value) return String;
 
    --  The result in an answer that said it was ok. Otherwise Ok is False and
    --  Message says why: the answer was not one, or it said it was not ok.

@@ -9,7 +9,8 @@ with Synapse.Core.Optional_Text;
 
 package Synapse.Pipeline.Earlier_Tries is
 
-   --  A question a session asked, with the answer it got.
+   --  A question a session asked, or the one about a command of it that ran
+   --  very long, with the answer it got.
    type Answered_Question is record
       Question : Ada.Strings.Unbounded.Unbounded_String;
       Answer   : Ada.Strings.Unbounded.Unbounded_String;
@@ -49,8 +50,9 @@ package Synapse.Pipeline.Earlier_Tries is
 
    --  What Events, the content of an `events.jsonl`, say of the sessions of
    --  the visit Visit; nothing when it had none. A question nobody answered is
-   --  left out, and so is the question whether an edge may be taken, which no
-   --  session asked. A line that is not a whole event is skipped.
+   --  left out, and so are one that was withdrawn, a long command that was
+   --  only given more time, and the question whether an edge may be taken,
+   --  which no session asked. A line that is not a whole event is skipped.
    function Read (Events : String; Visit : Positive) return Report;
 
 end Synapse.Pipeline.Earlier_Tries;

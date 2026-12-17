@@ -33,7 +33,8 @@ with Synapse.Ports.Clock;
 --
 --  with one more member, "attention", while a run a person can answer goes
 --  on, in its terminal or by a question, and while any run is held between
---  two steps (see Inspection). A run that is
+--  two steps (see Inspection), and with "command", as the brief has it, while
+--  a call of the agent is open in a session without a terminal. A run that is
 --  asking is "running" here, at the step that has just finished, while its
 --  "state" says "asking". "directory" is there when the run was told where
 --  its steps work, which is what the patches of its record are the changes
@@ -171,6 +172,11 @@ package Synapse.Pipeline.Recorders is
       In_Session : Boolean := True;
       Kind       : Inspection.Wait_Kind := Inspection.None);
 
+   --  Item is the call of the agent that is open in the run's session, or none
+   --  is when it is empty. The context and the summary say so.
+   procedure Follow_Command
+     (R : in out Recorder; Item : Inspection.Running_Command);
+
    --  The run holds before Step, the step that comes next: its attention is
    --  Paused, and a `run.paused` event says so, with By, who asked for it
    --  when that was not the person themselves, as "by".
@@ -197,7 +203,8 @@ package Synapse.Pipeline.Recorders is
       Selection          : Selections.Selection := Selections.No_Selection;
       Parent             : Inspection.Parent_Link := (others => <>);
       Pid                : Natural := 0;
-      Asked              : Open_Question := (Present => False))
+      Asked              : Open_Question := (Present => False);
+      Command            : Inspection.Running_Command := (others => <>))
       return Synapse.Core.JSON.Value;
 
 private

@@ -60,6 +60,12 @@ package Synapse.Pipeline.Resolved is
 
       --  Zero when the configuration's default applies.
       Timeout_Seconds : Durations.Timeout_Seconds := 0;
+
+      --  How long a session of the step may be silent with no command
+      --  running, and how long with one; zero when the configuration's
+      --  default applies.
+      Idle_Seconds    : Durations.Timeout_Seconds := 0;
+      Command_Seconds : Durations.Timeout_Seconds := 0;
       Retries     : Limits.Repeat_Count := 0;
 
       --  The pipeline the step runs as a child run before its own session;

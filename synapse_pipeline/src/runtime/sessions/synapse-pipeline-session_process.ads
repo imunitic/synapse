@@ -4,10 +4,27 @@ with Synapse.Core.Text_Lists;
 
 --  Running one program for a session, supervised: given a directory, extra
 --  environment and standard input, held to a time limit, and stopped with
---  everything it started when the limit passes. Implementations are
---  System_Process and, for tests, Fake_Process.
+--  everything it started when the limit passes or when a watcher says so.
+--  Implementations are System_Process and, for tests, Fake_Process.
 
 package Synapse.Pipeline.Session_Process is
+
+   type Verdict is (Go_On, Stop);
+
+   --  Looks at a program while it runs and can have it stopped.
+   type Watcher is limited interface;
+
+   --  Called about once a second while the program runs, with its process id
+   --  and what it has written to its standard output since the last call, and
+   --  once more after its end when there is output left; that last verdict
+   --  counts for nothing. After Stop it is not called again. Pid is 0 until
+   --  it is known. The call may come from another task than the one that runs
+   --  the program, but never while another call is going on.
+   function Look
+     (W : in out Watcher; Pid : Natural; Written : String) return Verdict
+   is abstract;
+
+   type Watcher_Access is access all Watcher'Class;
 
    type Process_Request is record
       --  A name looked up on PATH, or a path.
@@ -33,6 +50,10 @@ package Synapse.Pipeline.Session_Process is
       --  With Output_Path set: the file is appended to instead of being
       --  truncated, and Outcome.Output holds only what this program wrote.
       Append_Output   : Boolean := False;
+
+      --  Watches the program while it runs; null when nobody does. An
+      --  exception it raises is taken as Go_On.
+      Watch           : Watcher_Access := null;
    end record;
 
    type Process_Outcome is record
@@ -42,6 +63,9 @@ package Synapse.Pipeline.Session_Process is
 
       --  The program was still running at the limit and was stopped.
       Timed_Out : Boolean := False;
+
+      --  The watcher had the program stopped.
+      Stopped   : Boolean := False;
 
       Exit_Code : Integer := 0;
       Output    : Ada.Strings.Unbounded.Unbounded_String;

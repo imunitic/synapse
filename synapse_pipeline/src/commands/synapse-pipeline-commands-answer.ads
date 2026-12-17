@@ -6,10 +6,14 @@
 --  itself is never asked. The command reads what the run waits for
 --  (`waiting.json`) and writes the reply (`reply.json`) beside it: the text
 --  answers a step's question, or on an edge with Ask is the instructions the
---  step goes on with, and `--take` takes the edge. The run reads the reply and
---  goes on; this command does not wait for it. A run that waits for nothing,
---  `--take` on a question, and a wait that already has a reply are errors;
---  an empty text, or a text and `--take` together, is a usage error.
+--  step goes on with, and `--take` takes the edge. For a command that runs
+--  very long, `--take` waits longer and the text stops it and is what the
+--  agent is told to do instead. For a run that has taken as many steps as it
+--  may, `--take` allows it as many again, and a text is an error. The run
+--  reads the reply and goes on; this command does not wait for it. A run that
+--  waits for nothing, `--take` on a question, and a wait that already has a
+--  reply are errors; an empty text, or a text and `--take` together, is a
+--  usage error.
 --
 --  `--by` says who answers when it is not the person themselves, and the reply
 --  keeps it. It stands before the text or `--take`, and its name follows the

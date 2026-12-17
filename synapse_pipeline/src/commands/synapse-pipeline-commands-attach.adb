@@ -19,6 +19,7 @@ package body Synapse.Pipeline.Commands.Attach is
 
    use Ada.Strings.Unbounded;
    use type Waits.Reply_Kind;
+   use type Waits.Wait_Kind;
 
    package JSON renames Synapse.Core.JSON;
    package Interactive renames Interactive_Harnesses;
@@ -133,6 +134,12 @@ package body Synapse.Pipeline.Commands.Attach is
          end if;
          Env.Registry.Open (To_String (Work));
          Waiting_Of (Env, Id, Wait, Found);
+         if Found and then Wait.Kind = Waits.Command then
+            Complain
+              (Env,
+               "error: the session is still running; use answer" & LF);
+            return 1;
+         end if;
          if not Found or else not Wait.Session.Found then
             Complain (Env, "error: " & Id & " has no session to open" & LF);
             return 1;

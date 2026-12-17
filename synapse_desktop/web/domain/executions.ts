@@ -6,6 +6,12 @@ import type { CliResult, Transport } from '../../shared/transport.ts'
 import { runSelectionSchema } from '../../shared/calls.ts'
 import { formatStartTime } from './format.ts'
 
+// What a run without a terminal waits on: a step's question, an edge marked Ask, a command that
+// runs very long, or more steps than the run may take.
+const waitKindSchema = z.enum(['question', 'edge', 'command', 'steps'])
+
+export type WaitKind = z.infer<typeof waitKindSchema>
+
 // `execution.json`, as the pipeline writes it. The state is the run's own
 // document; only what the lists show is named here.
 const executionSchema = z.object({
@@ -23,14 +29,13 @@ const executionSchema = z.object({
   // Whether the run has a terminal; absent from records written before the field existed.
   interactive: z.boolean().optional(),
   // Whether a run is waiting for a person, or holds before its next step because it was paused;
-  // absent for one that never did either. A run without a terminal says what it waits on: a step's
-  // question or an edge marked Ask.
+  // absent for one that never did either. A run without a terminal says what it waits on.
   attention: z
     .object({
       state: z.enum(['running', 'waiting', 'paused']),
       reason: z.string().nullable().optional(),
       since: z.string(),
-      kind: z.enum(['question', 'edge']).nullish(),
+      kind: waitKindSchema.nullish(),
     })
     .optional(),
   // The run whose pipeline step started this one; absent, or null, for a run started on its own.
@@ -99,7 +104,7 @@ export interface Attention {
   reason: string | null
   since: string
   // What a run without a terminal waits on; null while it works, and for an interactive run.
-  kind: 'question' | 'edge' | null
+  kind: WaitKind | null
 }
 
 function incomplete(id: string): ExecutionSummary {
@@ -174,10 +179,10 @@ export function waitingFor(run: ExecutionSummary): string | null {
     : null
 }
 
-// What a run without a terminal waits on, for the answer box: a step's question, or an edge
-// marked Ask with the step's result as the text. Null for a run that does not wait, an
+// What a run without a terminal waits on, for the answer box, with its question as the text; at an
+// edge marked Ask, the text is the step's result. Null for a run that does not wait, an
 // interactive one (its terminal answers) and one whose record does not say what it waits on.
-export function waitOf(run: ExecutionSummary): { kind: 'question' | 'edge'; text: string } | null {
+export function waitOf(run: ExecutionSummary): { kind: WaitKind; text: string } | null {
   const text = waitingFor(run)
   if (text === null || run.interactive !== false) return null
   const kind = run.attention?.kind ?? null

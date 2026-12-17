@@ -94,6 +94,37 @@ package body Synapse.Pipeline.Earlier_Tries.Tests is
          "", "what a person answered in the terminal, which is not recorded");
    end A_Question_Without_An_Answer_Is_Left_Out;
 
+   procedure A_Text_For_A_Long_Command_Is_Told (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Runs_Long : constant String :=
+        Event ("session.waiting", "{'reason':'Wait?','kind':'command'}");
+      Withdrawn : constant String := Event ("session.withdrawn");
+      Taken     : constant String :=
+        Event ("session.answered", "{'take':true}");
+   begin
+      Check
+        (Started ("2", "1") & Runs_Long
+         & Event ("session.answered", "{'answer':'skip it','by':'claude'}")
+         & Finished,
+         "Wait?=skip it(claude)|", "a text for a long command");
+      Check
+        (Started ("2", "1") & Runs_Long & Taken & Finished,
+         "", "a command that was given more time");
+      Check
+        (Started ("2", "1") & Runs_Long & Taken & Asks ("a") & Answers ("b"),
+         "a=b|", "a question after a command was given more time");
+      Check
+        (Started ("2", "1") & Runs_Long & Withdrawn & Asks ("a")
+         & Answers ("b"),
+         "a=b|", "a question after one that was withdrawn");
+      Check
+        (Started ("2", "1") & Runs_Long & Withdrawn & Finished
+         & Event ("session.waiting", "{'reason':'Take it?','kind':'edge'}")
+         & Answers ("fix it first"),
+         "", "a later answer is not for a question that was withdrawn");
+   end A_Text_For_A_Long_Command_Is_Told;
+
    procedure Only_The_Visit_s_Sessions_Count (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
    begin
@@ -217,6 +248,9 @@ package body Synapse.Pipeline.Earlier_Tries.Tests is
       Register_Routine
         (T, A_Question_Without_An_Answer_Is_Left_Out'Access,
          "A question without an answer is left out");
+      Register_Routine
+        (T, A_Text_For_A_Long_Command_Is_Told'Access,
+         "A text for a long command is told");
       Register_Routine
         (T, Only_The_Visit_s_Sessions_Count'Access,
          "Only the visit's sessions count");

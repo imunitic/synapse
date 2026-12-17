@@ -19,11 +19,11 @@
 --  now, then every piece of news as it happens, finished steps and pauses
 --  that are over included, until every run it was given is over. Steps that
 --  finished before it started are left out, except those of a run that
---  `--after` names. A question, an edge and a pause are printed with the
---  commands that go on from them, and no report has the numbers. A question
---  or an edge of an interactive run is answered in its own terminal, so it is
---  printed with that instead. When standard output is a terminal, a question,
---  an edge, a pause and a failure ring its bell.
+--  `--after` names. A question, an edge, a long command, a run that asks for
+--  more steps and a pause are printed with the commands that go on from them,
+--  and no report has the numbers. What an interactive run asks is answered in
+--  its own terminal, so it is printed with that instead. When standard output
+--  is a terminal, all of these and a failure ring its bell.
 --  The code is then 1 when one of the runs it was given failed or was
 --  interrupted.
 --
@@ -37,9 +37,9 @@
 --     "execution_id": "exec-...", "name": null | "...", "step": "Name",
 --     "text": "...", "sequence": 7, "after": ["exec-...:7", ...]}
 --
---  `kind` is one of question, edge, paused, step_finished, resumed (only
---  with `--follow`), completed, failed, interrupted and timeout; a timeout
---  has only `format`, `kind` and `after`.
+--  `kind` is one of question, edge, command, steps, paused, step_finished,
+--  resumed (only with `--follow`), completed, failed, interrupted and timeout;
+--  a timeout has only `format`, `kind` and `after`.
 
 package Synapse.Pipeline.Commands.Wait is
 

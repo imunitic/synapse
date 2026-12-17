@@ -302,19 +302,29 @@ function Outcomes({
   )
 }
 
+// What `take` did, for each kind of question; a step's own question cannot be answered with it.
+const TAKEN: Record<RunQuestion['kind'], string> = {
+  question: 'Answered',
+  edge: 'Took the edge',
+  command: 'Waited longer',
+  steps: 'Allowed more steps',
+}
+
 // What one question was answered, in words; a text is shown as it was given.
 function answerText(question: RunQuestion, waiting: boolean): string {
   switch (question.answer?.kind) {
     case 'text':
       return question.answer.text
     case 'take':
-      return 'Took the edge'
+      return TAKEN[question.kind]
     case 'yes':
       return 'Yes'
     case 'no':
       return 'No'
     case 'terminal':
       return 'Answered in the terminal'
+    case 'withdrawn':
+      return 'No longer needed'
     case undefined:
       return waiting ? 'No answer yet' : 'Not answered'
   }

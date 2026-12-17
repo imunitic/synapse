@@ -376,6 +376,17 @@ package body Synapse.Pipeline.Scripted_Runners.Tests is
       return Escalations.Reply;
 
    overriding
+   procedure Put (E : in out Fake_Escalation; Wait : Waits.Wait) is null;
+
+   overriding
+   function Reply_So_Far
+     (E : in out Fake_Escalation) return Escalations.Reply
+   is ((Kind => Escalations.Not_Yet, others => <>));
+
+   overriding
+   procedure Withdraw (E : in out Fake_Escalation) is null;
+
+   overriding
    procedure Not_A_Result (E : in out Fake_Escalation; Reason : String)
    is null;
 

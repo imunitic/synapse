@@ -7,6 +7,7 @@ with Synapse.Ports.Process_Runner;
 with Synapse.Ports.Variables;
 with Synapse.Pipeline.File_System;
 with Synapse.Pipeline.Inspector_Transport;
+with Synapse.Pipeline.Process_Times;
 with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Session_Process;
 with Synapse.Pipeline.Terminal_Process;
@@ -43,7 +44,9 @@ package Synapse.Pipeline.Commands is
       Terminal  :
         not null access Synapse.Pipeline.Terminal_Process.Terminal'Class;
       Trees     :
-        not null access Synapse.Pipeline.Working_Trees.Working_Tree'Class)
+        not null access Synapse.Pipeline.Working_Trees.Working_Tree'Class;
+      Times     :
+        not null access Synapse.Pipeline.Process_Times.Reader'Class)
    is limited record
       --  How this program was started.
       Argv0 : Ada.Strings.Unbounded.Unbounded_String;

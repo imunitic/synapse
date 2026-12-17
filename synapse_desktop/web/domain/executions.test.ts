@@ -152,6 +152,10 @@ describe('parseExecution', () => {
     })
     const edge = parseExecution('exec-a', record(false, 'edge'))
     expect(edge === null ? null : waitOf(edge)).toEqual({ kind: 'edge', text: 'Which color?' })
+    for (const kind of ['command', 'steps']) {
+      const asked = parseExecution('exec-a', record(false, kind))
+      expect(asked === null ? null : waitOf(asked)).toEqual({ kind, text: 'Which color?' })
+    }
     // An interactive run is answered in its terminal; Home and the sidebar still show it waits.
     const interactive = parseExecution('exec-a', record(true, 'question'))
     expect(interactive === null ? 'x' : waitOf(interactive)).toBeNull()

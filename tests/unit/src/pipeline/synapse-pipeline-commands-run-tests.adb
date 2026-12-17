@@ -990,6 +990,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
             Files     => F.Files'Access, Inspector => F.Inspector'Access,
             Sessions  => Process'Access, Registry => F.Registry'Access,
             Terminal  => F.Terminal'Access, Trees => F.Trees'Access,
+            Times => F.Times'Access,
             Argv0     => To_Unbounded_String ("/bin/synapse-pipeline"));
       begin
          Assert
@@ -2032,6 +2033,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          Files   => F.Files'Access, Inspector => F.Inspector'Access,
          Sessions => F.Sessions'Access, Registry => F.Registry'Access,
          Terminal => Spy'Access, Trees => F.Trees'Access,
+         Times => F.Times'Access,
          Argv0   => <>);
    begin
       Set_Up_Interactive (F, Rounds => 3);
@@ -2098,7 +2100,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       end;
    end A_Run_That_Asks_Says_It_Is_Waiting;
 
-   procedure A_Yes_Past_The_Step_Ceiling_Fails_The_Run
+   procedure A_No_To_More_Steps_Fails_The_Run
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -2106,6 +2108,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
    begin
       Set_Up_Interactive (F, Rounds => 2, Max_Steps => "4");
       Type_Line (F, "y");
+      Type_Line (F, "n");
       Assert
         (Run (Env (F), Args ("Ask", "--interactive")) = 1, "it fails");
       Assert
@@ -2113,12 +2116,36 @@ package body Synapse.Pipeline.Commands.Run.Tests is
            (F.Base.Console.Err_Text,
             Asked_Text ("1")
             & "step Review: Changes_Requested -> Develop" & LF
-            & "error: step Develop failed: ceiling_reached:"),
-         "the yes is taken and the next step is not run: "
+            & "The run has taken 4 steps, the most it may. May it take 4 "
+            & "more? [y/N] error: step Develop failed: ceiling_reached: the "
+            & "run has taken 4 steps, the most it may" & LF),
+         "the edge is taken, and the next step is asked about and not run: "
          & F.Base.Console.Err_Text);
       Assert
         (Natural (F.Terminal.Requests.Length) = 4, "four harnesses started");
-   end A_Yes_Past_The_Step_Ceiling_Fails_The_Run;
+   end A_No_To_More_Steps_Fails_The_Run;
+
+   procedure A_Yes_To_More_Steps_Goes_On (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up_Interactive (F, Rounds => 2, Max_Steps => "3");
+      Type_Line (F, "y");
+      Type_Line (F, "n");
+      Assert
+        (Run (Env (F), Args ("Ask", "--interactive")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (Has
+           (F.Base.Console.Err_Text,
+            "The run has taken 3 steps, the most it may. May it take 3 more? "
+            & "[y/N] " & Asked_Text ("1")),
+         "asked once, before the fourth step: " & F.Base.Console.Err_Text);
+      Assert
+        (F.Terminal.Uses = Reads (2)
+         and then Natural (F.Terminal.Requests.Length) = 4,
+         "and every step ran");
+   end A_Yes_To_More_Steps_Goes_On;
 
    ---------------------------------------------------------------------------
    --  Asking before an edge with Ask
@@ -2387,6 +2414,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Files   => F.Files'Access, Inspector => F.Inspector'Access,
       Sessions => F.Sessions'Access, Registry => Registry,
       Terminal => F.Terminal'Access, Trees => F.Trees'Access,
+      Times => F.Times'Access,
       Argv0   => <>);
 
    --  A one-step pipeline Asking, whose step Build is scripted with Answers,
@@ -3078,6 +3106,211 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       end;
    end An_Unattended_Run_Says_It_Is_Paused;
 
+   --  What OpenCode prints for a turn of the session ses_1 that ends with
+   --  Result.
+   function Turn (Result : String) return Session_Process.Process_Outcome is
+     (Fake_Process.Exited
+        ("{""type"":""text"",""sessionID"":""ses_1"",""part"":{"
+         & """messageID"":""m"",""text"":"
+         & JSON.To_String (JSON.Make_String (Result)) & "}}" & LF));
+
+   --  Develop, then Review, in sessions of a harness and not scripted.
+   procedure An_Unattended_Run_Has_No_Attention (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Check (Unattended : Boolean) is
+         F : aliased Fixture;
+         R : aliased Pausing_Registry;
+         Code : Exit_Code;
+      begin
+         Set_Up_Pausing (F, "{}");
+         F.Base.Vars.Set ("SYNAPSE_PIPELINE_RUNNER", "process");
+         F.Files.Add_Directory ("/project");
+         F.Files.Here := To_Unbounded_String ("/project");
+         F.Sessions.Outcomes.Append (Turn (Done ("Done", "built")));
+         F.Sessions.Outcomes.Append (Turn (Done ("Approved", "fine")));
+         Code := Run
+           (Env_With (F, R'Access),
+            (if Unattended
+             then Args ("Dev", "--harness", "opencode", "--unattended")
+             else Args ("Dev", "--harness", "opencode")));
+         Assert (Code = 0, "it completes: " & F.Base.Console.Err_Text);
+         declare
+            Began : constant String :=
+              R.Summaries (Place (R, "step.started", "Review"));
+         begin
+            Assert
+              (Has (Began, """attention""") /= Unattended,
+               "it has attention only when a person can answer: " & Began);
+         end;
+      end Check;
+   begin
+      Check (Unattended => True);
+      Check (Unattended => False);
+   end An_Unattended_Run_Has_No_Attention;
+
+   ---------------------------------------------------------------------------
+   --  A run that has taken as many steps as it may
+   ---------------------------------------------------------------------------
+
+   --  A run of Dev that goes round its loop twice: six steps.
+   Two_Rounds : constant String :=
+     "{""Develop"":[" & Done ("Done", "first") & "," & Done ("Done", "second")
+     & "," & Done ("Done", "third") & "],""Review"":["
+     & Done ("Changes_Requested", "two issues") & ","
+     & Done ("Changes_Requested", "one issue") & ","
+     & Done ("Approved", "fine") & "]}";
+
+   function May_Take (Taken, More : String) return String is
+     ("The run has taken " & Taken & " steps, the most it may. May it take "
+      & More & " more?");
+
+   procedure Set_Up_Limited (F : in out Fixture) is
+   begin
+      Set_Up (F, Two_Rounds);
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      F.Base.Vars.Set ("SYNAPSE_PIPELINE_MAX_STEPS", "2");
+   end Set_Up_Limited;
+
+   procedure A_Run_Asks_For_More_Steps_Each_Time
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Replying_Registry;
+   begin
+      Set_Up_Limited (F);
+      R.Replies.Append ("{""take"": true}");
+      R.Replies.Append ("{""take"": true, ""by"": ""claude""}");
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Dev")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      declare
+         Id     : constant String := To_String (R.Ids.First_Element);
+         Errors : constant String := F.Base.Console.Err_Text;
+         Allow  : constant String :=
+           LF & "allow more steps: synapse-pipeline answer " & Id & " --take"
+           & LF;
+      begin
+         Assert
+           (Has (Errors, May_Take ("2", "2") & Allow)
+            and then Has (Errors, May_Take ("4", "2") & Allow)
+            and then not Has (Errors, "attach"),
+            "asked after two steps and after four: " & Errors);
+      end;
+      Assert
+        (Times (Events_Of (R), """kind"":""session.waiting""") = 2
+         and then Times (Events_Of (R), """kind"":""steps""") = 2
+         and then Has (Events_Of (R), """detail"":{""take"":true}")
+         and then Has
+                    (Events_Of (R),
+                     """detail"":{""take"":true,""by"":""claude""}"),
+         "both waits and their answers are recorded: " & Events_Of (R));
+      Assert
+        (Has (Summary_Of (R), """steps_run"":6")
+         and then Has (Summary_Of (R), """extra_steps"":4"),
+         "the record has the steps that were allowed: " & Summary_Of (R));
+   end A_Run_Asks_For_More_Steps_Each_Time;
+
+   procedure More_Steps_That_Nobody_Allows_Fail_The_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Check (Given : Lists.Vector; Asked : Boolean; Label : String)
+      is
+         F : aliased Fixture;
+         R : aliased Replying_Registry;
+      begin
+         Set_Up_Limited (F);
+         Assert
+           (Run (Env_With (F, R'Access), Given) = 1, Label & ": it fails");
+         Assert
+           (Has
+              (F.Base.Console.Err_Text,
+               "error: step Develop failed: ceiling_reached: the run has "
+               & "taken 2 steps, the most it may" & LF),
+            Label & ": as before: " & F.Base.Console.Err_Text);
+         Assert
+           (Has (Events_Of (R), "session.waiting") = Asked
+            and then not R.Read_Waiting
+                             (To_String (R.Ids.First_Element)).Found,
+            Label & ": and waits for nothing: " & Events_Of (R));
+      end Check;
+   begin
+      Check (Args ("Dev", "--unattended"), False, "unattended");
+      Check (Args ("Dev", "--wait-limit", "0s"), True, "the wait limit");
+   end More_Steps_That_Nobody_Allows_Fail_The_Run;
+
+   --  The steps allowed for a session with instructions stay allowed when the
+   --  step after it begins.
+   procedure Instructions_Past_The_Limit_Ask_For_Steps
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Replying_Registry;
+   begin
+      Set_Up_Held_Script
+        (F,
+         "{""Develop"":[" & Done ("Blocked", "stuck") & ","
+         & Done ("Done", "fixed") & "],""Review"":["
+         & Done ("Approved", "fine") & "]}");
+      F.Base.Vars.Set ("SYNAPSE_PIPELINE_MAX_STEPS", "1");
+      R.Replies.Append ("{""answer"": ""fix the test""}");
+      R.Replies.Append ("{""take"": true}");
+      R.Replies.Append ("{""take"": true}");
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Held")) = 0,
+         "it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (Has (F.Base.Console.Err_Text, May_Take ("1", "1"))
+         and then Has (F.Base.Console.Err_Text, May_Take ("2", "1"))
+         and then Times (F.Base.Console.Err_Text, "May it take") = 2,
+         "asked before the session and before the review: "
+         & F.Base.Console.Err_Text);
+      Assert
+        (Has (Summary_Of (R), """extra_steps"":2"),
+         "with both allowed: " & Summary_Of (R));
+   end Instructions_Past_The_Limit_Ask_For_Steps;
+
+   procedure A_Run_Over_Its_Steps_Is_Continued_With_More
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F  : aliased Fixture;
+      R  : aliased Replying_Registry;
+   begin
+      Set_Up_Limited (F);
+      F.Files.Add_Directory ("/project");
+      F.Files.Here := To_Unbounded_String ("/project");
+      R.Replies.Append ("{""take"": true}");
+      Assert
+        (Run
+           (Env_With (F, R'Access),
+            Args ("Dev", "--id", "exec-a", "--wait-limit", "0s")) = 1
+         and then Has (Summary_Of (R), """kind"":""ceiling_reached""")
+         and then Has (Summary_Of (R), """extra_steps"":2"),
+         "it fails when it asks again: " & F.Base.Console.Err_Text);
+      R.Set_Holder ("exec-a", Registry_Store.No);
+      F.Files.Add_File
+        ("/answers.json",
+         "{""Develop"":[" & Done ("Done", "third") & "],""Review"":["
+         & Done ("Approved", "fine") & "]}");
+      F.Base.Console.Clear;
+      R.Replies.Append ("{""take"": true}");
+      Assert
+        (Run (Env_With (F, R'Access), Args ("--continue", "exec-a")) = 0,
+         "continued, it completes: " & F.Base.Console.Err_Text);
+      Assert
+        (Has (F.Base.Console.Err_Text, May_Take ("4", "2"))
+         and then Has (Summary_Of (R), """steps_run"":6")
+         and then Has (Summary_Of (R), """extra_steps"":4"),
+         "it asked the same again and kept what was allowed: "
+         & Summary_Of (R));
+   end A_Run_Over_Its_Steps_Is_Continued_With_More;
+
    ---------------------------------------------------------------------------
    --  A run that is over without having completed goes on
    ---------------------------------------------------------------------------
@@ -3256,8 +3489,8 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       begin
          F.Files.Add_File
            ("/defs/Long.synapse",
-            "Pipeline Long { Work [Harness => Claude, Prompt => ""Work."", "
-            & "Timeout => """ & Limit & """]; }");
+            "Pipeline Long { Work [Harness => Claude, "
+            & "Prompt => ""Work within " & Limit & ".""]; }");
       end Define;
    begin
       Set_Up (F, "{}");
@@ -3270,7 +3503,10 @@ package body Synapse.Pipeline.Commands.Run.Tests is
         (Run
            (Env (F), Args ("Long", "--id", "exec-a", "--harness", "codex"))
          = 1
-         and then F.Sessions.Requests.Last_Element.Timeout_Seconds = 300,
+         and then Has
+                    (To_String
+                       (F.Sessions.Requests.Last_Element.Standard_Input),
+                     "Work within 5m."),
          "no harness answers: " & F.Base.Console.Err_Text);
       F.Registry.Set_Holder ("exec-a", Registry_Store.No);
       F.Files.Here := To_Unbounded_String ("/elsewhere");
@@ -3285,8 +3521,8 @@ package body Synapse.Pipeline.Commands.Run.Tests is
            F.Sessions.Requests.First_Element;
       begin
          Assert
-           (Request.Timeout_Seconds = 7_200,
-            "with the longer limit:" & Request.Timeout_Seconds'Image);
+           (Has (To_String (Request.Standard_Input), "Work within 2h."),
+            "with the new prompt: " & To_String (Request.Standard_Input));
          Assert
            (To_String (Request.Program) = "codex"
             and then To_String (Request.Directory) = "/project",
@@ -3339,6 +3575,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
             Files     => F.Files'Access, Inspector => F.Inspector'Access,
             Sessions  => Process'Access, Registry => F.Registry'Access,
             Terminal  => F.Terminal'Access, Trees => F.Trees'Access,
+            Times => F.Times'Access,
             Argv0     => To_Unbounded_String ("/bin/synapse-pipeline"));
       begin
          Assert
@@ -3516,14 +3753,6 @@ package body Synapse.Pipeline.Commands.Run.Tests is
    ---------------------------------------------------------------------------
    --  A run that waited for a person goes on
    ---------------------------------------------------------------------------
-
-   --  What OpenCode prints for a turn of the session ses_1 that ends with
-   --  Result.
-   function Turn (Result : String) return Session_Process.Process_Outcome is
-     (Fake_Process.Exited
-        ("{""type"":""text"",""sessionID"":""ses_1"",""part"":{"
-         & """messageID"":""m"",""text"":"
-         & JSON.To_String (JSON.Make_String (Result)) & "}}" & LF));
 
    --  Whether the process of request Index of F is given Part, as an argument
    --  or on its standard input.
@@ -3957,6 +4186,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Files   => F.Files'Access, Inspector => F.Inspector'Access,
       Sessions => Sessions, Registry => Registry,
       Terminal => F.Terminal'Access, Trees => F.Trees'Access,
+      Times => F.Times'Access,
       Argv0   => To_Unbounded_String ("bin/synapse-pipeline"));
 
    procedure A_Continued_Parent_Continues_Its_Child
@@ -4569,8 +4799,23 @@ package body Synapse.Pipeline.Commands.Run.Tests is
         (T, A_Run_That_Asks_Says_It_Is_Waiting'Access,
          "A run that asks says it is waiting");
       Register_Routine
-        (T, A_Yes_Past_The_Step_Ceiling_Fails_The_Run'Access,
-         "A yes past the step ceiling fails the run");
+        (T, A_No_To_More_Steps_Fails_The_Run'Access,
+         "A no to more steps fails the run");
+      Register_Routine
+        (T, A_Yes_To_More_Steps_Goes_On'Access,
+         "A yes to more steps goes on in the terminal");
+      Register_Routine
+        (T, A_Run_Asks_For_More_Steps_Each_Time'Access,
+         "A run asks for more steps each time it has taken its limit");
+      Register_Routine
+        (T, More_Steps_That_Nobody_Allows_Fail_The_Run'Access,
+         "More steps that nobody allows fail the run");
+      Register_Routine
+        (T, Instructions_Past_The_Limit_Ask_For_Steps'Access,
+         "Instructions past the limit ask for more steps");
+      Register_Routine
+        (T, A_Run_Over_Its_Steps_Is_Continued_With_More'Access,
+         "A run that failed over its steps is continued with more");
       Register_Routine
         (T, A_Paused_Run_Holds_Between_Two_Steps'Access,
          "A paused run holds between two steps");
@@ -4589,6 +4834,9 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Register_Routine
         (T, An_Unattended_Run_Says_It_Is_Paused'Access,
          "An unattended run says it is paused");
+      Register_Routine
+        (T, An_Unattended_Run_Has_No_Attention'Access,
+         "An unattended run has no attention");
       Register_Routine
         (T, A_Failed_Run_Goes_On_At_Its_Step'Access,
          "A failed run goes on at its step");

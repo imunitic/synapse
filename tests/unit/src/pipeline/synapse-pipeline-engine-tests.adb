@@ -602,6 +602,68 @@ package body Synapse.Pipeline.Engine.Tests is
          "a run that is over is left as it is");
    end Hold_To_Ceiling_Fails_Only_A_Run_That_Is_Over;
 
+   procedure A_Run_Without_A_Limit_Takes_Every_Step
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P    : Resolved.Pipeline;
+      None : Configs.Config;
+      Run  : States.State;
+   begin
+      Add_Step (P, "A");
+      Run := Start (P);
+      Run.Steps_Run := 100_000;
+      Assert
+        (Text_Of (Hold_To_Ceiling (P, Run, None)) = Text_Of (Run),
+         "no limit by default");
+      declare
+         R : Scripted_Runners.Scripted_Runner :=
+           Runner_For ("{""A"":[" & Done ("Done") & "]}");
+      begin
+         Run := Execute_Step (P, Run, None, R);
+         Assert (Run.Status = States.Completed, "and the step runs");
+      end;
+   end A_Run_Without_A_Limit_Takes_Every_Step;
+
+   --  A yes allows as many steps again as the limit, from the steps the run
+   --  has taken, whatever the limit was before.
+   procedure More_Steps_Are_Allowed_From_Where_The_Run_Is
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P     : Resolved.Pipeline;
+      Small : Configs.Config;
+      Run   : States.State;
+
+      procedure Check (Steps : Natural; Over : Boolean; Label : String) is
+         Now : States.State := Run;
+      begin
+         Now.Steps_Run := Steps;
+         Assert
+           ((Hold_To_Ceiling (P, Now, Small).Status = States.Failed) = Over,
+            Label);
+      end Check;
+   begin
+      Small.Step_Ceiling := 3;
+      Add_Step (P, "A");
+      Run := Start (P);
+      Run.Steps_Run := 3;
+      Check (3, True, "the limit is reached");
+      Run := Allow_More_Steps (Run);
+      Assert (Run.Extra_Steps = 3, "three more");
+      Check (5, False, "below twice the limit");
+      Check (6, True, "twice the limit is reached");
+      Run.Steps_Run := 6;
+      Run := Allow_More_Steps (Run);
+      Check (8, False, "below three times the limit");
+      Check (9, True, "three times the limit is reached");
+      Run.Extra_Steps := 0;
+      Run.Steps_Run := 20;
+      Run := Allow_More_Steps (Run);
+      Check (22, False, "a limit that was lowered is still three more");
+      Check (23, True, "and not more than that");
+   end More_Steps_Are_Allowed_From_Where_The_Run_Is;
+
    --  Check, then Build, with Check sending the run to End on Discussing.
    function Gate return Resolved.Pipeline is
       P : Resolved.Pipeline;
@@ -1563,6 +1625,10 @@ package body Synapse.Pipeline.Engine.Tests is
          and then Run.Failure.Kind = Failures.Ceiling_Reached
          and then Scripted_Runners.Remaining (R, "Implement") = 1,
          "the second is over it, and no session is started");
+      Assert
+        (JSON.Kind_Of (Run.Previous_Output) = JSON.JSON_Null
+         and then Run.Steps_Run = 0 and then Run.Instructed = 2,
+         "and the run is as it was before the step, to be continued there");
    end Instructions_Count_Against_The_Step_Ceiling;
 
    procedure A_Continued_Step_That_Fails_To_Route_Returns_Before
@@ -2620,6 +2686,12 @@ package body Synapse.Pipeline.Engine.Tests is
          "A guard that fails fails the run");
       Register_Routine
         (T, A_Run_Stops_At_The_Ceiling'Access, "A run stops at the ceiling");
+      Register_Routine
+        (T, A_Run_Without_A_Limit_Takes_Every_Step'Access,
+         "A run without a limit takes every step");
+      Register_Routine
+        (T, More_Steps_Are_Allowed_From_Where_The_Run_Is'Access,
+         "More steps are allowed from where the run is");
       Register_Routine
         (T, The_Runner_Is_Asked_With_The_Step_The_State_And_The_Limits'Access,
          "The runner is asked with the step, the state and the limits");

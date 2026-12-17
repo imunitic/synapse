@@ -22,17 +22,23 @@ with Synapse.Pipeline.Resolved;
 --             names none of its own goes to, or null
 --    steps    in the order declared: name, harness, model, effort (null
 --             when the step asks for none), permissions (the level in
---             effect), timeout_seconds (the limit in effect), retries,
---             pipeline (the one pipeline the step runs as a child run, or
---             null), choice (the pipelines it chooses its child run from,
---             {"cases": [{"when": rule, "pipeline": name}], "else": name},
---             or null; pipeline is null for a step with a choice), on_fail
+--             effect), timeout_seconds (the limit in effect, or null when
+--             there is none), idle_timeout_seconds and
+--             command_timeout_seconds (how long a session may be silent
+--             without and with a running command), retries, pipeline (the
+--             one pipeline the step runs as a child run, or null), choice
+--             (the pipelines it chooses its child run from, {"cases":
+--             [{"when": rule, "pipeline": name}], "else": name}, or null;
+--             pipeline is null for a step with a choice), on_fail
 --             (the step's handler, "continue", or null), handler (whether
 --             some On_Fail names the step), data, outcomes, role,
 --             assignment, origins
 --    edges    in the order declared: index, from, to, guard, max_iterations,
 --             while_decreasing, max_extensions, ask
---    limits   default_timeout_seconds, step_ceiling, runner
+--    limits   default_timeout_seconds (null for no limit),
+--             default_idle_timeout_seconds,
+--             default_command_timeout_seconds, step_ceiling (null for no
+--             limit), runner
 --
 --  `role` and `assignment` are {"kind": "prompt", "text": ...} or null; the
 --  text of a named Prompt definition is given as its text, and the prompt is

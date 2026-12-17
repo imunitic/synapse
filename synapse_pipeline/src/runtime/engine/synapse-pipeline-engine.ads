@@ -16,9 +16,10 @@ with Synapse.Pipeline.States;
 --  One call takes a run whose status is Running and runs its current step:
 --    * it fails the run, before starting, when the run has already taken as
 --      many steps as the pipeline's Max_Steps, else the configuration,
---      allows, not counting those an edge with While_Decreasing started on
---      its own, and counting each set of instructions a person gave a step
---      that had ended;
+--      allows, if either sets a limit, and what a person has allowed beyond
+--      it (see Allow_More_Steps); this does not count the steps an edge with
+--      While_Decreasing started on its own, and counts each set of
+--      instructions a person gave a step that had ended;
 --    * the step's session is asked of the runner, and is asked again, up to
 --      the step's `Retries` more times, after an execution error or a result
 --      that failed its checks; a quota that is used up is not asked again,
@@ -157,9 +158,10 @@ package Synapse.Pipeline.Engine is
    --  Instruct, then one session that continues the step with Instructions,
    --  routed as Execute_Step routes. Before is the state the step was run
    --  from, Attempt the attempt the run routed on. The instructed run is
-   --  held to the ceiling first. The session is not retried: a failure, a
-   --  result that fails its checks, or a guard that fails on the result,
-   --  returns Before, marked failed. Child is the child run a pipeline
+   --  held to the ceiling first; one that is over it returns Before, with the
+   --  instructions counted, marked failed. The session is not retried: a
+   --  failure, a result that fails its checks, or a guard that fails on the
+   --  result, returns Before, marked failed. Child is the child run a pipeline
    --  step's session reported on, so the continued session keeps it; no
    --  child run is started again, so Children is not used.
    function Continue_Step
@@ -197,6 +199,10 @@ package Synapse.Pipeline.Engine is
      (Pipeline : Resolved.Pipeline;
       Run      : States.State;
       Settings : Configs.Config) return States.State;
+
+   --  Run, with as many steps allowed from here on as its ceiling is: what
+   --  follows a person's yes to a run that has taken as many as it may.
+   function Allow_More_Steps (Run : States.State) return States.State;
 
    --  Runs the run's current step, as the package comment says, and routes its
    --  result as Advance does. Children runs the child run of a step with

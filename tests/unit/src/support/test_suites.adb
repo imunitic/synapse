@@ -115,6 +115,10 @@ with Synapse.Pipeline.Harnesses.Tests;
 with Synapse.Pipeline.Efforts.Tests;
 with Synapse.Pipeline.Record_Escalations.Tests;
 with Synapse.Pipeline.Last_Actions.Tests;
+with Synapse.Pipeline.Activities.Tests;
+with Synapse.Pipeline.Session_Watches.Tests;
+with Synapse.Pipeline.Process_Times.Tests;
+with Synapse.Pipeline.Timestamps.Tests;
 with Synapse.Pipeline.Recorders.Tests;
 with Synapse.Pipeline.Definition_Copies.Tests;
 with Synapse.Pipeline.Git_Working_Trees.Tests;
@@ -400,6 +404,14 @@ package body Test_Suites is
      aliased Synapse.Pipeline.Record_Escalations.Tests.Test_Case;
    Pipeline_Last_Actions_Tests :
      aliased Synapse.Pipeline.Last_Actions.Tests.Test_Case;
+   Pipeline_Activities_Tests :
+     aliased Synapse.Pipeline.Activities.Tests.Test_Case;
+   Pipeline_Session_Watches_Tests :
+     aliased Synapse.Pipeline.Session_Watches.Tests.Test_Case;
+   Pipeline_Process_Times_Tests :
+     aliased Synapse.Pipeline.Process_Times.Tests.Test_Case;
+   Pipeline_Timestamps_Tests :
+     aliased Synapse.Pipeline.Timestamps.Tests.Test_Case;
    Pipeline_Recorders_Tests :
      aliased Synapse.Pipeline.Recorders.Tests.Test_Case;
    Pipeline_Definition_Copies_Tests :
@@ -618,6 +630,10 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Efforts_Tests'Access);
       Result.Add_Test (Pipeline_Record_Escalations_Tests'Access);
       Result.Add_Test (Pipeline_Last_Actions_Tests'Access);
+      Result.Add_Test (Pipeline_Activities_Tests'Access);
+      Result.Add_Test (Pipeline_Session_Watches_Tests'Access);
+      Result.Add_Test (Pipeline_Process_Times_Tests'Access);
+      Result.Add_Test (Pipeline_Timestamps_Tests'Access);
       Result.Add_Test (Pipeline_Recorders_Tests'Access);
       Result.Add_Test (Pipeline_Definition_Copies_Tests'Access);
       Result.Add_Test (Pipeline_Git_Working_Trees_Tests'Access);

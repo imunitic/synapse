@@ -1,4 +1,7 @@
+with Ada.Calendar;
+
 with Synapse.Core.Optional_Text;
+with Synapse.Core.Options;
 with Synapse.Core.Text_Lists;
 
 --  The part of the file system the program uses: which directories and files
@@ -12,6 +15,8 @@ package Synapse.Pipeline.File_System is
    type File_System is limited interface;
 
    subtype Maybe_Content is Synapse.Core.Optional_Text.Option;
+
+   package Time_Options is new Synapse.Core.Options (Ada.Calendar.Time);
 
    function Is_Directory (F : File_System; Path : String) return Boolean
    is abstract;
@@ -63,6 +68,16 @@ package Synapse.Pipeline.File_System is
       return Synapse.Core.Text_Lists.Vector
    is abstract;
 
+   --  The latest time at which Directory or a file or directory below it
+   --  changed, to a second or so. A file that was deleted is a change of the
+   --  directory it was in. `.git` is left out with everything in it, and a
+   --  symbolic link to a directory is not followed. Nothing when there is no
+   --  such directory or looking at all of it takes longer than Within.
+   function Newest_Change
+     (F : File_System; Directory : String; Within : Duration)
+      return Time_Options.Option
+   is abstract;
+
    --  Makes Text the whole content of the file at Path, making the
    --  directories above it. Done is False when it could not be done.
    procedure Write
@@ -82,5 +97,8 @@ package Synapse.Pipeline.File_System is
    procedure Remove_Tree (F : in out File_System; Path : String) is abstract;
 
    Max_File_Size : constant := 1024 * 1024;
+
+   --  What Newest_Change is given when a person waits for the answer.
+   Longest_Walk : constant Duration := 3.0;
 
 end Synapse.Pipeline.File_System;

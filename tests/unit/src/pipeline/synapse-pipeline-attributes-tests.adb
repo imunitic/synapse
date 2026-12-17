@@ -93,6 +93,15 @@ package body Synapse.Pipeline.Attributes.Tests is
         (Step_Context, Named ("Retries", An_Integer (100)), "Most retries");
       Assert_Fine
         (Step_Context, Named ("Timeout", A_String ("720h")), "30 days");
+      Assert_Fine
+        (Step_Context, Named ("Idle_Timeout", A_String ("15m")), "Idle");
+      Assert_Fine
+        (System_Context, Named ("Idle_Timeout", A_String ("90s")), "Idle");
+      Assert_Fine
+        (Step_Context, Named ("Command_Timeout", A_String ("2h")), "Command");
+      Assert_Fine
+        (System_Context, Named ("Command_Timeout", A_String ("720h")),
+         "Command, 30 days");
       Assert_Fine (Edge_Context, Named ("When", A_Name ("Done")), "When");
       Assert_Fine
         (Edge_Context, Named ("When", A_JSON ("{""=="": [1, 1]}")), "When");
@@ -137,6 +146,18 @@ package body Synapse.Pipeline.Attributes.Tests is
         (Step_Context, Named ("Max_Extensions", An_Integer (1)), 1,
          "'Max_Extensions' is not an attribute of a step",
          "extensions on a step");
+      Assert_Wrong
+        (Pipeline_Context, Named ("Idle_Timeout", A_String ("15m")), 1,
+         "'Idle_Timeout' is not an attribute of a pipeline",
+         "a limit for silence on a pipeline");
+      Assert_Wrong
+        (Agent_Context, Named ("Command_Timeout", A_String ("2h")), 1,
+         "'Command_Timeout' is not an attribute of an agent",
+         "a limit for commands on an agent");
+      Assert_Wrong
+        (Edge_Context, Named ("Idle_Timeout", A_String ("15m")), 1,
+         "'Idle_Timeout' is not an attribute of an edge",
+         "a limit for silence on an edge");
    end An_Attribute_Must_Exist_And_Belong;
 
    procedure A_Value_Must_Be_What_The_Attribute_Takes
@@ -191,6 +212,18 @@ package body Synapse.Pipeline.Attributes.Tests is
       Assert_Wrong
         (Step_Context, Named ("Timeout", A_String ("1000000h")), 9,
          "at most 30 days", "a million hours");
+      Assert_Wrong
+        (Step_Context, Named ("Idle_Timeout", A_String ("0m")), 9,
+         "'Idle_Timeout' is a number and a unit", "no time for silence");
+      Assert_Wrong
+        (Step_Context, Named ("Idle_Timeout", An_Integer (15)), 9,
+         "'Idle_Timeout' takes a string, not an integer",
+         "a limit for silence without a unit");
+      Assert_Wrong
+        (System_Context, Named ("Command_Timeout", A_String ("721h")), 9,
+         "'Command_Timeout' is a number and a unit, such as ""30m"", of at "
+         & "most 30 days; found ""721h""",
+         "a limit for commands past 30 days");
       Assert_Wrong
         (Step_Context, Named ("Retries", An_Integer (101)), 9,
          "'Retries' is at most 100", "too many retries");
@@ -249,6 +282,9 @@ package body Synapse.Pipeline.Attributes.Tests is
       Assert
         (Is_Known ("Timeout") and then Is_Known ("Retries"),
          "Timeout Retries");
+      Assert
+        (Is_Known ("Idle_Timeout") and then Is_Known ("Command_Timeout"),
+         "Idle_Timeout Command_Timeout");
       Assert
         (Is_Known ("When") and then Is_Known ("Max_Iterations"),
          "When Max_Iterations");
