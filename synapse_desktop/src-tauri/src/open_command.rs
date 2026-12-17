@@ -29,7 +29,8 @@ pub struct Refused {
 
 pub const USAGE: &str = "\
 usage: synapse-open <kind> <value> [--print]
-       synapse-open run <pipeline> [--input <file>|-] [--name <text>] [--folder <path>] [--print]
+       synapse-open run <pipeline> [--input <file>|-] [--name <text>] [--folder <path>]
+                    [--without-terminal] [--print]
 
 Shows something in Synapse Desktop. It only shows: nothing is started or changed.
 
@@ -41,6 +42,8 @@ Shows something in Synapse Desktop. It only shows: nothing is started or changed
   --input <file>      with run, the JSON input; '-' reads it from standard input
   --name <text>       with run, the name of the run
   --folder <path>     with run, the folder it runs in
+  --without-terminal  with run, choose a run without a terminal, whose questions
+                      'synapse-pipeline answer' can answer
   --print             print the link and open nothing
   --help              this text
 ";
@@ -65,6 +68,7 @@ struct RunOptions<'a> {
     input: Option<&'a str>,
     name: Option<&'a str>,
     folder: Option<&'a str>,
+    without_terminal: bool,
 }
 
 /// What the arguments, without the program's name, ask for. A link longer than `limit` is refused.
@@ -93,6 +97,13 @@ pub fn asked(
         let option = match arg.as_str() {
             "--print" => {
                 print = true;
+                continue;
+            }
+            "--without-terminal" => {
+                if kind != "run" {
+                    return Err(usage(format!("{arg} is only for run")));
+                }
+                options.without_terminal = true;
                 continue;
             }
             "--input" => &mut options.input,
@@ -194,6 +205,9 @@ fn run_query(
             ))
         })?;
         parameters.push(format!("folder={}", encoded(path)));
+    }
+    if options.without_terminal {
+        parameters.push("terminal=no".into());
     }
     Ok(if parameters.is_empty() {
         String::new()

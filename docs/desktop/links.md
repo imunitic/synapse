@@ -18,6 +18,7 @@ A link to the run dialog can also fill it in. These go after a `?`, with `&` bet
 - `input`: the input of the run, as JSON.
 - `name`: the name of the run, at most 120 characters.
 - `folder`: the folder the agents work in, as a full path. A network folder is refused.
+- `terminal`: `no` chooses "Without a terminal", `yes` "In a terminal", which is what the dialog starts with anyway.
 
 For example, `synapse://run/Develop_Feature?name=Export%20to%20CSV` opens the dialog of `Develop_Feature` with the name "Export to CSV". Spaces and other special characters have to be percent-encoded, as in a web address. `synapse-open` does that for you. A link cannot choose the harness, the model or the effort; you do that in the dialog.
 
@@ -50,6 +51,7 @@ synapse-open note synapse-001
 synapse-open execution <id>
 synapse-open pipeline Develop_Feature
 synapse-open run Develop_Feature --input input.json --name "Export to CSV" --folder .
+synapse-open run Develop_Feature --without-terminal
 ```
 
 | Option | What it does |
@@ -57,6 +59,7 @@ synapse-open run Develop_Feature --input input.json --name "Export to CSV" --fol
 | `--input <file>` | Only with `run`: the file with the JSON input. `-` reads it from standard input. |
 | `--name <text>` | Only with `run`: the name of the run. |
 | `--folder <path>` | Only with `run`: the folder the agents work in. It has to exist, and `.` is the current folder. |
+| `--without-terminal` | Only with `run`: chooses a run without a terminal. An agent that is to watch the run and answer its questions needs this, since the questions of a run in a terminal go to that terminal. |
 | `--print` | Prints the link and opens nothing. |
 | `--help` | Shows the usage. |
 

@@ -1,7 +1,8 @@
 // The app's own links, `synapse://<kind>/<value>`: what one asks to see, or what is
 // wrong with it. A link can come from anywhere, so everything in it is checked as if
 // a stranger had typed it. Nothing is looked up here. A link for a run also fills in the
-// run dialog: `synapse://run/<pipeline>?input=<json>&name=<text>&folder=<path>`.
+// run dialog:
+// `synapse://run/<pipeline>?input=<json>&name=<text>&folder=<path>&terminal=<yes|no>`.
 
 import { isAbsolutePath } from './vaults.ts'
 
@@ -10,6 +11,8 @@ export interface RunPrefill {
   input?: unknown
   name?: string
   folder?: string
+  // Whether the run is to be in a terminal.
+  terminal?: boolean
 }
 
 export type LinkTarget =
@@ -68,6 +71,10 @@ function addParameter(prefill: RunPrefill, key: keyof RunPrefill, value: string)
       if (!isAbsolutePath(value)) return 'the folder in it is not a full path.'
       prefill.folder = value
       return null
+    case 'terminal':
+      if (value !== 'yes' && value !== 'no') return 'the terminal in it is neither yes nor no.'
+      prefill.terminal = value === 'yes'
+      return null
   }
 }
 
@@ -79,7 +86,7 @@ function readPrefill(extra: string): ReadPrefill {
   const query = extra.slice(1)
   for (const parameter of query === '' ? [] : query.split('&')) {
     const [key = ''] = parameter.split('=', 1)
-    if (key !== 'input' && key !== 'name' && key !== 'folder') {
+    if (key !== 'input' && key !== 'name' && key !== 'folder' && key !== 'terminal') {
       return { ok: false, problem: `it gives "${key}", which a link to a run cannot set.` }
     }
     if (seen.has(key)) return { ok: false, problem: `it gives the ${key} twice.` }
