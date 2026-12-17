@@ -119,17 +119,23 @@ jobs:
             script=$(mktemp)
             trap 'rm -f "$script" "$script.out"' EXIT
             git show "$DEPLOY_SCRIPT_COMMIT:synapse_desktop/scripts/live-deploy.sh" > "$script"
+            # The script always exits 0 and prints its result as deploy-status: the
+            # action captures stdout only when the command succeeds (it never writes
+            # the closing delimiter otherwise), and the report matters most on failure.
+            # The last step of this job fails it from deploy-status.
             status=0
             if [ "$DEPLOY_ACTION" = status ]; then
               bash "$script" status --json > "$script.out" || status=$?
+              echo "deploy-status=$status"
               echo '---report---'
               cat "$script.out"
-              exit "$status"
+              exit 0
             fi
             SYNAPSE_LIVE_GIT_AUTH="$DEPLOY_GIT_AUTH" bash "$script" "$DEPLOY_ACTION" ${DEPLOY_COMMIT:+"$DEPLOY_COMMIT"} || status=$?
+            echo "deploy-status=$status"
             echo '---report---'
             cat "$(cat "$HOME/synapse-releases/last-report")" 2>/dev/null || echo '{}'
-            exit "$status"
+            exit 0
       - name: Add the report to the run summary
         if: always()
         env:
@@ -142,3 +148,17 @@ jobs:
             printf '%s\n' "$REMOTE_STDOUT" | sed -n '/^---report---$/,$p' | sed '1d'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail when live-deploy.sh failed
+        if: always()
+        env:
+          REMOTE_STDOUT: ${{ steps.remote.outputs.stdout }}
+        run: |
+          status=$(printf '%s\n' "$REMOTE_STDOUT" | sed -n 's/^deploy-status=\([0-9][0-9]*\)$/\1/p' | tail -n1)
+          if [ -z "$status" ]; then
+            echo "::error::live-deploy.sh reported no result; see the step that ran it"
+            exit 1
+          fi
+          if [ "$status" != 0 ]; then
+            echo "::error::live-deploy.sh $DEPLOY_ACTION exited with status $status; see the run summary"
+            exit "$status"
+          fi
