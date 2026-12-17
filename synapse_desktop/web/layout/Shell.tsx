@@ -13,6 +13,7 @@ import { SidePanel } from './SidePanel.tsx'
 import { StatusBar } from './StatusBar.tsx'
 import { RunDialogHost } from './RunDialogHost.tsx'
 import { TerminalsPage } from '../pages/TerminalsPage.tsx'
+import { LinkDialog } from '../components/LinkDialog.tsx'
 import { TerminalView } from '../components/TerminalView.tsx'
 import { storedName, storeName } from '../domain/terminal-names.ts'
 import {
@@ -29,6 +30,7 @@ import {
   worksIn,
 } from '../state/session-folders.ts'
 import { isLiveRun, openRunTerminal, reduce, startState, sidebarOf } from '../state/state.ts'
+import { useAppLinks } from '../state/useAppLinks.ts'
 import { fileCount, ownerOf, useChanges, type ChangesSource } from '../state/useChanges.ts'
 import { useCodeIndexes } from '../state/useCodeIndexes.ts'
 import { useCommits } from '../state/useCommits.ts'
@@ -139,6 +141,7 @@ export function Shell() {
     sessionIds.current = now
   }, [state.terminals])
   const { state: config } = useConfig()
+  const links = useAppLinks(dispatch)
   // The interactive runs that wait for a person, which the tabs and the terminals say, and the
   // child runs going on in their terminals, which say it on their own rows and cards.
   const liveRuns = state.terminals.flatMap((t) =>
@@ -498,11 +501,12 @@ export function Shell() {
             />
           )}
         </div>
-        {/* The run dialog opened from the definitions list, over whatever page shows. */}
+        {/* The run dialog opened from the definitions list or by a link, over whatever page shows. */}
         {state.runDialog !== null && (
           <RunDialogHost
-            key={state.runDialog}
-            pipeline={state.runDialog}
+            key={state.runDialog.opening}
+            pipeline={state.runDialog.pipeline}
+            link={state.runDialog.prefill}
             page={active?.page}
             terminals={state.terminals}
             activeTerminal={state.activeTerminal}
@@ -512,11 +516,14 @@ export function Shell() {
               dispatch({ type: 'openPage', page: { kind: 'execution', id } })
             }}
             onStartInteractive={(input, folder, runName, selection) => {
-              const pipeline = state.runDialog
+              const pipeline = state.runDialog?.pipeline
               dispatch({ type: 'closeRunDialog' })
-              if (pipeline !== null) startRun(pipeline, input, folder, runName, selection)
+              if (pipeline !== undefined) startRun(pipeline, input, folder, runName, selection)
             }}
           />
+        )}
+        {links.message !== null && (
+          <LinkDialog message={links.message} onShow={links.show} onClose={links.dismiss} />
         )}
         <StatusBar />
       </div>

@@ -409,7 +409,7 @@ jobs:
         working-directory: synapse_desktop
         run: |
           npm ci
-          npm run stage
+          npm run stage -- --release
           npx tauri build --features app --bundles ${{ matrix.bundles }} -- --bin synapse-desktop
 
       # The .app itself, without a .dmg, for the install script. `tar` keeps the

@@ -20,7 +20,7 @@ The Sessions tab of a harness card lists its past sessions, the newest first, wi
 
 ## Synapse in a harness you start here
 
-A harness started from the app has Synapse, even one where it is not installed. When you type `claude`, `codex` or `opencode` in a shell of the app, or start a harness from its card, the app loads its own Synapse into that session only. Nothing is installed in your home folder. A harness that has Synapse installed, for example from [Integrations](settings.md), is started as it is. To install Synapse for every session, see [Getting started](getting-started.md#install-synapse-into-your-harnesses).
+A harness started from the app has Synapse, even one where it is not installed. When you type `claude`, `codex` or `opencode` in a shell of the app, or start a harness from its card, the app loads its own Synapse into that session only. Nothing is installed in your home folder. A harness that has Synapse installed, for example from [Integrations](settings.md), is started as it is. To install Synapse for every session, see [Getting started](getting-started.md#install-synapse-into-your-harnesses). It also has `synapse-open`, which shows a note, a run or a pipeline in the app; see [Links into the app](links.md#open-a-link-from-a-terminal).
 
 ## Open a link
 

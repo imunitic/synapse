@@ -1065,6 +1065,11 @@
   padding: 8px 10px;
 }
 
+/* What a link names can be one long word. */
+.link-dialog {
+  overflow-wrap: anywhere;
+}
+
 /* The import of a pipeline shows whole definitions, so it is wider than the other dialogs. */
 .dialog.import-dialog {
   width: 60rem;
