@@ -32,14 +32,14 @@ with Synapse.Ports.Clock;
 --     "interactive": whether a person can answer in the run's terminal}
 --
 --  with one more member, "attention", while a run a person can answer goes
---  on, in its terminal or by a question, and while any run is held between
---  two steps (see Inspection), and with "command", as the brief has it, while
---  a call of the agent is open in a session without a terminal. A run that is
---  asking is "running" here, at the step that has just finished, while its
---  "state" says "asking". "directory" is there when the run was told where
---  its steps work, which is what the patches of its record are the changes
---  of. "selection" is there when the run's harness,
---  model and effort were chosen for it:
+--  on, in its terminal or by a question, and while any run is held or waits
+--  for a used-up quota (see Inspection), and with "command", as the brief has
+--  it, while a call of the agent is open in a session without a terminal. A
+--  run that is asking is "running" here, at the step that has just finished,
+--  while its "state" says "asking". "directory" is there when the run was told
+--  where its steps work, which is what the patches of its record are the
+--  changes of. "selection" is there when the run's harness, model and effort
+--  were chosen for it:
 --
 --    "selection": {"harness": "Codex", "model": "m", "effort": "high"}
 --
@@ -177,18 +177,41 @@ package Synapse.Pipeline.Recorders is
    procedure Follow_Command
      (R : in out Recorder; Item : Inspection.Running_Command);
 
-   --  The run holds before Step, the step that comes next: its attention is
-   --  Paused, and a `run.paused` event says so, with By, who asked for it
-   --  when that was not the person themselves, as "by".
+   --  The run holds before Step, the step that comes next, or in Step when
+   --  that waits for a quota: its attention is Paused, and a `run.paused`
+   --  event says so, with By, who asked for it when that was not the person
+   --  themselves, as "by".
    procedure Pause
      (R    : in out Recorder;
       Step : String;
       By   : Synapse.Core.Optional_Text.Option);
 
-   --  The run that held before Step goes on: its attention is again what it
+   --  The run that held at Step goes on: its attention is again what it
    --  is for a run that works, none when nobody can answer it, and a
    --  `run.resumed` event says so, with By as in Pause.
    procedure Resume
+     (R    : in out Recorder;
+      Step : String;
+      By   : Synapse.Core.Optional_Text.Option);
+
+   --  The session of Step waits for a used-up quota until Until_Time, with
+   --  Reason, what the harness said. The run's attention is Quota, and a
+   --  `quota.waiting` event says so:
+   --
+   --    {"reset": null | text, "until": time}
+   --
+   --  where Reset is when the quota resets, as the harness said it.
+   procedure Wait_For_Quota
+     (R          : in out Recorder;
+      Step       : String;
+      Reason     : String;
+      Reset      : Synapse.Core.Optional_Text.Option;
+      Until_Time : String);
+
+   --  The wait of Step for its quota is over: the run's attention is again
+   --  what it is for a run that works, and a `quota.over` event says so, with
+   --  By, who ended the wait before its time for the person, as "by".
+   procedure Quota_Over
      (R    : in out Recorder;
       Step : String;
       By   : Synapse.Core.Optional_Text.Option);

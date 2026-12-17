@@ -185,7 +185,8 @@ definitions stay written, the problems are on standard error and the exit code i
    outcome it reports declares `data`, its `data` must hold those fields and no others, each by its
    rules. An answer that is not is a `result_contract_failure`. In a run that can ask, the answer may
    instead be a question, `{"question": "<text>"}`: the run then waits for a person (see
-   [Runs without a terminal](#runs-without-a-terminal)).
+   [Runs without a terminal](#runs-without-a-terminal)). A session that met a used-up quota is
+   [waited for](#quota) and then goes on.
 4. **Choose the next step.** The edges leaving the step are tried in the order they were written; the
    first whose guard holds is taken. When none is, the next declared step runs, and after the last the
    run is complete, as it is when an edge leads to `End`. The agent never decides this: it reports what
@@ -292,7 +293,8 @@ answer as its next message: `claude -p --resume <id>`, `codex exec resume <id>` 
 `opencode run --standalone --session <id>`, each with the step's permissions, model and effort. `attach`
 opens the session on a terminal instead: `claude --resume <id>`, `codex resume <id>` or
 `opencode --standalone --session <id>`. A kept session stays with the harness after the run, so a step's
-Claude session shows up in Claude's own `/resume` list. An unattended run keeps no session.
+Claude session shows up in Claude's own `/resume` list. An unattended run keeps no session, unless
+it has [`--wait-for-quota`](#quota).
 
 Every answer is checked against the result schema here as well, whatever the harness checked. An
 answer wrapped in a code fence is accepted with the fence removed.
@@ -369,10 +371,32 @@ HEAD was branch main at commit <id> and is now branch main at commit <id>
 
 ### Quota
 
-A harness that reports that a limit or quota was reached fails the step as `quota_exhausted`, with
-the time the limit resets when the harness says it. This is recognised from the wording the harness
-uses ("usage limit", "rate limit", "hit your limit", "quota", "too many requests"); a harness that
-words it differently is reported as an `execution_error`.
+When a harness reports that a limit or quota was reached, the run waits until it resets and then goes on:
+
+- **How long it waits.** Until a minute after the time the harness says the limit resets, in the time zone the
+  harness names. When the harness gives no time, or one that cannot be read, it is 30 minutes. When the quota is
+  still used up then, the run waits again, as often as it takes.
+- **How it goes on.** The session is resumed with the message
+  `The usage limit has reset. Go on where you stopped.` When there is no session to resume, a new one is started. All
+  of it is one try of the step and uses none of its `Retries`.
+- **Going on at once.** [`resume <execution-id>`](#pausing-a-run) ends the wait, for example after the plan was
+  changed. `pause` holds the run until `resume`, also past the time the limit resets.
+- **No limit of the run counts the wait**: not the step's `Timeout`, and not `--wait-limit`, which is for waits
+  for a person. The end is a time of day, so it stays the same when the machine sleeps meanwhile.
+- **An unattended run** does not wait. The step fails as `quota_exhausted`, with the time the limit resets when the
+  harness says it. With `run --unattended --wait-for-quota` it waits as the other runs do.
+- **An interactive session** stays open on its terminal, where the person sees the limit, so the run has nothing to
+  wait for.
+
+While it waits, [`list` and `info`](#inspecting-a-run) show until when, and a run without a terminal or an
+unattended one prints one line on standard error:
+
+```
+step Implement is waiting for the quota until 15:01; try at once: synapse-pipeline resume exec-13a7d7cb
+```
+
+A used-up quota is recognised from the wording the harness uses ("usage limit", "rate limit", "hit your limit",
+"quota", "too many requests"); a harness that words it differently is reported as an `execution_error`.
 
 ## Running without a harness
 
@@ -391,7 +415,8 @@ its answers, used in order across the step's tries and its trips round a loop:
 
 An answer is a result, checked as every result is, or a failure: `{"fail": "timeout"}` (also
 `execution_error`, `result_contract_failure`, `quota_exhausted` and `repository_changed`), with an optional `"message"` and,
-for a quota, `"reset"`. Any answer may have `"delay_seconds"`, from 0 to 3600, which is how long the
+for a quota, `"reset"`, such as `"3pm"`. A run that [waits for a quota](#quota) takes the step's next answer after
+the wait. Any answer may have `"delay_seconds"`, from 0 to 3600, which is how long the
 session takes before it answers; it lets a run be watched from outside. A step with no answer left
 fails the run.
 
@@ -574,8 +599,9 @@ shown. The NAME column holds the run's name, and is empty for a run that has non
 `<execution-id>/<step>` for a child run, one that a pipeline step started, and empty for any other.
 `list --top-level` leaves child runs out, with or without `--all`. The STATUS of a run that holds between
 two steps is `paused`, that of a run that needs a person is `waiting`, and it is `pausing after <step>` while
-the step before a pause still runs; `info` prints the same. In the JSON form `status` stays `running`, and
-`attention` has the state `paused` or `waiting`. `info` prints a line
+the step before a pause still runs. A run that waits for a used-up [quota](#quota) has the status
+`waiting for the quota until 15:01`, with the date before the time when it is not today. `info` prints the same.
+In the JSON form `status` stays `running`, and `attention` has the state `paused`, `waiting` or `quota`. `info` prints a line
 `parent <execution-id> step <step> visit <n>` for a child run, and its JSON form has `parent`: an
 object with `execution`, `step` and `visit`, or null. `info` prints a `name`
 line after the `execution` line when the run has a name, and none when it has not; the JSON form does not
@@ -648,8 +674,8 @@ can make, for an answer, or for a command the permission system denied.
   reads the reply. `list` and `info` show the run as `waiting`, and
   `info <execution-id> --query '{"var": "attention"}'` shows what it waits for. A run without a work
   directory has no record, so nobody can answer it, and it runs as an unattended one.
-- **A child run** asks the same way. It is unattended when its parent is unattended, and interactive when
-  its parent is interactive.
+- **A child run** asks the same way. It is unattended when its parent is unattended, with `--wait-for-quota` when
+  its parent has it, and interactive when its parent is interactive.
 
 A run without a terminal prints its progress on standard error: its execution id when it starts, a line
 for each step as it starts and as it finishes, and each question with the commands that answer it. When
@@ -670,7 +696,9 @@ An edge's wait also prints `take the edge: synapse-pipeline answer <execution-id
 
 An unattended run, `run --unattended`, asks nobody. Its prompts tell the agent that nobody can answer, a
 question is not a valid result, and an edge with `Ask` is taken at once. A command that runs past its limit is
-stopped, and a run that has taken all its steps fails. It keeps no harness session. It
+stopped, and a run that has taken all its steps fails. A used-up [quota](#quota) fails it too, unless it has
+`--wait-for-quota`: it then waits until the quota resets, which is the only wait an unattended run can have. It keeps
+no harness session, except with `--wait-for-quota`, which has to resume one. It
 is the kind of run for a script or a CI job, where nobody would see a question.
 
 ```sh
@@ -678,6 +706,7 @@ synapse-pipeline run Develop_Feature --input input.json      # asks when a step 
 synapse-pipeline answer <execution-id> "use the main branch"  # from another terminal
 synapse-pipeline attach <execution-id>                        # or carry the step on yourself
 synapse-pipeline run Develop_Feature --unattended --input input.json
+synapse-pipeline run Develop_Feature --unattended --wait-for-quota --input input.json
 ```
 
 #### A command that runs very long
@@ -750,13 +779,16 @@ after: exec-13a7d7cb:4
   so leave it out of the next call.
 - **`--steps`** also ends it when a step has finished, one step a call. Without `--after`, the steps that
   finished before are reported too.
+- **A wait for a [quota](#quota)** needs nobody, so `wait` does not end for it. With `--steps` it does, and
+  `--follow` prints it: the status is `waiting for the quota until 15:01`, with the line
+  `try at once: synapse-pipeline resume <execution-id>`. It rings no bell.
 - **Several runs and child runs.** The first run with something to report ends it. The child runs of a run are
   watched as well: one that needs a person or is paused is reported with its own id, which is what `answer` and
   `resume` take. One that is over is not reported, since its parent goes on from there.
 - **`--timeout <duration>`**, such as `90s`, `30m` or `2h`, ends it when nothing happened in that time. `0s`
   looks once.
-- **The exit code** is 0 when a run needs a person, is paused, finished a step or completed, 1 when it failed
-  or was interrupted or an id is not recorded, 2 for a usage error and 3 when the timeout passed.
+- **The exit code** is 0 when a run needs a person, is paused, finished a step, waits for a quota with `--steps`
+  or completed, 1 when it failed or was interrupted or an id is not recorded, 2 for a usage error and 3 when the timeout passed.
 - **`--format json`** prints one object:
 
   ```json
@@ -765,11 +797,11 @@ after: exec-13a7d7cb:4
    "sequence": 4, "after": ["exec-13a7d7cb:4"]}
   ```
 
-  `kind` is the status above, or `step_finished`, `resumed` (only with `--follow`) or `timeout`, which has only
-  `format`, `kind` and `after`. `name` is null for a run without one.
+  `kind` is the status above, or `step_finished`, `quota` with the time the wait ends as `text`, `resumed` (only
+  with `--follow`) or `timeout`, which has only `format`, `kind` and `after`. `name` is null for a run without one.
 
 `wait --follow` does not end at the first report. It prints what each run waits for now, then every question,
-pause, resumed pause and finished step as it happens, and ends when every run it was given is over, with exit
+pause, resumed pause, wait for a quota and finished step as it happens, and ends when every run it was given is over, with exit
 code 1 when one of them failed or was interrupted. Everything a person is asked, and a pause, is printed with the
 commands that go on from it, in place of the `after:` line. A run started with `--interactive` is answered in its own
 terminal, and `answer` and `attach` do not work for it, so for what it asks `wait` says that instead.
@@ -812,11 +844,13 @@ exec-13a7d7cb goes on with the step Review
   that step starts, for as long as it takes. When the step was the last one, the run completes as usual.
 - **`pause` does not wait** for the step to end. `wait` ends when the run holds.
 - **`resume` before the step has ended** takes the request back, and the run does not hold at all.
+- **A run that waits for a [quota](#quota)** holds in the step it is in, as soon as it is asked to. `resume` lets it
+  try again at once, also when nobody had paused it.
 - **Only the run that is named holds.** A parent that is paused while its child runs holds after the step that
   started the child. To pause the child, give its own id.
 - **`--by <name>`** says who asks when it is not the person themselves, as for `answer`.
 - **Errors**, with exit code 1: a run that is not recorded or not running, `pause` for a run that is paused or
-  about to be, and `resume` for one that is not.
+  about to be, and `resume` for one that is not and does not wait for a quota.
 
 ### Continuing a run
 
@@ -833,7 +867,8 @@ repeated, and each edge keeps the count of how often it was taken. The step star
 - **Finding the command.** A run that fails prints it as its last line on standard error. `info` and `list --all`
   print it for every run that can be continued. When the newest run of the same pipeline in the same folder with
   the same input can be continued, a new run says so in one line and starts all the same.
-- **Options.** Only `--unattended`, `--interactive` or `--wait-limit <duration>` can be given with it. Without
+- **Options.** Only `--unattended`, with or without `--wait-for-quota`, `--interactive` or `--wait-limit <duration>`
+  can be given with it. Without
   `--unattended` and `--interactive` the run goes on [without a terminal](#runs-without-a-terminal), whatever it
   was before. The pipeline, the input, the folder and a harness chosen with `--harness` come from the record, so
   the command can be called from any folder.
@@ -962,7 +997,7 @@ goes, and a rename there could be lost. A run that was never named has no `name`
 `execution.json` has `format` `synapse-pipeline-execution/v1`, the execution's `id` and `pipeline`, the
 `directory` the steps worked in, when it `started` and `ended`, its `status` (`running`, `completed` or `failed`), its `current_step` and the run's
 `state`, `attention` while a run that a person can answer goes on (an interactive run or a run without a
-terminal) and while any run is paused, `command` while a call of the agent is open in a headless session, as
+terminal) and while any run is paused or waits for a quota, `command` while a call of the agent is open in a headless session, as
 [`info` gives it](#inspecting-a-run), and `selection` when the run was started with
 `--harness`: an object with the `harness` (`Claude`, `Codex` or `Opencode`) and, when chosen, the `model` and
 `effort`. It also has `pid`, the process id of the `synapse-pipeline run` that records it, so a program can stop
@@ -1041,7 +1076,9 @@ attached session when `attach` ends, or when its process is gone, and waits agai
 files when the wait is over, also when a question about a command goes away by itself, and a new wait removes a reply left from an earlier one. Only a
 [continued](#continuing-a-run) run that asks again takes an answer that is already there. A session resumed with an answer writes into the same transcript, after a line
 `{"type": "synapse.answer", "text": "<answer>"}`. For an answer given with `--by`, that line also has `by`, and
-its `text` is the whole message the session got, with the line that names who answered.
+its `text` is the whole message the session got, with the line that names who answered. A session resumed
+after a used-up [quota](#quota) gets its message from the run and not from a person, so its line is
+`{"type": "synapse.message", "text": "<message>"}`.
 
 `pause` and `resume` write `pause.json`, for every kind of run:
 
@@ -1053,6 +1090,17 @@ its `text` is the whole message the session got, with the line that names who an
 asked. The run reads the file before it starts a step, and once a second while it holds. It removes the file
 when it goes on and when it is over. While it holds, its `attention` has the state `paused` and no reason, and
 its `current_step` is the step that comes next. A file that is not such a request counts as none.
+
+While a run waits for a used-up [quota](#quota), its `attention` has the state `quota`, what the harness said as the
+reason, and the time the wait ends as `until`:
+
+```json
+{"state": "quota", "reason": "You've hit your limit · resets 3pm (Europe/Zurich)",
+ "since": "2026-12-17T13:50:00+01:00", "until": "2026-12-17T15:01:00+01:00"}
+```
+
+Its `current_step` is the step that waits. It reads `pause.json` once a second then too. When `pause` holds it there,
+the state is `paused` and the `current_step` stays that step.
 
 `description.json` is the `synapse-pipeline-description/v1` document that `show --format json` prints, as the
 run resolved it when it began: its steps and edges with the harness, permissions and timeouts each step runs with,
@@ -1068,8 +1116,8 @@ they are when it starts, and so does `run --continue`, so running a pipeline aga
 record kept.
 
 - `list --all` lists the executions that are over as well, with the status they ended in. One whose record
-  says `running` while nothing answers on its socket is shown as `interrupted`, unless it is paused or about to
-  be and its program is still there; it is then shown as that. One with no summary is shown as
+  says `running` while nothing answers on its socket is shown as `interrupted`, unless it is paused, about to
+  be or waits for a quota and its program is still there; it is then shown as that. One with no summary is shown as
   `incomplete`.
 - `changes <execution-id>` prints what the steps of a run changed, from its record.
 - `info <execution-id>` reads the record when nothing answers, and `info <execution-id> --events` prints the
@@ -1147,7 +1195,7 @@ The configuration's environment values are not part of it.
 Events are `run.started`, `step.started`, `session.started`, `session.finished`, `session.waiting`,
 `session.resumed`, `session.answered`, `session.withdrawn`, `session.attached`, `session.detached`, `edge.asked`,
 `edge.answered`,
-`child.started`, `child.finished`, `failure.caught`, `step.finished`, `run.paused`, `run.resumed`, `run.continued`,
+`quota.waiting`, `quota.over`, `child.started`, `child.finished`, `failure.caught`, `step.finished`, `run.paused`, `run.resumed`, `run.continued`,
 `run.completed` and `run.failed`, each with a sequence number,
 the step and a detail object; the last 200 are kept.
 `child.started` is recorded when a pipeline step starts its child run, and `child.finished` when the child has
@@ -1181,8 +1229,14 @@ printed something again or ended; its detail is null. `session.attached` is reco
 session, with the `pid` of the `attach` process, and `session.detached` when the person left it without a
 result.
 `run.paused` is recorded when a run begins to hold before a step, and `run.resumed` when it goes on. The step of
-both is the one that comes next, and their detail has `by` when `pause` or `resume` was given `--by`, and is null
-otherwise. A pause that was taken back before the run held records neither.
+both is the one that comes next, or the one that waits for a quota, and their detail has `by` when `pause` or
+`resume` was given `--by`, and is null otherwise. A pause that was taken back before the run held records neither.
+`quota.waiting` is recorded when a run begins to wait for a used-up quota. Its detail has `reset`, the time as the
+harness said it or null, and `until`, when the wait ends. `quota.over` is recorded when that time has come or
+`resume` ended the wait, and its detail has `by` when `resume` ended a wait nobody had paused and was given `--by`,
+and is null otherwise. A wait that
+`pause` held records `run.paused` and `run.resumed` before its `quota.over`. Both come between the step's `session.started` and
+`session.finished`, which are recorded once however often the run waits.
 `run.continued` is recorded when `run --continue` goes on with a run. Its step is the one the run goes on at, and its
 detail has `after`, `interrupted` or `failed`, and `failure`, the failure as `<kind>: <message>` or null. The sequence
 numbers go on after the last recorded event, and no second `run.started` is recorded:

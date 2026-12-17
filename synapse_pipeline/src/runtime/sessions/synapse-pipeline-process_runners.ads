@@ -38,20 +38,30 @@ with Synapse.Pipeline.Waits;
 --  escalation asks whether to wait longer (see Session_Watches): a text stops
 --  the process and continues the session as an answer does, and a question
 --  nobody answered fails it as `unanswered`. Without an escalation, nobody
---  answers: the session is thrown away when it ends and a question is an
---  answer that is not a result.
+--  answers: the session is thrown away when it ends, unless Keeps_Sessions,
+--  and a question is an answer that is not a result.
+--
+--  A request with After_Quota continues the last session of the same step,
+--  visit and attempt with Quota_Message. When there is none to continue, a
+--  new session starts.
 --
 --  What the harness printed is kept, as it was printed, as the session's
 --  transcript, in the registry under the execution the request names. A
 --  session that is continued keeps one transcript: each process adds what it
 --  printed, after a `synapse.answer` line holding the message it continued
---  with, and `by` when someone gave that message for the person.
+--  with, and `by` when someone gave that message for the person. The line is
+--  a `synapse.message` one when the message is Quota_Message, which nobody
+--  gave.
 --
 --  Nothing here raises: a harness that is not installed, one that is stopped,
 --  one that reports a quota and one that answers badly each come back as the
 --  failure that says so.
 
 package Synapse.Pipeline.Process_Runners is
+
+   --  What a session is told when it goes on after its quota has reset.
+   Quota_Message : constant String :=
+     "The usage limit has reset. Go on where you stopped.";
 
    type Process_Runner
      (Process  : not null access Session_Process.Process'Class;
@@ -60,6 +70,10 @@ package Synapse.Pipeline.Process_Runners is
    is limited new Session_Runner.Runner with record
       --  Who a step's question is put to; null when nobody answers.
       Escalation   : access Escalations.Escalation'Class;
+
+      --  Whether sessions are kept when nobody answers too, so that one can
+      --  go on after its quota has reset.
+      Keeps_Sessions : Boolean := False;
 
       --  The home directory of the user, where a harness keeps its sessions;
       --  told to a person who attaches to one.
@@ -81,7 +95,8 @@ package Synapse.Pipeline.Process_Runners is
       --  Told of the call that is open in a session; null tells nobody.
       Listener     : access Session_Watches.Call_Listener'Class;
 
-      --  The last session the runner kept, which instructions continue: its
+      --  The last session the runner kept, which instructions and
+      --  a request with After_Quota continue: its
       --  step, visit and attempt, the harness's id for it, the day it
       --  started and the transcript kept for it so far. Nothing while
       --  Has_Last is false.

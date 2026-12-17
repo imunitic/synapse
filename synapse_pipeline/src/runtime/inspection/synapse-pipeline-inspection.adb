@@ -49,10 +49,11 @@ package body Synapse.Pipeline.Inspection is
               (case Item.State is
                  when Waiting          => "waiting",
                  when Paused           => "paused",
+                 when Quota            => "quota",
                  when Absent | Running => "running")),
          Member
            ("reason",
-            (if Item.State = Waiting
+            (if Item.State in Waiting | Quota
              then JSON.Make_String (To_String (Item.Reason))
              else JSON.Null_Value)),
          Member ("since", JSON.Make_String (To_String (Item.Since)))];
@@ -64,6 +65,11 @@ package body Synapse.Pipeline.Inspection is
            (Base
             & JSON.Member_Array'[Member
                  ("kind", JSON.Make_String (Name_Of (Item.Kind)))]);
+      elsif Item.State = Quota then
+         return JSON.Make_Object
+           (Base
+            & JSON.Member_Array'[Member
+                 ("until", JSON.Make_String (To_String (Item.Until_Time)))]);
       else
          return JSON.Make_Object (Base);
       end if;

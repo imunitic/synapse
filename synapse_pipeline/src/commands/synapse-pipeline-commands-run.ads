@@ -1,8 +1,9 @@
 --  `synapse-pipeline run <pipeline> [--input <file>] [--id <id>]
---  [--interactive | --unattended | --wait-limit <duration>]`: runs a
---  pipeline from its first step to its end. `synapse-pipeline run --continue
---  <id> [--interactive | --unattended | --wait-limit <duration>]` goes on
---  with one that is over without having completed.
+--  [--interactive | --unattended [--wait-for-quota] | --wait-limit
+--  <duration>]`: runs a pipeline from its first step to its end.
+--  `synapse-pipeline run --continue <id> [--interactive | --unattended
+--  [--wait-for-quota] | --wait-limit <duration>]` goes on with one that is
+--  over without having completed.
 --
 --  Everything the run depends on is settled before its first session: the
 --  configuration from the variables, and the pipeline with the systems and
@@ -49,6 +50,10 @@
 --  question is not a result, and an edge with Ask is taken at once. A child
 --  run is started as its parent was.
 --
+--  A session that has used up its quota waits until that has reset, and then
+--  goes on (see Quota_Runners). An unattended run does so only with
+--  `--wait-for-quota`, and otherwise fails at once, so that it ends.
+--
 --  Each question whether an edge may be taken again is recorded as an
 --  `edge.asked` event, and its answer as `edge.answered`, whose detail is that
 --  of the first with the `answer`, and with `by` when someone gave it for
@@ -66,7 +71,8 @@
 --  attention `paused`, and reads again every second. `run.paused` and
 --  `run.resumed` record it, with the step that comes next and `by` when
 --  someone asked for the person. A step that runs, its retries and what it
---  asks are never held, and no time limit counts the time of a pause.
+--  asks are never held, except while the step waits for a quota, and no time
+--  limit counts the time of a pause.
 --
 --  A run without a terminal writes its progress to standard error (see
 --  Progress): `run <id>` as it starts, a line for each step as it starts,

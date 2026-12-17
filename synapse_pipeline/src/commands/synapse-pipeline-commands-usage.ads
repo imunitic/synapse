@@ -38,12 +38,12 @@ package Synapse.Pipeline.Commands.Usage is
      & "named" & LF
      & "  run <pipeline> [--input <file>|- | --data <file>|-] "
      & "[--id <execution-id>] [--name <text>] [--interactive | "
-     & "--unattended | --wait-limit <duration>] "
+     & "--unattended [--wait-for-quota] | --wait-limit <duration>] "
      & "[--parent <execution-id>/<step>/<visit>] [--depth <n>] "
      & "[--harness <claude|codex|opencode> [--model <text>] "
      & "[--effort <text>]]" & LF
-     & "  run --continue <execution-id> [--unattended | --interactive | "
-     & "--wait-limit <duration>]" & LF
+     & "  run --continue <execution-id> [--unattended [--wait-for-quota] | "
+     & "--interactive | --wait-limit <duration>]" & LF
      & "         run a pipeline to its end, or go on with a run that failed "
      & "or was interrupted" & LF
      & "  list [--all] [--top-level]" & LF
@@ -303,12 +303,14 @@ package Synapse.Pipeline.Commands.Usage is
    Run_Help : constant String :=
      "usage: synapse-pipeline run <pipeline> [--input <file>|- | "
      & "--data <file>|-] [--id <execution-id>] [--name <text>] "
-     & "[--interactive | --unattended | --wait-limit <duration>] "
+     & "[--interactive | --unattended [--wait-for-quota] | "
+     & "--wait-limit <duration>] "
      & "[--parent <execution-id>/<step>/<visit>] "
      & "[--depth <n>] [--harness <claude|codex|opencode> [--model <text>] "
      & "[--effort <text>]]" & LF
      & "       synapse-pipeline run --continue <execution-id> "
-     & "[--unattended | --interactive | --wait-limit <duration>]" & LF & LF
+     & "[--unattended [--wait-for-quota] | --interactive | "
+     & "--wait-limit <duration>]" & LF & LF
      & "Runs the pipeline from its first step, one agent session per step, "
      & "and prints" & LF
      & "the last step's result as JSON on standard output. One line per step "
@@ -338,6 +340,14 @@ package Synapse.Pipeline.Commands.Usage is
      & "each step runs" & LF
      & "on this terminal." & LF
      & LF
+     & "A session whose harness says that a usage limit is reached waits "
+     & "until a minute" & LF
+     & "after the limit resets, or 30 minutes when the harness does not "
+     & "say when, and" & LF
+     & "then goes on. This uses no Retries. 'synapse-pipeline resume' tries "
+     & "at once. An" & LF
+     & "unattended run fails as 'quota_exhausted' instead, unless it has" & LF
+     & "--wait-for-quota." & LF & LF
      & "An edge with Max_Extensions that is past its own limit asks whether "
      & "it may be" & LF
      & "taken once more. A run without a terminal answers no at once and "
@@ -434,6 +444,9 @@ package Synapse.Pipeline.Commands.Usage is
      & "  --unattended     nobody answers this run: a step is not offered a "
      & "question," & LF
      & "                   and an edge with Ask is taken at once" & LF
+     & "  --wait-for-quota with --unattended, wait for a usage limit to "
+     & "reset as every" & LF
+     & "                   other run does, in place of failing" & LF
      & "  --wait-limit <duration>" & LF
      & "                   how long a wait for a person may last, such as "
      & "30m or 2h;" & LF
@@ -600,7 +613,9 @@ package Synapse.Pipeline.Commands.Usage is
      & "any other. A" & LF
      & "run that holds between two steps has the status paused, one that "
      & "needs a person" & LF
-     & "waiting, and one that was asked to hold and still runs a step "
+     & "waiting, one that waits for a usage limit to reset 'waiting for the "
+     & "quota until" & LF
+     & "<time>', and one that was asked to hold and still runs a step "
      & "'pausing after" & LF
      & "<step>'. A run that has ended, or that died without cleaning up, is "
      & "not listed." & LF
@@ -611,13 +626,14 @@ package Synapse.Pipeline.Commands.Usage is
      & "completed," & LF
      & "                failed, or interrupted when the record says running "
      & "and" & LF
-     & "                nothing answers; one that is paused, or about to "
-     & "be, and whose" & LF
-     & "                program is still there is shown as that. Below the "
-     & "list is a" & LF
-     & "                line 'continue   synapse-pipeline run --continue "
-     & "<id>' for each" & LF
-     & "                run that can be continued" & LF
+     & "                nothing answers; one that is paused, about to be, "
+     & "or waits for" & LF
+     & "                a usage limit, and whose program is still there is "
+     & "shown as" & LF
+     & "                that. Below the list is a line 'continue   "
+     & "synapse-pipeline run" & LF
+     & "                --continue <id>' for each run that can be continued"
+     & LF
      & "  --top-level   leave child runs out" & LF & LF
      & "Environment:" & LF
      & "  SYNAPSE_WORK_DIR  the work directory runs are recorded under "
@@ -653,11 +669,14 @@ package Synapse.Pipeline.Commands.Usage is
      & "under 'state' and its events under 'events'." & LF
      & "The status is paused while the run holds between two steps, waiting "
      & "while it needs" & LF
-     & "a person, and 'pausing after <step>' when it was asked to hold and "
+     & "a person, 'waiting for the quota until <time>' while it waits for a "
+     & "usage limit to" & LF
+     & "reset, and 'pausing after <step>' when it was asked to hold and "
      & "that step still" & LF
      & "runs. In the JSON the status is running meanwhile, and 'attention' "
      & "has the state" & LF
-     & "paused or waiting." & LF
+     & "paused, waiting or quota, which has the time the wait ends as "
+     & "'until'." & LF
      & "A run that failed or was interrupted and can be continued has a "
      & "line" & LF
      & "'continue   synapse-pipeline run --continue <id>', and "
@@ -803,14 +822,18 @@ package Synapse.Pipeline.Commands.Usage is
      & "'synapse-pipeline" & LF
      & "resume' lets it go on. When the step turns out to be the last one, "
      & "the run" & LF
-     & "completes as usual." & LF & LF
+     & "completes as usual. A step that waits for a usage limit to reset "
+     & "holds where" & LF
+     & "it is, and tries again when the run is resumed." & LF & LF
      & "The request is kept in the run's record, and the run itself is not "
      & "asked; this" & LF
      & "command does not wait for the step to end. It prints "
      & "'<execution-id> holds" & LF
-     & "after the step <Step>'. Only the run that is named holds: to pause "
-     & "a child run," & LF
-     & "name the child. A run that is not recorded or not running, and one "
+     & "after the step <Step>', or 'in the step' while that waits for a "
+     & "limit. Only the" & LF
+     & "run that is named holds: to pause a child run, name the child."
+     & LF
+     & "A run that is not recorded or not running, and one "
      & "that is" & LF
      & "paused already, are errors." & LF & LF
      & "  --by <name>  who asks, when it is not the person themselves, "
@@ -832,15 +855,18 @@ package Synapse.Pipeline.Commands.Usage is
      & "does not hold" & LF
      & "yet, because the step before the pause still runs, the request is "
      & "taken back and" & LF
-     & "the run does not hold at all." & LF & LF
+     & "the run does not hold at all. A step that waits for a usage limit to "
+     & "reset tries" & LF
+     & "again at once, also when nobody paused the run." & LF & LF
      & "This is kept in the run's record, and the run itself is not asked; "
      & "it goes on" & LF
      & "within about a second. It prints '<execution-id> goes on with the "
      & "step <Step>'," & LF
      & "or '<execution-id> no longer holds after the step <Step>'. A run "
      & "that is not" & LF
-     & "recorded or not running, and one that is not paused, are errors."
-     & LF & LF
+     & "recorded or not running, and one that is not paused and does not "
+     & "wait for a" & LF
+     & "usage limit, are errors." & LF & LF
      & "  --by <name>  who asks, when it is not the person themselves, "
      & "such as an agent:" & LF
      & "               one line of 1 to 120 characters" & LF & LF
@@ -877,7 +903,11 @@ package Synapse.Pipeline.Commands.Usage is
      & "id, which is" & LF
      & "what 'answer' and 'resume' take. One that is over is not reported; "
      & "its parent" & LF
-     & "goes on." & LF & LF
+     & "goes on. A step that waits for a usage limit to reset needs nobody, "
+     & "so it is" & LF
+     & "reported only with --steps or --follow, with the time the wait ends "
+     & "and the" & LF
+     & "command that tries at once." & LF & LF
      & "The last line is 'after: <execution-id>:<sequence>', with the "
      & "number of the" & LF
      & "last event seen of each run. Give it to the next call with "
@@ -885,29 +915,32 @@ package Synapse.Pipeline.Commands.Usage is
      & "nothing is reported twice, such as a question whose answer the "
      & "run has not" & LF
      & "read yet." & LF & LF
-     & "  --steps               end also when a step has finished. "
-     & "Steps that finished" & LF
-     & "                        before are reported too, one a call, "
-     & "unless --after" & LF
-     & "                        leaves them out" & LF
+     & "  --steps               end also when a step has finished or waits "
+     & "for a usage" & LF
+     & "                        limit to reset. Steps that finished before "
+     & "are" & LF
+     & "                        reported too, one a call, unless --after "
+     & "leaves them" & LF
+     & "                        out" & LF
      & "  --follow              go on until every run is over, for a person "
      & "who keeps" & LF
      & "                        it open in a terminal beside the run. It "
      & "prints what" & LF
      & "                        each run waits for now, then each question, "
-     & "pause," & LF
-     & "                        finished step, resumed pause and end as it "
-     & "happens," & LF
-     & "                        with the commands that go on from it in "
-     & "place of the" & LF
-     & "                        last line. A run started with "
-     & "--interactive is" & LF
-     & "                        answered in its own terminal, so for what it "
-     & "asks it" & LF
-     & "                        says that instead. On a terminal everything "
-     & "a person" & LF
-     & "                        is asked, a pause and a failure ring the "
-     & "bell" & LF
+     & "pause, wait" & LF
+     & "                        for a usage limit, finished step, resumed "
+     & "pause and" & LF
+     & "                        end as it happens, with the commands that go "
+     & "on from it" & LF
+     & "                        in place of the last line. A run started "
+     & "with" & LF
+     & "                        --interactive is answered in its own "
+     & "terminal, so for" & LF
+     & "                        what it asks it says that instead. On a "
+     & "terminal" & LF
+     & "                        everything a person is asked, a pause and a "
+     & "failure" & LF
+     & "                        ring the bell" & LF
      & "  --after <sequence>    leave out what happened up to this "
      & "event. With several" & LF
      & "                        runs, or child runs, give "
@@ -929,11 +962,12 @@ package Synapse.Pipeline.Commands.Usage is
      & "                        --follow one for each report, on a line of "
      & "its own" & LF & LF
      & "The exit code is 0 when a run needs a person, is paused, "
-     & "finished a step or" & LF
-     & "completed, 1 when it failed or was interrupted or an id is not "
-     & "recorded, 2 for" & LF
-     & "a usage error and 3 when the timeout passed and nothing "
-     & "happened. With" & LF
+     & "finished a step," & LF
+     & "waits for a usage limit with --steps or completed, 1 when it failed "
+     & "or was" & LF
+     & "interrupted or an id is not recorded, 2 for a usage error "
+     & "and 3 when" & LF
+     & "the timeout passed and nothing happened. With" & LF
      & "--follow it is 0 when every run completed, 1 when one of them "
      & "failed or was" & LF
      & "interrupted, and 3 when the timeout passed before they were over."

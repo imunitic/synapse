@@ -600,12 +600,13 @@ Build [Pipeline => Build_Task, Harness => Claude,
   [handler](#when-a-step-fails-handlers) can catch that failure as any other.
 - **Retries.** After a failed child, each try that `Retries` gives starts a new child run. A
   `result_contract_failure` of the step's session retries only the session, not the child.
-- **Quota.** A child that stopped on `quota_exhausted` fails the step with `quota_exhausted`, which
-  is never retried.
+- **Quota.** A child that meets a used-up quota [waits for it](synapse-pipeline.md#quota) as any run does. An
+  unattended child without `--wait-for-quota` stops on `quota_exhausted` instead, and the step then fails with
+  `quota_exhausted`, which is never retried.
 - **What the child shares with its parent.** It works in the parent's working directory. An
   interactive parent starts an interactive child on its own terminal, and takes the terminal back
-  for the step's session. An unattended parent starts an unattended child, and any other parent a
-  child that runs without a terminal and can ask. A run's `--harness`, `--model` and `--effort` apply to the child too.
+  for the step's session. An unattended parent starts an unattended child, with `--wait-for-quota` when it has that
+  itself, and any other parent a child that runs without a terminal and can ask. A run's `--harness`, `--model` and `--effort` apply to the child too.
 - **Steps.** The child counts its steps against its own `Max_Steps`. In the parent, the step counts
   once.
 - **Nesting.** A run started from the command line or the app is level 1, and runs nest at most 5
@@ -746,7 +747,7 @@ a failed child run.
 |---|---|
 | `execution_error` | The session could not be run, ran past its `Timeout`, printed nothing for its `Idle_Timeout`, ran a command for longer than its `Command_Timeout` with nobody to ask, or failed. Retried as many times as `Retries` says. |
 | `result_contract_failure` | The session ended but its answer is not a valid result, its outcome is not one the step declares, or its `data` breaks the step's declared data. Retried as many times as `Retries` says, each try told what was wrong with the last. |
-| `quota_exhausted` | The harness said a limit was reached. Never retried; the harness's reset time is reported when it gives one. |
+| `quota_exhausted` | The harness said a limit was reached, in an unattended run without `--wait-for-quota`. Every other run [waits until the quota resets](synapse-pipeline.md#quota) and does not fail. Never retried; the harness's reset time is reported when it gives one. |
 | `repository_changed` | The working tree or `HEAD` differs after the session of a `Read_Only` step. Never retried; the message names the changed files, which are left as they are. See [Read_Only](synapse-pipeline.md#read_only). |
 | `ceiling_reached` | The run took as many steps as it may, the pipeline's `Max_Steps`, else `SYNAPSE_PIPELINE_MAX_STEPS`, without completing, and no more were allowed: the run is unattended, the person said no, or nobody answered within `run --wait-limit`. A run without either limit never fails this way. |
 | `unanswered` | A run without a terminal waited for a person longer than `run --wait-limit` allows, other than for more steps. Never retried, and not caught by a handler. See [Runs without a terminal](synapse-pipeline.md#runs-without-a-terminal). |

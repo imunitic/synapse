@@ -38,15 +38,19 @@ package body Synapse.Pipeline.Process_Runners is
       return Sessions.Session_Result renames Support.With_Transcript;
 
    --  The line a transcript gets before the process that continues the
-   --  session with Message, which By gave when there is one.
-   function Answer_Line
-     (Message : String; By : Optional_Text.Option) return String
+   --  session with Message: a message of the run's own when From_Run, and
+   --  otherwise a person's, which By gave for them when there is one.
+   function Message_Line
+     (Message : String; From_Run : Boolean; By : Optional_Text.Option)
+      return String
    is
       use type JSON.Member_Array;
 
       Said : constant JSON.Member_Array :=
         [(Key  => To_Unbounded_String ("type"),
-          Item => JSON.Make_String ("synapse.answer")),
+          Item =>
+            JSON.Make_String
+              (if From_Run then "synapse.message" else "synapse.answer")),
          (Key  => To_Unbounded_String ("text"),
           Item =>
             JSON.Make_String
@@ -60,7 +64,7 @@ package body Synapse.Pipeline.Process_Runners is
          else []);
    begin
       return JSON.To_String (JSON.Make_Object (Said & Giver)) & LF;
-   end Answer_Line;
+   end Message_Line;
 
    function Sum (A, B : Natural) return Natural is
      (if A > Natural'Last - B then Natural'Last else A + B);
@@ -123,30 +127,36 @@ package body Synapse.Pipeline.Process_Runners is
       Adapter   : constant not null access constant Commands.Headless'Class :=
         Commands.For_Harness (Harness);
       May_Ask   : constant Boolean := R.Escalation /= null;
+      Keeps     : constant Boolean := May_Ask or else R.Keeps_Sessions;
       Id        : constant String := To_String (Request.Execution_Id);
       Name      : constant String := Support.Transcript_Name (Request);
 
       --  What the session asks again before any process, if anything.
       Pending   : constant Waits.Wait_Options.Option := R.Pending;
 
-      --  The instructions, or the answer to what is asked again, continue the
-      --  runner's last session, which was of the same step, visit and
-      --  attempt.
+      --  The instructions, the answer to what is asked again, or the end of
+      --  the wait for a quota continue the runner's last session, which was of
+      --  the same step, visit and attempt.
       Continues : constant Boolean :=
-        May_Ask
-        and then (Request.Instructions.Found or else Pending.Found)
+        (if Request.After_Quota
+         then Keeps
+         else
+           May_Ask
+           and then (Request.Instructions.Found or else Pending.Found))
         and then R.Has_Last
         and then R.Last_Step = Step.Name
         and then R.Last_Visit = Request.Visit
         and then R.Last_Attempt = Request.Attempt
         and then Length (R.Last_Session) > 0;
       Asks_Again : constant Boolean :=
-        Continues and then not Request.Instructions.Found;
+        Continues
+        and then not Request.After_Quota
+        and then not Request.Instructions.Found;
 
       --  The id a new kept session is given. Only Claude takes one; the
       --  other harnesses give their own, and until then there is none.
       Drawn     : constant String :=
-        (if May_Ask and then not Continues
+        (if Keeps and then not Continues
            and then Harness = Harnesses.Claude
          then Support.New_Id else "");
 
@@ -174,15 +184,20 @@ package body Synapse.Pipeline.Process_Runners is
       --  continues with and who gave that for the person, if someone did.
       Resumed   : Boolean := Continues;
       Message   : Unbounded_String :=
-        (if Request.Instructions.Found then Request.Instructions.Value
+        (if Request.After_Quota then To_Unbounded_String (Quota_Message)
+         elsif Request.Instructions.Found then Request.Instructions.Value
          else Null_Unbounded_String);
+
+      --  Whether Message is the run's own and not a person's.
+      From_Run  : Boolean := Request.After_Quota;
 
       --  Given_By and Made start from a function and not from a conditional
       --  expression: GNAT 16.1.0 gives a variable that starts from one the
       --  discriminant of that value for good, and a later assignment of a
       --  value with another discriminant then fails its check.
       function First_Given_By return Optional_Text.Option is
-        (if Continues then R.Instructed_By else Optional_Text.None);
+        (if Continues and then not Request.After_Quota then R.Instructed_By
+         else Optional_Text.None);
 
       --  What is asked again has no message yet: its answer makes the command
       --  anew.
@@ -190,14 +205,18 @@ package body Synapse.Pipeline.Process_Runners is
         (if Continues
          then Adapter.Resume
                 (Step, To_String (Session), To_String (Message),
-                 May_Ask => True)
-         elsif May_Ask
+                 May_Ask => May_Ask)
+         elsif Keeps
          then Adapter.Build
                 (Step,
-                 Support.Prompt_Of (Request, Answering => Prompts.By_Question),
+                 Support.Prompt_Of
+                   (Request,
+                    Answering =>
+                      (if May_Ask then Prompts.By_Question
+                       else Prompts.Nobody)),
                  (Kept    => True,
                   Session => To_Unbounded_String (Drawn),
-                  May_Ask => True))
+                  May_Ask => May_Ask))
          else Adapter.Build
                 (Step,
                  Support.Prompt_Of (Request, Answering => Prompts.Nobody),
@@ -211,10 +230,10 @@ package body Synapse.Pipeline.Process_Runners is
          return Sessions.Session_Result is
         (With_Transcript (Failed_Session (Request, Kind, Text, Total), Saved));
 
-      --  Keeps the session as the one instructions would continue.
+      --  Keeps the session as the one a later request would continue.
       procedure Remember is
       begin
-         if May_Ask then
+         if Keeps then
             R.Has_Last := True;
             R.Last_Step := Step.Name;
             R.Last_Visit := Request.Visit;
@@ -252,6 +271,7 @@ package body Synapse.Pipeline.Process_Runners is
       is
       begin
          Resumed := True;
+         From_Run := False;
          Given_By := Reply.By;
          Message := To_Unbounded_String
            (Prompts.Answer_Text (To_String (Reply.Text), Reply.By));
@@ -374,7 +394,8 @@ package body Synapse.Pipeline.Process_Runners is
                     (if Length (Kept) > 0
                        and then Element (Kept, Length (Kept)) /= LF
                      then [1 => LF] else "")
-                    & Answer_Line (To_String (Message), Given_By);
+                    & Message_Line
+                        (To_String (Message), From_Run, Given_By);
                begin
                   Append (Kept, Line);
                   if Id /= ""

@@ -186,6 +186,63 @@ package body Synapse.Pipeline.Commands.Wait.Tests is
          & "step       Ship" & LF & "after: exec-a:3" & LF, "a pause");
    end A_Paused_Run_Ends_It;
 
+   --  A run whose step Test waits for a quota with its third event, until
+   --  Ends.
+   procedure Add_Quota
+     (R : in out Registry_Store.Store'Class; Id, Ends : String) is
+   begin
+      Add
+        (R, Id,
+         Summary
+           (Id, "running",
+            "'current_step':'Test','attention':{'state':'quota',"
+            & "'reason':'limit','until':'" & Ends & "'}"));
+      Event (R, Id, 3, "quota.waiting", "Test");
+   end Add_Quota;
+
+   procedure A_Wait_For_A_Quota_Ends_Only_Steps
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F     : aliased Fixture;
+      Today : constant String := "2026-12-17";
+
+      --  The report about Id, whose wait ends at Ends.
+      function Told (Id, Ends : String) return String is
+        ("execution  " & Id & LF
+         & "status     waiting for the quota until " & Ends & LF
+         & "step       Test" & LF
+         & "try at once: synapse-pipeline resume " & Id & LF);
+   begin
+      Set_Up (F);
+      F.Terminal.Output_Terminal := True;
+      F.Base.Clock.Now := To_Unbounded_String (Today & "T14:00:00+01:00");
+      Add_Quota (F.Registry, "exec-a", Today & "T15:01:00+01:00");
+      Add_Quota (F.Registry, "exec-b", "2030-01-02T03:04:00+01:00");
+      Gives
+        (Env (F), F, Args ("exec-a", "--timeout", "0s"), 3,
+         Timeout ("exec-a:3"), "a plain wait goes on, since nobody is needed");
+      Gives
+        (Env (F), F, Args ("exec-a", "--steps", "--after", "2"), 0,
+         Told ("exec-a", "15:01") & "after: exec-a:3" & LF, "with --steps");
+      Gives
+        (Env (F), F, Args ("exec-b", "--steps", "--after", "2"), 0,
+         Told ("exec-b", "2030-01-02 03:04") & "after: exec-b:3" & LF,
+         "a wait that ends on another day");
+      Gives
+        (Env (F), F, Args ("exec-a", "--follow", "--timeout", "0s"), 3,
+         Told ("exec-a", "15:01") & LF & Timeout ("exec-a:3"),
+         "with --follow, and no bell");
+      Gives
+        (Env (F), F,
+         Args ("exec-b", "--steps", "--after", "2", "--format", "json"), 0,
+         J ("{'format':'synapse-pipeline-wait/v1','kind':'quota',"
+            & "'execution_id':'exec-b','name':null,'step':'Test',"
+            & "'text':'2030-01-02T03:04:00+01:00','sequence':3,"
+            & "'after':['exec-b:3']}") & LF,
+         "as JSON");
+   end A_Wait_For_A_Quota_Ends_Only_Steps;
+
    procedure A_Run_That_Is_Over_Ends_It (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F : aliased Fixture;
@@ -892,6 +949,9 @@ package body Synapse.Pipeline.Commands.Wait.Tests is
          "A run that asks for more steps ends it, with --take only");
       Register_Routine
         (T, A_Paused_Run_Ends_It'Access, "A paused run ends it");
+      Register_Routine
+        (T, A_Wait_For_A_Quota_Ends_Only_Steps'Access,
+         "A wait for a quota ends it only with --steps");
       Register_Routine
         (T, A_Run_That_Is_Over_Ends_It'Access,
          "A completed, failed or interrupted run ends it");

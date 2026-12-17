@@ -6,7 +6,7 @@ An execution is one run of a pipeline. The Executions panel lists the runs, and 
 
 ## Find a run
 
-The panel lists the runs, the newest first. Each row shows the run's name, or its pipeline when it has none, with its status beside it. The line under it has the pipeline (for a named run), when the run started, whether it was interactive or autonomous, and the step it is on. Hover over a row to see the run's id. A run that waits for your answer says "needs you". The list follows new runs by itself; the refresh button reads it again now. Click a run to open its page.
+The panel lists the runs, the newest first. Each row shows the run's name, or its pipeline when it has none, with its status beside it. The line under it has the pipeline (for a named run), when the run started, whether it was interactive or autonomous, and the step it is on. Hover over a row to see the run's id. A run that waits for your answer says "needs you". One that waits for a used-up quota says first in that line [until when](#when-a-quota-is-used-up). The list follows new runs by itself; the refresh button reads it again now. Click a run to open its page.
 
 A run's label is its name when it has one, with the pipeline and the start time under it. A run without a name is labelled with its pipeline and its start time, for example "Develop_Feature · 26 Nov 12:59".
 
@@ -22,7 +22,7 @@ To name a run later, or to change its name, click the title of its page. The tit
 
 The page shows, from the top:
 
-- The status of the run and its pipeline. A run that failed says why. A run that is [paused](#pause-a-run) says before which step it holds.
+- The status of the run and its pipeline. A run that failed says why. A run that is [paused](#pause-a-run) says before which step it holds, and one that [waits for a quota](#when-a-quota-is-used-up) until when.
 - The diagram of the pipeline, with the run on it: each box says whether the step is running, done (with the outcome it ended with), failed, interrupted or not reached, and how many times it ran. The edges the run took are marked.
 - A handler, a step that runs only when another step fails (see [When a step fails: handlers](../synapse/synapse-pipeline-language.md#when-a-step-fails-handlers)), has a dashed box in a row of its own below the steps. A dashed line joins it to each step whose own `On_Fail` names it. The pipeline's handler, which catches the failures of every other step, says "catches all" in place of lines. A failed step whose failure a handler caught says "failed, caught by" and the handler, for example "failed, caught by Diagnose", and the dashed line the failure took is marked.
 - A step that runs another pipeline, a pipeline step (see [Running another pipeline](../synapse/synapse-pipeline-language.md#running-another-pipeline)), has a small pipeline icon before its name. While its child run goes on, a line under the name says where the child is, for example "Build_Task · on Review, visit 2". When the child has ended, it says how, for example "Build_Task · Completed: Built" or "Build_Task · Failed at Review". When the step [chooses its pipeline by a condition](../synapse/synapse-pipeline-language.md#choosing-the-pipeline-by-a-condition), the line starts with the pipeline that was picked, once its child run has started, for example "Small_Fix · on Review · step 2". Hover over the box of such a step to see its cases. Click the line to open the child run's page. When the step failed because its child failed, the reason at the top names the child run, with a link to it. A step with `On_Fail => Continue` goes on to its own session instead, and its line shows the failure.
@@ -92,6 +92,10 @@ While a run is paused, or about to be, the button is "Resume". Click it to let t
 Only the run whose page it is holds. A run that is paused while its child run goes on holds after the step that started the child; to pause the child, use the button on its own page. The runs of a card on the [Home page](home.md) have no "Pause".
 
 The same works from the command line, with `synapse-pipeline pause <id>` and `synapse-pipeline resume <id>`, and the page shows a pause that was asked for there; see [Pausing a run](../synapse/synapse-pipeline.md#pausing-a-run).
+
+## When a quota is used up
+
+A run without a terminal that meets a used-up quota waits until it resets and then goes on, unless it is an unattended run that was not told to wait; see [Quota](../synapse/synapse-pipeline.md#quota). The page and the run's row say "Waiting for the quota until" with the time, and the date when that is not today. Nothing is needed from you. Click "Resume" at the top of the page to try at once, for example after you bought more usage. When the step's session goes on, the Activity tab shows what the run told it as a message of "The run".
 
 ## Stop a run
 

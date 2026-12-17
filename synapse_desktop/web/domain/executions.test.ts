@@ -11,6 +11,7 @@ import {
   parseRecord,
   pauseOf,
   planCleanup,
+  quotaWaitText,
   readExecution,
   readRunName,
   readRunPatch,
@@ -236,6 +237,50 @@ describe('pauseOf', () => {
     expect(pauseOf(held, '[]')).toBeNull()
     expect(pauseOf({ ...held, status: 'interrupted' }, PAUSED)).toBeNull()
     expect(pauseOf({ ...held, status: 'completed' }, PAUSED)).toBeNull()
+  })
+})
+
+describe('a run that waits for a quota', () => {
+  const now = new Date(2026, 11, 17, 14, 30)
+  const summary = (until?: string) => {
+    const text = JSON.stringify({
+      ...JSON.parse(running('exec-a', '2026-12-17T13:40:00+01:00')),
+      interactive: false,
+      attention: { state: 'quota', reason: 'resets 3pm', since: 't', until },
+    })
+    const parsed = parseExecution('exec-a', text)
+    if (parsed === null) throw new Error('the record was not read')
+    return parsed
+  }
+  const today = summary(new Date(2026, 11, 17, 15, 1).toISOString())
+
+  it('is read, and waits for no person', () => {
+    expect(today.attention).toMatchObject({
+      state: 'quota',
+      until: new Date(2026, 11, 17, 15, 1).toISOString(),
+    })
+    expect(waitingFor(today)).toBeNull()
+    expect(waitOf(today)).toBeNull()
+    expect(pauseOf(today, null)).toBeNull()
+  })
+
+  it('says until when, with the date when that is not today', () => {
+    expect(quotaWaitText(today, now)).toBe('Waiting for the quota until 15:01')
+    const later = summary(new Date(2026, 11, 20, 9, 5).toISOString())
+    expect(quotaWaitText(later, now)).toBe('Waiting for the quota until 20 Dec 09:05')
+    expect(quotaWaitText(summary(), now)).toBe('Waiting for the quota')
+    expect(quotaWaitText(summary('soon'), now)).toBe('Waiting for the quota')
+  })
+
+  it('says nothing for a run that works, has ended or died', () => {
+    const working = parseExecution('exec-a', running('exec-a', '2026-12-17T13:40:00+01:00'))
+    expect(working === null ? 'x' : quotaWaitText(working, now)).toBeNull()
+    expect(quotaWaitText({ ...today, status: 'completed' }, now)).toBeNull()
+    expect(quotaWaitText({ ...today, status: 'interrupted' }, now)).toBeNull()
+  })
+
+  it('says it first in the details of its row', () => {
+    expect(runRow(today, now).details[0]).toBe('Waiting for the quota until 15:01')
   })
 })
 

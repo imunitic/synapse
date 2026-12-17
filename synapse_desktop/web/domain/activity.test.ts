@@ -189,6 +189,20 @@ describe('a Claude session', () => {
     ])
   })
 
+  it('reads what the run told a session after a quota as the message of the run, not of the person', () => {
+    const waited = readActivity(
+      jsonl(
+        { type: 'result', is_error: true, result: 'You have hit your limit' },
+        { type: 'synapse.message', text: 'The usage limit has reset.' },
+        { type: 'result', is_error: false },
+      ),
+    )
+    expect(waited.actions.map((a) => [a.kind, a.title, a.detail])).toEqual([
+      ['error', 'Failed', 'You have hit your limit'],
+      ['message', 'The run', 'The usage limit has reset.'],
+    ])
+  })
+
   it('reads a record that kept only the final result as a session with no actions', () => {
     const old = readActivity(
       JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 0.5, num_turns: 3 }),

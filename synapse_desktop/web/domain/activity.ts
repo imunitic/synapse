@@ -237,11 +237,17 @@ export function harnessOf(events: readonly Json[]): SessionHarness {
 }
 
 // The line the engine writes into a step's transcript before the process that
-// continues the session with a person's answer: the answer, as the person's
-// message. Null for any other line.
-function answerOf(event: Json): Action | null {
-  if (str(event.type) !== 'synapse.answer') return null
-  return { kind: 'prompt', title: 'You', target: null, detail: str(event.text) ?? '', status: 'ok' }
+// continues the session: a person's answer, as the person's message, or what the
+// run itself told the session, such as that a used-up quota has reset. Null for
+// any other line.
+function continuedWith(event: Json): Action | null {
+  const type = str(event.type)
+  const detail = str(event.text) ?? ''
+  if (type === 'synapse.answer')
+    return { kind: 'prompt', title: 'You', target: null, detail, status: 'ok' }
+  if (type === 'synapse.message')
+    return { kind: 'message', title: 'The run', target: null, detail, status: 'ok' }
+  return null
 }
 
 // ---- Claude
@@ -294,9 +300,9 @@ function readClaude(events: readonly Json[], conversation = false): Activity {
 
   for (const event of events) {
     const type = str(event.type)
-    const answer = answerOf(event)
-    if (answer !== null) {
-      actions.push(answer)
+    const continued = continuedWith(event)
+    if (continued !== null) {
+      actions.push(continued)
       continue
     }
     // A subagent's own lines, and the context the harness adds, are not the conversation.
@@ -427,9 +433,9 @@ function readCodex(events: readonly Json[]): Activity {
   for (const event of events) {
     const type = str(event.type)
     const item = obj(event.item)
-    const answer = answerOf(event)
-    if (answer !== null) {
-      actions.push(answer)
+    const continued = continuedWith(event)
+    if (continued !== null) {
+      actions.push(continued)
       continue
     }
     if ((type === 'item.started' || type === 'item.completed') && item !== null) {
@@ -572,9 +578,9 @@ function readOpencode(events: readonly Json[]): Activity {
     const type = str(event.type)
     const part = obj(event.part)
     const at = num(event.timestamp)
-    const answer = answerOf(event)
-    if (answer !== null) {
-      actions.push(answer)
+    const continued = continuedWith(event)
+    if (continued !== null) {
+      actions.push(continued)
       continue
     }
     if (at !== null) {

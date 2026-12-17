@@ -959,6 +959,92 @@ package body Synapse.Pipeline.Recorders.Tests is
       Check (Prompts.Nobody, "");
    end A_Run_That_Is_Paused_Says_So;
 
+   procedure A_Run_That_Waits_For_A_Quota_Says_So
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      package Option renames Synapse.Core.Optional_Text;
+
+      Ends : constant String := "2026-11-04T15:01:00+00:00";
+
+      --  A run that Answering can answer waits; After is the state of its
+      --  attention once the wait is over, "" for none.
+      procedure Check (Answering : Prompts.Answer_Mode; After : String) is
+         Context : aliased Contexts.Execution_Context;
+         Store   : aliased Fake_Registry.Fake_Registry;
+         Clock   : aliased Counting_Clock;
+         R       : Recorder (Context'Access, Store'Access, Clock'Access);
+      begin
+         Ticks := 0;
+         Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+         R.Start
+           ("exec-1", True, JSON.Null_Value, Initial_State,
+            Answering => Answering);
+
+         R.Wait_For_Quota
+           ("A", "limit reached",
+            Option.Of_Value (To_Unbounded_String ("3pm")), Ends);
+         declare
+            S         : constant JSON.Value := Summary_Of (Store, "exec-1");
+            Attention : constant String :=
+              "{""state"":""quota"",""reason"":""limit reached"","
+              & """since"":""2026-11-04T12:00:02+00:00"",""until"":"""
+              & Ends & """}";
+            Last      : constant Inspection.Event :=
+              Context.Current.Events.Last_Element;
+         begin
+            Assert
+              (Text (S, "status") = "running"
+               and then JSON.To_String (JSON.Member_Value (S, "attention"))
+                        = Attention,
+               "the summary has the wait: " & JSON.To_String (S));
+            Assert
+              (Has (JSON.To_String (Inspection.Info (Context.Current)),
+                    Attention),
+               "and so has the brief");
+            Assert
+              (Last.Kind = "quota.waiting" and then Last.Step = "A"
+               and then JSON.To_String (Last.Detail)
+                        = "{""reset"":""3pm"",""until"":""" & Ends & """}",
+               "the event: " & JSON.To_String (Last.Detail));
+         end;
+
+         R.Quota_Over ("A", Option.None);
+         declare
+            S    : constant JSON.Value := Summary_Of (Store, "exec-1");
+            Last : constant Inspection.Event :=
+              Context.Current.Events.Last_Element;
+         begin
+            Assert
+              ((if After = ""
+                then not JSON.Has_Member (S, "attention")
+                else Text (JSON.Member_Value (S, "attention"), "state")
+                     = After),
+               "the run works again");
+            Assert
+              (Last.Kind = "quota.over" and then Last.Step = "A"
+               and then JSON.Kind_Of (Last.Detail) = JSON.JSON_Null,
+               "the event names nobody");
+         end;
+
+         R.Wait_For_Quota ("A", "limit reached", Option.None, Ends);
+         Assert
+           (JSON.Kind_Of
+              (JSON.Member_Value
+                 (Context.Current.Events.Last_Element.Detail, "reset"))
+            = JSON.JSON_Null,
+            "a reset that was not given is null");
+         R.Quota_Over ("A", Option.Of_Value (To_Unbounded_String ("claude")));
+         Assert
+           (JSON.To_String (Context.Current.Events.Last_Element.Detail)
+            = "{""by"":""claude""}",
+            "who ended it for the person is named");
+      end Check;
+   begin
+      Check (Prompts.By_Question, "running");
+      Check (Prompts.Nobody, "");
+   end A_Run_That_Waits_For_A_Quota_Says_So;
+
    procedure The_Open_Call_Is_In_The_Record (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       use type Timestamps.Time_Options.Option;
@@ -1097,6 +1183,9 @@ package body Synapse.Pipeline.Recorders.Tests is
       Register_Routine
         (T, The_Open_Call_Is_In_The_Record'Access,
          "The open call is in the record");
+      Register_Routine
+        (T, A_Run_That_Waits_For_A_Quota_Says_So'Access,
+         "A run that waits for a quota says so");
    end Register_Tests;
 
 end Synapse.Pipeline.Recorders.Tests;

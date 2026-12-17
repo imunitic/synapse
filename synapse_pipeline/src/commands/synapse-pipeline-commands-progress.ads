@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Harnesses;
+with Synapse.Pipeline.Quota_Runners;
 with Synapse.Pipeline.Record_Escalations;
 with Synapse.Pipeline.Waits;
 
@@ -22,6 +23,11 @@ with Synapse.Pipeline.Waits;
 --    wait longer: synapse-pipeline answer <id> --take
 --    or stop it: synapse-pipeline answer <id> "<what to do instead>"
 --
+--  A step that waits for a used-up quota has one line:
+--
+--    step <Step> is waiting for the quota until 15:01; try at once:
+--      synapse-pipeline resume <id>
+--
 --  When standard error is a terminal, a status line under the step's line is
 --  drawn again every second while the step runs: how long it has run and
 --  what the agent did last, read from the step's transcript (the one its
@@ -35,7 +41,8 @@ package Synapse.Pipeline.Commands.Progress is
 
    type Printer (Env : not null access constant Environment) is
      new Ada.Finalization.Limited_Controlled
-     and Record_Escalations.Listener with private;
+     and Record_Escalations.Listener
+     and Quota_Runners.Listener with private;
 
    --  The run Id has started.
    procedure Run_Started (P : in out Printer; Id : String);
@@ -56,6 +63,12 @@ package Synapse.Pipeline.Commands.Progress is
    --  answer it.
    overriding
    procedure Asked (P : in out Printer; Wait : Waits.Wait; Id : String);
+
+   --  Step waits for a used-up quota until Until_Time, which `resume` of the
+   --  run Id ends at once, when that is not empty.
+   overriding
+   procedure Quota_Waiting
+     (P : in out Printer; Step, Until_Time, Id : String);
 
    --  Any other line of the run's progress, Text with its line end, such as
    --  a finished step's.
@@ -95,7 +108,8 @@ private
 
    type Printer (Env : not null access constant Environment) is
      new Ada.Finalization.Limited_Controlled
-     and Record_Escalations.Listener with
+     and Record_Escalations.Listener
+     and Quota_Runners.Listener with
    record
       Lock    : Guard;
 

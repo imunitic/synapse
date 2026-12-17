@@ -34,7 +34,7 @@ package Synapse.Pipeline.Contexts is
       procedure Record_Event
         (Kind, Step : String; Detail : Synapse.Core.JSON.Value);
 
-      --  Whether the run is waiting for a person or held between two steps.
+      --  Whether the run is waiting for a person or a quota, or is held.
       procedure Set_Attention (Item : Inspection.Attention);
 
       --  Which call of the agent is open in the run's session, if one is.

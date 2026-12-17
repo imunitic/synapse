@@ -336,7 +336,8 @@ package body Synapse.Pipeline.Recorders is
           Reason => To_Unbounded_String (Reason),
           Since  => To_Unbounded_String (R.Clock.Timestamp),
           Kind   =>
-            (if State = Inspection.Waiting then Kind else Inspection.None)));
+            (if State = Inspection.Waiting then Kind else Inspection.None),
+          others => <>));
       if In_Session and then State = Inspection.Waiting then
          R.Record_Event
            ("session.waiting", Step,
@@ -365,7 +366,8 @@ package body Synapse.Pipeline.Recorders is
       end if;
    end Follow_Command;
 
-   --  Who asked for a pause or its end, as the detail of its event.
+   --  Who asked for a pause, or for its end or that of a wait for a quota, as
+   --  the detail of its event.
    function Asked_By (By : Synapse.Core.Optional_Text.Option)
       return JSON.Value
    is
@@ -384,18 +386,60 @@ package body Synapse.Pipeline.Recorders is
       R.Record_Event ("run.paused", Step, Asked_By (By));
    end Pause;
 
-   procedure Resume
-     (R    : in out Recorder;
-      Step : String;
-      By   : Synapse.Core.Optional_Text.Option) is
+   --  The attention is again what it is for a run that works.
+   procedure Attend_To_Work (R : in out Recorder; Step : String) is
    begin
       R.Attend
         (Step,
          (if R.Answering = Prompts.Nobody then Inspection.Absent
           else Inspection.Running),
          In_Session => False);
+   end Attend_To_Work;
+
+   procedure Resume
+     (R    : in out Recorder;
+      Step : String;
+      By   : Synapse.Core.Optional_Text.Option) is
+   begin
+      Attend_To_Work (R, Step);
       R.Record_Event ("run.resumed", Step, Asked_By (By));
    end Resume;
+
+   procedure Wait_For_Quota
+     (R          : in out Recorder;
+      Step       : String;
+      Reason     : String;
+      Reset      : Synapse.Core.Optional_Text.Option;
+      Until_Time : String) is
+   begin
+      R.Context.Set_Attention
+        ((State      => Inspection.Quota,
+          Reason     => To_Unbounded_String (Reason),
+          Since      => To_Unbounded_String (R.Clock.Timestamp),
+          Until_Time => To_Unbounded_String (Until_Time),
+          others     => <>));
+      if R.Registered then
+         Write_Summary (R, R.Context.Current.Run);
+      end if;
+      R.Record_Event
+        ("quota.waiting", Step,
+         JSON.Make_Object
+           ([Member
+               ("reset",
+                (if Reset.Found
+                 then JSON.Make_String (To_String (Reset.Value))
+                 else JSON.Null_Value)),
+             Member ("until", JSON.Make_String (Until_Time))]));
+   end Wait_For_Quota;
+
+   procedure Quota_Over
+     (R    : in out Recorder;
+      Step : String;
+      By   : Synapse.Core.Optional_Text.Option) is
+   begin
+      Attend_To_Work (R, Step);
+      R.Record_Event ("quota.over", Step, Asked_By (By));
+   end Quota_Over;
 
    procedure Record_Event
      (R      : in out Recorder;

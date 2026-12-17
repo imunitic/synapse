@@ -27,10 +27,11 @@ package Synapse.Pipeline.Commands.Clients is
    --  has no such execution. A record that says `running` is shown as
    --  `interrupted`, since nothing answered for it, and an execution whose
    --  summary is missing or cannot be read as `incomplete`. A run that is
-   --  paused, or asked to pause, and whose process is still there stays
-   --  `running`, with the `attention` its record has. A run that can be
-   --  continued has `can_continue`, which is true; no other run has it. The
-   --  times are those of the record, and `ended` only a run that is over has.
+   --  paused, asked to pause or waits for a quota, and whose process is still
+   --  there, stays `running`, with the `attention` its record has. A run that
+   --  can be continued has `can_continue`, which is true; no other run has it.
+   --  The times are those of the record, and `ended` only a run that is over
+   --  has.
    procedure Recorded_Brief
      (Env   : Environment;
       Work  : String;
@@ -40,13 +41,25 @@ package Synapse.Pipeline.Commands.Clients is
 
    --  The status of the execution Id as `list` and `info` show it to a
    --  person: the one in its Brief, or for a run in progress `paused` when it
-   --  holds between two steps, `waiting` when it needs a person, and `pausing
-   --  after <Step>` when it was asked to hold and Step is still running. The
-   --  registry has to be open.
+   --  holds between two steps, `waiting` when it needs a person, what
+   --  Quota_Status says when it waits for a quota, and `pausing after <Step>`
+   --  when it was asked to hold and Step is still running. The registry has to
+   --  be open.
    function Shown_Status
      (Env   : Environment;
       Id    : String;
       Brief : Synapse.Core.JSON.Value) return String;
+
+   --  `waiting for the quota until 15:01`, for a wait that ends at Until_Time,
+   --  a time as Timestamps writes it. The date comes before the time when it
+   --  is not today's, as in `until 2026-12-20 15:01`. Without the end when
+   --  Until_Time is not a time.
+   function Quota_Status
+     (Env : Environment; Until_Time : String) return String;
+
+   --  The line that says how to end the wait of the run Id for a quota.
+   function Try_At_Once (Id : String) return String is
+     ("try at once: synapse-pipeline resume " & Id);
 
    --  For how long the run in Brief has been going, or how long it took when
    --  it is over, as Timestamps writes a length. Empty when that is not
@@ -114,8 +127,12 @@ package Synapse.Pipeline.Commands.Clients is
       --  comes next.
       Step    : Ada.Strings.Unbounded.Unbounded_String;
 
-      --  Whether the run holds before Step.
+      --  Whether the run is paused, before Step or while that waited for a
+      --  quota.
       Holds   : Boolean := False;
+
+      --  Whether Step waits for a used-up quota to reset.
+      Waits_For_Quota : Boolean := False;
 
       --  What its record asks for at the moment.
       Request : Waits.Pause_Options.Option;
@@ -134,7 +151,8 @@ package Synapse.Pipeline.Commands.Clients is
       Code  : out Exit_Code);
 
    --  Writes into the record of Item that it is to hold before its next
-   --  step, or may go on. True when it was written.
+   --  step, or at once when it waits for a quota, or may go on. True when it
+   --  was written.
    function Ask_To_Pause
      (Env : Environment; Item : Going_Run; Paused : Boolean) return Boolean;
 

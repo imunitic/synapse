@@ -119,6 +119,8 @@ with Synapse.Pipeline.Activities.Tests;
 with Synapse.Pipeline.Session_Watches.Tests;
 with Synapse.Pipeline.Process_Times.Tests;
 with Synapse.Pipeline.Timestamps.Tests;
+with Synapse.Pipeline.Quota_Resets.Tests;
+with Synapse.Pipeline.Quota_Runners.Tests;
 with Synapse.Pipeline.Recorders.Tests;
 with Synapse.Pipeline.Definition_Copies.Tests;
 with Synapse.Pipeline.Git_Working_Trees.Tests;
@@ -412,6 +414,10 @@ package body Test_Suites is
      aliased Synapse.Pipeline.Process_Times.Tests.Test_Case;
    Pipeline_Timestamps_Tests :
      aliased Synapse.Pipeline.Timestamps.Tests.Test_Case;
+   Pipeline_Quota_Resets_Tests :
+     aliased Synapse.Pipeline.Quota_Resets.Tests.Test_Case;
+   Pipeline_Quota_Runners_Tests :
+     aliased Synapse.Pipeline.Quota_Runners.Tests.Test_Case;
    Pipeline_Recorders_Tests :
      aliased Synapse.Pipeline.Recorders.Tests.Test_Case;
    Pipeline_Definition_Copies_Tests :
@@ -634,6 +640,8 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Session_Watches_Tests'Access);
       Result.Add_Test (Pipeline_Process_Times_Tests'Access);
       Result.Add_Test (Pipeline_Timestamps_Tests'Access);
+      Result.Add_Test (Pipeline_Quota_Resets_Tests'Access);
+      Result.Add_Test (Pipeline_Quota_Runners_Tests'Access);
       Result.Add_Test (Pipeline_Recorders_Tests'Access);
       Result.Add_Test (Pipeline_Definition_Copies_Tests'Access);
       Result.Add_Test (Pipeline_Git_Working_Trees_Tests'Access);

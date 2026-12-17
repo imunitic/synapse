@@ -33,7 +33,8 @@ package body Synapse.Pipeline.Sessions is
       Last_Result     => <>,
       Child           => <>,
       Caught          => Run.Caught,
-      Earlier         => <>);
+      Earlier         => <>,
+      After_Quota     => <>);
 
    function Success
      (Item       : Envelopes.Envelope;

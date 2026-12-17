@@ -290,6 +290,55 @@ package body Synapse.Pipeline.News.Tests is
          Resumed, "Ship", "", 7, "a pause that ended before a step did");
    end A_Pause_Is_Reported;
 
+   procedure A_Wait_For_A_Quota_Is_Reported (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Ends    : constant String := "2026-12-17T15:01:00+01:00";
+      Waiting : constant String :=
+        ",'current_step':'Build','attention':{'state':'quota',"
+        & "'reason':'limit','since':'t','until':'" & Ends & "'}";
+      Events  : constant String :=
+        Event (1, "run.started", "Build")
+        & Event (2, "step.started", "Build")
+        & Event
+            (3, "quota.waiting", "Build",
+             "{'reset':'3pm','until':'" & Ends & "'}");
+   begin
+      Check
+        (Next
+           (Summary ("running", Waiting), Events,
+            Answered => False, Alive => True),
+         Quota, "Build", Ends, 3, "a wait");
+      Check
+        (Next
+           (Summary ("running", Waiting), Events,
+            Answered => False, Alive => True, After => 3),
+         Nothing, "", "", 3, "a wait that was seen before");
+      Check
+        (Next
+           (Summary ("running", Waiting),
+            Events & Event (4, "quota.over", "Build"),
+            Answered => False, Alive => True),
+         Nothing, "", "", 0, "a wait that is over");
+      Check
+        (Next
+           (Summary ("running", Working), Events,
+            Answered => False, Alive => True),
+         Nothing, "", "", 0, "a summary that is ahead of the events");
+      Check
+        (Next
+           (Summary
+              ("running",
+               ",'current_step':'Build','attention':{'state':'paused'}"),
+            Events & Event (4, "run.paused", "Build"),
+            Answered => False, Alive => True),
+         Paused, "Build", "", 4, "a wait that was paused");
+      Check
+        (Next
+           (Summary ("running", Waiting), Events,
+            Answered => False, Alive => False),
+         Interrupted, "Build", "", 3, "a program that is gone");
+   end A_Wait_For_A_Quota_Is_Reported;
+
    procedure Every_Finished_Step_Is_Reported (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Going  : constant JSON.Value := Summary ("running", Working);
@@ -436,6 +485,9 @@ package body Synapse.Pipeline.News.Tests is
       Register_Routine
         (T, A_Run_That_Asks_For_Steps_Is_Reported'Access,
          "A run that asks for more steps is reported");
+      Register_Routine
+        (T, A_Wait_For_A_Quota_Is_Reported'Access,
+         "A wait for a quota is reported");
       Register_Routine
         (T, A_Pause_Is_Reported'Access,
          "A pause and its end are reported once each");

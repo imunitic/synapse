@@ -26,6 +26,7 @@ with Synapse.Pipeline.Permission_Levels;
 with Synapse.Pipeline.Process_Ids;
 with Synapse.Pipeline.Process_Runners;
 with Synapse.Pipeline.Prompts;
+with Synapse.Pipeline.Quota_Runners;
 with Synapse.Pipeline.Record_Escalations;
 with Synapse.Pipeline.Recorders;
 with Synapse.Pipeline.Recording_Observers;
@@ -46,6 +47,7 @@ with Synapse.Pipeline.Commands.Loading;
 with Synapse.Pipeline.Commands.Progress;
 with Synapse.Pipeline.Commands.Questions;
 with Synapse.Pipeline.Commands.Usage;
+with Synapse.Pipeline.Commands.Zone_Offsets;
 
 package body Synapse.Pipeline.Commands.Run is
 
@@ -442,7 +444,8 @@ package body Synapse.Pipeline.Commands.Run is
       Depth    : Positive;
       Attended : access Interactive_Runners.Interactive_Runner := null;
       Deferred : access Deferred_Escalation := null;
-      Wait_Limit : Duration := Record_Escalations.Forever)
+      Wait_Limit : Duration := Record_Escalations.Forever;
+      Wait_For_Quota : Boolean := False)
       return Exit_Code
    is
       Run     : States.State :=
@@ -471,8 +474,13 @@ package body Synapse.Pipeline.Commands.Run is
       Id      : constant String := To_String (Claimed.Id);
       Recorder : aliased Recorders.Recorder
         (Context'Access, Env.Registry, Env.Clock);
+      Zones     : aliased Zone_Offsets.System_Zones
+        (Env.Files, Env.Sessions);
+      --  Waits for a used-up quota, when the run is one that does.
+      Quota     : aliased Quota_Runners.Quota_Runner
+        (Runner'Access, Recorder'Access, Zones'Access);
       Recording : Recording_Runners.Recording_Runner
-        (Runner'Access, Recorder'Access, Env.Trees);
+        (Quota'Access, Recorder'Access, Env.Trees);
       Observer  : aliased Recording_Observers.Recording_Observer
         (Recorder'Access);
       Warnings  : aliased Error_Warnings (Env.Console);
@@ -1107,9 +1115,17 @@ package body Synapse.Pipeline.Commands.Run is
       Recording.Id := To_Unbounded_String (Id);
       Recording.Largest := Settings.Changes_File_Limit;
       Recording.Warnings := Warnings'Unchecked_Access;
+      Quota.Waits := Wait_For_Quota;
+      if Attended = null then
+         Quota.Told := Printer'Unchecked_Access;
+      end if;
+      if Claimed.Registered then
+         Quota.Id := To_Unbounded_String (Id);
+      end if;
       Child_Runner.Id := To_Unbounded_String (Id);
       Child_Runner.Depth := Depth;
       Child_Runner.Answering := Answering;
+      Child_Runner.Wait_For_Quota := Wait_For_Quota;
       Child_Runner.Selection := Selection;
       Child_Runner.Records_Root := Settings.Records_Root;
       Child_Runner.Directory := Settings.Working_Directory;
@@ -1295,7 +1311,8 @@ package body Synapse.Pipeline.Commands.Run is
       Depth    : Positive;
       Attended : access Interactive_Runners.Interactive_Runner := null;
       Deferred : access Deferred_Escalation := null;
-      Wait_Limit : Duration := Record_Escalations.Forever)
+      Wait_Limit : Duration := Record_Escalations.Forever;
+      Wait_For_Quota : Boolean := False)
       return Exit_Code
    is
       Taken : constant Claiming :=
@@ -1330,7 +1347,8 @@ package body Synapse.Pipeline.Commands.Run is
       end if;
       return Run_Claimed
         (Env, Pipeline, Settings, Start, Copies, Taken.Claimed, Runner,
-         Selection, Parent, Depth, Attended, Deferred, Wait_Limit);
+         Selection, Parent, Depth, Attended, Deferred, Wait_Limit,
+         Wait_For_Quota);
    end Run_To_The_End;
 
    --  Runs Pipeline, which was written in File, with the runner the
@@ -1346,7 +1364,8 @@ package body Synapse.Pipeline.Commands.Run is
       Depth       : Positive;
       Interactive : Boolean;
       Unattended  : Boolean;
-      Wait_Limit  : Duration) return Exit_Code
+      Wait_Limit  : Duration;
+      Wait_For_Quota : Boolean) return Exit_Code
    is
       Copies : constant Definition_Copies.Copy_Vectors.Vector :=
         Definition_Copies.Collect (Env.Files.all, Pipeline, File);
@@ -1356,6 +1375,9 @@ package body Synapse.Pipeline.Commands.Run is
       Asks      : constant Boolean :=
         not Interactive and then not Unattended
         and then Length (Settings.Records_Root) > 0;
+      --  Only an unattended run has to be told to wait for a quota.
+      Waits_For_Quota : constant Boolean :=
+        not Unattended or else Wait_For_Quota;
       Deferred  : aliased Deferred_Escalation;
       Waiting   : access Deferred_Escalation;
       To_Person : access Escalations.Escalation'Class;
@@ -1390,7 +1412,8 @@ package body Synapse.Pipeline.Commands.Run is
             Runner.Home := Interactive_Runners.Home_Of (Env.Vars.all);
             return Run_To_The_End
               (Env, Pipeline, Settings, Start, Copies, Runner, Selection,
-               Parent, Depth, Runner'Unchecked_Access);
+               Parent, Depth, Runner'Unchecked_Access,
+               Wait_For_Quota => Waits_For_Quota);
          end;
       end if;
       if Settings.Runner = Configs.Process_Runner then
@@ -1399,6 +1422,7 @@ package body Synapse.Pipeline.Commands.Run is
               (Env.Sessions, Env.Files, Env.Registry);
          begin
             Runner.Escalation := To_Person;
+            Runner.Keeps_Sessions := Waits_For_Quota;
             Runner.Times := Env.Times.all'Unchecked_Access;
             Runner.Home := Interactive_Runners.Home_Of (Env.Vars.all);
             if Start.Continues and then Start.From.Pending.Found then
@@ -1407,7 +1431,8 @@ package body Synapse.Pipeline.Commands.Run is
             end if;
             return Run_To_The_End
               (Env, Pipeline, Settings, Start, Copies, Runner, Selection,
-               Parent, Depth, Deferred => Waiting, Wait_Limit => Wait_Limit);
+               Parent, Depth, Deferred => Waiting, Wait_Limit => Wait_Limit,
+               Wait_For_Quota => Waits_For_Quota);
          end;
       end if;
       declare
@@ -1432,7 +1457,8 @@ package body Synapse.Pipeline.Commands.Run is
          begin
             return Run_To_The_End
               (Env, Pipeline, Settings, Start, Copies, Runner, Selection,
-               Parent, Depth, Deferred => Waiting, Wait_Limit => Wait_Limit);
+               Parent, Depth, Deferred => Waiting, Wait_Limit => Wait_Limit,
+               Wait_For_Quota => Waits_For_Quota);
          end;
       end;
    end Start_Run;
@@ -1569,7 +1595,8 @@ package body Synapse.Pipeline.Commands.Run is
       Id          : String;
       Interactive : Boolean;
       Unattended  : Boolean;
-      Wait_Limit  : Duration) return Exit_Code
+      Wait_Limit  : Duration;
+      Wait_For_Quota : Boolean) return Exit_Code
    is
       Settings : Configs.Config := Given;
       Start    : Beginning;
@@ -1649,7 +1676,7 @@ package body Synapse.Pipeline.Commands.Run is
         (Env, Pipeline, To_String (File), Settings, Start,
          Start.From.Selection, Start.From.Parent,
          Depth_Below (Env, Start.From.Parent), Interactive, Unattended,
-         Wait_Limit);
+         Wait_Limit, Wait_For_Quota);
    end Continue_Run;
 
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
@@ -1664,6 +1691,7 @@ package body Synapse.Pipeline.Commands.Run is
       Has_Continued : Boolean := False;
       Interactive : Boolean := False;
       Unattended : Boolean := False;
+      Wait_For_Quota : Boolean := False;
       Limit_Text : Unbounded_String;
       Has_Limit  : Boolean := False;
       Wait_Limit : Duration := Record_Escalations.Forever;
@@ -1721,6 +1749,11 @@ package body Synapse.Pipeline.Commands.Run is
                   return Usage_Error (Env, Usage);
                end if;
                Unattended := True;
+            elsif Arg = "--wait-for-quota" then
+               if Wait_For_Quota then
+                  return Usage_Error (Env, Usage);
+               end if;
+               Wait_For_Quota := True;
             elsif Arg = "--wait-limit" then
                if Has_Limit or else I = Args.Last_Index then
                   return Usage_Error (Env, Usage);
@@ -1778,6 +1811,13 @@ package body Synapse.Pipeline.Commands.Run is
         or else (Interactive and then Unattended)
         or else (Has_Limit and then (Interactive or else Unattended))
       then
+         return Usage_Error (Env, Usage);
+      end if;
+      if Wait_For_Quota and then not Unattended then
+         Complain
+           (Env,
+            "error: --wait-for-quota goes only with --unattended; any other "
+            & "run waits for a quota by itself" & LF);
          return Usage_Error (Env, Usage);
       end if;
       if Has_Limit then
@@ -1865,7 +1905,7 @@ package body Synapse.Pipeline.Commands.Run is
             if Has_Continued then
                return Continue_Run
                  (Env, Settings, To_String (Continued), Interactive,
-                  Unattended, Wait_Limit);
+                  Unattended, Wait_Limit, Wait_For_Quota);
             end if;
             if Has_Input or else Has_Data then
                declare
@@ -1924,7 +1964,7 @@ package body Synapse.Pipeline.Commands.Run is
                    Wanted    => Wanted_Id,
                    Run_Name  => Run_Name),
                   Picked, Parent, Depth, Interactive, Unattended,
-                  Wait_Limit);
+                  Wait_Limit, Wait_For_Quota);
             end;
          end;
       end;

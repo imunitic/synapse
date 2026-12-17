@@ -1,4 +1,5 @@
 with Ada.Calendar;
+with Ada.Strings.Fixed;
 
 with Synapse.Pipeline.Configs;
 with Synapse.Pipeline.Continuations;
@@ -76,6 +77,10 @@ package body Synapse.Pipeline.Commands.Clients is
    function Is_Paused (Item : JSON.Value) return Boolean is
      (Text_Of (Of_Item (Item, "attention"), "state") = "paused");
 
+   --  Whether a brief or a summary says that the run waits for a quota.
+   function Is_In_Quota_Wait (Item : JSON.Value) return Boolean is
+     (Text_Of (Of_Item (Item, "attention"), "state") = "quota");
+
    --  Whether a brief says that the run waits for a person.
    function Is_Waiting (Item : JSON.Value) return Boolean is
      (Text_Of (Of_Item (Item, "attention"), "state") = "waiting");
@@ -140,11 +145,13 @@ package body Synapse.Pipeline.Commands.Clients is
                then JSON.As_String (Of_Item (Summary, "status"))
                else "incomplete");
 
-            --  A run that is paused, or about to be, and whose program is
-            --  still there is going on, although nothing answered for it.
+            --  A run that is paused, about to be or waits for a quota, and
+            --  whose program is still there, is going on, although nothing
+            --  answered for it.
             Pausing : constant Boolean :=
               Status = "running"
               and then (Is_Paused (Summary)
+                        or else Is_In_Quota_Wait (Summary)
                         or else Is_Asked_To_Pause (Env, Id))
               and then Is_There (Env, Work, Id, Summary);
 
@@ -205,12 +212,33 @@ package body Synapse.Pipeline.Commands.Clients is
          return "paused";
       elsif Is_Waiting (Brief) then
          return "waiting";
+      elsif Is_In_Quota_Wait (Brief) then
+         return Quota_Status
+           (Env, Text_Of (Of_Item (Brief, "attention"), "until"));
       elsif Is_Asked_To_Pause (Env, Id) then
          return "pausing after " & Text_Of (Brief, "current_step");
       else
          return Status;
       end if;
    end Shown_Status;
+
+   function Quota_Status
+     (Env : Environment; Until_Time : String) return String
+   is
+      --  Both start with `yyyy-mm-ddThh:mm` and are this machine's time.
+      Ends   : constant String (1 .. Until_Time'Length) := Until_Time;
+      Now    : constant String := Env.Clock.Timestamp;
+      Status : constant String := "waiting for the quota";
+   begin
+      if not Timestamps.Time_Of (Ends).Found then
+         return Status;
+      end if;
+      return
+        Status & " until "
+        & (if Ada.Strings.Fixed.Head (Now, 10) = Ends (1 .. 10) then ""
+           else Ends (1 .. 10) & " ")
+        & Ends (12 .. 16);
+   end Quota_Status;
 
    function Run_Time (Env : Environment; Brief : JSON.Value) return String is
       use type Ada.Calendar.Time;
@@ -413,6 +441,7 @@ package body Synapse.Pipeline.Commands.Clients is
             Item.Step := To_Unbounded_String
               (Text_Of (Summary, "current_step"));
             Item.Holds := Is_Paused (Summary);
+            Item.Waits_For_Quota := Is_In_Quota_Wait (Summary);
          end;
          Item.Request := Waits.Pause_Asked (Env.Registry.all, Id);
          Code := 0;

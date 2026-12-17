@@ -884,6 +884,67 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
          & F.Base.Console.Out_Text);
    end A_Pause_Is_Read_From_The_Record;
 
+   procedure A_Wait_For_A_Quota_Is_Shown_With_Its_End
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F     : aliased Fixture;
+      --  On the day it is for Listen.
+      Ends  : constant String := "2026-11-04T15:01:00+00:00";
+      Shown : constant String := "waiting for the quota until 15:01";
+      Waits : Inspection.Snapshot := Run_Of ("exec-1", "Dev");
+
+      --  The record of Id, which waits for a quota and is run by Pid.
+      procedure Keep_Waiting (Id : String; Pid : Positive) is
+      begin
+         Assert (F.Registry.Create (Id) = Registry_Store.Created, "made");
+         Assert
+           (F.Registry.Replace_Summary
+              (Id,
+               "{""pipeline"":""Dev"",""status"":""running"","
+               & """current_step"":""B"",""pid"":" & Pid'Image
+               & ",""attention"":{""state"":""quota"",""reason"":""limit"","
+               & """since"":""2026-11-04T10:01:00+00:00"",""until"":"""
+               & Ends & """}}"),
+            "its summary");
+      end Keep_Waiting;
+   begin
+      Listen (F);
+      Waits.Attention :=
+        (State      => Inspection.Quota,
+         Until_Time => To_Unbounded_String (Ends),
+         others     => <>);
+      F.Inspector.Runs.Include ("exec-1", Waits);
+      Keep (F, "exec-1", States.Running);
+      Keep_Waiting ("exec-3", Process_Ids.Current);
+      --  No process has the largest number there is.
+      Keep_Waiting ("exec-4", Positive'Last);
+      Assert (List.Run (Env (F), Args ("--all")) = 0, "list succeeds");
+      Assert
+        (Has
+           (F.Base.Console.Out_Text, "exec-1           Dev       " & Shown)
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     "exec-3           Dev       " & Shown)
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     "exec-4           Dev       interrupted"),
+         "from the socket, and from the record while its program is there: "
+         & F.Base.Console.Out_Text);
+      for Id of Args ("exec-1", "exec-3") loop
+         F.Base.Console.Clear;
+         Assert (Info.Run (Env (F), [Id]) = 0, "info succeeds");
+         Assert
+           (Has (F.Base.Console.Out_Text, "status     " & Shown & LF),
+            "info says it too: " & F.Base.Console.Out_Text);
+      end loop;
+      Assert
+        (Quota_Status (Env (F), "2030-01-02T03:04:00+01:00")
+           = "waiting for the quota until 2030-01-02 03:04"
+         and then Quota_Status (Env (F), "soon") = "waiting for the quota",
+         "another day has its date, and no time is left out");
+   end A_Wait_For_A_Quota_Is_Shown_With_Its_End;
+
    procedure Who_Holds_The_Record_Decides_Whether_A_Run_Is_There
      (T : in out Test_Cases_Class)
    is
@@ -1174,6 +1235,9 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Register_Routine
         (T, A_Run_That_Waits_Is_Shown_As_Waiting'Access,
          "A run that waits for a person is shown as waiting");
+      Register_Routine
+        (T, A_Wait_For_A_Quota_Is_Shown_With_Its_End'Access,
+         "A wait for a quota is shown with its end");
       Register_Routine
         (T, A_Pause_Is_Read_From_The_Record'Access,
          "A pause is read from the record");

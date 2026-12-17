@@ -59,6 +59,7 @@ package body Synapse.Pipeline.Commands.Children.Tests is
    --  How the parent and the child are set up for one test.
    type Setting is record
       Answering   : Prompts.Answer_Mode := Prompts.By_Question;
+      Waits       : Boolean := False;
       Selection   : Selections.Selection := Selections.No_Selection;
       Depth       : Positive := 1;
       --  The child's summary; none is written when empty.
@@ -196,6 +197,7 @@ package body Synapse.Pipeline.Commands.Children.Tests is
          R.Id := To_Unbounded_String ("exec-parent");
          R.Depth := S.Depth;
          R.Answering := S.Answering;
+         R.Wait_For_Quota := S.Waits;
          R.Selection := S.Selection;
          R.Records_Root := To_Unbounded_String ("/records");
          R.Poll := 0.0;
@@ -301,6 +303,38 @@ package body Synapse.Pipeline.Commands.Children.Tests is
    begin
       Run_One ((Answering => Prompts.Nobody, others => <>), Check'Access);
    end An_Unattended_Parent_Starts_Its_Child_Unattended;
+
+   procedure A_Child_Waits_For_A_Quota_As_Its_Parent
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Check_Line (S : Setting; Expected : String) is
+         procedure Check
+           (F : in out Fixture; Result, Last : Child_Runs.Child_Result)
+         is
+            pragma Unreferenced (Result, Last);
+         begin
+            Assert
+              (Command_Line (F.Sessions.Requests (1)) = Expected,
+               "the command line: " & Command_Line (F.Sessions.Requests (1)));
+         end Check;
+      begin
+         Run_One (S, Check'Access);
+      end Check_Line;
+
+      Options : constant String := " --unattended --wait-for-quota";
+   begin
+      Check_Line
+        ((Answering => Prompts.Nobody, Waits => True, others => <>),
+         Plain_Line & Options);
+      Check_Line
+        ((Answering  => Prompts.Nobody, Waits => True,
+          Unfinished => To_Unbounded_String (Earlier_Id), others => <>),
+         Program & " run --continue " & Earlier_Id & Options);
+      --  One that a person answers waits without being told.
+      Check_Line ((Waits => True, others => <>), Plain_Line);
+   end A_Child_Waits_For_A_Quota_As_Its_Parent;
 
    procedure An_Interactive_Parent_Runs_The_Child_On_Its_Terminal
      (T : in out Test_Cases_Class)
@@ -899,6 +933,9 @@ package body Synapse.Pipeline.Commands.Children.Tests is
       Register_Routine
         (T, Only_The_First_Attempt_Continues_The_Child'Access,
          "Only the first attempt continues the child");
+      Register_Routine
+        (T, A_Child_Waits_For_A_Quota_As_Its_Parent'Access,
+         "A child waits for a quota as its parent");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Children.Tests;

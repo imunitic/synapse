@@ -105,6 +105,10 @@ package Synapse.Pipeline.Sessions is
       --  Empty for a visit's first session and when there is no record to read
       --  it from.
       Earlier         : Earlier_Tries.Report;
+
+      --  Whether the session goes on after the quota it had used up has
+      --  reset: the same request was run before and failed for that.
+      After_Quota     : Boolean := False;
    end record;
 
    --  The request to run Item as the next session of the run in State, for

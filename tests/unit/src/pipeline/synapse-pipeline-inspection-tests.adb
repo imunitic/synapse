@@ -441,7 +441,8 @@ package body Synapse.Pipeline.Inspection.Tests is
              ((State  => Waiting,
                Reason => To_Unbounded_String ("Which one?"),
                Since  => To_Unbounded_String ("2026-12-12T10:00:00+01:00"),
-               Kind   => Question)));
+               Kind   => Question,
+               others => <>)));
       Working : constant String :=
         JSON.To_String
           (Attention_JSON
@@ -454,14 +455,16 @@ package body Synapse.Pipeline.Inspection.Tests is
              ((State  => Waiting,
                Reason => To_Unbounded_String ("Once more?"),
                Since  => To_Unbounded_String ("2026-12-12T10:00:00+01:00"),
-               Kind   => Edge)));
+               Kind   => Edge,
+               others => <>)));
       In_Terminal : constant String :=
         JSON.To_String
           (Attention_JSON
              ((State  => Waiting,
                Reason => To_Unbounded_String ("Over to you"),
                Since  => To_Unbounded_String ("2026-12-12T10:00:00+01:00"),
-               Kind   => None)));
+               Kind   => None,
+               others => <>)));
 
       --  What a wait of the kind Kind says as its kind.
       function Said (Kind : Wait_Kind) return String is

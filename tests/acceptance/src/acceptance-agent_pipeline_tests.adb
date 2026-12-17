@@ -1525,6 +1525,63 @@ package body Acceptance.Agent_Pipeline_Tests is
         (Out_Of (Ended), "status     interrupted", "and says why");
    end Wait_Ends_When_The_Run_Was_Killed;
 
+   procedure A_Run_Waits_For_A_Quota_Until_It_Is_Resumed
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F      : Fixture;
+      Goes   : Background;
+      Id     : constant String := "quota-1";
+      Status : constant String :=
+        "status     waiting for the quota until ";
+      Held, Plain, Shown, Resumed, Ended, Done : Result;
+
+      --  Whether the run could be stopped is seen from how it ended.
+      Stopped : Result;
+      pragma Unreferenced (Stopped);
+   begin
+      Set_Up (F);
+      Define
+        (F, "Limited",
+         "Pipeline Limited {" & LF
+         & "   Work [Harness => Claude, Prompt => ""Work.""];" & LF & "}"
+         & LF);
+      --  With no reset the wait is half an hour, longer than this test.
+      Use_Script
+        (F,
+         "{""Work"":[{""fail"":""quota_exhausted"",""message"":""limit""},"
+         & Answer ("Done", "worked") & "]}");
+      Start_Recorded (F, Goes, "Limited", Id);
+      Held := Run_Pipeline (F, "wait", Id, "--steps", "--timeout", "30s");
+      Plain := Run_Pipeline (F, "wait", Id, "--timeout", "0s");
+      Shown := Run_Pipeline (F, "info", Id);
+      Resumed := Run_Pipeline (F, "resume", Id);
+      Ended :=
+        Run_Pipeline
+          (F, "wait", Id, "--after", After_In (Out_Of (Held)), "--timeout",
+           "30s");
+      if Ended.Exit_Code /= 0 and then Pid_Of (F, Id) /= "" then
+         --  It would wait for half an hour, and this test with it.
+         Stopped :=
+           Run (F, "/bin/kill", Args ("-KILL", Pid_Of (F, Id)), Repo (F));
+      end if;
+      Done := Await (Goes);
+
+      Assert_Exit (Held, 0, "wait --steps ends when the run waits");
+      Assert_Contains (Out_Of (Held), Status, "with that");
+      Assert_Contains
+        (Out_Of (Held), "try at once: synapse-pipeline resume " & Id,
+         "and how to end it");
+      Assert_Exit (Plain, 3, "a plain wait does not end for it");
+      Assert_Contains (Out_Of (Shown), Status, "info shows it");
+      Assert_Exit (Resumed, 0, "resume");
+      Assert_Exit (Ended, 0, "the resumed run comes to its end");
+      Assert_Contains (Out_Of (Ended), "status     completed", "completed");
+      Assert_Exit (Done, 0, "the run");
+      Assert_Contains
+        (Events_Of (F, Id), """kind"":""quota.over""", "the wait is over");
+   end A_Run_Waits_For_A_Quota_Until_It_Is_Resumed;
+
    ---------------------------------------------------------------------------
    --  Continuing a run: run --continue
    ---------------------------------------------------------------------------
@@ -2393,6 +2450,9 @@ package body Acceptance.Agent_Pipeline_Tests is
       Register_Routine
         (T, A_Paused_Run_Holds_Between_Two_Steps_Until_It_Is_Resumed'Access,
          "a paused run holds between two steps until it is resumed");
+      Register_Routine
+        (T, A_Run_Waits_For_A_Quota_Until_It_Is_Resumed'Access,
+         "quota: a run waits for the reset and goes on when it is resumed");
       Register_Routine
         (T, Wait_Ends_When_The_Run_Was_Killed'Access,
          "wait ends when the run was killed");

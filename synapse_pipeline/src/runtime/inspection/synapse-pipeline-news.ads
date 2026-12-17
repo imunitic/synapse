@@ -13,26 +13,28 @@ package Synapse.Pipeline.News is
    --  one whose step goes on, and that asks whether to wait longer for a
    --  command. Steps is one that has taken as many steps as it may, and asks
    --  whether it may take more. Paused is one that holds between two steps.
-   --  Step_Finished is a step that ended with a result or whose failure a
-   --  handler caught. Resumed is a pause that is over. Interrupted is a run
-   --  whose program is gone although its record says it is running.
+   --  Quota is one that waits for a used-up quota to reset, which needs
+   --  nobody. Step_Finished is a step that ended with a result or whose
+   --  failure a handler caught. Resumed is a pause that is over. Interrupted
+   --  is a run whose program is gone although its record says it is running.
    type News_Kind is
-     (Nothing, Question, Edge, Command, Steps, Paused, Step_Finished, Resumed,
-      Completed, Failed, Interrupted);
+     (Nothing, Question, Edge, Command, Steps, Paused, Quota, Step_Finished,
+      Resumed, Completed, Failed, Interrupted);
 
    type News is record
       Kind     : News_Kind := Nothing;
       Id       : Ada.Strings.Unbounded.Unbounded_String;
       Name     : Ada.Strings.Unbounded.Unbounded_String;
 
-      --  The step that asks, finished or failed, the one that comes next when
-      --  the run asks for more steps, is paused or was resumed, or the one
-      --  that was running when the run was interrupted.
+      --  The step that asks, waits for a quota, finished or failed, the one
+      --  that comes next when the run asks for more steps, is paused or was
+      --  resumed, or the one that was running when the run was interrupted.
       Step     : Ada.Strings.Unbounded.Unbounded_String;
 
       --  The question, also of a command or of more steps; the edge with the
       --  step's result; the outcome, and for a completed run the summary too;
-      --  or the kind and message of the failure. Empty when paused, resumed or
+      --  the time a wait for a quota ends, as Timestamps writes it; or the
+      --  kind and message of the failure. Empty when paused, resumed or
       --  interrupted. It is as the run recorded it, control characters
       --  included.
       Text     : Ada.Strings.Unbounded.Unbounded_String;

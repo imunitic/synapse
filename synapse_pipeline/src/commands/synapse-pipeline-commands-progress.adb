@@ -1,4 +1,5 @@
 with Synapse.Core.JSON;
+with Synapse.Pipeline.Commands.Clients;
 with Synapse.Pipeline.Json_Lines;
 with Synapse.Pipeline.Last_Actions;
 
@@ -262,6 +263,16 @@ package body Synapse.Pipeline.Commands.Progress is
          Printable (To_String (Wait.Question), Keep_Lines => True) & LF
          & How_To_Answer (Id, Wait.Kind));
    end Asked;
+
+   overriding
+   procedure Quota_Waiting
+     (P : in out Printer; Step, Until_Time, Id : String) is
+   begin
+      P.Line
+        ("step " & Step & " is "
+         & Clients.Quota_Status (P.Env.all, Until_Time)
+         & (if Id = "" then "" else "; " & Clients.Try_At_Once (Id)) & LF);
+   end Quota_Waiting;
 
    procedure Line (P : in out Printer; Text : String) is
    begin

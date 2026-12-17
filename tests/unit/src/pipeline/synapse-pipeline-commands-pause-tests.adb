@@ -28,12 +28,14 @@ package body Synapse.Pipeline.Commands.Pause.Tests is
    --  A work directory that holds the execution exec-a at the step
    --  Implement, in Status, run by the process Pid, or with no process
    --  recorded when that is empty. It holds before Implement when Holds is
-   --  True, and Request is its `pause.json`, if any.
+   --  True, and Implement waits for a quota when In_Wait is. Request is its
+   --  `pause.json`, if any.
    procedure Set_Up
      (F       : in out Fixture;
       Status  : String := "running";
       Pid     : String := Own_Process;
       Holds   : Boolean := False;
+      In_Wait : Boolean := False;
       Request : String := "")
    is
    begin
@@ -48,6 +50,7 @@ package body Synapse.Pipeline.Commands.Pause.Tests is
             & """,""current_step"":""Implement"""
             & (if Pid = "" then "" else ",""pid"":" & Pid)
             & (if Holds then ",""attention"":{""state"":""paused""}"
+               elsif In_Wait then ",""attention"":{""state"":""quota""}"
                else "")
             & "}"),
          "summary");
@@ -147,6 +150,19 @@ package body Synapse.Pipeline.Commands.Pause.Tests is
          Assert (Request_Of (F) = Asked, "the run still holds");
       end;
    end A_Resume_Not_Read_Yet_Is_Replaced;
+
+   procedure A_Wait_For_A_Quota_Is_Held (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Set_Up (F, In_Wait => True);
+      Succeeds (F, Args ("exec-a"), "exec-a holds in the step Implement");
+      Assert
+        (Request_Of (F) =
+         "{""paused"":true,""since"":""2026-12-17T13:50:00+01:00""}",
+         "the request: " & Request_Of (F));
+      Fails (F, Args ("exec-a"), "error: exec-a is already paused" & LF);
+   end A_Wait_For_A_Quota_Is_Held;
 
    procedure A_Second_Pause_Is_An_Error (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -251,6 +267,9 @@ package body Synapse.Pipeline.Commands.Pause.Tests is
       Register_Routine
         (T, Usage_Errors'Access,
          "Usage errors");
+      Register_Routine
+        (T, A_Wait_For_A_Quota_Is_Held'Access,
+         "A wait for a quota is held");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Pause.Tests;

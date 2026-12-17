@@ -24,7 +24,10 @@ package body Synapse.Pipeline.Commands.Resume is
          Id   : constant String := To_String (Item.Id);
          Step : constant String := To_String (Item.Step);
       begin
-         if not Item.Request.Found or else not Item.Request.Value.Paused then
+         if not Item.Waits_For_Quota
+           and then (not Item.Request.Found
+                     or else not Item.Request.Value.Paused)
+         then
             Complain (Env, "error: " & Id & " is not paused" & LF);
             return 1;
          end if;
@@ -35,7 +38,8 @@ package body Synapse.Pipeline.Commands.Resume is
          Say
            (Env,
             Id
-            & (if Item.Holds then " goes on with the step "
+            & (if Item.Holds or else Item.Waits_For_Quota
+               then " goes on with the step "
                else " no longer holds after the step ")
             & Step & LF);
          return 0;

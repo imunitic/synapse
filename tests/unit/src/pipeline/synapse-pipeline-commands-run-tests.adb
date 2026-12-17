@@ -194,7 +194,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          "{""Develop"":[" & Done ("Done", "ok") & "],""Review"":["
          & "{""fail"":""quota_exhausted"",""message"":""limit reached"","
          & """reset"":""09:00""}]}");
-      Assert (Run (Env (F), Args ("Dev")) = 1, "it fails");
+      Assert (Run (Env (F), Args ("Dev", "--unattended")) = 1, "it fails");
       Assert (F.Base.Console.Out_Text = "", "with nothing on standard output");
       Assert
         (Has (F.Base.Console.Err_Text, "step Develop: Done -> Review" & LF)
@@ -697,7 +697,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
    begin
       Set_Up
         (F,
-         "{""Develop"":[{""fail"":""quota_exhausted"","
+         "{""Develop"":[{""fail"":""execution_error"","
          & """message"":""limit reached""}]}");
       F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
       Assert (Run (Env (F), Args ("Dev")) = 1, "it fails");
@@ -2791,6 +2791,10 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Refuse ("--interactive", "--wait-limit", "1h");
       Refuse ("--wait-limit", "soon", "");
       Refuse ("--unattended", "--unattended", "");
+      Refuse ("--wait-for-quota", "", "");
+      Refuse ("--wait-for-quota", "--interactive", "");
+      Refuse ("--wait-for-quota", "--wait-limit", "1h");
+      Refuse ("--unattended", "--wait-for-quota", "--wait-for-quota");
    end Unattended_And_A_Wait_Limit_Are_Checked;
 
    ---------------------------------------------------------------------------
@@ -3050,7 +3054,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Check (Straight, 0);
       Check
         ("{""Develop"":[" & Done ("Done", "first") & "],""Review"":["
-         & "{""fail"":""quota_exhausted"",""message"":""limit""}]}",
+         & "{""fail"":""execution_error"",""message"":""broke""}]}",
          1);
    end A_Pause_During_The_Last_Step_Is_Ignored;
 
@@ -3105,6 +3109,75 @@ package body Synapse.Pipeline.Commands.Run.Tests is
             & R.Summaries (Paused));
       end;
    end An_Unattended_Run_Says_It_Is_Paused;
+
+   --  Develop, whose quota is used up once, then Review, which approves.
+   Quota_Once : constant String :=
+     "{""Develop"":[{""fail"":""quota_exhausted"",""message"":""limit""},"
+     & Done ("Done", "first") & "],""Review"":["
+     & Done ("Approved", "looks good") & "]}";
+
+   procedure A_Run_Waits_For_A_Quota (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      procedure Check (Given : Lists.Vector; Label : String) is
+         F : aliased Fixture;
+         R : aliased Pausing_Registry;
+      begin
+         Set_Up_Pausing (F, Quota_Once);
+         On (R, "quota.waiting", "Develop", Let_It_Go);
+         Assert
+           (Run (Env_With (F, R'Access), Given) = 0,
+            Label & ": it completes: " & F.Base.Console.Err_Text);
+         Assert
+           (Place (R, "quota.over", "Develop")
+              = Place (R, "quota.waiting", "Develop") + 1
+            and then Place (R, "quota.waiting", "Develop")
+                     = Place (R, "session.started", "Develop") + 1
+            and then Place (R, "session.finished", "Develop")
+                     = Place (R, "quota.over", "Develop") + 1
+            and then Times
+                       (Events_Of (R),
+                        """kind"":""session.started"",""step"":""Develop""")
+                     = 1,
+            Label & ": one session, which waited: " & Events_Of (R));
+         Assert
+           (Has
+              (R.Summaries (Place (R, "quota.waiting", "Develop")),
+               """attention"":{""state"":""quota"",""reason"":""limit"","),
+            Label & ": the record says so");
+         Assert
+           (Has
+              (F.Base.Console.Err_Text,
+               "step Develop is waiting for the quota until ")
+            and then Has
+                       (F.Base.Console.Err_Text,
+                        "; try at once: synapse-pipeline resume "),
+            Label & ": one line says so: " & F.Base.Console.Err_Text);
+         Assert (Request_Is_Gone (R), Label & ": the request is gone");
+      end Check;
+   begin
+      Check (Args ("Dev"), "a person can answer");
+      Check (Args ("Dev", "--unattended", "--wait-for-quota"), "unattended");
+   end A_Run_Waits_For_A_Quota;
+
+   procedure An_Unattended_Run_Waits_For_No_Quota
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Pausing_Registry;
+   begin
+      Set_Up_Pausing (F, Quota_Once);
+      Assert
+        (Run (Env_With (F, R'Access), Args ("Dev", "--unattended")) = 1
+         and then Has
+                    (F.Base.Console.Err_Text,
+                     "error: step Develop failed: quota_exhausted: limit"),
+         "it fails at once: " & F.Base.Console.Err_Text);
+      Assert
+        (not Has (Events_Of (R), "quota.waiting"),
+         "and has not waited: " & Events_Of (R));
+   end An_Unattended_Run_Waits_For_No_Quota;
 
    --  What OpenCode prints for a turn of the session ses_1 that ends with
    --  Result.
@@ -3315,8 +3388,8 @@ package body Synapse.Pipeline.Commands.Run.Tests is
    --  A run that is over without having completed goes on
    ---------------------------------------------------------------------------
 
-   Quota_Used_Up : constant String :=
-     "{""fail"":""quota_exhausted"",""message"":""limit reached""}";
+   It_Breaks : constant String :=
+     "{""fail"":""execution_error"",""message"":""it broke""}";
 
    --  A run of Dev as exec-a that went round its loop once and failed at the
    --  second review, its fourth step. F then answers with Script.
@@ -3326,7 +3399,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
         (F,
          "{""Develop"":[" & Done ("Done", "first") & ","
          & Done ("Done", "second") & "],""Review"":["
-         & Done ("Changes_Requested", "two issues") & "," & Quota_Used_Up
+         & Done ("Changes_Requested", "two issues") & "," & It_Breaks
          & "]}");
       F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
       F.Files.Add_Directory ("/project");
@@ -3418,13 +3491,36 @@ package body Synapse.Pipeline.Commands.Run.Tests is
                     (Events_Of_A (F),
                      """kind"":""run.continued"",""step"":""Review"","
                      & """detail"":{""after"":""failed"",""failure"":"
-                     & """quota_exhausted: limit reached""}"),
+                     & """execution_error: it broke""}"),
          "its events say that it went on: " & Events_Of_A (F));
       Assert
         (Output_Of (F, "4-Review-2.json") /= ""
          and then Output_Of (F, "5-Develop-1.json") /= "",
          "the review's attempts are numbered on, those of the next step not");
    end A_Failed_Run_Goes_On_At_Its_Step;
+
+   procedure A_Continued_Run_Can_Be_Told_To_Wait_For_A_Quota
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+      R : aliased Pausing_Registry;
+   begin
+      Pause_Reads := 0;
+      Set_Up_Failed
+        (F,
+         "{""Review"":[{""fail"":""quota_exhausted"",""message"":""limit""},"
+         & Done ("Approved", "looks good") & "]}");
+      R.Held := F.Registry.Held;
+      On (R, "quota.waiting", "Review", Let_It_Go);
+      Assert
+        (Run
+           (Env_With (F, R'Access),
+            Args ("--continue", "exec-a", "--unattended",
+                  "--wait-for-quota")) = 0
+         and then Place (R, "quota.over", "Review") > 0,
+         "it waits and completes: " & F.Base.Console.Err_Text);
+   end A_Continued_Run_Can_Be_Told_To_Wait_For_A_Quota;
 
    procedure An_Interrupted_Run_Goes_On_At_Its_Step
      (T : in out Test_Cases_Class)
@@ -3552,7 +3648,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
             Id & " is recorded");
       end Add_Parent;
    begin
-      Set_Up (F, "{""Build"":[" & Quota_Used_Up & "]}");
+      Set_Up (F, "{""Build"":[" & It_Breaks & "]}");
       F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
       F.Files.Add_Directory ("/project");
       F.Files.Here := To_Unbounded_String ("/project");
@@ -4198,7 +4294,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Process : aliased Child_Process (F.Registry'Access);
       Code    : Exit_Code;
    begin
-      Set_Up (F, "{""Work"":[" & Quota_Used_Up & "]}");
+      Set_Up (F, "{""Work"":[" & It_Breaks & "]}");
       F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
       F.Files.Add_Directory ("/project");
       F.Files.Here := To_Unbounded_String ("/project");
@@ -4443,9 +4539,9 @@ package body Synapse.Pipeline.Commands.Run.Tests is
    is
       pragma Unreferenced (T);
       F : aliased Fixture;
-      Fails : constant String := "{""Develop"":[" & Quota_Used_Up & "]}";
+      Fails : constant String := "{""Develop"":[" & It_Breaks & "]}";
       Cause : constant String :=
-        "error: step Develop failed: quota_exhausted: limit reached" & LF;
+        "error: step Develop failed: execution_error: it broke" & LF;
    begin
       Set_Up (F, Fails);
       Assert
@@ -4511,7 +4607,7 @@ package body Synapse.Pipeline.Commands.Run.Tests is
          return F.Base.Console.Err_Text;
       end Ran;
 
-      Fails : constant String := "{""Develop"":[" & Quota_Used_Up & "]}";
+      Fails : constant String := "{""Develop"":[" & It_Breaks & "]}";
    begin
       Set_Up (F, Fails);
       F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
@@ -4897,6 +4993,15 @@ package body Synapse.Pipeline.Commands.Run.Tests is
       Register_Routine
         (T, An_Edge_That_No_Longer_Asks_Is_Refused'Access,
          "An edge that no longer asks is refused");
+      Register_Routine
+        (T, A_Run_Waits_For_A_Quota'Access,
+         "A run waits for a quota");
+      Register_Routine
+        (T, An_Unattended_Run_Waits_For_No_Quota'Access,
+         "An unattended run waits for no quota");
+      Register_Routine
+        (T, A_Continued_Run_Can_Be_Told_To_Wait_For_A_Quota'Access,
+         "A continued run can be told to wait for a quota");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Run.Tests;

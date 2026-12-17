@@ -304,13 +304,18 @@ package body Synapse.Pipeline.Commands.Children is
       end case;
    end Finished_Members;
 
-   --  The option that says who answers a child run, if it needs one.
-   function Answer_Option (Answering : Prompts.Answer_Mode) return Lists.Vector
+   --  The options that say who answers a child run of R, and whether one that
+   --  nobody answers waits for a quota, if it needs any.
+   function Answer_Options (R : Runner) return Lists.Vector
    is
-     (case Answering is
+     (case R.Answering is
          when Prompts.In_Terminal =>
            [To_Unbounded_String ("--interactive")],
-         when Prompts.Nobody      => [To_Unbounded_String ("--unattended")],
+         when Prompts.Nobody      =>
+           (if R.Wait_For_Quota
+            then [To_Unbounded_String ("--unattended"),
+                  To_Unbounded_String ("--wait-for-quota")]
+            else [To_Unbounded_String ("--unattended")]),
          when Prompts.By_Question => []);
 
    --  Starts this program with Arguments as the child run Id of Request,
@@ -491,7 +496,7 @@ package body Synapse.Pipeline.Commands.Children is
                       ([To_Unbounded_String ("run"),
                         To_Unbounded_String ("--continue"),
                         To_Unbounded_String (Earlier)])
-                    & Answer_Option (R.Answering),
+                    & Answer_Options (R),
                     Picked_Members (Request)
                     & JSON.Member_Array'
                         ([Member ("continued", JSON.Make_Boolean (True))])));
@@ -538,7 +543,7 @@ package body Synapse.Pipeline.Commands.Children is
                Add (Parent_Id & "/" & Step & "/" & Image (Request.Visit));
                Add ("--depth");
                Add (Image (Level));
-               Arguments.Append (Answer_Option (R.Answering));
+               Arguments.Append (Answer_Options (R));
                if R.Selection.Chosen then
                   Add ("--harness");
                   Add

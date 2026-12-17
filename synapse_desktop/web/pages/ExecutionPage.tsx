@@ -5,6 +5,7 @@ import { sessionsByVisit, type RecordedSession } from '../domain/activity.ts'
 import {
   DELETE_ONE_CONFIRM,
   keptReasonText,
+  quotaWaitText,
   readExecution,
   removeExecutions,
   setRunName,
@@ -724,6 +725,8 @@ export function ExecutionPage({
   // A run is read before its record is complete, so a live session also counts as going on.
   const open = terminalOpen ?? (terminalLive || summary.status === 'running')
   const waitingText = waitingFor(summary)
+  // A run asked to pause during the wait says that instead.
+  const quotaText = pause === null ? quotaWaitText(summary, new Date()) : null
   // The run whose page has the terminal, when it is not this one, and what it waits for.
   const heldElsewhere = session !== undefined && holder !== null && !holds ? holder : null
   const heldLabel =
@@ -738,10 +741,20 @@ export function ExecutionPage({
   const heldWaiting =
     heldElsewhere === null || held === undefined || held === null ? null : waitingFor(held)
   // The run's command finds it in the work directory only, so a card's run has no button.
-  const pauseButton = summary.status === 'running' && records === undefined && (
-    <button className="secondary" onClick={() => void setPaused(pause === null)}>
-      {pause === null ? 'Pause' : 'Resume'}
-    </button>
+  // A run that waits for a quota can be paused, and resumed to try at once.
+  const pauseButtons = summary.status === 'running' && records === undefined && (
+    <>
+      {pause === null && (
+        <button className="secondary" onClick={() => void setPaused(true)}>
+          Pause
+        </button>
+      )}
+      {(pause !== null || quotaText !== null) && (
+        <button className="secondary" onClick={() => void setPaused(false)}>
+          Resume
+        </button>
+      )}
+    </>
   )
   return (
     <div className="page full execution-page">
@@ -766,7 +779,7 @@ export function ExecutionPage({
         </div>
         {terminal !== undefined && terminalLive && (
           <div className="head-actions">
-            {pauseButton}
+            {pauseButtons}
             <button
               className="danger"
               onClick={() => {
@@ -784,7 +797,7 @@ export function ExecutionPage({
         )}
         {summary.status === 'running' && terminal === undefined && (
           <div className="head-actions">
-            {pauseButton}
+            {pauseButtons}
             <button className="danger" onClick={() => void stop()}>
               Stop run
             </button>
@@ -863,6 +876,11 @@ export function ExecutionPage({
           <span className="muted" role="status">
             {pause === 'held' ? 'Paused before' : 'Pausing after'} the step{' '}
             {summary.currentStep ?? '—'}
+          </span>
+        )}
+        {quotaText !== null && (
+          <span className="muted" role="status">
+            {quotaText}
           </span>
         )}
       </div>

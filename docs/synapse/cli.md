@@ -492,8 +492,8 @@ usage: synapse-pipeline <subcommand> [args]
          the state a run starts in, or the state after a step's result or an answer
   result --outcome <word> --summary <text> [--data <json>|-] [--pipeline <name> --step <step>]
          build a step's result, checked against the step when one is named
-  run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended | --wait-limit <duration>] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
-  run --continue <execution-id> [--unattended | --interactive | --wait-limit <duration>]
+  run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended [--wait-for-quota] | --wait-limit <duration>] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
+  run --continue <execution-id> [--unattended [--wait-for-quota] | --interactive | --wait-limit <duration>]
          run a pipeline to its end, or go on with a run that failed or was interrupted
   list [--all] [--top-level]
          the pipelines running now, or all that were run
@@ -764,8 +764,8 @@ Environment:
 ### synapse-pipeline run
 
 ```
-usage: synapse-pipeline run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended | --wait-limit <duration>] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
-       synapse-pipeline run --continue <execution-id> [--unattended | --interactive | --wait-limit <duration>]
+usage: synapse-pipeline run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended [--wait-for-quota] | --wait-limit <duration>] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
+       synapse-pipeline run --continue <execution-id> [--unattended [--wait-for-quota] | --interactive | --wait-limit <duration>]
 
 Runs the pipeline from its first step, one agent session per step, and prints
 the last step's result as JSON on standard output. One line per step goes to
@@ -783,6 +783,12 @@ last. A command that runs very long is asked about too, while the step goes on.
 With --unattended nobody answers: a question is not a result, a command that runs
 very long is stopped, and the run never waits. With --interactive each step runs
 on this terminal.
+
+A session whose harness says that a usage limit is reached waits until a minute
+after the limit resets, or 30 minutes when the harness does not say when, and
+then goes on. This uses no Retries. 'synapse-pipeline resume' tries at once. An
+unattended run fails as 'quota_exhausted' instead, unless it has
+--wait-for-quota.
 
 An edge with Max_Extensions that is past its own limit asks whether it may be
 taken once more. A run without a terminal answers no at once and never
@@ -843,6 +849,8 @@ same.
                    --interactive' says)
   --unattended     nobody answers this run: a step is not offered a question,
                    and an edge with Ask is taken at once
+  --wait-for-quota with --unattended, wait for a usage limit to reset as every
+                   other run does, in place of failing
   --wait-limit <duration>
                    how long a wait for a person may last, such as 30m or 2h;
                    a wait past it fails the run as 'unanswered'. No limit by
@@ -907,17 +915,18 @@ time is how long it took, and an interrupted one has none.
 The name is empty for a run that has none. The parent is <execution-id>/<step>
 for a child run, one that a pipeline step started, and empty for any other. A
 run that holds between two steps has the status paused, one that needs a person
-waiting, and one that was asked to hold and still runs a step 'pausing after
+waiting, one that waits for a usage limit to reset 'waiting for the quota until
+<time>', and one that was asked to hold and still runs a step 'pausing after
 <step>'. A run that has ended, or that died without cleaning up, is not listed.
 Nothing is printed when there is none.
 
   --all         also list the executions that are over and the ones whose
                 record is kept, with the status they ended in: completed,
                 failed, or interrupted when the record says running and
-                nothing answers; one that is paused, or about to be, and whose
-                program is still there is shown as that. Below the list is a
-                line 'continue   synapse-pipeline run --continue <id>' for each
-                run that can be continued
+                nothing answers; one that is paused, about to be, or waits for
+                a usage limit, and whose program is still there is shown as
+                that. Below the list is a line 'continue   synapse-pipeline run
+                --continue <id>' for each run that can be continued
   --top-level   leave child runs out
 
 Environment:
@@ -945,9 +954,10 @@ run that has none, and --format json does not carry it. With --query it prints
 the answer to a JsonLogic rule that the run evaluates over its brief, its state
 under 'state' and its events under 'events'.
 The status is paused while the run holds between two steps, waiting while it needs
-a person, and 'pausing after <step>' when it was asked to hold and that step still
+a person, 'waiting for the quota until <time>' while it waits for a usage limit to
+reset, and 'pausing after <step>' when it was asked to hold and that step still
 runs. In the JSON the status is running meanwhile, and 'attention' has the state
-paused or waiting.
+paused, waiting or quota, which has the time the wait ends as 'until'.
 A run that failed or was interrupted and can be continued has a line
 'continue   synapse-pipeline run --continue <id>', and 'can_continue' is true in
 the JSON.
@@ -1059,12 +1069,14 @@ Holds a run between two steps. The step that runs now is not interrupted: it
 ends, its result is recorded and the next step is chosen. The run then holds
 before that step starts, for as long as it takes, until 'synapse-pipeline
 resume' lets it go on. When the step turns out to be the last one, the run
-completes as usual.
+completes as usual. A step that waits for a usage limit to reset holds where
+it is, and tries again when the run is resumed.
 
 The request is kept in the run's record, and the run itself is not asked; this
 command does not wait for the step to end. It prints '<execution-id> holds
-after the step <Step>'. Only the run that is named holds: to pause a child run,
-name the child. A run that is not recorded or not running, and one that is
+after the step <Step>', or 'in the step' while that waits for a limit. Only the
+run that is named holds: to pause a child run, name the child.
+A run that is not recorded or not running, and one that is
 paused already, are errors.
 
   --by <name>  who asks, when it is not the person themselves, such as an agent:
@@ -1085,12 +1097,14 @@ usage: synapse-pipeline resume <execution-id> [--by <name>]
 
 Lets a run go on that 'synapse-pipeline pause' holds. When the run does not hold
 yet, because the step before the pause still runs, the request is taken back and
-the run does not hold at all.
+the run does not hold at all. A step that waits for a usage limit to reset tries
+again at once, also when nobody paused the run.
 
 This is kept in the run's record, and the run itself is not asked; it goes on
 within about a second. It prints '<execution-id> goes on with the step <Step>',
 or '<execution-id> no longer holds after the step <Step>'. A run that is not
-recorded or not running, and one that is not paused, are errors.
+recorded or not running, and one that is not paused and does not wait for a
+usage limit, are errors.
 
   --by <name>  who asks, when it is not the person themselves, such as an agent:
                one line of 1 to 120 characters
@@ -1120,25 +1134,29 @@ program is gone although its record says running is interrupted. With several
 runs the first one that has something to report ends it. Child runs are watched
 too: one that needs a person or is paused is reported with its own id, which is
 what 'answer' and 'resume' take. One that is over is not reported; its parent
-goes on.
+goes on. A step that waits for a usage limit to reset needs nobody, so it is
+reported only with --steps or --follow, with the time the wait ends and the
+command that tries at once.
 
 The last line is 'after: <execution-id>:<sequence>', with the number of the
 last event seen of each run. Give it to the next call with --after, so that
 nothing is reported twice, such as a question whose answer the run has not
 read yet.
 
-  --steps               end also when a step has finished. Steps that finished
-                        before are reported too, one a call, unless --after
-                        leaves them out
+  --steps               end also when a step has finished or waits for a usage
+                        limit to reset. Steps that finished before are
+                        reported too, one a call, unless --after leaves them
+                        out
   --follow              go on until every run is over, for a person who keeps
                         it open in a terminal beside the run. It prints what
-                        each run waits for now, then each question, pause,
-                        finished step, resumed pause and end as it happens,
-                        with the commands that go on from it in place of the
-                        last line. A run started with --interactive is
-                        answered in its own terminal, so for what it asks it
-                        says that instead. On a terminal everything a person
-                        is asked, a pause and a failure ring the bell
+                        each run waits for now, then each question, pause, wait
+                        for a usage limit, finished step, resumed pause and
+                        end as it happens, with the commands that go on from it
+                        in place of the last line. A run started with
+                        --interactive is answered in its own terminal, so for
+                        what it asks it says that instead. On a terminal
+                        everything a person is asked, a pause and a failure
+                        ring the bell
   --after <sequence>    leave out what happened up to this event. With several
                         runs, or child runs, give <execution-id>:<sequence>
                         for each, one after the other as the last line has
@@ -1151,9 +1169,10 @@ read yet.
   --format json         one object, format synapse-pipeline-wait/v1; with
                         --follow one for each report, on a line of its own
 
-The exit code is 0 when a run needs a person, is paused, finished a step or
-completed, 1 when it failed or was interrupted or an id is not recorded, 2 for
-a usage error and 3 when the timeout passed and nothing happened. With
+The exit code is 0 when a run needs a person, is paused, finished a step,
+waits for a usage limit with --steps or completed, 1 when it failed or was
+interrupted or an id is not recorded, 2 for a usage error and 3 when
+the timeout passed and nothing happened. With
 --follow it is 0 when every run completed, 1 when one of them failed or was
 interrupted, and 3 when the timeout passed before they were over.
 

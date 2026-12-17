@@ -708,6 +708,10 @@ package body Synapse.Pipeline.Process_Runners.Tests is
    function Line_Of (Text : String) return String is
      (J ("{'type':'synapse.answer','text':'" & Text & "'}") & LF);
 
+   --  The line of a message the run itself gave the session.
+   function Run_Line_Of (Text : String) return String is
+     (J ("{'type':'synapse.message','text':'" & Text & "'}") & LF);
+
    function Arguments_Of (Item : Session_Process.Process_Request)
       return String
    is
@@ -1617,6 +1621,173 @@ package body Synapse.Pipeline.Process_Runners.Tests is
          "in the recorded session and its transcript");
    end Instructions_Resume_The_Session_Of_A_Pending_Edge;
 
+   --  Runs a session of Step whose quota is used up, then the request that
+   --  goes on after it, twice, in a run a person can answer or in one that
+   --  only keeps its sessions. Limit is what the harness prints then, in the
+   --  session named Session (the drawn one, when empty).
+   procedure Check_Quota_Resumes
+     (Step : Resolved.Step; Limit, Last, Session : String; Asks : Boolean)
+   is
+      Process  : aliased Fake_Process.Fake_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Person   : aliased Fake_Escalation;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+      Asked    : Sessions.Session_Request := Recorded_Request (Step);
+      Label    : constant String :=
+        Harnesses.Name_Of (Step.Harness) & (if Asks then "" else ", kept");
+   begin
+      if Asks then
+         Runner.Escalation := Person'Unchecked_Access;
+      else
+         Runner.Keeps_Sessions := True;
+      end if;
+      Assert (Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Process.Outcomes.Append (Fake_Process.Exited (Limit, 1));
+      Process.Outcomes.Append (Fake_Process.Exited (Limit, 1));
+      Process.Outcomes.Append (Fake_Process.Exited (Last));
+      declare
+         First : constant Sessions.Session_Result :=
+           Runner.Run_Session (Asked);
+      begin
+         Assert
+           (not First.Succeeded
+            and then First.Failure.Kind = Failures.Quota_Exhausted,
+            Label & ": the quota is used up");
+      end;
+      --  The message is not the instructions the session was given before.
+      Asked.Instructions :=
+        Synapse.Core.Optional_Text.Of_Value
+          (To_Unbounded_String ("also add tests"));
+      Asked.After_Quota := True;
+      Assert (not Runner.Run_Session (Asked).Succeeded, Label & ": still");
+      Assert (Runner.Run_Session (Asked).Succeeded, Label & ": it goes on");
+      declare
+         Args : constant String := Arguments_Of (Process.Requests (1));
+         Id   : constant String :=
+           (if Session /= "" then Session
+            else Args
+                   (Ada.Strings.Fixed.Index (Args, "--session-id ") + 13
+                    .. Ada.Strings.Fixed.Index (Args, "--session-id ") + 48));
+      begin
+         for I in 2 .. 3 loop
+            Assert
+              (Is_Command
+                 (Process.Requests (I),
+                  Harness_Commands.For_Harness (Step.Harness).Resume
+                    (Step, Id, Quota_Message, May_Ask => Asks)),
+               Label & ": the session " & Id & " is resumed: "
+               & Arguments_Of (Process.Requests (I)));
+         end loop;
+         Assert
+           (Transcript_Of (Registry)
+            = Limit & (if Limit (Limit'Last) = LF then "" else [1 => LF])
+              & Run_Line_Of (Quota_Message)
+              & Limit & (if Limit (Limit'Last) = LF then "" else [1 => LF])
+              & Run_Line_Of (Quota_Message) & Last,
+            Label & ": one transcript: " & Transcript_Of (Registry));
+      end;
+   end Check_Quota_Resumes;
+
+   Claude_Limit : constant String :=
+     J ("{'type':'result','is_error':true,"
+        & "'result':'You have hit your limit. resets 3pm'}");
+
+   procedure After_A_Quota_The_Session_Is_Resumed
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      for Asks in Boolean loop
+         Check_Quota_Resumes
+           (Prompt_Step (Harnesses.Claude), Claude_Limit,
+            Claude_Said ("Done"), "", Asks);
+         Check_Quota_Resumes
+           (Prompt_Step (Harnesses.Codex),
+            J ("{'type':'thread.started','thread_id':'t-1'}") & LF
+            & J ("{'type':'turn.failed','error':{'message':"
+                 & "'You have hit your usage limit.'}}") & LF,
+            Codex_Said (Codex_Done, "t-1"), "t-1", Asks);
+      end loop;
+   end After_A_Quota_The_Session_Is_Resumed;
+
+   procedure An_Answer_After_A_Quota_Is_The_Persons
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process  : aliased Fake_Process.Fake_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Person   : aliased Fake_Escalation;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+      Asked    : Sessions.Session_Request :=
+        Recorded_Request (Prompt_Step (Harnesses.Codex));
+      Limit    : constant String :=
+        J ("{'type':'thread.started','thread_id':'t-1'}") & LF
+        & J ("{'type':'turn.failed','error':{'message':"
+             & "'You have hit your usage limit.'}}") & LF;
+   begin
+      Runner.Escalation := Person'Unchecked_Access;
+      Assert (Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Process.Outcomes.Append (Fake_Process.Exited (Limit, 1));
+      Process.Outcomes.Append
+        (Fake_Process.Exited (Codex_Said (Codex_Question, "t-1")));
+      Process.Outcomes.Append
+        (Fake_Process.Exited (Codex_Said (Codex_Done, "t-1")));
+      Person.Replies.Append (Answered ("use main"));
+      Assert (not Runner.Run_Session (Asked).Succeeded, "the quota");
+      Asked.After_Quota := True;
+      Assert (Runner.Run_Session (Asked).Succeeded, "it goes on");
+      Assert
+        (Transcript_Of (Registry)
+         = Limit & Run_Line_Of (Quota_Message)
+           & Codex_Said (Codex_Question, "t-1") & Line_Of ("use main")
+           & Codex_Said (Codex_Done, "t-1"),
+         "the run's message, then the person's: " & Transcript_Of (Registry));
+   end An_Answer_After_A_Quota_Is_The_Persons;
+
+   procedure After_A_Quota_Without_A_Session_A_New_One_Starts
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      --  Runs the session whose quota is used up for First, and then Second.
+      procedure Check
+        (First, Second : Sessions.Session_Request; Keeps : Boolean)
+      is
+         Process  : aliased Fake_Process.Fake_Process;
+         Files    : aliased Fake_Files.Fake_Files;
+         Registry : aliased Fake_Registry.Fake_Registry;
+         Runner   : Process_Runner
+           (Process'Access, Files'Access, Registry'Access);
+      begin
+         Runner.Keeps_Sessions := Keeps;
+         Process.Outcomes.Append (Fake_Process.Exited (Claude_Limit, 1));
+         Process.Outcomes.Append (Fake_Process.Exited (Claude_Said ("Done")));
+         Assert
+           (not Runner.Run_Session (First).Succeeded
+            and then Runner.Run_Session (Second).Succeeded,
+            "the quota, then a result");
+         Assert
+           (Has (To_String (Process.Requests (2).Standard_Input),
+                 "Implement the feature.")
+            and then not Has
+                           (Arguments_Of (Process.Requests (2)), "--resume"),
+            "the step's prompt starts a new session");
+      end Check;
+
+      Request : constant Sessions.Session_Request := Request_Of (Prompt_Step);
+      After   : Sessions.Session_Request := Request;
+      Another : Sessions.Session_Request := Request;
+   begin
+      After.After_Quota := True;
+      Another.Attempt := 2;
+      Check (Request, After, Keeps => False);
+      Check (Another, After, Keeps => True);
+   end After_A_Quota_Without_A_Session_A_New_One_Starts;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -1732,6 +1903,15 @@ package body Synapse.Pipeline.Process_Runners.Tests is
       Register_Routine
         (T, Instructions_Resume_The_Session_Of_A_Pending_Edge'Access,
          "Instructions resume the session of a pending edge");
+      Register_Routine
+        (T, After_A_Quota_The_Session_Is_Resumed'Access,
+         "After a quota the session is resumed");
+      Register_Routine
+        (T, An_Answer_After_A_Quota_Is_The_Persons'Access,
+         "An answer after a quota is the person's");
+      Register_Routine
+        (T, After_A_Quota_Without_A_Session_A_New_One_Starts'Access,
+         "After a quota without a session a new one starts");
    end Register_Tests;
 
 end Synapse.Pipeline.Process_Runners.Tests;
