@@ -671,8 +671,9 @@ for (const harness of ['claude', 'codex', 'opencode']) {
   })
 }
 
-// Chooses lines 2 and 3 of a.txt's diff, from the changed line to the one after it, and comments.
-async function commentOnLines(page: Page, text: string) {
+// Chooses lines 2 and 3 of a.txt's diff, from the changed line to the one after it, and writes a
+// comment on them, which is neither saved nor sent yet.
+async function writeOnLines(page: Page, text: string) {
   const diff = sidebar(page).getByRole('region', { name: 'Changes in a.txt' })
   await diff
     .locator('.diff-row[data-kind="add"]')
@@ -694,6 +695,11 @@ async function commentOnLines(page: Page, text: string) {
   )
   await expect(box.getByRole('textbox', { name: 'Comment' })).toHaveAttribute('autocorrect', 'off')
   await box.getByRole('textbox', { name: 'Comment' }).fill(text)
+  return box
+}
+
+async function commentOnLines(page: Page, text: string) {
+  const box = await writeOnLines(page, text)
   await box.getByRole('button', { name: 'Save' }).click()
   await expect(box).toHaveCount(0)
 }
@@ -708,7 +714,10 @@ test('lines of a diff are commented on, and a review where no harness runs can b
     await startShellIn(page, dir)
     writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
     await toggle(page).click()
-    await commentOnLines(page, 'Use lower case.')
+    const box = await writeOnLines(page, 'Use lower case.')
+    await expect(box.getByRole('button', { name: 'Send now' })).toHaveCount(0)
+    await box.getByRole('button', { name: 'Save' }).click()
+    await expect(box).toHaveCount(0)
 
     await expect(reviewBar(page)).toContainText('1 comment')
     await expect(reviewBar(page).getByRole('button', { name: 'Copy' })).toBeVisible()
@@ -754,6 +763,23 @@ test('a review is pasted into a shell in which a harness was started, for the pe
     writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
     await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
     await commentOnLines(page, 'Use lower case.')
+
+    // A comment sent on its own goes to the terminal at once, without the request to address it, and
+    // the one saved before stays in the review.
+    const box = await writeOnLines(page, 'Why upper case?')
+    await box.getByRole('button', { name: 'Send now' }).click()
+    await expect(box).toHaveCount(0)
+    await expect(terminal).toContainText('Why upper case?')
+    await expect(terminal).not.toContainText('Review of your changes')
+    await expect(reviewBar(page)).toContainText('press Enter there to send it')
+    await expect(reviewBar(page)).toContainText('1 comment')
+
+    // The keys do the same.
+    await writeOnLines(page, 'And why now?')
+    await page.keyboard.press('ControlOrMeta+Shift+Enter')
+    await expect(box).toHaveCount(0)
+    await expect(terminal).toContainText('And why now?')
+    await expect(reviewBar(page)).toContainText('1 comment')
 
     // In a shell the harness started in may have ended, so the review is pasted, not submitted:
     // the person presses Enter.

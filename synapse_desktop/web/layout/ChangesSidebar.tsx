@@ -18,9 +18,14 @@ import { ActivityTab } from './ActivityTab.tsx'
 import { RunActivityTab } from './RunActivityTab.tsx'
 import type { ActionKind } from '../domain/activity.ts'
 import { FolderBar, type FolderBarProps } from './FolderBar.tsx'
-import { ReviewBar, useHarness, useReview } from './ReviewBar.tsx'
+import { pasteToAgent, ReviewBar, useHarness, useReview } from './ReviewBar.tsx'
 import type { DiffReview } from '../components/FileChanges.tsx'
-import { isOfRepository, nameComments, type ReviewComment } from '../domain/review.ts'
+import {
+  composeComment,
+  isOfRepository,
+  nameComments,
+  type ReviewComment,
+} from '../domain/review.ts'
 import { addComment } from '../state/reviews.ts'
 import type { FileDiff } from '../domain/unified-diff.ts'
 import { transport } from '../transport/index.ts'
@@ -269,7 +274,9 @@ export function ChangesSidebar({
         }
       : { label: 'Read the changes again', read: onRefresh }
   const comments = useReview(reviewSession)
-  const { harness } = useHarness(reviewSession)
+  const { harness, present } = useHarness(reviewSession)
+  // What the review bar says was last done, of the session it was done in.
+  const [said, setSaid] = useState<{ session: string; text: string } | null>(null)
   // The file of a comment chosen in the review bar, shown in the tab it was written in.
   const [shown, setShown] = useState<{ path: string; commit: string | null } | null>(null)
   // The file open over the window. It stays until it is closed, whatever the lists show by then.
@@ -292,7 +299,19 @@ export function ChangesSidebar({
           comments: comments.filter(mine),
           onComment: (comment) =>
             addComment(reviewSession, folder === undefined ? comment : { ...comment, folder }),
+          onSend:
+            harness && present ? (comment) => sendNow(reviewSession, { ...comment, folder }) : null,
         }
+  // Sends one comment on its own; the comments of the review stay where they are.
+  const sendNow = (session: string, comment: Omit<ReviewComment, 'id'>): string | null => {
+    const text = nameComments([{ ...comment, id: '' }], shownFolders)
+      .map(composeComment)
+      .join('')
+    const { sent, said } = pasteToAgent(session, text)
+    if (!sent) return said
+    setSaid(said === null ? null : { session, text: said })
+    return null
+  }
   const changesReview = (folder: string) => reviewFor(null, (c) => c.folder === folder, folder)
   // A comment on a commit keeps a folder only when the repository is an added one.
   const commitReview = (commit: string | null) =>
@@ -508,6 +527,8 @@ export function ChangesSidebar({
         <ReviewBar
           session={reviewSession}
           comments={nameComments(comments, shownFolders)}
+          said={said?.session === reviewSession ? said.text : null}
+          onSaid={(text) => setSaid(text === null ? null : { session: reviewSession, text })}
           onShow={showComment}
         />
       )}

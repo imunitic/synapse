@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  composeComment,
   composeReview,
   isOfRepository,
   nameComments,
@@ -115,6 +116,44 @@ describe('composeReview', () => {
   it('says how many lines past the quoted ones a comment is on', () => {
     expect(composeReview([comment({ quote: ['+a'], more: 7 })])).toContain(
       '   > +a\n   > ... and 7 more lines',
+    )
+  })
+})
+
+describe('composeComment', () => {
+  it('is the place, the lines and the text, and asks for no change', () => {
+    const text = composeComment(
+      comment({
+        quote: ['-    return null', '+    return cached ?? null'],
+        text: ' Why this?\nAnd that? ',
+      }),
+    )
+    expect(text).toBe(
+      [
+        'src/foo.ts:42-48',
+        '   > -    return null',
+        '   > +    return cached ?? null',
+        '',
+        'Why this?',
+        'And that?',
+      ].join('\n'),
+    )
+  })
+
+  it('names the commit, the repository and the lines left out', () => {
+    const text = composeComment(
+      comment({
+        repository: 'api',
+        commit: 'abc1234def5678',
+        start: 2,
+        end: 2,
+        quote: ['+a'],
+        more: 7,
+        text: 'Why?',
+      }),
+    )
+    expect(text).toBe(
+      'In commit abc1234, api/src/foo.ts:2\n   > +a\n   > ... and 7 more lines\n\nWhy?',
     )
   })
 })
