@@ -52,7 +52,9 @@ npm run app:dev     # the window on the dev server, with hot reload
 npm run app:build   # Synapse Desktop.app in src-tauri/target/release/bundle/macos
 ```
 
-`npm run stage` (part of both) copies what the app brings with it into `src-tauri/resources`, from where Tauri bundles it into the app's resource folder: `bin/` with the native `synapse`, `synapse-hook` and `synapse-pipeline`, and `packages/` with the skills, commands and harness files of the two packages. The host puts `bin/` first on the `PATH` of everything it starts and reads the packages from there. The native programs are used, not the Node launchers of the npm packages.
+`npm run stage` (part of both) copies what the app brings with it into `src-tauri/resources`, from where Tauri bundles it into the app's resource folder: `bin/` with the native `synapse`, `synapse-hook`, `synapse-pipeline` and `synapse-open`, and `packages/` with the skills, commands and harness files of the two packages. The host puts `bin/` first on the `PATH` of everything it starts and reads the packages from there. The native programs are used, not the Node launchers of the npm packages. `synapse-open` belongs to the app and not to the packages: `npm run stage` builds it with `cargo` from `src-tauri/src/open_main.rs`, in release mode when it is given `--release`, as `app:build` does.
+
+The app opens `synapse://` links; what they show is in [Links into the app](../docs/desktop/links.md). `npm run app:dev` on macOS cannot receive them from the system, because macOS knows only the schemes of a built app. In the web build, `#open=<link>` on the page's address does the same, for example <http://127.0.0.1:5173/#open=synapse://pipeline/Develop_Feature>.
 
 The page and the host talk by the same messages as in the served build, over Tauri's IPC (`web/transport/tauri-link.ts` and the commands in `src-tauri/src/app_main.rs`). The window itself is given no file or shell access: the host does that, and only for the messages of the protocol. The window may also open a web address (`http` or `https`) in the system browser.
 

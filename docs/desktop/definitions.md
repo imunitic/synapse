@@ -76,7 +76,7 @@ Click the bin next to a name. A definition that another one uses cannot be delet
 
 ## Run a pipeline
 
-Click the play button next to a pipeline in the list, or "Run" on its page. "Run" on the page needs a work directory, the folder where runs are recorded. It is set under General in [Settings](settings.md); until it is, the page says "Set a work directory first." The run dialog opens.
+Click the play button next to a pipeline in the list, or "Run" on its page. "Run" on the page needs a work directory, the folder where runs are recorded. It is set under General in [Settings](settings.md); until it is, the page says "Set a work directory first." The run dialog opens. A [link](links.md#start-a-run-from-a-link) can open the dialog too, filled in.
 
 ![The run dialog, with the input in the JSON editor, the fields of the input, the name and the folder](img/run-dialog.png)
 
