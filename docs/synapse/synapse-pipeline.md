@@ -573,9 +573,9 @@ in it.
 shown. The NAME column holds the run's name, and is empty for a run that has none. The PARENT column is
 `<execution-id>/<step>` for a child run, one that a pipeline step started, and empty for any other.
 `list --top-level` leaves child runs out, with or without `--all`. The STATUS of a run that holds between
-two steps is `paused`, and `pausing after <step>` while the step before the pause still runs; `info` prints
-the same. In the JSON form `status` stays `running`, and `attention` has the state `paused` once the run
-holds. `info` prints a line
+two steps is `paused`, that of a run that needs a person is `waiting`, and it is `pausing after <step>` while
+the step before a pause still runs; `info` prints the same. In the JSON form `status` stays `running`, and
+`attention` has the state `paused` or `waiting`. `info` prints a line
 `parent <execution-id> step <step> visit <n>` for a child run, and its JSON form has `parent`: an
 object with `execution`, `step` and `visit`, or null. `info` prints a `name`
 line after the `execution` line when the run has a name, and none when it has not; the JSON form does not

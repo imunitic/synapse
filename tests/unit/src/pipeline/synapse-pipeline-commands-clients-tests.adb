@@ -798,6 +798,43 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
          "the JSON says it in the attention: " & F.Base.Console.Out_Text);
    end Info_Shows_A_Pause;
 
+   procedure A_Run_That_Waits_Is_Shown_As_Waiting
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F     : aliased Fixture;
+      Asked : Inspection.Snapshot := Run_Of ("exec-1", "Dev");
+   begin
+      Listen (F);
+      Asked.Attention :=
+        (State  => Inspection.Waiting,
+         Reason => To_Unbounded_String ("Which file?"),
+         Since  => To_Unbounded_String ("2026-11-04T10:01:00+00:00"),
+         others => <>);
+      F.Inspector.Runs.Include ("exec-1", Asked);
+      Keep (F, "exec-1", States.Running);
+      Keep (F, "exec-2", States.Running);
+      Assert (List.Run (Env (F), Args) = 0, "list succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text, "exec-1           Dev       waiting")
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     "exec-2           Release   running"),
+         "only the run that asks waits: " & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert (Info.Run (Env (F), Args ("exec-1")) = 0, "info succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text, "status     waiting" & LF),
+         "info says it too: " & F.Base.Console.Out_Text);
+      --  The pause comes after the answer, so the answer is what is missing.
+      Assert (F.Registry.Replace_Pause ("exec-1", Asked_To_Pause), "asked");
+      F.Base.Console.Clear;
+      Assert (Info.Run (Env (F), Args ("exec-1")) = 0, "info succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text, "status     waiting" & LF),
+         "also when it is asked to pause: " & F.Base.Console.Out_Text);
+   end A_Run_That_Waits_Is_Shown_As_Waiting;
+
    procedure A_Pause_Is_Read_From_The_Record (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F : aliased Fixture;
@@ -1134,6 +1171,9 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Register_Routine
         (T, A_Paused_Run_Nobody_Holds_Is_Interrupted'Access,
          "A paused run nobody holds is interrupted");
+      Register_Routine
+        (T, A_Run_That_Waits_Is_Shown_As_Waiting'Access,
+         "A run that waits for a person is shown as waiting");
       Register_Routine
         (T, A_Pause_Is_Read_From_The_Record'Access,
          "A pause is read from the record");

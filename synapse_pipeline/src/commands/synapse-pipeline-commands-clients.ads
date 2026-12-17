@@ -40,8 +40,9 @@ package Synapse.Pipeline.Commands.Clients is
 
    --  The status of the execution Id as `list` and `info` show it to a
    --  person: the one in its Brief, or for a run in progress `paused` when it
-   --  holds between two steps and `pausing after <Step>` when it was asked to
-   --  and Step is still running. The registry has to be open.
+   --  holds between two steps, `waiting` when it needs a person, and `pausing
+   --  after <Step>` when it was asked to hold and Step is still running. The
+   --  registry has to be open.
    function Shown_Status
      (Env   : Environment;
       Id    : String;

@@ -76,6 +76,10 @@ package body Synapse.Pipeline.Commands.Clients is
    function Is_Paused (Item : JSON.Value) return Boolean is
      (Text_Of (Of_Item (Item, "attention"), "state") = "paused");
 
+   --  Whether a brief says that the run waits for a person.
+   function Is_Waiting (Item : JSON.Value) return Boolean is
+     (Text_Of (Of_Item (Item, "attention"), "state") = "waiting");
+
    --  Whether the record of Id, which is open, asks the run to hold.
    function Is_Asked_To_Pause (Env : Environment; Id : String) return Boolean
    is
@@ -199,6 +203,8 @@ package body Synapse.Pipeline.Commands.Clients is
          return Status;
       elsif Is_Paused (Brief) then
          return "paused";
+      elsif Is_Waiting (Brief) then
+         return "waiting";
       elsif Is_Asked_To_Pause (Env, Id) then
          return "pausing after " & Text_Of (Brief, "current_step");
       else

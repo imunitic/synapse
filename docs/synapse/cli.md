@@ -906,9 +906,10 @@ has run, the time since it started and its parent. For a run that is over the
 time is how long it took, and an interrupted one has none.
 The name is empty for a run that has none. The parent is <execution-id>/<step>
 for a child run, one that a pipeline step started, and empty for any other. A
-run that holds between two steps has the status paused, and one that was asked to
-and still runs a step 'pausing after <step>'. A run that has ended, or that died
-without cleaning up, is not listed. Nothing is printed when there is none.
+run that holds between two steps has the status paused, one that needs a person
+waiting, and one that was asked to hold and still runs a step 'pausing after
+<step>'. A run that has ended, or that died without cleaning up, is not listed.
+Nothing is printed when there is none.
 
   --all         also list the executions that are over and the ones whose
                 record is kept, with the status they ended in: completed,
@@ -943,9 +944,10 @@ step started, also has a line
 run that has none, and --format json does not carry it. With --query it prints
 the answer to a JsonLogic rule that the run evaluates over its brief, its state
 under 'state' and its events under 'events'.
-The status is paused while the run holds between two steps, and 'pausing after
-<step>' when it was asked to and that step still runs. In the JSON the status is
-running meanwhile, and 'attention' has the state paused once the run holds.
+The status is paused while the run holds between two steps, waiting while it needs
+a person, and 'pausing after <step>' when it was asked to hold and that step still
+runs. In the JSON the status is running meanwhile, and 'attention' has the state
+paused or waiting.
 A run that failed or was interrupted and can be continued has a line
 'continue   synapse-pipeline run --continue <id>', and 'can_continue' is true in
 the JSON.

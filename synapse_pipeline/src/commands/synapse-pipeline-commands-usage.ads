@@ -598,12 +598,13 @@ package Synapse.Pipeline.Commands.Usage is
      & "<execution-id>/<step>" & LF
      & "for a child run, one that a pipeline step started, and empty for "
      & "any other. A" & LF
-     & "run that holds between two steps has the status paused, and one that "
-     & "was asked to" & LF
-     & "and still runs a step 'pausing after <step>'. A run that has ended, "
-     & "or that died" & LF
-     & "without cleaning up, is not listed. Nothing is printed when there is "
-     & "none." & LF & LF
+     & "run that holds between two steps has the status paused, one that "
+     & "needs a person" & LF
+     & "waiting, and one that was asked to hold and still runs a step "
+     & "'pausing after" & LF
+     & "<step>'. A run that has ended, or that died without cleaning up, is "
+     & "not listed." & LF
+     & "Nothing is printed when there is none." & LF & LF
      & "  --all         also list the executions that are over and the ones "
      & "whose" & LF
      & "                record is kept, with the status they ended in: "
@@ -650,12 +651,13 @@ package Synapse.Pipeline.Commands.Usage is
      & "the answer to a JsonLogic rule that the run evaluates over its brief, "
      & "its state" & LF
      & "under 'state' and its events under 'events'." & LF
-     & "The status is paused while the run holds between two steps, and "
-     & "'pausing after" & LF
-     & "<step>' when it was asked to and that step still runs. In the JSON "
-     & "the status is" & LF
-     & "running meanwhile, and 'attention' has the state paused once the run "
-     & "holds." & LF
+     & "The status is paused while the run holds between two steps, waiting "
+     & "while it needs" & LF
+     & "a person, and 'pausing after <step>' when it was asked to hold and "
+     & "that step still" & LF
+     & "runs. In the JSON the status is running meanwhile, and 'attention' "
+     & "has the state" & LF
+     & "paused or waiting." & LF
      & "A run that failed or was interrupted and can be continued has a "
      & "line" & LF
      & "'continue   synapse-pipeline run --continue <id>', and "
