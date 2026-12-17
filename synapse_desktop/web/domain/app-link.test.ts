@@ -135,13 +135,14 @@ describe('readAppLink, a link for a run', () => {
       `folder=${encodeURIComponent('/Users/a b/repo')}`,
       `input=${encodeURIComponent(JSON.stringify(input))}`,
       'name=Fix%20login',
+      'terminal=no',
     ]
     expect(readAppLink(`${START}?${given.join('&')}`)).toEqual({
       ok: true,
       target: {
         kind: 'run',
         pipeline: 'Develop_Feature',
-        prefill: { input, name: 'Fix login', folder: '/Users/a b/repo' },
+        prefill: { input, name: 'Fix login', folder: '/Users/a b/repo', terminal: false },
       },
     })
   })
@@ -168,6 +169,14 @@ describe('readAppLink, a link for a run', () => {
     }
   })
 
+  it('reads whether the run is in a terminal, as yes or no only', () => {
+    expect(prefillOf('?terminal=yes')).toEqual({ terminal: true })
+    expect(prefillOf('?terminal=no')).toEqual({ terminal: false })
+    for (const query of ['terminal', 'terminal=', 'terminal=No', 'terminal=false']) {
+      expect(problemOf(`${START}?${query}`)).toBe('the terminal in it is neither yes nor no.')
+    }
+  })
+
   it('refuses a missing pipeline and a name that no pipeline can have', () => {
     expect(problemOf('synapse://run/?name=a')).toBe('it does not say which pipeline to run.')
     expect(problemOf('synapse://run/A-B')).toBe('"A-B" is not the name of a pipeline.')
@@ -188,7 +197,7 @@ describe('readAppLink, a link for a run', () => {
   })
 
   it('refuses a parameter that does not decode', () => {
-    for (const key of ['input', 'name', 'folder']) {
+    for (const key of ['input', 'name', 'folder', 'terminal']) {
       expect(problemOf(`${START}?${key}=%zz`)).toBe(`the ${key} in it is not encoded correctly.`)
     }
   })
