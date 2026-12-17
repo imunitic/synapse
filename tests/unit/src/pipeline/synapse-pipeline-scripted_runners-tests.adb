@@ -376,6 +376,17 @@ package body Synapse.Pipeline.Scripted_Runners.Tests is
       return Escalations.Reply;
 
    overriding
+   procedure Put (E : in out Fake_Escalation; Wait : Waits.Wait) is null;
+
+   overriding
+   function Reply_So_Far
+     (E : in out Fake_Escalation) return Escalations.Reply
+   is ((Kind => Escalations.Not_Yet, others => <>));
+
+   overriding
+   procedure Withdraw (E : in out Fake_Escalation) is null;
+
+   overriding
    procedure Not_A_Result (E : in out Fake_Escalation; Reason : String)
    is null;
 
@@ -476,6 +487,23 @@ package body Synapse.Pipeline.Scripted_Runners.Tests is
          "with more");
    end A_Question_Entry_Is_Checked;
 
+   procedure After_A_Quota_The_Next_Answer_Is_Given
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      R       : Scripted_Runner :=
+        Runner_For
+          ("{""A"":[{""fail"":""quota_exhausted""},{""outcome"":""Done"","
+           & """summary"":""went on"",""data"":{}}]}");
+      Request : Sessions.Session_Request := Request_Of ("A");
+   begin
+      Assert (not R.Run_Session (Request).Succeeded, "the quota is used up");
+      Request.After_Quota := True;
+      Assert
+        (Summary_Of (R.Run_Session (Request)) = "went on",
+         "the session goes on with the next answer");
+   end After_A_Quota_The_Next_Answer_Is_Given;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -529,6 +557,9 @@ package body Synapse.Pipeline.Scripted_Runners.Tests is
       Register_Routine
         (T, A_Question_Entry_Is_Checked'Access,
          "A question entry is checked");
+      Register_Routine
+        (T, After_A_Quota_The_Next_Answer_Is_Given'Access,
+         "After a quota the next answer is given");
    end Register_Tests;
 
 end Synapse.Pipeline.Scripted_Runners.Tests;

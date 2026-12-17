@@ -71,6 +71,7 @@ A request has a `name` from the table below, and its `params` are the object tha
 | `definition.preview`, `definition.write`                               | Check and save a definition.                                                         |
 | `run.start`, `run.stop`, `run.ask`                                     | Start a run of a pipeline, stop it, and ask it about itself.                         |
 | `run.answer`, `run.pause`, `run.resume`                                | Answer a run that waits, hold a run before its next step, and let it go on, below.   |
+| `run.continue`                                                         | Go on with a run that failed or was interrupted, below.                              |
 | `home.folder`                                                          | The scratchpad folder of a Home card, made when it is not there.                     |
 | `vault.inspect`, `vault.seed`                                          | What a folder holds as a vault, and make it one.                                     |
 | `vault.image`                                                          | One image of the vault, as base64.                                                   |
@@ -89,6 +90,10 @@ A request has a `name` from the table below, and its `params` are the object tha
 ### Answering, pausing and resuming a run
 
 `run.answer`, `run.pause` and `run.resume` run `synapse-pipeline answer`, `pause` and `resume` with the run's `id`, and answer `{ "ok": true }` when the command did it. They work for every run of the work directory, also one the host did not start, since the commands leave what they say in the run's record. The host never gives `--by`: what is said in the app is said by the person. A command that refuses, such as `pause` for a run that is over, is a `conflict` with what it said on standard error; so is a host with no work directory set. A program that cannot be run is `unavailable`.
+
+### Continuing a run
+
+`run.continue` goes on with a run that failed or was interrupted. The host starts `synapse-pipeline run --continue` with the run's `id`, as `run.start` starts a new run: with the same environment, in a process group of its own and without a terminal. It answers `{ "ok": true }` once the run's `events.jsonl` has a `run.continued` after the events it had before. The run is then one the host started, so `run.stop` stops it. A program that ends first, such as for a run that has completed, is a `conflict` with what it said on standard error; so is a host with no work directory set. A program that cannot be run is `unavailable`. The run is looked for in the work directory's `pipelines` folder only, so a run of a Home card is not continued.
 
 ### Searching commits
 

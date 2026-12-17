@@ -78,7 +78,24 @@ package body Synapse.Pipeline.Waits.Tests is
          Since     => To_Unbounded_String ("2026-12-12T11:00:00+01:00"),
          others    => <>);
       Text : constant String := JSON.To_String (To_JSON (Edge_Wait));
+
+      --  Asked as a wait of the kind Kind, which is written as Name.
+      procedure Round_Trips (Kind : Wait_Kind; Name : String) is
+         Item    : Wait := Asked;
+         Written : Unbounded_String;
+      begin
+         Item.Kind := Kind;
+         Written := To_Unbounded_String (JSON.To_String (To_JSON (Item)));
+         Assert (Read_Back (Item) = Item, "round-trips: " & Name);
+         Assert
+           (Index (Written, """kind"":""" & Name & """") > 0,
+            "is written as " & Name & ": " & To_String (Written));
+      end Round_Trips;
    begin
+      Round_Trips (Question, "question");
+      Round_Trips (Edge, "edge");
+      Round_Trips (Command, "command");
+      Round_Trips (Steps, "steps");
       Assert (Read_Back (Asked) = Asked, "a question wait round-trips");
       Assert (Read_Back (Edge_Wait) = Edge_Wait, "an edge wait round-trips");
       Assert

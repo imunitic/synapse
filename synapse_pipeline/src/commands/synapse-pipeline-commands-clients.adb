@@ -1,12 +1,18 @@
+with Ada.Calendar;
+with Ada.Strings.Fixed;
+
 with Synapse.Pipeline.Configs;
+with Synapse.Pipeline.Continuations;
 with Synapse.Pipeline.Durations;
 with Synapse.Pipeline.Process_Ids;
 with Synapse.Pipeline.Registry_Store;
+with Synapse.Pipeline.Timestamps;
 
 package body Synapse.Pipeline.Commands.Clients is
 
    use Ada.Strings.Unbounded;
    use type Synapse.Core.JSON.Kind;
+   use type Registry_Store.Holder;
 
    package JSON renames Synapse.Core.JSON;
 
@@ -71,6 +77,14 @@ package body Synapse.Pipeline.Commands.Clients is
    function Is_Paused (Item : JSON.Value) return Boolean is
      (Text_Of (Of_Item (Item, "attention"), "state") = "paused");
 
+   --  Whether a brief or a summary says that the run waits for a quota.
+   function Is_In_Quota_Wait (Item : JSON.Value) return Boolean is
+     (Text_Of (Of_Item (Item, "attention"), "state") = "quota");
+
+   --  Whether a brief says that the run waits for a person.
+   function Is_Waiting (Item : JSON.Value) return Boolean is
+     (Text_Of (Of_Item (Item, "attention"), "state") = "waiting");
+
    --  Whether the record of Id, which is open, asks the run to hold.
    function Is_Asked_To_Pause (Env : Environment; Id : String) return Boolean
    is
@@ -80,7 +94,6 @@ package body Synapse.Pipeline.Commands.Clients is
       return Request.Found and then Request.Value.Paused;
    end Is_Asked_To_Pause;
 
-   --  Whether the registry, which is open, holds the execution Id.
    function Is_Recorded (Env : Environment; Id : String) return Boolean is
      (for some Known of Env.Registry.Ids => To_String (Known) = Id);
 
@@ -131,16 +144,16 @@ package body Synapse.Pipeline.Commands.Clients is
                   JSON.JSON_String
                then JSON.As_String (Of_Item (Summary, "status"))
                else "incomplete");
-            Pid     : constant Natural := Recorded_Pid (Summary);
 
-            --  A run that is paused, or about to be, and whose program is
-            --  still there is going on, although nothing answered for it.
+            --  A run that is paused, about to be or waits for a quota, and
+            --  whose program is still there, is going on, although nothing
+            --  answered for it.
             Pausing : constant Boolean :=
               Status = "running"
-              and then Pid > 0
               and then (Is_Paused (Summary)
+                        or else Is_In_Quota_Wait (Summary)
                         or else Is_Asked_To_Pause (Env, Id))
-              and then Process_Ids.Is_Alive (Pid);
+              and then Is_There (Env, Work, Id, Summary);
 
             use type JSON.Member_Array;
             Base : constant JSON.Member_Array :=
@@ -159,15 +172,31 @@ package body Synapse.Pipeline.Commands.Clients is
                Member ("steps_run", Of_Item (State, "steps_run")),
                Member ("failure", Of_Item (State, "failure")),
                Member ("parent", Of_Item (Summary, "parent"))];
+
+            --  The time under Key, or nothing when the record has none.
+            function Time_Member (Key : String) return JSON.Member_Array is
+              (if Text_Of (Summary, Key) = ""
+               then JSON.Member_Array'(1 .. 0 => <>)
+               else [Member (Key, Of_Item (Summary, Key))]);
+
+            Known : constant JSON.Member_Array :=
+              Base & Time_Member ("started")
+              & (if Status = "running"
+                 then JSON.Member_Array'(1 .. 0 => <>)
+                 else Time_Member ("ended"));
          begin
             Brief :=
               JSON.Make_Object
                 (if Pausing and then JSON.Has_Member (Summary, "attention")
-                 then Base
+                 then Known
                       & JSON.Member_Array'
                           [Member
                              ("attention", Of_Item (Summary, "attention"))]
-                 else Base);
+                 elsif Can_Continue (Env, Work, Id, Summary)
+                 then Known
+                      & JSON.Member_Array'
+                          [Member ("can_continue", JSON.Make_Boolean (True))]
+                 else Known);
          end;
       end;
    end Recorded_Brief;
@@ -181,12 +210,51 @@ package body Synapse.Pipeline.Commands.Clients is
          return Status;
       elsif Is_Paused (Brief) then
          return "paused";
+      elsif Is_Waiting (Brief) then
+         return "waiting";
+      elsif Is_In_Quota_Wait (Brief) then
+         return Quota_Status
+           (Env, Text_Of (Of_Item (Brief, "attention"), "until"));
       elsif Is_Asked_To_Pause (Env, Id) then
          return "pausing after " & Text_Of (Brief, "current_step");
       else
          return Status;
       end if;
    end Shown_Status;
+
+   function Quota_Status
+     (Env : Environment; Until_Time : String) return String
+   is
+      --  Both start with `yyyy-mm-ddThh:mm` and are this machine's time.
+      Ends   : constant String (1 .. Until_Time'Length) := Until_Time;
+      Now    : constant String := Env.Clock.Timestamp;
+      Status : constant String := "waiting for the quota";
+   begin
+      if not Timestamps.Time_Of (Ends).Found then
+         return Status;
+      end if;
+      return
+        Status & " until "
+        & (if Ada.Strings.Fixed.Head (Now, 10) = Ends (1 .. 10) then ""
+           else Ends (1 .. 10) & " ")
+        & Ends (12 .. 16);
+   end Quota_Status;
+
+   function Run_Time (Env : Environment; Brief : JSON.Value) return String is
+      use type Ada.Calendar.Time;
+
+      Started : constant Timestamps.Time_Options.Option :=
+        Timestamps.Time_Of (Text_Of (Brief, "started"));
+      Until_Time : constant Timestamps.Time_Options.Option :=
+        Timestamps.Time_Of
+          (if Text_Of (Brief, "status") = "running"
+           then Env.Clock.Timestamp else Text_Of (Brief, "ended"));
+   begin
+      return
+        (if Started.Found and then Until_Time.Found
+         then Timestamps.Length_Of (Until_Time.Value - Started.Value)
+         else "");
+   end Run_Time;
 
    procedure Read_Answer
      (Text    : String;
@@ -278,6 +346,11 @@ package body Synapse.Pipeline.Commands.Clients is
       Answered : Boolean;
       Answer   : Unbounded_String;
    begin
+      case Env.Registry.Is_Held (Id) is
+         when Registry_Store.Yes     => return True;
+         when Registry_Store.No      => return False;
+         when Registry_Store.Unknown => null;
+      end case;
       if Pid > 0 then
          return Process_Ids.Is_Alive (Pid);
       end if;
@@ -286,6 +359,30 @@ package body Synapse.Pipeline.Commands.Clients is
          Answered, Answer);
       return Answered;
    end Is_There;
+
+   function Can_Continue
+     (Env      : Environment;
+      Work, Id : String;
+      Summary  : JSON.Value) return Boolean
+   is
+      Status : constant String := Text_Of (Summary, "status");
+   begin
+      --  A run that is over can have a process id that now belongs to another
+      --  program, so only its lock says that it is held. What its events and
+      --  its wait hold never keeps a run from going on, so they are not read.
+      return
+        Status in "failed" | "running"
+        and then Continuations.Continuation_Results.Is_Success
+                   (Continuations.Read
+                      (Summary,
+                       Events  => "",
+                       Waiting => Synapse.Core.Optional_Text.None,
+                       Held    =>
+                         (if Status = "running"
+                          then Is_There (Env, Work, Id, Summary)
+                          else Env.Registry.Is_Held (Id)
+                                 = Registry_Store.Yes)));
+   end Can_Continue;
 
    procedure Find_Going_Run
      (Env   : Environment;
@@ -344,6 +441,7 @@ package body Synapse.Pipeline.Commands.Clients is
             Item.Step := To_Unbounded_String
               (Text_Of (Summary, "current_step"));
             Item.Holds := Is_Paused (Summary);
+            Item.Waits_For_Quota := Is_In_Quota_Wait (Summary);
          end;
          Item.Request := Waits.Pause_Asked (Env.Registry.all, Id);
          Code := 0;

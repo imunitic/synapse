@@ -2,7 +2,7 @@
 // committed, one group for each repository it is shown in, the working folder and each folder shown
 // next to it (see session-folders.ts), each against its last commit, asked for again now and then
 // while the window is in use. A run that saved a patch when it ended: that patch, read once, with no
-// repository asked.
+// repository asked, until the run is continued.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { changeSet, type ChangeSet } from '../domain/changes.ts'
@@ -140,11 +140,13 @@ async function readSaved(run: string, records?: string): Promise<ReadyState | nu
 }
 
 // `liveCalls` goes up when a tool call of the run that can change files has finished, which is when
-// the changes are asked for again while the sidebar is open.
+// the changes are asked for again while the sidebar is open. `going` is whether the run goes on: what
+// it saved before it was continued is then not its changes.
 export function useChanges(
   source: ChangesSource | null,
   open: boolean,
   liveCalls = 0,
+  going = false,
 ): { state: ChangesState; refresh: () => void } {
   const [state, setState] = useState<ChangesState>({ status: 'none' })
   // Changes when the folders kept do, and asks for the changes again at once.
@@ -158,6 +160,9 @@ export function useChanges(
   const key = keyOf(source)
   // The saved changes last read, which do not change.
   const saved = useRef<ReadyState | null>(null)
+  // Whether the run goes on, for a read, and what it was when the changes were last asked for.
+  const isGoing = useRef(going)
+  const askedGoing = useRef(going)
 
   useEffect(() => onSessionFoldersChange(() => setTick((n) => n + 1)), [])
 
@@ -168,6 +173,7 @@ export function useChanges(
     }
     const wanted = keyOf(what)
     const current = () => keyOf(latest.current) === wanted
+    if (isGoing.current) saved.current = null
     if (what.kind === 'run' && saved.current?.saved === what.executionId) {
       setState(saved.current)
       return
@@ -179,7 +185,10 @@ export function useChanges(
     asking.current = true
     if (first) setState({ status: 'loading' })
     try {
-      const ended = what.kind === 'run' ? await readSaved(what.executionId, what.records) : null
+      const ended =
+        what.kind === 'run' && !isGoing.current
+          ? await readSaved(what.executionId, what.records)
+          : null
       let next: ChangesState
       if (ended !== null) {
         saved.current = ended
@@ -203,6 +212,10 @@ export function useChanges(
     }
   }, [])
 
+  useEffect(() => {
+    isGoing.current = going
+  }, [going])
+
   // Another thing, or its folders changing, is looked at from the start.
   useEffect(() => {
     latest.current = source
@@ -210,6 +223,13 @@ export function useChanges(
     // The source is its key: a new object with the same key is the same thing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tick, ask])
+
+  // A run that was continued, or has ended, has other changes than before.
+  useEffect(() => {
+    if (askedGoing.current === going) return
+    askedGoing.current = going
+    void ask(latest.current, false)
+  }, [going, ask])
 
   // Opening the sidebar reads them again at once, not at the next turn of the clock, and so does
   // each tool call of the run that can have changed files while it is open.

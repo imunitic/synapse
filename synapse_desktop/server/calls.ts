@@ -635,6 +635,20 @@ const handlers: Handlers = {
     return throughRecord(context, (env) => resumeRun('synapse-pipeline', env, id))
   },
 
+  // The run goes on as one this host started, so `run.stop` stops it.
+  async 'run.continue'({ id }, context) {
+    const config = await loadConfig(context.configFile, context.environment)
+    if (config.workDir === null) throw new HostError('conflict', 'no work directory is set')
+    try {
+      await context.runs.continueRun(id, config)
+    } catch (error) {
+      if (error instanceof CommandRefused) throw new HostError('conflict', error.message)
+      if (error instanceof RunNotStarted) throw new HostError('unavailable', error.message)
+      throw error
+    }
+    return { ok: true }
+  },
+
   async 'run.ask'({ executionId, request, records }, context) {
     const { workDir } = await loadConfig(context.configFile, context.environment)
     if (workDir === null) throw new HostError('conflict', 'no work directory is set')

@@ -193,14 +193,14 @@ describe('what needs attention', () => {
     ])
   })
 
-  it('lists the runs that failed or were interrupted lately, newest first as given, and not older ones', () => {
+  it('lists the runs that failed lately, newest first as given, and not older ones', () => {
     const groups = attentionGroups({
       ...quiet,
       runs: {
         status: 'ready',
         data: [
           run('a', 'failed', '2026-11-07T10:00:00Z', { failure: 'exit 1', failureStep: 'Build' }),
-          run('b', 'interrupted', '2026-11-06T10:00:00Z'),
+          run('b', 'failed', '2026-11-06T10:00:00Z'),
           run('c', 'completed', '2026-11-07T10:00:00Z'),
           run('d', 'failed', '2026-10-01T10:00:00Z'),
           run('e', 'running', '2026-11-08T11:00:00Z'),
@@ -211,8 +211,64 @@ describe('what needs attention', () => {
     const items = groups.find((g) => g.key === 'runs')?.items ?? []
     expect(items.map((i) => [i.label, i.detail, i.target])).toEqual([
       ['Ship failed', 'Build: exit 1', { kind: 'execution', id: 'a' }],
+      ['Ship failed', null, { kind: 'execution', id: 'b' }],
+    ])
+  })
+
+  it('lists the interrupted runs of the last 30 days with the step they were in, and only there', () => {
+    const groups = attentionGroups({
+      ...quiet,
+      runs: {
+        status: 'ready',
+        data: [
+          run('a', 'interrupted', '2026-11-07T10:00:00Z', { currentStep: 'Build' }),
+          run('b', 'interrupted', '2026-10-10T10:00:00Z'),
+          run('c', 'interrupted', '2026-10-08T10:00:00Z'),
+        ],
+      },
+    })
+    expect(groups.map((g) => [g.key, g.title])).toEqual([['interrupted', 'Interrupted runs']])
+    expect(groups[0]?.items.map((i) => [i.label, i.detail, i.target])).toEqual([
+      ['Ship was interrupted', 'In the step Build', { kind: 'execution', id: 'a' }],
       ['Ship was interrupted', null, { kind: 'execution', id: 'b' }],
     ])
+  })
+
+  it('lists every interrupted run, however many there are', () => {
+    const many = Array.from({ length: 13 }, (_, i) =>
+      run(`r${i}`, 'interrupted', '2026-11-07T10:00:00Z'),
+    )
+    const groups = attentionGroups({ ...quiet, runs: { status: 'ready', data: many } })
+    expect(groups[0]?.items).toHaveLength(13)
+  })
+
+  it('leaves an interrupted run that another run started with the runs that went wrong', () => {
+    const child = run('a', 'interrupted', '2026-11-07T10:00:00Z', {
+      parent: { execution: 'exec-p', step: 'Build', visit: 1 },
+    })
+    const groups = attentionGroups({ ...quiet, runs: { status: 'ready', data: [child] } })
+    expect(groups.map((g) => g.key)).toEqual(['runs'])
+  })
+
+  it('puts interrupted runs directly after the runs that wait, before the harnesses', () => {
+    const groups = attentionGroups({
+      ...quiet,
+      integrations: {
+        status: 'ready',
+        data: [{ harness: 'Claude', state: 'broken', hook: '/x', version: null }] as Integration[],
+      },
+      runs: {
+        status: 'ready',
+        data: [
+          run('a', 'failed', '2026-11-07T10:00:00Z'),
+          run('b', 'interrupted', '2026-11-07T10:00:00Z'),
+          run('c', 'running', '2026-11-07T10:00:00Z', {
+            attention: { state: 'waiting', reason: 'Which?', since: '', kind: null },
+          }),
+        ],
+      },
+    })
+    expect(groups.map((g) => g.key)).toEqual(['waiting', 'interrupted', 'harnesses', 'runs'])
   })
 
   it('shows at most ten runs and says how many more there are', () => {

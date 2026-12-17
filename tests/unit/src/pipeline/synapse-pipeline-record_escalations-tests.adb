@@ -611,6 +611,226 @@ package body Synapse.Pipeline.Record_Escalations.Tests is
 
    ---------------------------------------------------------------------------
 
+   procedure A_Resumed_Wait_Takes_What_Was_Left_For_It
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      --  A resumed wait as Kind finds Left. Used says whether that ends it;
+      --  otherwise the next reply, an answer, does. A wait after it is a new
+      --  one, which takes no reply that was there before.
+      procedure Check (Kind : Waits.Wait_Kind; Left : String; Used : Boolean)
+      is
+         Context  : aliased Contexts.Execution_Context;
+         Store    : aliased Scripted_Registry;
+         Files    : aliased Fake_Files.Fake_Files;
+         Clock    : aliased Synapse.Adapters.Fake_Clock.Fake_Clock;
+         Recorder : aliased Recorders.Recorder
+           (Context'Access, Store'Access, Clock'Access);
+         E        : Record_Escalation
+           (Recorder'Access, Store'Access, Files'Access, null, Clock'Access);
+
+         function Is_Next (Got : Escalations.Reply) return Boolean is
+           (Got.Kind = Escalations.Answered
+            and then To_String (Got.Text) = "next");
+      begin
+         Assert (Store.Create (Id) = Registry_Store.Created, "made");
+         Recorder.Start (Id, True, JSON.Null_Value, Initial_State);
+         E.Id := To_Unbounded_String (Id);
+         E.Poll := 0.0;
+         E.Resuming := True;
+         Assert (Store.Replace_Reply (Id, J (Left)), "left: " & Left);
+         if not Used then
+            Store.Next.Append (J ("{'answer':'next'}"));
+         end if;
+         Assert
+           (Is_Next (E.Ask (Wait_Of (Kind))) = not Used,
+            (if Used then "it is taken: " else "it is removed: ") & Left);
+         Assert (not Has_Reply (Store), "and is gone: " & Left);
+
+         Assert (Store.Replace_Reply (Id, J ("{'answer':'old'}")), "old");
+         Store.Next.Append (J ("{'answer':'next'}"));
+         Assert
+           (Is_Next (E.Ask (Wait_Of (Kind))), "only the first is resumed");
+      end Check;
+   begin
+      Check (Waits.Question, "{'answer':'use main'}", Used => True);
+      Check (Waits.Edge, "{'answer':'fix it'}", Used => True);
+      Check (Waits.Edge, "{'take':true}", Used => True);
+      Check (Waits.Question, "{'take':true}", Used => False);
+      Check (Waits.Question, "{'attached':42}", Used => False);
+      Check (Waits.Question, "{'detached':true}", Used => False);
+      Check (Waits.Question, "{'done':true}", Used => False);
+   end A_Resumed_Wait_Takes_What_Was_Left_For_It;
+
+   procedure A_Wait_Can_Be_Put_Without_Waiting (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context  : aliased Contexts.Execution_Context;
+      Store    : aliased Scripted_Registry;
+      Files    : aliased Fake_Files.Fake_Files;
+      Clock    : aliased Synapse.Adapters.Fake_Clock.Fake_Clock;
+      Recorder : aliased Recorders.Recorder
+        (Context'Access, Store'Access, Clock'Access);
+      E        : Record_Escalation
+        (Recorder'Access, Store'Access, Files'Access, null, Clock'Access);
+   begin
+      Assert (Store.Create (Id) = Registry_Store.Created, "made");
+      Recorder.Start (Id, True, JSON.Null_Value, Initial_State);
+      E.Id := To_Unbounded_String (Id);
+      E.Put (Wait_Of (Waits.Command));
+      Assert
+        (Has_Waiting (Store)
+         and then Context.Current.Attention.State = Inspection.Waiting
+         and then Context.Current.Attention.Kind = Inspection.Command,
+         "the run says that it waits, and for what");
+      Assert
+        (E.Reply_So_Far.Kind = Escalations.Not_Yet
+         and then E.Reply_So_Far.Kind = Escalations.Not_Yet,
+         "nobody has said anything yet, however often it is asked");
+      Assert (Has_Waiting (Store), "and the wait goes on");
+
+      Assert (Store.Replace_Reply (Id, J ("{'answer':'stop it'}")), "reply");
+      declare
+         Got : constant Escalations.Reply := E.Reply_So_Far;
+      begin
+         Assert
+           (Got.Kind = Escalations.Answered
+            and then To_String (Got.Text) = "stop it",
+            "then the reply is there");
+      end;
+      Assert
+        (not Has_Reply (Store) and then not Has_Waiting (Store)
+         and then Context.Current.Attention.State = Inspection.Running,
+         "and the wait is over");
+      Assert
+        (Kinds (Context) = "session.waiting|session.answered|",
+         "it is recorded as any wait: " & Kinds (Context));
+   end A_Wait_Can_Be_Put_Without_Waiting;
+
+   procedure A_Wait_Can_Be_Withdrawn (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Context  : aliased Contexts.Execution_Context;
+      Store    : aliased Scripted_Registry;
+      Files    : aliased Fake_Files.Fake_Files;
+      Clock    : aliased Synapse.Adapters.Fake_Clock.Fake_Clock;
+      Recorder : aliased Recorders.Recorder
+        (Context'Access, Store'Access, Clock'Access);
+      E        : Record_Escalation
+        (Recorder'Access, Store'Access, Files'Access, null, Clock'Access);
+   begin
+      Assert (Store.Create (Id) = Registry_Store.Created, "made");
+      Recorder.Start (Id, True, JSON.Null_Value, Initial_State);
+      E.Id := To_Unbounded_String (Id);
+      E.Put (Wait_Of (Waits.Command));
+      Assert (Store.Replace_Reply (Id, J ("{'take':true}")), "a late reply");
+      E.Withdraw;
+      Assert
+        (not Has_Reply (Store) and then not Has_Waiting (Store),
+         "both files are gone, an unread reply too");
+      Assert
+        (Context.Current.Attention.State = Inspection.Running,
+         "the run works again");
+      Assert
+        (Kinds (Context) = "session.waiting|session.withdrawn|"
+         and then To_String (Context.Current.Events.Last_Element.Step)
+                  = "Build",
+         "and the event says so, with the step: " & Kinds (Context));
+
+      E.Put (Wait_Of (Waits.Command));
+      Assert
+        (Has_Waiting (Store)
+         and then E.Reply_So_Far.Kind = Escalations.Not_Yet,
+         "another wait can follow, without the old reply");
+   end A_Wait_Can_Be_Withdrawn;
+
+   procedure Each_Kind_Of_Wait_Takes_Its_Replies
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      --  What a wait of the kind Kind comes to once Reply is there. One it
+      --  does not take comes to Not_Yet, is removed and leaves the wait.
+      procedure Check
+        (Kind : Waits.Wait_Kind;
+         Reply : String;
+         Expected : Escalations.Reply_Kind)
+      is
+         Context  : aliased Contexts.Execution_Context;
+         Store    : aliased Scripted_Registry;
+         Files    : aliased Fake_Files.Fake_Files;
+         Clock    : aliased Synapse.Adapters.Fake_Clock.Fake_Clock;
+         Recorder : aliased Recorders.Recorder
+           (Context'Access, Store'Access, Clock'Access);
+         E        : Record_Escalation
+           (Recorder'Access, Store'Access, Files'Access, null, Clock'Access);
+         What     : constant String := Kind'Image & " given " & Reply;
+      begin
+         Assert (Store.Create (Id) = Registry_Store.Created, "made");
+         Recorder.Start (Id, True, JSON.Null_Value, Initial_State);
+         E.Id := To_Unbounded_String (Id);
+         E.Put (Wait_Of (Kind));
+         Assert (Store.Replace_Reply (Id, J (Reply)), "written");
+         declare
+            Got : constant Escalations.Reply := E.Reply_So_Far;
+         begin
+            Assert
+              (Got.Kind = Expected, What & " comes to " & Got.Kind'Image);
+         end;
+         Assert (not Has_Reply (Store), "the reply is gone: " & What);
+         Assert
+           (Has_Waiting (Store) = (Expected = Escalations.Not_Yet),
+            "the wait goes on only without a reply it takes: " & What);
+         Assert
+           (Kinds (Context)
+            = (if Expected = Escalations.Not_Yet then "session.waiting|"
+               else "session.waiting|session.answered|"),
+            "and only such a reply is recorded: " & What);
+      end Check;
+
+      Answer : constant String := "{'answer':'go on'}";
+      Take   : constant String := "{'take':true}";
+   begin
+      Check (Waits.Question, Answer, Escalations.Answered);
+      Check (Waits.Question, Take, Escalations.Not_Yet);
+      Check (Waits.Edge, Answer, Escalations.Answered);
+      Check (Waits.Edge, Take, Escalations.Took);
+      Check (Waits.Command, Answer, Escalations.Answered);
+      Check (Waits.Command, Take, Escalations.Took);
+      Check (Waits.Command, "{'attached':42}", Escalations.Not_Yet);
+      Check (Waits.Steps, Answer, Escalations.Not_Yet);
+      Check (Waits.Steps, Take, Escalations.Took);
+      Check (Waits.Steps, "{'attached':42}", Escalations.Not_Yet);
+   end Each_Kind_Of_Wait_Takes_Its_Replies;
+
+   procedure A_Wait_That_Was_Put_Has_The_Wait_Limit
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context  : aliased Contexts.Execution_Context;
+      Store    : aliased Scripted_Registry;
+      Files    : aliased Fake_Files.Fake_Files;
+      Clock    : aliased Synapse.Adapters.Fake_Clock.Fake_Clock;
+      Recorder : aliased Recorders.Recorder
+        (Context'Access, Store'Access, Clock'Access);
+      E        : Record_Escalation
+        (Recorder'Access, Store'Access, Files'Access, null, Clock'Access);
+   begin
+      Assert (Store.Create (Id) = Registry_Store.Created, "made");
+      Recorder.Start (Id, True, JSON.Null_Value, Initial_State);
+      E.Id := To_Unbounded_String (Id);
+      E.Wait_Limit := 3_600.0;
+      E.Put (Wait_Of (Waits.Command));
+      Assert
+        (E.Reply_So_Far.Kind = Escalations.Not_Yet, "within the limit");
+      E.Wait_Limit := 0.0;
+      Assert
+        (E.Reply_So_Far.Kind = Escalations.Unanswered, "and after it");
+      Assert
+        (not Has_Waiting (Store) and then not Has_Reply (Store),
+         "both files are gone");
+   end A_Wait_That_Was_Put_Has_The_Wait_Limit;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
      (AUnit.Format ("Synapse.Pipeline.Record_Escalations"));
@@ -649,6 +869,20 @@ package body Synapse.Pipeline.Record_Escalations.Tests is
       Register_Routine
         (T, A_Terminal_That_Is_Gone_Detaches'Access,
          "a terminal that is gone detaches");
+      Register_Routine
+        (T, A_Resumed_Wait_Takes_What_Was_Left_For_It'Access,
+         "A resumed wait takes what was left for it");
+      Register_Routine
+        (T, A_Wait_Can_Be_Put_Without_Waiting'Access,
+         "A wait can be put without waiting for its reply");
+      Register_Routine
+        (T, A_Wait_Can_Be_Withdrawn'Access, "A wait can be withdrawn");
+      Register_Routine
+        (T, Each_Kind_Of_Wait_Takes_Its_Replies'Access,
+         "Each kind of wait takes its replies and no other");
+      Register_Routine
+        (T, A_Wait_That_Was_Put_Has_The_Wait_Limit'Access,
+         "A wait that was put has the wait limit");
    end Register_Tests;
 
 end Synapse.Pipeline.Record_Escalations.Tests;

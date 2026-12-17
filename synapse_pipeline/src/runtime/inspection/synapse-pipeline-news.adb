@@ -33,7 +33,7 @@ package body Synapse.Pipeline.News is
       Name     : String := "") return News
    is
       --  What the run began to wait for and has not gone on from.
-      type Hold is (None, Person, Pause);
+      type Hold is (None, Person, Pause, Reset);
 
       Status    : constant String := Text_Member (Summary, "status");
       State     : constant JSON.Value := Object_Member (Summary, "state");
@@ -72,6 +72,9 @@ package body Synapse.Pipeline.News is
             Held_By := Event;
          elsif Kind = "run.paused" then
             Held := Pause;
+            Held_By := Event;
+         elsif Kind = "quota.waiting" then
+            Held := Reset;
             Held_By := Event;
          elsif Kind /= "session.attached" then
             Held := None;
@@ -150,11 +153,19 @@ package body Synapse.Pipeline.News is
                return Report
                  (Paused, Text_Member (Held_By, "step"), "",
                   Sequence_Of (Held_By));
+            elsif Held = Reset and then Attending = "quota" then
+               return Report
+                 (Quota, Text_Member (Held_By, "step"),
+                  Text_Member (Attention, "until"), Sequence_Of (Held_By));
             elsif Held = Person and then Attending = "waiting"
               and then not Answered
             then
                return Report
-                 ((if Asks_For_Edge then Edge else Question),
+                 ((if Asks_For_Edge then Edge
+                   elsif Text_Member (Attention, "kind") = "command"
+                   then Command
+                   elsif Text_Member (Attention, "kind") = "steps" then Steps
+                   else Question),
                   Text_Member (Held_By, "step"),
                   Text_Member (Attention, "reason"), Sequence_Of (Held_By));
             end if;

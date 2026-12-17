@@ -13,12 +13,14 @@ with Synapse.Pipeline.Registry_Store;
 --
 --  The run writes `waiting.json` while it waits:
 --
---    {"kind": "question" | "edge", "step": "Name", "visit": n,
---     "attempt": n, "question": "...", "harness": "Claude",
+--    {"kind": "question" | "edge" | "command" | "steps", "step": "Name",
+--     "visit": n, "attempt": n, "question": "...", "harness": "Claude",
 --     "permissions": "Workspace_Write", "model": "..." | null,
 --     "effort": "..." | null, "session": "id" | null,
 --     "directory": "...", "home": "...", "day": "YYYY/MM/DD",
 --     "since": "..."}
+--
+--  It writes a `command` wait while the step's session goes on.
 --
 --  `answer` and `attach` write `reply.json`, which holds exactly one of these
 --  members:
@@ -39,9 +41,10 @@ with Synapse.Pipeline.Registry_Store;
 
 package Synapse.Pipeline.Waits is
 
-   --  Whether the run waits for the answer to an agent's question, or for a
-   --  person to say whether to take an edge with Ask.
-   type Wait_Kind is (Question, Edge);
+   --  What the run asks: an agent's question, whether to take an edge with
+   --  Ask, whether to wait longer for a command that runs very long, or
+   --  whether the run may take more steps than its limit.
+   type Wait_Kind is (Question, Edge, Command, Steps);
 
    type Wait is record
       Kind        : Wait_Kind := Question;
@@ -54,8 +57,8 @@ package Synapse.Pipeline.Waits is
       Visit       : Positive := 1;
       Attempt     : Positive := 1;
 
-      --  The agent's question, or for an edge the text that asks whether to
-      --  take it.
+      --  The agent's question, or the text that asks what the run wants to
+      --  know.
       Question    : Ada.Strings.Unbounded.Unbounded_String;
 
       --  The step's harness, permissions, model and effort, so that `attach`
@@ -79,7 +82,7 @@ package Synapse.Pipeline.Waits is
       Since       : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
-   --  What `reply.json` holds: an answer to a question, a yes to an edge, a
+   --  What `reply.json` holds: an answer, a yes to what can be taken, a
    --  person's terminal holding the session (with its process id), that
    --  terminal let go, or the step's result taken while it held it.
    type Reply_Kind is (Answer, Take, Attached, Detached, Done);
@@ -97,6 +100,8 @@ package Synapse.Pipeline.Waits is
             null;
       end case;
    end record;
+
+   package Wait_Options is new Synapse.Core.Options (Wait);
 
    function To_JSON (Item : Wait) return Synapse.Core.JSON.Value;
 

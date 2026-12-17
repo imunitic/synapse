@@ -28,12 +28,14 @@ package body Synapse.Pipeline.Commands.Resume.Tests is
    --  A work directory that holds the execution exec-a at the step
    --  Implement, in Status, run by the process Pid, or with no process
    --  recorded when that is empty. It holds before Implement when Holds is
-   --  True, and Request is its `pause.json`, if any.
+   --  True, and Implement waits for a quota when In_Wait is. Request is its
+   --  `pause.json`, if any.
    procedure Set_Up
      (F       : in out Fixture;
       Status  : String := "running";
       Pid     : String := Own_Process;
       Holds   : Boolean := False;
+      In_Wait : Boolean := False;
       Request : String := "")
    is
    begin
@@ -48,6 +50,7 @@ package body Synapse.Pipeline.Commands.Resume.Tests is
             & """,""current_step"":""Implement"""
             & (if Pid = "" then "" else ",""pid"":" & Pid)
             & (if Holds then ",""attention"":{""state"":""paused""}"
+               elsif In_Wait then ",""attention"":{""state"":""quota""}"
                else "")
             & "}"),
          "summary");
@@ -125,6 +128,26 @@ package body Synapse.Pipeline.Commands.Resume.Tests is
          & """since"":""2026-12-17T13:50:00+01:00""}",
          "the request, with who asked: " & Request_Of (F));
    end A_Pause_Not_Read_Yet_Is_Taken_Back;
+
+   procedure A_Wait_For_A_Quota_Is_Ended (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      procedure Check (Request : String) is
+         F : aliased Fixture;
+      begin
+         Set_Up (F, In_Wait => True, Request => Request);
+         Succeeds
+           (F, Args ("exec-a"), "exec-a goes on with the step Implement");
+         Assert
+           (Request_Of (F) =
+            "{""paused"":false,""since"":""2026-12-17T13:50:00+01:00""}",
+            "the request: " & Request_Of (F));
+      end Check;
+   begin
+      --  Nobody paused the run, or the run has not read that yet.
+      Check ("");
+      Check (Held_Request);
+   end A_Wait_For_A_Quota_Is_Ended;
 
    procedure A_Run_That_Is_Not_Paused_Is_An_Error
      (T : in out Test_Cases_Class)
@@ -224,6 +247,9 @@ package body Synapse.Pipeline.Commands.Resume.Tests is
       Register_Routine
         (T, Usage_Errors'Access,
          "Usage errors");
+      Register_Routine
+        (T, A_Wait_For_A_Quota_Is_Ended'Access,
+         "A wait for a quota is ended");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Resume.Tests;

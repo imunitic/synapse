@@ -61,6 +61,8 @@ package body Acceptance.Agent_Pipeline_Tests is
    begin
       Unset_Env (F, "SYNAPSE_PIPELINE_HARNESS");
       Unset_Env (F, "SYNAPSE_PIPELINE_TIMEOUT");
+      Unset_Env (F, "SYNAPSE_PIPELINE_IDLE_TIMEOUT");
+      Unset_Env (F, "SYNAPSE_PIPELINE_COMMAND_TIMEOUT");
       Unset_Env (F, "SYNAPSE_PIPELINE_MAX_STEPS");
       Unset_Env (F, "SYNAPSE_PIPELINE_RUNNER");
       Unset_Env (F, "SYNAPSE_PIPELINE_SCRIPT");
@@ -1523,6 +1525,482 @@ package body Acceptance.Agent_Pipeline_Tests is
         (Out_Of (Ended), "status     interrupted", "and says why");
    end Wait_Ends_When_The_Run_Was_Killed;
 
+   procedure A_Run_Waits_For_A_Quota_Until_It_Is_Resumed
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F      : Fixture;
+      Goes   : Background;
+      Id     : constant String := "quota-1";
+      Status : constant String :=
+        "status     waiting for the quota until ";
+      Held, Plain, Shown, Resumed, Ended, Done : Result;
+
+      --  Whether the run could be stopped is seen from how it ended.
+      Stopped : Result;
+      pragma Unreferenced (Stopped);
+   begin
+      Set_Up (F);
+      Define
+        (F, "Limited",
+         "Pipeline Limited {" & LF
+         & "   Work [Harness => Claude, Prompt => ""Work.""];" & LF & "}"
+         & LF);
+      --  With no reset the wait is half an hour, longer than this test.
+      Use_Script
+        (F,
+         "{""Work"":[{""fail"":""quota_exhausted"",""message"":""limit""},"
+         & Answer ("Done", "worked") & "]}");
+      Start_Recorded (F, Goes, "Limited", Id);
+      Held := Run_Pipeline (F, "wait", Id, "--steps", "--timeout", "30s");
+      Plain := Run_Pipeline (F, "wait", Id, "--timeout", "0s");
+      Shown := Run_Pipeline (F, "info", Id);
+      Resumed := Run_Pipeline (F, "resume", Id);
+      Ended :=
+        Run_Pipeline
+          (F, "wait", Id, "--after", After_In (Out_Of (Held)), "--timeout",
+           "30s");
+      if Ended.Exit_Code /= 0 and then Pid_Of (F, Id) /= "" then
+         --  It would wait for half an hour, and this test with it.
+         Stopped :=
+           Run (F, "/bin/kill", Args ("-KILL", Pid_Of (F, Id)), Repo (F));
+      end if;
+      Done := Await (Goes);
+
+      Assert_Exit (Held, 0, "wait --steps ends when the run waits");
+      Assert_Contains (Out_Of (Held), Status, "with that");
+      Assert_Contains
+        (Out_Of (Held), "try at once: synapse-pipeline resume " & Id,
+         "and how to end it");
+      Assert_Exit (Plain, 3, "a plain wait does not end for it");
+      Assert_Contains (Out_Of (Shown), Status, "info shows it");
+      Assert_Exit (Resumed, 0, "resume");
+      Assert_Exit (Ended, 0, "the resumed run comes to its end");
+      Assert_Contains (Out_Of (Ended), "status     completed", "completed");
+      Assert_Exit (Done, 0, "the run");
+      Assert_Contains
+        (Events_Of (F, Id), """kind"":""quota.over""", "the wait is over");
+   end A_Run_Waits_For_A_Quota_Until_It_Is_Resumed;
+
+   ---------------------------------------------------------------------------
+   --  Continuing a run: run --continue
+   ---------------------------------------------------------------------------
+
+   --  As above, every program that was started has ended before the first
+   --  assertion.
+
+   --  How often Needle is in Text.
+   function Occurrences (Text, Needle : String) return Natural is
+     (Ada.Strings.Fixed.Count (Text, Needle));
+
+   --  Returns once the events of the run Id have Needle Times times, or after
+   --  ten seconds.
+   procedure Await_Event
+     (F : Fixture; Id, Needle : String; Times : Positive := 1) is
+   begin
+      for Try in 1 .. 100 loop
+         exit when Occurrences (Events_Of (F, Id), Needle) >= Times;
+         delay 0.1;
+      end loop;
+   end Await_Event;
+
+   --  Two steps, for a run that stops in the second.
+   procedure Define_Two_Steps (F : Fixture) is
+   begin
+      Define
+        (F, "Twosome",
+         "Pipeline Twosome {" & LF
+         & "   First  [Harness => Claude, Prompt => ""Begin.""];" & LF
+         & "   Second [Harness => Claude, Prompt => ""End.""];" & LF & "}"
+         & LF);
+   end Define_Two_Steps;
+
+   procedure A_Killed_Run_Goes_On_At_Its_Step (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F       : Fixture;
+      Goes    : Background;
+      Id      : constant String := "killed-2";
+      Started : constant String := """kind"":""step.started"",""step"":";
+      Killed, Stopped, Continued : Result;
+   begin
+      Set_Up (F);
+      Define_Two_Steps (F);
+      Use_Script
+        (F,
+         "{""First"":[" & Answer ("Done", "began") & "],""Second"":["
+         & Answer ("Done", "too late", "20") & "]}");
+      Start_Recorded (F, Goes, "Twosome", Id);
+      Await_Event (F, Id, Started & """Second""");
+      Killed :=
+        Run (F, "/bin/kill", Args ("-KILL", Pid_Of (F, Id)), Repo (F));
+      Stopped := Await (Goes);
+      --  Without an answer for First, a run that repeats it fails.
+      Use_Script (F, "{""Second"":[" & Answer ("Done", "ended") & "]}");
+      Continued := Run_Pipeline (F, "run", "--continue", Id);
+
+      Assert_Exit (Killed, 0, "the run is killed");
+      Assert (Stopped.Exit_Code /= 0, "and does not end by itself");
+      Assert_Exit (Continued, 0, "run --continue: " & Both (Continued));
+      Assert_Contains (Out_Of (Continued), "ended", "with the run's result");
+      declare
+         Events : constant String := Events_Of (F, Id);
+      begin
+         Assert
+           (Occurrences (Events, Started & """First""") = 1,
+            "the finished step is not repeated: " & Events);
+         Assert
+           (Occurrences (Events, """kind"":""run.continued""") = 1,
+            "the same record says that the run was continued: " & Events);
+         Assert_Contains
+           (Events, """after"":""interrupted""", "and after what");
+         Assert_Contains
+           (Events, """kind"":""run.completed""", "and that it completed");
+      end;
+   end A_Killed_Run_Goes_On_At_Its_Step;
+
+   procedure A_Killed_Run_Asks_Its_Question_Again
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F       : Fixture;
+      Goes    : Background;
+      Again   : Background;
+      Id      : constant String := "asking-2";
+      Waiting : constant String := """kind"":""session.waiting""";
+      Killed, Stopped, Answered, Continued : Result;
+   begin
+      Set_Up (F);
+      Define
+        (F, "Asking",
+         "Pipeline Asking { Ask [Harness => Claude, Prompt => ""Ask.""]; }"
+         & LF);
+      --  Asks when its session begins, and is done when that is resumed.
+      Install_Claude
+        (F,
+         "echo ""$*"" | tr '\n' ' ' >> """ & Root (F) & "/seen.log""" & LF
+         & "echo >> """ & Root (F) & "/seen.log""" & LF
+         & "case "" $* "" in" & LF
+         & "*' --resume '*) answer='{""outcome"":""Done"","
+         & """summary"":""went on"",""data"":{}}' ;;" & LF
+         & "*) answer='{""question"":""Go on?""}' ;;" & LF & "esac" & LF
+         & "printf '{""type"":""result"",""is_error"":false,"
+         & """session_id"":""session-7"",""structured_output"":%s}' "
+         & """$answer""");
+      Start_Recorded (F, Goes, "Asking", Id);
+      Await_Event (F, Id, Waiting);
+      Killed :=
+        Run (F, "/bin/kill", Args ("-KILL", Pid_Of (F, Id)), Repo (F));
+      Stopped := Await (Goes);
+      Start
+        (Again, Pipeline_Bin,
+         Args ("run", "--continue", Id, "--wait-limit", "30s"), Repo (F));
+      Await_Event (F, Id, Waiting, Times => 2);
+      Answered := Run_Pipeline (F, "answer", Id, "yes");
+      Continued := Await (Again);
+
+      Assert_Exit (Killed, 0, "the run is killed");
+      Assert (Stopped.Exit_Code /= 0, "and does not end by itself");
+      Assert_Exit (Answered, 0, "answer: " & Both (Answered));
+      Assert_Exit (Continued, 0, "run --continue: " & Both (Continued));
+      Assert_Contains
+        (Out_Of (Continued), "went on", "with the result after the answer");
+      declare
+         Events : constant String := Events_Of (F, Id);
+         Seen   : constant String := Read_File (Root (F) & "/seen.log");
+      begin
+         Assert
+           (Occurrences (Events, """reason"":""Go on?""") = 2,
+            "the same question is asked again: " & Events);
+         Assert
+           (Natural (Lines (Seen).Length) = 2,
+            "without a session that asks it anew: " & Seen);
+         Assert_Contains
+           (Seen, "--resume session-7", "the answer goes to that session");
+      end;
+   end A_Killed_Run_Asks_Its_Question_Again;
+
+   procedure Only_One_Program_Continues_A_Run (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F      : Fixture;
+      One    : Background;
+      Other  : Background;
+      Id     : constant String := "failed-1";
+      Again  : constant Synapse.Core.Text_Lists.Vector :=
+        Args ("run", "--continue", Id, "--unattended");
+      Failed, First, Second : Result;
+   begin
+      Set_Up (F);
+      Define_Two_Steps (F);
+      Use_Script
+        (F,
+         "{""First"":[" & Answer ("Done", "began")
+         & "],""Second"":[{""fail"":""execution_error""}]}");
+      Failed := Run_Pipeline (F, "run", "Twosome", "--id", Id);
+      --  Longer than the other program tries to hold the record.
+      Use_Script (F, "{""Second"":[" & Answer ("Done", "ended", "5") & "]}");
+      Start (One, Pipeline_Bin, Again, Repo (F));
+      Start (Other, Pipeline_Bin, Again, Repo (F));
+      First := Await (One);
+      Second := Await (Other);
+
+      Assert_Exit (Failed, 1, "the run fails in its second step");
+      Assert
+        ((First.Exit_Code = 0) /= (Second.Exit_Code = 0),
+         "one of the two goes on: " & Both (First) & Both (Second));
+      declare
+         Winner  : constant Result :=
+           (if First.Exit_Code = 0 then First else Second);
+         Refused : constant Result :=
+           (if First.Exit_Code = 0 then Second else First);
+      begin
+         Assert_Contains (Out_Of (Winner), "ended", "and completes");
+         Assert_Exit (Refused, 1, "the other is refused");
+         Assert_Contains
+           (Err_Of (Refused), "another program holds " & Id, "and says why");
+      end;
+      Assert
+        (Occurrences (Events_Of (F, Id), """kind"":""run.continued""") = 1,
+         "the run is continued once");
+   end Only_One_Program_Continues_A_Run;
+
+   --  The id of the first child run that Events name, "" when there is none.
+   function Child_In (Events : String) return String is
+      Label : constant String := """child"":""";
+      Start : constant Natural := Ada.Strings.Fixed.Index (Events, Label);
+   begin
+      if Start = 0 then
+         return "";
+      end if;
+      declare
+         First : constant Positive := Start + Label'Length;
+         Stop  : constant Natural :=
+           Ada.Strings.Fixed.Index (Events, """", From => First);
+      begin
+         return Events (First .. Stop - 1);
+      end;
+   end Child_In;
+
+   procedure A_Killed_Parent_Continues_Its_Child (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F       : Fixture;
+      Goes    : Background;
+      Id      : constant String := "parent-1";
+      Started : constant String := """kind"":""step.started"",""step"":";
+      Child   : Unbounded_String;
+      Killed, Stopped, Gone, Continued : Result;
+   begin
+      Set_Up (F);
+      Define_Two_Steps (F);
+      Define
+        (F, "Outer",
+         "Pipeline Outer { Build [Pipeline => Twosome, Harness => Claude, "
+         & "Prompt => ""Report.""]; }" & LF);
+      Use_Script
+        (F,
+         "{""First"":[" & Answer ("Done", "began") & "],""Second"":["
+         & Answer ("Done", "too late", "20") & "],""Build"":["
+         & Answer ("Done", "too late") & "]}");
+      Start_Recorded (F, Goes, "Outer", Id);
+      Await_Event (F, Id, """kind"":""child.started""");
+      Child := To_Unbounded_String (Child_In (Events_Of (F, Id)));
+      Await_Event (F, To_String (Child), Started & """Second""");
+      --  Both, as when the machine goes down.
+      Killed :=
+        Run
+          (F, "/bin/kill",
+           Args ("-KILL", Pid_Of (F, Id), Pid_Of (F, To_String (Child))),
+           Repo (F));
+      Stopped := Await (Goes);
+      Gone :=
+        Run_Pipeline (F, "wait", To_String (Child), "--timeout", "15s");
+      Use_Script
+        (F,
+         "{""Second"":[" & Answer ("Done", "ended") & "],""Build"":["
+         & Answer ("Done", "built") & "]}");
+      Continued := Run_Pipeline (F, "run", "--continue", Id);
+
+      Assert_Exit (Killed, 0, "the parent and its child are killed");
+      Assert (Stopped.Exit_Code /= 0, "and do not end by themselves");
+      Assert_Contains
+        (Out_Of (Gone), "status     interrupted", "the child is gone");
+      Assert_Exit (Continued, 0, "run --continue: " & Both (Continued));
+      Assert_Contains (Out_Of (Continued), "built", "with the run's result");
+      declare
+         Events : constant String := Events_Of (F, Id);
+         Inner  : constant String := Events_Of (F, To_String (Child));
+         Named  : constant String :=
+           """child"":""" & To_String (Child) & """";
+      begin
+         Assert
+           (Occurrences (Events, """kind"":""child.started""") = 2
+            and then Occurrences (Events, """child"":""")
+                     = Occurrences (Events, Named),
+            "the parent starts the same child again: " & Events);
+         Assert_Contains
+           (Events, """continued"":true", "and says that it was continued");
+         Assert
+           (Occurrences (Inner, Started & """First""") = 1,
+            "the child does not repeat its finished step: " & Inner);
+         Assert_Contains
+           (Inner, """kind"":""run.completed""", "and completes");
+      end;
+   end A_Killed_Parent_Continues_Its_Child;
+
+   ---------------------------------------------------------------------------
+   --  Silence: a session is stopped when nobody is at work in it
+   ---------------------------------------------------------------------------
+
+   --  As above, every program that was started has ended before the first
+   --  assertion.
+
+   --  One step that may be silent for two seconds, or for three while a
+   --  command runs.
+   procedure Define_Quiet (F : Fixture) is
+   begin
+      Define
+        (F, "Quiet",
+         "Pipeline Quiet {" & LF
+         & "   Work [Harness => Claude, Prompt => ""Work."", "
+         & "Idle_Timeout => ""2s"", Command_Timeout => ""3s""];" & LF & "}"
+         & LF);
+   end Define_Quiet;
+
+   --  A line of a stand-in's script: prints that `just test` was started,
+   --  which has no result yet.
+   Starts_A_Command : constant String :=
+     "echo '{""type"":""assistant"",""message"":{""content"":["
+     & "{""type"":""tool_use"",""id"":""toolu_1"",""name"":""Bash"","
+     & """input"":{""command"":""just test""}}]}}'" & LF;
+
+   procedure Silence_Stops_A_Session_That_Prints_Nothing
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F       : Fixture;
+      Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+   begin
+      Set_Up (F);
+      Define_Quiet (F);
+      Install_Claude (F, "sleep 60");
+      declare
+         R     : constant Result := Run_Pipeline (F, "run", "Quiet");
+         Taken : constant Duration :=
+           Ada.Calendar."-" (Ada.Calendar.Clock, Started);
+      begin
+         Assert_Exit (R, 1, "run");
+         Assert_Contains
+           (Err_Of (R),
+            "step Work failed: execution_error: stopped after 2 seconds "
+            & "without output and without a running command",
+            "it says which limit");
+         Assert
+           (Taken < 30.0,
+            "and did not wait for the program:" & Taken'Image);
+      end;
+   end Silence_Stops_A_Session_That_Prints_Nothing;
+
+   procedure Silence_Of_A_Long_Command_Is_A_Question
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F    : Fixture;
+      Goes : Background;
+      Id   : constant String := "silent-1";
+      Asked, Taken, Done : Result;
+   begin
+      Set_Up (F);
+      Define_Quiet (F);
+      --  The command ends once the test says so, or after 20 seconds.
+      Install_Claude
+        (F,
+         Starts_A_Command & "for i in $(seq 100); do" & LF
+         & "   [ -e """ & Root (F) & "/ready"" ] && break" & LF
+         & "   sleep 0.2" & LF & "done" & LF & Says_Done);
+      Start_Recorded (F, Goes, "Quiet", Id);
+      Asked := Run_Pipeline (F, "wait", Id, "--timeout", "15s");
+      Taken := Run_Pipeline (F, "answer", Id, "--take");
+      Write_File (Root (F) & "/ready", "");
+      Done := Await (Goes);
+
+      Assert_Exit (Asked, 0, "wait ends when the run asks");
+      Assert_Contains
+        (Out_Of (Asked), "status     command",
+         "the open command is asked about and not stopped as idle");
+      Assert_Contains
+        (Out_Of (Asked), "The command ""just test"" has run for 0m0",
+         "the question names it");
+      Assert_Exit (Taken, 0, "answer --take: " & Both (Taken));
+      Assert_Exit (Done, 0, "the run: " & Both (Done));
+      Assert_Contains
+        (Out_Of (Done), "did it", "the same session ends by itself");
+   end Silence_Of_A_Long_Command_Is_A_Question;
+
+   procedure Silence_Answered_With_A_Text_Resumes_The_Session
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F       : Fixture;
+      Goes    : Background;
+      Id      : constant String := "silent-2";
+      Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+      Ended   : Ada.Calendar.Time;
+      Asked, Answered, Done : Result;
+   begin
+      Set_Up (F);
+      Define_Quiet (F);
+      --  Hangs in a command when its session begins, and is done when that
+      --  is resumed.
+      Install_Claude
+        (F,
+         "case "" $* "" in" & LF & "*' --resume '*)" & LF
+         & "   echo ""$* $prompt"" > """ & Root (F) & "/resumed.log""" & LF
+         & "   " & Says_Done & LF & "   exit ;;" & LF & "esac" & LF
+         & Starts_A_Command & "sleep 60");
+      Start_Recorded (F, Goes, "Quiet", Id);
+      Asked := Run_Pipeline (F, "wait", Id, "--timeout", "15s");
+      Answered := Run_Pipeline (F, "answer", Id, "Run one test only.");
+      Done := Await (Goes);
+      Ended := Ada.Calendar.Clock;
+
+      Assert_Contains
+        (Out_Of (Asked), "status     command", "the run asks");
+      Assert_Exit (Answered, 0, "answer: " & Both (Answered));
+      Assert_Exit (Done, 0, "the run: " & Both (Done));
+      Assert_Contains
+        (Out_Of (Done), "did it", "with the result of the resumed session");
+      Assert_Contains
+        (Read_File (Root (F) & "/resumed.log"), "Run one test only.",
+         "which was given the text");
+      Assert
+        (Ada.Calendar."-" (Ended, Started) < 40.0,
+         "and the command was stopped, not waited for");
+   end Silence_Answered_With_A_Text_Resumes_The_Session;
+
+   procedure Silence_Of_A_Command_Fails_An_Unattended_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Set_Up (F);
+      Define_Quiet (F);
+      Install_Claude (F, Starts_A_Command & "sleep 60");
+      declare
+         R : constant Result :=
+           Run_Pipeline (F, "run", "Quiet", "--unattended");
+      begin
+         Assert_Exit (R, 1, "run");
+         Assert_Contains
+           (Err_Of (R),
+            "step Work failed: execution_error: stopped because the command "
+            & """just test"" ran for more than 3 seconds",
+            "it names the command");
+      end;
+   end Silence_Of_A_Command_Fails_An_Unattended_Run;
+
    ---------------------------------------------------------------------------
    --  result
    ---------------------------------------------------------------------------
@@ -1973,8 +2451,23 @@ package body Acceptance.Agent_Pipeline_Tests is
         (T, A_Paused_Run_Holds_Between_Two_Steps_Until_It_Is_Resumed'Access,
          "a paused run holds between two steps until it is resumed");
       Register_Routine
+        (T, A_Run_Waits_For_A_Quota_Until_It_Is_Resumed'Access,
+         "quota: a run waits for the reset and goes on when it is resumed");
+      Register_Routine
         (T, Wait_Ends_When_The_Run_Was_Killed'Access,
          "wait ends when the run was killed");
+      Register_Routine
+        (T, A_Killed_Run_Goes_On_At_Its_Step'Access,
+         "continue: a killed run goes on at its step");
+      Register_Routine
+        (T, A_Killed_Run_Asks_Its_Question_Again'Access,
+         "continue: a killed run asks its question again");
+      Register_Routine
+        (T, Only_One_Program_Continues_A_Run'Access,
+         "continue: only one program continues a run");
+      Register_Routine
+        (T, A_Killed_Parent_Continues_Its_Child'Access,
+         "continue: a killed parent continues its child");
       Register_Routine
         (T, A_Run_Leaves_A_Record_That_Can_Be_Read_And_Removed'Access,
          "A run leaves a record that can be read and removed");
@@ -2048,6 +2541,18 @@ package body Acceptance.Agent_Pipeline_Tests is
       Register_Routine
         (T, Check_Warns_About_A_Declared_Data_Field_No_Step_Names'Access,
          "check warns about a declared data field no step names");
+      Register_Routine
+        (T, Silence_Stops_A_Session_That_Prints_Nothing'Access,
+         "silence: a session that prints nothing is stopped");
+      Register_Routine
+        (T, Silence_Of_A_Long_Command_Is_A_Question'Access,
+         "silence: a long command is a question, and --take lets it end");
+      Register_Routine
+        (T, Silence_Answered_With_A_Text_Resumes_The_Session'Access,
+         "silence: a text stops a long command and resumes the session");
+      Register_Routine
+        (T, Silence_Of_A_Command_Fails_An_Unattended_Run'Access,
+         "silence: a long command fails an unattended run");
    end Register_Tests;
 
 end Acceptance.Agent_Pipeline_Tests;

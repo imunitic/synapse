@@ -16,19 +16,19 @@ with Synapse.Pipeline.Resolved;
 --     "current_step": "Name", "initial_input": ..., "previous_output": ...,
 --     "fired": [n, ...], "steps_run": n,
 --     "last_values": [null | n, ...], "uncounted_steps": n,
---     "extensions": [n, ...], "instructed": n,
+--     "extensions": [n, ...], "instructed": n, "extra_steps": n,
 --     "asking": {"edge": n, "from": "Name", "to": "Name",
 --                "extension": n, "max_extensions": n}
 --             | {"edge": n, "from": "Name", "to": "Name", "ask": true},
 --     "failure": null | {"kind", "step", "message", "reset"},
 --     "caught": {"kind", "step", "visit", "message", "child": null | "id"}}
 --
---  `last_values`, `uncounted_steps`, `extensions` and `instructed` are there
---  only when a run has any, `asking` exactly when the status is `asking`,
---  and `caught` only while the run is at the handler of a failure it
---  caught. `asking.edge` counts the pipeline's edges from 0. A question
---  about an edge with Ask has `"ask": true` and no extension members; one
---  about an extension has no `ask`.
+--  `last_values`, `uncounted_steps`, `extensions`, `instructed` and
+--  `extra_steps` are there only when a run has any, `asking` exactly when the
+--  status is `asking`, and `caught` only while the run is at the handler of a
+--  failure it caught. `asking.edge` counts the pipeline's edges from 0. A
+--  question about an edge with Ask has `"ask": true` and no extension members;
+--  one about an extension has no `ask`.
 
 package Synapse.Pipeline.States is
 
@@ -114,6 +114,10 @@ package Synapse.Pipeline.States is
       --  How many times a person gave instructions to a step that had
       --  ended, which the step ceiling counts.
       Instructed      : Natural := 0;
+
+      --  How many steps more than the step ceiling a person has allowed the
+      --  run.
+      Extra_Steps     : Natural := 0;
 
       --  What is asked; meaningful only when Status is Asking.
       Asked           : Question;

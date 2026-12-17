@@ -186,6 +186,13 @@ package body Synapse.Pipeline.Resolution is
          Agent_Attributes : Syntax.Attribute_Vectors.Vector;
          Missing          : Unbounded_String;
 
+         --  The seconds of the duration attribute, 0 when it is not given.
+         function Seconds_Of (Attribute_Name : String)
+            return Durations.Timeout_Seconds is
+           (if Given (Attribute_Name)
+            then Durations.Seconds (Text_Of (Picked (Attribute_Name)))
+            else 0);
+
          --  Append to Named_Fields each of Names the pipeline declares and
          --  the step has not taken yet.
          procedure Took (Names : Synapse.Core.Text_Lists.Vector) is
@@ -330,10 +337,9 @@ package body Synapse.Pipeline.Resolution is
               Synapse.Core.Optional_Text.Of_Value
                 (To_Unbounded_String (Text_Of (Picked ("Permissions"))));
          end if;
-         if Given ("Timeout") then
-            Made.Timeout_Seconds :=
-              Durations.Seconds (Text_Of (Picked ("Timeout")));
-         end if;
+         Made.Timeout_Seconds := Seconds_Of ("Timeout");
+         Made.Idle_Seconds := Seconds_Of ("Idle_Timeout");
+         Made.Command_Seconds := Seconds_Of ("Command_Timeout");
          if Given ("Retries") then
             Made.Retries := Limits.Repeat_Count (Picked ("Retries").Number);
          end if;
@@ -467,7 +473,8 @@ package body Synapse.Pipeline.Resolution is
                  (Name => <>, Harness => Harnesses.Claude, Role => <>,
                   Assignment => <>, Model => <>, Effort => <>,
                   Permissions => <>,
-                  Timeout_Seconds => 0, Retries => 0,
+                  Timeout_Seconds => 0, Idle_Seconds => 0,
+                  Command_Seconds => 0, Retries => 0,
                   Pipeline => <>, Choice => <>,
                   On_Fail_Continue => False, On_Fail => <>,
                   Is_Handler => False, Outcomes => <>,

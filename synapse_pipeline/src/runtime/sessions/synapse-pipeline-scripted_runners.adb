@@ -388,6 +388,8 @@ package body Synapse.Pipeline.Scripted_Runners is
                                  "the question of step " & Step
                                  & " was answered as an edge is, which a "
                                  & "question cannot be");
+                           when Escalations.Not_Yet =>
+                              null;  --  Ask never says so.
                         end case;
                      end;
                   end loop;

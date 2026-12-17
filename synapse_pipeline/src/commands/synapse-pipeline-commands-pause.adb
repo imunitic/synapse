@@ -28,7 +28,8 @@ package body Synapse.Pipeline.Commands.Pause is
             Complain
               (Env,
                "error: " & Id
-               & (if Item.Holds then " is already paused"
+               & (if Item.Holds or else Item.Waits_For_Quota
+                  then " is already paused"
                   else " already holds after the step " & Step) & LF);
             return 1;
          end if;
@@ -40,7 +41,10 @@ package body Synapse.Pipeline.Commands.Pause is
          --  its current step is the one that comes next.
          Say
            (Env,
-            Id & " holds " & (if Item.Holds then "before" else "after")
+            Id & " holds "
+            & (if Item.Holds then "before"
+               elsif Item.Waits_For_Quota then "in"
+               else "after")
             & " the step " & Step & LF);
          return 0;
       end;

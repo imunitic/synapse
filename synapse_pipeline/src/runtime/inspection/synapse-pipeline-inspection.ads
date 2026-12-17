@@ -22,20 +22,36 @@ with Synapse.Pipeline.States;
 --
 --  The brief of every run a person can answer, in its terminal or by a
 --  question, has one more member, `attention`:
---  `{"state": "running" | "waiting" | "paused", "reason": null | text,
+--  `{"state": "running" | "waiting" | "paused" | "quota",
+--  "reason": null | text,
 --  "since": time}`.
 --  A run is waiting when the agent has handed control to a person, with what
 --  it said as the reason, or when it asks whether an edge may be taken once
 --  more, with the question as the reason, and running when it works. While a
 --  run without a terminal waits, its attention also has
---  `"kind": "question" | "edge"`: an agent's question or an edge with Ask.
+--  `"kind": "question" | "edge" | "command" | "steps"`: an agent's question,
+--  an edge with Ask, whether to wait longer for a command that runs very
+--  long, or whether the run may take more steps than its limit.
 --  Any run held between two steps has the state `paused`, with no reason,
 --  also one nobody can answer, which otherwise has no attention. A run that
 --  is over has none.
+--  Any run that waits for a used-up quota to reset has the state `quota`, with
+--  what the harness said as the reason and one more member, `until`, the time
+--  the wait ends.
 --
 --  The brief also has `parent`: `{"execution": id, "step": name, "visit": n}`
 --  for a child run, the run, step and visit that started it, and null for a
 --  run started from the command line or the app.
+--
+--  `started` is when the run first began, also for one that was continued,
+--  and `ended`, which only a run that is over has, when it ended.
+--
+--  While the agent of a session that runs headless has a call open, such as a
+--  command that runs, the brief has `command`:
+--  `{"text": "running just test", "since": time, "cpu_idle_since": null |
+--  time}`, the oldest such call. `cpu_idle_since` is when the programs the
+--  call started last used processor time, and null while they use some and
+--  when that is not known.
 --
 --  Every command reads and none changes anything: there is no command that
 --  runs, advances, retries or cancels, and a name that is not one of the five
@@ -64,11 +80,13 @@ package Synapse.Pipeline.Inspection is
       Sequence : Positive := 1;
 
       --  `run.started`, `step.started`, `session.started`,
-      --  `session.waiting`, `session.answered`, `session.attached`,
-      --  `session.detached`, `session.resumed`, `session.finished`,
+      --  `session.waiting`, `session.answered`, `session.withdrawn`,
+      --  `session.attached`, `session.detached`, `session.resumed`,
+      --  `session.finished`, `quota.waiting`, `quota.over`,
       --  `edge.asked`, `edge.answered`, `child.started`, `child.finished`,
       --  `failure.caught`, `step.finished`, `run.paused`, `run.resumed`,
-      --  `run.completed` or `run.failed`.
+      --  `run.completed`, `run.failed` or `run.continued`, when a run that
+      --  was interrupted or had failed goes on.
       Kind     : Ada.Strings.Unbounded.Unbounded_String;
       Step     : Ada.Strings.Unbounded.Unbounded_String;
       Detail   : JSON.Value;
@@ -76,27 +94,43 @@ package Synapse.Pipeline.Inspection is
 
    package Event_Vectors is new Ada.Containers.Vectors (Positive, Event);
 
-   --  Whether the run is waiting for a person, or held between two steps.
-   --  Absent for a run nobody can answer, unless it is Paused.
-   type Attention_State is (Absent, Running, Waiting, Paused);
+   --  Whether the run is waiting for a person, held by one, or waiting for a
+   --  used-up quota. Absent for a run nobody can answer, unless it is Paused
+   --  or waits for a Quota.
+   type Attention_State is (Absent, Running, Waiting, Paused, Quota);
 
-   --  What a run without a terminal waits for: an agent's question or an
-   --  edge with Ask. None for an interactive run's wait.
-   type Wait_Kind is (None, Question, Edge);
+   --  What a run without a terminal waits for: an agent's question, an edge
+   --  with Ask, whether to wait longer for a command, or whether the run may
+   --  take more steps. None for an interactive run's wait.
+   type Wait_Kind is (None, Question, Edge, Command, Steps);
+
+   --  The kind as the attention and a `session.waiting` event give it; empty
+   --  for None.
+   function Name_Of (Item : Wait_Kind) return String
+   is (case Item is
+         when None     => "",
+         when Question => "question",
+         when Edge     => "edge",
+         when Command  => "command",
+         when Steps    => "steps");
 
    type Attention is record
       State  : Attention_State := Absent;
 
       --  What the agent said when it handed control over, or the question the
-      --  run asks; empty when running or paused.
+      --  run asks, or what it said of the quota; empty when running or
+      --  paused.
       Reason : Ada.Strings.Unbounded.Unbounded_String;
 
       --  When the state began.
       Since  : Ada.Strings.Unbounded.Unbounded_String;
 
-      --  What a run without a terminal waits for; None while running or
-      --  paused and for an interactive run.
+      --  What a run without a terminal waits for; None in every other state
+      --  and for an interactive run.
       Kind   : Wait_Kind := None;
+
+      --  When the wait for a quota ends; empty in every other state.
+      Until_Time : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
    --  The attention as the brief gives it; null when absent.
@@ -118,6 +152,24 @@ package Synapse.Pipeline.Inspection is
    --  none.
    function Parent_JSON (Item : Parent_Link) return JSON.Value;
 
+   --  The call of the agent that is open; Text is empty when none is.
+   type Running_Command is record
+      Text           : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  When it began.
+      Since          : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  When its programs last used processor time; empty while they use
+      --  some and when that is not known.
+      Cpu_Idle_Since : Ada.Strings.Unbounded.Unbounded_String;
+   end record;
+
+   --  Whether a call is open.
+   function Is_Running (Item : Running_Command) return Boolean;
+
+   --  The call as the brief and the summary give it; null when none is open.
+   function Command_JSON (Item : Running_Command) return JSON.Value;
+
    --  The run as it was at one moment.
    type Snapshot is record
       Execution_Id : Ada.Strings.Unbounded.Unbounded_String;
@@ -131,6 +183,15 @@ package Synapse.Pipeline.Inspection is
 
       --  The run that started this one; empty when none did.
       Parent       : Parent_Link;
+
+      --  The call that is open in the run's session, if one is.
+      Command      : Running_Command;
+
+      --  When the run first began; empty when that is not known.
+      Started      : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  When the run ended; empty while it goes on.
+      Ended        : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
    function Event_JSON (Item : Event) return JSON.Value;

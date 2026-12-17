@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
+with Synapse.Pipeline.Earlier_Tries;
 with Synapse.Pipeline.Sessions;
 with Synapse.Pipeline.States;
 
@@ -22,12 +23,13 @@ package Synapse.Pipeline.Prompts is
    --  which step it is and who can answer it, what the run was
    --  started with, what the step before reported or, for a pipeline
    --  step's conversion session, how its child run ended, for a handler
-   --  the failure it caught, the step's last result
-   --  and a person's instructions when the session continues the step, and
-   --  how to report.
+   --  the failure it caught, what the earlier tries of the step asked and
+   --  were answered or instructed, the step's last result and a person's
+   --  instructions when the session continues the step, and how to report.
    type Part_Kind is
      (Role_Part, Assignment_Part, Protocol_Part, Input_Part, Child_Part,
-      Failure_Part, Previous_Part, Continue_Part, Contract_Part);
+      Failure_Part, Previous_Part, Earlier_Part, Continue_Part,
+      Contract_Part);
 
    --  The name of a kind in the description of a prompt.
    function Name_Of (Kind : Part_Kind) return String is
@@ -39,6 +41,7 @@ package Synapse.Pipeline.Prompts is
         when Child_Part      => "child",
         when Failure_Part    => "failure",
         when Previous_Part   => "previous",
+        when Earlier_Part    => "earlier",
         when Continue_Part   => "continue",
         when Contract_Part   => "contract");
 
@@ -104,6 +107,13 @@ package Synapse.Pipeline.Prompts is
    --  info <id>.`; and the previous part, Previous_Output being the result
    --  the failed step was given, starts `The step <step> was given this
    --  result:` in place of `The step before yours reported this result:`.
+   --  Earlier is what is known of the earlier tries of the same visit, and
+   --  Execution_Id the run they are of. When one was interrupted, the earlier
+   --  part says so and names the `synapse-pipeline changes` command that
+   --  prints what they changed; it then gives each answered question with its
+   --  answer, and the instructions given before the run was continued, each
+   --  with who gave it when that was not the person. With none of them there
+   --  is no earlier part.
    --  The parts of the prompt, in order, without the ones that are empty.
    function Parts
      (Role            : String;
@@ -125,7 +135,9 @@ package Synapse.Pipeline.Prompts is
       Last_Result     : Synapse.Core.JSON.Value :=
         Synapse.Core.JSON.Null_Value;
       Child           : Sessions.Child_Report := (Present => False);
-      Caught          : States.Caught_Failure := (Present => False))
+      Caught          : States.Caught_Failure := (Present => False);
+      Earlier         : Earlier_Tries.Report := (others => <>);
+      Execution_Id    : String := "")
       return Part_Vectors.Vector;
 
    --  What a step's agent is told when Text answers its question, or gives it
@@ -159,7 +171,9 @@ package Synapse.Pipeline.Prompts is
       Last_Result     : Synapse.Core.JSON.Value :=
         Synapse.Core.JSON.Null_Value;
       Child           : Sessions.Child_Report := (Present => False);
-      Caught          : States.Caught_Failure := (Present => False))
+      Caught          : States.Caught_Failure := (Present => False);
+      Earlier         : Earlier_Tries.Report := (others => <>);
+      Execution_Id    : String := "")
       return String;
 
 end Synapse.Pipeline.Prompts;

@@ -26,6 +26,7 @@ function contextFor(): Context {
     runCli: () => Promise.reject(new Error('not used')),
     runs: {
       start: () => Promise.reject(new Error('not used')),
+      continueRun: () => Promise.reject(new Error('not used')),
       stop: () => undefined,
       stopAll: () => undefined,
     },

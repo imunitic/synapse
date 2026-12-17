@@ -579,6 +579,9 @@ export interface Transport {
   pauseRun(executionId: string): Promise<void>
   // Lets a run that holds go on, or takes back a pause that has not taken effect yet.
   resumeRun(executionId: string): Promise<void>
+  // Goes on with a run that failed or was interrupted, from the step it was in and without a terminal.
+  // It is then a run this app started.
+  continueRun(executionId: string): Promise<void>
 
   // The folder a Home card's runs work in and the folder they are recorded in, each made when it is
   // not there yet.

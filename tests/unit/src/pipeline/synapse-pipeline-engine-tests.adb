@@ -602,6 +602,68 @@ package body Synapse.Pipeline.Engine.Tests is
          "a run that is over is left as it is");
    end Hold_To_Ceiling_Fails_Only_A_Run_That_Is_Over;
 
+   procedure A_Run_Without_A_Limit_Takes_Every_Step
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P    : Resolved.Pipeline;
+      None : Configs.Config;
+      Run  : States.State;
+   begin
+      Add_Step (P, "A");
+      Run := Start (P);
+      Run.Steps_Run := 100_000;
+      Assert
+        (Text_Of (Hold_To_Ceiling (P, Run, None)) = Text_Of (Run),
+         "no limit by default");
+      declare
+         R : Scripted_Runners.Scripted_Runner :=
+           Runner_For ("{""A"":[" & Done ("Done") & "]}");
+      begin
+         Run := Execute_Step (P, Run, None, R);
+         Assert (Run.Status = States.Completed, "and the step runs");
+      end;
+   end A_Run_Without_A_Limit_Takes_Every_Step;
+
+   --  A yes allows as many steps again as the limit, from the steps the run
+   --  has taken, whatever the limit was before.
+   procedure More_Steps_Are_Allowed_From_Where_The_Run_Is
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P     : Resolved.Pipeline;
+      Small : Configs.Config;
+      Run   : States.State;
+
+      procedure Check (Steps : Natural; Over : Boolean; Label : String) is
+         Now : States.State := Run;
+      begin
+         Now.Steps_Run := Steps;
+         Assert
+           ((Hold_To_Ceiling (P, Now, Small).Status = States.Failed) = Over,
+            Label);
+      end Check;
+   begin
+      Small.Step_Ceiling := 3;
+      Add_Step (P, "A");
+      Run := Start (P);
+      Run.Steps_Run := 3;
+      Check (3, True, "the limit is reached");
+      Run := Allow_More_Steps (Run);
+      Assert (Run.Extra_Steps = 3, "three more");
+      Check (5, False, "below twice the limit");
+      Check (6, True, "twice the limit is reached");
+      Run.Steps_Run := 6;
+      Run := Allow_More_Steps (Run);
+      Check (8, False, "below three times the limit");
+      Check (9, True, "three times the limit is reached");
+      Run.Extra_Steps := 0;
+      Run.Steps_Run := 20;
+      Run := Allow_More_Steps (Run);
+      Check (22, False, "a limit that was lowered is still three more");
+      Check (23, True, "and not more than that");
+   end More_Steps_Are_Allowed_From_Where_The_Run_Is;
+
    --  Check, then Build, with Check sending the run to End on Discussing.
    function Gate return Resolved.Pipeline is
       P : Resolved.Pipeline;
@@ -1563,6 +1625,10 @@ package body Synapse.Pipeline.Engine.Tests is
          and then Run.Failure.Kind = Failures.Ceiling_Reached
          and then Scripted_Runners.Remaining (R, "Implement") = 1,
          "the second is over it, and no session is started");
+      Assert
+        (JSON.Kind_Of (Run.Previous_Output) = JSON.JSON_Null
+         and then Run.Steps_Run = 0 and then Run.Instructed = 2,
+         "and the run is as it was before the step, to be continued there");
    end Instructions_Count_Against_The_Step_Ceiling;
 
    procedure A_Continued_Step_That_Fails_To_Route_Returns_Before
@@ -1833,6 +1899,98 @@ package body Synapse.Pipeline.Engine.Tests is
          and then To_String (R.Seen (1).Child.Ended.Execution_Id) = "exec-2",
          "one session, told of the second child");
    end A_Retry_Starts_A_New_Child_Run;
+
+   procedure A_Continued_Visit_Numbers_Its_Attempts_On
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P   : Resolved.Pipeline;
+      R   : Recording_Runner :=
+        Recording
+          ("{""A"":[{""fail"":""timeout""},{""fail"":""timeout""},"
+           & "{""fail"":""timeout""}," & Done ("Done") & "]}");
+      Run : States.State;
+   begin
+      Add_Step (P, "A", Retries => 2);
+      Run := Execute_Step (P, Start (P), Settings, R, First_Attempt => 3);
+      Assert
+        (Run.Status = States.Failed and then Run.Steps_Run = 0,
+         "the step fails after its last retry");
+      Assert
+        (Natural (R.Seen.Length) = 3
+         and then R.Seen (1).Attempt = 3
+         and then R.Seen (2).Attempt = 4
+         and then R.Seen (3).Attempt = 5
+         and then (for all Request of R.Seen => Request.Visit = 1),
+         "the third attempt is numbered 3, and all retries follow it");
+   end A_Continued_Visit_Numbers_Its_Attempts_On;
+
+   procedure A_Continued_Visit_Retries_A_Failed_Child
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P        : constant Resolved.Pipeline := Child_Pipeline (Retries => 1);
+      R        : Recording_Runner :=
+        Recording ("{""Build"":[" & Done ("Built") & "]}");
+      Children : aliased Fake_Children.Fake_Children;
+      Run      : States.State;
+   begin
+      Children.Results.Append (Failed_Child ("exec-3"));
+      Children.Results.Append (Completed_Child ("exec-4"));
+      Run := Execute_Step
+        (P, Start (P), Settings, R, Children'Access, First_Attempt => 3);
+      Expect (Run, "at Report", "the second child completes");
+      Assert
+        (Natural (Children.Requests.Length) = 2
+         and then Children.Requests (1).Attempt = 3
+         and then Children.Requests (2).Attempt = 4,
+         "a child that fails in attempt 3 is run again in attempt 4");
+   end A_Continued_Visit_Retries_A_Failed_Child;
+
+   procedure A_Reported_Child_Is_Not_Run_Again
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      P        : constant Resolved.Pipeline :=
+        Child_Pipeline (Retries => 1, On_Fail_Continue => True);
+      Children : aliased Fake_Children.Fake_Children;
+
+      --  Runs the step as a continued run whose session of attempt 2 was told
+      --  of Child, with a session that fails and then one that does not.
+      function Told_Of (Child : Child_Runs.Child_Result)
+         return Request_Vectors.Vector
+      is
+         R   : Recording_Runner :=
+           Recording
+             ("{""Build"":[{""fail"":""timeout""}," & Done ("Built") & "]}");
+         Run : constant States.State :=
+           Execute_Step
+             (P, Start (P), Settings, R, Children'Access,
+              First_Attempt => 2,
+              Reported      => (Present => True, Ended => Child));
+      begin
+         Expect (Run, "at Report", "the second session's result routes");
+         Assert
+           (Natural (R.Seen.Length) = 2 and then R.Seen (1).Attempt = 2
+            and then R.Seen (1).Child.Ended.Execution_Id
+                     = Child.Execution_Id,
+            "attempt 2 has its session, told of the child it knows");
+         return R.Seen;
+      end Told_Of;
+   begin
+      Assert
+        (Told_Of (Completed_Child ("exec-c")) (2).Child.Ended.Execution_Id
+         = "exec-c"
+         and then Children.Requests.Is_Empty,
+         "a completed child is kept for the retry");
+      Children.Results.Append (Completed_Child ("exec-d"));
+      Assert
+        (Told_Of (Failed_Child ("exec-c")) (2).Child.Ended.Execution_Id
+         = "exec-d"
+         and then Natural (Children.Requests.Length) = 1
+         and then Children.Requests (1).Attempt = 3,
+         "after a failed one only the retry starts a new child");
+   end A_Reported_Child_Is_Not_Run_Again;
 
    procedure A_Retried_Conversion_Session_Keeps_The_Child
      (T : in out Test_Cases_Class)
@@ -2529,6 +2687,12 @@ package body Synapse.Pipeline.Engine.Tests is
       Register_Routine
         (T, A_Run_Stops_At_The_Ceiling'Access, "A run stops at the ceiling");
       Register_Routine
+        (T, A_Run_Without_A_Limit_Takes_Every_Step'Access,
+         "A run without a limit takes every step");
+      Register_Routine
+        (T, More_Steps_Are_Allowed_From_Where_The_Run_Is'Access,
+         "More steps are allowed from where the run is");
+      Register_Routine
         (T, The_Runner_Is_Asked_With_The_Step_The_State_And_The_Limits'Access,
          "The runner is asked with the step, the state and the limits");
       Register_Routine
@@ -2630,6 +2794,9 @@ package body Synapse.Pipeline.Engine.Tests is
         (T, A_Retry_Starts_A_New_Child_Run'Access,
          "A retry starts a new child run");
       Register_Routine
+        (T, A_Reported_Child_Is_Not_Run_Again'Access,
+         "A reported child is not run again");
+      Register_Routine
         (T, A_Retried_Conversion_Session_Keeps_The_Child'Access,
          "A retried conversion session keeps the child");
       Register_Routine
@@ -2662,6 +2829,12 @@ package body Synapse.Pipeline.Engine.Tests is
       Register_Routine
         (T, Each_Visit_Chooses_Again'Access,
          "Each visit chooses again");
+      Register_Routine
+        (T, A_Continued_Visit_Numbers_Its_Attempts_On'Access,
+         "A continued visit numbers its attempts on");
+      Register_Routine
+        (T, A_Continued_Visit_Retries_A_Failed_Child'Access,
+         "A continued visit retries a failed child");
       Register_Routine
         (T, A_Failed_Step_Goes_To_Its_Handler'Access,
          "A failed step goes to its handler");

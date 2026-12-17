@@ -22,7 +22,9 @@ package body Synapse.Pipeline.Waits is
    function Kind_Name (Item : Wait_Kind) return String is
      (case Item is
         when Question => "question",
-        when Edge     => "edge");
+        when Edge     => "edge",
+        when Command  => "command",
+        when Steps    => "steps");
 
    function To_JSON (Item : Wait) return JSON.Value is
      (JSON.Make_Object
@@ -121,8 +123,14 @@ package body Synapse.Pipeline.Waits is
          Result.Kind := Question;
       elsif Kind_Text = "edge" then
          Result.Kind := Edge;
+      elsif Kind_Text = "command" then
+         Result.Kind := Command;
+      elsif Kind_Text = "steps" then
+         Result.Kind := Steps;
       else
-         Fail ("document.kind", "expected 'question' or 'edge'");
+         Fail
+           ("document.kind",
+            "expected 'question', 'edge', 'command' or 'steps'");
       end if;
       Result.Step := Text_Field ("step");
       Result.Visit := Ordinal_Field ("visit");

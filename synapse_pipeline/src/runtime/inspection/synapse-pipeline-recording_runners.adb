@@ -1,8 +1,10 @@
 with Ada.Strings.Fixed;
 
 with Synapse.Core.JSON;
+with Synapse.Pipeline.Earlier_Tries;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Permission_Levels;
+with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Session_Support;
 
 package body Synapse.Pipeline.Recording_Runners is
@@ -20,11 +22,8 @@ package body Synapse.Pipeline.Recording_Runners is
    function Image (Item : Natural) return String is
      (Ada.Strings.Fixed.Trim (Natural'Image (Item), Ada.Strings.Left));
 
-   function Label (Id : String; Request : Sessions.Session_Request)
-      return String
-   is
-      Text : String :=
-        Id & "-" & Image (Request.Visit) & "-" & Image (Request.Attempt);
+   function Label (Id : String; Visit, Attempt : Positive) return String is
+      Text : String := Id & "-" & Image (Visit) & "-" & Image (Attempt);
    begin
       for C of Text loop
          if C not in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' then
@@ -33,6 +32,30 @@ package body Synapse.Pipeline.Recording_Runners is
       end loop;
       return Text;
    end Label;
+
+   function Label (Id : String; Request : Sessions.Session_Request)
+      return String is (Label (Id, Request.Visit, Request.Attempt));
+
+   procedure Go_On
+     (R              : in out Recording_Runner;
+      Visit, Attempt : Positive;
+      Before         : Synapse.Core.Optional_Text.Option;
+      Directory      : String) is
+   begin
+      R.Last_Attempt := Attempt;
+      R.Visit_Label :=
+        To_Unbounded_String (Label (To_String (R.Id), Visit, Attempt));
+      if Before.Found then
+         R.Visit_Before := (Found => True, Value => Before.Value);
+      else
+         R.Visit_Before := (Found => False);
+      end if;
+      if R.Trees = null then
+         R.Visit_Head := (Found => False);
+      else
+         R.Visit_Head := R.Trees.Head (Directory);
+      end if;
+   end Go_On;
 
    --  Whether both are there to compare, and are not the same.
    function Differ (Before, After : Working_Trees.Maybe_Text) return Boolean is
@@ -132,6 +155,20 @@ package body Synapse.Pipeline.Recording_Runners is
       end if;
    end Warn_Unchecked;
 
+   --  What the record says of the sessions Visit has had; nothing when the
+   --  run is not recorded.
+   function Earlier_Of (R : Recording_Runner; Visit : Positive)
+      return Earlier_Tries.Report
+   is
+      Events : constant Registry_Store.Maybe_Content :=
+        R.Recorder.Store.Read_Events (To_String (R.Id));
+   begin
+      return
+        (if Events.Found
+         then Earlier_Tries.Read (To_String (Events.Value), Visit)
+         else (others => <>));
+   end Earlier_Of;
+
    overriding
    function Run_Session
      (R       : in out Recording_Runner;
@@ -148,10 +185,11 @@ package body Synapse.Pipeline.Recording_Runners is
         Named.Found and then Named.Value = Permission_Levels.Read_Only;
       Nothing     : constant Working_Trees.Maybe_Text := (Found => False);
       --  A continued session of the visit and attempt the last one had is
-      --  compared with what was there before the visit's first session.
-      Continued   : constant Boolean := Request.Instructions.Found;
-      Same_Visit  : constant Boolean :=
-        Continued and then To_String (R.Visit_Label) = Name;
+      --  compared with what was there before the visit's first session. One
+      --  without instructions waits again for the answer to its question.
+      Same_Visit  : constant Boolean := To_String (R.Visit_Label) = Name;
+      Continued   : constant Boolean :=
+        Same_Visit or else Request.Instructions.Found;
       Before      : constant Working_Trees.Maybe_Text :=
         (if Same_Visit then R.Visit_Before
          elsif R.Trees = null then Nothing
@@ -169,6 +207,7 @@ package body Synapse.Pipeline.Recording_Runners is
       --  accepts, so no later session runs for that step.
       R.Last_Attempt := Request.Attempt;
       Stamped.Execution_Id := R.Id;
+      Stamped.Earlier := Earlier_Of (R, Request.Visit);
       if Before.Found and then Length (R.Start) = 0 then
          R.Start := Before.Value;
       end if;

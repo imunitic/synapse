@@ -23,7 +23,7 @@ with Synapse.Pipeline.Terminal_Process;
 --  turn begins. The reason it is given is what the agent said or, for a
 --  message that starts with `{` and so is meant as a result, why that result
 --  is refused. A harness that ends without a valid result, or runs past the
---  step's time limit, is a failure.
+--  step's time limit when it has one, is a failure.
 --
 --  A request with instructions continues the step after a person read its
 --  result. When the runner's last session was of the same step and visit, it

@@ -189,6 +189,20 @@ describe('a Claude session', () => {
     ])
   })
 
+  it('reads what the run told a session after a quota as the message of the run, not of the person', () => {
+    const waited = readActivity(
+      jsonl(
+        { type: 'result', is_error: true, result: 'You have hit your limit' },
+        { type: 'synapse.message', text: 'The usage limit has reset.' },
+        { type: 'result', is_error: false },
+      ),
+    )
+    expect(waited.actions.map((a) => [a.kind, a.title, a.detail])).toEqual([
+      ['error', 'Failed', 'You have hit your limit'],
+      ['message', 'The run', 'The usage limit has reset.'],
+    ])
+  })
+
   it('reads a record that kept only the final result as a session with no actions', () => {
     const old = readActivity(
       JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 0.5, num_turns: 3 }),
@@ -464,6 +478,25 @@ const event = (
 ): RunEvent => ({ sequence, kind, step, detail })
 
 describe('sessionsByVisit', () => {
+  it('gives a visit the run was continued in the sessions from before and after', () => {
+    const ended = (attempt: number, succeeded: boolean) => ({
+      attempt,
+      succeeded,
+      transcript: null,
+    })
+    const events = [
+      event(1, 'step.started', 'A'),
+      event(2, 'session.finished', 'A', ended(1, false)),
+      event(3, 'run.continued', 'A', { after: 'failed', failure: 'execution_error: e' }),
+      event(4, 'step.started', 'A'),
+      event(5, 'session.finished', 'A', ended(2, true)),
+      event(6, 'step.finished', 'A', { outcome: 'Done', next: 'B' }),
+      event(7, 'step.started', 'B'),
+      event(8, 'session.finished', 'B', ended(1, true)),
+    ]
+    expect(sessionsByVisit(events)).toEqual([[ended(1, false), ended(2, true)], [ended(1, true)]])
+  })
+
   it('gives each visit the sessions that ended in it, including retries', () => {
     const events = [
       event(1, 'run.started', null),

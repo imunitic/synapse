@@ -15,6 +15,14 @@ function events(...given: [kind: string, detail?: unknown][]): RunEvent[] {
 const question = { reason: 'Which file should I change?', kind: 'question' }
 const edge = { edge: 0, from: 'Work', to: 'End', ask: true }
 const result = { reason: 'Work ended.\noutcome: Blocked', kind: 'edge' }
+const command = {
+  reason: 'The command "just test" has run for 2h00m. Wait longer, or stop it?',
+  kind: 'command',
+}
+const steps = {
+  reason: 'The run has taken 100 steps, the most it may. May it take 100 more?',
+  kind: 'steps',
+}
 
 describe('questionsOf', () => {
   it('gives a question with the answer of the person', () => {
@@ -28,6 +36,7 @@ describe('questionsOf', () => {
       {
         sequence: 2,
         step: 'Work',
+        kind: 'question',
         text: 'Which file should I change?',
         answer: { kind: 'text', text: 'a.txt' },
         by: null,
@@ -121,6 +130,54 @@ describe('questionsOf', () => {
     expect(questionsOf(detached, false).map((q) => q.answer)).toEqual([
       null,
       { kind: 'text', text: 'late' },
+    ])
+  })
+
+  it('gives a command that runs very long, waited for and then stopped with a text', () => {
+    const asked = events(
+      ['session.waiting', command],
+      ['session.answered', { take: true, by: 'claude' }],
+      ['session.waiting', command],
+      ['session.answered', { answer: 'run one test' }],
+      ['session.finished', { attempt: 1, succeeded: true }],
+    )
+    expect(questionsOf(asked, false).map((q) => [q.kind, q.text, q.answer, q.by])).toEqual([
+      ['command', command.reason, { kind: 'take' }, 'claude'],
+      ['command', command.reason, { kind: 'text', text: 'run one test' }, null],
+    ])
+  })
+
+  it('says a question about a command was withdrawn, and not one that nobody answered', () => {
+    const withdrawn = events(
+      ['session.waiting', command],
+      ['session.withdrawn'],
+      ['session.finished', { attempt: 1, succeeded: true }],
+      ['session.waiting', question],
+    )
+    expect(questionsOf(withdrawn, false).map((q) => [q.kind, q.answer])).toEqual([
+      ['command', { kind: 'withdrawn' }],
+      ['question', null],
+    ])
+    const unanswered = events(
+      ['session.waiting', command],
+      ['session.finished', { attempt: 1, succeeded: false }],
+    )
+    expect(questionsOf(unanswered, false)[0]?.answer).toBeNull()
+  })
+
+  it('gives the steps a run asks for, also after an edge sent its step back', () => {
+    const asked = events(
+      ['edge.asked', edge],
+      ['session.waiting', result],
+      ['session.answered', { answer: 'try again' }],
+      ['edge.answered', { ...edge, answer: 'instructions', instructions: 'try again' }],
+      ['session.waiting', steps],
+      ['session.answered', { take: true }],
+      ['session.started', { attempt: 1, continued: true }],
+    )
+    expect(questionsOf(asked, false).map((q) => [q.kind, q.text, q.answer])).toEqual([
+      ['edge', result.reason, { kind: 'text', text: 'try again' }],
+      ['steps', steps.reason, { kind: 'take' }],
     ])
   })
 

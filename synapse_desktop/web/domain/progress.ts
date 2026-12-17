@@ -36,6 +36,26 @@ const finishedSchema = z.object({ outcome: z.string(), next: z.string() })
 // A step failed and the run went to a handler step instead of failing.
 const caughtSchema = z.object({ kind: z.string(), message: z.string(), handler: z.string() })
 
+// The events without each `step.started` with which a continued run starts the step it was in over:
+// that is a further try of the visit the run was in, not another visit. A visit that ended, or whose
+// failure a handler caught, is over, so a step started after it is a visit of its own.
+export function withoutContinuedStarts(events: readonly RunEvent[]): RunEvent[] {
+  // The step of the visit that is not over, and whether the run was continued since it began.
+  let open: string | null = null
+  let continued = false
+  return events.filter((event) => {
+    if (event.kind === 'run.continued') continued = true
+    else if (event.kind === 'step.finished' || event.kind === 'failure.caught') open = null
+    else if (event.kind === 'step.started') {
+      const again = continued && event.step === open
+      open = event.step
+      continued = false
+      return !again
+    }
+    return true
+  })
+}
+
 type Summary = Pick<ExecutionSummary, 'status' | 'currentStep' | 'failureStep' | 'fired'>
 
 export function progressOf(
@@ -53,7 +73,7 @@ export function progressOf(
   const caughtBy: Record<string, string> = {}
   let endByEdge = false
 
-  for (const event of events) {
+  for (const event of withoutContinuedStarts(events)) {
     if (event.step === null) continue
     const step = steps[event.step]
     if (step === undefined) {
@@ -133,10 +153,10 @@ export interface Visit {
 }
 
 // The steps the run has been in, in order, with how each ended: an outcome, or a failure a
-// handler caught.
+// handler caught. A visit the run was continued in is one visit.
 export function visitsOf(events: readonly RunEvent[]): Visit[] {
   const visits: Visit[] = []
-  for (const event of events) {
+  for (const event of withoutContinuedStarts(events)) {
     if (event.step === null) continue
     if (event.kind === 'step.started') {
       visits.push({

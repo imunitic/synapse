@@ -1,11 +1,13 @@
 with Ada.Directories;
 with Ada.Exceptions;
+with Ada.Real_Time;
 with Ada.Strings.Unbounded;
 
 with System;
 
 with Synapse.Adapters.File_Bytes;
 with Synapse.Core.Text_Lists;
+with Synapse.Pipeline.Output_Readers;
 with Synapse.Pipeline.Win32;
 with Synapse.Pipeline.Windows_Programs;
 
@@ -15,14 +17,20 @@ package body Synapse.Pipeline.System_Process is
    use type System.Address;
    use type Win32.DWORD;
    use type Win32.BOOL;
+   use type Session_Process.Verdict;
+   use type Session_Process.Watcher_Access;
 
    package Bytes renames Synapse.Adapters.File_Bytes;
 
    --  The most a session may write to one stream.
    Largest_Output : constant := 64 * 1024 * 1024;
 
-   --  What a program stopped at the time limit is given as its exit code.
+   --  What a program stopped at the time limit or by its watcher is given as
+   --  its exit code.
    Stopped : constant Win32.C.unsigned := 1;
+
+   --  How long there is between two looks of a watcher, in milliseconds.
+   Look_Milliseconds : constant Win32.DWORD := 1_000;
 
    --  How long a program is given to be gone once it has been stopped, in
    --  milliseconds.
@@ -102,6 +110,42 @@ package body Synapse.Pipeline.System_Process is
           else Win32.Create_Always),
          Win32.File_Attribute_Normal,
          System.Null_Address));
+
+   --  Waits for the program behind Handle, which has the process id Pid,
+   --  while Watcher looks at it and its output behind Reader once a second.
+   --  The result is Wait_Object_0 when the program ended, and something else
+   --  when it has to be stopped: for its time limit, or because the watcher
+   --  said so, which Said then tells.
+   procedure Wait_Watched
+     (Handle  : Win32.HANDLE;
+      Pid     : Natural;
+      Seconds : Positive;
+      Watcher : in out Session_Process.Watcher'Class;
+      Reader  : in out Output_Readers.Output_Reader;
+      Said    : out Session_Process.Verdict;
+      Result  : out Win32.DWORD)
+   is
+      use type Ada.Real_Time.Time;
+      Began : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+   begin
+      Said := Session_Process.Go_On;
+      loop
+         Result := Win32.Wait_For_Single_Object (Handle, Look_Milliseconds);
+         if Result = Win32.Wait_Object_0 then
+            declare
+               Ignored : Session_Process.Verdict;
+            begin
+               Reader.Show (Watcher, Pid, Ignored, Only_New => True);
+            end;
+            return;
+         end if;
+         exit when Result /= Win32.Wait_Timeout;
+         Reader.Show (Watcher, Pid, Said);
+         exit when Said = Session_Process.Stop
+           or else Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Began)
+                   >= Duration (Seconds);
+      end loop;
+   end Wait_Watched;
 
    overriding
    function Run
@@ -234,6 +278,7 @@ package body Synapse.Pipeline.System_Process is
             Code     : aliased Win32.DWORD := 0;
             Fetched  : Win32.BOOL;
             Timed_Out : Boolean := False;
+            Said     : Session_Process.Verdict := Session_Process.Go_On;
             Ignored  : Win32.BOOL;
             Resumed  : Win32.DWORD;
          begin
@@ -255,15 +300,27 @@ package body Synapse.Pipeline.System_Process is
                return Not_Started ("cannot start " & Path);
             end if;
 
-            Waited :=
-              Win32.Wait_For_Single_Object
-                (Information.Process,
-                 Win32.DWORD
-                   (Natural'Min
-                      (Request.Timeout_Seconds, Largest_Wait_Seconds))
-                 * 1000);
+            if Request.Watch /= null then
+               declare
+                  Reader : Output_Readers.Output_Reader :=
+                    Output_Readers.Reading (Output, Before);
+               begin
+                  Wait_Watched
+                    (Information.Process, Natural (Information.Process_Id),
+                     Request.Timeout_Seconds, Request.Watch.all, Reader,
+                     Said, Waited);
+               end;
+            else
+               Waited :=
+                 Win32.Wait_For_Single_Object
+                   (Information.Process,
+                    Win32.DWORD
+                      (Natural'Min
+                         (Request.Timeout_Seconds, Largest_Wait_Seconds))
+                    * 1000);
+            end if;
             if Waited /= Win32.Wait_Object_0 then
-               Timed_Out := True;
+               Timed_Out := Said = Session_Process.Go_On;
                if In_A_Job then
                   Ignored := Win32.Terminate_Job_Object (Job, Stopped);
                else
@@ -285,6 +342,7 @@ package body Synapse.Pipeline.System_Process is
                Done.Exit_Code :=
                  (if Fetched /= 0 then Integer (Code mod 2 ** 31) else -1);
                Done.Timed_Out := Timed_Out;
+               Done.Stopped := Said = Session_Process.Stop;
                Done.Output :=
                  To_Unbounded_String
                    (After

@@ -1,6 +1,9 @@
 --  `synapse-pipeline run <pipeline> [--input <file>] [--id <id>]
---  [--interactive | --unattended | --wait-limit <duration>]`: runs a
---  pipeline from its first step to its end.
+--  [--interactive | --unattended [--wait-for-quota] | --wait-limit
+--  <duration>]`: runs a pipeline from its first step to its end.
+--  `synapse-pipeline run --continue <id> [--interactive | --unattended
+--  [--wait-for-quota] | --wait-limit <duration>]` goes on with one that is
+--  over without having completed.
 --
 --  Everything the run depends on is settled before its first session: the
 --  configuration from the variables, and the pipeline with the systems and
@@ -26,6 +29,15 @@
 --  id. A pipeline step's child is otherwise an ordinary run; its parent runs
 --  the step's conversion session with how it ended.
 --
+--  With `--continue` the run has its id, name, input, folder, selection and
+--  parent from its record, and goes on from the state there (see
+--  Continuations), at the step it was in, whose attempts are numbered on. It
+--  holds the record before it reads it, since only one program may go on with
+--  a run. The definitions are loaded as for a new run and copied again; when
+--  the pipeline's steps or edges are no longer those of the record, the run
+--  is refused. A run that is refused leaves its record as it was. What its
+--  last program waited for, a reply to it and a request to pause are removed.
+--
 --  There are three kinds of run. `--interactive` runs each step on the
 --  terminal, for a person there. By default the steps run without a
 --  terminal and a step may ask a person: its agent may answer with a
@@ -37,6 +49,10 @@
 --  `--unattended` is for a run nobody answers: the agent is told so, a
 --  question is not a result, and an edge with Ask is taken at once. A child
 --  run is started as its parent was.
+--
+--  A session that has used up its quota waits until that has reset, and then
+--  goes on (see Quota_Runners). An unattended run does so only with
+--  `--wait-for-quota`, and otherwise fails at once, so that it ends.
 --
 --  Each question whether an edge may be taken again is recorded as an
 --  `edge.asked` event, and its answer as `edge.answered`, whose detail is that
@@ -55,7 +71,8 @@
 --  attention `paused`, and reads again every second. `run.paused` and
 --  `run.resumed` record it, with the step that comes next and `by` when
 --  someone asked for the person. A step that runs, its retries and what it
---  asks are never held, and no time limit counts the time of a pause.
+--  asks are never held, except while the step waits for a quota, and no time
+--  limit counts the time of a pause.
 --
 --  A run without a terminal writes its progress to standard error (see
 --  Progress): `run <id>` as it starts, a line for each step as it starts,
@@ -69,7 +86,14 @@
 --  When the run completes, its result, the last step's, is written to
 --  standard output and the code is 0. Each step as it finishes is one line on
 --  standard error. When the run fails, the step, the kind of failure and the
---  reason go to standard error and the code is 1.
+--  reason go to standard error and the code is 1. The last line there is then
+--  the command that continues the run, when it has a record and no parent: a
+--  child is continued by its parent.
+--
+--  A new run without a parent looks for the newest recorded run of the same
+--  pipeline with the same folder and input. When that one can be continued, a
+--  note on standard error gives the command, and the new run starts all the
+--  same.
 
 package Synapse.Pipeline.Commands.Run is
 

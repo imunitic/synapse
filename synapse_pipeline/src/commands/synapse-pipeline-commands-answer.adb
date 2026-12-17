@@ -117,8 +117,16 @@ package body Synapse.Pipeline.Commands.Answer is
          if Take and then Wait.Kind = Waits.Question then
             Complain
               (Env,
-               "error: " & Id & " waits for an answer to a question, not on "
-               & "an edge; --take is only for an edge" & LF);
+               "error: " & Id & " waits for an answer to a question; --take "
+               & "is only for an edge, a command that runs long or more steps"
+               & LF);
+            return 1;
+         end if;
+         if not Take and then Wait.Kind = Waits.Steps then
+            Complain
+              (Env,
+               "error: " & Id & " asks whether it may take more steps; only "
+               & "--take allows them" & LF);
             return 1;
          end if;
          if Env.Registry.Read_Reply (Id).Found then

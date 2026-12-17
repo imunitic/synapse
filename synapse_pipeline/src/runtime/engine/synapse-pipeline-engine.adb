@@ -63,11 +63,17 @@ package body Synapse.Pipeline.Engine is
      (if Run.Steps_Run + Run.Instructed > Run.Uncounted_Steps
       then Run.Steps_Run + Run.Instructed - Run.Uncounted_Steps else 0);
 
+   --  Whether the run has taken as many steps as it may; never when it has no
+   --  limit.
    function Over_Ceiling
      (Pipeline : Resolved.Pipeline;
       Run      : States.State;
-      Settings : Configs.Config) return Boolean is
-     (Counted (Run) >= Configs.Ceiling_Of (Settings, Pipeline));
+      Settings : Configs.Config) return Boolean
+   is
+      Ceiling : constant Natural := Configs.Ceiling_Of (Settings, Pipeline);
+   begin
+      return Ceiling > 0 and then Counted (Run) - Run.Extra_Steps >= Ceiling;
+   end Over_Ceiling;
 
    function Ceiling_Reached (Run : States.State) return States.State is
      (Failed_Run
@@ -83,6 +89,16 @@ package body Synapse.Pipeline.Engine is
      (if Run.Status = States.Running
         and then Over_Ceiling (Pipeline, Run, Settings)
       then Ceiling_Reached (Run) else Run);
+
+   --  The steps taken so far are the extra ones, so that the ceiling counts
+   --  from here. A ceiling that has been lowered since is none the less a
+   --  whole one more.
+   function Allow_More_Steps (Run : States.State) return States.State is
+      Result : States.State := Run;
+   begin
+      Result.Extra_Steps := Counted (Run);
+      return Result;
+   end Allow_More_Steps;
 
    procedure Count_One
      (Counts : in out Routing.Count_Vectors.Vector; Edge : Positive) is
@@ -472,7 +488,12 @@ package body Synapse.Pipeline.Engine is
       if Index = 0 then
          return Unknown_Step (Run);
       elsif Over_Ceiling (Pipeline, Instructed, Settings) then
-         return Ceiling_Reached (Instructed);
+         declare
+            Held : States.State := Before;
+         begin
+            Held.Instructed := Instructed.Instructed;
+            return Ceiling_Reached (Held);
+         end;
       end if;
 
       declare
@@ -575,11 +596,13 @@ package body Synapse.Pipeline.Engine is
    end Child_Failure_Message;
 
    function Execute_Step
-     (Pipeline : Resolved.Pipeline;
-      Run      : States.State;
-      Settings : Configs.Config;
-      Runner   : in out Session_Runner.Runner'Class;
-      Children : access Child_Runs.Child_Runner'Class := null)
+     (Pipeline      : Resolved.Pipeline;
+      Run           : States.State;
+      Settings      : Configs.Config;
+      Runner        : in out Session_Runner.Runner'Class;
+      Children      : access Child_Runs.Child_Runner'Class := null;
+      First_Attempt : Positive := 1;
+      Reported      : Sessions.Child_Report := (Present => False))
       return States.State
    is
       Name  : constant String := To_String (Run.Current_Step);
@@ -594,6 +617,9 @@ package body Synapse.Pipeline.Engine is
       declare
          Step    : constant Resolved.Step := Pipeline.Steps (Index);
          Answer  : Sessions.Session_Result;
+
+         --  The last attempt the step may have.
+         Last_Attempt : constant Positive := First_Attempt + Step.Retries;
 
          --  Whether the step first runs a pipeline as a child run.
          Runs_Child : constant Boolean := Resolved.Runs_Child (Step);
@@ -637,12 +663,18 @@ package body Synapse.Pipeline.Engine is
             end;
          end if;
 
-         for Attempt in 1 .. Step.Retries + 1 loop
+         for Attempt in First_Attempt .. Last_Attempt loop
             declare
                --  The child run this attempt's session reports on.
                Report : Sessions.Child_Report := Kept;
             begin
-               if Runs_Child and then not Kept.Present then
+               if Attempt = First_Attempt and then Reported.Present then
+                  Report := Reported;
+                  if Reported.Ended.Ending = Child_Runs.Child_Completed then
+                     Kept := Reported;
+                  end if;
+               end if;
+               if Runs_Child and then not Report.Present then
                   if Children = null then
                      return Catch
                        (Pipeline,
@@ -677,7 +709,7 @@ package body Synapse.Pipeline.Engine is
                                       (Child_Failure_Message
                                          (To_String (Picked.Pipeline), Ended)),
                                   Reset   => Ended.Failure.Reset));
-                           elsif Attempt <= Step.Retries then
+                           elsif Attempt < Last_Attempt then
                               --  The next attempt starts a new child run.
                               null;
                            elsif not Step.On_Fail_Continue then

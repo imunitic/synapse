@@ -14,6 +14,7 @@ with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.States;
 with Synapse.Pipeline.Test_Environment;
+with Synapse.Pipeline.Timestamps;
 
 package body Synapse.Pipeline.Commands.Clients.Tests is
 
@@ -32,7 +33,8 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
    function Has (Text, Part : String) return Boolean is
      (Ada.Strings.Fixed.Index (Text, Part) > 0);
 
-   --  A run of pipeline Name at its second step, one step behind it.
+   --  A run of pipeline Name at its second step, one step behind it, that
+   --  began at 10:00.
    function Run_Of (Id, Name : String) return Inspection.Snapshot is
       Pipeline : Resolved.Pipeline;
       Result   : Inspection.Snapshot;
@@ -53,11 +55,14 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Result.Run := States.Initial (Pipeline, Input.Item);
       Result.Run.Current_Step := To_Unbounded_String ("B");
       Result.Run.Steps_Run := 1;
+      Result.Started := To_Unbounded_String ("2026-11-04T10:00:00+00:00");
       return Result;
    end Run_Of;
 
+   --  Two runs in progress, at 12:05.
    procedure Listen (F : in out Fixture) is
    begin
+      F.Base.Clock.Now := To_Unbounded_String ("2026-11-04T12:05:00+00:00");
       F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
       F.Inspector.Runs.Include ("exec-2", Run_Of ("exec-2", "Release"));
       F.Inspector.Runs.Include ("exec-1", Run_Of ("exec-1", "Dev"));
@@ -71,9 +76,9 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args) = 0, "it succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME  PIPELINE  STATUS   STEP  PARENT" & LF
-         & "exec-1           Dev       running  B" & LF
-         & "exec-2           Release   running  B" & LF,
+         "EXECUTION  NAME  PIPELINE  STATUS   STEP  STEPS  TIME   PARENT" & LF
+         & "exec-1           Dev       running  B     1      2h05m" & LF
+         & "exec-2           Release   running  B     1      2h05m" & LF,
          "each run, in order, with its step: " & F.Base.Console.Out_Text);
    end A_Live_Run_Is_Listed;
 
@@ -137,12 +142,15 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
 
    --  Keeps the record of execution Id of pipeline Name in State's status:
    --  its directory, its summary and, when Events is not empty, its events.
+   --  Without a Directory it did not say where it worked, and so cannot be
+   --  continued.
    procedure Keep
      (F      : in out Fixture;
       Id     : String;
       Status : States.Run_Status;
       Events : String := "";
-      Parent : Inspection.Parent_Link := (others => <>))
+      Parent : Inspection.Parent_Link := (others => <>);
+      Directory : String := "")
    is
       Item  : States.State := Run_Of (Id, "Dev").Run;
       Wrote : Boolean;
@@ -161,7 +169,7 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
              (Recorders.Summary
                 (Id, "2026-11-04T10:00:00+00:00",
                  (if Closed then "2026-11-04T10:05:00+00:00" else ""), Item,
-                 Parent => Parent)));
+                 Directory => Directory, Parent => Parent)));
       if Events /= "" then
          Wrote := F.Registry.Append_Event (Id, Events);
       end if;
@@ -181,16 +189,106 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args ("--all")) = 0, "it succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME  PIPELINE  STATUS       STEP  PARENT" & LF
-         & "exec-0           Dev       completed    " & LF
-         & "exec-1           Dev       running      B" & LF
-         & "exec-2           Release   running      B" & LF
-         & "exec-3           Dev       failed       " & LF
-         & "exec-4           Dev       interrupted  B" & LF
-         & "exec-5                     incomplete   " & LF,
+         "EXECUTION  NAME  PIPELINE  STATUS       "
+         & "STEP  STEPS  TIME   PARENT" & LF
+         & "exec-0           Dev       completed          1      5m00s" & LF
+         & "exec-1           Dev       running      B     1      2h05m" & LF
+         & "exec-2           Release   running      B     1      2h05m" & LF
+         & "exec-3           Dev       failed             1      5m00s" & LF
+         & "exec-4           Dev       interrupted  B     1      " & LF
+         & "exec-5                     incomplete                " & LF,
          "live and recorded, each with the status it has: "
          & F.Base.Console.Out_Text);
    end List_All_Adds_What_Is_Recorded;
+
+   --  Four recorded runs that say where they worked: one that completed, one
+   --  that failed, one whose program is gone and one whose program holds it
+   --  without answering; and a failed child run.
+   procedure Keep_Runs_To_Continue (F : in out Fixture) is
+   begin
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      Keep (F, "exec-0", States.Completed, Directory => "/project");
+      Keep (F, "exec-1", States.Failed, Directory => "/project");
+      Keep (F, "exec-2", States.Running, Directory => "/project");
+      Keep (F, "exec-3", States.Running, Directory => "/project");
+      Keep
+        (F, "exec-4", States.Failed, Directory => "/project",
+         Parent =>
+           (Execution => To_Unbounded_String ("exec-1"),
+            Step      => To_Unbounded_String ("B"),
+            Visit     => 1));
+      F.Registry.Set_Holder ("exec-2", Registry_Store.No);
+      F.Registry.Set_Holder ("exec-3", Registry_Store.Yes);
+   end Keep_Runs_To_Continue;
+
+   function Continue_Line (Id : String) return String is
+     ("continue   synapse-pipeline run --continue " & Id & LF);
+
+   procedure List_All_Ends_With_What_Continues_A_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Keep_Runs_To_Continue (F);
+      Assert (List.Run (Env (F), Args ("--all")) = 0, "it succeeds");
+      Assert
+        (Has
+           (F.Base.Console.Out_Text,
+            "5m00s  exec-1/B" & LF & Continue_Line ("exec-1")
+            & Continue_Line ("exec-2") & Continue_Line ("exec-4"))
+         and then not Has (F.Base.Console.Out_Text, "--continue exec-0")
+         and then not Has (F.Base.Console.Out_Text, "--continue exec-3"),
+         "a line for each run that can go on, after the list: "
+         & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert
+        (List.Run (Env (F), Args ("--all", "--top-level")) = 0
+         and then Has (F.Base.Console.Out_Text, Continue_Line ("exec-2"))
+         and then not Has (F.Base.Console.Out_Text, "exec-4"),
+         "and none for a run that is left out: " & F.Base.Console.Out_Text);
+   end List_All_Ends_With_What_Continues_A_Run;
+
+   procedure Info_Says_What_Continues_A_Run (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+
+      --  What `info` prints of the run Id, in Format.
+      function Told (Id, Format : String) return String is
+      begin
+         F.Base.Console.Clear;
+         Assert
+           (Info.Run (Env (F), Args (Id, "--format", Format)) = 0,
+            Id & " is described");
+         return F.Base.Console.Out_Text;
+      end Told;
+   begin
+      Keep_Runs_To_Continue (F);
+      for Id of Synapse.Pipeline.Commands.Lists.Vector'
+        (Args ("exec-1", "exec-2"))
+      loop
+         declare
+            Name : constant String := To_String (Id);
+         begin
+            Assert
+              (Has (Told (Name, "text"), LF & Continue_Line (Name))
+               and then Has (Told (Name, "json"), """can_continue"":true"),
+               Name & " can go on: " & Told (Name, "json"));
+         end;
+      end loop;
+      for Id of Synapse.Pipeline.Commands.Lists.Vector'
+        (Args ("exec-0", "exec-3"))
+      loop
+         declare
+            Name : constant String := To_String (Id);
+         begin
+            Assert
+              (not Has (Told (Name, "text"), "--continue")
+               and then not Has (Told (Name, "json"), "can_continue"),
+               Name & " cannot go on: " & Told (Name, "json"));
+         end;
+      end loop;
+   end Info_Says_What_Continues_A_Run;
 
    procedure List_Without_All_Is_Still_Only_What_Is_Live
      (T : in out Test_Cases_Class)
@@ -283,7 +381,7 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
         (F.Base.Console.Out_Text =
          "execution  exec-1" & LF & "pipeline   Dev" & LF
          & "status     running" & LF & "step       B" & LF
-         & "steps run  1" & LF,
+         & "steps run  1" & LF & "running for 2h05m" & LF,
          "for a person: " & F.Base.Console.Out_Text);
    end A_Run_Is_Described;
 
@@ -413,9 +511,10 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args) = 0, "list succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME       PIPELINE  STATUS   STEP  PARENT" & LF
-         & "exec-1     Fix login  Dev       running  B" & LF
-         & "exec-2                Release   running  B" & LF,
+         "EXECUTION  NAME       PIPELINE  STATUS   "
+         & "STEP  STEPS  TIME   PARENT" & LF
+         & "exec-1     Fix login  Dev       running  B     1      2h05m" & LF
+         & "exec-2                Release   running  B     1      2h05m" & LF,
          "a live run with its name, one without an empty name: "
          & F.Base.Console.Out_Text);
       F.Base.Console.Clear;
@@ -502,16 +601,20 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args) = 0, "list succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME  PIPELINE    STATUS   STEP  PARENT" & LF
-         & "exec-1           Dev         running  B" & LF
-         & "exec-2           Release     running  B" & LF
-         & "exec-3           Build_Task  running  B     exec-a/Build" & LF,
+         "EXECUTION  NAME  PIPELINE    STATUS   "
+         & "STEP  STEPS  TIME   PARENT" & LF
+         & "exec-1           Dev         running  B     1      2h05m" & LF
+         & "exec-2           Release     running  B     1      2h05m" & LF
+         & "exec-3           Build_Task  running  "
+         & "B     1      2h05m  exec-a/Build" & LF,
          "a child run names its parent and step, a top-level run nothing: "
          & F.Base.Console.Out_Text);
       F.Base.Console.Clear;
       Assert (List.Run (Env (F), Args ("--all")) = 0, "list --all succeeds");
       Assert
-        (Has (F.Base.Console.Out_Text, "completed        exec-a/Build")
+        (Has
+           (F.Base.Console.Out_Text,
+            "completed        1      5m00s  exec-a/Build")
          and then Has (F.Base.Console.Out_Text, "exec-4"),
          "a recorded child run names its parent too: "
          & F.Base.Console.Out_Text);
@@ -656,9 +759,12 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args) = 0, "list succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME  PIPELINE  STATUS           STEP  PARENT" & LF
-         & "exec-1           Dev       paused           B" & LF
-         & "exec-2           Release   pausing after B  B" & LF,
+         "EXECUTION  NAME  PIPELINE  STATUS           "
+         & "STEP  STEPS  TIME   PARENT" & LF
+         & "exec-1           Dev       paused           "
+         & "B     1      2h05m" & LF
+         & "exec-2           Release   pausing after B  "
+         & "B     1      2h05m" & LF,
          "a run that holds and one that is about to: "
          & F.Base.Console.Out_Text);
       Assert (F.Registry.Replace_Pause ("exec-2", Let_Go), "resumed");
@@ -692,6 +798,43 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
          "the JSON says it in the attention: " & F.Base.Console.Out_Text);
    end Info_Shows_A_Pause;
 
+   procedure A_Run_That_Waits_Is_Shown_As_Waiting
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F     : aliased Fixture;
+      Asked : Inspection.Snapshot := Run_Of ("exec-1", "Dev");
+   begin
+      Listen (F);
+      Asked.Attention :=
+        (State  => Inspection.Waiting,
+         Reason => To_Unbounded_String ("Which file?"),
+         Since  => To_Unbounded_String ("2026-11-04T10:01:00+00:00"),
+         others => <>);
+      F.Inspector.Runs.Include ("exec-1", Asked);
+      Keep (F, "exec-1", States.Running);
+      Keep (F, "exec-2", States.Running);
+      Assert (List.Run (Env (F), Args) = 0, "list succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text, "exec-1           Dev       waiting")
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     "exec-2           Release   running"),
+         "only the run that asks waits: " & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert (Info.Run (Env (F), Args ("exec-1")) = 0, "info succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text, "status     waiting" & LF),
+         "info says it too: " & F.Base.Console.Out_Text);
+      --  The pause comes after the answer, so the answer is what is missing.
+      Assert (F.Registry.Replace_Pause ("exec-1", Asked_To_Pause), "asked");
+      F.Base.Console.Clear;
+      Assert (Info.Run (Env (F), Args ("exec-1")) = 0, "info succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text, "status     waiting" & LF),
+         "also when it is asked to pause: " & F.Base.Console.Out_Text);
+   end A_Run_That_Waits_Is_Shown_As_Waiting;
+
    procedure A_Pause_Is_Read_From_The_Record (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F : aliased Fixture;
@@ -711,12 +854,13 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Assert (List.Run (Env (F), Args ("--all")) = 0, "list succeeds");
       Assert
         (F.Base.Console.Out_Text =
-         "EXECUTION  NAME  PIPELINE  STATUS           STEP  PARENT" & LF
-         & "exec-1           Dev       paused           B" & LF
-         & "exec-2           Dev       pausing after B  B" & LF
-         & "exec-3           Dev       interrupted      B" & LF
-         & "exec-4           Dev       interrupted      B" & LF
-         & "exec-5           Dev       interrupted      B" & LF,
+         "EXECUTION  NAME  PIPELINE  STATUS           "
+         & "STEP  STEPS  TIME  PARENT" & LF
+         & "exec-1           Dev       paused           B            " & LF
+         & "exec-2           Dev       pausing after B  B            " & LF
+         & "exec-3           Dev       interrupted      B            " & LF
+         & "exec-4           Dev       interrupted      B            " & LF
+         & "exec-5           Dev       interrupted      B            " & LF,
          "only a run whose program is there can be paused: "
          & F.Base.Console.Out_Text);
       F.Base.Console.Clear;
@@ -739,6 +883,240 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
          "its JSON is that of a run that answers: "
          & F.Base.Console.Out_Text);
    end A_Pause_Is_Read_From_The_Record;
+
+   procedure A_Wait_For_A_Quota_Is_Shown_With_Its_End
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F     : aliased Fixture;
+      --  On the day it is for Listen.
+      Ends  : constant String := "2026-11-04T15:01:00+00:00";
+      Shown : constant String := "waiting for the quota until 15:01";
+      Waits : Inspection.Snapshot := Run_Of ("exec-1", "Dev");
+
+      --  The record of Id, which waits for a quota and is run by Pid.
+      procedure Keep_Waiting (Id : String; Pid : Positive) is
+      begin
+         Assert (F.Registry.Create (Id) = Registry_Store.Created, "made");
+         Assert
+           (F.Registry.Replace_Summary
+              (Id,
+               "{""pipeline"":""Dev"",""status"":""running"","
+               & """current_step"":""B"",""pid"":" & Pid'Image
+               & ",""attention"":{""state"":""quota"",""reason"":""limit"","
+               & """since"":""2026-11-04T10:01:00+00:00"",""until"":"""
+               & Ends & """}}"),
+            "its summary");
+      end Keep_Waiting;
+   begin
+      Listen (F);
+      Waits.Attention :=
+        (State      => Inspection.Quota,
+         Until_Time => To_Unbounded_String (Ends),
+         others     => <>);
+      F.Inspector.Runs.Include ("exec-1", Waits);
+      Keep (F, "exec-1", States.Running);
+      Keep_Waiting ("exec-3", Process_Ids.Current);
+      --  No process has the largest number there is.
+      Keep_Waiting ("exec-4", Positive'Last);
+      Assert (List.Run (Env (F), Args ("--all")) = 0, "list succeeds");
+      Assert
+        (Has
+           (F.Base.Console.Out_Text, "exec-1           Dev       " & Shown)
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     "exec-3           Dev       " & Shown)
+         and then Has
+                    (F.Base.Console.Out_Text,
+                     "exec-4           Dev       interrupted"),
+         "from the socket, and from the record while its program is there: "
+         & F.Base.Console.Out_Text);
+      for Id of Args ("exec-1", "exec-3") loop
+         F.Base.Console.Clear;
+         Assert (Info.Run (Env (F), [Id]) = 0, "info succeeds");
+         Assert
+           (Has (F.Base.Console.Out_Text, "status     " & Shown & LF),
+            "info says it too: " & F.Base.Console.Out_Text);
+      end loop;
+      Assert
+        (Quota_Status (Env (F), "2030-01-02T03:04:00+01:00")
+           = "waiting for the quota until 2030-01-02 03:04"
+         and then Quota_Status (Env (F), "soon") = "waiting for the quota",
+         "another day has its date, and no time is left out");
+   end A_Wait_For_A_Quota_Is_Shown_With_Its_End;
+
+   procedure Who_Holds_The_Record_Decides_Whether_A_Run_Is_There
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+
+      --  Whether the run Id is there when its record names the process Pid,
+      --  or none when that is 0, and Held says who holds it.
+      function There
+        (Id : String; Pid : Natural; Held : Registry_Store.Holder)
+         return Boolean
+      is
+      begin
+         F.Registry.Set_Holder (Id, Held);
+         return
+           Is_There
+             (Env (F), "/work", Id,
+              JSON.Parse
+                ("{""status"":""running"""
+                 & (if Pid = 0 then "" else ",""pid"":" & Natural'Image (Pid))
+                 & "}").Item);
+      end There;
+
+      --  No process has the largest number there is.
+      Gone : constant Positive := Positive'Last;
+   begin
+      --  The socket of exec-1 answers and the one of exec-9 does not.
+      Listen (F);
+      Assert (F.Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Assert (F.Registry.Create ("exec-9") = Registry_Store.Created, "made");
+      Assert
+        (There ("exec-9", Gone, Registry_Store.Yes)
+         and then There ("exec-9", 0, Registry_Store.Yes),
+         "a run whose record is held is there, whatever its process id");
+      Assert
+        (not There ("exec-9", Process_Ids.Current, Registry_Store.No),
+         "one whose record nobody holds is gone, although another program "
+         & "has its process id");
+      Assert
+        (not There ("exec-1", 0, Registry_Store.No),
+         "and its socket is not asked");
+      Assert
+        (There ("exec-9", Process_Ids.Current, Registry_Store.Unknown)
+         and then not There ("exec-9", Gone, Registry_Store.Unknown),
+         "without a lock the process id decides");
+      Assert
+        (There ("exec-1", 0, Registry_Store.Unknown)
+         and then not There ("exec-9", 0, Registry_Store.Unknown),
+         "and without that the socket");
+   end Who_Holds_The_Record_Decides_Whether_A_Run_Is_There;
+
+   procedure A_Paused_Run_Nobody_Holds_Is_Interrupted
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      Keep_Going (F, "exec-1", Process_Ids.Current, Holds => True);
+      F.Registry.Set_Holder ("exec-1", Registry_Store.No);
+      Assert (Info.Run (Env (F), Args ("exec-1")) = 0, "info succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text, "status     interrupted" & LF),
+         "another program has its process id: " & F.Base.Console.Out_Text);
+   end A_Paused_Run_Nobody_Holds_Is_Interrupted;
+
+   procedure Info_Describes_The_Open_Call (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+
+      --  What `info` prints of the run while Command is open.
+      function Told
+        (Command : Inspection.Running_Command; Format : String := "text")
+         return String
+      is
+         Run : Inspection.Snapshot := Run_Of ("exec-1", "Dev");
+      begin
+         Run.Command := Command;
+         F.Inspector.Runs.Include ("exec-1", Run);
+         F.Base.Console.Clear;
+         Assert
+           (Info.Run (Env (F), Args ("exec-1", "--format", Format)) = 0,
+            "it succeeds");
+         return F.Base.Console.Out_Text;
+      end Told;
+
+      Call : Inspection.Running_Command :=
+        (Text           => To_Unbounded_String ("running just test"),
+         Since          =>
+           To_Unbounded_String ("2026-12-17T13:00:00+01:00"),
+         Cpu_Idle_Since =>
+           To_Unbounded_String ("2026-12-17T13:50:00+01:00"));
+   begin
+      Listen (F);
+      F.Base.Clock.Now := To_Unbounded_String ("2026-12-17T15:05:00+01:00");
+      Assert
+        (not Has (Told ((others => <>)), "command"), "no call is open");
+      Keep (F, "exec-1", States.Running, Directory => "/project");
+      Assert
+        (Has
+           (Told (Call),
+            LF & "command    running just test, for 2h05m" & LF
+            & "processor  not used by its programs for 1h15m" & LF)
+         and then not Has (Told (Call), "files "),
+         "the call and its programs: " & Told (Call));
+      F.Files.Changed.Include
+        ("/project",
+         Timestamps.Time_Of ("2026-12-17T14:52:30+01:00").Value);
+      Call.Cpu_Idle_Since := Null_Unbounded_String;
+      Assert
+        (Has
+           (Told (Call),
+            LF & "command    running just test, for 2h05m" & LF
+            & "files      none changed in the working folder for 12m30s"
+            & LF),
+         "the files, without programs that are idle: " & Told (Call));
+      Assert
+        (Has
+           (Told (Call, "json"),
+            """command"":{""text"":""running just test"",""since"":"
+            & """2026-12-17T13:00:00+01:00"",""cpu_idle_since"":null}"),
+         "as JSON: " & Told (Call, "json"));
+   end Info_Describes_The_Open_Call;
+
+   procedure Info_Says_How_Long_A_Run_Took (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+
+      --  What `info` prints of the run Id, in Format.
+      function Told (Id : String; Format : String := "text") return String is
+      begin
+         F.Base.Console.Clear;
+         Assert
+           (Info.Run (Env (F), Args (Id, "--format", Format)) = 0,
+            Id & " is described");
+         return F.Base.Console.Out_Text;
+      end Told;
+
+      Started : constant String :=
+        """started"":""2026-11-04T10:00:00+00:00""";
+      Ended   : constant String :=
+        """ended"":""2026-11-04T10:05:00+00:00""";
+   begin
+      Listen (F);
+      Keep (F, "exec-0", States.Completed);
+      Keep (F, "exec-3", States.Failed);
+      Keep (F, "exec-4", States.Running);
+      Assert
+        (Has (Told ("exec-1"), LF & "running for 2h05m" & LF)
+         and then Has (Told ("exec-1", "json"), Started)
+         and then not Has (Told ("exec-1", "json"), """ended"""),
+         "a run in progress counts from its start: " & Told ("exec-1"));
+      for Id of Synapse.Pipeline.Commands.Lists.Vector'
+        (Args ("exec-0", "exec-3"))
+      loop
+         declare
+            Name : constant String := To_String (Id);
+         begin
+            Assert
+              (Has (Told (Name), LF & "took       5m00s" & LF)
+               and then Has (Told (Name, "json"), Started & "," & Ended),
+               "one that is over says what it took: " & Told (Name));
+         end;
+      end loop;
+      Assert
+        (Has (Told ("exec-4"), "status     interrupted")
+         and then not Has (Told ("exec-4"), "running for")
+         and then not Has (Told ("exec-4"), "took")
+         and then Has (Told ("exec-4", "json"), Started)
+         and then not Has (Told ("exec-4", "json"), """ended"""),
+         "nobody knows when an interrupted one stopped: " & Told ("exec-4"));
+   end Info_Says_How_Long_A_Run_Took;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -807,6 +1185,12 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
         (T, List_All_Adds_What_Is_Recorded'Access,
          "list --all adds what is recorded");
       Register_Routine
+        (T, List_All_Ends_With_What_Continues_A_Run'Access,
+         "List --all ends with what continues a run");
+      Register_Routine
+        (T, Info_Says_What_Continues_A_Run'Access,
+         "Info says what continues a run");
+      Register_Routine
         (T, List_Without_All_Is_Still_Only_What_Is_Live'Access,
          "list without --all is still only what is live");
       Register_Routine
@@ -843,8 +1227,26 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
       Register_Routine (T, List_Shows_A_Pause'Access, "list shows a pause");
       Register_Routine (T, Info_Shows_A_Pause'Access, "info shows a pause");
       Register_Routine
+        (T, Who_Holds_The_Record_Decides_Whether_A_Run_Is_There'Access,
+         "Who holds the record decides whether a run is there");
+      Register_Routine
+        (T, A_Paused_Run_Nobody_Holds_Is_Interrupted'Access,
+         "A paused run nobody holds is interrupted");
+      Register_Routine
+        (T, A_Run_That_Waits_Is_Shown_As_Waiting'Access,
+         "A run that waits for a person is shown as waiting");
+      Register_Routine
+        (T, A_Wait_For_A_Quota_Is_Shown_With_Its_End'Access,
+         "A wait for a quota is shown with its end");
+      Register_Routine
         (T, A_Pause_Is_Read_From_The_Record'Access,
          "A pause is read from the record");
+      Register_Routine
+        (T, Info_Describes_The_Open_Call'Access,
+         "Info describes the open call with its clues");
+      Register_Routine
+        (T, Info_Says_How_Long_A_Run_Took'Access,
+         "Info says how long a run has been going or took");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Clients.Tests;

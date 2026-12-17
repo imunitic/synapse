@@ -79,6 +79,7 @@ package body Synapse.Pipeline.Commands.Attach.Tests is
       Files    => S.F.Files'Access, Inspector => S.F.Inspector'Access,
       Sessions => S.F.Sessions'Access, Registry => S.F.Registry'Access,
       Terminal => S.Terminal'Access, Trees => S.F.Trees'Access,
+      Times => S.F.Times'Access,
       Argv0    => <>);
 
    --  A work directory that holds the execution exec-a, waiting on Kind
@@ -257,6 +258,25 @@ package body Synapse.Pipeline.Commands.Attach.Tests is
       end;
    end A_Wait_Without_A_Session_Is_An_Error;
 
+   procedure A_Long_Command_Is_An_Error (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      for Session in Boolean loop
+         declare
+            S : aliased Setup;
+         begin
+            Set_Up (S, Kind => Waits.Command, Session => Session);
+            Assert (Run (Env (S), Args ("exec-a")) = 1, "exit 1");
+            Assert
+              (S.F.Base.Console.Err_Text =
+               "error: the session is still running; use answer" & LF,
+               "it says why: " & S.F.Base.Console.Err_Text);
+            Assert (S.Terminal.Requests.Is_Empty, "nothing is started");
+            Assert (Reply_Of (S) = "(none)", "and nothing is written");
+         end;
+      end loop;
+   end A_Long_Command_Is_An_Error;
+
    procedure A_Taken_Wait_Is_An_Error (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       S : aliased Setup;
@@ -338,6 +358,9 @@ package body Synapse.Pipeline.Commands.Attach.Tests is
       Register_Routine
         (T, A_Wait_Without_A_Session_Is_An_Error'Access,
          "A wait without a session is an error");
+      Register_Routine
+        (T, A_Long_Command_Is_An_Error'Access,
+         "A session whose command still runs is an error");
       Register_Routine
         (T, A_Taken_Wait_Is_An_Error'Access,
          "A wait that already has a reply is an error");

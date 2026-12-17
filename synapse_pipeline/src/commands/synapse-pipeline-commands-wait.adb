@@ -11,6 +11,7 @@ with Synapse.Pipeline.Commands.Usage;
 with Synapse.Pipeline.Json_Lines;
 with Synapse.Pipeline.News;
 with Synapse.Pipeline.Registry_Store;
+with Synapse.Pipeline.Waits;
 
 package body Synapse.Pipeline.Commands.Wait is
 
@@ -266,12 +267,14 @@ package body Synapse.Pipeline.Commands.Wait is
    end Add_Children;
 
    --  What there is to report about Item now, Nothing when there is nothing
-   --  to report. Steps and Pauses say whether a finished step and a pause that
-   --  is over are. Item.After moves past what was seen.
+   --  to report. Steps, Quotas and Pauses say whether a finished step, a wait
+   --  for a quota and a pause that is over are. Item.After moves past what was
+   --  seen.
    procedure Look
      (Env    : Environment;
       Work   : String;
       Steps  : Boolean;
+      Quotas : Boolean;
       Pauses : Boolean;
       Item   : in out Watched_Run;
       Seen   : out News.News)
@@ -310,6 +313,7 @@ package body Synapse.Pipeline.Commands.Wait is
             Item.After := Natural'Max (Item.After, Seen.Sequence);
             exit when (case Seen.Kind is
                           when News.Step_Finished => Steps,
+                          when News.Quota         => Quotas,
                           when News.Resumed       => Pauses,
                           when others             => True);
          end loop;
@@ -329,7 +333,10 @@ package body Synapse.Pipeline.Commands.Wait is
          when News.Nothing       => "timeout",
          when News.Question      => "question",
          when News.Edge          => "edge",
+         when News.Command       => "command",
+         when News.Steps         => "steps",
          when News.Paused        => "paused",
+         when News.Quota         => "quota",
          when News.Step_Finished => "step_finished",
          when News.Resumed       => "resumed",
          when News.Completed     => "completed",
@@ -408,15 +415,23 @@ package body Synapse.Pipeline.Commands.Wait is
          Line ("name       ", To_String (Seen.Name));
          Line
            ("status     ",
-            (if Seen.Kind = News.Step_Finished then "step finished"
-             else Name_Of (Seen.Kind)));
+            (case Seen.Kind is
+                when News.Step_Finished => "step finished",
+                when News.Quota         =>
+                  Clients.Quota_Status (Env, To_String (Seen.Text)),
+                when others             => Name_Of (Seen.Kind)));
          Line ("step       ", To_String (Seen.Step));
-         Line
-           ("",
-            Progress.Printable (To_String (Seen.Text), Keep_Lines => True));
+         if Seen.Kind = News.Quota then
+            Line ("", Clients.Try_At_Once (To_String (Seen.Id)));
+         else
+            Line
+              ("",
+               Progress.Printable
+                 (To_String (Seen.Text), Keep_Lines => True));
+         end if;
          if Follow then
             case Seen.Kind is
-               when News.Question | News.Edge =>
+               when News.Question | News.Edge | News.Command | News.Steps =>
                   --  'answer' and 'attach' refuse a run that asks in its own
                   --  terminal.
                   Append
@@ -425,7 +440,11 @@ package body Synapse.Pipeline.Commands.Wait is
                       then "answer it in the run's own terminal" & LF
                       else Progress.How_To_Answer
                              (To_String (Seen.Id),
-                              Edge => Seen.Kind = News.Edge)));
+                              (case Seen.Kind is
+                                  when News.Edge    => Waits.Edge,
+                                  when News.Command => Waits.Command,
+                                  when News.Steps   => Waits.Steps,
+                                  when others       => Waits.Question))));
                when News.Paused =>
                   Append
                     (Result,
@@ -525,6 +544,7 @@ package body Synapse.Pipeline.Commands.Wait is
                   Look
                     (Env, To_String (Work),
                      Steps  => Given.Steps or else Passed,
+                     Quotas => Given.Steps or else Given.Follow,
                      Pauses => Passed,
                      Item   => Item,
                      Seen   => Seen);
@@ -537,8 +557,9 @@ package body Synapse.Pipeline.Commands.Wait is
                     or else Seen.Kind in News.Failed | News.Interrupted;
                   if not Given.Follow then
                      return (if Broken then 1 else 0);
-                  elsif Seen.Kind in News.Question | News.Edge | News.Paused
-                                     | News.Failed | News.Interrupted
+                  elsif Seen.Kind in News.Question | News.Edge | News.Command
+                                     | News.Steps | News.Paused | News.Failed
+                                     | News.Interrupted
                     and then Env.Terminal.Output_Is_Terminal
                   then
                      Say (Env, Bell);

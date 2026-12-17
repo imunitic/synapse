@@ -152,6 +152,9 @@ package body Synapse.Pipeline.States is
          Told : constant JSON.Member_Array :=
            Written_If
              (Item.Instructed > 0, "instructed", Number (Item.Instructed));
+         More : constant JSON.Member_Array :=
+           Written_If
+             (Item.Extra_Steps > 0, "extra_steps", Number (Item.Extra_Steps));
          Open : constant JSON.Member_Array :=
            Written_If
              (Item.Status = Asking, "asking",
@@ -165,7 +168,7 @@ package body Synapse.Pipeline.States is
                else JSON.Null_Value));
       begin
          return JSON.Make_Object
-           (Head & Kept & Free & Used & Told & Open & Tail & Held);
+           (Head & Kept & Free & Used & Told & More & Open & Tail & Held);
       end;
    end To_JSON;
 
@@ -356,6 +359,12 @@ package body Synapse.Pipeline.States is
          Result.Instructed :=
            Count_Of (JSON.Member_Value (Document, "instructed"),
                      "document.instructed");
+      end if;
+      if not Failed_Read and then JSON.Has_Member (Document, "extra_steps")
+      then
+         Result.Extra_Steps :=
+           Count_Of (JSON.Member_Value (Document, "extra_steps"),
+                     "document.extra_steps");
       end if;
       if not Failed_Read then
          if Result.Status = Asking then

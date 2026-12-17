@@ -125,13 +125,15 @@ Pipeline Name [Description => "..."] {
 | `Model` | step, system | name or string | The model the harness is asked to use. |
 | `Effort` | step, system | name or string | How much effort the model is asked to put in. Claude: low, medium, high, xhigh, max. Codex: none, minimal, low, medium, high, xhigh, max, ultra, persistent. OpenCode: a variant of the model, which needs a Model. |
 | `Permissions` | step, system | `Read_Only`, `Workspace_Write` or `Full_Access` | What the session may do. A `Read_Only` step edits no file of the repository it works in and may run what it needs; [`run` fails it](synapse-pipeline.md#read_only) when the tree or `HEAD` differs after its session. Default `Workspace_Write`. |
-| `Timeout` | step, system | duration | The most one session may take. |
+| `Timeout` | step, system | duration | The most one session may take, however busy it is. Without it, `SYNAPSE_PIPELINE_TIMEOUT`, else no limit. It starts over when a person answers the session's question. |
+| `Idle_Timeout` | step, system | duration | How long a headless session may print nothing while no command runs, before it is stopped. Without it, `SYNAPSE_PIPELINE_IDLE_TIMEOUT`, else 15 minutes. |
+| `Command_Timeout` | step, system | duration | How long a headless session may print nothing while a command or another call of the agent runs. After it, the run [asks a person](synapse-pipeline.md#a-command-that-runs-very-long) whether to wait longer; an unattended run stops the session. Without it, `SYNAPSE_PIPELINE_COMMAND_TIMEOUT`, else 2 hours. |
 | `Retries` | step, system | integer | Extra tries after an execution error or a result that breaks the contract. |
 | `Outcomes` | step, system | JSON object | The outcomes the step may end with, each with what it means and, optionally, the data it hands on. Optional; see [Declaring outcomes](#declaring-outcomes). |
 | `Data` | pipeline, step, system | JSON object; on a step or system also a list of names | On a pipeline, the shapes of the fields its steps hand on, declared once. On a step, the fields it puts in `data` whatever its outcome, each with what it means, or the names of fields the pipeline declares. Optional; see [Declaring data](#declaring-data). |
 | `Pipeline` | step | name of a pipeline, or a JSON object of cases | The step first runs this pipeline as a child run of its own and waits for it; its session then gets the child's result and ends with one of the step's own outcomes. With cases, a condition picks the pipeline; see [Choosing the pipeline by a condition](#choosing-the-pipeline-by-a-condition). |
 | `On_Fail` | step, pipeline | name of a step, or `Continue` on a step with `Pipeline` | A step name: a failure of the step, or on the pipeline of any step without its own, goes to that handler step instead of failing the run. `Continue`: with `Pipeline`, a failed child run goes to the step's session to report, instead of failing the step; needs two or more declared outcomes. |
-| `Max_Steps` | pipeline | integer, 1 to 10000 | The most steps a run may take. Without it, `SYNAPSE_PIPELINE_MAX_STEPS`, else 100. |
+| `Max_Steps` | pipeline | integer, 1 to 10000 | The most steps a run may take before it [asks for more](synapse-pipeline.md#more-steps); an unattended run fails then. Without it, `SYNAPSE_PIPELINE_MAX_STEPS`, else no limit. |
 | `When` | edge | outcome name or JSON | The guard. |
 | `Max_Iterations` | edge | integer, at least 1 | How many times the edge may fire. |
 | `While_Decreasing` | edge | name of a data field | On an edge from a step to itself, the field that has to be lower each time. See [Loops bounded by progress](#loops-bounded-by-progress). |
@@ -156,7 +158,13 @@ The values a session runs with come from the step, its system and its agent:
 - A system cannot name another system.
 - The harness comes from the step, else its system, else `SYNAPSE_PIPELINE_HARNESS`. A step that ends
   up with none is an error.
-- A session's time limit is the step's `Timeout`, else `SYNAPSE_PIPELINE_TIMEOUT`, else 30 minutes.
+- A session's time limit is the step's `Timeout`, else its system's, else `SYNAPSE_PIPELINE_TIMEOUT`, else
+  there is none. The time a run waits for an answer to the agent's question does not count, and the limit starts over with the answer.
+- How long a headless session may print nothing is the step's `Idle_Timeout`, else its system's, else
+  `SYNAPSE_PIPELINE_IDLE_TIMEOUT`, else 15 minutes. While a command runs it is `Command_Timeout`, found the
+  same way with `SYNAPSE_PIPELINE_COMMAND_TIMEOUT`, else 2 hours. An OpenCode session has the
+  `Command_Timeout` for every silence, because OpenCode prints a command only when it has ended. An
+  interactive session has neither limit. See [What a run does](synapse-pipeline.md#what-a-run-does).
 - The effort comes from the step's `Effort`, else its system's. A step with neither passes none, and
   the harness uses its own default. `check` refuses an effort the step's harness does not offer.
 - A run started with `--harness`, `--model` and `--effort` replaces the harness, model and effort of
@@ -307,7 +315,7 @@ Implement -> End [When => Blocked, Ask => True];
   agent. The step's session is opened again with the text as its next message, and the step goes on in
   the same visit. Its new result is routed again, so a second `Blocked` here asks again.
 - Each time a person gives instructions, the step counts once more against the run's step ceiling,
-  `Max_Steps`.
+  `Max_Steps`, when it has one.
 - An unattended run, `run --unattended`, takes the edge without asking.
 - `Ask` and `Max_Extensions` are not allowed on the same edge.
 - `Ask` takes only `True`. To have no question, leave it out.
@@ -592,12 +600,13 @@ Build [Pipeline => Build_Task, Harness => Claude,
   [handler](#when-a-step-fails-handlers) can catch that failure as any other.
 - **Retries.** After a failed child, each try that `Retries` gives starts a new child run. A
   `result_contract_failure` of the step's session retries only the session, not the child.
-- **Quota.** A child that stopped on `quota_exhausted` fails the step with `quota_exhausted`, which
-  is never retried.
+- **Quota.** A child that meets a used-up quota [waits for it](synapse-pipeline.md#quota) as any run does. An
+  unattended child without `--wait-for-quota` stops on `quota_exhausted` instead, and the step then fails with
+  `quota_exhausted`, which is never retried.
 - **What the child shares with its parent.** It works in the parent's working directory. An
   interactive parent starts an interactive child on its own terminal, and takes the terminal back
-  for the step's session. An unattended parent starts an unattended child, and any other parent a
-  child that runs without a terminal and can ask. A run's `--harness`, `--model` and `--effort` apply to the child too.
+  for the step's session. An unattended parent starts an unattended child, with `--wait-for-quota` when it has that
+  itself, and any other parent a child that runs without a terminal and can ask. A run's `--harness`, `--model` and `--effort` apply to the child too.
 - **Steps.** The child counts its steps against its own `Max_Steps`. In the parent, the step counts
   once.
 - **Nesting.** A run started from the command line or the app is level 1, and runs nest at most 5
@@ -727,19 +736,21 @@ with `Continue`, and a failure of its session goes to `Diagnose` too.
 
 ## Failures
 
-A step that cannot produce a result fails the run at that step. A failed run does not move on. A
+A step that cannot produce a result fails the run at that step. A failed run does not move on by itself;
+[`run --continue`](synapse-pipeline.md#continuing-a-run) goes on with it from that step, also after its
+`Timeout`, prompts or other attributes were corrected. A
 [handler](#when-a-step-fails-handlers) can catch an `execution_error`, a `result_contract_failure`
 or a `repository_changed`, and [`On_Fail => Continue`](#when-the-child-fails-on_fail--continue)
 a failed child run.
 
 | Failure | Meaning |
 |---|---|
-| `execution_error` | The session could not be run, ran past its time limit, or failed. Retried as many times as `Retries` says. |
+| `execution_error` | The session could not be run, ran past its `Timeout`, printed nothing for its `Idle_Timeout`, ran a command for longer than its `Command_Timeout` with nobody to ask, or failed. Retried as many times as `Retries` says. |
 | `result_contract_failure` | The session ended but its answer is not a valid result, its outcome is not one the step declares, or its `data` breaks the step's declared data. Retried as many times as `Retries` says, each try told what was wrong with the last. |
-| `quota_exhausted` | The harness said a limit was reached. Never retried; the harness's reset time is reported when it gives one. |
+| `quota_exhausted` | The harness said a limit was reached, in an unattended run without `--wait-for-quota`. Every other run [waits until the quota resets](synapse-pipeline.md#quota) and does not fail. Never retried; the harness's reset time is reported when it gives one. |
 | `repository_changed` | The working tree or `HEAD` differs after the session of a `Read_Only` step. Never retried; the message names the changed files, which are left as they are. See [Read_Only](synapse-pipeline.md#read_only). |
-| `ceiling_reached` | The run took as many steps as it may, the pipeline's `Max_Steps`, else `SYNAPSE_PIPELINE_MAX_STEPS`, else 100, without completing. |
-| `unanswered` | A run without a terminal waited for a person longer than `run --wait-limit` allows. Never retried, and not caught by a handler. See [Runs without a terminal](synapse-pipeline.md#runs-without-a-terminal). |
+| `ceiling_reached` | The run took as many steps as it may, the pipeline's `Max_Steps`, else `SYNAPSE_PIPELINE_MAX_STEPS`, without completing, and no more were allowed: the run is unattended, the person said no, or nobody answered within `run --wait-limit`. A run without either limit never fails this way. |
+| `unanswered` | A run without a terminal waited for a person longer than `run --wait-limit` allows, other than for more steps. Never retried, and not caught by a handler. See [Runs without a terminal](synapse-pipeline.md#runs-without-a-terminal). |
 
 ## What is checked before anything runs
 

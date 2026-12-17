@@ -166,4 +166,64 @@ describe('runVisits', () => {
     expect(visits[0]).toMatchObject({ outcome: 'failed, caught by Diagnose', running: false })
     expect(visits[1]).toMatchObject({ step: 'Diagnose', outcome: 'going on', running: true })
   })
+
+  describe('of a run that was continued', () => {
+    const goOn = (n: number, step: string): RunEvent =>
+      event(n, 'run.continued', step, { after: 'interrupted', failure: null })
+
+    it('shows the try that was cut off and the next one in one visit', () => {
+      const visits = runVisits(
+        [
+          begin(1, 'Develop'),
+          open(2, 'Develop', 1, '/w/1.jsonl'),
+          goOn(3, 'Develop'),
+          begin(4, 'Develop'),
+          open(5, 'Develop', 2, '/w/2.jsonl'),
+        ],
+        running,
+      )
+      expect(visits).toHaveLength(1)
+      expect(visits[0]).toMatchObject({ n: 1, repeated: false, pass: 1, running: true })
+      expect(visits[0]?.sessions).toEqual([
+        { attempt: 1, succeeded: false, transcript: '/w/1.jsonl' },
+        { attempt: 2, succeeded: null, transcript: '/w/2.jsonl' },
+      ])
+    })
+
+    it('keeps one try for a session that waits for its answer again', () => {
+      const visits = runVisits(
+        [
+          begin(1, 'Develop'),
+          open(2, 'Develop', 1, '/w/1.jsonl'),
+          goOn(3, 'Develop'),
+          begin(4, 'Develop'),
+          open(5, 'Develop', 1, '/w/1.jsonl'),
+        ],
+        running,
+      )
+      expect(visits.map((v) => v.sessions)).toEqual([
+        [{ attempt: 1, succeeded: null, transcript: '/w/1.jsonl' }],
+      ])
+    })
+
+    it('gives the steps after it their own sessions', () => {
+      const visits = runVisits(
+        [
+          begin(1, 'Develop'),
+          close(2, 'Develop', 1, false, '/w/1.jsonl'),
+          goOn(3, 'Develop'),
+          begin(4, 'Develop'),
+          close(5, 'Develop', 2, true, '/w/2.jsonl'),
+          end(6, 'Develop', 'Done', 'Test'),
+          begin(7, 'Test'),
+          open(8, 'Test', 1, '/w/3.jsonl'),
+        ],
+        running,
+      )
+      expect(visits.map((v) => [v.step, v.sessions.map((s) => s.transcript)])).toEqual([
+        ['Develop', ['/w/1.jsonl', '/w/2.jsonl']],
+        ['Test', ['/w/3.jsonl']],
+      ])
+    })
+  })
 })

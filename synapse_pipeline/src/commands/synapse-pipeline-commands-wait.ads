@@ -11,25 +11,29 @@
 --  paused is reported with its own id; one that is over is not, since its
 --  parent goes on from there.
 --
---  A finished step is reported only with `--steps`. `--after` gives the last
---  event already seen: a number for a single run, or `<execution-id>:<number>`
---  for each. The report ends with those numbers for the next call.
+--  A finished step, and a step that waits for a used-up quota, are reported
+--  only with `--steps` or `--follow`, since neither needs a person. `--after`
+--  gives the last event already seen: a number for a single run, or
+--  `<execution-id>:<number>` for each. The report ends with those numbers for
+--  the next call.
 --
 --  With `--follow` it does not end there. It reports what each run waits for
 --  now, then every piece of news as it happens, finished steps and pauses
 --  that are over included, until every run it was given is over. Steps that
 --  finished before it started are left out, except those of a run that
---  `--after` names. A question, an edge and a pause are printed with the
---  commands that go on from them, and no report has the numbers. A question
---  or an edge of an interactive run is answered in its own terminal, so it is
---  printed with that instead. When standard output is a terminal, a question,
---  an edge, a pause and a failure ring its bell.
+--  `--after` names. A question, an edge, a long command, a run that asks for
+--  more steps, a wait for a quota and a pause are printed with the commands
+--  that go on from them, and no report has the numbers. What an interactive
+--  run asks is answered in its own terminal, so it is printed with that
+--  instead. When standard output is a terminal, all of these but the wait for
+--  a quota, and a failure, ring its bell.
 --  The code is then 1 when one of the runs it was given failed or was
 --  interrupted.
 --
---  The code is 0 when a run needs a person, is paused, finished a step or
---  completed, 1 when it failed or was interrupted or an id is not recorded,
---  2 for a usage error and 3 when `--timeout` passed first.
+--  The code is 0 when a run needs a person, is paused, finished a step, waits
+--  for a quota with `--steps` or completed, 1 when it failed or was
+--  interrupted or an id is not recorded, 2 for a usage error and 3 when
+--  `--timeout` passed first.
 --
 --  With `--format json` a report is one object, on a line of its own:
 --
@@ -37,9 +41,9 @@
 --     "execution_id": "exec-...", "name": null | "...", "step": "Name",
 --     "text": "...", "sequence": 7, "after": ["exec-...:7", ...]}
 --
---  `kind` is one of question, edge, paused, step_finished, resumed (only
---  with `--follow`), completed, failed, interrupted and timeout; a timeout
---  has only `format`, `kind` and `after`.
+--  `kind` is one of question, edge, command, steps, paused, quota,
+--  step_finished, resumed (only with `--follow`), completed, failed,
+--  interrupted and timeout; a timeout has only `format`, `kind` and `after`.
 
 package Synapse.Pipeline.Commands.Wait is
 

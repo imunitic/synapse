@@ -76,13 +76,14 @@ package body Synapse.Pipeline.System_Inspector is
                return;
             end if;
          end;
-         --  A socket left by a run of the same record folder that died. Not
-         --  Ada.Directories.Delete_File, which will not remove a socket.
-         GNAT.OS_Lib.Delete_File (Endpoint, Removed);
       elsif Directory /= "" then
          Ada.Directories.Create_Path (Directory);
          Private_Access.Directory (Directory);
       end if;
+      --  A socket left by a program that died: the run it was of goes on, or
+      --  another one has the same short folder. Not
+      --  Ada.Directories.Delete_File, which will not remove a socket.
+      GNAT.OS_Lib.Delete_File (Endpoint, Removed);
       GNAT.Sockets.Create_Socket
         (T.Server, GNAT.Sockets.Family_Unix, GNAT.Sockets.Socket_Stream);
       GNAT.Sockets.Bind_Socket

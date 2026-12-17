@@ -1,7 +1,7 @@
 // A run's visits to its steps, each with the sessions that ran in it, for the Activity tab.
 
 import type { ExecutionSummary, RunEvent } from './executions.ts'
-import { visitsOf, type Visit } from './progress.ts'
+import { visitsOf, withoutContinuedStarts, type Visit } from './progress.ts'
 
 export interface RunVisit {
   n: number
@@ -44,10 +44,12 @@ function text(value: unknown): string | null {
 }
 
 // The sessions of each visit, in the order of the visits. A session that started is listed with
-// no result until its end is recorded; the end then gives its result and its transcript.
+// no result until its end is recorded; the end then gives its result and its transcript. A continued
+// run leaves a session without an end: it goes on when the same try is started again, to wait for
+// its answer, and was cut off when another try is.
 function sessionsOf(events: readonly RunEvent[]): RunVisit['sessions'][] {
   const visits: RunVisit['sessions'][] = []
-  for (const event of events) {
+  for (const event of withoutContinuedStarts(events)) {
     if (event.kind === 'step.started') {
       visits.push([])
       continue
@@ -60,7 +62,12 @@ function sessionsOf(events: readonly RunEvent[]): RunVisit['sessions'][] {
     const transcript = text(field(event.detail, 'transcript'))
     const open = current.findIndex((s) => s.attempt === attempt && s.succeeded === null)
     if (event.kind === 'session.started') {
-      current.push({ attempt, succeeded: null, transcript })
+      const began = { attempt, succeeded: null, transcript }
+      if (open >= 0) current[open] = began
+      else {
+        for (const session of current) session.succeeded ??= false
+        current.push(began)
+      }
     } else {
       const done = { attempt, succeeded: field(event.detail, 'succeeded') === true, transcript }
       if (open >= 0) current[open] = done

@@ -176,7 +176,7 @@ export function Shell() {
   const sidebar = active === undefined ? null : sidebarOf(active.page)
   const sidebarOpen =
     active !== undefined && sidebar !== null && state.sidebarsOpen.includes(active.id)
-  const changes = useChanges(changesSource, sidebarOpen, liveRun.calls)
+  const changes = useChanges(changesSource, sidebarOpen, liveRun.calls, liveRun.going)
   // The folder bar is drawn again when the folders kept change.
   const [, setFoldersTick] = useState(0)
   useEffect(() => onSessionFoldersChange(() => setFoldersTick((n) => n + 1)), [])

@@ -64,6 +64,11 @@ package body Synapse.Pipeline.Retrying_Registry is
    end Create;
 
    overriding
+   function Hold
+     (R : in out Retrying_Registry; Id : String)
+      return Registry_Store.Hold_Result is (R.Inner.Hold (Id));
+
+   overriding
    function Replace_Summary
      (R : in out Retrying_Registry; Id, Content : String) return Boolean
    is
@@ -245,6 +250,11 @@ package body Synapse.Pipeline.Retrying_Registry is
    begin
       return R.Inner.Ids;
    end Ids;
+
+   overriding
+   function Is_Held
+     (R : Retrying_Registry; Id : String) return Registry_Store.Holder is
+     (R.Inner.Is_Held (Id));
 
    overriding
    function Read_Summary
