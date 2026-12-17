@@ -139,10 +139,15 @@ package body Synapse.Pipeline.Process_Runners is
       Message   : Unbounded_String :=
         (if Continues then Request.Instructions.Value
          else Null_Unbounded_String);
-      Given_By  : Optional_Text.Option :=
+
+      --  Given_By and Made start from a function and not from a conditional
+      --  expression: GNAT 16.1.0 gives a variable that starts from one the
+      --  discriminant of that value for good, and a later assignment of a
+      --  value with another discriminant then fails its check.
+      function First_Given_By return Optional_Text.Option is
         (if Continues then R.Instructed_By else Optional_Text.None);
 
-      Made      : Commands.Command_Results.Result :=
+      function First_Command return Commands.Command_Results.Result is
         (if Continues
          then Adapter.Resume
                 (Step, To_String (Session), To_String (Message),
@@ -158,6 +163,9 @@ package body Synapse.Pipeline.Process_Runners is
                 (Step,
                  Support.Prompt_Of (Request, Answering => Prompts.Nobody),
                  Commands.Throwaway));
+
+      Given_By  : Optional_Text.Option := First_Given_By;
+      Made      : Commands.Command_Results.Result := First_Command;
 
       --  The failure of the session, with its transcript and usage so far.
       function Failed (Kind : Failures.Failure_Kind; Text : String)
