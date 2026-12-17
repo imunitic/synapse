@@ -10,7 +10,8 @@ package body Synapse.Pipeline.Contexts is
         (Id          : String;
          Description : Synapse.Core.JSON.Value;
          Initial     : States.State;
-         Parent      : Inspection.Parent_Link := (others => <>)) is
+         Parent      : Inspection.Parent_Link := (others => <>);
+         First_Event : Positive := 1) is
       begin
          Data.Execution_Id := To_Unbounded_String (Id);
          Data.Description := Description;
@@ -18,7 +19,7 @@ package body Synapse.Pipeline.Contexts is
          Data.Events.Clear;
          Data.Attention := (others => <>);
          Data.Parent := Parent;
-         Next := 1;
+         Next := First_Event;
       end Start;
 
       procedure Publish (Item : States.State) is

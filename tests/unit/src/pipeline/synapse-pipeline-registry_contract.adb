@@ -12,6 +12,8 @@ package body Synapse.Pipeline.Registry_Contract is
 
    use AUnit.Assertions;
    use type Registry_Store.Create_Result;
+   use type Registry_Store.Hold_Result;
+   use type Registry_Store.Holder;
 
    LF : constant Character := Character'Val (10);
 
@@ -391,5 +393,47 @@ package body Synapse.Pipeline.Registry_Contract is
          "an id that was removed can be made again");
       Assert (S.Remove (A), "and removed");
    end Check;
+
+   procedure Check_Holding
+     (S             : in out Registry_Store.Store'Class;
+      Id            : String;
+      Other_Holds   : not null access procedure;
+      Other_Lets_Go : not null access procedure) is
+   begin
+      Assert
+        (S.Hold (Id) = Registry_Store.Failed
+         and then S.Is_Held (Id) = Registry_Store.Unknown,
+         "an execution that was not made cannot be held");
+      Assert (S.Create (Id) = Registry_Store.Created, "it is made");
+      Assert
+        (S.Is_Held (Id) = Registry_Store.Unknown,
+         "a record without a lock does not say who holds it");
+
+      Other_Holds.all;
+      Assert
+        (S.Is_Held (Id) = Registry_Store.Yes, "another program holds it");
+      Assert (S.Hold (Id) = Registry_Store.Taken, "so this one cannot");
+      Assert
+        (S.Is_Held (Id) = Registry_Store.Yes, "and the other still does");
+
+      Other_Lets_Go.all;
+      Assert
+        (S.Is_Held (Id) = Registry_Store.No, "the other has let go of it");
+      Assert (S.Hold (Id) = Registry_Store.Held, "so this one can hold it");
+      Assert
+        (S.Is_Held (Id) = Registry_Store.Yes, "it sees that it is held");
+      Assert
+        (S.Hold (Id) = Registry_Store.Held, "and holding it twice is fine");
+
+      Assert (S.Remove (Id), "an execution that is held can be removed");
+      Assert
+        (S.Is_Held (Id) = Registry_Store.Unknown, "and nobody holds it then");
+      Assert
+        (S.Create (Id) = Registry_Store.Created
+         and then S.Is_Held (Id) = Registry_Store.Unknown
+         and then S.Hold (Id) = Registry_Store.Held,
+         "one made again is held anew");
+      Assert (S.Remove (Id), "and removed");
+   end Check_Holding;
 
 end Synapse.Pipeline.Registry_Contract;

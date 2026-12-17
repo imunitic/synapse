@@ -1,4 +1,5 @@
 with Synapse.Pipeline.Configs;
+with Synapse.Pipeline.Continuations;
 with Synapse.Pipeline.Durations;
 with Synapse.Pipeline.Process_Ids;
 with Synapse.Pipeline.Registry_Store;
@@ -7,6 +8,7 @@ package body Synapse.Pipeline.Commands.Clients is
 
    use Ada.Strings.Unbounded;
    use type Synapse.Core.JSON.Kind;
+   use type Registry_Store.Holder;
 
    package JSON renames Synapse.Core.JSON;
 
@@ -80,7 +82,6 @@ package body Synapse.Pipeline.Commands.Clients is
       return Request.Found and then Request.Value.Paused;
    end Is_Asked_To_Pause;
 
-   --  Whether the registry, which is open, holds the execution Id.
    function Is_Recorded (Env : Environment; Id : String) return Boolean is
      (for some Known of Env.Registry.Ids => To_String (Known) = Id);
 
@@ -131,16 +132,14 @@ package body Synapse.Pipeline.Commands.Clients is
                   JSON.JSON_String
                then JSON.As_String (Of_Item (Summary, "status"))
                else "incomplete");
-            Pid     : constant Natural := Recorded_Pid (Summary);
 
             --  A run that is paused, or about to be, and whose program is
             --  still there is going on, although nothing answered for it.
             Pausing : constant Boolean :=
               Status = "running"
-              and then Pid > 0
               and then (Is_Paused (Summary)
                         or else Is_Asked_To_Pause (Env, Id))
-              and then Process_Ids.Is_Alive (Pid);
+              and then Is_There (Env, Work, Id, Summary);
 
             use type JSON.Member_Array;
             Base : constant JSON.Member_Array :=
@@ -167,6 +166,10 @@ package body Synapse.Pipeline.Commands.Clients is
                       & JSON.Member_Array'
                           [Member
                              ("attention", Of_Item (Summary, "attention"))]
+                 elsif Can_Continue (Env, Work, Id, Summary)
+                 then Base
+                      & JSON.Member_Array'
+                          [Member ("can_continue", JSON.Make_Boolean (True))]
                  else Base);
          end;
       end;
@@ -278,6 +281,11 @@ package body Synapse.Pipeline.Commands.Clients is
       Answered : Boolean;
       Answer   : Unbounded_String;
    begin
+      case Env.Registry.Is_Held (Id) is
+         when Registry_Store.Yes     => return True;
+         when Registry_Store.No      => return False;
+         when Registry_Store.Unknown => null;
+      end case;
       if Pid > 0 then
          return Process_Ids.Is_Alive (Pid);
       end if;
@@ -286,6 +294,30 @@ package body Synapse.Pipeline.Commands.Clients is
          Answered, Answer);
       return Answered;
    end Is_There;
+
+   function Can_Continue
+     (Env      : Environment;
+      Work, Id : String;
+      Summary  : JSON.Value) return Boolean
+   is
+      Status : constant String := Text_Of (Summary, "status");
+   begin
+      --  A run that is over can have a process id that now belongs to another
+      --  program, so only its lock says that it is held. What its events and
+      --  its wait hold never keeps a run from going on, so they are not read.
+      return
+        Status in "failed" | "running"
+        and then Continuations.Continuation_Results.Is_Success
+                   (Continuations.Read
+                      (Summary,
+                       Events  => "",
+                       Waiting => Synapse.Core.Optional_Text.None,
+                       Held    =>
+                         (if Status = "running"
+                          then Is_There (Env, Work, Id, Summary)
+                          else Env.Registry.Is_Held (Id)
+                                 = Registry_Store.Yes)));
+   end Can_Continue;
 
    procedure Find_Going_Run
      (Env   : Environment;

@@ -4,7 +4,9 @@
 --  does not answer, a file left behind by a run that did not get to clean up,
 --  is not a run and is left out. A line is an execution, its pipeline, its
 --  status and the step it is at; the status says when it is paused or about to
---  be. With no run there is nothing to print.
+--  be. With no run there is nothing to print. With `--all` the recorded runs
+--  are listed too, and after them, for each that can be continued, the
+--  command that does it.
 
 package Synapse.Pipeline.Commands.List is
 

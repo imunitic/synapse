@@ -42,7 +42,10 @@ package Synapse.Pipeline.Commands.Usage is
      & "[--parent <execution-id>/<step>/<visit>] [--depth <n>] "
      & "[--harness <claude|codex|opencode> [--model <text>] "
      & "[--effort <text>]]" & LF
-     & "         run a pipeline to its end" & LF
+     & "  run --continue <execution-id> [--unattended | --interactive | "
+     & "--wait-limit <duration>]" & LF
+     & "         run a pipeline to its end, or go on with a run that failed "
+     & "or was interrupted" & LF
      & "  list [--all] [--top-level]" & LF
      & "         the pipelines running now, or all that were run" & LF
      & "  info <execution-id> [--format json|text] [--query <rule>] | "
@@ -300,7 +303,9 @@ package Synapse.Pipeline.Commands.Usage is
      & "[--interactive | --unattended | --wait-limit <duration>] "
      & "[--parent <execution-id>/<step>/<visit>] "
      & "[--depth <n>] [--harness <claude|codex|opencode> [--model <text>] "
-     & "[--effort <text>]]" & LF & LF
+     & "[--effort <text>]]" & LF
+     & "       synapse-pipeline run --continue <execution-id> "
+     & "[--unattended | --interactive | --wait-limit <duration>]" & LF & LF
      & "Runs the pipeline from its first step, one agent session per step, "
      & "and prints" & LF
      & "the last step's result as JSON on standard output. One line per step "
@@ -361,6 +366,24 @@ package Synapse.Pipeline.Commands.Usage is
      & "5 levels deep. A step whose Pipeline is a choice runs the first "
      & "pipeline whose" & LF
      & "condition is true, else the one under ""else""." & LF & LF
+     & "With --continue a run that failed, or whose program is gone, goes on "
+     & "from the" & LF
+     & "step it was in, with its id, name and record and in its folder. "
+     & "Finished steps" & LF
+     & "are not repeated, and one that waited for a person asks them again. "
+     & "The" & LF
+     & "definitions are used as they are now, so a corrected prompt or time "
+     & "limit takes" & LF
+     & "effect; a run whose pipeline has other steps or edges since is "
+     & "refused, and so" & LF
+     & "is one that has completed or is still running." & LF
+     & "A run that fails prints this command as its last line on standard "
+     & "error, unless" & LF
+     & "another run started it. A new run says when the newest run of the "
+     & "same pipeline" & LF
+     & "in the same directory with the same input can be continued, and "
+     & "starts all the" & LF
+     & "same." & LF & LF
      & "  --input <file>   JSON handed to the first step; '-' reads it from "
      & "standard" & LF
      & "                   input" & LF
@@ -374,6 +397,13 @@ package Synapse.Pipeline.Commands.Usage is
      & "                   '-', instead of one drawn; it needs a work "
      & "directory, and" & LF
      & "                   an id that is taken is an error" & LF
+     & "  --continue <execution-id>" & LF
+     & "                   go on with this run, in place of a pipeline's "
+     & "name; only" & LF
+     & "                   with --unattended, --interactive or --wait-limit. "
+     & "Without one" & LF
+     & "                   of them it is a run without a terminal, whatever "
+     & "it was" & LF
      & "  --name <text>    a name for the run, one line of 1 to 120 "
      & "characters, shown" & LF
      & "                   by 'list' and 'info'; it needs a work directory "
@@ -551,7 +581,11 @@ package Synapse.Pipeline.Commands.Usage is
      & "and" & LF
      & "                nothing answers; one that is paused, or about to "
      & "be, and whose" & LF
-     & "                program is still there is shown as that" & LF
+     & "                program is still there is shown as that. Below the "
+     & "list is a" & LF
+     & "                line 'continue   synapse-pipeline run --continue "
+     & "<id>' for each" & LF
+     & "                run that can be continued" & LF
      & "  --top-level   leave child runs out" & LF & LF
      & "Environment:" & LF
      & "  SYNAPSE_WORK_DIR  the work directory runs are recorded under "
@@ -586,6 +620,11 @@ package Synapse.Pipeline.Commands.Usage is
      & "the status is" & LF
      & "running meanwhile, and 'attention' has the state paused once the run "
      & "holds." & LF
+     & "A run that failed or was interrupted and can be continued has a "
+     & "line" & LF
+     & "'continue   synapse-pipeline run --continue <id>', and "
+     & "'can_continue' is true in" & LF
+     & "the JSON." & LF
      & "Nothing can be started, stopped or changed this way." & LF & LF
      & "  --format text   for a person (the default); a string answer is "
      & "printed bare" & LF

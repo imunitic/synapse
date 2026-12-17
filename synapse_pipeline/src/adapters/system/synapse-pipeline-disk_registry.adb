@@ -22,6 +22,7 @@ package body Synapse.Pipeline.Disk_Registry is
    Waiting_Name : constant String := "waiting.json";
    Reply_Name   : constant String := "reply.json";
    Pause_Name   : constant String := "pause.json";
+   Lock_Name    : constant String := "run.lock";
    Description_Name : constant String := "description.json";
    Definitions  : constant String := "definitions";
    Transcripts  : constant String := "transcripts";
@@ -191,6 +192,63 @@ package body Synapse.Pipeline.Disk_Registry is
          return (if Dirs.Exists (Dir) then Registry_Store.Already_Exists
               else Registry_Store.Failed);
    end Create;
+
+   --  How often a lock is tried, and the time between two tries: a second in
+   --  all.
+   Hold_Tries : constant := 21;
+   Hold_Pause : constant Duration := 0.050;
+
+   procedure Let_Go (L : in out Held_Locks; Id : String) is
+      Place : Lock_Maps.Cursor := L.Items.Find (Id);
+      Item  : File_Locks.Lock;
+   begin
+      if Lock_Maps.Has_Element (Place) then
+         Item := Lock_Maps.Element (Place);
+         File_Locks.Let_Go (Item);
+         L.Items.Delete (Place);
+      end if;
+   end Let_Go;
+
+   overriding
+   procedure Finalize (L : in out Held_Locks) is
+   begin
+      while not L.Items.Is_Empty loop
+         Let_Go (L, L.Items.First_Key);
+      end loop;
+   end Finalize;
+
+   overriding
+   function Hold
+     (R : in out Disk_Registry; Id : String)
+      return Registry_Store.Hold_Result
+   is
+      Dir    : constant String := Directory_Of (R, Id);
+      Item   : File_Locks.Lock;
+      Result : File_Locks.Take_Result;
+   begin
+      if not Is_Plain (Id) or else not Is_Directory (Dir) then
+         return Registry_Store.Failed;
+      elsif R.Locks.Items.Contains (Id) then
+         return Registry_Store.Held;
+      end if;
+      for Try in 1 .. Hold_Tries loop
+         File_Locks.Take (Dir & "/" & Lock_Name, Item, Result);
+         case Result is
+            when File_Locks.Locked =>
+               R.Locks.Items.Insert (Id, Item);
+               return Registry_Store.Held;
+
+            when File_Locks.Failed =>
+               return Registry_Store.Failed;
+
+            when File_Locks.In_Use =>
+               if Try < Hold_Tries then
+                  delay Hold_Pause;
+               end if;
+         end case;
+      end loop;
+      return Registry_Store.Taken;
+   end Hold;
 
    overriding
    function Replace_Summary
@@ -521,6 +579,8 @@ package body Synapse.Pipeline.Disk_Registry is
       if not Is_Plain (Id) then
          return False;
       end if;
+      --  Windows does not delete a file that is open.
+      Let_Go (R.Locks, Id);
       if Dirs.Exists (Dir) then
          Delete_All (Dir);
       end if;
@@ -535,6 +595,16 @@ package body Synapse.Pipeline.Disk_Registry is
    begin
       return Names_In (To_String (R.Root), Dirs.Directory);
    end Ids;
+
+   overriding
+   function Is_Held
+     (R : Disk_Registry; Id : String) return Registry_Store.Holder is
+     (if not Is_Plain (Id) then Registry_Store.Unknown
+      else
+        (case File_Locks.State_Of (Directory_Of (R, Id) & "/" & Lock_Name) is
+            when File_Locks.Locked  => Registry_Store.Yes,
+            when File_Locks.Free    => Registry_Store.No,
+            when File_Locks.Unknown => Registry_Store.Unknown));
 
    overriding
    function Read_Summary

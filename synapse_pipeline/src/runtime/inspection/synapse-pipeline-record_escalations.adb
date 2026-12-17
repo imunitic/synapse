@@ -104,16 +104,20 @@ package body Synapse.Pipeline.Record_Escalations is
 
    --  Removes a reply left from an earlier wait, which would otherwise
    --  answer this one, but leaves the `{"done": true}` that a terminal still
-   --  there has yet to read.
+   --  there has yet to read. A wait that is resumed keeps an answer or a take
+   --  instead, which was given to it.
    procedure Clear_Old_Reply (E : in out Record_Escalation) is
       Now : constant Maybe_Reply := Reply_Now (E);
    begin
       if not (Now.Found
-              and then Now.Value.Kind = Waits.Done
-              and then Holder_Alive (E))
+              and then
+                (if E.Resuming
+                 then Now.Value.Kind in Waits.Answer | Waits.Take
+                 else Now.Value.Kind = Waits.Done and then Holder_Alive (E)))
       then
          Remove_Reply (E);
       end if;
+      E.Resuming := False;
    end Clear_Old_Reply;
 
    --  Watches the attached session until the agent ends a turn or the

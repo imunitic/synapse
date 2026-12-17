@@ -299,6 +299,14 @@ A run takes as long as its sessions, often many minutes, so **run it as a backgr
 
 Stopping the background job stops the run, in the middle of a session if one is going.
 
+**Continue a run instead of starting it over.** A run that failed, or was interrupted because its program is gone, goes on with `synapse-pipeline run --continue <id>`, as a background job like any run. It starts at the step it was in and keeps its id, its record and its finished steps. `info <id>` and `list --all` print the command for every run that can be continued.
+
+- **Continue a run only on the user's word**, or as "Watching a run for the user" says. Otherwise tell the user why the run ended and give them the command.
+- **Correct the cause first.** The definitions are used as they are now, so a longer `Timeout` or a better prompt takes effect. The steps must keep their names and order, and the edges their ends and their `While_Decreasing`; otherwise the run is refused with the differences.
+- **The working folder is left as it is.** What the failed or interrupted try changed is still there, and the step is told so. Do not undo it unasked.
+- **Without an option it runs without a terminal**, whatever it was before. Give `--unattended` or `--interactive` for another kind. The pipeline, the input, the folder and the harness come from the record.
+- **A run that waited for an answer asks again**, and a step that was running a child run continues the child first.
+
 To run a pipeline inside the current session instead, with each step a subagent, use the `synapse-pipeline-execute` skill. That mode does not enforce `Permissions` or `Timeout`; `run` does.
 
 ## Watching a run for the user
@@ -332,6 +340,14 @@ Read the pipeline (`synapse-pipeline show <Pipeline>`) and what it will be given
 - **When you bring a question to the user**, give the question, your own suggestion and the reason. The run waits meanwhile.
 - **A question that comes again after it was answered goes to the user.**
 
+**Continuing the run.** When the user asked you to watch the run and to drive it, and it fails or is interrupted, you may continue it yourself with `synapse-pipeline run --continue <id>`.
+
+- Read why it ended with `synapse-pipeline info <id>` first. The table also decides whether a correction the run needs is yours to make or the user's.
+- Tell the user that you continued it, after which failure, and what you corrected.
+- **When the same step fails again for the same reason, do not continue it again.** Bring it to the user with the failure and your suggestion.
+- Then wait again with the last number you have: `synapse-pipeline wait <id> --after <sequence>`. The numbers go on. Start the wait only when the continued run has printed its id on standard error; before that, `wait` still reports the old end.
+- A run nobody watches is continued by the user, not by you.
+
 **Checking the work as it goes.** When the user wants this, wait with `--steps`, which also ends when a step has finished. After each step, look at what it changed with `synapse-pipeline changes <id> --step <name>` and run the project's quick checks in full, since a step often runs only the tests next to its own change. Bring a problem you find to the user, and pause the run when the next step would build on it.
 
 **Pausing.** `synapse-pipeline pause <id> --by <name>` holds the run before its next step. The running step goes on to its end, so wait until `wait` reports `paused` before you rely on it. `synapse-pipeline resume <id> --by <name>` lets the run go on. Do not forget a run you paused: it holds until someone resumes it.
@@ -356,6 +372,7 @@ Give the user one summary: what was built, which questions came up, who answered
 - `synapse-pipeline next <pipeline> [--input <file>|-] | --state <file>|- (--result <file>|- | --answer yes|no|take | --instructions <text> | --failure <file>|-)`: the state a run starts in, or the state after a step's result, an answer, or a failure. Used by `synapse-pipeline-execute`.
 - `synapse-pipeline result (--stdin | --outcome <word> --summary <text> [--data <json>|-]) [--pipeline <name> --step <step>]`: print the result object a step ends with. With `--pipeline` and `--step`, also check it against that step's `Outcomes` and `Data`; a refused result prints the problems on standard error and exits 1.
 - `synapse-pipeline run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended | --wait-limit <duration>] [--harness <h> [--model <m>] [--effort <e>]]`: run it. `--data` takes the input from the members of a JSON object that the pipeline's `Input` declares. `--id` names the execution instead of drawing an id.
+- `synapse-pipeline run --continue <execution-id> [--interactive | --unattended | --wait-limit <duration>]`: go on with a run that failed or was interrupted, from the step it was in. It takes no other option. A run that has completed, is still running or cannot be continued is an error. Only on the user's word, or as "Watching a run for the user" says.
 - `synapse-pipeline answer <execution-id> [--by <name>] [--] <text> | --take` and `synapse-pipeline attach <execution-id>`: answer a run that waits for a person, or open the waiting step's session on this terminal. `--by` says who answered when it was not the user. Only on the user's word, or as "Watching a run for the user" says.
 - `synapse-pipeline wait <execution-id>... [--steps | --follow] [--after <sequence>] [--timeout <duration>] [--format json|text]`: wait until one of the runs needs a person, is paused or is over. `--steps` also ends it when a step has finished; `--follow` prints everything as it happens until every run is over. Exit code 0 when a run needs a person, is paused, finished a step or completed, 1 when it failed or was interrupted or an id is not known, 3 when the timeout passed.
 - `synapse-pipeline pause <execution-id> [--by <name>]` and `synapse-pipeline resume <execution-id> [--by <name>]`: hold a run before its next step, and let it go on. No session is interrupted. Only on the user's word, or as "Watching a run for the user" says.

@@ -91,6 +91,10 @@ package body Synapse.Pipeline.Commands.Info is
                   else "") & LF);
          end;
       end if;
+      if JSON.Has_Member (Brief, "can_continue") then
+         Append
+           (Result, "continue   " & Clients.Continue_Command (Id) & LF);
+      end if;
       return To_String (Result);
    end Describe;
 

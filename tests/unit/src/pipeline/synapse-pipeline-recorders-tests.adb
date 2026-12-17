@@ -491,6 +491,57 @@ package body Synapse.Pipeline.Recorders.Tests is
          "and so does the context");
    end A_Run_That_Is_Asking_Is_Recorded_As_Running;
 
+   procedure What_A_Run_Asks_Is_Kept_Until_The_Next_State
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Clock   : aliased Counting_Clock;
+      R       : Recorder (Context'Access, Store'Access, Clock'Access);
+      Before  : constant States.State := Initial_State;
+      Asking  : States.State := Before;
+      Failed  : States.State := Before;
+
+      function Asks_Again return Boolean is
+         Asked : constant JSON.Value :=
+           JSON.Member_Value (Summary_Of (Store, "exec-1"), "asked");
+      begin
+         return JSON.To_String (JSON.Member_Value (Asked, "state"))
+             = States.To_Text (Asking)
+           and then JSON.To_String (JSON.Member_Value (Asked, "before"))
+             = States.To_Text (Before);
+      end Asks_Again;
+
+      function Asks_Nothing return Boolean is
+        (not JSON.Has_Member (Summary_Of (Store, "exec-1"), "asked"));
+   begin
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Start ("exec-1", True, JSON.Null_Value, Before);
+      Assert (Asks_Nothing, "a run that asks nothing says nothing");
+
+      Asking.Status := States.Asking;
+      Asking.Steps_Run := 1;
+      Asking.Asked.From := To_Unbounded_String ("A");
+      Asking.Asked.To := To_Unbounded_String ("A");
+      R.Publish
+        (Asking, (Present => True, State => Asking, Before => Before));
+      Assert (Asks_Again, "the asking state and the one before its step");
+      R.Attend ("A", Inspection.Waiting, "Once more?");
+      Assert (Asks_Again, "kept when only the attention changes");
+
+      Failed.Status := States.Failed;
+      R.Publish
+        (Failed, (Present => True, State => Asking, Before => Before));
+      Assert
+        (Asks_Again
+         and then Text (Summary_Of (Store, "exec-1"), "status") = "failed",
+         "and kept by a run that failed unanswered");
+
+      R.Publish (Before);
+      Assert (Asks_Nothing, "gone with the next state");
+   end What_A_Run_Asks_Is_Kept_Until_The_Next_State;
+
    procedure Events_Are_Kept_As_The_Socket_Gives_Them
      (T : in out Test_Cases_Class)
    is
@@ -554,6 +605,120 @@ package body Synapse.Pipeline.Recorders.Tests is
         (Context.Current.Run.Status = States.Completed,
          "and the context has the new state");
    end A_Run_That_Ends_Is_Recorded_As_Ended;
+
+   procedure A_Continued_Run_Goes_On_With_Its_Record
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context : aliased Contexts.Execution_Context;
+      Again   : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Clock   : aliased Counting_Clock;
+      R       : Recorder (Context'Access, Store'Access, Clock'Access);
+      Next    : Recorder (Again'Access, Store'Access, Clock'Access);
+      Failed  : States.State := Initial_State;
+      LF      : constant Character := Character'Val (10);
+   begin
+      Ticks := 0;
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Start
+        ("exec-1", True, JSON.Make_String ("as it was"), Initial_State,
+         "/work", Pid => 11);
+      R.Record_Event ("run.started", "A", JSON.Null_Value);
+      R.Record_Event ("step.started", "A", JSON.Null_Value);
+      Failed.Status := States.Failed;
+      R.Publish (Failed);
+      Assert
+        (Text (Summary_Of (Store, "exec-1"), "ended") /= "<JSON_NULL>",
+         "the run has ended");
+
+      Next.Continue
+        ("exec-1", JSON.Make_String ("as it is now"), Initial_State,
+         Started    => "2026-11-04T12:00:01+00:00",
+         Last_Event => 2,
+         Failure    =>
+           Synapse.Core.Optional_Text.Of_Value
+             (To_Unbounded_String ("execution_error: it took too long")),
+         Directory  => "/work",
+         Answering  => Prompts.By_Question,
+         Pid        => 22);
+      Next.Record_Event ("step.started", "A", JSON.Null_Value);
+      declare
+         S : constant JSON.Value := Summary_Of (Store, "exec-1");
+      begin
+         Assert
+           (Text (S, "started") = "2026-11-04T12:00:01+00:00",
+            "it still began when it first did: " & Text (S, "started"));
+         Assert
+           (Text (S, "status") = "running"
+            and then Text (S, "current_step") = "A"
+            and then Text (S, "ended") = "<JSON_NULL>",
+            "it runs again and has not ended");
+         Assert
+           (JSON.As_Integer (JSON.Member_Value (S, "pid")) = 22
+            and then Text (S, "directory") = "/work",
+            "with the new process id and the same folder");
+         Assert
+           (Text (JSON.Member_Value (S, "attention"), "state") = "running"
+            and then Text (JSON.Member_Value (S, "attention"), "since")
+                     /= "2026-11-04T12:00:01+00:00",
+            "its attention begins now");
+      end;
+      Assert
+        (To_String (Store.Read_Description ("exec-1").Value)
+         = """as it is now""",
+         "the description is the new one");
+      Assert
+        (To_String (Store.Read_Events ("exec-1").Value)
+         = "{""sequence"":1,""kind"":""run.started"",""step"":""A"","
+           & """detail"":null}" & LF
+           & "{""sequence"":2,""kind"":""step.started"",""step"":""A"","
+           & """detail"":null}" & LF
+           & "{""sequence"":3,""kind"":""run.continued"",""step"":""A"","
+           & """detail"":{""after"":""failed"","
+           & """failure"":""execution_error: it took too long""}}" & LF
+           & "{""sequence"":4,""kind"":""step.started"",""step"":""A"","
+           & """detail"":null}" & LF,
+         "the events go on after the last one: "
+         & To_String (Store.Read_Events ("exec-1").Value));
+   end A_Continued_Run_Goes_On_With_Its_Record;
+
+   procedure An_Interrupted_Run_Is_Continued_After_A_Cut_Line
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context : aliased Contexts.Execution_Context;
+      Store   : aliased Fake_Registry.Fake_Registry;
+      Clock   : aliased Counting_Clock;
+      R       : Recorder (Context'Access, Store'Access, Clock'Access);
+      LF      : constant Character := Character'Val (10);
+      Asking  : States.State := Initial_State;
+   begin
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      Store.Held ("exec-1").Events :=
+        To_Unbounded_String ("{""sequence"":1}" & LF & "{""sequ");
+      Store.Held ("exec-1").Has_Events := True;
+      Asking.Status := States.Asking;
+      Asking.Asked.From := To_Unbounded_String ("A");
+      Asking.Asked.To := To_Unbounded_String ("A");
+      R.Continue
+        ("exec-1", JSON.Null_Value, Asking,
+         Started    => "2026-11-04T12:00:01+00:00",
+         Last_Event => 1,
+         Failure    => Synapse.Core.Optional_Text.None,
+         Asked      =>
+           (Present => True, State => Asking, Before => Initial_State));
+      Assert
+        (To_String (Store.Read_Events ("exec-1").Value)
+         = "{""sequence"":1}" & LF & "{""sequ" & LF
+           & "{""sequence"":2,""kind"":""run.continued"",""step"":""A"","
+           & """detail"":{""after"":""interrupted"",""failure"":null}}" & LF,
+         "the event has a line of its own: "
+         & To_String (Store.Read_Events ("exec-1").Value));
+      Assert
+        (JSON.Has_Member (Summary_Of (Store, "exec-1"), "asked"),
+         "and what the run asks is kept");
+   end An_Interrupted_Run_Is_Continued_After_A_Cut_Line;
 
    procedure A_Run_Without_A_Directory_Is_Only_Held_By_The_Context
      (T : in out Test_Cases_Class)
@@ -834,11 +999,20 @@ package body Synapse.Pipeline.Recorders.Tests is
         (T, A_Run_That_Is_Asking_Is_Recorded_As_Running'Access,
          "A run that is asking is recorded as running");
       Register_Routine
+        (T, What_A_Run_Asks_Is_Kept_Until_The_Next_State'Access,
+         "What a run asks is kept until the next state");
+      Register_Routine
         (T, Events_Are_Kept_As_The_Socket_Gives_Them'Access,
          "Events are kept as the socket gives them");
       Register_Routine
         (T, A_Run_That_Ends_Is_Recorded_As_Ended'Access,
          "A run that ends is recorded as ended");
+      Register_Routine
+        (T, A_Continued_Run_Goes_On_With_Its_Record'Access,
+         "A continued run goes on with its record");
+      Register_Routine
+        (T, An_Interrupted_Run_Is_Continued_After_A_Cut_Line'Access,
+         "An interrupted run is continued after a cut line");
       Register_Routine
         (T, A_Run_Without_A_Directory_Is_Only_Held_By_The_Context'Access,
          "A run without a directory is only held by the context");

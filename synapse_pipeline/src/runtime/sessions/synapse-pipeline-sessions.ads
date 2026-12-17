@@ -5,6 +5,7 @@ with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Child_Runs;
 with Synapse.Pipeline.Configs;
+with Synapse.Pipeline.Earlier_Tries;
 with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Resolved;
@@ -92,6 +93,12 @@ package Synapse.Pipeline.Sessions is
       --  The failure the step caught, when the step is a handler the run
       --  was sent to: the prompt reports it. Not present otherwise.
       Caught          : States.Caught_Failure;
+
+      --  What the earlier sessions of the same visit asked and were answered
+      --  or instructed, and whether one was interrupted: the prompt tells it.
+      --  Empty for a visit's first session and when there is no record to read
+      --  it from.
+      Earlier         : Earlier_Tries.Report;
    end record;
 
    --  The request to run Item as the next session of the run in State, for

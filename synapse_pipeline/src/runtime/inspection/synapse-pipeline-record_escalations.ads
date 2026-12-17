@@ -32,9 +32,11 @@ with Synapse.Ports.Clock;
 --
 --  Once answered, both files are gone and the attention is running again.
 --  A new wait removes a reply left from an earlier one, except the
---  `{"done": true}` of a terminal that is still there to read it. With a
---  Wait_Limit, a wait that no reply ends within it removes both files and
---  comes to Unanswered; a watch of an attached session is not limited, as
+--  `{"done": true}` of a terminal that is still there to read it. The first
+--  wait of a run that is continued asks again what its last program asked, so
+--  there an answer or a take that is already there is taken (see Resuming).
+--  With a Wait_Limit, a wait that no reply ends within it removes both files
+--  and comes to Unanswered; a watch of an attached session is not limited, as
 --  the person is there. `answer` and `attach` reach the run only through
 --  these two files of its record, and write the reply only when there is
 --  none (Registry_Store.Create_Reply).
@@ -71,6 +73,11 @@ package Synapse.Pipeline.Record_Escalations is
 
       --  How long a wait may last before it is Unanswered.
       Wait_Limit : Duration := Forever;
+
+      --  Whether the first wait is one the run's last program had already
+      --  begun: an answer or a take found then is for it, and every other
+      --  reply is removed. False again once that wait has begun.
+      Resuming   : Boolean := False;
 
       --  Told when the run starts to wait; null tells nobody.
       Told       : access Listener'Class;

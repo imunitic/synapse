@@ -10,7 +10,6 @@ with Synapse.Pipeline.Permission_Levels;
 with Synapse.Pipeline.Prompts;
 with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.Session_Support;
-with Synapse.Pipeline.Waits;
 
 package body Synapse.Pipeline.Process_Runners is
 
@@ -73,17 +72,46 @@ package body Synapse.Pipeline.Process_Runners is
        Output_Tokens   => Sum (A.Output_Tokens, B.Output_Tokens),
        Elapsed_Seconds => Sum (A.Elapsed_Seconds, B.Elapsed_Seconds));
 
-   --  The whole seconds in Span.
-   function Whole_Seconds (Span : Duration) return Natural is
-     (if Span < 1.0 then 0
-      else Natural (Long_Float'Floor (Long_Float (Span))));
-
    function Level_Of (Step : Resolved.Step) return Permission_Levels.Level is
       Named : constant Permission_Levels.Level_Options.Option :=
         Permission_Levels.Of_Permissions (Step.Permissions);
    begin
       return (if Named.Found then Named.Value else Permission_Levels.Default);
    end Level_Of;
+
+   procedure Go_On_With
+     (R : in out Process_Runner; Id : String; Wait : Waits.Wait)
+   is
+      use type Waits.Wait_Kind;
+
+      --  The request the session was run for, as far as its transcript's
+      --  name goes.
+      Request : Sessions.Session_Request;
+   begin
+      Request.Step.Name := Wait.Step;
+      Request.Visit := Wait.Visit;
+      Request.Attempt := Wait.Attempt;
+      R.Has_Last := True;
+      R.Last_Step := Wait.Step;
+      R.Last_Visit := Wait.Visit;
+      R.Last_Attempt := Wait.Attempt;
+      R.Last_Session := Wait.Session.Value;
+      R.Last_Day := Wait.Day;
+      declare
+         Kept : constant File_System.Maybe_Content :=
+           R.Files.Read_All
+             (R.Registry.Transcript_Path
+                (Id, Support.Transcript_Name (Request)));
+      begin
+         R.Last_Kept :=
+           (if Kept.Found then Kept.Value else Null_Unbounded_String);
+      end;
+      if Wait.Kind = Waits.Question then
+         R.Pending := Waits.Wait_Options.Of_Value (Wait);
+      else
+         R.Pending := Waits.Wait_Options.None;
+      end if;
+   end Go_On_With;
 
    overriding
    function Run_Session
@@ -98,16 +126,22 @@ package body Synapse.Pipeline.Process_Runners is
       Id        : constant String := To_String (Request.Execution_Id);
       Name      : constant String := Support.Transcript_Name (Request);
 
-      --  The instructions continue the runner's last session, which was of
-      --  the same step, visit and attempt.
+      --  What the session asks again before any process, if anything.
+      Pending   : constant Waits.Wait_Options.Option := R.Pending;
+
+      --  The instructions, or the answer to what is asked again, continue the
+      --  runner's last session, which was of the same step, visit and
+      --  attempt.
       Continues : constant Boolean :=
         May_Ask
-        and then Request.Instructions.Found
+        and then (Request.Instructions.Found or else Pending.Found)
         and then R.Has_Last
         and then R.Last_Step = Step.Name
         and then R.Last_Visit = Request.Visit
         and then R.Last_Attempt = Request.Attempt
         and then Length (R.Last_Session) > 0;
+      Asks_Again : constant Boolean :=
+        Continues and then not Request.Instructions.Found;
 
       --  The id a new kept session is given; Claude takes it, the other
       --  harnesses give their own.
@@ -129,7 +163,8 @@ package body Synapse.Pipeline.Process_Runners is
       Saved     : Optional_Text.Option := Optional_Text.None;
 
       --  How long the session's processes took together, and what they
-      --  reported.
+      --  reported. It is for the usage only: each process after the first
+      --  follows an answer, and the time limit starts over with that.
       Used      : Duration := 0.0;
       Total     : Sessions.Usage_Report;
 
@@ -137,7 +172,7 @@ package body Synapse.Pipeline.Process_Runners is
       --  continues with and who gave that for the person, if someone did.
       Resumed   : Boolean := Continues;
       Message   : Unbounded_String :=
-        (if Continues then Request.Instructions.Value
+        (if Request.Instructions.Found then Request.Instructions.Value
          else Null_Unbounded_String);
 
       --  Given_By and Made start from a function and not from a conditional
@@ -147,6 +182,8 @@ package body Synapse.Pipeline.Process_Runners is
       function First_Given_By return Optional_Text.Option is
         (if Continues then R.Instructed_By else Optional_Text.None);
 
+      --  What is asked again has no message yet: its answer makes the command
+      --  anew.
       function First_Command return Commands.Command_Results.Result is
         (if Continues
          then Adapter.Resume
@@ -185,7 +222,93 @@ package body Synapse.Pipeline.Process_Runners is
             R.Last_Kept := Kept;
          end if;
       end Remember;
+
+      --  How the session ended, once Put_To_Person says that it did.
+      Outcome   : Sessions.Session_Result;
+
+      --  Puts Question to the person. When they answer it, Resumed is True
+      --  and Made continues the session with the answer. Otherwise Resumed is
+      --  False and the session has ended with Outcome: the result of a turn
+      --  they ended in an attached terminal, or a failure.
+      procedure Put_To_Person (Question : Unbounded_String) is
+         Wait : constant Waits.Wait :=
+           (Kind        => Waits.Question,
+            Step        => Step.Name,
+            Visit       => Request.Visit,
+            Attempt     => Request.Attempt,
+            Question    => Question,
+            Harness     => Harness,
+            Permissions => Level_Of (Step),
+            Model       => Step.Model,
+            Effort      => Step.Effort,
+            Session     =>
+              (if Length (Session) > 0
+               then Optional_Text.Of_Value (Session)
+               else Optional_Text.None),
+            Directory   => Request.Settings.Working_Directory,
+            Home        => R.Home,
+            Day         => Day,
+            Since       => Null_Unbounded_String);
+      begin
+         Resumed := False;
+         loop
+            declare
+               Reply : constant Escalations.Reply := R.Escalation.Ask (Wait);
+            begin
+               case Reply.Kind is
+                  when Escalations.Answered =>
+                     Resumed := True;
+                     Given_By := Reply.By;
+                     Message := To_Unbounded_String
+                       (Prompts.Answer_Text
+                          (To_String (Reply.Text), Reply.By));
+                     Made := Adapter.Resume
+                       (Step, To_String (Session), To_String (Message),
+                        May_Ask => True);
+                     return;
+                  when Escalations.Final =>
+                     declare
+                        Checked : constant Support.Checked_Result :=
+                          Support.Result_Of (Request, To_String (Reply.Said));
+                     begin
+                        if Checked.Valid then
+                           R.Escalation.Result_Taken;
+                           Outcome := Sessions.Success
+                             (Checked.Result, Total, Saved);
+                           return;
+                        end if;
+                        R.Escalation.Not_A_Result
+                          (To_String (Checked.Reason));
+                     end;
+                  when Escalations.Unanswered =>
+                     Outcome := Failed
+                       (Failures.Unanswered,
+                        "nobody answered the question of step "
+                        & To_String (Step.Name) & " within the wait limit");
+                     return;
+                  when Escalations.Took =>
+                     Outcome := Failed
+                       (Failures.Execution_Error,
+                        "the question of step " & To_String (Step.Name)
+                        & " was answered as an edge is, which a question "
+                        & "cannot be");
+                     return;
+               end case;
+            end;
+         end loop;
+      end Put_To_Person;
    begin
+      R.Pending := Waits.Wait_Options.None;
+      if Asks_Again then
+         if Id /= "" then
+            Saved := Optional_Text.Of_Value
+              (To_Unbounded_String (R.Registry.Transcript_Path (Id, Name)));
+         end if;
+         Put_To_Person (Pending.Value.Question);
+         if not Resumed then
+            return Outcome;
+         end if;
+      end if;
       loop
          if not Commands.Command_Results.Is_Success (Made) then
             return Failed
@@ -195,22 +318,15 @@ package body Synapse.Pipeline.Process_Runners is
          declare
             Command : constant Commands.Command :=
               Commands.Command_Results.Value (Made);
-            Spent   : constant Natural := Whole_Seconds (Used);
             Asked   : Session_Process.Process_Request;
             Began   : Ada.Calendar.Time;
          begin
-            if Spent >= Request.Timeout_Seconds then
-               return Failed
-                 (Failures.Execution_Error,
-                  "timed out after" & Positive'Image (Request.Timeout_Seconds)
-                  & " seconds");
-            end if;
             Asked.Program := Command.Program;
             Asked.Arguments := Command.Arguments;
             Asked.Environment := Command.Environment;
             Asked.Standard_Input := Command.Standard_Input;
             Asked.Directory := Request.Settings.Working_Directory;
-            Asked.Timeout_Seconds := Request.Timeout_Seconds - Spent;
+            Asked.Timeout_Seconds := Request.Timeout_Seconds;
             Support.Add_Settings (Asked.Environment, Request.Settings);
 
             if Resumed then
@@ -313,76 +429,10 @@ package body Synapse.Pipeline.Process_Runners is
                      --  The agent asked: the person's answer continues the
                      --  session, or a turn they ended in an attached terminal
                      --  is the result.
-                     declare
-                        Wait : constant Waits.Wait :=
-                          (Kind        => Waits.Question,
-                           Step        => Step.Name,
-                           Visit       => Request.Visit,
-                           Attempt     => Request.Attempt,
-                           Question    => Question.Value,
-                           Harness     => Harness,
-                           Permissions => Level_Of (Step),
-                           Model       => Step.Model,
-                           Effort      => Step.Effort,
-                           Session     =>
-                             (if Length (Session) > 0
-                              then Optional_Text.Of_Value (Session)
-                              else Optional_Text.None),
-                           Directory   => Request.Settings.Working_Directory,
-                           Home        => R.Home,
-                           Day         => Day,
-                           Since       => Null_Unbounded_String);
-                     begin
-                        loop
-                           declare
-                              Reply : constant Escalations.Reply :=
-                                R.Escalation.Ask (Wait);
-                           begin
-                              case Reply.Kind is
-                                 when Escalations.Answered =>
-                                    Resumed := True;
-                                    Given_By := Reply.By;
-                                    Message := To_Unbounded_String
-                                      (Prompts.Answer_Text
-                                         (To_String (Reply.Text), Reply.By));
-                                    Made := Adapter.Resume
-                                      (Step, To_String (Session),
-                                       To_String (Message),
-                                       May_Ask => True);
-                                    exit;
-                                 when Escalations.Final =>
-                                    declare
-                                       Checked : constant Support
-                                         .Checked_Result :=
-                                           Support.Result_Of
-                                             (Request,
-                                              To_String (Reply.Said));
-                                    begin
-                                       if Checked.Valid then
-                                          R.Escalation.Result_Taken;
-                                          return Sessions.Success
-                                            (Checked.Result, Total, Saved);
-                                       end if;
-                                       R.Escalation.Not_A_Result
-                                         (To_String (Checked.Reason));
-                                    end;
-                                 when Escalations.Unanswered =>
-                                    return Failed
-                                      (Failures.Unanswered,
-                                       "nobody answered the question of "
-                                       & "step " & To_String (Step.Name)
-                                       & " within the wait limit");
-                                 when Escalations.Took =>
-                                    return Failed
-                                      (Failures.Execution_Error,
-                                       "the question of step "
-                                       & To_String (Step.Name)
-                                       & " was answered as an edge is, "
-                                       & "which a question cannot be");
-                              end case;
-                           end;
-                        end loop;
-                     end;
+                     Put_To_Person (Question.Value);
+                     if not Resumed then
+                        return Outcome;
+                     end if;
                   end;
                end;
             end;

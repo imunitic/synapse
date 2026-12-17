@@ -41,7 +41,8 @@ package body Synapse.Pipeline.Recorders is
       Interactive        : Boolean := False;
       Selection          : Selections.Selection := Selections.No_Selection;
       Parent             : Inspection.Parent_Link := (others => <>);
-      Pid                : Natural := 0)
+      Pid                : Natural := 0;
+      Asked              : Open_Question := (Present => False))
       return JSON.Value
    is
       use type Inspection.Attention_State;
@@ -84,8 +85,18 @@ package body Synapse.Pipeline.Recorders is
         (if Attention.State = Inspection.Absent
          then JSON.Member_Array'(1 .. 0 => <>)
          else [Member ("attention", Inspection.Attention_JSON (Attention))]);
+      Open : constant JSON.Member_Array :=
+        (if not Asked.Present
+         then JSON.Member_Array'(1 .. 0 => <>)
+         else
+           [Member
+              ("asked",
+               JSON.Make_Object
+                 ([Member ("state", States.To_JSON (Asked.State)),
+                   Member ("before", States.To_JSON (Asked.Before))]))]);
       Members : constant JSON.Member_Array :=
-        Head & Where & Chosen & Tail & Process & Started_By & Attending;
+        Head & Where & Chosen & Tail & Process & Started_By & Attending
+        & Open;
    begin
       return JSON.Make_Object (Members);
    end Summary;
@@ -104,11 +115,55 @@ package body Synapse.Pipeline.Recorders is
                 (To_String (R.Id), To_String (R.Started), Ended, Item,
                  R.Context.Current.Attention, To_String (R.Directory),
                  R.Answering = Prompts.In_Terminal, R.Selection, R.Parent,
-                 R.Pid)));
+                 R.Pid, R.Asked)));
       pragma Unreferenced (Written);
    begin
       null;
    end Write_Summary;
+
+   --  Begins the context and writes the summary and the description: what
+   --  Start and Continue have in common. R.Started and R.Asked are set
+   --  before. Since is when the attention of a run a person can answer began.
+   procedure Begin_Record
+     (R           : in out Recorder;
+      Id          : String;
+      Registered  : Boolean;
+      Description : JSON.Value;
+      Initial     : States.State;
+      First_Event : Positive;
+      Since       : String;
+      Directory   : String;
+      Answering   : Prompts.Answer_Mode;
+      Selection   : Selections.Selection;
+      Parent      : Inspection.Parent_Link;
+      Pid         : Natural)
+   is
+   begin
+      R.Answering := Answering;
+      R.Parent := Parent;
+      R.Pid := Pid;
+      R.Selection := Selection;
+      R.Id := To_Unbounded_String (Id);
+      R.Directory := To_Unbounded_String (Directory);
+      R.Registered := Registered;
+      R.Context.Start (Id, Description, Initial, Parent, First_Event);
+      if Answering /= Prompts.Nobody then
+         R.Context.Set_Attention
+           ((State  => Inspection.Running,
+             Since  => To_Unbounded_String (Since),
+             others => <>));
+      end if;
+      if R.Registered then
+         Write_Summary (R, Initial);
+         declare
+            Written : constant Boolean :=
+              R.Store.Write_Description (Id, JSON.To_String (Description));
+            pragma Unreferenced (Written);
+         begin
+            null;
+         end;
+      end if;
+   end Begin_Record;
 
    procedure Start
      (R           : in out Recorder;
@@ -123,32 +178,84 @@ package body Synapse.Pipeline.Recorders is
       Pid         : Natural := 0)
    is
    begin
-      R.Answering := Answering;
-      R.Parent := Parent;
-      R.Pid := Pid;
-      R.Selection := Selection;
-      R.Id := To_Unbounded_String (Id);
-      R.Directory := To_Unbounded_String (Directory);
-      R.Registered := Registered;
       R.Started := To_Unbounded_String (R.Clock.Timestamp);
-      R.Context.Start (Id, Description, Initial, Parent);
-      if Answering /= Prompts.Nobody then
-         R.Context.Set_Attention
-           ((State  => Inspection.Running,
-             Since  => R.Started,
-             others => <>));
-      end if;
-      if R.Registered then
-         Write_Summary (R, Initial);
+      R.Asked := (Present => False);
+      Begin_Record
+        (R, Id, Registered, Description, Initial,
+         First_Event => 1,
+         Since       => To_String (R.Started),
+         Directory   => Directory,
+         Answering   => Answering,
+         Selection   => Selection,
+         Parent      => Parent,
+         Pid         => Pid);
+   end Start;
+
+   --  Ends a last line of the recorded events that a program which was
+   --  stopped has cut, so that the next event has a line of its own.
+   procedure End_Cut_Line (R : in out Recorder) is
+      Held : constant Registry_Store.Maybe_Content :=
+        R.Store.Read_Events (To_String (R.Id));
+   begin
+      if Held.Found
+        and then Length (Held.Value) > 0
+        and then Element (Held.Value, Length (Held.Value))
+                 /= Character'Val (10)
+      then
          declare
             Written : constant Boolean :=
-              R.Store.Write_Description (Id, JSON.To_String (Description));
+              R.Store.Append_Event (To_String (R.Id), "");
             pragma Unreferenced (Written);
          begin
             null;
          end;
       end if;
-   end Start;
+   end End_Cut_Line;
+
+   procedure Continue
+     (R           : in out Recorder;
+      Id          : String;
+      Description : JSON.Value;
+      Run         : States.State;
+      Started     : String;
+      Last_Event  : Natural;
+      Failure     : Synapse.Core.Optional_Text.Option;
+      Asked       : Open_Question := (Present => False);
+      Directory   : String := "";
+      Answering   : Prompts.Answer_Mode := Prompts.Nobody;
+      Selection   : Selections.Selection := Selections.No_Selection;
+      Parent      : Inspection.Parent_Link := (others => <>);
+      Pid         : Natural := 0)
+   is
+   begin
+      R.Started := To_Unbounded_String (Started);
+      R.Asked := Asked;
+      Begin_Record
+        (R, Id,
+         Registered  => True,
+         Description => Description,
+         Initial     => Run,
+         First_Event => Last_Event + 1,
+         Since       => R.Clock.Timestamp,
+         Directory   => Directory,
+         Answering   => Answering,
+         Selection   => Selection,
+         Parent      => Parent,
+         Pid         => Pid);
+      End_Cut_Line (R);
+      R.Record_Event
+        ("run.continued", To_String (Run.Current_Step),
+         JSON.Make_Object
+           ([Member
+               ("after",
+                JSON.Make_String
+                  (if Failure.Found then "failed" else "interrupted")),
+             Member
+               ("failure",
+                (if Failure.Found
+                 then JSON.Make_String (To_String (Failure.Value))
+                 else JSON.Null_Value))]));
+   end Continue;
 
    procedure Record_Definition (R : in out Recorder; Path, Content : String) is
    begin
@@ -189,8 +296,12 @@ package body Synapse.Pipeline.Recorders is
       end if;
    end Record_Output;
 
-   procedure Publish (R : in out Recorder; Item : States.State) is
+   procedure Publish
+     (R     : in out Recorder;
+      Item  : States.State;
+      Asked : Open_Question := (Present => False)) is
    begin
+      R.Asked := Asked;
       R.Context.Publish (Item);
       if R.Registered then
          Write_Summary (R, Item);

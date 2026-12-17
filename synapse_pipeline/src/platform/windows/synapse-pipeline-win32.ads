@@ -32,6 +32,7 @@ package Synapse.Pipeline.Win32 is
    Generic_Write         : constant DWORD := 16#4000_0000#;
    Open_Existing         : constant DWORD := 3;
    Create_Always         : constant DWORD := 2;
+   Open_Always           : constant DWORD := 4;
    File_Flag_Overlapped  : constant DWORD := 16#4000_0000#;
    File_Attribute_Normal : constant DWORD := 16#80#;
    File_Share_Read       : constant DWORD := 1;
@@ -53,6 +54,7 @@ package Synapse.Pipeline.Win32 is
    Job_Object_Extended_Limit_Information : constant C.int := 9;
    Job_Object_Limit_Kill_On_Job_Close    : constant DWORD := 16#2000#;
 
+   Error_Sharing_Violation : constant DWORD := 32;
    Error_Broken_Pipe     : constant DWORD := 109;
    Error_Pipe_Busy       : constant DWORD := 231;
    Error_Pipe_Connected  : constant DWORD := 535;

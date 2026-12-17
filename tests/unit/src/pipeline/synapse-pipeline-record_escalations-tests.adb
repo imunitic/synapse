@@ -611,6 +611,58 @@ package body Synapse.Pipeline.Record_Escalations.Tests is
 
    ---------------------------------------------------------------------------
 
+   procedure A_Resumed_Wait_Takes_What_Was_Left_For_It
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      --  A resumed wait as Kind finds Left. Used says whether that ends it;
+      --  otherwise the next reply, an answer, does. A wait after it is a new
+      --  one, which takes no reply that was there before.
+      procedure Check (Kind : Waits.Wait_Kind; Left : String; Used : Boolean)
+      is
+         Context  : aliased Contexts.Execution_Context;
+         Store    : aliased Scripted_Registry;
+         Files    : aliased Fake_Files.Fake_Files;
+         Clock    : aliased Synapse.Adapters.Fake_Clock.Fake_Clock;
+         Recorder : aliased Recorders.Recorder
+           (Context'Access, Store'Access, Clock'Access);
+         E        : Record_Escalation
+           (Recorder'Access, Store'Access, Files'Access, null, Clock'Access);
+
+         function Is_Next (Got : Escalations.Reply) return Boolean is
+           (Got.Kind = Escalations.Answered
+            and then To_String (Got.Text) = "next");
+      begin
+         Assert (Store.Create (Id) = Registry_Store.Created, "made");
+         Recorder.Start (Id, True, JSON.Null_Value, Initial_State);
+         E.Id := To_Unbounded_String (Id);
+         E.Poll := 0.0;
+         E.Resuming := True;
+         Assert (Store.Replace_Reply (Id, J (Left)), "left: " & Left);
+         if not Used then
+            Store.Next.Append (J ("{'answer':'next'}"));
+         end if;
+         Assert
+           (Is_Next (E.Ask (Wait_Of (Kind))) = not Used,
+            (if Used then "it is taken: " else "it is removed: ") & Left);
+         Assert (not Has_Reply (Store), "and is gone: " & Left);
+
+         Assert (Store.Replace_Reply (Id, J ("{'answer':'old'}")), "old");
+         Store.Next.Append (J ("{'answer':'next'}"));
+         Assert
+           (Is_Next (E.Ask (Wait_Of (Kind))), "only the first is resumed");
+      end Check;
+   begin
+      Check (Waits.Question, "{'answer':'use main'}", Used => True);
+      Check (Waits.Edge, "{'answer':'fix it'}", Used => True);
+      Check (Waits.Edge, "{'take':true}", Used => True);
+      Check (Waits.Question, "{'take':true}", Used => False);
+      Check (Waits.Question, "{'attached':42}", Used => False);
+      Check (Waits.Question, "{'detached':true}", Used => False);
+      Check (Waits.Question, "{'done':true}", Used => False);
+   end A_Resumed_Wait_Takes_What_Was_Left_For_It;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
      (AUnit.Format ("Synapse.Pipeline.Record_Escalations"));
@@ -649,6 +701,9 @@ package body Synapse.Pipeline.Record_Escalations.Tests is
       Register_Routine
         (T, A_Terminal_That_Is_Gone_Detaches'Access,
          "a terminal that is gone detaches");
+      Register_Routine
+        (T, A_Resumed_Wait_Takes_What_Was_Left_For_It'Access,
+         "A resumed wait takes what was left for it");
    end Register_Tests;
 
 end Synapse.Pipeline.Record_Escalations.Tests;

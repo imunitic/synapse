@@ -2,6 +2,7 @@ package body Synapse.Pipeline.Fake_Registry is
 
    use Ada.Strings.Unbounded;
    use type Registry_Store.Create_Result;
+   use type Registry_Store.Holder;
 
    overriding
    procedure Open (F : in out Fake_Registry; Work_Directory : String) is
@@ -81,6 +82,45 @@ package body Synapse.Pipeline.Fake_Registry is
          end;
       end if;
    end Update;
+
+   procedure Set_Holder
+     (F : in out Fake_Registry; Id : String; Held : Registry_Store.Holder)
+   is
+      Found : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         Item.Holder := Held;
+         Item.Is_Mine := False;
+      end Change;
+   begin
+      Update (F, Id, Change'Access, Found);
+   end Set_Holder;
+
+   overriding
+   function Hold
+     (F : in out Fake_Registry; Id : String)
+      return Registry_Store.Hold_Result
+   is
+      Result : Registry_Store.Hold_Result := Registry_Store.Failed;
+      Found  : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         if Item.Holder = Registry_Store.Yes and then not Item.Is_Mine then
+            Result := Registry_Store.Taken;
+         else
+            Item.Holder := Registry_Store.Yes;
+            Item.Is_Mine := True;
+            Result := Registry_Store.Held;
+         end if;
+      end Change;
+   begin
+      if Attempt (F, Hold_Op) then
+         Update (F, Id, Change'Access, Found);
+      end if;
+      return Result;
+   end Hold;
 
    overriding
    function Replace_Summary
@@ -423,6 +463,12 @@ package body Synapse.Pipeline.Fake_Registry is
       end loop;
       return Result;
    end Ids;
+
+   overriding
+   function Is_Held
+     (F : Fake_Registry; Id : String) return Registry_Store.Holder is
+     (if F.Held.Contains (Id) then F.Held.Element (Id).Holder
+      else Registry_Store.Unknown);
 
    overriding
    function Read_Summary

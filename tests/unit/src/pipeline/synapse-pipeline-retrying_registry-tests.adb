@@ -10,6 +10,7 @@ package body Synapse.Pipeline.Retrying_Registry.Tests is
    use AUnit.Assertions;
    use Ada.Strings.Unbounded;
    use type Registry_Store.Create_Result;
+   use type Registry_Store.Hold_Result;
    use type Fake_Registry.Operation;
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
@@ -56,6 +57,37 @@ package body Synapse.Pipeline.Retrying_Registry.Tests is
          & "are the only ones given up, and are said once: "
          & To_String (Said));
    end It_Meets_The_Contract;
+
+   procedure Holding_Is_Passed_On_And_Not_Retried
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Inner : aliased Fake_Registry.Fake_Registry;
+      R     : Retrying_Registry (Inner'Access, Wait'Access, Say'Access);
+
+      procedure Other_Holds is
+      begin
+         Inner.Set_Holder ("x", Registry_Store.Yes);
+      end Other_Holds;
+
+      procedure Other_Lets_Go is
+      begin
+         Inner.Set_Holder ("x", Registry_Store.No);
+      end Other_Lets_Go;
+   begin
+      Reset;
+      Registry_Contract.Check_Holding
+        (R, "x", Other_Holds'Access, Other_Lets_Go'Access);
+      Assert (R.Create ("a") = Registry_Store.Created, "made");
+      Inner.Set_Holder ("a", Registry_Store.Yes);
+      Inner.Attempts (Fake_Registry.Hold_Op) := 0;
+      Assert (R.Hold ("a") = Registry_Store.Taken, "it is taken");
+      Assert
+        (Inner.Attempts (Fake_Registry.Hold_Op) = 1,
+         "which is an answer and is not tried again");
+      Assert
+        (Waited = 0 and then Said_Count = 0, "nor waited for or warned of");
+   end Holding_Is_Passed_On_And_Not_Retried;
 
    procedure A_Write_That_Fails_Briefly_Is_Tried_Again
      (T : in out Test_Cases_Class)
@@ -252,6 +284,9 @@ package body Synapse.Pipeline.Retrying_Registry.Tests is
    begin
       Register_Routine
         (T, It_Meets_The_Contract'Access, "It meets the registry contract");
+      Register_Routine
+        (T, Holding_Is_Passed_On_And_Not_Retried'Access,
+         "Holding is passed on and not retried");
       Register_Routine
         (T, A_Write_That_Fails_Briefly_Is_Tried_Again'Access,
          "A write that fails briefly is tried again");

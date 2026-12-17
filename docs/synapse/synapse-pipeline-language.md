@@ -125,7 +125,7 @@ Pipeline Name [Description => "..."] {
 | `Model` | step, system | name or string | The model the harness is asked to use. |
 | `Effort` | step, system | name or string | How much effort the model is asked to put in. Claude: low, medium, high, xhigh, max. Codex: none, minimal, low, medium, high, xhigh, max, ultra, persistent. OpenCode: a variant of the model, which needs a Model. |
 | `Permissions` | step, system | `Read_Only`, `Workspace_Write` or `Full_Access` | What the session may do. A `Read_Only` step edits no file of the repository it works in and may run what it needs; [`run` fails it](synapse-pipeline.md#read_only) when the tree or `HEAD` differs after its session. Default `Workspace_Write`. |
-| `Timeout` | step, system | duration | The most one session may take. |
+| `Timeout` | step, system | duration | The most one session may take. It starts over when a person answers the session's question. |
 | `Retries` | step, system | integer | Extra tries after an execution error or a result that breaks the contract. |
 | `Outcomes` | step, system | JSON object | The outcomes the step may end with, each with what it means and, optionally, the data it hands on. Optional; see [Declaring outcomes](#declaring-outcomes). |
 | `Data` | pipeline, step, system | JSON object; on a step or system also a list of names | On a pipeline, the shapes of the fields its steps hand on, declared once. On a step, the fields it puts in `data` whatever its outcome, each with what it means, or the names of fields the pipeline declares. Optional; see [Declaring data](#declaring-data). |
@@ -157,6 +157,7 @@ The values a session runs with come from the step, its system and its agent:
 - The harness comes from the step, else its system, else `SYNAPSE_PIPELINE_HARNESS`. A step that ends
   up with none is an error.
 - A session's time limit is the step's `Timeout`, else `SYNAPSE_PIPELINE_TIMEOUT`, else 30 minutes.
+  The time a run waits for an answer does not count, and the limit starts over with the answer.
 - The effort comes from the step's `Effort`, else its system's. A step with neither passes none, and
   the harness uses its own default. `check` refuses an effort the step's harness does not offer.
 - A run started with `--harness`, `--model` and `--effort` replaces the harness, model and effort of
@@ -727,7 +728,9 @@ with `Continue`, and a failure of its session goes to `Diagnose` too.
 
 ## Failures
 
-A step that cannot produce a result fails the run at that step. A failed run does not move on. A
+A step that cannot produce a result fails the run at that step. A failed run does not move on by itself;
+[`run --continue`](synapse-pipeline.md#continuing-a-run) goes on with it from that step, also after its
+`Timeout`, prompts or other attributes were corrected. A
 [handler](#when-a-step-fails-handlers) can catch an `execution_error`, a `result_contract_failure`
 or a `repository_changed`, and [`On_Fail => Continue`](#when-the-child-fails-on_fail--continue)
 a failed child run.

@@ -493,7 +493,8 @@ usage: synapse-pipeline <subcommand> [args]
   result --outcome <word> --summary <text> [--data <json>|-] [--pipeline <name> --step <step>]
          build a step's result, checked against the step when one is named
   run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended | --wait-limit <duration>] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
-         run a pipeline to its end
+  run --continue <execution-id> [--unattended | --interactive | --wait-limit <duration>]
+         run a pipeline to its end, or go on with a run that failed or was interrupted
   list [--all] [--top-level]
          the pipelines running now, or all that were run
   info <execution-id> [--format json|text] [--query <rule>] | --events
@@ -761,6 +762,7 @@ Environment:
 
 ```
 usage: synapse-pipeline run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended | --wait-limit <duration>] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
+       synapse-pipeline run --continue <execution-id> [--unattended | --interactive | --wait-limit <duration>]
 
 Runs the pipeline from its first step, one agent session per step, and prints
 the last step's result as JSON on standard output. One line per step goes to
@@ -799,6 +801,17 @@ the child under its parent, and stopping the parent stops it. Runs nest at most
 5 levels deep. A step whose Pipeline is a choice runs the first pipeline whose
 condition is true, else the one under "else".
 
+With --continue a run that failed, or whose program is gone, goes on from the
+step it was in, with its id, name and record and in its folder. Finished steps
+are not repeated, and one that waited for a person asks them again. The
+definitions are used as they are now, so a corrected prompt or time limit takes
+effect; a run whose pipeline has other steps or edges since is refused, and so
+is one that has completed or is still running.
+A run that fails prints this command as its last line on standard error, unless
+another run started it. A new run says when the newest run of the same pipeline
+in the same directory with the same input can be continued, and starts all the
+same.
+
   --input <file>   JSON handed to the first step; '-' reads it from standard
                    input
   --data <file>    a JSON object the input is taken from: the members the
@@ -807,6 +820,10 @@ condition is true, else the one under "else".
   --id <id>        the id of the execution, 1 to 64 letters, digits, '_' and
                    '-', instead of one drawn; it needs a work directory, and
                    an id that is taken is an error
+  --continue <execution-id>
+                   go on with this run, in place of a pipeline's name; only
+                   with --unattended, --interactive or --wait-limit. Without one
+                   of them it is a run without a terminal, whatever it was
   --name <text>    a name for the run, one line of 1 to 120 characters, shown
                    by 'list' and 'info'; it needs a work directory to be kept
   --interactive    run each step's harness on this terminal, where a person can
@@ -877,7 +894,9 @@ without cleaning up, is not listed. Nothing is printed when there is none.
                 record is kept, with the status they ended in: completed,
                 failed, or interrupted when the record says running and
                 nothing answers; one that is paused, or about to be, and whose
-                program is still there is shown as that
+                program is still there is shown as that. Below the list is a
+                line 'continue   synapse-pipeline run --continue <id>' for each
+                run that can be continued
   --top-level   leave child runs out
 
 Environment:
@@ -904,6 +923,9 @@ under 'state' and its events under 'events'.
 The status is paused while the run holds between two steps, and 'pausing after
 <step>' when it was asked to and that step still runs. In the JSON the status is
 running meanwhile, and 'attention' has the state paused once the run holds.
+A run that failed or was interrupted and can be continued has a line
+'continue   synapse-pipeline run --continue <id>', and 'can_continue' is true in
+the JSON.
 Nothing can be started, stopped or changed this way.
 
   --format text   for a person (the default); a string answer is printed bare

@@ -14,12 +14,14 @@ package Synapse.Pipeline.Contexts is
 
       --  Begins the context: the run's identity, the description of the
       --  pipeline it executes, which stays as given, where it starts and the
-      --  run that started it, if one did.
+      --  run that started it, if one did. First_Event numbers the first event
+      --  it records, after those a continued run has already recorded.
       procedure Start
         (Id          : String;
          Description : Synapse.Core.JSON.Value;
          Initial     : States.State;
-         Parent      : Inspection.Parent_Link := (others => <>));
+         Parent      : Inspection.Parent_Link := (others => <>);
+         First_Event : Positive := 1);
 
       procedure Publish (Item : States.State);
 

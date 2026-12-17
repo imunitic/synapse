@@ -21,6 +21,7 @@ package body Synapse.Pipeline.Commands.List is
 
    type Row is record
       Id, Name, Pipeline, Status, Step, Parent : Unbounded_String;
+      Can_Continue : Boolean;
    end record;
 
    package Row_Vectors is new Ada.Containers.Vectors (Positive, Row);
@@ -55,7 +56,8 @@ package body Synapse.Pipeline.Commands.List is
       Pipeline => To_Unbounded_String (Text_Of (Brief, "pipeline")),
       Status   => To_Unbounded_String (Status),
       Step     => To_Unbounded_String (Text_Of (Brief, "current_step")),
-      Parent   => To_Unbounded_String (Parent_Of (Brief)));
+      Parent   => To_Unbounded_String (Parent_Of (Brief)),
+      Can_Continue => JSON.Has_Member (Brief, "can_continue"));
 
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
       Work  : Unbounded_String;
@@ -163,6 +165,14 @@ package body Synapse.Pipeline.Commands.List is
                   else Padded (To_String (R.Step), Widths (5)) & "  "
                        & To_String (R.Parent))
                & LF);
+         end loop;
+         for R of Rows loop
+            if R.Can_Continue then
+               Say
+                 (Env,
+                  "continue   " & Clients.Continue_Command (To_String (R.Id))
+                  & LF);
+            end if;
          end loop;
       end;
       return 0;

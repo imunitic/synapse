@@ -137,12 +137,15 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
 
    --  Keeps the record of execution Id of pipeline Name in State's status:
    --  its directory, its summary and, when Events is not empty, its events.
+   --  Without a Directory it did not say where it worked, and so cannot be
+   --  continued.
    procedure Keep
      (F      : in out Fixture;
       Id     : String;
       Status : States.Run_Status;
       Events : String := "";
-      Parent : Inspection.Parent_Link := (others => <>))
+      Parent : Inspection.Parent_Link := (others => <>);
+      Directory : String := "")
    is
       Item  : States.State := Run_Of (Id, "Dev").Run;
       Wrote : Boolean;
@@ -161,7 +164,7 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
              (Recorders.Summary
                 (Id, "2026-11-04T10:00:00+00:00",
                  (if Closed then "2026-11-04T10:05:00+00:00" else ""), Item,
-                 Parent => Parent)));
+                 Directory => Directory, Parent => Parent)));
       if Events /= "" then
          Wrote := F.Registry.Append_Event (Id, Events);
       end if;
@@ -191,6 +194,95 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
          "live and recorded, each with the status it has: "
          & F.Base.Console.Out_Text);
    end List_All_Adds_What_Is_Recorded;
+
+   --  Four recorded runs that say where they worked: one that completed, one
+   --  that failed, one whose program is gone and one whose program holds it
+   --  without answering; and a failed child run.
+   procedure Keep_Runs_To_Continue (F : in out Fixture) is
+   begin
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      Keep (F, "exec-0", States.Completed, Directory => "/project");
+      Keep (F, "exec-1", States.Failed, Directory => "/project");
+      Keep (F, "exec-2", States.Running, Directory => "/project");
+      Keep (F, "exec-3", States.Running, Directory => "/project");
+      Keep
+        (F, "exec-4", States.Failed, Directory => "/project",
+         Parent =>
+           (Execution => To_Unbounded_String ("exec-1"),
+            Step      => To_Unbounded_String ("B"),
+            Visit     => 1));
+      F.Registry.Set_Holder ("exec-2", Registry_Store.No);
+      F.Registry.Set_Holder ("exec-3", Registry_Store.Yes);
+   end Keep_Runs_To_Continue;
+
+   function Continue_Line (Id : String) return String is
+     ("continue   synapse-pipeline run --continue " & Id & LF);
+
+   procedure List_All_Ends_With_What_Continues_A_Run
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Keep_Runs_To_Continue (F);
+      Assert (List.Run (Env (F), Args ("--all")) = 0, "it succeeds");
+      Assert
+        (Has
+           (F.Base.Console.Out_Text,
+            "exec-1/B" & LF & Continue_Line ("exec-1")
+            & Continue_Line ("exec-2") & Continue_Line ("exec-4"))
+         and then not Has (F.Base.Console.Out_Text, "--continue exec-0")
+         and then not Has (F.Base.Console.Out_Text, "--continue exec-3"),
+         "a line for each run that can go on, after the list: "
+         & F.Base.Console.Out_Text);
+      F.Base.Console.Clear;
+      Assert
+        (List.Run (Env (F), Args ("--all", "--top-level")) = 0
+         and then Has (F.Base.Console.Out_Text, Continue_Line ("exec-2"))
+         and then not Has (F.Base.Console.Out_Text, "exec-4"),
+         "and none for a run that is left out: " & F.Base.Console.Out_Text);
+   end List_All_Ends_With_What_Continues_A_Run;
+
+   procedure Info_Says_What_Continues_A_Run (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+
+      --  What `info` prints of the run Id, in Format.
+      function Told (Id, Format : String) return String is
+      begin
+         F.Base.Console.Clear;
+         Assert
+           (Info.Run (Env (F), Args (Id, "--format", Format)) = 0,
+            Id & " is described");
+         return F.Base.Console.Out_Text;
+      end Told;
+   begin
+      Keep_Runs_To_Continue (F);
+      for Id of Synapse.Pipeline.Commands.Lists.Vector'
+        (Args ("exec-1", "exec-2"))
+      loop
+         declare
+            Name : constant String := To_String (Id);
+         begin
+            Assert
+              (Has (Told (Name, "text"), LF & Continue_Line (Name))
+               and then Has (Told (Name, "json"), """can_continue"":true"),
+               Name & " can go on: " & Told (Name, "json"));
+         end;
+      end loop;
+      for Id of Synapse.Pipeline.Commands.Lists.Vector'
+        (Args ("exec-0", "exec-3"))
+      loop
+         declare
+            Name : constant String := To_String (Id);
+         begin
+            Assert
+              (not Has (Told (Name, "text"), "--continue")
+               and then not Has (Told (Name, "json"), "can_continue"),
+               Name & " cannot go on: " & Told (Name, "json"));
+         end;
+      end loop;
+   end Info_Says_What_Continues_A_Run;
 
    procedure List_Without_All_Is_Still_Only_What_Is_Live
      (T : in out Test_Cases_Class)
@@ -740,6 +832,72 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
          & F.Base.Console.Out_Text);
    end A_Pause_Is_Read_From_The_Record;
 
+   procedure Who_Holds_The_Record_Decides_Whether_A_Run_Is_There
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+
+      --  Whether the run Id is there when its record names the process Pid,
+      --  or none when that is 0, and Held says who holds it.
+      function There
+        (Id : String; Pid : Natural; Held : Registry_Store.Holder)
+         return Boolean
+      is
+      begin
+         F.Registry.Set_Holder (Id, Held);
+         return
+           Is_There
+             (Env (F), "/work", Id,
+              JSON.Parse
+                ("{""status"":""running"""
+                 & (if Pid = 0 then "" else ",""pid"":" & Natural'Image (Pid))
+                 & "}").Item);
+      end There;
+
+      --  No process has the largest number there is.
+      Gone : constant Positive := Positive'Last;
+   begin
+      --  The socket of exec-1 answers and the one of exec-9 does not.
+      Listen (F);
+      Assert (F.Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Assert (F.Registry.Create ("exec-9") = Registry_Store.Created, "made");
+      Assert
+        (There ("exec-9", Gone, Registry_Store.Yes)
+         and then There ("exec-9", 0, Registry_Store.Yes),
+         "a run whose record is held is there, whatever its process id");
+      Assert
+        (not There ("exec-9", Process_Ids.Current, Registry_Store.No),
+         "one whose record nobody holds is gone, although another program "
+         & "has its process id");
+      Assert
+        (not There ("exec-1", 0, Registry_Store.No),
+         "and its socket is not asked");
+      Assert
+        (There ("exec-9", Process_Ids.Current, Registry_Store.Unknown)
+         and then not There ("exec-9", Gone, Registry_Store.Unknown),
+         "without a lock the process id decides");
+      Assert
+        (There ("exec-1", 0, Registry_Store.Unknown)
+         and then not There ("exec-9", 0, Registry_Store.Unknown),
+         "and without that the socket");
+   end Who_Holds_The_Record_Decides_Whether_A_Run_Is_There;
+
+   procedure A_Paused_Run_Nobody_Holds_Is_Interrupted
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      F.Base.Vars.Set ("SYNAPSE_WORK_DIR", "/work");
+      Keep_Going (F, "exec-1", Process_Ids.Current, Holds => True);
+      F.Registry.Set_Holder ("exec-1", Registry_Store.No);
+      Assert (Info.Run (Env (F), Args ("exec-1")) = 0, "info succeeds");
+      Assert
+        (Has (F.Base.Console.Out_Text, "status     interrupted" & LF),
+         "another program has its process id: " & F.Base.Console.Out_Text);
+   end A_Paused_Run_Nobody_Holds_Is_Interrupted;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -807,6 +965,12 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
         (T, List_All_Adds_What_Is_Recorded'Access,
          "list --all adds what is recorded");
       Register_Routine
+        (T, List_All_Ends_With_What_Continues_A_Run'Access,
+         "List --all ends with what continues a run");
+      Register_Routine
+        (T, Info_Says_What_Continues_A_Run'Access,
+         "Info says what continues a run");
+      Register_Routine
         (T, List_Without_All_Is_Still_Only_What_Is_Live'Access,
          "list without --all is still only what is live");
       Register_Routine
@@ -842,6 +1006,12 @@ package body Synapse.Pipeline.Commands.Clients.Tests is
          "A recorded brief keeps the parent");
       Register_Routine (T, List_Shows_A_Pause'Access, "list shows a pause");
       Register_Routine (T, Info_Shows_A_Pause'Access, "info shows a pause");
+      Register_Routine
+        (T, Who_Holds_The_Record_Decides_Whether_A_Run_Is_There'Access,
+         "Who holds the record decides whether a run is there");
+      Register_Routine
+        (T, A_Paused_Run_Nobody_Holds_Is_Interrupted'Access,
+         "A paused run nobody holds is interrupted");
       Register_Routine
         (T, A_Pause_Is_Read_From_The_Record'Access,
          "A pause is read from the record");

@@ -1,5 +1,6 @@
 with Ada.Strings.Unbounded;
 
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Child_Runs;
 with Synapse.Pipeline.Inspectors;
 with Synapse.Pipeline.Prompts;
@@ -27,6 +28,18 @@ with Synapse.Pipeline.Selections;
 --  `child.started` and `child.finished`. When the step chose the child's
 --  pipeline, the detail of `child.started` ends in `case`: the position of
 --  the case that was true, from 1, or "else".
+--
+--  A run that is continued in a pipeline step goes on with the child that
+--  step had started, when it can. A child that has completed is taken with
+--  its result, and only `child.finished` is recorded. One that can be
+--  continued and whose pipeline has the same steps and edges is started as
+--
+--    run --continue <id> [--interactive | --unattended]
+--
+--  and waited for like a new one; its `child.started` ends in
+--  `"continued": true`. Any other is left as it is, and a new child starts.
+--  When the step's session waited for an answer, its child has ended and the
+--  session knows how, so none is started for it.
 
 package Synapse.Pipeline.Commands.Children is
 
@@ -47,9 +60,16 @@ package Synapse.Pipeline.Commands.Children is
       --  Who answers the parent, and so the child.
       Answering    : Prompts.Answer_Mode := Prompts.By_Question;
       Selection    : Selections.Selection := Selections.No_Selection;
+      --  The folder the children work in; empty for the one this program is
+      --  in.
+      Directory    : Ada.Strings.Unbounded.Unbounded_String;
       --  The work directory the records are kept in; empty when there is
       --  none, and then no child can be run.
       Records_Root : Ada.Strings.Unbounded.Unbounded_String;
+      --  The last child run that the visit a continued run goes on with had
+      --  started. The first Run_Child goes on with it when it can; those
+      --  after it start new ones.
+      Unfinished   : Synapse.Core.Optional_Text.Option;
       --  How the last child ended, as the step's conversion session is given
       --  it.
       Last         : Child_Runs.Child_Result;
@@ -58,6 +78,11 @@ package Synapse.Pipeline.Commands.Children is
       --  Where a child's execution id comes from.
       New_Id       : Id_Source := Inspectors.New_Id'Access;
    end record;
+
+   --  Makes the recorded child run Id the last child, for a continued run
+   --  whose step has finished, or whose session was told of the child and
+   --  waits for an answer.
+   procedure Recall (R : in out Runner; Id : String);
 
    overriding
    function Run_Child

@@ -419,6 +419,38 @@ package body Synapse.Pipeline.System_Inspector.Tests is
       Synapse.Test_Scratch.Remove (Scratch);
    end A_Socket_Left_In_The_Short_Folder_Is_Replaced;
 
+   --  A run that is continued has the folder of its record, and the socket
+   --  its first program left there when it was killed.
+   procedure A_Socket_Left_By_A_Killed_Run_Is_Replaced
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Scratch   : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make_Outside_Git;
+      Endpoint  : constant String :=
+        Synapse.Test_Scratch.Path (Scratch, "exec-left/execution.sock");
+      Left      : GNAT.Sockets.Socket_Type;
+      Transport : System_Transport;
+      Listening : Boolean := False;
+      Reason    : Unbounded_String;
+   begin
+      if not On_Windows then
+         Ada.Directories.Create_Path (Directory_Of (Endpoint));
+         --  Closing a socket does not remove its file, as a kill does not.
+         GNAT.Sockets.Create_Socket
+           (Left, GNAT.Sockets.Family_Unix, GNAT.Sockets.Socket_Stream);
+         GNAT.Sockets.Bind_Socket
+           (Left,
+            (Family => GNAT.Sockets.Family_Unix,
+             Name   => To_Unbounded_String (Endpoint)));
+         GNAT.Sockets.Close_Socket (Left);
+         Transport.Listen (Endpoint, Listening, Reason);
+         Assert (Listening, "it is replaced: " & To_String (Reason));
+         Transport.Close;
+      end if;
+      Synapse.Test_Scratch.Remove (Scratch);
+   end A_Socket_Left_By_A_Killed_Run_Is_Replaced;
+
    procedure The_Directory_Is_Private (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Scratch   : constant Synapse.Test_Scratch.Scratch :=
@@ -498,6 +530,9 @@ package body Synapse.Pipeline.System_Inspector.Tests is
       Register_Routine
         (T, A_Socket_Left_In_The_Short_Folder_Is_Replaced'Access,
          "A socket left in the short folder is replaced");
+      Register_Routine
+        (T, A_Socket_Left_By_A_Killed_Run_Is_Replaced'Access,
+         "A socket left by a killed run is replaced");
    end Register_Tests;
 
 end Synapse.Pipeline.System_Inspector.Tests;

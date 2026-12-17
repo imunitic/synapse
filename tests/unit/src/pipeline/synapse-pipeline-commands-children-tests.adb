@@ -7,7 +7,9 @@ with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Child_Runs;
 with Synapse.Pipeline.Choices;
+with Synapse.Pipeline.Configs;
 with Synapse.Pipeline.Contexts;
+with Synapse.Pipeline.Descriptions;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Fake_Process;
 with Synapse.Pipeline.Fake_Terminal;
@@ -72,7 +74,21 @@ package body Synapse.Pipeline.Commands.Children.Tests is
       --  How the step decided the child's pipeline.
       Picked_By   : Choices.Pick_Source := Choices.No_Choice;
       Position    : Natural := 0;
+      --  The child to go on with; it has the record Earlier_Child makes.
+      Unfinished  : Unbounded_String;
+      --  Its status and the pipeline it was recorded with.
+      Earlier     : Unbounded_String := To_Unbounded_String ("running");
+      Its_Name    : Unbounded_String := To_Unbounded_String ("Task");
+      --  The one step its pipeline had, and the visit that started it.
+      Its_Step    : Unbounded_String := To_Unbounded_String ("Build");
+      Its_Visit   : Positive := 2;
+      --  Whether its program is still there.
+      Lives       : Boolean := False;
+      --  Whether the visit has one more attempt after this one.
+      Again       : Boolean := False;
    end record;
+
+   Earlier_Id : constant String := "exec-early";
 
    function Initial_State return States.State is
       Pipeline : Resolved.Pipeline;
@@ -84,6 +100,46 @@ package body Synapse.Pipeline.Commands.Children.Tests is
             others => <>));
       return States.Initial (Pipeline, JSON.Null_Value);
    end Initial_State;
+
+   --  Makes the record of the child S goes on with.
+   procedure Add_Earlier (F : in out Fixture; S : Setting) is
+      Was    : Resolved.Pipeline;
+      Status : constant String := To_String (S.Earlier);
+   begin
+      Was.Name := S.Its_Name;
+      Was.Steps.Append
+        (Resolved.Step'
+           (Name => S.Its_Step, Harness => Harnesses.Claude, others => <>));
+      Assert
+        (F.Registry.Create (Earlier_Id) = Registry_Store.Created
+         and then F.Registry.Write_Description
+                    (Earlier_Id,
+                     JSON.To_String
+                       (Descriptions.Describe
+                          (Was, Configs.Config'(others => <>))))
+         and then F.Registry.Replace_Summary
+                    (Earlier_Id,
+                     "{""id"":""" & Earlier_Id & """,""pipeline"":"""
+                     & To_String (S.Its_Name) & """,""status"":""" & Status
+                     & """,""directory"":""/project"",""parent"":"
+                     & "{""execution"":""exec-parent"",""step"":""Build"","
+                     & """visit"":"
+                     & Ada.Strings.Fixed.Trim
+                         (S.Its_Visit'Image, Ada.Strings.Left)
+                     & "},""state"":"
+                     & (if Status = "completed"
+                        then "{""previous_output"":{""outcome"":""Built"","
+                             & """summary"":""early"",""data"":{}},"
+                             & """failure"":null}"
+                        else JSON.To_String
+                               (States.To_JSON
+                                  (States.Initial (Was, JSON.Null_Value))))
+                     & "}"),
+         "the earlier child's record is made");
+      F.Registry.Set_Holder
+        (Earlier_Id,
+         (if S.Lives then Registry_Store.Yes else Registry_Store.No));
+   end Add_Earlier;
 
    --  Runs the child of step Build's second visit, first attempt, with S,
    --  and hands Check what the fixture holds afterwards, the result and the
@@ -114,6 +170,12 @@ package body Synapse.Pipeline.Commands.Children.Tests is
                        (Child_Id, To_String (S.Summary)),
             "the child's record is made");
       end if;
+      if Length (S.Unfinished) > 0 then
+         Add_Earlier (F, S);
+      end if;
+      if S.Again then
+         F.Sessions.Outcomes.Append (Fake_Process.Exited ("", 1));
+      end if;
       if S.Starts then
          F.Sessions.Outcomes.Append
            (Fake_Process.Exited ("", S.Exit_Code, To_String (S.Errors)));
@@ -138,17 +200,25 @@ package body Synapse.Pipeline.Commands.Children.Tests is
          R.Records_Root := To_Unbounded_String ("/records");
          R.Poll := 0.0;
          R.New_Id := Child_Id'Access;
+         if Length (S.Unfinished) > 0 then
+            R.Unfinished := Synapse.Core.Optional_Text.Of_Value (S.Unfinished);
+            R.Directory := To_Unbounded_String ("/project");
+         end if;
          declare
-            Result : constant Child_Runs.Child_Result :=
-              R.Run_Child
-                ((Pipeline  => To_Unbounded_String ("Task"),
-                  Step      => To_Unbounded_String ("Build"),
-                  Visit     => 2,
-                  Attempt   => 1,
-                  Data      => Parsed (To_String (S.Data)),
-                  Picked_By => S.Picked_By,
-                  Position  => S.Position));
+            Request : Child_Runs.Child_Request :=
+              (Pipeline  => To_Unbounded_String ("Task"),
+               Step      => To_Unbounded_String ("Build"),
+               Visit     => 2,
+               Attempt   => 1,
+               Data      => Parsed (To_String (S.Data)),
+               Picked_By => S.Picked_By,
+               Position  => S.Position);
+            Result  : Child_Runs.Child_Result := R.Run_Child (Request);
          begin
+            if S.Again then
+               Request.Attempt := 2;
+               Result := R.Run_Child (Request);
+            end if;
             Check (F, Result, R.Last);
          end;
       end;
@@ -566,6 +636,210 @@ package body Synapse.Pipeline.Commands.Children.Tests is
       Run_One ((others => <>), Check'Access);
    end The_Input_File_Holds_Only_Declared_Fields;
 
+   Early : constant Unbounded_String := To_Unbounded_String (Earlier_Id);
+
+   procedure A_Completed_Child_Is_Taken_With_Its_Result
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Check
+        (F : in out Fixture; Result, Last : Child_Runs.Child_Result)
+      is
+         Text : constant String := Events (F);
+      begin
+         Assert
+           (F.Sessions.Requests.Is_Empty and then F.Terminal.Requests.Is_Empty,
+            "nothing is started");
+         Assert
+           (Result.Ending = Child_Runs.Child_Completed
+            and then To_String (Result.Execution_Id) = Earlier_Id
+            and then Has (JSON.To_String (Result.Output), """early""")
+            and then Last.Ending = Child_Runs.Child_Completed
+            and then Last.Output = Result.Output,
+            "its result is the child's");
+         Assert
+           (not Has (Text, "child.started")
+            and then Has
+                       (Text,
+                        """child"":""exec-early"",""visit"":2,""attempt"":1,"
+                        & """status"":""completed"",""outcome"":""Built""}"),
+            "the record says how it ended: " & Text);
+      end Check;
+   begin
+      for Mode in Prompts.Answer_Mode loop
+         Run_One
+           ((Answering  => Mode,
+             Unfinished => Early,
+             Earlier    => To_Unbounded_String ("completed"),
+             others     => <>),
+            Check'Access);
+      end loop;
+   end A_Completed_Child_Is_Taken_With_Its_Result;
+
+   procedure An_Unfinished_Child_Is_Continued (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      procedure Check_Mode (Mode : Prompts.Answer_Mode; Option : String) is
+         procedure Check
+           (F : in out Fixture; Result, Last : Child_Runs.Child_Result)
+         is
+            pragma Unreferenced (Last);
+            On_Terminal : constant Boolean := Mode in Prompts.In_Terminal;
+            Text        : constant String := Events (F);
+         begin
+            Assert
+              (Natural (F.Terminal.Requests.Length)
+               = (if On_Terminal then 1 else 0)
+               and then Natural (F.Sessions.Requests.Length)
+                        = (if On_Terminal then 0 else 1),
+               "one program, started as the parent is answered");
+            declare
+               Started : constant Session_Process.Process_Request :=
+                 (if On_Terminal then F.Terminal.Requests (1)
+                  else F.Sessions.Requests (1));
+            begin
+               Assert
+                 (Command_Line (Started)
+                  = Program & " run --continue exec-early" & Option,
+                  "the command line: " & Command_Line (Started));
+               Assert
+                 (To_String (Started.Directory) = "/project",
+                  "in the parent's folder: "
+                  & To_String (Started.Directory));
+            end;
+            Assert
+              (Has
+                 (Text,
+                  """child"":""exec-early"",""visit"":2,""attempt"":1,"
+                  & """case"":2,""continued"":true}"),
+               "child.started: " & Text);
+            --  The fake program leaves the record as it was.
+            Assert
+              (Result.Ending = Child_Runs.Child_Failed
+               and then To_String (Result.Failure.Message)
+                        = "child run exec-early was stopped (exit code 3)"
+               and then Has
+                          (Text,
+                           """child"":""exec-early"",""visit"":2,"
+                           & """attempt"":1,""status"":""failed"""),
+               "how it ended is read from its record: " & Text);
+            Assert
+              (not F.Registry.Read_Output
+                     ("exec-parent", "2-Build-1-child-input.json").Found,
+               "its input is in its own record");
+         end Check;
+      begin
+         Run_One
+           ((Answering  => Mode,
+             Unfinished => Early,
+             Exit_Code  => 3,
+             Picked_By  => Choices.By_Case,
+             Position   => 2,
+             others     => <>),
+            Check'Access);
+      end Check_Mode;
+   begin
+      Check_Mode (Prompts.By_Question, "");
+      Check_Mode (Prompts.Nobody, " --unattended");
+      Check_Mode (Prompts.In_Terminal, " --interactive");
+   end An_Unfinished_Child_Is_Continued;
+
+   procedure Any_Other_Child_Is_Left_And_A_New_One_Starts
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Check_New (S : Setting; What : String) is
+         procedure Check
+           (F : in out Fixture; Result, Last : Child_Runs.Child_Result)
+         is
+            pragma Unreferenced (Last);
+            Text : constant String := Events (F);
+            Line : constant String :=
+              (if not F.Terminal.Requests.Is_Empty
+               then Command_Line (F.Terminal.Requests (1))
+               elsif not F.Sessions.Requests.Is_Empty
+               then Command_Line (F.Sessions.Requests (1))
+               else "");
+         begin
+            Assert
+              (Has (Line, Plain_Line)
+               and then Result.Ending = Child_Runs.Child_Completed
+               and then To_String (Result.Execution_Id) = "exec-child",
+               What & ": a new child starts: " & Line);
+            Assert
+              (Has (Text, Started_Event)
+               and then not Has (Text, Earlier_Id)
+               and then not Has (Text, """continued"""),
+               What & ": and only that is recorded: " & Text);
+         end Check;
+      begin
+         for Mode in Prompts.Answer_Mode loop
+            declare
+               Asked : Setting := S;
+            begin
+               Asked.Answering := Mode;
+               Run_One (Asked, Check'Access);
+            end;
+         end loop;
+      end Check_New;
+   begin
+      Check_New
+        ((Unfinished => Early,
+          Its_Step   => To_Unbounded_String ("Compile"),
+          others     => <>),
+         "other steps");
+      Check_New
+        ((Unfinished => Early, Lives => True, others => <>),
+         "its program is there");
+      Check_New
+        ((Unfinished => Early,
+          Its_Name   => To_Unbounded_String ("Chore"),
+          others     => <>),
+         "another pipeline");
+      Check_New
+        ((Unfinished => Early,
+          Its_Visit  => 1,
+          Earlier    => To_Unbounded_String ("completed"),
+          others     => <>),
+         "another visit");
+      Check_New
+        ((Unfinished => To_Unbounded_String ("exec-gone"), others => <>),
+         "no record");
+   end Any_Other_Child_Is_Left_And_A_New_One_Starts;
+
+   procedure Only_The_First_Attempt_Continues_The_Child
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Check
+        (F : in out Fixture; Result, Last : Child_Runs.Child_Result)
+      is
+         pragma Unreferenced (Last);
+      begin
+         Assert
+           (Natural (F.Sessions.Requests.Length) = 2
+            and then Has
+                       (Command_Line (F.Sessions.Requests (1)),
+                        "run --continue exec-early")
+            and then Has
+                       (Command_Line (F.Sessions.Requests (2)),
+                        "run Task --input "
+                        & "memory:exec-parent/outputs/2-Build-2-child-input"
+                        & ".json --id exec-child"),
+            "the second attempt starts a new child");
+         Assert
+           (Result.Ending = Child_Runs.Child_Completed
+            and then To_String (Result.Execution_Id) = "exec-child",
+            "and its result counts");
+      end Check;
+   begin
+      Run_One
+        ((Unfinished => Early, Again => True, others => <>), Check'Access);
+   end Only_The_First_Attempt_Continues_The_Child;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -613,6 +887,18 @@ package body Synapse.Pipeline.Commands.Children.Tests is
       Register_Routine
         (T, The_Input_File_Holds_Only_Declared_Fields'Access,
          "The input file holds only the declared fields");
+      Register_Routine
+        (T, A_Completed_Child_Is_Taken_With_Its_Result'Access,
+         "A completed child is taken with its result");
+      Register_Routine
+        (T, An_Unfinished_Child_Is_Continued'Access,
+         "An unfinished child is continued");
+      Register_Routine
+        (T, Any_Other_Child_Is_Left_And_A_New_One_Starts'Access,
+         "Any other child is left and a new one starts");
+      Register_Routine
+        (T, Only_The_First_Attempt_Continues_The_Child'Access,
+         "Only the first attempt continues the child");
    end Register_Tests;
 
 end Synapse.Pipeline.Commands.Children.Tests;

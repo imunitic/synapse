@@ -98,6 +98,8 @@ package Synapse.Pipeline.Waits is
       end case;
    end record;
 
+   package Wait_Options is new Synapse.Core.Options (Wait);
+
    function To_JSON (Item : Wait) return Synapse.Core.JSON.Value;
 
    --  What is wrong with a document, said by where in it.

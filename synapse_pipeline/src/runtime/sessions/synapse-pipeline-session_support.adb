@@ -228,7 +228,9 @@ package body Synapse.Pipeline.Session_Support is
             then To_String (Request.Instructions.Value) else ""),
          Last_Result     => Request.Last_Result,
          Child           => Request.Child,
-         Caught          => Request.Caught);
+         Caught          => Request.Caught,
+         Earlier         => Request.Earlier,
+         Execution_Id    => To_String (Request.Execution_Id));
    end Prompt_Of;
 
    procedure Add_Settings

@@ -901,7 +901,7 @@ package body Synapse.Pipeline.Process_Runners.Tests is
          "the command is today's: " & Arguments_Of (Process.Requests (1)));
    end Without_An_Escalation_The_Session_Is_Thrown_Away;
 
-   procedure The_Time_Limit_Is_Shared_And_Waiting_Does_Not_Count
+   procedure The_Time_Limit_Starts_Over_With_An_Answer
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -911,9 +911,12 @@ package body Synapse.Pipeline.Process_Runners.Tests is
       Person   : aliased Fake_Escalation;
       Runner   : Process_Runner
         (Process'Access, Files'Access, Registry'Access);
+      Asked    : Sessions.Session_Request := Request_Of (Prompt_Step);
    begin
       Runner.Escalation := Person'Unchecked_Access;
-      Process.Pause := 1.2;
+      --  The first process takes the whole limit before it asks.
+      Asked.Timeout_Seconds := 1;
+      Process.Pause := 1.1;
       Person.Pause := 1.5;
       Person.Replies.Append (Answered ("use main"));
       Process.Inner.Outcomes.Append
@@ -921,18 +924,53 @@ package body Synapse.Pipeline.Process_Runners.Tests is
       Process.Inner.Outcomes.Append
         (Fake_Process.Exited (Claude_Said ("Done")));
       declare
+         Got : constant Sessions.Session_Result := Runner.Run_Session (Asked);
+      begin
+         Assert (Got.Succeeded, "the session goes on after the answer");
+         Assert
+           (Got.Usage.Elapsed_Seconds in 2 .. 3,
+            "the usage has the time of both processes and not the wait:"
+            & Natural'Image (Got.Usage.Elapsed_Seconds));
+      end;
+      Assert
+        (Natural (Process.Inner.Requests.Length) = 2
+         and then Process.Inner.Requests (1).Timeout_Seconds = 1
+         and then Process.Inner.Requests (2).Timeout_Seconds = 1,
+         "the process after the answer has the whole limit");
+   end The_Time_Limit_Starts_Over_With_An_Answer;
+
+   procedure Without_An_Answer_The_Time_Limit_Does_Not_Start_Over
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process  : aliased Fake_Process.Fake_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Person   : aliased Fake_Escalation;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+   begin
+      Runner.Escalation := Person'Unchecked_Access;
+      Person.Replies.Append (Answered ("use main"));
+      Process.Outcomes.Append
+        (Session_Process.Process_Outcome'
+           (Started => True, Timed_Out => True, others => <>));
+      Process.Outcomes.Append (Fake_Process.Exited (Claude_Said ("Done")));
+      declare
          Got : constant Sessions.Session_Result :=
            Runner.Run_Session (Request_Of (Prompt_Step));
       begin
-         Assert (Got.Succeeded, "it succeeded");
+         Assert
+           (not Got.Succeeded
+            and then Got.Failure.Kind = Failures.Execution_Error
+            and then To_String (Got.Failure.Message)
+                     = "timed out after 90 seconds",
+            "it fails at its limit: " & To_String (Got.Failure.Message));
       end;
       Assert
-        (Process.Inner.Requests (1).Timeout_Seconds = 90
-         and then Process.Inner.Requests (2).Timeout_Seconds = 89,
-         "the second process gets what the first left of the limit, the "
-         & "wait not counted:"
-         & Positive'Image (Process.Inner.Requests (2).Timeout_Seconds));
-   end The_Time_Limit_Is_Shared_And_Waiting_Does_Not_Count;
+        (Natural (Process.Requests.Length) = 1 and then Person.Asked.Is_Empty,
+         "no process follows and nobody is asked");
+   end Without_An_Answer_The_Time_Limit_Does_Not_Start_Over;
 
    --  Runs a session of Step that gives a result, then the request that
    --  continues it with instructions, and checks the second process resumes
@@ -998,6 +1036,183 @@ package body Synapse.Pipeline.Process_Runners.Tests is
         (Prompt_Step (Harnesses.Opencode), Opencode_Said (Codex_Done, "ses_1"),
          Opencode_Said (Codex_Done, "ses_1"), "ses_1");
    end Instructions_After_A_Result_Resume_The_Session;
+
+   --  What the last program of a continued run waited for, in the first
+   --  attempt of Develop's first visit.
+   function Recorded_Wait
+     (Kind : Waits.Wait_Kind := Waits.Question) return Waits.Wait
+   is (Kind     => Kind,
+       Step     => To_Unbounded_String ("Develop"),
+       Visit    => 1,
+       Attempt  => 1,
+       Question => To_Unbounded_String ("Which branch?"),
+       Harness  => Harnesses.Claude,
+       Session  =>
+         Synapse.Core.Optional_Text.Of_Value (To_Unbounded_String ("sess-1")),
+       Day      => To_Unbounded_String ("2026/12/16"),
+       others   => <>);
+
+   --  The transcript the record has of that session.
+   Recorded_Transcript : constant String := "asked" & LF;
+
+   procedure Add_Transcript (Files : in out Fake_Files.Fake_Files) is
+   begin
+      Files.Add_File
+        ("memory:exec-1/transcripts/1-Develop-1.jsonl", Recorded_Transcript);
+   end Add_Transcript;
+
+   procedure A_Pending_Question_Is_Asked_Again (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process  : aliased Fake_Process.Fake_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Person   : aliased Fake_Escalation;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+   begin
+      Runner.Escalation := Person'Unchecked_Access;
+      Assert (Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Add_Transcript (Files);
+      Person.Replies.Append (Answered ("use main"));
+      Process.Outcomes.Append (Fake_Process.Exited (Claude_Said ("Done")));
+      Runner.Go_On_With ("exec-1", Recorded_Wait);
+      Assert
+        (Runner.Run_Session (Recorded_Request).Succeeded,
+         "it ends with the result given after the answer");
+      Assert
+        (Natural (Person.Asked.Length) = 1
+         and then Person.Asked (1).Kind = Waits.Question
+         and then To_String (Person.Asked (1).Question) = "Which branch?"
+         and then To_String (Person.Asked (1).Session.Value) = "sess-1"
+         and then To_String (Person.Asked (1).Day) = "2026/12/16",
+         "the same is asked, with the recorded session");
+      Assert
+        (Natural (Process.Requests.Length) = 1
+         and then Is_Command
+                    (Process.Requests (1),
+                     Harness_Commands.For_Harness (Harnesses.Claude).Resume
+                       (Prompt_Step, "sess-1", "use main",
+                        May_Ask => True)),
+         "the one process resumes it with the answer");
+      Assert
+        (Process.Requests (1).Append_Output
+         and then Transcript_Of (Registry)
+                  = Recorded_Transcript & Line_Of ("use main")
+                    & Claude_Said ("Done"),
+         "and its transcript goes on: " & Transcript_Of (Registry));
+
+      Process.Outcomes.Append (Fake_Process.Exited (Claude_Said ("Done")));
+      Assert (Runner.Run_Session (Recorded_Request).Succeeded, "another");
+      Assert
+        (Natural (Person.Asked.Length) = 1, "only the first session asks it");
+   end A_Pending_Question_Is_Asked_Again;
+
+   procedure A_Pending_Question_Can_End_The_Session
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      --  Runs the session whose question gets Reply, which starts no process.
+      function Ended (Reply : Escalations.Reply)
+         return Sessions.Session_Result
+      is
+         Process  : aliased Fake_Process.Fake_Process;
+         Files    : aliased Fake_Files.Fake_Files;
+         Registry : aliased Fake_Registry.Fake_Registry;
+         Person   : aliased Fake_Escalation;
+         Runner   : Process_Runner
+           (Process'Access, Files'Access, Registry'Access);
+      begin
+         Runner.Escalation := Person'Unchecked_Access;
+         Person.Replies.Append (Reply);
+         Runner.Go_On_With ("exec-1", Recorded_Wait);
+         return Got : constant Sessions.Session_Result :=
+           Runner.Run_Session (Recorded_Request)
+         do
+            Assert (Process.Requests.Is_Empty, "no process ran");
+            Assert
+              (Got.Transcript.Found
+               and then To_String (Got.Transcript.Value)
+                        = "memory:exec-1/transcripts/1-Develop-1.jsonl",
+               "its transcript is the recorded one");
+         end return;
+      end Ended;
+
+      Nobody   : constant Sessions.Session_Result :=
+        Ended ((Kind => Escalations.Unanswered, others => <>));
+      Attached : constant Sessions.Session_Result :=
+        Ended (Final (J ("{'outcome':'Done','summary':'s','data':{}}")));
+   begin
+      Assert
+        (not Nobody.Succeeded
+         and then Nobody.Failure.Kind = Failures.Unanswered,
+         "a wait nobody answers fails it as unanswered");
+      Assert
+        (Attached.Succeeded
+         and then To_String (Attached.Result.Outcome) = "Done",
+         "a turn ended in an attached terminal is its result");
+   end A_Pending_Question_Can_End_The_Session;
+
+   procedure A_Pending_Question_Is_Only_For_Its_Attempt
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process  : aliased Fake_Process.Fake_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Person   : aliased Fake_Escalation;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+      Asked    : Sessions.Session_Request := Recorded_Request;
+   begin
+      Runner.Escalation := Person'Unchecked_Access;
+      Assert (Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Process.Outcomes.Append (Fake_Process.Exited (Claude_Said ("Done")));
+      Runner.Go_On_With ("exec-1", Recorded_Wait);
+      Asked.Attempt := 2;
+      Assert (Runner.Run_Session (Asked).Succeeded, "another attempt runs");
+      Assert
+        (Person.Asked.Is_Empty
+         and then Has
+                    (Arguments_Of (Process.Requests (1)), "--session-id "),
+         "in a session of its own, and nothing is asked");
+   end A_Pending_Question_Is_Only_For_Its_Attempt;
+
+   procedure Instructions_Resume_The_Session_Of_A_Pending_Edge
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Process  : aliased Fake_Process.Fake_Process;
+      Files    : aliased Fake_Files.Fake_Files;
+      Registry : aliased Fake_Registry.Fake_Registry;
+      Person   : aliased Fake_Escalation;
+      Runner   : Process_Runner
+        (Process'Access, Files'Access, Registry'Access);
+      Asked    : Sessions.Session_Request := Recorded_Request;
+   begin
+      Runner.Escalation := Person'Unchecked_Access;
+      Assert (Registry.Create ("exec-1") = Registry_Store.Created, "made");
+      Add_Transcript (Files);
+      Process.Outcomes.Append (Fake_Process.Exited (Claude_Said ("Done")));
+      Runner.Go_On_With ("exec-1", Recorded_Wait (Waits.Edge));
+      Assert (not Runner.Pending.Found, "an edge is no question of a session");
+      Asked.Instructions :=
+        Synapse.Core.Optional_Text.Of_Value
+          (To_Unbounded_String ("also add tests"));
+      Assert (Runner.Run_Session (Asked).Succeeded, "the step goes on");
+      Assert
+        (Person.Asked.Is_Empty
+         and then Is_Command
+                    (Process.Requests (1),
+                     Harness_Commands.For_Harness (Harnesses.Claude).Resume
+                       (Prompt_Step, "sess-1", "also add tests",
+                        May_Ask => True))
+         and then Has
+                    (Transcript_Of (Registry),
+                     Recorded_Transcript & Line_Of ("also add tests")),
+         "in the recorded session and its transcript");
+   end Instructions_Resume_The_Session_Of_A_Pending_Edge;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -1070,11 +1285,26 @@ package body Synapse.Pipeline.Process_Runners.Tests is
         (T, Without_An_Escalation_The_Session_Is_Thrown_Away'Access,
          "Without an escalation the session is thrown away");
       Register_Routine
-        (T, The_Time_Limit_Is_Shared_And_Waiting_Does_Not_Count'Access,
-         "The time limit is shared and waiting does not count");
+        (T, The_Time_Limit_Starts_Over_With_An_Answer'Access,
+         "The time limit starts over with an answer");
+      Register_Routine
+        (T, Without_An_Answer_The_Time_Limit_Does_Not_Start_Over'Access,
+         "Without an answer the time limit does not start over");
       Register_Routine
         (T, Instructions_After_A_Result_Resume_The_Session'Access,
          "Instructions after a result resume the session");
+      Register_Routine
+        (T, A_Pending_Question_Is_Asked_Again'Access,
+         "A pending question is asked again");
+      Register_Routine
+        (T, A_Pending_Question_Can_End_The_Session'Access,
+         "A pending question can end the session");
+      Register_Routine
+        (T, A_Pending_Question_Is_Only_For_Its_Attempt'Access,
+         "A pending question is only for its attempt");
+      Register_Routine
+        (T, Instructions_Resume_The_Session_Of_A_Pending_Edge'Access,
+         "Instructions resume the session of a pending edge");
    end Register_Tests;
 
 end Synapse.Pipeline.Process_Runners.Tests;

@@ -7,6 +7,7 @@ with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Session_Process;
 with Synapse.Pipeline.Session_Runner;
 with Synapse.Pipeline.Sessions;
+with Synapse.Pipeline.Waits;
 
 --  Runs a session as a process of the step's harness. The step's role and
 --  assignment become the prompt; the harness is run in the configuration's
@@ -21,12 +22,14 @@ with Synapse.Pipeline.Sessions;
 --  a turn they ended in an attached terminal is checked as the step's
 --  result, and a wait that nobody answered fails the session as
 --  `unanswered`. A question is never a result, so it is never refused and
---  never counts against the step's retries. The processes of one session
---  share the step's time limit; the time spent waiting does not count. A
---  request with instructions for the step, visit and attempt of the last
---  session continues that session the same way. Without an escalation,
---  nobody answers: the session is thrown away when it ends and a question is
---  an answer that is not a result.
+--  never counts against the step's retries. The step's time limit starts over
+--  with an answer, so the process after it has the whole limit again; the
+--  time spent waiting does not count. A request with instructions for the
+--  step, visit and attempt of the last session continues that session the
+--  same way. A run that is continued while such a question was open puts it to
+--  the escalation again, without a process, and goes on from there (see
+--  Go_On_With). Without an escalation, nobody answers: the session is thrown
+--  away when it ends and a question is an answer that is not a result.
 --
 --  What the harness printed is kept, as it was printed, as the session's
 --  transcript, in the registry under the execution the request names. A
@@ -68,7 +71,20 @@ package Synapse.Pipeline.Process_Runners is
       Last_Session : Ada.Strings.Unbounded.Unbounded_String;
       Last_Day     : Ada.Strings.Unbounded.Unbounded_String;
       Last_Kept    : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  The question a continued run waited for, which its first session
+      --  asks again; set by Go_On_With, and gone after the first session.
+      Pending      : Waits.Wait_Options.Option;
    end record;
+
+   --  The run Id is continued, and its last program waited for Wait, which has
+   --  a session. That session is the last one the runner kept, with the
+   --  transcript the record has of it. When Wait is for a question, the first
+   --  session of its step, visit and attempt starts no process, but asks
+   --  again and is continued with the answer.
+   procedure Go_On_With
+     (R : in out Process_Runner; Id : String; Wait : Waits.Wait)
+   with Pre => Wait.Session.Found;
 
    overriding
    function Run_Session

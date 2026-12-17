@@ -133,6 +133,8 @@ with Synapse.Pipeline.Failures.Tests;
 with Synapse.Pipeline.States.Tests;
 with Synapse.Pipeline.Waits.Tests;
 with Synapse.Pipeline.News.Tests;
+with Synapse.Pipeline.Continuations.Tests;
+with Synapse.Pipeline.Earlier_Tries.Tests;
 with Synapse.Pipeline.Configs.Tests;
 with Synapse.Pipeline.Envelopes.Tests;
 with Synapse.Pipeline.Sessions.Tests;
@@ -430,6 +432,10 @@ package body Test_Suites is
    Pipeline_States_Tests : aliased Synapse.Pipeline.States.Tests.Test_Case;
    Pipeline_Waits_Tests : aliased Synapse.Pipeline.Waits.Tests.Test_Case;
    Pipeline_News_Tests : aliased Synapse.Pipeline.News.Tests.Test_Case;
+   Pipeline_Continuations_Tests :
+     aliased Synapse.Pipeline.Continuations.Tests.Test_Case;
+   Pipeline_Earlier_Tries_Tests :
+     aliased Synapse.Pipeline.Earlier_Tries.Tests.Test_Case;
    Pipeline_Configs_Tests : aliased Synapse.Pipeline.Configs.Tests.Test_Case;
    Pipeline_Envelopes_Tests :
      aliased Synapse.Pipeline.Envelopes.Tests.Test_Case;
@@ -630,6 +636,8 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_States_Tests'Access);
       Result.Add_Test (Pipeline_Waits_Tests'Access);
       Result.Add_Test (Pipeline_News_Tests'Access);
+      Result.Add_Test (Pipeline_Continuations_Tests'Access);
+      Result.Add_Test (Pipeline_Earlier_Tries_Tests'Access);
       Result.Add_Test (Pipeline_Configs_Tests'Access);
       Result.Add_Test (Pipeline_Envelopes_Tests'Access);
       Result.Add_Test (Pipeline_Sessions_Tests'Access);

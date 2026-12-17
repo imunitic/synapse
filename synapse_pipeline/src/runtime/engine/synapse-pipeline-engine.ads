@@ -209,12 +209,20 @@ package Synapse.Pipeline.Engine is
    --  Catch, with the id of the child run when it is a child's that failed, so
    --  a step with a handler goes on at the handler. Continue_Step does the
    --  same with its failures.
+   --
+   --  First_Attempt numbers the step's first attempt. A continued run gives
+   --  the one after those its visit has already had; the step has all its
+   --  `Retries` all the same. Reported is the child run that the session of
+   --  that first attempt was already told of, when the session goes on after a
+   --  question: the attempt then starts no child run, however Reported ended.
    function Execute_Step
-     (Pipeline : Resolved.Pipeline;
-      Run      : States.State;
-      Settings : Configs.Config;
-      Runner   : in out Session_Runner.Runner'Class;
-      Children : access Child_Runs.Child_Runner'Class := null)
+     (Pipeline      : Resolved.Pipeline;
+      Run           : States.State;
+      Settings      : Configs.Config;
+      Runner        : in out Session_Runner.Runner'Class;
+      Children      : access Child_Runs.Child_Runner'Class := null;
+      First_Attempt : Positive := 1;
+      Reported      : Sessions.Child_Report := (Present => False))
       return States.State
    with Pre => Run.Status = States.Running;
 

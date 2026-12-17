@@ -201,7 +201,9 @@ definitions stay written, the problems are on standard error and the exit code i
 A step that fails ends the run, except that `Retries` gives an `execution_error` or a
 `result_contract_failure` more tries. The prompt of a try after a `result_contract_failure` starts its
 contract with "Your last answer was refused:" and one line per problem, such as
-`- data.remaining: required field is missing`, so the session knows what to fix. A
+`- data.remaining: required field is missing`, so the session knows what to fix. When an earlier try of the
+same visit asked questions that were answered, the next try is told each question with its answer, and who
+gave it when that was not the person themselves, so it does not ask again. A
 `quota_exhausted` and a [`repository_changed`](#read_only) are never retried. A run is held to the pipeline's `Max_Steps` steps in all, else
 `SYNAPSE_PIPELINE_MAX_STEPS`, else 100, which catches a loop that never ends; the rounds a
 `While_Decreasing` edge starts on its own are not counted. The failures are
@@ -210,14 +212,17 @@ listed in [the language reference](synapse-pipeline-language.md#failures). A ste
 the run goes on at the handler, and prints `step <name> failed: <kind>: <message> -> <handler>`.
 
 A failed run prints
-`error: step <name> failed: <kind>: <message>` and, for a quota, when the harness says it resets.
+`error: step <name> failed: <kind>: <message>` and, for a quota, when the harness says it resets. A run that
+has a record and was not started by another run then prints the command that
+[continues it](#continuing-a-run) as its last line.
 Steps run one at a time, and a run uses the working directory it was started in.
 
 A step with [`Pipeline`](synapse-pipeline-language.md#running-another-pipeline) first runs that
 pipeline as a child run: `synapse-pipeline run` started again, with its own execution id and record,
 in the same working directory and, for an interactive run, on the same terminal. The parent waits
 for it, then starts the step's own session with the child's result. Stopping the parent stops the
-child too, and the child's record ends as interrupted.
+child too, and the child's record ends as interrupted. [Continuing](#continuing-a-run) the parent
+continues the child first.
 
 ## Configuration
 
@@ -527,7 +532,10 @@ holds. `info` prints a line
 `parent <execution-id> step <step> visit <n>` for a child run, and its JSON form has `parent`: an
 object with `execution`, `step` and `visit`, or null. `info` prints a `name`
 line after the `execution` line when the run has a name, and none when it has not; the JSON form does not
-carry the name. `info --format json` gives the answer as JSON, and `--query` takes a
+carry the name. For a run that failed or was interrupted and that can be [continued](#continuing-a-run), `info`
+prints the line `continue   synapse-pipeline run --continue <execution-id>`, and its JSON form has `can_continue`,
+which is true and is left out for any other run. `list --all` prints one such line below the list for each of
+these runs. `info --format json` gives the answer as JSON, and `--query` takes a
 [JsonLogic](https://jsonlogic.com) rule that the run evaluates over its brief (the members `info`
 shows), its state under `state` and its events under `events`. A `var` path goes through objects only,
 not into a list.
@@ -583,7 +591,7 @@ can make, for an answer, or for a command the permission system denied.
 - **An edge with `Max_Extensions`** that is past its own limit does not wait: the run answers no at once.
 - **The wait has no limit**, unless `--wait-limit <duration>` gives one, such as `30m` or `2h`. A wait
   past the limit fails the run as `unanswered`. The time spent waiting does not count against the step's
-  `Timeout`. The time of a [pause](#pausing-a-run) counts against neither of the two limits.
+  `Timeout`, and the `Timeout` starts over with each answer, so a step that asks late has time to use it. The time of a [pause](#pausing-a-run) counts against neither of the two limits.
 - **Who can answer.** `answer` and `attach` read and write the run's record, not its socket, so they work
   from any terminal of the same user with the same work directory. Neither waits for the run: the run
   reads the reply. `list` and `info` show the run as `waiting`, and
@@ -714,6 +722,51 @@ exec-13a7d7cb goes on with the step Review
 - **Errors**, with exit code 1: a run that is not recorded or not running, `pause` for a run that is paused or
   about to be, and `resume` for one that is not.
 
+### Continuing a run
+
+`run --continue <execution-id>` goes on with a run that is over without having completed: it failed, or it was
+interrupted because its program is gone, for example after a restart of the machine.
+
+```
+$ synapse-pipeline run --continue exec-13a7d7cb
+```
+
+The run goes on from the step it was in and keeps its id, its name and its record. Finished steps are not
+repeated, and each edge keeps the count of how often it was taken. The step starts with all its `Retries`.
+
+- **Finding the command.** A run that fails prints it as its last line on standard error. `info` and `list --all`
+  print it for every run that can be continued. When the newest run of the same pipeline in the same folder with
+  the same input can be continued, a new run says so in one line and starts all the same.
+- **Options.** Only `--unattended`, `--interactive` or `--wait-limit <duration>` can be given with it. Without
+  `--unattended` and `--interactive` the run goes on [without a terminal](#runs-without-a-terminal), whatever it
+  was before. The pipeline, the input, the folder and a harness chosen with `--harness` come from the record, so
+  the command can be called from any folder.
+- **The pipeline may have been corrected.** The definitions are used as they are now, so a longer `Timeout` or a
+  better prompt takes effect. The steps must have the same names in the same order, and each edge the same two
+  ends and the same `While_Decreasing`, because the run counts its edges by position. Otherwise the run is
+  refused, with one line for each difference.
+- **The working folder is left as it is.** Nothing is undone, committed or stashed, so what the interrupted or
+  failed try changed is still there. The step's prompt says that an earlier try was interrupted and that its
+  changes may be in the folder. `changes <execution-id> --step <step>` prints what the sessions that ended
+  changed; a session that was cut off has no patch.
+- **A run that waited for an answer** asks again. A question goes on in the session that asked it, and an edge
+  with `Ask` is asked about without repeating the step that finished. An `answer` given while no program was
+  there is taken. After a question, the step is tried again instead when its session cannot go on: the run is
+  continued with `--unattended` or `--interactive`, the step has another harness now, or the record has no
+  session. With `--unattended`, an edge with `Ask` is taken at once.
+- **An edge that was answered with instructions** is not asked about or taken again when the program was gone
+  before the instructed session ended. The step is tried again, and its prompt has the instructions. When that
+  session itself waited for an answer, its question is asked again instead, as above.
+- **A step that was running a child run** continues the child first. A child that has completed is taken with its
+  result. When the child cannot be continued, a new one starts. That is also so when the child's own program is
+  still running because only the parent's was stopped, so stop the child first: both would work in the same folder.
+  When the step's own session waited for an answer, the child had ended by then and is not run again.
+- **Only one program holds a run.** Of two `run --continue` for the same run, one is refused with
+  `another program holds <execution-id>`.
+- **Errors**, with exit code 1: a run that is not recorded, has completed or is still running, one whose folder
+  is gone, one whose steps or edges are different now, and one whose record lacks what is needed, such as the
+  state. The message says which. The run is not started over, and what its record says stays as it was.
+
 ### Interactive runs
 
 `run <pipeline> --interactive` starts each step's harness on the terminal the command was given, with the step's
@@ -774,11 +827,12 @@ which only the user can enter and which stays after the run has ended:
 
 ```
 execution.sock      only while the run is going, and only when its path is short enough
+run.lock            held by the program that runs it, for as long as that program lives
 execution.json      the summary, replaced as the run goes on
 name                the run's name, only when it has one
 events.jsonl        one event a line, as the socket gives them
-description.json    the pipeline the run began with, as the socket answers `pipeline`
-definitions/        the definition files the run was made from, laid out as a configuration directory
+description.json    the pipeline the run was last started with, as the socket answers `pipeline`
+definitions/        the definition files of that start, laid out as a configuration directory
   synapse-pipeline/
     Develop_Feature.synapse    the pipeline, and every system, agent and prompt a step was built from
 transcripts/
@@ -793,6 +847,11 @@ reply.json          the reply `answer` or `attach` gives it, until the run has r
 pause.json          what `pause` or `resume` asks of it, until the run has read that it may go on
 ```
 
+`run.lock` says whether a program has the run. The operating system lets go of the lock when the program ends,
+however it ends, so a run whose program was killed is not taken for a running one, also when another program has
+its process id by then. The file itself stays. For a record without one, which an older version wrote, the
+process id decides.
+
 `name` holds the run's name as it was given, with no line break after it. `run --name` writes it when the run
 begins, and `name <execution-id> <text>` replaces it at any time, whether the run is going on or over; it does not
 ask the run. `name <execution-id>` with no text removes the file. The file is replaced whole, so a reader sees the
@@ -806,7 +865,10 @@ terminal) and while any run is paused, and `selection` when the run was started 
 `--harness`: an object with the `harness` (`Claude`, `Codex` or `Opencode`) and, when chosen, the `model` and
 `effort`. It also has `pid`, the process id of the `synapse-pipeline run` that records it, so a program can stop
 that run, and, for a child run, `parent`: an object with the parent's `execution` id, the `step` that started
-the child and that step's `visit`. Each try of a step has a transcript of its own, named for the run's step count, the step and the try, and a
+the child and that step's `visit`. While the run asks whether an edge may be taken, it has `asked` as well: an
+object with the `state` that asks and, as `before`, the state the finished step was run from. It stays when the
+run fails as `unanswered` at that edge, and is gone once the run goes on. [`run --continue`](#continuing-a-run)
+needs it to ask again. Each try of a step has a transcript of its own, named for the run's step count, the step and the try, and a
 `session.started` event, recorded before the session runs, and a `session.finished` event that say where it is.
 A transcript is what the harness printed, one JSON event per
 line: Claude's session events ending with its `result`, Codex's `--json` events and OpenCode's `--format json`
@@ -827,7 +889,8 @@ tree, twice for each session.
 
 When a run ends, completed or failed, it also keeps `patches/run.patch`: what changed in that folder from before
 its first session to then, committed or not, with the same limit for new files. The file is empty when the run
-changed nothing. A run that is killed has none.
+changed nothing. A run that is killed has none. When a run is [continued](#continuing-a-run), the file still
+covers everything from before its first session.
 
 A file that already existed is kept whole in its patch. The content of a new file is kept only up to
 `SYNAPSE_PIPELINE_CHANGES_FILE_LIMIT` bytes (1 MB when it is not set); past it the patch has the file's header
@@ -870,7 +933,8 @@ attached session gave the step's result, so that `attach` lets go. `answer` and 
 only when there is none, so of two people answering at once one is refused, and `{"attached": ...}` stays
 while the session is open, so a second `answer` or `attach` is refused. The run stops watching an
 attached session when `attach` ends, or when its process is gone, and waits again. The run removes both
-files when the wait is over, and a new wait removes a reply left from an earlier one. A session resumed with an answer writes into the same transcript, after a line
+files when the wait is over, and a new wait removes a reply left from an earlier one. Only a
+[continued](#continuing-a-run) run that asks again takes an answer that is already there. A session resumed with an answer writes into the same transcript, after a line
 `{"type": "synapse.answer", "text": "<answer>"}`. For an answer given with `--by`, that line also has `by`, and
 its `text` is the whole message the session got, with the line that names who answered.
 
@@ -888,18 +952,19 @@ its `current_step` is the step that comes next. A file that is not such a reques
 `description.json` is the `synapse-pipeline-description/v1` document that `show --format json` prints, as the
 run resolved it when it began: its steps and edges with the harness, permissions and timeout each step runs with,
 and the limits. `definitions/` holds the files as they were when the run began, so editing or removing a
-definition afterwards does not change what the record says. A file that cannot be read when the run begins is
-left out. `XDG_CONFIG_HOME=<record>/definitions synapse-pipeline check <pipeline>`, with `SYNAPSE_PIPELINE_PATH`
+definition afterwards does not change what the record says. `run --continue` writes both again, so after it the
+record has the definitions of the last start and not those of the earlier ones. A file that cannot be read when the
+run begins is left out. `XDG_CONFIG_HOME=<record>/definitions synapse-pipeline check <pipeline>`, with `SYNAPSE_PIPELINE_PATH`
 unset, resolves the pipeline from those files; what comes from the environment, such as the default harness and
 the limits, is the environment's of the moment, and `description.json` is what the run had.
 
 These copies are history. Nothing runs from them: `run` resolves a pipeline from the definition directories as
-they are when it starts, so running a pipeline again runs the files as they are then, not the ones an earlier
+they are when it starts, and so does `run --continue`, so running a pipeline again runs the files as they are then, not the ones an earlier
 record kept.
 
 - `list --all` lists the executions that are over as well, with the status they ended in. One whose record
   says `running` while nothing answers on its socket is shown as `interrupted`, unless it is paused or about to
-  be and its process (`pid`) is still there; it is then shown as that. One with no summary is shown as
+  be and its program is still there; it is then shown as that. One with no summary is shown as
   `incomplete`.
 - `changes <execution-id>` prints what the steps of a run changed, from its record.
 - `info <execution-id>` reads the record when nothing answers, and `info <execution-id> --events` prints the
@@ -976,13 +1041,15 @@ The configuration's environment values are not part of it.
 
 Events are `run.started`, `step.started`, `session.started`, `session.finished`, `session.waiting`,
 `session.resumed`, `session.answered`, `session.attached`, `session.detached`, `edge.asked`, `edge.answered`,
-`child.started`, `child.finished`, `failure.caught`, `step.finished`, `run.paused`, `run.resumed`, `run.completed`
-and `run.failed`, each with a sequence number,
+`child.started`, `child.finished`, `failure.caught`, `step.finished`, `run.paused`, `run.resumed`, `run.continued`,
+`run.completed` and `run.failed`, each with a sequence number,
 the step and a detail object; the last 200 are kept.
 `child.started` is recorded when a pipeline step starts its child run, and `child.finished` when the child has
 ended. The detail of both has the `pipeline` the child runs, its execution id as `child`, and the step's `visit`
 and `attempt`. That of `child.started` also has `case` when the step chose the pipeline: the position of the case
-that was true, counted from 1, or `"else"`. That of `child.finished` also has `status`: `completed` with the child's `outcome`, or `failed`
+that was true, counted from 1, or `"else"`, and `continued: true` when the child is an earlier one that is
+[continued](#continuing-a-run). A child that had completed before its parent was continued is not started again, so
+only `child.finished` is recorded for it then. That of `child.finished` also has `status`: `completed` with the child's `outcome`, or `failed`
 with the failure's `kind`, the `step` it failed at (empty when it failed before its first step) and the
 `message`. A child that is refused before it would start, such as one whose input is refused or that would be nested too
 deep, records neither.
@@ -1008,6 +1075,14 @@ result.
 `run.paused` is recorded when a run begins to hold before a step, and `run.resumed` when it goes on. The step of
 both is the one that comes next, and their detail has `by` when `pause` or `resume` was given `--by`, and is null
 otherwise. A pause that was taken back before the run held records neither.
+`run.continued` is recorded when `run --continue` goes on with a run. Its step is the one the run goes on at, and its
+detail has `after`, `interrupted` or `failed`, and `failure`, the failure as `<kind>: <message>` or null. The sequence
+numbers go on after the last recorded event, and no second `run.started` is recorded:
+
+```json
+{"after": "failed", "failure": "execution_error: timed out after 1800 seconds"}
+```
+
 Any other command is an error.
 A request over 4 KiB is refused and an answer over 1 MiB is replaced by an error. A client that
 connects and says nothing is dropped after two seconds. A client that misbehaves, or an error in

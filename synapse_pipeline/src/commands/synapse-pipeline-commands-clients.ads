@@ -19,13 +19,17 @@ package Synapse.Pipeline.Commands.Clients is
       Directory : out Ada.Strings.Unbounded.Unbounded_String;
       Found     : out Boolean);
 
+   --  Whether the registry, which is open, holds the execution Id.
+   function Is_Recorded (Env : Environment; Id : String) return Boolean;
+
    --  What the registry holds of the execution Id in the shape of a run's
    --  brief, for one that no longer answers: Found is False when the registry
    --  has no such execution. A record that says `running` is shown as
    --  `interrupted`, since nothing answered for it, and an execution whose
    --  summary is missing or cannot be read as `incomplete`. A run that is
    --  paused, or asked to pause, and whose process is still there stays
-   --  `running`, with the `attention` its record has.
+   --  `running`, with the `attention` its record has. A run that can be
+   --  continued has `can_continue`, which is true; no other run has it.
    procedure Recorded_Brief
      (Env   : Environment;
       Work  : String;
@@ -69,12 +73,27 @@ package Synapse.Pipeline.Commands.Clients is
       Ok     : out Boolean);
 
    --  Whether the program of the run Id, recorded as Summary in the work
-   --  directory Work, is still there. A record without a process id is asked
-   --  for on its socket.
+   --  directory Work, is still there: whether a program holds its record. A
+   --  record that cannot tell, such as one an older version wrote, is judged
+   --  by its process id, and one without that is asked for on its socket. The
+   --  registry has to be open.
    function Is_There
      (Env      : Environment;
       Work, Id : String;
       Summary  : Synapse.Core.JSON.Value) return Boolean;
+
+   --  Whether the run Id, recorded as Summary in the work directory Work, can
+   --  go on (see Continuations), as far as its record says: whether its
+   --  pipeline still has the same steps and edges is seen only by `run
+   --  --continue`. The registry has to be open.
+   function Can_Continue
+     (Env      : Environment;
+      Work, Id : String;
+      Summary  : Synapse.Core.JSON.Value) return Boolean;
+
+   --  The command that goes on with the run Id.
+   function Continue_Command (Id : String) return String is
+     ("synapse-pipeline run --continue " & Id);
 
    --  A run that is going on, as `pause` and `resume` see it.
    type Going_Run is record

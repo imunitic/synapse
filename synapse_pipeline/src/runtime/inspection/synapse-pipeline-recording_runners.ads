@@ -1,5 +1,6 @@
 with Ada.Strings.Unbounded;
 
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Patches;
 with Synapse.Pipeline.Recorders;
 with Synapse.Pipeline.Session_Runner;
@@ -16,12 +17,17 @@ with Synapse.Pipeline.Working_Trees;
 --  the attempt, whether it succeeded and where its transcript is. A step with
 --  retries has one such pair of events for each try.
 --
+--  Every request it passes on also says what the record holds of the earlier
+--  sessions of the same visit: the questions they were answered, and whether
+--  one was interrupted (see Earlier_Tries).
+--
 --  A session with instructions continues the visit's step: its
 --  `session.started` also has `"continued": true`. When the session before it
 --  was of the same visit and attempt, it takes no new snapshot or HEAD before
 --  it and is compared with those of the visit's first session, so the
 --  visit's patch holds what all of its sessions changed and the `Read_Only`
---  check covers them all.
+--  check covers them all. The session of a continued run that waits again
+--  for the answer to its question continues in the same way (see Go_On).
 --
 --  When it is given working trees it takes a snapshot of the folder the
 --  session works in before the session and another after it, and keeps what
@@ -78,6 +84,8 @@ package Synapse.Pipeline.Recording_Runners is
       Last_Attempt : Natural := 0;
 
       --  The snapshot before the first session that has one; empty before.
+      --  A run that is continued sets it to the first one its record has, so
+      --  that `run.patch` covers the whole run.
       Start : Ada.Strings.Unbounded.Unbounded_String;
 
       --  The label of the last session's snapshots, and the snapshot and
@@ -93,6 +101,16 @@ package Synapse.Pipeline.Recording_Runners is
    --  have.
    function Label (Id : String; Request : Sessions.Session_Request)
       return String;
+
+   --  The run is continued in the attempt Attempt of its visit Visit, which
+   --  took the snapshot Before of Directory, if it took one: another session
+   --  of it continues that attempt as one with instructions does. HEAD is not
+   --  in the record, so a `Read_Only` session is held to what it is now.
+   procedure Go_On
+     (R              : in out Recording_Runner;
+      Visit, Attempt : Positive;
+      Before         : Synapse.Core.Optional_Text.Option;
+      Directory      : String);
 
    overriding
    function Run_Session
