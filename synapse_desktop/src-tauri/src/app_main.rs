@@ -2,7 +2,8 @@
 //! the host talk by the messages of the protocol over a Link made of Tauri's IPC: `bus_connect` opens
 //! one, `bus_send` sends the host a message, and what the host says comes back on the channel the
 //! page gave. The host reads and writes files and runs programs itself, so the window is given no
-//! file or shell access of its own.
+//! file or shell access of its own. A `synapse://` link that the system hands to the app goes to the
+//! page on a channel of its own, which the page gives with `links_listen`.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -10,13 +11,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use synapse_desktop_host::app_links::AppLinks;
 use synapse_desktop_host::environment::{join_paths, split_paths, Environment};
 use synapse_desktop_host::host::Host;
 use synapse_desktop_host::link::link_pair;
 use synapse_desktop_host::protocol::{ClientMessage, HostKind};
 use synapse_desktop_host::status::{read_login_path, user_shell, with_login_path};
 use tauri::ipc::Channel;
-use tauri::{Manager, State};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_deep_link::DeepLinkExt;
 use tokio::sync::mpsc::UnboundedSender;
 
 /// How long quitting waits for the host to stop its runs and end its terminal sessions.
@@ -77,6 +80,53 @@ async fn bus_close(app: State<'_, App>, connection: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Sends the page the `synapse://` links from now on, and the one that waits for a page. A page that
+/// was loaded again takes the place of the one before it.
+#[tauri::command]
+async fn links_listen(
+    links: State<'_, Arc<AppLinks>>,
+    on_link: Channel<String>,
+) -> Result<(), String> {
+    links.listen(move |link| on_link.send(link).is_ok());
+    Ok(())
+}
+
+fn bring_to_front(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Hands every link the system opens to the page, the one that started the app included.
+fn receive_links(app: &AppHandle) -> tauri_plugin_deep_link::Result<()> {
+    let links = app.state::<Arc<AppLinks>>().inner().clone();
+    let front = app.clone();
+    let opened = links.clone();
+    app.deep_link().on_open_url(move |event| {
+        for url in event.urls() {
+            opened.arrive(url.into());
+        }
+        bring_to_front(&front);
+    });
+    if let Some(urls) = app.deep_link().get_current()? {
+        for url in urls {
+            links.arrive(url.into());
+        }
+        bring_to_front(app);
+    }
+    // An AppImage is not installed, so nothing else registers its scheme, and it may have moved
+    // since the last start.
+    #[cfg(target_os = "linux")]
+    if app.env().appimage.is_some() {
+        if let Err(error) = app.deep_link().register_all() {
+            eprintln!("synapse:// links could not be registered: {error}");
+        }
+    }
+    Ok(())
+}
+
 /// What the app brings with it: its programs on the PATH of everything it starts, and the folders
 /// with the skills and harness files of the `synapse` packages.
 fn bundled(resources: &Path, environment: Environment) -> (Environment, Vec<PathBuf>) {
@@ -119,7 +169,15 @@ fn login_environment() -> Environment {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // These systems open a link by starting the app again. The second one hands its link to the
+    // first and ends, so this comes before every other plugin.
+    #[cfg(any(target_os = "linux", windows))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        bring_to_front(app)
+    }));
+    builder
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         // The system notification when a run starts waiting for a person.
         .plugin(tauri_plugin_notification::init())
@@ -130,7 +188,9 @@ fn main() {
                 .open_js_links_on_click(false)
                 .build(),
         )
+        .manage(Arc::<AppLinks>::default())
         .setup(|app| {
+            receive_links(app.handle())?;
             let resources = app.path().resource_dir()?;
             let (environment, roots) = bundled(&resources, login_environment());
             let host = Arc::new(Host::system(environment, HostKind::Tauri, roots));
@@ -143,7 +203,12 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![bus_connect, bus_send, bus_close])
+        .invoke_handler(tauri::generate_handler![
+            bus_connect,
+            bus_send,
+            bus_close,
+            links_listen
+        ])
         .build(tauri::generate_context!())
         .expect("the app failed to start")
         .run(|app, event| {

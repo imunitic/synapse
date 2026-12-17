@@ -3,6 +3,7 @@
 
 import type { ActionKind } from '../domain/activity.ts'
 import type { RunSelection, TerminalInfo } from '../../shared/transport.ts'
+import type { RunPrefill } from '../domain/app-link.ts'
 import { titleOf } from '../domain/notes.ts'
 import { clampIndex } from '../domain/tabs.ts'
 
@@ -179,11 +180,21 @@ export interface ShellState {
   activeTerminal: string | null
   // How many sessions were opened, so that no two have the same title.
   terminalsOpened: number
-  // The pipeline whose run dialog is open over the page, by name; none when it is shut.
-  runDialog: string | null
+  // The run dialog that is open over the page; none when it is shut.
+  runDialog: OpenRunDialog | null
+  // How many run dialogs were opened, so that each opening has a number of its own.
+  runDialogsOpened: number
   // The restarts asked for, by the id of the run. They are kept here, so that a start under way and
   // why one failed outlive the page and the panel that asked.
   restarts: Record<string, Restart>
+}
+
+// The run dialog of a pipeline, by the pipeline's name. `opening` tells one opening from the next,
+// also for the same pipeline; `prefill` is what a link fills it in with.
+export interface OpenRunDialog {
+  pipeline: string
+  opening: number
+  prefill?: RunPrefill
 }
 
 // Where restarting a run has got to. Only a row of the Executions sidebar asks before it starts, and
@@ -212,6 +223,7 @@ export const initialState: ShellState = {
   activeTerminal: null,
   terminalsOpened: 0,
   runDialog: null,
+  runDialogsOpened: 0,
   restarts: {},
 }
 
@@ -288,7 +300,7 @@ export type Action =
   // A definition was made in the tab closeId: that tab gives way to its page.
   | { type: 'definitionCreated'; closeId: string; page: Page }
   // The run dialog of a pipeline opens over the page that is showing, in place of any other.
-  | { type: 'openRunDialog'; pipeline: string }
+  | { type: 'openRunDialog'; pipeline: string; prefill?: RunPrefill }
   | { type: 'closeRunDialog' }
   // How far the restart of a run has got; with none, there is no restart of it.
   | { type: 'setRestart'; id: string; restart: Restart | null }
@@ -746,8 +758,15 @@ function step(state: ShellState, action: Action): ShellState {
     case 'definitionsChanged':
       return { ...state, reloadToken: state.reloadToken + 1 }
 
-    case 'openRunDialog':
-      return { ...state, runDialog: action.pipeline }
+    case 'openRunDialog': {
+      const opening = state.runDialogsOpened + 1
+      const { pipeline, prefill } = action
+      return {
+        ...state,
+        runDialog: { pipeline, opening, ...(prefill !== undefined && { prefill }) },
+        runDialogsOpened: opening,
+      }
+    }
 
     case 'closeRunDialog':
       return { ...state, runDialog: null }

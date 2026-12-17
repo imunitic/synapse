@@ -996,7 +996,7 @@ describe('the run dialog', () => {
 
   it('opens for a pipeline over the page that is showing, and leaves the tabs as they were', () => {
     const state = reduce(opened, { type: 'openRunDialog', pipeline: 'Develop_Feature' })
-    expect(state.runDialog).toBe('Develop_Feature')
+    expect(state.runDialog).toEqual({ pipeline: 'Develop_Feature', opening: 1 })
     expect(state.tabs).toBe(opened.tabs)
     expect(state.activeId).toBe(opened.activeId)
     expect(state.section).toBe(opened.section)
@@ -1010,7 +1010,30 @@ describe('the run dialog', () => {
       ],
       opened,
     )
-    expect(state.runDialog).toBe('Fix_Bug')
+    expect(state.runDialog).toEqual({ pipeline: 'Fix_Bug', opening: 2 })
+  })
+
+  it('keeps what a link fills it in with', () => {
+    const prefill = { input: { task_id: 'demo-1' }, name: 'Fix login', folder: '/work' }
+    const state = reduce(opened, { type: 'openRunDialog', pipeline: 'Fix_Bug', prefill })
+    expect(state.runDialog).toEqual({ pipeline: 'Fix_Bug', opening: 1, prefill })
+  })
+
+  it('opened twice for one pipeline is a new one each time, also when it was shut between', () => {
+    const open: Action = { type: 'openRunDialog', pipeline: 'Fix_Bug' }
+    expect(run([open, open], opened).runDialog?.opening).toBe(2)
+    expect(run([open, { type: 'closeRunDialog' }, open], opened).runDialog?.opening).toBe(2)
+  })
+
+  it('opened without values after one with them has none', () => {
+    const state = run(
+      [
+        { type: 'openRunDialog', pipeline: 'Fix_Bug', prefill: { name: 'Fix login' } },
+        { type: 'openRunDialog', pipeline: 'Fix_Bug' },
+      ],
+      opened,
+    )
+    expect(state.runDialog).not.toHaveProperty('prefill')
   })
 
   it('is shut again', () => {

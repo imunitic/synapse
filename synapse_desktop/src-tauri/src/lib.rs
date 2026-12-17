@@ -4,6 +4,7 @@
 //! messages ask, family by family.
 
 pub mod agents;
+pub mod app_links;
 pub mod changes;
 pub mod cli;
 pub mod code_index;
@@ -22,6 +23,7 @@ pub mod link;
 pub mod messages;
 pub mod models;
 pub mod note_runs;
+pub mod open_command;
 pub mod open_file;
 pub mod protocol;
 pub mod pty;

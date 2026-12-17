@@ -10,7 +10,8 @@
 #   ci/desktop-release.sh check <app> <programs-version> <app-version>
 #       Checks a built "Synapse Desktop.app": the bundle's signature verifies,
 #       the bundled synapse and synapse-pipeline run and report
-#       <programs-version>, and the app's Info.plist says <app-version>. A
+#       <programs-version>, the bundled synapse-open prints a link, and the
+#       app's Info.plist says <app-version> and names the synapse:// scheme. A
 #       release passes its tag's version for both; a build of a commit that is
 #       not a tag passes 0.0.0-dev and 0.0.0.
 #
@@ -31,16 +32,17 @@
 #   ci/desktop-release.sh check-deb <.deb> <programs-version> <app-version>
 #       Linux: unpacks the package with dpkg-deb, runs the bundled programs from
 #       the unpacked tree, compares the package's version with <app-version>,
-#       then starts the unpacked app under xvfb-run and fails if it ends within
-#       15 seconds. Needs dpkg-deb, xvfb-run and the libraries the app links.
+#       checks that its .desktop file takes synapse:// links, then starts the
+#       unpacked app under xvfb-run and fails if it ends within 15 seconds.
+#       Needs dpkg-deb, xvfb-run and the libraries the app links.
 #
 #   ci/desktop-release.sh check-nsis <setup.exe> <programs-version> <app-version>
 #       Windows, from Git Bash (Git for Windows): runs the installer silently
 #       into a temporary folder, runs the installed programs, compares the
-#       installed app's version with <app-version>, then starts the installed
-#       app and fails if it ends within 15 seconds. Git Bash provides the
-#       `cygpath` that turns a bash path into the Windows path PowerShell and
-#       the installer take.
+#       installed app's version with <app-version>, checks that synapse://
+#       links are registered for the installed app, then starts it and fails if
+#       it ends within 15 seconds. Git Bash provides the `cygpath` that turns a
+#       bash path into the Windows path PowerShell and the installer take.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -99,7 +101,8 @@ run_briefly() {
 }
 
 # Runs synapse and synapse-pipeline of a folder of bundled programs and checks
-# that they report <programs-version>. <suffix> is ".exe" on Windows.
+# that they report <programs-version>, and that synapse-open prints a link.
+# <suffix> is ".exe" on Windows.
 check_programs() {
   local bin="$1" programs_version="$2" suffix="${3:-}"
   local name said
@@ -111,6 +114,12 @@ check_programs() {
     echo "$said"
   done
   [ -x "$bin/synapse-hook$suffix" ] || die "$bin/synapse-hook$suffix is missing or not executable"
+
+  local open="$bin/synapse-open$suffix" link="synapse://note/synapse-001"
+  [ -x "$open" ] || die "$open is missing or not executable"
+  said=$(run_briefly "$open" note synapse-001 --print) || die "$open failed: $said"
+  [ "$said" = "$link" ] || die "synapse-open prints '$said', not '$link'"
+  echo "synapse-open prints $said"
 }
 
 # Whether an installed app's version <said> is the release's <wanted>. A bundle
@@ -160,6 +169,11 @@ check() {
   version_matches "$said" "$app_version" ||
     die "the app's version is '$said', not '$app_version'"
   echo "app version $said"
+
+  said=$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$plist") ||
+    die "$plist names no link scheme"
+  [ "$said" = synapse ] || die "the app's link scheme is '$said', not 'synapse'"
+  echo "link scheme $said"
 }
 
 check_tarball() {
@@ -236,6 +250,16 @@ check_deb() {
     die "the package's version is '$said', not '$app_version'"
   echo "package version $said"
 
+  local entry takes_links=""
+  for entry in "$dir"/usr/share/applications/*.desktop; do
+    if grep -Eq '^MimeType=(.*;)?x-scheme-handler/synapse(;|$)' "$entry" &&
+      grep -Eq '^Exec=.*%[uU]' "$entry"; then
+      takes_links="$entry"
+    fi
+  done
+  [ -n "$takes_links" ] || die "no .desktop file in $deb takes synapse:// links"
+  echo "$(basename "$takes_links") takes synapse:// links"
+
   local exe="$dir/usr/bin/synapse-desktop"
   [ -x "$exe" ] || die "$exe is missing or not executable"
   start_app xvfb-run -a "$exe"
@@ -263,6 +287,17 @@ check_nsis() {
   version_matches "$said" "$app_version" ||
     die "the app's version is '$said', not '$app_version'"
   echo "app version $said"
+
+  said=$(powershell.exe -NoProfile -Command \
+    "(Get-Item 'HKCU:\Software\Classes\synapse\shell\open\command').GetValue('')" | tr -d '\r') ||
+    die "synapse:// links are not registered"
+  # The command is `"<program>" "%1"`. The files are compared and not the
+  # paths, which can differ in case and in short names such as RUNNER~1.
+  local opens
+  opens=$(cut -d '"' -f 2 <<<"$said")
+  [ -n "$opens" ] && [ "$(cygpath -u "$opens")" -ef "$exe" ] ||
+    die "synapse:// links open with '$said', not with '$exe'"
+  echo "synapse:// links open with $said"
 
   start_app "$exe"
   rm -rf "$dir"

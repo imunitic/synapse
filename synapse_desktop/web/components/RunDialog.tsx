@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { selectionArgs } from '../../shared/selection.ts'
 import type { Harness, RunSelection } from '../../shared/transport.ts'
+import type { RunPrefill } from '../domain/app-link.ts'
 import { checkProblems } from '../domain/input-declaration.ts'
 import type { InputDeclaration } from '../domain/pipelines.ts'
 import {
@@ -42,7 +43,8 @@ import { RunInputEditor } from './RunInputEditor.tsx'
 // definitions say, in a folded line below the name and the folder, since it is seldom changed; the
 // line says what is chosen, so a choice is never out of sight; the choice starts empty each time the dialog opens, a model and an effort can only
 // be given once a harness is chosen, and the check of the pipeline is made with the choice, so a
-// refusal shows before the run starts.
+// refusal shows before the run starts. A link can give the input, the name and the folder to start
+// with; the dialog says so, and treats them like anything typed.
 
 // How long the input has to stay the same before it is checked.
 const checkDelayMs = 400
@@ -65,7 +67,8 @@ export function RunDialog({
   onStartInteractive,
   defaultFolder,
   input: declared,
-  prefill,
+  prefill: harnessFolder,
+  link,
   harnessesIn,
 }: {
   pipeline: string
@@ -90,10 +93,14 @@ export function RunDialog({
   input?: InputDeclaration | null
   // The folder of the harness on screen, which takes the place of the one remembered.
   prefill?: FolderPrefill | null
+  // What a link fills the dialog in with. Its folder comes before every other.
+  link?: RunPrefill
   // The running harnesses that work in a folder, by their labels.
   harnessesIn?: (folder: string) => string[]
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const prefill = link?.folder === undefined ? harnessFolder : null
+  const filledByLink = link !== undefined && Object.keys(link).length > 0
   // The input as the editor has it now.
   const [typed, setTyped] = useState<RunInput>({ ok: true, value: undefined })
   // The answer of the last check, for the input it was asked about.
@@ -101,12 +108,13 @@ export function RunDialog({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [folder, setFolder] = useState(
-    () => prefill?.folder ?? readFolder(localStorage, pipeline, defaultFolder),
+    () => link?.folder ?? prefill?.folder ?? readFolder(localStorage, pipeline, defaultFolder),
   )
   // The folder is still the one of the harness on screen, until it is typed over.
   const [fromPrefill, setFromPrefill] = useState(prefill != null)
-  // The run's name, empty each time the dialog opens: a name belongs to one run.
-  const [name, setName] = useState('')
+  // The run's name, empty each time the dialog opens unless a link gives one: a name belongs to one
+  // run.
+  const [name, setName] = useState(link?.name ?? '')
   // The harness, model and effort of the run, empty each time the dialog opens too.
   const [draft, setDraft] = useState<SelectionDraft>(noSelection)
   const fields = selectionFields(draft)
@@ -218,10 +226,15 @@ export function RunDialog({
         <h2 id="run-title" className="card-title">
           Run <span className="mono">{pipeline}</span>
         </h2>
+        {filledByLink && (
+          <p role="note" className="muted">
+            A link filled this in. Check it before you start the run.
+          </p>
+        )}
         <RunInputEditor
           pipeline={pipeline}
           declaration={declared}
-          value={undefined}
+          value={link?.input}
           onChange={(input) => {
             setTyped(input)
             setError(null)

@@ -41,6 +41,8 @@ synapse vault-ambiguous           links that match more than one note
 
 A search that finds nothing is a real result. Say so in one line in the note you then write.
 
+When `synapse-open` is on the `PATH` and the person asks to see a note in the app, run `synapse-open note <id or path>`. Never run it on your own initiative: it takes the focus from what the person is doing.
+
 ## Which command changes a note
 
 - **`synapse vault-edit <path> --old <text>`** for any change inside a section, including flipping one checklist item from `- [ ]` to `- [x]`. It replaces one exact piece of text with the new text from stdin (empty stdin deletes it). It fails and writes nothing when the text occurs zero times or more than once; the error gives the line numbers of the matches. Add more surrounding text to make it unique, or pass `--all` to replace every occurrence. Use `--old-file <file>` for text that does not fit on a command line.

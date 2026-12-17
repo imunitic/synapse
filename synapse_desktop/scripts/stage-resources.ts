@@ -2,13 +2,17 @@
 // the native programs, which the harnesses and the app run by their plain names, and the folders with
 // the skills, commands and harness files of the two packages. The programs are the ones built in
 // this checkout (`just build`); a release builds them for the target and stages them the same way.
+// `synapse-open` belongs to the app, so it is built here, with `--release` as a release build.
 
+import { spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const repo = resolve(import.meta.dirname, '..', '..')
 const out = join(import.meta.dirname, '..', 'src-tauri', 'resources')
 const exe = process.platform === 'win32' ? '.exe' : ''
+const release = process.argv.includes('--release')
+const host = join(import.meta.dirname, '..', 'src-tauri')
 
 const programs = [
   join(repo, 'synapse_cli', 'bin', `synapse${exe}`),
@@ -21,6 +25,24 @@ for (const program of programs) {
     process.exit(1)
   }
 }
+
+const build = spawnSync(
+  'cargo',
+  [
+    'build',
+    '--manifest-path',
+    join(host, 'Cargo.toml'),
+    '--features',
+    'open',
+    '--bin',
+    'synapse-open',
+    ...(release ? ['--release'] : []),
+  ],
+  { stdio: 'inherit' },
+)
+if (build.error) console.error(`cargo could not be run: ${build.error.message}`)
+if (build.status !== 0) process.exit(build.status ?? 1)
+programs.push(join(host, 'target', release ? 'release' : 'debug', `synapse-open${exe}`))
 
 rmSync(out, { recursive: true, force: true })
 mkdirSync(join(out, 'bin'), { recursive: true })

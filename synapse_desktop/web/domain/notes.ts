@@ -100,6 +100,19 @@ export async function searchExact(transport: Transport, query: string): Promise<
   return rows.map((row) => row.split('\t')[0] ?? '').filter((path) => path !== '')
 }
 
+// The notes that have the id in their frontmatter, as `note_id` or as `task_id`.
+export async function notesWithId(transport: Transport, id: string): Promise<string[]> {
+  const rule = JSON.stringify({
+    or: [
+      { '==': [{ var: 'frontmatter.note_id' }, id] },
+      { '==': [{ var: 'frontmatter.task_id' }, id] },
+    ],
+  })
+  const fields = 'frontmatter.note_id,frontmatter.task_id'
+  const rows = lines(await vault(transport, ['vault-search', '--fields', fields], rule))
+  return rows.map((row) => row.split('\t')[0] ?? '').filter((path) => path !== '')
+}
+
 export interface TieredHits {
   // The notes with the exact text, in the order of the ranked search where it has them.
   exact: string[]
