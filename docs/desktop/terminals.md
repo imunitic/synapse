@@ -73,3 +73,15 @@ Click a file, a symbol or a caller to open the file over the whole window, at th
 "Ask the agent" shows on a row when you point at it or reach it with the keyboard. It puts a text about the row into the agent's prompt and does not send it, so you can add your question before you press Enter. For a file that is its path, for a caller the path and line, such as `src/orders/cart.ts:42`, for a symbol its name and place, and for an area or a cluster a request to explain it. In a shell where no agent runs the button is off.
 
 A repository without an index says "No code index yet.": click "Build". The first build of a large repository takes minutes; it goes on in the background, and the rest of the app stays usable. "Refresh" shows when the index is behind the checkout, for example after a commit; until it is refreshed, the tab shows the older one. When a build or a refresh fails, the tab shows the error with "Try again".
+
+## Comment on changes
+
+In the Changes tab and in a commit of the Git tab you can comment on lines and give the comments to the agent of the session.
+
+1. Click a line number to choose the line. Shift-click another one to choose the lines up to it.
+2. Write the comment.
+3. Choose what happens to it:
+   - **Save** (Cmd or Ctrl+Enter) keeps it for a review. Write as many as you want, then click "Send to agent" at the bottom of the sidebar. The agent gets them all at once and is asked to address each one.
+   - **Send now** (Cmd or Ctrl+Shift+Enter) sends only this comment, at once. Use it for a question: the agent gets the place, the lines and your words, and is not asked to change anything. Saved comments stay in the review.
+
+"Send now" and "Send to agent" show when a harness runs in the session. In a shell in which you started the harness yourself, the text is pasted and you press Enter to send it. In any other shell a review can only be copied.

@@ -967,7 +967,8 @@
   font-size: 0.75rem;
 }
 
-.primary:disabled {
+.primary:disabled,
+.secondary:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }

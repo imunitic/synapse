@@ -33,6 +33,26 @@ export function useHarness(session: string | null): { present: boolean; harness:
   return { present: input !== null, harness: input?.harness ?? false }
 }
 
+const bytesOf = (text: string): number => new TextEncoder().encode(text).length + PASTE_MARKS
+
+// Pastes a prompt into the session's terminal, submitted where the session's own program is the
+// harness. Gives back why it could not, or what is left for the person to do, null when nothing is.
+export function pasteToAgent(
+  session: string,
+  text: string,
+): { sent: boolean; said: string | null } {
+  const input = terminalInput(session)
+  if (input === null) return { sent: false, said: 'The terminal of this session is not open.' }
+  if (bytesOf(text) > MAX_INPUT_BYTES) {
+    return { sent: false, said: 'This is too large to paste in one go: copy it instead.' }
+  }
+  input.send(text)
+  return {
+    sent: true,
+    said: input.submits ? null : 'Pasted into the terminal: press Enter there to send it.',
+  }
+}
+
 function CommentItem({
   session,
   comment,
@@ -95,41 +115,36 @@ function CommentItem({
 export function ReviewBar({
   session,
   comments,
+  said,
+  onSaid,
   onShow,
 }: {
   session: string
   comments: readonly NamedComment[]
+  // What was last done with the review or with a comment sent on its own, where it has to be said.
+  said: string | null
+  onSaid: (said: string | null) => void
   // A comment's file is shown in the tab, and commit, it was written on.
   onShow: (comment: ReviewComment) => void
 }) {
   const { present, harness } = useHarness(session)
   const [open, setOpen] = useState(false)
-  const [said, setSaid] = useState<string | null>(null)
   const text = composeReview(comments)
-  const bytes = new TextEncoder().encode(text).length + PASTE_MARKS
-  const tooLarge = bytes > MAX_INPUT_BYTES
+  const tooLarge = bytesOf(text) > MAX_INPUT_BYTES
 
   function send() {
-    const input = terminalInput(session)
-    if (input === null) {
-      setSaid('The terminal of this session is not open.')
-      return
-    }
-    if (tooLarge) {
-      setSaid('The review is too large to paste in one go: copy it instead.')
-      return
-    }
-    input.send(text)
+    const { sent, said } = pasteToAgent(session, text)
+    onSaid(said)
+    if (!sent) return
     clearReview(session)
     setOpen(false)
-    setSaid(input.submits ? null : 'Pasted into the terminal: press Enter there to send it.')
   }
 
   function copy() {
     navigator.clipboard
       .writeText(text)
-      .then(() => setSaid('Copied.'))
-      .catch(() => setSaid('Could not copy the review.'))
+      .then(() => onSaid('Copied.'))
+      .catch(() => onSaid('Could not copy the review.'))
   }
 
   // Nothing to show without comments, unless what was last done with them is still to be said.
