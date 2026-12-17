@@ -62,6 +62,8 @@ synapse-open run Develop_Feature --input input.json --name "Export to CSV" --fol
 
 `synapse-open` is there only in the terminals and harnesses you start in the app. An agent in one of them can use it when you ask, for example, "show me that note in the app".
 
+It is also how an agent starts a pipeline for you: it fills in the run dialog, and you start the run. That run belongs to the app, so it goes on when you close the agent's terminal. A run that an agent starts itself with `synapse-pipeline run` is part of its session and stops with it.
+
 It does not say whether the app found what the link names: the app shows that.
 
 On Windows a link can have at most 2,000 characters, because Windows does not pass on much longer ones. Elsewhere the limit is 100,000. `synapse-open` refuses a longer link and says so. For a long input, start the run with `synapse-pipeline run`; see [synapse-pipeline](../synapse/synapse-pipeline.md).

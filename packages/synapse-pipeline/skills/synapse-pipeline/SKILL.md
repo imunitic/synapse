@@ -266,7 +266,15 @@ There are three kinds of run:
 - **Unattended** (`--unattended`). Nobody answers: steps are not offered a question, an `Ask` edge is taken at once, and the run never waits. Use it for scripts, CI and any run nobody will watch.
 - **Interactive** (`--interactive`). Each step's harness runs on the command's terminal, for a person who wants to watch and answer it. Not for a background job. `synapse-pipeline check <Pipeline> --interactive` says whether every step's harness can do this.
 
-When `synapse-open` is on the `PATH` and the person asks to start a run in the app, or to see a run or a pipeline there, use `synapse-open run <Pipeline> --input - --name <text> --folder .`, `synapse-open execution <id>` or `synapse-open pipeline <Pipeline>`. `run` only fills in the dialog: the person starts the run, and `synapse-pipeline list` then shows it. Never use it on your own initiative: it takes the focus from what the person is doing.
+**Who starts the run decides how long it lives.** A run you start with `synapse-pipeline run` is a child of your session and stops with it. A run the person starts in Synapse Desktop belongs to the app and goes on when your session ends. So when the person asks you to start a pipeline and `synapse-open` is on the `PATH`, use it:
+
+```bash
+echo '<input as JSON>' | synapse-open run <Pipeline> --input - --name <text> --folder .
+```
+
+It opens the app's run dialog, filled in, and starts nothing. Say that the dialog is open and that the person has to start the run; `synapse-pipeline list` then shows its id. Start the run yourself with `synapse-pipeline run` when the person says so, when `synapse-open` is not there or refuses the input as too long, and for a run nobody is there to start.
+
+`synapse-open execution <id>` and `synapse-open pipeline <Pipeline>` show a run or a pipeline in the app when the person asks to see it. Use `synapse-open` only for what the person asked: it takes the focus from what they are doing.
 
 A run takes as long as its sessions, often many minutes, so **run it as a background job** and watch it instead of blocking on it. Use the host's facility for a background command (in Claude Code, a Bash call with `run_in_background`).
 
