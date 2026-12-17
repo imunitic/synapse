@@ -1,0 +1,6 @@
+# The Rust compiler of the desktop app, fixed so that every checkout, CI and the released app use the
+# same. rustup installs it on first use. Raise it in a pull request of its own.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

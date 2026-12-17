@@ -10,6 +10,19 @@ tags = []
 
 executables = ["synapse", "synapse-hook", "synapse-fake"]
 
+# The compilers, fixed so that every checkout, CI and the released programs use the same. The
+# preview is for macOS only: it fixes builds with the SDK of macOS 27, which 16.1.0 cannot do, and
+# the other systems have no 16.2.0 yet. Raise them together in one pull request, with those of the
+# other crates and of ci/linux-release.sh.
+[[depends-on]]
+gprbuild = "=26.0.1"
+
+[[depends-on]]
+[depends-on.'case(os)'.macos]
+gnat_native = "=16.2.0-pre0"
+[depends-on.'case(os)'.'...']
+gnat_native = "=16.1.0"
+
 [[depends-on]]
 synapse = "*"
 

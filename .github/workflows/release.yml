@@ -373,7 +373,9 @@ jobs:
             librsvg2-dev patchelf libxdo-dev libssl-dev xvfb
 
       - name: Toolchain
-        run: rustup toolchain install stable --profile minimal
+        # The version is in synapse_desktop/rust-toolchain.toml.
+        working-directory: synapse_desktop
+        run: rustup toolchain install --no-self-update
 
       - uses: actions/cache@v4
         with:
