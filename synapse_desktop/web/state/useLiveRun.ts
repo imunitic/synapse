@@ -17,11 +17,13 @@ const REFRESH_MS = 2000
 const TRANSCRIPT_MS = 2000
 
 export interface LiveRun {
+  // Whether the run was going on when its record was last read.
+  going: boolean
   // How many finished actions can have changed files: it goes up when the changes are worth asking.
   calls: number
 }
 
-const NONE: LiveRun = { calls: 0 }
+const NONE: LiveRun = { going: false, calls: 0 }
 
 // The actions that can have changed files in the session of a run that is going on, counted from its
 // transcript as it grows. Reads nothing
@@ -80,6 +82,9 @@ export function useLiveRun(executionId: string | null, records?: string): LiveRu
 
   // What was read for another session, such as the one before, is not this one's.
   const seen = read.status === 'ready' && read.data?.path === transcript ? read.data.activity : null
-  if (live === null) return NONE
-  return { calls: seen === null ? 0 : changingCalls(seen) }
+  if (loaded === null || loaded.id !== executionId) return NONE
+  return {
+    going: loaded.record.summary.status === 'running',
+    calls: live === null || seen === null ? 0 : changingCalls(seen),
+  }
 }

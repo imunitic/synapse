@@ -29,8 +29,9 @@ For the same checks on the command line, see [`synapse doctor`](../synapse/cli.m
 The Needs attention card lists, in groups:
 
 - Waiting for you: an interactive pipeline run that waits for your answer, to [an agent in a step or to an edge that asks to be taken once more](executions.md#answer-an-interactive-step).
+- Interrupted runs: runs of the last 30 days whose program is gone, for example after a restart of the machine, with the step each was in. Open one and click "Continue" to [go on with it](executions.md#continue-a-run). A run that another run started is not listed here: it goes on with that run.
 - Harnesses: a harness that is broken.
-- Runs that went wrong: runs that failed or were interrupted lately, with why.
+- Runs that went wrong: runs of the last 7 days that failed, with why, and interrupted ones that another run started.
 - What the vault wants decided: design notes still being discussed, designs that are ready but have no task note yet, tasks in progress with unchecked items, and tasks waiting for review.
 
 Click an entry to open it: a run opens its page, and a note opens in the vault. The refresh button in the card's corner reads everything again now.

@@ -27,6 +27,7 @@ beforeEach(async () => {
     configFile: join(dir, 'config.json'),
     runs: {
       start: () => Promise.reject(new RunNotStarted('stub')),
+      continueRun: () => Promise.reject(new Error('not used')),
       stop: () => {
         throw new NotStartedHere('stub')
       },

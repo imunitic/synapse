@@ -87,12 +87,21 @@ export interface AttentionInputs {
 
 // A run older than this is not news.
 export const RUN_AGE_DAYS = 7
+// An interrupted run can be continued, so it is listed for as long as a cleanup of every finished
+// run keeps it.
+const INTERRUPTED_AGE_DAYS = 30
 const MAX_RUNS = 10
 
-function recent(run: ExecutionSummary, now: Date): boolean {
+function recent(run: ExecutionSummary, now: Date, days: number): boolean {
   if (run.started === null) return false
   const started = Date.parse(run.started)
-  return !Number.isNaN(started) && now.getTime() - started <= RUN_AGE_DAYS * 86_400_000
+  return !Number.isNaN(started) && now.getTime() - started <= days * 86_400_000
+}
+
+// An interrupted run that a person can go on with. One that another run started is continued with
+// that run.
+function isInterrupted(run: ExecutionSummary): boolean {
+  return run.status === 'interrupted' && run.parent === null
 }
 
 function runItem(run: ExecutionSummary): AttentionItem {
@@ -137,10 +146,10 @@ export function vaultGroups(vault: VaultAttention): AttentionGroup[] {
     }))
 }
 
-// The things to look at, in the order they are worth looking: a harness that
-// is broken, then runs that went wrong, then the vault's decisions. What is not
-// set up yet is the setup card's, not a fault. A source
-// that failed is a problem of its own, and a source still loading says nothing.
+// The things to look at, in the order they are worth looking: a run that waits for a person, then
+// runs that were interrupted, then a harness that is broken, then runs that went wrong, then the
+// vault's decisions. What is not set up yet is the setup card's, not a fault. A source that failed
+// is a problem of its own, and a source still loading says nothing.
 export function attentionGroups(inputs: AttentionInputs): AttentionGroup[] {
   const groups: AttentionGroup[] = []
 
@@ -157,6 +166,19 @@ export function attentionGroups(inputs: AttentionInputs): AttentionGroup[] {
           label: `${run.pipeline ?? 'A pipeline'} is waiting for you`,
           detail: waitingFor(run) === '' ? null : waitingFor(run),
           target: { kind: 'execution', id: run.id },
+        })),
+      })
+    }
+    const interrupted = inputs.runs.data.filter(
+      (run) => isInterrupted(run) && recent(run, inputs.now, INTERRUPTED_AGE_DAYS),
+    )
+    if (interrupted.length > 0) {
+      groups.push({
+        key: 'interrupted',
+        title: 'Interrupted runs',
+        items: interrupted.map((run) => ({
+          ...runItem(run),
+          detail: run.currentStep === null ? null : `In the step ${run.currentStep}`,
         })),
       })
     }
@@ -180,7 +202,10 @@ export function attentionGroups(inputs: AttentionInputs): AttentionGroup[] {
 
   if (inputs.runs.status === 'ready') {
     const wrong = inputs.runs.data.filter(
-      (run) => (run.status === 'failed' || run.status === 'interrupted') && recent(run, inputs.now),
+      (run) =>
+        (run.status === 'failed' || run.status === 'interrupted') &&
+        !isInterrupted(run) &&
+        recent(run, inputs.now, RUN_AGE_DAYS),
     )
     if (wrong.length > 0) {
       const items = wrong.slice(0, MAX_RUNS).map(runItem)

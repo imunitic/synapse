@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { CliResult, Transport } from '../../shared/transport.ts'
 import type { ExecutionStatus } from './executions.ts'
 import { fakeTransport, type FakeWorld } from './fake-transport.ts'
-import { canRestart, restartRun } from './restart.ts'
+import { canContinue, canRestart, restartRun } from './restart.ts'
 
 describe('whether a run can be restarted', () => {
   it.each<[ExecutionStatus, boolean]>([
@@ -14,6 +14,19 @@ describe('whether a run can be restarted', () => {
   ])('a %s run: %s, and never while a terminal runs it', (status, offered) => {
     expect(canRestart(status, false)).toBe(offered)
     expect(canRestart(status, true)).toBe(false)
+  })
+})
+
+describe('whether a run can be continued', () => {
+  it.each<[ExecutionStatus, boolean]>([
+    ['failed', true],
+    ['interrupted', true],
+    ['completed', false],
+    ['running', false],
+    ['incomplete', false],
+  ])('a %s run: %s, and never while a terminal runs it', (status, offered) => {
+    expect(canContinue(status, false)).toBe(offered)
+    expect(canContinue(status, true)).toBe(false)
   })
 })
 

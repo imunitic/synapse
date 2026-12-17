@@ -924,6 +924,16 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
         }
     });
 
+    // The run goes on as one this host started, so `run.stop` stops it.
+    let c = context.clone();
+    handlers.on::<RunPauseParams, Answered, _, _>("run.continue", move |params| {
+        let c = c.clone();
+        async move {
+            let config = c.config_with_work_dir()?;
+            answered(c.runs.continue_run(&params.id, &config).await)
+        }
+    });
+
     let c = context.clone();
     handlers.on::<RunAskParams, RunAnswer, _, _>("run.ask", move |params| {
         let c = c.clone();

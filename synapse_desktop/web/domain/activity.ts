@@ -3,6 +3,7 @@
 // gives the same list of actions.
 
 import type { RunEvent } from './executions.ts'
+import { withoutContinuedStarts } from './progress.ts'
 
 // `thinking` comes only from a conversation that is followed as it goes, not
 // from what a step's session printed; `prompt` comes from it too, and from the
@@ -661,7 +662,7 @@ export interface RecordedSession {
 // recorded when it ends, under the visit that is going on.
 export function sessionsByVisit(events: readonly RunEvent[]): RecordedSession[][] {
   const visits: RecordedSession[][] = []
-  for (const event of events) {
+  for (const event of withoutContinuedStarts(events)) {
     if (event.kind === 'step.started') {
       visits.push([])
     } else if (event.kind === 'session.finished') {

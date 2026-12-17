@@ -26,9 +26,10 @@ The page shows, from the top:
 - The diagram of the pipeline, with the run on it: each box says whether the step is running, done (with the outcome it ended with), failed, interrupted or not reached, and how many times it ran. The edges the run took are marked.
 - A handler, a step that runs only when another step fails (see [When a step fails: handlers](../synapse/synapse-pipeline-language.md#when-a-step-fails-handlers)), has a dashed box in a row of its own below the steps. A dashed line joins it to each step whose own `On_Fail` names it. The pipeline's handler, which catches the failures of every other step, says "catches all" in place of lines. A failed step whose failure a handler caught says "failed, caught by" and the handler, for example "failed, caught by Diagnose", and the dashed line the failure took is marked.
 - A step that runs another pipeline, a pipeline step (see [Running another pipeline](../synapse/synapse-pipeline-language.md#running-another-pipeline)), has a small pipeline icon before its name. While its child run goes on, a line under the name says where the child is, for example "Build_Task · on Review, visit 2". When the child has ended, it says how, for example "Build_Task · Completed: Built" or "Build_Task · Failed at Review". When the step [chooses its pipeline by a condition](../synapse/synapse-pipeline-language.md#choosing-the-pipeline-by-a-condition), the line starts with the pipeline that was picked, once its child run has started, for example "Small_Fix · on Review · step 2". Hover over the box of such a step to see its cases. Click the line to open the child run's page. When the step failed because its child failed, the reason at the top names the child run, with a link to it. A step with `On_Fail => Continue` goes on to its own session instead, and its line shows the failure.
+- A step the run was [continued](#continue-a-run) in is one visit, with the tries from before and after: the diagram counts it once, and Outcomes has one row for it.
 - Summary: when the run started and ended, the step it is on and how many steps it ran.
 - Questions: what the run asked, in order, each with the step that asked and its answer. The questions of the steps are here, and the edges the run waited to take. An answer somebody else gave for you, such as an agent that watches the run and answers with `synapse-pipeline answer --by claude`, is marked "answered by claude"; an answer without a mark is your own. A question that was answered in a terminal says so, without the text. A run that asked nothing does not have this part.
-- Definitions it ran: the pipeline and the files it used, as they were when the run began. Click one to read it. The files may have changed since.
+- Definitions it ran: the pipeline and the files it used, as they were when the run began, or when it was last [continued](#continue-a-run). Click one to read it. The files may have changed since.
 - Outcomes: one row per visit, with its outcome and the step that came next. The row of a visit that failed shows its failure, for example "execution_error: the session failed", and when a handler caught it, "caught by" and the handler, whose row follows as the next visit. The row of a visit to a pipeline step has a line above the step's own outcome: "Child run" with the child run's name or pipeline and how it ended, for example "· Completed: Built". Click it to open the child run's page. Open a row to read what the step reported, from the top: its summary, shown as Markdown; its data; and a "JSON" toggle. Each value of the data is shown by its shape: a text as Markdown; a number, `true`, `false` or `null` as it is; a list as a numbered list; and an object as rows of name and value. A click on a web link (`http` or `https`) in the summary or in a text of the data opens it in the browser; any other address is shown as plain text. Where the pipeline describes a field of the data, point at its name to read the description. Click "JSON" to open the data as a tree whose objects and lists fold; "Copy JSON" beside it copies all of the data, whether the tree is open or not. The newest visit's row is open. A run recorded by an older version of synapse-pipeline shows "not recorded".
 - Events: everything the run recorded, in order.
 
@@ -93,14 +94,28 @@ The same works from the command line, with `synapse-pipeline pause <id>` and `sy
 
 "Stop run" on a child run's page ends only the child. The parent's pipeline step then fails because its child failed, or, with `On_Fail => Continue`, goes on to its own session. "Stop run" on the parent's page ends the parent and its child.
 
+## Continue a run
+
+"Continue" at the top of the page goes on with a run that failed, or that was interrupted because its program is gone, for example after a restart of the machine. The run goes on from the step it was in: the steps it has finished are not repeated, and it keeps its id, its name and its record. Nothing in its folder is undone, so what the failed or interrupted try changed is still there. The [Home page](home.md#see-what-needs-attention) lists the runs that were interrupted.
+
+The definitions are used as they are now, so you can correct a prompt or a time limit first. Steps and edges must be the same as before; otherwise the run cannot be continued.
+
+The run goes on without a terminal, also when it ran in one before. When a step needs you, [answer it](#answer-a-run) in the Activity tab. The app started it, so "Stop run" stops it. A run that waited for your answer when it was interrupted asks again.
+
+While the run starts, the button is disabled. When it cannot be continued, the error line at the top of the page says why, and its record stays as it was.
+
+There is no "Continue" while a terminal of the app still runs the run, or the run that started it. The runs of a card on the [Home page](home.md) have none either.
+
+The same works from the command line, with `synapse-pipeline run --continue <id>`; see [Continuing a run](../synapse/synapse-pipeline.md#continuing-a-run).
+
 ## Restart a run
 
-A restart starts a new run like an earlier one. Only a run that is completed, failed or interrupted can be restarted, in two places:
+A restart starts a new run like an earlier one, from its first step. To go on with a run that failed or was interrupted, [continue it](#continue-a-run). Only a run that is completed, failed or interrupted can be restarted, in two places:
 
-- Its page: "Restart" at the top, beside "Delete". It starts the new run at once.
+- Its page: "Restart" at the top, between "Continue", when the run has it, and "Delete". It starts the new run at once.
 - Its row in the Executions panel: the play button before the bin, "Restart this run". It asks first, under the row. Click "Restart" to start the new run, or "Cancel" to start nothing. The row of a running run shows the button disabled, as does every row while you select runs.
 
-The new run takes the pipeline, the input, the folder, the name and the harness, model and effort chosen in the run dialog, if any, of the old one. It runs from the first step with the definitions as they are now, and has an id and a record of its own. Nothing is resumed, and the old run's record stays. It starts as a run from the [run dialog](definitions.md#run-a-pipeline) does: in a terminal when the pipeline can run in one, and without one otherwise. The app then shows the new run.
+The new run takes the pipeline, the input, the folder, the name and the harness, model and effort chosen in the run dialog, if any, of the old one. It runs from the first step with the definitions as they are now, and has an id and a record of its own. Nothing of the old run is continued, and its record stays. It starts as a run from the [run dialog](definitions.md#run-a-pipeline) does: in a terminal when the pipeline can run in one, and without one otherwise. The app then shows the new run.
 
 While a restart is starting, the run's restart buttons are disabled. A run that cannot start says why, and nothing is started. Where the reason shows depends on what refuses the run:
 

@@ -420,6 +420,9 @@ export const messages = {
   // or `resume` said on standard error.
   'run.pause': { params: runPauseParamsSchema, result: z.object({ ok: z.literal(true) }) },
   'run.resume': { params: runPauseParamsSchema, result: z.object({ ok: z.literal(true) }) },
+  // A run that failed or was interrupted goes on from the step it was in, as a run this host started;
+  // an error carries what `synapse-pipeline run --continue` said on standard error.
+  'run.continue': { params: runPauseParamsSchema, result: z.object({ ok: z.literal(true) }) },
   'run.ask': {
     params: z.object({
       executionId: executionIdSchema,
@@ -564,6 +567,7 @@ export const methodHomes = {
   answerRun: 'run.answer',
   pauseRun: 'run.pause',
   resumeRun: 'run.resume',
+  continueRun: 'run.continue',
   homeCardFolder: 'home.folder',
   inspectVault: 'vault.inspect',
   readVaultImage: 'vault.image',

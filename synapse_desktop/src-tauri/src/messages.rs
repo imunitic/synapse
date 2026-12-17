@@ -881,13 +881,13 @@ pub struct RunAnswerParams {
     pub take: Option<bool>,
 }
 
-/// The run that `run.pause` holds and `run.resume` lets go on.
+/// The run that `run.pause` holds, `run.resume` lets go on and `run.continue` goes on with.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct RunPauseParams {
     pub id: String,
 }
 
-/// What `run.answer`, `run.pause` and `run.resume` answer when the command did it.
+/// What `run.answer`, `run.pause`, `run.resume` and `run.continue` answer when the command did it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Answered {
     pub ok: bool,
@@ -1624,6 +1624,7 @@ messages! {
     "run.answer" => RunAnswerParams, Answered;
     "run.pause" => RunPauseParams, Answered;
     "run.resume" => RunPauseParams, Answered;
+    "run.continue" => RunPauseParams, Answered;
     "run.ask" => RunAskParams, RunAnswer;
     "home.folder" => HomeFolderParams, CardFolders;
     "changes.snapshot" => ChangesSnapshotParams, SnapshotAnswer;

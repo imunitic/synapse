@@ -86,6 +86,7 @@ function contextFor(
     },
     runs: {
       start: () => Promise.reject(new Error('not used')),
+      continueRun: () => Promise.reject(new Error('not used')),
       stop: () => undefined,
       stopAll: () => undefined,
     },

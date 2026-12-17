@@ -32,7 +32,7 @@ import {
 import type { PipelineDescription } from '../domain/pipelines.ts'
 import { describeRun, type RunGraph as RunDescription } from '../domain/run-graph.ts'
 import { visitText } from '../domain/run-activity.ts'
-import { canRestart, restartRun } from '../domain/restart.ts'
+import { canContinue, canRestart, restartRun } from '../domain/restart.ts'
 import { dataFieldsFor } from '../domain/step-data.ts'
 import { questionsOf, type RunQuestion } from '../domain/run-questions.ts'
 import type { VisitOutputRead } from '../domain/visit-outputs.ts'
@@ -493,7 +493,7 @@ function RecordedFiles({
     <section className="card" aria-label="Definitions it ran">
       <h2 className="card-title">Definitions it ran</h2>
       <p className="muted small">
-        The files as they were when the run began, and a child run's as they were when it began.
+        The files as they were when the run began or was last continued, and a child run's likewise.
       </p>
       <div className="chips">
         {files.map((file) => (
@@ -533,7 +533,8 @@ export function ExecutionPage({
 }: {
   id: string
   // The records folder of the Home card whose run this is; none for a run in the work directory.
-  // Rename, Delete and Restart run against the work directory, so a card's run has none of them.
+  // Rename, Delete, Restart and Continue run against the work directory, so a card's run has none of
+  // them.
   records?: string
   // The sessions of the terminals, one of which may be an interactive run of this execution.
   terminals: readonly TerminalSession[]
@@ -572,8 +573,9 @@ export function ExecutionPage({
     state.status === 'ready' && state.data.summary.status === 'running',
     records,
   )
-  // What went wrong when the run was stopped, paused, resumed, renamed, restarted or deleted.
+  // What went wrong when the run was stopped, paused, resumed, continued, renamed or deleted.
   const [actionError, setActionError] = useState<string | null>(null)
+  const [continuing, setContinuing] = useState(false)
   // Whether the person opened or closed the card of the terminal; until then it is open while the
   // run goes on.
   const [terminalOpen, setTerminalOpen] = useState<boolean | null>(null)
@@ -643,6 +645,22 @@ export function ExecutionPage({
     reload()
   }
 
+  async function goOn() {
+    setContinuing(true)
+    setActionError(null)
+    try {
+      await transport.continueRun(id)
+      // The run goes on without a terminal, so the one it ended in is not its any more.
+      const left = terminal ?? (holds ? session : undefined)
+      if (left !== undefined) onStopTerminal(left.id)
+    } catch (error) {
+      setActionError(`Could not continue the run: ${messageOf(error)}`)
+    }
+    setContinuing(false)
+    // Also after an error: the run may have been continued elsewhere.
+    reload()
+  }
+
   async function rename(name: string) {
     try {
       await setRunName(transport, id, name)
@@ -692,6 +710,7 @@ export function ExecutionPage({
   const failedChild = summary.failureStep === null ? undefined : childByStep[summary.failureStep]
   const sessions = sessionsByVisit(events)
   const terminalLive = terminal !== undefined && isLiveRun(terminal)
+  const sessionLive = session !== undefined && isLiveRun(session)
   // A run is read before its record is complete, so a live session also counts as going on.
   const open = terminalOpen ?? (terminalLive || summary.status === 'running')
   const waitingText = waitingFor(summary)
@@ -766,6 +785,11 @@ export function ExecutionPage({
         )}
         {summary.status !== 'running' && !terminalLive && (
           <div className="head-actions">
+            {records === undefined && canContinue(summary.status, sessionLive) && (
+              <button className="secondary" disabled={continuing} onClick={() => void goOn()}>
+                Continue
+              </button>
+            )}
             {records === undefined && canRestart(summary.status, terminalLive) && (
               <button
                 className="secondary"
