@@ -29,10 +29,6 @@ package body Synapse.Pipeline.Commands.Progress is
       end Release;
    end Guard;
 
-   --  Text without the control characters an agent's words may hold, such
-   --  as an escape code that would move the cursor or clear the screen: each
-   --  is left out. A line break and a tab stay when Keep_Lines, and are a
-   --  space otherwise.
    function Printable (Text : String; Keep_Lines : Boolean) return String is
       Kept : String (1 .. Text'Length);
       Last : Natural := 0;
@@ -48,6 +44,13 @@ package body Synapse.Pipeline.Commands.Progress is
       end loop;
       return Kept (1 .. Last);
    end Printable;
+
+   function How_To_Answer (Id : String; Edge : Boolean) return String is
+     ("answer with: synapse-pipeline answer " & Id & " ""<text>""" & LF
+      & "or open it: synapse-pipeline attach " & Id & LF
+      & (if Edge
+         then "take the edge: synapse-pipeline answer " & Id & " --take" & LF
+         else ""));
 
    procedure Know (P : in out Printer) is
    begin
@@ -245,13 +248,7 @@ package body Synapse.Pipeline.Commands.Progress is
       Write_Held
         (P,
          Printable (To_String (Wait.Question), Keep_Lines => True) & LF
-         & "answer with: synapse-pipeline answer " & Id & " ""<text>"""
-         & LF
-         & "or open it: synapse-pipeline attach " & Id & LF
-         & (if Wait.Kind = Waits.Edge
-            then "take the edge: synapse-pipeline answer " & Id & " --take"
-                 & LF
-            else ""));
+         & How_To_Answer (Id, Edge => Wait.Kind = Waits.Edge));
    end Asked;
 
    procedure Line (P : in out Printer; Text : String) is

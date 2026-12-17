@@ -33,6 +33,10 @@ test('a question of a run without a terminal is answered under its activity', as
   await box.getByLabel('Your answer').fill('a.txt')
   await send.click()
   await expect(box).toHaveCount(0, { timeout: 30_000 })
+  // The page shows the answer, with no name: the person gave it.
+  const questions = showingPage(page).getByRole('region', { name: 'Questions' })
+  await expect(questions).toContainText('a.txt')
+  await expect(questions).not.toContainText('answered by')
   await expect(page.getByRole('heading', { level: 1, name: id })).toBeVisible()
   await expect(row).not.toContainText('needs you')
   await expect(showingPage(page).locator('.badge[data-status="completed"]')).toBeVisible({

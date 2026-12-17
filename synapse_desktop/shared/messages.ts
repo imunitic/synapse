@@ -26,6 +26,7 @@ import {
   harnessSchema,
   homeCardIdSchema,
   modelSchema,
+  runPauseParamsSchema,
   runReplyParamsSchema,
   runRequestSchema,
   runSelectionSchema,
@@ -415,6 +416,10 @@ export const messages = {
   // A run that waits without a terminal is answered, or told to take its edge; an error carries what
   // `synapse-pipeline answer` said on standard error.
   'run.answer': { params: runReplyParamsSchema, result: z.object({ ok: z.literal(true) }) },
+  // A run is held before its next step, or goes on; an error carries what `synapse-pipeline pause`
+  // or `resume` said on standard error.
+  'run.pause': { params: runPauseParamsSchema, result: z.object({ ok: z.literal(true) }) },
+  'run.resume': { params: runPauseParamsSchema, result: z.object({ ok: z.literal(true) }) },
   'run.ask': {
     params: z.object({
       executionId: executionIdSchema,
@@ -557,6 +562,8 @@ export const methodHomes = {
   startRun: 'run.start',
   stopRun: 'run.stop',
   answerRun: 'run.answer',
+  pauseRun: 'run.pause',
+  resumeRun: 'run.resume',
   homeCardFolder: 'home.folder',
   inspectVault: 'vault.inspect',
   readVaultImage: 'vault.image',

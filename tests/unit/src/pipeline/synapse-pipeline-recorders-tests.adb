@@ -716,6 +716,76 @@ package body Synapse.Pipeline.Recorders.Tests is
       end;
    end A_Run_Records_Its_Parent_And_Process;
 
+   procedure A_Run_That_Is_Paused_Says_So (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      package Option renames Synapse.Core.Optional_Text;
+
+      --  A run that Answering can answer, paused by claude and let go on by
+      --  the person; After is the state of its attention then, "" for none.
+      procedure Check (Answering : Prompts.Answer_Mode; After : String) is
+         Context : aliased Contexts.Execution_Context;
+         Store   : aliased Fake_Registry.Fake_Registry;
+         Clock   : aliased Counting_Clock;
+         R       : Recorder (Context'Access, Store'Access, Clock'Access);
+      begin
+         Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+         R.Start
+           ("exec-1", True, JSON.Null_Value, Initial_State,
+            Answering => Answering);
+
+         R.Pause ("A", Option.Of_Value (To_Unbounded_String ("claude")));
+         declare
+            S    : constant JSON.Value := Summary_Of (Store, "exec-1");
+            Last : constant Inspection.Event :=
+              Context.Current.Events.Last_Element;
+         begin
+            Assert
+              (Text (S, "status") = "running"
+               and then Text (JSON.Member_Value (S, "attention"), "state")
+                        = "paused"
+               and then Text (JSON.Member_Value (S, "attention"), "reason")
+                        = "<JSON_NULL>",
+               "the summary has a running run that is paused");
+            Assert
+              (Has (JSON.To_String (Inspection.Info (Context.Current)),
+                    """state"":""paused"""),
+               "and so has the brief");
+            Assert
+              (Last.Kind = "run.paused" and then Last.Step = "A"
+               and then JSON.To_String (Last.Detail) = "{""by"":""claude""}",
+               "the event has the step that comes next and who asked");
+         end;
+
+         R.Resume ("A", Option.None);
+         declare
+            S    : constant JSON.Value := Summary_Of (Store, "exec-1");
+            Last : constant Inspection.Event :=
+              Context.Current.Events.Last_Element;
+         begin
+            if After = "" then
+               Assert
+                 (not JSON.Has_Member (S, "attention"),
+                  "a run nobody can answer has no attention again");
+            else
+               Assert
+                 (Text (JSON.Member_Value (S, "attention"), "state") = After,
+                  "the run works again");
+            end if;
+            Assert
+              (Last.Kind = "run.resumed" and then Last.Step = "A"
+               and then JSON.Kind_Of (Last.Detail) = JSON.JSON_Null,
+               "the event names nobody when it was the person");
+            Assert
+              (Natural (Context.Current.Events.Length) = 2,
+               "and there is no event of a session");
+         end;
+      end Check;
+   begin
+      Check (Prompts.In_Terminal, "running");
+      Check (Prompts.By_Question, "running");
+      Check (Prompts.Nobody, "");
+   end A_Run_That_Is_Paused_Says_So;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -785,6 +855,9 @@ package body Synapse.Pipeline.Recorders.Tests is
         (T,
          A_Registry_That_Cannot_Keep_What_The_Run_Ran_Does_Not_Stop_It'Access,
          "A registry that cannot keep what the run ran does not stop it");
+      Register_Routine
+        (T, A_Run_That_Is_Paused_Says_So'Access,
+         "A run that is paused says so");
    end Register_Tests;
 
 end Synapse.Pipeline.Recorders.Tests;

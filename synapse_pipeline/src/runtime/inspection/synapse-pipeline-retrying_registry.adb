@@ -214,6 +214,24 @@ package body Synapse.Pipeline.Retrying_Registry is
    end Remove_Reply;
 
    overriding
+   function Replace_Pause
+     (R : in out Retrying_Registry; Id, Content : String) return Boolean
+   is
+      function Once return Boolean is (R.Inner.Replace_Pause (Id, Content));
+   begin
+      return Try (R, Id, "the request to pause", Once'Access);
+   end Replace_Pause;
+
+   overriding
+   function Remove_Pause
+     (R : in out Retrying_Registry; Id : String) return Boolean
+   is
+      function Once return Boolean is (R.Inner.Remove_Pause (Id));
+   begin
+      return Try (R, Id, "the removal of the request to pause", Once'Access);
+   end Remove_Pause;
+
+   overriding
    function Remove (R : in out Retrying_Registry; Id : String) return Boolean
    is
       function Once return Boolean is (R.Inner.Remove (Id));
@@ -259,6 +277,14 @@ package body Synapse.Pipeline.Retrying_Registry is
    begin
       return R.Inner.Read_Reply (Id);
    end Read_Reply;
+
+   overriding
+   function Read_Pause
+     (R : Retrying_Registry; Id : String) return Registry_Store.Maybe_Content
+   is
+   begin
+      return R.Inner.Read_Pause (Id);
+   end Read_Pause;
 
    overriding
    function Read_Events

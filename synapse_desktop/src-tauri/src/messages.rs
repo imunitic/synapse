@@ -881,7 +881,13 @@ pub struct RunAnswerParams {
     pub take: Option<bool>,
 }
 
-/// What `run.answer` answers when the run took the answer.
+/// The run that `run.pause` holds and `run.resume` lets go on.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct RunPauseParams {
+    pub id: String,
+}
+
+/// What `run.answer`, `run.pause` and `run.resume` answer when the command did it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Answered {
     pub ok: bool,
@@ -1351,6 +1357,12 @@ impl Validate for RunAnswerParams {
     }
 }
 
+impl Validate for RunPauseParams {
+    fn check(&self) -> Result<(), String> {
+        named("run id", is_execution_id(&self.id), &self.id)
+    }
+}
+
 impl Validate for RunAskParams {
     fn check(&self) -> Result<(), String> {
         named(
@@ -1610,6 +1622,8 @@ messages! {
     "run.start" => RunStartParams, ExecutionId;
     "run.stop" => ExecutionIdParams, ();
     "run.answer" => RunAnswerParams, Answered;
+    "run.pause" => RunPauseParams, Answered;
+    "run.resume" => RunPauseParams, Answered;
     "run.ask" => RunAskParams, RunAnswer;
     "home.folder" => HomeFolderParams, CardFolders;
     "changes.snapshot" => ChangesSnapshotParams, SnapshotAnswer;

@@ -21,6 +21,7 @@ package body Synapse.Pipeline.Disk_Registry is
    Name_Name    : constant String := "name";
    Waiting_Name : constant String := "waiting.json";
    Reply_Name   : constant String := "reply.json";
+   Pause_Name   : constant String := "pause.json";
    Description_Name : constant String := "description.json";
    Definitions  : constant String := "definitions";
    Transcripts  : constant String := "transcripts";
@@ -464,6 +465,16 @@ package body Synapse.Pipeline.Disk_Registry is
      (R : in out Disk_Registry; Id : String) return Boolean is
      (Remove_File (R, Id, Reply_Name));
 
+   overriding
+   function Replace_Pause
+     (R : in out Disk_Registry; Id, Content : String) return Boolean is
+     (Replace_File (R, Id, Pause_Name, Content));
+
+   overriding
+   function Remove_Pause
+     (R : in out Disk_Registry; Id : String) return Boolean is
+     (Remove_File (R, Id, Pause_Name));
+
    --  Deletes Path and, when it is a directory, everything in it. Unlike
    --  Ada.Directories.Delete_Tree it deletes a file of any kind: the socket
    --  of a run whose program was killed is left behind in its directory. A
@@ -564,6 +575,16 @@ package body Synapse.Pipeline.Disk_Registry is
       end if;
       return Read_Text (Directory_Of (R, Id) & "/" & Reply_Name);
    end Read_Reply;
+
+   overriding
+   function Read_Pause
+     (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content is
+   begin
+      if not Is_Plain (Id) then
+         return (Found => False);
+      end if;
+      return Read_Text (Directory_Of (R, Id) & "/" & Pause_Name);
+   end Read_Pause;
 
    overriding
    function Read_Events

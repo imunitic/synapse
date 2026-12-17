@@ -373,6 +373,65 @@ package body Synapse.Pipeline.Record_Escalations.Tests is
          "both files are gone");
    end A_Take_On_An_Edge_Wait_Takes_It;
 
+   procedure Who_Gave_A_Reply_Is_Recorded_And_Told
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      --  Waits as Kind, is given Reply, and checks the detail of the event
+      --  and By, "" for none.
+      procedure Check
+        (Kind : Waits.Wait_Kind; Reply, Detail : String; By : String)
+      is
+         Context  : aliased Contexts.Execution_Context;
+         Store    : aliased Scripted_Registry;
+         Files    : aliased Fake_Files.Fake_Files;
+         Clock    : aliased Synapse.Adapters.Fake_Clock.Fake_Clock;
+         Recorder : aliased Recorders.Recorder
+           (Context'Access, Store'Access, Clock'Access);
+         E        : Record_Escalation
+           (Recorder'Access, Store'Access, Files'Access, null, Clock'Access);
+      begin
+         Assert (Store.Create (Id) = Registry_Store.Created, "made");
+         Recorder.Start (Id, True, JSON.Null_Value, Initial_State);
+         E.Id := To_Unbounded_String (Id);
+         E.Poll := 0.0;
+         Store.Next.Append (J (Reply));
+         declare
+            Got : constant Escalations.Reply := E.Ask (Wait_Of (Kind));
+         begin
+            Assert
+              (Got.By.Found = (By /= "")
+               and then (if Got.By.Found
+                         then To_String (Got.By.Value) = By),
+               "the runner is told who gave " & Reply);
+         end;
+         declare
+            Event : constant Inspection.Event :=
+              Context.Current.Events.Last_Element;
+         begin
+            Assert
+              (To_String (Event.Kind) = "session.answered"
+               and then JSON.To_String (Event.Detail) = J (Detail),
+               "the event holds " & Detail & ", got "
+               & JSON.To_String (Event.Detail));
+         end;
+      end Check;
+   begin
+      Check
+        (Waits.Question, "{'answer':'main','by':'claude'}",
+         "{'answer':'main','by':'claude'}", "claude");
+      Check
+        (Waits.Question, "{'answer':'main'}", "{'answer':'main'}", "");
+      Check
+        (Waits.Edge, "{'answer':'fix it','by':'claude'}",
+         "{'answer':'fix it','by':'claude'}", "claude");
+      Check
+        (Waits.Edge, "{'take':true,'by':'claude'}",
+         "{'take':true,'by':'claude'}", "claude");
+      Check (Waits.Edge, "{'take':true}", "{'take':true}", "");
+   end Who_Gave_A_Reply_Is_Recorded_And_Told;
+
    procedure A_Take_On_A_Question_Wait_Is_Ignored
      (T : in out Test_Cases_Class)
    is
@@ -572,6 +631,9 @@ package body Synapse.Pipeline.Record_Escalations.Tests is
       Register_Routine
         (T, A_Take_On_An_Edge_Wait_Takes_It'Access,
          "a take on an edge wait takes it");
+      Register_Routine
+        (T, Who_Gave_A_Reply_Is_Recorded_And_Told'Access,
+         "Who gave a reply is recorded and told");
       Register_Routine
         (T, A_Take_On_A_Question_Wait_Is_Ignored'Access,
          "a take on a question wait is ignored");

@@ -9,6 +9,7 @@ import {
   parseEvents,
   parseExecution,
   parseRecord,
+  pauseOf,
   planCleanup,
   readExecution,
   readRunName,
@@ -198,6 +199,42 @@ describe('parseExecution', () => {
   })
 })
 
+describe('pauseOf', () => {
+  const PAUSED = '{"paused":true,"by":"claude","since":"2026-12-17T13:50:00+01:00"}'
+  const summary = (attention?: object) => {
+    const text = JSON.stringify({
+      ...JSON.parse(running('exec-a', '2026-12-17T13:40:00+01:00')),
+      attention,
+    })
+    const parsed = parseExecution('exec-a', text)
+    if (parsed === null) throw new Error('the record was not read')
+    return parsed
+  }
+  const held = summary({ state: 'paused', reason: null, since: 't' })
+
+  it('reads a run that holds, which waits for nobody', () => {
+    expect(held.attention?.state).toBe('paused')
+    expect(waitingFor(held)).toBeNull()
+    expect(pauseOf(held, PAUSED)).toBe('held')
+  })
+
+  it('says a pause is asked for while the step before it runs', () => {
+    expect(pauseOf(summary(), PAUSED)).toBe('asked')
+    expect(pauseOf(summary({ state: 'waiting', reason: 'Which?', since: 't' }), PAUSED)).toBe(
+      'asked',
+    )
+  })
+
+  it('is nothing without a request, after resume, for a file that is none, and for a run that is over', () => {
+    expect(pauseOf(summary(), null)).toBeNull()
+    expect(pauseOf(held, '{"paused":false,"since":"t"}')).toBeNull()
+    expect(pauseOf(held, '{"paused"')).toBeNull()
+    expect(pauseOf(held, '[]')).toBeNull()
+    expect(pauseOf({ ...held, status: 'interrupted' }, PAUSED)).toBeNull()
+    expect(pauseOf({ ...held, status: 'completed' }, PAUSED)).toBeNull()
+  })
+})
+
 describe('parseEvents', () => {
   const one = '{"sequence":1,"kind":"run.started","step":"Develop","detail":{"pipeline":"P"}}'
   const two = '{"sequence":2,"kind":"step.started","step":"Develop","detail":null}'
@@ -343,6 +380,18 @@ describe('readExecution', () => {
     const record = await readExecution(transport, 'exec-04b1adfc')
     expect(record.summary.status).toBe('completed')
     expect(record.events).toHaveLength(1)
+  })
+
+  it('returns the pause that was asked for, and none without the file', async () => {
+    const files = {
+      '/w/pipelines/exec-live/execution.json': running('exec-live', '2026-12-17T13:40:00+01:00'),
+    }
+    const listening = ['exec-live']
+    const plain = fakeTransport({ paths, listening, files })
+    expect((await readExecution(plain, 'exec-live')).pause).toBeNull()
+    const pause = { '/w/pipelines/exec-live/pause.json': '{"paused":true,"since":"t"}' }
+    const paused = fakeTransport({ paths, listening, files: { ...files, ...pause } })
+    expect((await readExecution(paused, 'exec-live')).pause).toBe('asked')
   })
 
   it('returns no events when the file is missing', async () => {

@@ -389,8 +389,9 @@ package body Synapse.Pipeline.Scripted_Runners.Tests is
    begin
       E.Asked := E.Asked + 1;
       E.Question := Wait.Question;
-      return (Kind => Escalations.Answered,
-              Text => To_Unbounded_String ("use main"));
+      return (Kind   => Escalations.Answered,
+              Text   => To_Unbounded_String ("use main"),
+              others => <>);
    end Ask;
 
    Question_Script : constant String :=

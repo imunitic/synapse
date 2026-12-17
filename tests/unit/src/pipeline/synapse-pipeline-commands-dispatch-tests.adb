@@ -77,6 +77,9 @@ package body Synapse.Pipeline.Commands.Dispatch.Tests is
       Says ("cleanup", "--help", Usage.Cleanup_Help);
       Says ("answer", "--help", Usage.Answer_Help);
       Says ("attach", "--help", Usage.Attach_Help);
+      Says ("pause", "--help", Usage.Pause_Help);
+      Says ("resume", "--help", Usage.Resume_Help);
+      Says ("wait", "--help", Usage.Wait_Help);
       Says ("result", "--help", Usage.Result_Help);
       Says ("result", "-h", Usage.Result_Help);
    end Every_Subcommand_Has_Its_Own_Help;
@@ -170,6 +173,25 @@ package body Synapse.Pipeline.Commands.Dispatch.Tests is
          "is the subcommand's own usage, not the unknown-name error");
    end Check_Is_A_Subcommand;
 
+   procedure Pause_Resume_And_Wait_Are_Subcommands
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Is_Its_Own (Subcommand, Help : String) is
+         F : aliased Fixture;
+      begin
+         Assert (Run (Env (F), Args (Subcommand)) = 2, Subcommand & ": 2");
+         Assert
+           (F.Base.Console.Err_Text = Usage.Synopsis (Help),
+            "its own usage: " & F.Base.Console.Err_Text);
+      end Is_Its_Own;
+   begin
+      Is_Its_Own ("pause", Usage.Pause_Help);
+      Is_Its_Own ("resume", Usage.Resume_Help);
+      Is_Its_Own ("wait", Usage.Wait_Help);
+   end Pause_Resume_And_Wait_Are_Subcommands;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -209,6 +231,9 @@ package body Synapse.Pipeline.Commands.Dispatch.Tests is
          "A flag before the subcommand is not its option");
       Register_Routine
         (T, Check_Is_A_Subcommand'Access, "Check is a subcommand");
+      Register_Routine
+        (T, Pause_Resume_And_Wait_Are_Subcommands'Access,
+         "Pause, resume and wait are subcommands");
       Register_Routine
         (T, Version_Names_The_Program_And_Its_Version'Access,
          "Version names the program and its version");

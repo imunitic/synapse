@@ -46,7 +46,10 @@ package body Synapse.Pipeline.Inspection is
         [Member
            ("state",
             JSON.Make_String
-              (if Item.State = Waiting then "waiting" else "running")),
+              (case Item.State is
+                 when Waiting          => "waiting",
+                 when Paused           => "paused",
+                 when Absent | Running => "running")),
          Member
            ("reason",
             (if Item.State = Waiting

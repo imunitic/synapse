@@ -20,7 +20,8 @@ with Synapse.Pipeline.Working_Trees;
 package Synapse.Pipeline.Commands is
 
    --  What the process returns: 0 for success, 1 for a failure the command
-   --  explains, 2 for a usage error.
+   --  explains, 2 for a usage error. `wait` also has 3, for a time that
+   --  passed first.
    subtype Exit_Code is Natural range 0 .. 255;
 
    --  Everything a command may reach for. Access discriminants, so that the

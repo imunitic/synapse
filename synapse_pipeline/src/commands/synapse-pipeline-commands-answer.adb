@@ -1,6 +1,7 @@
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Commands.Clients;
 with Synapse.Pipeline.Commands.Usage;
 with Synapse.Pipeline.Registry_Store;
@@ -59,20 +60,41 @@ package body Synapse.Pipeline.Commands.Answer is
    end Waiting_Of;
 
    function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
-   begin
+      Count : constant Natural := Natural (Args.Length);
+
+      --  The argument at Position, counted from 1, or "" when there is none.
+      function Argument (Position : Positive) return String is
+        (if Position <= Count
+         then To_String (Args (Args.First_Index + Position - 1)) else "");
+
+      Has_By : constant Boolean := Argument (2) = "--by";
+      --  Where the text, `--take` or the `--` before a text stands.
+      Said_At : constant Positive := (if Has_By then 4 else 2);
       --  `answer <id> -- <text>` is always a text, even `--take`.
-      if not (Natural (Args.Length) = 2
-              or else (Natural (Args.Length) = 3
-                       and then To_String (Args (Args.First_Index + 1))
-                                = "--"))
+      Dashes : constant Boolean :=
+        Count = Said_At + 1 and then Argument (Said_At) = "--";
+      By : Synapse.Core.Optional_Text.Option;
+   begin
+      if not (Count = Said_At or else Dashes)
+        or else (Has_By and then Argument (3) = "--")
+        or else (not Dashes and then Argument (Said_At) = "--by")
       then
          return Usage_Error (Env, Usage);
+      end if;
+      if Has_By then
+         declare
+            Ok : Boolean;
+         begin
+            Clients.Read_By (Env, Argument (3), By, Ok);
+            if not Ok then
+               return Usage_Error (Env, Usage);
+            end if;
+         end;
       end if;
       declare
          Id   : constant String := To_String (Args.First_Element);
          Text : constant String := To_String (Args.Last_Element);
-         Take : constant Boolean :=
-           Natural (Args.Length) = 2 and then Text = "--take";
+         Take : constant Boolean := not Dashes and then Text = "--take";
          Work  : Unbounded_String;
          Found : Boolean;
          Wait  : Waits.Wait;
@@ -107,8 +129,9 @@ package body Synapse.Pipeline.Commands.Answer is
          end if;
          declare
             Reply : constant Waits.Reply :=
-              (if Take then (Kind => Waits.Take)
+              (if Take then (Kind => Waits.Take, By => By)
                else (Kind => Waits.Answer,
+                     By   => By,
                      Text => To_Unbounded_String (Text)));
          begin
             if not Env.Registry.Create_Reply

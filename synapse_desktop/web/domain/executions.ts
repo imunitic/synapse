@@ -22,11 +22,12 @@ const executionSchema = z.object({
   current_step: z.string().nullable(),
   // Whether the run has a terminal; absent from records written before the field existed.
   interactive: z.boolean().optional(),
-  // Whether a run is waiting for a person; absent for one that never asked. A run without a
-  // terminal says what it waits on: a step's question or an edge marked Ask.
+  // Whether a run is waiting for a person, or holds before its next step because it was paused;
+  // absent for one that never did either. A run without a terminal says what it waits on: a step's
+  // question or an edge marked Ask.
   attention: z
     .object({
-      state: z.enum(['running', 'waiting']),
+      state: z.enum(['running', 'waiting', 'paused']),
       reason: z.string().nullable().optional(),
       since: z.string(),
       kind: z.enum(['question', 'edge']).nullish(),
@@ -78,8 +79,8 @@ export interface ExecutionSummary {
   failureStep: string | null
   // How many times each edge has been taken, by the edge's index.
   fired: number[]
-  // A run that is going on and can ask: whether it is waiting for a person, and what for. Null
-  // for any other run.
+  // A run that is going on and can ask, or that was paused: whether it is waiting for a person, and
+  // what for, or holds. Null for any other run.
   attention: Attention | null
   // Whether the run was started with a terminal; null when the record does not say.
   interactive: boolean | null
@@ -94,7 +95,7 @@ export interface ParentLink {
 }
 
 export interface Attention {
-  state: 'running' | 'waiting'
+  state: 'running' | 'waiting' | 'paused'
   reason: string | null
   since: string
   // What a run without a terminal waits on; null while it works, and for an interactive run.
@@ -181,6 +182,28 @@ export function waitOf(run: ExecutionSummary): { kind: 'question' | 'edge'; text
   if (text === null || run.interactive !== false) return null
   const kind = run.attention?.kind ?? null
   return kind === null ? null : { kind, text }
+}
+
+// `pause.json`, which `synapse-pipeline pause` and `resume` write: false once the run was resumed
+// and has not read it yet.
+const pauseSchema = z.object({ paused: z.boolean() })
+
+// Where the pause of a run stands: asked for while its step still runs, or held before the next one.
+export type PauseState = 'asked' | 'held'
+
+// The pause of a run from its summary and the text of its `pause.json`, null when it has none. A
+// run that is not going on, or was resumed, is not paused.
+export function pauseOf(run: ExecutionSummary, text: string | null): PauseState | null {
+  if (run.status !== 'running' || text === null) return null
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch {
+    return null
+  }
+  const parsed = pauseSchema.safeParse(json)
+  if (!parsed.success || !parsed.data.paused) return null
+  return run.attention?.state === 'paused' ? 'held' : 'asked'
 }
 
 // The events of `events.jsonl`. Each event is appended on its own, so a last
@@ -468,9 +491,10 @@ async function listIn(
 export interface ExecutionRecord {
   summary: ExecutionSummary
   events: RunEvent[]
+  pause: PauseState | null
 }
 
-// One run's summary and its events, from its record. `records` is a Home card's records folder
+// One run's summary, its events and its pause, from its record. `records` is a Home card's records folder
 // when the run is the card's; the record is then read from it and not from the default folder.
 export async function readExecution(
   transport: Transport,
@@ -479,12 +503,13 @@ export async function readExecution(
 ): Promise<ExecutionRecord> {
   const recordsDir = await runsFolder(transport, records)
   if (recordsDir === null) throw new Error('there is no work directory')
-  const [summary, events] = await Promise.all([
+  const [summary, events, pause] = await Promise.all([
     summarize(transport, recordsDir, id, records),
     transport
       .readText(`${recordsDir}/${id}/events.jsonl`)
       .then(parseEvents)
       .catch(() => []),
+    transport.readText(`${recordsDir}/${id}/pause.json`).catch(() => null),
   ])
-  return { summary, events }
+  return { summary, events, pause: pauseOf(summary, pause) }
 }

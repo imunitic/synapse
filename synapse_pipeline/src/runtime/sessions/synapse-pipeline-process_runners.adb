@@ -1,7 +1,6 @@
 with Ada.Calendar;
 
 with Synapse.Core.JSON;
-with Synapse.Core.Optional_Text;
 with Synapse.Core.UTF8;
 with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Failures;
@@ -40,19 +39,29 @@ package body Synapse.Pipeline.Process_Runners is
       return Sessions.Session_Result renames Support.With_Transcript;
 
    --  The line a transcript gets before the process that continues the
-   --  session with Message.
-   function Answer_Line (Message : String) return String is
-     (JSON.To_String
-        (JSON.Make_Object
-           ([(Key  => To_Unbounded_String ("type"),
-              Item => JSON.Make_String ("synapse.answer")),
-             (Key  => To_Unbounded_String ("text"),
-              Item =>
-                JSON.Make_String
-                  (if Message'Last < Positive'Last
-                     and then Synapse.Core.UTF8.Is_Valid (Message)
-                   then Message else ""))]))
-      & LF);
+   --  session with Message, which By gave when there is one.
+   function Answer_Line
+     (Message : String; By : Optional_Text.Option) return String
+   is
+      use type JSON.Member_Array;
+
+      Said : constant JSON.Member_Array :=
+        [(Key  => To_Unbounded_String ("type"),
+          Item => JSON.Make_String ("synapse.answer")),
+         (Key  => To_Unbounded_String ("text"),
+          Item =>
+            JSON.Make_String
+              (if Message'Last < Positive'Last
+                 and then Synapse.Core.UTF8.Is_Valid (Message)
+               then Message else ""))];
+      Giver : constant JSON.Member_Array :=
+        (if By.Found
+         then [1 => (Key  => To_Unbounded_String ("by"),
+                     Item => JSON.Make_String (To_String (By.Value)))]
+         else []);
+   begin
+      return JSON.To_String (JSON.Make_Object (Said & Giver)) & LF;
+   end Answer_Line;
 
    function Sum (A, B : Natural) return Natural is
      (if A > Natural'Last - B then Natural'Last else A + B);
@@ -124,12 +133,14 @@ package body Synapse.Pipeline.Process_Runners is
       Used      : Duration := 0.0;
       Total     : Sessions.Usage_Report;
 
-      --  Whether the next process continues the session, and the message it
-      --  continues with.
+      --  Whether the next process continues the session, the message it
+      --  continues with and who gave that for the person, if someone did.
       Resumed   : Boolean := Continues;
       Message   : Unbounded_String :=
         (if Continues then Request.Instructions.Value
          else Null_Unbounded_String);
+      Given_By  : Optional_Text.Option :=
+        (if Continues then R.Instructed_By else Optional_Text.None);
 
       Made      : Commands.Command_Results.Result :=
         (if Continues
@@ -203,7 +214,7 @@ package body Synapse.Pipeline.Process_Runners is
                     (if Length (Kept) > 0
                        and then Element (Kept, Length (Kept)) /= LF
                      then [1 => LF] else "")
-                    & Answer_Line (To_String (Message));
+                    & Answer_Line (To_String (Message), Given_By);
                begin
                   Append (Kept, Line);
                   if Id /= ""
@@ -322,10 +333,13 @@ package body Synapse.Pipeline.Process_Runners is
                               case Reply.Kind is
                                  when Escalations.Answered =>
                                     Resumed := True;
-                                    Message := Reply.Text;
+                                    Given_By := Reply.By;
+                                    Message := To_Unbounded_String
+                                      (Prompts.Answer_Text
+                                         (To_String (Reply.Text), Reply.By));
                                     Made := Adapter.Resume
                                       (Step, To_String (Session),
-                                       To_String (Reply.Text),
+                                       To_String (Message),
                                        May_Ask => True);
                                     exit;
                                  when Escalations.Final =>

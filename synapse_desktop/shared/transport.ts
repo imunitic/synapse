@@ -575,6 +575,10 @@ export interface Transport {
   stopRun(executionId: string): Promise<void>
   // Answers a run without a terminal that waits: with text, or by taking the edge it waits on.
   answerRun(executionId: string, answer: { text: string } | { take: true }): Promise<void>
+  // Holds a run before its next step; the step that runs now goes on to its end.
+  pauseRun(executionId: string): Promise<void>
+  // Lets a run that holds go on, or takes back a pause that has not taken effect yet.
+  resumeRun(executionId: string): Promise<void>
 
   // The folder a Home card's runs work in and the folder they are recorded in, each made when it is
   // not there yet.

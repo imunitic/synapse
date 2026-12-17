@@ -68,11 +68,13 @@ import { askRun, NotListening, socketPath } from './run-socket.ts'
 import { cardFolder, cardRecords, isCardRecords } from './card-folder.ts'
 import type { NoteRunHandle, NoteRuns } from './note-runs.ts'
 import {
-  AnswerRefused,
   answerRun,
+  CommandRefused,
   FolderNotFound,
   NotStartedHere,
+  pauseRun,
   RecordsRefused,
+  resumeRun,
   RunNotStarted,
   runsFolders,
   stopChildRun,
@@ -276,6 +278,24 @@ async function definitionFile(
     if (error instanceof OutsideRoots) throw new HostError('forbidden', error.message)
     throw error
   }
+}
+
+// Tells a run something with a command of `synapse-pipeline`, which finds its record in the work
+// directory.
+async function throughRecord(
+  context: Context,
+  tell: (env: NodeJS.ProcessEnv) => Promise<void>,
+): Promise<{ ok: true }> {
+  const config = await loadConfig(context.configFile, context.environment)
+  if (config.workDir === null) throw new HostError('conflict', 'no work directory is set')
+  try {
+    await tell(cliEnvironment(context.environment.env, config))
+  } catch (error) {
+    if (error instanceof CommandRefused) throw new HostError('conflict', error.message)
+    if (error instanceof RunNotStarted) throw new HostError('unavailable', error.message)
+    throw error
+  }
+  return { ok: true }
 }
 
 const handlers: Handlers = {
@@ -601,19 +621,18 @@ const handlers: Handlers = {
   },
 
   // A run that waits without a terminal is answered through its record, by `synapse-pipeline
-  // answer`, which finds it in the work directory.
+  // answer`.
   async 'run.answer'({ id, text, take }, context) {
-    const config = await loadConfig(context.configFile, context.environment)
-    if (config.workDir === null) throw new HostError('conflict', 'no work directory is set')
-    const env = cliEnvironment(context.environment.env, config)
-    try {
-      await answerRun('synapse-pipeline', env, id, take === true ? { take } : { text: text ?? '' })
-    } catch (error) {
-      if (error instanceof AnswerRefused) throw new HostError('conflict', error.message)
-      if (error instanceof RunNotStarted) throw new HostError('unavailable', error.message)
-      throw error
-    }
-    return { ok: true as const }
+    const answer = take === true ? { take } : { text: text ?? '' }
+    return throughRecord(context, (env) => answerRun('synapse-pipeline', env, id, answer))
+  },
+
+  async 'run.pause'({ id }, context) {
+    return throughRecord(context, (env) => pauseRun('synapse-pipeline', env, id))
+  },
+
+  async 'run.resume'({ id }, context) {
+    return throughRecord(context, (env) => resumeRun('synapse-pipeline', env, id))
   },
 
   async 'run.ask'({ executionId, request, records }, context) {

@@ -170,7 +170,9 @@ package body Synapse.Pipeline.Commands.Attach is
             end if;
             declare
                Attached : constant Waits.Reply :=
-                 (Kind => Waits.Attached, Pid => Process_Ids.Current);
+                 (Kind   => Waits.Attached,
+                  Pid    => Process_Ids.Current,
+                  others => <>);
             begin
                if not Env.Registry.Create_Reply
                         (Id, JSON.To_String (Waits.To_JSON (Attached)))
@@ -229,7 +231,7 @@ package body Synapse.Pipeline.Commands.Attach is
                         if not Now.Running then
                            declare
                               Left : constant Waits.Reply :=
-                                (Kind => Waits.Detached);
+                                (Kind => Waits.Detached, others => <>);
                               Ignored : constant Boolean :=
                                 Env.Registry.Replace_Reply
                                   (Id,

@@ -56,6 +56,17 @@ package Synapse.Pipeline.Commands.Progress is
    --  a finished step's.
    procedure Line (P : in out Printer; Text : String);
 
+   --  Text without the control characters an agent's words may hold, such
+   --  as an escape code that would move the cursor or clear the screen: each
+   --  is left out. A line break and a tab stay when Keep_Lines, and are a
+   --  space otherwise.
+   function Printable (Text : String; Keep_Lines : Boolean) return String;
+
+   --  The lines that say how to answer the run Id, which waits for a person:
+   --  the ones above that follow the question. Edge says whether it waits on
+   --  an edge, which can also be taken.
+   function How_To_Answer (Id : String; Edge : Boolean) return String;
+
 private
 
    --  Lets one writer at a time at standard error and at what the status

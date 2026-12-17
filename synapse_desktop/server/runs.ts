@@ -221,19 +221,16 @@ export interface RunStarter {
 // What a person tells a waiting run: text, or to take the edge it waits on.
 export type RunAnswer = { text: string } | { take: true }
 
-// `synapse-pipeline answer` refused: it says why on standard error.
-export class AnswerRefused extends Error {}
+// `synapse-pipeline answer`, `pause` or `resume` refused: it says why on standard error.
+export class CommandRefused extends Error {}
 
-// Runs `synapse-pipeline answer <id> -- <text>`, or `answer <id> --take`, and waits for it to end.
-// The `--` keeps a text that is `--take` a text. The command finds the run's record in the work
-// directory `env` names.
-export async function answerRun(
+// Runs a command of `synapse-pipeline` that tells a run something through its record, and waits for
+// it to end. The command finds the record in the work directory `env` names.
+async function tellRun(
   binary: string,
   env: NodeJS.ProcessEnv,
-  executionId: string,
-  answer: RunAnswer,
+  args: readonly [command: string, ...rest: string[]],
 ): Promise<void> {
-  const args = ['answer', executionId, ...('take' in answer ? ['--take'] : ['--', answer.text])]
   const child = spawn(binary, args, { env, stdio: ['ignore', 'ignore', 'pipe'] })
   let stderr = ''
   child.stderr.on('data', (chunk: Buffer) => {
@@ -243,7 +240,39 @@ export async function answerRun(
     child.on('error', () => reject(new RunNotStarted(`${binary} could not be run`)))
     child.on('close', resolve)
   })
-  if (code !== 0) throw new AnswerRefused(stderr.trim() || `${binary} answer ended with ${code}`)
+  if (code !== 0) {
+    throw new CommandRefused(stderr.trim() || `${binary} ${args[0]} ended with ${code}`)
+  }
+}
+
+// Runs `synapse-pipeline answer <id> -- <text>`, or `answer <id> --take`. The `--` keeps a text
+// that is `--take` a text.
+export async function answerRun(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  executionId: string,
+  answer: RunAnswer,
+): Promise<void> {
+  const last = 'take' in answer ? ['--take'] : ['--', answer.text]
+  await tellRun(binary, env, ['answer', executionId, ...last])
+}
+
+// Runs `synapse-pipeline pause <id>`, which holds the run before its next step.
+export async function pauseRun(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  executionId: string,
+): Promise<void> {
+  await tellRun(binary, env, ['pause', executionId])
+}
+
+// Runs `synapse-pipeline resume <id>`, which lets the run go on.
+export async function resumeRun(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  executionId: string,
+): Promise<void> {
+  await tellRun(binary, env, ['resume', executionId])
 }
 
 // `binary` is looked up on PATH unless it is a path. `home` is the folder a run

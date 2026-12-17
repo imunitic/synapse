@@ -3391,7 +3391,8 @@ button.activity-file:hover {
 }
 
 /* An interactive run that waits for a person. */
-.badge[data-status='waiting'] {
+.badge[data-status='waiting'],
+.badge[data-status='paused'] {
   color: var(--caution);
   font-weight: 600;
 }
@@ -4028,6 +4029,31 @@ a img.viewable {
 .review-text {
   margin: 2px 0;
   white-space: pre-wrap;
+}
+
+/* What a run asked on its page, each question with its answer under it */
+.run-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.run-answer {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 0 12px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border-strong);
+}
+
+.badge[data-status='by-agent'] {
+  color: var(--info);
 }
 
 /* The Outline sidebar of a note's page: its headings, nested, with the review at its bottom */

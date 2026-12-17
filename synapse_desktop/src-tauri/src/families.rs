@@ -27,7 +27,8 @@ use crate::registries::{
     Projects,
 };
 use crate::runs::{
-    ask_run, runs_folders, socket_path, stop_child_run, AnswerError, AskError, RunReply, RunStarter,
+    ask_run, runs_folders, socket_path, stop_child_run, AskError, CommandError, RunReply,
+    RunStarter,
 };
 use crate::status::{
     diagnose, find_content_root, inspect_integrations, LoginEnvironment, LoginPath, VersionOf,
@@ -111,6 +112,15 @@ impl Context {
         load_config(&self.config_file, &self.environment)
     }
 
+    /// The settings, for a command that finds a run's record in the work directory.
+    fn config_with_work_dir(&self) -> Result<AppConfig, HostError> {
+        let config = self.config()?;
+        if config.work_dir.is_none() {
+            return Err(HostError::conflict("no work directory is set"));
+        }
+        Ok(config)
+    }
+
     fn paths(&self) -> Result<AppPaths, HostError> {
         let config = self.config()?;
         let environment = &self.environment;
@@ -147,6 +157,15 @@ impl Context {
             &self.environment,
         );
         resolve_inside(path, &roots)
+    }
+}
+
+/// The reply to a message that told a run something with a command of `synapse-pipeline`.
+fn answered(told: Result<(), CommandError>) -> Result<Answered, HostError> {
+    match told {
+        Ok(()) => Ok(Answered { ok: true }),
+        Err(CommandError::Refused(said)) => Err(HostError::conflict(said)),
+        Err(CommandError::NotRun(why)) => Err(HostError::unavailable(why)),
     }
 }
 
@@ -878,19 +897,30 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
         async move {
             // A run that waits without a terminal is answered through its record, by
             // `synapse-pipeline answer`, which finds it in the work directory.
-            let config = c.config()?;
-            if config.work_dir.is_none() {
-                return Err(HostError::conflict("no work directory is set"));
-            }
+            let config = c.config_with_work_dir()?;
             let reply = match params.text {
                 Some(text) => RunReply::Text(text),
                 None => RunReply::Take,
             };
-            match c.runs.answer_run(&params.id, &reply, &config).await {
-                Ok(()) => Ok(Answered { ok: true }),
-                Err(AnswerError::Refused(said)) => Err(HostError::conflict(said)),
-                Err(AnswerError::NotRun(why)) => Err(HostError::unavailable(why)),
-            }
+            answered(c.runs.answer_run(&params.id, &reply, &config).await)
+        }
+    });
+
+    let c = context.clone();
+    handlers.on::<RunPauseParams, Answered, _, _>("run.pause", move |params| {
+        let c = c.clone();
+        async move {
+            let config = c.config_with_work_dir()?;
+            answered(c.runs.pause_run(&params.id, &config).await)
+        }
+    });
+
+    let c = context.clone();
+    handlers.on::<RunPauseParams, Answered, _, _>("run.resume", move |params| {
+        let c = c.clone();
+        async move {
+            let config = c.config_with_work_dir()?;
+            answered(c.runs.resume_run(&params.id, &config).await)
         }
     });
 

@@ -482,6 +482,9 @@ describe('the Transport over a bus', () => {
       { id: 'exec-1', text: 'a.txt' },
       { id: 'exec-1', take: true },
     ])
+    await transport.pauseRun('exec-1')
+    await transport.resumeRun('exec-1')
+    expect(asked.slice(-2).map((a) => a.params)).toEqual([{ id: 'exec-1' }, { id: 'exec-1' }])
     await transport.runRequest('exec-1', { command: 'info' })
     await transport.runRequest('exec-1', { command: 'info' }, '/w/home-records/c')
     expect(asked.at(-1)?.params).toEqual({
@@ -522,6 +525,8 @@ describe('the Transport over a bus', () => {
       'run.stop',
       'run.answer',
       'run.answer',
+      'run.pause',
+      'run.resume',
       'run.ask',
       'run.ask',
       'home.folder',

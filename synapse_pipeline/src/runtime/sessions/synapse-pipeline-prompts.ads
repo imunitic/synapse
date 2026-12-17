@@ -2,6 +2,7 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
+with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Sessions;
 with Synapse.Pipeline.States;
@@ -126,6 +127,13 @@ package Synapse.Pipeline.Prompts is
       Child           : Sessions.Child_Report := (Present => False);
       Caught          : States.Caught_Failure := (Present => False))
       return Part_Vectors.Vector;
+
+   --  What a step's agent is told when Text answers its question, or gives it
+   --  instructions: Text as it is when the person gave it. When By gave it for
+   --  the person, a line that says so and a blank line come first, so that the
+   --  agent does not take it for the person's own word.
+   function Answer_Text
+     (Text : String; By : Synapse.Core.Optional_Text.Option) return String;
 
    --  The prompt the parts make: each followed by a blank line.
    function Text_Of (Parts : Part_Vectors.Vector) return String;

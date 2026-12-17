@@ -22,13 +22,16 @@ with Synapse.Pipeline.States;
 --
 --  The brief of every run a person can answer, in its terminal or by a
 --  question, has one more member, `attention`:
---  `{"state": "running" | "waiting", "reason": null | text, "since": time}`.
+--  `{"state": "running" | "waiting" | "paused", "reason": null | text,
+--  "since": time}`.
 --  A run is waiting when the agent has handed control to a person, with what
 --  it said as the reason, or when it asks whether an edge may be taken once
 --  more, with the question as the reason, and running when it works. While a
 --  run without a terminal waits, its attention also has
 --  `"kind": "question" | "edge"`: an agent's question or an edge with Ask.
---  A run nobody can answer, or that is over, has none.
+--  Any run held between two steps has the state `paused`, with no reason,
+--  also one nobody can answer, which otherwise has no attention. A run that
+--  is over has none.
 --
 --  The brief also has `parent`: `{"execution": id, "step": name, "visit": n}`
 --  for a child run, the run, step and visit that started it, and null for a
@@ -64,8 +67,8 @@ package Synapse.Pipeline.Inspection is
       --  `session.waiting`, `session.answered`, `session.attached`,
       --  `session.detached`, `session.resumed`, `session.finished`,
       --  `edge.asked`, `edge.answered`, `child.started`, `child.finished`,
-      --  `failure.caught`, `step.finished`, `run.completed` or
-      --  `run.failed`.
+      --  `failure.caught`, `step.finished`, `run.paused`, `run.resumed`,
+      --  `run.completed` or `run.failed`.
       Kind     : Ada.Strings.Unbounded.Unbounded_String;
       Step     : Ada.Strings.Unbounded.Unbounded_String;
       Detail   : JSON.Value;
@@ -73,9 +76,9 @@ package Synapse.Pipeline.Inspection is
 
    package Event_Vectors is new Ada.Containers.Vectors (Positive, Event);
 
-   --  Whether the run is waiting for a person. Absent for a run nobody can
-   --  answer.
-   type Attention_State is (Absent, Running, Waiting);
+   --  Whether the run is waiting for a person, or held between two steps.
+   --  Absent for a run nobody can answer, unless it is Paused.
+   type Attention_State is (Absent, Running, Waiting, Paused);
 
    --  What a run without a terminal waits for: an agent's question or an
    --  edge with Ask. None for an interactive run's wait.
@@ -85,14 +88,14 @@ package Synapse.Pipeline.Inspection is
       State  : Attention_State := Absent;
 
       --  What the agent said when it handed control over, or the question the
-      --  run asks; empty when running.
+      --  run asks; empty when running or paused.
       Reason : Ada.Strings.Unbounded.Unbounded_String;
 
       --  When the state began.
       Since  : Ada.Strings.Unbounded.Unbounded_String;
 
-      --  What a run without a terminal waits for; None while running and
-      --  for an interactive run.
+      --  What a run without a terminal waits for; None while running or
+      --  paused and for an interactive run.
       Kind   : Wait_Kind := None;
    end record;
 

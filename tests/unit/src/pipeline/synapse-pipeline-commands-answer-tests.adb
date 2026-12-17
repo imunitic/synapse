@@ -96,6 +96,77 @@ package body Synapse.Pipeline.Commands.Answer.Tests is
          "--take after -- is instructions, not a take: " & Reply_Of (F));
    end Text_After_Dashes_Is_Always_Text;
 
+   procedure By_Says_Who_Answers (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      --  Answers an edge with Given and checks the reply that is written.
+      procedure Check (Given : Lists.Vector; Expected : String) is
+         F : aliased Fixture;
+      begin
+         Set_Up (F, Kind => Waits.Edge);
+         Assert
+           (Run (Env (F), Given) = 0,
+            "it succeeds: " & F.Base.Console.Err_Text);
+         Assert
+           (Reply_Of (F) = Expected,
+            "expected " & Expected & ", got " & Reply_Of (F));
+         Assert
+           (F.Base.Console.Out_Text = "answered exec-a; the step goes on" & LF,
+            "it says so: " & F.Base.Console.Out_Text);
+      end Check;
+   begin
+      Check
+        (Args ("exec-a", "--by", "claude", "Blue"),
+         "{""answer"":""Blue"",""by"":""claude""}");
+      Check
+        (Args ("exec-a", "--by", "claude", "--take"),
+         "{""take"":true,""by"":""claude""}");
+      Check
+        (Args ("exec-a", "--by", "claude", "--", "--take"),
+         "{""answer"":""--take"",""by"":""claude""}");
+      Check
+        (Args ("exec-a", "--by", "claude", "--", "--by"),
+         "{""answer"":""--by"",""by"":""claude""}");
+      Check (Args ("exec-a", "--", "--by"), "{""answer"":""--by""}");
+   end By_Says_Who_Answers;
+
+   procedure A_Misplaced_Or_Bad_By_Is_A_Usage_Error
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+
+      procedure Refused (Given : Lists.Vector; What : String) is
+      begin
+         Assert (Run (Env (F), Given) = 2, What & ": exit 2");
+         Assert (Reply_Of (F) = "(none)", What & ": nothing is written");
+      end Refused;
+   begin
+      Set_Up (F, Kind => Waits.Edge);
+      Refused (Args ("exec-a", "--by"), "no name and no answer");
+      Refused (Args ("exec-a", "--by", "claude"), "no answer");
+      Refused (Args ("exec-a", "--by", "--take"), "no name before --take");
+      Refused (Args ("exec-a", "--by", "--", "Blue"), "no name before --");
+      Refused (Args ("exec-a", "--by", "claude", "--by"), "--by twice");
+      Refused
+        (Args ("exec-a", "Blue", "--by", "claude"), "--by after the text");
+      Refused
+        (Args ("exec-a", "--take", "--by", "claude"), "--by after --take");
+      Refused (Args ("exec-a", "--by", "claude", ""), "an empty text");
+      F.Base.Console.Clear;
+      Refused (Args ("exec-a", "--by", "  ", "Blue"), "a name of spaces");
+      Assert
+        (F.Base.Console.Err_Text =
+         "error: the name after --by must be one line of 1 to 120 "
+         & "characters, not only spaces" & LF
+         & Commands.Usage.Synopsis (Commands.Usage.Answer_Help),
+         "it says why: " & F.Base.Console.Err_Text);
+      Refused (Args ("exec-a", "--by", "", "Blue"), "an empty name");
+      Refused
+        (Args ("exec-a", "--by", "a" & LF & "b", "Blue"),
+         "a name of two lines");
+   end A_Misplaced_Or_Bad_By_Is_A_Usage_Error;
+
    procedure A_Run_That_Does_Not_Wait_Is_An_Error
      (T : in out Test_Cases_Class)
    is
@@ -189,8 +260,8 @@ package body Synapse.Pipeline.Commands.Answer.Tests is
       Assert (Run (Env (F), Args) = 2, "exit 2");
       Assert
         (F.Base.Console.Err_Text =
-         "usage: synapse-pipeline answer <execution-id> [--] <text> | --take"
-         & LF,
+         "usage: synapse-pipeline answer <execution-id> [--by <name>] [--] "
+         & "<text> | --take" & LF,
          "only the synopsis: " & F.Base.Console.Err_Text);
       Assert
         (Commands.Usage.Synopsis (Commands.Usage.Answer_Help)
@@ -215,6 +286,11 @@ package body Synapse.Pipeline.Commands.Answer.Tests is
       Register_Routine
         (T, Text_After_Dashes_Is_Always_Text'Access,
          "text after -- is always text");
+      Register_Routine
+        (T, By_Says_Who_Answers'Access, "--by says who answers");
+      Register_Routine
+        (T, A_Misplaced_Or_Bad_By_Is_A_Usage_Error'Access,
+         "A misplaced --by or a bad name is a usage error");
       Register_Routine
         (T, A_Run_That_Does_Not_Wait_Is_An_Error'Access,
          "A run that does not wait is an error");

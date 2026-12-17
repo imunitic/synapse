@@ -44,14 +44,16 @@ package body Synapse.Pipeline.Commands.List is
       else "");
 
    function Row_Of
-     (Id : String; Name : Registry_Store.Maybe_Content; Brief : JSON.Value)
-      return Row
+     (Id     : String;
+      Name   : Registry_Store.Maybe_Content;
+      Status : String;
+      Brief  : JSON.Value) return Row
    is
      (Id       => To_Unbounded_String (Id),
       Name     =>
         (if Name.Found then Name.Value else Null_Unbounded_String),
       Pipeline => To_Unbounded_String (Text_Of (Brief, "pipeline")),
-      Status   => To_Unbounded_String (Text_Of (Brief, "status")),
+      Status   => To_Unbounded_String (Status),
       Step     => To_Unbounded_String (Text_Of (Brief, "current_step")),
       Parent   => To_Unbounded_String (Parent_Of (Brief)));
 
@@ -66,7 +68,9 @@ package body Synapse.Pipeline.Commands.List is
       --  Keeps the run in brief, unless --top-level leaves a child run out.
       procedure Keep (Id : String; Brief : JSON.Value) is
          Item : constant Row :=
-           Row_Of (Id, Env.Registry.Read_Name (Id), Brief);
+           Row_Of
+             (Id, Env.Registry.Read_Name (Id),
+              Clients.Shown_Status (Env, Id, Brief), Brief);
       begin
          if not Top or else Length (Item.Parent) = 0 then
             Rows.Append (Item);

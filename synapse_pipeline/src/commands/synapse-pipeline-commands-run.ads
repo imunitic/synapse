@@ -40,7 +40,8 @@
 --
 --  Each question whether an edge may be taken again is recorded as an
 --  `edge.asked` event, and its answer as `edge.answered`, whose detail is that
---  of the first with the `answer`. A run without a terminal answers no at
+--  of the first with the `answer`, and with `by` when someone gave it for
+--  the person. A run without a terminal answers no at
 --  once, reads nothing and never waits for it. An interactive one puts the
 --  question to the person at its terminal (see Questions) and waits for the
 --  answer; meanwhile its record holds the asking state and the step's output,
@@ -48,6 +49,13 @@
 --  with Ask is answered `take`, `instructions` (with the text), or, in a run
 --  that asks, `attached` when the person gave the step's result in the
 --  session they attached to.
+--
+--  Before each step the run reads whether its record asks for a pause
+--  (`pause.json`, see Waits). While it does, the run holds there, with its
+--  attention `paused`, and reads again every second. `run.paused` and
+--  `run.resumed` record it, with the step that comes next and `by` when
+--  someone asked for the person. A step that runs, its retries and what it
+--  asks are never held, and no time limit counts the time of a pause.
 --
 --  A run without a terminal writes its progress to standard error (see
 --  Progress): `run <id>` as it starts, a line for each step as it starts,

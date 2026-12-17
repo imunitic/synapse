@@ -93,6 +93,14 @@ package Synapse.Pipeline.Retrying_Registry is
      (R : in out Retrying_Registry; Id : String) return Boolean;
 
    overriding
+   function Replace_Pause
+     (R : in out Retrying_Registry; Id, Content : String) return Boolean;
+
+   overriding
+   function Remove_Pause
+     (R : in out Retrying_Registry; Id : String) return Boolean;
+
+   overriding
    function Remove (R : in out Retrying_Registry; Id : String) return Boolean;
 
    overriding
@@ -112,6 +120,10 @@ package Synapse.Pipeline.Retrying_Registry is
 
    overriding
    function Read_Reply
+     (R : Retrying_Registry; Id : String) return Registry_Store.Maybe_Content;
+
+   overriding
+   function Read_Pause
      (R : Retrying_Registry; Id : String) return Registry_Store.Maybe_Content;
 
    overriding

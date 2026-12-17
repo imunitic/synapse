@@ -13,6 +13,9 @@ with Synapse.Pipeline.Registry_Store;
 --                       whole
 --    reply.json         the reply to it, until the run takes it, replaced
 --                       whole
+--    pause.json         the request to pause the run or to let it go on,
+--                       until the run has read that it may go on, replaced
+--                       whole
 --    transcripts/       one file a step attempt
 --
 --  Each operation makes one attempt.
@@ -90,6 +93,14 @@ package Synapse.Pipeline.Disk_Registry is
      (R : in out Disk_Registry; Id : String) return Boolean;
 
    overriding
+   function Replace_Pause
+     (R : in out Disk_Registry; Id, Content : String) return Boolean;
+
+   overriding
+   function Remove_Pause
+     (R : in out Disk_Registry; Id : String) return Boolean;
+
+   overriding
    function Remove (R : in out Disk_Registry; Id : String) return Boolean;
 
    overriding
@@ -109,6 +120,10 @@ package Synapse.Pipeline.Disk_Registry is
 
    overriding
    function Read_Reply
+     (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content;
+
+   overriding
+   function Read_Pause
      (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content;
 
    overriding

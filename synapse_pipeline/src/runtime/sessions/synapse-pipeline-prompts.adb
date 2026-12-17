@@ -197,6 +197,14 @@ package body Synapse.Pipeline.Prompts is
       then Plain (JSON.Member_Value (Result, Name))
       else "");
 
+   function Answer_Text
+     (Text : String; By : Synapse.Core.Optional_Text.Option) return String is
+     (if By.Found
+      then "Answered by " & To_String (By.Value)
+           & ", an agent that watches this run for the person:" & LF & LF
+           & Text
+      else Text);
+
    --  The continue part: Last_Result, which the person looked at, and the
    --  Instructions they gave.
    function Continuation

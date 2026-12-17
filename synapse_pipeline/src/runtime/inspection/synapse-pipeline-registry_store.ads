@@ -9,6 +9,8 @@ with Synapse.Core.Text_Lists;
 --  of the changes it made, per step attempt.
 --  While a run waits for a person it also holds what the run waits for, and
 --  once someone answers, the reply to it, until the run has taken it.
+--  It holds a request to pause the run or to let it go on, until the run has
+--  read that it may go on.
 --  The record also keeps what the execution ran: the description of its
 --  pipeline and the definition files it was made from, so that it can be
 --  looked at later as it was, whatever has happened to those files since.
@@ -151,6 +153,16 @@ package Synapse.Pipeline.Registry_Store is
    function Remove_Reply
      (S : in out Store; Id : String) return Boolean is abstract;
 
+   --  Replaces the request to pause the execution, or to let it go on, with
+   --  Content, whole as Replace_Summary does. True when it was written.
+   function Replace_Pause
+     (S : in out Store; Id, Content : String) return Boolean is abstract;
+
+   --  Removes the request to pause the execution or to let it go on. One
+   --  that is already gone counts as removed. True when it is gone.
+   function Remove_Pause
+     (S : in out Store; Id : String) return Boolean is abstract;
+
    --  Removes the execution's directory and everything in it. True when it
    --  is gone, which includes when it was never there.
    function Remove (S : in out Store; Id : String) return Boolean is abstract;
@@ -176,6 +188,11 @@ package Synapse.Pipeline.Registry_Store is
    --  The reply to what the execution waits for, or nothing when there is
    --  none or it cannot be read.
    function Read_Reply (S : Store; Id : String) return Maybe_Content
+   is abstract;
+
+   --  The request to pause the execution or to let it go on, or nothing when
+   --  there is none or it cannot be read.
+   function Read_Pause (S : Store; Id : String) return Maybe_Content
    is abstract;
 
    --  The execution's event history, each event ended by a line break, or

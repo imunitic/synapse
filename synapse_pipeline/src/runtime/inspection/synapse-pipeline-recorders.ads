@@ -1,6 +1,7 @@
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Contexts;
 with Synapse.Pipeline.Inspection;
 with Synapse.Pipeline.Prompts;
@@ -31,7 +32,8 @@ with Synapse.Ports.Clock;
 --     "interactive": whether a person can answer in the run's terminal}
 --
 --  with one more member, "attention", while a run a person can answer goes
---  on, in its terminal or by a question (see Inspection). A run that is
+--  on, in its terminal or by a question, and while any run is held between
+--  two steps (see Inspection). A run that is
 --  asking is "running" here, at the step that has just finished, while its
 --  "state" says "asking". "directory" is there when the run was told where
 --  its steps work, which is what the patches of its record are the changes
@@ -114,6 +116,22 @@ package Synapse.Pipeline.Recorders is
       Reason     : String := "";
       In_Session : Boolean := True;
       Kind       : Inspection.Wait_Kind := Inspection.None);
+
+   --  The run holds before Step, the step that comes next: its attention is
+   --  Paused, and a `run.paused` event says so, with By, who asked for it
+   --  when that was not the person themselves, as "by".
+   procedure Pause
+     (R    : in out Recorder;
+      Step : String;
+      By   : Synapse.Core.Optional_Text.Option);
+
+   --  The run that held before Step goes on: its attention is again what it
+   --  is for a run that works, none when nobody can answer it, and a
+   --  `run.resumed` event says so, with By as in Pause.
+   procedure Resume
+     (R    : in out Recorder;
+      Step : String;
+      By   : Synapse.Core.Optional_Text.Option);
 
    --  The summary of a run in the state Item. Ended is empty while it goes.
    function Summary

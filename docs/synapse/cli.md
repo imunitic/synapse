@@ -500,10 +500,16 @@ usage: synapse-pipeline <subcommand> [args]
          what a pipeline says about itself, running or not
   name <execution-id> [<text>]
          name a run, or remove its name when no text is given
-  answer <execution-id> [--] <text> | --take
+  answer <execution-id> [--by <name>] [--] <text> | --take
          answer a run that waits for a person, or take the edge it waits on
   attach <execution-id>
          open in this terminal the session of a run that waits for a person
+  pause <execution-id> [--by <name>]
+         hold a run before its next step
+  resume <execution-id> [--by <name>]
+         let a paused run go on
+  wait <execution-id>... [--steps | --follow] [--after <sequence>] [--timeout <duration>] [--format json|text]
+         wait until a run needs a person, is paused or is over
   changes <execution-id> [--step <name>] [--format json|text]
          what the steps of a run changed in the folder they worked in
   cleanup [--older-than <duration>] [--dry-run] [--all] [--format json|text]
@@ -863,13 +869,15 @@ Lists the runs in progress that were started with the same work directory, one
 line each: its execution id, name, pipeline, status, current step and parent.
 The name is empty for a run that has none. The parent is <execution-id>/<step>
 for a child run, one that a pipeline step started, and empty for any other. A
-run that has ended, or that died without cleaning up, is not listed. Nothing is
-printed when there is none.
+run that holds between two steps has the status paused, and one that was asked to
+and still runs a step 'pausing after <step>'. A run that has ended, or that died
+without cleaning up, is not listed. Nothing is printed when there is none.
 
   --all         also list the executions that are over and the ones whose
                 record is kept, with the status they ended in: completed,
                 failed, or interrupted when the record says running and
-                nothing answers
+                nothing answers; one that is paused, or about to be, and whose
+                program is still there is shown as that
   --top-level   leave child runs out
 
 Environment:
@@ -893,6 +901,9 @@ if there is one. A child run, one that a pipeline step started, also has a line
 run that has none, and --format json does not carry it. With --query it prints
 the answer to a JsonLogic rule that the run evaluates over its brief, its state
 under 'state' and its events under 'events'.
+The status is paused while the run holds between two steps, and 'pausing after
+<step>' when it was asked to and that step still runs. In the JSON the status is
+running meanwhile, and 'attention' has the state paused once the run holds.
 Nothing can be started, stopped or changed this way.
 
   --format text   for a person (the default); a string answer is printed bare
@@ -931,7 +942,7 @@ Environment:
 ### synapse-pipeline answer
 
 ```
-usage: synapse-pipeline answer <execution-id> [--] <text> | --take
+usage: synapse-pipeline answer <execution-id> [--by <name>] [--] <text> | --take
 
 Answers a run without a terminal that waits for a person. A step's agent asked
 a question: the text is the answer, and the step goes on with it. The run waits
@@ -943,8 +954,11 @@ the answer and goes on, and this command does not wait for it. It prints
 'answered <execution-id>; the step goes on'. A run that waits for nothing, --take
 on a question, and a run that already has an answer or is attached are errors.
 
-  --take   take the edge the run waits on
-  --       what follows is the text, even one that is --take
+  --by <name>  who answers, when it is not the person themselves, such as an
+               agent: one line of 1 to 120 characters. It stands before the text
+               or --take
+  --take       take the edge the run waits on
+  --           what follows is the text, even one that is --take or --by
 
 Environment:
   SYNAPSE_WORK_DIR  the work directory the run was recorded under (default
@@ -972,6 +986,119 @@ none), and a run that already has an answer or is attached are errors.
 
 Environment:
   SYNAPSE_WORK_DIR  the work directory the run was recorded under (default
+                    ~/.cache/synapse/work)
+  SYNAPSE_PIPELINE_WORK_DIR
+                    where the runs are recorded instead, when set (default:
+                    the work directory)
+```
+
+### synapse-pipeline pause
+
+```
+usage: synapse-pipeline pause <execution-id> [--by <name>]
+
+Holds a run between two steps. The step that runs now is not interrupted: it
+ends, its result is recorded and the next step is chosen. The run then holds
+before that step starts, for as long as it takes, until 'synapse-pipeline
+resume' lets it go on. When the step turns out to be the last one, the run
+completes as usual.
+
+The request is kept in the run's record, and the run itself is not asked; this
+command does not wait for the step to end. It prints '<execution-id> holds
+after the step <Step>'. Only the run that is named holds: to pause a child run,
+name the child. A run that is not recorded or not running, and one that is
+paused already, are errors.
+
+  --by <name>  who asks, when it is not the person themselves, such as an agent:
+               one line of 1 to 120 characters
+
+Environment:
+  SYNAPSE_WORK_DIR  the work directory the run was recorded under (default
+                    ~/.cache/synapse/work)
+  SYNAPSE_PIPELINE_WORK_DIR
+                    where the runs are recorded instead, when set (default:
+                    the work directory)
+```
+
+### synapse-pipeline resume
+
+```
+usage: synapse-pipeline resume <execution-id> [--by <name>]
+
+Lets a run go on that 'synapse-pipeline pause' holds. When the run does not hold
+yet, because the step before the pause still runs, the request is taken back and
+the run does not hold at all.
+
+This is kept in the run's record, and the run itself is not asked; it goes on
+within about a second. It prints '<execution-id> goes on with the step <Step>',
+or '<execution-id> no longer holds after the step <Step>'. A run that is not
+recorded or not running, and one that is not paused, are errors.
+
+  --by <name>  who asks, when it is not the person themselves, such as an agent:
+               one line of 1 to 120 characters
+
+Environment:
+  SYNAPSE_WORK_DIR  the work directory the run was recorded under (default
+                    ~/.cache/synapse/work)
+  SYNAPSE_PIPELINE_WORK_DIR
+                    where the runs are recorded instead, when set (default:
+                    the work directory)
+```
+
+### synapse-pipeline wait
+
+```
+usage: synapse-pipeline wait <execution-id>... [--steps | --follow] [--after <sequence>] [--timeout <duration>] [--format json|text]
+
+Waits until one of the runs needs a person, is paused or is over, prints which
+run and why, and ends. When that is so already, it ends at once. It reads the
+runs' records once a second and changes nothing.
+
+It prints the run's id, its name when it has one, what happened and at which
+step: the question; the edge with the step's result; the outcome and summary of
+a completed run; or the failure. A run whose program is gone although its
+record says running is interrupted. With several runs the first one that has
+something to report ends it. Child runs are watched too: one that needs a
+person or is paused is reported with its own id, which is what 'answer' and
+'resume' take. One that is over is not reported; its parent goes on.
+
+The last line is 'after: <execution-id>:<sequence>', with the number of the
+last event seen of each run. Give it to the next call with --after, so that
+nothing is reported twice, such as a question whose answer the run has not
+read yet.
+
+  --steps               end also when a step has finished. Steps that finished
+                        before are reported too, one a call, unless --after
+                        leaves them out
+  --follow              go on until every run is over, for a person who keeps
+                        it open in a terminal beside the run. It prints what
+                        each run waits for now, then each question, pause,
+                        finished step, resumed pause and end as it happens,
+                        with the commands that go on from it in place of the
+                        last line. A run started with --interactive is
+                        answered in its own terminal, so for its questions
+                        and edges it says that instead. On a terminal a
+                        question, an edge, a pause and a failure ring the bell
+  --after <sequence>    leave out what happened up to this event. With several
+                        runs, or child runs, give <execution-id>:<sequence>
+                        for each, one after the other as the last line has
+                        them. A run that is over is reported all the same.
+                        With --follow, a run given here is reported from that
+                        event on, with the steps that finished since
+  --timeout <duration>  end after this time when nothing happened, such as
+                        90s, 30m or 2h; 0s looks once
+  --format text         for a person (the default)
+  --format json         one object, format synapse-pipeline-wait/v1; with
+                        --follow one for each report, on a line of its own
+
+The exit code is 0 when a run needs a person, is paused, finished a step or
+completed, 1 when it failed or was interrupted or an id is not recorded, 2 for
+a usage error and 3 when the timeout passed and nothing happened. With
+--follow it is 0 when every run completed, 1 when one of them failed or was
+interrupted, and 3 when the timeout passed before they were over.
+
+Environment:
+  SYNAPSE_WORK_DIR  the work directory the runs were recorded under (default
                     ~/.cache/synapse/work)
   SYNAPSE_PIPELINE_WORK_DIR
                     where the runs are recorded instead, when set (default:
