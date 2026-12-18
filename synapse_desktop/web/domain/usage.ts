@@ -33,6 +33,28 @@ export function headline(reading: UsageReading, now: Date): number {
     .reduce((highest, window) => Math.max(highest, percentNow(window, now)), 0)
 }
 
+// A limit as the bars name it: Claude's `Current session` and Codex's `5h` as `5h`, Claude's
+// `Current week (all models)` and Codex's `weekly` as `week`. Any other window has no short name.
+export type LimitName = '5h' | 'week'
+
+export function limitName(name: string): LimitName | null {
+  if (name === 'Current session' || name === '5h') return '5h'
+  if (name === 'Current week (all models)' || name === 'weekly') return 'week'
+  return null
+}
+
+// Which limit the figure in the bar belongs to: the window that decides with the highest percent,
+// the first of them on a tie. Nothing for spend, or for a window without a short name.
+export function headlineLimit(reading: UsageReading, now: Date): LimitName | null {
+  if (reading.kind === 'spend') return null
+  let highest: UsageReading['windows'][number] | null = null
+  for (const window of reading.windows) {
+    if (!window.decides) continue
+    if (highest === null || percentNow(window, now) > percentNow(highest, now)) highest = window
+  }
+  return highest === null ? null : limitName(highest.name)
+}
+
 function isOld(reading: UsageReading, now: Date): boolean {
   if (reading.observedAt === null) return false
   const observed = Date.parse(reading.observedAt)
@@ -78,7 +100,7 @@ function ageWords(observedAt: string, now: Date): string {
 
 // A window's name as a kind of limit: `Current session` as `session`, `Current week (all
 // models)` as `weekly`, `5h` as it is.
-function limitName(name: string): string {
+function spokenLimitName(name: string): string {
   const short = name
     .replace(/\s*\(.*\)$/, '')
     .replace(/^Current /, '')
@@ -101,7 +123,9 @@ export function describe(reading: UsageReading, now: Date): string {
     text = `${reading.harness}: ${figure} spent ${period}`
   } else {
     const names = [
-      ...new Set(reading.windows.filter((window) => window.decides).map((w) => limitName(w.name))),
+      ...new Set(
+        reading.windows.filter((window) => window.decides).map((w) => spokenLimitName(w.name)),
+      ),
     ]
     const which =
       names.length > 1

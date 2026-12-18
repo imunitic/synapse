@@ -347,7 +347,8 @@
   flex: 1;
   min-height: 0;
   height: auto;
-  margin: 24px;
+  /* The tabs sit close to the top, as the tab bar of the window does above them. */
+  margin: 6px 24px 24px;
 }
 
 /* Pages */
