@@ -55,6 +55,9 @@ async function openHome(page: Page) {
   ).toBeVisible()
   await expect(page.getByRole('region', { name: 'Continue' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Pipelines' })).toBeVisible()
+  // A view or report card grows when its rows or its error arrive: wait for all of them, or a card
+  // is pressed where another one has moved to.
+  await expect(page.getByText(/^Reading the (view|report)\.$/)).toHaveCount(0)
 }
 
 // Presses the title of a card and moves the pointer, in steps, to just inside the top of another
