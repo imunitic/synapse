@@ -36,8 +36,8 @@ fn path_of(path: &Path) -> serde_json::Value {
 #[tokio::test]
 async fn a_view_and_a_report_are_made_in_their_folders_of_synapse() {
     let (_dir, vault, mut host) = host().await;
-    let view = vault.join(".synapse/views/Mine.synapse");
-    let report = vault.join(".synapse/reports/Daily.synapse");
+    let view = vault.join(".synapse").join("views").join("Mine.synapse");
+    let report = vault.join(".synapse").join("reports").join("Daily.synapse");
     let made = host
         .ask(
             "view.write",
@@ -70,7 +70,7 @@ async fn a_new_file_never_replaces_one() {
     let taken = host.ask("view.write", new("second")).await.unwrap_err();
     assert_eq!(taken.0, ErrorCode::Conflict);
     assert_eq!(
-        fs::read_to_string(vault.join(".synapse/views/Mine.synapse")).unwrap(),
+        fs::read_to_string(vault.join(".synapse").join("views").join("Mine.synapse")).unwrap(),
         "first"
     );
 }
@@ -78,7 +78,7 @@ async fn a_new_file_never_replaces_one() {
 #[tokio::test]
 async fn a_replace_writes_when_the_file_is_as_read_and_is_refused_when_it_changed() {
     let (_dir, vault, mut host) = host().await;
-    let path = vault.join(".synapse/views/Mine.synapse");
+    let path = vault.join(".synapse").join("views").join("Mine.synapse");
     host.ask(
         "view.write",
         json!({ "mode": "new", "kind": "view", "id": "Mine", "text": "a" }),
@@ -116,7 +116,7 @@ async fn a_delete_removes_the_file_and_leaves_the_others() {
         .await
         .unwrap();
     }
-    let path = vault.join(".synapse/reports/Gone.synapse");
+    let path = vault.join(".synapse").join("reports").join("Gone.synapse");
     let removed = host
         .ask(
             "view.write",
@@ -126,7 +126,7 @@ async fn a_delete_removes_the_file_and_leaves_the_others() {
         .unwrap();
     assert_eq!(removed, path_of(&path));
     assert!(!path.exists());
-    let left: Vec<String> = fs::read_dir(vault.join(".synapse/reports"))
+    let left: Vec<String> = fs::read_dir(vault.join(".synapse").join("reports"))
         .unwrap()
         .flatten()
         .map(|e| e.file_name().to_string_lossy().to_string())
@@ -161,7 +161,7 @@ async fn a_link_does_not_lead_out_of_synapse() {
     fs::create_dir_all(&outside).unwrap();
     fs::write(outside.join("Mine.synapse"), "outside").unwrap();
     fs::create_dir_all(vault.join(".synapse")).unwrap();
-    std::os::unix::fs::symlink(&outside, vault.join(".synapse/views")).unwrap();
+    std::os::unix::fs::symlink(&outside, vault.join(".synapse").join("views")).unwrap();
     for params in [
         json!({ "mode": "new", "kind": "view", "id": "Other", "text": "x" }),
         json!({ "mode": "replace", "kind": "view", "id": "Mine", "previous": "outside", "text": "x" }),
@@ -240,8 +240,14 @@ async fn the_vaults_and_the_shipped_views_and_reports_can_be_read() {
         .unwrap();
     }
     for (path, text) in [
-        (vault.join(".synapse/views/Mine.synapse"), "View Mine"),
-        (vault.join(".synapse/reports/Daily.synapse"), "Report Daily"),
+        (
+            vault.join(".synapse").join("views").join("Mine.synapse"),
+            "View Mine",
+        ),
+        (
+            vault.join(".synapse").join("reports").join("Daily.synapse"),
+            "Report Daily",
+        ),
         (content.join("views/Shipped.synapse"), "View Shipped"),
         (content.join("reports/Status.synapse"), "Report Status"),
     ] {
@@ -249,7 +255,7 @@ async fn the_vaults_and_the_shipped_views_and_reports_can_be_read() {
         assert_eq!(read, json!({ "text": text }), "{}", path.display());
     }
     let listed = host
-        .ask("fs.list", path_of(&vault.join(".synapse/views")))
+        .ask("fs.list", path_of(&vault.join(".synapse").join("views")))
         .await
         .unwrap();
     let names: Vec<&str> = listed["entries"]
@@ -265,24 +271,24 @@ async fn the_vaults_and_the_shipped_views_and_reports_can_be_read() {
 async fn nothing_else_of_the_vault_or_the_package_can_be_read() {
     let (_dir, vault, content, mut host) = host_with_package().await;
     fs::write(vault.join("Index.md"), "private").unwrap();
-    fs::create_dir_all(vault.join(".synapse/schema")).unwrap();
-    fs::write(vault.join(".synapse/schema/x.json"), "{}").unwrap();
+    fs::create_dir_all(vault.join(".synapse").join("schema")).unwrap();
+    fs::write(vault.join(".synapse").join("schema").join("x.json"), "{}").unwrap();
     fs::write(content.join("skills/SKILL.md"), "skill").unwrap();
     // A link in the views folder that leads out of it.
-    fs::create_dir_all(vault.join(".synapse/views")).unwrap();
+    fs::create_dir_all(vault.join(".synapse").join("views")).unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(
         vault.join("Index.md"),
-        vault.join(".synapse/views/Out.synapse"),
+        vault.join(".synapse").join("views").join("Out.synapse"),
     )
     .unwrap();
     let mut refused = vec![
         vault.join("Index.md"),
-        vault.join(".synapse/schema/x.json"),
+        vault.join(".synapse").join("schema").join("x.json"),
         content.join("skills/SKILL.md"),
     ];
     if cfg!(unix) {
-        refused.push(vault.join(".synapse/views/Out.synapse"));
+        refused.push(vault.join(".synapse").join("views").join("Out.synapse"));
     }
     for path in refused {
         let error = host.ask("fs.read", path_of(&path)).await.unwrap_err();
