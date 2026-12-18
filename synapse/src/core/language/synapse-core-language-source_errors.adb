@@ -1,4 +1,4 @@
-package body Synapse.Pipeline.Source_Errors is
+package body Synapse.Core.Language.Source_Errors is
 
    use Ada.Strings.Unbounded;
 
@@ -25,4 +25,4 @@ package body Synapse.Pipeline.Source_Errors is
       & Trimmed (Error.Line) & ":" & Trimmed (Error.Column) & ": "
       & To_String (Error.Message));
 
-end Synapse.Pipeline.Source_Errors;
+end Synapse.Core.Language.Source_Errors;

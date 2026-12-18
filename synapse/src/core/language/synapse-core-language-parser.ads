@@ -1,0 +1,77 @@
+with Ada.Containers.Vectors;
+with Ada.Strings.Unbounded;
+
+with Synapse.Core.Results;
+with Synapse.Core.Language.Lexer;
+with Synapse.Core.Language.Source_Errors;
+
+--  The second layer of the language of `.synapse` files: tokens to the one
+--  definition a file holds. The parser knows no kinds of definition; a
+--  Grammar names them and says what their bodies may hold:
+--
+--    file       = definition End_Of_Input
+--    definition = Kind Name [ attributes ] "{" { statement } "}"  (with body)
+--               | Kind Name attributes ";"                     (without body)
+--    statement  = Name attributes ";"
+--               | Name { "->" Name } [ attributes ] ";"
+--                     (only when chains are allowed; one "->" or more)
+--    attributes = "[" [ attribute { "," attribute } ] "]"
+--    attribute  = Name "=>" ( Name | String | Integer | JSON value )
+--
+--  The parser reads what is written and no more: whether an attribute is a
+--  real one, or an item is declared once, is for the checks that follow. A
+--  reserved name may name an attribute but not a definition or an item.
+
+package Synapse.Core.Language.Parser is
+
+   use type Lexer.Token_Kind;
+
+   --  A kind of definition: the keyword that opens it, and whether it has a
+   --  body in braces or ends with `;` after its attributes. The close
+   --  message calls the kind by its keyword in lower case.
+   type Kind_Rule is record
+      Keyword  : Ada.Strings.Unbounded.Unbounded_String;
+      Has_Body : Boolean := False;
+   end record;
+
+   package Kind_Rule_Vectors is new Ada.Containers.Vectors
+     (Positive, Kind_Rule);
+
+   package Text_Vectors is new Ada.Containers.Vectors
+     (Positive, Ada.Strings.Unbounded.Unbounded_String,
+      Ada.Strings.Unbounded."=");
+
+   type Grammar is record
+      --  In the order "expected A, B or C" names them.
+      Kinds          : Kind_Rule_Vectors.Vector;
+      --  What a body item is called in messages, such as "step".
+      Item_Noun      : Ada.Strings.Unbounded.Unbounded_String;
+      Allows_Chains  : Boolean := False;
+      --  A name a chain may end at without it naming an item, such as
+      --  "End"; empty for none. Nothing may follow it in a chain.
+      Terminal       : Ada.Strings.Unbounded.Unbounded_String;
+      --  The message when a chain goes on after Terminal.
+      Terminal_Error : Ada.Strings.Unbounded.Unbounded_String;
+      --  Names no definition or item may have.
+      Reserved       : Text_Vectors.Vector;
+   end record;
+
+   package Parse_Results is new Synapse.Core.Results
+     (Definition, Source_Errors.Source_Error);
+
+   --  The definition in a token list that ends with End_Of_Input, or the
+   --  first thing wrong with it and where.
+   function Parse
+     (Tokens : Lexer.Token_Vectors.Vector; Rules : Grammar)
+      return Parse_Results.Result
+   with
+     Pre =>
+       not Tokens.Is_Empty
+       and then Tokens.Last_Element.Kind = Lexer.End_Of_Input;
+
+   --  The definition in a text: Tokenize, then Parse.
+   function Parse_Source
+     (Source : String; Rules : Grammar) return Parse_Results.Result
+   with Pre => Source'Last < Positive'Last;
+
+end Synapse.Core.Language.Parser;

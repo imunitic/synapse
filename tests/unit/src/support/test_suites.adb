@@ -100,7 +100,8 @@ with Synapse.Commands.Show_Context.Tests;
 with Synapse.Commands.Dispatch.Tests;
 with Synapse.Pipeline.Commands.Dispatch.Tests;
 with Synapse.Pipeline.Data_Shapes.Tests;
-with Synapse.Pipeline.Lexer.Tests;
+with Synapse.Core.Language.Lexer.Tests;
+with Synapse.Core.Language.Parser.Tests;
 with Synapse.Pipeline.Parser.Tests;
 with Synapse.Pipeline.Definitions.Tests;
 with Synapse.Pipeline.Search_Paths.Tests;
@@ -378,7 +379,9 @@ package body Test_Suites is
    Dispatch_Tests : aliased Synapse.Commands.Dispatch.Tests.Test_Case;
    Pipeline_Dispatch_Tests :
      aliased Synapse.Pipeline.Commands.Dispatch.Tests.Test_Case;
-   Pipeline_Lexer_Tests : aliased Synapse.Pipeline.Lexer.Tests.Test_Case;
+   Language_Lexer_Tests : aliased Synapse.Core.Language.Lexer.Tests.Test_Case;
+   Language_Parser_Tests :
+     aliased Synapse.Core.Language.Parser.Tests.Test_Case;
    Pipeline_Parser_Tests : aliased Synapse.Pipeline.Parser.Tests.Test_Case;
    Pipeline_Definitions_Tests :
      aliased Synapse.Pipeline.Definitions.Tests.Test_Case;
@@ -621,7 +624,8 @@ package body Test_Suites is
       Result.Add_Test (Show_Context_Tests'Access);
       Result.Add_Test (Dispatch_Tests'Access);
       Result.Add_Test (Pipeline_Dispatch_Tests'Access);
-      Result.Add_Test (Pipeline_Lexer_Tests'Access);
+      Result.Add_Test (Language_Lexer_Tests'Access);
+      Result.Add_Test (Language_Parser_Tests'Access);
       Result.Add_Test (Pipeline_Parser_Tests'Access);
       Result.Add_Test (Pipeline_Definitions_Tests'Access);
       Result.Add_Test (Pipeline_Search_Paths_Tests'Access);
