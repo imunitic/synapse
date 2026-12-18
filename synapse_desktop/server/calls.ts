@@ -318,6 +318,15 @@ async function throughRecord(
   return { ok: true }
 }
 
+// config.set reads the stored config, merges a change into it and writes it back. Two at once would
+// both read the same file, and the later write would drop the earlier change, so they take turns.
+let configWrites: Promise<unknown> = Promise.resolve()
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const done = configWrites.then(work, work)
+  configWrites = done.catch(() => undefined)
+  return done
+}
+
 const handlers: Handlers = {
   async 'fs.read'({ path }, context) {
     const real = await insideRoots(path, context)
@@ -357,14 +366,16 @@ const handlers: Handlers = {
   },
 
   async 'config.set'({ patch }, context) {
-    const merged = expandConfigPaths(
-      appConfigSchema.parse({
-        ...(await loadStoredConfig(context.configFile)),
-        ...patch,
-      }),
-      context.environment.home,
-    )
-    await saveConfig(context.configFile, merged)
+    await inTurn(async () => {
+      const merged = expandConfigPaths(
+        appConfigSchema.parse({
+          ...(await loadStoredConfig(context.configFile)),
+          ...patch,
+        }),
+        context.environment.home,
+      )
+      await saveConfig(context.configFile, merged)
+    })
     return {
       config: await loadConfig(context.configFile, context.environment),
       paths: await pathsOf_(context),
