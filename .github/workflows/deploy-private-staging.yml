@@ -1,7 +1,8 @@
 name: Deploy private Synapse live
 # Started by hand only. Every action runs synapse_desktop/scripts/live-deploy.sh
-# on the VPS, which backs up the homes, verifies the release and rolls back by
-# itself when verification fails. See synapse_desktop/PRIVATE_STAGING.md.
+# on the VPS. A deploy backs up the homes, verifies the release and rolls back by
+# itself when verification fails; a rollback makes no backup. Both stop all three
+# containers and end every open terminal. See synapse_desktop/PRIVATE_STAGING.md.
 on:
   workflow_dispatch:
     inputs:
@@ -51,9 +52,19 @@ jobs:
           case "$ACTION" in
             deploy)
               commit=$(gh api "repos/$REPOSITORY/commits/${COMMIT:-$head}" --jq .sha)
-              passed=$(gh api "repos/$REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$commit&status=success&per_page=1" --jq .total_count)
+              # The VPS runs this commit's own live-deploy.sh, so it must be on the branch: the
+              # commits API also finds commits of other branches and of pull requests from forks.
+              relation=$(gh api "repos/$REPOSITORY/compare/$commit...$head" --jq .status)
+              if [[ "$relation" != identical && "$relation" != ahead ]]; then
+                echo "::error::$commit is not on $BRANCH; deploy only a commit of the branch"
+                exit 1
+              fi
+              # A passed run of this repository's branch, not of a fork whose branch has the
+              # same name or of a pull request that changed tests.yml.
+              passed=$(gh api "repos/$REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$commit&status=success&per_page=100" \
+                --jq '[.workflow_runs[] | select(.head_repository.full_name == env.REPOSITORY and .head_branch == env.BRANCH)] | length')
               if [[ "$passed" -lt 1 ]]; then
-                echo "::error::no successful tests.yml run for $commit; deploy only a commit whose CI passed"
+                echo "::error::no successful tests.yml run of $BRANCH for $commit; deploy only a commit whose CI passed"
                 exit 1
               fi
               script_commit="$commit"
@@ -84,13 +95,6 @@ jobs:
       DEPLOY_COMMIT: ${{ needs.resolve.outputs.commit }}
       DEPLOY_SCRIPT_COMMIT: ${{ needs.resolve.outputs.script_commit }}
     steps:
-      - name: Prepare temporary repository authentication
-        env:
-          DEPLOY_TOKEN: ${{ github.token }}
-        run: |
-          auth="$(printf 'x-access-token:%s' "$DEPLOY_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          echo "DEPLOY_GIT_AUTH=$auth" >> "$GITHUB_ENV"
       - name: Run live-deploy.sh on the VPS
         id: remote
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5, first with capture_stdout from v1.2.1
@@ -102,7 +106,9 @@ jobs:
           fingerprint: ${{ secrets.VPS_FINGERPRINT }}
           command_timeout: 45m
           capture_stdout: true
-          envs: DEPLOY_REPOSITORY,DEPLOY_ACTION,DEPLOY_COMMIT,DEPLOY_SCRIPT_COMMIT,DEPLOY_GIT_AUTH
+          # No token: the repository is public, so the VPS fetches without one. A token in envs
+          # would be on the remote shell's command line, which every local account can read.
+          envs: DEPLOY_REPOSITORY,DEPLOY_ACTION,DEPLOY_COMMIT,DEPLOY_SCRIPT_COMMIT
           script: |
             set -eu
             test "$(whoami)" = synapse-deploy
@@ -112,12 +118,9 @@ jobs:
             git remote set-url origin "https://github.com/${DEPLOY_REPOSITORY}.git"
             # The live checkout may predate the script, so it always comes from
             # the resolved commit. Fetching changes no checkout.
-            GIT_TERMINAL_PROMPT=0 git -c credential.helper= \
-              -c http.https://github.com/.extraheader= \
-              -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $DEPLOY_GIT_AUTH" \
-              fetch --quiet --no-tags origin "$DEPLOY_SCRIPT_COMMIT"
+            GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags origin "$DEPLOY_SCRIPT_COMMIT"
             script=$(mktemp)
-            trap 'rm -f "$script" "$script.out"' EXIT
+            trap 'rm -f "$script" "$script.out" "$script.log"' EXIT
             git show "$DEPLOY_SCRIPT_COMMIT:synapse_desktop/scripts/live-deploy.sh" > "$script"
             # The script always exits 0 and prints its result as deploy-status: the
             # action captures stdout only when the command succeeds (it never writes
@@ -131,7 +134,14 @@ jobs:
               cat "$script.out"
               exit 0
             fi
-            SYNAPSE_LIVE_GIT_AUTH="$DEPLOY_GIT_AUTH" bash "$script" "$DEPLOY_ACTION" ${DEPLOY_COMMIT:+"$DEPLOY_COMMIT"} || status=$?
+            # The run gets its own session, so a lost SSH connection, a cancelled workflow or
+            # the command timeout cannot end it halfway, with the containers stopped: it
+            # finishes on the VPS and writes its report. This shell only follows its log.
+            setsid -w bash "$script" "$DEPLOY_ACTION" ${DEPLOY_COMMIT:+"$DEPLOY_COMMIT"} \
+              < /dev/null > "$script.log" 2>&1 &
+            pid=$!
+            tail -n +1 -f --pid="$pid" "$script.log" >&2 || true
+            wait "$pid" || status=$?
             echo "deploy-status=$status"
             echo '---report---'
             cat "$(cat "$HOME/synapse-releases/last-report")" 2>/dev/null || echo '{}'

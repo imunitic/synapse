@@ -22,11 +22,13 @@ The host sends `hello` first. A frontend sends nothing before it.
 
 `protocol` is the version of this document, 1; it changes with any change an older frontend or host would misread. `capabilities` says what the host can do, and the frontend adapts to it:
 
-| Field            | Meaning                                                   |
-| ---------------- | --------------------------------------------------------- |
-| `host`           | `node`, `tauri` or `fake`.                                |
-| `shell`          | A shell can be started in a terminal.                     |
-| `installActions` | Synapse can be installed into the harnesses from the app. |
+| Field             | Meaning                                                                                                               |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `host`            | `node`, `tauri` or `fake`.                                                                                            |
+| `shell`           | A shell can be started in a terminal.                                                                                 |
+| `installActions`  | Synapse can be installed into the harnesses from the app.                                                             |
+| `transcriptPages` | Optional. Followed conversations are paged on the terminal stream (see Terminals).                                    |
+| `release`         | Optional. What the host runs: `commit`, the release commit, and `synapse`, the version. Private user containers only. |
 
 A WebSocket is checked once, when it is opened: the `Host` and `Origin` headers must be the app's own and the per-launch token must be present. A connection that passed is the page's own.
 
@@ -109,15 +111,15 @@ A font has none of `;`, `{`, `}`, `<`, `>`, `(`, `)`, a backslash or a control c
 
 An error is `{ "code", "message" }`. The code says what went wrong without saying what carried the message:
 
-| Code          | Meaning                                                                                           |
-| ------------- | ------------------------------------------------------------------------------------------------- |
-| `bad_request` | The parameters are not the ones the message takes.                                                |
-| `not_found`   | What was asked for is not there.                                                                  |
-| `forbidden`   | The host refuses it: outside the folders it may touch, or not allowed.                            |
-| `conflict`    | The state of things does not allow it: nothing set up yet, or the file changed since it was read. |
-| `too_large`   | A file or an input is over the limit.                                                             |
-| `unavailable` | Something the host depends on failed: a program or a harness.                                     |
-| `internal`    | Anything else. The message does not carry the detail.                                             |
+| Code          | Meaning                                                                                               |
+| ------------- | ----------------------------------------------------------------------------------------------------- |
+| `bad_request` | The parameters are not the ones the message takes.                                                    |
+| `not_found`   | What was asked for is not there.                                                                      |
+| `forbidden`   | The host refuses it: outside the folders it may touch, or not allowed.                                |
+| `conflict`    | The state of things does not allow it: nothing set up yet, or the file changed since it was read.     |
+| `too_large`   | A file or an input is over the limit, or an answer is larger than the private gateway relays (1 MiB). |
+| `unavailable` | Something the host depends on failed: a program or a harness.                                         |
+| `internal`    | Anything else. The message does not carry the detail.                                                 |
 
 ## Topics
 
@@ -136,30 +138,38 @@ The `files.*` events have no cursor and no data: a client that is told reads aga
 
 A terminal session belongs to the host, not to a connection: a connection that goes leaves its sessions running, and a connection that attaches later is given the screen as the program drew it. A session belongs to the user who started it, and only that user can attach to it, type into it, close it or list it.
 
-`terminal.start` makes a session and attaches the connection to it. `terminal.attach` attaches another connection, with its size. `terminal.list` lists the sessions of the user. `terminal.close` ends a session and its program.
+`terminal.start` makes a session and attaches the connection to it. `terminal.attach` attaches another connection, with its size, and with `pages: true` when the frontend pages conversations itself (below). `terminal.list` lists the sessions of the user. `terminal.close` ends a session and its program.
 
 After that the session's messages travel as `stream` messages with the session's name as `session`.
 
 From the frontend, `data` is one of:
 
-| `type`   | Fields         | Meaning                   |
-| -------- | -------------- | ------------------------- |
-| `input`  | `data`         | What is typed.            |
-| `resize` | `cols`, `rows` | The size of the terminal. |
+| `type`            | Fields                          | Meaning                                                                                                 |
+| ----------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `input`           | `data`                          | What is typed.                                                                                          |
+| `resize`          | `cols`, `rows`                  | The size of the terminal.                                                                               |
+| `transcript-page` | `id`, optional `before`/`after` | Asks for a page of a followed conversation: the latest, the lines before a number, or from a number on. |
 
 Input and size are taken only from a connection that is attached to the session, and not once the program has ended.
 
 From the host, `data` is one of:
 
-| `type`              | Fields                 | Meaning                                                                                                                 |
-| ------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `snapshot`          | `data`                 | The screen and its scrollback, as escape sequences that draw it. Sent when a connection attaches, before anything else. |
-| `output`            | `data`                 | What the program printed.                                                                                               |
-| `transcript-source` | `id`, `harness`, `cwd` | A conversation of a harness in the terminal is being followed.                                                          |
-| `transcript`        | `id`, `lines`          | Lines of that conversation, in order.                                                                                   |
-| `exit`              | `code`                 | The program ended with that code.                                                                                       |
+| `type`              | Fields                                  | Meaning                                                                                                                 |
+| ------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `snapshot`          | `data`                                  | The screen and its scrollback, as escape sequences that draw it. Sent when a connection attaches, before anything else. |
+| `output`            | `data`                                  | What the program printed.                                                                                               |
+| `transcript-source` | `id`, `harness`, `cwd`, `first`, `next` | A conversation of a harness in the terminal is being followed; the host keeps its lines `first` up to `next`.           |
+| `transcript`        | `id`, `lines`, `from`                   | Lines of that conversation, in order, the first numbered `from`.                                                        |
+| `transcript-page`   | `id`, `lines`, `from`, `first`, `next`  | The answer to a `transcript-page`, with what the host keeps now.                                                        |
+| `exit`              | `code`                                  | The program ended with that code.                                                                                       |
 
-A snapshot has 100 lines above the screen. A session whose program has ended is kept, readable, until its tab is closed. A session that no connection has been attached to for 12 hours ends. At most 8 sessions whose programs are running are open at once.
+A snapshot has 100 lines above the screen, or none when that would pass 512 KiB.
+
+### Conversation lines
+
+The host numbers the lines of each followed conversation: the first it kept is 0, each later one the next. It keeps the last 5000 lines and at most 4 MiB of them; `first` and `next` say which. A line over 512 KiB gets no number and is never sent. Lines go in `transcript` messages of at most 256 KiB, and a burst larger than what is kept, such as a resumed conversation read from its start, sends only what is kept of it.
+
+A host with `transcriptPages` names each conversation on attach with `transcript-source`. A frontend that attached with `pages: true` then asks for the pages it lacks with `transcript-page`: with no `before` or `after`, the most recent lines; with `before`, the lines just before that number; with `after`, the lines from that number on. Each answer is at most 256 KiB and has at least one line when there is one to give. Pages are answered in the order they were asked, after the snapshot. A frontend that attached without `pages` is sent the kept lines in `transcript` messages after the sources, as a host without `transcriptPages` does. A frontend holds no more lines of a conversation than the host keeps. A session whose program has ended is kept, readable, until its tab is closed. A session that no connection has been attached to for 12 hours ends. At most 8 sessions whose programs are running are open at once.
 
 ## Adding a message
 

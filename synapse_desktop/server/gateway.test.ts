@@ -13,6 +13,7 @@ const TOKEN_B = 'private-token-b'
 // The gateway's intervals in these tests; every wait below is derived from them.
 const RECHECK_MS = 20
 const HEARTBEAT_MS = 80
+const HANDSHAKE_MS = 100
 
 let gateway: Server
 let backendA: Server
@@ -25,6 +26,10 @@ let bHeaders: Record<string, string | string[] | undefined>
 let revoked: Set<string>
 let refuseBackendA: boolean
 let stallBackendA: boolean
+let sessionStoreFails: boolean
+// While set, the session check never answers; how many checks are waiting for an answer.
+let sessionCheckHangs: boolean
+let sessionChecksWaiting: number
 let stalledSockets: Set<Duplex>
 let clients: WebSocket[]
 let upstreams: WebSocket[]
@@ -50,6 +55,8 @@ function privateBackend(
     if (name === 'a' && stallBackendA) {
       stalledSockets.add(socket)
       socket.once('close', () => stalledSockets.delete(socket))
+      // An HTTP server keeps a socket half open: when the gateway gives up, close this side too.
+      socket.once('end', () => socket.destroy())
       return
     }
     if (name === 'a' && refuseBackendA) {
@@ -85,7 +92,9 @@ function connect(
   headers: Record<string, string> = {},
   origin = ORIGIN,
   autoPong = true,
-): Promise<Connected | { refused: number; retryAfter?: string }> {
+): Promise<Connected | { refused: number; retryAfter?: string } | { closed: number }> {
+  // Connected only once the backend's first message (its hello) came through: a connection over
+  // the cap also opens, and is then closed with a code, which is what it resolves with.
   return new Promise((resolve) => {
     const socket = new WebSocket(`ws://127.0.0.1:${gatewayPort}${BUS_PATH}`, {
       origin,
@@ -100,6 +109,7 @@ function connect(
       const listener = waiting.shift()
       if (listener === undefined) queued.push(value)
       else listener(value)
+      resolve({ socket, next })
     })
     const next = (): Promise<unknown> =>
       new Promise((done) => {
@@ -107,7 +117,7 @@ function connect(
         if (value === undefined) waiting.push(done)
         else done(value)
       })
-    socket.once('open', () => resolve({ socket, next }))
+    socket.once('close', (code) => resolve({ closed: code }))
     socket.once('unexpected-response', (_request, response) => {
       const refused = response.statusCode ?? 0
       resolve(
@@ -148,6 +158,9 @@ beforeEach(async () => {
   revoked = new Set()
   refuseBackendA = false
   stallBackendA = false
+  sessionStoreFails = false
+  sessionCheckHangs = false
+  sessionChecksWaiting = 0
   stalledSockets = new Set()
   backendA = privateBackend('a', TOKEN_A, (headers) => {
     aCount++
@@ -188,6 +201,7 @@ beforeEach(async () => {
     recheckMs: RECHECK_MS,
     heartbeatMs: HEARTBEAT_MS,
     maxConnectionsPerUser: CAP,
+    upstreamHandshakeMs: HANDSHAKE_MS,
     authenticate: async (request): Promise<GatewaySession | null> => {
       // This is a test-only session store stub, not production login logic.
       const match = /(?:^|;\s*)sid=(a|b)(?:;|$)/.exec(request.headers.cookie ?? '')
@@ -195,7 +209,14 @@ beforeEach(async () => {
       const instance = /(?:^|;\s*)instance=([0-9]+)(?:;|$)/.exec(request.headers.cookie ?? '')?.[1]
       return userId ? { userId, sessionId: instance ? `${userId}-${instance}` : userId } : null
     },
-    sessionValid: async (session) => !revoked.has(session.sessionId),
+    sessionValid: async (session) => {
+      if (sessionStoreFails) throw new Error('fixture session store failure')
+      if (sessionCheckHangs) {
+        sessionChecksWaiting++
+        return new Promise<boolean>(() => {})
+      }
+      return !revoked.has(session.sessionId)
+    },
   }).disconnectAll
 })
 
@@ -317,7 +338,10 @@ describe('private Synapse WebSocket gateway', () => {
 
   it('times out a stalled backend handshake and releases the connection slot', async () => {
     stallBackendA = true
+    const started = Date.now()
     expect(await connect('sid=a; instance=1')).toEqual({ refused: 502 })
+    // Refused by the handshake timeout the gateway was given, not the default 5 s.
+    expect(Date.now() - started).toBeLessThan(within(HANDSHAKE_MS))
     stallBackendA = false
     for (let instance = 2; instance <= 5; instance++) {
       const result = await connect(`sid=a; instance=${instance}`)
@@ -325,7 +349,7 @@ describe('private Synapse WebSocket gateway', () => {
       expect(await result.next()).toEqual({ kind: 'hello', from: 'a' })
     }
     expect(await capped('sid=a; instance=6')).toEqual({ code: CLOSE_TOO_MANY, messages: 0 })
-  }, 10000)
+  })
 
   it('refuses a shared Node backend for separate authenticated accounts', () => {
     const shared = 'http://127.0.0.1:43210'
@@ -408,6 +432,169 @@ describe('private Synapse WebSocket gateway', () => {
     expect(bHeaders[TOKEN_HEADER]).toBe(TOKEN_B)
   })
 
+  it('survives a malformed frame on a connection refused for too many connections', async () => {
+    const held = await Promise.all([1, 2, 3, 4].map((n) => connect(`sid=a; instance=${n}`)))
+    for (const result of held) {
+      if (!('socket' in result)) throw new Error('expected initial connections')
+      expect(await result.next()).toEqual({ kind: 'hello', from: 'a' })
+    }
+    // A fifth login of the same account is upgraded only to be closed with CLOSE_TOO_MANY. Right
+    // behind the handshake it sends a masked, empty frame with the reserved opcode 3, which ws
+    // answers by emitting 'error' on that WebSocket.
+    const raw = createConnection(gatewayPort, '127.0.0.1')
+    raw.on('error', () => raw.destroy())
+    const closed = new Promise<void>((resolve) => raw.once('close', () => resolve()))
+    let answer = ''
+    raw.on('data', (chunk: Buffer) => (answer += chunk.toString('latin1')))
+    try {
+      raw.write(
+        [
+          `GET ${BUS_PATH} HTTP/1.1`,
+          `Host: 127.0.0.1:${gatewayPort}`,
+          `Origin: ${ORIGIN}`,
+          'Connection: Upgrade',
+          'Upgrade: websocket',
+          'Sec-WebSocket-Version: 13',
+          'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+          'Cookie: sid=a; instance=5',
+          '',
+          '',
+        ].join('\r\n'),
+      )
+      await until(
+        async () => (answer.startsWith('HTTP/1.1 101') ? true : null),
+        10,
+        1000,
+        'the connection over the cap was not upgraded',
+      )
+      raw.write(Buffer.from([0x83, 0x80, 0x01, 0x02, 0x03, 0x04]))
+      await closed
+    } finally {
+      raw.destroy()
+    }
+    // Still serving: the other user's relay carries messages, and the held ones stay open.
+    const other = await connect('sid=b')
+    if (!('socket' in other)) throw new Error('gateway did not survive the malformed frame')
+    expect(await other.next()).toEqual({ kind: 'hello', from: 'b' })
+    other.socket.send(JSON.stringify({ kind: 'echo' }))
+    expect(await other.next()).toEqual({ kind: 'echo' })
+    const first = held[0]
+    if (first === undefined || !('socket' in first))
+      throw new Error('expected open first connection')
+    expect(first.socket.readyState).toBe(WebSocket.OPEN)
+  })
+
+  it('ends a relayed connection when its session check fails, and never checks twice at once', async () => {
+    const result = await connect('sid=b')
+    if (!('socket' in result)) throw new Error('expected a connection')
+    expect(await result.next()).toEqual({ kind: 'hello', from: 'b' })
+    sessionStoreFails = true
+    await closeOf(result.socket, within(RECHECK_MS, 2), 'a failed session check did not end it')
+    sessionStoreFails = false
+
+    const held = await connect('sid=b')
+    if (!('socket' in held)) throw new Error('expected a connection')
+    expect(await held.next()).toEqual({ kind: 'hello', from: 'b' })
+    sessionCheckHangs = true
+    await until(
+      async () => (sessionChecksWaiting > 0 ? true : null),
+      RECHECK_MS,
+      within(RECHECK_MS, 2),
+      'no session check started',
+    )
+    // Several intervals later, the one unanswered check is still the only one.
+    await new Promise((resolve) => setTimeout(resolve, RECHECK_MS * 5))
+    expect(sessionChecksWaiting).toBe(1)
+    expect(held.socket.readyState).toBe(WebSocket.OPEN)
+  })
+
+  it('frees the slot of a browser that leaves while the backend handshake is pending', async () => {
+    stallBackendA = true
+    for (let instance = 1; instance <= CAP + 1; instance++) {
+      const socket = new WebSocket(`ws://127.0.0.1:${gatewayPort}${BUS_PATH}`, {
+        origin: ORIGIN,
+        headers: { cookie: `sid=a; instance=${instance}` },
+      })
+      socket.on('error', () => undefined)
+      await until(
+        async () => (stalledSockets.size > 0 ? true : null),
+        5,
+        within(HANDSHAKE_MS),
+        'the backend handshake did not start',
+      )
+      socket.terminate()
+      await new Promise<void>((resolve) => socket.once('close', () => resolve()))
+    }
+    // Past the handshake timeout too, so that a slot released twice would show as one too many.
+    await until(
+      async () => (stalledSockets.size === 0 ? true : null),
+      HANDSHAKE_MS,
+      within(HANDSHAKE_MS, 2),
+      'the stalled handshakes did not end',
+    )
+    stallBackendA = false
+    for (let instance = 10; instance < 10 + CAP; instance++) {
+      const result = await connect(`sid=a; instance=${instance}`)
+      if (!('socket' in result)) throw new Error('a slot was not released by a browser that left')
+      expect(await result.next()).toEqual({ kind: 'hello', from: 'a' })
+    }
+    expect(await connect('sid=a; instance=99')).toEqual({ closed: CLOSE_TOO_MANY })
+  }, 30_000)
+
+  it('cuts off a refused connection that never answers the close', async () => {
+    const held = await Promise.all([1, 2, 3, 4].map((n) => connect(`sid=a; instance=${n}`)))
+    for (const result of held) if (!('socket' in result)) throw new Error('expected connections')
+    const raw = createConnection(gatewayPort, '127.0.0.1')
+    raw.on('error', () => raw.destroy())
+    let answer = ''
+    raw.on('data', (chunk: Buffer) => (answer += chunk.toString('latin1')))
+    try {
+      raw.write(
+        [
+          `GET ${BUS_PATH} HTTP/1.1`,
+          `Host: 127.0.0.1:${gatewayPort}`,
+          `Origin: ${ORIGIN}`,
+          'Connection: Upgrade',
+          'Upgrade: websocket',
+          'Sec-WebSocket-Version: 13',
+          'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+          'Cookie: sid=a; instance=5',
+          '',
+          '',
+        ].join('\r\n'),
+      )
+      // The client reads the close frame and answers nothing: the gateway ends it after its grace.
+      const started = Date.now()
+      await nextEvent(raw, 'close', 1000 + within(RECHECK_MS), 'the silent client was not cut off')
+      expect(answer.startsWith('HTTP/1.1 101')).toBe(true)
+      expect(Date.now() - started).toBeGreaterThanOrEqual(900)
+    } finally {
+      raw.destroy()
+    }
+  })
+
+  it('compresses the browser side and still relays a large message intact', async () => {
+    const result = await connect('sid=b')
+    if (!('socket' in result)) throw new Error('expected a connection')
+    expect(await result.next()).toEqual({ kind: 'hello', from: 'b' })
+    expect(result.socket.extensions).toContain('permessage-deflate')
+    // About the size of a transcript page: 256 KiB of JSON.
+    const page = {
+      kind: 'page',
+      lines: Array.from({ length: 2048 }, (_, i) => `line ${i} `.repeat(14)),
+    }
+    result.socket.send(JSON.stringify(page))
+    expect(await result.next()).toEqual(page)
+    // The private link to the backend stays uncompressed.
+    expect(bHeaders['sec-websocket-extensions']).toBeUndefined()
+  })
+
+  it('answers 503, not 403, when the session store fails during an upgrade', async () => {
+    sessionStoreFails = true
+    expect(await connect('sid=a')).toEqual({ refused: 503 })
+    expect(aCount).toBe(0)
+  })
+
   it('refuses unauthenticated and forged-identity requests without contacting a host', async () => {
     expect(await connect(undefined, { 'x-user-id': 'a' })).toEqual({ refused: 401 })
     expect(await connect('sid=invalid')).toEqual({ refused: 401 })
@@ -449,6 +636,8 @@ describe('private Synapse WebSocket gateway', () => {
       expect(await result.next()).toEqual({ kind: 'hello', from: 'a' })
     }
     expect(await capped('sid=a; instance=5')).toEqual({ code: CLOSE_TOO_MANY, messages: 0 })
+    // The helper the retries below rely on does not take such a connection for an open one.
+    expect(await connect('sid=a; instance=5')).toEqual({ closed: CLOSE_TOO_MANY })
     const other = await connect('sid=b')
     if (!('socket' in other)) throw new Error('other user incorrectly blocked')
     expect(await other.next()).toEqual({ kind: 'hello', from: 'b' })

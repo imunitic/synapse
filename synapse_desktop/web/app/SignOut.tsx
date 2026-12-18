@@ -1,20 +1,51 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AccountIcon } from '../components/icons.tsx'
 import { inTauri } from '../transport/tauri-link.ts'
-import { gatewayLogin, type GatewayLogin, signOut } from './sign-out.ts'
+import {
+  clearStoredState,
+  gatewayLogin,
+  type GatewayLogin,
+  LOGIN_UNAVAILABLE,
+  loginRetryDelay,
+  signOut,
+} from './sign-out.ts'
 
 // The gateway login this page runs in: null until the gateway answers, and always in the desktop app.
+// While the gateway does not answer (it restarts, or a mobile network drops the request), it asks
+// again with growing waits, and at once when the browser comes back online.
 export function useGatewayLogin(): GatewayLogin | null {
   const [login, setLogin] = useState<GatewayLogin | null>(null)
   useEffect(() => {
     let current = true
-    void gatewayLogin({ inDesktopApp: inTauri(), fetch: (input, init) => fetch(input, init) }).then(
-      (found) => {
-        if (current) setLogin(found)
-      },
-    )
+    let attempt = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let asking = false
+    const ask = () => {
+      if (!current || asking) return
+      clearTimeout(timer)
+      timer = undefined
+      asking = true
+      void gatewayLogin({
+        inDesktopApp: inTauri(),
+        fetch: (input, init) => fetch(input, init),
+      }).then((found) => {
+        asking = false
+        if (!current) return
+        if (found === LOGIN_UNAVAILABLE) {
+          timer = setTimeout(ask, loginRetryDelay(attempt))
+          attempt += 1
+          return
+        }
+        window.removeEventListener('online', ask)
+        setLogin(found)
+      })
+    }
+    window.addEventListener('online', ask)
+    ask()
     return () => {
       current = false
+      clearTimeout(timer)
+      window.removeEventListener('online', ask)
     }
   }, [])
   return login
@@ -44,7 +75,7 @@ export function useSignOut(): { signingOut: boolean; failed: boolean; start: () 
       const outcome = await signOut({
         confirm: (question) => window.confirm(question),
         fetch: (input, init) => fetch(input, init),
-        clearStorage: () => sessionStorage.clear(),
+        clearStorage: () => clearStoredState(globalThis),
         openLoginPage: () => window.location.replace('/login'),
       })
       // Signed out, the page is being left; otherwise the button is usable again.

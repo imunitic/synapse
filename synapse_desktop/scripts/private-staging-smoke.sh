@@ -243,6 +243,18 @@ session_status() {
 [[ "$(session_status http://127.0.0.1:5180/auth/me)" == 200 ]]
 # A login survives a gateway restart, from its private volume.
 restart_gateway
+# The restart policy brings back a gateway whose process ends by itself (here on SIGTERM, which
+# it handles by exiting), and the login survives that too.
+started=$(docker inspect -f '{{.State.StartedAt}}' "$("${compose[@]}" ps -q gateway)")
+"${compose[@]}" exec -T gateway node -e "process.kill(1, 'SIGTERM')" || true
+for _ in $(seq 30); do
+  [[ "$(docker inspect -f '{{.State.StartedAt}}' "$("${compose[@]}" ps -q gateway)")" != "$started" ]] && break
+  sleep 1
+done
+[[ "$(docker inspect -f '{{.State.StartedAt}}' "$("${compose[@]}" ps -q gateway)")" != "$started" ]] || { echo 'gateway was not restarted' >&2; exit 1; }
+wait_healthy gateway
+[[ "$(session_status http://127.0.0.1:5180/auth/me)" == 200 ]]
+echo 'The restart policy brings the gateway back.'
 [[ "$(session_status http://127.0.0.1:5180/auth/me)" == 200 ]]
 for origin in '' 'https://attacker.example.test'; do
   [[ "$(proxy_curl -sS -o /dev/null -w '%{http_code}' \

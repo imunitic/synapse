@@ -82,7 +82,7 @@ The branch includes a **detached, opt-in gateway transport** in `server/gateway.
 - Selects the per-user backend using `hostForPrincipal` and an operator-owned map. Never accepts target container selection from the browser.
 - Connects to the existing private Node WebSocket with a gateway-owned per-container token and Origin; does not forward browser cookies or identity headers.
 - Relays text WebSocket messages in both directions without interpreting or replacing Synapse's protocol. Refuses binary frames and bounds message/queued-byte sizes.
-- Revalidates the session periodically and terminates both sockets on revocation, failure or disconnection. Applies per-user concurrent WebSocket caps (default two), protocol keepalive pings and pause/resume flow control between a high and low buffer watermark; disconnects a persistently stalled client after 20 seconds.
+- Revalidates the session periodically and terminates both sockets on revocation, failure or disconnection. Applies per-user concurrent WebSocket caps (default two then; 8 now, see "Logins"), protocol keepalive pings and pause/resume flow control between a high and low buffer watermark; disconnects a persistently stalled client after 20 seconds.
 - Integration tests use fake private hosts and test-only session lookup; they verify routes, message relay, forged headers, refusal and revocation.
 
 **Not yet implemented:** actual login and credential issuance, shared/restart-safe session store, private gateway HTTP frontend, backend remote-mode listener/Origin policy, container image/network/isolation, deployment and production hardening. Current `SYNAPSE_DESKTOP_HOST_MODE=remote` continues to refuse startup. None of this work is deployable yet.
@@ -115,7 +115,7 @@ The feature branch includes `server/gateway-http-auth.ts` and integration tests 
 
 ## Operator-provisioned password verifier (2026-11-20)
 
-The feature branch adds `server/gateway-password-verifier.ts` and unit tests, an optional verifier that may be injected into the HTTP auth layer's existing `verifyCredentials` callback. It uses Node's asynchronous scrypt with a 128-bit random salt, fixed `N=16384, r=8, p=1`, a 256-bit derived key, and timing-safe comparison. Unknown usernames follow the same derivation path using a dummy record.
+The feature branch adds `server/gateway-password-verifier.ts` and unit tests, an optional verifier that may be injected into the HTTP auth layer's existing `verifyCredentials` callback. It uses Node's asynchronous scrypt with a 128-bit random salt, fixed `N=16384, r=8, p=1` (since raised to N=32768, p=3; see "Logins"), a 256-bit derived key, and timing-safe comparison. Unknown usernames follow the same derivation path using a dummy record.
 
 - The operator must explicitly provide the username, stable user ID, and scrypt password hash through **external protected configuration**. No default account, password, hash, or environment fallback is embedded in the repository.
 - Reject duplicate or malformed user IDs, usernames, and hash settings at initialization; no account auto-provisioning or browser-supplied user IDs.
@@ -167,11 +167,11 @@ The detached `server/gateway-vite-assets.ts` loader accepts an operator-supplied
 
 ## Logins
 
-The private gateway ends a login after an idle limit and a total limit (defaults: 24 hours and 30 days, or 30 and 90 days with "Remember me"), extends it only on activity the app reports through `POST /auth/activity`, gives the cookie a matching `Max-Age`, and keeps logins across restarts in a file of token digests on its own volume. The PWA tells an ended login apart from an unavailable host or gateway by asking `/auth/me` after a closed connection, and signs in again in place. Details: `PRIVATE_STAGING.md`, "Logins".
+The private gateway ends a login after an idle limit and a total limit (defaults: 24 hours and 30 days, or 30 and 90 days with "Remember me"), extends it only on activity the app reports through `POST /auth/activity`, gives the cookie a matching `Max-Age`, and keeps logins across restarts in a file of token digests on its own volume. The PWA tells an ended login apart from an unavailable host or gateway by asking `/auth/me` after a closed connection, and signs in again in place. An account has at most 8 logins and 8 open connections; passwords are hashed with scrypt N=32768, r=8, p=3, and the verifier accepts no other parameters. Details: `PRIVATE_STAGING.md`, "Logins".
 
 ## Live deployment
 
-The live containers are deployed, verified and rolled back only by `scripts/live-deploy.sh`, started by hand on the VPS or from the manually triggered workflow `deploy-private-staging.yml`. Each deployment backs up both home volumes on the VPS, verifies health, limits, versions and volumes, and starts the previous release again when verification fails. Its JSON status and reports are the interface a later in-app update page will use; the gateway itself never receives Docker access. Details: `PRIVATE_STAGING.md`, "Live deployment".
+The live containers are deployed, verified and rolled back only by `scripts/live-deploy.sh`, started by hand on the VPS or from the manually triggered workflow `deploy-private-staging.yml`. Each deployment backs up both home volumes on the VPS, verifies health, limits, versions and volumes, and starts the previous release again when verification fails. Its JSON status and reports are the interface a later in-app update page will use, with the contract in `PRIVATE_STAGING.md`, "Run reports"; the gateway itself never receives Docker access. Details: `PRIVATE_STAGING.md`, "Live deployment".
 
 ## Host and deployment constraints
 

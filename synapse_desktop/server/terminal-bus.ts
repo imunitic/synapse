@@ -8,8 +8,8 @@ import type { Sessions, Sink } from './terminal-sessions.ts'
 export function terminalHandlers(sessions: Sessions, owner: string, sink: Sink): Handlers {
   return {
     'terminal.start': (params) => sessions.start(params, owner, sink),
-    'terminal.attach': ({ session, cols, rows }) =>
-      sessions.attach(session, owner, sink, { cols, rows }),
+    'terminal.attach': ({ session, cols, rows, pages }) =>
+      sessions.attach(session, owner, sink, { cols, rows }, pages === true),
     'terminal.list': () => ({ sessions: sessions.list(owner) }),
     'terminal.close': ({ session }) => {
       sessions.close(session, owner)

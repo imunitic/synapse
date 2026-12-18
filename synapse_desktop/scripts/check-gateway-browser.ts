@@ -226,6 +226,11 @@ try {
   try {
     const page = await context.newPage()
     const pageErrors: string[] = []
+    // Every bus connection the page tries, accepted or refused.
+    let busAttempts = 0
+    page.on('websocket', (socket) => {
+      if (new URL(socket.url()).pathname === BUS_PATH) busAttempts++
+    })
     page.on('pageerror', (error) => pageErrors.push(error.message))
     const beforeLogin = await context.request.get(`${origin}${scriptPath}`)
     assert.equal(beforeLogin.status(), 401, 'production bundle leaked before sign-in')
@@ -377,8 +382,15 @@ try {
       if (new URL(request.url()).pathname === '/auth/activity')
         activityRequests.push(request.method())
     })
+    const reported = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === '/auth/activity',
+      { timeout: 15_000 },
+    )
     await page.keyboard.press('Shift')
-    await page.waitForTimeout(500)
+    await reported
+    // More use within the interval reports nothing more.
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Shift')
+    await page.waitForTimeout(1000)
     assert.deepEqual(activityRequests, ['POST'], 'activity was not reported exactly once')
 
     // A stopped host is told apart from an ended login, and recovers.
@@ -417,9 +429,12 @@ try {
       'session-username',
       'dialog does not hold keyboard focus',
     )
+    // What an expired page would send is a bus upgrade, which the gateway refuses before any
+    // backend sees it: count those. Longer than the first two retry waits (1 s, then 2 s).
     const connectionsWhileExpired = backendConnections
-    await page.waitForTimeout(3000)
-    assert.equal(backendConnections, connectionsWhileExpired, 'the app kept retrying after expiry')
+    const attemptsWhileExpired = busAttempts
+    await page.waitForTimeout(4000)
+    assert.equal(busAttempts, attemptsWhileExpired, 'the app kept retrying after expiry')
 
     // Signing in again as the same account reconnects in place.
     await dialog.locator('#session-username').fill('browser-test')

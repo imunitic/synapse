@@ -23,11 +23,34 @@ export const nodeCapabilities: Capabilities = {
   transcriptPages: true,
 }
 
-// A WebSocket as the host's end of a Link: JSON in each direction.
-export function socketLink(ws: WebSocket): HostLink {
+// The largest message the private gateway relays (its upstream maxPayload); one larger ends the
+// whole connection of the page, every terminal and subscription with it.
+export const GATEWAY_MAX_MESSAGE_BYTES = 1024 * 1024
+
+// A WebSocket as the host's end of a Link: JSON in each direction. With `maxMessageBytes`, a reply
+// that would be larger is answered with the error too_large instead, so that only that call fails;
+// any other message that large is left out and reported.
+export function socketLink(
+  ws: WebSocket,
+  limits: { maxMessageBytes?: number; report?: (error: unknown) => void } = {},
+): HostLink {
   return {
     send(message) {
-      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message))
+      if (ws.readyState !== ws.OPEN) return
+      let text = JSON.stringify(message)
+      const max = limits.maxMessageBytes
+      if (max !== undefined && text.length > max / 3 && Buffer.byteLength(text) > max) {
+        if (message.kind !== 'reply') {
+          limits.report?.(new Error(`a  message over  bytes was not sent`))
+          return
+        }
+        text = JSON.stringify({
+          kind: 'reply',
+          id: message.id,
+          error: { code: 'too_large', message: 'the answer is too large to send to this page' },
+        })
+      }
+      ws.send(text)
     },
     onMessage(handler) {
       const listener = (data: unknown) => {
@@ -63,6 +86,8 @@ export interface BusDeps {
   sessions: Sessions
   capabilities?: Capabilities
   report?: (error: unknown) => void
+  // Behind the private gateway: GATEWAY_MAX_MESSAGE_BYTES. Unset for localhost, which has no limit.
+  maxMessageBytes?: number
 }
 
 // Answers the WebSocket handshakes on BUS_PATH. Host, Origin and the token are checked once, at
@@ -86,7 +111,10 @@ export function attachBus(server: Server, deps: BusDeps): void {
       return
     }
     sockets.handleUpgrade(req, socket, head, (ws) => {
-      const link = socketLink(ws)
+      const link = socketLink(ws, {
+        ...(deps.maxMessageBytes === undefined ? {} : { maxMessageBytes: deps.maxMessageBytes }),
+        report: deps.report ?? ((error) => console.error(error)),
+      })
       let connection: Connection | null = null
       // What a session prints goes to this connection's stream of it.
       const sink: Sink = { send: (session, message) => connection?.stream(session, message) }

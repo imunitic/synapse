@@ -72,12 +72,17 @@ describe('private PWA gateway HTTP composition', () => {
     expect(html).toContain('id="login-form"')
     // "Remember me" is offered and off by default.
     expect(html).toContain('<input id="remember" name="remember" type="checkbox">')
+    // It says that either kind of login outlives the browser.
+    expect(html).toContain('stays signed in after the browser closes')
     expect(page.headers.get('content-security-policy')).toContain("default-src 'none'")
     const script = await request('/login.js')
     expect(script.status).toBe(200)
     const scriptText = await script.text()
     expect(scriptText).toContain("fetch('/auth/session'")
     expect(scriptText).toContain('JSON.stringify({ username, password, remember })')
+    // Nothing of whoever used the browser before stays after a sign-in.
+    expect(scriptText).toContain('sessionStorage.clear()')
+    expect(scriptText).toContain('localStorage.clear()')
     expect((await request('/login.css')).status).toBe(200)
   })
 

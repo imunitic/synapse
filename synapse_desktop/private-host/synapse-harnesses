@@ -53,7 +53,11 @@ installed_version() {
   pkg=$(package_of "$name")
   if [[ -n $pkg ]]; then
     local file="$LOCAL/lib/node_modules/$pkg/package.json"
-    [[ -f $file ]] && node -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).version ?? ""))' "$file"
+    # A harness the user installed another way (such as Claude Code's own installer, which puts
+    # its program in ~/.local/bin) has no package.json: its version is unknown, not an error.
+    if [[ -f $file ]]; then
+      node -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).version ?? ""))' "$file"
+    fi
   else
     timeout 10 "$cmd" --version 2>/dev/null | sed -n '1s/^gh version \([0-9][0-9.]*\).*/\1/p' || true
   fi

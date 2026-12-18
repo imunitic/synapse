@@ -5,6 +5,7 @@
 // what follows `next` of one it has; lines that come live are added when they follow on, and a
 // gap is asked for. The host answers pages in the order they were asked.
 
+import { MAX_KEPT_TRANSCRIPT_LINES } from '../../shared/constants.ts'
 import type { TerminalTranscript } from '../../shared/transport.ts'
 
 export interface PageQuery {
@@ -125,6 +126,8 @@ export class ConversationPages {
     const fresh = lines.slice(Math.max(0, held.next - from))
     if (fresh.length === 0) return
     held.next = from + lines.length
+    // The page holds no more than the host keeps: older lines could not be loaded again.
+    held.first = Math.max(held.first, held.next - MAX_KEPT_TRANSCRIPT_LINES)
     this.emit({ kind: 'lines', id, lines: fresh })
   }
 

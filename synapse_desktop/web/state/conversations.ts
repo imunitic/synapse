@@ -3,6 +3,7 @@
 // takes them away when it goes. Kept on the global object, as terminal-input.ts is, so that a copy
 // of this module loaded again in development finds what was published before.
 
+import { MAX_KEPT_TRANSCRIPT_LINES } from '../../shared/constants.ts'
 import type { TerminalTranscript } from '../../shared/transport.ts'
 import { mergeSessionLines, type FollowedHarness } from '../domain/activity.ts'
 
@@ -45,9 +46,9 @@ export function onConversationsChange(listener: () => void): () => void {
 // Asks the host for the page before what is shown of a conversation, through the terminal view
 // of its session.
 type Earlier = (conversation: string) => void
-const global2 = globalThis as typeof globalThis & { __synapseEarlier?: Map<string, Earlier> }
-global2.__synapseEarlier ??= new Map()
-const earlierBySession = global2.__synapseEarlier
+const earlierGlobal = globalThis as typeof globalThis & { __synapseEarlier?: Map<string, Earlier> }
+earlierGlobal.__synapseEarlier ??= new Map()
+const earlierBySession = earlierGlobal.__synapseEarlier
 
 export function registerEarlier(session: string, load: Earlier): () => void {
   earlierBySession.set(session, load)
@@ -68,7 +69,11 @@ export function withTranscript(
 ): FollowedConversation {
   const { harness, lines } = followed
   if (event.kind === 'lines') {
-    return { ...followed, lines: mergeSessionLines(harness, lines, event.lines) }
+    // Held to what the host keeps, so that a long resumed conversation does not grow the page
+    // without end; "Load earlier" could not bring back older lines anyway.
+    const merged = mergeSessionLines(harness, lines, event.lines)
+    const over = merged.length - MAX_KEPT_TRANSCRIPT_LINES
+    return { ...followed, lines: over > 0 ? merged.slice(over) : merged }
   }
   if (event.place === 'replace') {
     return {

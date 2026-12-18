@@ -20,3 +20,7 @@ export const CLOSE_REPLACED = 4001
 // The account already has as many open connections as the gateway allows: the page says so
 // and retries with growing waits.
 export const CLOSE_TOO_MANY = 4029
+
+// The most lines of one followed conversation a host keeps, and so the most a page holds: lines
+// older than these cannot be loaded again.
+export const MAX_KEPT_TRANSCRIPT_LINES = 5000

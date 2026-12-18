@@ -46,16 +46,22 @@ describe('TranscriptTail', () => {
 
   it('numbers lines from 0 and keeps the last within the line limit', () => {
     const tail = new TranscriptTail(3, Infinity)
-    expect(tail.add(['1', '2'])).toEqual({ from: 0, lines: ['1', '2'] })
-    expect(tail.add(['3', '4', '5'])).toEqual({ from: 2, lines: ['3', '4', '5'] })
+    expect(tail.add(['1', '2'])).toMatchObject({ from: 0, lines: ['1', '2'] })
+    // Only what is still kept afterwards is given back to send.
+    expect(tail.add(['3', '4', '5'])).toMatchObject({ from: 2, lines: ['3', '4', '5'] })
     expect(all(tail)).toEqual(['3', '4', '5'])
     expect([tail.first, tail.next]).toEqual([2, 5])
+    expect(tail.add(['6', '7', '8', '9'])).toEqual({
+      from: 6,
+      lines: ['7', '8', '9'],
+      sizes: [3, 3, 3],
+    })
   })
 
   it('keeps the last lines within the size limit', () => {
     const tail = new TranscriptTail(Infinity, 3 * lineBytes(sized(100)))
     const lines = Array.from({ length: 5 }, (_, i) => sized(100, String(i)))
-    tail.add(lines)
+    expect(tail.add(lines)).toMatchObject({ from: 2, lines: lines.slice(2) })
     expect(all(tail)).toEqual(lines.slice(2))
     expect(tail.first).toBe(2)
   })
@@ -63,7 +69,7 @@ describe('TranscriptTail', () => {
   it('gives no number to a line too large to send and keeps it not', () => {
     const tail = new TranscriptTail()
     const tooLarge = sized(MAX_TRANSCRIPT_LINE_BYTES / 1024 + 1)
-    expect(tail.add(['a', tooLarge, 'b'])).toEqual({ from: 0, lines: ['a', 'b'] })
+    expect(tail.add(['a', tooLarge, 'b'])).toMatchObject({ from: 0, lines: ['a', 'b'] })
     expect(tail.next).toBe(2)
   })
 

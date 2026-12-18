@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { MAX_KEPT_TRANSCRIPT_LINES } from '../../shared/constants.ts'
 import type { TerminalTranscript } from '../../shared/transport.ts'
 import { ConversationPages, type PageQuery } from './transcript-pages.ts'
 
@@ -20,6 +21,18 @@ function setup() {
 }
 
 describe('ConversationPages', () => {
+  it('holds no more than the host keeps, and loads earlier only from there', () => {
+    const { pages, asked, events, range, answer } = setup()
+    const max = MAX_KEPT_TRANSCRIPT_LINES
+    pages.source('c', 0, 10)
+    answer(0, 10, 0, 10)
+    pages.live('c', 10, range(10, max + 20))
+    asked.length = 0
+    events.length = 0
+    pages.earlier('c')
+    expect(asked).toEqual([{ before: 20 }])
+  })
+
   it('asks for the most recent page of a conversation it has none of, and shows it', () => {
     const { pages, asked, events, range, answer } = setup()
     pages.source('c', 0, 100)

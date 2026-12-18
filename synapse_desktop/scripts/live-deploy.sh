@@ -43,6 +43,8 @@ MIN_FREE_KB=${SYNAPSE_LIVE_MIN_FREE_KB:-2097152}
 log() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
 die() {
   log "error: $*"
+  # A run that fails before its first step still says why in its report.
+  [[ -z $RUN_ID ]] || STEPS_JSON+=("{\"step\":\"start\",\"result\":\"failed\",\"seconds\":0,\"detail\":$(json_str "$*")}")
   exit 1
 }
 
@@ -110,13 +112,19 @@ join_json() {
   printf '[%s]' "$*"
 }
 
+# The report's contract (fields and outcome words) is in PRIVATE_STAGING.md, "Run reports".
+# Bump REPORT_SCHEMA when a field changes meaning or goes away.
+REPORT_SCHEMA=2
+
+json_or_null() { if [[ -n $1 ]]; then json_str "$1"; else printf 'null'; fi; }
+
 write_report() {
   [[ -n $RUN_ID ]] || return 0
   local file="$STATE/reports/$RUN_ID.json"
   mkdir -p "$STATE/reports"
   {
-    printf '{"action":%s,"started":%s,"finished":%s,' "$(json_str "$RUN_ACTION")" "$(json_str "$RUN_STARTED")" "$(json_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
-    printf '"release_before":%s,"release_after":%s,' "$(json_str "$RELEASE_BEFORE")" "$(json_str "$RELEASE_AFTER")"
+    printf '{"schema":%s,"action":%s,"started":%s,"finished":%s,' "$REPORT_SCHEMA" "$(json_str "$RUN_ACTION")" "$(json_str "$RUN_STARTED")" "$(json_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
+    printf '"release_before":%s,"release_after":%s,' "$(json_or_null "$RELEASE_BEFORE")" "$(json_or_null "$RELEASE_AFTER")"
     printf '"outcome":%s,' "$(json_str "${OUTCOME:-interrupted}")"
     printf '"steps":%s,' "$(join_json "${STEPS_JSON[@]}")"
     printf '"checks":%s,' "$(join_json "${CHECKS_JSON[@]}")"
@@ -128,11 +136,50 @@ write_report() {
   log "outcome: ${OUTCOME:-interrupted}; report: $file"
 }
 
+# Started before the guards and the lock, so that a run refused there still writes its own report
+# instead of leaving the previous run's report as the last one.
 begin_run() {
   RUN_ACTION=$1
   RUN_STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  RUN_ID=$(date -u +%Y%m%dT%H%M%SZ)
+  RUN_ID=$(date -u +%Y%m%dT%H%M%SZ)-$$
+  OUTCOME=failed-unchanged
   trap write_report EXIT
+  trap 'on_signal HUP' HUP
+  trap 'on_signal INT' INT
+  trap 'on_signal TERM' TERM
+  trap 'on_signal PIPE' PIPE
+}
+
+# What a signal handler needs: the release that was running when the run started, the other
+# containers to compare against, and whether the run has stopped or replaced containers.
+LIVE_CURRENT=
+LIVE_OTHERS=
+CHANGING=0
+
+# A run that ends by a signal (a cancelled workflow, a lost SSH session, a kill) while it has
+# containers stopped or half replaced starts the release that was running again, so that the
+# site is not left down. Bash runs this when the command in progress (a backup, say) has ended.
+on_signal() {
+  trap '' HUP INT TERM PIPE
+  # The session that showed the log may be gone; a failed write must not end the restore.
+  mkdir -p "$STATE"
+  exec 2>>"$STATE/interrupted.log"
+  log "interrupted by SIG$1"
+  STEPS_JSON+=("{\"step\":\"interrupted\",\"result\":\"failed\",\"seconds\":0,\"detail\":$(json_str "SIG$1")}")
+  if ((CHANGING)) && [[ -n $LIVE_CURRENT ]]; then
+    if restore_current "$LIVE_CURRENT" "$LIVE_OTHERS"; then
+      OUTCOME=interrupted-restored
+    else
+      OUTCOME=interrupted
+    fi
+  else
+    # Nothing was stopped; only the checkout may have moved to the new commit.
+    if [[ -n $LIVE_CURRENT && $(git_repo rev-parse HEAD 2>/dev/null) != "$LIVE_CURRENT" ]]; then
+      checkout "$LIVE_CURRENT" || true
+    fi
+    OUTCOME=failed-unchanged
+  fi
+  exit 1
 }
 
 # ---------------------------------------------------------------- state
@@ -255,6 +302,20 @@ publish_address() {
   local v
   v=$(sed -n 's/^SYNAPSE_GATEWAY_PUBLISH_ADDRESS=//p' "$REPO/.env.live" | tail -n1 | tr -d '"'"'"' ')
   printf '%s' "${v:-127.0.0.1}"
+}
+
+# The gateway serves plain HTTP on 5180: it may be published on loopback or on a private address
+# (a Docker bridge the HTTPS proxy uses), never on a public one.
+private_publish_address() {
+  local a=$1 o1 o2 o3 o4
+  [[ $a =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+  o1=$((10#${BASH_REMATCH[1]})) o2=$((10#${BASH_REMATCH[2]}))
+  o3=$((10#${BASH_REMATCH[3]})) o4=$((10#${BASH_REMATCH[4]}))
+  ((o1 <= 255 && o2 <= 255 && o3 <= 255 && o4 <= 255)) || return 1
+  ((o1 == 127 || o1 == 10)) && return 0
+  ((o1 == 172 && o2 >= 16 && o2 <= 31)) && return 0
+  ((o1 == 192 && o2 == 168)) && return 0
+  return 1
 }
 
 # ---------------------------------------------------------------- verification
@@ -403,6 +464,8 @@ guard() {
   [[ $(id -un) == "$DEPLOY_USER" ]] || die "run as $DEPLOY_USER"
   [[ -d "$REPO/.git" ]] || die "$REPO is not the deployment checkout"
   [[ -f "$REPO/.env.live" ]] || die "$REPO/.env.live is missing"
+  private_publish_address "$(publish_address)" ||
+    die "SYNAPSE_GATEWAY_PUBLISH_ADDRESS must be a loopback or private IPv4 address"
   docker info --format '{{json .SecurityOptions}}' 2>/dev/null | grep -q 'name=rootless' ||
     die "Docker is not the rootless daemon; check DOCKER_HOST"
   mkdir -p "$STATE" "$BACKUPS"
@@ -417,13 +480,21 @@ take_lock() {
 git_repo() { git -C "$REPO" "$@"; }
 
 # Fetches a full commit or a ref and prints the full commit.
+# SYNAPSE_LIVE_GIT_AUTH, when set, is the base64 of `x-access-token:<token>`. It reaches git
+# through its environment, which only this user can read, never on a command line, which every
+# local account can read through ps or /proc.
 fetch_commit() {
-  local wanted=$1 auth=()
+  local wanted=$1
   if [[ -n ${SYNAPSE_LIVE_GIT_AUTH:-} ]]; then
-    auth=(-c credential.helper= -c http.https://github.com/.extraheader=
-      -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $SYNAPSE_LIVE_GIT_AUTH")
+    GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=3 \
+      GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= \
+      GIT_CONFIG_KEY_1=http.https://github.com/.extraheader GIT_CONFIG_VALUE_1= \
+      GIT_CONFIG_KEY_2=http.https://github.com/.extraheader \
+      GIT_CONFIG_VALUE_2="AUTHORIZATION: basic $SYNAPSE_LIVE_GIT_AUTH" \
+      git -C "$REPO" fetch --quiet --no-tags origin "$wanted" >&2 || return 1
+  else
+    GIT_TERMINAL_PROMPT=0 git -C "$REPO" fetch --quiet --no-tags origin "$wanted" >&2 || return 1
   fi
-  GIT_TERMINAL_PROMPT=0 git -C "$REPO" "${auth[@]}" fetch --quiet --no-tags origin "$wanted" >&2 || return 1
   if [[ $wanted =~ ^[0-9a-f]{40}$ ]]; then
     git_repo rev-parse --verify "$wanted^{commit}"
   else
@@ -437,8 +508,15 @@ fetch_commit() {
 # Source files get a normal umask, and tracked files and directories an
 # earlier run wrote owner-only are repaired. Untracked files such as
 # .env.live and symlinks are left as they are.
+#
+# Callers test its status in `if` or `||`, where bash does not apply set -e inside the function,
+# so every failure returns explicitly.
 checkout() {
-  (umask 022 && git_repo checkout --quiet --detach "$1") >&2
+  (umask 022 && git_repo checkout --quiet --detach "$1") >&2 || return 1
+  [[ $(git_repo rev-parse HEAD) == "$(git_repo rev-parse --verify "$1^{commit}")" ]] || return 1
+  # git checkout can exit 0 although it could not replace a file (a folder it cannot write):
+  # the tree must match the commit.
+  [[ -z $(git_repo status --porcelain --untracked-files=no) ]] || return 1
   local entry mode path files=() dirs=()
   while IFS= read -r -d '' entry; do
     mode=${entry%% *}
@@ -446,8 +524,8 @@ checkout() {
     [[ $mode == 120000 || $mode == 160000 ]] || files+=("$path")
   done < <(git_repo ls-files -s -z)
   while IFS= read -r -d '' path; do dirs+=("$path"); done < <(git_repo ls-tree -r -d -z --name-only HEAD)
-  ((${#files[@]} == 0)) || (cd "$REPO" && printf '%s\0' "${files[@]}" | xargs -0 chmod go+rX --)
-  ((${#dirs[@]} == 0)) || (cd "$REPO" && printf '%s\0' "${dirs[@]}" | xargs -0 chmod go+rx --)
+  ((${#files[@]} == 0)) || (cd "$REPO" && printf '%s\0' "${files[@]}" | xargs -0 chmod go+rX --) || return 1
+  ((${#dirs[@]} == 0)) || (cd "$REPO" && printf '%s\0' "${dirs[@]}" | xargs -0 chmod go+rx --) || return 1
 }
 
 
@@ -511,7 +589,6 @@ cmd_status() {
 }
 
 cmd_adopt() {
-  begin_run adopt
   [[ -z $(read_state current) ]] || {
     OUTCOME=failed-unchanged
     die "a current release is already recorded"
@@ -534,7 +611,7 @@ cmd_adopt() {
   remember_release "$sha"
   step_done ok
   RELEASE_AFTER=$sha
-  OUTCOME=deployed
+  OUTCOME=adopted
 }
 
 prune() {
@@ -595,11 +672,10 @@ restore_current() {
 cmd_deploy() {
   local wanted=${1:-}
   [[ -n $wanted ]] || die "usage: live-deploy.sh deploy <commit>"
-  begin_run deploy
   local current cur_tag
   current=$(read_state current)
   RELEASE_BEFORE=$current
-  OUTCOME=failed-unchanged
+  LIVE_CURRENT=$current
 
   step "check starting point"
   [[ -n $current ]] || {
@@ -641,6 +717,7 @@ cmd_deploy() {
   local others
   others=$(other_containers)
   step_done ok "current $cur_tag"
+  LIVE_OTHERS=$others
 
   step "fetch and build"
   local sha tag
@@ -655,6 +732,7 @@ cmd_deploy() {
   fi
   checkout "$sha" || {
     step_done failed "checkout failed"
+    checkout "$current" || log "the checkout is not the current release; fix it before the next run"
     exit 1
   }
   local want_version version
@@ -676,6 +754,8 @@ cmd_deploy() {
 
   step "stop and record terminals"
   record_terminals "$cur_tag"
+  # From here until the outcome is known, a signal starts the current release again.
+  CHANGING=1
   if ! dc "$cur_tag" stop >&2; then
     step_done failed "compose stop failed"
     checkout "$current"
@@ -708,8 +788,14 @@ cmd_deploy() {
     checkout "$current"
     step "start $cur_tag again"
     dc "$cur_tag" start >&2 && step_done ok || step_done failed
-    verify_release "$cur_tag" "$others" || OUTCOME=rollback-failed
-    RELEASE_AFTER=$current
+    if verify_release "$cur_tag" "$others"; then
+      OUTCOME=deploy-failed-restored
+      RELEASE_AFTER=$current
+    else
+      OUTCOME=restore-failed
+      RELEASE_AFTER=
+    fi
+    CHANGING=0
     exit 1
   fi
   step_done ok "$(basename "$dir")"
@@ -720,6 +806,7 @@ cmd_deploy() {
     remember_release "$sha"
     RELEASE_AFTER=$sha
     OUTCOME=deployed
+    CHANGING=0
     prune
     return 0
   fi
@@ -728,20 +815,20 @@ cmd_deploy() {
   local failed_checks=("${CHECKS_JSON[@]}")
   remember_release "$sha"
   if restore_current "$current" "$others"; then
-    OUTCOME=rolled-back
+    OUTCOME=deploy-failed-restored
   else
-    OUTCOME=rollback-failed
+    OUTCOME=restore-failed
   fi
+  CHANGING=0
   CHECKS_JSON=("${failed_checks[@]}" "${CHECKS_JSON[@]}")
   exit 1
 }
 
 cmd_rollback() {
-  begin_run rollback
   local current target
   current=$(read_state current)
   RELEASE_BEFORE=$current
-  OUTCOME=failed-unchanged
+  LIVE_CURRENT=$current
   step "check rollback target"
   [[ -n $current ]] || {
     step_done failed "no current release recorded"
@@ -775,10 +862,12 @@ cmd_rollback() {
   local others
   others=$(other_containers)
   step_done ok "$(tag_of "$current") -> $(tag_of "$target")"
+  LIVE_OTHERS=$others
 
   step "record terminals"
   record_terminals "$(tag_of "$current")"
   step_done ok
+  CHANGING=1
 
   if start_release "$target" "$others"; then
     write_state previous "$current"
@@ -786,12 +875,17 @@ cmd_rollback() {
     remember_release "$target"
     RELEASE_AFTER=$target
     OUTCOME=rolled-back
+    CHANGING=0
     return 0
   fi
   local failed_checks=("${CHECKS_JSON[@]}")
-  restore_current "$current" "$others" || true
+  if restore_current "$current" "$others"; then
+    OUTCOME=rollback-failed-restored
+  else
+    OUTCOME=restore-failed
+  fi
+  CHANGING=0
   CHECKS_JSON=("${failed_checks[@]}" "${CHECKS_JSON[@]}")
-  OUTCOME=rollback-failed
   exit 1
 }
 
@@ -804,6 +898,7 @@ main() {
     cmd_status "$@"
     ;;
   adopt | deploy | rollback)
+    begin_run "$action"
     guard
     take_lock
     "cmd_$action" "$@"

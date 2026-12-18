@@ -1,5 +1,7 @@
 # Private PWA staging gates (not a deployment procedure)
 
+> **Historical, last changed 2026-11-23.** The gates below were set before the first deployment. Since 2026-12-14 the gateway entrypoint (`server/private-gateway-server.ts`), the Compose deployment and two-user isolation run live; `PRIVATE_STAGING.md` describes what runs now.
+
 This document tracks the minimum conditions for a **private** remote Synapse proof of concept. Nothing here authorizes changing a VPS, exposing a port, enabling remote mode, or provisioning real credentials. Keep PR #30 draft.
 
 ## What exists in the repository

@@ -544,6 +544,26 @@ describe('the Transport over a bus', () => {
       expect(asked.map((a) => a.name)).toEqual(['terminal.attach'])
     })
 
+    it('tells a paging host on attach that it asks for conversation lines itself', async () => {
+      for (const pages of [true, false]) {
+        const { asked, connect } = terminalHost({ pages })
+        const { bus } = connect()
+        await tick()
+        const { listener: l } = listener()
+        new BusTransport(bus).openTerminal(
+          { session: 't1', title: 'Shell 1', attach: true, kind: 'Shell', cols: 80, rows: 24 },
+          l,
+        )
+        await tick()
+        expect(asked[0]?.params).toEqual({
+          session: 't1',
+          cols: 80,
+          rows: 24,
+          ...(pages ? { pages: true } : {}),
+        })
+      }
+    })
+
     it('ends the session of the host when it is closed, and not when the connection is lost or the view detaches', async () => {
       const { asked, connect } = terminalHost()
       const { bus, client } = connect()

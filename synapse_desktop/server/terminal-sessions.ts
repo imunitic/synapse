@@ -96,7 +96,14 @@ const defaultSchedule = (action: () => void, ms: number): (() => void) => {
 
 export interface Sessions {
   start(params: TerminalStartParams, owner: string, sink: Sink): Promise<TerminalInfo>
-  attach(id: string, owner: string, sink: Sink, size: { cols: number; rows: number }): TerminalInfo
+  // `pages`: the client asks for conversation lines itself; otherwise the kept lines are sent.
+  attach(
+    id: string,
+    owner: string,
+    sink: Sink,
+    size: { cols: number; rows: number },
+    pages?: boolean,
+  ): TerminalInfo
   // Ends what a connection had attached, without ending the sessions.
   detachAll(sink: Sink): void
   input(id: string, owner: string, sink: Sink, data: string): void
@@ -251,10 +258,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
               tail = new TranscriptTail()
               session.lines.set(id, tail)
             }
-            // A resumed conversation is read from its start, which can be megabytes at once.
+            // A resumed conversation is read from its start, which can be megabytes at once: only
+            // what the tail keeps of it is sent.
             const added = tail.add(lines)
             let from = added.from
-            for (const batch of batchLines(added.lines)) {
+            for (const batch of batchLines(added.lines, undefined, added.sizes)) {
               deliver(session, { type: 'transcript', id, lines: batch, from })
               from += batch.length
             }
@@ -265,7 +273,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       return infoOf(session)
     },
 
-    attach(id, owner, sink, size) {
+    attach(id, owner, sink, size, pages = false) {
       const session = owned(id, owner)
       session.cancelExpiry?.()
       session.cancelExpiry = null
@@ -280,8 +288,19 @@ export function createSessions(deps: SessionsDeps): Sessions {
       session.screen.write('', () => {
         if (session.sinks.get(sink) !== attached) return
         sink.send(id, { type: 'snapshot', data: screenOf(session) })
-        // The conversations are named with what is kept of them; the page asks for their lines.
+        // The conversations are named with what is kept of them; a paging client asks for their
+        // lines, and any other is sent them, as it was before paging.
         for (const source of session.sources.values()) sink.send(id, sourceOf(session, source))
+        if (!pages) {
+          for (const [lineId, tail] of session.lines) {
+            const kept = tail.page({ after: tail.first }, Infinity)
+            let from = kept.from
+            for (const batch of batchLines(kept.lines)) {
+              sink.send(id, { type: 'transcript', id: lineId, lines: batch, from })
+              from += batch.length
+            }
+          }
+        }
         for (const message of attached.buffer.splice(0)) sink.send(id, message)
         attached.waiting = false
         if (session.exited !== null) sink.send(id, { type: 'exit', code: session.exited })

@@ -43,7 +43,7 @@ async function derive(password: string, salt: Buffer): Promise<Buffer> {
 export async function hashGatewayPassword(password: string): Promise<string> {
   password = password.normalize('NFC')
   if (password.length < 12 || Buffer.byteLength(password, 'utf8') > 1024) {
-    throw new Error('password must be between 12 and 1024 characters')
+    throw new Error('password must be at least 12 characters and at most 1024 bytes')
   }
   const salt = randomBytes(16)
   const key = await derive(password, salt)

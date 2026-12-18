@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { gatewayLogin, SIGN_OUT_QUESTION, signOut } from './sign-out.ts'
+import {
+  clearStoredState,
+  gatewayLogin,
+  LOGIN_UNAVAILABLE,
+  loginRetryDelay,
+  SIGN_OUT_QUESTION,
+  signOut,
+} from './sign-out.ts'
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -17,18 +24,32 @@ describe('gatewayLogin', () => {
     expect(fetch).toHaveBeenCalledWith('/auth/me', { cache: 'no-store' })
   })
 
-  it('is null when signed out, unanswered or unreachable', async () => {
+  it('is null when signed out or when there is no gateway', async () => {
     const answers = [
       async () => json(401, { authenticated: false }),
       async () => json(200, { authenticated: false }),
       async () => new Response('<html>', { status: 200 }),
+      async () => new Response('not found', { status: 404 }),
+    ]
+    for (const answer of answers) {
+      expect(await gatewayLogin({ inDesktopApp: false, fetch: vi.fn(answer) })).toBeNull()
+    }
+  })
+
+  it('is unavailable, not "no gateway", while the gateway does not answer', async () => {
+    const answers = [
+      async () => new Response('', { status: 502 }),
+      async () => json(503, { error: 'service_unavailable' }),
       async () => {
         throw new TypeError('offline')
       },
     ]
     for (const answer of answers) {
-      expect(await gatewayLogin({ inDesktopApp: false, fetch: vi.fn(answer) })).toBeNull()
+      expect(await gatewayLogin({ inDesktopApp: false, fetch: vi.fn(answer) })).toBe(
+        LOGIN_UNAVAILABLE,
+      )
     }
+    expect([0, 1, 2, 5, 10].map(loginRetryDelay)).toEqual([1000, 2000, 4000, 30_000, 30_000])
   })
 })
 
@@ -76,5 +97,15 @@ describe('signOut', () => {
       expect(env.clearStorage).not.toHaveBeenCalled()
       expect(env.openLoginPage).not.toHaveBeenCalled()
     }
+  })
+})
+
+describe('clearStoredState', () => {
+  it('clears what the browser keeps for the tab and for the person', () => {
+    const local = { clear: vi.fn() }
+    const session = { clear: vi.fn() }
+    clearStoredState({ localStorage: local, sessionStorage: session })
+    expect(local.clear).toHaveBeenCalledOnce()
+    expect(session.clear).toHaveBeenCalledOnce()
   })
 })

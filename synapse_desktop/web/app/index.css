@@ -261,6 +261,12 @@ input:focus-visible {
   align-items: center;
 }
 
+.session-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 .session-error {
   min-height: 1.5em;
   margin: 0;

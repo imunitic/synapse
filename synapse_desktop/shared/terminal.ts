@@ -59,7 +59,13 @@ export const terminalStartSchema = z.object({
 
 export type TerminalStartParams = z.infer<typeof terminalStartSchema>
 
-export const terminalAttachSchema = z.object({ session: sessionIdSchema, ...sizeSchema })
+export const terminalAttachSchema = z.object({
+  session: sessionIdSchema,
+  ...sizeSchema,
+  // The page asks for the lines of each conversation by `transcript-page`. A page that does not say
+  // so (one from before paging) is sent the lines kept, in `transcript` batches, after the sources.
+  pages: z.boolean().optional(),
+})
 
 // What the host says of a session when it starts, when it is attached to and when they are listed.
 export const terminalInfoSchema = z.object({

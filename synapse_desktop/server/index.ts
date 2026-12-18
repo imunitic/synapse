@@ -7,7 +7,7 @@ import { BUS_PATH } from '../shared/constants.ts'
 import { ports } from '../shared/ports.ts'
 import { runCli, runCliBytes } from './cli.ts'
 import { configFile } from './config-store.ts'
-import { attachBus, nodeCapabilities } from './bus.ts'
+import { attachBus, GATEWAY_MAX_MESSAGE_BYTES, nodeCapabilities } from './bus.ts'
 import { dropUnclaimedUpgrades } from './upgrade.ts'
 import { runAgent } from './generate.ts'
 import { createModelStore, modelCacheFile } from './model-store.ts'
@@ -91,6 +91,8 @@ attachBus(server, {
   context,
   sessions,
   capabilities: release === undefined ? nodeCapabilities : { ...nodeCapabilities, release },
+  // A private address means a user container behind the gateway, which relays at most this much.
+  ...(bindAddress === '127.0.0.1' ? {} : { maxMessageBytes: GATEWAY_MAX_MESSAGE_BYTES }),
 })
 server.listen(SERVER_PORT, bindAddress, () => {
   console.log(`synapse-desktop server listening on ${bindAddress}:${SERVER_PORT}`)

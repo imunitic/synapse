@@ -1,6 +1,8 @@
 import { createServer, get, type IncomingHttpHeaders, type Server } from 'node:http'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
+import { GATEWAY_HEALTH_PATH } from './gateway-health.ts'
+import { AUTH_PATHS } from './gateway-http-auth.ts'
 import { attachProtectedFrontend } from './gateway-protected-frontend.ts'
 import { createGatewaySessions, sessionCookie } from './gateway-sessions.ts'
 
@@ -98,7 +100,15 @@ describe('protected PWA frontend assets', () => {
   })
 
   it('rejects invalid or reserved manifest entries at attachment time', () => {
-    for (const path of ['/../secret', '/auth/session', '/api/secret', '/a%2fb', '//evil']) {
+    // Every route of the auth handler and the health check, from their own definitions.
+    for (const path of [
+      ...AUTH_PATHS,
+      GATEWAY_HEALTH_PATH,
+      '/../secret',
+      '/api/secret',
+      '/a%2fb',
+      '//evil',
+    ]) {
       const server = createServer()
       expect(() =>
         attachProtectedFrontend(server, {

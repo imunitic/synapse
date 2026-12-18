@@ -1,7 +1,7 @@
 import { createServer, request as httpRequest, type Server } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { attachGatewayHttpAuth } from './gateway-http-auth.ts'
-import { createGatewaySessions } from './gateway-sessions.ts'
+import { createGatewaySessions, sessionCookie } from './gateway-sessions.ts'
 import { VERIFIER_BUSY } from './gateway-password-verifier.ts'
 import { MAX_AGGREGATE_ATTEMPTS } from './gateway-login-limiter.ts'
 import { within } from './gateway-test-waits.ts'
@@ -508,5 +508,63 @@ describe('sign-in attempts from many addresses (accepted risk, pwa-013 M3)', () 
     } finally {
       errors.mockRestore()
     }
+  })
+})
+
+describe('a fault behind the auth endpoints', () => {
+  // A server whose password check or session store fails as given.
+  async function failing(fault: { verify?: boolean; issue?: boolean; authenticate?: boolean }) {
+    const server = createServer()
+    openServers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (address === null || typeof address === 'string') throw new Error('invalid listen address')
+    const host = `127.0.0.1:${address.port}`
+    const real = createGatewaySessions()
+    const sessions: typeof real = {
+      ...real,
+      issue: (...args) => {
+        if (fault.issue) throw new Error('fixture store failure')
+        return real.issue(...args)
+      },
+      authenticate: async (...args) => {
+        if (fault.authenticate) throw new Error('fixture store failure')
+        return real.authenticate(...args)
+      },
+    }
+    attachGatewayHttpAuth(server, {
+      publicHost: host,
+      publicOrigin: ORIGIN,
+      sessions,
+      verifyCredentials: async () => {
+        if (fault.verify) throw new Error('fixture verifier failure')
+        return 'alice'
+      },
+    })
+    const login = () =>
+      fetch(`http://${host}/auth/session`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'alice', password: 'fixture-password' }),
+      })
+    return { host, login, issued: real.issue('alice') }
+  }
+
+  it('answers a sign-in 503 with no cookie, not a wrong password', async () => {
+    for (const fault of [{ verify: true }, { issue: true }]) {
+      const response = await (await failing(fault)).login()
+      expect(response.status).toBe(503)
+      expect(await response.json()).toEqual({ error: 'service_unavailable' })
+      expect(response.headers.get('set-cookie')).toBeNull()
+    }
+  })
+
+  it('answers /auth/me 503 when the session store fails', async () => {
+    const f = await failing({ authenticate: true })
+    const cookie = sessionCookie(f.issued.token).split(';')[0] ?? ''
+    const response = await fetch(`http://${f.host}/auth/me`, {
+      headers: { Origin: ORIGIN, Cookie: cookie },
+    })
+    expect(response.status).toBe(503)
   })
 })

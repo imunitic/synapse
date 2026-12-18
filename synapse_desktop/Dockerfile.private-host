@@ -1,7 +1,8 @@
-# Repository-only private staging building block. Not a public PWA deployment.
-# The Node host binds 127.0.0.1 INSIDE its network namespace. A gateway must
-# share that namespace (or use a private loopback sidecar arrangement) to reach it.
-# Do not publish ports or set SYNAPSE_DESKTOP_HOST_MODE=remote.
+# The image of each user's backend container in the private live deployment
+# (compose.private-staging.yml, PRIVATE_STAGING.md). By default the Node host binds
+# 127.0.0.1; in Compose it binds its private network address
+# (SYNAPSE_DESKTOP_PRIVATE_BIND_ADDRESS), which only the gateway can reach. Do not
+# publish its port or set SYNAPSE_DESKTOP_HOST_MODE=remote.
 
 # Pinned copies of the agent harnesses. They are copied into a user's home on
 # first start (private-host/synapse-host-start) and belong to the user from then on;
@@ -95,6 +96,17 @@ ENV NPM_CONFIG_PREFIX=/home/node/.local
 ENV PATH=/opt/synapse-pinned:/home/node/.local/bin:/opt/synapse/bin:$PATH
 RUN test "$(command -v synapse)" = /opt/synapse-pinned/synapse \
     && test "$(command -v synapse-pipeline)" = /opt/synapse-pinned/synapse-pipeline
+# Terminals start login shells, and /etc/profile sets PATH anew, dropping the two folders above.
+# This puts them back for every login shell. The user's own ~/.profile runs after it and puts
+# ~/.local/bin first, so in a terminal a copy installed into the home comes before the pin;
+# `synapse-harnesses status` warns about such copies.
+RUN printf '%s\n' \
+        '# Synapse: the pinned commands first, the image tools last. See Dockerfile.private-host.' \
+        'case ":$PATH:" in *:/opt/synapse-pinned:*) ;; *) PATH="/opt/synapse-pinned:$PATH" ;; esac' \
+        'case ":$PATH:" in *:/opt/synapse/bin:*) ;; *) PATH="$PATH:/opt/synapse/bin" ;; esac' \
+        'export PATH' \
+        > /etc/profile.d/synapse-path.sh \
+    && env -i HOME=/nonexistent bash -lc 'command -v synapse-harnesses && test "$(command -v synapse)" = /opt/synapse-pinned/synapse'
 
 # The private host must not execute agent commands or PTYs as root. Keep
 # writable user state outside the image; mount an isolated workspace/home for
@@ -102,6 +114,6 @@ RUN test "$(command -v synapse)" = /opt/synapse-pinned/synapse \
 RUN mkdir -p /home/node/.config && chown -R node:node /home/node
 USER node
 
-# No EXPOSE and no published ports: the gateway and per-user isolation are not
-# yet wired into a deployable stack. Never bake backend tokens into this image.
+# No EXPOSE and no published ports: only the gateway reaches a backend, over its
+# private network. Never bake backend tokens into this image; Compose passes them.
 CMD ["/opt/synapse/bin/synapse-host-start"]

@@ -43,7 +43,9 @@ describe('gateway password hash', () => {
   })
 
   it('refuses a password the gateway would not accept', async () => {
-    await expect(hashFromPrompts(async () => 'short')).rejects.toThrow(/12 and 1024/)
+    await expect(hashFromPrompts(async () => 'short')).rejects.toThrow(
+      /at least 12 characters and at most 1024 bytes/,
+    )
   })
 
   it('prints only the hash for a piped password, and nothing of the password', async () => {

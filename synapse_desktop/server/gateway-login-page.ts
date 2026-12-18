@@ -22,6 +22,7 @@ const LOGIN_HTML = `<!doctype html>
 <label for="password">Password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" maxlength="1024" required>
 <label class="remember"><input id="remember" name="remember" type="checkbox"> Remember me</label>
+<p class="hint" id="remember-hint">Either way, this device stays signed in after the browser closes: unticked, for a day after you last use Synapse; ticked, for a month. On a shared computer, sign out when you are done.</p>
 <button type="submit">Sign in</button>
 <p id="status" role="status" aria-live="polite"></p>
 </form>
@@ -50,7 +51,9 @@ form.addEventListener('submit', async (event) => {
       cache: 'no-store',
     })
     if (response.ok) {
+      // Nothing of whoever used this browser before may stay: see clearStoredState in the app.
       sessionStorage.clear()
+      localStorage.clear()
       window.location.replace('/')
       return
     }
@@ -71,7 +74,7 @@ form.addEventListener('submit', async (event) => {
 })
 `
 
-const LOGIN_CSS = `body{font:1rem system-ui,sans-serif;max-width:26rem;margin:12vh auto;padding:1.5rem;color:#eaeaf7;background:#151523}main{padding:1.5rem;border:1px solid #42425c;border-radius:1rem}form{display:grid;gap:.75rem}input,button{font:inherit;padding:.7rem;border-radius:.4rem}button{cursor:pointer}#status{min-height:1.5em}.remember{display:flex;gap:.5rem;align-items:center}`
+const LOGIN_CSS = `body{font:1rem system-ui,sans-serif;max-width:26rem;margin:12vh auto;padding:1.5rem;color:#eaeaf7;background:#151523}main{padding:1.5rem;border:1px solid #42425c;border-radius:1rem}form{display:grid;gap:.75rem}input,button{font:inherit;padding:.7rem;border-radius:.4rem}button{cursor:pointer}#status{min-height:1.5em}.remember{display:flex;gap:.5rem;align-items:center}.hint{margin:0;font-size:.85rem;color:#b4b4cc}`
 
 const ASSETS = new Map([
   ['/login', { content: LOGIN_HTML, type: 'text/html; charset=utf-8' }],

@@ -1,5 +1,6 @@
 // Bounded, in-memory limiter for the private gateway login endpoint.
-// Keys must come from the trusted TCP peer, never client-supplied proxy headers.
+// Keys are what `createTrustedPeerKey` resolves: the TCP peer, or the client address a trusted
+// proxy forwards (an IPv6 address by its /64); never a header from any other peer.
 // Every admitted attempt counts, a successful sign-in included: the limit bounds the password
 // verifier's work, which is the same whether the password is right or not. A refusal says how
 // long to wait (`retryAfterMs`), which the login answer sends as Retry-After.

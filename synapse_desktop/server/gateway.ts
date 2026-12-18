@@ -2,6 +2,23 @@
 // It intentionally does not start a listener or create login sessions: its caller
 // must supply a trusted server-side session lookup and operator-owned host map.
 // The old localhost Node host and Tauri IPC are unaffected.
+//
+// What an upgrade request is answered:
+//   any path but BUS_PATH: dropped without an answer (another upgrade listener may own it).
+//   403: Host or Origin is not the public one, or the user has no private host.
+//   401: no valid login, or one that was revoked or expired.
+//   503: the session store failed while checking the login.
+//   502: the backend address is unusable, or the backend refused or did not finish its handshake
+//        within upstreamHandshakeMs.
+//   429 with Retry-After: the account is at its connection limit and the close below could not
+//        be sent.
+//   101: relayed to the user's backend until either side ends.
+// Close codes on an upgraded connection:
+//   CLOSE_REPLACED (4001): at the limit, a newer connection of the same login took this one's place.
+//   CLOSE_TOO_MANY (4029): the account is at its connection limit (maxConnectionsPerUser, default
+//        8); nothing was relayed.
+//   Otherwise the connection is cut when the login stops being valid (checked every recheckMs),
+//   when the heartbeat or flow control gives up, or when the backend goes.
 import type { IncomingMessage, Server } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer } from 'ws'
@@ -36,16 +53,21 @@ export interface GatewayOptions {
   readonly recheckMs?: number
   readonly maxConnectionsPerUser?: number
   readonly heartbeatMs?: number
+  // How long the backend may take to answer the WebSocket handshake; 5 s by default.
+  readonly upstreamHandshakeMs?: number
   readonly flowOptions?: GatewayFlowOptions
 }
 
-// The reason phrase of each status a refused upgrade can get; anything else is reported as 502.
-const REFUSAL_REASONS: Readonly<Record<number, string>> = {
+// The statuses a refused upgrade can get, with their reason phrases.
+const REFUSAL_REASONS = {
   401: 'Unauthorized',
   403: 'Forbidden',
   429: 'Too Many Requests',
   502: 'Bad Gateway',
-}
+  503: 'Service Unavailable',
+} as const
+
+type RefusalStatus = keyof typeof REFUSAL_REASONS
 
 // A 429 here means all of the user's connection slots are taken and the WebSocket close with
 // CLOSE_TOO_MANY could not be sent. A slot frees when a tab closes or its heartbeat fails, so a
@@ -60,15 +82,17 @@ export const DEFAULT_MAX_CONNECTIONS_PER_USER = 8
 const CLOSE_GRACE_MS = 1000
 
 // Ends a browser connection with a close code its page can read, then cuts it if the browser
-// does not answer in time.
+// does not answer in time. Until then ws still reads what the browser sends, and a bad frame
+// makes it emit 'error', which would end the gateway process if nothing listened.
 function closeWith(client: WebSocket, code: number, reason: string): void {
+  client.on('error', () => client.terminate())
   client.close(code, reason)
   setTimeout(() => client.terminate(), CLOSE_GRACE_MS).unref()
 }
 
-function refusal(socket: Duplex, status: number): void {
+function refusal(socket: Duplex, status: RefusalStatus): void {
   if (socket.destroyed) return
-  const reason = REFUSAL_REASONS[status] ?? REFUSAL_REASONS[502]
+  const reason = REFUSAL_REASONS[status]
   const retryAfter = status === 429 ? `Retry-After: ${CONNECTION_LIMIT_RETRY_SECONDS}\r\n` : ''
   socket.end(
     `HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\n${retryAfter}Content-Length: 0\r\n\r\n`,
@@ -99,12 +123,31 @@ function targetUrl(host: GatewayHost): string {
 
 const MAX_FRAME = 1024 * 1024
 
+// The browser side is compressed: the bus carries JSON (transcripts, terminal output, files, diffs)
+// to phones and remote laptops, and the ingress proxy cannot compress WebSocket frames. Small
+// messages go as they are, and zlib's memory is bounded for the 256 MB, half-CPU gateway with a
+// few connections per account. maxPayload still bounds the decompressed size. The private link to
+// the backend stays uncompressed, where compression would only cost CPU.
+const BROWSER_DEFLATE = {
+  threshold: 1024,
+  serverMaxWindowBits: 13,
+  zlibDeflateOptions: { memLevel: 7, level: 6 },
+} as const
+
 // The caller serves the PWA over authenticated HTTPS on this same server and
 // must attach this handler only to its *private* application gateway.
 export function attachGateway(server: Server, options: GatewayOptions) {
   validateGatewayFlowOptions(options.flowOptions)
   validateGatewayHeartbeat(options.heartbeatMs)
-  const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME })
+  const upstreamHandshakeMs = options.upstreamHandshakeMs ?? 5000
+  if (!Number.isInteger(upstreamHandshakeMs) || upstreamHandshakeMs < 1) {
+    throw new Error('invalid upstream handshake timeout')
+  }
+  const sockets = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_FRAME,
+    perMessageDeflate: BROWSER_DEFLATE,
+  })
   const interval = options.recheckMs ?? 15_000
   const maxConnectionsPerUser = options.maxConnectionsPerUser ?? DEFAULT_MAX_CONNECTIONS_PER_USER
   // `replace` ends a connection whose place a newer one of the same login takes; `terminate`
@@ -164,12 +207,20 @@ export function attachGateway(server: Server, options: GatewayOptions) {
       let host: GatewayHost
       try {
         host = hostForPrincipal(session, options.hosts)
-        if (!(await options.sessionValid(verifiedSession))) {
-          refusal(socket, 401)
-          return
-        }
       } catch {
         refusal(socket, 403)
+        return
+      }
+      // A check that fails is the session store's failure, not a refusal of the account.
+      let valid: boolean
+      try {
+        valid = await options.sessionValid(verifiedSession)
+      } catch {
+        refusal(socket, 503)
+        return
+      }
+      if (!valid) {
+        refusal(socket, 401)
         return
       }
 
@@ -233,8 +284,9 @@ export function attachGateway(server: Server, options: GatewayOptions) {
         upstream = new WebSocket(target, {
           origin: host.backendOrigin,
           headers: { [TOKEN_HEADER]: host.backendToken },
-          handshakeTimeout: 5000,
+          handshakeTimeout: upstreamHandshakeMs,
           maxPayload: MAX_FRAME,
+          perMessageDeflate: false,
         })
       } catch {
         release()

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { BUS_PATH } from '../shared/constants.ts'
-import { attachBus } from './bus.ts'
+import { attachBus, GATEWAY_MAX_MESSAGE_BYTES } from './bus.ts'
 import { attachPrivateGateway } from './gateway-private-entry.ts'
 import { hashGatewayPassword } from './gateway-password-verifier.ts'
 import { createGatewaySessions, sessionCookie } from './gateway-sessions.ts'
@@ -42,7 +42,7 @@ afterEach(async () => {
 })
 // A real bus and its terminal sessions behind the private gateway, with a fake PTY and a
 // transcript watcher whose events the test sends itself.
-async function stack() {
+async function stack(options: { maxMessageBytes?: number } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'synapse-gateway-bus-'))
   directories.push(home)
   const work = join(home, 'work')
@@ -116,6 +116,7 @@ async function stack() {
       },
     },
     report: () => undefined,
+    ...options,
   })
   const backendPort = await listen(backend)
   allowedHosts.add(`127.0.0.1:${backendPort}`)
@@ -190,6 +191,39 @@ async function connectBus(gatewayPort: number, cookie: string) {
 }
 
 describe('authenticated gateway to real Node bus', () => {
+  it('fails only the call whose answer is too large for the gateway, keeping the connection', async () => {
+    const { home, gatewayPort, cookie } = await stack({
+      maxMessageBytes: GATEWAY_MAX_MESSAGE_BYTES,
+    })
+    await mkdir(join(home, 'work', 'pipelines'), { recursive: true })
+    const big = join(home, 'work', 'pipelines', 'big.txt')
+    await writeFile(big, 'x'.repeat(2 * 1024 * 1024))
+    const small = join(home, 'work', 'pipelines', 'small.txt')
+    await writeFile(small, 'small')
+    const { socket, next } = await connectBus(gatewayPort, cookie)
+    const read = (id: string, path: string) =>
+      socket.send(JSON.stringify({ kind: 'request', id, name: 'fs.read', params: { path } }))
+    read('big', big)
+    expect(await next()).toMatchObject({ kind: 'reply', id: 'big', error: { code: 'too_large' } })
+    expect(socket.readyState).toBe(WebSocket.OPEN)
+    read('small', small)
+    expect(await next()).toMatchObject({ kind: 'reply', id: 'small', result: { text: 'small' } })
+    // A terminal on the same connection still answers.
+    socket.send(
+      JSON.stringify({
+        kind: 'request',
+        id: 'start',
+        name: 'terminal.start',
+        params: { session: 'after', title: 'After', kind: 'Shell', cwd: home, cols: 80, rows: 24 },
+      }),
+    )
+    expect(await next()).toMatchObject({ kind: 'reply', id: 'start', result: { session: 'after' } })
+    socket.send(
+      JSON.stringify({ kind: 'stream', session: 'after', data: { type: 'input', data: 'ping' } }),
+    )
+    expect(await next()).toMatchObject({ kind: 'stream', data: { type: 'output', data: 'ping' } })
+  })
+
   it('starts a terminal, echoes input, and lists it using real bus handlers', async () => {
     const { home, gatewayPort, cookie, killed } = await stack()
     const { socket, next } = await connectBus(gatewayPort, cookie)

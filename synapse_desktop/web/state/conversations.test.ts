@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { MAX_KEPT_TRANSCRIPT_LINES } from '../../shared/constants.ts'
 import {
   conversationsOf,
   loadEarlier,
@@ -30,6 +31,13 @@ describe('the conversations a session follows', () => {
 const claude: FollowedConversation = { id: 'c', harness: 'Claude', cwd: '/p', lines: ['b'] }
 
 describe('withTranscript', () => {
+  it('holds no more live lines than the host keeps', () => {
+    const many = Array.from({ length: MAX_KEPT_TRANSCRIPT_LINES }, (_, i) => `l${i}`)
+    const lines = withTranscript(claude, { kind: 'lines', id: 'c', lines: many }).lines
+    expect(lines).toHaveLength(MAX_KEPT_TRANSCRIPT_LINES)
+    expect([lines[0], lines.at(-1)]).toEqual(['l0', `l${MAX_KEPT_TRANSCRIPT_LINES - 1}`])
+  })
+
   it('adds live lines after those shown', () => {
     expect(withTranscript(claude, { kind: 'lines', id: 'c', lines: ['c'] }).lines).toEqual([
       'b',

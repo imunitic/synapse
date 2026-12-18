@@ -28,6 +28,9 @@ x-backend: &backend
   cpus: 1.0
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
+  # A crash, an out-of-memory kill or a restart of the Docker daemon starts the container again;
+  # only a stop by live-deploy.sh or an operator keeps it stopped.
+  restart: unless-stopped
 services:
   gateway:
     build:
@@ -36,6 +39,8 @@ services:
     # Tagged per release so that scripts/live-deploy.sh can start an earlier
     # release without building it again.
     image: synapse-live/gateway:${SYNAPSE_RELEASE:-dev}
+    # Brings the gateway back for both users when its process ends; see x-backend.
+    restart: unless-stopped
     healthcheck:
       test:
         - CMD

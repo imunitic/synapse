@@ -21,9 +21,16 @@ export type ConnectionState =
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<{ readonly status: number }>
 
-export async function diagnoseClose(fetchFn: FetchLike): Promise<ConnectionState> {
+export async function diagnoseClose(
+  fetchFn: FetchLike,
+  signal?: AbortSignal,
+): Promise<ConnectionState> {
   try {
-    const response = await fetchFn('/auth/me', { cache: 'no-store', credentials: 'same-origin' })
+    const response = await fetchFn('/auth/me', {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      ...(signal ? { signal } : {}),
+    })
     if (response.status === 401) return 'expired'
     if (response.status === 200) return 'host-unavailable'
     return 'gateway-unavailable'
@@ -32,11 +39,19 @@ export async function diagnoseClose(fetchFn: FetchLike): Promise<ConnectionState
   }
 }
 
+// How long the app waits for /auth/me after a close. A request can stall without failing, on a
+// half-open connection after a phone changes network or behind a proxy that holds it; without a
+// bound the page would keep showing "connected" and never retry.
+export const DIAGNOSIS_TIMEOUT_MS = 5000
+
 export const LOCAL_RETRY_MS = 1000
 export const FIRST_RETRY_MS = 1000
 export const MAX_RETRY_MS = 30_000
 
 // Waits growing from FIRST_RETRY_MS, doubling up to MAX_RETRY_MS.
+// How long a connection must stay open before a close of it waits the shortest time again.
+export const STABLE_CONNECTION_MS = 10_000
+
 export function retryDelay(attempt: number): number {
   return Math.min(MAX_RETRY_MS, FIRST_RETRY_MS * 2 ** Math.max(0, attempt))
 }
@@ -51,6 +66,8 @@ export interface ReconnectorOptions {
   readonly fetch: FetchLike
   readonly setTimeout: (run: () => void, ms: number) => unknown
   readonly clearTimeout: (handle: unknown) => void
+  // The clock, to tell a connection that stayed open from one cut at once. Date.now by default.
+  readonly now?: () => number
 }
 
 // Keeps one connection going and reports its state. `private` switches from
@@ -62,6 +79,10 @@ export class Reconnector {
   private timer: unknown = null
   private privateSession = false
   private generation = 0
+  // True while /auth/me is asked after a close, before a retry is scheduled.
+  private diagnosing = false
+  // When the current connection opened, or null while none is open.
+  private openedAt: number | null = null
 
   private readonly options: ReconnectorOptions
 
@@ -93,9 +114,16 @@ export class Reconnector {
   }
 
   // Retry now: the browser came back online or the app returned to the
-  // foreground. Does nothing while connected or after the login ended.
+  // foreground. Does nothing while connected or after the login ended; while
+  // /auth/me is still being asked, that answer is no longer waited for.
   retryNow(): void {
-    if (this.state === 'connected' || this.state === 'expired' || this.timer === null) return
+    if (this.state === 'expired') return
+    if (this.diagnosing) {
+      this.diagnosing = false
+      this.open()
+      return
+    }
+    if (this.state === 'connected' || this.timer === null) return
     this.cancelTimer()
     this.open()
   }
@@ -116,16 +144,26 @@ export class Reconnector {
     this.open()
   }
 
+  private now(): number {
+    return (this.options.now ?? Date.now)()
+  }
+
   private open(): void {
     const generation = ++this.generation
     this.options.connect({
       opened: () => {
         if (generation !== this.generation) return
-        this.attempt = 0
+        this.openedAt = this.now()
         this.set('connected')
       },
       closed: (code) => {
         if (generation !== this.generation) return
+        // Only a connection that stayed open starts the waits again from the shortest: one cut
+        // soon after it opened (a message too large for the gateway, a host that fails at once)
+        // would otherwise be retried every second for as long as it keeps happening.
+        if (this.openedAt !== null && this.now() - this.openedAt >= STABLE_CONNECTION_MS)
+          this.attempt = 0
+        this.openedAt = null
         void this.handleClose(generation, code)
       },
     })
@@ -148,13 +186,36 @@ export class Reconnector {
       this.attempt += 1
       return
     }
-    const state = await diagnoseClose(this.options.fetch)
-    // The login may have been marked expired while /auth/me was asked.
+    this.diagnosing = true
+    const state = await this.diagnose()
+    if (generation === this.generation) this.diagnosing = false
+    // The login may have been marked expired while /auth/me was asked, or a
+    // retry started without waiting for the answer.
     if (generation !== this.generation || this.current() === 'expired') return
     this.set(state)
     if (state === 'expired') return
     this.schedule(retryDelay(this.attempt))
     this.attempt += 1
+  }
+
+  // Asks /auth/me, giving up after DIAGNOSIS_TIMEOUT_MS: no answer in time
+  // counts as the gateway being unavailable.
+  private diagnose(): Promise<ConnectionState> {
+    const abort = typeof AbortController === 'function' ? new AbortController() : null
+    return new Promise((resolve) => {
+      let settled = false
+      const finish = (state: ConnectionState) => {
+        if (settled) return
+        settled = true
+        this.options.clearTimeout(timer)
+        resolve(state)
+      }
+      const timer = this.options.setTimeout(() => {
+        abort?.abort()
+        finish('gateway-unavailable')
+      }, DIAGNOSIS_TIMEOUT_MS)
+      void diagnoseClose(this.options.fetch, abort?.signal).then(finish)
+    })
   }
 
   private schedule(ms: number): void {

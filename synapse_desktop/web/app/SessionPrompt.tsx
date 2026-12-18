@@ -6,6 +6,12 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { ConnectionState } from '../transport/connection.ts'
 import { signInError } from '../domain/sign-in.ts'
+import { clearStoredState } from './sign-out.ts'
+
+// What "Remember me" changes, on the login page too (server/gateway-login-page.ts): both kinds of
+// login outlive the browser, so a shared computer needs a sign-out.
+export const REMEMBER_HINT =
+  'Either way, this device stays signed in after the browser closes: unticked, for a day after you last use Synapse; ticked, for a month. On a shared computer, sign out when you are done.'
 
 export const EXPIRED_MESSAGE = 'Your session has expired. Please sign in again.'
 
@@ -106,8 +112,7 @@ export function SessionExpiredDialog({ userId, onResumed }: DialogProps) {
         return
       }
       // Another account: nothing of the previous one may stay on screen.
-      sessionStorage.clear()
-      localStorage.clear()
+      clearStoredState(globalThis)
       window.location.reload()
     } catch {
       setError('Connection unavailable. Please try again.')
@@ -150,6 +155,7 @@ export function SessionExpiredDialog({ userId, onResumed }: DialogProps) {
         <label className="session-remember">
           <input name="remember" type="checkbox" /> Remember me
         </label>
+        <p className="session-hint">{REMEMBER_HINT}</p>
         <button type="submit" disabled={busy}>
           Sign in
         </button>

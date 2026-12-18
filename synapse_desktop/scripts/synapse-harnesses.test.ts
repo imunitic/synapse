@@ -128,6 +128,21 @@ describe('synapse-harnesses', () => {
     expect(codex).toMatchObject({ state: 'user', version: '0.200.0' })
   })
 
+  it('reports a harness installed outside npm as installed by the user, and every other harness too', () => {
+    expect(run(HARNESSES, 'seed-missing').status).toBe(0)
+    // Claude Code's own installer puts its program in ~/.local/bin, with no npm package.
+    rmSync(local('bin', 'claude'))
+    rmSync(local('lib', 'node_modules', '@anthropic-ai', 'claude-code'), { recursive: true })
+    executable(local('bin', 'claude'), '#!/bin/sh\necho native\n')
+    const { code, json } = status()
+    expect(code).toBe(0)
+    expect(json.harnesses.map((h) => h.name).sort()).toEqual(['claude', 'codex', 'gh', 'opencode'])
+    expect(json.harnesses.find((h) => h.name === 'claude')).toMatchObject({
+      state: 'user',
+      version: '',
+    })
+  })
+
   it('reports missing and broken harnesses and programs that hide image programs', () => {
     expect(run(HARNESSES, 'seed-missing').status).toBe(0)
     rmSync(local('bin', 'opencode'))

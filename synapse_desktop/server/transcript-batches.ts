@@ -3,6 +3,8 @@
 // connection, so a conversation is sent in batches well under that, and what is kept for a client
 // that attaches again is held to a total size as well as a number of lines.
 
+import { MAX_KEPT_TRANSCRIPT_LINES } from '../shared/constants.ts'
+
 // What one `transcript` message carries at most, measured as its lines are written in JSON.
 export const TRANSCRIPT_BATCH_BYTES = 256 * 1024
 
@@ -10,7 +12,7 @@ export const TRANSCRIPT_BATCH_BYTES = 256 * 1024
 export const MAX_TRANSCRIPT_LINE_BYTES = 512 * 1024
 
 // What of a conversation is kept to give a client that attaches again.
-export const MAX_KEPT_TRANSCRIPT_LINES = 5000
+export { MAX_KEPT_TRANSCRIPT_LINES }
 export const MAX_KEPT_TRANSCRIPT_BYTES = 4 * 1024 * 1024
 
 // The size of a line once it is a JSON string in a bus message.
@@ -85,15 +87,18 @@ export class TranscriptTail {
     return this.start + this.lines.length
   }
 
-  // Keeps the lines and returns those that can be sent, in the order given, with the number
-  // of the first.
-  add(lines: readonly string[]): { from: number; lines: string[] } {
+  // Keeps the lines and returns those it still holds afterwards, in the order given, with the
+  // number of the first and the size of each. A burst larger than what is kept (a resumed
+  // conversation read from its start) returns only its end: the rest is neither kept nor sent.
+  add(lines: readonly string[]): { from: number; lines: string[]; sizes: number[] } {
     const from = this.next
     const added: string[] = []
+    const addedSizes: number[] = []
     for (const line of lines) {
       const size = lineBytes(line)
       if (size > MAX_TRANSCRIPT_LINE_BYTES) continue
       added.push(line)
+      addedSizes.push(size)
       this.lines.push(line)
       this.sizes.push(size)
       this.total += size
@@ -111,7 +116,8 @@ export class TranscriptTail {
       this.sizes.splice(0, drop)
       this.start += drop
     }
-    return { from, lines: added }
+    const gone = Math.max(0, this.start - from)
+    return { from: from + gone, lines: added.slice(gone), sizes: addedSizes.slice(gone) }
   }
 
   // One page of at most `budget` bytes, and at least one line when there is one to give.

@@ -2,6 +2,9 @@
 // The operator provides a *fixed* build manifest: no URL-to-filesystem lookup,
 // path traversal, directory listing, implicit index fallback, or dynamic proxy.
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
+import { BUS_PATH } from '../shared/constants.ts'
+import { GATEWAY_HEALTH_PATH } from './gateway-health.ts'
+import { AUTH_PATHS } from './gateway-http-auth.ts'
 import type { createGatewaySessions } from './gateway-sessions.ts'
 import {
   chooseEncoding,
@@ -27,14 +30,8 @@ export interface ProtectedFrontendOptions {
 const CSP =
   "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; base-uri 'none'; object-src 'none'; frame-ancestors 'none'"
 
-const RESERVED = [
-  '/auth/session',
-  '/auth/logout',
-  '/auth/me',
-  '/auth/activity',
-  '/healthz',
-  '/api/bus',
-]
+// Paths other handlers own, from their own definitions, so that a route added there is reserved here.
+const RESERVED: readonly string[] = [...AUTH_PATHS, GATEWAY_HEALTH_PATH, BUS_PATH]
 
 function validPath(path: string): boolean {
   return (
@@ -81,7 +78,7 @@ export function createProtectedFrontendHandler(options: ProtectedFrontendOptions
     const path = request.url ?? ''
     // The auth endpoints and /healthz have separate HTTP request handlers.
     // The WebSocket bus is handled by an upgrade listener, not plain HTTP.
-    if (RESERVED.includes(path) && path !== '/api/bus') return
+    if (RESERVED.includes(path) && path !== BUS_PATH) return
 
     const respond = (status: number, body = '', extra: Readonly<Record<string, string>> = {}) => {
       response.writeHead(status, {

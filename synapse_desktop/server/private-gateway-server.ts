@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
+import { errorCode, listenGateway } from './gateway-listen.ts'
 import { attachPrivateGateway } from './gateway-private-entry.ts'
 import { createAuthenticatedProxyServer } from './gateway-proxy-auth.ts'
 import { createGatewaySessions, sessionPolicyFrom } from './gateway-sessions.ts'
@@ -13,6 +14,9 @@ import { createSessionFile } from './gateway-session-file.ts'
 import { loadViteProtectedAssets } from './gateway-vite-assets.ts'
 import { validateConfig } from './private-gateway-config.ts'
 import { privateGatewayBind, requireIngressProxy } from './private-gateway-bind.ts'
+
+// The port compose.private-staging.yml publishes and its healthcheck and live-deploy.sh use.
+const CONTAINER_PORT = 5180
 
 async function main(): Promise<void> {
   const path = process.env.SYNAPSE_PRIVATE_GATEWAY_CONFIG
@@ -32,15 +36,20 @@ async function main(): Promise<void> {
   const bindAddress = await startupStep('invalid gateway bind', 'message', () =>
     privateGatewayBind(process.env),
   )
-  try {
-    requireIngressProxy(bindAddress, config.trustedProxyAddresses)
-  } catch {
-    console.error('private gateway requires valid trusted proxy IPs for dedicated ingress')
-    process.exitCode = 1
-    return
+  await startupStep('invalid gateway ingress', 'message', () =>
+    requireIngressProxy(bindAddress, config.trustedProxyAddresses),
+  )
+  // privateGatewayBind returns 127.0.0.1 or a private IPv4 ingress address, never another loopback.
+  if (bindAddress !== '127.0.0.1' && !config.proxyToken) {
+    throw new StartupError(
+      'invalid gateway ingress: dedicated ingress requires proxy authentication',
+    )
   }
-  if (bindAddress !== '127.0.0.1' && bindAddress !== '::1' && !config.proxyToken) {
-    throw new StartupError('dedicated ingress requires proxy authentication')
+  // Compose publishes, health-checks and verifies the container's gateway on this port only.
+  if (bindAddress !== '127.0.0.1' && config.port !== CONTAINER_PORT) {
+    throw new StartupError(
+      `invalid gateway ingress: a container gateway listens on port ${CONTAINER_PORT}`,
+    )
   }
   const assets = await startupStep('cannot load the frontend build', 'message', () =>
     loadViteProtectedAssets(resolve(config.buildDirectory)),
@@ -60,30 +69,38 @@ async function main(): Promise<void> {
     ...(sessionFile ? { persistence: createSessionFile(resolve(sessionFile)) } : {}),
   })
   const dispatcher = createServer()
-  const server = config.proxyToken
-    ? createAuthenticatedProxyServer(dispatcher, config.proxyToken)
-    : dispatcher
-  const gateway = attachPrivateGateway(dispatcher, {
-    publicHost: config.publicHost,
-    publicOrigin: config.publicOrigin,
-    sessions,
-    accounts: config.accounts,
-    trustedProxyAddresses: config.trustedProxyAddresses,
-    hosts: new Map(config.hosts.map((host) => [host.userId, host])),
-    assets,
-  })
-  server.once('error', () => {
-    console.error('private gateway listener failed; check bind address and port')
-    process.exitCode = 1
-    server.close()
-  })
-  server.listen(config.port, bindAddress, () => {
-    console.log(`private Synapse gateway listening on ${bindAddress}:${config.port}`)
-  })
+  // These checks (password hashes, account names, the proxy token and addresses, the host map)
+  // fail with fixed messages that hold nothing read from the config.
+  const { server, gateway } = await startupStep(
+    'invalid gateway accounts or proxy settings',
+    'message',
+    () => ({
+      server: config.proxyToken
+        ? createAuthenticatedProxyServer(dispatcher, config.proxyToken)
+        : dispatcher,
+      gateway: attachPrivateGateway(dispatcher, {
+        publicHost: config.publicHost,
+        publicOrigin: config.publicOrigin,
+        sessions,
+        accounts: config.accounts,
+        trustedProxyAddresses: config.trustedProxyAddresses,
+        hosts: new Map(config.hosts.map((host) => [host.userId, host])),
+        assets,
+      }),
+    }),
+  )
+  listenGateway(server, config.port, bindAddress)
   // The listening server may be the proxy wrapper around the dispatcher; the
   // WebSocket relays were detached from both at upgrade and are ended apart.
   installGatewayShutdown({ server, disconnectAll: gateway.disconnectAll })
 }
+
+// Last resort: an error nothing handled ends the process with a line and exit code 1, so the
+// container's restart policy brings the gateway back for both users.
+process.on('uncaughtException', (error) => {
+  console.error(`private gateway stopped on an unhandled error: ${errorCode(error)}`)
+  process.exit(1)
+})
 
 void main().catch((error: unknown) => {
   console.error(startupMessage(error))

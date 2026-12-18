@@ -776,9 +776,14 @@ describe('following the conversation of a harness', () => {
     first.close()
     const second = connect()
     second.watch('main')
-    await second.bus.request('terminal.attach', { session: 'main', cols: 80, rows: 24 })
+    await second.bus.request('terminal.attach', {
+      session: 'main',
+      cols: 80,
+      rows: 24,
+      pages: true,
+    })
     await until(() => second.watch('main').length >= 2)
-    // No lines come with the attach: only what is kept of them.
+    // No lines come with the attach of a paging client: only what is kept of them.
     expect(second.watch('main').map((m) => m.type)).toEqual(['snapshot', 'transcript-source'])
     expect(second.watch('main')[1]).toMatchObject({ first: 0, next: 2 })
 
@@ -796,6 +801,30 @@ describe('following the conversation of a harness', () => {
     watchEvents[0]?.onLines(id, ['{"c":3}'])
     await until(() => second.watch('main').length >= 6)
     expect(second.watch('main')[5]).toEqual({ type: 'transcript', id, lines: ['{"c":3}'], from: 2 })
+  })
+
+  it('sends the kept lines on attach to a client that does not page', async () => {
+    const first = connect()
+    await begin(first, { session: 'main' })
+    const id = spawned[0]?.args[2] ?? ''
+    watchEvents[0]?.onSource({ id, harness: 'Claude', cwd: dir })
+    watchEvents[0]?.onLines(id, ['{"a":1}', '{"b":2}'])
+    first.close()
+    const second = connect()
+    second.watch('main')
+    await second.bus.request('terminal.attach', { session: 'main', cols: 80, rows: 24 })
+    await until(() => second.watch('main').length >= 3)
+    expect(second.watch('main').map((m) => m.type)).toEqual([
+      'snapshot',
+      'transcript-source',
+      'transcript',
+    ])
+    expect(second.watch('main')[2]).toEqual({
+      type: 'transcript',
+      id,
+      lines: ['{"a":1}', '{"b":2}'],
+      from: 0,
+    })
   })
 
   it('answers no page to a client that is not attached', async () => {

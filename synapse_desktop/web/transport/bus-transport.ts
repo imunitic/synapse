@@ -392,7 +392,7 @@ export class BusTransport implements Transport {
       if (ended) return
       ended = true
       running = false
-      listener.onError(error instanceof Error ? error.message : String(error))
+      listener.onError(errorText(error))
     }
 
     const onClaimed = (info: TerminalInfo) => {
@@ -404,7 +404,9 @@ export class BusTransport implements Transport {
       if (info.executionId !== undefined) listener.onRun(info.executionId)
     }
 
-    const attach = () => bus.request('terminal.attach', { session: id, ...size })
+    // With a paging host the page asks for conversation lines; an older host ignores `pages`.
+    const attach = () =>
+      bus.request('terminal.attach', { session: id, ...size, ...(paging() ? { pages: true } : {}) })
     const first =
       start.attach === true
         ? attach()
@@ -432,7 +434,7 @@ export class BusTransport implements Transport {
         if (gone) fail(new Error(TERMINAL_GONE))
         else if (listener.onDetached === undefined) {
           fail(new Error(`This terminal could not reconnect: ${errorText(error)}`))
-        } else listener.onDetached(error instanceof Error ? error.message : String(error))
+        } else listener.onDetached(errorText(error))
       })
     }
 

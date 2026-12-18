@@ -4,9 +4,11 @@ import {
   ACTIVITY_INTERVAL_MS,
   ActivityReporter,
   diagnoseClose,
+  DIAGNOSIS_TIMEOUT_MS,
   LOCAL_RETRY_MS,
   MAX_RETRY_MS,
   Reconnector,
+  STABLE_CONNECTION_MS,
   retryDelay,
   type ConnectionState,
 } from './connection.ts'
@@ -15,15 +17,18 @@ const answer = (status: number) => () => Promise.resolve({ status })
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 // A Reconnector with a manual clock and a connection the test opens and closes.
-function harness(status: number | 'offline' = 401) {
+function harness(status: number | 'offline' | 'stalled' = 401) {
   const timers: { run: () => void; ms: number }[] = []
   const connections: { opened(): void; closed(code?: number): void }[] = []
   const states: ConnectionState[] = []
   let meCalls = 0
+  let clock = 0
   const reconnector = new Reconnector({
+    now: () => clock,
     connect: (events) => connections.push(events),
     fetch: () => {
       meCalls += 1
+      if (status === 'stalled') return new Promise<{ status: number }>(() => {})
       return status === 'offline' ? Promise.reject(new Error('offline')) : answer(status)()
     },
     setTimeout: (run, ms) => {
@@ -46,8 +51,11 @@ function harness(status: number | 'offline' = 401) {
     meCalls: () => meCalls,
     last: () => connections[connections.length - 1],
     fire: () => timers.shift()?.run(),
-    setStatus: (next: number | 'offline') => {
+    setStatus: (next: number | 'offline' | 'stalled') => {
       status = next
+    },
+    advance: (ms: number) => {
+      clock += ms
     },
   }
 }
@@ -167,10 +175,26 @@ describe('Reconnector', () => {
     }
     h.last()?.opened()
     expect(h.reconnector.current()).toBe('connected')
+    h.advance(STABLE_CONNECTION_MS)
     h.last()?.closed()
     await flush()
     expect(h.timers.map((t) => t.ms)).toEqual([1000])
     expect(h.states).toEqual(['host-unavailable', 'connected', 'host-unavailable'])
+  })
+
+  it('keeps waiting longer when each connection is cut soon after it opens', async () => {
+    const h = harness(200)
+    h.reconnector.setPrivateSession(true)
+    const waits: number[] = []
+    for (let i = 0; i < 4; i++) {
+      h.last()?.opened()
+      h.advance(STABLE_CONNECTION_MS - 1)
+      h.last()?.closed(1009)
+      await flush()
+      waits.push(h.timers[0]?.ms ?? 0)
+      h.fire()
+    }
+    expect(waits).toEqual([1000, 2000, 4000, 8000])
   })
 
   it('retries at once when asked, for instance on returning online', async () => {
@@ -181,6 +205,37 @@ describe('Reconnector', () => {
     expect(h.connections).toHaveLength(1)
     h.reconnector.retryNow()
     expect(h.connections).toHaveLength(2)
+    expect(h.timers).toEqual([])
+  })
+
+  it('gives up on a stalled /auth/me, says the gateway is unavailable and retries', async () => {
+    const h = harness('stalled')
+    h.reconnector.setPrivateSession(true)
+    h.last()?.opened()
+    h.last()?.closed()
+    await flush()
+    expect(h.timers.map((t) => t.ms)).toEqual([DIAGNOSIS_TIMEOUT_MS])
+    h.fire()
+    await flush()
+    expect(h.reconnector.current()).toBe('gateway-unavailable')
+    expect(h.timers.map((t) => t.ms)).toEqual([1000])
+    h.fire()
+    expect(h.connections).toHaveLength(2)
+  })
+
+  it('retries at once when asked while /auth/me has not answered yet', async () => {
+    const h = harness('stalled')
+    h.reconnector.setPrivateSession(true)
+    h.last()?.opened()
+    h.last()?.closed()
+    await flush()
+    h.reconnector.retryNow()
+    expect(h.connections).toHaveLength(2)
+    // The abandoned answer no longer changes anything.
+    h.setStatus(200)
+    h.fire()
+    await flush()
+    expect(h.reconnector.current()).toBe('connected')
     expect(h.timers).toEqual([])
   })
 

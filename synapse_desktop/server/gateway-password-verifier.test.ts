@@ -7,6 +7,14 @@ import {
 } from './gateway-password-verifier.ts'
 
 describe('operator-provisioned gateway credentials', () => {
+  it('limits a password by its UTF-8 bytes and says so', async () => {
+    // 600 characters, 1200 bytes: under the limit by characters, over it by bytes.
+    await expect(hashGatewayPassword('é'.repeat(600))).rejects.toThrow(
+      'password must be at least 12 characters and at most 1024 bytes',
+    )
+    await expect(hashGatewayPassword('short')).rejects.toThrow('at least 12 characters')
+  })
+
   it('verifies scrypt password hashes without trusting the submitted identity', async () => {
     const passwordHash = await hashGatewayPassword('fixture-long-password')
     const accounts: PasswordAccount[] = [{ username: 'alice', userId: 'user-alice', passwordHash }]

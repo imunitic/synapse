@@ -67,6 +67,11 @@ function compose(rest) {
   if (sub === 'start') { for (const c of project()) c.state = 'running'; return }
   if (sub === 'up') {
     s.containers = s.containers.filter((c) => c.project !== 'synapse_desktop')
+    // What a release breaks once it runs: its /healthz on the host, or a container outside the project.
+    if ((s.healthzDown || []).includes(tag)) fs.writeFileSync(file + '.healthz-down', '')
+    else fs.rmSync(file + '.healthz-down', { force: true })
+    const readback = s.containers.find((c) => c.service === 'readback')
+    if (readback) readback.state = (s.disturb || []).includes(tag) ? 'restarting' : 'running'
     for (const name of services) {
       const image = 'synapse-live/' + name + ':' + tag
       if (!s.images[image]) fail()
@@ -75,6 +80,8 @@ function compose(rest) {
         id: 'c' + s.counter, service: name, project: 'synapse_desktop', image,
         imageId: s.images[image].id, state: 'running',
         health: (s.unhealthy || []).includes(tag) ? 'unhealthy' : 'healthy',
+        restarts: (s.restarting || []).includes(tag) ? 1 : 0,
+        version: (s.wrongVersion || []).includes(tag) ? '0.0.1' : undefined,
         limits: limits[name],
         mounts: name === 'gateway' ? '' : 'synapse_desktop_home_' + name.slice(-1) + ':/home/node ',
       })
@@ -103,7 +110,7 @@ else if (cmd === 'inspect') {
   const format = rest[1]
   const c = byId(rest[2])
   if (!c) fail()
-  if (format.includes('State.Status')) out(c.state + ' ' + c.health + ' 0')
+  if (format.includes('State.Status')) out(c.state + ' ' + c.health + ' ' + (c.restarts || 0))
   else if (format.includes('Config.Image')) out(c.image)
   else if (format.includes('HostConfig.Memory')) out(c.limits.join(' '))
   else if (format.includes('Mounts')) out(c.mounts)
@@ -129,6 +136,8 @@ else if (cmd === 'inspect') {
   if (rest.includes('--version')) out('synapse ' + s.images[image].version)
   else {
     if (s.failBackup) fail()
+    // The run is ended while the homes are backed up, as a cancelled workflow or lost session would.
+    if (s.signalOnBackup) { delete s.signalOnBackup; save(); process.kill(process.ppid, 'SIGTERM') }
     const to = rest[rest.indexOf('-v', rest.indexOf('-v') + 1) + 1].split(':')[0]
     const target = rest[rest.indexOf('-czf') + 1].replace('/to/', '')
     fs.writeFileSync(to + '/' + target, zlib.gzipSync('home'))
@@ -305,6 +314,7 @@ describe('live-deploy.sh', { timeout: 120_000 }, () => {
     expect(before.status).not.toBe(0)
     expect(lastReport().outcome).toBe('failed-unchanged')
     expect(run('adopt').status).toBe(0)
+    expect(lastReport().outcome).toBe('adopted')
     expect(state().images[`synapse-live/backend_a:${commits[0]?.slice(0, 12)}`]).toBeDefined()
     expect(run('adopt').status).not.toBe(0)
   })
@@ -385,7 +395,8 @@ describe('live-deploy.sh', { timeout: 120_000 }, () => {
     patchState({ failBackup: true })
     const failed = run('deploy', commits[1] ?? '')
     expect(failed.status).not.toBe(0)
-    expect(lastReport().outcome).toBe('failed-unchanged')
+    expect(lastReport().outcome).toBe('deploy-failed-restored')
+    expect(lastReport().release_after).toBe(commits[0])
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(commits[0])
     expect(readdirSync(join(root, 'backups'))).toHaveLength(0)
     const project = state().containers.filter((c) => c.image?.startsWith('synapse_desktop-'))
@@ -398,7 +409,7 @@ describe('live-deploy.sh', { timeout: 120_000 }, () => {
     const result = run('deploy', commits[1] ?? '')
     expect(result.status).not.toBe(0)
     const report = lastReport()
-    expect(report.outcome).toBe('rolled-back')
+    expect(report.outcome).toBe('deploy-failed-restored')
     expect(report.release_after).toBe(commits[0])
     expect(report.checks.some((c) => !c.ok)).toBe(true)
     // Why each service failed is kept, though the rollback replaces its container.
@@ -419,22 +430,66 @@ describe('live-deploy.sh', { timeout: 120_000 }, () => {
     expectNoDestructiveCalls()
   })
 
+  it('refuses to publish the gateway on a public address, before changing anything', () => {
+    expect(run('adopt').status).toBe(0)
+    const before = JSON.stringify(state().containers)
+    for (const address of ['0.0.0.0', '203.0.113.7']) {
+      writeFileSync(
+        join(repo, '.env.live'),
+        `SYNAPSE_BACKEND_A_TOKEN=${SECRET}\nSYNAPSE_GATEWAY_PUBLISH_ADDRESS=${address}\n`,
+      )
+      const result = run('deploy', commits[1] ?? '')
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain('must be a loopback or private IPv4 address')
+      expect(lastReport().outcome).toBe('failed-unchanged')
+      expect(JSON.stringify(state().containers)).toBe(before)
+      expect(git(repo, 'rev-parse', 'HEAD')).toBe(commits[0])
+    }
+    // A private bridge address is accepted.
+    writeFileSync(
+      join(repo, '.env.live'),
+      `SYNAPSE_BACKEND_A_TOKEN=${SECRET}\nSYNAPSE_GATEWAY_PUBLISH_ADDRESS=172.17.0.1\n`,
+    )
+    expect(run('deploy', commits[1] ?? '').status).toBe(0)
+  })
+
+  it('rolls back on each failed check of the new release, and names it', () => {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ restarting: [commits[1]?.slice(0, 12)] }, 'gateway running and healthy'],
+      [{ healthzDown: [commits[1]?.slice(0, 12)] }, 'gateway /healthz on host'],
+      [{ wrongVersion: [commits[1]?.slice(0, 12)] }, 'backend_a Synapse'],
+      [{ disturb: [commits[1]?.slice(0, 12)] }, 'other containers unchanged'],
+    ]
+    expect(run('adopt').status).toBe(0)
+    for (const [change, name] of cases) {
+      patchState({ restarting: [], healthzDown: [], wrongVersion: [], disturb: [], ...change })
+      expect(run('deploy', commits[1] ?? '').status).not.toBe(0)
+      const report = lastReport()
+      expect(report.outcome).toBe('deploy-failed-restored')
+      const failed = report.checks.filter((c) => !c.ok).map((c) => JSON.stringify(c))
+      expect(failed.some((c) => c.includes(name))).toBe(true)
+      expect(readFileSync(join(root, 'state', 'current'), 'utf8').trim()).toBe(commits[0])
+      expect(state().containers.find((c) => c.service === 'readback')?.state).toBe('running')
+    }
+  })
+
   it('rolls back when a backend of the new release misses a harness', () => {
     expect(run('adopt').status).toBe(0)
     patchState({ missingHarness: ['backend_b'] })
     expect(run('deploy', commits[1] ?? '').status).not.toBe(0)
     const report = lastReport()
-    expect(report.outcome).toBe('rolled-back')
+    expect(report.outcome).toBe('deploy-failed-restored')
     expect(JSON.stringify(report.checks)).toContain('backend_b harnesses present')
     // The adopted release predates synapse-harnesses, so its check is skipped.
     expect(report.checks.filter((c) => !c.ok)).toHaveLength(1)
   })
 
-  it('reports rollback-failed when the old release fails too', () => {
+  it('reports restore-failed when the old release fails too', () => {
     expect(run('adopt').status).toBe(0)
     patchState({ unhealthy: [commits[0]?.slice(0, 12), commits[1]?.slice(0, 12)] })
     expect(run('deploy', commits[1] ?? '').status).not.toBe(0)
-    expect(lastReport().outcome).toBe('rollback-failed')
+    expect(lastReport().outcome).toBe('restore-failed')
+    expect(lastReport().release_after).toBeNull()
   })
 
   it('rolls back on request to the previous or a named kept release', () => {
@@ -467,6 +522,86 @@ describe('live-deploy.sh', { timeout: 120_000 }, () => {
     )
     expect(holder.status).not.toBe(0)
     expect(holder.stderr).toContain('another live-deploy run is in progress')
+    // The refused run writes its own report, so the workflow does not show adopt's as this run's.
+    const report = lastReport()
+    expect(report).toMatchObject({ schema: 2, action: 'deploy', outcome: 'failed-unchanged' })
+    expect(JSON.stringify(report)).toContain('another live-deploy run is in progress')
+    const last = readFileSync(join(root, 'state', 'last-report'), 'utf8').trim()
+    expect(JSON.parse(readFileSync(last, 'utf8')).action).toBe('deploy')
+  })
+
+  it('stops before building when the checkout fails', () => {
+    expect(run('adopt').status).toBe(0)
+    // The next commit changes this file, and its folder cannot be written.
+    const folder = join(repo, 'synapse_desktop', 'private-host')
+    chmodSync(folder, 0o555)
+    try {
+      const result = run('deploy', commits[1] ?? '')
+      expect(result.status).not.toBe(0)
+    } finally {
+      chmodSync(folder, 0o755)
+    }
+    const report = lastReport()
+    expect(report.outcome).toBe('failed-unchanged')
+    expect(JSON.stringify(report.steps)).toContain('checkout failed')
+    expect(state().log.some((call) => call.includes(' build'))).toBe(false)
+    expect(readFileSync(join(root, 'state', 'current'), 'utf8').trim()).toBe(commits[0])
+    expect(state().containers.filter((c) => c.state === 'running')).toHaveLength(5)
+  })
+
+  it('starts the current release again when the run is ended while containers are stopped', () => {
+    expect(run('adopt').status).toBe(0)
+    patchState({ signalOnBackup: true })
+    const result = run('deploy', commits[1] ?? '')
+    expect(result.status).not.toBe(0)
+    const report = lastReport()
+    expect(report.outcome).toBe('interrupted-restored')
+    expect(report.release_after).toBe(commits[0])
+    expect(JSON.stringify(report.steps)).toContain('SIGTERM')
+    expect(readFileSync(join(root, 'state', 'current'), 'utf8').trim()).toBe(commits[0])
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(commits[0])
+    const tag = commits[0]?.slice(0, 12)
+    const project = state().containers.filter((c) => c.image?.startsWith('synapse-live/'))
+    expect(project.map((c) => [c.image.endsWith(`:${tag}`), c.state])).toEqual([
+      [true, 'running'],
+      [true, 'running'],
+      [true, 'running'],
+    ])
+    // What the run logged after the signal is kept on the VPS.
+    expect(readFileSync(join(root, 'state', 'interrupted.log'), 'utf8')).toContain('SIGTERM')
+  })
+
+  it('tells a failed rollback that restored the current release apart from one that did not', () => {
+    expect(run('adopt').status).toBe(0)
+    expect(run('deploy', commits[1] ?? '').status).toBe(0)
+    patchState({ unhealthy: [commits[0]?.slice(0, 12)] })
+    expect(run('rollback').status).not.toBe(0)
+    expect(lastReport()).toMatchObject({
+      outcome: 'rollback-failed-restored',
+      release_after: commits[1],
+    })
+    expect(readFileSync(join(root, 'state', 'current'), 'utf8').trim()).toBe(commits[1])
+    patchState({ unhealthy: [commits[0]?.slice(0, 12), commits[1]?.slice(0, 12)] })
+    expect(run('rollback').status).not.toBe(0)
+    expect(lastReport()).toMatchObject({ outcome: 'restore-failed', release_after: null })
+  })
+
+  it('never puts the repository token on a git command line', () => {
+    const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    const argsFile = join(root, 'git-args')
+    writeFileSync(
+      join(root, 'bin', 'git'),
+      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> '${argsFile}'\nexec '${realGit}' "$@"\n`,
+    )
+    chmodSync(join(root, 'bin', 'git'), 0o755)
+    env.SYNAPSE_LIVE_GIT_AUTH = Buffer.from(`x-access-token:${SECRET}`).toString('base64')
+    expect(run('adopt').status).toBe(0)
+    const result = run('deploy', commits[1] ?? '')
+    expect(result.status, result.stderr).toBe(0)
+    const args = readFileSync(argsFile, 'utf8')
+    expect(args).toContain('fetch')
+    expect(args).not.toContain(env.SYNAPSE_LIVE_GIT_AUTH)
+    expect(args).not.toContain(SECRET)
   })
 
   it('keeps images of 3 releases and 5 backups', () => {
@@ -490,6 +625,10 @@ describe('live-deploy.sh', { timeout: 120_000 }, () => {
     const backups = readdirSync(join(root, 'backups'))
     expect(backups.filter((b) => b !== 'keep-me-unrelated')).toHaveLength(5)
     expect(backups).toContain('keep-me-unrelated')
+    // The oldest go: none of the January ones, and the backup the last deploy just made stays.
+    expect(backups.filter((b) => b.startsWith('2026010'))).toEqual([])
+    const lastTag = commits[4]?.slice(0, 12) ?? '-'
+    expect(backups.some((b) => b.endsWith(`-${lastTag}`))).toBe(true)
     expectNoDestructiveCalls()
   })
 
