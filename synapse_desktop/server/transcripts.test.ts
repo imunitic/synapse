@@ -99,6 +99,40 @@ describe('a Claude session', () => {
     expect(lines.aaa).toEqual(['{"ok":true}'])
   })
 
+  it('is made known with the effort it was started with, else the one of its settings, else none', async () => {
+    const config = join(dir, 'config')
+    await mkdir(config, { recursive: true })
+    await writeFile(join(config, 'settings.json'), '{"effortLevel":"medium"}')
+    await register('claude-a.json', { ...registration('aaa'), effort: 'high', configDir: config })
+    await register('claude-b.json', { ...registration('bbb'), configDir: config })
+    await register('claude-c.json', registration('ccc'))
+    await watcher.poll()
+    expect(sources).toEqual([
+      { id: 'aaa', harness: 'Claude', cwd: '/work', effort: 'high' },
+      { id: 'bbb', harness: 'Claude', cwd: '/work', effort: 'medium' },
+      { id: 'ccc', harness: 'Claude', cwd: '/work' },
+    ])
+  })
+
+  it('is made known with the model it was started with, else the one of its settings, else none', async () => {
+    const config = join(dir, 'config')
+    await mkdir(config, { recursive: true })
+    await writeFile(join(config, 'settings.json'), '{"model":"sonnet","effortLevel":"medium"}')
+    await register('claude-a.json', {
+      ...registration('aaa'),
+      model: 'claude-opus-5-5',
+      configDir: config,
+    })
+    await register('claude-b.json', { ...registration('bbb'), configDir: config })
+    await register('claude-c.json', registration('ccc'))
+    await watcher.poll()
+    expect(sources).toEqual([
+      { id: 'aaa', harness: 'Claude', cwd: '/work', effort: 'medium', model: 'claude-opus-5-5' },
+      { id: 'bbb', harness: 'Claude', cwd: '/work', effort: 'medium', model: 'sonnet' },
+      { id: 'ccc', harness: 'Claude', cwd: '/work' },
+    ])
+  })
+
   it('reads a file that was replaced from its start', async () => {
     await register('claude-a.json', registration('aaa'))
     await mkdir(join(claudeFile('aaa'), '..'), { recursive: true })

@@ -237,6 +237,14 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
         },
     );
 
+    handlers.on::<ChangesPositionParams, FolderPosition, _, _>(
+        "changes.position",
+        |params| async move {
+            let folder = absolute_folder(&params.folder)?;
+            crate::changes::folder_position(&folder).await
+        },
+    );
+
     handlers.on::<ChangesDiffParams, FolderChanges, _, _>("changes.diff", |params| async move {
         let folder = absolute_folder(&params.folder)?;
         crate::changes::changes_since(&folder, &params.before, params.path.as_deref()).await

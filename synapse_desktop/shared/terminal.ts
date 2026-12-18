@@ -98,6 +98,10 @@ export const terminalHostStreamSchema = z.discriminatedUnion('type', [
     id: z.string(),
     harness: z.enum(['Claude', 'Codex', 'Opencode']),
     cwd: z.string(),
+    // The effort a Claude session was started with, when it is known.
+    effort: z.string().optional(),
+    // The model a Claude session was started with, when it is known.
+    model: z.string().optional(),
   }),
   // Lines of that conversation's session file, as they were appended.
   z.object({ type: z.literal('transcript'), id: z.string(), lines: z.array(z.string()) }),

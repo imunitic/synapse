@@ -40,6 +40,19 @@ The search looks in what the terminal holds: the screen and about 1,000 lines ab
 
 Each session has a tab. Click a tab to show it; the others go on. Double-click a tab to rename it, and the name is kept after the app reloads. Drag a tab, or press Alt with the left or right arrow, to put the tabs in another order. The cross on a tab closes it and ends its session. The plus after the tabs opens another shell.
 
+## The bar under a terminal
+
+Under each terminal of the Terminals page is a thin bar that says where the session works. It is the same for Claude Code, Codex and OpenCode. A part that has nothing to show is left out.
+
+- The repository comes first, its name in bold: the name of the repository's root folder, or of the folder itself when it is not in a repository. Then the branch, and the lines added and removed against the last commit, staged or not. New files that git does not track yet are not counted. The app reads these again every 5 seconds while the terminal shows.
+- Then, in a harness session, the harness, its model and its effort. The model and effort are read from the session's conversation. For Claude Code the effort is the one the session was started with, from `--effort`, `CLAUDE_CODE_EFFORT_LEVEL` or `effortLevel` in its settings; a change with `/effort` later in the session does not show. Its model is the one the conversation last answered with, so a `/model` switch shows after the next answer. Before the first answer it is the model the session was started with, from `--model`, `ANTHROPIC_MODEL` or `model` in its settings. The model shows by its name, as Claude Code's own status line shows it: `claude-opus-5-5` is `Opus 5.5`.
+- Then what this session has used: tokens for Claude Code and Codex, money spent for OpenCode.
+- Last, the harness's limits, the same as in the status bar: how much of the 5-hour window and of the week is used, such as `5h 14%  week 74%`. OpenCode has no limits, so none show.
+
+A plain shell shows only the repository part. The bar follows the terminal's folder: the folder it started in, then the folder of a harness started in it, then each folder you `cd` into. A `cd` changes the bar in zsh, where the app reports the folder at each prompt, and in any other shell that reports its folder to the terminal, as fish does. After the app reloads, a shell's bar shows the folder it started in until its next prompt.
+
+The terminal of a pipeline run on its [execution page](executions.md) has no bar.
+
 ## Follow what the agent does
 
 Open the Changes sidebar with the icon at the top right. For a harness session it has four tabs:

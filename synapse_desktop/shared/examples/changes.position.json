@@ -1,0 +1,14 @@
+{
+  "name": "changes.position",
+  "params": {
+    "folder": "/work/widget/src"
+  },
+  "result": {
+    "repository": true,
+    "name": "widget",
+    "root": "/work/widget",
+    "head": "main",
+    "added": 12,
+    "removed": 3
+  }
+}

@@ -443,7 +443,9 @@ const JSON_ESCAPE: &str = r#"sed 's/\\/\\\\/g; s/"/\\"/g'"#;
 /// wrapper's choosing, so that the file is known before it exists; so is a resumed one that is forked,
 /// which Claude allows. A session resumed by its id keeps that id, and its file is the one followed. A
 /// session resumed without one (`--continue`, the picker, a name) is written down with no id, and the
-/// app finds its file by where and when it was written.
+/// app finds its file by where and when it was written. The effort it is started with, `--effort` or
+/// else CLAUDE_CODE_EFFORT_LEVEL, and its model, `--model` or else ANTHROPIC_MODEL, are written down
+/// too.
 fn claude_tracking() -> String {
     r#"track=""
 if [ -n "$SYNAPSE_SESSIONS_DIR" ]; then
@@ -458,11 +460,15 @@ if [ -n "$SYNAPSE_SESSIONS_DIR" ]; then
   named=""
   given=""
   fork=""
+  effort=""
+  model=""
   after=""
   for arg in "$@"; do
     case "$after" in
       resume) case "$arg" in -*) ;; *) named=$arg ;; esac ;;
       id) given=$arg ;;
+      effort) effort=$arg ;;
+      model) model=$arg ;;
     esac
     after=""
     case "$arg" in
@@ -472,8 +478,14 @@ if [ -n "$SYNAPSE_SESSIONS_DIR" ]; then
       --fork-session) fork=1 ;;
       --session-id) after=id ;;
       --session-id=*) given=${arg#--session-id=} ;;
+      --effort) after=effort ;;
+      --effort=*) effort=${arg#--effort=} ;;
+      --model) after=model ;;
+      --model=*) model=${arg#--model=} ;;
     esac
   done
+  [ -z "$effort" ] && effort=$CLAUDE_CODE_EFFORT_LEVEL
+  [ -z "$model" ] && model=$ANTHROPIC_MODEL
   if [ -z "$skip" ]; then
     id=""
     name=""
@@ -492,6 +504,12 @@ if [ -n "$SYNAPSE_SESSIONS_DIR" ]; then
       if [ -n "$id" ]; then
         name=$(printf %s "$id" | tr -c 'A-Za-z0-9-' '_')
         field=$(printf '"sessionId":"%s",' "$(printf %s "$id" | @JSON_ESCAPE@)")
+      fi
+      if [ -n "$effort" ]; then
+        field=$(printf '%s"effort":"%s",' "$field" "$(printf %s "$effort" | @JSON_ESCAPE@)")
+      fi
+      if [ -n "$model" ]; then
+        field=$(printf '%s"model":"%s",' "$field" "$(printf %s "$model" | @JSON_ESCAPE@)")
       fi
       cwd=$(pwd | @JSON_ESCAPE@)
       cfg=$(printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" | @JSON_ESCAPE@)
@@ -600,7 +618,8 @@ pub fn shim_script(name: &str, plan: &SessionPlan, tracking: Option<Tracking>) -
 }
 
 /// zsh reads its files from ZDOTDIR. These read the user's own, and then put the folder of the
-/// commands first on PATH again, whatever the user's files did to it.
+/// commands first on PATH again, whatever the user's files did to it. The .zshrc also reports the
+/// shell's folder as OSC 7 before each prompt, so a `cd` reaches the bar under the terminal.
 const ZSH_FILES: [&str; 4] = [".zshenv", ".zprofile", ".zshrc", ".zlogin"];
 
 fn zsh_file(name: &str) -> String {
@@ -610,7 +629,7 @@ fn zsh_file(name: &str) -> String {
         return format!("{user}\n");
     }
     format!(
-        "{user}\nif [ -n \"$SYNAPSE_SHIM_DIR\" ]; then\n  path=(\"$SYNAPSE_SHIM_DIR\" ${{path:#\"$SYNAPSE_SHIM_DIR\"}})\nfi\n"
+        "{user}\nif [ -n \"$SYNAPSE_SHIM_DIR\" ]; then\n  path=(\"$SYNAPSE_SHIM_DIR\" ${{path:#\"$SYNAPSE_SHIM_DIR\"}})\nfi\nautoload -Uz add-zsh-hook\n_synapse_osc7() {{ printf '\\033]7;file://%s%s\\033\\\\' \"${{HOST}}\" \"${{PWD}}\" }}\nadd-zsh-hook precmd _synapse_osc7\n"
     )
 }
 

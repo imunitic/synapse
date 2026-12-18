@@ -412,6 +412,30 @@ describe('the zsh files of a shell', () => {
       expect(out.stderr).not.toContain('recursion')
     },
   )
+
+  it('report the folder as OSC 7 before each prompt, after the user’s .zshrc is read', async () => {
+    const plan = await planShell({ ...deps, env: { ...deps.env, SHELL: '/bin/zsh' } })
+    const zshrc = await readFile(join(plan.env.ZDOTDIR!, '.zshrc'), 'utf8')
+    const user = zshrc.indexOf('"$SYNAPSE_USER_ZDOTDIR/.zshrc"')
+    const hook = zshrc.indexOf('add-zsh-hook precmd _synapse_osc7')
+    expect(user).toBeGreaterThanOrEqual(0)
+    expect(hook).toBeGreaterThan(user)
+  })
+
+  it.skipIf(!zshAvailable)('print the folder as OSC 7 when precmd runs', async () => {
+    const env = { ...deps.env, SHELL: '/bin/zsh', PATH: `${deps.env.PATH}:/usr/bin:/bin` }
+    const plan = await planShell({ ...deps, env })
+    const folder = join(dir, 'a folder')
+    await mkdir(folder, { recursive: true })
+    const out = spawnSync('zsh', ['-i', '-c', 'for f in $precmd_functions; do $f; done'], {
+      cwd: folder,
+      env: { ...plan.env, HOME: deps.home },
+      encoding: 'utf8',
+    })
+    // eslint-disable-next-line no-control-regex
+    const osc7 = /\x1b\]7;file:\/\/[^/\x1b]*(\/[^\x1b]*)\x1b\\/.exec(out.stdout)
+    expect(osc7?.[1]).toBe(await realpath(folder))
+  })
 })
 
 describe('following a conversation', () => {
@@ -488,6 +512,42 @@ describe('following a conversation', () => {
     start('claude', [], odd)
     const [registration] = await registrations()
     expect(registration?.cwd).toBe(odd)
+  })
+
+  it('notes the effort a Claude session is started with, from its flag or else the variable', async () => {
+    await install('claude')
+    for (const [args, extra, effort] of [
+      [['--effort', 'high'], {}, 'high'],
+      [['--effort=max'], { CLAUDE_CODE_EFFORT_LEVEL: 'low' }, 'max'],
+      [[], { CLAUDE_CODE_EFFORT_LEVEL: 'low' }, 'low'],
+      [[], {}, undefined],
+    ] as const) {
+      await rm(sessions, { recursive: true, force: true })
+      const out = start('claude', [...args], dir, extra)
+      expect(out.stdout).toContain(`REAL claude --session-id`)
+      const [registration, ...more] = await registrations()
+      expect(more).toEqual([])
+      expect(registration).toMatchObject({ harness: 'claude', cwd: dir })
+      expect(registration?.effort).toBe(effort)
+    }
+  })
+
+  it('notes the model a Claude session is started with, from its flag or else the variable', async () => {
+    await install('claude')
+    for (const [args, extra, model] of [
+      [['--model', 'opus'], {}, 'opus'],
+      [['--model=claude-opus-5-5[1m]'], { ANTHROPIC_MODEL: 'sonnet' }, 'claude-opus-5-5[1m]'],
+      [[], { ANTHROPIC_MODEL: 'sonnet' }, 'sonnet'],
+      [[], {}, undefined],
+    ] as const) {
+      await rm(sessions, { recursive: true, force: true })
+      const out = start('claude', [...args], dir, extra)
+      expect(out.stdout).toContain(`REAL claude --session-id`)
+      const [registration, ...more] = await registrations()
+      expect(more).toEqual([])
+      expect(registration).toMatchObject({ harness: 'claude', cwd: dir })
+      expect(registration?.model).toBe(model)
+    }
   })
 
   it('does not follow a run that is not a session, and leaves the arguments as they were', async () => {

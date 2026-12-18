@@ -80,6 +80,27 @@ pub struct SnapshotAnswer {
     pub head: Option<String>,
 }
 
+/// The folder whose position the bar under a terminal asks for.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ChangesPositionParams {
+    pub folder: String,
+}
+
+/// Where a folder is, for the bar under a terminal: the repository it is in, where HEAD is (see
+/// `FolderChanges::head`), and the lines that the working tree and the index add and remove against
+/// HEAD. Outside a repository, the folder's own name, no root, no head and no counts.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderPosition {
+    pub repository: bool,
+    /// The name of the repository's root folder, or of the folder itself outside a repository.
+    pub name: String,
+    pub root: Option<String>,
+    pub head: Option<String>,
+    pub added: u64,
+    pub removed: u64,
+}
+
 /// The changes in a folder's working tree since a snapshot, or in one file of it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ChangesDiffParams {
@@ -1497,6 +1518,12 @@ impl Validate for ChangesSnapshotParams {
     }
 }
 
+impl Validate for ChangesPositionParams {
+    fn check(&self) -> Result<(), String> {
+        within("the folder", &self.folder, 1, 4096)
+    }
+}
+
 impl Validate for ChangesDiffParams {
     fn check(&self) -> Result<(), String> {
         within("the folder", &self.folder, 1, 4096)?;
@@ -1690,6 +1717,7 @@ messages! {
     "run.ask" => RunAskParams, RunAnswer;
     "home.folder" => HomeFolderParams, CardFolders;
     "changes.snapshot" => ChangesSnapshotParams, SnapshotAnswer;
+    "changes.position" => ChangesPositionParams, FolderPosition;
     "changes.diff" => ChangesDiffParams, FolderChanges;
     "changes.log" => ChangesLogParams, CommitLog;
     "changes.commit" => ChangesCommitParams, FolderChanges;

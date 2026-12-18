@@ -30,6 +30,10 @@ pub struct Source {
     pub id: String,
     pub harness: SourceHarness,
     pub cwd: String,
+    /// The effort a Claude session was started with, when it is known.
+    pub effort: Option<String>,
+    /// The model a Claude session was started with, when it is known.
+    pub model: Option<String>,
 }
 
 /// What the watcher tells.
@@ -62,6 +66,10 @@ pub struct Registration {
     pub config_dir: Option<String>,
     /// The home of Codex.
     pub home: Option<String>,
+    /// Claude: the effort the run was started with, from its `--effort` or `CLAUDE_CODE_EFFORT_LEVEL`.
+    pub effort: Option<String>,
+    /// Claude: the model the run was started with, from its `--model` or `ANTHROPIC_MODEL`.
+    pub model: Option<String>,
     /// Epoch milliseconds.
     pub started_at: i64,
 }
@@ -430,12 +438,51 @@ fn source_harness(harness: RegisteredHarness) -> SourceHarness {
     }
 }
 
+/// The `settings.json` in a Claude run's folder of Claude; null when it cannot be read.
+fn claude_settings(registration: &Registration, default_home: &Path) -> serde_json::Value {
+    let settings = registration
+        .config_dir
+        .as_ref()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| default_home.join(".claude"))
+        .join("settings.json");
+    fs::read_to_string(settings)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(serde_json::Value::Null)
+}
+
+/// The effort and the model a Claude run was started with: the ones its registration names, else
+/// `effortLevel` and `model` of the `settings.json` in its folder of Claude, else none. The file is
+/// only read when the registration lacks one of them.
+fn claude_start(
+    registration: &Registration,
+    default_home: &Path,
+) -> (Option<String>, Option<String>) {
+    let (effort, model) = (registration.effort.clone(), registration.model.clone());
+    if effort.is_some() && model.is_some() {
+        return (effort, model);
+    }
+    let settings = claude_settings(registration, default_home);
+    let setting = |key: &str| settings.get(key)?.as_str().map(str::to_string);
+    (
+        effort.or_else(|| setting("effortLevel")),
+        model.or_else(|| setting("model")),
+    )
+}
+
 impl FileWatcher {
     fn add(&self, id: &str, registration: Registration) {
+        let (effort, model) = match registration.harness {
+            RegisteredHarness::Claude => claude_start(&registration, &self.options.home),
+            _ => (None, None),
+        };
         let source = Source {
             id: id.to_string(),
             harness: source_harness(registration.harness),
             cwd: registration.cwd.clone(),
+            effort,
+            model,
         };
         self.state.lock().unwrap().follows.push(Follow {
             id: id.to_string(),

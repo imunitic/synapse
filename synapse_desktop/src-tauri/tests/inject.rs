@@ -627,6 +627,47 @@ mod wrappers {
     }
 
     #[test]
+    fn the_zshrc_reports_the_folder_as_osc_7_after_reading_the_users_own() {
+        let w = World::new();
+        let path = format!("{}:/usr/bin:/bin", w.bin());
+        let plan = plan_shell(&w.deps(&path, &[("SHELL", "/bin/zsh")])).unwrap();
+        let zshrc =
+            fs::read_to_string(Path::new(&plan.plan.env["ZDOTDIR"]).join(".zshrc")).unwrap();
+        let user = zshrc.find("\"$SYNAPSE_USER_ZDOTDIR/.zshrc\"").unwrap();
+        let hook = zshrc.find("add-zsh-hook precmd _synapse_osc7").unwrap();
+        assert!(hook > user, "{zshrc}");
+    }
+
+    #[test]
+    fn the_zshrc_prints_the_folder_as_osc_7_when_precmd_runs() {
+        if !zsh_available() {
+            return;
+        }
+        let w = World::new();
+        let path = format!("{}:/usr/bin:/bin", w.bin());
+        let plan = plan_shell(&w.deps(&path, &[("SHELL", "/bin/zsh")])).unwrap();
+        let folder = w.base.join("a folder");
+        fs::create_dir_all(&folder).unwrap();
+        let mut command = Command::new("zsh");
+        command
+            .args(["-i", "-c", "for f in $precmd_functions; do $f; done"])
+            .current_dir(&folder)
+            .env_clear()
+            .env("HOME", &w.home);
+        for (k, v) in &plan.plan.env {
+            command.env(k, v);
+        }
+        let printed = out(&command.output().unwrap());
+        let start = printed.find("\x1b]7;file://").expect(&printed) + "\x1b]7;file://".len();
+        let url = &printed[start..];
+        let end = url.find("\x1b\\").expect(&printed);
+        let url = &url[..end];
+        let folder = s(&fs::canonicalize(&folder).unwrap());
+        assert!(url.ends_with(&folder), "{url}");
+        assert!(url[..url.len() - folder.len()].find('/').is_none(), "{url}");
+    }
+
+    #[test]
     fn a_shell_reads_the_users_zsh_files_from_their_zdotdir_else_the_home_folder() {
         let w = World::new();
         let path = format!("{}:/usr/bin:/bin", w.bin());
@@ -683,6 +724,17 @@ mod wrappers {
             cwd: &Path,
             tracked: bool,
         ) -> std::process::Output {
+            self.start_with(name, args, cwd, tracked, &[])
+        }
+
+        fn start_with(
+            &self,
+            name: &str,
+            args: &[&str],
+            cwd: &Path,
+            tracked: bool,
+            env: &[(&str, &str)],
+        ) -> std::process::Output {
             let mut command = Command::new("/bin/sh");
             command
                 .arg(self.shims.join(name))
@@ -701,6 +753,7 @@ mod wrappers {
             if tracked {
                 command.env("SYNAPSE_SESSIONS_DIR", &self.sessions);
             }
+            command.envs(env.iter().copied());
             command.output().unwrap()
         }
 
@@ -757,6 +810,60 @@ mod wrappers {
         f.start("claude", &[], &odd, true);
         let cwd = f.registrations()[0]["cwd"].as_str().unwrap().to_string();
         assert_eq!(cwd, dunce::canonicalize(&odd).unwrap().to_string_lossy());
+    }
+
+    #[test]
+    fn the_effort_a_claude_session_is_started_with_is_noted_from_its_flag_or_else_the_variable() {
+        let f = follow();
+        f.install("claude", Tracking::Claude, empty_plan());
+        let low = [("CLAUDE_CODE_EFFORT_LEVEL", "low")];
+        for (args, env, effort) in [
+            (vec!["--effort", "high"], &[][..], Some("high")),
+            (vec!["--effort=max"], &low[..], Some("max")),
+            (vec![], &low[..], Some("low")),
+            (vec![], &[][..], None),
+        ] {
+            let _ = fs::remove_dir_all(&f.sessions);
+            let o = f.start_with("claude", &args, &f.w.base, true, env);
+            assert!(out(&o).contains("REAL claude --session-id"), "{args:?}");
+            let registrations = f.registrations();
+            assert_eq!(registrations.len(), 1, "{args:?}");
+            assert_eq!(registrations[0]["harness"], "claude");
+            assert_eq!(
+                registrations[0].get("effort").and_then(|e| e.as_str()),
+                effort,
+                "{args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_model_a_claude_session_is_started_with_is_noted_from_its_flag_or_else_the_variable() {
+        let f = follow();
+        f.install("claude", Tracking::Claude, empty_plan());
+        let sonnet = [("ANTHROPIC_MODEL", "sonnet")];
+        for (args, env, model) in [
+            (vec!["--model", "opus"], &[][..], Some("opus")),
+            (
+                vec!["--model=claude-opus-5-5[1m]"],
+                &sonnet[..],
+                Some("claude-opus-5-5[1m]"),
+            ),
+            (vec![], &sonnet[..], Some("sonnet")),
+            (vec![], &[][..], None),
+        ] {
+            let _ = fs::remove_dir_all(&f.sessions);
+            let o = f.start_with("claude", &args, &f.w.base, true, env);
+            assert!(out(&o).contains("REAL claude --session-id"), "{args:?}");
+            let registrations = f.registrations();
+            assert_eq!(registrations.len(), 1, "{args:?}");
+            assert_eq!(registrations[0]["harness"], "claude");
+            assert_eq!(
+                registrations[0].get("model").and_then(|m| m.as_str()),
+                model,
+                "{args:?}"
+            );
+        }
     }
 
     #[test]
