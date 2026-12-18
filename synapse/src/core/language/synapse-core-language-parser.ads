@@ -59,15 +59,19 @@ package Synapse.Core.Language.Parser is
    package Parse_Results is new Synapse.Core.Results
      (Definition, Source_Errors.Source_Error);
 
+   --  Whether Tokens is not empty and its last token is End_Of_Input, as
+   --  Lexer.Tokenize leaves every list. A function of its own, with its body
+   --  in the body, because GNATprove 16.1.0 crashes on the container call when
+   --  it is written in the precondition itself.
+   function Ends_With_End_Of_Input
+     (Tokens : Lexer.Token_Vectors.Vector) return Boolean;
+
    --  The definition in a token list that ends with End_Of_Input, or the
    --  first thing wrong with it and where.
    function Parse
      (Tokens : Lexer.Token_Vectors.Vector; Rules : Grammar)
       return Parse_Results.Result
-   with
-     Pre =>
-       not Tokens.Is_Empty
-       and then Tokens.Last_Element.Kind = Lexer.End_Of_Input;
+   with Pre => Ends_With_End_Of_Input (Tokens);
 
    --  The definition in a text: Tokenize, then Parse.
    function Parse_Source

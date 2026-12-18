@@ -2,6 +2,11 @@ with Ada.Characters.Handling;
 
 package body Synapse.Core.Language.Parser is
 
+   function Ends_With_End_Of_Input
+     (Tokens : Lexer.Token_Vectors.Vector) return Boolean is
+     (not Tokens.Is_Empty
+      and then Tokens.Last_Element.Kind = Lexer.End_Of_Input);
+
    use Ada.Strings.Unbounded;
 
    function Describe (T : Lexer.Token) return String is
