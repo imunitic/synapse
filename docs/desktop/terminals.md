@@ -26,6 +26,10 @@ A harness started from the app has Synapse, even one where it is not installed. 
 
 Cmd-click on macOS, Ctrl-click elsewhere, opens a web address printed in a terminal, or a link shown as other text, in your browser. A plain click opens nothing: it selects and focuses as in any terminal. Only `http` and `https` addresses open. The terminal of a pipeline run on its [execution page](executions.md) works the same way.
 
+## Scroll a terminal
+
+Scroll with the mouse wheel or the trackpad. On a touch screen, such as an iPad's, swipe with one finger: up for newer lines, down for older ones, and the terminal glides on when you lift the finger. In a program that takes over the whole screen, such as a harness, a swipe scrolls that program as the wheel does.
+
 ## Search a terminal
 
 Press Cmd+F on macOS, Ctrl+Shift+F elsewhere, while you are in a terminal. A search box opens over its top right corner. Type to mark every match; the newest is shown first, and the box says which of how many it is. Enter, or the up arrow, goes to the match before; Shift+Enter, or the down arrow, to the one after. Escape closes the box. Elsewhere than macOS, Ctrl+F goes to the program in the terminal.
