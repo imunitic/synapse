@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { UsagePanel } from '../components/UsagePanel.tsx'
-import { ageText, describe, dot, figureText, shownInBar } from '../domain/usage.ts'
+import { ageText, describe, dot, figureText, headlineLimit, shownInBar } from '../domain/usage.ts'
 import { useConfig } from '../state/config.tsx'
 import { useUsage } from '../state/useUsage.ts'
 
@@ -36,7 +36,8 @@ export function StatusBar() {
             onClick={() => setOpen((was) => !was)}
           >
             <span className={`usage-dot usage-dot-${dot(reading, now)}`} aria-hidden="true" />
-            {reading.harness} {figureText(reading, now)}
+            {reading.harness} {limitPrefix(headlineLimit(reading, now))}
+            {figureText(reading, now)}
           </button>
         ))}
         {open && readings.length > 0 && (
@@ -45,4 +46,9 @@ export function StatusBar() {
       </div>
     </footer>
   )
+}
+
+// `5h ` or `week ` before the figure, so the bar says which limit it shows without opening the panel.
+function limitPrefix(limit: string | null): string {
+  return limit === null ? '' : `${limit} `
 }

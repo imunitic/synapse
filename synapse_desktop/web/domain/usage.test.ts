@@ -7,6 +7,8 @@ import {
   dot,
   figureText,
   headline,
+  headlineLimit,
+  limitName,
   percentNow,
   shownInBar,
 } from './usage.ts'
@@ -107,6 +109,58 @@ group('shownInBar', () => {
     expect(shownInBar(claude({ state: 'not-installed' }))).toBe(false)
     expect(shownInBar(claude({ state: 'not-signed-in' }))).toBe(false)
     expect(shownInBar(claude({ state: 'unavailable' }))).toBe(false)
+  })
+})
+
+group('limitName', () => {
+  it('names the session and week limits of Claude and Codex', () => {
+    expect(limitName('Current session')).toBe('5h')
+    expect(limitName('5h')).toBe('5h')
+    expect(limitName('Current week (all models)')).toBe('week')
+    expect(limitName('weekly')).toBe('week')
+    expect(limitName('Current week (Fable)')).toBeNull()
+  })
+})
+
+group('headlineLimit', () => {
+  it('names the limit the figure belongs to', () => {
+    expect(headlineLimit(claude(), now)).toBe('5h')
+    const week = claude({
+      windows: [
+        { name: 'Current session', percent: 10, resetsAt: null, decides: true },
+        { name: 'Current week (all models)', percent: 61, resetsAt: null, decides: true },
+      ],
+    })
+    expect(headlineLimit(week, now)).toBe('week')
+  })
+
+  it('skips windows that do not decide, and counts a reset window as unused', () => {
+    const reset = claude({
+      windows: [
+        { name: 'Current session', percent: 80, resetsAt: '2026-11-25T11:00:00Z', decides: true },
+        { name: 'Current week (all models)', percent: 12, resetsAt: null, decides: true },
+        { name: 'Current week (Fable)', percent: 90, resetsAt: null, decides: false },
+      ],
+    })
+    expect(headlineLimit(reset, now)).toBe('week')
+  })
+
+  it('takes the first window on a tie', () => {
+    const tie = claude({
+      windows: [
+        { name: 'Current session', percent: 40, resetsAt: null, decides: true },
+        { name: 'Current week (all models)', percent: 40, resetsAt: null, decides: true },
+      ],
+    })
+    expect(headlineLimit(tie, now)).toBe('5h')
+  })
+
+  it('names nothing for spend or for a window without a short name', () => {
+    expect(headlineLimit(opencode, now)).toBeNull()
+    const other = claude({
+      windows: [{ name: 'Monthly', percent: 30, resetsAt: null, decides: true }],
+    })
+    expect(headlineLimit(other, now)).toBeNull()
   })
 })
 
