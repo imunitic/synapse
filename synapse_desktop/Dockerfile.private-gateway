@@ -1,0 +1,20 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /opt/synapse
+COPY synapse_desktop/package.json synapse_desktop/package-lock.json ./
+RUN npm ci
+COPY synapse_desktop/ ./
+RUN npm run build
+
+FROM node:24-bookworm-slim
+WORKDIR /opt/synapse
+COPY synapse_desktop/package.json synapse_desktop/package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+COPY --from=build /opt/synapse/dist ./dist
+COPY synapse_desktop/server ./server
+COPY synapse_desktop/shared ./shared
+ENV NODE_ENV=production
+# A new named volume copies this folder's owner, so the non-root gateway can
+# write its login file there.
+RUN mkdir -p /var/lib/synapse-gateway && chown node:node /var/lib/synapse-gateway && chmod 700 /var/lib/synapse-gateway
+USER node
+CMD ["node", "server/private-gateway-server.ts"]

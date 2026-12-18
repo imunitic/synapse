@@ -9,6 +9,7 @@ const { web, server } = ports(process.env)
 // token: the page never holds it, and the server still checks Host and Origin.
 export default defineConfig({
   plugins: [react()],
+  build: { manifest: true },
   server: {
     host: '127.0.0.1',
     port: web,
@@ -25,6 +26,11 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['web/**/*.test.ts', 'server/**/*.test.ts', 'shared/**/*.test.ts'],
+    include: [
+      'web/**/*.test.ts',
+      'server/**/*.test.ts',
+      'shared/**/*.test.ts',
+      'scripts/**/*.test.ts',
+    ],
   },
 })

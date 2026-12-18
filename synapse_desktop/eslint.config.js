@@ -29,6 +29,7 @@ export default defineConfig([
     files: [
       'server/**/*.ts',
       'scripts/**/*.ts',
+      'private-host/**/*.mjs',
       'e2e/**/*.ts',
       'vite.config.ts',
       'playwright.config.ts',

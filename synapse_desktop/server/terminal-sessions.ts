@@ -12,6 +12,7 @@ import headlessPackage from '@xterm/headless'
 import type { TerminalHostStream, TerminalInfo, TerminalStartParams } from '../shared/terminal.ts'
 import { HostError } from '../shared/dispatch.ts'
 import { prepare, type Pty, type TerminalDeps } from './terminal.ts'
+import { batchLines, TranscriptTail, type PageQuery } from './transcript-batches.ts'
 import { watchTranscripts, type Watcher } from './transcripts.ts'
 
 // A session with no client attached for this long is ended. A fixed value.
@@ -25,8 +26,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 // What the screen keeps above what shows, which a client that attaches is given.
 const SCROLLBACK_LINES = 100
 
-// What of a conversation is kept to give a client that attaches again.
-const MAX_TRANSCRIPT_LINES = 5000
+// What the screen sent on attach may be, as JSON: well under the gateway's 1 MiB message.
+const MAX_SCREEN_BYTES = 512 * 1024
 
 interface Headless {
   write(data: string, done?: () => void): void
@@ -82,7 +83,8 @@ interface Session {
   sessionsDir: string
   // What the conversations followed in it said, for a client that attaches later.
   sources: Map<string, TerminalHostStream & { type: 'transcript-source' }>
-  lines: Map<string, string[]>
+  // Held to sizes that fit the bus; see transcript-batches.ts.
+  lines: Map<string, TranscriptTail>
   cancelExpiry: (() => void) | null
 }
 
@@ -94,10 +96,19 @@ const defaultSchedule = (action: () => void, ms: number): (() => void) => {
 
 export interface Sessions {
   start(params: TerminalStartParams, owner: string, sink: Sink): Promise<TerminalInfo>
-  attach(id: string, owner: string, sink: Sink, size: { cols: number; rows: number }): TerminalInfo
+  // `pages`: the client asks for conversation lines itself; otherwise the kept lines are sent.
+  attach(
+    id: string,
+    owner: string,
+    sink: Sink,
+    size: { cols: number; rows: number },
+    pages?: boolean,
+  ): TerminalInfo
   // Ends what a connection had attached, without ending the sessions.
   detachAll(sink: Sink): void
   input(id: string, owner: string, sink: Sink, data: string): void
+  // Answers a page of a followed conversation on the stream of the session.
+  transcriptPage(id: string, owner: string, sink: Sink, query: { id: string } & PageQuery): void
   resize(id: string, owner: string, sink: Sink, cols: number, rows: number): void
   // Ends a session and its program.
   close(id: string, owner: string): void
@@ -148,6 +159,22 @@ export function createSessions(deps: SessionsDeps): Sessions {
       if (attached.waiting) attached.buffer.push(message)
       else sink.send(session.info.session, message)
     }
+  }
+
+  // A source as it is sent: with the lines kept of its conversation.
+  function sourceOf(
+    session: Session,
+    source: TerminalHostStream & { type: 'transcript-source' },
+  ): TerminalHostStream {
+    const tail = session.lines.get(source.id)
+    return { ...source, first: tail?.first ?? 0, next: tail?.next ?? 0 }
+  }
+
+  // The screen with its scrollback, or without it when that would not fit in one message.
+  function screenOf(session: Session): string {
+    const full = session.serializer.serialize({ scrollback: SCROLLBACK_LINES })
+    if (Buffer.byteLength(JSON.stringify(full)) <= MAX_SCREEN_BYTES) return full
+    return session.serializer.serialize({ scrollback: 0 })
   }
 
   const live = () => [...sessions.values()].filter((s) => s.exited === null).length
@@ -223,12 +250,22 @@ export function createSessions(deps: SessionsDeps): Sessions {
           onSource: (source) => {
             const message = { type: 'transcript-source', ...source } as const
             session.sources.set(source.id, message)
-            deliver(session, message)
+            deliver(session, sourceOf(session, message))
           },
           onLines: (id, lines) => {
-            const kept = [...(session.lines.get(id) ?? []), ...lines]
-            session.lines.set(id, kept.slice(-MAX_TRANSCRIPT_LINES))
-            deliver(session, { type: 'transcript', id, lines })
+            let tail = session.lines.get(id)
+            if (tail === undefined) {
+              tail = new TranscriptTail()
+              session.lines.set(id, tail)
+            }
+            // A resumed conversation is read from its start, which can be megabytes at once: only
+            // what the tail keeps of it is sent.
+            const added = tail.add(lines)
+            let from = added.from
+            for (const batch of batchLines(added.lines, undefined, added.sizes)) {
+              deliver(session, { type: 'transcript', id, lines: batch, from })
+              from += batch.length
+            }
           },
         },
       })
@@ -236,7 +273,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       return infoOf(session)
     },
 
-    attach(id, owner, sink, size) {
+    attach(id, owner, sink, size, pages = false) {
       const session = owned(id, owner)
       session.cancelExpiry?.()
       session.cancelExpiry = null
@@ -250,13 +287,19 @@ export function createSessions(deps: SessionsDeps): Sessions {
       // none of what is printed after: the snapshot is exactly the line between the two.
       session.screen.write('', () => {
         if (session.sinks.get(sink) !== attached) return
-        sink.send(id, {
-          type: 'snapshot',
-          data: session.serializer.serialize({ scrollback: SCROLLBACK_LINES }),
-        })
-        for (const source of session.sources.values()) sink.send(id, source)
-        for (const [lineId, lines] of session.lines) {
-          sink.send(id, { type: 'transcript', id: lineId, lines })
+        sink.send(id, { type: 'snapshot', data: screenOf(session) })
+        // The conversations are named with what is kept of them; a paging client asks for their
+        // lines, and any other is sent them, as it was before paging.
+        for (const source of session.sources.values()) sink.send(id, sourceOf(session, source))
+        if (!pages) {
+          for (const [lineId, tail] of session.lines) {
+            const kept = tail.page({ after: tail.first }, Infinity)
+            let from = kept.from
+            for (const batch of batchLines(kept.lines)) {
+              sink.send(id, { type: 'transcript', id: lineId, lines: batch, from })
+              from += batch.length
+            }
+          }
         }
         for (const message of attached.buffer.splice(0)) sink.send(id, message)
         attached.waiting = false
@@ -274,6 +317,18 @@ export function createSessions(deps: SessionsDeps): Sessions {
     input(id, owner, sink, data) {
       const session = owned(id, owner)
       if (session.sinks.has(sink) && session.exited === null) session.pty.write(data)
+    },
+
+    transcriptPage(id, owner, sink, query) {
+      const session = owned(id, owner)
+      const attached = session.sinks.get(sink)
+      if (attached === undefined) return
+      const tail = session.lines.get(query.id)
+      const page = tail?.page(query) ?? { lines: [], from: 0, first: 0, next: 0 }
+      const message = { type: 'transcript-page', id: query.id, ...page } as const
+      // Asked while the screen is being made: it follows the screen, as live lines do.
+      if (attached.waiting) attached.buffer.push(message)
+      else sink.send(id, message)
     },
 
     resize(id, owner, sink, cols, rows) {

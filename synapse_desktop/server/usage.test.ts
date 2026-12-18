@@ -1,6 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { delimiter } from 'node:path'
 import type { UsageEvent, UsageReading } from '../shared/usage.ts'
-import { createUsage, type Usage } from './usage.ts'
+import { createUsage, systemProviders, type Usage } from './usage.ts'
+import * as inject from './inject.ts'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -150,5 +152,39 @@ describe('the usage of the harnesses', () => {
     usage.nudge()
     await sleep(30)
     expect(fake.reads).toBe(1)
+  })
+})
+
+describe('system usage provider discovery', () => {
+  it('prefers the login PATH and shares discovery across providers', async () => {
+    const find = vi.spyOn(inject, 'findExecutable').mockResolvedValue(null)
+    const login = vi.fn(async () => '/user/bin')
+    try {
+      const providers = systemProviders({ env: { PATH: '/host/bin' }, home: '/home' }, '', login)
+      await Promise.all(providers.map((read) => read()))
+      expect(login).toHaveBeenCalledTimes(1)
+      for (const name of ['claude', 'codex', 'opencode']) {
+        expect(find).toHaveBeenCalledWith(name, ['/user/bin', '/host/bin'].join(delimiter))
+      }
+    } finally {
+      find.mockRestore()
+    }
+  })
+
+  it('falls back to the host PATH and discovers subsequent changes', async () => {
+    const find = vi.spyOn(inject, 'findExecutable').mockResolvedValue(null)
+    const login = vi
+      .fn<() => Promise<string | null>>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('/new/bin')
+    try {
+      const [claude] = systemProviders({ env: { PATH: '/host/bin' }, home: '/home' }, '', login)
+      await claude!()
+      expect(find).toHaveBeenLastCalledWith('claude', '/host/bin')
+      await claude!()
+      expect(find).toHaveBeenLastCalledWith('claude', ['/new/bin', '/host/bin'].join(delimiter))
+    } finally {
+      find.mockRestore()
+    }
   })
 })

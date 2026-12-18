@@ -1,0 +1,119 @@
+# The image of each user's backend container in the private live deployment
+# (compose.private-staging.yml, PRIVATE_STAGING.md). By default the Node host binds
+# 127.0.0.1; in Compose it binds its private network address
+# (SYNAPSE_DESKTOP_PRIVATE_BIND_ADDRESS), which only the gateway can reach. Do not
+# publish its port or set SYNAPSE_DESKTOP_HOST_MODE=remote.
+
+# Pinned copies of the agent harnesses. They are copied into a user's home on
+# first start (private-host/synapse-host-start) and belong to the user from then on;
+# the image never runs them from here.
+FROM node:24-bookworm-slim AS harness-seed
+ARG CLAUDE_CODE_VERSION=2.1.347
+ARG CODEX_VERSION=0.177.4
+ARG OPENCODE_VERSION=1.19.6
+ARG GH_VERSION=2.107.0
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+RUN npm install -g --prefix /opt/harness-seed --no-fund --no-audit \
+        "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+        "@openai/codex@${CODEX_VERSION}" \
+        "opencode-ai@${OPENCODE_VERSION}" \
+    && npm cache clean --force
+RUN set -eu; \
+    arch="$(dpkg --print-architecture)"; \
+    archive="gh_${GH_VERSION}_linux_${arch}.tar.gz"; \
+    cd /tmp; \
+    curl -fsSLO "https://github.com/cli/cli/releases/download/v${GH_VERSION}/${archive}"; \
+    curl -fsSLO "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_checksums.txt"; \
+    grep " ${archive}\$" "gh_${GH_VERSION}_checksums.txt" | sha256sum -c -; \
+    tar -xzf "${archive}"; \
+    install -m 755 "gh_${GH_VERSION}_linux_${arch}/bin/gh" /opt/harness-seed/bin/gh; \
+    rm -rf /tmp/gh_*
+RUN printf 'claude %s\ncodex %s\nopencode %s\ngh %s\n' \
+        "${CLAUDE_CODE_VERSION}" "${CODEX_VERSION}" "${OPENCODE_VERSION}" "${GH_VERSION}" \
+        > /opt/harness-seed/versions \
+    && test "$(/opt/harness-seed/bin/gh --version | sed -n '1s/^gh version \([0-9.]*\).*/\1/p')" = "${GH_VERSION}" \
+    && test -L /opt/harness-seed/bin/claude \
+    && test -L /opt/harness-seed/bin/codex \
+    && test -L /opt/harness-seed/bin/opencode
+
+FROM node:24-bookworm-slim
+
+# The remote host must be able to clone repositories and run the Git-backed
+# task/diff workflow. Agent credentials are never part of this image.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates procps \
+    && rm -rf /var/lib/apt/lists/*
+
+# The system libraries headless Chromium needs (Playwright's list for Debian 12)
+# and a basic font set, so that browser tests and screenshots run here. Only the
+# libraries: each project's Playwright puts its own browser in the user's home
+# volume (~/.cache/ms-playwright), so no browser is part of the release. As the
+# container drops all capabilities, Chromium runs without its own sandbox: use
+# it for local pages and test servers, not for untrusted sites.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libasound2 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libcairo2 \
+        libcups2 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0 libnspr4 libnss3 \
+        libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 \
+        libxfixes3 libxkbcommon0 libxrandr2 \
+        libfontconfig1 libfreetype6 fonts-liberation fonts-noto-color-emoji \
+    && rm -rf /var/lib/apt/lists/*
+
+# Synapse is part of the release: global, pinned, and verified by
+# scripts/live-deploy.sh. An unpinned install can reuse an older version from
+# a cached image layer. The agent harnesses are not installed globally.
+# /opt/synapse-pinned links its commands and comes first on PATH, so that a copy
+# installed into the home volume (npm installs go there) cannot hide the pin.
+RUN npm install -g @imunitic/synapse@0.46.0 @imunitic/synapse-pipeline@0.46.0 \
+    && npm cache clean --force \
+    && command -v synapse-setup \
+    && command -v synapse \
+    && command -v synapse-pipeline \
+    && mkdir /opt/synapse-pinned \
+    && for command in /usr/local/bin/synapse*; do ln -s "$command" /opt/synapse-pinned/; done
+
+COPY --from=harness-seed /opt/harness-seed /opt/harness-seed
+
+WORKDIR /opt/synapse
+COPY synapse_desktop/package.json synapse_desktop/package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+COPY synapse_desktop/server ./server
+COPY synapse_desktop/shared ./shared
+COPY synapse_desktop/private-host ./bin
+
+# The release this image is built from, shown in the app. Set by
+# scripts/live-deploy.sh through Compose; late, so a new release rebuilds only
+# the layers below.
+ARG SYNAPSE_RELEASE=dev
+ENV SYNAPSE_RELEASE=${SYNAPSE_RELEASE}
+
+ENV NODE_ENV=production
+ENV SYNAPSE_DESKTOP_HOST_MODE=local
+# Global npm installs and harness self-updates go to the user's home volume.
+ENV NPM_CONFIG_PREFIX=/home/node/.local
+ENV PATH=/opt/synapse-pinned:/home/node/.local/bin:/opt/synapse/bin:$PATH
+RUN test "$(command -v synapse)" = /opt/synapse-pinned/synapse \
+    && test "$(command -v synapse-pipeline)" = /opt/synapse-pinned/synapse-pipeline
+# Terminals start login shells, and /etc/profile sets PATH anew, dropping the two folders above.
+# This puts them back for every login shell. The user's own ~/.profile runs after it and puts
+# ~/.local/bin first, so in a terminal a copy installed into the home comes before the pin;
+# `synapse-harnesses status` warns about such copies.
+RUN printf '%s\n' \
+        '# Synapse: the pinned commands first, the image tools last. See Dockerfile.private-host.' \
+        'case ":$PATH:" in *:/opt/synapse-pinned:*) ;; *) PATH="/opt/synapse-pinned:$PATH" ;; esac' \
+        'case ":$PATH:" in *:/opt/synapse/bin:*) ;; *) PATH="$PATH:/opt/synapse/bin" ;; esac' \
+        'export PATH' \
+        > /etc/profile.d/synapse-path.sh \
+    && env -i HOME=/nonexistent bash -lc 'command -v synapse-harnesses && test "$(command -v synapse)" = /opt/synapse-pinned/synapse'
+
+# The private host must not execute agent commands or PTYs as root. Keep
+# writable user state outside the image; mount an isolated workspace/home for
+# each user when the private staging topology is implemented.
+RUN mkdir -p /home/node/.config && chown -R node:node /home/node
+USER node
+
+# No EXPOSE and no published ports: only the gateway reaches a backend, over its
+# private network. Never bake backend tokens into this image; Compose passes them.
+CMD ["/opt/synapse/bin/synapse-host-start"]

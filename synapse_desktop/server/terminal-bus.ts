@@ -8,8 +8,8 @@ import type { Sessions, Sink } from './terminal-sessions.ts'
 export function terminalHandlers(sessions: Sessions, owner: string, sink: Sink): Handlers {
   return {
     'terminal.start': (params) => sessions.start(params, owner, sink),
-    'terminal.attach': ({ session, cols, rows }) =>
-      sessions.attach(session, owner, sink, { cols, rows }),
+    'terminal.attach': ({ session, cols, rows, pages }) =>
+      sessions.attach(session, owner, sink, { cols, rows }, pages === true),
     'terminal.list': () => ({ sessions: sessions.list(owner) }),
     'terminal.close': ({ session }) => {
       sessions.close(session, owner)
@@ -28,8 +28,11 @@ export function terminalStream(
     const parsed = terminalClientStreamSchema.safeParse(data)
     if (!parsed.success) return
     try {
-      if (parsed.data.type === 'input') sessions.input(session, owner, sink, parsed.data.data)
-      else sessions.resize(session, owner, sink, parsed.data.cols, parsed.data.rows)
+      const message = parsed.data
+      if (message.type === 'input') sessions.input(session, owner, sink, message.data)
+      else if (message.type === 'resize') {
+        sessions.resize(session, owner, sink, message.cols, message.rows)
+      } else sessions.transcriptPage(session, owner, sink, message)
     } catch (error) {
       // A stream of a session that is not there or not this user's says nothing back.
       if (!(error instanceof HostError)) throw error

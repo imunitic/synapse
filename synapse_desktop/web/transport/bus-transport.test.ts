@@ -3,7 +3,7 @@ import { Bus } from '../../shared/bus.ts'
 import { HostError, serve, type Handlers } from '../../shared/dispatch.ts'
 import { linkPair } from '../../shared/link.ts'
 import { examples } from '../../shared/examples.ts'
-import { BusTransport } from './bus-transport.ts'
+import { BusTransport, TERMINAL_GONE } from './bus-transport.ts'
 
 // A host that answers every message with its example, and records what it was asked.
 function host() {
@@ -241,7 +241,7 @@ describe('the Transport over a bus', () => {
       exited: null,
     }
 
-    function terminalHost() {
+    function terminalHost(options: { pages?: boolean; attach?: () => void } = {}) {
       const asked: { name: string; params: unknown }[] = []
       const connect = (bus?: Bus) => {
         const { client, host: end } = linkPair()
@@ -253,6 +253,7 @@ describe('the Transport over a bus', () => {
             },
             'terminal.attach': (params) => {
               asked.push({ name: 'terminal.attach', params })
+              options.attach?.()
               return info
             },
             'terminal.close': (params) => {
@@ -260,7 +261,12 @@ describe('the Transport over a bus', () => {
               return null
             },
           },
-          capabilities: { host: 'fake', shell: true, installActions: false },
+          capabilities: {
+            host: 'fake',
+            shell: true,
+            installActions: false,
+            ...(options.pages === true ? { transcriptPages: true } : {}),
+          },
           onStream: (session, data) => asked.push({ name: `stream ${session}`, params: data }),
         })
         if (bus === undefined) return { bus: new Bus(client), connection, client }
@@ -329,6 +335,127 @@ describe('the Transport over a bus', () => {
       second.connection.stream('t1', { type: 'snapshot', data: 'screen' })
       await tick()
       expect(seen).toContain('snapshot screen')
+    })
+
+    // A connection that drops and comes back, for the terminals opened on `bus`.
+    async function reconnect(
+      first: ReturnType<ReturnType<typeof terminalHost>['connect']>,
+      host: ReturnType<typeof terminalHost>,
+    ) {
+      first.client.close()
+      await tick()
+      const second = host.connect(first.bus)
+      await tick()
+      await tick()
+      return second
+    }
+
+    it('attaches a terminal that is not shown again only once it is shown', async () => {
+      const host = terminalHost()
+      const first = host.connect()
+      const { listener: l } = listener()
+      const handle = new BusTransport(first.bus).openTerminal(
+        { session: 't1', title: 'Shell 1', kind: 'Shell', cols: 80, rows: 24 },
+        l,
+      )
+      await tick()
+      handle.setActive(false)
+      await reconnect(first, host)
+      const attaches = () => host.asked.filter((a) => a.name === 'terminal.attach').length
+      expect(attaches()).toBe(0)
+      handle.setActive(true)
+      await tick()
+      expect(attaches()).toBe(1)
+      // Shown again with nothing missed, it does not attach a second time.
+      handle.setActive(false)
+      handle.setActive(true)
+      await tick()
+      expect(attaches()).toBe(1)
+    })
+
+    it('keeps a terminal that cannot attach again to be reconnected, and ends one that is gone', async () => {
+      let refusal: HostError | null = new HostError('internal', 'the host is busy')
+      const host = terminalHost({
+        attach: () => {
+          if (refusal !== null) throw refusal
+        },
+      })
+      const first = host.connect()
+      const { seen, listener: l } = listener()
+      const detached: string[] = []
+      const handle = new BusTransport(first.bus).openTerminal(
+        { session: 't1', title: 'Shell 1', kind: 'Shell', cols: 80, rows: 24 },
+        { ...l, onDetached: (message) => detached.push(message) },
+      )
+      await tick()
+      const second = await reconnect(first, host)
+      expect(detached).toEqual(['the host is busy'])
+      expect(seen.some((s) => s.startsWith('error'))).toBe(false)
+
+      refusal = null
+      handle.reconnect()
+      await tick()
+      expect(seen.filter((s) => s === 'started')).toHaveLength(2)
+
+      refusal = new HostError('not_found', 'there is no session t1')
+      await reconnect(second, host)
+      // Said plainly, without the host's own words or the session id.
+      expect(seen.at(-1)).toBe(`error ${TERMINAL_GONE}`)
+      expect(TERMINAL_GONE).not.toContain('t1')
+    })
+
+    it('pages a conversation with a host that announces it', async () => {
+      const host = terminalHost({ pages: true })
+      const first = host.connect()
+      const transcripts: unknown[] = []
+      const { listener: l } = listener()
+      const handle = new BusTransport(first.bus).openTerminal(
+        { session: 't1', title: 'Shell 1', kind: 'Shell', cols: 80, rows: 24 },
+        { ...l, onTranscript: (event) => transcripts.push(event) },
+      )
+      await tick()
+      const source = { type: 'transcript-source', id: 'c', harness: 'Claude', cwd: '/p' } as const
+      first.connection.stream('t1', { ...source, first: 0, next: 3 })
+      await tick()
+      const pageAsks = () => host.asked.filter((a) => a.name === 'stream t1').map((a) => a.params)
+      expect(pageAsks()).toEqual([{ type: 'transcript-page', id: 'c' }])
+      first.connection.stream('t1', {
+        type: 'transcript-page',
+        id: 'c',
+        lines: ['a', 'b', 'c'],
+        from: 0,
+        first: 0,
+        next: 3,
+      })
+      first.connection.stream('t1', { type: 'transcript', id: 'c', lines: ['d'], from: 3 })
+      await tick()
+      expect(transcripts.slice(1)).toEqual([
+        { kind: 'page', id: 'c', lines: ['a', 'b', 'c'], place: 'replace', earlier: false },
+        { kind: 'lines', id: 'c', lines: ['d'] },
+      ])
+
+      // After a reconnect it asks for what follows what it has.
+      const second = await reconnect(first, host)
+      second.connection.stream('t1', { ...source, first: 0, next: 6 })
+      await tick()
+      expect(pageAsks().at(-1)).toEqual({ type: 'transcript-page', id: 'c', after: 4 })
+      handle.detach()
+    })
+
+    it('takes conversations whole from a host that does not page', async () => {
+      const host = terminalHost()
+      const first = host.connect()
+      const transcripts: unknown[] = []
+      const { listener: l } = listener()
+      new BusTransport(first.bus).openTerminal(
+        { session: 't1', title: 'Shell 1', kind: 'Shell', cols: 80, rows: 24 },
+        { ...l, onTranscript: (event) => transcripts.push(event) },
+      )
+      await tick()
+      first.connection.stream('t1', { type: 'transcript', id: 'c', lines: ['a'] })
+      await tick()
+      expect(transcripts).toEqual([{ kind: 'lines', id: 'c', lines: ['a'] }])
+      expect(host.asked.filter((a) => a.name === 'stream t1')).toEqual([])
     })
 
     it('starts an interactive run with its pipeline, input and name', async () => {
@@ -415,6 +542,26 @@ describe('the Transport over a bus', () => {
       )
       await tick()
       expect(asked.map((a) => a.name)).toEqual(['terminal.attach'])
+    })
+
+    it('tells a paging host on attach that it asks for conversation lines itself', async () => {
+      for (const pages of [true, false]) {
+        const { asked, connect } = terminalHost({ pages })
+        const { bus } = connect()
+        await tick()
+        const { listener: l } = listener()
+        new BusTransport(bus).openTerminal(
+          { session: 't1', title: 'Shell 1', attach: true, kind: 'Shell', cols: 80, rows: 24 },
+          l,
+        )
+        await tick()
+        expect(asked[0]?.params).toEqual({
+          session: 't1',
+          cols: 80,
+          rows: 24,
+          ...(pages ? { pages: true } : {}),
+        })
+      }
     })
 
     it('ends the session of the host when it is closed, and not when the connection is lost or the view detaches', async () => {

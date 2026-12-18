@@ -1,5 +1,10 @@
 import { registerTerminal, setHarness } from '../state/terminal-input.ts'
-import { setConversations, type FollowedConversation } from '../state/conversations.ts'
+import {
+  registerEarlier,
+  setConversations,
+  withTranscript,
+  type FollowedConversation,
+} from '../state/conversations.ts'
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
@@ -11,7 +16,6 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState } from 'react'
 import type { TerminalHandle, TerminalTranscript } from '../../shared/transport.ts'
-import { mergeSessionLines } from '../domain/activity.ts'
 import { transport } from '../transport/index.ts'
 import { followHarnessFolder, startSessionFolder } from '../state/session-folders.ts'
 import { openWebAddress } from '../state/open-address.ts'
@@ -63,6 +67,12 @@ export function TerminalView({
   const [note, setNote] = useState<string | null>(null)
   const [ended, setEnded] = useState(false)
   const [followed, setFollowed] = useState<FollowedConversation[]>([])
+  // Why the session could not be attached to again after a lost connection, until it is.
+  const [detached, setDetached] = useState<string | null>(null)
+  // The session's handle while there is one, for what is done outside the effect that opens it.
+  const opened = useRef<TerminalHandle | null>(null)
+  const shown = useRef(visible)
+  shown.current = visible
   // The effort and the model each followed conversation's source told, by its id.
   const [starts, setStarts] = useState<Record<string, ConversationStart>>({})
   // The folder the terminal works in now: where it started, where a harness in it works, or where
@@ -190,6 +200,7 @@ export function TerminalView({
         },
         {
           onStarted: (info) => {
+            setDetached(null)
             // The folder its changes are read from.
             startSessionFolder(session.id, info.cwd)
             setFolder(info.cwd)
@@ -211,6 +222,7 @@ export function TerminalView({
             setEnded(true)
             onEnded()
           },
+          onDetached: (message) => setDetached(message),
           onError: (message) => {
             terminal.write(`\r\n\x1b[31m${message}\x1b[0m\r\n`)
             handle = null
@@ -233,15 +245,13 @@ export function TerminalView({
                 ? all.some((f) => f.id === event.id)
                   ? all
                   : [...all, { id: event.id, harness: event.harness, cwd: event.cwd, lines: [] }]
-                : all.map((f) =>
-                    f.id === event.id
-                      ? { ...f, lines: mergeSessionLines(f.harness, f.lines, event.lines) }
-                      : f,
-                  ),
+                : all.map((f) => (f.id === event.id ? withTranscript(f, event) : f)),
             )
           },
         },
       )
+      opened.current = handle
+      handle.setActive(shown.current)
       for (const data of typed.splice(0)) handle.write(data)
     })
 
@@ -252,6 +262,7 @@ export function TerminalView({
       stopTouchScrolling()
       unlistenTheme()
       handle?.detach()
+      opened.current = null
       unregister()
       terminal.dispose()
       term.current = null
@@ -279,6 +290,14 @@ export function TerminalView({
     terminal.options.fontSize = terminalPixels(terminalFontSize, fontScale)
     if (host.current?.offsetParent != null) fit.current?.fit()
   }, [terminalFont, terminalFontSize, fontScale])
+
+  useEffect(() => opened.current?.setActive(visible), [visible])
+
+  // The Activity tab asks for earlier lines of a conversation through the session's handle.
+  useEffect(
+    () => registerEarlier(session.id, (conversation) => opened.current?.loadEarlier(conversation)),
+    [session.id],
+  )
 
   useEffect(() => {
     if (visible) {
@@ -331,6 +350,14 @@ export function TerminalView({
       {note !== null && note !== '' && (
         <p className="terminal-note" role="status">
           {note}
+        </p>
+      )}
+      {detached !== null && !ended && (
+        <p className="terminal-ended" role="status">
+          <span>This terminal could not reconnect: {detached}</span>
+          <button className="link" onClick={() => opened.current?.reconnect()}>
+            Reconnect
+          </button>
         </p>
       )}
       {ended && (

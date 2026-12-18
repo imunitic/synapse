@@ -427,6 +427,9 @@ export interface TerminalListener {
   onExit(code: number): void
   // The session could not start, or the connection failed.
   onError(message: string): void
+  // After a lost connection the session could not be attached to again, for a reason other than
+  // its being gone: the handle's `reconnect` tries again.
+  onDetached?(message: string): void
   // The conversation of a harness started in the session: its source is made
   // known, and then lines of its session file come as they are appended.
   onTranscript(event: TerminalTranscript): void
@@ -444,6 +447,9 @@ export type TerminalTranscript =
       model?: string
     }
   | { kind: 'lines'; id: string; lines: string[] }
+  // From a host that pages: the most recent page, which replaces what is shown, or the page before
+  // it, and whether the host keeps lines before those.
+  | { kind: 'page'; id: string; lines: string[]; place: 'replace' | 'before'; earlier: boolean }
 
 export interface TerminalHandle {
   write(data: string): void
@@ -451,6 +457,13 @@ export interface TerminalHandle {
   // Stops showing the session here and leaves it running: the view went away, as it does when
   // the page's code is swapped in development. The session is ended with `closeTerminal`.
   detach(): void
+  // Whether the terminal is shown. A terminal that is not is attached again after a lost
+  // connection only once it is shown, so that the workspace and the shown terminal come first.
+  setActive(active: boolean): void
+  // Attaches again after `onDetached`.
+  reconnect(): void
+  // Asks for the page of a conversation before what is shown, from a host that pages.
+  loadEarlier(conversation: string): void
 }
 
 // Whether a harness has Synapse installed, and from where.

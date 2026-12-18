@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Entry point of the private Synapse user container.
+#
+# Seeds the agent harnesses that are missing from the user's home, then
+# replaces itself with the Node host (or with the command given). A failed
+# seed is logged and never stops the host from starting.
+set -uo pipefail
+
+state="$HOME/.local/state"
+mkdir -p "$state" 2>/dev/null || true
+if ! "$(dirname "$(readlink -f "$0")")/synapse-harnesses" seed-missing >>"$state/synapse-harnesses.log" 2>&1; then
+  echo "synapse-host-start: seeding incomplete; see ~/.local/state/synapse-harnesses.log" >&2
+fi
+
+if [[ $# -gt 0 ]]; then
+  exec "$@"
+fi
+cd /opt/synapse
+exec node server/index.ts
