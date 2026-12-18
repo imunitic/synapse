@@ -40,6 +40,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 
+/// Lets one config.set at a time read, merge and write the config file.
+static CONFIG_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
 /// What the handlers share: where things are, and how programs are run.
@@ -361,9 +364,16 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
     handlers.on::<ConfigSet, ConfigAnswer, _, _>("config.set", move |params| {
         let c = c.clone();
         async move {
-            let stored = load_stored(&c.config_file)?;
-            let config = merged(stored, params.patch, &c.environment.home)?;
-            save_config(&c.config_file, &config)?;
+            {
+                // Read, merge and write as one step: two changes at once would both read the same
+                // file, and the later write would drop the earlier change.
+                let _turn = CONFIG_WRITE
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let stored = load_stored(&c.config_file)?;
+                let config = merged(stored, params.patch, &c.environment.home)?;
+                save_config(&c.config_file, &config)?;
+            }
             c.config_answer()
         }
     });
