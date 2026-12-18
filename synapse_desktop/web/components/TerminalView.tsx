@@ -17,6 +17,7 @@ import { followHarnessFolder, startSessionFolder } from '../state/session-folder
 import { openWebAddress } from '../state/open-address.ts'
 import { opensTerminalLink } from '../domain/web-links.ts'
 import { opensTerminalSearch } from '../domain/terminal-search.ts'
+import { followTouchScrolling } from '../domain/terminal-touch.ts'
 import { SEARCH_LIMIT } from '../domain/search.ts'
 import { TerminalSearch } from './TerminalSearch.tsx'
 import { terminalName, type TerminalSession } from '../state/state.ts'
@@ -102,6 +103,7 @@ export function TerminalView({
       return false
     })
     terminal.open(element)
+    const stopTouchScrolling = followTouchScrolling(element, terminal)
     term.current = terminal
     fit.current = fitter
     // The Changes sidebar sends a review to this session through it: pasted as a person's paste is,
@@ -224,6 +226,7 @@ export function TerminalView({
       gone = true
       cancelAnimationFrame(frame)
       observer.disconnect()
+      stopTouchScrolling()
       unlistenTheme()
       handle?.detach()
       unregister()
