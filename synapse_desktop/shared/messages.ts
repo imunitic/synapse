@@ -36,6 +36,7 @@ import { effortSchema } from './efforts.ts'
 const text = z.string()
 const path = z.string().min(1).max(4096)
 const draftText = z.string().max(200_000)
+const viewKindSchema = z.enum(['view', 'report'])
 const nullResult = z.null()
 
 // What a task note's `status` may be.
@@ -303,7 +304,7 @@ export const messages = {
     params: z.discriminatedUnion('kind', [
       z.object({
         kind: z.literal('definition'),
-        what: z.enum(['pipeline', 'system', 'agent', 'prompt']),
+        what: z.enum(['pipeline', 'system', 'agent', 'prompt', 'view', 'report']),
         prompt: z.string().min(1).max(20_000),
         ...agentChoice,
         current: draftText.optional(),
@@ -311,7 +312,7 @@ export const messages = {
           .array(
             z.object({
               name: definitionNameSchema,
-              kind: z.enum(['pipeline', 'system', 'agent', 'prompt']),
+              kind: z.enum(['pipeline', 'system', 'agent', 'prompt', 'view', 'report']),
             }),
           )
           .max(1000),
@@ -394,6 +395,29 @@ export const messages = {
       }),
       // A definition file is removed.
       z.object({ mode: z.literal('delete'), path: z.string() }),
+    ]),
+    result: z.object({ path: z.string() }),
+  },
+  // A view or report of the vault, in `<vault>/.synapse/views/<id>.synapse` or
+  // `<vault>/.synapse/reports/<id>.synapse`: the id is the only part of the path that is given.
+  'view.write': {
+    params: z.union([
+      // Refused when the file is there.
+      z.object({
+        mode: z.literal('new'),
+        kind: viewKindSchema,
+        id: definitionNameSchema,
+        text: draftText,
+      }),
+      // Refused when the file is not what the caller read.
+      z.object({
+        mode: z.literal('replace'),
+        kind: viewKindSchema,
+        id: definitionNameSchema,
+        previous: draftText,
+        text: draftText,
+      }),
+      z.object({ mode: z.literal('delete'), kind: viewKindSchema, id: definitionNameSchema }),
     ]),
     result: z.object({ path: z.string() }),
   },
@@ -539,6 +563,7 @@ export const methodHomes = {
   writeDefinition: 'definition.write',
   saveDefinition: 'definition.write',
   deleteDefinition: 'definition.write',
+  writeView: 'view.write',
   generateDefinition: 'agent.run',
   createNote: 'agent.run',
   editNote: 'agent.run',

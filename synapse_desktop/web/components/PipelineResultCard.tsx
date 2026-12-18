@@ -2,7 +2,7 @@
 // names. What it shows is decided in `domain/home-cards.ts`; this only lays it out. It never shows
 // raw JSON.
 
-import { isStale, layOut, type LaidOut } from '../domain/home-cards.ts'
+import { isPipelineCard, isStale, layOut, type LaidOut } from '../domain/home-cards.ts'
 import { timeAgo } from '../domain/format.ts'
 import type { HomeCardView } from '../state/useHomeCards.ts'
 import type { Page } from '../state/state.ts'
@@ -30,6 +30,7 @@ export function PipelineResultCard({
   handle?: ReactNode
 }) {
   const { card, runs, result, work, missing, startError } = view
+  const pipeline = isPipelineCard(card) ? card.pipeline : ''
   const [stopping, setStopping] = useState<string | null>(null)
   const failed = runs.failedSince
   const running = runs.running !== null
@@ -61,7 +62,7 @@ export function PipelineResultCard({
       {missing && (
         <>
           <p className="muted small">
-            The pipeline <code>{card.pipeline}</code> is no longer defined.
+            The pipeline <code>{pipeline}</code> is no longer defined.
           </p>
           <div className="home-result-actions">
             <button className="secondary" onClick={() => onOpen(settings)}>
@@ -129,7 +130,14 @@ function startedAt(started: string | null): number {
   return Number.isNaN(time) ? Date.now() : time
 }
 
-function ResultBody({ laidOut }: { laidOut: LaidOut }) {
+// A laid-out result. A row with a note opens it on a click, when `onOpenNote` is given.
+export function ResultBody({
+  laidOut,
+  onOpenNote,
+}: {
+  laidOut: LaidOut
+  onOpenNote?: (path: string) => void
+}) {
   switch (laidOut.layout) {
     case 'text':
       return <MarkdownText text={laidOut.markdown} />
@@ -155,7 +163,11 @@ function ResultBody({ laidOut }: { laidOut: LaidOut }) {
                 {group.rows.map((row, rowIndex) => (
                   <li key={rowIndex} className="attention-item home-result-row">
                     <span className="attention-label">
-                      {row.link !== undefined ? (
+                      {row.note !== undefined && onOpenNote !== undefined ? (
+                        <button className="link" onClick={() => onOpenNote(row.note ?? '')}>
+                          {row.title}
+                        </button>
+                      ) : row.link !== undefined ? (
                         <WebLink href={row.link}>{row.title}</WebLink>
                       ) : (
                         row.title

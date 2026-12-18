@@ -139,7 +139,10 @@ package body Synapse.Core.Language.Parser.Tests is
    begin
       Assert_Fails
         ("Group Team {" & LF & "  Thing [];" & LF & "}", 2, 3,
-         "'Thing' is a keyword and cannot name a member name");
+         "'Thing' is a keyword and cannot name a member");
+      Assert_Fails
+        ("Thing Group [];", 1, 7,
+         "'Group' is a keyword and cannot name a Thing");
    end A_Reserved_Name_Cannot_Name_A_Member;
 
    procedure A_File_Holds_One_Definition (T : in out Test_Cases_Class) is

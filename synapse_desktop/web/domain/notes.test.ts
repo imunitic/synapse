@@ -10,8 +10,8 @@ import {
   noteLinks,
   parseHits,
   parseNote,
-  parseUpdated,
   recentlyUpdated,
+  updatedNotes,
   readNote,
   resolveLink,
   searchExact,
@@ -212,35 +212,44 @@ describe('the title heading', () => {
 })
 
 describe('the notes updated last', () => {
-  const rows =
-    'a.md\tA\t2026-11-01T10:00:00+01:00\n' +
-    'b.md\tB\t2026-11-07T10:00:00+01:00\n' +
-    'c.md\t\t2026-11-05T10:00:00+01:00\n' +
-    'd.md\tD\tnot a date\n' +
-    'e.md\tE\n'
+  const row = (path: string, title: unknown, updated: unknown) => ({
+    path,
+    fields: { 'frontmatter.title': title, 'frontmatter.updated': updated },
+  })
+  const sections = [
+    {
+      id: 'Recently_Updated',
+      title: 'Recently_Updated',
+      rows: [
+        row('b.md', 'B', '2026-11-07T10:00:00+01:00'),
+        row('c.md', null, '2026-11-05T10:00:00+01:00'),
+        row('d.md', 'D', 'not a date'),
+        row('a.md', 'A', '2026-11-01T10:00:00+01:00'),
+        row('e.md', 'E', null),
+      ],
+    },
+  ]
 
-  it('are newest first by the date, titled by the file when they have no title, with no bad dates', () => {
-    expect(parseUpdated(rows, 10)).toEqual([
+  it('are in the order of the view, titled by the file when they have no title, with no bad dates', () => {
+    expect(updatedNotes(sections, 10)).toEqual([
       { path: 'b.md', title: 'B', updated: '2026-11-07T10:00:00+01:00' },
       { path: 'c.md', title: 'c', updated: '2026-11-05T10:00:00+01:00' },
       { path: 'a.md', title: 'A', updated: '2026-11-01T10:00:00+01:00' },
     ])
-    expect(parseUpdated(rows, 2).map((n) => n.path)).toEqual(['b.md', 'c.md'])
+    expect(updatedNotes(sections, 2).map((n) => n.path)).toEqual(['b.md', 'c.md'])
   })
 
-  it('are searched for with a rule on standard input', async () => {
-    let seen: { args: string[]; stdin: string | undefined } | null = null
+  it('are read from the shipped view Recently_Updated', async () => {
+    let seen: string[] | null = null
     const transport = {
-      cli: (_binary: string, args: string[], options?: { stdin?: string }) => {
-        seen = { args, stdin: options?.stdin }
-        return Promise.resolve({ code: 0, stdout: rows, stderr: '' })
+      cli: (_binary: string, args: string[]) => {
+        seen = args
+        const stdout = JSON.stringify({ format: 'synapse-vault-search/v1', sections })
+        return Promise.resolve({ code: 0, stdout, stderr: '' })
       },
     } as unknown as Transport
     expect((await recentlyUpdated(transport, 1))[0]?.path).toBe('b.md')
-    expect(seen).toEqual({
-      args: ['vault-search', '--fields', 'frontmatter.title,frontmatter.updated'],
-      stdin: '{"var":"frontmatter.updated"}',
-    })
+    expect(seen).toEqual(['vault-search', '--view', 'Recently_Updated', '--format', 'json'])
     const failing = {
       cli: () =>
         Promise.resolve({ code: 1, stdout: '', stderr: 'synapse-vault-search: no vault\n' }),

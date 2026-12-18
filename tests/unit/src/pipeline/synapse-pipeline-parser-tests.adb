@@ -467,7 +467,8 @@ package body Synapse.Pipeline.Parser.Tests is
          "'Continue' is a keyword and cannot name a step",
          "a step named Continue");
       Assert_Fails
-        ("Pipeline Continue {}", 1, 10, "keyword",
+        ("Pipeline Continue {}", 1, 10,
+         "'Continue' is a keyword and cannot name a Pipeline",
          "a pipeline named Continue");
       Assert_Fails
         ("Pipeline P { A -> Continue; }", 1, 19, "keyword",

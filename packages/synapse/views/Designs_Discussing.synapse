@@ -1,0 +1,4 @@
+View Designs_Discussing [Description => "Design notes still under discussion.",
+   Where  => {"and": [{"glob": ["designs/*", {"var": "path"}]},
+                      {"regexp": ["## Status\nDiscussing", {"var": "content"}]}]},
+   Fields => ["frontmatter.title", "frontmatter.note_id", "frontmatter.project"]];

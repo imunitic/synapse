@@ -119,6 +119,7 @@ export function fakeTransport(world: FakeWorld): FakeTransport {
     writeDefinition: unavailable,
     saveDefinition: unavailable,
     deleteDefinition: unavailable,
+    writeView: unavailable,
     snapshotChanges: unavailable,
     diffChanges: unavailable,
     listCommits: unavailable,

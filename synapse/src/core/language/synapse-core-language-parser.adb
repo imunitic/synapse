@@ -43,6 +43,15 @@ package body Synapse.Core.Language.Parser is
        T.Kind in Lexer.Identifier | Lexer.String_Literal
                  | Lexer.Integer_Literal | Lexer.JSON_Literal;
 
+   --  Word with "a" or "an" before it: "a step", "an Agent".
+   function With_Article (Word : String) return String is
+     ((if Word'Length > 0
+          and then Ada.Characters.Handling.To_Lower (Word (Word'First))
+                   in 'a' | 'e' | 'i' | 'o' | 'u'
+       then "an "
+       else "a ")
+      & Word);
+
    --  The keywords of Rules as a message lists them: "A", "A or B",
    --  "A, B or C".
    function Kind_List (Rules : Grammar) return String is
@@ -97,9 +106,11 @@ package body Synapse.Core.Language.Parser is
       end Expect;
 
       --  A name for a definition or an item: an identifier that is not one
-      --  of the reserved names. The token has not been taken.
+      --  of the reserved names. What is the wanted name in "expected ...",
+      --  Named what a reserved name "cannot name". The token has not been
+      --  taken.
       function Take_Name
-        (What : String; Result : out Reference) return Boolean
+        (What, Named : String; Result : out Reference) return Boolean
       is
          T : constant Lexer.Token := Here;
       begin
@@ -109,7 +120,7 @@ package body Synapse.Core.Language.Parser is
          elsif Rules.Reserved.Contains (T.Name) then
             Fail
               (T, "'" & To_String (T.Name) & "' is a keyword and cannot name "
-                  & What);
+                  & With_Article (Named));
             return False;
          end if;
          Result := Reference_Of (T);
@@ -130,7 +141,8 @@ package body Synapse.Core.Language.Parser is
             Advance;
             return True;
          end if;
-         return Take_Name ("a " & Noun & " name after '->'", Result);
+         return Take_Name
+           ("a " & Noun & " name after '->'", Noun, Result);
       end Take_Target;
 
       --  `[` attribute { `,` attribute } `]`, or `[]`.
@@ -198,7 +210,7 @@ package body Synapse.Core.Language.Parser is
       is
          First : Reference;
       begin
-         if not Take_Name ("a " & Noun & " name", First) then
+         if not Take_Name ("a " & Noun & " name", Noun, First) then
             return;
          end if;
          if Here.Kind = Lexer.Left_Bracket then
@@ -273,7 +285,8 @@ package body Synapse.Core.Language.Parser is
          Result.Keyword := Reference_Of (Opening);
          Advance;
          if not Take_Name
-                  ("the name of the " & To_String (Rule.Keyword), Result.Name)
+                  ("the name of the " & To_String (Rule.Keyword),
+                   To_String (Rule.Keyword), Result.Name)
          then
             return;
          end if;

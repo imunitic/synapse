@@ -61,7 +61,7 @@ async fn a_program_named_without_a_folder_is_started_without_forking_the_host() 
         0
     );
 
-    let mut command = CliRun::new(CliBinary::Synapse, &["status"], config.clone());
+    let mut command = CliRun::new(CliBinary::Synapse, &["now"], config.clone());
     command.cwd = Some(here.clone());
     let answer = CliRunner::system(base.clone()).run(command).await.unwrap();
     assert_eq!(answer.stdout, "ran\n");

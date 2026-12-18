@@ -56,7 +56,7 @@ async function addPrCard(page: Page, title: string) {
   await form.getByLabel('Group rows by').selectOption('kind')
   await form.getByRole('button', { name: 'Save the card' }).click()
   await expect(form).toHaveCount(0)
-  await expect(page.getByLabel('Pipeline cards')).toContainText(title)
+  await expect(page.getByLabel('Home cards')).toContainText(title)
   await page.getByRole('button', { name: 'Home', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
   return page.getByRole('region', { name: title })

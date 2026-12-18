@@ -28,7 +28,7 @@ fn default_config() -> AppConfig {
         env: BTreeMap::new(),
         recent_vaults: vec![],
         terminal_folder: None,
-        home_cards: vec![],
+        home_cards: vault_view_cards(),
         home_layout: default_home_layout(),
         home_refresh_hours: DEFAULT_REFRESH_HOURS,
         app_font: None,
@@ -41,16 +41,100 @@ fn default_config() -> AppConfig {
 }
 
 /// The ids of the Home cards the app draws itself, in the order of the Node host.
-const BUILT_IN_HOME_CARDS: [&str; 4] = ["needs-attention", "continue", "vault", "pipelines"];
+const BUILT_IN_HOME_CARDS: [&str; 3] = ["needs-attention", "continue", "pipelines"];
 
 /// The Home card of the code graph, which is gone: a stored layout that still names it loses it.
 const REMOVED_HOME_CARD: &str = "code-graph";
 
-/// The layout of a config without one: the Home page as it was before cards could be arranged.
-fn default_home_layout() -> HomeLayout {
+/// The built-in Vault card, which is gone: a stored layout that still names it gets the cards over
+/// the shipped views in its place, once (see `with_vault_view_cards`).
+const REMOVED_VAULT_CARD: &str = "vault";
+
+/// The most cards a config holds.
+const MAX_HOME_CARDS: usize = 32;
+
+/// A list card over a view, its rows titled by the note's title, with a subtitle and maybe a badge.
+fn view_card(id: &str, view: &str, title: &str, subtitle: &str, badge: Option<&str>) -> HomeCard {
+    HomeCard {
+        id: id.into(),
+        pipeline: None,
+        vault_view: Some(view.into()),
+        vault_report: None,
+        title: title.into(),
+        input: serde_json::Value::Null,
+        view: HomeView::List {
+            items: "rows".into(),
+            title: "frontmatter.title".into(),
+            subtitle: Some(subtitle.into()),
+            link: None,
+            badge: badge.map(String::from),
+            tone: None,
+            link2: None,
+            link2_label: None,
+            details: None,
+            details_label: None,
+            group: None,
+        },
+    }
+}
+
+/// The cards over the shipped views that took the place of the Vault card, titled as the sections
+/// of the report `Status` are: the same as the Node host's `vaultViewCards`.
+fn vault_view_cards() -> Vec<HomeCard> {
+    vec![
+        view_card(
+            "designs-discussing",
+            "Designs_Discussing",
+            "Discussing",
+            "frontmatter.note_id",
+            None,
+        ),
+        view_card(
+            "ready-without-task",
+            "Ready_Without_Task",
+            "Ready, not yet compiled",
+            "frontmatter.note_id",
+            None,
+        ),
+        view_card(
+            "open-questions",
+            "Ready_With_Open_Questions",
+            "Open questions",
+            "frontmatter.note_id",
+            None,
+        ),
+        view_card(
+            "tasks-open",
+            "Tasks_Open",
+            "In progress",
+            "frontmatter.task_id",
+            Some("frontmatter.status"),
+        ),
+        view_card(
+            "tasks-in-review",
+            "Tasks_In_Review",
+            "Awaiting review",
+            "frontmatter.task_id",
+            None,
+        ),
+    ]
+}
+
+/// The layout of a config written before cards could be arranged, which still has the Vault card.
+fn stored_default_home_layout() -> HomeLayout {
     HomeLayout {
         left: vec!["needs-attention".into(), "continue".into()],
-        right: vec!["vault".into(), "pipelines".into()],
+        right: vec![REMOVED_VAULT_CARD.into(), "pipelines".into()],
+    }
+}
+
+/// The layout of a new config.
+fn default_home_layout() -> HomeLayout {
+    let mut right: Vec<String> = vault_view_cards().into_iter().map(|card| card.id).collect();
+    right.push("pipelines".into());
+    HomeLayout {
+        left: vec!["needs-attention".into(), "continue".into()],
+        right,
     }
 }
 
@@ -100,7 +184,7 @@ struct Stored {
     terminal_folder: Option<String>,
     #[serde(default)]
     home_cards: Vec<HomeCard>,
-    #[serde(default = "default_home_layout")]
+    #[serde(default = "stored_default_home_layout")]
     home_layout: HomeLayout,
     #[serde(default = "default_refresh_hours")]
     home_refresh_hours: u32,
@@ -131,6 +215,54 @@ fn without_removed_card(layout: HomeLayout) -> HomeLayout {
     }
 }
 
+/// A stored config whose layout still names the Vault card, with the cards over the shipped views in
+/// its place: their ids where `vault` stood, and the cards added to `home_cards` (as many as fit).
+/// Once saved, the layout no longer names `vault`, so this happens once. A card of a person's own
+/// with the id `vault` keeps its place. The same as the Node host's `withVaultViewCards`.
+fn with_vault_view_cards(mut config: AppConfig) -> AppConfig {
+    let layout = &config.home_layout;
+    let placed: Vec<&String> = layout.left.iter().chain(&layout.right).collect();
+    if !placed.iter().any(|id| *id == REMOVED_VAULT_CARD)
+        || config
+            .home_cards
+            .iter()
+            .any(|card| card.id == REMOVED_VAULT_CARD)
+    {
+        return config;
+    }
+    let cards = vault_view_cards();
+    let ids: Vec<String> = cards
+        .iter()
+        .map(|card| card.id.clone())
+        .filter(|id| !placed.contains(&id))
+        .collect();
+    let replace = |column: &[String]| -> Vec<String> {
+        column
+            .iter()
+            .flat_map(|id| {
+                if id == REMOVED_VAULT_CARD {
+                    ids.clone()
+                } else {
+                    vec![id.clone()]
+                }
+            })
+            .collect()
+    };
+    config.home_layout = HomeLayout {
+        left: replace(&config.home_layout.left),
+        right: replace(&config.home_layout.right),
+    };
+    for card in cards {
+        if config.home_cards.len() >= MAX_HOME_CARDS {
+            break;
+        }
+        if !config.home_cards.iter().any(|other| other.id == card.id) {
+            config.home_cards.push(card);
+        }
+    }
+    config
+}
+
 /// What the file says. A missing file is the default configuration; a file that does not parse is an
 /// error.
 pub fn load_stored(file: &Path) -> Result<AppConfig, HostError> {
@@ -141,7 +273,7 @@ pub fn load_stored(file: &Path) -> Result<AppConfig, HostError> {
     };
     let stored: Stored =
         serde_json::from_str(&text).map_err(|e| HostError::internal(e.to_string()))?;
-    Ok(AppConfig {
+    Ok(with_vault_view_cards(AppConfig {
         work_dir: stored.work_dir,
         definition_paths: stored.definition_paths,
         default_harness: stored.default_harness,
@@ -159,7 +291,7 @@ pub fn load_stored(file: &Path) -> Result<AppConfig, HostError> {
         terminal_font_size: stored.terminal_font_size,
         font_scale: stored.font_scale,
         notify_when_waiting: stored.notify_when_waiting,
-    })
+    }))
 }
 
 /// Where Synapse keeps its working files when nothing names a place: the same `.cache/synapse/work`
@@ -289,7 +421,7 @@ pub fn problem_with(config: &AppConfig) -> Option<String> {
     {
         return Some("terminalFolder is a path of 1 to 4096 characters".into());
     }
-    if config.home_cards.len() > 32 {
+    if config.home_cards.len() > MAX_HOME_CARDS {
         return Some("at most 32 cards".into());
     }
     if let Some(problem) = config.home_cards.iter().find_map(problem_with_card) {
@@ -357,8 +489,22 @@ fn problem_with_card(card: &HomeCard) -> Option<&'static str> {
     if BUILT_IN_HOME_CARDS.contains(&card.id.as_str()) {
         return Some("a pipeline card id must not be the id of a built-in card");
     }
-    if card.pipeline.is_empty() {
+    if card.pipeline.as_ref().is_some_and(String::is_empty) {
         return Some("a card names its pipeline");
+    }
+    if card
+        .vault_view
+        .as_ref()
+        .is_some_and(|view| !is_definition_name(view))
+    {
+        return Some("a card names its view by its id");
+    }
+    if card
+        .vault_report
+        .as_ref()
+        .is_some_and(|report| !is_definition_name(report))
+    {
+        return Some("a card names its report by its id");
     }
     // UTF-16 code units, as zod's string length counts them on the Node host.
     if !(1..=200).contains(&card.title.encode_utf16().count()) {
@@ -430,7 +576,15 @@ fn problem_with_card(card: &HomeCard) -> Option<&'static str> {
             }
         }
     }
-    None
+    let sources = [&card.pipeline, &card.vault_view, &card.vault_report]
+        .into_iter()
+        .filter(|source| source.is_some())
+        .count();
+    match sources {
+        0 => Some("a card names its pipeline, its view or its report"),
+        1 => None,
+        _ => Some("a card shows one of a pipeline, a view or a report"),
+    }
 }
 
 /// The saved settings with `patch` over them, checked, with `~` expanded.

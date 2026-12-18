@@ -1,5 +1,5 @@
 // How wide the pages are: the cards of a full page reach its edge, prose in them keeps a reading
-// width, and the pages that are forms or a note keep theirs.
+// width, and a note keeps its width unless its Wide switch is on.
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -101,6 +101,13 @@ const FULL: Record<string, (page: Page) => Promise<void>> = {
   Home: async (page) => {
     await page.goto('/')
     await expect(page.getByRole('region', { name: 'Pipelines' })).toBeVisible()
+  },
+  'a settings page': (page) => openSettings(page),
+  'the new note page': async (page) => {
+    await page.goto('/')
+    await openSection(page, 'Vault')
+    await sidePanel(page).getByRole('button', { name: 'New note' }).click()
+    await expect(showingPage(page).locator('.card').first()).toBeVisible()
   },
 }
 
@@ -219,11 +226,6 @@ test.describe('in a wide window', () => {
     expect(ratio).toBeCloseTo(1.5, 1)
   })
 
-  test('a settings page keeps its width', async ({ page }) => {
-    await openSettings(page)
-    expect(await widthOf(showingPage(page).locator('.page'))).toBe(47.5 * REM)
-  })
-
   test('a note is narrow with its Wide switch off and takes the page with it on', async ({
     page,
   }) => {
@@ -238,7 +240,7 @@ test.describe('in a wide window', () => {
 
 test.describe('in a narrow window', () => {
   test.use({ viewport: { width: 1280, height: 800 } })
-  const pages = { ...FULL, 'a settings page': openSettings, 'a note': openTalk }
+  const pages = { ...FULL, 'a note': openTalk }
   for (const [name, open] of Object.entries(pages)) {
     test(`${name} does not scroll sideways`, async ({ page }) => {
       await open(page)

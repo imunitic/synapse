@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fakeTransport } from './fake-transport.ts'
-import type { HomeCard, HomeView, Transport } from '../../shared/transport.ts'
+import type {
+  CliResult,
+  HomeView,
+  PipelineHomeCard,
+  ReportHomeCard,
+  Transport,
+  ViewHomeCard,
+} from '../../shared/transport.ts'
 import type { ExecutionSummary, RunEvent } from './executions.ts'
 import { readRecordedSession } from './activity.ts'
 import {
@@ -17,6 +24,15 @@ import {
   startCardRun,
   readFinalResult,
   viewFields,
+  isViewCard,
+  readViewCard,
+  isPipelineCard,
+  isReportCard,
+  readReportCard,
+  reportCardFields,
+  reportCardResult,
+  viewCardFields,
+  viewCardResult,
   type CardResult,
 } from './home-cards.ts'
 import { parseDescription, type PipelineDescription } from './pipelines.ts'
@@ -30,7 +46,7 @@ const LIST: HomeView = {
   group: 'kind',
 }
 
-function card(id: string, title = 'Open PRs', view: HomeView = LIST): HomeCard {
+function card(id: string, title = 'Open PRs', view: HomeView = LIST): PipelineHomeCard {
   return { id, pipeline: 'Open_Prs', title, input: null, view }
 }
 
@@ -127,6 +143,256 @@ describe('cardsToRefresh', () => {
   it('leaves out a card whose run is going', () => {
     const cards = [card('a'), card('b')]
     expect(cardsToRefresh(cards, new Set(['a'])).map((c) => c.id)).toEqual(['b'])
+  })
+
+  it('leaves out a view card, which has no run', () => {
+    const view: ViewHomeCard = { id: 'v', vaultView: 'Tasks_Open', title: 'Tasks', view: LIST }
+    expect(cardsToRefresh([view, card('b')], new Set()).map((c) => c.id)).toEqual(['b'])
+  })
+
+  it('leaves out a report card, which has no run', () => {
+    const report: ReportHomeCard = { id: 'r', vaultReport: 'Status', title: 'Status', view: LIST }
+    expect(cardsToRefresh([report, card('b')], new Set()).map((c) => c.id)).toEqual(['b'])
+  })
+})
+
+// A transport whose CLI answers each call with `answer`, and the calls it was given.
+function answering(answer: (args: readonly string[]) => CliResult): {
+  transport: Transport
+  calls: (readonly string[])[]
+} {
+  const calls: (readonly string[])[] = []
+  const transport = fakeTransport({
+    paths: { definitionDirs: [], recordsDir: null },
+    files: {},
+    cli: (_binary, args) => {
+      calls.push(args)
+      return answer(args)
+    },
+  })
+  return { transport, calls }
+}
+
+describe('a view card', () => {
+  const viewCard: ViewHomeCard = {
+    id: 'tasks',
+    vaultView: 'Tasks_Open',
+    title: 'Open tasks',
+    view: {
+      layout: 'list',
+      items: 'rows',
+      title: 'frontmatter.title',
+      badge: 'frontmatter.status',
+    },
+  }
+  const sections = [
+    {
+      id: 'Tasks_Open',
+      title: 'Tasks Open',
+      rows: [
+        { path: 'tasks/a.md', fields: { 'frontmatter.title': 'A', 'frontmatter.status': 'TODO' } },
+        { path: 'tasks/b.md', fields: { 'frontmatter.title': 'B', 'frontmatter.status': null } },
+      ],
+    },
+  ]
+
+  it('is told from a pipeline card by its source', () => {
+    expect(isViewCard(viewCard)).toBe(true)
+    expect(isViewCard(card('a'))).toBe(false)
+  })
+
+  it('turns the rows into a result with the rows, their paths and their count', () => {
+    expect(viewCardResult(sections)).toEqual({
+      summary: '2 notes',
+      data: {
+        rows: [
+          { 'frontmatter.title': 'A', 'frontmatter.status': 'TODO', path: 'tasks/a.md' },
+          { 'frontmatter.title': 'B', 'frontmatter.status': null, path: 'tasks/b.md' },
+        ],
+        count: 2,
+      },
+    })
+    expect(viewCardResult([{ id: 'x', title: 'x', rows: [] }]).summary).toBe('0 notes')
+  })
+
+  it('lays out its rows as a list whose rows open their notes, as tiles and as text', () => {
+    const result = viewCardResult(sections)
+    expect(layOut(viewCard.view, result, 'path')).toEqual({
+      laidOut: {
+        layout: 'list',
+        groups: [
+          {
+            heading: null,
+            rows: [
+              { title: 'A', badge: 'TODO', note: 'tasks/a.md' },
+              { title: 'B', note: 'tasks/b.md' },
+            ],
+          },
+        ],
+      },
+      misfits: [],
+    })
+    expect(
+      layOut({ layout: 'tiles', tiles: [{ field: 'count', label: 'Open' }] }, result).laidOut,
+    ).toEqual({ layout: 'tiles', tiles: [{ label: 'Open', value: 2 }] })
+    expect(layOut({ layout: 'text' }, result).laidOut).toEqual({
+      layout: 'text',
+      markdown: '2 notes',
+    })
+  })
+
+  it("offers the rows with the path and the view's fields, and the count", () => {
+    expect(viewCardFields(['frontmatter.title', 'frontmatter.status'])).toEqual({
+      lists: [{ name: 'rows', itemFields: ['path', 'frontmatter.title', 'frontmatter.status'] }],
+      integers: ['count'],
+      strings: [],
+    })
+  })
+
+  it('is read by running its view each time', async () => {
+    const { transport, calls } = answering(() => ({
+      code: 0,
+      stdout: JSON.stringify({ format: 'synapse-vault-search/v1', sections }),
+      stderr: '',
+    }))
+    expect(await readViewCard(transport, viewCard)).toEqual({
+      status: 'ready',
+      result: viewCardResult(sections),
+    })
+    await readViewCard(transport, viewCard)
+    expect(calls).toEqual([
+      ['vault-search', '--view', 'Tasks_Open', '--format', 'json'],
+      ['vault-search', '--view', 'Tasks_Open', '--format', 'json'],
+    ])
+  })
+
+  it('is missing when no view has its id, and failed when the view cannot be read', async () => {
+    const listing = (views: string[]): CliResult => ({
+      code: 0,
+      stdout: JSON.stringify({
+        format: 'synapse-vault-search-definitions/v1',
+        views: views.map((id) => ({ id, description: '', shipped: true, file: '', fields: [] })),
+      }),
+      stderr: '',
+    })
+    const failing = { code: 1, stdout: '', stderr: 'broken' }
+    const gone = answering((args) => (args.includes('--views') ? listing(['Other']) : failing))
+    expect(await readViewCard(gone.transport, viewCard)).toEqual({ status: 'missing' })
+    const broken = answering((args) =>
+      args.includes('--views') ? listing(['Tasks_Open']) : failing,
+    )
+    expect(await readViewCard(broken.transport, viewCard)).toMatchObject({ status: 'failed' })
+  })
+})
+
+describe('a report card', () => {
+  const reportCard: ReportHomeCard = {
+    id: 'status',
+    vaultReport: 'Status',
+    title: 'Status',
+    view: { layout: 'list', items: 'rows', title: 'frontmatter.title', group: 'section' },
+  }
+  const sections = [
+    {
+      id: 'Discussing',
+      title: 'Discussing',
+      rows: [{ path: 'designs/d.md', fields: { 'frontmatter.title': 'D' } }],
+    },
+    { id: 'Not_Compiled', title: 'Ready, not yet compiled', rows: [] },
+    {
+      id: 'In_Progress',
+      title: 'In progress',
+      rows: [
+        { path: 'tasks/a.md', fields: { 'frontmatter.title': 'A' } },
+        { path: 'tasks/b.md', fields: { 'frontmatter.title': 'B' } },
+      ],
+    },
+  ]
+
+  it('is told from a view card and a pipeline card by its source', () => {
+    expect(isReportCard(reportCard)).toBe(true)
+    expect(isViewCard(reportCard)).toBe(false)
+    expect(isPipelineCard(reportCard)).toBe(false)
+    expect(isReportCard(card('a'))).toBe(false)
+    expect(isPipelineCard(card('a'))).toBe(true)
+  })
+
+  it('lays out its rows under one heading per section, and a section without rows has none', () => {
+    const result = reportCardResult(sections)
+    expect(result.summary).toBe('3 notes')
+    expect(result.data.count).toBe(3)
+    expect(layOut(reportCard.view, result, 'path')).toEqual({
+      laidOut: {
+        layout: 'list',
+        groups: [
+          { heading: 'Discussing', rows: [{ title: 'D', note: 'designs/d.md' }] },
+          {
+            heading: 'In progress',
+            rows: [
+              { title: 'A', note: 'tasks/a.md' },
+              { title: 'B', note: 'tasks/b.md' },
+            ],
+          },
+        ],
+      },
+      misfits: [],
+    })
+  })
+
+  it('offers the fields of the views its sections name, each once', () => {
+    const views = [
+      { id: 'A', description: '', shipped: true, file: '', fields: ['frontmatter.title', 'x'] },
+      { id: 'B', description: '', shipped: true, file: '', fields: ['frontmatter.title', 'y'] },
+    ]
+    const report = {
+      id: 'R',
+      description: '',
+      shipped: false,
+      file: '',
+      sections: [
+        { id: 'a', title: 'A', view: 'A' },
+        { id: 'own', title: 'Own', view: null },
+        { id: 'b', title: 'B', view: 'B' },
+      ],
+    }
+    expect(reportCardFields(report, views).lists).toEqual([
+      { name: 'rows', itemFields: ['path', 'frontmatter.title', 'x', 'y'] },
+    ])
+  })
+
+  it('is read by running its report', async () => {
+    const { transport, calls } = answering(() => ({
+      code: 0,
+      stdout: JSON.stringify({ format: 'synapse-vault-search/v1', sections }),
+      stderr: '',
+    }))
+    expect(await readReportCard(transport, reportCard)).toEqual({
+      status: 'ready',
+      result: reportCardResult(sections),
+    })
+    expect(calls).toEqual([['vault-search', '--report', 'Status', '--format', 'json']])
+  })
+
+  it('is missing when no report has its id, and failed when the report cannot be read', async () => {
+    const listing = (reports: string[]): CliResult => ({
+      code: 0,
+      stdout: JSON.stringify({
+        format: 'synapse-vault-search-definitions/v1',
+        reports: reports.map((id) => ({
+          id,
+          description: '',
+          shipped: true,
+          file: '',
+          sections: [],
+        })),
+      }),
+      stderr: '',
+    })
+    const failing = { code: 1, stdout: '', stderr: 'broken' }
+    const gone = answering((args) => (args.includes('--reports') ? listing(['Other']) : failing))
+    expect(await readReportCard(gone.transport, reportCard)).toEqual({ status: 'missing' })
+    const broken = answering((args) => (args.includes('--reports') ? listing(['Status']) : failing))
+    expect(await readReportCard(broken.transport, reportCard)).toMatchObject({ status: 'failed' })
   })
 })
 
@@ -438,7 +704,7 @@ describe('viewFields', () => {
 })
 
 describe('cardInputToSave', () => {
-  const saved: HomeCard = { ...card('c1'), input: { repo: 'synapse' } }
+  const saved: PipelineHomeCard = { ...card('c1'), input: { repo: 'synapse' } }
   const typed = { ok: true as const, value: { repo: 'other' } }
 
   it('keeps the input of a changed card while its pipeline is loading or cannot be read', () => {

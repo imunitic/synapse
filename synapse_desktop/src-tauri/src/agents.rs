@@ -13,7 +13,7 @@ use crate::messages::{
     AppConfig, CliBinary, CliResult, DefinitionKind, DefinitionName, Harness, NoteEdit, NoteKind,
     Project,
 };
-use crate::status::find_pipeline_root;
+use crate::status::{find_content_root, find_pipeline_root};
 use regex::Regex;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -380,6 +380,37 @@ pub fn reference_from(skill: &str) -> Result<String, HostError> {
     }
 }
 
+/// The text of the skill `synapse-vault` of the installed `synapse` package, which says how views and
+/// reports are written.
+pub fn find_vault_skill(
+    environment: &Environment,
+    bundled: &[PathBuf],
+) -> Result<String, HostError> {
+    find_content_root(environment, bundled)
+        .and_then(|root| std::fs::read_to_string(root.join("skills/synapse-vault/SKILL.md")).ok())
+        .ok_or_else(|| {
+            HostError::conflict("the synapse-vault skill was not found in the synapse package")
+        })
+}
+
+/// The part of the vault skill about views and reports: its section "Views and reports", up to the
+/// next section.
+pub fn view_reference_from(skill: &str) -> Result<String, HostError> {
+    const HEADING: &str = "\n## Views and reports";
+    let Some(start) = skill.find(HEADING) else {
+        return Err(HostError::unavailable(
+            "the synapse-vault skill has an unknown layout",
+        ));
+    };
+    let after = start + HEADING.len();
+    let end = skill[after..]
+        .find("\n## ")
+        .map_or(skill.len(), |at| after + at);
+    Ok(skill[start..end].trim().to_string())
+}
+
+const VIEW_RULES: &str = "The text is checked afterwards with `synapse vault-check --source -`, and the rows it gives are shown before the person saves it.";
+
 const REPLY_RULES: &str = "Reply with the text of one file and nothing else: no code fences, no explanation before or after. You cannot run commands or write files here; the text you give is checked afterwards, so it has to be right as written.";
 
 const REVISE_RULES: &str = "You are given the current text of the file. Reply with the whole revised text, with the same name and the same kind of definition, and change only what the description asks for.";
@@ -399,7 +430,13 @@ fn kind_word(kind: DefinitionKind) -> &'static str {
         DefinitionKind::System => "system",
         DefinitionKind::Agent => "agent",
         DefinitionKind::Prompt => "prompt",
+        DefinitionKind::View => "view",
+        DefinitionKind::Report => "report",
     }
+}
+
+fn is_vault_kind(kind: DefinitionKind) -> bool {
+    matches!(kind, DefinitionKind::View | DefinitionKind::Report)
 }
 
 pub fn system_for(request: &GenerateRequest, skill: &str) -> Result<String, HostError> {
@@ -408,16 +445,26 @@ pub fn system_for(request: &GenerateRequest, skill: &str) -> Result<String, Host
     } else {
         String::new()
     };
-    let wanted = match request.kind {
-        DefinitionKind::Pipeline => "a Pipeline: a single file, with each step's role and instructions in its own Prompt. Refer to an existing Agent or System only when one in the list below fits. Give every step a Harness and say in its prompt the exact outcome words it may report. Every back-edge needs Max_Iterations.",
-        DefinitionKind::System => "a System: one reusable setup that steps can share.",
-        DefinitionKind::Agent => "an Agent: one role, a Prompt that says who the session is.",
-        DefinitionKind::Prompt => "a Prompt definition: `Prompt Name [Description => \"...\", Prompt => \"\"\"...\"\"\"];`, one reusable text that steps, systems and agents name in their Prompt.",
+    let pipeline = |wanted: &str| -> Result<String, HostError> {
+        Ok(format!(
+            "You write definition files for synapse-pipeline. Write {wanted}\n\n{REPLY_RULES}{revising}\n\n{}",
+            reference_from(skill)?
+        ))
     };
-    Ok(format!(
-        "You write definition files for synapse-pipeline. Write {wanted}\n\n{REPLY_RULES}{revising}\n\n{}",
-        reference_from(skill)?
-    ))
+    let vault = |wanted: &str| -> Result<String, HostError> {
+        Ok(format!(
+            "You write view and report files for Synapse Vault. Write {wanted}\n\n{REPLY_RULES} {VIEW_RULES}{revising}\n\n{}",
+            view_reference_from(skill)?
+        ))
+    };
+    match request.kind {
+        DefinitionKind::Pipeline => pipeline("a Pipeline: a single file, with each step's role and instructions in its own Prompt. Refer to an existing Agent or System only when one in the list below fits. Give every step a Harness and say in its prompt the exact outcome words it may report. Every back-edge needs Max_Iterations."),
+        DefinitionKind::System => pipeline("a System: one reusable setup that steps can share."),
+        DefinitionKind::Agent => pipeline("an Agent: one role, a Prompt that says who the session is."),
+        DefinitionKind::Prompt => pipeline("a Prompt definition: `Prompt Name [Description => \"...\", Prompt => \"\"\"...\"\"\"];`, one reusable text that steps, systems and agents name in their Prompt."),
+        DefinitionKind::View => vault("a View: one saved vault-search, with its Description, Where and Fields."),
+        DefinitionKind::Report => vault("a Report: a named set of sections, each naming a View in the list below or giving its own Where and Fields."),
+    }
 }
 
 pub fn prompt_for(request: &GenerateRequest) -> String {
@@ -442,13 +489,7 @@ pub fn prompt_for(request: &GenerateRequest) -> String {
         lines.push(String::new());
         lines.push("Definitions that exist (a name is taken by any of them):".into());
         for d in request.definitions {
-            let word = match d.kind {
-                crate::messages::DefinitionDraftKind::Pipeline => "pipeline",
-                crate::messages::DefinitionDraftKind::System => "system",
-                crate::messages::DefinitionDraftKind::Agent => "agent",
-                crate::messages::DefinitionDraftKind::Prompt => "prompt",
-            };
-            lines.push(format!("- {word} {}", d.name));
+            lines.push(format!("- {} {}", kind_word(d.kind), d.name));
         }
     }
     lines.join("\n")
@@ -494,7 +535,20 @@ pub async fn generate_text(
         effort,
         env,
     } = choice;
-    let skill = find_pipeline_skill(environment, bundled)?;
+    let skill = if is_vault_kind(request.kind) {
+        // The variables set in the app win, as they do for the programs it runs.
+        let mut vars = environment.env.clone();
+        vars.extend(env.clone());
+        find_vault_skill(
+            &Environment {
+                env: vars,
+                home: environment.home.clone(),
+            },
+            bundled,
+        )?
+    } else {
+        find_pipeline_skill(environment, bundled)?
+    };
     let streamed = on_line.is_some();
     let result = agent
         .run(AgentRun {

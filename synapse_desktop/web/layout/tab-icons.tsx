@@ -20,6 +20,8 @@ export const TAB_ICONS: Record<Page['kind'], ComponentType> = {
   'run-starting': ExecutionsIcon,
   note: VaultIcon,
   'new-note': VaultIcon,
-  vault: VaultIcon,
+  view: VaultIcon,
+  report: VaultIcon,
+  'new-view': VaultIcon,
   settings: SettingsIcon,
 }

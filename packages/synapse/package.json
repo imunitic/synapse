@@ -18,6 +18,8 @@
     "commands",
     "harness",
     "schema",
+    "views",
+    "reports",
     "synapse-instructions.md",
     "Index.md.template",
     "*.conf.template"

@@ -37,6 +37,7 @@ import type {
   Unsubscribe,
   VaultImage,
   VaultInfo,
+  ViewWrite,
   WatchPlace,
   Workspaces,
 } from '../../shared/transport.ts'
@@ -85,6 +86,10 @@ export class BusTransport implements Transport {
 
   async deleteDefinition(path: string): Promise<void> {
     await this.bus.request('definition.write', { mode: 'delete', path })
+  }
+
+  writeView(item: ViewWrite): Promise<{ path: string }> {
+    return this.bus.request('view.write', item)
   }
 
   snapshotChanges(folder: string): Promise<Snapshot> {

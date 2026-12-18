@@ -6,12 +6,21 @@ import {
   moveCard,
   shownLayout,
 } from './home-layout.ts'
+import { vaultViewCards } from '../../shared/calls.ts'
+
+const viewCardIds = vaultViewCards.map((card) => card.id)
+
+// Four cards in two columns, to move around.
+const fourCards = {
+  left: ['needs-attention', 'continue'],
+  right: ['tasks-open', 'pipelines'],
+}
 
 describe('shownLayout', () => {
   it('a config without a layout shows the cards as before, pipeline cards at the end of the right column in their Settings order', () => {
-    expect(shownLayout(defaultHomeLayout, ['open-prs', 'nightly'])).toEqual({
+    expect(shownLayout(defaultHomeLayout, [...viewCardIds, 'open-prs', 'nightly'])).toEqual({
       left: ['needs-attention', 'continue'],
-      right: ['vault', 'pipelines', 'open-prs', 'nightly'],
+      right: [...viewCardIds, 'pipelines', 'open-prs', 'nightly'],
     })
   })
 
@@ -20,76 +29,77 @@ describe('shownLayout', () => {
       left: ['open-prs', 'gone', 'needs-attention'],
       right: ['vault', 'from-a-newer-version', 'continue'],
     }
+    // The Vault card is gone, so a layout that still names it shows without it.
     expect(shownLayout(layout, ['open-prs', 'fresh'])).toEqual({
       left: ['open-prs', 'needs-attention'],
-      right: ['vault', 'continue', 'pipelines', 'fresh'],
+      right: ['continue', 'pipelines', 'fresh'],
     })
   })
 
   it('a stored layout with the code graph card of an older version shows without it', () => {
     const stored = {
       left: ['needs-attention', 'continue'],
-      right: ['vault', 'pipelines', 'code-graph'],
+      right: [...viewCardIds, 'pipelines', 'code-graph'],
     }
-    expect(shownLayout(stored, [])).toEqual(defaultHomeLayout)
+    expect(shownLayout(stored, viewCardIds)).toEqual(defaultHomeLayout)
   })
 })
 
 describe('moveCard', () => {
   it('moves a card within its column and to the other one', () => {
-    expect(moveCard(defaultHomeLayout, 'pipelines', 'right', 0)).toEqual({
+    expect(moveCard(fourCards, 'pipelines', 'right', 0)).toEqual({
       left: ['needs-attention', 'continue'],
-      right: ['pipelines', 'vault'],
+      right: ['pipelines', 'tasks-open'],
     })
-    expect(moveCard(defaultHomeLayout, 'vault', 'left', 0)).toEqual({
-      left: ['vault', 'needs-attention', 'continue'],
+    expect(moveCard(fourCards, 'tasks-open', 'left', 0)).toEqual({
+      left: ['tasks-open', 'needs-attention', 'continue'],
       right: ['pipelines'],
     })
-    expect(moveCard(defaultHomeLayout, 'needs-attention', 'right', 99)).toEqual({
+    expect(moveCard(fourCards, 'needs-attention', 'right', 99)).toEqual({
       left: ['continue'],
-      right: ['vault', 'pipelines', 'needs-attention'],
+      right: ['tasks-open', 'pipelines', 'needs-attention'],
     })
   })
 })
 
 describe('moveByKey', () => {
   it('moves by arrow keys on a wide grid and stops at the ends', () => {
-    expect(moveByKey(defaultHomeLayout, 'pipelines', 'ArrowUp', false)).toEqual({
+    expect(moveByKey(fourCards, 'pipelines', 'ArrowUp', false)).toEqual({
       left: ['needs-attention', 'continue'],
-      right: ['pipelines', 'vault'],
+      right: ['pipelines', 'tasks-open'],
     })
-    expect(moveByKey(defaultHomeLayout, 'needs-attention', 'ArrowDown', false)).toEqual({
+    expect(moveByKey(fourCards, 'needs-attention', 'ArrowDown', false)).toEqual({
       left: ['continue', 'needs-attention'],
-      right: ['vault', 'pipelines'],
+      right: ['tasks-open', 'pipelines'],
     })
-    expect(moveByKey(defaultHomeLayout, 'vault', 'ArrowUp', false)).toBeNull()
-    expect(moveByKey(defaultHomeLayout, 'continue', 'ArrowDown', false)).toBeNull()
-    expect(moveByKey(defaultHomeLayout, 'continue', 'ArrowRight', false)).toEqual({
+    expect(moveByKey(fourCards, 'tasks-open', 'ArrowUp', false)).toBeNull()
+    expect(moveByKey(fourCards, 'continue', 'ArrowDown', false)).toBeNull()
+    expect(moveByKey(fourCards, 'continue', 'ArrowRight', false)).toEqual({
       left: ['needs-attention'],
-      right: ['vault', 'continue', 'pipelines'],
+      right: ['tasks-open', 'continue', 'pipelines'],
     })
-    expect(moveByKey(defaultHomeLayout, 'pipelines', 'ArrowLeft', false)).toEqual({
+    expect(moveByKey(fourCards, 'pipelines', 'ArrowLeft', false)).toEqual({
       left: ['needs-attention', 'pipelines', 'continue'],
-      right: ['vault'],
+      right: ['tasks-open'],
     })
-    expect(moveByKey(defaultHomeLayout, 'vault', 'ArrowRight', false)).toBeNull()
-    expect(moveByKey(defaultHomeLayout, 'continue', 'ArrowLeft', false)).toBeNull()
-    expect(moveByKey(defaultHomeLayout, 'unknown', 'ArrowUp', false)).toBeNull()
+    expect(moveByKey(fourCards, 'tasks-open', 'ArrowRight', false)).toBeNull()
+    expect(moveByKey(fourCards, 'continue', 'ArrowLeft', false)).toBeNull()
+    expect(moveByKey(fourCards, 'unknown', 'ArrowUp', false)).toBeNull()
   })
 
   it('moves across the boundary on one column and ignores left and right there', () => {
-    expect(moveByKey(defaultHomeLayout, 'continue', 'ArrowDown', true)).toEqual({
+    expect(moveByKey(fourCards, 'continue', 'ArrowDown', true)).toEqual({
       left: ['needs-attention'],
-      right: ['continue', 'vault', 'pipelines'],
+      right: ['continue', 'tasks-open', 'pipelines'],
     })
-    expect(moveByKey(defaultHomeLayout, 'vault', 'ArrowUp', true)).toEqual({
-      left: ['needs-attention', 'continue', 'vault'],
+    expect(moveByKey(fourCards, 'tasks-open', 'ArrowUp', true)).toEqual({
+      left: ['needs-attention', 'continue', 'tasks-open'],
       right: ['pipelines'],
     })
-    expect(moveByKey(defaultHomeLayout, 'needs-attention', 'ArrowUp', true)).toBeNull()
-    expect(moveByKey(defaultHomeLayout, 'pipelines', 'ArrowDown', true)).toBeNull()
-    expect(moveByKey(defaultHomeLayout, 'continue', 'ArrowRight', true)).toBeNull()
-    expect(moveByKey(defaultHomeLayout, 'vault', 'ArrowLeft', true)).toBeNull()
+    expect(moveByKey(fourCards, 'needs-attention', 'ArrowUp', true)).toBeNull()
+    expect(moveByKey(fourCards, 'pipelines', 'ArrowDown', true)).toBeNull()
+    expect(moveByKey(fourCards, 'continue', 'ArrowRight', true)).toBeNull()
+    expect(moveByKey(fourCards, 'tasks-open', 'ArrowLeft', true)).toBeNull()
   })
 })
 

@@ -133,9 +133,33 @@ describe('what closing a tab asks about', () => {
     expect(closeWarning(page, [], [])).toBeNull()
   })
 
+  it('says that closing a view or report page with edits that are not saved drops them', () => {
+    const view = { kind: 'view', id: 'Mine' } as const
+    const report = { kind: 'report', id: 'Mine' } as const
+    expect(closeWarning(view, [], [], new Set(['view:Mine']))).toBe(
+      'This view has edits that are not saved. Closing the tab drops them.',
+    )
+    expect(closeWarning(report, [], [], new Set(['report:Mine']))).toBe(
+      'This report has edits that are not saved. Closing the tab drops them.',
+    )
+    // The view's edits are not the report's, though they share an id.
+    expect(closeWarning(report, [], [], new Set(['view:Mine']))).toBeNull()
+    expect(closeWarning(view, [], [], new Set())).toBeNull()
+    expect(closeWarning(view, [], [])).toBeNull()
+  })
+
+  it('says that closing a new view or report that is not saved drops it', () => {
+    const page = { kind: 'new-view', view: 'report' } as const
+    expect(closeWarning(page, [], [], new Set(['new-view:report']))).toBe(
+      'This new report is not saved. Closing the tab drops it.',
+    )
+    expect(closeWarning(page, [], [], new Set(['new-view:view']))).toBeNull()
+    expect(closeWarning(page, [], [])).toBeNull()
+  })
+
   it('is nothing for any other page', () => {
     expect(closeWarning({ kind: 'home' }, [session('a')], [run('r1', 'running')])).toBeNull()
-    expect(closeWarning({ kind: 'vault' }, [], [])).toBeNull()
+    expect(closeWarning({ kind: 'view', id: 'Tasks_Open' }, [], [])).toBeNull()
     expect(closeWarning({ kind: 'launch' }, [session('a')], [])).toBeNull()
   })
 })

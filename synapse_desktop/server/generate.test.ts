@@ -7,10 +7,12 @@ import { handleMessage, type Context } from './calls.ts'
 import {
   agentCommand,
   findPipelineSkill,
+  findVaultSkill,
   promptFor,
   referenceFrom,
   systemFor,
   textOf,
+  viewReferenceFrom,
   type AgentRun,
 } from './generate.ts'
 import { HostError } from '../shared/dispatch.ts'
@@ -30,6 +32,20 @@ const SKILL = [
   'Outcomes route.',
   '## Trying a pipeline without agents',
   'scripted',
+].join('\n')
+
+const VAULT_SKILL = [
+  '---',
+  'name: synapse-vault',
+  '---',
+  '# Synapse Vault',
+  '## Search before you answer',
+  'search first',
+  '## Views and reports',
+  'A view is a saved vault-search.',
+  'View Tasks_Open [Where => {}, Fields => []];',
+  '## Which command changes a note',
+  'vault-edit',
 ].join('\n')
 
 const request: GenerateRequest = {
@@ -120,6 +136,61 @@ describe('what the agent is given', () => {
       'utf8',
     )
     expect(referenceFrom(real)).toContain('## Results and routing')
+  })
+})
+
+describe('what the agent is given for a view or a report', () => {
+  it('cuts exactly the section on views and reports out of the vault skill', () => {
+    expect(viewReferenceFrom(VAULT_SKILL)).toBe(
+      '## Views and reports\nA view is a saved vault-search.\nView Tasks_Open [Where => {}, Fields => []];',
+    )
+    expect(viewReferenceFrom(VAULT_SKILL.split('\n## Which')[0] ?? '')).toContain('Tasks_Open')
+    expect(() => viewReferenceFrom('# nothing here')).toThrow(/layout/)
+  })
+
+  it('writes a view or a report with that section and none of the pipeline skill', () => {
+    const view = systemFor({ ...request, kind: 'view' }, VAULT_SKILL)
+    expect(view).toContain('Synapse Vault. Write a View')
+    expect(view).toContain('A view is a saved vault-search.')
+    expect(view).toContain('synapse vault-check --source -')
+    expect(view).not.toContain('search first')
+    expect(view).not.toContain('vault-edit')
+    expect(view).not.toContain('synapse-pipeline')
+    expect(systemFor({ ...request, kind: 'report' }, VAULT_SKILL)).toContain('Write a Report')
+    expect(promptFor({ ...request, kind: 'report' })).toContain('Write a new report')
+  })
+
+  it('takes the kinds view and report, and views and reports as what exists', () => {
+    expect(
+      messages['agent.run'].params.safeParse({
+        kind: 'definition',
+        what: 'report',
+        prompt: 'p',
+        definitions: [{ name: 'Tasks_Open', kind: 'view' }],
+      }).success,
+    ).toBe(true)
+  })
+
+  it('finds the section in the skill that ships with the synapse package', async () => {
+    const real = await readFile(
+      join(import.meta.dirname, '../../packages/synapse/skills/synapse-vault/SKILL.md'),
+      'utf8',
+    )
+    const reference = viewReferenceFrom(real)
+    expect(reference).toContain('synapse vault-check --source -')
+    expect(reference).not.toContain('## Which command changes a note')
+  })
+
+  it('reads the vault skill of the synapse package, and says so when there is none', async () => {
+    const pkg = join(dir, 'synapse')
+    await mkdir(join(pkg, 'harness'), { recursive: true })
+    await mkdir(join(pkg, 'skills', 'synapse-vault'), { recursive: true })
+    await writeFile(join(pkg, 'skills', 'synapse-vault', 'SKILL.md'), VAULT_SKILL)
+    expect(await findVaultSkill({ SYNAPSE_CONTENT_ROOT: pkg, PATH: '' })).toBe(VAULT_SKILL)
+    await rm(join(pkg, 'skills', 'synapse-vault'), { recursive: true })
+    await expect(findVaultSkill({ SYNAPSE_CONTENT_ROOT: pkg, PATH: '' })).rejects.toThrow(
+      /not found/,
+    )
   })
 })
 

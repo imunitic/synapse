@@ -203,7 +203,7 @@ Counting vault references (`SYNAPSE_VAULT_DIR`, `Ports.Store`, `Ports.Link_Graph
 vault-resident path resolved from either) across `synapse`'s subcommands: the code-index and cache side
 is vault-free outright — `tags`, `tags-cache`, `enumerate`, `build-refs`, `build-deps`,
 `build-namespaces`, `callers`, `index` (its `_code_index.json` lives in the work dir, never the vault),
-`namespace`, `work-dir`, `context`, `graph-clean` and `now`. `frontmatter`, `status` and `doctor` read
+`namespace`, `work-dir`, `context`, `graph-clean` and `now`. `frontmatter` and `doctor` read
 or write vault files with plain disk I/O, and `doctor` has no live-reachability check at all. The rest
 are the `vault-*` family itself (`vault-read` through `vault-delete`), vault-bound by design, since
 being the vault's own read/write/search/link-graph surface is their whole reason to exist.

@@ -49,6 +49,62 @@ fn code(error: (ErrorCode, String)) -> ErrorCode {
     error.0
 }
 
+/// The cards over the shipped views that took the place of the Vault card, as the host stores them.
+fn vault_view_cards() -> Value {
+    let card = |id: &str, view: &str, title: &str, subtitle: &str| {
+        json!({
+            "id": id,
+            "vaultView": view,
+            "title": title,
+            "input": null,
+            "view": { "layout": "list", "items": "rows", "title": "frontmatter.title", "subtitle": subtitle },
+        })
+    };
+    let mut open = card(
+        "tasks-open",
+        "Tasks_Open",
+        "In progress",
+        "frontmatter.task_id",
+    );
+    open["view"]["badge"] = json!("frontmatter.status");
+    json!([
+        card(
+            "designs-discussing",
+            "Designs_Discussing",
+            "Discussing",
+            "frontmatter.note_id"
+        ),
+        card(
+            "ready-without-task",
+            "Ready_Without_Task",
+            "Ready, not yet compiled",
+            "frontmatter.note_id"
+        ),
+        card(
+            "open-questions",
+            "Ready_With_Open_Questions",
+            "Open questions",
+            "frontmatter.note_id"
+        ),
+        open,
+        card(
+            "tasks-in-review",
+            "Tasks_In_Review",
+            "Awaiting review",
+            "frontmatter.task_id"
+        ),
+    ])
+}
+
+/// Their ids, in their order.
+const VAULT_VIEW_IDS: [&str; 5] = [
+    "designs-discussing",
+    "ready-without-task",
+    "open-questions",
+    "tasks-open",
+    "tasks-in-review",
+];
+
 #[tokio::test]
 async fn config_get_answers_the_default_configuration_and_the_paths() {
     let world = World::new();
@@ -66,10 +122,10 @@ async fn config_get_answers_the_default_configuration_and_the_paths() {
             "env": {},
             "recentVaults": [],
             "terminalFolder": null,
-            "homeCards": [],
+            "homeCards": vault_view_cards(),
             "homeLayout": {
                 "left": ["needs-attention", "continue"],
-                "right": ["vault", "pipelines"],
+                "right": ["designs-discussing", "ready-without-task", "open-questions", "tasks-open", "tasks-in-review", "pipelines"],
             },
             "homeRefreshHours": 2,
             "appFont": null,
@@ -110,10 +166,10 @@ async fn config_set_keeps_what_it_stores_and_what_another_setting_changes_leaves
             "env": { "SYNAPSE_X": "1" },
             "recentVaults": [],
             "terminalFolder": null,
-            "homeCards": [],
+            "homeCards": vault_view_cards(),
             "homeLayout": {
                 "left": ["needs-attention", "continue"],
-                "right": ["vault", "pipelines"],
+                "right": ["designs-discussing", "ready-without-task", "open-questions", "tasks-open", "tasks-in-review", "pipelines"],
             },
             "homeRefreshHours": 2,
             "appFont": null,
@@ -156,11 +212,12 @@ async fn a_stored_config_with_the_old_code_graph_settings_loads_without_them() {
     let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
     assert_eq!(config["workDir"], "/w");
     assert!(config.get("graphRepos").is_none());
+    // The Vault card it had gave its place to the cards over the shipped views.
     assert_eq!(
         config["homeLayout"],
         json!({
             "left": ["needs-attention", "continue"],
-            "right": ["vault", "pipelines"],
+            "right": ["designs-discussing", "ready-without-task", "open-questions", "tasks-open", "tasks-in-review", "pipelines"],
         })
     );
 }
@@ -168,7 +225,8 @@ async fn a_stored_config_with_the_old_code_graph_settings_loads_without_them() {
 #[tokio::test]
 async fn config_set_keeps_home_cards_and_the_refresh_interval() {
     let world = World::new();
-    // A file written before the cards existed reads as no cards and two hours.
+    // A file written before the cards existed reads as the cards over the shipped views, which took
+    // the Vault card's place, and two hours.
     fs::write(
         world.path("config.json"),
         json!({ "workDir": "/w", "definitionPaths": [], "defaultHarness": null }).to_string(),
@@ -176,7 +234,7 @@ async fn config_set_keeps_home_cards_and_the_refresh_interval() {
     .unwrap();
     let mut host = world.host(&[]).await;
     let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
-    assert_eq!(config["homeCards"], json!([]));
+    assert_eq!(config["homeCards"], vault_view_cards());
     assert_eq!(config["homeRefreshHours"], 2);
 
     let cards = json!([
@@ -227,7 +285,7 @@ async fn config_set_keeps_a_home_layout_with_ids_it_does_not_know() {
     let mut host = world.host(&[]).await;
     // An id no card has, as a newer version may write, is kept.
     let layout = json!({
-        "left": ["vault", "needs-attention", "from-a-newer-version"],
+        "left": ["tasks-open", "needs-attention", "from-a-newer-version"],
         "right": ["continue", "pipelines"],
     });
     host.ask("config.set", json!({ "patch": { "homeLayout": layout } }))
@@ -257,7 +315,7 @@ async fn config_set_refuses_a_bad_home_layout_and_a_card_with_a_built_in_id() {
         ),
         (
             json!({ "homeCards": [{
-                "id": "vault",
+                "id": "pipelines",
                 "pipeline": "Vault_Counts",
                 "title": "Vault",
                 "input": null,
@@ -275,11 +333,199 @@ async fn config_set_refuses_a_bad_home_layout_and_a_card_with_a_built_in_id() {
         assert!(error.1.contains(message), "{} lacks {message}", error.1);
     }
     let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
-    assert_eq!(config["homeCards"], json!([]));
+    assert_eq!(config["homeCards"], vault_view_cards());
     assert_eq!(
         config["homeLayout"]["left"],
         json!(["needs-attention", "continue"])
     );
+}
+
+#[tokio::test]
+async fn a_stored_layout_with_the_vault_card_gets_the_view_cards_in_its_place_once() {
+    let world = World::new();
+    let mine = json!({
+        "id": "open-prs",
+        "pipeline": "Open_Prs",
+        "title": "Open PRs",
+        "input": null,
+        "view": { "layout": "text" },
+    });
+    fs::write(
+        world.path("config.json"),
+        json!({
+            "workDir": "/w",
+            "definitionPaths": [],
+            "defaultHarness": null,
+            "homeCards": [mine],
+            "homeLayout": { "left": ["vault", "needs-attention"], "right": ["continue", "open-prs"] },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut host = world.host(&[]).await;
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    let mut left: Vec<&str> = VAULT_VIEW_IDS.to_vec();
+    left.push("needs-attention");
+    assert_eq!(
+        config["homeLayout"],
+        json!({ "left": left, "right": ["continue", "open-prs"] })
+    );
+    let mut cards = vec![mine.clone()];
+    cards.extend(vault_view_cards().as_array().unwrap().iter().cloned());
+    assert_eq!(config["homeCards"], json!(cards));
+
+    // Once the person removes a card and the config is saved, it does not come back.
+    let fewer: Vec<Value> = cards
+        .into_iter()
+        .filter(|card| card["id"] != "tasks-open")
+        .collect();
+    let layout = json!({
+        "left": ["ready-without-task", "open-questions", "tasks-in-review", "needs-attention"],
+        "right": ["continue", "open-prs"],
+    });
+    host.ask(
+        "config.set",
+        json!({ "patch": { "homeCards": fewer, "homeLayout": layout } }),
+    )
+    .await
+    .unwrap();
+    let mut again = world.host(&[]).await;
+    let config = again.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["homeCards"], json!(fewer));
+    assert_eq!(config["homeLayout"], layout);
+}
+
+#[tokio::test]
+async fn a_card_of_its_own_with_the_id_vault_keeps_its_place_and_no_card_is_added_twice() {
+    let world = World::new();
+    let own = json!({
+        "id": "vault",
+        "pipeline": "Vault_Counts",
+        "title": "Vault",
+        "input": null,
+        "view": { "layout": "text" },
+    });
+    let write = |cards: Value, layout: Value| {
+        fs::write(
+            world.path("config.json"),
+            json!({
+                "workDir": "/w",
+                "definitionPaths": [],
+                "defaultHarness": null,
+                "homeCards": cards,
+                "homeLayout": layout,
+            })
+            .to_string(),
+        )
+        .unwrap();
+    };
+    write(json!([own]), json!({ "left": ["vault"], "right": [] }));
+    let config = world
+        .host(&[])
+        .await
+        .ask("config.get", json!({}))
+        .await
+        .unwrap()["config"]
+        .clone();
+    assert_eq!(config["homeCards"], json!([own]));
+    assert_eq!(
+        config["homeLayout"],
+        json!({ "left": ["vault"], "right": [] })
+    );
+
+    let mut kept = vault_view_cards()[3].clone();
+    kept["title"] = json!("My open tasks");
+    write(
+        json!([kept]),
+        json!({ "left": ["tasks-open"], "right": ["vault"] }),
+    );
+    let config = world
+        .host(&[])
+        .await
+        .ask("config.get", json!({}))
+        .await
+        .unwrap()["config"]
+        .clone();
+    assert_eq!(
+        config["homeLayout"],
+        json!({
+            "left": ["tasks-open"],
+            "right": ["designs-discussing", "ready-without-task", "open-questions", "tasks-in-review"],
+        })
+    );
+    let titles: Vec<&Value> = config["homeCards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|card| &card["title"])
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "My open tasks",
+            "Discussing",
+            "Ready, not yet compiled",
+            "Open questions",
+            "Awaiting review"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn config_set_keeps_view_and_report_cards_and_refuses_a_card_with_two_sources_or_none() {
+    let world = World::new();
+    let mut host = world.host(&[]).await;
+    let view = json!({ "layout": "list", "items": "rows", "title": "frontmatter.title" });
+    let card = json!({ "id": "tasks-open", "vaultView": "Tasks_Open", "title": "Open tasks", "view": view });
+    let grouped = json!({ "layout": "list", "items": "rows", "title": "frontmatter.title", "group": "section" });
+    let report =
+        json!({ "id": "status", "vaultReport": "Status", "title": "Status", "view": grouped });
+    host.ask(
+        "config.set",
+        json!({ "patch": { "homeCards": [card, report] } }),
+    )
+    .await
+    .unwrap();
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    let saved = &config["homeCards"][0];
+    assert_eq!(saved["vaultView"], "Tasks_Open");
+    assert_eq!(saved["view"], view);
+    assert!(saved.get("pipeline").is_none(), "{saved}");
+    let saved_report = &config["homeCards"][1];
+    assert_eq!(saved_report["vaultReport"], "Status");
+    assert_eq!(saved_report["view"], grouped);
+    assert!(saved_report.get("pipeline").is_none(), "{saved_report}");
+    assert!(saved_report.get("vaultView").is_none(), "{saved_report}");
+    let cases = [
+        (
+            json!({ "id": "c", "pipeline": "Open_Prs", "vaultView": "Tasks_Open", "title": "C", "input": null, "view": view }),
+            "a card shows one of a pipeline, a view or a report",
+        ),
+        (
+            json!({ "id": "c", "vaultView": "Tasks_Open", "vaultReport": "Status", "title": "C", "view": view }),
+            "a card shows one of a pipeline, a view or a report",
+        ),
+        (
+            json!({ "id": "c", "title": "C", "input": null, "view": view }),
+            "a card names its pipeline, its view or its report",
+        ),
+        (
+            json!({ "id": "c", "vaultView": "../Tasks_Open", "title": "C", "view": view }),
+            "a card names its view by its id",
+        ),
+        (
+            json!({ "id": "c", "vaultReport": "../Status", "title": "C", "view": view }),
+            "a card names its report by its id",
+        ),
+    ];
+    for (card, message) in cases {
+        let error = host
+            .ask("config.set", json!({ "patch": { "homeCards": [card] } }))
+            .await
+            .unwrap_err();
+        assert_eq!(error.0, ErrorCode::BadRequest, "{message}");
+        assert!(error.1.contains(message), "{} lacks {message}", error.1);
+    }
 }
 
 #[tokio::test]
@@ -395,7 +641,7 @@ async fn config_set_refuses_a_bad_card_id_and_an_interval_of_zero() {
         .1
         .contains("homeRefreshHours is a whole number from 1 to 168"));
     let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
-    assert_eq!(config["homeCards"], json!([]));
+    assert_eq!(config["homeCards"], vault_view_cards());
     assert_eq!(config["homeRefreshHours"], 2);
 }
 

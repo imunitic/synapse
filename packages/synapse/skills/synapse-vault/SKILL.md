@@ -43,6 +43,40 @@ A search that finds nothing is a real result. Say so in one line in the note you
 
 When `synapse-open` is on the `PATH` and the person asks to see a note in the app, run `synapse-open note <id or path>`. Never run it on your own initiative: it takes the focus from what the person is doing.
 
+## Views and reports
+
+A view is a saved `vault-search`: a JsonLogic rule and the fields each row shows. A report is a named set of views. Use them when the question is already saved, instead of writing the rule again:
+
+```
+synapse vault-search --views              the views: id, shipped or vault, description
+synapse vault-search --reports            the reports, the same way
+synapse vault-search --view <id>          the rows of one view
+synapse vault-search --report <id>        every section of a report, each under its title
+```
+
+Add `--format json` when a program reads the output. For example, `synapse vault-search --report Status` shows what in the vault needs a decision. Write a rule on stdin for a one-off question.
+
+To write a view or a report, put one definition in one `.synapse` file named after it. Views go in the vault's `.synapse/views/`, reports in `.synapse/reports/`. A vault file replaces a shipped one of the same id. These files are not notes and no `vault-*` command writes them: give the person the definition, and they save it (in Synapse Desktop, with Save on the view's page).
+
+```
+View Tasks_Open [Description => "Task notes that are to do or in progress.",
+   Where  => {"and": [{"glob": ["tasks/*", {"var": "path"}]},
+                      {"in": [{"var": "frontmatter.status"}, ["TODO", "IN-PROGRESS"]]}]},
+   Sort   => "frontmatter.updated", Order => Descending, Limit => 20,
+   Fields => ["frontmatter.title", "frontmatter.status"]];
+
+Report Work [Description => "Open and reviewable tasks."] {
+   Open   [View => Tasks_Open];
+   Review [Title => "Awaiting review",
+           Where => {"==": [{"var": "frontmatter.status"}, "REVIEW"]},
+           Fields => ["frontmatter.title"]];
+}
+```
+
+- A view needs `Where` (a JSON object) and `Fields` (a JSON array of field paths). `Description`, `Sort`, `Order` (`Ascending` or `Descending`) and `Limit` are optional.
+- A report section gives either `View => <id>` or its own `Where` and `Fields`, never both. `Title` is optional.
+- Check a draft before anyone saves it: `synapse vault-check --source - < Draft.synapse` prints each problem as `line:column: message`. Try its rows with `synapse vault-search --view <id> --source - < Draft.synapse`.
+
 ## Which command changes a note
 
 - **`synapse vault-edit <path> --old <text>`** for any change inside a section, including flipping one checklist item from `- [ ]` to `- [x]`. It replaces one exact piece of text with the new text from stdin (empty stdin deletes it). It fails and writes nothing when the text occurs zero times or more than once; the error gives the line numbers of the matches. Add more surrounding text to make it unique, or pass `--all` to replace every occurrence. Use `--old-file <file>` for text that does not fit on a command line.

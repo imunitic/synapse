@@ -35,6 +35,7 @@ use crate::status::{
 };
 use crate::usage::Usage;
 use crate::vault::{inspect_vault, seed_vault, vault_image};
+use crate::views::{view_read_roots, write_view};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
@@ -149,14 +150,40 @@ impl Context {
         })
     }
 
-    fn inside_roots(&self, path: &str) -> Result<PathBuf, HostError> {
+    /// The real path of a file the file messages may read: where definitions are, the work
+    /// directory's records, and the folders of views and reports. Only a path outside the first two
+    /// asks `synapse` where the vault is.
+    async fn inside_roots(&self, path: &str) -> Result<PathBuf, HostError> {
         let config = self.config()?;
         let roots = allowed_roots(
             &config.definition_paths,
             config.work_dir.as_deref(),
             &self.environment,
         );
-        resolve_inside(path, &roots)
+        if let Ok(real) = resolve_inside(path, &roots) {
+            return Ok(real);
+        }
+        resolve_inside(path, &self.view_roots(config).await)
+    }
+
+    async fn view_roots(&self, config: AppConfig) -> Vec<PathBuf> {
+        let environment = Environment {
+            env: cli_environment(&self.environment.env, &config),
+            home: self.environment.home.clone(),
+        };
+        let content_root = find_content_root(&environment, &self.bundled_roots);
+        let vault = self
+            .cli
+            .run(CliRun::new(
+                CliBinary::Synapse,
+                &["config", "list", "--format", "json"],
+                config,
+            ))
+            .await
+            .ok()
+            .filter(|settings| settings.code == 0)
+            .and_then(|settings| vault_dir_of(&settings.stdout));
+        view_read_roots(vault.as_deref().map(Path::new), content_root.as_deref())
     }
 }
 
@@ -179,7 +206,7 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
     handlers.on::<PathParams, Text, _, _>("fs.read", move |params| {
         let c = c.clone();
         async move {
-            let real = c.inside_roots(&params.path)?;
+            let real = c.inside_roots(&params.path).await?;
             let size = tokio::fs::metadata(&real).await.map_err(io)?.len();
             if size > MAX_FILE_BYTES {
                 return Err(HostError::new(
@@ -284,7 +311,7 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
     handlers.on::<PathParams, Entries, _, _>("fs.list", move |params| {
         let c = c.clone();
         async move {
-            let real = c.inside_roots(&params.path)?;
+            let real = c.inside_roots(&params.path).await?;
             let mut entries = Vec::new();
             let mut read = tokio::fs::read_dir(&real).await.map_err(io)?;
             while let Some(entry) = read.next_entry().await.map_err(io)? {
@@ -479,6 +506,26 @@ pub fn next_families(handlers: &mut Handlers, context: Arc<Context>) {
     handlers.on::<DefinitionWriteParams, WrittenPath, _, _>("definition.write", move |params| {
         let c = c.clone();
         async move { write_definition(params, &c.config()?, &c.environment) }
+    });
+
+    let c = context.clone();
+    handlers.on::<ViewWriteParams, WrittenPath, _, _>("view.write", move |params| {
+        let c = c.clone();
+        async move {
+            let config = c.config()?;
+            let settings = c
+                .cli
+                .run(CliRun::new(
+                    CliBinary::Synapse,
+                    &["config", "list", "--format", "json"],
+                    config,
+                ))
+                .await
+                .map_err(HostError::unavailable)?;
+            let vault = vault_dir_of(&settings.stdout)
+                .ok_or_else(|| HostError::conflict("no vault is set up to write the view in"))?;
+            write_view(Path::new(&vault), params)
+        }
     });
 
     let c = context;

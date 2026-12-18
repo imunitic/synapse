@@ -332,6 +332,8 @@ export function environmentFor(world: World, binDirs: readonly string[]): NodeJS
     SYNAPSE_VAULT_DIR: '',
     SYNAPSE_WORK_DIR: world.work,
     SYNAPSE_PIPELINE_PATH: '',
+    // The views and reports Synapse ships are this checkout's, whatever the shell names.
+    SYNAPSE_CONTENT_ROOT: join(import.meta.dirname, '..', '..', 'packages', 'synapse'),
     // A terminal of the app inherits this. The Integrations page types an `npm install -g`
     // into one, and a test of it must never install anything on the machine it runs on, nor
     // run the setup tools that come after it: npm only pretends, cannot reach the network and
@@ -471,6 +473,8 @@ const stubScript = (claudeUsage: string): string =>
     // stopped run never answered.
     '      case "$prompt" in *SLOWCASE*) sleep 8; [ -n "$SYNAPSE_STUB_LOG" ] && echo "answered $prompt" >> "$SYNAPSE_STUB_LOG" ;; esac',
     `      ev_text '{"task_id": "synapse-1"}'; exit 0 ;;`,
+    // Asked to write a view, it answers with the text of one.
+    `    *"Write a new view"*) ev_text 'View Open_Tasks [Description => "Tasks in progress.", Where => {"==": [{"var": "frontmatter.status"}, "IN-PROGRESS"]}, Fields => ["frontmatter.title"]];'; exit 0 ;;`,
     '  esac',
     '  ev_start; ev_slow "$prompt"',
     `  printf '%s\\n' "# Stub note" "" "Written by $name" "$prompt" | synapse vault-write "research/Stub note.md"`,

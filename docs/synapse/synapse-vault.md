@@ -116,6 +116,38 @@ yes isn't enough. Legacy notes — no `schema` field — are counted but never f
 audit is over the schema contract, and notes that opted out of it have nothing to
 conform to.
 
+It also checks every view and report file, the vault's and the shipped ones. Each problem
+prints as `file:line:column: message`, the summary line ends with the count of those files
+and their problems, and any problem makes it exit `1`. Two options:
+
+- `--source -` checks only the one view or report on standard input, and no notes. Use it
+  on a draft before saving it.
+- `--format json` prints the result as `synapse-vault-check/v1`, for Synapse Desktop and
+  scripts. The default is `text`.
+
+See [synapse-vault-views.md](synapse-vault-views.md#checking-them) for both formats.
+
+## Searching with views and reports
+
+`synapse vault-search` takes a JsonLogic rule on standard input and prints a row per matching
+note. A rule worth keeping can be saved as a **view**, and a set of views as a **report**, in the
+vault's `.synapse/views/` and `.synapse/reports/`. Synapse ships the report `Status`, what in the
+vault needs a decision, and its views. The language, the files and the formats are in
+[synapse-vault-views.md](synapse-vault-views.md).
+
+The options of `vault-search`:
+
+| Option | What it does |
+|---|---|
+| `--fields <f1,f2,...>` | With a rule on standard input: the values to print after each path. |
+| `--view <id>` | Run the view `<id>` instead of a rule. |
+| `--report <id>` | Run the report `<id>`: each section under its title. |
+| `--views`, `--reports` | List the views or the reports: `id<TAB>shipped\|vault<TAB>description`. |
+| `--source -` | With `--view` or `--report`: read that definition from standard input instead of its file, to try a draft. |
+| `--format json\|text` | `text` (the default) for a person, `json` (`synapse-vault-search/v1`) for the app and for scripts. |
+
+`--view`, `--report` and a rule on standard input exclude each other.
+
 ## The vault-relevant hooks
 
 Nothing here runs on a schedule; everything is triggered by an actual session event.

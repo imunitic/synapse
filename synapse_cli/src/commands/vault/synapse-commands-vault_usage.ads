@@ -21,17 +21,35 @@ package Synapse.Commands.Vault_Usage is
      "  every note in the vault, recursively, one path per" & " line" & LF;
 
    Check : constant String :=
-     "usage: synapse vault-check" & LF & "" & LF &
+     "usage: synapse vault-check [--source -] [--format json|text]" & LF &
+     "" & LF &
      "  read-only conformance audit over every schema-decl" & "aring note" &
+     LF & "  and every view and report file" & LF &
+     "  --source - check only the view or report text on s" & "tdin" & LF &
+     "  --format   text (the default) or json (synapse-vault-check/v1)" &
      LF;
 
    Search : constant String :=
-     "usage: synapse vault-search [--fields <f1,f2,...>]" & LF & "" & LF &
-     "  --fields  frontmatter keys to print after the path" &
+     "usage: synapse vault-search [--fields <f1,f2,...>] [--format json|tex" &
+     "t]" & LF &
+     "       synapse vault-search --view <id>|--report <id> [--source -] " &
+     "[--format json|text]" & LF &
+     "       synapse vault-search --views|--reports [--format json|text]" &
+     LF & "" & LF &
+     "  --fields   frontmatter keys to print after the path" &
      ", comma-separated" & LF &
-     "  stdin     a JsonLogic rule over frontmatter/conten" & "t/tags" & LF &
+     "  stdin      a JsonLogic rule over frontmatter/conten" & "t/tags" & LF &
+     "  --view     run the view <id> instead of a rule" & LF &
+     "  --report   run the report <id>: each section under its title" & LF &
+     "  --views    list the views: id<TAB>shipped|vault<TAB>description" &
+     LF &
+     "  --reports  list the reports, the same way" & LF &
+     "  --source - read the view or report <id> from stdin in pl" &
+     "ace of its file" & LF &
+     "  --format   text (the default) or json (synapse-vault-search/v1)" &
+     LF &
      "  rows print as path<TAB>field1<TAB>field2..., or ba" &
-     "re paths with no --fields" & LF;
+     "re paths with no fields" & LF;
 
    Search_Text : constant String :=
      "usage: synapse vault-search-text <query> [--namespac" &

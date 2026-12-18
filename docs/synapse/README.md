@@ -7,6 +7,10 @@ matches what you're trying to understand.
 - **[synapse-vault.md](synapse-vault.md)** — **Synapse Vault**: the vault itself, its folder
   layout, and the hooks and store behaviors that keep it alive across sessions (`SessionStart`
   injection, the `Stop` nudge, and the `git` integration's auto-commit).
+- **[synapse-vault-views.md](synapse-vault-views.md)** — **views and reports of the vault**: saved
+  JsonLogic questions about the notes and named sets of them, written in the language of `.synapse`
+  files. Their attributes, where the files live and how a vault file replaces a shipped one,
+  `vault-search --view`/`--report`, the JSON formats and `vault-check`.
 - **[synapse-extended-store.md](synapse-extended-store.md)** — the optional decorator layer over
   `DiskStore` (`git`, the only one shipped, layering its own commit/push lifecycle over `write`/
   `renamer` while everything else passes straight through).

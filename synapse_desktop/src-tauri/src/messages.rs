@@ -304,12 +304,20 @@ pub struct HomeLayout {
     pub right: Vec<String>,
 }
 
-/// A Home card: a pipeline whose last result shows on Home.
+/// A Home card: a pipeline whose last result shows on Home, or a view or report of the vault whose
+/// rows show there. Exactly one of `pipeline`, `vault_view` and `vault_report` is set.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeCard {
     pub id: String,
-    pub pipeline: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pipeline: Option<String>,
+    /// The id of the view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_view: Option<String>,
+    /// The id of the report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_report: Option<String>,
     pub title: String,
     /// The run's input; null when the pipeline declares none.
     #[serde(default)]
@@ -640,6 +648,8 @@ pub enum DefinitionKind {
     System,
     Agent,
     Prompt,
+    View,
+    Report,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -653,7 +663,7 @@ pub enum NoteKind {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct DefinitionName {
     pub name: String,
-    pub kind: DefinitionDraftKind,
+    pub kind: DefinitionKind,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -826,6 +836,38 @@ pub enum DefinitionWriteParams {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct WrittenPath {
     pub path: String,
+}
+
+/// Whether a definition of the vault is a view or a report.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ViewKind {
+    View,
+    Report,
+}
+
+/// A view or report in `<vault>/.synapse/views/<id>.synapse` or `<vault>/.synapse/reports/<id>.synapse`:
+/// the id is the only part of the path that is given.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "mode", rename_all = "lowercase")]
+pub enum ViewWriteParams {
+    /// Refused when the file is there.
+    New {
+        kind: ViewKind,
+        id: String,
+        text: String,
+    },
+    /// Refused when the file is not what the caller read.
+    Replace {
+        kind: ViewKind,
+        id: String,
+        previous: String,
+        text: String,
+    },
+    Delete {
+        kind: ViewKind,
+        id: String,
+    },
 }
 
 /// The folders of a Home card: the one its runs work in and the one they are recorded in.
@@ -1294,6 +1336,25 @@ impl Validate for DefinitionWriteParams {
     }
 }
 
+impl Validate for ViewWriteParams {
+    fn check(&self) -> Result<(), String> {
+        match self {
+            ViewWriteParams::New { id, text, .. } => {
+                named("view id", is_definition_name(id), id)?;
+                at_most("the text", text, DRAFT)
+            }
+            ViewWriteParams::Replace {
+                id, previous, text, ..
+            } => {
+                named("view id", is_definition_name(id), id)?;
+                at_most("the text", previous, DRAFT)?;
+                at_most("the text", text, DRAFT)
+            }
+            ViewWriteParams::Delete { id, .. } => named("view id", is_definition_name(id), id),
+        }
+    }
+}
+
 impl Validate for RunStartParams {
     fn check(&self) -> Result<(), String> {
         let ok = self
@@ -1619,6 +1680,7 @@ messages! {
     "note.restore" => NoteRestoreParams, ();
     "definition.preview" => PreviewParams, CliResult;
     "definition.write" => DefinitionWriteParams, WrittenPath;
+    "view.write" => ViewWriteParams, WrittenPath;
     "run.start" => RunStartParams, ExecutionId;
     "run.stop" => ExecutionIdParams, ();
     "run.answer" => RunAnswerParams, Answered;

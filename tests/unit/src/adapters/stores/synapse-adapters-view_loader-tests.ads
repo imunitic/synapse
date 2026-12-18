@@ -1,7 +1,7 @@
 with AUnit;
 with AUnit.Test_Cases;
 
-package Synapse.Core.Vault_Status.Tests is
+package Synapse.Adapters.View_Loader.Tests is
 
    type Test_Case is new AUnit.Test_Cases.Test_Case with null record;
 
@@ -11,4 +11,4 @@ package Synapse.Core.Vault_Status.Tests is
    overriding
    procedure Register_Tests (T : in out Test_Case);
 
-end Synapse.Core.Vault_Status.Tests;
+end Synapse.Adapters.View_Loader.Tests;

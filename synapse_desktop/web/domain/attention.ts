@@ -1,56 +1,11 @@
 // What needs a person's attention, put together from what the pages already
-// know: the vault's own report, the runs, the harnesses and the settings. Each
-// source is read on its own, so one that fails does not hide the others.
+// know: the runs, the harnesses and the settings. Each source is read on its
+// own, so one that fails does not hide the others. What the vault wants decided
+// is shown by the Home cards over its views.
 
-import { z } from 'zod'
-import type { AppConfig, Integration, Transport } from '../../shared/transport.ts'
+import type { AppConfig, Integration } from '../../shared/transport.ts'
 import { waitingFor, type ExecutionSummary } from './executions.ts'
 import { HARNESS_NAMES } from './integrations.ts'
-
-const categorySchema = z.object({
-  key: z.string(),
-  title: z.string(),
-  items: z.array(
-    z.looseObject({
-      path: z.string(),
-      id: z.string().nullable(),
-      title: z.string(),
-      compiled_task: z.string().nullable().optional(),
-      unchecked: z.number().optional(),
-    }),
-  ),
-})
-
-const statusSchema = z.object({
-  format: z.literal('synapse-status/v1'),
-  vault: z.string(),
-  clear: z.boolean(),
-  categories: z.array(categorySchema),
-})
-
-export type VaultCategory = z.infer<typeof categorySchema>
-
-// What `synapse status` says: the vault's categories, or that no vault is set.
-export type VaultAttention =
-  { configured: true; vault: string; categories: VaultCategory[] } | { configured: false }
-
-// Throws when `synapse` cannot be run or answers in a form this app does not know.
-export async function loadVaultAttention(transport: Transport): Promise<VaultAttention> {
-  const result = await transport.cli('synapse', ['status', '--format', 'json'])
-  if (result.code !== 0) {
-    if (result.stderr.includes('no vault')) return { configured: false }
-    throw new Error(result.stderr.trim() === '' ? 'status failed' : result.stderr.trim())
-  }
-  let json: unknown
-  try {
-    json = JSON.parse(result.stdout)
-  } catch {
-    throw new Error('status did not answer JSON')
-  }
-  const parsed = statusSchema.safeParse(json)
-  if (!parsed.success) throw new Error('status answered a form this app does not know')
-  return { configured: true, vault: parsed.data.vault, categories: parsed.data.categories }
-}
 
 // Where an item leads, when the app has a page for it.
 export type AttentionTarget =
@@ -79,7 +34,6 @@ export type Source<T> =
 
 export interface AttentionInputs {
   config: Source<AppConfig>
-  vault: Source<VaultAttention>
   runs: Source<ExecutionSummary[]>
   integrations: Source<Integration[]>
   now: Date
@@ -120,35 +74,9 @@ function runItem(run: ExecutionSummary): AttentionItem {
   }
 }
 
-// The groups of what the vault wants decided, in the order `synapse status` gives them. Nothing
-// for a vault that is not set.
-export function vaultGroups(vault: VaultAttention): AttentionGroup[] {
-  if (!vault.configured) return []
-  return vault.categories
-    .filter((category) => category.items.length > 0)
-    .map((category) => ({
-      key: `vault:${category.key}`,
-      title: category.title,
-      items: category.items.map((item) => ({
-        key: `${category.key}:${item.path}`,
-        id: item.id,
-        label: item.title,
-        detail:
-          category.key === 'open_questions'
-            ? (item.compiled_task ?? null) !== null
-              ? `Compiled task: ${item.compiled_task}`
-              : 'Not compiled'
-            : category.key === 'in_progress'
-              ? `${item.unchecked ?? 0} unchecked`
-              : null,
-        target: { kind: 'note', path: item.path },
-      })),
-    }))
-}
-
 // The things to look at, in the order they are worth looking: a run that waits for a person, then
-// runs that were interrupted, then a harness that is broken, then runs that went wrong, then the
-// vault's decisions. What is not set up yet is the setup card's, not a fault. A source that failed
+// runs that were interrupted, then a harness that is broken, then runs that went wrong. What is
+// not set up yet is the setup card's, not a fault. A source that failed
 // is a problem of its own, and a source still loading says nothing.
 export function attentionGroups(inputs: AttentionInputs): AttentionGroup[] {
   const groups: AttentionGroup[] = []
@@ -222,7 +150,6 @@ export function attentionGroups(inputs: AttentionInputs): AttentionGroup[] {
     }
   }
 
-  if (inputs.vault.status === 'ready') groups.push(...vaultGroups(inputs.vault.data))
   return groups
 }
 
@@ -230,7 +157,6 @@ export function attentionGroups(inputs: AttentionInputs): AttentionGroup[] {
 export function attentionFailures(inputs: AttentionInputs): { source: string; error: string }[] {
   const failed: { source: string; error: string }[] = []
   const named: [string, Source<unknown>][] = [
-    ['the vault', inputs.vault],
     ['the runs', inputs.runs],
     ['the harnesses', inputs.integrations],
     ['the settings', inputs.config],
@@ -243,7 +169,5 @@ export function attentionFailures(inputs: AttentionInputs): { source: string; er
 
 // Whether every source has answered.
 export function isSettled(inputs: AttentionInputs): boolean {
-  return [inputs.config, inputs.vault, inputs.runs, inputs.integrations].every(
-    (s) => s.status !== 'loading',
-  )
+  return [inputs.config, inputs.runs, inputs.integrations].every((s) => s.status !== 'loading')
 }

@@ -45,8 +45,6 @@ package Synapse.Commands.Usage is
       "t file" & LF &
       "  configure <claude|codex|opencode>   install Synapse's hook" &
       "s, skills and commands for a harness" & LF &
-      "  status [--format text|json]   what in the vault needs a hum" &
-      "an decision" & LF &
       "  work-dir [--root | --list | --namespace <repo>@<branch>]   " &
       "where Synapse keeps its working files" & LF &
       "  projects [list] [--format json|text]   the projects of s" &

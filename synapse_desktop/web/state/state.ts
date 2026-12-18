@@ -50,7 +50,7 @@ export const SETTINGS_SECTIONS: readonly {
     label: 'General',
     about: 'Work directory, default harness, definition folders',
   },
-  { section: 'home', label: 'Home', about: 'Pipeline cards and how often they refresh' },
+  { section: 'home', label: 'Home', about: 'Home cards and how often pipeline cards refresh' },
   { section: 'vault', label: 'Vault', about: 'The vault and how it is kept' },
   {
     section: 'conventions',
@@ -138,8 +138,11 @@ export type Page =
   | { kind: 'run-starting'; session: string }
   // A note of the vault, by its path.
   | { kind: 'note'; path: string }
-  // What the vault says needs a decision.
-  | { kind: 'vault' }
+  // A view or a report of the vault, by its id.
+  | { kind: 'view'; id: string }
+  | { kind: 'report'; id: string }
+  // Writing a new view or report of the vault, by hand or with an agent.
+  | { kind: 'new-view'; view: 'view' | 'report' }
   // The terminals: one page with a tab for each session.
   | { kind: 'terminals' }
   // Where a shell, or a harness in a folder it works in, is started.
@@ -337,8 +340,6 @@ export function pageId(page: Page): string {
       return `create:${page.definition}`
     case 'new-note':
       return 'new-note'
-    case 'vault':
-      return 'vault'
     case 'definition':
       return `definition:${page.definition}:${page.name}`
     case 'execution':
@@ -347,6 +348,12 @@ export function pageId(page: Page): string {
       return `run-starting:${page.session}`
     case 'note':
       return `note:${page.path}`
+    case 'view':
+      return `view:${page.id}`
+    case 'report':
+      return `report:${page.id}`
+    case 'new-view':
+      return `new-view:${page.view}`
     case 'terminals':
       return 'terminals'
     case 'launch':
@@ -364,8 +371,6 @@ export function pageTitle(page: Page): string {
       return `New ${DEFINITION_LABELS[page.definition].singular}`
     case 'new-note':
       return 'New note'
-    case 'vault':
-      return 'Vault'
     case 'definition':
       return page.name
     case 'execution':
@@ -375,6 +380,11 @@ export function pageTitle(page: Page): string {
       return 'Starting run'
     case 'note':
       return titleOf(page.path)
+    case 'view':
+    case 'report':
+      return page.id
+    case 'new-view':
+      return `New ${page.view}`
     case 'terminals':
       return 'Terminals'
     case 'launch':
@@ -402,7 +412,9 @@ export function sectionOf(page: Page): { section: RailSection; kind?: Definition
   switch (page.kind) {
     case 'note':
     case 'new-note':
-    case 'vault':
+    case 'view':
+    case 'report':
+    case 'new-view':
       return { section: 'vault' }
     case 'execution':
       return { section: 'executions' }

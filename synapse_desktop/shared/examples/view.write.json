@@ -1,0 +1,13 @@
+{
+  "name": "view.write",
+  "params": {
+    "mode": "replace",
+    "kind": "view",
+    "id": "Mine",
+    "previous": "a",
+    "text": "b"
+  },
+  "result": {
+    "path": "/vault/.synapse/views/Mine.synapse"
+  }
+}

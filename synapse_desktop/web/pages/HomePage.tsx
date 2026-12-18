@@ -11,24 +11,23 @@ import {
   attentionFailures,
   attentionGroups,
   isSettled,
-  loadVaultAttention,
   type AttentionInputs,
   type Source,
-  type VaultAttention,
 } from '../domain/attention.ts'
 import { listDefinitions } from '../domain/definitions.ts'
 import { timeAgo } from '../domain/format.ts'
 import { recentlyUpdated, titleOf } from '../domain/notes.ts'
 import { recentlyOpened } from '../domain/recent.ts'
 import { listExecutions, type ExecutionSummary } from '../domain/executions.ts'
-import { recentRuns, runCounts, sessionRows, vaultCounts } from '../domain/home.ts'
-import { describeVault } from '../domain/vaults.ts'
+import { recentRuns, runCounts, sessionRows } from '../domain/home.ts'
 import { transport } from '../transport/index.ts'
 import { useConfig } from '../state/config.tsx'
 import { ItemRow } from '../components/AttentionRows.tsx'
 import { RefreshIcon } from '../components/icons.tsx'
 import { SetupCheckCard } from '../components/SetupCheckCard.tsx'
 import { PipelineResultCard } from '../components/PipelineResultCard.tsx'
+import { VaultResultCard } from '../components/VaultResultCard.tsx'
+import { isPipelineCard } from '../domain/home-cards.ts'
 import { useHomeCards } from '../state/useHomeCards.ts'
 import type { Page, TerminalKind, TerminalSession } from '../state/state.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
@@ -49,9 +48,8 @@ function asSource<T>(state: LoadState<T>): Source<T> {
   return state
 }
 
-// The things worth looking at: a harness that is broken, runs that went wrong
-// and what the vault wants decided. A source that failed is said so, and the
-// rest still show.
+// The things worth looking at: a run that waits, a harness that is broken and
+// runs that went wrong. A source that failed is said so, and the rest still show.
 function NeedsAttention({
   inputs,
   onRefresh,
@@ -101,8 +99,8 @@ function NeedsAttention({
   )
 }
 
-// Where to pick up: the notes opened in the app lately, and the notes the vault
-// says were updated last.
+// Where to pick up: the notes opened in the app lately, and the notes updated last
+// as the view `Recently_Updated` gives them.
 function Continue({ onOpen, handle }: { onOpen: (page: Page) => void; handle?: ReactNode }) {
   const loadUpdated = useCallback(() => recentlyUpdated(transport, 6), [])
   const updated = useLoad(loadUpdated, REFRESH_MS)
@@ -151,73 +149,6 @@ function Continue({ onOpen, handle }: { onOpen: (page: Page) => void; handle?: R
             ))}
           </ul>
         </div>
-      )}
-    </section>
-  )
-}
-
-// The vault at a glance: where it is, how many notes, and the counts of what
-// waits for a decision.
-function VaultSummary({
-  vault,
-  onOpen,
-  handle,
-}: {
-  vault: LoadState<VaultAttention>
-  onOpen: (page: Page) => void
-  handle?: ReactNode
-}) {
-  const path = vault.status === 'ready' && vault.data.configured ? vault.data.vault : null
-  const load = useCallback(
-    () => (path === null ? Promise.resolve(null) : transport.inspectVault(path)),
-    [path],
-  )
-  const { state: info } = useLoad(load)
-  return (
-    <section className="card" aria-label="Vault">
-      <div className="card-head">
-        {handle}
-        <h2 className="card-title">Vault</h2>
-        {vault.status === 'ready' && vault.data.configured && (
-          <button className="link" onClick={() => onOpen({ kind: 'vault' })}>
-            Open the status
-          </button>
-        )}
-      </div>
-      {vault.status === 'loading' && <p className="muted">Looking…</p>}
-      {vault.status === 'failed' && <p className="muted">It could not be read.</p>}
-      {vault.status === 'ready' && !vault.data.configured && (
-        <p className="muted">
-          No vault is chosen.{' '}
-          <button className="link" onClick={() => onOpen({ kind: 'settings', section: 'vault' })}>
-            Choose one
-          </button>
-        </p>
-      )}
-      {vault.status === 'ready' && vault.data.configured && (
-        <>
-          <p className="mono small">{vault.data.vault}</p>
-          {info.status === 'ready' && info.data !== null && (
-            <p className="muted small">{describeVault(info.data)}</p>
-          )}
-          <div className="tiles">
-            {(
-              [
-                ['discussing', 'Discussing'],
-                ['ready_uncompiled', 'Not compiled'],
-                ['in_progress', 'In progress'],
-                ['awaiting_review', 'In review'],
-              ] as const
-            ).map(([key, label]) => (
-              <div key={key} className="tile count">
-                <span className="tile-value">
-                  {vaultCounts(vault.data.configured ? vault.data.categories : [])[key] ?? 0}
-                </span>
-                <span className="tile-label">{label}</span>
-              </div>
-            ))}
-          </div>
-        </>
       )}
     </section>
   )
@@ -420,14 +351,12 @@ export function HomePage({
   onStartTerminal: (kind: TerminalKind) => void
 }) {
   const { state: config, save } = useConfig()
-  const loadVault = useCallback(() => loadVaultAttention(transport), [])
   const loadRuns = useCallback(() => listExecutions(transport), [])
   const loadHarnesses = useCallback(async () => (await transport.getIntegrations()).harnesses, [])
   const loadCount = useCallback(
     async () => (await listDefinitions(transport)).filter((d) => d.kind === 'pipeline').length,
     [],
   )
-  const vault = useLoad(loadVault, REFRESH_MS)
   const runs = useLoad(loadRuns, REFRESH_MS)
   const harnesses = useLoad(loadHarnesses, REFRESH_MS)
   const count = useLoad(loadCount, REFRESH_MS)
@@ -479,14 +408,12 @@ export function HomePage({
         : config.status === 'loading'
           ? { status: 'loading' }
           : { status: 'failed', error: config.error },
-    vault: asSource(vault.state),
     runs: asSource(runs.state),
     integrations: asSource(harnesses.state),
     now,
   }
 
   function refresh() {
-    vault.reload()
     runs.reload()
     harnesses.reload()
     count.reload()
@@ -516,8 +443,6 @@ export function HomePage({
         )
       case 'continue':
         return <Continue onOpen={onOpen} handle={handleOf(id, 'Continue where you left off')} />
-      case 'vault':
-        return <VaultSummary vault={vault.state} onOpen={onOpen} handle={handleOf(id, 'Vault')} />
       case 'pipelines':
         return (
           <PipelinesSummary
@@ -531,6 +456,11 @@ export function HomePage({
     }
     const view = homeCards.cards.find((candidate) => candidate.card.id === id)
     if (view === undefined) return null
+    if (!isPipelineCard(view.card)) {
+      return (
+        <VaultResultCard card={view.card} onOpen={onOpen} handle={handleOf(id, view.card.title)} />
+      )
+    }
     return (
       <PipelineResultCard
         view={view}
