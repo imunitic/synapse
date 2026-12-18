@@ -356,8 +356,15 @@ fn name_of(dir: &Path) -> String {
 }
 
 /// The folder as git names it, with every link resolved.
+/// The folder as git names a repository's root: its real path, which on Windows is written with
+/// forward slashes and without the `\\?\` prefix that `canonicalize` gives.
 fn real(dir: &Path) -> String {
-    fs::canonicalize(dir).unwrap().to_string_lossy().to_string()
+    let path = fs::canonicalize(dir).unwrap().to_string_lossy().to_string();
+    if cfg!(windows) {
+        path.trim_start_matches(r"\\?\").replace('\\', "/")
+    } else {
+        path
+    }
 }
 
 #[tokio::test]
