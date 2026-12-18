@@ -109,6 +109,8 @@ fn source(id: &str, harness: SourceHarness, cwd: &str) -> Source {
         id: id.into(),
         harness,
         cwd: cwd.into(),
+        effort: None,
+        model: None,
     }
 }
 
@@ -171,6 +173,67 @@ async fn the_folder_a_registration_names_is_used_for_claude() {
     put(&elsewhere.join("projects/-w/aaa.jsonl"), "{\"ok\":true}\n");
     rig.watcher.poll().await;
     assert_eq!(rig.lines_of("aaa"), ["{\"ok\":true}"]);
+}
+
+#[tokio::test]
+async fn a_claude_session_is_made_known_with_its_effort_else_the_one_of_its_settings_else_none() {
+    let rig = rig().await;
+    let config = rig.dir.path().join("config");
+    put(&config.join("settings.json"), r#"{"effortLevel":"medium"}"#);
+    let mut started = claude("aaa");
+    started["effort"] = json!("high");
+    started["configDir"] = json!(config.to_string_lossy());
+    let mut configured = claude("bbb");
+    configured["configDir"] = json!(config.to_string_lossy());
+    rig.register("claude-a.json", started);
+    rig.register("claude-b.json", configured);
+    rig.register("claude-c.json", claude("ccc"));
+    rig.watcher.poll().await;
+    let with = |id: &str, effort: Option<&str>| Source {
+        effort: effort.map(str::to_string),
+        ..source(id, SourceHarness::Claude, "/work")
+    };
+    assert_eq!(
+        rig.sources(),
+        vec![
+            with("aaa", Some("high")),
+            with("bbb", Some("medium")),
+            with("ccc", None)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_claude_run_is_made_known_with_the_model_it_was_started_with_else_its_settings_else_none()
+{
+    let rig = rig().await;
+    let config = rig.dir.path().join("config");
+    put(
+        &config.join("settings.json"),
+        r#"{"model":"sonnet","effortLevel":"medium"}"#,
+    );
+    let mut started = claude("aaa");
+    started["model"] = json!("claude-opus-5-5");
+    started["configDir"] = json!(config.to_string_lossy());
+    let mut configured = claude("bbb");
+    configured["configDir"] = json!(config.to_string_lossy());
+    rig.register("claude-a.json", started);
+    rig.register("claude-b.json", configured);
+    rig.register("claude-c.json", claude("ccc"));
+    rig.watcher.poll().await;
+    let with = |id: &str, effort: Option<&str>, model: Option<&str>| Source {
+        effort: effort.map(str::to_string),
+        model: model.map(str::to_string),
+        ..source(id, SourceHarness::Claude, "/work")
+    };
+    assert_eq!(
+        rig.sources(),
+        vec![
+            with("aaa", Some("medium"), Some("claude-opus-5-5")),
+            with("bbb", Some("medium"), Some("sonnet")),
+            with("ccc", None, None)
+        ]
+    );
 }
 
 #[tokio::test]
@@ -405,6 +468,8 @@ async fn registrations_are_read_once_one_that_is_not_one_is_ignored_and_a_run_th
             cwd: "/d".into(),
             config_dir: None,
             home: None,
+            effort: None,
+            model: None,
             started_at: 1,
         },
     );
@@ -439,6 +504,8 @@ async fn lines_are_passed_on_in_batches_that_are_not_too_big() {
             cwd: "/d".into(),
             config_dir: None,
             home: None,
+            effort: None,
+            model: None,
             started_at: 1,
         },
     );
@@ -489,6 +556,8 @@ fn following(
             cwd: "/w".into(),
             config_dir: None,
             home: None,
+            effort: None,
+            model: None,
             started_at: 1,
         },
     );
@@ -625,6 +694,8 @@ async fn an_opencode_session_is_exported_with_the_path_of_the_environment_it_is_
         cwd: dir.path().to_string_lossy().to_string(),
         config_dir: None,
         home: None,
+        effort: None,
+        model: None,
         started_at: 1,
     };
     let exported = export_opencode_session(environment, registration, "ses_a".into()).await;

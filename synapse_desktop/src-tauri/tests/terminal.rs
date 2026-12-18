@@ -1260,6 +1260,8 @@ async fn a_claude_tab_gets_a_session_of_its_own_and_its_file_is_followed() {
         id: id.clone(),
         harness: synapse_desktop_host::transcripts::SourceHarness::Claude,
         cwd: rig.home(),
+        effort: None,
+        model: None,
     });
     (events.on_lines)(id.clone(), vec!["{\"a\":1}".into(), "{\"b\":2}".into()]);
     until(|| client.watch("main").len() >= 2).await;
@@ -1285,6 +1287,8 @@ async fn a_client_that_attaches_later_is_given_all_of_it_again() {
         id: id.clone(),
         harness: synapse_desktop_host::transcripts::SourceHarness::Claude,
         cwd: rig.home(),
+        effort: None,
+        model: None,
     });
     (events.on_lines)(id.clone(), vec!["{\"a\":1}".into()]);
     (events.on_lines)(id.clone(), vec!["{\"b\":2}".into()]);

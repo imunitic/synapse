@@ -150,6 +150,7 @@ export function TerminalsPage({
           waitingFor={
             session.executionId === undefined ? null : (waiting.get(session.executionId) ?? null)
           }
+          bar
         />
       ))}
     </div>

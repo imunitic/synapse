@@ -50,6 +50,12 @@ pub enum TerminalHostStream {
         id: String,
         harness: String,
         cwd: String,
+        /// The effort a Claude session was started with, when it is known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+        /// The model a Claude session was started with, when it is known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
     },
     Transcript {
         id: String,
@@ -273,6 +279,8 @@ fn registration(
         cwd: cwd.to_string(),
         config_dir: None,
         home,
+        effort: None,
+        model: None,
         started_at: now_ms(),
     }
 }
@@ -717,6 +725,8 @@ impl Sessions {
                         id: source.id.clone(),
                         harness: harness_name(source.harness).into(),
                         cwd: source.cwd.clone(),
+                        effort: source.effort.clone(),
+                        model: source.model.clone(),
                     };
                     state.sources.insert(source.id.clone(), source);
                     on_source.deliver(&state, message);
@@ -782,6 +792,8 @@ impl Sessions {
                         id: source.id.clone(),
                         harness: harness_name(source.harness).into(),
                         cwd: source.cwd.clone(),
+                        effort: source.effort.clone(),
+                        model: source.model.clone(),
                     },
                 );
             }

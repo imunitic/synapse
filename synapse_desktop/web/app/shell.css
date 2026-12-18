@@ -1826,6 +1826,32 @@ div.activity-row::before {
   border-radius: 4px;
 }
 
+/* The bar under a terminal of the Terminals page: one line of small mono text. */
+.terminal-bar {
+  display: flex;
+  gap: 16px;
+  min-width: 0;
+  padding: 4px 10px;
+  overflow: hidden;
+  font-family: var(--mono, ui-monospace, 'SF Mono', Menlo, Consolas, monospace);
+  font-size: 0.875rem;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.terminal-bar > span {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.terminal-bar-name {
+  color: var(--accent-text);
+}
+
 .terminal-ended {
   margin: 0;
   display: flex;

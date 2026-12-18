@@ -2,7 +2,13 @@
 // local Node server in the web phase, Tauri commands later. The UI and the
 // domain layer depend on this interface only.
 
-import type { ChangedFileBytes, CommitLog, FolderChanges, Snapshot } from './changes.ts'
+import type {
+  ChangedFileBytes,
+  CommitLog,
+  FolderChanges,
+  FolderPosition,
+  Snapshot,
+} from './changes.ts'
 import type { NoteStatus } from './messages.ts'
 import type { TerminalInfo } from './terminal.ts'
 import type { UsageEvent } from './usage.ts'
@@ -427,7 +433,16 @@ export interface TerminalListener {
 }
 
 export type TerminalTranscript =
-  | { kind: 'source'; id: string; harness: 'Claude' | 'Codex' | 'Opencode'; cwd: string }
+  | {
+      kind: 'source'
+      id: string
+      harness: 'Claude' | 'Codex' | 'Opencode'
+      cwd: string
+      // The effort a Claude session was started with, when it is known.
+      effort?: string
+      // The model a Claude session was started with, when it is known.
+      model?: string
+    }
   | { kind: 'lines'; id: string; lines: string[] }
 
 export interface TerminalHandle {
@@ -527,6 +542,8 @@ export interface Transport {
   // What is not committed in a folder: the tree of its last commit, which is null when the folder is
   // not in a git repository, and the changes since a tree. Nothing in the repository is touched.
   snapshotChanges(folder: string): Promise<Snapshot>
+  // Where a folder is: its repository, where HEAD is and the lines changed against HEAD.
+  folderPosition(folder: string): Promise<FolderPosition>
   diffChanges(folder: string, before: string, path?: string): Promise<FolderChanges>
   // The commits of the branch the folder is on, a page at a time, or with `query` those that match
   // it; and what one of them changed.

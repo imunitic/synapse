@@ -1,5 +1,7 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import { expect, test, type Page } from './fixtures.ts'
 import { launchCard, openLaunch, openSection, world } from './helpers.ts'
 
@@ -478,6 +480,49 @@ test('a folder that is not one is said in the tab', async ({ page }) => {
   await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
   await expect(screen(page)).toContainText('is not a folder')
   await expect(page.getByText('The session ended.')).toBeVisible()
+})
+
+test('the bar under a terminal shows its repository, and follows a cd the shell reports', async ({
+  page,
+}) => {
+  test.skip(process.platform === 'win32')
+  const repository = mkdtempSync(join(tmpdir(), 'sd-bar-repo-'))
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.com', ...args], {
+      cwd: repository,
+    })
+  git('init', '-q', '-b', 'main')
+  writeFileSync(join(repository, 'a.txt'), 'one\n')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'first')
+  writeFileSync(join(repository, 'a.txt'), 'one\ntwo\n')
+  const outside = mkdtempSync(join(tmpdir(), 'sd-bar-out-'))
+
+  await openTerminals(page, repository)
+  await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
+  const bar = page.locator('.terminal-view:not([hidden]) .terminal-bar')
+  await expect(bar.locator('.terminal-bar-name')).toHaveText(basename(repository))
+  await expect(bar).toContainText('⎇ main')
+  await expect(bar).toContainText('+1 −0')
+
+  // The shell of the tests is sh, which reports no folder of its own: the line prints the OSC 7
+  // that the app's zshrc prints at each prompt.
+  await type(page, `cd '${outside}' && printf '\\033]7;file://host%s\\033\\\\' "$PWD"`)
+  await expect(bar.locator('.terminal-bar-name')).toHaveText(basename(outside))
+  await expect(bar).not.toContainText('⎇')
+})
+
+test('the bar under a terminal names the model a claude was started with before it answers', async ({
+  page,
+}) => {
+  await openTerminals(page, world().root)
+  await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
+  // The stub's conversation names no model, as a new one does before its first answer.
+  await type(page, 'claude --model claude-opus-5-5 --effort high fix it')
+  const bar = page.locator('.terminal-view:not([hidden]) .terminal-bar')
+  await expect(bar.locator('.terminal-bar-harness')).toContainText('Opus 5.5')
+  await expect(bar.locator('.terminal-bar-harness')).toContainText('high')
+  await expect(bar).not.toContainText('claude-opus-5-5')
 })
 
 test('a reload attaches to the same session and shows its screen, and closing the tab ends it', async ({

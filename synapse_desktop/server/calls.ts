@@ -44,6 +44,7 @@ import {
   changesSince,
   commitChanges,
   commitLog,
+  folderPosition,
   headPosition,
   headTree,
 } from './changes.ts'
@@ -577,6 +578,11 @@ const handlers: Handlers = {
     if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
     const tree = await headTree(folder)
     return { tree, head: tree === null ? null : await headPosition(folder) }
+  },
+
+  async 'changes.position'({ folder }) {
+    if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
+    return folderPosition(folder)
   },
 
   async 'changes.diff'({ folder, before, path }) {

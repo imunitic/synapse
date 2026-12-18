@@ -7,10 +7,10 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use synapse_desktop_host::changes::{
-    changed_file, changes_since, commit_changes, commit_log, head_position, head_tree,
-    snapshot_tree, GIT_BASE_ARGS, MAX_FILE_BYTES,
+    changed_file, changes_since, commit_changes, commit_log, folder_position, head_position,
+    head_tree, snapshot_tree, GIT_BASE_ARGS, MAX_FILE_BYTES,
 };
-use synapse_desktop_host::messages::{AddedFile, CommitLog};
+use synapse_desktop_host::messages::{AddedFile, CommitLog, FolderPosition};
 use synapse_desktop_host::open_file::{
     open_changed_file, open_command, run_opener, OpenCommand, Opener,
 };
@@ -348,6 +348,101 @@ async fn head_is_the_branch_before_its_first_commit_and_none_outside_a_repositor
     .await
     .unwrap();
     assert_eq!(changes.head, None);
+}
+
+/// The name of a folder's last part.
+fn name_of(dir: &Path) -> String {
+    dir.file_name().unwrap().to_string_lossy().to_string()
+}
+
+/// The folder as git names it, with every link resolved.
+fn real(dir: &Path) -> String {
+    fs::canonicalize(dir).unwrap().to_string_lossy().to_string()
+}
+
+#[tokio::test]
+async fn a_position_is_the_root_its_name_the_branch_and_the_lines_changed_against_head() {
+    let dir = repository();
+    put(dir.path(), "a.txt", "one\nTWO\nthree\nfour\n");
+    assert_eq!(
+        folder_position(dir.path()).await.unwrap(),
+        FolderPosition {
+            repository: true,
+            name: name_of(dir.path()),
+            root: Some(real(dir.path())),
+            head: Some(branch(dir.path())),
+            added: 2,
+            removed: 1,
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_folder_inside_a_repository_has_its_root_and_name() {
+    let dir = repository();
+    put(dir.path(), "src/deep/b.txt", "b\n");
+    let position = folder_position(&dir.path().join("src").join("deep"))
+        .await
+        .unwrap();
+    assert_eq!(position.name, name_of(dir.path()));
+    assert_eq!(position.root, Some(real(dir.path())));
+}
+
+#[tokio::test]
+async fn a_staged_change_counts_and_an_untracked_file_does_not() {
+    let dir = repository();
+    put(dir.path(), "a.txt", "one\ntwo\nthree\nmore\n");
+    git(dir.path(), &["add", "a.txt"]);
+    put(dir.path(), "loose.txt", "not counted\n");
+    let position = folder_position(dir.path()).await.unwrap();
+    assert_eq!((position.added, position.removed), (1, 0));
+}
+
+#[tokio::test]
+async fn a_repository_with_no_commit_counts_its_staged_lines() {
+    let fresh = tempdir().unwrap();
+    git(fresh.path(), &["init", "-q", "-b", "start"]);
+    put(fresh.path(), "x.txt", "x\ny\n");
+    git(fresh.path(), &["add", "x.txt"]);
+    let position = folder_position(fresh.path()).await.unwrap();
+    assert!(position.repository);
+    assert_eq!(position.head, Some("start".to_string()));
+    assert_eq!((position.added, position.removed), (2, 0));
+}
+
+#[tokio::test]
+async fn a_folder_outside_a_repository_is_only_its_own_name() {
+    let plain = tempdir().unwrap();
+    assert_eq!(
+        folder_position(plain.path()).await.unwrap(),
+        FolderPosition {
+            repository: false,
+            name: name_of(plain.path()),
+            root: None,
+            head: None,
+            added: 0,
+            removed: 0,
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_position_leaves_the_repository_as_it_was() {
+    let dir = repository();
+    put(dir.path(), "a.txt", "one\nTWO\nthree\n");
+    let commit = git(dir.path(), &["rev-parse", "HEAD"]);
+    let index = fs::read(dir.path().join(".git").join("index")).unwrap();
+    let staged = git(dir.path(), &["diff", "--cached", "--name-only"]);
+    folder_position(dir.path()).await.unwrap();
+    assert_eq!(git(dir.path(), &["rev-parse", "HEAD"]), commit);
+    assert_eq!(
+        fs::read(dir.path().join(".git").join("index")).unwrap(),
+        index
+    );
+    assert_eq!(
+        git(dir.path(), &["diff", "--cached", "--name-only"]),
+        staged
+    );
 }
 
 /// Commits the files it is given with the message it is given, and says the commit's hash.

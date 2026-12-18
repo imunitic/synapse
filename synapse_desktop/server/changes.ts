@@ -15,7 +15,7 @@ import {
   utimes,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, relative, sep } from 'node:path'
+import { basename, join, relative, sep } from 'node:path'
 import { HostError } from '../shared/dispatch.ts'
 import {
   MAX_FILE_BYTES,
@@ -24,6 +24,7 @@ import {
   type Commit,
   type CommitLog,
   type FolderChanges,
+  type FolderPosition,
 } from '../shared/changes.ts'
 
 const TIMEOUT_MS = 60_000
@@ -478,6 +479,34 @@ export async function repositoryRoot(folder: string): Promise<string> {
     throw new HostError('unavailable', `git rev-parse failed: ${top.stderr.trim()}`)
   // Only the line's end is dropped: the name of a folder may end in a space.
   return top.stdout.replace(/\r?\n$/, '')
+}
+
+// Where a folder is, for the bar under a terminal: the repository's root and the name of its folder,
+// where HEAD is, and the lines the tracked files add and remove against the last commit, staged or
+// not (against the empty tree before the first commit). Untracked files are not counted. Outside a
+// repository, the folder's own name and nothing else.
+export async function folderPosition(folder: string): Promise<FolderPosition> {
+  if (!(await inRepository(folder))) {
+    return {
+      repository: false,
+      name: basename(folder) || folder,
+      root: null,
+      head: null,
+      added: 0,
+      removed: 0,
+    }
+  }
+  const root = await repositoryRoot(folder)
+  const head = await headPosition(folder)
+  const tree = await headTree(folder)
+  const lines = { added: 0, removed: 0 }
+  if (tree !== null) {
+    const diff = await git(folder, [...DIFF, '--shortstat', tree])
+    if (diff.code !== 0)
+      throw new HostError('unavailable', `git diff failed: ${diff.stderr.trim()}`)
+    Object.assign(lines, shortstat(diff.stdout))
+  }
+  return { repository: true, name: basename(root) || root, root, head, ...lines }
 }
 
 function tooLarge(size: number): ChangedFileBytes {

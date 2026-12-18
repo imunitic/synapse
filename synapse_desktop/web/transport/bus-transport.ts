@@ -2,7 +2,13 @@
 // The pages keep the interface they had; what changed is what is behind it.
 
 import type { Bus } from '../../shared/bus.ts'
-import type { ChangedFileBytes, CommitLog, FolderChanges, Snapshot } from '../../shared/changes.ts'
+import type {
+  ChangedFileBytes,
+  CommitLog,
+  FolderChanges,
+  FolderPosition,
+  Snapshot,
+} from '../../shared/changes.ts'
 import type { NoteStatus } from '../../shared/messages.ts'
 import type {
   AppConfig,
@@ -94,6 +100,10 @@ export class BusTransport implements Transport {
 
   snapshotChanges(folder: string): Promise<Snapshot> {
     return this.bus.request('changes.snapshot', { folder })
+  }
+
+  folderPosition(folder: string): Promise<FolderPosition> {
+    return this.bus.request('changes.position', { folder })
   }
 
   diffChanges(folder: string, before: string, path?: string): Promise<FolderChanges> {
@@ -368,6 +378,8 @@ export class BusTransport implements Transport {
             id: message.id,
             harness: message.harness,
             cwd: message.cwd,
+            ...(message.effort === undefined ? {} : { effort: message.effort }),
+            ...(message.model === undefined ? {} : { model: message.model }),
           })
           break
         case 'transcript':

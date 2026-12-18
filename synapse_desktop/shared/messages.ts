@@ -9,6 +9,7 @@ import {
   commitIdSchema,
   commitLogSchema,
   folderChangesSchema,
+  folderPositionSchema,
   objectIdSchema,
   snapshotSchema,
   treeIdSchema,
@@ -492,6 +493,9 @@ export const messages = {
   // the folder is not in a git repository, and comes with where HEAD is. The changes are those since
   // a snapshot.
   'changes.snapshot': { params: z.object({ folder: path }), result: snapshotSchema },
+  // Where a folder is, for the bar under a terminal: its repository, HEAD and the lines changed
+  // against HEAD.
+  'changes.position': { params: z.object({ folder: path }), result: folderPositionSchema },
   'changes.diff': {
     params: z.object({ folder: path, before: treeIdSchema, path: path.optional() }),
     result: folderChangesSchema,
@@ -582,6 +586,7 @@ export const methodHomes = {
   addConvention: 'registry.add',
   removeConvention: 'registry.remove',
   snapshotChanges: 'changes.snapshot',
+  folderPosition: 'changes.position',
   diffChanges: 'changes.diff',
   readChangedFile: 'changes.file',
   openChangedFile: 'changes.open',

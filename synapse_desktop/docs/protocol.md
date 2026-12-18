@@ -80,6 +80,7 @@ A request has a `name` from the table below, and its `params` are the object tha
 | `changes.log`                                                          | The commits of a branch, a page at a time, or a search of them, below.               |
 | `changes.file`                                                         | One version of a file of the repository, as base64; a path inside `.git` is refused. |
 | `changes.open`                                                         | Open one version of a raster image in the system's default application.              |
+| `changes.position`                                                     | Where a folder is: its repository's name, HEAD, and the lines changed against HEAD.  |
 | `code.states`                                                          | How the code index of each folder's repository stands.                               |
 | `code.refresh`                                                         | Start bringing the code index of a folder's repository up to date, without waiting.  |
 | `diagnose`, `integrations`                                             | What is set up on this machine, and what Synapse is installed into.                  |
@@ -162,13 +163,13 @@ Input and size are taken only from a connection that is attached to the session,
 
 From the host, `data` is one of:
 
-| `type`              | Fields                 | Meaning                                                                                                                 |
-| ------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `snapshot`          | `data`                 | The screen and its scrollback, as escape sequences that draw it. Sent when a connection attaches, before anything else. |
-| `output`            | `data`                 | What the program printed.                                                                                               |
-| `transcript-source` | `id`, `harness`, `cwd` | A conversation of a harness in the terminal is being followed.                                                          |
-| `transcript`        | `id`, `lines`          | Lines of that conversation, in order.                                                                                   |
-| `exit`              | `code`                 | The program ended with that code.                                                                                       |
+| `type`              | Fields                                             | Meaning                                                                                                                                  |
+| ------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `snapshot`          | `data`                                             | The screen and its scrollback, as escape sequences that draw it. Sent when a connection attaches, before anything else.                  |
+| `output`            | `data`                                             | What the program printed.                                                                                                                |
+| `transcript-source` | `id`, `harness`, `cwd`, optional `effort`, `model` | A conversation of a harness in the terminal is being followed. For Claude, the effort and model it was started with when they are known. |
+| `transcript`        | `id`, `lines`                                      | Lines of that conversation, in order.                                                                                                    |
+| `exit`              | `code`                                             | The program ended with that code.                                                                                                        |
 
 A snapshot has 100 lines above the screen. A session whose program has ended is kept, readable, until its tab is closed. A session that no connection has been attached to for 12 hours ends. At most 8 sessions whose programs are running are open at once.
 
