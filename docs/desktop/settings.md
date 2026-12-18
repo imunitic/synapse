@@ -20,16 +20,19 @@ The settings and what each one means are described in [synapse-config](../synaps
 
 ## Home
 
-The pipeline cards of the [Home page](home.md#read-the-pipeline-cards) and how often they refresh. These settings are kept in this app only and are not written to `synapse.conf`.
+The pipeline, view and report cards of the [Home page](home.md#read-the-pipeline-view-and-report-cards) and how often the pipeline cards refresh. These settings are kept in this app only and are not written to `synapse.conf`.
 
 - Refresh Home pipelines every: how many hours pass between two runs of each card's pipeline while the app runs, a whole number from 1 to 168. The default is 2. A result older than this is marked "Stale". Click "Save" to keep a new value.
-- Pipeline cards: the cards you added, each with Edit and Remove. "Add a card" opens the card form. Cards you have not placed yet show on Home at the end of the right column, in the order of this list. To place them, [arrange them on Home](home.md#arrange-the-cards) by dragging a card's header.
+- Home cards: the cards on Home, pipeline, view and report cards alike. Each shows its title, what it shows (such as `view Tasks_Open`), and buttons to edit and remove it. The five vault cards are listed here too. "Add a card" opens the card form. Cards you have not placed yet show on Home at the end of the right column, in the order of this list. To place them, [arrange them on Home](home.md#arrange-the-cards) by dragging a card's header.
 
 The card form asks for:
 
-- Pipeline: one of the pipelines in the [Definitions](definitions.md) panel. The app reads it to offer the fields its result declares, so you choose names and do not type them.
+- Source: "The result of a pipeline", "A view of the vault" or "A report of the vault".
+- Pipeline, for a pipeline card: one of the pipelines in the [Definitions](definitions.md) panel. The app reads it to offer the fields its result declares, so you choose names and do not type them.
+- View, for a view card: one of the vault's [views](vault.md#use-views-and-reports). The app offers the fields the view shows, with the note's `path`. A view card has no input and starts no run.
+- Report, for a report card: one of the vault's [reports](vault.md#use-views-and-reports). The app offers the fields of the views its sections name, with the note's `path`. A report card is always a list of its rows, grouped under one heading per section, so the form does not ask how to show the result or how to group the rows. It has no input and starts no run.
 - Title: the card's title on Home. Its runs are named `Home: ` and the title.
-- Show the result as: "A list", "Counts" or "The summary, as text". For a list, choose the list field and which of its fields give a row's title, the line under it, its link, its badge and its group. "Badge colour from" picks the field that colours the badge. "Second link" picks a field with a second link for each row; it then needs a "Label of the second link" of 1 to 40 characters. "Details, folded" picks a field with a longer text for each row, shown folded under it; it then needs a "Label of the details" of 1 to 40 characters, such as "Last comment". For counts, choose the whole-number fields to show and a label for each. "Colour from" under each count picks a text field of the result that colours its tile, or "None". The colour fields hold `good`, `bad`, `warn` or `neutral`.
+- Show the result as: "A list", "Counts" or "The summary, as text". For a list, choose the list field (a view card always lists its rows) and which of its fields give a row's title, the line under it, its link, its badge and its group. "Badge colour from" picks the field that colours the badge. "Second link" picks a field with a second link for each row; it then needs a "Label of the second link" of 1 to 40 characters. "Details, folded" picks a field with a longer text for each row, shown folded under it; it then needs a "Label of the details" of 1 to 40 characters, such as "Last comment". For counts, choose the whole-number fields to show and a label for each; a view card has one, `count`, the number of its rows. "Colour from" under each count picks a text field of the result that colours its tile, or "None". The colour fields hold `good`, `bad`, `warn` or `neutral`.
 - The input, when the pipeline declares one, in the same editor as the run dialog.
 
 ## Vault

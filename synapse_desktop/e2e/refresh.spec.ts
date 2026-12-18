@@ -54,18 +54,20 @@ test('the refresh of the definitions panel shows a definition that was added aft
   await expect(sidePanel(page).getByRole('button', { name: 'Later_Agent' })).toBeVisible()
 })
 
-test('the refresh of the home page shows a note that needs attention, added after it was read', async ({
+test('the refresh of the home page shows a design under discussion, added after it was read', async ({
   page,
 }) => {
   await page.goto('/')
-  const attention = page.getByLabel('Needs attention', { exact: true })
-  await expect(attention.getByText('Nothing needs attention.')).toBeVisible()
+  // Designs under discussion are listed by the card over the shipped view Designs_Discussing.
+  const discussing = page.getByRole('region', { name: 'Discussing' })
+  await expect(discussing).toBeVisible()
+  await expect(discussing).not.toContainText('Later design')
   writeFileSync(
     join(vault, 'designs', 'p', 'Later design.md'),
     '---\nschema: vault-design-note/v1\ntitle: Later design\nproject: p\nnote_id: p-1\ntags: []\n---\n# Later design\n\n## Status\nDiscussing\n',
   )
-  await attention.getByRole('button', { name: 'Refresh' }).click()
-  await expect(attention).toContainText('Later design')
+  await discussing.getByRole('button', { name: 'Refresh' }).click()
+  await expect(discussing).toContainText('Later design')
 })
 
 test('a note that was changed on disk is read again beside the pencil, with what it links to', async ({

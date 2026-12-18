@@ -55,15 +55,7 @@ export function Rail({ state, dispatch }: { state: ShellState; dispatch: Dispatc
           aria-label={label}
           title={label}
           aria-pressed={state.panelOpen && state.section === section}
-          onClick={() => {
-            // The vault's button also opens its status page, when it shows the section; a second
-            // click hides the panel like the others do.
-            const showing = state.panelOpen && state.section === section
-            dispatch({ type: 'selectSection', section })
-            if (section === 'vault' && !showing) {
-              dispatch({ type: 'openPage', page: { kind: 'vault' } })
-            }
-          }}
+          onClick={() => dispatch({ type: 'selectSection', section })}
         >
           <Glyph />
         </button>

@@ -1,14 +1,16 @@
 # Vault and notes
 
-The vault is the folder of Markdown notes that Synapse reads and writes: designs, tasks, research and what agents have learned. The Vault area shows what in it needs a decision, lets you browse and read every note, and has an agent write or change a note for you. Open it with the vault icon on the rail. To choose the vault, see [Getting started](getting-started.md#choose-the-vault).
+The vault is the folder of Markdown notes that Synapse reads and writes: designs, tasks, research and what agents have learned. The Vault area lets you browse and read every note, shows the vault's views and reports, and has an agent write or change a note for you. Open it with the vault icon on the rail. To choose the vault, see [Getting started](getting-started.md#choose-the-vault).
 
-![The Vault page, with what needs a decision, and the notes in the side panel](img/vault.png)
+The side panel has two lists, chosen at its top: Notes, the notes of the vault, and Views, its views and reports.
+
+![The report Status, with the views and reports in the side panel](img/vault.png)
 
 ## See what needs a decision
 
-The Vault page, titled "What needs a decision", lists the notes that wait for a person: design notes still being discussed, design notes that are ready but not yet turned into a task, open questions, tasks in progress and tasks waiting for review. Each group says what it holds and how many notes are in it. Click a note to open it.
+The report Status lists the notes that wait for a person, in five sections: design notes still being discussed, design notes that are ready but not yet turned into a task, ready designs with open questions, tasks in progress and tasks waiting for review. Open it from Views in the side panel. Each section shows how many notes it holds, and a click on its title folds it. Click a note to open it. The [Home page](home.md#read-the-vault-cards) shows four of these sections as cards.
 
-Under the title are the vault's folder and what it is: how many notes, whether it has an `Index.md`, and whether it is a git repository. The page reads the vault again when a note changes; the refresh button reads it now. When nothing waits, it says "Vault is clear — nothing outstanding."
+Status is shipped with Synapse. To change it, copy it to the vault; see [Use views and reports](#use-views-and-reports).
 
 ## Browse and search the notes
 
@@ -64,7 +66,7 @@ A note under `synapse/<repo>@<branch>/` has no pencil either. Such notes are wha
 
 ## Make a new note
 
-Click the plus at the top of the side panel, or "New note" on the Vault page. Choose the kind of note:
+Click the plus at the top of the side panel. Choose the kind of note:
 
 - Note: any note to keep, such as research, an idea or something learned.
 - Task note: a tracked task, with a status and a checklist.
@@ -74,6 +76,23 @@ A task or design note belongs to a project. Choose one of the projects in the li
 
 Describe the note, choose the harness and the model, and click "Write the note". The agent writes it with Synapse's note skills: it picks the folder, adds tags and links to the notes that exist. Nothing is asked of you while it works, and "Stop" ends it with no note written. The note opens when it is written. If the agent could not write it, the page says why and keeps what you typed.
 
+## Use views and reports
+
+A view is a saved question about the vault: which notes it takes, which of their fields it shows, in what order and how many. A report is a named set of views, each shown as a section with a title. Both are written in the language of `.synapse` files.
+
+Click Views at the top of the side panel to list them: the reports first, then the views. Each has a line on what it is for and a mark that says where it comes from: "shipped", shipped with Synapse, or "vault", written in the vault's own `.synapse/views/` or `.synapse/reports/` folder. A view or report in the vault takes the place of a shipped one with the same name.
+
+Click one to open its page. A view shows its rows as a table, one column for each field it shows. A report shows each section in a card of its own, with its rows. Click a row to open its note. The page reads the vault again when a note changes.
+
+A shipped view or report can only be read. "Copy to the vault" writes it into the vault's folder, and the copy then takes its place, ready to change.
+
+A view or report in the vault has Edit and Delete:
+
+- Edit opens its text in an editor, with the language reference beside it: the shape and the attributes a view or a report takes. As you type, the text is checked, and each problem is listed under the editor and marked where it is. Under them, Preview shows the rows the text gives now. "Save" is ready once the text has no problems; "Cancel" leaves the file as it was.
+- Delete asks first. When reports use the view, the question names them.
+
+"New view" and "New report" at the top of the list open an empty one in the same editor. Write it there, or describe it under "Describe what it should do", choose the harness and the model, and click "Build": the text the agent writes replaces what is in the editor, and undo brings back what was there. The name is in the text, and the page says the file it is saved as. A new one with the name of a shipped one takes its place; one with the name of a view or report already in the vault is refused.
+
 ## Learn more
 
-The notes, their folders and their kinds are described in [Synapse Vault](../synapse/synapse-vault.md). The properties each kind of note has are listed in [the note schema](../synapse/synapse-note-schema.md). The vault folder and how the vault is kept are set in [Settings](settings.md#vault).
+The notes, their folders and their kinds are described in [Synapse Vault](../synapse/synapse-vault.md). The properties each kind of note has are listed in [the note schema](../synapse/synapse-note-schema.md). The language of views and reports, and how to run them on the command line, are described in [Views and reports of the vault](../synapse/synapse-vault-views.md). The vault folder and how the vault is kept are set in [Settings](settings.md#vault).

@@ -4,6 +4,7 @@ import { listExecutions } from '../domain/executions.ts'
 import { shortcutLabel, tabShortcut } from '../domain/tab-shortcuts.ts'
 import { closeWarning, firstMovableIndex } from '../domain/tabs.ts'
 import { tabTitle, type Action, type ShellState, type Tab } from '../state/state.ts'
+import { unsavedPages } from '../state/unsaved-pages.ts'
 import { useRunNames } from '../state/useRunNames.ts'
 import { transport } from '../transport/index.ts'
 import { TAB_ICONS } from './tab-icons.tsx'
@@ -75,7 +76,7 @@ export function TabBar({
     if (tab.id === HOME) return
     const runs =
       tab.page.kind === 'execution' ? await listExecutions(transport).catch(() => []) : []
-    const warning = closeWarning(tab.page, state.terminals, runs)
+    const warning = closeWarning(tab.page, state.terminals, runs, unsavedPages())
     if (warning === null) {
       dispatch({ type: 'closeTab', id: tab.id })
     } else {

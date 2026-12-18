@@ -142,8 +142,8 @@ Discussing
 - Quote frontmatter values as the template shows (the rule is in the `synapse-vault` skill's Frontmatter section).
 - `{now}` is the output of `synapse now`, fetched once. Use the same value for `created` and `updated`. Never infer the time.
 - Tags come only from the configured vocabulary (procedure in the `synapse-vault` skill). `tags` is required; an empty list `[]` is fine.
-- The status value (`Discussing`, `Ready` or `Reference`) goes on the line directly under `## Status`, and the first bullet of `## Open Questions` directly under its heading, with no blank line between. `synapse status` only recognizes them there.
-- `### Alternatives considered`, `## Open Questions` and `## References` are optional. Leave out a section that would be empty. Never add a suffix to a heading (such as `## Open Questions (optional)`): the schema and `synapse status` match the exact heading text.
+- The status value (`Discussing`, `Ready` or `Reference`) goes on the line directly under `## Status`, and the first bullet of `## Open Questions` directly under its heading, with no blank line between. The report `Status` (`synapse vault-search --report Status`) only recognizes them there.
+- `### Alternatives considered`, `## Open Questions` and `## References` are optional. Leave out a section that would be empty. Never add a suffix to a heading (such as `## Open Questions (optional)`): the schema and the report `Status` match the exact heading text.
 - There is no `## Notes` or changelog section.
 - Do not write a `> Compiled task:` line. The synapse-task-note command adds it under the `# ` heading when it compiles the note.
 
@@ -154,7 +154,7 @@ Discussing
 ## Integration
 
 - `/synapse-task-note "{topic}"` reads the matching `Ready` note as its only input.
-- `synapse status` reports `Discussing` notes, `Ready` notes not yet compiled, and `Ready` notes with open questions.
+- `synapse vault-search --report Status [--format json]` reports `Discussing` notes, `Ready` notes not yet compiled, and `Ready` notes with open questions. A vault may change `Status` by putting its own `Status.synapse` in the vault's `.synapse/reports/`, or write its own reports beside it there.
 
 ## Example
 

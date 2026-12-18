@@ -12,11 +12,11 @@ use std::sync::{Arc, Mutex};
 use support::environment;
 use synapse_desktop_host::agents::{
     agent_command, created_path, edit_note, edit_prompt, failure_of, find_pipeline_skill,
-    folder_sentence, generate_text, note_command, note_path_problem, note_prompt, note_tools,
-    opencode_permission, opencode_read_permission, paths_of, prompt_for, read_tools, reason_of,
-    reference_from, restore_note, session_prompt, stream_text, system_for, text_of,
-    touched_elsewhere, vault_dir_of, Access, AgentChoice, AgentRun, AgentRunner, GenerateRequest,
-    NoteSession, NoteSessionRun, Seen,
+    find_vault_skill, folder_sentence, generate_text, note_command, note_path_problem, note_prompt,
+    note_tools, opencode_permission, opencode_read_permission, paths_of, prompt_for, read_tools,
+    reason_of, reference_from, restore_note, session_prompt, stream_text, system_for, text_of,
+    touched_elsewhere, vault_dir_of, view_reference_from, Access, AgentChoice, AgentRun,
+    AgentRunner, GenerateRequest, NoteSession, NoteSessionRun, Seen,
 };
 use synapse_desktop_host::cli::{CliRun, CliRunner};
 use synapse_desktop_host::dispatch::{serve, Handlers, ServeOptions};
@@ -24,8 +24,8 @@ use synapse_desktop_host::families::{agent_families, first_families, next_famili
 use synapse_desktop_host::inject::SessionPlan;
 use synapse_desktop_host::link::{link_pair, ClientLink};
 use synapse_desktop_host::messages::{
-    AgentRunParams, AppConfig, CliResult, DefinitionDraftKind, DefinitionKind, DefinitionName,
-    Harness, HomeLayout, NoteKind, Project,
+    AgentRunParams, AppConfig, CliResult, DefinitionKind, DefinitionName, Harness, HomeLayout,
+    NoteKind, Project,
 };
 use synapse_desktop_host::models::ModelStore;
 use synapse_desktop_host::note_runs::NoteRuns;
@@ -46,11 +46,11 @@ fn reviewer() -> Vec<DefinitionName> {
     vec![
         DefinitionName {
             name: "Reviewer".into(),
-            kind: DefinitionDraftKind::Agent,
+            kind: DefinitionKind::Agent,
         },
         DefinitionName {
             name: "Review_Code".into(),
-            kind: DefinitionDraftKind::Prompt,
+            kind: DefinitionKind::Prompt,
         },
     ]
 }
@@ -123,6 +123,79 @@ fn the_kind_skill_is_refused_and_the_kind_prompt_is_taken() {
     };
     assert!(ask("skill").is_err());
     assert!(ask("prompt").is_ok());
+}
+
+const VAULT_SKILL: &str = "---\nname: synapse-vault\n---\n# Synapse Vault\n## Search before you answer\nsearch first\n## Views and reports\nA view is a saved vault-search.\nView Tasks_Open [Where => {}, Fields => []];\n## Which command changes a note\nvault-edit";
+
+#[test]
+fn the_section_on_views_and_reports_is_cut_exactly_out_of_the_vault_skill() {
+    assert_eq!(
+        view_reference_from(VAULT_SKILL).unwrap(),
+        "## Views and reports\nA view is a saved vault-search.\nView Tasks_Open [Where => {}, Fields => []];"
+    );
+    let last = VAULT_SKILL.split("\n## Which").next().unwrap();
+    assert!(view_reference_from(last).unwrap().contains("Tasks_Open"));
+    assert!(view_reference_from("# nothing here")
+        .unwrap_err()
+        .message
+        .contains("layout"));
+}
+
+#[test]
+fn a_view_or_a_report_is_written_with_that_section_and_none_of_the_pipeline_skill() {
+    let d = reviewer();
+    let view = system_for(&request(DefinitionKind::View, &d, None), VAULT_SKILL).unwrap();
+    assert!(view.contains("Synapse Vault. Write a View"));
+    assert!(view.contains("A view is a saved vault-search."));
+    assert!(view.contains("synapse vault-check --source -"));
+    assert!(!view.contains("search first") && !view.contains("vault-edit"));
+    assert!(!view.contains("synapse-pipeline"));
+    assert!(
+        system_for(&request(DefinitionKind::Report, &d, None), VAULT_SKILL)
+            .unwrap()
+            .contains("Write a Report")
+    );
+    assert!(prompt_for(&request(DefinitionKind::Report, &d, None)).contains("Write a new report"));
+    let views = [DefinitionName {
+        name: "Tasks_Open".into(),
+        kind: DefinitionKind::View,
+    }];
+    assert!(
+        prompt_for(&request(DefinitionKind::Report, &views, None)).contains("- view Tasks_Open")
+    );
+    assert!(serde_json::from_value::<AgentRunParams>(json!({
+        "kind": "definition", "what": "report", "prompt": "p",
+        "definitions": [{ "name": "Tasks_Open", "kind": "view" }],
+    }))
+    .is_ok());
+}
+
+#[test]
+fn the_section_is_in_the_vault_skill_that_ships_with_the_synapse_package() {
+    let real = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packages/synapse/skills/synapse-vault/SKILL.md");
+    let reference = view_reference_from(&fs::read_to_string(real).unwrap()).unwrap();
+    assert!(reference.contains("synapse vault-check --source -"));
+    assert!(!reference.contains("## Which command changes a note"));
+}
+
+#[test]
+fn the_vault_skill_is_read_from_the_synapse_package_and_its_absence_is_said() {
+    let dir = tempdir().unwrap();
+    let pkg = dir.path().join("synapse");
+    fs::create_dir_all(pkg.join("harness")).unwrap();
+    fs::create_dir_all(pkg.join("skills/synapse-vault")).unwrap();
+    fs::write(pkg.join("skills/synapse-vault/SKILL.md"), VAULT_SKILL).unwrap();
+    let root = pkg.to_string_lossy().to_string();
+    let env = environment(
+        dir.path(),
+        &[("PATH", ""), ("SYNAPSE_CONTENT_ROOT", root.as_str())],
+    );
+    assert_eq!(find_vault_skill(&env, &[]).unwrap(), VAULT_SKILL);
+    fs::remove_dir_all(pkg.join("skills/synapse-vault")).unwrap();
+    let none = find_vault_skill(&env, &[]).unwrap_err();
+    assert!(none.message.contains("not found"));
+    assert_eq!(none.code, ErrorCode::Conflict);
 }
 
 #[test]

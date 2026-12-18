@@ -1,5 +1,6 @@
-// The Home pipeline cards: each card with its runs and the final result of its last completed run,
-// and the app-wide timer that refreshes them. One state is shared through a context, so the Home
+// The Home cards: each pipeline card with its runs and the final result of its last completed run,
+// and the app-wide timer that refreshes them. A view card is listed here with no run; it reads its
+// view itself each time it shows. One state is shared through a context, so the Home
 // page and the timer see the same runs.
 
 import {
@@ -19,6 +20,7 @@ import { listDefinitions } from '../domain/definitions.ts'
 import {
   cardState,
   cardsToRefresh,
+  isPipelineCard,
   readCardRuns,
   startCardRun,
   type CardResult,
@@ -103,6 +105,7 @@ export function HomeCardsProvider({ children }: { children: ReactNode }): JSX.El
 
   const refresh = useCallback(
     async (card: HomeCard) => {
+      if (!isPipelineCard(card)) return
       const known = latest.current.find((view) => view.card.id === card.id)
       if (known?.runs.running != null || starting.current.has(card.id)) return
       starting.current.add(card.id)
@@ -164,6 +167,10 @@ async function readCards(cards: readonly HomeCard[]): Promise<Omit<HomeCardView,
       : new Set(definitions.filter((d) => d.kind === 'pipeline').map((d) => d.name))
   return Promise.all(
     cards.map(async (card) => {
+      if (!isPipelineCard(card)) {
+        const none = { running: null, lastCompleted: null, failedSince: null }
+        return { card, runs: none, result: null, work: null, missing: false }
+      }
       const { runs, result, work } = await readCardRuns(transport, card).catch(() => ({
         runs: cardState([], card),
         result: null,

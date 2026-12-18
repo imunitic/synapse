@@ -21,6 +21,12 @@ test.afterEach(() => {
   resetWorldSettings()
 })
 
+// The cards over the shipped views that a new config has, by title, after the Ready one that is
+// dragged around below.
+const READY = 'Ready, not yet compiled'
+const DISCUSSING = 'Discussing'
+const OTHER_VIEW_CARDS = ['Open questions', 'In progress', 'Awaiting review']
+
 // The accessible names of the cards in a column of the Home grid, top to bottom.
 function column(page: Page, n: 0 | 1) {
   return page.locator('.home-column').nth(n).locator('.home-slot > section')
@@ -70,31 +76,44 @@ test('a card is dragged to the other column, another is moved with the keyboard,
 }) => {
   await openHome(page)
   await expect.poll(() => namesIn(page, 0)).toEqual(['Needs attention', 'Continue'])
-  await expect.poll(() => namesIn(page, 1)).toEqual(['Vault', 'Pipelines'])
+  await expect
+    .poll(() => namesIn(page, 1))
+    .toEqual([DISCUSSING, READY, ...OTHER_VIEW_CARDS, 'Pipelines'])
 
-  // Drag the Vault card by its title to just inside the top of Needs attention.
-  await dragTitleOnto(page, 'Vault', 'Needs attention')
+  // Drag the first view card by its title to just inside the top of Needs attention.
+  await dragTitleOnto(page, READY, 'Needs attention')
   await page.mouse.up()
-  await expect.poll(() => namesIn(page, 0)).toEqual(['Vault', 'Needs attention', 'Continue'])
+  await expect.poll(() => namesIn(page, 0)).toEqual([READY, 'Needs attention', 'Continue'])
 
   // Move Continue up with the arrow keys on its handle: two keys pressed at once both count.
   const handle = page.getByRole('button', { name: 'Move Continue where you left off' })
   await handle.focus()
   await page.keyboard.press('ArrowUp')
   await page.keyboard.press('ArrowUp')
-  await expect.poll(() => namesIn(page, 0)).toEqual(['Continue', 'Vault', 'Needs attention'])
+  await expect.poll(() => namesIn(page, 0)).toEqual(['Continue', READY, 'Needs attention'])
   // Then to the other column. The handle keeps focus after the move.
   await page.keyboard.press('ArrowRight')
-  await expect.poll(() => namesIn(page, 0)).toEqual(['Vault', 'Needs attention'])
-  await expect.poll(() => namesIn(page, 1)).toEqual(['Continue', 'Pipelines'])
+  await expect.poll(() => namesIn(page, 0)).toEqual([READY, 'Needs attention'])
+  await expect
+    .poll(() => namesIn(page, 1))
+    .toEqual(['Continue', DISCUSSING, ...OTHER_VIEW_CARDS, 'Pipelines'])
   await expect(handle).toBeFocused()
   const right = await namesIn(page, 1)
   // The page shows a move before the save answers: reload only once the last one is saved.
-  await expect.poll(() => savedRight()).toEqual(['continue', 'pipelines'])
+  await expect
+    .poll(() => savedRight())
+    .toEqual([
+      'continue',
+      'designs-discussing',
+      'open-questions',
+      'tasks-open',
+      'tasks-in-review',
+      'pipelines',
+    ])
 
   await page.reload()
   await expect(page.getByRole('region', { name: 'Continue' })).toBeVisible()
-  await expect.poll(() => namesIn(page, 0)).toEqual(['Vault', 'Needs attention'])
+  await expect.poll(() => namesIn(page, 0)).toEqual([READY, 'Needs attention'])
   await expect.poll(() => namesIn(page, 1)).toEqual(right)
 })
 
@@ -106,8 +125,12 @@ test('Escape ends a drag with no change', async ({ page }) => {
   await page.mouse.up()
 
   await expect.poll(() => namesIn(page, 0)).toEqual(['Needs attention', 'Continue'])
-  await expect.poll(() => namesIn(page, 1)).toEqual(['Vault', 'Pipelines'])
+  await expect
+    .poll(() => namesIn(page, 1))
+    .toEqual([DISCUSSING, READY, ...OTHER_VIEW_CARDS, 'Pipelines'])
   await page.reload()
   await expect(page.getByRole('region', { name: 'Pipelines' })).toBeVisible()
-  await expect.poll(() => namesIn(page, 1)).toEqual(['Vault', 'Pipelines'])
+  await expect
+    .poll(() => namesIn(page, 1))
+    .toEqual([DISCUSSING, READY, ...OTHER_VIEW_CARDS, 'Pipelines'])
 })

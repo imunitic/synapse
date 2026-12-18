@@ -1,7 +1,6 @@
 with Ada.Containers.Vectors;
-with Ada.Strings.Unbounded;
 
-with Synapse.Core.JSON;
+with Synapse.Core.Language;
 
 --  What a definition file says, as the parser reads it and before anything
 --  checks that it makes sense: the four kinds of definition, a pipeline's
@@ -12,47 +11,30 @@ with Synapse.Core.JSON;
 package Synapse.Pipeline.Syntax is
 
    --  A name, with where it was written: a step in an edge, the name of a
-   --  definition, the name of an attribute.
-   type Reference is record
-      Name   : Ada.Strings.Unbounded.Unbounded_String;
-      Line   : Positive := 1;
-      Column : Positive := 1;
-   end record;
+   --  definition, the name of an attribute. These generic parts are those of
+   --  the language of `.synapse` files, renamed here so that every user of
+   --  this package keeps its names.
+   subtype Reference is Synapse.Core.Language.Reference;
 
    --  The right-hand side of `=>`.
-   type Value_Kind is
-     (Name_Value, String_Value, Integer_Value, JSON_Value);
+   subtype Value_Kind is Synapse.Core.Language.Value_Kind;
 
-   type Value (Kind : Value_Kind := Name_Value) is record
-      Line   : Positive := 1;
-      Column : Positive := 1;
+   function Name_Value return Value_Kind
+     renames Synapse.Core.Language.Name_Value;
+   function String_Value return Value_Kind
+     renames Synapse.Core.Language.String_Value;
+   function Integer_Value return Value_Kind
+     renames Synapse.Core.Language.Integer_Value;
+   function JSON_Value return Value_Kind
+     renames Synapse.Core.Language.JSON_Value;
 
-      case Kind is
-         when Name_Value =>
-            Name : Ada.Strings.Unbounded.Unbounded_String;
+   subtype Value is Synapse.Core.Language.Value;
 
-         when String_Value =>
-            Text : Ada.Strings.Unbounded.Unbounded_String;
+   package Reference_Vectors renames Synapse.Core.Language.Reference_Vectors;
 
-         when Integer_Value =>
-            Number : Long_Long_Integer := 0;
+   subtype Attribute is Synapse.Core.Language.Attribute;
 
-         when JSON_Value =>
-            Source : Ada.Strings.Unbounded.Unbounded_String;
-            Json   : Synapse.Core.JSON.Value;
-      end case;
-   end record;
-
-   package Reference_Vectors is new Ada.Containers.Vectors
-     (Positive, Reference);
-
-   type Attribute is record
-      Name : Reference;
-      Item : Value;
-   end record;
-
-   package Attribute_Vectors is new Ada.Containers.Vectors
-     (Positive, Attribute);
+   package Attribute_Vectors renames Synapse.Core.Language.Attribute_Vectors;
 
    --  `Name [attributes];` inside a pipeline.
    type Step is record

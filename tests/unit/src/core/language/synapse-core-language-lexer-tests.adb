@@ -5,9 +5,9 @@ with Interfaces;
 with AUnit.Assertions;
 
 with Synapse.Core.JSON;
-with Synapse.Pipeline.Source_Errors;
+with Synapse.Core.Language.Source_Errors;
 
-package body Synapse.Pipeline.Lexer.Tests is
+package body Synapse.Core.Language.Lexer.Tests is
 
    use AUnit.Assertions;
    use Ada.Strings.Unbounded;
@@ -16,7 +16,7 @@ package body Synapse.Pipeline.Lexer.Tests is
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 
    package JSON renames Synapse.Core.JSON;
-   package Errors renames Synapse.Pipeline.Source_Errors;
+   package Errors renames Synapse.Core.Language.Source_Errors;
 
    use type JSON.Kind;
 
@@ -350,7 +350,7 @@ package body Synapse.Pipeline.Lexer.Tests is
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
-      return AUnit.Format ("Synapse.Pipeline.Lexer");
+      return AUnit.Format ("Synapse.Core.Language.Lexer");
    end Name;
 
    overriding
@@ -397,4 +397,4 @@ package body Synapse.Pipeline.Lexer.Tests is
          "Random source never raises");
    end Register_Tests;
 
-end Synapse.Pipeline.Lexer.Tests;
+end Synapse.Core.Language.Lexer.Tests;

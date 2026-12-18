@@ -112,13 +112,35 @@ export interface HomeLayout {
   right: string[]
 }
 
-// A Home card: the result of a pipeline's last run.
-export interface HomeCard {
+// A Home card: the result of a pipeline's last run, the rows of a vault view, or the rows of a
+// vault report.
+export type HomeCard = PipelineHomeCard | ViewHomeCard | ReportHomeCard
+
+export interface PipelineHomeCard {
   id: string
   pipeline: string
   title: string
   // The run's input; null when the pipeline declares none.
   input: unknown
+  view: HomeView
+}
+
+// A card over a view of the vault, read again each time Home shows; it has no run.
+export interface ViewHomeCard {
+  id: string
+  // The view's id.
+  vaultView: string
+  title: string
+  view: HomeView
+}
+
+// A card over a report of the vault, its rows grouped under the title of their section; read again
+// each time Home shows, like a view card.
+export interface ReportHomeCard {
+  id: string
+  // The report's id.
+  vaultReport: string
+  title: string
   view: HomeView
 }
 
@@ -176,10 +198,17 @@ export interface NewDefinition {
   text: string
 }
 
+// A view or report of the vault to write in the vault's `.synapse/` folder: a new file, the text of
+// one that was read, or none. Copy to the vault is a new file with the shipped text.
+export type ViewWrite =
+  | { mode: 'new'; kind: 'view' | 'report'; id: string; text: string }
+  | { mode: 'replace'; kind: 'view' | 'report'; id: string; previous: string; text: string }
+  | { mode: 'delete'; kind: 'view' | 'report'; id: string }
+
 // A description to have an agent write a definition from. What exists is given
 // so that the text reuses it and does not take a name that is used.
 export interface GenerateRequest {
-  kind: 'pipeline' | 'system' | 'agent' | 'prompt'
+  kind: 'pipeline' | 'system' | 'agent' | 'prompt' | 'view' | 'report'
   prompt: string
   // The harness that writes it; the default harness when absent.
   harness?: Harness
@@ -190,7 +219,10 @@ export interface GenerateRequest {
   // The text to change, when the prompt asks for a change to a definition that
   // exists and not for a new one.
   current?: string
-  definitions: { name: string; kind: 'pipeline' | 'system' | 'agent' | 'prompt' }[]
+  definitions: {
+    name: string
+    kind: 'pipeline' | 'system' | 'agent' | 'prompt' | 'view' | 'report'
+  }[]
   // The id the client made for this run, to watch and stop it by.
   run?: string
 }
@@ -488,6 +520,9 @@ export interface Transport {
   // Removes a definition file. Whether something still uses it is for the caller to have
   // looked at.
   deleteDefinition(path: string): Promise<void>
+  // Writes or removes a view or report in `<vault>/.synapse/views/` or `.synapse/reports/`. A new
+  // file never replaces one, and a replace is refused when the file no longer holds `previous`.
+  writeView(item: ViewWrite): Promise<{ path: string }>
 
   // What is not committed in a folder: the tree of its last commit, which is null when the folder is
   // not in a git repository, and the changes since a tree. Nothing in the repository is touched.

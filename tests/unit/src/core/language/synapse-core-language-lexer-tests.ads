@@ -1,7 +1,7 @@
 with AUnit;
 with AUnit.Test_Cases;
 
-package Synapse.Pipeline.Lexer.Tests is
+package Synapse.Core.Language.Lexer.Tests is
 
    type Test_Case is new AUnit.Test_Cases.Test_Case with null record;
 
@@ -11,4 +11,4 @@ package Synapse.Pipeline.Lexer.Tests is
    overriding
    procedure Register_Tests (T : in out Test_Case);
 
-end Synapse.Pipeline.Lexer.Tests;
+end Synapse.Core.Language.Lexer.Tests;

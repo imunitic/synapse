@@ -60,6 +60,7 @@ import {
 } from './conventions.ts'
 import { addProject, listProjects, loadProjects } from './projects.ts'
 import { inspectVault, seedVault } from './vault.ts'
+import { viewReadRoots, writeView } from './views.ts'
 import { vaultImage } from './vault-image.ts'
 import { diagnose } from './doctor.ts'
 import { histories, listSessions, listWorkspaces } from './history/history.ts'
@@ -222,14 +223,33 @@ function startRun(
   return request.run === undefined ? undefined : context.noteRuns.start(request.run)
 }
 
+// The real path of a file the file messages may read: where definitions are, the work directory's
+// records, and the folders of views and reports. Only a path outside the first two asks
+// `synapse` where the vault is.
 async function insideRoots(path: string, context: Context): Promise<string> {
   const config = await loadConfig(context.configFile, context.environment)
   try {
     return await resolveInside(path, allowedRoots(config, context.environment))
   } catch (error) {
+    if (!(error instanceof OutsideRoots)) throw error
+  }
+  try {
+    return await resolveInside(path, await viewRoots(config, context))
+  } catch (error) {
     if (error instanceof OutsideRoots) throw new HostError('forbidden', error.message)
     throw error
   }
+}
+
+async function viewRoots(config: AppConfig, context: Context): Promise<string[]> {
+  const settings = await context.runCli({
+    binary: 'synapse',
+    args: ['config', 'list', '--format', 'json'],
+    config,
+  })
+  const vault = settings.code === 0 ? vaultDirOf(settings.stdout) : null
+  const contentRoot = await findContentRoot(cliEnvironment(context.environment.env, config))
+  return viewReadRoots(vault, contentRoot)
 }
 
 async function pathsOf_(context: Context): Promise<AppPaths> {
@@ -404,6 +424,7 @@ const handlers: Handlers = {
               ...(effort === undefined ? {} : { effort }),
               env: config.env,
               pathVariable: context.environment.env.PATH ?? '',
+              contentEnv: cliEnvironment(context.environment.env, config),
               agent: context.agent,
               ...(handle === undefined ? {} : { signal: handle.signal }),
               ...(handle === undefined ? {} : { onLine: handle.publish }),
@@ -538,6 +559,18 @@ const handlers: Handlers = {
       throw error
     }
     return { path }
+  },
+
+  async 'view.write'(item, context) {
+    const config = await loadConfig(context.configFile, context.environment)
+    const settings = await context.runCli({
+      binary: 'synapse',
+      args: ['config', 'list', '--format', 'json'],
+      config,
+    })
+    const vault = vaultDirOf(settings.stdout)
+    if (vault === null) throw new HostError('conflict', 'no vault is set up to write the view in')
+    return writeView(vault, item)
   },
 
   async 'changes.snapshot'({ folder }) {

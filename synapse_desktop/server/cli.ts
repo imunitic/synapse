@@ -24,7 +24,7 @@ const ALLOWED_SUBCOMMANDS: Record<CliBinary, readonly string[]> = {
     'config',
     'index',
     'projects',
-    'status',
+    'vault-check',
     'vault-list',
     'vault-read',
     'vault-search',
@@ -68,15 +68,6 @@ function refuseConfig(args: readonly string[]): string | null {
   return 'config takes list, set or unset'
 }
 
-// `status [--format json|text]`, and nothing else of `synapse status`.
-function refuseStatus(args: readonly string[]): string | null {
-  const [, ...rest] = args
-  if (rest.length === 0) return null
-  const formatted =
-    rest.length === 2 && rest[0] === '--format' && ['json', 'text'].includes(rest[1] ?? '')
-  return formatted ? null : 'status takes only --format json or text'
-}
-
 // `projects [list] [--format json|text]` and `projects add <name> <prefix>`, and nothing else.
 function refuseProjects(args: readonly string[]): string | null {
   const [, ...rest] = args
@@ -93,20 +84,82 @@ function refuseProjects(args: readonly string[]): string | null {
   return 'projects takes list or add'
 }
 
-// The read-only commands of the vault. `vault-list` takes nothing; each of the
-// others takes one argument that is not a flag, a note's path or a search.
+// The name of a definition, such as a pipeline, an agent or a view.
+const DEFINITION_NAME = /^[A-Za-z][A-Za-z0-9_]*$/
+
+// The options of `vault-search` and `vault-check`, each at most once, by name; a flag without a
+// value maps to ''. Null when an option is unknown, repeated or lacks its value.
+function vaultOptions(
+  rest: readonly string[],
+  takesValue: readonly string[],
+  flags: readonly string[],
+): Map<string, string> | null {
+  const options = new Map<string, string>()
+  for (let at = 0; at < rest.length; at++) {
+    const name = rest[at] ?? ''
+    if (options.has(name)) return null
+    if (flags.includes(name)) {
+      options.set(name, '')
+    } else if (takesValue.includes(name) && at + 1 < rest.length) {
+      options.set(name, rest[++at] ?? '')
+    } else {
+      return null
+    }
+  }
+  return options
+}
+
+const FIELD_LIST = /^[A-Za-z0-9_.,-]{1,200}$/
+
+// `vault-search` in the forms the CLI accepts: a rule on standard input with `--fields`; a view or
+// a report by its id, from its file or from standard input with `--source -`; or the list of views
+// or reports. Each may add `--format json|text`.
+function refuseVaultSearch(rest: readonly string[]): string | null {
+  const refusal =
+    'vault-search takes only --fields, --view or --report with --source -, --views or --reports, and --format json or text'
+  const options = vaultOptions(
+    rest,
+    ['--fields', '--format', '--view', '--report', '--source'],
+    ['--views', '--reports'],
+  )
+  if (options === null) return refusal
+  const format = options.get('--format')
+  if (format !== undefined && !['json', 'text'].includes(format)) return refusal
+  const source = options.get('--source')
+  if (source !== undefined && source !== '-') return refusal
+  const modes = ['--view', '--report', '--views', '--reports'].filter((mode) => options.has(mode))
+  const fields = options.get('--fields')
+  if (modes.length === 0) {
+    return fields !== undefined && FIELD_LIST.test(fields) && source === undefined ? null : refusal
+  }
+  if (modes.length > 1 || fields !== undefined) return refusal
+  const [mode] = modes
+  if (mode === '--view' || mode === '--report') {
+    return DEFINITION_NAME.test(options.get(mode) ?? '') ? null : refusal
+  }
+  return source === undefined ? null : refusal
+}
+
+// `vault-check --format json [--source -]`: the audit as JSON, of the vault or of the view or
+// report text on standard input.
+function refuseVaultCheck(rest: readonly string[]): string | null {
+  const options = vaultOptions(rest, ['--format', '--source'], [])
+  const source = options?.get('--source')
+  return options?.get('--format') === 'json' && (source === undefined || source === '-')
+    ? null
+    : 'vault-check takes only --format json and --source -'
+}
+
+// The read-only commands of the vault. `vault-list` takes nothing; `vault-search` and
+// `vault-check` take their options; each of the others takes one argument that is not a flag, a
+// note's path or a search.
 function refuseVault(args: readonly string[]): string | null {
   const [subcommand, ...rest] = args
   if (subcommand === 'vault-list') {
     return rest.length === 0 ? null : 'vault-list takes no arguments'
   }
-  // A search by a rule on standard input names the columns it wants back.
-  if (subcommand === 'vault-search') {
-    const fields = rest[1] ?? ''
-    return rest.length === 2 && rest[0] === '--fields' && /^[A-Za-z0-9_.,-]{1,200}$/.test(fields)
-      ? null
-      : 'vault-search takes only --fields and a list of fields'
-  }
+  if (subcommand === 'vault-search') return refuseVaultSearch(rest)
+  if (subcommand === 'vault-check') return refuseVaultCheck(rest)
   if (rest.length !== 1 || (rest[0] ?? '').startsWith('-') || (rest[0] ?? '') === '') {
     return `${subcommand ?? 'the command'} takes one argument that is not a flag`
   }
@@ -154,9 +207,6 @@ function refuseIndex(args: readonly string[]): string | null {
     : 'of the code index only map, show, find and callers run, with --json and --namespace'
 }
 
-// The name of a definition, such as a pipeline or an agent.
-const DEFINITION_NAME = /^[A-Za-z][A-Za-z0-9_]*$/
-
 // `export <name>`. It prints the export and the page saves it, so `--out` is not for this host.
 function refuseExport(args: readonly string[]): string | null {
   const [, ...rest] = args
@@ -195,7 +245,6 @@ export function refuseCli(binary: CliBinary, args: readonly string[]): string | 
     if (subcommand === 'export') return refuseExport(args)
     return importing ? refuseImport(args) : null
   }
-  if (subcommand === 'status') return refuseStatus(args)
   if (subcommand === 'projects') return refuseProjects(args)
   if (subcommand === 'index' || subcommand === 'callers') return refuseIndex(args)
   if (subcommand?.startsWith('vault-')) return refuseVault(args)

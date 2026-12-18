@@ -69,6 +69,7 @@ A request has a `name` from the table below, and its `params` are the object tha
 | `agent.run`                                                            | Have a harness write a definition, a note, a change to a note or the input of a run. |
 | `note.restore`                                                         | Put a note back as it was before an edit.                                            |
 | `definition.preview`, `definition.write`                               | Check and save a definition.                                                         |
+| `view.write`                                                           | Make, save or delete a view or report in the vault's `.synapse/` folder.             |
 | `run.start`, `run.stop`, `run.ask`                                     | Start a run of a pipeline, stop it, and ask it about itself.                         |
 | `run.answer`, `run.pause`, `run.resume`                                | Answer a run that waits, hold a run before its next step, and let it go on, below.   |
 | `run.continue`                                                         | Go on with a run that failed or was interrupted, below.                              |

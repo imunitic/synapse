@@ -12,6 +12,7 @@ import { ChevronIcon, FolderIcon, NoteIcon, PlusIcon, RefreshIcon } from '../com
 import type { Action, ShellState } from '../state/state.ts'
 import { useLoad } from '../state/useLoad.ts'
 import { useWatch } from '../state/useWatch.ts'
+import { NewViewMenu, ViewsList } from './ViewsList.tsx'
 
 function Folder({
   folder,
@@ -72,7 +73,7 @@ function Folder({
   )
 }
 
-// The vault's notes as a tree of folders, and a search over their text.
+// The vault's notes as a tree of folders and a search over their text, or its views and reports.
 export function VaultPanel({ state, dispatch }: { state: ShellState; dispatch: Dispatch<Action> }) {
   const loadAll = useCallback(() => listNotes(transport), [])
   // Read again when a note has been written.
@@ -88,6 +89,12 @@ export function VaultPanel({ state, dispatch }: { state: ShellState; dispatch: D
     | { status: 'failed'; error: string }
   >({ status: 'idle' })
   const active = state.activeId?.startsWith('note:') ? state.activeId.slice(5) : null
+  // The views are shown first when the page that opens the panel is a view or a report.
+  const [showing, setShowing] = useState<'notes' | 'views'>(() =>
+    state.activeId?.startsWith('view:') === true || state.activeId?.startsWith('report:') === true
+      ? 'views'
+      : 'notes',
+  )
 
   function openNote(path: string) {
     dispatch({ type: 'openPage', page: { kind: 'note', path } })
@@ -140,81 +147,107 @@ export function VaultPanel({ state, dispatch }: { state: ShellState; dispatch: D
           <button className="icon-button" aria-label="Refresh the notes" onClick={reload}>
             <RefreshIcon />
           </button>
-          <button
-            className="icon-button"
-            aria-label="New note"
-            onClick={() => dispatch({ type: 'openPage', page: { kind: 'new-note' } })}
-          >
-            <PlusIcon />
-          </button>
+          {showing === 'views' ? (
+            <NewViewMenu dispatch={dispatch} />
+          ) : (
+            <button
+              className="icon-button"
+              aria-label="New note"
+              onClick={() => dispatch({ type: 'openPage', page: { kind: 'new-note' } })}
+            >
+              <PlusIcon />
+            </button>
+          )}
         </div>
       </div>
-      <form className="panel-search" role="search" onSubmit={(event) => void search(event)}>
-        <input
-          type="search"
-          aria-label="Search the notes"
-          placeholder="Search the notes"
-          value={draft}
-          onChange={(event) => {
-            setDraft(event.target.value)
-            if (event.target.value.trim() === '') {
-              setQuery('')
-              setHits({ status: 'idle' })
-            }
-          }}
-        />
-      </form>
-      {query !== '' ? (
-        <div className="list" aria-label="Search results">
-          {hits.status === 'busy' && <p className="panel-empty">Searching…</p>}
-          {hits.status === 'failed' && (
-            <p className="panel-empty" role="alert">
-              {hits.error}
-            </p>
-          )}
-          {hits.status === 'ready' &&
-            hits.data.exact.length === 0 &&
-            hits.data.related.length === 0 && (
-              <p className="panel-empty">No note has those words.</p>
-            )}
-          {hits.status === 'ready' && hits.data.exact.length > 0 && (
-            <section aria-label="Exact matches">
-              <h3 className="panel-subtitle search-group">Exact matches</h3>
-              {hits.data.exact.map(hitButton)}
-            </section>
-          )}
-          {hits.status === 'ready' && hits.data.related.length > 0 && (
-            <section aria-label="Related notes">
-              {/* Without exact matches the list is just the results, as it always was. */}
-              {hits.data.exact.length > 0 && (
-                <h3 className="panel-subtitle search-group">Related</h3>
-              )}
-              {hits.data.related.map(hitButton)}
-            </section>
-          )}
-        </div>
+      <div className="subtabs" role="group" aria-label="Show">
+        <button
+          className="subtab"
+          aria-pressed={showing === 'notes'}
+          onClick={() => setShowing('notes')}
+        >
+          Notes
+        </button>
+        <button
+          className="subtab"
+          aria-pressed={showing === 'views'}
+          onClick={() => setShowing('views')}
+        >
+          Views
+        </button>
+      </div>
+      {showing === 'views' ? (
+        <ViewsList state={state} dispatch={dispatch} />
       ) : (
-        <div className="tree" aria-label="Notes">
-          {notes.status === 'loading' && <p className="panel-empty">Loading…</p>}
-          {notes.status === 'failed' && (
-            <p className="panel-empty" role="alert">
-              {notes.error.includes('no vault') ? 'No vault is chosen.' : notes.error}
-            </p>
-          )}
-          {tree !== null && notes.status === 'ready' && notes.data.length === 0 && (
-            <p className="panel-empty">The vault has no notes.</p>
-          )}
-          {tree !== null && (
-            <Folder
-              folder={tree}
-              depth={0}
-              open={open}
-              toggle={toggle}
-              active={active}
-              onOpen={openNote}
+        <>
+          <form className="panel-search" role="search" onSubmit={(event) => void search(event)}>
+            <input
+              type="search"
+              aria-label="Search the notes"
+              placeholder="Search the notes"
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value)
+                if (event.target.value.trim() === '') {
+                  setQuery('')
+                  setHits({ status: 'idle' })
+                }
+              }}
             />
+          </form>
+          {query !== '' ? (
+            <div className="list" aria-label="Search results">
+              {hits.status === 'busy' && <p className="panel-empty">Searching…</p>}
+              {hits.status === 'failed' && (
+                <p className="panel-empty" role="alert">
+                  {hits.error}
+                </p>
+              )}
+              {hits.status === 'ready' &&
+                hits.data.exact.length === 0 &&
+                hits.data.related.length === 0 && (
+                  <p className="panel-empty">No note has those words.</p>
+                )}
+              {hits.status === 'ready' && hits.data.exact.length > 0 && (
+                <section aria-label="Exact matches">
+                  <h3 className="panel-subtitle search-group">Exact matches</h3>
+                  {hits.data.exact.map(hitButton)}
+                </section>
+              )}
+              {hits.status === 'ready' && hits.data.related.length > 0 && (
+                <section aria-label="Related notes">
+                  {/* Without exact matches the list is just the results, as it always was. */}
+                  {hits.data.exact.length > 0 && (
+                    <h3 className="panel-subtitle search-group">Related</h3>
+                  )}
+                  {hits.data.related.map(hitButton)}
+                </section>
+              )}
+            </div>
+          ) : (
+            <div className="tree" aria-label="Notes">
+              {notes.status === 'loading' && <p className="panel-empty">Loading…</p>}
+              {notes.status === 'failed' && (
+                <p className="panel-empty" role="alert">
+                  {notes.error.includes('no vault') ? 'No vault is chosen.' : notes.error}
+                </p>
+              )}
+              {tree !== null && notes.status === 'ready' && notes.data.length === 0 && (
+                <p className="panel-empty">The vault has no notes.</p>
+              )}
+              {tree !== null && (
+                <Folder
+                  folder={tree}
+                  depth={0}
+                  open={open}
+                  toggle={toggle}
+                  active={active}
+                  onOpen={openNote}
+                />
+              )}
+            </div>
           )}
-        </div>
+        </>
       )}
     </>
   )

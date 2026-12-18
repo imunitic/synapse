@@ -1,7 +1,7 @@
 with AUnit;
 with AUnit.Test_Cases;
 
-package Synapse.Commands.Status.Tests is
+package Synapse.Core.Language.Parser.Tests is
 
    type Test_Case is new AUnit.Test_Cases.Test_Case with null record;
 
@@ -11,4 +11,4 @@ package Synapse.Commands.Status.Tests is
    overriding
    procedure Register_Tests (T : in out Test_Case);
 
-end Synapse.Commands.Status.Tests;
+end Synapse.Core.Language.Parser.Tests;

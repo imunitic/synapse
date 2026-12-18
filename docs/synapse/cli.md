@@ -36,7 +36,6 @@ usage: synapse <subcommand> [args]
   config set <KEY> <value>   write one setting into the file that holds it, byte-preserving
   config unset <KEY>         remove one setting from that file
   configure <claude|codex|opencode>   install Synapse's hooks, skills and commands for a harness
-  status [--format text|json]   what in the vault needs a human decision
   work-dir [--root | --list | --namespace <repo>@<branch>]   where Synapse keeps its working files
   projects [list] [--format json|text]   the projects of synapse-projects.conf
   projects add <name> <prefix>   one more project, checked first
@@ -178,18 +177,6 @@ Environment:
                         own when not set
 ```
 
-### synapse status
-
-```
-usage: synapse status [--format text|json]
-
-Prints what in the vault needs a human decision: design notes still being
-discussed, ready ones with no compiled task, ready ones with open questions,
-open tasks with unchecked items, and tasks waiting for review. Only designs/
-and tasks/ are looked at, and nothing is written. --format json gives
-synapse-status/v1, every category with its items and their paths.
-```
-
 ### synapse work-dir
 
 ```
@@ -238,19 +225,30 @@ usage: synapse vault-list
 ### synapse vault-check
 
 ```
-usage: synapse vault-check
+usage: synapse vault-check [--source -] [--format json|text]
 
   read-only conformance audit over every schema-declaring note
+  and every view and report file
+  --source - check only the view or report text on stdin
+  --format   text (the default) or json (synapse-vault-check/v1)
 ```
 
 ### synapse vault-search
 
 ```
-usage: synapse vault-search [--fields <f1,f2,...>]
+usage: synapse vault-search [--fields <f1,f2,...>] [--format json|text]
+       synapse vault-search --view <id>|--report <id> [--source -] [--format json|text]
+       synapse vault-search --views|--reports [--format json|text]
 
-  --fields  frontmatter keys to print after the path, comma-separated
-  stdin     a JsonLogic rule over frontmatter/content/tags
-  rows print as path<TAB>field1<TAB>field2..., or bare paths with no --fields
+  --fields   frontmatter keys to print after the path, comma-separated
+  stdin      a JsonLogic rule over frontmatter/content/tags
+  --view     run the view <id> instead of a rule
+  --report   run the report <id>: each section under its title
+  --views    list the views: id<TAB>shipped|vault<TAB>description
+  --reports  list the reports, the same way
+  --source - read the view or report <id> from stdin in place of its file
+  --format   text (the default) or json (synapse-vault-search/v1)
+  rows print as path<TAB>field1<TAB>field2..., or bare paths with no fields
 ```
 
 ### synapse vault-search-text

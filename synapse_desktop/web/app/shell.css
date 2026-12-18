@@ -4655,3 +4655,148 @@ a img.viewable {
   width: 100%;
   max-width: 32.5rem;
 }
+
+/* The editor of a view or a report, with its language reference beside it. */
+.view-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 26rem);
+  gap: 16px;
+  align-items: start;
+}
+
+.view-rows tbody tr {
+  cursor: pointer;
+}
+
+/* 1. A chip beside the eyebrow word of a page, such as VIEW and SHIPPED. */
+.eyebrow .badge {
+  margin-left: 8px;
+}
+
+/* 2. Each row of the views list takes the panel's width, so every chip lines up on the right. */
+.views-list .list-item {
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+
+.views-list .list-line .list-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 4. The editor is as tall as the language reference beside it, and never short. */
+.view-editor {
+  align-items: stretch;
+}
+
+.view-editor > .card[aria-label='Editor'] {
+  display: flex;
+  flex-direction: column;
+}
+
+.view-editor > .card[aria-label='Editor'] > :first-child {
+  flex: 1;
+  min-height: 28rem;
+}
+
+.view-editor > .card[aria-label='Editor'] .cm-editor {
+  height: 100%;
+}
+
+/* The small menu under a + of a panel header, such as New view and New report. */
+.header-menu {
+  position: relative;
+}
+
+.header-menu-items {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 10rem;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+}
+
+.header-menu-items button {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.header-menu-items button:hover,
+.header-menu-items button:focus-visible {
+  background: var(--raised);
+}
+
+/* A Home card in the settings: its title over what it shows, then Edit and Remove as icons. */
+.home-card-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.home-card-row:last-child {
+  border-bottom: none;
+}
+
+.home-card-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* The Home card form: each field one row, its label on the left, in short sections. */
+.home-card-form {
+  max-width: 44rem;
+}
+
+.home-card-form .field {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 3px 0;
+}
+
+.home-card-form .field > select,
+.home-card-form .field > input {
+  max-width: 20rem;
+}
+
+.home-card-form .form-section {
+  margin: 14px 0 4px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.home-card-form > .row:last-child {
+  margin-top: 12px;
+}
+
+/* A settings page takes the width of the page, but its fields keep a width a value can be read and
+   typed in: a path or a choice does not stretch across a wide window. */
+.settings-page :is(input:not([type='checkbox'], [type='radio']), select) {
+  max-width: 40rem;
+}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Definition } from '../domain/definitions.ts'
+import type { ViewKind } from '../domain/views.ts'
 import { transport } from '../transport/index.ts'
 import { RunChoice, useRunChoice } from './RunChoice.tsx'
 import { WorkingLine, useRun } from './WorkingLine.tsx'
@@ -13,9 +13,10 @@ export function AgentCard({
   current,
   onWritten,
 }: {
-  definition: DefinitionKind
+  // A definition of synapse-pipeline, or a view or a report of the vault.
+  definition: DefinitionKind | ViewKind
   // What exists, or null until it has been read.
-  existing: { definitions: Pick<Definition, 'name' | 'kind'>[] } | null
+  existing: { definitions: { name: string; kind: DefinitionKind | ViewKind }[] } | null
   // The text to change; absent when the definition is to be written new.
   current?: string
   onWritten: (text: string) => void
@@ -25,7 +26,10 @@ export function AgentCard({
   const [working, setWorking] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const run = useRun()
-  const label = DEFINITION_LABELS[definition].singular
+  const label =
+    definition === 'view' || definition === 'report'
+      ? definition
+      : DEFINITION_LABELS[definition].singular
 
   async function generate() {
     if (existing === null) return

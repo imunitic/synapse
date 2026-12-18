@@ -1,3 +1,4 @@
+with Ada.Directories;
 with Ada.Strings.Fixed;
 with Synapse.Commands.Vault_Usage;
 with Synapse.Test_Environment;
@@ -262,6 +263,173 @@ package body Synapse.Commands.Vault_Check.Tests is
          raise;
    end Check_Needs_A_Vault;
 
+   --  Views and reports: a good view, a broken one and a report naming a
+   --  view that is not there.
+
+   Good_View : constant String := "View Ok [Where => {}, Fields => []];" & LF;
+
+   Missing_Report : constant String :=
+     "Report R {" & LF & "   S [View => Missing];" & LF & "}" & LF;
+
+   procedure Check_Reports_A_Broken_View_File_With_Its_Place
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Prepare (F, Dir);
+      Put (Dir, "Good.md", Note ("Good"));
+      Put (Dir, ".synapse/views/Ok.synapse", Good_View);
+      Put (Dir, ".synapse/views/Broken.synapse", "View Broken [Where => 1];");
+      Assert (Run (Env (F), Args) = 1, "a problem is code 1");
+      Assert
+        (F.Console.Out_Text =
+         Path (Dir, "vault/.synapse/views/Broken.synapse") &
+         ":1:23: 'Where' takes a JSON value, not an integer" & LF &
+         "1 notes: 1 schema-declaring (1 conformant, 0 violations), " &
+         "0 legacy, 2 view and report files (1 problems)" & LF,
+         "the problem with file, line and column, then the summary: " &
+         F.Console.Out_Text);
+      F.Console.Clear;
+      Ada.Directories.Delete_File
+        (Path (Dir, "vault/.synapse/views/Broken.synapse"));
+      Assert (Run (Env (F), Args) = 0, "no problem, code 0");
+      Assert
+        (F.Console.Out_Text =
+         "1 notes: 1 schema-declaring (1 conformant, 0 violations), " &
+         "0 legacy, 1 view and report files (0 problems)" & LF,
+         "the good view counted: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Check_Reports_A_Broken_View_File_With_Its_Place;
+
+   procedure Check_Source_Checks_Only_The_Text_On_Stdin
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Prepare (F, Dir);
+      Put (Dir, "Bad.md", Note ("Bad", Id => ""));
+      Put (Dir, ".synapse/views/Ok.synapse", Good_View);
+      F.Console.Set_Stdin (Good_View);
+      Assert
+        (Run (Env (F), Args ("--source", "-")) = 0,
+         "a good text, and the bad note is not checked");
+      Assert
+        (F.Console.Out_Text = "1 view and report files (0 problems)" & LF,
+         "only the text: " & F.Console.Out_Text);
+      F.Console.Clear;
+      F.Console.Set_Stdin ("View V [Fields => []];");
+      Assert (Run (Env (F), Args ("--source", "-")) = 1, "a bad text");
+      Assert
+        (F.Console.Out_Text =
+         "1:6: the view 'V' needs 'Where'" & LF &
+         "1 view and report files (1 problems)" & LF,
+         "its place without a file: " & F.Console.Out_Text);
+      F.Console.Clear;
+      F.Console.Set_Stdin (Missing_Report);
+      Assert
+        (Run (Env (F), Args ("--source", "-")) = 1,
+         "a report naming a missing view");
+      Assert
+        (F.Console.Out_Text =
+         "2:15: unknown view 'Missing'" & LF &
+         "1 view and report files (1 problems)" & LF,
+         "at the name: " & F.Console.Out_Text);
+      F.Console.Clear;
+      F.Console.Set_Stdin
+        ("Report R {" & LF & "   S [View => Ok];" & LF & "}" & LF);
+      Assert
+        (Run (Env (F), Args ("--source", "-")) = 0,
+         "a report naming the vault's view");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Check_Source_Checks_Only_The_Text_On_Stdin;
+
+   procedure Check_JSON_Has_Its_Shape (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Prepare (F, Dir);
+      Put (Dir, "Bad.md", Note ("Bad", Id => ""));
+      Put (Dir, "W.md", Note ("W", Text => "wrapped" & LF & "across lines"));
+      Put (Dir, ".synapse/views/Ok.synapse", Good_View);
+      Put (Dir, ".synapse/reports/R.synapse", Missing_Report);
+      Assert (Run (Env (F), Args ("--format", "json")) = 1, "code 1");
+      Assert
+        (F.Console.Out_Text =
+         "{""format"":""synapse-vault-check/v1""," &
+         """notes"":{""checked"":2,""conformant"":1,""violations"":1," &
+         """legacy"":0}," &
+         """violations"":[{""name"":""Bad.md"",""message"":" &
+         """frontmatter.note_id: required field is missing""}]," &
+         """definitions"":[{""file"":""" &
+         Path (Dir, "vault/.synapse/views/Ok.synapse") &
+         """,""id"":""Ok"",""kind"":""view""}]," &
+         """problems"":[{""file"":""" &
+         Path (Dir, "vault/.synapse/reports/R.synapse") &
+         """,""line"":2,""column"":15," &
+         """message"":""unknown view 'Missing'""}]," &
+         """lint"":[{""name"":""W.md"",""message"":" &
+         """body: no_hard_wrap paragraph is wrapped""}]}" & LF,
+         "the shape: " & F.Console.Out_Text);
+      F.Console.Clear;
+      F.Console.Set_Stdin (Good_View);
+      Assert
+        (Run (Env (F), Args ("--source", "-", "--format", "json")) = 0,
+         "a draft as JSON");
+      Assert
+        (F.Console.Out_Text =
+         "{""format"":""synapse-vault-check/v1""," &
+         """notes"":{""checked"":0,""conformant"":0,""violations"":0," &
+         """legacy"":0},""violations"":[]," &
+         """definitions"":[{""file"":"""",""id"":""Ok"",""kind"":""view""}]," &
+         """problems"":[],""lint"":[]}" & LF,
+         "no notes, the draft without a file: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Check_JSON_Has_Its_Shape;
+
+   procedure Check_Other_Arguments_Are_A_Usage_Error
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      procedure Refused (A1, A2, A3, A4 : String := ""; Why : String) is
+      begin
+         F.Console.Clear;
+         Assert (Run (Env (F), Args (A1, A2, A3, A4)) = 2, Why);
+         Assert (F.Console.Err_Text = Vault_Usage.Check, Why & ": the usage");
+      end Refused;
+   begin
+      Prepare (F, Dir);
+      Refused ("--format", Why => "--format without a value");
+      Refused ("--format", "xml", Why => "an unknown format");
+      Refused ("--source", Why => "--source without a value");
+      Refused ("--source", "file.synapse", Why => "--source other than -");
+      Refused ("--source", "-", "--source", "-", Why => "--source twice");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Check_Other_Arguments_Are_A_Usage_Error;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -295,6 +463,17 @@ package body Synapse.Commands.Vault_Check.Tests is
       Register_Routine
         (T, Check_Takes_No_Arguments'Access, "Check takes no arguments");
       Register_Routine (T, Check_Needs_A_Vault'Access, "Check needs a vault");
+      Register_Routine
+        (T, Check_Reports_A_Broken_View_File_With_Its_Place'Access,
+         "Check reports a broken view file with its place");
+      Register_Routine
+        (T, Check_Source_Checks_Only_The_Text_On_Stdin'Access,
+         "Check --source checks only the text on stdin");
+      Register_Routine
+        (T, Check_JSON_Has_Its_Shape'Access, "Check JSON has its shape");
+      Register_Routine
+        (T, Check_Other_Arguments_Are_A_Usage_Error'Access,
+         "Check other arguments are a usage error");
    end Register_Tests;
 
 end Synapse.Commands.Vault_Check.Tests;

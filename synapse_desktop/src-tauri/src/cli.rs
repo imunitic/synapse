@@ -37,7 +37,7 @@ fn allowed_subcommands(binary: CliBinary) -> &'static [&'static str] {
             "config",
             "index",
             "projects",
-            "status",
+            "vault-check",
             "vault-list",
             "vault-read",
             "vault-search",
@@ -92,16 +92,6 @@ fn refuse_config(args: &[String]) -> Option<String> {
     }
 }
 
-/// `status [--format json|text]`, and nothing else of `synapse status`.
-fn refuse_status(args: &[String]) -> Option<String> {
-    let rest = args.get(1..).unwrap_or(&[]);
-    if rest.is_empty() || is_format(rest) {
-        None
-    } else {
-        Some("status takes only --format json or text".into())
-    }
-}
-
 fn is_field_list(text: &str) -> bool {
     (1..=200).contains(&text.len())
         && text
@@ -129,8 +119,81 @@ fn refuse_projects(args: &[String]) -> Option<String> {
     Some("projects takes list or add".into())
 }
 
-/// The read-only commands of the vault. `vault-list` takes nothing; each of the others takes one
-/// argument that is not a flag, a note's path or a search.
+/// The options of `vault-search` and `vault-check`, each at most once, by name; a flag without a
+/// value maps to "". None when an option is unknown, repeated or lacks its value.
+fn vault_options<'a>(
+    rest: &'a [String],
+    takes_value: &[&str],
+    flags: &[&str],
+) -> Option<BTreeMap<&'a str, &'a str>> {
+    let mut options = BTreeMap::new();
+    let mut at = 0;
+    while at < rest.len() {
+        let name = rest[at].as_str();
+        if options.contains_key(name) {
+            return None;
+        }
+        if flags.contains(&name) {
+            options.insert(name, "");
+        } else if takes_value.contains(&name) && at + 1 < rest.len() {
+            at += 1;
+            options.insert(name, rest[at].as_str());
+        } else {
+            return None;
+        }
+        at += 1;
+    }
+    Some(options)
+}
+
+/// `vault-search` in the forms the CLI accepts: a rule on standard input with `--fields`; a view
+/// or a report by its id, from its file or from standard input with `--source -`; or the list of
+/// views or reports. Each may add `--format json|text`.
+fn vault_search_fits(rest: &[String]) -> bool {
+    let Some(options) = vault_options(
+        rest,
+        &["--fields", "--format", "--view", "--report", "--source"],
+        &["--views", "--reports"],
+    ) else {
+        return false;
+    };
+    if options
+        .get("--format")
+        .is_some_and(|format| *format != "json" && *format != "text")
+    {
+        return false;
+    }
+    let source = options.get("--source").copied();
+    if source.is_some_and(|source| source != "-") {
+        return false;
+    }
+    let modes: Vec<&str> = ["--view", "--report", "--views", "--reports"]
+        .into_iter()
+        .filter(|mode| options.contains_key(mode))
+        .collect();
+    let fields = options.get("--fields").copied();
+    match modes.as_slice() {
+        [] => fields.is_some_and(is_field_list) && source.is_none(),
+        [mode] if fields.is_none() => match *mode {
+            "--view" | "--report" => is_definition_name(options[mode]),
+            _ => source.is_none(),
+        },
+        _ => false,
+    }
+}
+
+/// `vault-check --format json [--source -]`: the audit as JSON, of the vault or of the view or
+/// report text on standard input.
+fn vault_check_fits(rest: &[String]) -> bool {
+    vault_options(rest, &["--format", "--source"], &[]).is_some_and(|options| {
+        options.get("--format") == Some(&"json")
+            && options.get("--source").is_none_or(|source| *source == "-")
+    })
+}
+
+/// The read-only commands of the vault. `vault-list` takes nothing; `vault-search` and
+/// `vault-check` take their options; each of the others takes one argument that is not a flag, a
+/// note's path or a search.
 fn refuse_vault(args: &[String]) -> Option<String> {
     let subcommand = args[0].as_str();
     let rest = &args[1..];
@@ -141,13 +204,21 @@ fn refuse_vault(args: &[String]) -> Option<String> {
             Some("vault-list takes no arguments".into())
         };
     }
-    // A search by a rule on standard input names the columns it wants back.
     if subcommand == "vault-search" {
-        let ok = rest.len() == 2 && rest[0] == "--fields" && is_field_list(&rest[1]);
-        return if ok {
+        return if vault_search_fits(rest) {
             None
         } else {
-            Some("vault-search takes only --fields and a list of fields".into())
+            Some(
+                "vault-search takes only --fields, --view or --report with --source -, --views or --reports, and --format json or text"
+                    .into(),
+            )
+        };
+    }
+    if subcommand == "vault-check" {
+        return if vault_check_fits(rest) {
+            None
+        } else {
+            Some("vault-check takes only --format json and --source -".into())
         };
     }
     if rest.len() != 1 || rest[0].starts_with('-') || rest[0].is_empty() {
@@ -209,7 +280,7 @@ fn refuse_index(args: &[String]) -> Option<String> {
     }
 }
 
-/// The name of a definition, such as a pipeline or an agent.
+/// The name of a definition, such as a pipeline, an agent or a view.
 fn is_definition_name(text: &str) -> bool {
     text.starts_with(|c: char| c.is_ascii_alphabetic())
         && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -292,7 +363,6 @@ pub fn refuse_cli(binary: CliBinary, args: &[String]) -> Option<String> {
         };
     }
     match subcommand.as_str() {
-        "status" => refuse_status(args),
         "projects" => refuse_projects(args),
         "index" | "callers" => refuse_index(args),
         s if s.starts_with("vault-") => refuse_vault(args),

@@ -1,4 +1,4 @@
-package body Synapse.Pipeline.Lexer is
+package body Synapse.Core.Language.Lexer is
 
    use Ada.Strings.Unbounded;
 
@@ -375,4 +375,4 @@ package body Synapse.Pipeline.Lexer is
       return Lex_Results.Success (Tokens);
    end Tokenize;
 
-end Synapse.Pipeline.Lexer;
+end Synapse.Core.Language.Lexer;

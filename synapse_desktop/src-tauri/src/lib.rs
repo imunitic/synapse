@@ -42,3 +42,4 @@ pub mod usage_claude;
 pub mod usage_codex;
 pub mod usage_opencode;
 pub mod vault;
+pub mod views;

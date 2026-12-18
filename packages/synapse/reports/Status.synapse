@@ -1,0 +1,7 @@
+Report Status [Description => "What in the vault needs a decision."] {
+   Discussing      [View => Designs_Discussing, Title => "Discussing"];
+   Not_Compiled    [View => Ready_Without_Task, Title => "Ready, not yet compiled"];
+   Open_Questions  [View => Ready_With_Open_Questions, Title => "Open questions"];
+   In_Progress     [View => Tasks_Open, Title => "In progress"];
+   Awaiting_Review [View => Tasks_In_Review, Title => "Awaiting review"];
+}

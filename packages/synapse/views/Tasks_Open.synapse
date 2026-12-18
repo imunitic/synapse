@@ -1,0 +1,4 @@
+View Tasks_Open [Description => "Task notes that are to do or in progress.",
+   Where  => {"and": [{"glob": ["tasks/*", {"var": "path"}]},
+                      {"in": [{"var": "frontmatter.status"}, ["TODO", "IN-PROGRESS"]]}]},
+   Fields => ["frontmatter.title", "frontmatter.task_id", "frontmatter.status"]];

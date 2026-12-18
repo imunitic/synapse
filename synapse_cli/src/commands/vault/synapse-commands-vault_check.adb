@@ -1,14 +1,19 @@
+with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
 with Synapse.Adapters.Schema_Loader;
+with Synapse.Adapters.View_Loader;
+with Synapse.Commands.Cli_Args;
 with Synapse.Commands.Vault_Support;
 with Synapse.Commands.Vault_Usage;
+with Synapse.Core.JSON;
 with Synapse.Core.JSON_Logic;
 with Synapse.Core.Note_Check;
 with Synapse.Core.Note_Model;
 with Synapse.Core.Note_Operators;
 with Synapse.Core.Note_Schema;
 with Synapse.Core.Schema_Rules;
+with Synapse.Core.Vault_Views;
 with Synapse.Ports.Store;
 with Synapse.Core.Decimal_Image;
 
@@ -24,24 +29,55 @@ package body Synapse.Commands.Vault_Check is
    LF   : constant Character := Character'Val (10);
    HT   : constant Character := ASCII.HT;
 
-   function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
-      Vault : Unbounded_String;
-      Found : Boolean;
+   package JSON renames Synapse.Core.JSON;
+   package View_Loader renames Synapse.Adapters.View_Loader;
+   package Vault_Views renames Synapse.Core.Vault_Views;
+
+   use type Synapse.Core.Vault_Views.Definition_Kind;
+
+   --  One note and what is said about it: a violation or a lint.
+   type Row is record
+      Name, Message : Unbounded_String;
+   end record;
+   package Row_Vectors is new Ada.Containers.Vectors (Positive, Row);
+
+   --  One view or report that loaded: its file (empty for a draft on
+   --  standard input), its id, and "view" or "report".
+   type Checked_Definition is record
+      File, Id, Kind : Unbounded_String;
+   end record;
+   package Definition_Vectors is new Ada.Containers.Vectors
+     (Positive, Checked_Definition);
+
+   --  Everything one `vault-check` call found.
+   type Outcome is record
+      Notes, Declared, Conformant, Legacy : Natural := 0;
+      Violations, Lint                    : Row_Vectors.Vector;
+      Lint_Notes                          : Natural := 0;
+      Definitions                         : Definition_Vectors.Vector;
+      Problems                            : View_Loader.Problem_Vectors.Vector;
+      --  The view and report files looked at: those that loaded and those
+      --  with a problem, each once.
+      Files                               : Natural := 0;
+   end record;
+
+   function Key (Name : String) return Unbounded_String renames
+     To_Unbounded_String;
+
+   function Image (N : Natural) return String renames
+     Core.Decimal_Image.Image;
+
+   --  Checks every note of the vault at Vault into Result. Ok is False when
+   --  the vault cannot be opened or listed; the reason is on standard error.
+   procedure Check_Notes
+     (Env    :        Environment; Vault : String; Result : in out Outcome;
+      Ok     :    out Boolean)
+   is
       Stack : Support.Store_Resolve.Stack;
-      Ok    : Boolean;
    begin
-      if not Args.Is_Empty then
-         return
-           Support.Help_Or_Usage
-             (Env, To_String (Args (1)), Vault_Usage.Check);
-      end if;
-      Support.Find_Vault (Env, Prog, Vault, Found);
-      if not Found then
-         return 1;
-      end if;
-      Support.Open (Env, Prog, To_String (Vault), Stack, Ok);
+      Support.Open (Env, Prog, Vault, Stack, Ok);
       if not Ok then
-         return 1;
+         return;
       end if;
 
       declare
@@ -52,16 +88,15 @@ package body Synapse.Commands.Vault_Check is
          --  Each vocabulary file is read once however many notes need it.
          Cache : Core.Note_Model.Vocabulary_Vectors.Vector;
 
-         Declared, Conformant, Legacy, Violations : Natural := 0;
-         Lint_Notes, Lint_Findings                : Natural := 0;
-         Rows                                     : Unbounded_String;
-         Lint                                     : Unbounded_String;
-
          procedure Violation (Name, Message : String) is
          begin
-            Append (Rows, Name & HT & Message & LF);
-            Violations := Violations + 1;
+            Result.Violations.Append (Row'(Key (Name), Key (Message)));
          end Violation;
+
+         procedure Lint (Name, Message : String) is
+         begin
+            Result.Lint.Append (Row'(Key (Name), Key (Message)));
+         end Lint;
 
          function Cached (Stem : String) return Boolean is
          begin
@@ -78,10 +113,10 @@ package body Synapse.Commands.Vault_Check is
               Core.Note_Check.Schema_Id (Text);
          begin
             if not Declares.Found then
-               Legacy := Legacy + 1;
+               Result.Legacy := Result.Legacy + 1;
                return;
             end if;
-            Declared := Declared + 1;
+            Result.Declared := Result.Declared + 1;
             declare
                Id     : constant String := To_String (Declares.Value);
                Loaded : constant Loader.Load_Result :=
@@ -168,7 +203,7 @@ package body Synapse.Commands.Vault_Check is
                         Violation (Name, Core.Note_Check.Fault_Name (E));
                         return;
                   end;
-                  Conformant := Conformant + 1;
+                  Result.Conformant := Result.Conformant + 1;
 
                   --  Advice only: never counted as a violation, never in the
                   --  exit code.
@@ -182,24 +217,18 @@ package body Synapse.Commands.Vault_Check is
                              Text, Name);
                      begin
                         if not Findings.Is_Empty then
-                           Lint_Notes := Lint_Notes + 1;
+                           Result.Lint_Notes := Result.Lint_Notes + 1;
                         end if;
                         for Finding of Findings loop
-                           Append
-                             (Lint,
-                              Name & HT & To_String (Finding.Message) & LF);
-                           Lint_Findings := Lint_Findings + 1;
+                           Lint (Name, To_String (Finding.Message));
                         end loop;
                      end;
                   exception
                      when E : Core.JSON_Logic.Invalid_Arguments
                        | Core.JSON_Logic.Unknown_Operator
                        | Core.JSON_Logic.Pattern_Too_Complex =>
-                        Append
-                          (Lint,
-                           Name & HT & Core.Note_Check.Fault_Name (E) & LF);
-                        Lint_Notes    := Lint_Notes + 1;
-                        Lint_Findings := Lint_Findings + 1;
+                        Lint (Name, Core.Note_Check.Fault_Name (E));
+                        Result.Lint_Notes := Result.Lint_Notes + 1;
                   end;
                end;
             end;
@@ -219,29 +248,263 @@ package body Synapse.Commands.Vault_Check is
             end;
          end loop;
 
-         Append
-           (Rows,
-            Core.Decimal_Image.Image (Natural (Names.Length)) & " notes: " &
-            Core.Decimal_Image.Image (Declared) & " schema-declaring (" &
-            Core.Decimal_Image.Image (Conformant) & " conformant, " &
-            Core.Decimal_Image.Image (Violations) & " violations), " &
-            Core.Decimal_Image.Image (Legacy) & " legacy" & LF);
-         if Lint_Findings > 0 then
-            Append
-              (Rows,
-               LF & "Lint (advisory, " &
-               Core.Decimal_Image.Image (Lint_Findings) &
-               " finding(s) across " & Core.Decimal_Image.Image (Lint_Notes) &
-               " note(s)):" & LF);
-            Append (Rows, Lint);
-         end if;
-         Say (Env, To_String (Rows));
-         return (if Violations = 0 then 0 else 1);
+         Result.Notes := Natural (Names.Length);
       end;
    exception
       when Port.Store_Failure | Port.Unsafe_Node | Port.Node_Not_Found =>
          Complain (Env, Prog & ": list failed" & LF);
-         return 1;
+         Ok := False;
+   end Check_Notes;
+
+   --  Counts File into Result.Files unless it is already among Seen, then
+   --  adds it there.
+   procedure Count_File
+     (Result : in out Outcome; Seen : in out Row_Vectors.Vector; File : String)
+   is
+   begin
+      for Item of Seen loop
+         if To_String (Item.Name) = File then
+            return;
+         end if;
+      end loop;
+      Seen.Append (Row'(Key (File), Null_Unbounded_String));
+      Result.Files := Result.Files + 1;
+   end Count_File;
+
+   --  The views and reports of the vault at Vault and the shipped ones,
+   --  into Result.
+   procedure Check_Definitions
+     (Env : Environment; Vault : String; Result : in out Outcome)
+   is
+      Defs : constant View_Loader.Loaded :=
+        View_Loader.Load (Env.Vars.all, Vault);
+      Seen : Row_Vectors.Vector;
+   begin
+      for V of Defs.Views loop
+         Result.Definitions.Append (Checked_Definition'(V.File, V.Id, Key ("view")));
+         Count_File (Result, Seen, To_String (V.File));
+      end loop;
+      for R of Defs.Reports loop
+         Result.Definitions.Append (Checked_Definition'(R.File, R.Id, Key ("report")));
+         Count_File (Result, Seen, To_String (R.File));
+      end loop;
+      for P of Defs.Problems loop
+         Result.Problems.Append (P);
+         Count_File (Result, Seen, To_String (P.File));
+      end loop;
+   end Check_Definitions;
+
+   --  The one view or report Text, a draft with no file, into Result; a
+   --  report is resolved against the views of the vault at Vault and the
+   --  shipped ones.
+   procedure Check_Draft
+     (Env : Environment; Vault, Text : String; Result : in out Outcome)
+   is
+      Read : constant Vault_Views.Read_Results.Result :=
+        Vault_Views.Read (Text, "");
+   begin
+      Result.Files := 1;
+      if not Vault_Views.Read_Results.Is_Success (Read) then
+         Result.Problems.Append (Vault_Views.Read_Results.Error (Read));
+         return;
+      end if;
+      declare
+         Draft : Vault_Views.Definition :=
+           Vault_Views.Read_Results.Value (Read);
+      begin
+         if Draft.Kind = Vault_Views.View_Definition then
+            Result.Definitions.Append
+              (Checked_Definition'
+                 (Null_Unbounded_String, Draft.The_View.Id, Key ("view")));
+            return;
+         end if;
+         declare
+            Unknown : constant Vault_Views.Error_Options.Option :=
+              Vault_Views.Resolve
+                (Draft.The_Report,
+                 View_Loader.Load (Env.Vars.all, Vault).Views);
+         begin
+            if Unknown.Found then
+               Result.Problems.Append (Unknown.Value);
+            else
+               Result.Definitions.Append
+                 (Checked_Definition'
+                    (Null_Unbounded_String, Draft.The_Report.Id,
+                     Key ("report")));
+            end if;
+         end;
+      end;
+   end Check_Draft;
+
+   function Rows_JSON (Rows : Row_Vectors.Vector) return JSON.Value is
+      Items : JSON.Value_Array (1 .. Natural (Rows.Length));
+   begin
+      for I in Items'Range loop
+         Items (I) := JSON.Make_Object
+           ([(Key ("name"), JSON.Make_String (To_String (Rows (I).Name))),
+             (Key ("message"),
+              JSON.Make_String (To_String (Rows (I).Message)))]);
+      end loop;
+      return JSON.Make_Array (Items);
+   end Rows_JSON;
+
+   --  `synapse-vault-check/v1`.
+   function To_JSON (Result : Outcome) return String is
+      Defs     : JSON.Value_Array (1 .. Natural (Result.Definitions.Length));
+      Problems : JSON.Value_Array (1 .. Natural (Result.Problems.Length));
+   begin
+      for I in Defs'Range loop
+         declare
+            D : Checked_Definition renames Result.Definitions (I);
+         begin
+            Defs (I) := JSON.Make_Object
+              ([(Key ("file"), JSON.Make_String (To_String (D.File))),
+                (Key ("id"), JSON.Make_String (To_String (D.Id))),
+                (Key ("kind"), JSON.Make_String (To_String (D.Kind)))]);
+         end;
+      end loop;
+      for I in Problems'Range loop
+         declare
+            P : Vault_Views.Source_Errors.Source_Error renames
+              Result.Problems (I);
+         begin
+            Problems (I) := JSON.Make_Object
+              ([(Key ("file"), JSON.Make_String (To_String (P.File))),
+                (Key ("line"), JSON.Make_Integer (Long_Long_Integer (P.Line))),
+                (Key ("column"),
+                 JSON.Make_Integer (Long_Long_Integer (P.Column))),
+                (Key ("message"), JSON.Make_String (To_String (P.Message)))]);
+         end;
+      end loop;
+      return JSON.To_String
+        (JSON.Make_Object
+           ([(Key ("format"), JSON.Make_String ("synapse-vault-check/v1")),
+             (Key ("notes"),
+              JSON.Make_Object
+                ([(Key ("checked"),
+                   JSON.Make_Integer (Long_Long_Integer (Result.Notes))),
+                  (Key ("conformant"),
+                   JSON.Make_Integer (Long_Long_Integer (Result.Conformant))),
+                  (Key ("violations"),
+                   JSON.Make_Integer
+                     (Long_Long_Integer (Result.Violations.Length))),
+                  (Key ("legacy"),
+                   JSON.Make_Integer (Long_Long_Integer (Result.Legacy)))])),
+             (Key ("violations"), Rows_JSON (Result.Violations)),
+             (Key ("definitions"), JSON.Make_Array (Defs)),
+             (Key ("problems"), JSON.Make_Array (Problems)),
+             (Key ("lint"), Rows_JSON (Result.Lint))]))
+        & LF;
+   end To_JSON;
+
+   --  The violations, the problems, the summary line and the lint section.
+   --  The summary names the notes when they were checked, and the view and
+   --  report files when there were any.
+   function To_Text (Result : Outcome; Notes_Checked : Boolean) return String
+   is
+      Text  : Unbounded_String;
+      Parts : Unbounded_String;
+   begin
+      for R of Result.Violations loop
+         Append (Text, R.Name & HT & R.Message & LF);
+      end loop;
+      for P of Result.Problems loop
+         Append (Text, Vault_Views.Source_Errors.Image (P) & LF);
+      end loop;
+      if Notes_Checked then
+         Append
+           (Parts,
+            Image (Result.Notes) & " notes: " & Image (Result.Declared) &
+            " schema-declaring (" & Image (Result.Conformant) &
+            " conformant, " & Image (Natural (Result.Violations.Length)) &
+            " violations), " & Image (Result.Legacy) & " legacy");
+      end if;
+      if Result.Files > 0 then
+         if Length (Parts) > 0 then
+            Append (Parts, ", ");
+         end if;
+         Append
+           (Parts,
+            Image (Result.Files) & " view and report files (" &
+            Image (Natural (Result.Problems.Length)) & " problems)");
+      end if;
+      if Length (Parts) > 0 then
+         Append (Text, Parts & LF);
+      end if;
+      if not Result.Lint.Is_Empty then
+         Append
+           (Text,
+            LF & "Lint (advisory, " & Image (Natural (Result.Lint.Length)) &
+            " finding(s) across " & Image (Result.Lint_Notes) &
+            " note(s)):" & LF);
+         for R of Result.Lint loop
+            Append (Text, R.Name & HT & R.Message & LF);
+         end loop;
+      end if;
+      return To_String (Text);
+   end To_Text;
+
+   function Run (Env : Environment; Args : Lists.Vector) return Exit_Code is
+      Format     : Unbounded_String := To_Unbounded_String ("text");
+      Has_Source : Boolean          := False;
+      I          : Positive         := 1;
+   begin
+      while I <= Natural (Args.Length) loop
+         declare
+            Arg   : constant String := To_String (Args (I));
+            Value : Unbounded_String;
+            Found : Boolean;
+         begin
+            if Cli_Args.Is_Help (Arg) then
+               Complain (Env, Vault_Usage.Check);
+               return 0;
+            elsif Arg = "--format" then
+               Cli_Args.Take_Value (Args, I, Format, Found);
+               if not Found or else To_String (Format) not in "text" | "json"
+               then
+                  return Usage_Error (Env, Vault_Usage.Check);
+               end if;
+            elsif Arg = "--source" and then not Has_Source then
+               Cli_Args.Take_Value (Args, I, Value, Found);
+               if not Found or else To_String (Value) /= "-" then
+                  return Usage_Error (Env, Vault_Usage.Check);
+               end if;
+               Has_Source := True;
+            else
+               return Usage_Error (Env, Vault_Usage.Check);
+            end if;
+         end;
+         I := I + 1;
+      end loop;
+
+      declare
+         Vault  : Unbounded_String;
+         Found  : Boolean;
+         Result : Outcome;
+         Ok     : Boolean;
+      begin
+         Support.Find_Vault (Env, Prog, Vault, Found);
+         if not Found then
+            return 1;
+         end if;
+         if Has_Source then
+            Check_Draft
+              (Env, To_String (Vault), Env.Console.Read_Stdin, Result);
+         else
+            Check_Notes (Env, To_String (Vault), Result, Ok);
+            if not Ok then
+               return 1;
+            end if;
+            Check_Definitions (Env, To_String (Vault), Result);
+         end if;
+         Say
+           (Env,
+            (if Format = "json" then To_JSON (Result)
+             else To_Text (Result, Notes_Checked => not Has_Source)));
+         return
+           (if Result.Violations.Is_Empty and then Result.Problems.Is_Empty
+            then 0 else 1);
+      end;
    end Run;
 
 end Synapse.Commands.Vault_Check;

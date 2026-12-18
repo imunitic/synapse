@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ExecutionSummary } from './executions.ts'
-import { recentRuns, runCounts, sessionRows, vaultCounts } from './home.ts'
+import { recentRuns, runCounts, sessionRows } from './home.ts'
 import type { TerminalSession } from '../state/state.ts'
 
 const NOW = new Date('2026-11-08T12:00:00Z')
@@ -61,17 +61,6 @@ describe('recent runs', () => {
       run('d', 'completed', '2026-11-06T10:00:00Z'),
     ]
     expect(recentRuns(runs, 2).map((r) => r.id)).toEqual(['a', 'c'])
-  })
-})
-
-describe('vault counts', () => {
-  it('are the number of items by category', () => {
-    expect(
-      vaultCounts([
-        { key: 'discussing', title: 'D', items: [{ path: 'a', id: null, title: 'A' }] },
-        { key: 'in_progress', title: 'I', items: [] },
-      ]),
-    ).toEqual({ discussing: 1, in_progress: 0 })
   })
 })
 

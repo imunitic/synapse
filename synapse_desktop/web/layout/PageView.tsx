@@ -12,7 +12,7 @@ import { NewNotePage } from '../pages/NewNotePage.tsx'
 import { NotePage } from '../pages/NotePage.tsx'
 import { RunStartingPage } from '../pages/RunStartingPage.tsx'
 import { PipelinePage } from '../pages/PipelinePage.tsx'
-import { VaultPage } from '../pages/VaultPage.tsx'
+import { NewViewPage, ViewPage } from '../pages/ViewPage.tsx'
 import { SettingsPage } from '../pages/SettingsPages.tsx'
 import type { Page, Restart, TerminalKind, TerminalSession } from '../state/state.ts'
 
@@ -180,8 +180,27 @@ export function PageView({
       )
     case 'new-note':
       return <NewNotePage onCreated={onCreated} />
-    case 'vault':
-      return <VaultPage onOpen={onOpen} />
+    case 'view':
+    case 'report':
+      return (
+        <ViewPage
+          key={`${page.kind}:${page.id}`}
+          kind={page.kind}
+          id={page.id}
+          onOpen={onOpen}
+          onChanged={onChanged}
+        />
+      )
+    case 'new-view':
+      return (
+        <NewViewPage
+          key={page.view}
+          kind={page.view}
+          onCreated={onCreated}
+          onOpen={onOpen}
+          onCancel={onCancel}
+        />
+      )
     case 'definition':
       return (
         <DefinitionView page={page} onOpen={onOpen} onChanged={onChanged} onStartRun={onStartRun} />
