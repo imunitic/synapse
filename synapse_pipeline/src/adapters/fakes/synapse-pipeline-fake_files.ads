@@ -1,3 +1,4 @@
+with Ada.Calendar;
 with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Strings.Unbounded;
@@ -15,6 +16,9 @@ package Synapse.Pipeline.Fake_Files is
 
    package Names is new Ada.Containers.Indefinite_Ordered_Sets (String);
 
+   package Changes is new Ada.Containers.Indefinite_Ordered_Maps
+     (String, Ada.Calendar.Time, "=" => Ada.Calendar."=");
+
    type Fake_Files is limited new File_System.File_System with record
       Files       : Contents.Map;
       Directories : Names.Set;
@@ -27,6 +31,10 @@ package Synapse.Pipeline.Fake_Files is
 
       --  Paths that Write cannot write.
       Unwritable  : Names.Set;
+
+      --  What Newest_Change says about each directory; nothing about one
+      --  that is not there.
+      Changed     : Changes.Map;
 
       --  What Current_Directory says.
       Here        : Ada.Strings.Unbounded.Unbounded_String :=
@@ -74,6 +82,11 @@ package Synapse.Pipeline.Fake_Files is
    function Subdirectories
      (F : Fake_Files; Directory : String)
       return Synapse.Core.Text_Lists.Vector;
+
+   overriding
+   function Newest_Change
+     (F : Fake_Files; Directory : String; Within : Duration)
+      return File_System.Time_Options.Option;
 
    overriding
    procedure Write

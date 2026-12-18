@@ -5,6 +5,7 @@ with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Child_Runs;
 with Synapse.Pipeline.Configs;
+with Synapse.Pipeline.Earlier_Tries;
 with Synapse.Pipeline.Envelopes;
 with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Resolved;
@@ -60,8 +61,14 @@ package Synapse.Pipeline.Sessions is
       Refused         : Synapse.Core.Text_Lists.Vector;
 
       --  How long the session may take: the step's own limit, else the
-      --  configuration's.
-      Timeout_Seconds : Positive := Configs.Default_Timeout;
+      --  configuration's; 0 for no limit.
+      Timeout_Seconds : Natural := 0;
+
+      --  How long the session may be silent, settled the same way: with no
+      --  command running, and with one. A session in a terminal has neither
+      --  limit, since a person sits in front of it.
+      Idle_Seconds    : Positive := Configs.Default_Idle_Timeout;
+      Command_Seconds : Positive := Configs.Default_Command_Timeout;
 
       --  Which try this is for the step, from 1.
       Attempt         : Positive := 1;
@@ -92,6 +99,16 @@ package Synapse.Pipeline.Sessions is
       --  The failure the step caught, when the step is a handler the run
       --  was sent to: the prompt reports it. Not present otherwise.
       Caught          : States.Caught_Failure;
+
+      --  What the earlier sessions of the same visit asked and were answered
+      --  or instructed, and whether one was interrupted: the prompt tells it.
+      --  Empty for a visit's first session and when there is no record to read
+      --  it from.
+      Earlier         : Earlier_Tries.Report;
+
+      --  Whether the session goes on after the quota it had used up has
+      --  reset: the same request was run before and failed for that.
+      After_Quota     : Boolean := False;
    end record;
 
    --  The request to run Item as the next session of the run in State, for

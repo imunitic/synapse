@@ -106,6 +106,9 @@ export function fakeTransport(world: FakeWorld): FakeTransport {
     startRun: world.startRun ?? unavailable,
     stopRun: unavailable,
     answerRun: unavailable,
+    pauseRun: unavailable,
+    resumeRun: unavailable,
+    continueRun: unavailable,
     homeCardFolder(card) {
       const records = world.cardRecords?.[card]
       return records === undefined
@@ -116,7 +119,9 @@ export function fakeTransport(world: FakeWorld): FakeTransport {
     writeDefinition: unavailable,
     saveDefinition: unavailable,
     deleteDefinition: unavailable,
+    writeView: unavailable,
     snapshotChanges: unavailable,
+    folderPosition: unavailable,
     diffChanges: unavailable,
     listCommits: unavailable,
     commitChanges: unavailable,

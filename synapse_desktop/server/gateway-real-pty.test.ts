@@ -75,6 +75,7 @@ describe.skipIf(process.platform === 'win32')('authenticated gateway to real Nod
         configFile,
         runs: {
           start: () => Promise.reject(new RunNotStarted('not used')),
+          continueRun: () => Promise.reject(new RunNotStarted('not used')),
           stop: () => {
             throw new NotStartedHere('not used')
           },

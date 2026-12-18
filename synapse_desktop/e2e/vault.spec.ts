@@ -183,8 +183,9 @@ test('a search says when no note has the words', async ({ page }) => {
 
 test('the vault items on the home page open their notes', async ({ page }) => {
   await page.goto('/')
-  const attention = page.getByLabel('Needs attention', { exact: true })
-  await attention.getByRole('button', { name: /Talk/ }).click()
+  // The design note still under discussion is listed by the card over the shipped view.
+  const discussing = page.getByRole('region', { name: 'Discussing' })
+  await discussing.getByRole('button', { name: /Talk/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Talk' })).toBeVisible()
 })
 

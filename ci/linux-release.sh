@@ -26,6 +26,7 @@ pipeline_out_dir="${PIPELINE_OUT_DIR:-$root/synapse_pipeline/bin}"
 floor="${GLIBC_FLOOR:-2.28}"
 alire_version="${ALIRE_VERSION:-2.1.1}"
 gnat_version="${GNAT_VERSION:-16.1.0}"
+gprbuild_version="${GPRBUILD_VERSION:-26.0.1}"
 
 runtime="$(command -v podman || command -v docker || true)"
 [ -n "$runtime" ] || { echo "neither podman nor docker is on PATH" >&2; exit 1; }
@@ -67,6 +68,7 @@ echo "sysroot from almalinux:8"
 echo "build on ubuntu:24.04"
 "$runtime" run --rm -v "$root:/src/repo:ro" -v "$work:/out" \
     -e ALIRE_ARCH="$alire_arch" -e ALIRE_VERSION="$alire_version" -e GNAT_VERSION="$gnat_version" \
+    -e GPRBUILD_VERSION="$gprbuild_version" \
     ubuntu:24.04 bash -euo pipefail -c '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
@@ -76,7 +78,7 @@ echo "build on ubuntu:24.04"
     mkdir -p /sysroot && tar -xzf /out/sysroot.tgz -C /sysroot
     mkdir -p /work && cd /src/repo && tar --exclude=obj --exclude=bin -cf - synapse synapse_cli synapse_pipeline | tar -xf - -C /work
     cd /work/synapse_cli
-    alr -n toolchain --select "gnat_native=${GNAT_VERSION}" gprbuild
+    alr -n toolchain --select "gnat_native=${GNAT_VERSION}" "gprbuild=${GPRBUILD_VERSION}"
     SYNAPSE_USE_SYSROOT=yes SYNAPSE_SYSROOT=/sysroot alr -n build --release
     cp bin/synapse bin/synapse-hook bin/synapse-fake /out/
     cd /work/synapse_pipeline

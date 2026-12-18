@@ -21,8 +21,12 @@ import { followHarnessFolder, startSessionFolder } from '../state/session-folder
 import { openWebAddress } from '../state/open-address.ts'
 import { opensTerminalLink } from '../domain/web-links.ts'
 import { opensTerminalSearch } from '../domain/terminal-search.ts'
+import { followTouchScrolling } from '../domain/terminal-touch.ts'
 import { SEARCH_LIMIT } from '../domain/search.ts'
 import { TerminalSearch } from './TerminalSearch.tsx'
+import { TerminalBar } from './TerminalBar.tsx'
+import { osc7Folder, type ConversationStart } from '../domain/terminal-bar.ts'
+import type { FollowedHarness } from '../domain/activity.ts'
 import { terminalName, type TerminalSession } from '../state/state.ts'
 
 // The kinds of session that run a harness from the start.
@@ -43,6 +47,8 @@ export type TerminalViewProps = {
   onRun: (executionId: string) => void
   // What the agent of an interactive run said when it handed control to the person, when it did.
   waitingFor: string | null
+  // Whether the bar under the terminal is shown: on the Terminals page, not on a run's page.
+  bar?: boolean
 }
 
 export function TerminalView({
@@ -53,6 +59,7 @@ export function TerminalView({
   onClaimed,
   onRun,
   waitingFor,
+  bar = false,
 }: TerminalViewProps) {
   const host = useRef<HTMLDivElement>(null)
   const fit = useRef<FitAddon | null>(null)
@@ -66,6 +73,11 @@ export function TerminalView({
   const opened = useRef<TerminalHandle | null>(null)
   const shown = useRef(visible)
   shown.current = visible
+  // The effort and the model each followed conversation's source told, by its id.
+  const [starts, setStarts] = useState<Record<string, ConversationStart>>({})
+  // The folder the terminal works in now: where it started, where a harness in it works, or where
+  // the shell said it went with OSC 7.
+  const [folder, setFolder] = useState<string | null>(null)
   // The search, while it is open, and how often it has been asked for.
   const [search, setSearch] = useState<{ addon: SearchAddon; asked: number } | null>(null)
   // The font, size and scale of the terminals, as the settings have them.
@@ -111,7 +123,14 @@ export function TerminalView({
       }
       return false
     })
+    // A shell that reports its folder (OSC 7) moves the bar; xterm.js handles the sequence as before.
+    terminal.parser.registerOscHandler(7, (data) => {
+      const reported = osc7Folder(data)
+      if (reported !== null) setFolder(reported)
+      return false
+    })
     terminal.open(element)
+    const stopTouchScrolling = followTouchScrolling(element, terminal)
     term.current = terminal
     fit.current = fitter
     // The Changes sidebar sends a review to this session through it: pasted as a person's paste is,
@@ -184,6 +203,7 @@ export function TerminalView({
             setDetached(null)
             // The folder its changes are read from.
             startSessionFolder(session.id, info.cwd)
+            setFolder(info.cwd)
             setNote(info.note)
             if (!focused && focusIsFree(element)) terminal.focus()
             focused = true
@@ -214,6 +234,11 @@ export function TerminalView({
             // changes are, so that is where they are looked for from now on.
             if (event.kind === 'source' && event.cwd !== '') {
               followHarnessFolder(session.id, event.cwd, event.id, event.harness)
+              setFolder(event.cwd)
+            }
+            if (event.kind === 'source' && (event.effort ?? event.model) !== undefined) {
+              const start = { effort: event.effort ?? null, model: event.model ?? null }
+              setStarts((all) => ({ ...all, [event.id]: start }))
             }
             setFollowed((all) =>
               event.kind === 'source'
@@ -234,6 +259,7 @@ export function TerminalView({
       gone = true
       cancelAnimationFrame(frame)
       observer.disconnect()
+      stopTouchScrolling()
       unlistenTheme()
       handle?.detach()
       opened.current = null
@@ -280,6 +306,9 @@ export function TerminalView({
     }
   }, [visible, ended])
 
+  // The bar shows the conversation the session followed last.
+  const latest = followed.at(-1)
+
   return (
     <div className="terminal-view" hidden={!visible}>
       {waitingFor !== null && (
@@ -306,6 +335,18 @@ export function TerminalView({
           />
         )}
       </div>
+      {bar && (
+        <TerminalBar
+          folder={folder}
+          harness={HARNESS_KINDS.has(session.kind) ? (session.kind as FollowedHarness) : null}
+          conversation={
+            latest === undefined
+              ? null
+              : { ...latest, ...(starts[latest.id] ?? { effort: null, model: null }) }
+          }
+          visible={visible}
+        />
+      )}
       {note !== null && note !== '' && (
         <p className="terminal-note" role="status">
           {note}

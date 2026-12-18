@@ -1,0 +1,9 @@
+{
+  "name": "run.resume",
+  "params": {
+    "id": "exec-0a1b2c3d"
+  },
+  "result": {
+    "ok": true
+  }
+}

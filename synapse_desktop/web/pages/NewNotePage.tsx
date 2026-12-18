@@ -117,7 +117,7 @@ export function NewNotePage({ onCreated }: { onCreated: (page: Page) => void }) 
   }
 
   return (
-    <div className="page">
+    <div className="page full">
       <h1 className="page-title">New note</h1>
       <section className="card agent-card" aria-label="Write a note with an agent">
         <div className="subtabs" role="group" aria-label="Kind of note">

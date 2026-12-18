@@ -64,7 +64,22 @@ export const DSL_ATTRIBUTES: readonly DslAttribute[] = [
     name: 'Timeout',
     on: ['step', 'system'],
     value: 'a quoted duration: "90s", "30m", "2h"',
-    meaning: 'The most one session may take.',
+    meaning:
+      'The most one session may take, however busy it is. Without it, `SYNAPSE_PIPELINE_TIMEOUT`, else no limit.',
+  },
+  {
+    name: 'Idle_Timeout',
+    on: ['step', 'system'],
+    value: 'a quoted duration: "90s", "30m", "2h"',
+    meaning:
+      'How long a session without a terminal may print nothing while no command runs, before it is stopped. Without it, `SYNAPSE_PIPELINE_IDLE_TIMEOUT`, else 15 minutes.',
+  },
+  {
+    name: 'Command_Timeout',
+    on: ['step', 'system'],
+    value: 'a quoted duration: "90s", "30m", "2h"',
+    meaning:
+      'How long a session without a terminal may print nothing while a command runs, before the run asks whether to wait longer; an unattended run stops the session. Without it, `SYNAPSE_PIPELINE_COMMAND_TIMEOUT`, else 2 hours.',
   },
   {
     name: 'Retries',
@@ -97,7 +112,7 @@ export const DSL_ATTRIBUTES: readonly DslAttribute[] = [
     on: ['pipeline'],
     value: 'integer, 1 to 10000',
     meaning:
-      'The most steps a run may take. Without it, `SYNAPSE_PIPELINE_MAX_STEPS`, else 100. Optional.',
+      'The most steps a run may take before it asks for more; an unattended run fails then. Without it, `SYNAPSE_PIPELINE_MAX_STEPS`, else no limit. Optional.',
   },
   {
     name: 'Pipeline',

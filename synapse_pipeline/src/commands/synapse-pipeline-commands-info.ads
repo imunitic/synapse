@@ -1,7 +1,8 @@
 --  `synapse-pipeline info <execution-id> [--format json|text]
 --  [--query <rule>]`: what a running pipeline says about itself.
 --
---  Without `--query` it is the run in brief. With one, the JsonLogic rule is
+--  Without `--query` it is the run in brief, with the command that continues
+--  it when it can be continued. With one, the JsonLogic rule is
 --  evaluated over the run by the run itself and its answer is printed; the
 --  rule may ask for anything the run reports, such as `{"var": "state"}`.
 --  The format is `text`, the default, for a person, and `json` for a program;

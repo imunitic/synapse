@@ -5,6 +5,7 @@
 // the harness.
 
 import { execFile } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { open, readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -15,6 +16,10 @@ export interface Source {
   id: string
   harness: 'Claude' | 'Codex' | 'Opencode'
   cwd: string
+  // The effort a Claude session was started with, when it is known.
+  effort?: string
+  // The model a Claude session was started with, when it is known.
+  model?: string
 }
 
 export interface TranscriptEvents {
@@ -33,6 +38,10 @@ const registrationSchema = z.object({
   // Where the harness keeps its files: the folder of Claude, the home of Codex.
   configDir: z.string().optional(),
   home: z.string().optional(),
+  // Claude: the effort the run was started with, from its `--effort` or `CLAUDE_CODE_EFFORT_LEVEL`.
+  effort: z.string().optional(),
+  // Claude: the model the run was started with, from its `--model` or `ANTHROPIC_MODEL`.
+  model: z.string().optional(),
   // Epoch milliseconds.
   startedAt: z.number(),
 })
@@ -80,6 +89,38 @@ async function claudeFile(registration: Registration, defaultHome: string): Prom
     if (await isFile(file)) return file
   }
   return null
+}
+
+// The `settings.json` in a Claude run's folder of Claude; an empty one when it cannot be read.
+function claudeSettings(registration: Registration, defaultHome: string): Record<string, unknown> {
+  const settings = join(registration.configDir ?? join(defaultHome, '.claude'), 'settings.json')
+  try {
+    const value: unknown = JSON.parse(readFileSync(settings, 'utf8'))
+    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+// The effort and the model a Claude run was started with: the ones its registration names, else
+// `effortLevel` and `model` of the `settings.json` in its folder of Claude, else none. The file is
+// only read when the registration lacks one of them.
+function claudeStart(
+  registration: Registration,
+  defaultHome: string,
+): { effort?: string; model?: string } {
+  let { effort, model } = registration
+  if (effort === undefined || model === undefined) {
+    const settings = claudeSettings(registration, defaultHome)
+    if (effort === undefined && typeof settings.effortLevel === 'string') {
+      effort = settings.effortLevel
+    }
+    if (model === undefined && typeof settings.model === 'string') model = settings.model
+  }
+  return {
+    ...(effort === undefined ? {} : { effort }),
+    ...(model === undefined ? {} : { model }),
+  }
 }
 
 // How much of the end of a session file is read to see the folder its last lines were written in.
@@ -301,11 +342,13 @@ export function watchTranscripts(options: {
       sent: new Map(),
       exportedAt: 0,
     })
+    const start = registration.harness === 'claude' ? claudeStart(registration, options.home) : {}
     options.events.onSource({
       id,
       harness: { claude: 'Claude', codex: 'Codex', opencode: 'Opencode' }[registration.harness] as
         'Claude' | 'Codex' | 'Opencode',
       cwd: registration.cwd,
+      ...start,
     })
   }
 

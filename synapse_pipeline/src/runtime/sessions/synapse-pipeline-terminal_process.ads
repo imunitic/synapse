@@ -68,4 +68,8 @@ package Synapse.Pipeline.Terminal_Process is
    --  not such a terminal.
    function Error_Is_Terminal (T : Terminal) return Boolean is abstract;
 
+   --  Whether this program's standard output is a terminal, where a person
+   --  sees what is printed and hears its bell.
+   function Output_Is_Terminal (T : Terminal) return Boolean is abstract;
+
 end Synapse.Pipeline.Terminal_Process;

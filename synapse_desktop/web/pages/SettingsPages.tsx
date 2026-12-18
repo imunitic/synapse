@@ -16,6 +16,8 @@ import {
   type InstallOffer,
 } from '../domain/integrations.ts'
 import { isAbsolutePath } from '../domain/vaults.ts'
+import { PencilIcon, TrashIcon } from '../components/icons.tsx'
+import { cardKind, cardSource } from '../domain/home-cards.ts'
 import {
   BUILT_IN_FONT,
   BUILT_IN_MONO,
@@ -636,37 +638,41 @@ function HomeCards({ cards }: { cards: HomeCard[] }) {
   const editedCard = cards.find((c) => c.id === editing) ?? null
   return (
     <>
-      <section className="card" aria-label="Pipeline cards">
-        <h2 className="card-title">Pipeline cards</h2>
+      <section className="card" aria-label="Home cards">
+        <h2 className="card-title">Home cards</h2>
         <p className="muted">
-          Each card shows the result of the last run of a pipeline on Home. Its runs work in a
-          folder the app keeps for the card. Arrange them on Home by dragging a card's header.
+          Each card shows on Home the result of the last run of a pipeline, or the notes of a view
+          or a report of the vault. A pipeline card's runs work in a folder the app keeps for the
+          card. Arrange the cards on Home by dragging a card's header.
         </p>
         {cards.length === 0 && <p className="muted">There are no cards yet.</p>}
         <ul className="env-list">
           {cards.map((card) => (
-            <li key={card.id} className="env-row">
-              <span>
-                {card.title} <span className="muted mono small">{card.pipeline}</span>
-              </span>
-              <span className="row">
-                <button
-                  className="link"
-                  aria-label={`Edit ${card.title}`}
-                  onClick={() => setEditing(card.id)}
-                >
-                  Edit
-                </button>
+            <li key={card.id} className="home-card-row">
+              <span className="home-card-name">
+                <span>{card.title}</span>
+                <span className="muted small">
+                  {cardKind(card)} <span className="mono">{cardSource(card)}</span>
+                </span>
               </span>
               <button
-                className="link"
+                className="icon-button"
+                aria-label={`Edit ${card.title}`}
+                title="Edit"
+                onClick={() => setEditing(card.id)}
+              >
+                <PencilIcon />
+              </button>
+              <button
+                className="icon-button"
                 aria-label={`Remove ${card.title}`}
+                title="Remove"
                 onClick={() => {
                   if (editing === card.id) setEditing(null)
                   void change(cards.filter((c) => c.id !== card.id))
                 }}
               >
-                Remove
+                <TrashIcon />
               </button>
             </li>
           ))}
@@ -1041,7 +1047,7 @@ export function SettingsPage({
   onRunCommand: (command: string, title: string) => void
 }) {
   return (
-    <div className="page">
+    <div className="page full settings-page">
       <h1 className="page-title">{TITLES[section]}</h1>
       {section === 'general' && <General onChanged={onChanged} />}
       {section === 'home' && <Home />}

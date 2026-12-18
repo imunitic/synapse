@@ -8,7 +8,8 @@ with Synapse.Pipeline.Registry_Store;
 --  When every attempt fails the write is given up and Warn is told, once for
 --  each execution however many of its writes fail; the next write gets its own
 --  attempts, so a failure that passes does not end the record. Reading is not
---  retried.
+--  retried, and neither is holding an execution, which tries for a while
+--  itself.
 --
 --  The pause and the warning are given in, so a test runs the retries without
 --  waiting and sees what was said.
@@ -35,6 +36,11 @@ package Synapse.Pipeline.Retrying_Registry is
    function Create
      (R : in out Retrying_Registry; Id : String)
       return Registry_Store.Create_Result;
+
+   overriding
+   function Hold
+     (R : in out Retrying_Registry; Id : String)
+      return Registry_Store.Hold_Result;
 
    overriding
    function Replace_Summary
@@ -93,10 +99,22 @@ package Synapse.Pipeline.Retrying_Registry is
      (R : in out Retrying_Registry; Id : String) return Boolean;
 
    overriding
+   function Replace_Pause
+     (R : in out Retrying_Registry; Id, Content : String) return Boolean;
+
+   overriding
+   function Remove_Pause
+     (R : in out Retrying_Registry; Id : String) return Boolean;
+
+   overriding
    function Remove (R : in out Retrying_Registry; Id : String) return Boolean;
 
    overriding
    function Ids (R : Retrying_Registry) return Synapse.Core.Text_Lists.Vector;
+
+   overriding
+   function Is_Held
+     (R : Retrying_Registry; Id : String) return Registry_Store.Holder;
 
    overriding
    function Read_Summary
@@ -112,6 +130,10 @@ package Synapse.Pipeline.Retrying_Registry is
 
    overriding
    function Read_Reply
+     (R : Retrying_Registry; Id : String) return Registry_Store.Maybe_Content;
+
+   overriding
+   function Read_Pause
      (R : Retrying_Registry; Id : String) return Registry_Store.Maybe_Content;
 
    overriding

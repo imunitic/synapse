@@ -2,7 +2,13 @@
 // local Node server in the web phase, Tauri commands later. The UI and the
 // domain layer depend on this interface only.
 
-import type { ChangedFileBytes, CommitLog, FolderChanges, Snapshot } from './changes.ts'
+import type {
+  ChangedFileBytes,
+  CommitLog,
+  FolderChanges,
+  FolderPosition,
+  Snapshot,
+} from './changes.ts'
 import type { NoteStatus } from './messages.ts'
 import type { TerminalInfo } from './terminal.ts'
 import type { UsageEvent } from './usage.ts'
@@ -112,13 +118,35 @@ export interface HomeLayout {
   right: string[]
 }
 
-// A Home card: the result of a pipeline's last run.
-export interface HomeCard {
+// A Home card: the result of a pipeline's last run, the rows of a vault view, or the rows of a
+// vault report.
+export type HomeCard = PipelineHomeCard | ViewHomeCard | ReportHomeCard
+
+export interface PipelineHomeCard {
   id: string
   pipeline: string
   title: string
   // The run's input; null when the pipeline declares none.
   input: unknown
+  view: HomeView
+}
+
+// A card over a view of the vault, read again each time Home shows; it has no run.
+export interface ViewHomeCard {
+  id: string
+  // The view's id.
+  vaultView: string
+  title: string
+  view: HomeView
+}
+
+// A card over a report of the vault, its rows grouped under the title of their section; read again
+// each time Home shows, like a view card.
+export interface ReportHomeCard {
+  id: string
+  // The report's id.
+  vaultReport: string
+  title: string
   view: HomeView
 }
 
@@ -176,10 +204,17 @@ export interface NewDefinition {
   text: string
 }
 
+// A view or report of the vault to write in the vault's `.synapse/` folder: a new file, the text of
+// one that was read, or none. Copy to the vault is a new file with the shipped text.
+export type ViewWrite =
+  | { mode: 'new'; kind: 'view' | 'report'; id: string; text: string }
+  | { mode: 'replace'; kind: 'view' | 'report'; id: string; previous: string; text: string }
+  | { mode: 'delete'; kind: 'view' | 'report'; id: string }
+
 // A description to have an agent write a definition from. What exists is given
 // so that the text reuses it and does not take a name that is used.
 export interface GenerateRequest {
-  kind: 'pipeline' | 'system' | 'agent' | 'prompt'
+  kind: 'pipeline' | 'system' | 'agent' | 'prompt' | 'view' | 'report'
   prompt: string
   // The harness that writes it; the default harness when absent.
   harness?: Harness
@@ -190,7 +225,10 @@ export interface GenerateRequest {
   // The text to change, when the prompt asks for a change to a definition that
   // exists and not for a new one.
   current?: string
-  definitions: { name: string; kind: 'pipeline' | 'system' | 'agent' | 'prompt' }[]
+  definitions: {
+    name: string
+    kind: 'pipeline' | 'system' | 'agent' | 'prompt' | 'view' | 'report'
+  }[]
   // The id the client made for this run, to watch and stop it by.
   run?: string
 }
@@ -398,7 +436,16 @@ export interface TerminalListener {
 }
 
 export type TerminalTranscript =
-  | { kind: 'source'; id: string; harness: 'Claude' | 'Codex' | 'Opencode'; cwd: string }
+  | {
+      kind: 'source'
+      id: string
+      harness: 'Claude' | 'Codex' | 'Opencode'
+      cwd: string
+      // The effort a Claude session was started with, when it is known.
+      effort?: string
+      // The model a Claude session was started with, when it is known.
+      model?: string
+    }
   | { kind: 'lines'; id: string; lines: string[] }
   // From a host that pages: the most recent page, which replaces what is shown, or the page before
   // it, and whether the host keeps lines before those.
@@ -501,10 +548,15 @@ export interface Transport {
   // Removes a definition file. Whether something still uses it is for the caller to have
   // looked at.
   deleteDefinition(path: string): Promise<void>
+  // Writes or removes a view or report in `<vault>/.synapse/views/` or `.synapse/reports/`. A new
+  // file never replaces one, and a replace is refused when the file no longer holds `previous`.
+  writeView(item: ViewWrite): Promise<{ path: string }>
 
   // What is not committed in a folder: the tree of its last commit, which is null when the folder is
   // not in a git repository, and the changes since a tree. Nothing in the repository is touched.
   snapshotChanges(folder: string): Promise<Snapshot>
+  // Where a folder is: its repository, where HEAD is and the lines changed against HEAD.
+  folderPosition(folder: string): Promise<FolderPosition>
   diffChanges(folder: string, before: string, path?: string): Promise<FolderChanges>
   // The commits of the branch the folder is on, a page at a time, or with `query` those that match
   // it; and what one of them changed.
@@ -588,6 +640,13 @@ export interface Transport {
   stopRun(executionId: string): Promise<void>
   // Answers a run without a terminal that waits: with text, or by taking the edge it waits on.
   answerRun(executionId: string, answer: { text: string } | { take: true }): Promise<void>
+  // Holds a run before its next step; the step that runs now goes on to its end.
+  pauseRun(executionId: string): Promise<void>
+  // Lets a run that holds go on, or takes back a pause that has not taken effect yet.
+  resumeRun(executionId: string): Promise<void>
+  // Goes on with a run that failed or was interrupted, from the step it was in and without a terminal.
+  // It is then a run this app started.
+  continueRun(executionId: string): Promise<void>
 
   // The folder a Home card's runs work in and the folder they are recorded in, each made when it is
   // not there yet.

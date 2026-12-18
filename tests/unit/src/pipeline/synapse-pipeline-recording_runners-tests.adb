@@ -1,3 +1,4 @@
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
 with AUnit.Assertions;
@@ -11,9 +12,12 @@ with Synapse.Pipeline.Failures;
 with Synapse.Pipeline.Fake_Registry;
 with Synapse.Pipeline.Fake_Working_Trees;
 with Synapse.Pipeline.Harnesses;
+with Synapse.Pipeline.Inspection;
+with Synapse.Pipeline.Prompts;
 with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.States;
+with Synapse.Pipeline.Session_Support;
 with Synapse.Pipeline.Sessions;
 with Synapse.Ports.Clock;
 
@@ -791,6 +795,46 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
       end;
    end Nothing_Is_Warned_About_Checked_Or_Other_Level_Sessions;
 
+   procedure A_Continued_Run_Goes_On_With_The_Patch_Of_Its_Visit
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context  : aliased Contexts.Execution_Context;
+      Store    : aliased Fake_Registry.Fake_Registry;
+      Clock    : aliased Fixed_Clock;
+      Recorder : aliased Recorders.Recorder
+        (Context'Access, Store'Access, Clock'Access);
+      Inner    : aliased Stub_Runner;
+      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
+      R        : Recording_Runner
+        (Inner'Access, Recorder'Access, Trees'Access);
+   begin
+      Inner.Answer := Sessions.Success (Envelopes.Envelope'(others => <>));
+      Trees.Snapshots.Append (To_Unbounded_String ("t5"));
+      Trees.Patch_Known := True;
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Id := To_Unbounded_String ("exec-1");
+      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
+      R.Go_On
+        (Visit     => 2,
+         Attempt   => 1,
+         Before    =>
+           Synapse.Core.Optional_Text.Of_Value (To_Unbounded_String ("t3")),
+         Directory => "/work");
+      Assert (R.Last_Attempt = 1, "the attempt is the last one");
+      Assert (R.Run_Session (Request_In_Work (2)).Succeeded, "it goes on");
+      Assert
+        (Joined (Trees.Compared) = "t3..t5|",
+         "it is compared with the recorded snapshot: "
+         & Joined (Trees.Compared));
+      Assert
+        (Ada.Strings.Fixed.Index
+           (Kinds_And_Details (Context),
+            """before"":""t3"",""continued"":true}") > 0,
+         "and its start says that it continues: "
+         & Kinds_And_Details (Context));
+   end A_Continued_Run_Goes_On_With_The_Patch_Of_Its_Visit;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -839,6 +883,42 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
                   = Diff,
          "and the difference is the run's patch");
    end The_Run_Patch_Is_From_The_First_Before_To_The_End;
+
+   procedure The_Run_Patch_Of_A_Continued_Run_Covers_All_Of_It
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context  : aliased Contexts.Execution_Context;
+      Store    : aliased Fake_Registry.Fake_Registry;
+      Clock    : aliased Fixed_Clock;
+      Recorder : aliased Recorders.Recorder
+        (Context'Access, Store'Access, Clock'Access);
+      Inner    : aliased Stub_Runner;
+      Trees    : aliased Fake_Working_Trees.Fake_Working_Trees;
+      R        : Recording_Runner
+        (Inner'Access, Recorder'Access, Trees'Access);
+   begin
+      Inner.Answer := Sessions.Success (Envelopes.Envelope'(others => <>));
+      Trees.Snapshots.Append (To_Unbounded_String ("t3"));
+      Trees.Snapshots.Append (To_Unbounded_String ("t4"));
+      Trees.Snapshots.Append (To_Unbounded_String ("t5"));
+      Trees.Patch := To_Unbounded_String ("diff --git a/x b/x" & ASCII.LF);
+      Trees.Patch_Known := True;
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Id := To_Unbounded_String ("exec-1");
+      R.Start := To_Unbounded_String ("t1");
+      Recorder.Continue
+        ("exec-1", JSON.Null_Value, Initial_State,
+         Started    => "2026-11-04T11:00:00+00:00",
+         Last_Event => 4,
+         Failure    => Synapse.Core.Optional_Text.None);
+      Assert (R.Run_Session (Request_In_Work (2)).Succeeded, "one session");
+      R.Finish ("/work");
+      Assert
+        (Joined (Trees.Compared) = "t3..t4|t1..t5|",
+         "the session has its own snapshots, and the run is compared from "
+         & "the first one of its record: " & Joined (Trees.Compared));
+   end The_Run_Patch_Of_A_Continued_Run_Covers_All_Of_It;
 
    procedure A_Run_With_No_Snapshot_Keeps_No_Run_Patch
      (T : in out Test_Cases_Class)
@@ -1018,6 +1098,62 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
          & Joined (Trees.Listed));
    end A_Read_Only_Change_Of_An_Earlier_Session_Still_Fails;
 
+   procedure A_Retry_Gets_The_Answer_Of_The_Try_Before
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context  : aliased Contexts.Execution_Context;
+      Store    : aliased Fake_Registry.Fake_Registry;
+      Clock    : aliased Fixed_Clock;
+      Recorder : aliased Recorders.Recorder
+        (Context'Access, Store'Access, Clock'Access);
+      Inner    : aliased Stub_Runner;
+      R        : Recording_Runner (Inner'Access, Recorder'Access, null);
+
+      --  The prompt of the session the inner runner was given last.
+      function Prompt return String is
+        (Session_Support.Prompt_Of (Inner.Seen, Prompts.Nobody));
+
+      function Tells (Text : String) return Boolean is
+        (Ada.Strings.Fixed.Index (Prompt, Text) > 0);
+   begin
+      Inner.Answer := Succeeds;
+      Assert (Store.Create ("exec-1") = Registry_Store.Created, "made");
+      R.Id := To_Unbounded_String ("exec-1");
+      Recorder.Start ("exec-1", True, JSON.Null_Value, Initial_State);
+      Assert (R.Run_Session (Request_For_A (1)).Succeeded, "the first ran");
+      Assert
+        (Inner.Seen.Earlier.Questions.Is_Empty
+         and then not Inner.Seen.Earlier.Interrupted
+         and then not Tells ("arlier tr"),
+         "a visit's first session is told of no earlier one");
+      Recorder.Attend
+        ("A", Inspection.Waiting, "Which branch?",
+         Kind => Inspection.Question);
+      Recorder.Record_Event
+        ("session.answered", "A",
+         JSON.Parse ("{""answer"":""main""}").Item);
+
+      Assert (R.Run_Session (Request_For_A (2)).Succeeded, "the retry ran");
+      Assert
+        (Tells ("Question: Which branch?" & ASCII.LF & "Answer: main"),
+         "the retry's prompt has the question and its answer: " & Prompt);
+      Assert (not Tells ("was interrupted"), "and nothing was interrupted");
+
+      Recorder.Record_Event ("run.continued", "A", JSON.Null_Value);
+      Assert (R.Run_Session (Request_For_A (3)).Succeeded, "the third ran");
+      Assert
+        (Tells ("synapse-pipeline changes exec-1 --step A")
+         and then Tells ("Answer: main"),
+         "after the run was continued it is told that too: " & Prompt);
+
+      Assert (R.Run_Session (Request_In_Work (2)).Succeeded, "the next ran");
+      Assert
+        (Inner.Seen.Earlier.Questions.Is_Empty
+         and then not Inner.Seen.Earlier.Interrupted,
+         "another visit is not told of it");
+   end A_Retry_Gets_The_Answer_Of_The_Try_Before;
+
    overriding
    procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
@@ -1055,6 +1191,9 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
       Register_Routine
         (T, A_Run_With_No_Snapshot_Keeps_No_Run_Patch'Access,
          "A run with no snapshot keeps no run patch");
+      Register_Routine
+        (T, A_Retry_Gets_The_Answer_Of_The_Try_Before'Access,
+         "A retry gets the answer of the try before");
       Register_Routine
         (T, The_Last_Attempt_Is_Remembered'Access,
          "The last attempt is remembered");
@@ -1096,6 +1235,9 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
         (T, Nothing_Is_Warned_About_Checked_Or_Other_Level_Sessions'Access,
          "Nothing is warned about checked or other level sessions");
       Register_Routine
+        (T, The_Run_Patch_Of_A_Continued_Run_Covers_All_Of_It'Access,
+         "The run patch of a continued run covers all of it");
+      Register_Routine
         (T, A_Continued_Session_Keeps_One_Patch_For_The_Visit'Access,
          "A continued session keeps one patch for the visit");
       Register_Routine
@@ -1104,6 +1246,9 @@ package body Synapse.Pipeline.Recording_Runners.Tests is
       Register_Routine
         (T, A_Read_Only_Change_Of_An_Earlier_Session_Still_Fails'Access,
          "A read only change of an earlier session still fails");
+      Register_Routine
+        (T, A_Continued_Run_Goes_On_With_The_Patch_Of_Its_Visit'Access,
+         "A continued run goes on with the patch of its visit");
    end Register_Tests;
 
 end Synapse.Pipeline.Recording_Runners.Tests;

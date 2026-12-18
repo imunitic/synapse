@@ -122,6 +122,11 @@ function Cases({
   )
 }
 
+// A time limit in words: `none` for no limit.
+function limitText(seconds: number | null): string {
+  return seconds === null ? 'none' : formatDuration(seconds)
+}
+
 function StepDetails({
   description,
   step,
@@ -146,7 +151,19 @@ function StepDetails({
         <dt>Permissions</dt>
         <dd className="mono">{step.permissions}</dd>
         <dt>Timeout</dt>
-        <dd className="mono">{formatDuration(step.timeout_seconds)}</dd>
+        <dd className="mono">{limitText(step.timeout_seconds)}</dd>
+        {step.idle_timeout_seconds != null && (
+          <>
+            <dt>Idle timeout</dt>
+            <dd className="mono">{limitText(step.idle_timeout_seconds)}</dd>
+          </>
+        )}
+        {step.command_timeout_seconds != null && (
+          <>
+            <dt>Command timeout</dt>
+            <dd className="mono">{limitText(step.command_timeout_seconds)}</dd>
+          </>
+        )}
         <dt>Retries</dt>
         <dd className="mono">{step.retries}</dd>
         {!!step.choice && (
@@ -214,6 +231,7 @@ function StepDetails({
 }
 
 function Edges({ description }: { description: PipelineDescription }) {
+  const { limits } = description
   return (
     <section className="card" aria-label="Edges and limits">
       <h2 className="card-title">Edges and limits</h2>
@@ -234,9 +252,13 @@ function Edges({ description }: { description: PipelineDescription }) {
         ))}
       </ul>
       <p className="muted">
-        Step ceiling {description.limits.step_ceiling} · default timeout{' '}
-        {formatDuration(description.limits.default_timeout_seconds)} · runner{' '}
-        {description.limits.runner}
+        Step ceiling {limits.step_ceiling ?? 'none'} · default timeout{' '}
+        {limitText(limits.default_timeout_seconds)}
+        {limits.default_idle_timeout_seconds != null &&
+          ` · default idle timeout ${limitText(limits.default_idle_timeout_seconds)}`}
+        {limits.default_command_timeout_seconds != null &&
+          ` · default command timeout ${limitText(limits.default_command_timeout_seconds)}`}{' '}
+        · runner {limits.runner}
       </p>
     </section>
   )

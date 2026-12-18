@@ -96,13 +96,15 @@ Pipeline Review_Change {
 | `Model` | step, system | name or string |
 | `Effort` | step, system | name or string. Claude: `low`, `medium`, `high`, `xhigh`, `max`. Codex: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent`. OpenCode: a variant of the model, which needs `Model`. `check` refuses an effort the harness does not offer |
 | `Permissions` | step, system | `Read_Only`, `Workspace_Write` (default) or `Full_Access` |
-| `Timeout` | step, system | quoted duration: `"90s"`, `"30m"`, `"2h"` (default 30 minutes) |
+| `Timeout` | step, system | quoted duration: `"90s"`, `"30m"`, `"2h"`: the most one session may take, however busy it is; without it `SYNAPSE_PIPELINE_TIMEOUT`, else no limit |
+| `Idle_Timeout` | step, system | quoted duration: how long a session may print nothing while no command runs, before it is stopped; without it `SYNAPSE_PIPELINE_IDLE_TIMEOUT`, else 15 minutes |
+| `Command_Timeout` | step, system | quoted duration: how long a session may print nothing while a command or another call runs, before the run asks whether to wait longer; without it `SYNAPSE_PIPELINE_COMMAND_TIMEOUT`, else 2 hours |
 | `Retries` | step, system | integer: extra tries after an execution error or a result that breaks the contract |
 | `Pipeline` | step | pipeline name, or a JSON object of cases that choose one by a condition: the step first runs that pipeline as a child run (see "Reusing a pipeline") |
 | `On_Fail` | step, pipeline | the name of a handler step (see "When a step fails"), or `Continue` on a step with `Pipeline` (see "Reusing a pipeline") |
 | `Outcomes` | step, system | JSON object from each outcome word to a one-line meaning, or to `{"description": <meaning>, "data": <fields>}` for an outcome that hands on data of its own |
 | `Data` | pipeline, step, system | on a pipeline, `{"fields": {...}}` declaring once the fields its steps hand on; on a step or system, the fields the step puts in `data` whatever its outcome, inline or as a list of names the pipeline declares (see "Declaring data") |
-| `Max_Steps` | pipeline | integer, 1 to 10000: the most steps a run may take; without it `SYNAPSE_PIPELINE_MAX_STEPS`, else 100 |
+| `Max_Steps` | pipeline | integer, 1 to 10000: the most steps a run may take before it asks for more; without it `SYNAPSE_PIPELINE_MAX_STEPS`, else no limit |
 | `When` | edge | outcome name, or a JsonLogic rule |
 | `Max_Iterations` | edge | integer, at least 1 |
 | `While_Decreasing` | edge from a step to itself | name of a required `integer` data field of the step (or of the tested outcome's `data`) |
@@ -149,11 +151,13 @@ The program ends every step's prompt with the result format and the instruction 
 - `When => {">": [{"var": "data.failing"}, 0]}` is a JsonLogic rule over `outcome`, `summary` and `data` only. A missing field reads as `null`. A `var` path follows object members, not list positions. The rule must give true or false.
 - After a step, the edges leaving it are tried in written order and the first whose guard holds is taken. An edge with no `When` is always taken when reached. An edge that has fired `Max_Iterations` times is skipped, unless it has extensions left. When no edge is taken, the next declared step runs; after the last step, the run is complete.
 - **To stop a run early, route to `End`**: `Check -> End [When => Discussing]` completes the run at once, successfully (exit code 0), and the run's result is the result of the step the edge leaves. `End` is not a step and nothing can leave it.
-- **Every back-edge** (to an earlier step or to itself) **must have `Max_Iterations`.** A run is also held to 100 steps in all; a pipeline that needs another limit declares `Max_Steps`.
-- **A step that repeats once for each item of a list** takes `While_Decreasing` instead of a guessed number: `Implement -> Implement [When => More_Remaining, While_Decreasing => remaining];`. The edge fires while the field is zero or more and lower than the last time. The comparison starts afresh when the step is reached from another step. The rounds it starts on its own do not count against the step limit.
+- **Every back-edge** (to an earlier step or to itself) **must have `Max_Iterations`.** The number of steps in the whole run has no limit unless the pipeline declares `Max_Steps` or `SYNAPSE_PIPELINE_MAX_STEPS` is set.
+- **A step that repeats once for each item of a list** takes `While_Decreasing` instead of a guessed number: `Implement -> Implement [When => More_Remaining, While_Decreasing => remaining];`. The edge fires while the field is zero or more and lower than the last time. The comparison starts afresh when the step is reached from another step. The rounds it starts on its own do not count against `Max_Steps`.
 - **A loop a person may let go on past its limit** takes `Max_Extensions` beside `Max_Iterations` or `While_Decreasing`: `Review -> Implement [When => Changes_Requested, Max_Iterations => 5, Max_Extensions => 3];` followed by `Review -> End [When => Changes_Requested];`. When the guard holds but the limit is reached, the run asks whether the edge may fire once more, one question per extension. A yes takes the edge. A no goes on with the edges written after it, over the same result: here `Review -> End` is the no path. Only an interactive run asks; any other run answers no at once.
-- **An edge out of an outcome a person can often clear**, such as `Blocked`, takes `Ask => True`: `Implement -> End [When => Blocked, Ask => True];`. Before the edge is taken, the run asks a person. Taking it needs no text. Any text is an instruction to the agent: the step's session goes on with it in the same visit, and its new result is routed again. Each set of instructions counts once against the step limit. An unattended run takes the edge at once. `Ask` takes only `True` and is not allowed with `Max_Extensions`.
-- A failed step fails the run unless a handler catches it (see "When a step fails"). Use `Retries` for steps that may time out or answer badly.
+- **An edge out of an outcome a person can often clear**, such as `Blocked`, takes `Ask => True`: `Implement -> End [When => Blocked, Ask => True];`. Before the edge is taken, the run asks a person. Taking it needs no text. Any text is an instruction to the agent: the step's session goes on with it in the same visit, and its new result is routed again. Each set of instructions counts once against `Max_Steps`. An unattended run takes the edge at once. `Ask` takes only `True` and is not allowed with `Max_Extensions`.
+- **A session is stopped for silence, not for its length.** When it prints nothing for its `Idle_Timeout` and no command runs, the step fails with `execution_error`. When a command runs, the limit is `Command_Timeout`, and the run then asks a person whether to wait longer; an unattended run stops the session and the step fails. An OpenCode session has the `Command_Timeout` for every silence, because OpenCode prints a command only when it has ended. An interactive session has neither limit.
+- **A run that has taken `Max_Steps` steps asks whether it may take as many again.** An unattended run, or a no, fails it as `ceiling_reached`.
+- A failed step fails the run unless a handler catches it (see "When a step fails"). Use `Retries` for steps that may be stopped or answer badly.
 
 ## Declaring data
 
@@ -202,7 +206,8 @@ Pipeline Build_Task [Data => {"fields": {
 - **Leave `Permissions` out** so the step gets `Workspace_Write`, the default. Use `Read_Only` only for a step that must leave the working tree as it found it; `run` fails it as `repository_changed` when the working tree or `HEAD` changed. Use `Full_Access` only when the user asks for it.
 - **A prompt names the skill to follow** ("following the synapse-task skill") and does not restate the skill's steps or hardcode file paths, folders or project names.
 - Keep a setup inline in the step unless other pipelines will share it. Steps of one pipeline that need the same settings repeat the attributes; a `System` or `Agent` is for what other pipelines share.
-- Set `Timeout` for steps that could run long and `Retries` for steps that can fail by chance. Leave both out otherwise.
+- **Leave `Timeout` and `Max_Steps` out** unless the user wants a limit. A step may then work for as long as it is busy, and every loop has its own end. Set `Idle_Timeout` or `Command_Timeout` only when the defaults do not fit, such as a longer `Command_Timeout` for a step whose commands are known to take more than 2 hours.
+- Set `Retries` for steps that can fail by chance. Leave it out otherwise.
 - Prefer a short inline `Prompt`. For a long or reusable instruction, write a `Prompt` definition.
 
 ## Reusing a pipeline
@@ -262,34 +267,123 @@ An answer may instead be a failure: `{"fail": "timeout"}`, or `execution_error`,
 
 There are three kinds of run:
 
-- **Without a terminal** (the default). A step that needs a person answers `{"question": "<text>"}` instead of a result, and the run waits for as long as it takes (`--wait-limit <duration>` fails the run as `unanswered` past it). An edge with `Ask` waits the same way. The run prints its execution id, and each question with the commands that answer it, on standard error. A person answers with `synapse-pipeline answer <id> <text>` (or `answer <id> --take` to take an `Ask` edge), or opens the step's session with `synapse-pipeline attach <id>`. **The answer belongs to the person: tell the user the question and the commands, and never answer it for them.**
-- **Unattended** (`--unattended`). Nobody answers: steps are not offered a question, an `Ask` edge is taken at once, and the run never waits. Use it for scripts, CI and any run nobody will watch.
+- **Without a terminal** (the default). A step that needs a person answers `{"question": "<text>"}` instead of a result, and the run waits for as long as it takes (`--wait-limit <duration>` fails the run as `unanswered` past it). An edge with `Ask` waits the same way, and so do the two questions below, about a long command and about more steps. The run prints its execution id, and each question with the commands that answer it, on standard error. A person answers with `synapse-pipeline answer <id> <text>` (or `answer <id> --take` to take an `Ask` edge), or opens the step's session with `synapse-pipeline attach <id>`. **The answer belongs to the person: tell the user the question and the commands, and do not answer it for them.** The one exception is a user who asked you to watch the run and to answer: then follow "Watching a run for the user", and always answer with `--by`.
+- **Unattended** (`--unattended`). Nobody answers: steps are not offered a question, an `Ask` edge is taken at once, a command that runs past its `Command_Timeout` is stopped, a run that has taken `Max_Steps` steps fails, and so does one that meets a used-up quota. The run never waits, except for a quota when it also has `--wait-for-quota`. Use it for scripts, CI and any run nobody will watch.
 - **Interactive** (`--interactive`). Each step's harness runs on the command's terminal, for a person who wants to watch and answer it. Not for a background job. `synapse-pipeline check <Pipeline> --interactive` says whether every step's harness can do this.
+
+A run without a terminal also asks two questions of its own:
+
+- **A command has run for its `Command_Timeout`.** The command goes on while the question is open, and the question goes away by itself when the session prints something again or ends. `answer <id> --take` waits for another `Command_Timeout`. `answer <id> <text>` stops the command and gives the agent the text as what to do instead. The question comes with clues: for how long the programs the command started have used no processor time, and for how long no file in the working folder has changed. A clue that is not known is left out, and so is the first one while the programs use some.
+- **The run has taken `Max_Steps` steps.** `answer <id> --take` allows as many again; a text is refused. When nobody answers within `--wait-limit`, the run fails as `ceiling_reached`.
+
+`attach` is refused for both.
+
+**A used-up quota makes the run wait, not fail.** When a harness says that its usage limit is reached, the run waits until a minute after the limit resets, or 30 minutes when the harness does not say when, and then goes on in the same session. This uses no `Retries` and needs nobody. `list` and `info` show `waiting for the quota until <time>`. `synapse-pipeline resume <id>` tries at once, for example when the user has changed their plan. An unattended run fails as `quota_exhausted` instead, unless it has `--wait-for-quota`. Give it that when it may take hours and nobody watches it.
+
+**Who starts the run decides how long it lives.** A run you start with `synapse-pipeline run` is a child of your session and stops with it. A run the person starts in Synapse Desktop belongs to the app and goes on when your session ends. So when the person asks you to start a pipeline and `synapse-open` is on the `PATH`, use it:
+
+```bash
+echo '<input as JSON>' | synapse-open run <Pipeline> --input - --name <text> --folder .
+```
+
+Add `--without-terminal` when the user wants you to watch the run and to answer: the dialog then starts with "Without a terminal". The questions of a run in a terminal go to that terminal, and `answer` does not reach them. If `synapse-open` does not know the option, tell the user to choose it, before you open the dialog.
+
+It opens the app's run dialog, filled in, and starts nothing. Say that the dialog is open and that the person has to start the run; `synapse-pipeline list` then shows its id. Start the run yourself with `synapse-pipeline run` when the person says so, when `synapse-open` is not there or refuses the input as too long, and for a run nobody is there to start.
+
+`synapse-open execution <id>` and `synapse-open pipeline <Pipeline>` show a run or a pipeline in the app when the person asks to see it. Use `synapse-open` only for what the person asked: it takes the focus from what they are doing.
 
 A run takes as long as its sessions, often many minutes, so **run it as a background job** and watch it instead of blocking on it. Use the host's facility for a background command (in Claude Code, a Bash call with `run_in_background`).
 
 1. **Where runs are recorded.** Runs are recorded under `pipelines/` in the work directory: `SYNAPSE_PIPELINE_WORK_DIR` if set, else `SYNAPSE_WORK_DIR`, else `~/.cache/synapse/work`. The monitoring commands must see the same setting as the run. `--name <text>` (or `synapse-pipeline name <id> <text>` later) gives a run a name that `list` and `info` show.
-2. **Find the run**: `synapse-pipeline list` prints one line per run in progress: execution id, name, pipeline, status, current step and parent (for a child run). `list --all` adds runs that are over; `--top-level` leaves child runs out. `synapse-pipeline cleanup` removes records of runs that are over and older than 30 days (`--older-than`, `--dry-run`, `--all`, or execution ids).
+2. **Find the run**: `synapse-pipeline list` prints one line per run in progress: execution id, name, pipeline, status, current step, steps run, the time since it started and parent (for a child run). `list --all` adds runs that are over; `--top-level` leaves child runs out. `synapse-pipeline cleanup` removes records of runs that are over and older than 30 days (`--older-than`, `--dry-run`, `--all`, or execution ids).
 3. **Ask it questions.** These only read; nothing here can start, stop or change a run.
-   - `synapse-pipeline info <id>` is the brief: status, current step, steps run, the failure if there is one. It also reads the record of a run that is over. `info <id> --events` prints the recorded events.
-   - `synapse-pipeline info <id> --query '<rule>'` evaluates a JsonLogic rule over a running run (`--format json` for JSON). A rule can read the brief's members (`status`, `current_step`, `steps_run`, `failure`, and `attention` while a person is needed), `state`, `events` and `pipeline`.
+   - `synapse-pipeline info <id>` is the brief: status, current step, steps run, how long it has been running, the failure if there is one. While a command runs, it also says which, for how long, and the clues described above. It also reads the record of a run that is over. `info <id> --events` prints the recorded events.
+   - `synapse-pipeline info <id> --query '<rule>'` evaluates a JsonLogic rule over a running run (`--format json` for JSON). A rule can read the brief's members (`status`, `current_step`, `steps_run`, `started`, `failure`, `attention` while a person is needed, the run is paused or it waits for a quota, and `command` while a command runs), `state`, `events` and `pipeline`.
 
 | To learn | Query |
 |---|---|
 | which step is running | `{"var": "current_step"}` |
-| whether it waits for a person, and why | `{"var": "attention"}`: `state` is `waiting` with the question or problem as `reason`, else `running` |
+| whether it waits for a person, and why | `{"var": "attention"}`: `state` is `waiting` with the question or problem as `reason` and, in a run without a terminal, the `kind` (`question`, `edge`, `command` or `steps`), `paused` while the run holds, `quota` while it waits for a used-up quota, with the time the wait ends as `until`, else `running` |
+| which command runs, and since when | `{"var": "command"}`: `text`, `since`, and `cpu_idle_since`, the time since when its programs have used no processor time, or null |
 | what the last step reported | `{"var": "state.previous_output.outcome"}` and `{"var": "state.previous_output.summary"}` |
 | what it handed on | `{"var": "state.previous_output.data"}` |
 | how often each edge has fired | `{"var": "state.fired"}`: entry *i* belongs to `pipeline.edges[i]`; a missing entry is 0 |
 | the history | `{"var": "events"}`: the last 200 events, each with `sequence`, `kind` (such as `step.started`, `step.finished`, `session.waiting`, `edge.asked`, `failure.caught`, `run.completed`, `run.failed`), `step` and `detail` |
 | what the pipeline is | `{"var": "pipeline"}`: the steps with their settings and the edges, as `show --format json` prints them |
 
-4. **Report as it moves.** Check every few minutes, or wait for the host to say the job finished. Tell the user in one sentence when the current step changes, when a loop goes round again, and when the run waits for a person.
+4. **Report as it moves.** Run `synapse-pipeline wait <id>` as a second background job instead of checking again and again. It ends when the run needs a person, is paused or is over, and says which; with `--steps` also when a step has finished or waits for a quota. Its last line, `after: <id>:<sequence>`, has the number for the next call: `wait <id> --after <sequence>`. Tell the user in one sentence when a step has finished, when a loop goes round again, and when the run waits for a person. A user who wants to follow the run in a terminal of their own can keep `synapse-pipeline wait <id> --follow` open there.
 5. **Read the end from the job.** A run that has ended stops answering queries. Its result is on the job's standard output, the per-step lines on its standard error, and the exit code says whether it completed. Report the final outcome and summary, or the failure line.
 
 Stopping the background job stops the run, in the middle of a session if one is going.
 
-To run a pipeline inside the current session instead, with each step a subagent, use the `synapse-pipeline-execute` skill. That mode does not enforce `Permissions` or `Timeout`; `run` does.
+**Continue a run instead of starting it over.** A run that failed, or was interrupted because its program is gone, goes on with `synapse-pipeline run --continue <id>`, as a background job like any run. It starts at the step it was in and keeps its id, its record and its finished steps. `info <id>` and `list --all` print the command for every run that can be continued.
+
+- **Continue a run only on the user's word**, or as "Watching a run for the user" says. Otherwise tell the user why the run ended and give them the command.
+- **Correct the cause first.** The definitions are used as they are now, so a longer `Timeout` or a better prompt takes effect. The steps must keep their names and order, and the edges their ends and their `While_Decreasing`; otherwise the run is refused with the differences.
+- **The working folder is left as it is.** What the failed or interrupted try changed is still there, and the step is told so. Do not undo it unasked.
+- **Without an option it runs without a terminal**, whatever it was before. Give `--unattended` (with `--wait-for-quota` when it should wait for a quota) or `--interactive` for another kind. The pipeline, the input, the folder and the harness come from the record.
+- **A run that waited for an answer asks again**, and a step that was running a child run continues the child first.
+
+To run a pipeline inside the current session instead, with each step a subagent, use the `synapse-pipeline-execute` skill. That mode does not enforce `Permissions` or the time limits; `run` does.
+
+## Watching a run for the user
+
+Do this only when the user asked you to watch the run **and** to answer its questions. Otherwise every answer stays on the user's word. You can do it because you know what the steps do not: the reasons behind the design, what was tried and what the user decided. If you do not know these, say so and bring the questions to the user.
+
+### Before the run starts: does the task fit the pipeline?
+
+Read the pipeline (`synapse-pipeline show <Pipeline>`) and what it will be given, and tell the user what does not fit:
+
+- The task is too large for one run, for example because the review comes only at the end.
+- The branch or the repository is not the one the pipeline works on.
+- The task has items the pipeline cannot do, such as opening a pull request or changing another repository.
+- Something the pipeline looks for is missing, such as a section with the final checks.
+
+### While it runs
+
+1. Run `synapse-pipeline wait <id>` as a background job. It costs nothing while it waits.
+2. When it ends, read what it reports. Answer a question, an edge with `Ask` or a request for more steps yourself or bring it to the user, as the table says. Judge a long command as described below. Tell the user about a pause you did not ask for and leave `resume` to them.
+3. Wait again with the number from the last line: `synapse-pipeline wait <id> --after <sequence>`. Without `--after`, a question you have just answered, or a pause you have just ended, can be reported again. With several runs or child runs, give each `<id>:<sequence>` of that line, and leave out a run that is over.
+
+| You answer | You bring it to the user |
+|---|---|
+| what the design, the task or the user's own words already settle | a change to what is built, how it behaves or what is tested |
+| technical details: names, files, which of two equal ways | anything on a shared or remote system |
+| a correction to how something is done, which you also write into the task | commits, pushes and pull requests, unless the user has allowed them |
+| | anything that deletes data, or that you are not sure about |
+
+- **Always answer with `--by <name>`**, your own name: `synapse-pipeline answer <id> --by <name> <text>`, or `--by <name> --take` for an edge, a long command or more steps. The record and the step then know that the answer is not the user's. Leave `--by` out only when you pass on what the user told you to answer. Give `--by` to `pause` and `resume` in the same way.
+- **Say what the answer is based on**, such as "the design says so under Constraints", so that the step and a later reader can check it.
+- **When you bring a question to the user**, give the question, your own suggestion and the reason. The run waits meanwhile.
+- **A question that comes again after it was answered goes to the user.** This does not hold for a long command, which is asked about again after each `--take`; judge it anew each time.
+
+**A command that runs very long.** Judge it by its clues, which are in the question and, as they are now, in `synapse-pipeline info <id>`.
+
+- **The clues show work** when its programs use processor time or files in the working folder change. Wait longer with `synapse-pipeline answer <id> --by <name> --take`.
+- **The clues show no work** when neither has happened for a long time. That alone does not prove that the command hangs: one that waits for another machine uses no processor time either. Look at what the command is. Stop it with a text that says what to do instead only when you are sure that it hangs; otherwise bring it to the user with the clues.
+- **A missing clue about the processor** means that the programs use some, or that it is not known. A missing clue about files means that it is not known.
+
+**Continuing the run.** When the user asked you to watch the run and to drive it, and it fails or is interrupted, you may continue it yourself with `synapse-pipeline run --continue <id>`.
+
+- Read why it ended with `synapse-pipeline info <id>` first. The table also decides whether a correction the run needs is yours to make or the user's.
+- Tell the user that you continued it, after which failure, and what you corrected.
+- **When the same step fails again for the same reason, do not continue it again.** Bring it to the user with the failure and your suggestion.
+- Then wait again with the last number you have: `synapse-pipeline wait <id> --after <sequence>`. The numbers go on. Start the wait only when the continued run has printed its id on standard error; before that, `wait` still reports the old end.
+- A run nobody watches is continued by the user, not by you.
+
+**Checking the work as it goes.** When the user wants this, wait with `--steps`, which also ends when a step has finished. After each step, look at what it changed with `synapse-pipeline changes <id> --step <name>` and run the project's quick checks in full, since a step often runs only the tests next to its own change. Bring a problem you find to the user, and pause the run when the next step would build on it.
+
+**Pausing.** `synapse-pipeline pause <id> --by <name>` holds the run before its next step. The running step goes on to its end, so wait until `wait` reports `paused` before you rely on it. `synapse-pipeline resume <id> --by <name>` lets the run go on. Do not forget a run you paused: it holds until someone resumes it.
+
+**Changing the task during the run.** A late change reaches the run through the task, when the steps read it from there. The table also decides whether the change is yours to make or the user's.
+
+- Change only the text of an item that has not started. An item that is being worked on may already have been read.
+- Do not add an item. A loop with `While_Decreasing` ends when the number of open items does not go down. Put the change into an item that is still open, or leave it for after the run. Taking items out is safe.
+- Pause the run first when the change touches the next item, and resume it afterwards.
+
+### When it is over
+
+Give the user one summary: what was built, which questions came up, who answered them and how, and what is left for the user. `synapse-pipeline info <id> --events` has the questions and the answers, with `by` for those that were not the user's.
 
 ## Commands
 
@@ -300,8 +394,11 @@ To run a pipeline inside the current session instead, with each step a subagent,
 - `synapse-pipeline import <file>|- [--dry-run] [--replace <name>...] [--json]`: import such a document. Each definition is `new`, `same` or `different` here; one that is `different` stops the import unless `--replace` names it. Always run it with `--dry-run` first and show the user the result, warnings included. Tell them to read the prompts, because the pipeline runs agents that may change files. Import only when they agree, and use `--replace` only for the names they say to replace.
 - `synapse-pipeline next <pipeline> [--input <file>|-] | --state <file>|- (--result <file>|- | --answer yes|no|take | --instructions <text> | --failure <file>|-)`: the state a run starts in, or the state after a step's result, an answer, or a failure. Used by `synapse-pipeline-execute`.
 - `synapse-pipeline result (--stdin | --outcome <word> --summary <text> [--data <json>|-]) [--pipeline <name> --step <step>]`: print the result object a step ends with. With `--pipeline` and `--step`, also check it against that step's `Outcomes` and `Data`; a refused result prints the problems on standard error and exits 1.
-- `synapse-pipeline run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended | --wait-limit <duration>] [--harness <h> [--model <m>] [--effort <e>]]`: run it. `--data` takes the input from the members of a JSON object that the pipeline's `Input` declares. `--id` names the execution instead of drawing an id.
-- `synapse-pipeline answer <execution-id> [--] <text> | --take` and `synapse-pipeline attach <execution-id>`: answer a run that waits for a person, or open the waiting step's session on this terminal. Only on the user's word.
+- `synapse-pipeline run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended [--wait-for-quota] | --wait-limit <duration>] [--harness <h> [--model <m>] [--effort <e>]]`: run it. `--wait-for-quota` lets an unattended run wait for a used-up quota instead of failing; every other run waits anyway. `--data` takes the input from the members of a JSON object that the pipeline's `Input` declares. `--id` names the execution instead of drawing an id.
+- `synapse-pipeline run --continue <execution-id> [--interactive | --unattended [--wait-for-quota] | --wait-limit <duration>]`: go on with a run that failed or was interrupted, from the step it was in. It takes no other option. A run that has completed, is still running or cannot be continued is an error. Only on the user's word, or as "Watching a run for the user" says.
+- `synapse-pipeline answer <execution-id> [--by <name>] [--] <text> | --take` and `synapse-pipeline attach <execution-id>`: answer a run that waits for a person, or open the waiting step's session on this terminal. `--take` takes an `Ask` edge, waits longer for a command or allows more steps. A text answers a question, instructs the agent at an edge, or stops a long command and says what to do instead; for more steps it is refused. `attach` works only for a question and an edge. `--by` says who answered when it was not the user. Only on the user's word, or as "Watching a run for the user" says.
+- `synapse-pipeline wait <execution-id>... [--steps | --follow] [--after <sequence>] [--timeout <duration>] [--format json|text]`: wait until one of the runs needs a person, is paused or is over. `--steps` also ends it when a step has finished or waits for a quota; `--follow` prints everything as it happens until every run is over. Exit code 0 when a run needs a person, is paused, finished a step, waits for a quota with `--steps` or completed, 1 when it failed or was interrupted or an id is not known, 3 when the timeout passed.
+- `synapse-pipeline pause <execution-id> [--by <name>]` and `synapse-pipeline resume <execution-id> [--by <name>]`: hold a run before its next step, and let it go on. No session is interrupted. `resume` also makes a run that waits for a quota try at once. Only on the user's word, or as "Watching a run for the user" says.
 - `synapse-pipeline list [--all] [--top-level]`, `synapse-pipeline info <execution-id> [--format json|text] [--query <rule>] | --events`, `synapse-pipeline changes <execution-id> [--step <name>] [--format json|text]`: inspect runs.
 - `synapse-pipeline name <execution-id> [<text>]`, `synapse-pipeline cleanup [...]`: name a run; remove old records.
 - `synapse-pipeline configure <claude|codex|opencode>`: install this program's skills for a harness.

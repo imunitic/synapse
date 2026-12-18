@@ -272,11 +272,18 @@ test('the page of a run', async ({ page }) => {
   await shot(page, 'execution-page')
 })
 
-test('the vault', async ({ page }) => {
+test('the vault: the report Status and the views', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Vault', exact: true }).first().click()
-  await expect(page.getByRole('heading', { level: 1, name: 'What needs a decision' })).toBeVisible()
-  await expect(page.locator('.content')).toContainText('Checkout redesign')
+  await openSection(page, 'Vault')
+  await sidePanel(page)
+    .getByRole('group', { name: 'Show' })
+    .getByRole('button', { name: 'Views' })
+    .click()
+  await sidePanel(page)
+    .getByRole('button', { name: /^Status/ })
+    .click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Status' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Discussing' })).toContainText('Checkout redesign')
   await shot(page, 'vault')
 })
 

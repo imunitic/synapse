@@ -311,4 +311,15 @@ package body Synapse.Pipeline.System_Terminal is
                 /= 0;
    end Error_Is_Terminal;
 
+   overriding
+   function Output_Is_Terminal (T : System_Terminal) return Boolean is
+      pragma Unreferenced (T);
+      Mode : aliased Win32.DWORD := 0;
+   begin
+      return
+        Win32.Get_Console_Mode
+          (Win32.Get_Std_Handle (Win32.Std_Output_Handle), Mode'Address)
+        /= 0;
+   end Output_Is_Terminal;
+
 end Synapse.Pipeline.System_Terminal;

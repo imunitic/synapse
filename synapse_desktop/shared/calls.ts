@@ -3,7 +3,7 @@
 import { z } from 'zod'
 import { effortSchema, isEffortFor } from './efforts.ts'
 import { MODEL_NAME } from './models.ts'
-import type { HomeLayout, RunRequest } from './transport.ts'
+import type { HomeCard, HomeLayout, RunRequest, ViewHomeCard } from './transport.ts'
 
 export const harnessSchema = z.enum(['Claude', 'Codex', 'Opencode'])
 
@@ -33,6 +33,9 @@ export const runSelectionSchema = z
       })
     }
   })
+
+// The most cards a config holds.
+export const MAX_HOME_CARDS = 32
 
 // A Home card's id names its scratchpad folder, so it may not hold a separator or a dot.
 export const homeCardIdSchema = z
@@ -84,12 +87,83 @@ const homeViewSchema = z.discriminatedUnion('layout', [
   z.object({ layout: z.literal('text') }),
 ])
 
-export const builtInHomeCardIds = ['needs-attention', 'continue', 'vault', 'pipelines'] as const
+export const builtInHomeCardIds = ['needs-attention', 'continue', 'pipelines'] as const
 
-// The layout of a config without one: the Home page as it was before cards could be arranged.
+// The built-in Vault card, which is gone: a stored layout that still names it gets the cards over
+// the shipped views in its place, once (see `withVaultViewCards`).
+export const removedVaultCardId = 'vault'
+
+// The cards over the shipped views that took the place of the Vault card, titled as the sections of
+// the report `Status` are. A person can change or remove them like any card.
+export const vaultViewCards: ViewHomeCard[] = [
+  {
+    id: 'designs-discussing',
+    vaultView: 'Designs_Discussing',
+    title: 'Discussing',
+    view: {
+      layout: 'list',
+      items: 'rows',
+      title: 'frontmatter.title',
+      subtitle: 'frontmatter.note_id',
+    },
+  },
+  {
+    id: 'ready-without-task',
+    vaultView: 'Ready_Without_Task',
+    title: 'Ready, not yet compiled',
+    view: {
+      layout: 'list',
+      items: 'rows',
+      title: 'frontmatter.title',
+      subtitle: 'frontmatter.note_id',
+    },
+  },
+  {
+    id: 'open-questions',
+    vaultView: 'Ready_With_Open_Questions',
+    title: 'Open questions',
+    view: {
+      layout: 'list',
+      items: 'rows',
+      title: 'frontmatter.title',
+      subtitle: 'frontmatter.note_id',
+    },
+  },
+  {
+    id: 'tasks-open',
+    vaultView: 'Tasks_Open',
+    title: 'In progress',
+    view: {
+      layout: 'list',
+      items: 'rows',
+      title: 'frontmatter.title',
+      subtitle: 'frontmatter.task_id',
+      badge: 'frontmatter.status',
+    },
+  },
+  {
+    id: 'tasks-in-review',
+    vaultView: 'Tasks_In_Review',
+    title: 'Awaiting review',
+    view: {
+      layout: 'list',
+      items: 'rows',
+      title: 'frontmatter.title',
+      subtitle: 'frontmatter.task_id',
+    },
+  },
+]
+
+// The layout of a config written before cards could be arranged, which still has the Vault card.
+const storedDefaultHomeLayout: HomeLayout = {
+  left: ['needs-attention', 'continue'],
+  right: [removedVaultCardId, 'pipelines'],
+}
+
+// The layout of a new config.
 export const defaultHomeLayout: HomeLayout = {
   left: ['needs-attention', 'continue'],
-  right: ['vault', 'pipelines'],
+  right: [...vaultViewCards.map((card) => card.id), 'pipelines'],
 }
 
 // Ids the app does not know are kept, so a layout written by a newer version still loads.
@@ -105,19 +179,50 @@ const homeLayoutSchema = z
     'a card shows once in homeLayout',
   )
 
-const homeCardSchema = z.object({
-  id: homeCardIdSchema.refine(
-    (id) => !(builtInHomeCardIds as readonly string[]).includes(id),
-    'a pipeline card id must not be the id of a built-in card',
-  ),
-  pipeline: z.string().min(1, 'a card names its pipeline'),
-  title: z
-    .string()
-    .min(1, 'a card title is 1 to 200 characters')
-    .max(200, 'a card title is 1 to 200 characters'),
-  input: z.unknown(),
-  view: homeViewSchema,
-})
+const homeCardSchema = z
+  .object({
+    id: homeCardIdSchema.refine(
+      (id) => !(builtInHomeCardIds as readonly string[]).includes(id),
+      'a pipeline card id must not be the id of a built-in card',
+    ),
+    // Exactly one of the three is the card's source.
+    pipeline: z.string().min(1, 'a card names its pipeline').optional(),
+    vaultView: z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9_]*$/, 'a card names its view by its id')
+      .optional(),
+    vaultReport: z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9_]*$/, 'a card names its report by its id')
+      .optional(),
+    title: z
+      .string()
+      .min(1, 'a card title is 1 to 200 characters')
+      .max(200, 'a card title is 1 to 200 characters'),
+    // A pipeline card's run input; a view or report card has none.
+    input: z.unknown().optional(),
+    view: homeViewSchema,
+  })
+  .superRefine((card, ctx) => {
+    const sources = [card.pipeline, card.vaultView, card.vaultReport].filter(
+      (source) => source !== undefined,
+    )
+    if (sources.length > 1) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'a card shows one of a pipeline, a view or a report',
+      })
+    } else if (sources.length === 0) {
+      ctx.addIssue({ code: 'custom', message: 'a card names its pipeline, its view or its report' })
+    }
+  })
+  // The card as the app knows it: one with a view or a report keeps no input, one with a pipeline
+  // always has one, null when none was given.
+  .transform(({ pipeline, vaultView, vaultReport, input, ...card }): HomeCard => {
+    if (vaultView !== undefined) return { ...card, vaultView }
+    if (vaultReport !== undefined) return { ...card, vaultReport }
+    return { ...card, pipeline: pipeline ?? '', input: input ?? null }
+  })
 
 function wholeNumber(name: string, min: number, max: number) {
   const message = `${name} is a whole number from ${min} to ${max}`
@@ -161,7 +266,7 @@ const configFields = {
     .refine((env) => Object.keys(env).length <= 64, 'at most 64 variables'),
   recentVaults: z.array(z.string().min(1)).max(8),
   terminalFolder: z.string().min(1).max(4096).nullable(),
-  homeCards: z.array(homeCardSchema).max(32, 'at most 32 cards'),
+  homeCards: z.array(homeCardSchema).max(MAX_HOME_CARDS, 'at most 32 cards'),
   homeLayout: homeLayoutSchema,
   homeRefreshHours: z
     .number()
@@ -187,7 +292,7 @@ export const storedConfigSchema = z.object({
   defaultModels: configFields.defaultModels.default({}),
   defaultEfforts: configFields.defaultEfforts.default({}),
   homeCards: configFields.homeCards.default([]),
-  homeLayout: configFields.homeLayout.default(defaultHomeLayout),
+  homeLayout: configFields.homeLayout.default(storedDefaultHomeLayout),
   homeRefreshHours: configFields.homeRefreshHours.default(2),
   appFont: configFields.appFont.default(null),
   terminalFont: configFields.terminalFont.default(null),
@@ -206,7 +311,7 @@ export const defaultConfig: z.infer<typeof appConfigSchema> = {
   env: {},
   recentVaults: [],
   terminalFolder: null,
-  homeCards: [],
+  homeCards: vaultViewCards,
   homeLayout: defaultHomeLayout,
   homeRefreshHours: 2,
   appFont: null,
@@ -242,6 +347,9 @@ export const runReplyParamsSchema = z
   })
 
 export type RunReplyParams = z.infer<typeof runReplyParamsSchema>
+
+// The run that `run.pause` holds, `run.resume` lets go on and `run.continue` goes on with.
+export const runPauseParamsSchema = z.object({ id: executionIdSchema })
 
 // A definition's name is its file's name: an identifier.
 export const definitionNameSchema = z

@@ -14,6 +14,7 @@ with Synapse.Adapters.Git_Capabilities.Tests;
 with Synapse.Adapters.Fake_Store.Tests;
 with Synapse.Adapters.Git_Identity.Tests;
 with Synapse.Adapters.Schema_Loader.Tests;
+with Synapse.Adapters.View_Loader.Tests;
 with Synapse.Adapters.Store_Resolve.Tests;
 with Synapse.Adapters.Schema_Validation_Store.Tests;
 with Synapse.Adapters.System_Clock.Tests;
@@ -100,7 +101,9 @@ with Synapse.Commands.Show_Context.Tests;
 with Synapse.Commands.Dispatch.Tests;
 with Synapse.Pipeline.Commands.Dispatch.Tests;
 with Synapse.Pipeline.Data_Shapes.Tests;
-with Synapse.Pipeline.Lexer.Tests;
+with Synapse.Core.Language.Lexer.Tests;
+with Synapse.Core.Language.Parser.Tests;
+with Synapse.Core.Vault_Views.Tests;
 with Synapse.Pipeline.Parser.Tests;
 with Synapse.Pipeline.Definitions.Tests;
 with Synapse.Pipeline.Search_Paths.Tests;
@@ -115,6 +118,12 @@ with Synapse.Pipeline.Harnesses.Tests;
 with Synapse.Pipeline.Efforts.Tests;
 with Synapse.Pipeline.Record_Escalations.Tests;
 with Synapse.Pipeline.Last_Actions.Tests;
+with Synapse.Pipeline.Activities.Tests;
+with Synapse.Pipeline.Session_Watches.Tests;
+with Synapse.Pipeline.Process_Times.Tests;
+with Synapse.Pipeline.Timestamps.Tests;
+with Synapse.Pipeline.Quota_Resets.Tests;
+with Synapse.Pipeline.Quota_Runners.Tests;
 with Synapse.Pipeline.Recorders.Tests;
 with Synapse.Pipeline.Definition_Copies.Tests;
 with Synapse.Pipeline.Git_Working_Trees.Tests;
@@ -132,6 +141,9 @@ with Synapse.Pipeline.Routing.Tests;
 with Synapse.Pipeline.Failures.Tests;
 with Synapse.Pipeline.States.Tests;
 with Synapse.Pipeline.Waits.Tests;
+with Synapse.Pipeline.News.Tests;
+with Synapse.Pipeline.Continuations.Tests;
+with Synapse.Pipeline.Earlier_Tries.Tests;
 with Synapse.Pipeline.Configs.Tests;
 with Synapse.Pipeline.Envelopes.Tests;
 with Synapse.Pipeline.Sessions.Tests;
@@ -144,6 +156,9 @@ with Synapse.Pipeline.Commands.Cleanup.Tests;
 with Synapse.Pipeline.Commands.Name.Tests;
 with Synapse.Pipeline.Commands.Answer.Tests;
 with Synapse.Pipeline.Commands.Attach.Tests;
+with Synapse.Pipeline.Commands.Pause.Tests;
+with Synapse.Pipeline.Commands.Resume.Tests;
+with Synapse.Pipeline.Commands.Wait.Tests;
 with Synapse.Pipeline.Commands.Configure.Tests;
 with Synapse.Pipeline.Commands.Definitions.Tests;
 with Synapse.Pipeline.Commands.Export.Tests;
@@ -214,8 +229,6 @@ with Synapse.Core.Schema_Rules.Tests;
 with Synapse.Core.Schema_YAML.Tests;
 with Synapse.Core.Frontmatter.Tests;
 with Synapse.Core.JSON.Tests;
-with Synapse.Core.Vault_Status.Tests;
-with Synapse.Commands.Status.Tests;
 with Synapse.Core.JSON_Logic.Tests;
 with Synapse.Core.UTF8.Tests;
 with Synapse.Core.Unicode.Tests;
@@ -230,8 +243,6 @@ package body Test_Suites is
    Unicode_Tests : aliased Synapse.Core.Unicode.Tests.Test_Case;
    Tree_Sitter_Tests : aliased Synapse.Adapters.Tree_Sitter.Tests.Test_Case;
    JSON_Tests                     : aliased Synapse.Core.JSON.Tests.Test_Case;
-   Vault_Status_Tests : aliased Synapse.Core.Vault_Status.Tests.Test_Case;
-   Status_Command_Tests : aliased Synapse.Commands.Status.Tests.Test_Case;
    Regex_Lite_Tests : aliased Synapse.Core.Regex_Lite.Tests.Test_Case;
    Schema_Pattern_Tests : aliased Synapse.Core.Schema_Pattern.Tests.Test_Case;
    JSON_Logic_Tests : aliased Synapse.Core.JSON_Logic.Tests.Test_Case;
@@ -262,6 +273,8 @@ package body Test_Suites is
    Work_Dir_Command_Tests : aliased Synapse.Commands.Work_Dir.Tests.Test_Case;
    Schema_Loader_Tests            :
      aliased Synapse.Adapters.Schema_Loader.Tests.Test_Case;
+   View_Loader_Tests              :
+     aliased Synapse.Adapters.View_Loader.Tests.Test_Case;
    Validation_Store_Tests         :
      aliased Synapse.Adapters.Schema_Validation_Store.Tests.Test_Case;
    System_Clock_Tests : aliased Synapse.Adapters.System_Clock.Tests.Test_Case;
@@ -366,7 +379,10 @@ package body Test_Suites is
    Dispatch_Tests : aliased Synapse.Commands.Dispatch.Tests.Test_Case;
    Pipeline_Dispatch_Tests :
      aliased Synapse.Pipeline.Commands.Dispatch.Tests.Test_Case;
-   Pipeline_Lexer_Tests : aliased Synapse.Pipeline.Lexer.Tests.Test_Case;
+   Language_Lexer_Tests : aliased Synapse.Core.Language.Lexer.Tests.Test_Case;
+   Language_Parser_Tests :
+     aliased Synapse.Core.Language.Parser.Tests.Test_Case;
+   Vault_Views_Tests : aliased Synapse.Core.Vault_Views.Tests.Test_Case;
    Pipeline_Parser_Tests : aliased Synapse.Pipeline.Parser.Tests.Test_Case;
    Pipeline_Definitions_Tests :
      aliased Synapse.Pipeline.Definitions.Tests.Test_Case;
@@ -394,6 +410,18 @@ package body Test_Suites is
      aliased Synapse.Pipeline.Record_Escalations.Tests.Test_Case;
    Pipeline_Last_Actions_Tests :
      aliased Synapse.Pipeline.Last_Actions.Tests.Test_Case;
+   Pipeline_Activities_Tests :
+     aliased Synapse.Pipeline.Activities.Tests.Test_Case;
+   Pipeline_Session_Watches_Tests :
+     aliased Synapse.Pipeline.Session_Watches.Tests.Test_Case;
+   Pipeline_Process_Times_Tests :
+     aliased Synapse.Pipeline.Process_Times.Tests.Test_Case;
+   Pipeline_Timestamps_Tests :
+     aliased Synapse.Pipeline.Timestamps.Tests.Test_Case;
+   Pipeline_Quota_Resets_Tests :
+     aliased Synapse.Pipeline.Quota_Resets.Tests.Test_Case;
+   Pipeline_Quota_Runners_Tests :
+     aliased Synapse.Pipeline.Quota_Runners.Tests.Test_Case;
    Pipeline_Recorders_Tests :
      aliased Synapse.Pipeline.Recorders.Tests.Test_Case;
    Pipeline_Definition_Copies_Tests :
@@ -425,6 +453,11 @@ package body Test_Suites is
      aliased Synapse.Pipeline.Failures.Tests.Test_Case;
    Pipeline_States_Tests : aliased Synapse.Pipeline.States.Tests.Test_Case;
    Pipeline_Waits_Tests : aliased Synapse.Pipeline.Waits.Tests.Test_Case;
+   Pipeline_News_Tests : aliased Synapse.Pipeline.News.Tests.Test_Case;
+   Pipeline_Continuations_Tests :
+     aliased Synapse.Pipeline.Continuations.Tests.Test_Case;
+   Pipeline_Earlier_Tries_Tests :
+     aliased Synapse.Pipeline.Earlier_Tries.Tests.Test_Case;
    Pipeline_Configs_Tests : aliased Synapse.Pipeline.Configs.Tests.Test_Case;
    Pipeline_Envelopes_Tests :
      aliased Synapse.Pipeline.Envelopes.Tests.Test_Case;
@@ -447,6 +480,12 @@ package body Test_Suites is
      aliased Synapse.Pipeline.Commands.Answer.Tests.Test_Case;
    Pipeline_Attach_Tests :
      aliased Synapse.Pipeline.Commands.Attach.Tests.Test_Case;
+   Pipeline_Pause_Tests :
+     aliased Synapse.Pipeline.Commands.Pause.Tests.Test_Case;
+   Pipeline_Resume_Tests :
+     aliased Synapse.Pipeline.Commands.Resume.Tests.Test_Case;
+   Pipeline_Wait_Tests :
+     aliased Synapse.Pipeline.Commands.Wait.Tests.Test_Case;
    Pipeline_Configure_Tests :
      aliased Synapse.Pipeline.Commands.Configure.Tests.Test_Case;
    Pipeline_Data_Shapes_Tests :
@@ -560,8 +599,6 @@ package body Test_Suites is
       Result.Add_Test (Unicode_Tests'Access);
       Result.Add_Test (Tree_Sitter_Tests'Access);
       Result.Add_Test (JSON_Tests'Access);
-      Result.Add_Test (Vault_Status_Tests'Access);
-      Result.Add_Test (Status_Command_Tests'Access);
       Result.Add_Test (Regex_Lite_Tests'Access);
       Result.Add_Test (Schema_Pattern_Tests'Access);
       Result.Add_Test (JSON_Logic_Tests'Access);
@@ -586,7 +623,9 @@ package body Test_Suites is
       Result.Add_Test (Show_Context_Tests'Access);
       Result.Add_Test (Dispatch_Tests'Access);
       Result.Add_Test (Pipeline_Dispatch_Tests'Access);
-      Result.Add_Test (Pipeline_Lexer_Tests'Access);
+      Result.Add_Test (Language_Lexer_Tests'Access);
+      Result.Add_Test (Language_Parser_Tests'Access);
+      Result.Add_Test (Vault_Views_Tests'Access);
       Result.Add_Test (Pipeline_Parser_Tests'Access);
       Result.Add_Test (Pipeline_Definitions_Tests'Access);
       Result.Add_Test (Pipeline_Search_Paths_Tests'Access);
@@ -601,6 +640,12 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Efforts_Tests'Access);
       Result.Add_Test (Pipeline_Record_Escalations_Tests'Access);
       Result.Add_Test (Pipeline_Last_Actions_Tests'Access);
+      Result.Add_Test (Pipeline_Activities_Tests'Access);
+      Result.Add_Test (Pipeline_Session_Watches_Tests'Access);
+      Result.Add_Test (Pipeline_Process_Times_Tests'Access);
+      Result.Add_Test (Pipeline_Timestamps_Tests'Access);
+      Result.Add_Test (Pipeline_Quota_Resets_Tests'Access);
+      Result.Add_Test (Pipeline_Quota_Runners_Tests'Access);
       Result.Add_Test (Pipeline_Recorders_Tests'Access);
       Result.Add_Test (Pipeline_Definition_Copies_Tests'Access);
       Result.Add_Test (Pipeline_Git_Working_Trees_Tests'Access);
@@ -618,6 +663,9 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Failures_Tests'Access);
       Result.Add_Test (Pipeline_States_Tests'Access);
       Result.Add_Test (Pipeline_Waits_Tests'Access);
+      Result.Add_Test (Pipeline_News_Tests'Access);
+      Result.Add_Test (Pipeline_Continuations_Tests'Access);
+      Result.Add_Test (Pipeline_Earlier_Tries_Tests'Access);
       Result.Add_Test (Pipeline_Configs_Tests'Access);
       Result.Add_Test (Pipeline_Envelopes_Tests'Access);
       Result.Add_Test (Pipeline_Sessions_Tests'Access);
@@ -630,6 +678,9 @@ package body Test_Suites is
       Result.Add_Test (Pipeline_Name_Tests'Access);
       Result.Add_Test (Pipeline_Answer_Tests'Access);
       Result.Add_Test (Pipeline_Attach_Tests'Access);
+      Result.Add_Test (Pipeline_Pause_Tests'Access);
+      Result.Add_Test (Pipeline_Resume_Tests'Access);
+      Result.Add_Test (Pipeline_Wait_Tests'Access);
       Result.Add_Test (Pipeline_Configure_Tests'Access);
       Result.Add_Test (Pipeline_Data_Shapes_Tests'Access);
       Result.Add_Test (Pipeline_Outcomes_Tests'Access);
@@ -755,6 +806,7 @@ package body Test_Suites is
       Result.Add_Test (Projects_Command_Tests'Access);
       Result.Add_Test (Store_Resolve_Tests'Access);
       Result.Add_Test (Schema_Loader_Tests'Access);
+      Result.Add_Test (View_Loader_Tests'Access);
       Result.Add_Test (Validation_Store_Tests'Access);
       Result.Add_Test (System_Clock_Tests'Access);
       Result.Add_Test (Conf_Files_Tests'Access);

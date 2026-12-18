@@ -20,11 +20,15 @@ The Sessions tab of a harness card lists its past sessions, the newest first, wi
 
 ## Synapse in a harness you start here
 
-A harness started from the app has Synapse, even one where it is not installed. When you type `claude`, `codex` or `opencode` in a shell of the app, or start a harness from its card, the app loads its own Synapse into that session only. Nothing is installed in your home folder. A harness that has Synapse installed, for example from [Integrations](settings.md), is started as it is. To install Synapse for every session, see [Getting started](getting-started.md#install-synapse-into-your-harnesses).
+A harness started from the app has Synapse, even one where it is not installed. When you type `claude`, `codex` or `opencode` in a shell of the app, or start a harness from its card, the app loads its own Synapse into that session only. Nothing is installed in your home folder. A harness that has Synapse installed, for example from [Integrations](settings.md), is started as it is. To install Synapse for every session, see [Getting started](getting-started.md#install-synapse-into-your-harnesses). It also has `synapse-open`, which shows a note, a run or a pipeline in the app; see [Links into the app](links.md#open-a-link-from-a-terminal).
 
 ## Open a link
 
 Cmd-click on macOS, Ctrl-click elsewhere, opens a web address printed in a terminal, or a link shown as other text, in your browser. A plain click opens nothing: it selects and focuses as in any terminal. Only `http` and `https` addresses open. The terminal of a pipeline run on its [execution page](executions.md) works the same way.
+
+## Scroll a terminal
+
+Scroll with the mouse wheel or the trackpad. On a touch screen, such as an iPad's, swipe with one finger: up for newer lines, down for older ones, and the terminal glides on when you lift the finger. In a program that takes over the whole screen, such as a harness, a swipe scrolls that program as the wheel does.
 
 ## Search a terminal
 
@@ -35,6 +39,19 @@ The search looks in what the terminal holds: the screen and about 1,000 lines ab
 ## Work with the terminal tabs
 
 Each session has a tab. Click a tab to show it; the others go on. Double-click a tab to rename it, and the name is kept after the app reloads. Drag a tab, or press Alt with the left or right arrow, to put the tabs in another order. The cross on a tab closes it and ends its session. The plus after the tabs opens another shell.
+
+## The bar under a terminal
+
+Under each terminal of the Terminals page is a thin bar that says where the session works. It is the same for Claude Code, Codex and OpenCode. A part that has nothing to show is left out.
+
+- The repository comes first, its name in bold: the name of the repository's root folder, or of the folder itself when it is not in a repository. Then the branch, and the lines added and removed against the last commit, staged or not. New files that git does not track yet are not counted. The app reads these again every 5 seconds while the terminal shows.
+- Then, in a harness session, the harness, its model and its effort. The model and effort are read from the session's conversation. For Claude Code the effort is the one the session was started with, from `--effort`, `CLAUDE_CODE_EFFORT_LEVEL` or `effortLevel` in its settings; a change with `/effort` later in the session does not show. Its model is the one the conversation last answered with, so a `/model` switch shows after the next answer. Before the first answer it is the model the session was started with, from `--model`, `ANTHROPIC_MODEL` or `model` in its settings. The model shows by its name, as Claude Code's own status line shows it: `claude-opus-5-5` is `Opus 5.5`.
+- Then what this session has used: tokens for Claude Code and Codex, money spent for OpenCode.
+- Last, the harness's limits, the same as in the status bar: how much of the 5-hour window and of the week is used, such as `5h 14%  week 74%`. OpenCode has no limits, so none show.
+
+A plain shell shows only the repository part. The bar follows the terminal's folder: the folder it started in, then the folder of a harness started in it, then each folder you `cd` into. A `cd` changes the bar in zsh, where the app reports the folder at each prompt, and in any other shell that reports its folder to the terminal, as fish does. After the app reloads, a shell's bar shows the folder it started in until its next prompt.
+
+The terminal of a pipeline run on its [execution page](executions.md) has no bar.
 
 ## Follow what the agent does
 
@@ -73,3 +90,15 @@ Click a file, a symbol or a caller to open the file over the whole window, at th
 "Ask the agent" shows on a row when you point at it or reach it with the keyboard. It puts a text about the row into the agent's prompt and does not send it, so you can add your question before you press Enter. For a file that is its path, for a caller the path and line, such as `src/orders/cart.ts:42`, for a symbol its name and place, and for an area or a cluster a request to explain it. In a shell where no agent runs the button is off.
 
 A repository without an index says "No code index yet.": click "Build". The first build of a large repository takes minutes; it goes on in the background, and the rest of the app stays usable. "Refresh" shows when the index is behind the checkout, for example after a commit; until it is refreshed, the tab shows the older one. When a build or a refresh fails, the tab shows the error with "Try again".
+
+## Comment on changes
+
+In the Changes tab and in a commit of the Git tab you can comment on lines and give the comments to the agent of the session.
+
+1. Click a line number to choose the line. Shift-click another one to choose the lines up to it.
+2. Write the comment.
+3. Choose what happens to it:
+   - **Save** (Cmd or Ctrl+Enter) keeps it for a review. Write as many as you want, then click "Send to agent" at the bottom of the sidebar. The agent gets them all at once and is asked to address each one.
+   - **Send now** (Cmd or Ctrl+Shift+Enter) sends only this comment, at once. Use it for a question: the agent gets the place, the lines and your words, and is not asked to change anything. Saved comments stay in the review.
+
+"Send now" and "Send to agent" show when a harness runs in the session. In a shell in which you started the harness yourself, the text is pasted and you press Enter to send it. In any other shell a review can only be copied.

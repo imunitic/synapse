@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { selectionArgs } from '../../shared/selection.ts'
 import type { Harness, RunSelection } from '../../shared/transport.ts'
+import type { RunPrefill } from '../domain/app-link.ts'
 import { checkProblems } from '../domain/input-declaration.ts'
 import type { InputDeclaration } from '../domain/pipelines.ts'
 import {
@@ -33,7 +34,7 @@ import { RunInputEditor } from './RunInputEditor.tsx'
 // a person can watch it and answer what its agents ask, or, when that is chosen, without a terminal,
 // where it asks on its page only when a step needs a person. A pipeline that cannot run in a
 // terminal, as `check --interactive` says, is offered only the run without one, and the dialog says
-// why. The choice is not kept: each time the dialog opens it is a terminal again. A pipeline that
+// why. The choice is not kept: each time the dialog opens it is a terminal again, unless a link chose. A pipeline that
 // declares its input gets a sample to fill in, a reference of its fields, and its problems while they
 // are typed; it starts only once there are none. Its JSON editor also has a pencil: a sentence that
 // describes the run, from which an agent writes the JSON. That goes into the editor as one change
@@ -42,7 +43,9 @@ import { RunInputEditor } from './RunInputEditor.tsx'
 // definitions say, in a folded line below the name and the folder, since it is seldom changed; the
 // line says what is chosen, so a choice is never out of sight; the choice starts empty each time the dialog opens, a model and an effort can only
 // be given once a harness is chosen, and the check of the pipeline is made with the choice, so a
-// refusal shows before the run starts.
+// refusal shows before the run starts. A link can give the input, the name and the folder to start
+// with, and choose a run without a terminal; the dialog says so, and treats them like anything the
+// person gave.
 
 // How long the input has to stay the same before it is checked.
 const checkDelayMs = 400
@@ -65,7 +68,8 @@ export function RunDialog({
   onStartInteractive,
   defaultFolder,
   input: declared,
-  prefill,
+  prefill: harnessFolder,
+  link,
   harnessesIn,
 }: {
   pipeline: string
@@ -90,10 +94,14 @@ export function RunDialog({
   input?: InputDeclaration | null
   // The folder of the harness on screen, which takes the place of the one remembered.
   prefill?: FolderPrefill | null
+  // What a link fills the dialog in with. Its folder comes before every other.
+  link?: RunPrefill
   // The running harnesses that work in a folder, by their labels.
   harnessesIn?: (folder: string) => string[]
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const prefill = link?.folder === undefined ? harnessFolder : null
+  const filledByLink = link !== undefined && Object.keys(link).length > 0
   // The input as the editor has it now.
   const [typed, setTyped] = useState<RunInput>({ ok: true, value: undefined })
   // The answer of the last check, for the input it was asked about.
@@ -101,12 +109,13 @@ export function RunDialog({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [folder, setFolder] = useState(
-    () => prefill?.folder ?? readFolder(localStorage, pipeline, defaultFolder),
+    () => link?.folder ?? prefill?.folder ?? readFolder(localStorage, pipeline, defaultFolder),
   )
   // The folder is still the one of the harness on screen, until it is typed over.
   const [fromPrefill, setFromPrefill] = useState(prefill != null)
-  // The run's name, empty each time the dialog opens: a name belongs to one run.
-  const [name, setName] = useState('')
+  // The run's name, empty each time the dialog opens unless a link gives one: a name belongs to one
+  // run.
+  const [name, setName] = useState(link?.name ?? '')
   // The harness, model and effort of the run, empty each time the dialog opens too.
   const [draft, setDraft] = useState<SelectionDraft>(noSelection)
   const fields = selectionFields(draft)
@@ -117,8 +126,8 @@ export function RunDialog({
   // Why the pipeline cannot be run interactively, once that is known.
   const [problem, setProblem] = useState<string | null>(null)
   const [checked, setChecked] = useState(false)
-  // Whether the person chose a run without a terminal.
-  const [withoutTerminal, setWithoutTerminal] = useState(false)
+  // Whether a run without a terminal is chosen, by the person or by a link.
+  const [withoutTerminal, setWithoutTerminal] = useState(link?.terminal === false)
 
   useEffect(() => {
     dialog.current?.showModal()
@@ -218,10 +227,15 @@ export function RunDialog({
         <h2 id="run-title" className="card-title">
           Run <span className="mono">{pipeline}</span>
         </h2>
+        {filledByLink && (
+          <p role="note" className="muted">
+            A link filled this in. Check it before you start the run.
+          </p>
+        )}
         <RunInputEditor
           pipeline={pipeline}
           declaration={declared}
-          value={undefined}
+          value={link?.input}
           onChange={(input) => {
             setTyped(input)
             setError(null)

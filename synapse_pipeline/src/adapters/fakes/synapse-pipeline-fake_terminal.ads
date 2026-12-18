@@ -58,6 +58,9 @@ package Synapse.Pipeline.Fake_Terminal is
 
       --  What Error_Is_Terminal says.
       Error_Terminal : Boolean := False;
+
+      --  What Output_Is_Terminal says.
+      Output_Terminal : Boolean := False;
    end record;
 
    overriding
@@ -86,5 +89,9 @@ package Synapse.Pipeline.Fake_Terminal is
    overriding
    function Error_Is_Terminal (T : Fake_Terminal) return Boolean is
      (T.Error_Terminal);
+
+   overriding
+   function Output_Is_Terminal (T : Fake_Terminal) return Boolean is
+     (T.Output_Terminal);
 
 end Synapse.Pipeline.Fake_Terminal;

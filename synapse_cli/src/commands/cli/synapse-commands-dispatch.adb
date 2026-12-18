@@ -6,7 +6,6 @@ with Synapse.Commands.Config;
 with Synapse.Commands.Configure;
 with Synapse.Commands.Doctor;
 with Synapse.Commands.Projects;
-with Synapse.Commands.Status;
 with Synapse.Commands.Work_Dir;
 with Synapse.Commands.Graph_Clean;
 with Synapse.Commands.Cli_Args;
@@ -72,7 +71,6 @@ package body Synapse.Commands.Dispatch is
    Frontmatter_Name         : aliased constant String := "frontmatter";
    Config_Name              : aliased constant String := "config";
    Configure_Name           : aliased constant String := "configure";
-   Status_Name              : aliased constant String := "status";
    Work_Dir_Name            : aliased constant String := "work-dir";
    Projects_Name            : aliased constant String := "projects";
 
@@ -95,7 +93,6 @@ package body Synapse.Commands.Dispatch is
      (Frontmatter_Name'Access, Frontmatter.Run'Access),
      (Config_Name'Access, Config.Run'Access),
      (Configure_Name'Access, Configure.Run'Access),
-     (Status_Name'Access, Status.Run'Access),
      (Work_Dir_Name'Access, Work_Dir.Run'Access),
      (Projects_Name'Access, Projects.Run'Access),
      (Vault_Write_Name'Access, Vault_Write.Run_Write'Access),

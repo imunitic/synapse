@@ -1,14 +1,12 @@
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
-with Synapse.Core.JSON;
 with Synapse.Pipeline.Json_Lines;
 
 package body Synapse.Pipeline.Last_Actions is
 
    use Ada.Strings.Unbounded;
 
-   package JSON renames Synapse.Core.JSON;
    use type JSON.Kind;
 
    function Text_Member (Item : JSON.Value; Key : String) return String
@@ -98,123 +96,118 @@ package body Synapse.Pipeline.Last_Actions is
    function Either (First, Second : String) return String is
      (if First /= "" then First else Second);
 
-   function Of_Claude (Text : String) return String is
-      Last : Unbounded_String;
-
-      procedure Read (Event : JSON.Value) is
-         Content : constant JSON.Value :=
-           Object_Member (Object_Member (Event, "message"), "content");
-      begin
-         if Text_Member (Event, "type") /= "assistant"
-           or else JSON.Kind_Of (Content) /= JSON.JSON_Array
-         then
-            return;
-         end if;
-         for I in 1 .. JSON.Length (Content) loop
-            declare
-               Block : constant JSON.Value := JSON.Element (Content, I);
-               Name  : constant String := Text_Member (Block, "name");
-               Input : constant JSON.Value := Object_Member (Block, "input");
-            begin
-               if Text_Member (Block, "type") = "tool_use" and then Name /= ""
-               then
-                  Last :=
-                    To_Unbounded_String
-                      (Action_Of
-                         (Name    => Name,
-                          Command => Text_Member (Input, "command"),
-                          Path    => Text_Member (Input, "file_path"),
-                          Runs    => Name = "Bash",
-                          Edits   => Name in "Edit" | "Write",
-                          Reads   => Name = "Read"));
-               end if;
-            end;
-         end loop;
-      end Read;
+   --  The action of Block, a block of one of Claude's messages.
+   function Claude_Call (Block : JSON.Value) return String is
+      Name  : constant String := Text_Member (Block, "name");
+      Input : constant JSON.Value := Object_Member (Block, "input");
    begin
-      Json_Lines.For_Each_Line (Text, Read'Access);
-      return To_String (Last);
-   end Of_Claude;
+      if Text_Member (Block, "type") /= "tool_use" or else Name = "" then
+         return "";
+      end if;
+      return
+        Action_Of
+          (Name    => Name,
+           Command => Text_Member (Input, "command"),
+           Path    => Text_Member (Input, "file_path"),
+           Runs    => Name = "Bash",
+           Edits   => Name in "Edit" | "Write",
+           Reads   => Name = "Read");
+   end Claude_Call;
 
-   function Of_Codex (Text : String) return String is
+   --  The action of Item, an item of Codex.
+   function Codex_Call (Item : JSON.Value) return String is
+      What    : constant String := Text_Member (Item, "type");
+      Command : constant String := Text_Member (Item, "command");
+      Changes : constant JSON.Value := Object_Member (Item, "changes");
+   begin
+      if What = "command_execution" and then Command /= "" then
+         return "running " & Unwrapped (Command);
+      elsif What = "file_change"
+        and then JSON.Kind_Of (Changes) = JSON.JSON_Array
+        and then JSON.Length (Changes) > 0
+        and then Text_Member (JSON.Element (Changes, 1), "path") /= ""
+      then
+         return
+           "editing " & Text_Member (JSON.Element (Changes, 1), "path");
+      end if;
+      return "";
+   end Codex_Call;
+
+   --  The action of Part, the part of one of OpenCode's `tool_use` lines.
+   function Opencode_Call (Part : JSON.Value) return String is
+      Name  : constant String := Text_Member (Part, "tool");
+      Input : constant JSON.Value :=
+        Object_Member (Object_Member (Part, "state"), "input");
+   begin
+      return
+        Action_Of
+          (Name    => Name,
+           Command => Text_Member (Input, "command"),
+           Path    =>
+             Either
+               (Text_Member (Input, "filePath"), Text_Member (Input, "path")),
+           Runs    => Name in "bash" | "shell",
+           Edits   => Name in "edit" | "write" | "patch",
+           Reads   => Name = "read");
+   end Opencode_Call;
+
+   function Short_Line (Text : String) return String
+   is (Cut (One_Line (Text)));
+
+   function Of_Call
+     (Harness : Harnesses.Harness_Kind; Call : JSON.Value) return String
+   is (Short_Line
+         (case Harness is
+            when Harnesses.Claude   => Claude_Call (Call),
+            when Harnesses.Codex    => Codex_Call (Call),
+            when Harnesses.Opencode => Opencode_Call (Call)));
+
+   function Of_Transcript
+     (Harness : Harnesses.Harness_Kind; Text : String) return String
+   is
       Last : Unbounded_String;
+
+      procedure Note (Call : JSON.Value) is
+         Action : constant String := Of_Call (Harness, Call);
+      begin
+         if Action /= "" then
+            Last := To_Unbounded_String (Action);
+         end if;
+      end Note;
 
       procedure Read (Event : JSON.Value) is
          Kind : constant String := Text_Member (Event, "type");
-         Item : constant JSON.Value := Object_Member (Event, "item");
-         What : constant String := Text_Member (Item, "type");
       begin
-         if Kind not in "item.started" | "item.completed" then
-            return;
-         end if;
-         if What = "command_execution"
-           and then Text_Member (Item, "command") /= ""
-         then
-            Last :=
-              To_Unbounded_String
-                ("running " & Unwrapped (Text_Member (Item, "command")));
-         elsif What = "file_change" then
-            declare
-               Changes : constant JSON.Value :=
-                 Object_Member (Item, "changes");
-            begin
-               if JSON.Kind_Of (Changes) = JSON.JSON_Array
-                 and then JSON.Length (Changes) > 0
-                 and then Text_Member (JSON.Element (Changes, 1), "path") /= ""
-               then
-                  Last :=
-                    To_Unbounded_String
-                      ("editing "
-                       & Text_Member (JSON.Element (Changes, 1), "path"));
+         case Harness is
+            when Harnesses.Claude   =>
+               if Kind = "assistant" then
+                  declare
+                     Content : constant JSON.Value :=
+                       Object_Member
+                         (Object_Member (Event, "message"), "content");
+                  begin
+                     if JSON.Kind_Of (Content) = JSON.JSON_Array then
+                        for I in 1 .. JSON.Length (Content) loop
+                           Note (JSON.Element (Content, I));
+                        end loop;
+                     end if;
+                  end;
                end if;
-            end;
-         end if;
+
+            when Harnesses.Codex    =>
+               if Kind in "item.started" | "item.completed" then
+                  Note (Object_Member (Event, "item"));
+               end if;
+
+            when Harnesses.Opencode =>
+               if Kind = "tool_use" then
+                  Note (Object_Member (Event, "part"));
+               end if;
+         end case;
       end Read;
    begin
       Json_Lines.For_Each_Line (Text, Read'Access);
       return To_String (Last);
-   end Of_Codex;
-
-   function Of_Opencode (Text : String) return String is
-      Last : Unbounded_String;
-
-      procedure Read (Event : JSON.Value) is
-         Part  : constant JSON.Value := Object_Member (Event, "part");
-         Name  : constant String := Text_Member (Part, "tool");
-         Input : constant JSON.Value :=
-           Object_Member (Object_Member (Part, "state"), "input");
-      begin
-         if Text_Member (Event, "type") /= "tool_use" or else Name = "" then
-            return;
-         end if;
-         Last :=
-           To_Unbounded_String
-             (Action_Of
-                (Name    => Name,
-                 Command => Text_Member (Input, "command"),
-                 Path    =>
-                   Either
-                     (Text_Member (Input, "filePath"),
-                      Text_Member (Input, "path")),
-                 Runs    => Name in "bash" | "shell",
-                 Edits   => Name in "edit" | "write" | "patch",
-                 Reads   => Name = "read"));
-      end Read;
-   begin
-      Json_Lines.For_Each_Line (Text, Read'Access);
-      return To_String (Last);
-   end Of_Opencode;
-
-   function Of_Transcript
-     (Harness : Harnesses.Harness_Kind; Text : String) return String is
-   begin
-      return
-        Cut
-          (One_Line
-             (case Harness is
-                when Harnesses.Claude   => Of_Claude (Text),
-                when Harnesses.Codex    => Of_Codex (Text),
-                when Harnesses.Opencode => Of_Opencode (Text)));
    end Of_Transcript;
 
 end Synapse.Pipeline.Last_Actions;

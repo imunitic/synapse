@@ -43,11 +43,13 @@ export function clampIndex(index: number, tabIds: readonly string[]): number {
 // What closing a tab would cut short, in a sentence, or null when it would cut nothing short: the
 // page of the terminals ends the sessions whose program is still running, but not an interactive
 // run that is going on, the page of a run that is going on is shown without the run being
-// stopped, and the page of a run that is starting ends it.
+// stopped, and the page of a run that is starting ends it. The page of a view or a report whose id
+// (as `pageId` gives it) is in `unsaved` has edits that closing it drops.
 export function closeWarning(
   page: Page,
   terminals: readonly TerminalSession[],
   runs: readonly ExecutionSummary[],
+  unsaved: ReadonlySet<string> = new Set(),
 ): string | null {
   if (page.kind === 'terminals') {
     const running = terminals.filter((t) => t.ended !== true && t.kind !== 'Pipeline').length
@@ -77,6 +79,16 @@ export function closeWarning(
     const run = runs.find((r) => r.id === page.id)
     return run?.status === 'running'
       ? 'This run is still going. Closing the tab does not stop it.'
+      : null
+  }
+  if (page.kind === 'view' || page.kind === 'report') {
+    return unsaved.has(`${page.kind}:${page.id}`)
+      ? `This ${page.kind} has edits that are not saved. Closing the tab drops them.`
+      : null
+  }
+  if (page.kind === 'new-view') {
+    return unsaved.has(`new-view:${page.view}`)
+      ? `This new ${page.view} is not saved. Closing the tab drops it.`
       : null
   }
   return null

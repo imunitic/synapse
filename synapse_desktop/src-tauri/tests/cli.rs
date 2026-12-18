@@ -222,10 +222,7 @@ fn config_status_and_the_read_only_commands_of_the_vault_are_allowed() {
     refuses(Synapse, &["vault-read", "a.md", "b.md"], "one argument");
     refuses(Synapse, &["vault-write", "a.md"], "not allowed");
     refuses(Synapse, &["vault-patch", "a.md"], "not allowed");
-    allowed(Synapse, &["status"]);
-    allowed(Synapse, &["status", "--format", "json"]);
-    refuses(Synapse, &["status", "--format", "xml"], "only --format");
-    refuses(Synapse, &["status", "extra"], "only --format");
+    refuses(Synapse, &["status"], "not allowed");
     allowed(Synapse, &["config", "list"]);
     allowed(Synapse, &["config", "list", "--format", "json"]);
     allowed(Synapse, &["config", "set", "SYNAPSE_VAULT_DIR", "/a b"]);
@@ -234,6 +231,176 @@ fn config_status_and_the_read_only_commands_of_the_vault_are_allowed() {
         &["config", "set", "SYNAPSE_VAULT_PUSH_EVERY", "--x"],
     );
     allowed(Synapse, &["config", "unset", "SYNAPSE_VAULT_DIR"]);
+}
+
+#[test]
+fn the_views_and_reports_of_vault_search_and_vault_check_are_allowed() {
+    allowed(
+        Synapse,
+        &[
+            "vault-search",
+            "--fields",
+            "frontmatter.title",
+            "--format",
+            "json",
+        ],
+    );
+    allowed(
+        Synapse,
+        &[
+            "vault-search",
+            "--format",
+            "text",
+            "--fields",
+            "frontmatter.title",
+        ],
+    );
+    allowed(Synapse, &["vault-search", "--view", "Open_Tasks"]);
+    allowed(
+        Synapse,
+        &["vault-search", "--view", "Open_Tasks", "--format", "json"],
+    );
+    allowed(
+        Synapse,
+        &["vault-search", "--report", "Status", "--format", "json"],
+    );
+    allowed(
+        Synapse,
+        &[
+            "vault-search",
+            "--format",
+            "json",
+            "--report",
+            "Status",
+            "--source",
+            "-",
+        ],
+    );
+    allowed(
+        Synapse,
+        &[
+            "vault-search",
+            "--view",
+            "Open_Tasks",
+            "--source",
+            "-",
+            "--format",
+            "text",
+        ],
+    );
+    allowed(Synapse, &["vault-search", "--views"]);
+    allowed(Synapse, &["vault-search", "--views", "--format", "json"]);
+    allowed(Synapse, &["vault-search", "--format", "json", "--reports"]);
+    allowed(Synapse, &["vault-check", "--format", "json"]);
+    allowed(
+        Synapse,
+        &["vault-check", "--format", "json", "--source", "-"],
+    );
+    allowed(
+        Synapse,
+        &["vault-check", "--source", "-", "--format", "json"],
+    );
+    refuses(
+        Synapse,
+        &["vault-search", "--format", "json"],
+        "only --fields",
+    );
+    refuses(
+        Synapse,
+        &["vault-search", "--fields", "a", "--format", "xml"],
+        "only --fields",
+    );
+    refuses(
+        Synapse,
+        &["vault-search", "--fields", "a", "--fields", "b"],
+        "only --fields",
+    );
+    refuses(
+        Synapse,
+        &["vault-search", "--fields", "a", "--source", "-"],
+        "only --fields",
+    );
+    refuses(
+        Synapse,
+        &["vault-search", "--fields", "a", "--view", "Open_Tasks"],
+        "only --fields",
+    );
+    refuses(Synapse, &["vault-search", "--view"], "only --fields");
+    refuses(Synapse, &["vault-search", "--view", "1st"], "only --fields");
+    refuses(
+        Synapse,
+        &["vault-search", "--view", "Open-Tasks"],
+        "only --fields",
+    );
+    refuses(
+        Synapse,
+        &["vault-search", "--report", "../Status"],
+        "only --fields",
+    );
+    refuses(
+        Synapse,
+        &["vault-search", "--view", "A", "--report", "B"],
+        "only --fields",
+    );
+    refuses(
+        Synapse,
+        &["vault-search", "--views", "--reports"],
+        "only --fields",
+    );
+    refuses(
+        Synapse,
+        &["vault-search", "--views", "--views"],
+        "only --fields",
+    );
+    refuses(
+        Synapse,
+        &["vault-search", "--views", "--source", "-"],
+        "only --fields",
+    );
+    refuses(
+        Synapse,
+        &["vault-search", "--view", "A", "--source", "file.synapse"],
+        "only --fields",
+    );
+    refuses(
+        Synapse,
+        &[
+            "vault-search",
+            "--view",
+            "A",
+            "--source",
+            "-",
+            "--source",
+            "-",
+        ],
+        "only --fields",
+    );
+    refuses(Synapse, &["vault-check"], "only --format json");
+    refuses(
+        Synapse,
+        &["vault-check", "--format", "text"],
+        "only --format json",
+    );
+    refuses(
+        Synapse,
+        &["vault-check", "--source", "-"],
+        "only --format json",
+    );
+    refuses(
+        Synapse,
+        &["vault-check", "--format", "json", "--source", "a.synapse"],
+        "only --format json",
+    );
+    refuses(
+        Synapse,
+        &["vault-check", "--format", "json", "--format", "json"],
+        "only --format json",
+    );
+    refuses(
+        Synapse,
+        &["vault-check", "--format", "json", "--fix"],
+        "only --format json",
+    );
 }
 
 #[test]
@@ -495,10 +662,10 @@ mod running {
             work_dir: Some("/w".into()),
             ..empty_config()
         };
-        let run = CliRun::new(Synapse, &["status"], config);
+        let run = CliRun::new(Synapse, &["now"], config);
         let result = CliRunner::system(base).run(run).await.unwrap();
         assert_eq!(result.code, 0);
-        assert_eq!(result.stdout, "out status /w\n");
+        assert_eq!(result.stdout, "out now /w\n");
         assert_eq!(result.stderr, "err\n");
     }
 
@@ -506,7 +673,7 @@ mod running {
     async fn gives_the_program_its_input_and_a_non_zero_exit_is_a_result() {
         let dir = tempfile::tempdir().unwrap();
         let base = fake(dir.path(), "cat; exit 3");
-        let mut run = CliRun::new(Synapse, &["status"], empty_config());
+        let mut run = CliRun::new(Synapse, &["now"], empty_config());
         run.stdin = Some("typed in".into());
         let result = CliRunner::system(base).run(run).await.unwrap();
         assert_eq!((result.code, result.stdout.as_str()), (3, "typed in"));
@@ -516,7 +683,7 @@ mod running {
     async fn sets_what_the_run_names_over_the_rest_and_runs_in_the_folder_it_names() {
         let dir = tempfile::tempdir().unwrap();
         let base = fake(dir.path(), r#"echo "$PATH" | cut -c1-6; pwd"#);
-        let mut run = CliRun::new(Synapse, &["status"], empty_config());
+        let mut run = CliRun::new(Synapse, &["now"], empty_config());
         run.env = map(&[("PATH", "/set/by:/usr/bin:/bin")]);
         run.cwd = Some(dir.path().to_string_lossy().to_string());
         // The program is looked for on the PATH the run sets, so it is not found where it was put.
@@ -537,7 +704,7 @@ mod running {
     #[tokio::test]
     async fn is_an_error_when_the_program_is_not_there_or_ends_by_a_signal() {
         let dir = tempfile::tempdir().unwrap();
-        let run = || CliRun::new(Synapse, &["status"], empty_config());
+        let run = || CliRun::new(Synapse, &["now"], empty_config());
         let none = map(&[("PATH", &dir.path().to_string_lossy())]);
         let error = CliRunner::system(none).run(run()).await.unwrap_err();
         assert!(error.contains("could not be run"), "{error}");

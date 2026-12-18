@@ -104,15 +104,98 @@ describe('refuseCli', () => {
     expect(refuseCli('synapse', ['vault-read', 'a.md', 'b.md'])).toMatch(/one argument/)
     expect(refuseCli('synapse', ['vault-write', 'a.md'])).toMatch(/not allowed/)
     expect(refuseCli('synapse', ['vault-patch', 'a.md'])).toMatch(/not allowed/)
-    expect(refuseCli('synapse', ['status'])).toBeNull()
-    expect(refuseCli('synapse', ['status', '--format', 'json'])).toBeNull()
-    expect(refuseCli('synapse', ['status', '--format', 'xml'])).toMatch(/only --format/)
-    expect(refuseCli('synapse', ['status', 'extra'])).toMatch(/only --format/)
+    expect(refuseCli('synapse', ['status'])).toMatch(/not allowed/)
     expect(refuseCli('synapse', ['config', 'list'])).toBeNull()
     expect(refuseCli('synapse', ['config', 'list', '--format', 'json'])).toBeNull()
     expect(refuseCli('synapse', ['config', 'set', 'SYNAPSE_VAULT_DIR', '/a b'])).toBeNull()
     expect(refuseCli('synapse', ['config', 'set', 'SYNAPSE_VAULT_PUSH_EVERY', '--x'])).toBeNull()
     expect(refuseCli('synapse', ['config', 'unset', 'SYNAPSE_VAULT_DIR'])).toBeNull()
+  })
+  it('allows the views and reports of vault-search and vault-check', () => {
+    expect(
+      refuseCli('synapse', ['vault-search', '--fields', 'frontmatter.title', '--format', 'json']),
+    ).toBeNull()
+    expect(
+      refuseCli('synapse', ['vault-search', '--format', 'text', '--fields', 'frontmatter.title']),
+    ).toBeNull()
+    expect(refuseCli('synapse', ['vault-search', '--view', 'Open_Tasks'])).toBeNull()
+    expect(
+      refuseCli('synapse', ['vault-search', '--view', 'Open_Tasks', '--format', 'json']),
+    ).toBeNull()
+    expect(
+      refuseCli('synapse', ['vault-search', '--report', 'Status', '--format', 'json']),
+    ).toBeNull()
+    expect(
+      refuseCli('synapse', [
+        'vault-search',
+        '--format',
+        'json',
+        '--report',
+        'Status',
+        '--source',
+        '-',
+      ]),
+    ).toBeNull()
+    expect(
+      refuseCli('synapse', [
+        'vault-search',
+        '--view',
+        'Open_Tasks',
+        '--source',
+        '-',
+        '--format',
+        'text',
+      ]),
+    ).toBeNull()
+    expect(refuseCli('synapse', ['vault-search', '--views'])).toBeNull()
+    expect(refuseCli('synapse', ['vault-search', '--views', '--format', 'json'])).toBeNull()
+    expect(refuseCli('synapse', ['vault-search', '--format', 'json', '--reports'])).toBeNull()
+    expect(refuseCli('synapse', ['vault-check', '--format', 'json'])).toBeNull()
+    expect(refuseCli('synapse', ['vault-check', '--format', 'json', '--source', '-'])).toBeNull()
+    expect(refuseCli('synapse', ['vault-check', '--source', '-', '--format', 'json'])).toBeNull()
+    expect(refuseCli('synapse', ['vault-search', '--format', 'json'])).toMatch(/only --fields/)
+    expect(refuseCli('synapse', ['vault-search', '--fields', 'a', '--format', 'xml'])).toMatch(
+      /only --fields/,
+    )
+    expect(refuseCli('synapse', ['vault-search', '--fields', 'a', '--fields', 'b'])).toMatch(
+      /only --fields/,
+    )
+    expect(refuseCli('synapse', ['vault-search', '--fields', 'a', '--source', '-'])).toMatch(
+      /only --fields/,
+    )
+    expect(refuseCli('synapse', ['vault-search', '--fields', 'a', '--view', 'Open_Tasks'])).toMatch(
+      /only --fields/,
+    )
+    expect(refuseCli('synapse', ['vault-search', '--view'])).toMatch(/only --fields/)
+    expect(refuseCli('synapse', ['vault-search', '--view', '1st'])).toMatch(/only --fields/)
+    expect(refuseCli('synapse', ['vault-search', '--view', 'Open-Tasks'])).toMatch(/only --fields/)
+    expect(refuseCli('synapse', ['vault-search', '--report', '../Status'])).toMatch(/only --fields/)
+    expect(refuseCli('synapse', ['vault-search', '--view', 'A', '--report', 'B'])).toMatch(
+      /only --fields/,
+    )
+    expect(refuseCli('synapse', ['vault-search', '--views', '--reports'])).toMatch(/only --fields/)
+    expect(refuseCli('synapse', ['vault-search', '--views', '--views'])).toMatch(/only --fields/)
+    expect(refuseCli('synapse', ['vault-search', '--views', '--source', '-'])).toMatch(
+      /only --fields/,
+    )
+    expect(
+      refuseCli('synapse', ['vault-search', '--view', 'A', '--source', 'file.synapse']),
+    ).toMatch(/only --fields/)
+    expect(
+      refuseCli('synapse', ['vault-search', '--view', 'A', '--source', '-', '--source', '-']),
+    ).toMatch(/only --fields/)
+    expect(refuseCli('synapse', ['vault-check'])).toMatch(/only --format json/)
+    expect(refuseCli('synapse', ['vault-check', '--format', 'text'])).toMatch(/only --format json/)
+    expect(refuseCli('synapse', ['vault-check', '--source', '-'])).toMatch(/only --format json/)
+    expect(
+      refuseCli('synapse', ['vault-check', '--format', 'json', '--source', 'a.synapse']),
+    ).toMatch(/only --format json/)
+    expect(refuseCli('synapse', ['vault-check', '--format', 'json', '--format', 'json'])).toMatch(
+      /only --format json/,
+    )
+    expect(refuseCli('synapse', ['vault-check', '--format', 'json', '--fix'])).toMatch(
+      /only --format json/,
+    )
   })
 
   it('allows projects to be listed and one to be added, and nothing else of it', () => {

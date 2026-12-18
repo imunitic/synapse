@@ -44,6 +44,7 @@ import {
   changesSince,
   commitChanges,
   commitLog,
+  folderPosition,
   headPosition,
   headTree,
 } from './changes.ts'
@@ -60,6 +61,7 @@ import {
 } from './conventions.ts'
 import { addProject, listProjects, loadProjects } from './projects.ts'
 import { inspectVault, seedVault } from './vault.ts'
+import { viewReadRoots, writeView } from './views.ts'
 import { vaultImage } from './vault-image.ts'
 import { diagnose } from './doctor.ts'
 import { histories, listSessions, listWorkspaces } from './history/history.ts'
@@ -68,11 +70,13 @@ import { askRun, NotListening, socketPath } from './run-socket.ts'
 import { cardFolder, cardRecords, isCardRecords } from './card-folder.ts'
 import type { NoteRunHandle, NoteRuns } from './note-runs.ts'
 import {
-  AnswerRefused,
   answerRun,
+  CommandRefused,
   FolderNotFound,
   NotStartedHere,
+  pauseRun,
   RecordsRefused,
+  resumeRun,
   RunNotStarted,
   runsFolders,
   stopChildRun,
@@ -220,14 +224,33 @@ function startRun(
   return request.run === undefined ? undefined : context.noteRuns.start(request.run)
 }
 
+// The real path of a file the file messages may read: where definitions are, the work directory's
+// records, and the folders of views and reports. Only a path outside the first two asks
+// `synapse` where the vault is.
 async function insideRoots(path: string, context: Context): Promise<string> {
   const config = await loadConfig(context.configFile, context.environment)
   try {
     return await resolveInside(path, allowedRoots(config, context.environment))
   } catch (error) {
+    if (!(error instanceof OutsideRoots)) throw error
+  }
+  try {
+    return await resolveInside(path, await viewRoots(config, context))
+  } catch (error) {
     if (error instanceof OutsideRoots) throw new HostError('forbidden', error.message)
     throw error
   }
+}
+
+async function viewRoots(config: AppConfig, context: Context): Promise<string[]> {
+  const settings = await context.runCli({
+    binary: 'synapse',
+    args: ['config', 'list', '--format', 'json'],
+    config,
+  })
+  const vault = settings.code === 0 ? vaultDirOf(settings.stdout) : null
+  const contentRoot = await findContentRoot(cliEnvironment(context.environment.env, config))
+  return viewReadRoots(vault, contentRoot)
 }
 
 async function pathsOf_(context: Context): Promise<AppPaths> {
@@ -278,6 +301,33 @@ async function definitionFile(
   }
 }
 
+// Tells a run something with a command of `synapse-pipeline`, which finds its record in the work
+// directory.
+async function throughRecord(
+  context: Context,
+  tell: (env: NodeJS.ProcessEnv) => Promise<void>,
+): Promise<{ ok: true }> {
+  const config = await loadConfig(context.configFile, context.environment)
+  if (config.workDir === null) throw new HostError('conflict', 'no work directory is set')
+  try {
+    await tell(cliEnvironment(context.environment.env, config))
+  } catch (error) {
+    if (error instanceof CommandRefused) throw new HostError('conflict', error.message)
+    if (error instanceof RunNotStarted) throw new HostError('unavailable', error.message)
+    throw error
+  }
+  return { ok: true }
+}
+
+// config.set reads the stored config, merges a change into it and writes it back. Two at once would
+// both read the same file, and the later write would drop the earlier change, so they take turns.
+let configWrites: Promise<unknown> = Promise.resolve()
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const done = configWrites.then(work, work)
+  configWrites = done.catch(() => undefined)
+  return done
+}
+
 const handlers: Handlers = {
   async 'fs.read'({ path }, context) {
     const real = await insideRoots(path, context)
@@ -317,14 +367,16 @@ const handlers: Handlers = {
   },
 
   async 'config.set'({ patch }, context) {
-    const merged = expandConfigPaths(
-      appConfigSchema.parse({
-        ...(await loadStoredConfig(context.configFile)),
-        ...patch,
-      }),
-      context.environment.home,
-    )
-    await saveConfig(context.configFile, merged)
+    await inTurn(async () => {
+      const merged = expandConfigPaths(
+        appConfigSchema.parse({
+          ...(await loadStoredConfig(context.configFile)),
+          ...patch,
+        }),
+        context.environment.home,
+      )
+      await saveConfig(context.configFile, merged)
+    })
     return {
       config: await loadConfig(context.configFile, context.environment),
       paths: await pathsOf_(context),
@@ -384,6 +436,7 @@ const handlers: Handlers = {
               ...(effort === undefined ? {} : { effort }),
               env: config.env,
               pathVariable: context.environment.env.PATH ?? '',
+              contentEnv: cliEnvironment(context.environment.env, config),
               agent: context.agent,
               ...(handle === undefined ? {} : { signal: handle.signal }),
               ...(handle === undefined ? {} : { onLine: handle.publish }),
@@ -520,10 +573,27 @@ const handlers: Handlers = {
     return { path }
   },
 
+  async 'view.write'(item, context) {
+    const config = await loadConfig(context.configFile, context.environment)
+    const settings = await context.runCli({
+      binary: 'synapse',
+      args: ['config', 'list', '--format', 'json'],
+      config,
+    })
+    const vault = vaultDirOf(settings.stdout)
+    if (vault === null) throw new HostError('conflict', 'no vault is set up to write the view in')
+    return writeView(vault, item)
+  },
+
   async 'changes.snapshot'({ folder }) {
     if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
     const tree = await headTree(folder)
     return { tree, head: tree === null ? null : await headPosition(folder) }
+  },
+
+  async 'changes.position'({ folder }) {
+    if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
+    return folderPosition(folder)
   },
 
   async 'changes.diff'({ folder, before, path }) {
@@ -601,19 +671,32 @@ const handlers: Handlers = {
   },
 
   // A run that waits without a terminal is answered through its record, by `synapse-pipeline
-  // answer`, which finds it in the work directory.
+  // answer`.
   async 'run.answer'({ id, text, take }, context) {
+    const answer = take === true ? { take } : { text: text ?? '' }
+    return throughRecord(context, (env) => answerRun('synapse-pipeline', env, id, answer))
+  },
+
+  async 'run.pause'({ id }, context) {
+    return throughRecord(context, (env) => pauseRun('synapse-pipeline', env, id))
+  },
+
+  async 'run.resume'({ id }, context) {
+    return throughRecord(context, (env) => resumeRun('synapse-pipeline', env, id))
+  },
+
+  // The run goes on as one this host started, so `run.stop` stops it.
+  async 'run.continue'({ id }, context) {
     const config = await loadConfig(context.configFile, context.environment)
     if (config.workDir === null) throw new HostError('conflict', 'no work directory is set')
-    const env = cliEnvironment(context.environment.env, config)
     try {
-      await answerRun('synapse-pipeline', env, id, take === true ? { take } : { text: text ?? '' })
+      await context.runs.continueRun(id, config)
     } catch (error) {
-      if (error instanceof AnswerRefused) throw new HostError('conflict', error.message)
+      if (error instanceof CommandRefused) throw new HostError('conflict', error.message)
       if (error instanceof RunNotStarted) throw new HostError('unavailable', error.message)
       throw error
     }
-    return { ok: true as const }
+    return { ok: true }
   },
 
   async 'run.ask'({ executionId, request, records }, context) {

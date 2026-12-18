@@ -27,16 +27,21 @@ use crate::registries::{
     Projects,
 };
 use crate::runs::{
-    ask_run, runs_folders, socket_path, stop_child_run, AnswerError, AskError, RunReply, RunStarter,
+    ask_run, runs_folders, socket_path, stop_child_run, AskError, CommandError, RunReply,
+    RunStarter,
 };
 use crate::status::{
     diagnose, find_content_root, inspect_integrations, LoginEnvironment, LoginPath, VersionOf,
 };
 use crate::usage::Usage;
 use crate::vault::{inspect_vault, seed_vault, vault_image};
+use crate::views::{view_read_roots, write_view};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
+
+/// Lets one config.set at a time read, merge and write the config file.
+static CONFIG_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -111,6 +116,15 @@ impl Context {
         load_config(&self.config_file, &self.environment)
     }
 
+    /// The settings, for a command that finds a run's record in the work directory.
+    fn config_with_work_dir(&self) -> Result<AppConfig, HostError> {
+        let config = self.config()?;
+        if config.work_dir.is_none() {
+            return Err(HostError::conflict("no work directory is set"));
+        }
+        Ok(config)
+    }
+
     fn paths(&self) -> Result<AppPaths, HostError> {
         let config = self.config()?;
         let environment = &self.environment;
@@ -139,14 +153,49 @@ impl Context {
         })
     }
 
-    fn inside_roots(&self, path: &str) -> Result<PathBuf, HostError> {
+    /// The real path of a file the file messages may read: where definitions are, the work
+    /// directory's records, and the folders of views and reports. Only a path outside the first two
+    /// asks `synapse` where the vault is.
+    async fn inside_roots(&self, path: &str) -> Result<PathBuf, HostError> {
         let config = self.config()?;
         let roots = allowed_roots(
             &config.definition_paths,
             config.work_dir.as_deref(),
             &self.environment,
         );
-        resolve_inside(path, &roots)
+        if let Ok(real) = resolve_inside(path, &roots) {
+            return Ok(real);
+        }
+        resolve_inside(path, &self.view_roots(config).await)
+    }
+
+    async fn view_roots(&self, config: AppConfig) -> Vec<PathBuf> {
+        let environment = Environment {
+            env: cli_environment(&self.environment.env, &config),
+            home: self.environment.home.clone(),
+        };
+        let content_root = find_content_root(&environment, &self.bundled_roots);
+        let vault = self
+            .cli
+            .run(CliRun::new(
+                CliBinary::Synapse,
+                &["config", "list", "--format", "json"],
+                config,
+            ))
+            .await
+            .ok()
+            .filter(|settings| settings.code == 0)
+            .and_then(|settings| vault_dir_of(&settings.stdout));
+        view_read_roots(vault.as_deref().map(Path::new), content_root.as_deref())
+    }
+}
+
+/// The reply to a message that told a run something with a command of `synapse-pipeline`.
+fn answered(told: Result<(), CommandError>) -> Result<Answered, HostError> {
+    match told {
+        Ok(()) => Ok(Answered { ok: true }),
+        Err(CommandError::Refused(said)) => Err(HostError::conflict(said)),
+        Err(CommandError::NotRun(why)) => Err(HostError::unavailable(why)),
     }
 }
 
@@ -160,7 +209,7 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
     handlers.on::<PathParams, Text, _, _>("fs.read", move |params| {
         let c = c.clone();
         async move {
-            let real = c.inside_roots(&params.path)?;
+            let real = c.inside_roots(&params.path).await?;
             let size = tokio::fs::metadata(&real).await.map_err(io)?.len();
             if size > MAX_FILE_BYTES {
                 return Err(HostError::new(
@@ -185,6 +234,14 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
                 None => None,
             };
             Ok(SnapshotAnswer { tree, head })
+        },
+    );
+
+    handlers.on::<ChangesPositionParams, FolderPosition, _, _>(
+        "changes.position",
+        |params| async move {
+            let folder = absolute_folder(&params.folder)?;
+            crate::changes::folder_position(&folder).await
         },
     );
 
@@ -265,7 +322,7 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
     handlers.on::<PathParams, Entries, _, _>("fs.list", move |params| {
         let c = c.clone();
         async move {
-            let real = c.inside_roots(&params.path)?;
+            let real = c.inside_roots(&params.path).await?;
             let mut entries = Vec::new();
             let mut read = tokio::fs::read_dir(&real).await.map_err(io)?;
             while let Some(entry) = read.next_entry().await.map_err(io)? {
@@ -315,9 +372,16 @@ pub fn first_families(handlers: &mut Handlers, context: Arc<Context>) {
     handlers.on::<ConfigSet, ConfigAnswer, _, _>("config.set", move |params| {
         let c = c.clone();
         async move {
-            let stored = load_stored(&c.config_file)?;
-            let config = merged(stored, params.patch, &c.environment.home)?;
-            save_config(&c.config_file, &config)?;
+            {
+                // Read, merge and write as one step: two changes at once would both read the same
+                // file, and the later write would drop the earlier change.
+                let _turn = CONFIG_WRITE
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let stored = load_stored(&c.config_file)?;
+                let config = merged(stored, params.patch, &c.environment.home)?;
+                save_config(&c.config_file, &config)?;
+            }
             c.config_answer()
         }
     });
@@ -460,6 +524,26 @@ pub fn next_families(handlers: &mut Handlers, context: Arc<Context>) {
     handlers.on::<DefinitionWriteParams, WrittenPath, _, _>("definition.write", move |params| {
         let c = c.clone();
         async move { write_definition(params, &c.config()?, &c.environment) }
+    });
+
+    let c = context.clone();
+    handlers.on::<ViewWriteParams, WrittenPath, _, _>("view.write", move |params| {
+        let c = c.clone();
+        async move {
+            let config = c.config()?;
+            let settings = c
+                .cli
+                .run(CliRun::new(
+                    CliBinary::Synapse,
+                    &["config", "list", "--format", "json"],
+                    config,
+                ))
+                .await
+                .map_err(HostError::unavailable)?;
+            let vault = vault_dir_of(&settings.stdout)
+                .ok_or_else(|| HostError::conflict("no vault is set up to write the view in"))?;
+            write_view(Path::new(&vault), params)
+        }
     });
 
     let c = context;
@@ -878,19 +962,40 @@ pub fn last_families(handlers: &mut Handlers, context: Arc<Context>) {
         async move {
             // A run that waits without a terminal is answered through its record, by
             // `synapse-pipeline answer`, which finds it in the work directory.
-            let config = c.config()?;
-            if config.work_dir.is_none() {
-                return Err(HostError::conflict("no work directory is set"));
-            }
+            let config = c.config_with_work_dir()?;
             let reply = match params.text {
                 Some(text) => RunReply::Text(text),
                 None => RunReply::Take,
             };
-            match c.runs.answer_run(&params.id, &reply, &config).await {
-                Ok(()) => Ok(Answered { ok: true }),
-                Err(AnswerError::Refused(said)) => Err(HostError::conflict(said)),
-                Err(AnswerError::NotRun(why)) => Err(HostError::unavailable(why)),
-            }
+            answered(c.runs.answer_run(&params.id, &reply, &config).await)
+        }
+    });
+
+    let c = context.clone();
+    handlers.on::<RunPauseParams, Answered, _, _>("run.pause", move |params| {
+        let c = c.clone();
+        async move {
+            let config = c.config_with_work_dir()?;
+            answered(c.runs.pause_run(&params.id, &config).await)
+        }
+    });
+
+    let c = context.clone();
+    handlers.on::<RunPauseParams, Answered, _, _>("run.resume", move |params| {
+        let c = c.clone();
+        async move {
+            let config = c.config_with_work_dir()?;
+            answered(c.runs.resume_run(&params.id, &config).await)
+        }
+    });
+
+    // The run goes on as one this host started, so `run.stop` stops it.
+    let c = context.clone();
+    handlers.on::<RunPauseParams, Answered, _, _>("run.continue", move |params| {
+        let c = c.clone();
+        async move {
+            let config = c.config_with_work_dir()?;
+            answered(c.runs.continue_run(&params.id, &config).await)
         }
     });
 

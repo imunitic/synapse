@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { defaultConfig, defaultHomeLayout } from '../shared/calls.ts'
+import { defaultConfig, defaultHomeLayout, vaultViewCards } from '../shared/calls.ts'
 import { handleMessage, type Context } from './calls.ts'
 import { loadConfig, loadStoredConfig } from './config-store.ts'
 import { createNoteRuns } from './note-runs.ts'
@@ -26,6 +26,7 @@ function contextFor(): Context {
     runCli: () => Promise.reject(new Error('not used')),
     runs: {
       start: () => Promise.reject(new Error('not used')),
+      continueRun: () => Promise.reject(new Error('not used')),
       stop: () => undefined,
       stopAll: () => undefined,
     },
@@ -51,7 +52,8 @@ describe('the configuration file', () => {
       terminalFolder: null,
       defaultModels: {},
       defaultEfforts: {},
-      homeCards: [],
+      // Its layout had the Vault card, whose place the cards over the shipped views took.
+      homeCards: vaultViewCards,
       homeLayout: defaultHomeLayout,
       homeRefreshHours: 2,
       appFont: null,
@@ -63,7 +65,7 @@ describe('the configuration file', () => {
     })
   })
 
-  it('a file without home cards reads as none and two hours', async () => {
+  it('a file without home cards reads as the cards over the shipped views and two hours', async () => {
     await writeFile(
       file,
       JSON.stringify({
@@ -74,7 +76,7 @@ describe('the configuration file', () => {
       }),
     )
     const stored = await loadStoredConfig(file)
-    expect(stored.homeCards).toEqual([])
+    expect(stored.homeCards).toEqual(vaultViewCards)
     expect(stored.homeLayout).toEqual(defaultHomeLayout)
     expect(stored.homeRefreshHours).toBe(2)
   })
@@ -215,14 +217,14 @@ describe('setConfig', () => {
       ).rejects.toMatchObject({ code: 'bad_request' })
     }
     const stored = await loadStoredConfig(file)
-    expect(stored.homeCards).toEqual([])
+    expect(stored.homeCards).toEqual(vaultViewCards)
     expect(stored.homeRefreshHours).toBe(2)
   })
 
   it('a home layout is saved and read back, and keeps ids it does not know', async () => {
     const context = contextFor()
     const homeLayout = {
-      left: ['vault', 'needs-attention', 'from-a-newer-version'],
+      left: ['tasks-open', 'needs-attention', 'from-a-newer-version'],
       right: ['continue', 'pipelines', 'an-old-card'],
     }
     await handleMessage('config.set', { patch: { homeLayout } }, context)
@@ -242,7 +244,92 @@ describe('setConfig', () => {
     const stored = await loadStoredConfig(file)
     expect(stored).not.toHaveProperty('graphRepos')
     // The layout keeps the id as one it does not know; the page does not draw it.
-    expect(stored.homeLayout.right).toEqual(['vault', 'pipelines', 'code-graph'])
+    expect(stored.homeLayout.right).toEqual([
+      ...vaultViewCards.map((card) => card.id),
+      'pipelines',
+      'code-graph',
+    ])
+  })
+
+  it('a stored layout with the Vault card gets the cards over the shipped views in its place, once', async () => {
+    const mine = {
+      id: 'open-prs',
+      pipeline: 'Open_Prs',
+      title: 'Open PRs',
+      input: null,
+      view: { layout: 'text' },
+    }
+    await writeFile(
+      file,
+      JSON.stringify({
+        ...defaultConfig,
+        homeCards: [mine],
+        homeLayout: { left: ['vault', 'needs-attention'], right: ['continue', 'open-prs'] },
+      }),
+    )
+    const ids = vaultViewCards.map((card) => card.id)
+    const migrated = await loadStoredConfig(file)
+    expect(migrated.homeLayout).toEqual({
+      left: [...ids, 'needs-attention'],
+      right: ['continue', 'open-prs'],
+    })
+    expect(migrated.homeCards).toEqual([mine, ...vaultViewCards])
+
+    // Once the person removes a card and the config is saved, it does not come back.
+    const context = contextFor()
+    const fewer = migrated.homeCards.filter((card) => card.id !== 'tasks-open')
+    const layout = {
+      left: migrated.homeLayout.left.filter((id) => id !== 'tasks-open'),
+      right: migrated.homeLayout.right,
+    }
+    await handleMessage('config.set', { patch: { homeCards: fewer, homeLayout: layout } }, context)
+    const again = await loadStoredConfig(file)
+    expect(again.homeCards).toEqual(fewer)
+    expect(again.homeLayout).toEqual(layout)
+  })
+
+  it('a card of its own with the id vault keeps its place, and a card already there is not added twice', async () => {
+    const own = {
+      id: 'vault',
+      pipeline: 'Vault_Counts',
+      title: 'Vault',
+      input: null,
+      view: { layout: 'text' },
+    }
+    await writeFile(
+      file,
+      JSON.stringify({
+        ...defaultConfig,
+        homeCards: [own],
+        homeLayout: { left: ['vault'], right: [] },
+      }),
+    )
+    expect(await loadStoredConfig(file)).toMatchObject({
+      homeCards: [own],
+      homeLayout: { left: ['vault'], right: [] },
+    })
+
+    const kept = vaultViewCards[3]!
+    await writeFile(
+      file,
+      JSON.stringify({
+        ...defaultConfig,
+        homeCards: [{ ...kept, title: 'My open tasks' }],
+        homeLayout: { left: ['tasks-open'], right: ['vault'] },
+      }),
+    )
+    const stored = await loadStoredConfig(file)
+    expect(stored.homeLayout).toEqual({
+      left: ['tasks-open'],
+      right: ['designs-discussing', 'ready-without-task', 'open-questions', 'tasks-in-review'],
+    })
+    expect(stored.homeCards.map((card) => card.title)).toEqual([
+      'My open tasks',
+      'Discussing',
+      'Ready, not yet compiled',
+      'Open questions',
+      'Awaiting review',
+    ])
   })
 
   it('a home layout with an id twice, more than 64 ids or a bad id, and a card with a built-in id, are refused', async () => {
@@ -262,7 +349,7 @@ describe('setConfig', () => {
       ).rejects.toMatchObject({ code: 'bad_request' })
     }
     const card = {
-      id: 'vault',
+      id: 'pipelines',
       pipeline: 'Open_Prs',
       title: 'Open PRs',
       input: null,
@@ -273,7 +360,43 @@ describe('setConfig', () => {
     ).rejects.toMatchObject({ code: 'bad_request' })
     const stored = await loadStoredConfig(file)
     expect(stored.homeLayout).toEqual(defaultHomeLayout)
-    expect(stored.homeCards).toEqual([])
+    expect(stored.homeCards).toEqual(vaultViewCards)
+  })
+
+  it('view and report cards are kept, and a card with two sources or none is refused', async () => {
+    const context = contextFor()
+    const view = { layout: 'list', items: 'rows', title: 'frontmatter.title' }
+    const card = { id: 'tasks-open', vaultView: 'Tasks_Open', title: 'Open tasks', view }
+    const report = {
+      id: 'status',
+      vaultReport: 'Status',
+      title: 'Status',
+      view: { ...view, group: 'section' },
+    }
+    await handleMessage('config.set', { patch: { homeCards: [card, report] } }, context)
+    expect((await loadStoredConfig(file)).homeCards).toEqual([card, report])
+    const refused = [
+      [
+        { ...card, id: 'c', pipeline: 'Open_Prs', input: null },
+        'a card shows one of a pipeline, a view or a report',
+      ],
+      [
+        { ...report, id: 'c', vaultView: 'Tasks_Open' },
+        'a card shows one of a pipeline, a view or a report',
+      ],
+      [
+        { id: 'c', title: 'C', input: null, view },
+        'a card names its pipeline, its view or its report',
+      ],
+      [{ ...card, id: 'c', vaultView: '../Tasks_Open' }, 'a card names its view by its id'],
+      [{ ...report, id: 'c', vaultReport: '../Status' }, 'a card names its report by its id'],
+    ] as const
+    for (const [bad, message] of refused) {
+      await expect(
+        handleMessage('config.set', { patch: { homeCards: [bad] } }, context),
+      ).rejects.toMatchObject({ code: 'bad_request', message: expect.stringContaining(message) })
+    }
+    expect((await loadStoredConfig(file)).homeCards).toEqual([card, report])
   })
 
   it('keeps at most eight recent vaults', async () => {

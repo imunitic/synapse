@@ -36,7 +36,6 @@ usage: synapse <subcommand> [args]
   config set <KEY> <value>   write one setting into the file that holds it, byte-preserving
   config unset <KEY>         remove one setting from that file
   configure <claude|codex|opencode>   install Synapse's hooks, skills and commands for a harness
-  status [--format text|json]   what in the vault needs a human decision
   work-dir [--root | --list | --namespace <repo>@<branch>]   where Synapse keeps its working files
   projects [list] [--format json|text]   the projects of synapse-projects.conf
   projects add <name> <prefix>   one more project, checked first
@@ -178,18 +177,6 @@ Environment:
                         own when not set
 ```
 
-### synapse status
-
-```
-usage: synapse status [--format text|json]
-
-Prints what in the vault needs a human decision: design notes still being
-discussed, ready ones with no compiled task, ready ones with open questions,
-open tasks with unchecked items, and tasks waiting for review. Only designs/
-and tasks/ are looked at, and nothing is written. --format json gives
-synapse-status/v1, every category with its items and their paths.
-```
-
 ### synapse work-dir
 
 ```
@@ -238,19 +225,30 @@ usage: synapse vault-list
 ### synapse vault-check
 
 ```
-usage: synapse vault-check
+usage: synapse vault-check [--source -] [--format json|text]
 
   read-only conformance audit over every schema-declaring note
+  and every view and report file
+  --source - check only the view or report text on stdin
+  --format   text (the default) or json (synapse-vault-check/v1)
 ```
 
 ### synapse vault-search
 
 ```
-usage: synapse vault-search [--fields <f1,f2,...>]
+usage: synapse vault-search [--fields <f1,f2,...>] [--format json|text]
+       synapse vault-search --view <id>|--report <id> [--source -] [--format json|text]
+       synapse vault-search --views|--reports [--format json|text]
 
-  --fields  frontmatter keys to print after the path, comma-separated
-  stdin     a JsonLogic rule over frontmatter/content/tags
-  rows print as path<TAB>field1<TAB>field2..., or bare paths with no --fields
+  --fields   frontmatter keys to print after the path, comma-separated
+  stdin      a JsonLogic rule over frontmatter/content/tags
+  --view     run the view <id> instead of a rule
+  --report   run the report <id>: each section under its title
+  --views    list the views: id<TAB>shipped|vault<TAB>description
+  --reports  list the reports, the same way
+  --source - read the view or report <id> from stdin in place of its file
+  --format   text (the default) or json (synapse-vault-search/v1)
+  rows print as path<TAB>field1<TAB>field2..., or bare paths with no fields
 ```
 
 ### synapse vault-search-text
@@ -492,18 +490,26 @@ usage: synapse-pipeline <subcommand> [args]
          the state a run starts in, or the state after a step's result or an answer
   result --outcome <word> --summary <text> [--data <json>|-] [--pipeline <name> --step <step>]
          build a step's result, checked against the step when one is named
-  run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended | --wait-limit <duration>] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
-         run a pipeline to its end
+  run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended [--wait-for-quota] | --wait-limit <duration>] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
+  run --continue <execution-id> [--unattended [--wait-for-quota] | --interactive | --wait-limit <duration>]
+         run a pipeline to its end, or go on with a run that failed or was interrupted
   list [--all] [--top-level]
          the pipelines running now, or all that were run
   info <execution-id> [--format json|text] [--query <rule>] | --events
          what a pipeline says about itself, running or not
   name <execution-id> [<text>]
          name a run, or remove its name when no text is given
-  answer <execution-id> [--] <text> | --take
-         answer a run that waits for a person, or take the edge it waits on
+  answer <execution-id> [--by <name>] [--] <text> | --take
+         answer a run that waits for a person, take the edge it waits on, or
+         wait longer for a command
   attach <execution-id>
          open in this terminal the session of a run that waits for a person
+  pause <execution-id> [--by <name>]
+         hold a run before its next step
+  resume <execution-id> [--by <name>]
+         let a paused run go on
+  wait <execution-id>... [--steps | --follow] [--after <sequence>] [--timeout <duration>] [--format json|text]
+         wait until a run needs a person, is paused or is over
   changes <execution-id> [--step <name>] [--format json|text]
          what the steps of a run changed in the folder they worked in
   cleanup [--older-than <duration>] [--dry-run] [--all] [--format json|text]
@@ -594,7 +600,9 @@ file and the definitions that use it, a pipeline with the steps that name it.
 Environment:
   SYNAPSE_PIPELINE_PATH     directories of .synapse files besides the default
   SYNAPSE_PIPELINE_HARNESS  the harness of a step that names none
-  SYNAPSE_PIPELINE_TIMEOUT, SYNAPSE_PIPELINE_MAX_STEPS, SYNAPSE_PIPELINE_RUNNER
+  SYNAPSE_PIPELINE_TIMEOUT, SYNAPSE_PIPELINE_IDLE_TIMEOUT,
+  SYNAPSE_PIPELINE_COMMAND_TIMEOUT, SYNAPSE_PIPELINE_MAX_STEPS,
+  SYNAPSE_PIPELINE_RUNNER
                             the limits the description reports
 ```
 
@@ -719,7 +727,7 @@ Environment:
   SYNAPSE_PIPELINE_PATH      directories of .synapse files besides the default
   SYNAPSE_PIPELINE_HARNESS   the harness of a step that names none
   SYNAPSE_PIPELINE_MAX_STEPS the most steps a run may take, for a pipeline
-                             without Max_Steps (default 100)
+                             without Max_Steps (default: no limit)
 ```
 
 ### synapse-pipeline result
@@ -754,7 +762,8 @@ Environment:
 ### synapse-pipeline run
 
 ```
-usage: synapse-pipeline run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended | --wait-limit <duration>] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
+usage: synapse-pipeline run <pipeline> [--input <file>|- | --data <file>|-] [--id <execution-id>] [--name <text>] [--interactive | --unattended [--wait-for-quota] | --wait-limit <duration>] [--parent <execution-id>/<step>/<visit>] [--depth <n>] [--harness <claude|codex|opencode> [--model <text>] [--effort <text>]]
+       synapse-pipeline run --continue <execution-id> [--unattended [--wait-for-quota] | --interactive | --wait-limit <duration>]
 
 Runs the pipeline from its first step, one agent session per step, and prints
 the last step's result as JSON on standard output. One line per step goes to
@@ -768,8 +777,16 @@ record (it needs a work directory; without one nobody can answer). Its
 progress goes to standard error: the execution id, each step as it starts, the
 question with the commands that answer it, and, when standard error is a
 terminal, a status line with the time the step has taken and what its agent did
-last. With --unattended nobody answers: a question is not a result, and the run
-never waits. With --interactive each step runs on this terminal.
+last. A command that runs very long is asked about too, while the step goes on.
+With --unattended nobody answers: a question is not a result, a command that runs
+very long is stopped, and the run never waits. With --interactive each step runs
+on this terminal.
+
+A session whose harness says that a usage limit is reached waits until a minute
+after the limit resets, or 30 minutes when the harness does not say when, and
+then goes on. This uses no Retries. 'synapse-pipeline resume' tries at once. An
+unattended run fails as 'quota_exhausted' instead, unless it has
+--wait-for-quota.
 
 An edge with Max_Extensions that is past its own limit asks whether it may be
 taken once more. A run without a terminal answers no at once and never
@@ -785,6 +802,12 @@ the end of the input takes the edge; any text is instructions for the step's
 agent, and the step goes on in the same visit, counted against the step
 ceiling.
 
+A run takes as many steps as it needs unless its pipeline has Max_Steps or
+SYNAPSE_PIPELINE_MAX_STEPS is set. One that has taken that many asks whether it
+may take as many again: 'answer --take' allows it, and an interactive run asks on
+its terminal, yes or no. An unattended run, a no and the end of the wait limit
+fail the run as 'ceiling_reached'.
+
 A step with Pipeline first runs that pipeline as a child run: this program
 started again, with its own execution id and record, in the same working
 directory and, for an interactive run, on the same terminal. The run waits for
@@ -792,6 +815,17 @@ it; then the step's own session starts with the child's result. 'list' shows
 the child under its parent, and stopping the parent stops it. Runs nest at most
 5 levels deep. A step whose Pipeline is a choice runs the first pipeline whose
 condition is true, else the one under "else".
+
+With --continue a run that failed, or whose program is gone, goes on from the
+step it was in, with its id, name and record and in its folder. Finished steps
+are not repeated, and one that waited for a person asks them again. The
+definitions are used as they are now, so a corrected prompt or time limit takes
+effect; a run whose pipeline has other steps or edges since is refused, and so
+is one that has completed or is still running.
+A run that fails prints this command as its last line on standard error, unless
+another run started it. A new run says when the newest run of the same pipeline
+in the same directory with the same input can be continued, and starts all the
+same.
 
   --input <file>   JSON handed to the first step; '-' reads it from standard
                    input
@@ -801,6 +835,10 @@ condition is true, else the one under "else".
   --id <id>        the id of the execution, 1 to 64 letters, digits, '_' and
                    '-', instead of one drawn; it needs a work directory, and
                    an id that is taken is an error
+  --continue <execution-id>
+                   go on with this run, in place of a pipeline's name; only
+                   with --unattended, --interactive or --wait-limit. Without one
+                   of them it is a run without a terminal, whatever it was
   --name <text>    a name for the run, one line of 1 to 120 characters, shown
                    by 'list' and 'info'; it needs a work directory to be kept
   --interactive    run each step's harness on this terminal, where a person can
@@ -809,6 +847,8 @@ condition is true, else the one under "else".
                    --interactive' says)
   --unattended     nobody answers this run: a step is not offered a question,
                    and an edge with Ask is taken at once
+  --wait-for-quota with --unattended, wait for a usage limit to reset as every
+                   other run does, in place of failing
   --wait-limit <duration>
                    how long a wait for a person may last, such as 30m or 2h;
                    a wait past it fails the run as 'unanswered'. No limit by
@@ -833,9 +873,16 @@ Environment:
   SYNAPSE_PIPELINE_PATH      directories of .synapse files besides the default
   SYNAPSE_PIPELINE_HARNESS   the harness of a step that names none
   SYNAPSE_PIPELINE_TIMEOUT   the time limit of a session whose step has none,
-                             such as 90s or 30m (default 30m)
+                             such as 90s or 30m (default: no limit)
+  SYNAPSE_PIPELINE_IDLE_TIMEOUT
+                             how long a session without a terminal may print nothing
+                             while no command runs, for a step without
+                             Idle_Timeout (default 15m)
+  SYNAPSE_PIPELINE_COMMAND_TIMEOUT
+                             the same while a command runs, for a step without
+                             Command_Timeout (default 2h)
   SYNAPSE_PIPELINE_MAX_STEPS the most steps a run may take, for a pipeline
-                             without Max_Steps (default 100)
+                             without Max_Steps (default: no limit)
   SYNAPSE_PIPELINE_RUNNER    process (default), or scripted to answer from a file
   SYNAPSE_PIPELINE_SCRIPT    the file a scripted run answers from
   SYNAPSE_PIPELINE_CHANGES_FILE_LIMIT
@@ -860,16 +907,24 @@ Environment:
 usage: synapse-pipeline list [--all] [--top-level]
 
 Lists the runs in progress that were started with the same work directory, one
-line each: its execution id, name, pipeline, status, current step and parent.
+line each: its execution id, name, pipeline, status, current step, the steps it
+has run, the time since it started and its parent. For a run that is over the
+time is how long it took, and an interrupted one has none.
 The name is empty for a run that has none. The parent is <execution-id>/<step>
 for a child run, one that a pipeline step started, and empty for any other. A
-run that has ended, or that died without cleaning up, is not listed. Nothing is
-printed when there is none.
+run that holds between two steps has the status paused, one that needs a person
+waiting, one that waits for a usage limit to reset 'waiting for the quota until
+<time>', and one that was asked to hold and still runs a step 'pausing after
+<step>'. A run that has ended, or that died without cleaning up, is not listed.
+Nothing is printed when there is none.
 
   --all         also list the executions that are over and the ones whose
                 record is kept, with the status they ended in: completed,
                 failed, or interrupted when the record says running and
-                nothing answers
+                nothing answers; one that is paused, about to be, or waits for
+                a usage limit, and whose program is still there is shown as
+                that. Below the list is a line 'continue   synapse-pipeline run
+                --continue <id>' for each run that can be continued
   --top-level   leave child runs out
 
 Environment:
@@ -887,12 +942,28 @@ usage: synapse-pipeline info <execution-id> [--format json|text] [--query <rule>
 
 Asks a run in progress about itself, or reads the record of one that is over.
 Without --query it prints the run in brief:
-execution id, name, pipeline, status, current step, steps run and the failure
-if there is one. A child run, one that a pipeline step started, also has a line
+execution id, name, pipeline, status, current step, steps run, the time and the
+failure if there is one. The time is 'running for <time>' since the start, 'took
+<time>' for a run that is over, and left out for an interrupted one; the JSON has
+'started' and, once the run is over, 'ended'. A child run, one that a pipeline
+step started, also has a line
 'parent <execution-id> step <step> visit <n>'. The name line is left out for a
 run that has none, and --format json does not carry it. With --query it prints
 the answer to a JsonLogic rule that the run evaluates over its brief, its state
 under 'state' and its events under 'events'.
+The status is paused while the run holds between two steps, waiting while it needs
+a person, 'waiting for the quota until <time>' while it waits for a usage limit to
+reset, and 'pausing after <step>' when it was asked to hold and that step still
+runs. In the JSON the status is running meanwhile, and 'attention' has the state
+paused, waiting or quota, which has the time the wait ends as 'until'.
+A run that failed or was interrupted and can be continued has a line
+'continue   synapse-pipeline run --continue <id>', and 'can_continue' is true in
+the JSON.
+While the agent waits for a command or another call, the line 'command' says which
+and for how long. The lines 'processor' and 'files' then say for how long the
+programs it started have used no processor time and no file in the working folder
+has changed; each is left out when that is not known, and 'processor' also while
+they use some. In the JSON 'command' has 'text', 'since' and 'cpu_idle_since'.
 Nothing can be started, stopped or changed this way.
 
   --format text   for a person (the default); a string answer is printed bare
@@ -931,20 +1002,28 @@ Environment:
 ### synapse-pipeline answer
 
 ```
-usage: synapse-pipeline answer <execution-id> [--] <text> | --take
+usage: synapse-pipeline answer <execution-id> [--by <name>] [--] <text> | --take
 
 Answers a run without a terminal that waits for a person. A step's agent asked
 a question: the text is the answer, and the step goes on with it. The run waits
 on an edge with Ask: --take takes the edge, and a text is the instructions the
-step goes on with instead. 'info' and 'list' show what a run waits for.
+step goes on with instead. A command of the agent has run very long and still
+runs: --take waits longer, and a text stops it and is what the agent is told to
+do instead. A run has taken as many steps as it may: --take allows it as many
+again, and a text is not possible. 'info' and 'list' show what a run waits for.
 
 The answer is kept in the run's record, and the run itself is not asked; it reads
 the answer and goes on, and this command does not wait for it. It prints
 'answered <execution-id>; the step goes on'. A run that waits for nothing, --take
-on a question, and a run that already has an answer or is attached are errors.
+on a question, a text for more steps, and a run that already has an answer or is
+attached are errors.
 
-  --take   take the edge the run waits on
-  --       what follows is the text, even one that is --take
+  --by <name>  who answers, when it is not the person themselves, such as an
+               agent: one line of 1 to 120 characters. It stands before the text
+               or --take
+  --take       take the edge the run waits on, wait longer for the command, or
+               allow more steps
+  --           what follows is the text, even one that is --take or --by
 
 Environment:
   SYNAPSE_WORK_DIR  the work directory the run was recorded under (default
@@ -968,10 +1047,135 @@ the run goes on'. Leaving the session first prints 'left the session; the run
 waits for an answer again', and the run waits as it did before.
 
 A run that waits for nothing, a wait with no session to open (a step that kept
-none), and a run that already has an answer or is attached are errors.
+none), a command that runs very long, whose session still runs, a run that asks
+for more steps, and a run that already has an answer or is attached are errors.
 
 Environment:
   SYNAPSE_WORK_DIR  the work directory the run was recorded under (default
+                    ~/.cache/synapse/work)
+  SYNAPSE_PIPELINE_WORK_DIR
+                    where the runs are recorded instead, when set (default:
+                    the work directory)
+```
+
+### synapse-pipeline pause
+
+```
+usage: synapse-pipeline pause <execution-id> [--by <name>]
+
+Holds a run between two steps. The step that runs now is not interrupted: it
+ends, its result is recorded and the next step is chosen. The run then holds
+before that step starts, for as long as it takes, until 'synapse-pipeline
+resume' lets it go on. When the step turns out to be the last one, the run
+completes as usual. A step that waits for a usage limit to reset holds where
+it is, and tries again when the run is resumed.
+
+The request is kept in the run's record, and the run itself is not asked; this
+command does not wait for the step to end. It prints '<execution-id> holds
+after the step <Step>', or 'in the step' while that waits for a limit. Only the
+run that is named holds: to pause a child run, name the child.
+A run that is not recorded or not running, and one that is
+paused already, are errors.
+
+  --by <name>  who asks, when it is not the person themselves, such as an agent:
+               one line of 1 to 120 characters
+
+Environment:
+  SYNAPSE_WORK_DIR  the work directory the run was recorded under (default
+                    ~/.cache/synapse/work)
+  SYNAPSE_PIPELINE_WORK_DIR
+                    where the runs are recorded instead, when set (default:
+                    the work directory)
+```
+
+### synapse-pipeline resume
+
+```
+usage: synapse-pipeline resume <execution-id> [--by <name>]
+
+Lets a run go on that 'synapse-pipeline pause' holds. When the run does not hold
+yet, because the step before the pause still runs, the request is taken back and
+the run does not hold at all. A step that waits for a usage limit to reset tries
+again at once, also when nobody paused the run.
+
+This is kept in the run's record, and the run itself is not asked; it goes on
+within about a second. It prints '<execution-id> goes on with the step <Step>',
+or '<execution-id> no longer holds after the step <Step>'. A run that is not
+recorded or not running, and one that is not paused and does not wait for a
+usage limit, are errors.
+
+  --by <name>  who asks, when it is not the person themselves, such as an agent:
+               one line of 1 to 120 characters
+
+Environment:
+  SYNAPSE_WORK_DIR  the work directory the run was recorded under (default
+                    ~/.cache/synapse/work)
+  SYNAPSE_PIPELINE_WORK_DIR
+                    where the runs are recorded instead, when set (default:
+                    the work directory)
+```
+
+### synapse-pipeline wait
+
+```
+usage: synapse-pipeline wait <execution-id>... [--steps | --follow] [--after <sequence>] [--timeout <duration>] [--format json|text]
+
+Waits until one of the runs needs a person, is paused or is over, prints which
+run and why, and ends. When that is so already, it ends at once. It reads the
+runs' records once a second and changes nothing.
+
+It prints the run's id, its name when it has one, what happened and at which
+step: the question; the edge with the step's result; the command that runs very
+long; that the run has taken as many steps as it may; the outcome and summary of
+a completed run; or the failure. A run whose
+program is gone although its record says running is interrupted. With several
+runs the first one that has something to report ends it. Child runs are watched
+too: one that needs a person or is paused is reported with its own id, which is
+what 'answer' and 'resume' take. One that is over is not reported; its parent
+goes on. A step that waits for a usage limit to reset needs nobody, so it is
+reported only with --steps or --follow, with the time the wait ends and the
+command that tries at once.
+
+The last line is 'after: <execution-id>:<sequence>', with the number of the
+last event seen of each run. Give it to the next call with --after, so that
+nothing is reported twice, such as a question whose answer the run has not
+read yet.
+
+  --steps               end also when a step has finished or waits for a usage
+                        limit to reset. Steps that finished before are
+                        reported too, one a call, unless --after leaves them
+                        out
+  --follow              go on until every run is over, for a person who keeps
+                        it open in a terminal beside the run. It prints what
+                        each run waits for now, then each question, pause, wait
+                        for a usage limit, finished step, resumed pause and
+                        end as it happens, with the commands that go on from it
+                        in place of the last line. A run started with
+                        --interactive is answered in its own terminal, so for
+                        what it asks it says that instead. On a terminal
+                        everything a person is asked, a pause and a failure
+                        ring the bell
+  --after <sequence>    leave out what happened up to this event. With several
+                        runs, or child runs, give <execution-id>:<sequence>
+                        for each, one after the other as the last line has
+                        them. A run that is over is reported all the same.
+                        With --follow, a run given here is reported from that
+                        event on, with the steps that finished since
+  --timeout <duration>  end after this time when nothing happened, such as
+                        90s, 30m or 2h; 0s looks once
+  --format text         for a person (the default)
+  --format json         one object, format synapse-pipeline-wait/v1; with
+                        --follow one for each report, on a line of its own
+
+The exit code is 0 when a run needs a person, is paused, finished a step,
+waits for a usage limit with --steps or completed, 1 when it failed or was
+interrupted or an id is not recorded, 2 for a usage error and 3 when
+the timeout passed and nothing happened. With
+--follow it is 0 when every run completed, 1 when one of them failed or was
+interrupted, and 3 when the timeout passed before they were over.
+
+Environment:
+  SYNAPSE_WORK_DIR  the work directory the runs were recorded under (default
                     ~/.cache/synapse/work)
   SYNAPSE_PIPELINE_WORK_DIR
                     where the runs are recorded instead, when set (default:

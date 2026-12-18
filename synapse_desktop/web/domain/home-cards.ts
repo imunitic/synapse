@@ -1,9 +1,18 @@
-// What a Home pipeline card decides: which runs are its own, whether its result is stale, which
-// cards the timer refreshes, and how a run's final result is laid out in the card's view. The
-// components only show what these functions return.
+// What a Home card decides: for a pipeline card, which runs are its own, whether its result is
+// stale and which cards the timer refreshes; for a view or report card, the rows of the vault as a
+// result; and for all of them, how the result is laid out in the card's view. The components only show what these
+// functions return.
 
 import { z } from 'zod'
-import type { Harness, HomeCard, HomeView, Transport } from '../../shared/transport.ts'
+import type {
+  Harness,
+  HomeCard,
+  HomeView,
+  PipelineHomeCard,
+  ReportHomeCard,
+  Transport,
+  ViewHomeCard,
+} from '../../shared/transport.ts'
 import { readRecordedSession, type Activity } from './activity.ts'
 import {
   listCardExecutions,
@@ -15,15 +24,56 @@ import { liveSession } from './live.ts'
 import { latestAction } from './note-run.ts'
 import type { InputField, PipelineDescription } from './pipelines.ts'
 import type { RunInput } from './run-input.ts'
+import {
+  listReports,
+  listViews,
+  runReport,
+  runView,
+  type ReportDefinition,
+  type SearchSection,
+  type ViewDefinition,
+} from './views.ts'
+
+// Whether a card shows a view of the vault rather than a pipeline's result.
+export function isViewCard(card: HomeCard): card is ViewHomeCard {
+  return 'vaultView' in card
+}
+
+// Whether a card shows a report of the vault.
+export function isReportCard(card: HomeCard): card is ReportHomeCard {
+  return 'vaultReport' in card
+}
+
+// Whether a card shows a pipeline's result, the only kind of card that has runs.
+export function isPipelineCard(card: HomeCard): card is PipelineHomeCard {
+  return 'pipeline' in card
+}
+
+// The name of what a card shows: its pipeline, view or report.
+// What a card shows, in a word: pipeline, view or report.
+export function cardKind(card: HomeCard): 'pipeline' | 'view' | 'report' {
+  if (isViewCard(card)) return 'view'
+  if (isReportCard(card)) return 'report'
+  return 'pipeline'
+}
+
+export function cardSource(card: HomeCard): string {
+  if (isViewCard(card)) return card.vaultView
+  if (isReportCard(card)) return card.vaultReport
+  return card.pipeline
+}
 
 // The name every run of a card is started with, so its runs can be told from other runs of the
 // same pipeline.
-export function cardRunName(card: HomeCard): string {
+export function cardRunName(card: PipelineHomeCard): string {
   return `Home: ${card.title}`
 }
 
 // The card's own runs among all runs: same pipeline and the card's run name, newest first.
-export function cardRuns(runs: readonly ExecutionSummary[], card: HomeCard): ExecutionSummary[] {
+export function cardRuns(
+  runs: readonly ExecutionSummary[],
+  card: PipelineHomeCard,
+): ExecutionSummary[] {
   const name = cardRunName(card)
   return runs
     .filter((run) => run.pipeline === card.pipeline && run.name === name)
@@ -43,7 +93,7 @@ export interface CardRuns {
   failedSince: ExecutionSummary | null
 }
 
-export function cardState(runs: readonly ExecutionSummary[], card: HomeCard): CardRuns {
+export function cardState(runs: readonly ExecutionSummary[], card: PipelineHomeCard): CardRuns {
   const own = cardRuns(runs, card)
   const running = own.find((run) => run.status === 'running') ?? null
   const completedAt = own.findIndex((run) => run.status === 'completed')
@@ -57,7 +107,7 @@ export function cardState(runs: readonly ExecutionSummary[], card: HomeCard): Ca
 
 // Starts the card's run in its own folder, recording into its own records folder; answers the new
 // run's id.
-export async function startCardRun(transport: Transport, card: HomeCard): Promise<string> {
+export async function startCardRun(transport: Transport, card: PipelineHomeCard): Promise<string> {
   const { path, records } = await transport.homeCardFolder(card.id)
   const { executionId } = await transport.startRun(
     card.pipeline,
@@ -101,7 +151,7 @@ export function cardWork(step: string | null, activity: Activity | null): CardWo
 // folder, and what its running run is doing. A card with no folder yet, or no run, has none.
 export async function readCardRuns(
   transport: Transport,
-  card: HomeCard,
+  card: PipelineHomeCard,
 ): Promise<{ runs: CardRuns; result: CardResult | null; work: CardWork | null }> {
   const { records } = await transport.homeCardFolder(card.id)
   const runs = cardState(await listCardExecutions(transport, records), card)
@@ -180,13 +230,127 @@ export function isStale(endedIso: string, refreshHours: number, now: Date): bool
   return now.getTime() - ended >= refreshHours * 3_600_000
 }
 
-// The cards the timer starts a run for: every card without a running run. `running` holds the
-// ids of the cards whose run is going.
+// The cards the timer starts a run for: every pipeline card without a running run. `running`
+// holds the ids of the cards whose run is going. A view or report card has no run.
 export function cardsToRefresh(
   cards: readonly HomeCard[],
   running: ReadonlySet<string>,
-): HomeCard[] {
-  return cards.filter((card) => !running.has(card.id))
+): PipelineHomeCard[] {
+  return cards.filter(
+    (card): card is PipelineHomeCard => isPipelineCard(card) && !running.has(card.id),
+  )
+}
+
+// The field of a view card's result that holds its rows, and the one that counts them.
+export const viewRowsField = 'rows'
+export const viewCountField = 'count'
+// The field of a row that holds the note's path, which a click on the row opens.
+export const viewPathField = 'path'
+
+// A view's rows as the result a card lays out, so a view card takes the layouts of a pipeline
+// card: `rows` holds each row's fields with its `path`, `count` the number of rows, and the
+// summary says how many notes there are. A view gives one section; any others are taken too.
+export function viewCardResult(sections: readonly SearchSection[]): CardResult {
+  const rows = sections.flatMap((section) =>
+    section.rows.map((row) => ({ ...row.fields, [viewPathField]: row.path })),
+  )
+  return rowsResult(rows)
+}
+
+// Rows of the vault as a card's result: the rows, their count, and a summary of how many notes.
+function rowsResult(rows: Record<string, unknown>[]): CardResult {
+  const count = rows.length
+  return {
+    summary: count === 1 ? '1 note' : `${count} notes`,
+    data: { [viewRowsField]: rows, [viewCountField]: count },
+  }
+}
+
+// The fields a view card's form offers: one list, its rows, whose items have the path and the
+// view's Fields, and the count of rows.
+export function viewCardFields(fields: readonly string[]): ViewFields {
+  return {
+    lists: [{ name: viewRowsField, itemFields: [viewPathField, ...fields] }],
+    integers: [viewCountField],
+    strings: [],
+  }
+}
+
+// What a view card shows, read again each time Home shows it: the view's rows as a result, or
+// `missing` when no view has the card's id, or the error when the view cannot be read.
+export async function readViewCard(
+  transport: Transport,
+  card: ViewHomeCard,
+): Promise<
+  | { status: 'ready'; result: CardResult }
+  | { status: 'missing' }
+  | { status: 'failed'; error: string }
+> {
+  try {
+    return { status: 'ready', result: viewCardResult(await runView(transport, card.vaultView)) }
+  } catch (error) {
+    const views = await listViews(transport).catch(() => null)
+    if (views !== null && !views.some((view) => view.id === card.vaultView)) {
+      return { status: 'missing' }
+    }
+    return { status: 'failed', error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+// The field of a report card's row that holds the title of its section, by which its rows are
+// grouped.
+export const reportSectionField = 'section'
+
+// A report's rows as the result a card lays out: the rows of every section, in order, each with its
+// section's title in `section`, so a list grouped by it shows one heading per section. A section
+// without rows gives no row and so no heading.
+export function reportCardResult(sections: readonly SearchSection[]): CardResult {
+  const rows = sections.flatMap((section) =>
+    section.rows.map((row) => ({
+      ...row.fields,
+      [viewPathField]: row.path,
+      [reportSectionField]: section.title,
+    })),
+  )
+  return rowsResult(rows)
+}
+
+// The fields a report card's form offers: those of a view card, from the Fields of every view the
+// report's sections name, each once. A section that writes its own rule offers none.
+export function reportCardFields(
+  report: ReportDefinition,
+  views: readonly ViewDefinition[],
+): ViewFields {
+  const fields = new Set<string>()
+  for (const section of report.sections) {
+    const named = views.find((view) => view.id === section.view)
+    for (const field of named?.fields ?? []) fields.add(field)
+  }
+  return viewCardFields([...fields])
+}
+
+// What a report card shows, read again each time Home shows it: the report's rows as a result, or
+// `missing` when no report has the card's id, or the error when the report cannot be read.
+export async function readReportCard(
+  transport: Transport,
+  card: ReportHomeCard,
+): Promise<
+  | { status: 'ready'; result: CardResult }
+  | { status: 'missing' }
+  | { status: 'failed'; error: string }
+> {
+  try {
+    return {
+      status: 'ready',
+      result: reportCardResult(await runReport(transport, card.vaultReport)),
+    }
+  } catch (error) {
+    const reports = await listReports(transport).catch(() => null)
+    if (reports !== null && !reports.some((report) => report.id === card.vaultReport)) {
+      return { status: 'missing' }
+    }
+    return { status: 'failed', error: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 // The colour a pipeline may give a badge or a tile. `neutral`, or any other word, gives none.
@@ -203,6 +367,8 @@ export interface ListRow {
   // Longer text shown folded under the row, opened by its label.
   details?: string
   detailsLabel?: string
+  // The vault note a click on the row opens: the path of a view card's row.
+  note?: string
 }
 
 export interface LaidOutTile {
@@ -220,10 +386,12 @@ export type LaidOut =
 // lacks, or that holds a value of another type, is named in `misfits` and the rest is shown. An
 // item without a subtitle, link, badge, tone, second link, details or group is shown without it;
 // only a value of the wrong type there is a misfit. A tone that is not `good`, `bad` or `warn` gives
-// no colour. Details that are empty or only spaces are shown as none.
+// no colour. Details that are empty or only spaces are shown as none. With `noteField`, each row
+// that has a text there opens that note.
 export function layOut(
   view: HomeView,
   result: CardResult,
+  noteField?: string,
 ): { laidOut: LaidOut; misfits: string[] } {
   const misfits = new Set<string>()
   switch (view.layout) {
@@ -271,6 +439,8 @@ export function layOut(
           continue
         }
         const row: ListRow = { title }
+        const note = noteField === undefined ? null : text(fields[noteField])
+        if (note !== null) row.note = note
         const subtitle = optionalText(fields, view.subtitle, misfits)
         if (subtitle !== null) row.subtitle = subtitle
         const badge = optionalText(fields, view.badge, misfits)
@@ -415,7 +585,9 @@ export function cardInputToSave(choice: {
     if (!typed.ok) return typed
     return { ok: true, input: typed.value ?? null }
   }
-  if (card !== null && card.pipeline === pipeline) return { ok: true, input: card.input }
+  if (card !== null && isPipelineCard(card) && card.pipeline === pipeline) {
+    return { ok: true, input: card.input }
+  }
   if (read === 'loading') return { ok: false, error: 'Wait until the pipeline is read.' }
   return { ok: true, input: null }
 }

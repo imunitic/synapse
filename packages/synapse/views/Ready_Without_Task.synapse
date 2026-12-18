@@ -1,0 +1,5 @@
+View Ready_Without_Task [Description => "Design notes that are ready and have no task note yet.",
+   Where  => {"and": [{"glob": ["designs/*", {"var": "path"}]},
+                      {"regexp": ["## Status\nReady", {"var": "content"}]},
+                      {"!": [{"regexp": ["\n> -? ?Compiled task:", {"var": "content"}]}]}]},
+   Fields => ["frontmatter.title", "frontmatter.note_id", "frontmatter.project"]];

@@ -104,6 +104,56 @@ describe('parseDescription', () => {
   })
 })
 
+describe('the limits of a pipeline', () => {
+  // The real description with other members in its first step and its limits.
+  function withLimits(step: object, limits: object) {
+    const json = JSON.parse(DEVELOP_FEATURE_SHOW) as { steps: object[]; limits: object }
+    Object.assign(json.steps[0]!, step)
+    Object.assign(json.limits, limits)
+    return parseDescription(json)
+  }
+
+  it('are kept when there are some', () => {
+    const description = withLimits(
+      { timeout_seconds: 3600, idle_timeout_seconds: 300, command_timeout_seconds: 5400 },
+      {
+        default_timeout_seconds: 1800,
+        default_idle_timeout_seconds: 900,
+        default_command_timeout_seconds: 7200,
+        step_ceiling: 50,
+      },
+    )
+    expect(description?.steps[0]).toMatchObject({
+      timeout_seconds: 3600,
+      idle_timeout_seconds: 300,
+      command_timeout_seconds: 5400,
+    })
+    expect(description?.limits).toEqual({
+      default_timeout_seconds: 1800,
+      default_idle_timeout_seconds: 900,
+      default_command_timeout_seconds: 7200,
+      step_ceiling: 50,
+      runner: 'process',
+    })
+  })
+
+  it('are null for no limit on the time and the steps', () => {
+    const description = withLimits(
+      { timeout_seconds: null, idle_timeout_seconds: 900, command_timeout_seconds: 7200 },
+      { default_timeout_seconds: null, step_ceiling: null },
+    )
+    expect(description?.steps[0]?.timeout_seconds).toBeNull()
+    expect(description?.limits).toMatchObject({ default_timeout_seconds: null, step_ceiling: null })
+  })
+
+  it('do not have the limits for silence when the CLI does not know them', () => {
+    const description = withLimits({}, {})
+    expect(description?.steps[0]?.timeout_seconds).toBe(1800)
+    expect(description?.steps[0]?.idle_timeout_seconds).toBeUndefined()
+    expect(description?.limits.default_command_timeout_seconds).toBeUndefined()
+  })
+})
+
 describe('parseProblems', () => {
   it('reads a Windows path that holds a colon', () => {
     expect(parseProblems('error: C:\\defs\\P.synapse:3:9: bad thing')[0]).toMatchObject({

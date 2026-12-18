@@ -41,7 +41,9 @@ package body Synapse.Pipeline.Recorders is
       Interactive        : Boolean := False;
       Selection          : Selections.Selection := Selections.No_Selection;
       Parent             : Inspection.Parent_Link := (others => <>);
-      Pid                : Natural := 0)
+      Pid                : Natural := 0;
+      Asked              : Open_Question := (Present => False);
+      Command            : Inspection.Running_Command := (others => <>))
       return JSON.Value
    is
       use type Inspection.Attention_State;
@@ -84,8 +86,22 @@ package body Synapse.Pipeline.Recorders is
         (if Attention.State = Inspection.Absent
          then JSON.Member_Array'(1 .. 0 => <>)
          else [Member ("attention", Inspection.Attention_JSON (Attention))]);
+      Open : constant JSON.Member_Array :=
+        (if not Asked.Present
+         then JSON.Member_Array'(1 .. 0 => <>)
+         else
+           [Member
+              ("asked",
+               JSON.Make_Object
+                 ([Member ("state", States.To_JSON (Asked.State)),
+                   Member ("before", States.To_JSON (Asked.Before))]))]);
+      Running : constant JSON.Member_Array :=
+        (if not Inspection.Is_Running (Command)
+         then JSON.Member_Array'(1 .. 0 => <>)
+         else [Member ("command", Inspection.Command_JSON (Command))]);
       Members : constant JSON.Member_Array :=
-        Head & Where & Chosen & Tail & Process & Started_By & Attending;
+        Head & Where & Chosen & Tail & Process & Started_By & Attending
+        & Open & Running;
    begin
       return JSON.Make_Object (Members);
    end Summary;
@@ -94,21 +110,66 @@ package body Synapse.Pipeline.Recorders is
    procedure Write_Summary
      (R : in out Recorder; Item : States.State)
    is
-      Ended   : constant String :=
-        (if States.Is_Terminal (Item) then R.Clock.Timestamp else "");
       Written : constant Boolean :=
         R.Store.Replace_Summary
           (To_String (R.Id),
            JSON.To_String
              (Summary
-                (To_String (R.Id), To_String (R.Started), Ended, Item,
+                (To_String (R.Id), To_String (R.Started),
+                 To_String (R.Context.Current.Ended), Item,
                  R.Context.Current.Attention, To_String (R.Directory),
                  R.Answering = Prompts.In_Terminal, R.Selection, R.Parent,
-                 R.Pid)));
+                 R.Pid, R.Asked, R.Context.Current.Command)));
       pragma Unreferenced (Written);
    begin
       null;
    end Write_Summary;
+
+   --  Begins the context and writes the summary and the description: what
+   --  Start and Continue have in common. R.Started and R.Asked are set
+   --  before. Since is when the attention of a run a person can answer began.
+   procedure Begin_Record
+     (R           : in out Recorder;
+      Id          : String;
+      Registered  : Boolean;
+      Description : JSON.Value;
+      Initial     : States.State;
+      First_Event : Positive;
+      Since       : String;
+      Directory   : String;
+      Answering   : Prompts.Answer_Mode;
+      Selection   : Selections.Selection;
+      Parent      : Inspection.Parent_Link;
+      Pid         : Natural)
+   is
+   begin
+      R.Answering := Answering;
+      R.Parent := Parent;
+      R.Pid := Pid;
+      R.Selection := Selection;
+      R.Id := To_Unbounded_String (Id);
+      R.Directory := To_Unbounded_String (Directory);
+      R.Registered := Registered;
+      R.Context.Start
+        (Id, Description, Initial, Parent, First_Event,
+         To_String (R.Started));
+      if Answering /= Prompts.Nobody then
+         R.Context.Set_Attention
+           ((State  => Inspection.Running,
+             Since  => To_Unbounded_String (Since),
+             others => <>));
+      end if;
+      if R.Registered then
+         Write_Summary (R, Initial);
+         declare
+            Written : constant Boolean :=
+              R.Store.Write_Description (Id, JSON.To_String (Description));
+            pragma Unreferenced (Written);
+         begin
+            null;
+         end;
+      end if;
+   end Begin_Record;
 
    procedure Start
      (R           : in out Recorder;
@@ -123,32 +184,84 @@ package body Synapse.Pipeline.Recorders is
       Pid         : Natural := 0)
    is
    begin
-      R.Answering := Answering;
-      R.Parent := Parent;
-      R.Pid := Pid;
-      R.Selection := Selection;
-      R.Id := To_Unbounded_String (Id);
-      R.Directory := To_Unbounded_String (Directory);
-      R.Registered := Registered;
       R.Started := To_Unbounded_String (R.Clock.Timestamp);
-      R.Context.Start (Id, Description, Initial, Parent);
-      if Answering /= Prompts.Nobody then
-         R.Context.Set_Attention
-           ((State  => Inspection.Running,
-             Since  => R.Started,
-             others => <>));
-      end if;
-      if R.Registered then
-         Write_Summary (R, Initial);
+      R.Asked := (Present => False);
+      Begin_Record
+        (R, Id, Registered, Description, Initial,
+         First_Event => 1,
+         Since       => To_String (R.Started),
+         Directory   => Directory,
+         Answering   => Answering,
+         Selection   => Selection,
+         Parent      => Parent,
+         Pid         => Pid);
+   end Start;
+
+   --  Ends a last line of the recorded events that a program which was
+   --  stopped has cut, so that the next event has a line of its own.
+   procedure End_Cut_Line (R : in out Recorder) is
+      Held : constant Registry_Store.Maybe_Content :=
+        R.Store.Read_Events (To_String (R.Id));
+   begin
+      if Held.Found
+        and then Length (Held.Value) > 0
+        and then Element (Held.Value, Length (Held.Value))
+                 /= Character'Val (10)
+      then
          declare
             Written : constant Boolean :=
-              R.Store.Write_Description (Id, JSON.To_String (Description));
+              R.Store.Append_Event (To_String (R.Id), "");
             pragma Unreferenced (Written);
          begin
             null;
          end;
       end if;
-   end Start;
+   end End_Cut_Line;
+
+   procedure Continue
+     (R           : in out Recorder;
+      Id          : String;
+      Description : JSON.Value;
+      Run         : States.State;
+      Started     : String;
+      Last_Event  : Natural;
+      Failure     : Synapse.Core.Optional_Text.Option;
+      Asked       : Open_Question := (Present => False);
+      Directory   : String := "";
+      Answering   : Prompts.Answer_Mode := Prompts.Nobody;
+      Selection   : Selections.Selection := Selections.No_Selection;
+      Parent      : Inspection.Parent_Link := (others => <>);
+      Pid         : Natural := 0)
+   is
+   begin
+      R.Started := To_Unbounded_String (Started);
+      R.Asked := Asked;
+      Begin_Record
+        (R, Id,
+         Registered  => True,
+         Description => Description,
+         Initial     => Run,
+         First_Event => Last_Event + 1,
+         Since       => R.Clock.Timestamp,
+         Directory   => Directory,
+         Answering   => Answering,
+         Selection   => Selection,
+         Parent      => Parent,
+         Pid         => Pid);
+      End_Cut_Line (R);
+      R.Record_Event
+        ("run.continued", To_String (Run.Current_Step),
+         JSON.Make_Object
+           ([Member
+               ("after",
+                JSON.Make_String
+                  (if Failure.Found then "failed" else "interrupted")),
+             Member
+               ("failure",
+                (if Failure.Found
+                 then JSON.Make_String (To_String (Failure.Value))
+                 else JSON.Null_Value))]));
+   end Continue;
 
    procedure Record_Definition (R : in out Recorder; Path, Content : String) is
    begin
@@ -189,9 +302,16 @@ package body Synapse.Pipeline.Recorders is
       end if;
    end Record_Output;
 
-   procedure Publish (R : in out Recorder; Item : States.State) is
+   procedure Publish
+     (R     : in out Recorder;
+      Item  : States.State;
+      Asked : Open_Question := (Present => False)) is
    begin
-      R.Context.Publish (Item);
+      R.Asked := Asked;
+      R.Context.Publish
+        (Item,
+         Ended =>
+           (if States.Is_Terminal (Item) then R.Clock.Timestamp else ""));
       if R.Registered then
          Write_Summary (R, Item);
       end if;
@@ -216,7 +336,8 @@ package body Synapse.Pipeline.Recorders is
           Reason => To_Unbounded_String (Reason),
           Since  => To_Unbounded_String (R.Clock.Timestamp),
           Kind   =>
-            (if State = Inspection.Waiting then Kind else Inspection.None)));
+            (if State = Inspection.Waiting then Kind else Inspection.None),
+          others => <>));
       if In_Session and then State = Inspection.Waiting then
          R.Record_Event
            ("session.waiting", Step,
@@ -227,9 +348,7 @@ package body Synapse.Pipeline.Recorders is
                   else
                     JSON.Member_Array'[Member
                        ("kind",
-                        JSON.Make_String
-                          (if Kind = Inspection.Question then "question"
-                           else "edge"))])));
+                        JSON.Make_String (Inspection.Name_Of (Kind)))])));
       elsif In_Session and then Before = Inspection.Waiting then
          R.Record_Event ("session.resumed", Step, JSON.Null_Value);
       end if;
@@ -237,6 +356,90 @@ package body Synapse.Pipeline.Recorders is
          Write_Summary (R, R.Context.Current.Run);
       end if;
    end Attend;
+
+   procedure Follow_Command
+     (R : in out Recorder; Item : Inspection.Running_Command) is
+   begin
+      R.Context.Set_Command (Item);
+      if R.Registered then
+         Write_Summary (R, R.Context.Current.Run);
+      end if;
+   end Follow_Command;
+
+   --  Who asked for a pause, or for its end or that of a wait for a quota, as
+   --  the detail of its event.
+   function Asked_By (By : Synapse.Core.Optional_Text.Option)
+      return JSON.Value
+   is
+     (if By.Found
+      then JSON.Make_Object
+             ([1 => Member
+                      ("by", JSON.Make_String (To_String (By.Value)))])
+      else JSON.Null_Value);
+
+   procedure Pause
+     (R    : in out Recorder;
+      Step : String;
+      By   : Synapse.Core.Optional_Text.Option) is
+   begin
+      R.Attend (Step, Inspection.Paused, In_Session => False);
+      R.Record_Event ("run.paused", Step, Asked_By (By));
+   end Pause;
+
+   --  The attention is again what it is for a run that works.
+   procedure Attend_To_Work (R : in out Recorder; Step : String) is
+   begin
+      R.Attend
+        (Step,
+         (if R.Answering = Prompts.Nobody then Inspection.Absent
+          else Inspection.Running),
+         In_Session => False);
+   end Attend_To_Work;
+
+   procedure Resume
+     (R    : in out Recorder;
+      Step : String;
+      By   : Synapse.Core.Optional_Text.Option) is
+   begin
+      Attend_To_Work (R, Step);
+      R.Record_Event ("run.resumed", Step, Asked_By (By));
+   end Resume;
+
+   procedure Wait_For_Quota
+     (R          : in out Recorder;
+      Step       : String;
+      Reason     : String;
+      Reset      : Synapse.Core.Optional_Text.Option;
+      Until_Time : String) is
+   begin
+      R.Context.Set_Attention
+        ((State      => Inspection.Quota,
+          Reason     => To_Unbounded_String (Reason),
+          Since      => To_Unbounded_String (R.Clock.Timestamp),
+          Until_Time => To_Unbounded_String (Until_Time),
+          others     => <>));
+      if R.Registered then
+         Write_Summary (R, R.Context.Current.Run);
+      end if;
+      R.Record_Event
+        ("quota.waiting", Step,
+         JSON.Make_Object
+           ([Member
+               ("reset",
+                (if Reset.Found
+                 then JSON.Make_String (To_String (Reset.Value))
+                 else JSON.Null_Value)),
+             Member ("until", JSON.Make_String (Until_Time))]));
+   end Wait_For_Quota;
+
+   procedure Quota_Over
+     (R    : in out Recorder;
+      Step : String;
+      By   : Synapse.Core.Optional_Text.Option) is
+   begin
+      Attend_To_Work (R, Step);
+      R.Record_Event ("quota.over", Step, Asked_By (By));
+   end Quota_Over;
 
    procedure Record_Event
      (R      : in out Recorder;

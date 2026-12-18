@@ -19,8 +19,8 @@ Click a pipeline's name to open its page.
 The page shows:
 
 - The diagram of the pipeline: a box for each step, with the harness it runs on, and an arrow for each edge. An edge that goes back says the outcome it waits for and how many times at most it is taken. An edge with `Max_Extensions` also says how many more times it may be taken on a person's yes. An edge with `Ask` says "asks first": an interactive run asks before it takes it. A step that runs another pipeline has a small pipeline icon before its name. Click a box to show that step below.
-- The step: its harness, model, permissions, timeout and retries, the agent it is built from, its role and assignment, the outcomes it can end with and where each one leads ("Routes on"). A step that [chooses its pipeline by a condition](../synapse/synapse-pipeline-language.md#choosing-the-pipeline-by-a-condition) also has a list "Runs": each condition with the pipeline it leads to, in the order they are tried, and last "otherwise". Click a pipeline to open its page. "The prompt" opens the full prompt the step gets, with what Synapse adds to it.
-- Edges and limits: every edge, with the outcome it waits for and its limit, and the limits of the whole pipeline.
+- The step: its harness, model, permissions, time limits and retries, the agent it is built from, its role and assignment, the outcomes it can end with and where each one leads ("Routes on"). A step that [chooses its pipeline by a condition](../synapse/synapse-pipeline-language.md#choosing-the-pipeline-by-a-condition) also has a list "Runs": each condition with the pipeline it leads to, in the order they are tried, and last "otherwise". Click a pipeline to open its page. "The prompt" opens the full prompt the step gets, with what Synapse adds to it.
+- Edges and limits: every edge, with the outcome it waits for and its limit, and the limits of the whole pipeline. A limit that is not set says "none".
 - Source: the file as it is on disk.
 
 When a pipeline has an error, its page says "This pipeline cannot run" and lists the problems with file and line.
@@ -76,7 +76,7 @@ Click the bin next to a name. A definition that another one uses cannot be delet
 
 ## Run a pipeline
 
-Click the play button next to a pipeline in the list, or "Run" on its page. "Run" on the page needs a work directory, the folder where runs are recorded. It is set under General in [Settings](settings.md); until it is, the page says "Set a work directory first." The run dialog opens.
+Click the play button next to a pipeline in the list, or "Run" on its page. "Run" on the page needs a work directory, the folder where runs are recorded. It is set under General in [Settings](settings.md); until it is, the page says "Set a work directory first." The run dialog opens. A [link](links.md#start-a-run-from-a-link) can open the dialog too, filled in.
 
 ![The run dialog, with the input in the JSON editor, the fields of the input, the name and the folder](img/run-dialog.png)
 

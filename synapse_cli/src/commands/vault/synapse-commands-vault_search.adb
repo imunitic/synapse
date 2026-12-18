@@ -1,8 +1,10 @@
+with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Maps;
 with Ada.Strings.Unbounded;
 
 with Synapse.Adapters.Conf_Files;
+with Synapse.Adapters.View_Loader;
 with Synapse.Commands.Cli_Args;
 with Synapse.Commands.Context;
 with Synapse.Commands.Vault_Support;
@@ -12,6 +14,7 @@ with Synapse.Core.JSON;
 with Synapse.Core.Node_Query;
 with Synapse.Core.Text_Search;
 with Synapse.Core.Vault_Query;
+with Synapse.Core.Vault_Views;
 with Synapse.Core.Words;
 with Synapse.Ports.Search_Filtered;
 with Synapse.Ports.Store;
@@ -19,11 +22,14 @@ with Synapse.Ports.Store;
 package body Synapse.Commands.Vault_Search is
 
    use Ada.Strings.Unbounded;
-   use type Synapse.Core.JSON.Kind;
+   use type Synapse.Core.Vault_Views.Definition_Kind;
+   use type Synapse.Core.JSON.Member_Array;
 
    package JSON renames Synapse.Core.JSON;
    package Port renames Synapse.Ports.Store;
    package Support renames Synapse.Commands.Vault_Support;
+   package View_Loader renames Synapse.Adapters.View_Loader;
+   package Vault_Views renames Synapse.Core.Vault_Views;
 
    Prog : constant String    := "synapse-vault";
    LF   : constant Character := Character'Val (10);
@@ -33,21 +39,214 @@ package body Synapse.Commands.Vault_Search is
         (Text, Ada.Strings.Maps.To_Set (" " & ASCII.HT),
          Ada.Strings.Maps.To_Set (" " & ASCII.HT)));
 
-   --  The text a column holds for a value: a string bare, anything else as
-   --  compact JSON, so a list or a missing field still fills one column.
-   function Column (V : JSON.Value) return String is
-     (if JSON.Kind_Of (V) = JSON.JSON_String then JSON.As_String (V)
-      else JSON.To_String (V));
+   function Key (Name : String) return Unbounded_String renames
+     To_Unbounded_String;
+
+   --  What a `vault-search` call asks for: the rows of a rule on standard
+   --  input, of a view, or of a report, or the list of views or of reports.
+   type Search_Mode is (Rule_Mode, View_Mode, Report_Mode, Views_Mode,
+      Reports_Mode);
+
+   function Kind_Word (Mode : Search_Mode) return String is
+     (if Mode = Report_Mode then "report" else "view");
+
+   --  `id<TAB>shipped|vault<TAB>description`.
+   function Listed_Line (Id, Description : Unbounded_String;
+      Shipped : Boolean) return String is
+     (To_String (Id) & ASCII.HT & (if Shipped then "shipped" else "vault") &
+      ASCII.HT & To_String (Description) & LF);
+
+   function Listed_Members (Id, Description, File : Unbounded_String;
+      Shipped : Boolean) return JSON.Member_Array is
+     ([(Key ("id"), JSON.Make_String (To_String (Id))),
+       (Key ("description"), JSON.Make_String (To_String (Description))),
+       (Key ("shipped"), JSON.Make_Boolean (Shipped)),
+       (Key ("file"), JSON.Make_String (To_String (File)))]);
+
+   --  The views or the reports of Defs, as text or as
+   --  `synapse-vault-search-definitions/v1`.
+   function Listing
+     (Defs : View_Loader.Loaded; Reports, As_JSON : Boolean) return String
+   is
+      Text  : Unbounded_String;
+      Count : constant Natural :=
+        (if Reports then Natural (Defs.Reports.Length)
+         else Natural (Defs.Views.Length));
+      Items : JSON.Value_Array (1 .. Count);
+   begin
+      if Reports then
+         for I in Items'Range loop
+            declare
+               R        : Vault_Views.Report renames Defs.Reports (I);
+               Sections : JSON.Value_Array (1 .. Natural (R.Sections.Length));
+            begin
+               Append (Text, Listed_Line (R.Id, R.Description, R.Shipped));
+               for J in Sections'Range loop
+                  declare
+                     S : Vault_Views.Section renames R.Sections (J);
+                  begin
+                     Sections (J) := JSON.Make_Object
+                       ([(Key ("id"), JSON.Make_String (To_String (S.Id))),
+                         (Key ("title"),
+                          JSON.Make_String (To_String (S.Title))),
+                         (Key ("view"),
+                          (if S.Uses_View
+                           then JSON.Make_String (To_String (S.View_Name))
+                           else JSON.Null_Value))]);
+                  end;
+               end loop;
+               Items (I) := JSON.Make_Object
+                 (Listed_Members (R.Id, R.Description, R.File, R.Shipped) &
+                  JSON.Member'(Key ("sections"), JSON.Make_Array (Sections)));
+            end;
+         end loop;
+      else
+         for I in Items'Range loop
+            declare
+               V      : Vault_Views.View renames Defs.Views (I);
+               Fields : JSON.Value_Array (1 .. Natural (V.Fields.Length));
+            begin
+               Append (Text, Listed_Line (V.Id, V.Description, V.Shipped));
+               for J in Fields'Range loop
+                  Fields (J) := JSON.Make_String (To_String (V.Fields (J)));
+               end loop;
+               Items (I) := JSON.Make_Object
+                 (Listed_Members (V.Id, V.Description, V.File, V.Shipped) &
+                  JSON.Member'(Key ("fields"), JSON.Make_Array (Fields)));
+            end;
+         end loop;
+      end if;
+      if not As_JSON then
+         return To_String (Text);
+      end if;
+      return JSON.To_String
+        (JSON.Make_Object
+           ([(Key ("format"),
+              JSON.Make_String ("synapse-vault-search-definitions/v1")),
+             (Key (if Reports then "reports" else "views"),
+              JSON.Make_Array (Items))]))
+        & LF;
+   end Listing;
+
+   --  The problems of Defs that belong to the file of the view or report
+   --  Id, `<folder>/<Id>.synapse`, each as `file:line:column: message`.
+   function Problems_Of
+     (Defs : View_Loader.Loaded; Id : String; Mode : Search_Mode) return String
+   is
+      Folder : constant String := Kind_Word (Mode) & "s";
+      Text   : Unbounded_String;
+   begin
+      for P of Defs.Problems loop
+         declare
+            File : constant String := To_String (P.File);
+         begin
+            if Ada.Directories.Simple_Name (File) =
+                 Id & View_Loader.Extension
+              and then Ada.Directories.Simple_Name
+                (Ada.Directories.Containing_Directory (File)) = Folder
+            then
+               Append (Text, Vault_Views.Source_Errors.Image (P) & LF);
+            end if;
+         end;
+      end loop;
+      return To_String (Text);
+   exception
+      when Ada.Directories.Name_Error | Ada.Directories.Use_Error =>
+         return To_String (Text);
+   end Problems_Of;
+
+   --  Puts the draft Text on standard input in the place of the view or
+   --  report Id in Defs, resolved against Defs's views when it is a report.
+   --  Ok is False when it does not read, is not a Mode with that id, or
+   --  names a view that is not there; the reason is on standard error.
+   procedure Take_Draft
+     (Env  :        Environment; Text : String; Id : String;
+      Mode :        Search_Mode; Defs : in out View_Loader.Loaded;
+      Ok   :    out Boolean)
+   is
+      Read : constant Vault_Views.Read_Results.Result :=
+        Vault_Views.Read (Text, "");
+   begin
+      Ok := False;
+      if not Vault_Views.Read_Results.Is_Success (Read) then
+         Complain
+           (Env,
+            Vault_Views.Source_Errors.Image
+              (Vault_Views.Read_Results.Error (Read)) & LF);
+         return;
+      end if;
+      declare
+         Draft : Vault_Views.Definition :=
+           Vault_Views.Read_Results.Value (Read);
+         Is_Report : constant Boolean :=
+           Draft.Kind = Vault_Views.Report_Definition;
+         Draft_Id  : constant String :=
+           (if Is_Report then To_String (Draft.The_Report.Id)
+            else To_String (Draft.The_View.Id));
+      begin
+         if Is_Report /= (Mode = Report_Mode) then
+            Complain
+              (Env,
+               Prog & ": stdin holds a " &
+               (if Is_Report then "report" else "view") & ", not a " &
+               Kind_Word (Mode) & LF);
+            return;
+         end if;
+         if Draft_Id /= Id then
+            Complain
+              (Env,
+               Prog & ": stdin defines '" & Draft_Id & "', not '" & Id & "'" &
+               LF);
+            return;
+         end if;
+         if Is_Report then
+            declare
+               Unknown : constant Vault_Views.Error_Options.Option :=
+                 Vault_Views.Resolve (Draft.The_Report, Defs.Views);
+            begin
+               if Unknown.Found then
+                  Complain
+                    (Env,
+                     Vault_Views.Source_Errors.Image (Unknown.Value) & LF);
+                  return;
+               end if;
+            end;
+            for I in 1 .. Natural (Defs.Reports.Length) loop
+               if To_String (Defs.Reports (I).Id) = Id then
+                  Defs.Reports.Delete (I);
+                  exit;
+               end if;
+            end loop;
+            Defs.Reports.Append (Draft.The_Report);
+         else
+            for I in 1 .. Natural (Defs.Views.Length) loop
+               if To_String (Defs.Views (I).Id) = Id then
+                  Defs.Views.Delete (I);
+                  exit;
+               end if;
+            end loop;
+            Defs.Views.Append (Draft.The_View);
+         end if;
+         Ok := True;
+      end;
+   end Take_Draft;
 
    function Run_Search
      (Env : Environment; Args : Lists.Vector) return Exit_Code
    is
-      Fields : Lists.Vector;
-      I      : Positive := 1;
+      Fields     : Lists.Vector;
+      Has_Fields : Boolean          := False;
+      Format     : Unbounded_String := To_Unbounded_String ("text");
+      Mode       : Search_Mode      := Rule_Mode;
+      Id         : Unbounded_String;
+      Has_Source : Boolean          := False;
+      I          : Positive         := 1;
    begin
       while I <= Natural (Args.Length) loop
          declare
-            Arg : constant String := To_String (Args (I));
+            Arg   : constant String := To_String (Args (I));
+            Value : Unbounded_String;
+            Found : Boolean;
          begin
             if Arg = "-h" or else Arg = "--help" then
                Complain (Env, Vault_Usage.Search);
@@ -56,7 +255,8 @@ package body Synapse.Commands.Vault_Search is
                if I = Natural (Args.Length) then
                   return Usage_Error (Env, Vault_Usage.Search);
                end if;
-               I := I + 1;
+               I          := I + 1;
+               Has_Fields := True;
                declare
                   Raw   : constant String := To_String (Args (I));
                   Start : Positive        := Raw'First;
@@ -75,6 +275,30 @@ package body Synapse.Commands.Vault_Search is
                      end if;
                   end loop;
                end;
+            elsif Arg = "--format" then
+               Cli_Args.Take_Value (Args, I, Format, Found);
+               if not Found or else To_String (Format) not in "text" | "json"
+               then
+                  return Usage_Error (Env, Vault_Usage.Search);
+               end if;
+            elsif (Arg = "--view" or else Arg = "--report")
+              and then Mode = Rule_Mode
+            then
+               Cli_Args.Take_Value (Args, I, Id, Found);
+               if not Found or else Length (Id) = 0 then
+                  return Usage_Error (Env, Vault_Usage.Search);
+               end if;
+               Mode := (if Arg = "--view" then View_Mode else Report_Mode);
+            elsif Arg = "--views" and then Mode = Rule_Mode then
+               Mode := Views_Mode;
+            elsif Arg = "--reports" and then Mode = Rule_Mode then
+               Mode := Reports_Mode;
+            elsif Arg = "--source" and then not Has_Source then
+               Cli_Args.Take_Value (Args, I, Value, Found);
+               if not Found or else To_String (Value) /= "-" then
+                  return Usage_Error (Env, Vault_Usage.Search);
+               end if;
+               Has_Source := True;
             else
                return Usage_Error (Env, Vault_Usage.Search);
             end if;
@@ -82,49 +306,148 @@ package body Synapse.Commands.Vault_Search is
          I := I + 1;
       end loop;
 
+      if (Has_Fields and then Mode /= Rule_Mode)
+        or else (Has_Source and then Mode not in View_Mode | Report_Mode)
+      then
+         return Usage_Error (Env, Vault_Usage.Search);
+      end if;
+
       declare
-         Vault : Unbounded_String;
-         Found : Boolean;
+         Vault   : Unbounded_String;
+         Found   : Boolean;
+         As_JSON : constant Boolean := Format = "json";
       begin
          Support.Find_Vault (Env, Prog, Vault, Found);
          if not Found then
             return 1;
          end if;
-         declare
-            Rule   : constant String            := Env.Console.Read_Stdin;
-            Parsed : constant JSON.Parse_Result := JSON.Parse (Rule);
-            Stack  : Support.Store_Resolve.Stack;
-            Ok     : Boolean;
-         begin
-            if not Parsed.Ok then
-               Complain (Env, Prog & ": stdin is not valid JSON" & LF);
-               return 1;
-            end if;
-            Support.Open (Env, Prog, To_String (Vault), Stack, Ok);
-            if not Ok then
-               return 1;
-            end if;
+
+         if Mode = Rule_Mode then
             declare
-               Rows     : constant Core.Vault_Query.Row_Vectors.Vector :=
-                 Core.Vault_Query.Query
-                   (Support.Store_Resolve.Store (Stack).all, Parsed.Item,
-                    Fields);
-               Out_Text : Unbounded_String;
+               Rule   : constant String            := Env.Console.Read_Stdin;
+               Parsed : constant JSON.Parse_Result := JSON.Parse (Rule);
+               Stack  : Support.Store_Resolve.Stack;
+               Ok     : Boolean;
             begin
-               for Row of Rows loop
-                  Append (Out_Text, Row.Path);
-                  for V of Row.Values loop
-                     Append (Out_Text, ASCII.HT & Column (V));
+               if not Parsed.Ok then
+                  Complain (Env, Prog & ": stdin is not valid JSON" & LF);
+                  return 1;
+               end if;
+               Support.Open (Env, Prog, To_String (Vault), Stack, Ok);
+               if not Ok then
+                  return 1;
+               end if;
+               declare
+                  Result : Vault_Views.Section_Result_Vectors.Vector;
+                  Named  : Vault_Views.Text_Vectors.Vector;
+               begin
+                  for Field of Fields loop
+                     Named.Append (Field);
                   end loop;
-                  Append (Out_Text, LF);
-               end loop;
-               Say (Env, To_String (Out_Text));
-               return 0;
+                  Result.Append
+                    (Vault_Views.Section_Result'
+                       (Id     => Key ("search"), Title => Key ("search"),
+                        Fields => Named,
+                        Rows   =>
+                          Core.Vault_Query.Query
+                            (Support.Store_Resolve.Store (Stack).all,
+                             Parsed.Item, Fields)));
+                  Say
+                    (Env,
+                     (if As_JSON then Vault_Views.To_JSON (Result) & LF
+                      else Vault_Views.To_Text (Result, Titled => False)));
+                  return 0;
+               end;
+            exception
+               when Port.Store_Failure | Port.Unsafe_Node
+                 | Port.Node_Not_Found =>
+                  Complain (Env, Prog & ": query failed" & LF);
+                  return 1;
             end;
-         exception
-            when Port.Store_Failure | Port.Unsafe_Node | Port.Node_Not_Found =>
-               Complain (Env, Prog & ": query failed" & LF);
-               return 1;
+         end if;
+
+         declare
+            Defs : View_Loader.Loaded :=
+              View_Loader.Load (Env.Vars.all, To_String (Vault));
+         begin
+            if Mode in Views_Mode | Reports_Mode then
+               Say (Env, Listing (Defs, Mode = Reports_Mode, As_JSON));
+               return 0;
+            end if;
+
+            if Has_Source then
+               declare
+                  Ok : Boolean;
+               begin
+                  Take_Draft
+                    (Env, Env.Console.Read_Stdin, To_String (Id), Mode, Defs,
+                     Ok);
+                  if not Ok then
+                     return 1;
+                  end if;
+               end;
+            end if;
+
+            declare
+               Want     : constant String := To_String (Id);
+               Sections : Vault_Views.Section_Result_Vectors.Vector;
+               Stack    : Support.Store_Resolve.Stack;
+               Ok       : Boolean;
+               Index    : Natural := 0;
+            begin
+               if Mode = View_Mode then
+                  for J in 1 .. Natural (Defs.Views.Length) loop
+                     if To_String (Defs.Views (J).Id) = Want then
+                        Index := J;
+                     end if;
+                  end loop;
+               else
+                  for J in 1 .. Natural (Defs.Reports.Length) loop
+                     if To_String (Defs.Reports (J).Id) = Want then
+                        Index := J;
+                     end if;
+                  end loop;
+               end if;
+               if Index = 0 then
+                  declare
+                     Problems : constant String :=
+                       Problems_Of (Defs, Want, Mode);
+                  begin
+                     Complain
+                       (Env,
+                        (if Problems'Length > 0 then Problems
+                         else Prog & ": no " & Kind_Word (Mode) & " '" &
+                           Want & "'" & LF));
+                     return 1;
+                  end;
+               end if;
+               Support.Open (Env, Prog, To_String (Vault), Stack, Ok);
+               if not Ok then
+                  return 1;
+               end if;
+               if Mode = View_Mode then
+                  Sections.Append
+                    (Vault_Views.Run
+                       (Support.Store_Resolve.Store (Stack).all,
+                        Defs.Views (Index)));
+               else
+                  Sections :=
+                    Vault_Views.Run
+                      (Support.Store_Resolve.Store (Stack).all,
+                       Defs.Reports (Index));
+               end if;
+               Say
+                 (Env,
+                  (if As_JSON then Vault_Views.To_JSON (Sections) & LF
+                   else Vault_Views.To_Text
+                       (Sections, Titled => Mode = Report_Mode)));
+               return 0;
+            exception
+               when Port.Store_Failure | Port.Unsafe_Node
+                 | Port.Node_Not_Found =>
+                  Complain (Env, Prog & ": query failed" & LF);
+                  return 1;
+            end;
          end;
       end;
    end Run_Search;

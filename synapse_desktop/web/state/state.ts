@@ -3,6 +3,7 @@
 
 import type { ActionKind } from '../domain/activity.ts'
 import type { RunSelection, TerminalInfo } from '../../shared/transport.ts'
+import type { RunPrefill } from '../domain/app-link.ts'
 import { titleOf } from '../domain/notes.ts'
 import { clampIndex } from '../domain/tabs.ts'
 
@@ -49,7 +50,7 @@ export const SETTINGS_SECTIONS: readonly {
     label: 'General',
     about: 'Work directory, default harness, definition folders',
   },
-  { section: 'home', label: 'Home', about: 'Pipeline cards and how often they refresh' },
+  { section: 'home', label: 'Home', about: 'Home cards and how often pipeline cards refresh' },
   { section: 'vault', label: 'Vault', about: 'The vault and how it is kept' },
   {
     section: 'conventions',
@@ -137,8 +138,11 @@ export type Page =
   | { kind: 'run-starting'; session: string }
   // A note of the vault, by its path.
   | { kind: 'note'; path: string }
-  // What the vault says needs a decision.
-  | { kind: 'vault' }
+  // A view or a report of the vault, by its id.
+  | { kind: 'view'; id: string }
+  | { kind: 'report'; id: string }
+  // Writing a new view or report of the vault, by hand or with an agent.
+  | { kind: 'new-view'; view: 'view' | 'report' }
   // The terminals: one page with a tab for each session.
   | { kind: 'terminals' }
   // Where a shell, or a harness in a folder it works in, is started.
@@ -179,11 +183,21 @@ export interface ShellState {
   activeTerminal: string | null
   // How many sessions were opened, so that no two have the same title.
   terminalsOpened: number
-  // The pipeline whose run dialog is open over the page, by name; none when it is shut.
-  runDialog: string | null
+  // The run dialog that is open over the page; none when it is shut.
+  runDialog: OpenRunDialog | null
+  // How many run dialogs were opened, so that each opening has a number of its own.
+  runDialogsOpened: number
   // The restarts asked for, by the id of the run. They are kept here, so that a start under way and
   // why one failed outlive the page and the panel that asked.
   restarts: Record<string, Restart>
+}
+
+// The run dialog of a pipeline, by the pipeline's name. `opening` tells one opening from the next,
+// also for the same pipeline; `prefill` is what a link fills it in with.
+export interface OpenRunDialog {
+  pipeline: string
+  opening: number
+  prefill?: RunPrefill
 }
 
 // Where restarting a run has got to. Only a row of the Executions sidebar asks before it starts, and
@@ -212,6 +226,7 @@ export const initialState: ShellState = {
   activeTerminal: null,
   terminalsOpened: 0,
   runDialog: null,
+  runDialogsOpened: 0,
   restarts: {},
 }
 
@@ -288,7 +303,7 @@ export type Action =
   // A definition was made in the tab closeId: that tab gives way to its page.
   | { type: 'definitionCreated'; closeId: string; page: Page }
   // The run dialog of a pipeline opens over the page that is showing, in place of any other.
-  | { type: 'openRunDialog'; pipeline: string }
+  | { type: 'openRunDialog'; pipeline: string; prefill?: RunPrefill }
   | { type: 'closeRunDialog' }
   // How far the restart of a run has got; with none, there is no restart of it.
   | { type: 'setRestart'; id: string; restart: Restart | null }
@@ -325,8 +340,6 @@ export function pageId(page: Page): string {
       return `create:${page.definition}`
     case 'new-note':
       return 'new-note'
-    case 'vault':
-      return 'vault'
     case 'definition':
       return `definition:${page.definition}:${page.name}`
     case 'execution':
@@ -335,6 +348,12 @@ export function pageId(page: Page): string {
       return `run-starting:${page.session}`
     case 'note':
       return `note:${page.path}`
+    case 'view':
+      return `view:${page.id}`
+    case 'report':
+      return `report:${page.id}`
+    case 'new-view':
+      return `new-view:${page.view}`
     case 'terminals':
       return 'terminals'
     case 'launch':
@@ -352,8 +371,6 @@ export function pageTitle(page: Page): string {
       return `New ${DEFINITION_LABELS[page.definition].singular}`
     case 'new-note':
       return 'New note'
-    case 'vault':
-      return 'Vault'
     case 'definition':
       return page.name
     case 'execution':
@@ -363,6 +380,11 @@ export function pageTitle(page: Page): string {
       return 'Starting run'
     case 'note':
       return titleOf(page.path)
+    case 'view':
+    case 'report':
+      return page.id
+    case 'new-view':
+      return `New ${page.view}`
     case 'terminals':
       return 'Terminals'
     case 'launch':
@@ -390,7 +412,9 @@ export function sectionOf(page: Page): { section: RailSection; kind?: Definition
   switch (page.kind) {
     case 'note':
     case 'new-note':
-    case 'vault':
+    case 'view':
+    case 'report':
+    case 'new-view':
       return { section: 'vault' }
     case 'execution':
       return { section: 'executions' }
@@ -746,8 +770,15 @@ function step(state: ShellState, action: Action): ShellState {
     case 'definitionsChanged':
       return { ...state, reloadToken: state.reloadToken + 1 }
 
-    case 'openRunDialog':
-      return { ...state, runDialog: action.pipeline }
+    case 'openRunDialog': {
+      const opening = state.runDialogsOpened + 1
+      const { pipeline, prefill } = action
+      return {
+        ...state,
+        runDialog: { pipeline, opening, ...(prefill !== undefined && { prefill }) },
+        runDialogsOpened: opening,
+      }
+    }
 
     case 'closeRunDialog':
       return { ...state, runDialog: null }

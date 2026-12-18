@@ -2,6 +2,7 @@ with Ada.Directories;
 with Ada.Streams.Stream_IO;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
+with Ada.Unchecked_Deallocation;
 
 with AUnit.Assertions;
 
@@ -15,7 +16,10 @@ package body Synapse.Pipeline.Disk_Registry.Tests is
 
    use AUnit.Assertions;
    use Ada.Strings.Unbounded;
+   use type GNAT.OS_Lib.Process_Id;
    use type Registry_Store.Create_Result;
+   use type Registry_Store.Hold_Result;
+   use type Registry_Store.Holder;
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 
@@ -77,6 +81,84 @@ package body Synapse.Pipeline.Disk_Registry.Tests is
       R.Open (Synapse.Test_Scratch.Path (Scratch, "work"));
       Registry_Contract.Check (R, "exec-x");
    end It_Meets_The_Contract;
+
+   type Registry_Access is access Disk_Registry;
+
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Disk_Registry, Registry_Access);
+
+   --  A second store over the same directory stands for another program: its
+   --  lock is another one to the operating system, and goes with the store.
+   procedure It_Says_Who_Holds_An_Execution (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Scratch : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make;
+      Work  : constant String := Synapse.Test_Scratch.Path (Scratch, "work");
+      R     : Disk_Registry;
+      Other : Registry_Access;
+
+      procedure Other_Holds is
+      begin
+         Other := new Disk_Registry;
+         Other.Open (Work);
+         Assert (Other.Hold ("exec-1") = Registry_Store.Held, "held");
+      end Other_Holds;
+
+      procedure Other_Lets_Go is
+      begin
+         Free (Other);
+      end Other_Lets_Go;
+   begin
+      R.Open (Work);
+      Registry_Contract.Check_Holding
+        (R, "exec-1", Other_Holds'Access, Other_Lets_Go'Access);
+      Assert
+        (R.Hold ("../x") = Registry_Store.Failed
+         and then R.Is_Held ("../x") = Registry_Store.Unknown,
+         "an id with a path in it is refused");
+      Synapse.Test_Scratch.Remove (Scratch);
+   end It_Says_Who_Holds_An_Execution;
+
+   --  A harness can outlive the run that started it, and must not keep the
+   --  record held.
+   procedure A_Started_Program_Does_Not_Keep_The_Hold
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Scratch : constant Synapse.Test_Scratch.Scratch :=
+        Synapse.Test_Scratch.Make;
+      Work  : constant String := Synapse.Test_Scratch.Path (Scratch, "work");
+      R     : Disk_Registry;
+      Other : Registry_Access := new Disk_Registry;
+      Args  : GNAT.OS_Lib.Argument_List := [1 => new String'("30")];
+      Child : GNAT.OS_Lib.Process_Id;
+      After : Registry_Store.Holder;
+   begin
+      if not GNAT.OS_Lib.Is_Executable_File ("/bin/sleep") then
+         Free (Other);
+         GNAT.OS_Lib.Free (Args (1));
+         Synapse.Test_Scratch.Remove (Scratch);
+         return;
+      end if;
+      R.Open (Work);
+      Other.Open (Work);
+      Assert (R.Create ("exec-1") = Registry_Store.Created, "made");
+      Assert (Other.Hold ("exec-1") = Registry_Store.Held, "held");
+      Child := GNAT.OS_Lib.Non_Blocking_Spawn ("/bin/sleep", Args);
+      GNAT.OS_Lib.Free (Args (1));
+      --  Time for the new process to become the program.
+      delay 0.2;
+      Free (Other);
+      After := R.Is_Held ("exec-1");
+      if Child /= GNAT.OS_Lib.Invalid_Pid then
+         GNAT.OS_Lib.Kill (Child);
+      end if;
+      Assert (Child /= GNAT.OS_Lib.Invalid_Pid, "the program was started");
+      Assert
+        (After = Registry_Store.No,
+         "nobody holds the record while the started program goes on");
+      Synapse.Test_Scratch.Remove (Scratch);
+   end A_Started_Program_Does_Not_Keep_The_Hold;
 
    procedure An_Output_Path_Is_The_File_In_The_Execution_Directory
      (T : in out Test_Cases_Class)
@@ -328,6 +410,12 @@ package body Synapse.Pipeline.Disk_Registry.Tests is
    begin
       Register_Routine
         (T, It_Meets_The_Contract'Access, "It meets the registry contract");
+      Register_Routine
+        (T, It_Says_Who_Holds_An_Execution'Access,
+         "It says who holds an execution");
+      Register_Routine
+        (T, A_Started_Program_Does_Not_Keep_The_Hold'Access,
+         "A started program does not keep the hold");
       Register_Routine
         (T, A_Patch_Larger_Than_The_Stack_Is_Read_Back'Access,
          "A patch larger than the stack is read back");

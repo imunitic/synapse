@@ -4,7 +4,7 @@
 
 use crate::dispatch::HostError;
 use crate::messages::{
-    is_commit_id, AddedFile, ChangedFileBytes, Commit, CommitLog, FolderChanges,
+    is_commit_id, AddedFile, ChangedFileBytes, Commit, CommitLog, FolderChanges, FolderPosition,
 };
 use crate::protocol::ErrorCode;
 use crate::vault::base64;
@@ -797,6 +797,57 @@ fn refuse_version(path: &str, at: Option<&str>, parent: bool) -> Option<&'static
         return Some("only a commit has a parent");
     }
     None
+}
+
+/// The name of a folder's last part, or the whole path when it has none (the root of the disk).
+fn folder_name(folder: &Path) -> String {
+    folder
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| folder.to_string_lossy().to_string())
+}
+
+/// Where a folder is, for the bar under a terminal: the repository's root and the name of its folder,
+/// where HEAD is, and the lines the tracked files add and remove against the last commit, staged or
+/// not (against the empty tree before the first commit). Untracked files are not counted. Outside a
+/// repository, the folder's own name and nothing else.
+pub async fn folder_position(folder: &Path) -> Result<FolderPosition, HostError> {
+    if !in_repository(folder).await? {
+        return Ok(FolderPosition {
+            repository: false,
+            name: folder_name(folder),
+            root: None,
+            head: None,
+            added: 0,
+            removed: 0,
+        });
+    }
+    let root = repository_root(folder).await?;
+    let head = head_position(folder).await?;
+    let (added, removed) = match head_tree(folder).await? {
+        Some(tree) => {
+            let mut args = DIFF.to_vec();
+            args.push("--shortstat");
+            args.push(&tree);
+            let diff = git(folder, &args, None).await?;
+            if !diff.ok {
+                return Err(HostError::unavailable(format!(
+                    "git diff failed: {}",
+                    diff.stderr.trim()
+                )));
+            }
+            shortstat(&diff.stdout)
+        }
+        None => (0, 0),
+    };
+    Ok(FolderPosition {
+        repository: true,
+        name: folder_name(&root),
+        root: Some(root.to_string_lossy().to_string()),
+        head,
+        added,
+        removed,
+    })
 }
 
 /// The root of the working tree the folder is in; refused when there is none.

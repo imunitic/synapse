@@ -1,9 +1,11 @@
 with Ada.Containers.Vectors;
 
+with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Session_Process;
 
 --  A process that runs nothing: it records the requests it is given and
---  answers each with the next outcome it was told to give.
+--  answers each with the next outcome it was told to give, after it has shown
+--  the request's watcher what the program is told to have written.
 
 package Synapse.Pipeline.Fake_Process is
 
@@ -13,12 +15,25 @@ package Synapse.Pipeline.Fake_Process is
    package Outcome_Vectors is new Ada.Containers.Vectors
      (Positive, Session_Process.Process_Outcome, Session_Process."=");
 
+   package Written_Vectors is new Ada.Containers.Vectors
+     (Positive, Synapse.Core.Text_Lists.Vector,
+      Synapse.Core.Text_Lists.Vectors."=");
+
+   --  The process id a watcher is given.
+   Pid : constant := 4_711;
+
    type Fake_Process is limited new Session_Process.Process with record
       Requests : Request_Vectors.Vector;
 
       --  Answered in order; a run past the last one finds a program that
       --  could not be started.
       Outcomes : Outcome_Vectors.Vector;
+
+      --  For each run in order, the pieces of output its watcher is called
+      --  with, one call for each; a run past the last one calls it never.
+      --  When it says Stop, the outcome is a stopped program that wrote the
+      --  pieces so far. What the watcher raises is passed on.
+      Written  : Written_Vectors.Vector;
    end record;
 
    overriding

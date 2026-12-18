@@ -453,6 +453,26 @@ package body Synapse.Pipeline.States.Tests is
          "a negative instructed");
    end Instructions_Given_Are_Counted;
 
+   procedure Extra_Steps_Are_Kept (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      More : State := Initial (Pipeline, Value ("1"));
+   begin
+      Assert
+        (not JSON.Has_Member (To_JSON (More), "extra_steps"),
+         "a run with none has no extra_steps member");
+      More.Extra_Steps := 100;
+      Assert_Round_Trip (More, "a run that was allowed more steps");
+      Assert
+        (JSON.Has_Member (To_JSON (More), "extra_steps")
+         and then JSON.As_Integer
+           (JSON.Member_Value (To_JSON (More), "extra_steps")) = 100,
+         "extra_steps is written");
+      Assert_Refused
+        (Altered ("""steps_run"":0,", """steps_run"":0,""extra_steps"":-1,"),
+         "document.extra_steps: expected a whole number, 0 or more",
+         "a negative extra_steps");
+   end Extra_Steps_Are_Kept;
+
    procedure A_Caught_Failure_Is_Kept (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Held : State := Initial (Pipeline, Value ("1"));
@@ -578,6 +598,9 @@ package body Synapse.Pipeline.States.Tests is
       Register_Routine
         (T, Instructions_Given_Are_Counted'Access,
          "Instructions given are counted");
+      Register_Routine
+        (T, Extra_Steps_Are_Kept'Access,
+         "The steps a person allowed are kept");
       Register_Routine
         (T, A_Caught_Failure_Is_Kept'Access, "A caught failure is kept");
       Register_Routine

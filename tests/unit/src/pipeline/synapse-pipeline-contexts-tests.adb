@@ -130,6 +130,29 @@ package body Synapse.Pipeline.Contexts.Tests is
          "starting again clears them");
    end Events_Are_Numbered_And_The_Oldest_Forgotten;
 
+   procedure Events_Go_On_From_The_First_Number_Given
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Context : Execution_Context;
+   begin
+      Context.Start
+        ("exec-1", Synapse.Core.JSON.Null_Value, Initial_State,
+         First_Event => 41);
+      Context.Record_Event
+        ("run.continued", "A", Synapse.Core.JSON.Null_Value);
+      Context.Record_Event
+        ("step.started", "A", Synapse.Core.JSON.Null_Value);
+      declare
+         Seen : constant Inspection.Snapshot := Context.Current;
+      begin
+         Assert
+           (Seen.Events (1).Sequence = 41
+            and then Seen.Events (2).Sequence = 42,
+            "the first event has the number given, and the next follow");
+      end;
+   end Events_Go_On_From_The_First_Number_Given;
+
    procedure The_Description_Given_At_Start_Stays (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -171,6 +194,9 @@ package body Synapse.Pipeline.Contexts.Tests is
       Register_Routine
         (T, Events_Are_Numbered_And_The_Oldest_Forgotten'Access,
          "Events are numbered and the oldest forgotten");
+      Register_Routine
+        (T, Events_Go_On_From_The_First_Number_Given'Access,
+         "Events go on from the first number given");
       Register_Routine
         (T, The_Description_Given_At_Start_Stays'Access,
          "The description given at start stays");

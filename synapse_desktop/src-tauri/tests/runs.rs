@@ -706,6 +706,130 @@ wait
         assert_eq!(starter.stop("exec-unknown"), Err(NotStartedHere));
     }
 
+    /// A stand-in for `synapse-pipeline run --continue <id>`: it refuses the run exec-done, and for any
+    /// other does what the real one does: ends the cut last line of the events, adds `run.continued`
+    /// and goes on, as a shim that waits for what it started.
+    const CONTINUE_STUB: &str = r#"#!/bin/sh
+dir="$SYNAPSE_PIPELINE_WORK_DIR/pipelines/$3"
+if [ "$3" = "exec-done" ]; then
+  echo "error: exec-done has completed" >&2
+  exit 1
+fi
+echo "$*" > "$dir/args"
+echo "$TOKEN" > "$dir/token"
+sleep 30 &
+echo $! > "$dir/child.pid"
+echo $$ > "$dir/pid"
+sleep 0.3
+printf '\n{"sequence":8,"kind":"run.continued","step":"Build","detail":{}}\n' >> "$dir/events.jsonl"
+wait
+"#;
+
+    /// A run that was continued once before and whose program was then killed as it wrote an event.
+    fn interrupted_run(work: &Path, id: &str) -> PathBuf {
+        let record = work.join("pipelines").join(id);
+        std::fs::create_dir_all(&record).unwrap();
+        std::fs::write(
+            record.join("events.jsonl"),
+            "{\"sequence\":6,\"kind\":\"run.continued\",\"step\":\"Build\",\"detail\":{}}\n{\"sequence\":7,\"ki",
+        )
+        .unwrap();
+        record
+    }
+
+    #[tokio::test]
+    async fn a_continued_run_is_answered_when_its_events_say_so_and_can_then_be_stopped() {
+        let (dir, work) = setup();
+        let elsewhere = dir.path().join("elsewhere").to_string_lossy().to_string();
+        let home = dir.path().to_string_lossy().to_string();
+        let starter = RunStarter::new(
+            &script(dir.path(), "stub", CONTINUE_STUB),
+            std::env::vars().collect(),
+        )
+        .with_login_environment(LoginEnvironment::new(move || {
+            let captured = BTreeMap::from([
+                ("HOME".to_string(), home.clone()),
+                ("TOKEN".to_string(), "from-login".to_string()),
+                ("SYNAPSE_PIPELINE_WORK_DIR".to_string(), elsewhere.clone()),
+            ]);
+            async move { Some(captured) }
+        }));
+        let record = interrupted_run(&work, "exec-1");
+        starter
+            .continue_run("exec-1", &config(Some(&work)))
+            .await
+            .unwrap();
+        // The `run.continued` of the time before is not taken for this one.
+        let events = std::fs::read_to_string(record.join("events.jsonl")).unwrap();
+        assert_eq!(events.matches("run.continued").count(), 2);
+        let args = read_when_written(&record.join("args")).await;
+        assert_eq!(args.trim(), "run --continue exec-1");
+        let token = read_when_written(&record.join("token")).await;
+        assert_eq!(token.trim(), "from-login");
+
+        let (pid, child) = pids_of(&work, "exec-1").await;
+        assert!(alive(pid) && alive(child));
+        starter.stop("exec-1").unwrap();
+        for _ in 0..40 {
+            if !alive(pid) && !alive(child) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(!alive(pid) && !alive(child));
+    }
+
+    #[tokio::test]
+    async fn a_run_that_is_continued_and_ends_at_once_is_not_one_to_stop() {
+        let (dir, work) = setup();
+        let stub = CONTINUE_STUB
+            .replace("sleep 30 &\n", "true &\n")
+            .replace("sleep 0.3\n", "");
+        let starter = RunStarter::new(
+            &script(dir.path(), "stub", &stub),
+            std::env::vars().collect(),
+        );
+        interrupted_run(&work, "exec-1");
+        starter
+            .continue_run("exec-1", &config(Some(&work)))
+            .await
+            .unwrap();
+        for _ in 0..40 {
+            if starter.stop("exec-1").is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(starter.stop("exec-1"), Err(NotStartedHere));
+    }
+
+    #[tokio::test]
+    async fn a_run_that_cannot_be_continued_is_an_error_with_what_the_program_said() {
+        use synapse_desktop_host::runs::CommandError;
+        let (dir, work) = setup();
+        let env: BTreeMap<String, String> = std::env::vars().collect();
+        let starter = RunStarter::new(&script(dir.path(), "stub", CONTINUE_STUB), env.clone());
+        interrupted_run(&work, "exec-done");
+        assert_eq!(
+            starter
+                .continue_run("exec-done", &config(Some(&work)))
+                .await,
+            Err(CommandError::Refused(
+                "error: exec-done has completed".into()
+            ))
+        );
+        assert_eq!(starter.stop("exec-done"), Err(NotStartedHere));
+        let no_work = starter.continue_run("exec-done", &config(None)).await;
+        assert!(matches!(no_work, Err(CommandError::NotRun(_))));
+        let missing = RunStarter::new(&dir.path().join("missing").to_string_lossy(), env);
+        assert!(matches!(
+            missing
+                .continue_run("exec-done", &config(Some(&work)))
+                .await,
+            Err(CommandError::NotRun(_))
+        ));
+    }
+
     fn parent() -> serde_json::Value {
         json!({ "execution": "exec-parent", "step": "Build", "visit": 1 })
     }
@@ -1333,12 +1457,12 @@ async fn through_the_host_a_run_is_asked_in_the_records_folder_of_its_card_and_o
     }
 }
 
-/// Answering a run that waits without a terminal: `synapse-pipeline answer`, as the Node host's
-/// `answerRun` cases.
+/// Answering a run that waits without a terminal, pausing one and letting it go on:
+/// `synapse-pipeline answer`, `pause` and `resume`, as the Node host's cases of the same.
 #[cfg(unix)]
 mod answering {
     use super::*;
-    use synapse_desktop_host::runs::{AnswerError, RunReply};
+    use synapse_desktop_host::runs::{CommandError, RunReply};
 
     /// A stand-in for `synapse-pipeline answer`: it notes its arguments, and refuses a run named
     /// exec-taken as the real command refuses one that already has an answer.
@@ -1419,7 +1543,7 @@ fi
             .unwrap_err();
         assert_eq!(
             error,
-            AnswerError::Refused("error: exec-taken already has an answer or is attached".into())
+            CommandError::Refused("error: exec-taken already has an answer or is attached".into())
         );
     }
 
@@ -1434,6 +1558,30 @@ fi
             .answer_run("exec-1", &RunReply::Take, &config(Some(dir.path())))
             .await
             .unwrap_err();
-        assert!(matches!(error, AnswerError::NotRun(_)));
+        assert!(matches!(error, CommandError::NotRun(_)));
+    }
+
+    #[tokio::test]
+    async fn pause_and_resume_run_with_the_id_of_the_run() {
+        let dir = tempdir().unwrap();
+        let starter = starter(dir.path());
+        let config = config(Some(dir.path()));
+        starter.pause_run("exec-1", &config).await.unwrap();
+        assert_eq!(said(dir.path()), "pause exec-1");
+        starter.resume_run("exec-1", &config).await.unwrap();
+        assert_eq!(said(dir.path()), "resume exec-1");
+    }
+
+    #[tokio::test]
+    async fn a_refused_pause_or_resume_is_an_error_with_what_the_command_said() {
+        let dir = tempdir().unwrap();
+        let starter = starter(dir.path());
+        let config = config(Some(dir.path()));
+        let refused =
+            CommandError::Refused("error: exec-taken already has an answer or is attached".into());
+        let paused = starter.pause_run("exec-taken", &config).await;
+        assert_eq!(paused.unwrap_err(), refused);
+        let resumed = starter.resume_run("exec-taken", &config).await;
+        assert_eq!(resumed.unwrap_err(), refused);
     }
 }

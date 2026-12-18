@@ -14,6 +14,7 @@ import { childRunsOf, visitsOf, type ChildRun } from '../domain/progress.ts'
 import { runVisits, type RunVisit } from '../domain/run-activity.ts'
 import { transport } from '../transport/index.ts'
 import { useLoad } from '../state/useLoad.ts'
+import { useWatch } from '../state/useWatch.ts'
 
 // What is going on in a run is read again this often: a folder watch cannot be relied on for the
 // record or for a transcript that grows through a handle the writer keeps open.
@@ -73,8 +74,12 @@ function VisitSection({
   onGrew: () => void
   onOpenRun: (executionId: string) => void
 }) {
-  // The visit that is going on is open when it appears; what the person chooses after is kept.
-  const [open, setOpen] = useState(visit.running)
+  // Whether the person opened or folded the section; until then it is open once the visit has been
+  // going on while it shows, which a visit that was over is again when its run is continued.
+  const [chosen, setChosen] = useState<boolean | null>(null)
+  const [ran, setRan] = useState(visit.running)
+  if (visit.running && !ran) setRan(true)
+  const open = chosen ?? ran
   const written = visit.sessions.filter(
     (s): s is RunVisit['sessions'][number] & { transcript: string } => s.transcript !== null,
   )
@@ -85,7 +90,7 @@ function VisitSection({
           type="button"
           className="run-visit-fold"
           aria-expanded={open}
-          onClick={() => setOpen(!open)}
+          onClick={() => setChosen(!open)}
         >
           <ChevronIcon open={open} />
           <strong>{visit.step}</strong>
@@ -154,7 +159,8 @@ export function RunActivityTab({
   // The waiting session of the run is to be opened in a terminal, on the run's page.
   onOpenInTerminal: (executionId: string, title: string) => void
 }) {
-  // Whether the last read of the record showed the run going on: only then is it read again.
+  // Whether the last read of the record showed the run going on: only then is it read again every
+  // REFRESH_MS.
   const [going, setGoing] = useState(false)
   const loadRecord = useCallback(
     () =>
@@ -164,7 +170,9 @@ export function RunActivityTab({
       }),
     [executionId, records],
   )
-  const { state } = useLoad(loadRecord, going ? REFRESH_MS : undefined)
+  const { state, reload } = useLoad(loadRecord, going ? REFRESH_MS : undefined)
+  // A run that is over may be continued, which its record tells.
+  useWatch('work', reload)
   const body = useRef<HTMLDivElement>(null)
   // Whether the person is at the bottom, which is where the running visit grows.
   const atBottom = useRef(true)

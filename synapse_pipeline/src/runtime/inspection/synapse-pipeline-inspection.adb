@@ -46,10 +46,14 @@ package body Synapse.Pipeline.Inspection is
         [Member
            ("state",
             JSON.Make_String
-              (if Item.State = Waiting then "waiting" else "running")),
+              (case Item.State is
+                 when Waiting          => "waiting",
+                 when Paused           => "paused",
+                 when Quota            => "quota",
+                 when Absent | Running => "running")),
          Member
            ("reason",
-            (if Item.State = Waiting
+            (if Item.State in Waiting | Quota
              then JSON.Make_String (To_String (Item.Reason))
              else JSON.Null_Value)),
          Member ("since", JSON.Make_String (To_String (Item.Since)))];
@@ -60,9 +64,12 @@ package body Synapse.Pipeline.Inspection is
          return JSON.Make_Object
            (Base
             & JSON.Member_Array'[Member
-                 ("kind",
-                  JSON.Make_String
-                    (if Item.Kind = Question then "question" else "edge"))]);
+                 ("kind", JSON.Make_String (Name_Of (Item.Kind)))]);
+      elsif Item.State = Quota then
+         return JSON.Make_Object
+           (Base
+            & JSON.Member_Array'[Member
+                 ("until", JSON.Make_String (To_String (Item.Until_Time)))]);
       else
          return JSON.Make_Object (Base);
       end if;
@@ -79,7 +86,21 @@ package body Synapse.Pipeline.Inspection is
           Member
             ("visit", JSON.Make_Integer (Long_Long_Integer (Item.Visit)))]));
 
+   function Is_Running (Item : Running_Command) return Boolean is
+     (Length (Item.Text) > 0);
+
+   function Command_JSON (Item : Running_Command) return JSON.Value is
+     (if not Is_Running (Item) then JSON.Null_Value
+      else JSON.Make_Object
+        ([Member ("text", JSON.Make_String (To_String (Item.Text))),
+          Member ("since", JSON.Make_String (To_String (Item.Since))),
+          Member
+            ("cpu_idle_since",
+             (if Length (Item.Cpu_Idle_Since) = 0 then JSON.Null_Value
+              else JSON.Make_String (To_String (Item.Cpu_Idle_Since))))]));
+
    function Info (Seen : Snapshot) return JSON.Value is
+      use type JSON.Member_Array;
       Document : constant JSON.Value := States.To_JSON (Seen.Run);
       Brief    : constant JSON.Member_Array :=
         [Member
@@ -92,12 +113,28 @@ package body Synapse.Pipeline.Inspection is
            ("current_step", JSON.Member_Value (Document, "current_step")),
          Member ("steps_run", JSON.Member_Value (Document, "steps_run")),
          Member ("failure", JSON.Member_Value (Document, "failure")),
-         Member ("parent", Parent_JSON (Seen.Parent)),
-         Member ("attention", Attention_JSON (Seen.Attention))];
+         Member ("parent", Parent_JSON (Seen.Parent))];
+      Attending : constant JSON.Member_Array :=
+        (if Seen.Attention.State = Absent
+         then JSON.Member_Array'(1 .. 0 => <>)
+         else [Member ("attention", Attention_JSON (Seen.Attention))]);
+      Command   : constant JSON.Member_Array :=
+        (if not Is_Running (Seen.Command)
+         then JSON.Member_Array'(1 .. 0 => <>)
+         else [Member ("command", Command_JSON (Seen.Command))]);
+
+      --  The time At_Time under Key, or nothing when there is none.
+      function Time_Member
+        (Key : String; At_Time : Unbounded_String) return JSON.Member_Array
+      is
+        (if Length (At_Time) = 0
+         then JSON.Member_Array'(1 .. 0 => <>)
+         else [Member (Key, JSON.Make_String (To_String (At_Time)))]);
    begin
       return JSON.Make_Object
-        (if Seen.Attention.State = Absent
-         then Brief (Brief'First .. Brief'Last - 1) else Brief);
+        (JSON.Member_Array'
+           (Brief & Time_Member ("started", Seen.Started)
+            & Time_Member ("ended", Seen.Ended) & Attending & Command));
    end Info;
 
    --  What a query is evaluated over.

@@ -371,14 +371,16 @@ package body Synapse.Pipeline.Interactive_Runners is
                                  Harnesses.Name_Of (Step.Harness)
                                  & " ended without a result"),
                               Kept);
-                        elsif Elapsed > Duration (Request.Timeout_Seconds) then
+                        elsif Request.Timeout_Seconds > 0
+                          and then Elapsed > Duration (Request.Timeout_Seconds)
+                        then
                            R.Terminal.Stop (Id);
                            Settle;
                            return Support.With_Transcript
                              (Support.Failed_Session
                                 (Request, Failures.Execution_Error,
                                  "timed out after"
-                                 & Positive'Image (Request.Timeout_Seconds)
+                                 & Natural'Image (Request.Timeout_Seconds)
                                  & " seconds"),
                               Kept);
                         end if;

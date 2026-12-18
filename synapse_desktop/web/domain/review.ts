@@ -1,6 +1,6 @@
 // A review of an agent's changes, written in the Changes sidebar: comments on lines of a diff,
-// gathered and sent to the agent as one prompt, which the person submits. Nothing here is stored in
-// the repository.
+// gathered and sent to the agent as one prompt, which the person submits. A comment can also be sent
+// at once, on its own. Nothing here is stored in the repository.
 
 import { repositoryName } from './changes.ts'
 import type { PatchLine } from './unified-diff.ts'
@@ -85,23 +85,36 @@ export function placeOf(
   return `${path}:${lines}${comment.side === 'old' ? ' (removed)' : ''}`
 }
 
+// A comment's place as a prompt says it, with the commit its lines are of.
+function placeInPrompt(comment: NamedComment): string {
+  return comment.commit === null
+    ? placeOf(comment)
+    : `In commit ${comment.commit.slice(0, 7)}, ${placeOf(comment)}`
+}
+
+// The lines a comment is on, as a prompt quotes them.
+function quotedLines({ quote, more }: NamedComment): string[] {
+  const quoted = quote.map((line) => `   > ${line}`)
+  return more > 0 ? [...quoted, `   > ... and ${more} more lines`] : quoted
+}
+
+// The prompt a comment is sent as on its own. It is often a question, so unlike a review it does not
+// ask for a change: only the place, the lines and what was said of them.
+export function composeComment(comment: NamedComment): string {
+  return [placeInPrompt(comment), ...quotedLines(comment), '', comment.text.trim()].join('\n')
+}
+
 const OPENING = 'Review of your changes. Please address each comment.'
 
 // The prompt a review is sent as: each comment numbered, with its place, the lines it is on and
 // what was said of them.
 export function composeReview(comments: readonly NamedComment[]): string {
   const parts = comments.map((comment, index) => {
-    const place =
-      comment.commit === null
-        ? placeOf(comment)
-        : `In commit ${comment.commit.slice(0, 7)}, ${placeOf(comment)}`
-    const quoted = comment.quote.map((line) => `   > ${line}`)
-    if (comment.more > 0) quoted.push(`   > ... and ${comment.more} more lines`)
     const text = comment.text
       .trim()
       .split('\n')
       .map((line) => `   ${line}`)
-    return [`${index + 1}. ${place}`, ...quoted, ...text].join('\n')
+    return [`${index + 1}. ${placeInPrompt(comment)}`, ...quotedLines(comment), ...text].join('\n')
   })
   return [OPENING, ...parts].join('\n\n')
 }

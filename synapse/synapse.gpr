@@ -6,7 +6,7 @@ project Synapse is
 
    for Source_Dirs use
      ("src/core", "src/core/config", "src/core/formats", "src/core/graph",
-      "src/core/json", "src/core/notes", "src/core/text", "src/core/util",
+      "src/core/json", "src/core/language", "src/core/notes", "src/core/text", "src/core/util",
       "src/ports", "src/adapters", "src/adapters/caches", "src/adapters/fakes",
       "src/adapters/git", "src/adapters/stores", "src/adapters/system",
       "src/adapters/tree_sitter", Synapse_Platform.Platform_Dir, "config/");

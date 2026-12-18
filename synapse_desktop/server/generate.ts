@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import type { CliResult, GenerateRequest, Harness } from '../shared/transport.ts'
 import { modelArgs } from './harness-args.ts'
+import { findContentRoot } from './inject.ts'
 import { lineSplitter, streamText } from './note-agent.ts'
 import { sendInput } from './stdin.ts'
 
@@ -176,12 +177,48 @@ export function referenceFrom(skill: string): string {
   return skill.slice(start, end).trim()
 }
 
+// The text of the skill `synapse-vault` of the installed `synapse` package, which
+// says how views and reports are written.
+export async function findVaultSkill(env: Record<string, string | undefined>): Promise<string> {
+  const root = await findContentRoot(env)
+  if (root !== null) {
+    const text = await readFile(join(root, 'skills', 'synapse-vault', 'SKILL.md'), 'utf8').catch(
+      () => null,
+    )
+    if (text !== null) return text
+  }
+  throw new SkillNotFound('the synapse-vault skill was not found in the synapse package')
+}
+
+// The part of the vault skill about views and reports: its section "Views and
+// reports", up to the next section.
+export function viewReferenceFrom(skill: string): string {
+  const heading = '\n## Views and reports'
+  const start = skill.indexOf(heading)
+  const end = start === -1 ? -1 : skill.indexOf('\n## ', start + heading.length)
+  if (start === -1) {
+    throw new GenerationFailed('the synapse-vault skill has an unknown layout')
+  }
+  return skill.slice(start, end === -1 ? undefined : end).trim()
+}
+
 const REPLY_RULES = `Reply with the text of one file and nothing else: no code fences, no explanation before or after. You cannot run commands or write files here; the text you give is checked afterwards, so it has to be right as written.`
 
 const REVISE_RULES = `You are given the current text of the file. Reply with the whole revised text, with the same name and the same kind of definition, and change only what the description asks for.`
 
+const VIEW_RULES = `The text is checked afterwards with \`synapse vault-check --source -\`, and the rows it gives are shown before the person saves it.`
+
+// The instructions of the session. \`skill\` is the skill the kind is written by:
+// synapse-vault for a view or a report, synapse-pipeline for the others.
 export function systemFor(request: GenerateRequest, skill: string): string {
   const revising = request.current === undefined ? '' : `\n\n${REVISE_RULES}`
+  if (request.kind === 'view' || request.kind === 'report') {
+    const wanted =
+      request.kind === 'view'
+        ? 'a View: one saved vault-search, with its Description, Where and Fields.'
+        : 'a Report: a named set of sections, each naming a View in the list below or giving its own Where and Fields.'
+    return `You write view and report files for Synapse Vault. Write ${wanted}\n\n${REPLY_RULES} ${VIEW_RULES}${revising}\n\n${viewReferenceFrom(skill)}`
+  }
   const wanted = {
     pipeline:
       "a Pipeline: a single file, with each step's role and instructions in its own Prompt. Refer to an existing Agent or System only when one in the list below fits. Give every step a Harness and say in its prompt the exact outcome words it may report. Every back-edge needs Max_Iterations.",
@@ -228,6 +265,8 @@ export async function generateText(
   request: GenerateRequest,
   deps: {
     pathVariable: string
+    // The environment the \`synapse\` package is found in, for a view or a report.
+    contentEnv: Record<string, string | undefined>
     agent: AgentRunner
     harness: Harness
     model?: string
@@ -237,7 +276,10 @@ export async function generateText(
     onLine?: (line: string) => void
   },
 ): Promise<string> {
-  const skill = await findPipelineSkill(deps.pathVariable)
+  const skill =
+    request.kind === 'view' || request.kind === 'report'
+      ? await findVaultSkill(deps.contentEnv)
+      : await findPipelineSkill(deps.pathVariable)
   const result = await deps.agent({
     env: deps.env,
     harness: deps.harness,

@@ -178,7 +178,7 @@ npm-check:
     #!/usr/bin/env bash
     set -euo pipefail
     out="$(npm pack --dry-run --json ./packages/synapse)"
-    for f in schema/vault-note/v1.yaml schema/vault-design-note/v1.yaml schema/vault-task-note/v1.yaml; do
+    for f in schema/vault-note/v1.yaml schema/vault-design-note/v1.yaml schema/vault-task-note/v1.yaml views/Ready_Without_Task.synapse reports/Status.synapse; do
         grep -qF "$f" <<< "$out" || { echo "npm package is missing $f" >&2; exit 1; }
     done
     node --test ci/*.test.cjs

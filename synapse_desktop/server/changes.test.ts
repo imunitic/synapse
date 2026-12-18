@@ -4,6 +4,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rm,
   stat,
   symlink,
@@ -11,7 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_FILE_BYTES } from '../shared/changes.ts'
 import {
@@ -19,6 +20,7 @@ import {
   changesSince,
   commitChanges,
   commitLog,
+  folderPosition,
   GIT_BASE_ARGS,
   headPosition,
   headTree,
@@ -318,6 +320,77 @@ describe('headPosition', () => {
       await rm(fresh, { recursive: true, force: true })
       await rm(plain, { recursive: true, force: true })
     }
+  })
+})
+
+describe('folderPosition', () => {
+  it('is the root, its name, the branch and the lines changed against HEAD', async () => {
+    await put('a.txt', 'one\nTWO\nthree\nfour\n')
+    expect(await folderPosition(dir)).toEqual({
+      repository: true,
+      name: basename(dir),
+      root: await realpath(dir),
+      head: branch(),
+      added: 2,
+      removed: 1,
+    })
+  })
+
+  it('answers the same root and name for a folder inside it', async () => {
+    await put('src/deep/b.txt', 'b\n')
+    const position = await folderPosition(join(dir, 'src', 'deep'))
+    expect(position).toMatchObject({ name: basename(dir), root: await realpath(dir) })
+  })
+
+  it('counts a staged change, and not an untracked file', async () => {
+    await put('a.txt', 'one\ntwo\nthree\nmore\n')
+    git('add', 'a.txt')
+    await put('loose.txt', 'not counted\n')
+    expect(await folderPosition(dir)).toMatchObject({ added: 1, removed: 0 })
+  })
+
+  it('counts the staged lines in a repository with no commit', async () => {
+    const fresh = await mkdtemp(join(tmpdir(), 'synapse-fresh-'))
+    try {
+      execFileSync('git', ['init', '-q', '-b', 'start'], { cwd: fresh })
+      await writeFile(join(fresh, 'x.txt'), 'x\ny\n')
+      execFileSync('git', ['add', 'x.txt'], { cwd: fresh })
+      expect(await folderPosition(fresh)).toMatchObject({
+        repository: true,
+        head: 'start',
+        added: 2,
+        removed: 0,
+      })
+    } finally {
+      await rm(fresh, { recursive: true, force: true })
+    }
+  })
+
+  it('is the folder alone outside a repository', async () => {
+    const plain = await mkdtemp(join(tmpdir(), 'synapse-plain-'))
+    try {
+      expect(await folderPosition(plain)).toEqual({
+        repository: false,
+        name: basename(plain),
+        root: null,
+        head: null,
+        added: 0,
+        removed: 0,
+      })
+    } finally {
+      await rm(plain, { recursive: true, force: true })
+    }
+  })
+
+  it('leaves the repository as it was', async () => {
+    await put('a.txt', 'one\nTWO\nthree\n')
+    const commit = git('rev-parse', 'HEAD').trim()
+    const index = await readFile(join(dir, '.git', 'index'))
+    const staged = git('diff', '--cached', '--name-only')
+    await folderPosition(dir)
+    expect(git('rev-parse', 'HEAD').trim()).toBe(commit)
+    expect(await readFile(join(dir, '.git', 'index'))).toEqual(index)
+    expect(git('diff', '--cached', '--name-only')).toBe(staged)
   })
 })
 

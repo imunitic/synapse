@@ -15,10 +15,13 @@ with Synapse.Pipeline.Commands.Info;
 with Synapse.Pipeline.Commands.List;
 with Synapse.Pipeline.Commands.Name;
 with Synapse.Pipeline.Commands.Next;
+with Synapse.Pipeline.Commands.Pause;
 with Synapse.Pipeline.Commands.Result;
+with Synapse.Pipeline.Commands.Resume;
 with Synapse.Pipeline.Commands.Run;
 with Synapse.Pipeline.Commands.Show;
 with Synapse.Pipeline.Commands.Usage;
+with Synapse.Pipeline.Commands.Wait;
 
 package body Synapse.Pipeline.Commands.Dispatch is
 
@@ -34,6 +37,9 @@ package body Synapse.Pipeline.Commands.Dispatch is
       elsif Name = "name" then Usage.Name_Help
       elsif Name = "answer" then Usage.Answer_Help
       elsif Name = "attach" then Usage.Attach_Help
+      elsif Name = "pause" then Usage.Pause_Help
+      elsif Name = "resume" then Usage.Resume_Help
+      elsif Name = "wait" then Usage.Wait_Help
       elsif Name = "changes" then Usage.Changes_Help
       elsif Name = "cleanup" then Usage.Cleanup_Help
       elsif Name = "configure" then Usage.Configure_Help
@@ -52,7 +58,8 @@ package body Synapse.Pipeline.Commands.Dispatch is
       begin
          if Name in "check" | "show" | "next" | "result" | "list" | "info"
            | "run" | "cleanup" | "configure" | "definitions" | "changes"
-           | "name" | "answer" | "attach" | "export" | "import"
+           | "name" | "answer" | "attach" | "pause" | "resume" | "wait"
+           | "export" | "import"
          then
             declare
                Rest : Lists.Vector := Args;
@@ -81,6 +88,12 @@ package body Synapse.Pipeline.Commands.Dispatch is
                        then Synapse.Pipeline.Commands.Answer.Run (Env, Rest)
                        elsif Name = "attach"
                        then Synapse.Pipeline.Commands.Attach.Run (Env, Rest)
+                       elsif Name = "pause"
+                       then Synapse.Pipeline.Commands.Pause.Run (Env, Rest)
+                       elsif Name = "resume"
+                       then Synapse.Pipeline.Commands.Resume.Run (Env, Rest)
+                       elsif Name = "wait"
+                       then Synapse.Pipeline.Commands.Wait.Run (Env, Rest)
                        elsif Name = "changes"
                        then Synapse.Pipeline.Commands.Changes.Run (Env, Rest)
                        elsif Name = "cleanup"

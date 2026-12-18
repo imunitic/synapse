@@ -609,6 +609,8 @@ describe('the Transport over a bus', () => {
     const { transport, asked } = host()
     await transport.cli('synapse-pipeline', ['list'])
     await transport.previewDraft({ kind: 'pipeline', name: 'Develop', text: 'x' })
+    await transport.writeView({ mode: 'delete', kind: 'view', id: 'Mine' })
+    expect(asked.at(-1)?.params).toEqual({ mode: 'delete', kind: 'view', id: 'Mine' })
     await transport.restoreNote('a.md', 'a', 'b')
     await transport.getDiagnosis()
     await transport.getIntegrations()
@@ -628,6 +630,14 @@ describe('the Transport over a bus', () => {
     expect(asked.slice(-2).map((a) => a.params)).toEqual([
       { id: 'exec-1', text: 'a.txt' },
       { id: 'exec-1', take: true },
+    ])
+    await transport.pauseRun('exec-1')
+    await transport.resumeRun('exec-1')
+    await transport.continueRun('exec-1')
+    expect(asked.slice(-3).map((a) => a.params)).toEqual([
+      { id: 'exec-1' },
+      { id: 'exec-1' },
+      { id: 'exec-1' },
     ])
     await transport.runRequest('exec-1', { command: 'info' })
     await transport.runRequest('exec-1', { command: 'info' }, '/w/home-records/c')
@@ -658,6 +668,7 @@ describe('the Transport over a bus', () => {
     expect(asked.map((a) => a.name)).toEqual([
       'cli',
       'definition.preview',
+      'view.write',
       'note.restore',
       'diagnose',
       'integrations',
@@ -669,6 +680,9 @@ describe('the Transport over a bus', () => {
       'run.stop',
       'run.answer',
       'run.answer',
+      'run.pause',
+      'run.resume',
+      'run.continue',
       'run.ask',
       'run.ask',
       'home.folder',

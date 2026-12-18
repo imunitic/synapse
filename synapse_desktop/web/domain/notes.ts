@@ -4,6 +4,7 @@
 
 import { parse as parseYaml } from 'yaml'
 import type { Transport } from '../../shared/transport.ts'
+import { runView, type SearchSection } from './views.ts'
 
 async function vault(transport: Transport, args: string[], stdin?: string): Promise<string> {
   const result = await transport.cli('synapse', args, stdin === undefined ? undefined : { stdin })
@@ -97,6 +98,19 @@ export async function searchNotes(transport: Transport, query: string): Promise<
 export async function searchExact(transport: Transport, query: string): Promise<string[]> {
   const rule = JSON.stringify({ in: [query, { var: 'content' }] })
   const rows = lines(await vault(transport, ['vault-search', '--fields', 'title'], rule))
+  return rows.map((row) => row.split('\t')[0] ?? '').filter((path) => path !== '')
+}
+
+// The notes that have the id in their frontmatter, as `note_id` or as `task_id`.
+export async function notesWithId(transport: Transport, id: string): Promise<string[]> {
+  const rule = JSON.stringify({
+    or: [
+      { '==': [{ var: 'frontmatter.note_id' }, id] },
+      { '==': [{ var: 'frontmatter.task_id' }, id] },
+    ],
+  })
+  const fields = 'frontmatter.note_id,frontmatter.task_id'
+  const rows = lines(await vault(transport, ['vault-search', '--fields', fields], rule))
   return rows.map((row) => row.split('\t')[0] ?? '').filter((path) => path !== '')
 }
 
@@ -243,33 +257,33 @@ export interface UpdatedNote {
   updated: string
 }
 
-// The rows of a search that asked for the title and the date a note was updated,
-// newest first; a note with no date that reads as one is left out.
-export function parseUpdated(text: string, limit: number): UpdatedNote[] {
-  return lines(text)
-    .flatMap((line) => {
-      const [path, title, updated] = line.split('\t')
-      if (path === undefined || updated === undefined || Number.isNaN(Date.parse(updated)))
-        return []
-      return [{ path, title: title === undefined || title === '' ? titleOf(path) : title, updated }]
+// The shipped view of the notes updated last, newest first. A vault may write its own in its place.
+export const RECENTLY_UPDATED_VIEW = 'Recently_Updated'
+
+// The rows of the view `Recently_Updated`, in its order: each note with its title and the date it
+// was updated. A note with no title is titled by its file, and one with no date that reads as one
+// is left out.
+export function updatedNotes(sections: readonly SearchSection[], limit: number): UpdatedNote[] {
+  return sections
+    .flatMap((section) => section.rows)
+    .flatMap((row) => {
+      const title = row.fields['frontmatter.title']
+      const updated = row.fields['frontmatter.updated']
+      if (typeof updated !== 'string' || Number.isNaN(Date.parse(updated))) return []
+      return [
+        {
+          path: row.path,
+          title: typeof title === 'string' && title !== '' ? title : titleOf(row.path),
+          updated,
+        },
+      ]
     })
-    .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated))
     .slice(0, limit)
 }
 
-// The notes that were updated last, by the date in their frontmatter.
+// The notes that were updated last, as the view `Recently_Updated` gives them.
 export async function recentlyUpdated(transport: Transport, limit: number): Promise<UpdatedNote[]> {
-  const result = await transport.cli(
-    'synapse',
-    ['vault-search', '--fields', 'frontmatter.title,frontmatter.updated'],
-    {
-      stdin: '{"var":"frontmatter.updated"}',
-    },
-  )
-  if (result.code !== 0) {
-    throw new Error(result.stderr.trim() === '' ? 'vault-search failed' : result.stderr.trim())
-  }
-  return parseUpdated(result.stdout, limit)
+  return updatedNotes(await runView(transport, RECENTLY_UPDATED_VIEW), limit)
 }
 
 // The nodes of a code graph, `synapse/<repo>@<branch>/<node>.md`, are written by the

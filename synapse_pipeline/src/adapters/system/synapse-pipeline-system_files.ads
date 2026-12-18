@@ -45,6 +45,11 @@ package Synapse.Pipeline.System_Files is
       return Synapse.Core.Text_Lists.Vector;
 
    overriding
+   function Newest_Change
+     (F : System_Files; Directory : String; Within : Duration)
+      return File_System.Time_Options.Option;
+
+   overriding
    procedure Write
      (F : in out System_Files; Path, Text : String; Done : out Boolean);
 

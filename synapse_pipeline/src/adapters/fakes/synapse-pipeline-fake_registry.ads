@@ -12,9 +12,9 @@ with Synapse.Pipeline.Registry_Store;
 package Synapse.Pipeline.Fake_Registry is
 
    type Operation is
-     (Create_Op, Replace_Op, Append_Op, Transcript_Op, Description_Op,
+     (Create_Op, Hold_Op, Replace_Op, Append_Op, Transcript_Op, Description_Op,
       Definition_Op, Patch_Op, Output_Op, Name_Op, Waiting_Op, Reply_Op,
-      Remove_Op);
+      Pause_Op, Remove_Op);
 
    package Contents is new Ada.Containers.Indefinite_Ordered_Maps
      (String, String);
@@ -30,6 +30,8 @@ package Synapse.Pipeline.Fake_Registry is
       Has_Waiting : Boolean := False;
       Reply       : Ada.Strings.Unbounded.Unbounded_String;
       Has_Reply   : Boolean := False;
+      Pause       : Ada.Strings.Unbounded.Unbounded_String;
+      Has_Pause   : Boolean := False;
       Transcripts : Contents.Map;
       Description     : Ada.Strings.Unbounded.Unbounded_String;
       Has_Description : Boolean := False;
@@ -37,6 +39,10 @@ package Synapse.Pipeline.Fake_Registry is
       Patches     : Contents.Map;
       Outputs     : Contents.Map;
       Written     : Ada.Calendar.Time := Ada.Calendar.Clock;
+      Holder      : Registry_Store.Holder := Registry_Store.Unknown;
+
+      --  Whether the program that holds it is this one.
+      Is_Mine     : Boolean := False;
    end record;
 
    package Executions is new Ada.Containers.Indefinite_Ordered_Maps
@@ -72,10 +78,20 @@ package Synapse.Pipeline.Fake_Registry is
    procedure Set_Last_Write
      (F : in out Fake_Registry; Id : String; At_Time : Ada.Calendar.Time);
 
+   --  Makes another program hold the execution Id (Yes) or let go of it (No),
+   --  or gives it a record without a lock (Unknown).
+   procedure Set_Holder
+     (F : in out Fake_Registry; Id : String; Held : Registry_Store.Holder);
+
    overriding
    function Create
      (F : in out Fake_Registry; Id : String)
       return Registry_Store.Create_Result;
+
+   overriding
+   function Hold
+     (F : in out Fake_Registry; Id : String)
+      return Registry_Store.Hold_Result;
 
    overriding
    function Replace_Summary
@@ -134,10 +150,22 @@ package Synapse.Pipeline.Fake_Registry is
      (F : in out Fake_Registry; Id : String) return Boolean;
 
    overriding
+   function Replace_Pause
+     (F : in out Fake_Registry; Id, Content : String) return Boolean;
+
+   overriding
+   function Remove_Pause
+     (F : in out Fake_Registry; Id : String) return Boolean;
+
+   overriding
    function Remove (F : in out Fake_Registry; Id : String) return Boolean;
 
    overriding
    function Ids (F : Fake_Registry) return Synapse.Core.Text_Lists.Vector;
+
+   overriding
+   function Is_Held
+     (F : Fake_Registry; Id : String) return Registry_Store.Holder;
 
    overriding
    function Read_Summary
@@ -153,6 +181,10 @@ package Synapse.Pipeline.Fake_Registry is
 
    overriding
    function Read_Reply
+     (F : Fake_Registry; Id : String) return Registry_Store.Maybe_Content;
+
+   overriding
+   function Read_Pause
      (F : Fake_Registry; Id : String) return Registry_Store.Maybe_Content;
 
    overriding

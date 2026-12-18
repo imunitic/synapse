@@ -69,6 +69,9 @@ export interface DiffReview {
   commit: string | null
   comments: readonly ReviewComment[]
   onComment: (comment: Omit<ReviewComment, 'id'>) => void
+  // Sends one comment to the agent at once, outside the review; gives back why it could not, else
+  // null. None where no harness can take it.
+  onSend: ((comment: Omit<ReviewComment, 'id'>) => string | null) | null
 }
 
 // Which file's numbers a line is placed by: a removed line has only the old one.
@@ -206,28 +209,36 @@ function Lines({
   )
 }
 
-// Under the chosen lines: what they are, and the comment on them, written at once. The draft is
-// kept by the diff, so that extending the choice, which moves the box, does not lose it.
+// Under the chosen lines: what they are, and the comment on them, written at once: saved to the
+// review, or sent to the agent on its own. The draft is kept by the diff, so that extending the
+// choice, which moves the box, does not lose it.
 function CommentBox({
   label,
   text,
   onText,
   onSave,
+  onSend,
   onCancel,
 }: {
   label: string
   text: string
   onText: (text: string) => void
   onSave: (text: string) => void
+  // Gives back why the comment could not be sent, else null.
+  onSend: ((text: string) => string | null) | null
   onCancel: () => void
 }) {
   const own = useRef<HTMLDivElement>(null)
+  const [problem, setProblem] = useState<string | null>(null)
   // It shows under the chosen lines; brought into view in case they are at the bottom.
   useEffect(() => {
     own.current?.scrollIntoView({ block: 'nearest' })
   }, [])
   const save = () => {
     if (text.trim() !== '') onSave(text.trim())
+  }
+  const send = () => {
+    if (text.trim() !== '' && onSend !== null) setProblem(onSend(text.trim()))
   }
   return (
     <div ref={own} className="diff-comment" role="group" aria-label="Comment on the chosen lines">
@@ -243,7 +254,8 @@ function CommentBox({
           if (event.key === 'Escape') onCancel()
           else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault()
-            save()
+            if (event.shiftKey && onSend !== null) send()
+            else save()
           }
         }}
       />
@@ -251,10 +263,25 @@ function CommentBox({
         <button className="primary small" disabled={text.trim() === ''} onClick={save}>
           Save
         </button>
+        {onSend !== null && (
+          <button
+            className="secondary small"
+            title="Send only this comment to the agent (Cmd or Ctrl+Shift+Enter)"
+            disabled={text.trim() === ''}
+            onClick={send}
+          >
+            Send now
+          </button>
+        )}
         <button className="secondary small" onClick={onCancel}>
           Cancel
         </button>
       </span>
+      {problem !== null && (
+        <p className="muted small" role="status">
+          {problem}
+        </p>
+      )}
     </div>
   )
 }
@@ -406,26 +433,32 @@ function DiffView({
             const last = chosen.at(-1)
             const start = first === undefined ? null : numberOf(first)
             const end = last === undefined ? null : numberOf(last)
+            const onSend = review?.onSend ?? null
+            const place =
+              first === undefined || start === null || end === null
+                ? null
+                : { path: file.path, side: sideOf(first), start, end, ...quoteOf(chosen) }
             const box =
-              review !== null && first !== undefined && start !== null && end !== null ? (
+              review !== null && place !== null ? (
                 <CommentBox
                   key={`${index}-${start}-${end}`}
-                  label={`${chosen.length === 1 ? 'Line' : 'Lines'} ${start === end ? start : `${start}–${end}`}${sideOf(first) === 'old' ? ' (removed)' : ''} chosen`}
+                  label={`${chosen.length === 1 ? 'Line' : 'Lines'} ${start === end ? start : `${start}–${end}`}${place.side === 'old' ? ' (removed)' : ''} chosen`}
                   text={draft}
                   onText={setDraft}
                   onCancel={clear}
                   onSave={(text) => {
-                    review.onComment({
-                      path: file.path,
-                      commit: review.commit,
-                      side: sideOf(first),
-                      start,
-                      end,
-                      ...quoteOf(chosen),
-                      text,
-                    })
+                    review.onComment({ ...place, commit: review.commit, text })
                     clear()
                   }}
+                  onSend={
+                    onSend === null
+                      ? null
+                      : (text) => {
+                          const problem = onSend({ ...place, commit: review.commit, text })
+                          if (problem === null) clear()
+                          return problem
+                        }
+                  }
                 />
               ) : null
             return (

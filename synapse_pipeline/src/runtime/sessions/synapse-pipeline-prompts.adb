@@ -197,6 +197,74 @@ package body Synapse.Pipeline.Prompts is
       then Plain (JSON.Member_Value (Result, Name))
       else "");
 
+   --  Who By is, the name of one who answers for the person.
+   function Watcher (By : String) return String is
+     (By & ", an agent that watches this run for the person");
+
+   function Answer_Text
+     (Text : String; By : Synapse.Core.Optional_Text.Option) return String is
+     (if By.Found
+      then "Answered by " & Watcher (To_String (By.Value)) & ":" & LF & LF
+           & Text
+      else Text);
+
+   --  The earlier part: that a try of Step in the run Execution_Id was
+   --  interrupted, when one was, the questions with their answers and the
+   --  instructions that were given; "" when there is none of them.
+   function Earlier_Report_Of
+     (Earlier : Earlier_Tries.Report; Step, Execution_Id : String)
+      return String
+   is
+      Text : Unbounded_String;
+
+      --  What parts the next paragraph from the one before, if any.
+      function Gap return String is
+        (if Length (Text) > 0 then LF & LF else "");
+
+      --  Who answered, when it was not the person.
+      function Given_By (By : Synapse.Core.Optional_Text.Option)
+         return String is
+        (if By.Found then ", given by " & Watcher (To_String (By.Value))
+         else "");
+   begin
+      if Earlier.Interrupted then
+         Append
+           (Text,
+            "An earlier try of this step was interrupted. Its changes may be "
+            & "in the working folder: look at them first and build on them. "
+            & "synapse-pipeline changes " & Execution_Id & " --step " & Step
+            & " prints what the sessions that ended changed.");
+      end if;
+      if not Earlier.Questions.Is_Empty then
+         Append
+           (Text,
+            Gap
+            & "Earlier tries of this step asked these questions and got "
+            & "these answers. They still hold:");
+         for Item of Earlier.Questions loop
+            Append
+              (Text,
+               LF & LF & "Question: " & To_String (Item.Question) & LF
+               & "Answer" & Given_By (Item.By)
+               & ": " & To_String (Item.Answer));
+         end loop;
+      end if;
+      if not Earlier.Instructions.Is_Empty then
+         Append
+           (Text,
+            Gap
+            & "The result of an earlier try of this step was looked at and "
+            & "answered with these instructions. They still hold:");
+         for Item of Earlier.Instructions loop
+            Append
+              (Text,
+               LF & LF & "Instructions" & Given_By (Item.By)
+               & ": " & To_String (Item.Text));
+         end loop;
+      end if;
+      return To_String (Text);
+   end Earlier_Report_Of;
+
    --  The continue part: Last_Result, which the person looked at, and the
    --  Instructions they gave.
    function Continuation
@@ -285,7 +353,9 @@ package body Synapse.Pipeline.Prompts is
       Instructions    : String := "";
       Last_Result     : JSON.Value := JSON.Null_Value;
       Child           : Sessions.Child_Report := (Present => False);
-      Caught          : States.Caught_Failure := (Present => False))
+      Caught          : States.Caught_Failure := (Present => False);
+      Earlier         : Earlier_Tries.Report := (others => <>);
+      Execution_Id    : String := "")
       return Part_Vectors.Vector
    is
       Result   : Part_Vectors.Vector;
@@ -356,6 +426,8 @@ package body Synapse.Pipeline.Prompts is
              else "The step before yours reported this result:")
             & LF & JSON.To_String (Previous_Output));
       end if;
+      Paragraph
+        (Earlier_Part, Earlier_Report_Of (Earlier, Step, Execution_Id));
       if Instructions'Length > 0 then
          Paragraph
            (Continue_Part, Continuation (Instructions, Last_Result));
@@ -417,13 +489,16 @@ package body Synapse.Pipeline.Prompts is
       Instructions    : String := "";
       Last_Result     : JSON.Value := JSON.Null_Value;
       Child           : Sessions.Child_Report := (Present => False);
-      Caught          : States.Caught_Failure := (Present => False))
+      Caught          : States.Caught_Failure := (Present => False);
+      Earlier         : Earlier_Tries.Report := (others => <>);
+      Execution_Id    : String := "")
       return String
    is
      (Text_Of
         (Parts
            (Role, Assignment, Pipeline, Step, Initial_Input, Previous_Output,
             Outcomes, Answering, Declared_Input, Data, Refused,
-            Instructions, Last_Result, Child, Caught)));
+            Instructions, Last_Result, Child, Caught, Earlier,
+            Execution_Id)));
 
 end Synapse.Pipeline.Prompts;

@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:net'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Params, Result } from '../shared/messages.ts'
-import { defaultHomeLayout } from '../shared/calls.ts'
+import { defaultHomeLayout, vaultViewCards } from '../shared/calls.ts'
 import { handleMessage, type CallMessage, type Context } from './calls.ts'
 import type { CliRun } from './cli.ts'
 import { NotStartedHere, RecordsRefused, RunNotStarted } from './runs.ts'
@@ -27,6 +27,7 @@ beforeEach(async () => {
     configFile: join(dir, 'config.json'),
     runs: {
       start: () => Promise.reject(new RunNotStarted('stub')),
+      continueRun: () => Promise.reject(new Error('not used')),
       stop: () => {
         throw new NotStartedHere('stub')
       },
@@ -73,7 +74,7 @@ describe('the messages of the host', () => {
       terminalFolder: null,
       defaultModels: {},
       defaultEfforts: {},
-      homeCards: [],
+      homeCards: vaultViewCards,
       homeLayout: defaultHomeLayout,
       homeRefreshHours: 2,
       appFont: null,
@@ -117,7 +118,7 @@ describe('the messages of the host', () => {
       terminalFolder: null,
       defaultModels: {},
       defaultEfforts: {},
-      homeCards: [],
+      homeCards: vaultViewCards,
       homeLayout: defaultHomeLayout,
       homeRefreshHours: 2,
       appFont: null,

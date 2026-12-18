@@ -39,6 +39,7 @@ package Synapse.Pipeline.Commands.Requirements.Tests is
       Files   => F.Files'Access, Inspector => F.Inspector'Access,
       Sessions => F.Sessions'Access, Registry => F.Registry'Access,
       Terminal => F.Terminal'Access, Trees => F.Trees'Access,
+      Times => F.Times'Access,
       Argv0   => <>);
 
    type Test_Case is new AUnit.Test_Cases.Test_Case with null record;

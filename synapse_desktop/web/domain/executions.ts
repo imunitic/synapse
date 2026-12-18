@@ -4,7 +4,13 @@
 import { z } from 'zod'
 import type { CliResult, Transport } from '../../shared/transport.ts'
 import { runSelectionSchema } from '../../shared/calls.ts'
-import { formatStartTime } from './format.ts'
+import { formatStartTime, formatTimeOfDay } from './format.ts'
+
+// What a run without a terminal waits on: a step's question, an edge marked Ask, a command that
+// runs very long, or more steps than the run may take.
+const waitKindSchema = z.enum(['question', 'edge', 'command', 'steps'])
+
+export type WaitKind = z.infer<typeof waitKindSchema>
 
 // `execution.json`, as the pipeline writes it. The state is the run's own
 // document; only what the lists show is named here.
@@ -22,14 +28,16 @@ const executionSchema = z.object({
   current_step: z.string().nullable(),
   // Whether the run has a terminal; absent from records written before the field existed.
   interactive: z.boolean().optional(),
-  // Whether a run is waiting for a person; absent for one that never asked. A run without a
-  // terminal says what it waits on: a step's question or an edge marked Ask.
+  // Whether a run is waiting for a person, holds because it was paused, or waits for a used-up
+  // quota; absent for one that never did any of these. A run without a terminal says what it waits
+  // on, and a wait for a quota when it ends.
   attention: z
     .object({
-      state: z.enum(['running', 'waiting']),
+      state: z.enum(['running', 'waiting', 'paused', 'quota']),
       reason: z.string().nullable().optional(),
       since: z.string(),
-      kind: z.enum(['question', 'edge']).nullish(),
+      kind: waitKindSchema.nullish(),
+      until: z.string().optional(),
     })
     .optional(),
   // The run whose pipeline step started this one; absent, or null, for a run started on its own.
@@ -78,8 +86,8 @@ export interface ExecutionSummary {
   failureStep: string | null
   // How many times each edge has been taken, by the edge's index.
   fired: number[]
-  // A run that is going on and can ask: whether it is waiting for a person, and what for. Null
-  // for any other run.
+  // A run that is going on and can ask, that was paused or that met a used-up quota: whether it is
+  // waiting for a person, and what for, holds, or waits for the quota. Null for any other run.
   attention: Attention | null
   // Whether the run was started with a terminal; null when the record does not say.
   interactive: boolean | null
@@ -94,11 +102,13 @@ export interface ParentLink {
 }
 
 export interface Attention {
-  state: 'running' | 'waiting'
+  state: 'running' | 'waiting' | 'paused' | 'quota'
   reason: string | null
   since: string
   // What a run without a terminal waits on; null while it works, and for an interactive run.
-  kind: 'question' | 'edge' | null
+  kind: WaitKind | null
+  // When a wait for a quota ends; absent for every other state.
+  until?: string
 }
 
 function incomplete(id: string): ExecutionSummary {
@@ -159,6 +169,7 @@ export function parseExecution(id: string, text: string): ExecutionSummary | nul
             reason: data.attention.reason ?? null,
             since: data.attention.since,
             kind: data.attention.kind ?? null,
+            until: data.attention.until,
           },
     interactive: data.interactive ?? null,
     parent: data.parent ?? null,
@@ -173,14 +184,47 @@ export function waitingFor(run: ExecutionSummary): string | null {
     : null
 }
 
-// What a run without a terminal waits on, for the answer box: a step's question, or an edge
-// marked Ask with the step's result as the text. Null for a run that does not wait, an
+// What a run without a terminal waits on, for the answer box, with its question as the text; at an
+// edge marked Ask, the text is the step's result. Null for a run that does not wait, an
 // interactive one (its terminal answers) and one whose record does not say what it waits on.
-export function waitOf(run: ExecutionSummary): { kind: 'question' | 'edge'; text: string } | null {
+export function waitOf(run: ExecutionSummary): { kind: WaitKind; text: string } | null {
   const text = waitingFor(run)
   if (text === null || run.interactive !== false) return null
   const kind = run.attention?.kind ?? null
   return kind === null ? null : { kind, text }
+}
+
+// That a run waits for a used-up quota, and until when, with the date when that is not today. Null
+// for a run that does not, or that is not going on.
+export function quotaWaitText(run: ExecutionSummary, now: Date): string | null {
+  if (run.status !== 'running' || run.attention?.state !== 'quota') return null
+  const until = new Date(run.attention.until ?? '')
+  if (Number.isNaN(until.getTime())) return 'Waiting for the quota'
+  const today = until.toDateString() === now.toDateString()
+  const time = today ? formatTimeOfDay(until) : formatStartTime(until.toISOString())
+  return `Waiting for the quota until ${time}`
+}
+
+// `pause.json`, which `synapse-pipeline pause` and `resume` write: false once the run was resumed
+// and has not read it yet.
+const pauseSchema = z.object({ paused: z.boolean() })
+
+// Where the pause of a run stands: asked for while its step still runs, or held before the next one.
+export type PauseState = 'asked' | 'held'
+
+// The pause of a run from its summary and the text of its `pause.json`, null when it has none. A
+// run that is not going on, or was resumed, is not paused.
+export function pauseOf(run: ExecutionSummary, text: string | null): PauseState | null {
+  if (run.status !== 'running' || text === null) return null
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch {
+    return null
+  }
+  const parsed = pauseSchema.safeParse(json)
+  if (!parsed.success || !parsed.data.paused) return null
+  return run.attention?.state === 'paused' ? 'held' : 'asked'
 }
 
 // The events of `events.jsonl`. Each event is appended on its own, so a last
@@ -259,11 +303,16 @@ export function runLabel(run: ExecutionSummary): { title: string; note: string |
 }
 
 // A run's row in the Executions sidebar: a title kept to one line, the name or else the pipeline,
-// and the details under it, in this order: the pipeline when the title is a name, the start time,
-// whether it runs in a terminal, the step it is on, and the run it is part of when it is a child run.
-export function runRow(run: ExecutionSummary): { title: string; details: string[] } {
+// and the details under it, in this order: its wait for a quota, the pipeline when the title is a
+// name, the start time, whether it runs in a terminal, the step it is on, and the run it is part of
+// when it is a child run.
+export function runRow(
+  run: ExecutionSummary,
+  now = new Date(),
+): { title: string; details: string[] } {
   const pipeline = run.pipeline ?? 'unknown pipeline'
   const details = [
+    quotaWaitText(run, now),
     run.name === null ? null : pipeline,
     run.started === null ? null : formatStartTime(run.started),
     run.interactive === null ? null : run.interactive ? 'interactive' : 'autonomous',
@@ -468,9 +517,10 @@ async function listIn(
 export interface ExecutionRecord {
   summary: ExecutionSummary
   events: RunEvent[]
+  pause: PauseState | null
 }
 
-// One run's summary and its events, from its record. `records` is a Home card's records folder
+// One run's summary, its events and its pause, from its record. `records` is a Home card's records folder
 // when the run is the card's; the record is then read from it and not from the default folder.
 export async function readExecution(
   transport: Transport,
@@ -479,12 +529,13 @@ export async function readExecution(
 ): Promise<ExecutionRecord> {
   const recordsDir = await runsFolder(transport, records)
   if (recordsDir === null) throw new Error('there is no work directory')
-  const [summary, events] = await Promise.all([
+  const [summary, events, pause] = await Promise.all([
     summarize(transport, recordsDir, id, records),
     transport
       .readText(`${recordsDir}/${id}/events.jsonl`)
       .then(parseEvents)
       .catch(() => []),
+    transport.readText(`${recordsDir}/${id}/pause.json`).catch(() => null),
   ])
-  return { summary, events }
+  return { summary, events, pause: pauseOf(summary, pause) }
 }

@@ -10,6 +10,9 @@
 --  `{"done": true}` there: this command then stops the harness and removes
 --  the reply. A person who leaves the harness first leaves the run waiting
 --  again, which this command tells the run with `{"detached": true}`.
+--
+--  A run that asks about a command that runs very long still has its session
+--  going, so it is refused.
 
 package Synapse.Pipeline.Commands.Attach is
 

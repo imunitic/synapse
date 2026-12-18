@@ -1,18 +1,33 @@
 import { useCallback, useEffect, useState, type SubmitEvent } from 'react'
 import type { HomeCard, HomeView } from '../../shared/transport.ts'
 import { listDefinitions } from '../domain/definitions.ts'
-import { cardInputToSave, viewFields, type ViewFields } from '../domain/home-cards.ts'
+import {
+  cardInputToSave,
+  isPipelineCard,
+  isReportCard,
+  isViewCard,
+  reportCardFields,
+  reportSectionField,
+  viewCardFields,
+  viewFields,
+  viewRowsField,
+  type ViewFields,
+} from '../domain/home-cards.ts'
+import { listReports, listViews } from '../domain/views.ts'
 import { describePipeline, type InputDeclaration } from '../domain/pipelines.ts'
 import type { RunInput } from '../domain/run-input.ts'
 import { transport } from '../transport/index.ts'
 import { useLoad } from '../state/useLoad.ts'
 import { RunInputEditor } from './RunInputEditor.tsx'
 
-// A new Home card or the change of one: the pipeline it runs, its title, the run's input when the
-// pipeline declares one, and how the result is shown. Field names are chosen from what the
-// pipeline's final steps declare, never typed.
+// A new Home card or the change of one: its source, a pipeline or a view or report of the vault;
+// its title; the run's input when the pipeline declares one; and how the result is shown. Field
+// names are chosen from what the pipeline's final steps declare, or from the Fields of the view or
+// of the report's views, never typed. A view card's list is always its rows; a report card is
+// always a list of its rows grouped by their section.
 
 type Layout = HomeView['layout']
+type Source = 'pipeline' | 'view' | 'report'
 
 interface ListChoice {
   items: string
@@ -132,9 +147,27 @@ export function HomeCardForm({
     [],
   )
   const { state: pipelines } = useLoad(loadPipelines)
-  const [pipeline, setPipeline] = useState(card?.pipeline ?? '')
+  const loadViews = useCallback(() => listViews(transport), [])
+  const { state: views } = useLoad(loadViews)
+  const loadReports = useCallback(() => listReports(transport), [])
+  const { state: reports } = useLoad(loadReports)
+  const [source, setSource] = useState<Source>(() => {
+    if (card === null || isPipelineCard(card)) return 'pipeline'
+    return isReportCard(card) ? 'report' : 'view'
+  })
+  const [pipeline, setPipeline] = useState(
+    card !== null && isPipelineCard(card) ? card.pipeline : '',
+  )
+  const [vaultView, setVaultView] = useState(
+    card !== null && isViewCard(card) ? card.vaultView : '',
+  )
+  const [vaultReport, setVaultReport] = useState(
+    card !== null && isReportCard(card) ? card.vaultReport : '',
+  )
   const [title, setTitle] = useState(card?.title ?? '')
-  const [layout, setLayout] = useState<Layout>(card?.view.layout ?? 'list')
+  const [chosenLayout, setLayout] = useState<Layout>(card?.view.layout ?? 'list')
+  // A report card is always a list.
+  const layout = source === 'report' ? 'list' : chosenLayout
   const [list, setList] = useState<ListChoice>(() => listOf(card?.view))
   const [tiles, setTiles] = useState<Map<string, TileChoice>>(() => tilesOf(card?.view))
   const [input, setInput] = useState<RunInput>({ ok: true, value: undefined })
@@ -171,10 +204,25 @@ export function HomeCardForm({
     }
   }, [pipeline])
 
+  const chosenView =
+    views.status === 'ready' ? views.data.find((v) => v.id === vaultView) : undefined
+  const chosenReport =
+    reports.status === 'ready' ? reports.data.find((r) => r.id === vaultReport) : undefined
   const fields: ViewFields =
-    read.status === 'ready' ? read.fields : { lists: [], integers: [], strings: [] }
-  const declared = read.status === 'ready' ? read.input : null
-  const itemFields = fields.lists.find((l) => l.name === list.items)?.itemFields ?? []
+    source === 'view'
+      ? viewCardFields(chosenView?.fields ?? [])
+      : source === 'report'
+        ? chosenReport !== undefined && views.status === 'ready'
+          ? reportCardFields(chosenReport, views.data)
+          : viewCardFields([])
+        : read.status === 'ready'
+          ? read.fields
+          : { lists: [], integers: [], strings: [] }
+  const declared = source === 'pipeline' && read.status === 'ready' ? read.input : null
+  // A view or report card's list is always its rows, and a report's rows are grouped by section.
+  const items = source === 'pipeline' ? list.items : viewRowsField
+  const group = source === 'report' ? reportSectionField : list.group
+  const itemFields = fields.lists.find((l) => l.name === items)?.itemFields ?? []
 
   function chooseList(change: Partial<ListChoice>) {
     setList((last) => ({ ...last, ...change }))
@@ -192,7 +240,7 @@ export function HomeCardForm({
       }))
       return { layout: 'tiles', tiles: chosen }
     }
-    if (list.items === '' || list.title === '') {
+    if (items === '' || list.title === '') {
       return 'Choose the list and the field that is the title of a row.'
     }
     const link2Label = list.link2Label.trim()
@@ -205,7 +253,7 @@ export function HomeCardForm({
     }
     return {
       layout: 'list',
-      items: list.items,
+      items,
       title: list.title,
       subtitle: optional(list.subtitle),
       link: optional(list.link),
@@ -215,12 +263,36 @@ export function HomeCardForm({
       link2Label: list.link2 === '' ? undefined : link2Label,
       details: optional(list.details),
       detailsLabel: list.details === '' ? undefined : detailsLabel,
-      group: optional(list.group),
+      group: optional(group),
     }
   }
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (source === 'view') {
+      if (vaultView === '') return setFailure('Choose a view.')
+      if (title.trim() === '') return setFailure('Give the card a title.')
+      const chosen = view()
+      if (typeof chosen === 'string') return setFailure(chosen)
+      return save({
+        id: card?.id ?? crypto.randomUUID(),
+        vaultView,
+        title: title.trim(),
+        view: chosen,
+      })
+    }
+    if (source === 'report') {
+      if (vaultReport === '') return setFailure('Choose a report.')
+      if (title.trim() === '') return setFailure('Give the card a title.')
+      const chosen = view()
+      if (typeof chosen === 'string') return setFailure(chosen)
+      return save({
+        id: card?.id ?? crypto.randomUUID(),
+        vaultReport,
+        title: title.trim(),
+        view: chosen,
+      })
+    }
     if (pipeline === '') return setFailure('Choose a pipeline.')
     if (title.trim() === '') return setFailure('Give the card a title.')
     const chosen = view()
@@ -234,15 +306,19 @@ export function HomeCardForm({
       typed: input,
     })
     if (!toSave.ok) return setFailure(toSave.error)
+    await save({
+      id: card?.id ?? crypto.randomUUID(),
+      pipeline,
+      title: title.trim(),
+      input: toSave.input,
+      view: chosen,
+    })
+  }
+
+  async function save(toSave: HomeCard) {
     setSaving(true)
     try {
-      await onSave({
-        id: card?.id ?? crypto.randomUUID(),
-        pipeline,
-        title: title.trim(),
-        input: toSave.input,
-        view: chosen,
-      })
+      await onSave(toSave)
     } catch (error) {
       setFailure(`Not saved: ${String(error)}`)
       setSaving(false)
@@ -250,37 +326,116 @@ export function HomeCardForm({
   }
 
   const names = pipelines.status === 'ready' ? pipelines.data : []
+  const viewIds = views.status === 'ready' ? views.data.map((v) => v.id) : []
+  const reportIds = reports.status === 'ready' ? reports.data.map((r) => r.id) : []
 
   return (
     <form
-      className="card"
+      className="card home-card-form"
       aria-label={card === null ? 'New card' : `Card ${card.title}`}
       onSubmit={(event) => void submit(event)}
     >
       <h2 className="card-title">{card === null ? 'New card' : 'Change the card'}</h2>
+      <h3 className="form-section">What it shows</h3>
       <label className="field">
-        <span className="muted small">Pipeline</span>
+        <span className="muted small">Source</span>
         <select
-          aria-label="Pipeline"
-          value={pipeline}
+          aria-label="Source"
+          value={source}
           onChange={(event) => {
-            setPipeline(event.target.value)
+            setSource(event.target.value as Source)
             setList(noList)
             setTiles(new Map())
             setFailure(null)
           }}
         >
-          <option value="">
-            {pipelines.status === 'loading' ? 'Reading the pipelines…' : 'Choose a pipeline'}
-          </option>
-          {offered(names, pipeline).map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
+          <option value="pipeline">The result of a pipeline</option>
+          <option value="view">A view of the vault</option>
+          <option value="report">A report of the vault</option>
         </select>
       </label>
-      {pipelines.status === 'failed' && (
+      {source === 'view' && (
+        <label className="field">
+          <span className="muted small">View</span>
+          <select
+            aria-label="View"
+            value={vaultView}
+            onChange={(event) => {
+              setVaultView(event.target.value)
+              setList(noList)
+              setTiles(new Map())
+              setFailure(null)
+            }}
+          >
+            <option value="">
+              {views.status === 'loading' ? 'Reading the views…' : 'Choose a view'}
+            </option>
+            {offered(viewIds, vaultView).map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {source === 'view' && views.status === 'failed' && (
+        <p className="error" role="alert">
+          The views could not be listed: {views.error}
+        </p>
+      )}
+      {source === 'report' && (
+        <label className="field">
+          <span className="muted small">Report</span>
+          <select
+            aria-label="Report"
+            value={vaultReport}
+            onChange={(event) => {
+              setVaultReport(event.target.value)
+              setList(noList)
+              setFailure(null)
+            }}
+          >
+            <option value="">
+              {reports.status === 'loading' ? 'Reading the reports…' : 'Choose a report'}
+            </option>
+            {offered(reportIds, vaultReport).map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {source === 'report' && reports.status === 'failed' && (
+        <p className="error" role="alert">
+          The reports could not be listed: {reports.error}
+        </p>
+      )}
+      {source === 'pipeline' && (
+        <label className="field">
+          <span className="muted small">Pipeline</span>
+          <select
+            aria-label="Pipeline"
+            value={pipeline}
+            onChange={(event) => {
+              setPipeline(event.target.value)
+              setList(noList)
+              setTiles(new Map())
+              setFailure(null)
+            }}
+          >
+            <option value="">
+              {pipelines.status === 'loading' ? 'Reading the pipelines…' : 'Choose a pipeline'}
+            </option>
+            {offered(names, pipeline).map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {source === 'pipeline' && pipelines.status === 'failed' && (
         <p className="error" role="alert">
           The pipelines could not be listed: {pipelines.error}
         </p>
@@ -299,48 +454,59 @@ export function HomeCardForm({
           }}
         />
       </label>
-      {read.status === 'loading' && <p className="muted">Reading the pipeline…</p>}
-      {read.status === 'failed' && (
+      {source === 'pipeline' && read.status === 'loading' && (
+        <p className="muted">Reading the pipeline…</p>
+      )}
+      {source === 'pipeline' && read.status === 'failed' && (
         <p className="warn-line" role="status">
           The pipeline could not be read, so no fields are offered: {read.error}
         </p>
       )}
-      {read.status === 'ready' && declared !== null && (
+      {declared !== null && (
         <RunInputEditor
           key={pipeline}
           pipeline={pipeline}
           declaration={declared}
-          value={card !== null && card.pipeline === pipeline ? card.input : undefined}
+          value={
+            card !== null && isPipelineCard(card) && card.pipeline === pipeline
+              ? card.input
+              : undefined
+          }
           onChange={(typed) => {
             setInput(typed)
             setFailure(null)
           }}
         />
       )}
-      <label className="field">
-        <span className="muted small">Show the result as</span>
-        <select
-          aria-label="Show the result as"
-          value={layout}
-          onChange={(event) => {
-            setLayout(event.target.value as Layout)
-            setFailure(null)
-          }}
-        >
-          <option value="list">A list</option>
-          <option value="tiles">Counts</option>
-          <option value="text">The summary, as text</option>
-        </select>
-      </label>
+      <h3 className="form-section">How it shows it</h3>
+      {source !== 'report' && (
+        <label className="field">
+          <span className="muted small">Show the result as</span>
+          <select
+            aria-label="Show the result as"
+            value={layout}
+            onChange={(event) => {
+              setLayout(event.target.value as Layout)
+              setFailure(null)
+            }}
+          >
+            <option value="list">A list</option>
+            <option value="tiles">Counts</option>
+            <option value="text">The summary, as text</option>
+          </select>
+        </label>
+      )}
       {layout === 'list' && (
         <>
-          <FieldChoice
-            label="The list"
-            names={fields.lists.map((l) => l.name)}
-            value={list.items}
-            required
-            onChange={(items) => chooseList({ ...noList, items })}
-          />
+          {source === 'pipeline' && (
+            <FieldChoice
+              label="The list"
+              names={fields.lists.map((l) => l.name)}
+              value={list.items}
+              required
+              onChange={(items) => chooseList({ ...noList, items })}
+            />
+          )}
           <FieldChoice
             label="Title of a row"
             names={itemFields}
@@ -416,13 +582,15 @@ export function HomeCardForm({
             required={false}
             onChange={(value) => chooseList({ tone: value })}
           />
-          <FieldChoice
-            label="Group rows by"
-            names={itemFields}
-            value={list.group}
-            required={false}
-            onChange={(value) => chooseList({ group: value })}
-          />
+          {source !== 'report' && (
+            <FieldChoice
+              label="Group rows by"
+              names={itemFields}
+              value={list.group}
+              required={false}
+              onChange={(value) => chooseList({ group: value })}
+            />
+          )}
         </>
       )}
       {layout === 'tiles' && (

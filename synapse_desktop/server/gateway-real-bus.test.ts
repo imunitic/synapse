@@ -102,6 +102,8 @@ async function stack(options: { maxMessageBytes?: number } = {}) {
         start: async () => {
           throw new Error('agent execution disabled in gateway integration test')
         },
+        continueRun: () =>
+          Promise.reject(new Error('agent execution disabled in gateway integration test')),
         stop: () => {
           throw new Error('agent execution disabled in gateway integration test')
         },

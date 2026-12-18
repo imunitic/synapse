@@ -13,6 +13,12 @@ export function canRestart(status: ExecutionStatus, terminalLive: boolean): bool
   return !terminalLive && ['completed', 'failed', 'interrupted'].includes(status)
 }
 
+// Whether a run can be continued: one that is over without having completed. A run in a terminal of
+// the app that is still going, its own or that of the run that started it, is not over.
+export function canContinue(status: ExecutionStatus, terminalLive: boolean): boolean {
+  return !terminalLive && ['failed', 'interrupted'].includes(status)
+}
+
 // What the record of the run says it was started with. Throws when the record cannot be read, or
 // names no folder.
 async function readStart(transport: Transport, id: string) {

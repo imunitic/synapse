@@ -1,0 +1,4 @@
+View Recently_Updated [Description => "The ten notes updated last.",
+   Where  => {"glob": ["*", {"var": "path"}]},
+   Fields => ["frontmatter.title", "frontmatter.updated"],
+   Sort   => "frontmatter.updated", Order => Descending, Limit => 10];

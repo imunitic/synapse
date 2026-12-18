@@ -2,7 +2,13 @@
 
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { defaultConfig, storedConfigSchema } from '../shared/calls.ts'
+import {
+  MAX_HOME_CARDS,
+  defaultConfig,
+  removedVaultCardId,
+  storedConfigSchema,
+  vaultViewCards,
+} from '../shared/calls.ts'
 import type { AppConfig } from '../shared/transport.ts'
 import { expandConfigPaths } from './home.ts'
 import type { Environment } from './roots.ts'
@@ -23,7 +29,31 @@ export async function loadStoredConfig(file: string): Promise<AppConfig> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { ...defaultConfig }
     throw error
   }
-  return storedConfigSchema.parse(JSON.parse(text))
+  return withVaultViewCards(storedConfigSchema.parse(JSON.parse(text)))
+}
+
+// A stored config whose layout still names the Vault card, with the cards over the shipped views in
+// its place: their ids where `vault` stood, and the cards added to `homeCards` (as many as fit).
+// Once saved, the layout no longer names `vault`, so this happens once. A card of a person's own
+// with the id `vault` keeps its place.
+export function withVaultViewCards(config: AppConfig): AppConfig {
+  const { homeLayout, homeCards } = config
+  const placed = [...homeLayout.left, ...homeLayout.right]
+  if (!placed.includes(removedVaultCardId)) return config
+  if (homeCards.some((card) => card.id === removedVaultCardId)) return config
+  const ids = vaultViewCards.map((card) => card.id).filter((id) => !placed.includes(id))
+  const replace = (column: string[]) =>
+    column.flatMap((id) => (id === removedVaultCardId ? ids : [id]))
+  const cards = [...homeCards]
+  for (const card of vaultViewCards) {
+    if (cards.length >= MAX_HOME_CARDS) break
+    if (!cards.some((other) => other.id === card.id)) cards.push(card)
+  }
+  return {
+    ...config,
+    homeCards: cards,
+    homeLayout: { left: replace(homeLayout.left), right: replace(homeLayout.right) },
+  }
 }
 
 // Where Synapse keeps its working files when nothing names a place: the same

@@ -71,7 +71,10 @@ A request has a `name` from the table below, and its `params` are the object tha
 | `agent.run`                                                            | Have a harness write a definition, a note, a change to a note or the input of a run. |
 | `note.restore`                                                         | Put a note back as it was before an edit.                                            |
 | `definition.preview`, `definition.write`                               | Check and save a definition.                                                         |
+| `view.write`                                                           | Make, save or delete a view or report in the vault's `.synapse/` folder.             |
 | `run.start`, `run.stop`, `run.ask`                                     | Start a run of a pipeline, stop it, and ask it about itself.                         |
+| `run.answer`, `run.pause`, `run.resume`                                | Answer a run that waits, hold a run before its next step, and let it go on, below.   |
+| `run.continue`                                                         | Go on with a run that failed or was interrupted, below.                              |
 | `home.folder`                                                          | The scratchpad folder of a Home card, made when it is not there.                     |
 | `vault.inspect`, `vault.seed`                                          | What a folder holds as a vault, and make it one.                                     |
 | `vault.image`                                                          | One image of the vault, as base64.                                                   |
@@ -79,6 +82,7 @@ A request has a `name` from the table below, and its `params` are the object tha
 | `changes.log`                                                          | The commits of a branch, a page at a time, or a search of them, below.               |
 | `changes.file`                                                         | One version of a file of the repository, as base64; a path inside `.git` is refused. |
 | `changes.open`                                                         | Open one version of a raster image in the system's default application.              |
+| `changes.position`                                                     | Where a folder is: its repository's name, HEAD, and the lines changed against HEAD.  |
 | `code.states`                                                          | How the code index of each folder's repository stands.                               |
 | `code.refresh`                                                         | Start bringing the code index of a folder's repository up to date, without waiting.  |
 | `diagnose`, `integrations`                                             | What is set up on this machine, and what Synapse is installed into.                  |
@@ -86,6 +90,14 @@ A request has a `name` from the table below, and its `params` are the object tha
 ### Stopping a run
 
 `run.stop` stops a run the host started, with everything that run started. A run the host did not start is stopped only when it is a child run, one another run started for a pipeline step. The host looks for its record in the work directory's `pipelines` folder, then in the `pipelines` folder of each Home card's records folder. The record must have a `parent` object, a `pid` above 1 and the status `running`, and the run must answer on its socket. A record that a killed run left behind can name a process id the system has since given to another program; the socket check leaves that program alone. The host then ends the child's process and every process below it, its agent included, so a child can be stopped from its own page. Any other run, a top-level run started outside the app included, is `not_found`, as before. The host reads its configuration only for a run it did not start.
+
+### Answering, pausing and resuming a run
+
+`run.answer`, `run.pause` and `run.resume` run `synapse-pipeline answer`, `pause` and `resume` with the run's `id`, and answer `{ "ok": true }` when the command did it. They work for every run of the work directory, also one the host did not start, since the commands leave what they say in the run's record. The host never gives `--by`: what is said in the app is said by the person. A command that refuses, such as `pause` for a run that is over, is a `conflict` with what it said on standard error; so is a host with no work directory set. A program that cannot be run is `unavailable`.
+
+### Continuing a run
+
+`run.continue` goes on with a run that failed or was interrupted. The host starts `synapse-pipeline run --continue` with the run's `id`, as `run.start` starts a new run: with the same environment, in a process group of its own and without a terminal. It answers `{ "ok": true }` once the run's `events.jsonl` has a `run.continued` after the events it had before. The run is then one the host started, so `run.stop` stops it. A program that ends first, such as for a run that has completed, is a `conflict` with what it said on standard error; so is a host with no work directory set. A program that cannot be run is `unavailable`. The run is looked for in the work directory's `pipelines` folder only, so a run of a Home card is not continued.
 
 ### Searching commits
 
@@ -154,14 +166,14 @@ Input and size are taken only from a connection that is attached to the session,
 
 From the host, `data` is one of:
 
-| `type`              | Fields                                  | Meaning                                                                                                                 |
-| ------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `snapshot`          | `data`                                  | The screen and its scrollback, as escape sequences that draw it. Sent when a connection attaches, before anything else. |
-| `output`            | `data`                                  | What the program printed.                                                                                               |
-| `transcript-source` | `id`, `harness`, `cwd`, `first`, `next` | A conversation of a harness in the terminal is being followed; the host keeps its lines `first` up to `next`.           |
-| `transcript`        | `id`, `lines`, `from`                   | Lines of that conversation, in order, the first numbered `from`.                                                        |
-| `transcript-page`   | `id`, `lines`, `from`, `first`, `next`  | The answer to a `transcript-page`, with what the host keeps now.                                                        |
-| `exit`              | `code`                                  | The program ended with that code.                                                                                       |
+| `type`              | Fields                                                              | Meaning                                                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `snapshot`          | `data`                                                              | The screen and its scrollback, as escape sequences that draw it. Sent when a connection attaches, before anything else.                                                                 |
+| `output`            | `data`                                                              | What the program printed.                                                                                                                                                               |
+| `transcript-source` | `id`, `harness`, `cwd`, optional `effort`, `model`, `first`, `next` | A conversation of a harness in the terminal is being followed; the host keeps its lines `first` up to `next`. For Claude, the effort and model it was started with when they are known. |
+| `transcript`        | `id`, `lines`, `from`                                               | Lines of that conversation, in order, the first numbered `from`.                                                                                                                        |
+| `transcript-page`   | `id`, `lines`, `from`, `first`, `next`                              | The answer to a `transcript-page`, with what the host keeps now.                                                                                                                        |
+| `exit`              | `code`                                                              | The program ended with that code.                                                                                                                                                       |
 
 A snapshot has 100 lines above the screen, or none when that would pass 512 KiB.
 

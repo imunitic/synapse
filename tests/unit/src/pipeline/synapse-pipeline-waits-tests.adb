@@ -78,7 +78,24 @@ package body Synapse.Pipeline.Waits.Tests is
          Since     => To_Unbounded_String ("2026-12-12T11:00:00+01:00"),
          others    => <>);
       Text : constant String := JSON.To_String (To_JSON (Edge_Wait));
+
+      --  Asked as a wait of the kind Kind, which is written as Name.
+      procedure Round_Trips (Kind : Wait_Kind; Name : String) is
+         Item    : Wait := Asked;
+         Written : Unbounded_String;
+      begin
+         Item.Kind := Kind;
+         Written := To_Unbounded_String (JSON.To_String (To_JSON (Item)));
+         Assert (Read_Back (Item) = Item, "round-trips: " & Name);
+         Assert
+           (Index (Written, """kind"":""" & Name & """") > 0,
+            "is written as " & Name & ": " & To_String (Written));
+      end Round_Trips;
    begin
+      Round_Trips (Question, "question");
+      Round_Trips (Edge, "edge");
+      Round_Trips (Command, "command");
+      Round_Trips (Steps, "steps");
       Assert (Read_Back (Asked) = Asked, "a question wait round-trips");
       Assert (Read_Back (Edge_Wait) = Edge_Wait, "an edge wait round-trips");
       Assert
@@ -137,19 +154,47 @@ package body Synapse.Pipeline.Waits.Tests is
    procedure Each_Reply_Round_Trips (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Said : constant Reply :=
-        (Kind => Answer, Text => To_Unbounded_String ("Blue."));
-      Held : constant Reply := (Kind => Attached, Pid => 4242);
+        (Kind   => Answer,
+         Text   => To_Unbounded_String ("Blue."),
+         others => <>);
+      Held : constant Reply :=
+        (Kind => Attached, Pid => 4242, others => <>);
+      Claude : constant Synapse.Core.Optional_Text.Option :=
+        Synapse.Core.Optional_Text.Of_Value (To_Unbounded_String ("claude"));
+      Said_By  : constant Reply :=
+        (Kind => Answer, By => Claude, Text => To_Unbounded_String ("Blue."));
+      Taken    : constant Reply := (Kind => Take, others => <>);
+      Taken_By : constant Reply := (Kind => Take, By => Claude);
    begin
       Assert (Read_Back (Said) = Said, "an answer");
-      Assert (Read_Back (Reply'(Kind => Take)).Kind = Take, "take");
+      Assert (Read_Back (Said_By) = Said_By, "an answer given by claude");
+      Assert (Read_Back (Taken) = Taken, "take");
+      Assert (Read_Back (Taken_By) = Taken_By, "a take given by claude");
       Assert (Read_Back (Held) = Held, "attached");
       Assert
-        (Read_Back (Reply'(Kind => Detached)).Kind = Detached, "detached");
-      Assert (Read_Back (Reply'(Kind => Done)).Kind = Done, "done");
+        (Read_Back (Reply'(Kind => Detached, others => <>)).Kind = Detached,
+         "detached");
+      Assert
+        (Read_Back (Reply'(Kind => Done, others => <>)).Kind = Done, "done");
       Assert
         (JSON.To_String (To_JSON (Said)) = "{""answer"":""Blue.""}",
          "an answer is written as one member: "
          & JSON.To_String (To_JSON (Said)));
+      Assert
+        (JSON.To_String (To_JSON (Said_By))
+         = "{""answer"":""Blue."",""by"":""claude""}",
+         "who answered is written after the answer: "
+         & JSON.To_String (To_JSON (Said_By)));
+      Assert
+        (JSON.To_String (To_JSON (Taken_By))
+         = "{""take"":true,""by"":""claude""}",
+         "who took the edge is written after the take: "
+         & JSON.To_String (To_JSON (Taken_By)));
+      Assert
+        (Reply_Results.Value
+           (From_JSON (Value ("{""by"":""claude"",""answer"":""Blue.""}")))
+         = Said_By,
+         "the order of the two members does not matter");
       Assert
         (JSON.To_String (To_JSON (Held)) = "{""attached"":4242}",
          "attached is written with the pid: "
@@ -180,7 +225,81 @@ package body Synapse.Pipeline.Waits.Tests is
       Refused ("{""take"":false}", "document.take");
       Refused ("{""done"":1}", "document.done");
       Refused ("""Blue.""", "document");
+      Refused ("{""by"":""claude""}", "document: 'by' is not a reply");
+      Refused
+        ("{""attached"":12,""by"":""claude""}",
+         "document: 'by' goes only with");
+      Refused
+        ("{""by"":""claude"",""detached"":true}",
+         "document: 'by' goes only with");
+      Refused
+        ("{""done"":true,""by"":""claude""}", "document: 'by' goes only with");
+      Refused
+        ("{""answer"":""a"",""take"":true,""by"":""claude""}",
+         "document: expected exactly one of");
+      Refused ("{""answer"":""a"",""by"":""""}", "document.by");
+      Refused ("{""take"":true,""by"":""  ""}", "document.by");
+      Refused ("{""take"":true,""by"":""a\nb""}", "document.by");
+      Refused ("{""answer"":""a"",""by"":7}", "document.by");
+      Refused ("{""answer"":"""",""by"":""claude""}", "document.answer");
    end A_Malformed_Reply_Is_Refused;
+
+   procedure A_Pause_Request_Round_Trips (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Asked : constant Pause_Request :=
+        (Paused => True,
+         Since  => To_Unbounded_String ("2026-12-17T13:50:00+01:00"),
+         others => <>);
+      By_Claude : constant Pause_Request :=
+        (Paused => False,
+         By     =>
+           Synapse.Core.Optional_Text.Of_Value
+             (To_Unbounded_String ("claude")),
+         Since  => To_Unbounded_String ("2026-12-17T13:55:00+01:00"));
+
+      procedure Written_As (Item : Pause_Request; Text : String) is
+         Written : constant String := JSON.To_String (To_JSON (Item));
+         Read    : constant Pause_Results.Result := From_JSON (Value (Text));
+      begin
+         Assert (Written = Text, "written as " & Text & ": " & Written);
+         Assert
+           (Pause_Results.Is_Success (Read)
+            and then Pause_Results.Value (Read) = Item,
+            "and reads back the same: " & Text);
+      end Written_As;
+   begin
+      Written_As
+        (Asked, "{""paused"":true,""since"":""2026-12-17T13:50:00+01:00""}");
+      Written_As
+        (By_Claude,
+         "{""paused"":false,""by"":""claude"","
+         & """since"":""2026-12-17T13:55:00+01:00""}");
+   end A_Pause_Request_Round_Trips;
+
+   procedure A_Malformed_Pause_Request_Is_Refused
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Refused (Text, Where : String) is
+         Read : constant Pause_Results.Result := From_JSON (Value (Text));
+      begin
+         Assert (not Pause_Results.Is_Success (Read), "refused: " & Text);
+         Assert
+           (Ada.Strings.Fixed.Index
+              (To_String (Pause_Results.Error (Read)), Where) = 1,
+            "names " & Where & ": " & To_String (Pause_Results.Error (Read)));
+      end Refused;
+   begin
+      Refused ("true", "document: expected an object");
+      Refused ("{""since"":""t""}", "document: 'paused' is missing");
+      Refused ("{""paused"":true}", "document: 'since' is missing");
+      Refused ("{""paused"":""yes"",""since"":""t""}", "document.paused");
+      Refused ("{""paused"":true,""since"":7}", "document.since");
+      Refused
+        ("{""paused"":true,""by"":"""",""since"":""t""}", "document.by");
+      Refused ("{""paused"":true,""by"":7,""since"":""t""}", "document.by");
+   end A_Malformed_Pause_Request_Is_Refused;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -202,8 +321,14 @@ package body Synapse.Pipeline.Waits.Tests is
         (T, Each_Reply_Round_Trips'Access, "Each kind of reply round-trips");
       Register_Routine
         (T, A_Malformed_Reply_Is_Refused'Access,
-         "An unknown member, two members, an empty answer and a pid that "
-         & "is not a whole number are refused");
+         "An unknown member, two members, an empty answer, a pid that is "
+         & "not a whole number and a misplaced or bad by are refused");
+      Register_Routine
+        (T, A_Pause_Request_Round_Trips'Access,
+         "A request to pause or to go on round-trips, with and without by");
+      Register_Routine
+        (T, A_Malformed_Pause_Request_Is_Refused'Access,
+         "A malformed request to pause is refused, with the member named");
    end Register_Tests;
 
 end Synapse.Pipeline.Waits.Tests;

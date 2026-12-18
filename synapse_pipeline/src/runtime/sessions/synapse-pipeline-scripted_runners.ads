@@ -28,10 +28,12 @@ with Synapse.Pipeline.Sessions;
 --  question is in a run without a terminal: once the person answers, the
 --  session goes on with the step's next answer; a turn the person ended in
 --  an attached terminal is checked as the result instead; an answer nobody
---  gave fails the session as unanswered. Without an escalation a question is
---  no result. Any answer may have a `delay_seconds`, how long its session
---  takes before it comes back, so that a run can be watched from outside. A
---  step with no answer left fails with an execution error that says so.
+--  gave fails the session as unanswered. A session that goes on after its
+--  quota has reset is given the step's next answer. Without an escalation a
+--  question is no result. Any answer may have a `delay_seconds`, how long its
+--  session takes before it comes back, so that a run can be watched from
+--  outside. A step with no answer left fails with an execution error that says
+--  so.
 
 package Synapse.Pipeline.Scripted_Runners is
 

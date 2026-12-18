@@ -39,6 +39,21 @@ export const snapshotSchema = z.object({
 
 export type Snapshot = z.infer<typeof snapshotSchema>
 
+// Where a folder is, for the bar under a terminal: the repository it is in, where HEAD is, and the
+// lines that the working tree and the index add and remove against HEAD. Outside a repository, the
+// folder's own name, no root, no head and no counts.
+export const folderPositionSchema = z.object({
+  repository: z.boolean(),
+  // The name of the repository's root folder, or of the folder itself outside a repository.
+  name: z.string(),
+  root: z.string().nullable(),
+  head: headPositionSchema,
+  added: z.number().int().nonnegative(),
+  removed: z.number().int().nonnegative(),
+})
+
+export type FolderPosition = z.infer<typeof folderPositionSchema>
+
 // A commit named by the page: 7 to 64 hexadecimal digits, so that git never reads it as an option.
 export const commitIdSchema = z.string().regex(/^[0-9a-f]{7,64}$/)
 

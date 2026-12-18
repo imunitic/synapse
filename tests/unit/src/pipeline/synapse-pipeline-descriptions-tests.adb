@@ -46,7 +46,8 @@ package body Synapse.Pipeline.Descriptions.Tests is
          Model => (Found => True, Value => U ("m-1")),
          Effort => (Found => True, Value => U ("xhigh")),
          Permissions => (Found => True, Value => U ("Read_Only")),
-         Timeout_Seconds => 90, Retries => 2,
+         Timeout_Seconds => 90, Idle_Seconds => 30, Command_Seconds => 600,
+         Retries => 2,
          others => <>);
       Second.Origins.Append
         (Resolved.Origin'
@@ -92,9 +93,19 @@ package body Synapse.Pipeline.Descriptions.Tests is
          "Workspace_Write",
          "a step with no level shows the default");
       Assert
-        (JSON.As_Integer (JSON.Member_Value (A, "timeout_seconds")) =
-         Long_Long_Integer (Settings.Default_Timeout_Seconds),
-         "a step with no limit shows the configured one");
+        (JSON.Kind_Of (JSON.Member_Value (A, "timeout_seconds")) =
+         JSON.JSON_Null,
+         "a step with no limit anywhere has null");
+      Assert
+        (JSON.As_Integer (JSON.Member_Value (A, "idle_timeout_seconds")) = 900
+         and then JSON.As_Integer
+                    (JSON.Member_Value (A, "command_timeout_seconds")) = 7_200,
+         "and the defaults for silence and for a command");
+      Assert
+        (JSON.As_Integer (JSON.Member_Value (B, "idle_timeout_seconds")) = 30
+         and then JSON.As_Integer
+                    (JSON.Member_Value (B, "command_timeout_seconds")) = 600,
+         "the second step has its own of both");
       Assert
         (JSON.Kind_Of (JSON.Member_Value (A, "model")) = JSON.JSON_Null
          and then JSON.Kind_Of (JSON.Member_Value (A, "assignment")) =
@@ -411,7 +422,25 @@ package body Synapse.Pipeline.Descriptions.Tests is
       pragma Unreferenced (T);
       Settings : Configs.Config;
    begin
+      declare
+         Limits : constant JSON.Value :=
+           JSON.Member_Value (Describe (Sample, Settings), "limits");
+      begin
+         Assert
+           (JSON.Has_Member (Limits, "default_timeout_seconds")
+            and then JSON.Kind_Of
+                       (JSON.Member_Value (Limits, "default_timeout_seconds"))
+                     = JSON.JSON_Null,
+            "no time limit is null");
+         Assert
+           (JSON.Has_Member (Limits, "step_ceiling")
+            and then JSON.Kind_Of (JSON.Member_Value (Limits, "step_ceiling"))
+                     = JSON.JSON_Null,
+            "and so is no limit on the steps");
+      end;
       Settings.Default_Timeout_Seconds := 120;
+      Settings.Default_Idle_Seconds := 60;
+      Settings.Default_Command_Seconds := 240;
       Settings.Step_Ceiling := 7;
       Settings.Runner := Configs.Scripted_Runner;
       Settings.Environment.Insert
@@ -429,6 +458,19 @@ package body Synapse.Pipeline.Descriptions.Tests is
             and then JSON.As_String (JSON.Member_Value (Limits, "runner")) =
                      "scripted",
             "the limits that apply");
+         Assert
+           (JSON.As_Integer
+              (JSON.Member_Value (Limits, "default_idle_timeout_seconds")) = 60
+            and then JSON.As_Integer
+                       (JSON.Member_Value
+                          (Limits, "default_command_timeout_seconds")) = 240,
+            "those for silence and for a command");
+         Assert
+           (JSON.As_Integer
+              (JSON.Member_Value
+                 (JSON.Element (JSON.Member_Value (Document, "steps"), 1),
+                  "timeout_seconds")) = 120,
+            "a step with no limit shows the configured one");
          Assert
            (Ada.Strings.Fixed.Index
               (JSON.To_String (Document), "private") = 0,

@@ -121,6 +121,36 @@ package body Synapse.Pipeline.Inspection.Tests is
       end;
    end Info_Is_The_Run_In_Brief;
 
+   procedure Info_Says_When_The_Run_Began_And_Ended
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Seen : Snapshot := Seen_Run;
+   begin
+      Assert
+        (not JSON.Has_Member (Info (Seen), "started")
+         and then not JSON.Has_Member (Info (Seen), "ended"),
+         "no times when they are not known");
+      Seen.Started := To_Unbounded_String ("2026-12-17T13:00:00+01:00");
+      Assert
+        (JSON.As_String
+           (JSON.Member_Value
+              (Result_Of (Seen, "{""command"":""info""}"), "started")) =
+         "2026-12-17T13:00:00+01:00"
+         and then not JSON.Has_Member (Info (Seen), "ended"),
+         "a run that goes on has only its start");
+      Seen.Run.Status := States.Completed;
+      Seen.Ended := To_Unbounded_String ("2026-12-17T14:05:00+01:00");
+      Assert
+        (JSON.As_String
+           (Result_Of
+              (Seen,
+               "{""command"":""query"",""expression"":"
+               & "{""var"":""ended""}}")) =
+         "2026-12-17T14:05:00+01:00",
+         "one that is over also has its end, which a query sees");
+   end Info_Says_When_The_Run_Began_And_Ended;
+
    procedure Info_Says_Which_Run_Started_This_One
      (T : in out Test_Cases_Class)
    is
@@ -411,7 +441,8 @@ package body Synapse.Pipeline.Inspection.Tests is
              ((State  => Waiting,
                Reason => To_Unbounded_String ("Which one?"),
                Since  => To_Unbounded_String ("2026-12-12T10:00:00+01:00"),
-               Kind   => Question)));
+               Kind   => Question,
+               others => <>)));
       Working : constant String :=
         JSON.To_String
           (Attention_JSON
@@ -424,15 +455,30 @@ package body Synapse.Pipeline.Inspection.Tests is
              ((State  => Waiting,
                Reason => To_Unbounded_String ("Once more?"),
                Since  => To_Unbounded_String ("2026-12-12T10:00:00+01:00"),
-               Kind   => Edge)));
+               Kind   => Edge,
+               others => <>)));
       In_Terminal : constant String :=
         JSON.To_String
           (Attention_JSON
              ((State  => Waiting,
                Reason => To_Unbounded_String ("Over to you"),
                Since  => To_Unbounded_String ("2026-12-12T10:00:00+01:00"),
-               Kind   => None)));
+               Kind   => None,
+               others => <>)));
+
+      --  What a wait of the kind Kind says as its kind.
+      function Said (Kind : Wait_Kind) return String is
+        (JSON.As_String
+           (JSON.Member_Value
+              (Attention_JSON ((State => Waiting, Kind => Kind, others => <>)),
+               "kind")));
    begin
+      Assert
+        (Said (Command) = "command",
+         "a run that asks about a command says so: " & Said (Command));
+      Assert
+        (Said (Steps) = "steps",
+         "and one that asks for more steps: " & Said (Steps));
       Assert
         (Ada.Strings.Fixed.Index (Asked, """kind"":""question""") > 0,
          "a run waiting for an answer says it is a question: " & Asked);
@@ -447,6 +493,43 @@ package body Synapse.Pipeline.Inspection.Tests is
          "nor has an interactive run's wait: " & In_Terminal);
    end Attention_Says_What_A_Run_Waits_For;
 
+   procedure The_Brief_Names_The_Open_Call (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Seen : Snapshot := Seen_Run;
+
+      function Command return JSON.Value
+      is (JSON.Member_Value
+            (Result_Of (Seen, "{""command"":""info""}"), "command"));
+   begin
+      Assert
+        (not JSON.Has_Member (Info (Seen), "command"),
+         "there is none while no call is open");
+      Seen.Command.Text := To_Unbounded_String ("running just test");
+      Seen.Command.Since := To_Unbounded_String ("2026-12-17T13:00:00Z");
+      Assert
+        (Command =
+         Value
+           ("{""text"":""running just test"","
+            & """since"":""2026-12-17T13:00:00Z"",""cpu_idle_since"":null}"),
+         "the call: " & JSON.To_String (Command));
+      Seen.Command.Cpu_Idle_Since :=
+        To_Unbounded_String ("2026-12-17T13:10:00Z");
+      Seen.Attention.State := Running;
+      Assert
+        (JSON.As_String (JSON.Member_Value (Command, "cpu_idle_since")) =
+         "2026-12-17T13:10:00Z"
+         and then JSON.Has_Member (Info (Seen), "attention"),
+         "with the time its programs last worked, beside the attention");
+      Assert
+        (JSON.As_String
+           (Result_Of
+              (Seen,
+               "{""command"":""query"",""expression"":"
+               & "{""var"":""command.text""}}")) =
+         "running just test",
+         "a query can ask for it");
+   end The_Brief_Names_The_Open_Call;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -460,6 +543,9 @@ package body Synapse.Pipeline.Inspection.Tests is
    begin
       Register_Routine
         (T, Info_Is_The_Run_In_Brief'Access, "Info is the run in brief");
+      Register_Routine
+        (T, Info_Says_When_The_Run_Began_And_Ended'Access,
+         "Info says when the run began and ended");
       Register_Routine
         (T, Info_Says_Which_Run_Started_This_One'Access,
          "Info says which run started this one");
@@ -493,6 +579,9 @@ package body Synapse.Pipeline.Inspection.Tests is
       Register_Routine
         (T, Attention_Says_What_A_Run_Waits_For'Access,
          "Attention says what a run waits for");
+      Register_Routine
+        (T, The_Brief_Names_The_Open_Call'Access,
+         "The brief names the open call");
    end Register_Tests;
 
 end Synapse.Pipeline.Inspection.Tests;

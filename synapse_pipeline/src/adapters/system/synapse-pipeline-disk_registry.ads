@@ -1,6 +1,9 @@
+private with Ada.Containers.Indefinite_Ordered_Maps;
+private with Ada.Finalization;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.Text_Lists;
+private with Synapse.Pipeline.File_Locks;
 with Synapse.Pipeline.Registry_Store;
 
 --  The registry on the disk of the machine the program runs on:
@@ -13,6 +16,11 @@ with Synapse.Pipeline.Registry_Store;
 --                       whole
 --    reply.json         the reply to it, until the run takes it, replaced
 --                       whole
+--    pause.json         the request to pause the run or to let it go on,
+--                       until the run has read that it may go on, replaced
+--                       whole
+--    run.lock           an empty file the run's program has locked while it
+--                       lives
 --    transcripts/       one file a step attempt
 --
 --  Each operation makes one attempt.
@@ -32,6 +40,11 @@ package Synapse.Pipeline.Disk_Registry is
    function Create
      (R : in out Disk_Registry; Id : String)
       return Registry_Store.Create_Result;
+
+   overriding
+   function Hold
+     (R : in out Disk_Registry; Id : String)
+      return Registry_Store.Hold_Result;
 
    overriding
    function Replace_Summary
@@ -90,10 +103,22 @@ package Synapse.Pipeline.Disk_Registry is
      (R : in out Disk_Registry; Id : String) return Boolean;
 
    overriding
+   function Replace_Pause
+     (R : in out Disk_Registry; Id, Content : String) return Boolean;
+
+   overriding
+   function Remove_Pause
+     (R : in out Disk_Registry; Id : String) return Boolean;
+
+   overriding
    function Remove (R : in out Disk_Registry; Id : String) return Boolean;
 
    overriding
    function Ids (R : Disk_Registry) return Synapse.Core.Text_Lists.Vector;
+
+   overriding
+   function Is_Held
+     (R : Disk_Registry; Id : String) return Registry_Store.Holder;
 
    overriding
    function Read_Summary
@@ -109,6 +134,10 @@ package Synapse.Pipeline.Disk_Registry is
 
    overriding
    function Read_Reply
+     (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content;
+
+   overriding
+   function Read_Pause
      (R : Disk_Registry; Id : String) return Registry_Store.Maybe_Content;
 
    overriding
@@ -157,8 +186,24 @@ package Synapse.Pipeline.Disk_Registry is
 
 private
 
+   package Lock_Maps is new Ada.Containers.Indefinite_Ordered_Maps
+     (String, File_Locks.Lock, "=" => File_Locks."=");
+
+   --  The locks on the executions this store holds, by id. They are let go of
+   --  with the store.
+   type Held_Locks is new Ada.Finalization.Limited_Controlled with record
+      Items : Lock_Maps.Map;
+   end record;
+
+   --  Lets go of the lock on the execution Id, if it has one.
+   procedure Let_Go (L : in out Held_Locks; Id : String);
+
+   overriding
+   procedure Finalize (L : in out Held_Locks);
+
    type Disk_Registry is limited new Registry_Store.Store with record
-      Root : Ada.Strings.Unbounded.Unbounded_String;
+      Root  : Ada.Strings.Unbounded.Unbounded_String;
+      Locks : Held_Locks;
    end record;
 
 end Synapse.Pipeline.Disk_Registry;

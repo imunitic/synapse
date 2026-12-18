@@ -67,6 +67,9 @@ fn the_names_of_a_definition_a_run_and_a_graph_are_of_the_form_a_path_cannot_be_
     allowed("run.stop", "executionId", json!("exec-0a1b2c3d"));
     for id in ["../x", "", "a b", "x".repeat(65).as_str()] {
         refused("run.stop", "executionId", json!(id));
+        refused("run.pause", "id", json!(id));
+        refused("run.resume", "id", json!(id));
+        refused("run.continue", "id", json!(id));
     }
     refused("run.start", "pipeline", json!("1Bad"));
     refused("run.start", "pipeline", json!("has space"));

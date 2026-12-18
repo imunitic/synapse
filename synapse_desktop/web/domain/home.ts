@@ -1,6 +1,5 @@
 // What the home page's cards say, worked out from what the pages already know.
 
-import type { VaultCategory } from './attention.ts'
 import { RUN_AGE_DAYS } from './attention.ts'
 import type { ExecutionSummary } from './executions.ts'
 import { terminalName, type Page, type TerminalSession } from '../state/state.ts'
@@ -27,11 +26,6 @@ export function runCounts(runs: readonly ExecutionSummary[], now: Date): RunCoun
 // The newest runs that have a record of when they began.
 export function recentRuns(runs: readonly ExecutionSummary[], count: number): ExecutionSummary[] {
   return runs.filter((run) => run.started !== null).slice(0, count)
-}
-
-// The vault's categories as counts by name.
-export function vaultCounts(categories: readonly VaultCategory[]): Record<string, number> {
-  return Object.fromEntries(categories.map((category) => [category.key, category.items.length]))
 }
 
 // A line of the "Running now" card for a session whose program is running.

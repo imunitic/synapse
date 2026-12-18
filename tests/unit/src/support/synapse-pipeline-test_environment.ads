@@ -1,6 +1,7 @@
 with Synapse.Pipeline.Commands;
 with Synapse.Pipeline.Fake_Files;
 with Synapse.Pipeline.Fake_Process;
+with Synapse.Pipeline.Fake_Process_Times;
 with Synapse.Pipeline.Fake_Registry;
 with Synapse.Pipeline.Fake_Terminal;
 with Synapse.Pipeline.Fake_Transport;
@@ -23,6 +24,7 @@ package Synapse.Pipeline.Test_Environment is
       Terminal  : aliased Synapse.Pipeline.Fake_Terminal.Fake_Terminal;
       Trees     :
         aliased Synapse.Pipeline.Fake_Working_Trees.Fake_Working_Trees;
+      Times     : aliased Synapse.Pipeline.Fake_Process_Times.Fake_Reader;
    end record;
 
    function Env
@@ -33,6 +35,7 @@ package Synapse.Pipeline.Test_Environment is
       Files   => F.Files'Access, Inspector => F.Inspector'Access,
       Sessions => F.Sessions'Access, Registry => F.Registry'Access,
       Terminal => F.Terminal'Access, Trees => F.Trees'Access,
+      Times => F.Times'Access,
       Argv0   => <>);
 
    --  The arguments as a list.

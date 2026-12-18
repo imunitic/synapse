@@ -346,3 +346,67 @@ describe('a failure a handler caught', () => {
     expect(progress.caughtBy).toEqual({})
   })
 })
+
+describe('a run that was continued', () => {
+  const plan = [
+    { kind: 'step.started', step: 'Develop', detail: null },
+    { kind: 'step.finished', step: 'Develop', detail: { outcome: 'Done', next: 'Test' } },
+    { kind: 'step.started', step: 'Test', detail: null },
+  ]
+  const continued = {
+    kind: 'run.continued',
+    step: 'Test',
+    detail: { after: 'interrupted', failure: null },
+  }
+  const again = { kind: 'step.started', step: 'Test', detail: null }
+  const done = { kind: 'step.finished', step: 'Test', detail: { outcome: 'Done', next: 'Review' } }
+  const read = (lines: readonly object[]) => parseEvents(childEvents(lines))
+  const steps = (lines: readonly object[]) =>
+    visitsOf(read(lines)).map((v) => [v.n, v.step, v.outcome])
+
+  it('has one visit to the step it was continued in, however often it was', () => {
+    const lines = [...plan, continued, again, continued, again, done]
+    expect(steps(lines)).toEqual([
+      [1, 'Develop', 'Done'],
+      [2, 'Test', 'Done'],
+    ])
+    const progress = progressOf(develop, read(lines), {
+      status: 'running',
+      currentStep: 'Review',
+      failureStep: null,
+      fired: [0],
+    })
+    expect(progress.steps['Test']).toMatchObject({ state: 'done', visits: 1, outcome: 'Done' })
+  })
+
+  it('counts the visits after it as the run does, so a child run finds its visit', () => {
+    const child = {
+      kind: 'child.started',
+      step: 'Review',
+      detail: { pipeline: 'Compile', child: 'exec-c1', visit: 3, attempt: 1 },
+    }
+    const review = { kind: 'step.started', step: 'Review', detail: null }
+    const visits = visitsOf(read([...plan, continued, again, done, review, child]))
+    expect(visits.map((v) => [v.n, v.child])).toEqual([
+      [1, null],
+      [2, null],
+      [3, 'exec-c1'],
+    ])
+  })
+
+  it('has a visit of its own for a step that had not started yet', () => {
+    expect(steps([...plan.slice(0, 2), continued, again])).toEqual([
+      [1, 'Develop', 'Done'],
+      [2, 'Test', null],
+    ])
+  })
+
+  it('has a visit of its own for a step the run comes back to later', () => {
+    const back = { ...done, detail: { outcome: 'Again', next: 'Test' } }
+    expect(steps([...plan, continued, again, back, again])).toEqual([
+      [1, 'Develop', 'Done'],
+      [2, 'Test', 'Again'],
+      [3, 'Test', null],
+    ])
+  })
+})

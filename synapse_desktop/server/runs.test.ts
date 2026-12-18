@@ -6,12 +6,14 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig } from '../shared/calls.ts'
 import {
-  AnswerRefused,
   answerRun,
+  CommandRefused,
   createRunStarter,
   FolderNotFound,
   NotStartedHere,
+  pauseRun,
   RecordsRefused,
+  resumeRun,
   RunNotStarted,
   runsFolders,
   stopChildRun,
@@ -167,6 +169,93 @@ describe.skipIf(process.platform === 'win32')('createRunStarter', () => {
   it('cannot stop a run it did not start', async () => {
     const starter = createRunStarter(await script('stub', STUB), process.env)
     expect(() => starter.stop('exec-unknown')).toThrow(NotStartedHere)
+  })
+
+  describe('a run that is continued', () => {
+    // A stand-in for `synapse-pipeline run --continue <id>`: it refuses the run exec-done, and for
+    // any other does what the real one does: ends the cut last line of the events, adds
+    // `run.continued` and goes on, as a shim that waits for what it started.
+    const CONTINUE_STUB = `#!/bin/sh
+dir="$SYNAPSE_PIPELINE_WORK_DIR/pipelines/$3"
+if [ "$3" = "exec-done" ]; then
+  echo "error: exec-done has completed" >&2
+  exit 1
+fi
+echo "$*" > "$dir/args"
+echo "$TOKEN" > "$dir/token"
+sleep 30 &
+echo $! > "$dir/child.pid"
+echo $$ > "$dir/pid"
+sleep 0.3
+printf '\\n{"sequence":8,"kind":"run.continued","step":"Build","detail":{}}\\n' >> "$dir/events.jsonl"
+wait
+`
+
+    // A run that was continued once before and whose program was then killed as it wrote an event.
+    async function interruptedRun(id: string): Promise<string> {
+      const record = join(work, 'pipelines', id)
+      await mkdir(record)
+      const before = JSON.stringify({ sequence: 6, kind: 'run.continued', step: 'Build' })
+      await writeFile(join(record, 'events.jsonl'), `${before}\n{"sequence":7,"ki`)
+      return record
+    }
+
+    it('is answered when its events say so, and can then be stopped', async () => {
+      const starter = createRunStarter(await script('stub', CONTINUE_STUB), process.env, dir, () =>
+        Promise.resolve({
+          TOKEN: 'from-login',
+          SYNAPSE_PIPELINE_WORK_DIR: join(dir, 'elsewhere'),
+        }),
+      )
+      const record = await interruptedRun('exec-1')
+      await starter.continueRun('exec-1', config())
+      // The `run.continued` of the time before is not taken for this one.
+      const events = await readFile(join(record, 'events.jsonl'), 'utf8')
+      expect(events.split('run.continued')).toHaveLength(3)
+      expect(await readWhenWritten(join(record, 'args'))).toBe('run --continue exec-1\n')
+      expect(await readWhenWritten(join(record, 'token'))).toBe('from-login\n')
+
+      const { pid, childPid } = await pidsOf('exec-1')
+      expect(alive(pid) && alive(childPid)).toBe(true)
+      starter.stop('exec-1')
+      for (let i = 0; i < 40 && (alive(pid) || alive(childPid)); i++) {
+        await new Promise((r) => setTimeout(r, 50))
+      }
+      expect(alive(pid) || alive(childPid)).toBe(false)
+    })
+
+    it('is not one to stop when it has ended at once', async () => {
+      const stub = CONTINUE_STUB.replace('sleep 30 &\n', 'true &\n').replace('sleep 0.3\n', '')
+      const starter = createRunStarter(await script('stub', stub), process.env, dir)
+      await interruptedRun('exec-1')
+      await starter.continueRun('exec-1', config())
+      const stopped = () => {
+        try {
+          starter.stop('exec-1')
+          return true
+        } catch {
+          return false
+        }
+      }
+      for (let i = 0; i < 40 && stopped(); i++) await new Promise((r) => setTimeout(r, 50))
+      expect(() => starter.stop('exec-1')).toThrow(NotStartedHere)
+    })
+
+    it('is an error with what the program said when it cannot be continued', async () => {
+      const starter = createRunStarter(await script('stub', CONTINUE_STUB), process.env, dir)
+      await interruptedRun('exec-done')
+      const refused = starter.continueRun('exec-done', config())
+      await expect(refused).rejects.toBeInstanceOf(CommandRefused)
+      await expect(refused).rejects.toThrow('error: exec-done has completed')
+      expect(() => starter.stop('exec-done')).toThrow(NotStartedHere)
+    })
+
+    it('is an error without a work directory, or when the binary cannot be run', async () => {
+      const starter = createRunStarter(await script('stub', CONTINUE_STUB), process.env, dir)
+      await expect(starter.continueRun('exec-1', defaultConfig)).rejects.toThrow(RunNotStarted)
+      const missing = createRunStarter(join(dir, 'missing'), process.env, dir)
+      await expect(missing.continueRun('exec-1', config())).rejects.toThrow(RunNotStarted)
+    })
   })
 
   describe('a child run it did not start', () => {
@@ -552,7 +641,7 @@ if [ "$2" = "exec-taken" ]; then
 fi
 `
 
-describe.skipIf(process.platform === 'win32')('answerRun', () => {
+describe.skipIf(process.platform === 'win32')('answerRun, pauseRun and resumeRun', () => {
   let dir: string
 
   beforeEach(async () => {
@@ -589,7 +678,7 @@ describe.skipIf(process.platform === 'win32')('answerRun', () => {
 
   it('is an error with what the command said when it refuses', async () => {
     const answered = answerRun(await stub(), env(), 'exec-taken', { text: 'hello' })
-    await expect(answered).rejects.toBeInstanceOf(AnswerRefused)
+    await expect(answered).rejects.toBeInstanceOf(CommandRefused)
     await expect(answered).rejects.toThrow('error: exec-taken already has an answer or is attached')
   })
 
@@ -597,5 +686,20 @@ describe.skipIf(process.platform === 'win32')('answerRun', () => {
     await expect(
       answerRun(join(dir, 'missing'), env(), 'exec-1', { text: 'hello' }),
     ).rejects.toBeInstanceOf(RunNotStarted)
+  })
+
+  it('runs pause and resume with the id of the run', async () => {
+    await pauseRun(await stub(), env(), 'exec-1')
+    expect((await readFile(join(dir, 'args'), 'utf8')).trim()).toBe('pause exec-1')
+    await resumeRun(await stub(), env(), 'exec-1')
+    expect((await readFile(join(dir, 'args'), 'utf8')).trim()).toBe('resume exec-1')
+  })
+
+  it('is an error with what pause or resume said when it refuses', async () => {
+    for (const tell of [pauseRun, resumeRun]) {
+      const told = tell(await stub(), env(), 'exec-taken')
+      await expect(told).rejects.toBeInstanceOf(CommandRefused)
+      await expect(told).rejects.toThrow('error: exec-taken already has an answer')
+    }
   })
 })

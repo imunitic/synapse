@@ -208,7 +208,25 @@ package body Synapse.Pipeline.Commands.Show.Tests is
            (Has (Out_Text, "  edge 0  Review -> Develop"), "the edge");
          Assert (Has (Out_Text, "max iterations 5"), "its bound");
          Assert (Has (Out_Text, "runner process"), "the limits");
+         Assert
+           (Has
+              (Out_Text,
+               "permissions Workspace_Write  timeout none  idle timeout 900s  "
+               & "command timeout 7200s  retries 0"),
+            "a step's times: " & Out_Text);
+         Assert
+           (Has
+              (Out_Text,
+               "  limits  timeout none  idle timeout 900s  command timeout "
+               & "7200s  steps none  runner "),
+            "the times that apply: " & Out_Text);
       end;
+      F.Base.Console.Clear;
+      F.Base.Vars.Set ("SYNAPSE_PIPELINE_TIMEOUT", "90s");
+      Assert
+        (Run (Env (F), Args ("Develop_Feature")) = 0
+         and then Has (F.Base.Console.Out_Text, "  limits  timeout 90s  idle"),
+         "a time limit that is set: " & F.Base.Console.Out_Text);
    end Text_Is_The_Same_Information_For_A_Person;
 
    procedure An_Edge_Shows_Its_Extensions_Only_When_It_Has_Them

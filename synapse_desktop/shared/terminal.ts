@@ -115,6 +115,10 @@ export const terminalHostStreamSchema = z.discriminatedUnion('type', [
     id: z.string(),
     harness: z.enum(['Claude', 'Codex', 'Opencode']),
     cwd: z.string(),
+    // The effort a Claude session was started with, when it is known.
+    effort: z.string().optional(),
+    // The model a Claude session was started with, when it is known.
+    model: z.string().optional(),
     // From a host that pages: the lines it keeps, from `first` up to but not including `next`.
     first: lineNumberSchema.optional(),
     next: lineNumberSchema.optional(),

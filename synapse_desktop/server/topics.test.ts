@@ -34,6 +34,7 @@ beforeEach(async () => {
     configFile: join(dir, 'config.json'),
     runs: {
       start: () => Promise.reject(new Error('no')),
+      continueRun: () => Promise.reject(new Error('not used')),
       stop: () => undefined,
       stopAll: () => undefined,
     },

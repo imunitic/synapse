@@ -33,6 +33,10 @@ package body Synapse.Pipeline.Attributes is
    String_Only : constant Value_Set :=
      [Syntax.String_Value => True, others => False];
 
+   --  Whether the attribute Name holds a length of time.
+   function Is_Duration (Name : String) return Boolean is
+     (Name in "Timeout" | "Idle_Timeout" | "Command_Timeout");
+
    --  The rule for Name in Where: only Prompt takes different values in
    --  different places.
    function Rule_Of (Name : String; Where : Context) return Rule is
@@ -68,7 +72,7 @@ package body Synapse.Pipeline.Attributes is
            (True, Both,
             [Syntax.Name_Value | Syntax.String_Value => True,
              others => False]);
-      elsif Name = "Timeout" then
+      elsif Is_Duration (Name) then
          return (True, Both, String_Only);
       elsif Name = "Retries" then
          return
@@ -267,13 +271,13 @@ package body Synapse.Pipeline.Attributes is
            (Item,
             "'" & To_String (Item.Item.Name) & "' is not a permission "
             & "level; the levels are " & Permission_Levels.Names);
-      elsif Name = "Timeout"
+      elsif Is_Duration (Name)
         and then Durations.Seconds (To_String (Item.Item.Text)) = 0
       then
          return At_Value
            (Item,
-            "'Timeout' is a number and a unit, such as ""30m"", of at most "
-            & "30 days; found """ & To_String (Item.Item.Text) & """");
+            "'" & Name & "' is a number and a unit, such as ""30m"", of at "
+            & "most 30 days; found """ & To_String (Item.Item.Text) & """");
       elsif Name = "Retries"
         and then Item.Item.Number > Limits.Largest_Repeat
       then

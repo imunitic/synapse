@@ -16,6 +16,24 @@ package body Synapse.Pipeline.Fake_Registry.Tests is
       Registry_Contract.Check (F, "x");
    end It_Meets_The_Contract;
 
+   procedure It_Says_Who_Holds_An_Execution (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : Fake_Registry;
+
+      procedure Other_Holds is
+      begin
+         F.Set_Holder ("x", Registry_Store.Yes);
+      end Other_Holds;
+
+      procedure Other_Lets_Go is
+      begin
+         F.Set_Holder ("x", Registry_Store.No);
+      end Other_Lets_Go;
+   begin
+      Registry_Contract.Check_Holding
+        (F, "x", Other_Holds'Access, Other_Lets_Go'Access);
+   end It_Says_Who_Holds_An_Execution;
+
    procedure An_Operation_Can_Be_Made_To_Fail (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F : Fake_Registry;
@@ -77,6 +95,9 @@ package body Synapse.Pipeline.Fake_Registry.Tests is
    begin
       Register_Routine
         (T, It_Meets_The_Contract'Access, "It meets the registry contract");
+      Register_Routine
+        (T, It_Says_Who_Holds_An_Execution'Access,
+         "It says who holds an execution");
       Register_Routine
         (T, An_Operation_Can_Be_Made_To_Fail'Access,
          "An operation can be made to fail");

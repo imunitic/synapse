@@ -2,6 +2,7 @@ package body Synapse.Pipeline.Fake_Registry is
 
    use Ada.Strings.Unbounded;
    use type Registry_Store.Create_Result;
+   use type Registry_Store.Holder;
 
    overriding
    procedure Open (F : in out Fake_Registry; Work_Directory : String) is
@@ -81,6 +82,45 @@ package body Synapse.Pipeline.Fake_Registry is
          end;
       end if;
    end Update;
+
+   procedure Set_Holder
+     (F : in out Fake_Registry; Id : String; Held : Registry_Store.Holder)
+   is
+      Found : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         Item.Holder := Held;
+         Item.Is_Mine := False;
+      end Change;
+   begin
+      Update (F, Id, Change'Access, Found);
+   end Set_Holder;
+
+   overriding
+   function Hold
+     (F : in out Fake_Registry; Id : String)
+      return Registry_Store.Hold_Result
+   is
+      Result : Registry_Store.Hold_Result := Registry_Store.Failed;
+      Found  : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         if Item.Holder = Registry_Store.Yes and then not Item.Is_Mine then
+            Result := Registry_Store.Taken;
+         else
+            Item.Holder := Registry_Store.Yes;
+            Item.Is_Mine := True;
+            Result := Registry_Store.Held;
+         end if;
+      end Change;
+   begin
+      if Attempt (F, Hold_Op) then
+         Update (F, Id, Change'Access, Found);
+      end if;
+      return Result;
+   end Hold;
 
    overriding
    function Replace_Summary
@@ -367,6 +407,44 @@ package body Synapse.Pipeline.Fake_Registry is
    end Remove_Reply;
 
    overriding
+   function Replace_Pause
+     (F : in out Fake_Registry; Id, Content : String) return Boolean
+   is
+      Found : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         Item.Pause := To_Unbounded_String (Content);
+         Item.Has_Pause := True;
+      end Change;
+   begin
+      if not Attempt (F, Pause_Op) then
+         return False;
+      end if;
+      Update (F, Id, Change'Access, Found);
+      return Found;
+   end Replace_Pause;
+
+   overriding
+   function Remove_Pause
+     (F : in out Fake_Registry; Id : String) return Boolean
+   is
+      Found : Boolean;
+
+      procedure Change (Item : in out Execution) is
+      begin
+         Item.Pause := Null_Unbounded_String;
+         Item.Has_Pause := False;
+      end Change;
+   begin
+      if not Attempt (F, Pause_Op) then
+         return False;
+      end if;
+      Update (F, Id, Change'Access, Found);
+      return True;
+   end Remove_Pause;
+
+   overriding
    function Remove (F : in out Fake_Registry; Id : String) return Boolean is
    begin
       if not Attempt (F, Remove_Op) then
@@ -385,6 +463,12 @@ package body Synapse.Pipeline.Fake_Registry is
       end loop;
       return Result;
    end Ids;
+
+   overriding
+   function Is_Held
+     (F : Fake_Registry; Id : String) return Registry_Store.Holder is
+     (if F.Held.Contains (Id) then F.Held.Element (Id).Holder
+      else Registry_Store.Unknown);
 
    overriding
    function Read_Summary
@@ -445,6 +529,21 @@ package body Synapse.Pipeline.Fake_Registry is
       end if;
       return Registry_Store.Maybe_Content'(Found => False);
    end Read_Reply;
+
+   overriding
+   function Read_Pause
+     (F : Fake_Registry; Id : String) return Registry_Store.Maybe_Content
+   is
+      Place : constant Executions.Cursor := F.Held.Find (Id);
+   begin
+      if Executions.Has_Element (Place)
+        and then Executions.Element (Place).Has_Pause
+      then
+         return Registry_Store.Maybe_Content'
+           (Found => True, Value => Executions.Element (Place).Pause);
+      end if;
+      return Registry_Store.Maybe_Content'(Found => False);
+   end Read_Pause;
 
    overriding
    function Read_Events

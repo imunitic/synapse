@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Harnesses;
+with Synapse.Pipeline.Quota_Runners;
 with Synapse.Pipeline.Record_Escalations;
 with Synapse.Pipeline.Waits;
 
@@ -12,10 +13,20 @@ with Synapse.Pipeline.Waits;
 --
 --    run <id>
 --    step <Step> (<harness>, <model or "default model">)
---    <the question a step asks, or that an edge asks>
+--    <the question a step asks, or that an edge or a long command asks>
 --    answer with: synapse-pipeline answer <id> "<text>"
 --    or open it: synapse-pipeline attach <id>
 --    take the edge: synapse-pipeline answer <id> --take   (an edge only)
+--
+--  A command that runs very long has these lines after its question instead:
+--
+--    wait longer: synapse-pipeline answer <id> --take
+--    or stop it: synapse-pipeline answer <id> "<what to do instead>"
+--
+--  A step that waits for a used-up quota has one line:
+--
+--    step <Step> is waiting for the quota until 15:01; try at once:
+--      synapse-pipeline resume <id>
 --
 --  When standard error is a terminal, a status line under the step's line is
 --  drawn again every second while the step runs: how long it has run and
@@ -30,7 +41,8 @@ package Synapse.Pipeline.Commands.Progress is
 
    type Printer (Env : not null access constant Environment) is
      new Ada.Finalization.Limited_Controlled
-     and Record_Escalations.Listener with private;
+     and Record_Escalations.Listener
+     and Quota_Runners.Listener with private;
 
    --  The run Id has started.
    procedure Run_Started (P : in out Printer; Id : String);
@@ -52,9 +64,26 @@ package Synapse.Pipeline.Commands.Progress is
    overriding
    procedure Asked (P : in out Printer; Wait : Waits.Wait; Id : String);
 
+   --  Step waits for a used-up quota until Until_Time, which `resume` of the
+   --  run Id ends at once, when that is not empty.
+   overriding
+   procedure Quota_Waiting
+     (P : in out Printer; Step, Until_Time, Id : String);
+
    --  Any other line of the run's progress, Text with its line end, such as
    --  a finished step's.
    procedure Line (P : in out Printer; Text : String);
+
+   --  Text without the control characters an agent's words may hold, such
+   --  as an escape code that would move the cursor or clear the screen: each
+   --  is left out. A line break and a tab stay when Keep_Lines, and are a
+   --  space otherwise.
+   function Printable (Text : String; Keep_Lines : Boolean) return String;
+
+   --  The lines that say how to answer the run Id, which waits for a person:
+   --  the ones above that follow the question. Kind is what it waits for.
+   function How_To_Answer
+     (Id : String; Kind : Waits.Wait_Kind) return String;
 
 private
 
@@ -79,7 +108,8 @@ private
 
    type Printer (Env : not null access constant Environment) is
      new Ada.Finalization.Limited_Controlled
-     and Record_Escalations.Listener with
+     and Record_Escalations.Listener
+     and Quota_Runners.Listener with
    record
       Lock    : Guard;
 

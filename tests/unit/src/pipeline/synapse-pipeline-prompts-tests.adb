@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with AUnit.Assertions;
 
 with Synapse.Core.JSON;
+with Synapse.Core.Optional_Text;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Child_Runs;
 with Synapse.Pipeline.Failures;
@@ -666,6 +667,112 @@ package body Synapse.Pipeline.Prompts.Tests is
          "without instructions there is no continue part");
    end Instructions_Add_The_Continue_Part;
 
+   procedure Earlier_Tries_Are_Told_Before_The_Contract
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      package Optional_Text renames Synapse.Core.Optional_Text;
+
+      function Made (Earlier : Earlier_Tries.Report) return Part_Vectors.Vector
+      is
+        (Parts
+           (Role            => "You implement.",
+            Assignment      => "Implement it.",
+            Pipeline        => "P",
+            Step            => "Implement",
+            Initial_Input   => JSON.Null_Value,
+            Previous_Output => JSON.Parse ("{""outcome"":""Done""}").Item,
+            Instructions    => "Go on.",
+            Earlier         => Earlier,
+            Execution_Id    => "exec-1"));
+
+      Cut   : constant String :=
+        "An earlier try of this step was interrupted. Its changes may be in "
+        & "the working folder: look at them first and build on them. "
+        & "synapse-pipeline changes exec-1 --step Implement prints what the "
+        & "sessions that ended changed.";
+      Asked : constant String :=
+        "Earlier tries of this step asked these questions and got these "
+        & "answers. They still hold:" & LF & LF
+        & "Question: Which branch?" & LF & "Answer: main" & LF & LF
+        & "Question: Which port?" & LF
+        & "Answer, given by claude, an agent that watches this run for the "
+        & "person: 80";
+      Told  : constant String :=
+        "The result of an earlier try of this step was looked at and answered "
+        & "with these instructions. They still hold:" & LF & LF
+        & "Instructions: Fix the test." & LF & LF
+        & "Instructions, given by claude, an agent that watches this run for "
+        & "the person: Use main.";
+
+      Earlier : Earlier_Tries.Report;
+
+      procedure Check (Expected, Which : String) is
+         Got : constant Part_Vectors.Vector := Made (Earlier);
+      begin
+         Assert
+           (Natural (Got.Length) = 7
+            and then Got (4).Kind = Previous_Part
+            and then Got (5).Kind = Earlier_Part
+            and then Got (6).Kind = Continue_Part,
+            Which & ": the part comes after previous and before continue");
+         Assert
+           (To_String (Got (5).Text) = Expected,
+            Which & "; got: " & To_String (Got (5).Text));
+      end Check;
+   begin
+      Assert
+        ((for all Item of Made (Earlier) => Item.Kind /= Earlier_Part),
+         "with nothing to tell there is no such part");
+      Assert (Name_Of (Earlier_Part) = "earlier", "its name");
+      Earlier.Interrupted := True;
+      Check (Cut, "only interrupted");
+      Earlier.Questions.Append
+        (Earlier_Tries.Answered_Question'
+           (Question => To_Unbounded_String ("Which branch?"),
+            Answer   => To_Unbounded_String ("main"),
+            By       => Optional_Text.None));
+      Earlier.Questions.Append
+        (Earlier_Tries.Answered_Question'
+           (Question => To_Unbounded_String ("Which port?"),
+            Answer   => To_Unbounded_String ("80"),
+            By       =>
+              Optional_Text.Of_Value (To_Unbounded_String ("claude"))));
+      Check (Cut & LF & LF & Asked, "interrupted, with answers");
+      Earlier.Interrupted := False;
+      Check (Asked, "only answers");
+      Earlier.Instructions.Append
+        (Earlier_Tries.Instruction'
+           (Text => To_Unbounded_String ("Fix the test."),
+            By   => Optional_Text.None));
+      Earlier.Instructions.Append
+        (Earlier_Tries.Instruction'
+           (Text => To_Unbounded_String ("Use main."),
+            By   =>
+              Optional_Text.Of_Value (To_Unbounded_String ("claude"))));
+      Check (Asked & LF & LF & Told, "answers and instructions");
+      Earlier.Questions.Clear;
+      Check (Told, "only instructions");
+   end Earlier_Tries_Are_Told_Before_The_Contract;
+
+   procedure An_Answer_Names_Who_Gave_It_For_The_Person
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      package Optional_Text renames Synapse.Core.Optional_Text;
+   begin
+      Assert
+        (Answer_Text ("use main", Optional_Text.None) = "use main",
+         "the person's own answer is told as it is");
+      Assert
+        (Answer_Text
+           ("use main",
+            Optional_Text.Of_Value (To_Unbounded_String ("claude")))
+         = "Answered by claude, an agent that watches this run for the "
+           & "person:" & LF & LF & "use main",
+         "an answer given for the person says who gave it first");
+   end An_Answer_Names_Who_Gave_It_For_The_Person;
+
    --  The parts of a prompt for the conversion session of a step that ran
    --  a child, given the result of the step before all the same.
    function With_Child (Ended : Child_Runs.Child_Result)
@@ -938,6 +1045,12 @@ package body Synapse.Pipeline.Prompts.Tests is
       Register_Routine
         (T, Instructions_Add_The_Continue_Part'Access,
          "Instructions add the continue part");
+      Register_Routine
+        (T, Earlier_Tries_Are_Told_Before_The_Contract'Access,
+         "Earlier tries are told before the contract");
+      Register_Routine
+        (T, An_Answer_Names_Who_Gave_It_For_The_Person'Access,
+         "An answer names who gave it for the person");
       Register_Routine
         (T, A_Completed_Child_Takes_The_Previous_Part_s_Place'Access,
          "A completed child takes the previous part's place");

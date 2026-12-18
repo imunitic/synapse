@@ -5,7 +5,7 @@ description: Read-only report of what in Synapse Vault currently needs a human d
 
 # Synapse Status
 
-`synapse status` prints what in Synapse Vault currently needs a human decision. It looks only at `designs/` and `tasks/` and writes nothing. Run it on demand or from a schedule the user sets up. Do not run it at session start.
+`synapse vault-search --report Status` prints what in Synapse Vault currently needs a human decision. It looks only at `designs/` and `tasks/` and writes nothing. Run it on demand or from a schedule the user sets up. Do not run it at session start.
 
 ## Usage
 
@@ -13,19 +13,21 @@ Run this when the user asks for a vault status check, or names this skill.
 
 ## Producing the report
 
-Run `synapse status` and print its output in your reply, so the user does not have to open the tool output. If it fails (for example, no vault is configured), say so and stop. There is no fallback.
+Run `synapse vault-search --report Status` and print its output in your reply, so the user does not have to open the tool output. If it fails (for example, no vault is configured), say so and stop. There is no fallback.
 
-The report has up to five sections. A section with no items is left out. When every section is empty, the report is the single line "Vault is clear -- nothing outstanding."
+The report has five sections, always in this order. Each section prints its title on a line of its own, then one line per note, with an empty line between sections. A section with no notes prints only its title.
 
 - **Discussing:** design notes whose status is `Discussing`.
 - **Ready, not yet compiled:** `Ready` design notes with no `Compiled task:` line.
-- **Open questions:** `Ready` design notes with a non-empty `## Open Questions`. Each line names the compiled task, or says "not compiled". A note whose compiled task is `DONE` is left out.
-- **In progress (unchecked items):** task notes with status `TODO` or `IN-PROGRESS`, with the number of unchecked checklist items.
+- **Open questions:** `Ready` design notes with a non-empty `## Open Questions`, whether their task is done or not.
+- **In progress:** task notes with status `TODO` or `IN-PROGRESS`, with that status.
 - **Awaiting review:** task notes with status `REVIEW`.
 
-Each line starts with the note's id in brackets (`note_id` for a design note, `task_id` for a task note), so the user can refer to it directly ("open proj-007").
+Each note's line is tab-separated: its path, its title, its id (`note_id` for a design note, `task_id` for a task note) and then its `project` (design notes) or `status` (task notes). Show the id with each note, so the user can refer to it directly ("open proj-007").
 
-For a tool that reads the report, `synapse status --format json` prints `synapse-status/v1`: the fields `format`, `vault`, `clear` and `categories`. Each category has a `key` (`discussing`, `ready_uncompiled`, `open_questions`, `in_progress`, `awaiting_review`), a `title` and its `items`. Every category is present, empty or not. Each item has `path`, `id` and `title`; open-question items add `compiled_task` (null when there is none), and in-progress items add `unchecked`.
+For a tool that reads the report, `synapse vault-search --report Status --format json` prints `synapse-vault-search/v1`: the fields `format` and `sections`. Each section has an `id` (`Discussing`, `Not_Compiled`, `Open_Questions`, `In_Progress`, `Awaiting_Review`), a `title` and its `rows`. Every section is present, empty or not. Each row has a `path` and its `fields`, keyed by field path (`frontmatter.title`, `frontmatter.note_id` or `frontmatter.task_id`, and `frontmatter.project` or `frontmatter.status`).
+
+`Status` is a report file that Synapse ships, not code. A vault may change it by putting its own `Status.synapse` in the vault's `.synapse/reports/`, or write its own reports beside it there. `synapse vault-search --reports` lists the reports there are.
 
 ## Constraints
 

@@ -44,11 +44,16 @@ export function RunInputEditor({
   // The text the JSON editor is given when it is shown: the editor is not there while the Text tab
   // is, so coming back to it must bring back what was typed, not the sample.
   const [editorStart, setEditorStart] = useState(initialJson)
-  const [startedWith, setStartedWith] = useState(startJson)
-  if (startedWith !== startJson) {
-    setStartedWith(startJson)
-    setJson(startJson)
-    setEditorStart(startJson)
+  const [startedWith, setStartedWith] = useState(initialJson)
+  // The sample can come after the editor is shown, once the pipeline has been read. It takes the
+  // place of what the editor started with only while that is unchanged: what a person has already
+  // typed is never replaced.
+  if (startedWith !== initialJson) {
+    setStartedWith(initialJson)
+    if (json === startedWith) {
+      setJson(initialJson)
+      setEditorStart(initialJson)
+    }
   }
   // The describe box is open, and the text an agent wrote, given to the editor as one change.
   const [describing, setDescribing] = useState(false)

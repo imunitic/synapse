@@ -1,6 +1,7 @@
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
+with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Contexts;
 with Synapse.Pipeline.Inspection;
 with Synapse.Pipeline.Prompts;
@@ -31,12 +32,14 @@ with Synapse.Ports.Clock;
 --     "interactive": whether a person can answer in the run's terminal}
 --
 --  with one more member, "attention", while a run a person can answer goes
---  on, in its terminal or by a question (see Inspection). A run that is
---  asking is "running" here, at the step that has just finished, while its
---  "state" says "asking". "directory" is there when the run was told where
---  its steps work, which is what the patches of its record are the changes
---  of. "selection" is there when the run's harness,
---  model and effort were chosen for it:
+--  on, in its terminal or by a question, and while any run is held or waits
+--  for a used-up quota (see Inspection), and with "command", as the brief has
+--  it, while a call of the agent is open in a session without a terminal. A
+--  run that is asking is "running" here, at the step that has just finished,
+--  while its "state" says "asking". "directory" is there when the run was told
+--  where its steps work, which is what the patches of its record are the
+--  changes of. "selection" is there when the run's harness, model and effort
+--  were chosen for it:
 --
 --    "selection": {"harness": "Codex", "model": "m", "effort": "high"}
 --
@@ -47,11 +50,31 @@ with Synapse.Ports.Clock;
 --    "pid": 4321,
 --    "parent": {"execution": "exec-...", "step": "Name", "visit": 2}
 --
+--  While a run asks, its "state" does not say what the step was run from,
+--  which is needed to ask again. "asked" has both, and stays when the run
+--  fails because nobody answered:
+--
+--    "asked": {"state": the asking state, "before": the state before the step}
+--
 --  and each line of `events.jsonl` is one event as the socket gives it.
 
 package Synapse.Pipeline.Recorders is
 
    Format : constant String := "synapse-pipeline-execution/v1";
+
+   --  What a run asks, or asked when it failed unanswered, if anything.
+   type Open_Question (Present : Boolean := False) is record
+      case Present is
+         when True =>
+            --  The run while it asks.
+            State  : States.State;
+
+            --  The state its step was run from.
+            Before : States.State;
+         when False =>
+            null;
+      end case;
+   end record;
 
    type Recorder
      (Context : not null access Contexts.Execution_Context;
@@ -77,6 +100,35 @@ package Synapse.Pipeline.Recorders is
       Parent      : Inspection.Parent_Link := (others => <>);
       Pid         : Natural := 0);
 
+   --  Goes on with the record of the run Id, which the registry holds, and
+   --  begins the context, in place of Start. Run is the state it goes on
+   --  from, Asked what it asks when that is Asking, Started when the run
+   --  first began and Last_Event the number of its last recorded event. The
+   --  summary says it is running again, with no end and the process id Pid,
+   --  and Description replaces the one it had. The events go on after
+   --  Last_Event with `run.continued`, whose detail says what came before:
+   --  Failure, why the run failed, or that it was interrupted when there is
+   --  none.
+   --
+   --    {"after": "interrupted" | "failed", "failure": null | text}
+   --
+   --  The rest is as for Start.
+   procedure Continue
+     (R           : in out Recorder;
+      Id          : String;
+      Description : Synapse.Core.JSON.Value;
+      Run         : States.State;
+      Started     : String;
+      Last_Event  : Natural;
+      Failure     : Synapse.Core.Optional_Text.Option;
+      Asked       : Open_Question := (Present => False);
+      Directory   : String := "";
+      Answering   : Prompts.Answer_Mode := Prompts.Nobody;
+      Selection   : Selections.Selection := Selections.No_Selection;
+      Parent      : Inspection.Parent_Link := (others => <>);
+      Pid         : Natural := 0)
+   with Pre => not States.Is_Terminal (Run);
+
    --  Keeps the definition file Path of the run, as the store lays them out.
    --  Written when the run is recorded and left out when it is not.
    procedure Record_Definition (R : in out Recorder; Path, Content : String);
@@ -90,8 +142,13 @@ package Synapse.Pipeline.Recorders is
    --  Name. Written when the run is recorded and left out when it is not.
    procedure Record_Output (R : in out Recorder; Name, Content : String);
 
-   --  The run has a new state.
-   procedure Publish (R : in out Recorder; Item : States.State);
+   --  The run has a new state. Asked is what it asks in that state, or what
+   --  nobody answered when it failed for that; the summary has it until the
+   --  next state is published.
+   procedure Publish
+     (R     : in out Recorder;
+      Item  : States.State;
+      Asked : Open_Question := (Present => False));
 
    --  Something happened in the run.
    procedure Record_Event
@@ -115,6 +172,50 @@ package Synapse.Pipeline.Recorders is
       In_Session : Boolean := True;
       Kind       : Inspection.Wait_Kind := Inspection.None);
 
+   --  Item is the call of the agent that is open in the run's session, or none
+   --  is when it is empty. The context and the summary say so.
+   procedure Follow_Command
+     (R : in out Recorder; Item : Inspection.Running_Command);
+
+   --  The run holds before Step, the step that comes next, or in Step when
+   --  that waits for a quota: its attention is Paused, and a `run.paused`
+   --  event says so, with By, who asked for it when that was not the person
+   --  themselves, as "by".
+   procedure Pause
+     (R    : in out Recorder;
+      Step : String;
+      By   : Synapse.Core.Optional_Text.Option);
+
+   --  The run that held at Step goes on: its attention is again what it
+   --  is for a run that works, none when nobody can answer it, and a
+   --  `run.resumed` event says so, with By as in Pause.
+   procedure Resume
+     (R    : in out Recorder;
+      Step : String;
+      By   : Synapse.Core.Optional_Text.Option);
+
+   --  The session of Step waits for a used-up quota until Until_Time, with
+   --  Reason, what the harness said. The run's attention is Quota, and a
+   --  `quota.waiting` event says so:
+   --
+   --    {"reset": null | text, "until": time}
+   --
+   --  where Reset is when the quota resets, as the harness said it.
+   procedure Wait_For_Quota
+     (R          : in out Recorder;
+      Step       : String;
+      Reason     : String;
+      Reset      : Synapse.Core.Optional_Text.Option;
+      Until_Time : String);
+
+   --  The wait of Step for its quota is over: the run's attention is again
+   --  what it is for a run that works, and a `quota.over` event says so, with
+   --  By, who ended the wait before its time for the person, as "by".
+   procedure Quota_Over
+     (R    : in out Recorder;
+      Step : String;
+      By   : Synapse.Core.Optional_Text.Option);
+
    --  The summary of a run in the state Item. Ended is empty while it goes.
    function Summary
      (Id, Started, Ended : String;
@@ -124,7 +225,9 @@ package Synapse.Pipeline.Recorders is
       Interactive        : Boolean := False;
       Selection          : Selections.Selection := Selections.No_Selection;
       Parent             : Inspection.Parent_Link := (others => <>);
-      Pid                : Natural := 0)
+      Pid                : Natural := 0;
+      Asked              : Open_Question := (Present => False);
+      Command            : Inspection.Running_Command := (others => <>))
       return Synapse.Core.JSON.Value;
 
 private
@@ -142,6 +245,7 @@ private
       Selection   : Selections.Selection;
       Parent      : Inspection.Parent_Link;
       Pid         : Natural := 0;
+      Asked       : Open_Question;
    end record;
 
 end Synapse.Pipeline.Recorders;

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './fixtures.ts'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { resetWorldSettings, world } from './helpers.ts'
+import { openSection, resetWorldSettings, world } from './helpers.ts'
 
 test.beforeEach(() => {
   resetWorldSettings()
@@ -74,37 +74,92 @@ test('a run that failed lately is listed with why, and opens', async ({ page }) 
   }
 })
 
-test('the vault says what needs a decision', async ({ page }) => {
+test('the cards over the shipped views list what the vault wants decided, and a row opens its note', async ({
+  page,
+}) => {
   const vault = join(world().root, 'attention-vault')
-  mkdirSync(join(vault, 'designs', 'p'), { recursive: true })
-  mkdirSync(join(vault, 'tasks', 'p'), { recursive: true })
-  writeFileSync(
-    join(vault, 'designs', 'p', 'Talk.md'),
-    '---\ntitle: Talk\nnote_id: p-1\n---\n## Status\nDiscussing\n',
-  )
-  writeFileSync(
-    join(vault, 'tasks', 'p', 'Work.md'),
-    '---\ntitle: Work\ntask_id: p-2\nstatus: IN-PROGRESS\n---\n- [ ] one\n- [ ] two\n',
-  )
+  const notes: Record<string, string> = {
+    'designs/p/Ready.md': '---\ntitle: Ready\nnote_id: p-1\n---\n## Status\nReady\n',
+    'designs/p/Asks.md':
+      '---\ntitle: Asks\nnote_id: p-2\n---\n## Status\nReady\n\nCompiled task: [[Asks task]]\n\n## Open Questions\n- which one?\n',
+    'tasks/p/Work.md': '---\ntitle: Work\ntask_id: p-3\nstatus: IN-PROGRESS\n---\n- [ ] one\n',
+    'tasks/p/Done.md': '---\ntitle: Done\ntask_id: p-4\nstatus: REVIEW\n---\n- [x] one\n',
+  }
+  for (const [path, text] of Object.entries(notes)) {
+    mkdirSync(join(vault, path, '..'), { recursive: true })
+    writeFileSync(join(vault, path), text)
+  }
   const before = readFileSync(world().conf, 'utf8')
   writeFileSync(world().conf, `${before}SYNAPSE_VAULT_DIR=${vault}\n`)
   try {
     await page.goto('/')
-    await expect(card(page)).toContainText('Discussing')
-    await expect(card(page)).toContainText('p-1')
-    await expect(card(page)).toContainText('In progress (unchecked items)')
-    await expect(card(page)).toContainText('p-2')
-    await expect(card(page)).toContainText('2 unchecked')
-    await expect(card(page)).not.toContainText('No vault is configured')
+    const cards = [
+      ['Ready, not yet compiled', 'Ready', 'p-1'],
+      ['Open questions', 'Asks', 'p-2'],
+      ['In progress', 'Work', 'p-3'],
+      ['Awaiting review', 'Done', 'p-4'],
+    ] as const
+    for (const [title, note, id] of cards) {
+      const card = page.getByRole('region', { name: title, exact: true })
+      await expect(card.getByRole('button', { name: note, exact: true })).toBeVisible()
+      await expect(card).toContainText(id)
+    }
+    await expect(page.getByRole('region', { name: 'In progress', exact: true })).toContainText(
+      'IN-PROGRESS',
+    )
+    // The Vault card and the vault's groups of Needs attention are gone.
+    await expect(page.getByRole('region', { name: 'Vault', exact: true })).toHaveCount(0)
+    await expect(card(page)).not.toContainText('Discussing')
 
-    const summary = page.getByRole('region', { name: 'Vault', exact: true })
-    await expect(summary).toContainText(vault)
-    await expect(summary.locator('.count').filter({ hasText: 'Discussing' })).toContainText('1')
-    await expect(summary.locator('.count').filter({ hasText: 'In progress' })).toContainText('1')
-    // The vault is not a finding any more.
-    await expect(
-      page.getByLabel('Setup check').getByRole('button', { name: 'Choose a vault' }),
-    ).toHaveCount(0)
+    await page
+      .getByRole('region', { name: 'Open questions', exact: true })
+      .getByRole('button', { name: 'Asks', exact: true })
+      .click()
+    await expect(page.getByRole('tab', { name: 'Asks' })).toHaveAttribute('aria-selected', 'true')
+  } finally {
+    rmSync(vault, { recursive: true, force: true })
+  }
+})
+
+test('a report card added on the settings page lists its rows under their sections, and a row opens its note', async ({
+  page,
+}) => {
+  const vault = join(world().root, 'report-vault')
+  const notes: Record<string, string> = {
+    'designs/p/Ready.md': '---\ntitle: Ready\nnote_id: p-1\n---\n## Status\nReady\n',
+    'tasks/p/Work.md': '---\ntitle: Work\ntask_id: p-3\nstatus: IN-PROGRESS\n---\n- [ ] one\n',
+  }
+  for (const [path, text] of Object.entries(notes)) {
+    mkdirSync(join(vault, path, '..'), { recursive: true })
+    writeFileSync(join(vault, path), text)
+  }
+  const before = readFileSync(world().conf, 'utf8')
+  writeFileSync(world().conf, `${before}SYNAPSE_VAULT_DIR=${vault}\n`)
+  try {
+    await page.goto('/')
+    await openSection(page, 'Settings')
+    await page.locator('.settings-item').filter({ hasText: /^Home/ }).click()
+    await page.getByRole('button', { name: 'Add a card' }).click()
+    const form = page.getByRole('form', { name: 'New card' })
+    await form.getByLabel('Source').selectOption('report')
+    await form.getByLabel('Report').selectOption('Status')
+    await form.getByLabel('Title', { exact: true }).fill('Vault status')
+    // A report card is always a list of its rows, grouped by their section.
+    await expect(form.getByLabel('Show the result as')).toHaveCount(0)
+    await expect(form.getByLabel('Group rows by')).toHaveCount(0)
+    await form.getByLabel('Title of a row').selectOption('frontmatter.title')
+    await form.getByRole('button', { name: 'Save the card' }).click()
+    await expect(form).toHaveCount(0)
+    await expect(page.getByLabel('Home cards')).toContainText('Status')
+
+    await page.getByRole('button', { name: 'Home', exact: true }).click()
+    const report = page.getByRole('region', { name: 'Vault status', exact: true })
+    await expect(report.getByRole('heading', { name: 'Ready, not yet compiled' })).toBeVisible()
+    await expect(report.getByRole('heading', { name: 'In progress' })).toBeVisible()
+    // The sections without rows have no heading.
+    await expect(report.getByRole('heading', { name: 'Awaiting review' })).toHaveCount(0)
+    await report.getByRole('button', { name: 'Work', exact: true }).click()
+    await expect(page.getByRole('tab', { name: 'Work' })).toHaveAttribute('aria-selected', 'true')
   } finally {
     rmSync(vault, { recursive: true, force: true })
   }

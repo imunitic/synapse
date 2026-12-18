@@ -1,6 +1,6 @@
-// Starting a run and stopping it. The server draws the run's id and gives it
-// to `synapse-pipeline run --id`, so the run is known by its id from the start:
-// its record directory, named by the id, is made as the run begins.
+// Starting a run, continuing one and stopping it. The server draws a new run's id
+// and gives it to `synapse-pipeline run --id`, so the run is known by its id from
+// the start: its record directory, named by the id, is made as the run begins.
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -212,6 +212,10 @@ export interface RunStarter {
     selection?: RunSelection,
     records?: string,
   ): Promise<{ executionId: string }>
+  // Goes on with a run that failed or was interrupted, without a terminal, and returns once its events
+  // say that it goes on. It is then a run this host started. A run that cannot be continued is
+  // CommandRefused, with what the program said.
+  continueRun(executionId: string, config: AppConfig): Promise<void>
   // Stops a run this host started; a run it did not start is NotStartedHere (see stopChildRun).
   stop(executionId: string): void
   // Stops every run this host started, and what each started.
@@ -221,19 +225,17 @@ export interface RunStarter {
 // What a person tells a waiting run: text, or to take the edge it waits on.
 export type RunAnswer = { text: string } | { take: true }
 
-// `synapse-pipeline answer` refused: it says why on standard error.
-export class AnswerRefused extends Error {}
+// `synapse-pipeline answer`, `pause`, `resume` or `run --continue` refused: it says why on
+// standard error.
+export class CommandRefused extends Error {}
 
-// Runs `synapse-pipeline answer <id> -- <text>`, or `answer <id> --take`, and waits for it to end.
-// The `--` keeps a text that is `--take` a text. The command finds the run's record in the work
-// directory `env` names.
-export async function answerRun(
+// Runs a command of `synapse-pipeline` that tells a run something through its record, and waits for
+// it to end. The command finds the record in the work directory `env` names.
+async function tellRun(
   binary: string,
   env: NodeJS.ProcessEnv,
-  executionId: string,
-  answer: RunAnswer,
+  args: readonly [command: string, ...rest: string[]],
 ): Promise<void> {
-  const args = ['answer', executionId, ...('take' in answer ? ['--take'] : ['--', answer.text])]
   const child = spawn(binary, args, { env, stdio: ['ignore', 'ignore', 'pipe'] })
   let stderr = ''
   child.stderr.on('data', (chunk: Buffer) => {
@@ -243,7 +245,65 @@ export async function answerRun(
     child.on('error', () => reject(new RunNotStarted(`${binary} could not be run`)))
     child.on('close', resolve)
   })
-  if (code !== 0) throw new AnswerRefused(stderr.trim() || `${binary} answer ended with ${code}`)
+  if (code !== 0) {
+    throw new CommandRefused(stderr.trim() || `${binary} ${args[0]} ended with ${code}`)
+  }
+}
+
+// Runs `synapse-pipeline answer <id> -- <text>`, or `answer <id> --take`. The `--` keeps a text
+// that is `--take` a text.
+export async function answerRun(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  executionId: string,
+  answer: RunAnswer,
+): Promise<void> {
+  const last = 'take' in answer ? ['--take'] : ['--', answer.text]
+  await tellRun(binary, env, ['answer', executionId, ...last])
+}
+
+// Runs `synapse-pipeline pause <id>`, which holds the run before its next step.
+export async function pauseRun(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  executionId: string,
+): Promise<void> {
+  await tellRun(binary, env, ['pause', executionId])
+}
+
+// Runs `synapse-pipeline resume <id>`, which lets the run go on.
+export async function resumeRun(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  executionId: string,
+): Promise<void> {
+  await tellRun(binary, env, ['resume', executionId])
+}
+
+// Whether the events in `path` have a `run.continued` after their first `known` bytes.
+async function wentOn(path: string, known: number): Promise<boolean> {
+  const added = (await readFile(path).catch(() => Buffer.alloc(0))).subarray(known).toString()
+  return added.split('\n').some((line) => {
+    try {
+      return (JSON.parse(line) as { kind?: unknown } | null)?.kind === 'run.continued'
+    } catch {
+      // Empty, or not written to its end yet.
+      return false
+    }
+  })
+}
+
+// What a program that is started for a run is given, and how to see that the run goes on.
+interface Launch {
+  args: readonly string[]
+  cwd: string
+  config: AppConfig
+  // The folder the run's record is under.
+  records: string
+  // Written to the standard input; null gives the program none.
+  input: string | null
+  begun: () => Promise<boolean>
+  onExit?: (code: number | null) => void
 }
 
 // `binary` is looked up on PATH unless it is a path. `home` is the folder a run
@@ -257,6 +317,53 @@ export function createRunStarter(
   loginEnvironment: () => Promise<Record<string, string> | null> = () => Promise.resolve(null),
 ): RunStarter {
   const children = new Map<string, ChildProcess>()
+
+  // Starts the program for the run `id` and waits until the run has begun, which makes it a run this
+  // host started: null. A program that ends first, or takes too long, leaves what it said on
+  // standard error.
+  async function launch(id: string, run: Launch): Promise<string | null> {
+    const env = cliEnvironment(runEnvironment(await loginEnvironment(), baseEnv), run.config)
+    const child = spawn(binary, run.args, {
+      cwd: run.cwd,
+      // Always said, so that one the user's start-up files export does not move the record.
+      env: { ...env, SYNAPSE_PIPELINE_WORK_DIR: run.records },
+      stdio: [run.input === null ? 'ignore' : 'pipe', 'ignore', 'pipe'],
+      // Its own process group, so that stop can end the whole tree.
+      detached: process.platform !== 'win32',
+    })
+    let stderr = ''
+    let exited = false
+    let spawnError: Error | null = null
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (stderr.length < MAX_STDERR_BYTES) stderr += chunk.toString()
+    })
+    child.on('error', (error) => (spawnError = error))
+    child.on('exit', (code) => {
+      exited = true
+      // The same run may have been continued since, by another program.
+      if (children.get(id) === child) children.delete(id)
+      run.onExit?.(code)
+    })
+    if (run.input !== null && child.stdin !== null) sendInput(child.stdin, run.input)
+
+    const deadline = Date.now() + FIND_TIMEOUT_MS
+    for (;;) {
+      // Read first: a run that begins and ends while it is looked for has begun.
+      const over = exited || Date.now() > deadline
+      if (await run.begun()) {
+        if (!exited) children.set(id, child)
+        return null
+      }
+      if (spawnError !== null) throw new RunNotStarted(`${binary} could not be run`)
+      if (over) {
+        killTree(child)
+        // What the program printed may still be on its way out.
+        await sleep(POLL_MS)
+        return stderr.trim()
+      }
+      await sleep(POLL_MS)
+    }
+  }
 
   return {
     async start(pipeline, input, config, folder, runName, selection, records) {
@@ -274,45 +381,38 @@ export function createRunStarter(
       if (runName !== undefined) args.push('--name', runName)
       if (records !== undefined) args.push('--unattended')
       args.push(...selectionArgs(selection))
-      const env = cliEnvironment(runEnvironment(await loginEnvironment(), baseEnv), config)
-      const child = spawn(binary, args, {
-        cwd,
-        // Always said, so that one the user's start-up files export does not move the record.
-        env: { ...env, SYNAPSE_PIPELINE_WORK_DIR: records ?? config.workDir },
-        stdio: ['pipe', 'ignore', 'pipe'],
-        // Its own process group, so that stop can end the whole tree.
-        detached: process.platform !== 'win32',
-      })
-      let stderr = ''
-      let exited = false
-      let spawnError: Error | null = null
-      child.stderr.on('data', (chunk: Buffer) => {
-        if (stderr.length < MAX_STDERR_BYTES) stderr += chunk.toString()
-      })
-      child.on('error', (error) => (spawnError = error))
-      child.on('exit', (code) => {
-        exited = true
-        // A card keeps only its last completed run: the run that ended well replaces the others.
-        if (code === 0 && records !== undefined) void removeOtherRuns(records, id)
-      })
-      sendInput(child.stdin, JSON.stringify(input))
-
       // The run makes its record directory as it begins; a run that is refused
       // exits without making it, and says why on standard error.
-      const deadline = Date.now() + FIND_TIMEOUT_MS
-      for (;;) {
-        if (await isDirectory(record)) {
-          children.set(id, child)
-          child.on('exit', () => children.delete(id))
-          return { executionId: id }
-        }
-        if (spawnError !== null) throw new RunNotStarted(`${binary} could not be run`)
-        if (exited || Date.now() > deadline) {
-          killTree(child)
-          throw new RunNotStarted(stderr.trim() || 'the run left no record')
-        }
-        await sleep(POLL_MS)
-      }
+      const said = await launch(id, {
+        args,
+        cwd,
+        config,
+        records: records ?? config.workDir,
+        input: JSON.stringify(input),
+        begun: () => isDirectory(record),
+        onExit: (code) => {
+          // A card keeps only its last completed run: the run that ended well replaces the others.
+          if (code === 0 && records !== undefined) void removeOtherRuns(records, id)
+        },
+      })
+      if (said !== null) throw new RunNotStarted(said || 'the run left no record')
+      return { executionId: id }
+    },
+
+    async continueRun(executionId, config) {
+      if (config.workDir === null) throw new RunNotStarted('no work directory is set')
+      const events = join(config.workDir, 'pipelines', executionId, 'events.jsonl')
+      const known = (await stat(events).catch(() => null))?.size ?? 0
+      const said = await launch(executionId, {
+        args: ['run', '--continue', executionId],
+        // The run works in the folder its record names.
+        cwd: home,
+        config,
+        records: config.workDir,
+        input: null,
+        begun: () => wentOn(events, known),
+      })
+      if (said !== null) throw new CommandRefused(said || 'the run did not go on')
     },
 
     stop(executionId) {

@@ -9,6 +9,7 @@ import {
   commitIdSchema,
   commitLogSchema,
   folderChangesSchema,
+  folderPositionSchema,
   objectIdSchema,
   snapshotSchema,
   treeIdSchema,
@@ -26,6 +27,7 @@ import {
   harnessSchema,
   homeCardIdSchema,
   modelSchema,
+  runPauseParamsSchema,
   runReplyParamsSchema,
   runRequestSchema,
   runSelectionSchema,
@@ -35,6 +37,7 @@ import { effortSchema } from './efforts.ts'
 const text = z.string()
 const path = z.string().min(1).max(4096)
 const draftText = z.string().max(200_000)
+const viewKindSchema = z.enum(['view', 'report'])
 const nullResult = z.null()
 
 // What a task note's `status` may be.
@@ -302,7 +305,7 @@ export const messages = {
     params: z.discriminatedUnion('kind', [
       z.object({
         kind: z.literal('definition'),
-        what: z.enum(['pipeline', 'system', 'agent', 'prompt']),
+        what: z.enum(['pipeline', 'system', 'agent', 'prompt', 'view', 'report']),
         prompt: z.string().min(1).max(20_000),
         ...agentChoice,
         current: draftText.optional(),
@@ -310,7 +313,7 @@ export const messages = {
           .array(
             z.object({
               name: definitionNameSchema,
-              kind: z.enum(['pipeline', 'system', 'agent', 'prompt']),
+              kind: z.enum(['pipeline', 'system', 'agent', 'prompt', 'view', 'report']),
             }),
           )
           .max(1000),
@@ -396,6 +399,29 @@ export const messages = {
     ]),
     result: z.object({ path: z.string() }),
   },
+  // A view or report of the vault, in `<vault>/.synapse/views/<id>.synapse` or
+  // `<vault>/.synapse/reports/<id>.synapse`: the id is the only part of the path that is given.
+  'view.write': {
+    params: z.union([
+      // Refused when the file is there.
+      z.object({
+        mode: z.literal('new'),
+        kind: viewKindSchema,
+        id: definitionNameSchema,
+        text: draftText,
+      }),
+      // Refused when the file is not what the caller read.
+      z.object({
+        mode: z.literal('replace'),
+        kind: viewKindSchema,
+        id: definitionNameSchema,
+        previous: draftText,
+        text: draftText,
+      }),
+      z.object({ mode: z.literal('delete'), kind: viewKindSchema, id: definitionNameSchema }),
+    ]),
+    result: z.object({ path: z.string() }),
+  },
 
   // Runs of a pipeline.
   'run.start': {
@@ -415,6 +441,13 @@ export const messages = {
   // A run that waits without a terminal is answered, or told to take its edge; an error carries what
   // `synapse-pipeline answer` said on standard error.
   'run.answer': { params: runReplyParamsSchema, result: z.object({ ok: z.literal(true) }) },
+  // A run is held before its next step, or goes on; an error carries what `synapse-pipeline pause`
+  // or `resume` said on standard error.
+  'run.pause': { params: runPauseParamsSchema, result: z.object({ ok: z.literal(true) }) },
+  'run.resume': { params: runPauseParamsSchema, result: z.object({ ok: z.literal(true) }) },
+  // A run that failed or was interrupted goes on from the step it was in, as a run this host started;
+  // an error carries what `synapse-pipeline run --continue` said on standard error.
+  'run.continue': { params: runPauseParamsSchema, result: z.object({ ok: z.literal(true) }) },
   'run.ask': {
     params: z.object({
       executionId: executionIdSchema,
@@ -460,6 +493,9 @@ export const messages = {
   // the folder is not in a git repository, and comes with where HEAD is. The changes are those since
   // a snapshot.
   'changes.snapshot': { params: z.object({ folder: path }), result: snapshotSchema },
+  // Where a folder is, for the bar under a terminal: its repository, HEAD and the lines changed
+  // against HEAD.
+  'changes.position': { params: z.object({ folder: path }), result: folderPositionSchema },
   'changes.diff': {
     params: z.object({ folder: path, before: treeIdSchema, path: path.optional() }),
     result: folderChangesSchema,
@@ -531,6 +567,7 @@ export const methodHomes = {
   writeDefinition: 'definition.write',
   saveDefinition: 'definition.write',
   deleteDefinition: 'definition.write',
+  writeView: 'view.write',
   generateDefinition: 'agent.run',
   createNote: 'agent.run',
   editNote: 'agent.run',
@@ -549,6 +586,7 @@ export const methodHomes = {
   addConvention: 'registry.add',
   removeConvention: 'registry.remove',
   snapshotChanges: 'changes.snapshot',
+  folderPosition: 'changes.position',
   diffChanges: 'changes.diff',
   readChangedFile: 'changes.file',
   openChangedFile: 'changes.open',
@@ -557,6 +595,9 @@ export const methodHomes = {
   startRun: 'run.start',
   stopRun: 'run.stop',
   answerRun: 'run.answer',
+  pauseRun: 'run.pause',
+  resumeRun: 'run.resume',
+  continueRun: 'run.continue',
   homeCardFolder: 'home.folder',
   inspectVault: 'vault.inspect',
   readVaultImage: 'vault.image',

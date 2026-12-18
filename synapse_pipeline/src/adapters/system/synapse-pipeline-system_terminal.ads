@@ -52,6 +52,9 @@ package Synapse.Pipeline.System_Terminal is
       --  Windows asks for the standard error of the program.
       Error          : Integer := 2;
 
+      --  The same for standard output.
+      Output         : Integer := 1;
+
       --  The modes Input had when the first program was started on it as a
       --  terminal; Modes_Kept says whether there are any.
       Modes          : Terminal_Modes := [others => 0];
@@ -83,5 +86,8 @@ package Synapse.Pipeline.System_Terminal is
 
    overriding
    function Error_Is_Terminal (T : System_Terminal) return Boolean;
+
+   overriding
+   function Output_Is_Terminal (T : System_Terminal) return Boolean;
 
 end Synapse.Pipeline.System_Terminal;

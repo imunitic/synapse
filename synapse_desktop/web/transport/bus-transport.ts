@@ -2,7 +2,13 @@
 // The pages keep the interface they had; what changed is what is behind it.
 
 import { BusError, type Bus } from '../../shared/bus.ts'
-import type { ChangedFileBytes, CommitLog, FolderChanges, Snapshot } from '../../shared/changes.ts'
+import type {
+  ChangedFileBytes,
+  CommitLog,
+  FolderChanges,
+  FolderPosition,
+  Snapshot,
+} from '../../shared/changes.ts'
 import type { NoteStatus } from '../../shared/messages.ts'
 import type {
   AppConfig,
@@ -37,6 +43,7 @@ import type {
   Unsubscribe,
   VaultImage,
   VaultInfo,
+  ViewWrite,
   WatchPlace,
   Workspaces,
 } from '../../shared/transport.ts'
@@ -95,8 +102,16 @@ export class BusTransport implements Transport {
     await this.bus.request('definition.write', { mode: 'delete', path })
   }
 
+  writeView(item: ViewWrite): Promise<{ path: string }> {
+    return this.bus.request('view.write', item)
+  }
+
   snapshotChanges(folder: string): Promise<Snapshot> {
     return this.bus.request('changes.snapshot', { folder })
+  }
+
+  folderPosition(folder: string): Promise<FolderPosition> {
+    return this.bus.request('changes.position', { folder })
   }
 
   diffChanges(folder: string, before: string, path?: string): Promise<FolderChanges> {
@@ -305,6 +320,18 @@ export class BusTransport implements Transport {
     await this.bus.request('run.answer', { id: executionId, ...answer })
   }
 
+  async pauseRun(executionId: string): Promise<void> {
+    await this.bus.request('run.pause', { id: executionId })
+  }
+
+  async resumeRun(executionId: string): Promise<void> {
+    await this.bus.request('run.resume', { id: executionId })
+  }
+
+  async continueRun(executionId: string): Promise<void> {
+    await this.bus.request('run.continue', { id: executionId })
+  }
+
   homeCardFolder(card: string): Promise<{ path: string; records: string }> {
     return this.bus.request('home.folder', { card })
   }
@@ -369,6 +396,8 @@ export class BusTransport implements Transport {
             id: message.id,
             harness: message.harness,
             cwd: message.cwd,
+            ...(message.effort === undefined ? {} : { effort: message.effort }),
+            ...(message.model === undefined ? {} : { model: message.model }),
           })
           if (paging()) pages.source(message.id, message.first ?? 0, message.next ?? 0)
           break

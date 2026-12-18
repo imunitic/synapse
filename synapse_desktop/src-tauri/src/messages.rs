@@ -80,6 +80,27 @@ pub struct SnapshotAnswer {
     pub head: Option<String>,
 }
 
+/// The folder whose position the bar under a terminal asks for.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ChangesPositionParams {
+    pub folder: String,
+}
+
+/// Where a folder is, for the bar under a terminal: the repository it is in, where HEAD is (see
+/// `FolderChanges::head`), and the lines that the working tree and the index add and remove against
+/// HEAD. Outside a repository, the folder's own name, no root, no head and no counts.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderPosition {
+    pub repository: bool,
+    /// The name of the repository's root folder, or of the folder itself outside a repository.
+    pub name: String,
+    pub root: Option<String>,
+    pub head: Option<String>,
+    pub added: u64,
+    pub removed: u64,
+}
+
 /// The changes in a folder's working tree since a snapshot, or in one file of it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ChangesDiffParams {
@@ -304,12 +325,20 @@ pub struct HomeLayout {
     pub right: Vec<String>,
 }
 
-/// A Home card: a pipeline whose last result shows on Home.
+/// A Home card: a pipeline whose last result shows on Home, or a view or report of the vault whose
+/// rows show there. Exactly one of `pipeline`, `vault_view` and `vault_report` is set.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeCard {
     pub id: String,
-    pub pipeline: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pipeline: Option<String>,
+    /// The id of the view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_view: Option<String>,
+    /// The id of the report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_report: Option<String>,
     pub title: String,
     /// The run's input; null when the pipeline declares none.
     #[serde(default)]
@@ -640,6 +669,8 @@ pub enum DefinitionKind {
     System,
     Agent,
     Prompt,
+    View,
+    Report,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -653,7 +684,7 @@ pub enum NoteKind {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct DefinitionName {
     pub name: String,
-    pub kind: DefinitionDraftKind,
+    pub kind: DefinitionKind,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -828,6 +859,38 @@ pub struct WrittenPath {
     pub path: String,
 }
 
+/// Whether a definition of the vault is a view or a report.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ViewKind {
+    View,
+    Report,
+}
+
+/// A view or report in `<vault>/.synapse/views/<id>.synapse` or `<vault>/.synapse/reports/<id>.synapse`:
+/// the id is the only part of the path that is given.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "mode", rename_all = "lowercase")]
+pub enum ViewWriteParams {
+    /// Refused when the file is there.
+    New {
+        kind: ViewKind,
+        id: String,
+        text: String,
+    },
+    /// Refused when the file is not what the caller read.
+    Replace {
+        kind: ViewKind,
+        id: String,
+        previous: String,
+        text: String,
+    },
+    Delete {
+        kind: ViewKind,
+        id: String,
+    },
+}
+
 /// The folders of a Home card: the one its runs work in and the one they are recorded in.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CardFolders {
@@ -881,7 +944,13 @@ pub struct RunAnswerParams {
     pub take: Option<bool>,
 }
 
-/// What `run.answer` answers when the run took the answer.
+/// The run that `run.pause` holds, `run.resume` lets go on and `run.continue` goes on with.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct RunPauseParams {
+    pub id: String,
+}
+
+/// What `run.answer`, `run.pause`, `run.resume` and `run.continue` answer when the command did it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Answered {
     pub ok: bool,
@@ -1288,6 +1357,25 @@ impl Validate for DefinitionWriteParams {
     }
 }
 
+impl Validate for ViewWriteParams {
+    fn check(&self) -> Result<(), String> {
+        match self {
+            ViewWriteParams::New { id, text, .. } => {
+                named("view id", is_definition_name(id), id)?;
+                at_most("the text", text, DRAFT)
+            }
+            ViewWriteParams::Replace {
+                id, previous, text, ..
+            } => {
+                named("view id", is_definition_name(id), id)?;
+                at_most("the text", previous, DRAFT)?;
+                at_most("the text", text, DRAFT)
+            }
+            ViewWriteParams::Delete { id, .. } => named("view id", is_definition_name(id), id),
+        }
+    }
+}
+
 impl Validate for RunStartParams {
     fn check(&self) -> Result<(), String> {
         let ok = self
@@ -1348,6 +1436,12 @@ impl Validate for RunAnswerParams {
             (None, Some(true)) => Ok(()),
             _ => Err("give either text or take".into()),
         }
+    }
+}
+
+impl Validate for RunPauseParams {
+    fn check(&self) -> Result<(), String> {
+        named("run id", is_execution_id(&self.id), &self.id)
     }
 }
 
@@ -1419,6 +1513,12 @@ fn is_tree_id(id: &str) -> bool {
 }
 
 impl Validate for ChangesSnapshotParams {
+    fn check(&self) -> Result<(), String> {
+        within("the folder", &self.folder, 1, 4096)
+    }
+}
+
+impl Validate for ChangesPositionParams {
     fn check(&self) -> Result<(), String> {
         within("the folder", &self.folder, 1, 4096)
     }
@@ -1607,12 +1707,17 @@ messages! {
     "note.restore" => NoteRestoreParams, ();
     "definition.preview" => PreviewParams, CliResult;
     "definition.write" => DefinitionWriteParams, WrittenPath;
+    "view.write" => ViewWriteParams, WrittenPath;
     "run.start" => RunStartParams, ExecutionId;
     "run.stop" => ExecutionIdParams, ();
     "run.answer" => RunAnswerParams, Answered;
+    "run.pause" => RunPauseParams, Answered;
+    "run.resume" => RunPauseParams, Answered;
+    "run.continue" => RunPauseParams, Answered;
     "run.ask" => RunAskParams, RunAnswer;
     "home.folder" => HomeFolderParams, CardFolders;
     "changes.snapshot" => ChangesSnapshotParams, SnapshotAnswer;
+    "changes.position" => ChangesPositionParams, FolderPosition;
     "changes.diff" => ChangesDiffParams, FolderChanges;
     "changes.log" => ChangesLogParams, CommitLog;
     "changes.commit" => ChangesCommitParams, FolderChanges;

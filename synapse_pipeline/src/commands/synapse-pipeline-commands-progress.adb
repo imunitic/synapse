@@ -1,4 +1,5 @@
 with Synapse.Core.JSON;
+with Synapse.Pipeline.Commands.Clients;
 with Synapse.Pipeline.Json_Lines;
 with Synapse.Pipeline.Last_Actions;
 
@@ -29,10 +30,6 @@ package body Synapse.Pipeline.Commands.Progress is
       end Release;
    end Guard;
 
-   --  Text without the control characters an agent's words may hold, such
-   --  as an escape code that would move the cursor or clear the screen: each
-   --  is left out. A line break and a tab stay when Keep_Lines, and are a
-   --  space otherwise.
    function Printable (Text : String; Keep_Lines : Boolean) return String is
       Kept : String (1 .. Text'Length);
       Last : Natural := 0;
@@ -48,6 +45,26 @@ package body Synapse.Pipeline.Commands.Progress is
       end loop;
       return Kept (1 .. Last);
    end Printable;
+
+   function How_To_Answer
+     (Id : String; Kind : Waits.Wait_Kind) return String
+   is
+      Answer : constant String := "synapse-pipeline answer " & Id;
+      Either : constant String :=
+        "answer with: " & Answer & " ""<text>""" & LF
+        & "or open it: synapse-pipeline attach " & Id & LF;
+   begin
+      return
+        (case Kind is
+            when Waits.Question => Either,
+            when Waits.Edge     =>
+              Either & "take the edge: " & Answer & " --take" & LF,
+            when Waits.Command  =>
+              "wait longer: " & Answer & " --take" & LF
+              & "or stop it: " & Answer & " ""<what to do instead>""" & LF,
+            when Waits.Steps    =>
+              "allow more steps: " & Answer & " --take" & LF);
+   end How_To_Answer;
 
    procedure Know (P : in out Printer) is
    begin
@@ -239,20 +256,23 @@ package body Synapse.Pipeline.Commands.Progress is
 
    overriding
    procedure Asked (P : in out Printer; Wait : Waits.Wait; Id : String) is
-      use type Waits.Wait_Kind;
    begin
       Know (P);
       Write_Held
         (P,
          Printable (To_String (Wait.Question), Keep_Lines => True) & LF
-         & "answer with: synapse-pipeline answer " & Id & " ""<text>"""
-         & LF
-         & "or open it: synapse-pipeline attach " & Id & LF
-         & (if Wait.Kind = Waits.Edge
-            then "take the edge: synapse-pipeline answer " & Id & " --take"
-                 & LF
-            else ""));
+         & How_To_Answer (Id, Wait.Kind));
    end Asked;
+
+   overriding
+   procedure Quota_Waiting
+     (P : in out Printer; Step, Until_Time, Id : String) is
+   begin
+      P.Line
+        ("step " & Step & " is "
+         & Clients.Quota_Status (P.Env.all, Until_Time)
+         & (if Id = "" then "" else "; " & Clients.Try_At_Once (Id)) & LF);
+   end Quota_Waiting;
 
    procedure Line (P : in out Printer; Text : String) is
    begin

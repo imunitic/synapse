@@ -1,5 +1,5 @@
-//! Runs of a pipeline: starting one, stopping it, and asking it about itself over its socket. The host
-//! draws the run's id and gives it to `synapse-pipeline run --id`, so the run is known by its id from
+//! Runs of a pipeline: starting one, continuing one, stopping it, and asking it about itself over its
+//! socket. The host draws a new run's id and gives it to `synapse-pipeline run --id`, so the run is known by its id from
 //! the start: its record folder, named by the id, is made as the run begins.
 
 use crate::cli::cli_environment;
@@ -34,10 +34,10 @@ pub enum RunReply {
     Take,
 }
 
-/// Why `answer_run` did not answer: the command refused, saying why on standard error, or could not
-/// be run.
+/// Why a command that tells a run something did not: it refused, saying why on standard error, or
+/// could not be run.
 #[derive(Debug, PartialEq)]
-pub enum AnswerError {
+pub enum CommandError {
     Refused(String),
     NotRun(String),
 }
@@ -237,6 +237,35 @@ pub async fn stop_child_run(execution_id: &str, folders: &[PathBuf]) -> Result<(
     Err(NotStartedHere)
 }
 
+/// Whether the events in `path` have a `run.continued` after their first `known` bytes.
+fn went_on(path: &Path, known: usize) -> bool {
+    let events = std::fs::read(path).unwrap_or_default();
+    String::from_utf8_lossy(events.get(known..).unwrap_or_default())
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .any(|event| event.get("kind").and_then(Value::as_str) == Some("run.continued"))
+}
+
+/// What a program that is started for a run is given.
+struct Launch<'a> {
+    args: Vec<&'a str>,
+    folder: &'a Path,
+    config: &'a AppConfig,
+    /// The folder the run's record is under.
+    records: &'a str,
+    /// Written to the standard input; `None` gives the program none.
+    input: Option<String>,
+    /// Called when the program ended well.
+    on_success: Option<Box<dyn FnOnce() + Send>>,
+}
+
+/// Why a program that was started for a run did not begin it: it could not be run, or it ended first
+/// or took too long, with what it said on standard error.
+enum LaunchError {
+    NotRun(String),
+    Ended(String),
+}
+
 /// Starts runs of `binary` and stops the ones it started.
 #[derive(Clone)]
 pub struct RunStarter {
@@ -322,25 +351,107 @@ impl RunStarter {
             .join("pipelines")
             .join(&id);
 
+        let mut args = vec!["run", pipeline, "--input", "-", "--id", &id];
+        if let Some(name) = run_name {
+            args.extend(["--name", name]);
+        }
+        if records.is_some() {
+            args.push("--unattended");
+        }
+        let card = records.map(|records| (PathBuf::from(records), id.clone()));
+        let launch = Launch {
+            args,
+            folder: &folder,
+            config,
+            records: records.unwrap_or(work_dir),
+            input: Some(input.to_string()),
+            // A card keeps only its last completed run: the run that ended well replaces the others.
+            on_success: card.map(|(records, kept)| {
+                Box::new(move || remove_other_runs(&records, &kept)) as Box<dyn FnOnce() + Send>
+            }),
+        };
+        // The run makes its record folder as it begins; a run that is refused exits without making it,
+        // and says why on standard error.
+        match self.launch(&id, launch, || record.is_dir()).await {
+            Ok(()) => Ok(id),
+            Err(LaunchError::Ended(said)) if said.is_empty() => {
+                Err(RunNotStarted("the run left no record".into()))
+            }
+            Err(LaunchError::NotRun(why) | LaunchError::Ended(why)) => Err(RunNotStarted(why)),
+        }
+    }
+
+    /// Goes on with a run that failed or was interrupted: runs `run --continue <id>`, without a
+    /// terminal, and returns once its events say that it goes on. It is then a run this app started. A
+    /// run that cannot be continued is `Refused`, with what the program said.
+    pub async fn continue_run(
+        &self,
+        execution_id: &str,
+        config: &AppConfig,
+    ) -> Result<(), CommandError> {
+        let work_dir = config
+            .work_dir
+            .as_ref()
+            .ok_or_else(|| CommandError::NotRun("no work directory is set".into()))?;
+        // The run works in the folder its record names.
+        let folder = self
+            .folder(None)
+            .map_err(|error| CommandError::NotRun(error.0))?;
+        let events = Path::new(work_dir)
+            .join("pipelines")
+            .join(execution_id)
+            .join("events.jsonl");
+        let known = std::fs::metadata(&events).map_or(0, |held| held.len() as usize);
+        let launch = Launch {
+            args: vec!["run", "--continue", execution_id],
+            folder: &folder,
+            config,
+            records: work_dir,
+            input: None,
+            on_success: None,
+        };
+        match self
+            .launch(execution_id, launch, || went_on(&events, known))
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(LaunchError::NotRun(why)) => Err(CommandError::NotRun(why)),
+            Err(LaunchError::Ended(said)) if said.is_empty() => {
+                Err(CommandError::Refused("the run did not go on".into()))
+            }
+            Err(LaunchError::Ended(said)) => Err(CommandError::Refused(said)),
+        }
+    }
+
+    /// Starts the program for the run `id` and waits until `begun` says the run has begun, which
+    /// makes it a run this app started.
+    async fn launch(
+        &self,
+        id: &str,
+        run: Launch<'_>,
+        begun: impl Fn() -> bool,
+    ) -> Result<(), LaunchError> {
         let captured = match &self.login_environment {
             Some(login) => login.read().await,
             None => None,
         };
-        let mut env = cli_environment(&run_environment(captured.as_ref(), &self.base_env), config);
-        // Always said, so that one the user's start-up files export does not move the record.
-        env.insert(
-            "SYNAPSE_PIPELINE_WORK_DIR".into(),
-            records.unwrap_or(work_dir).into(),
+        let mut env = cli_environment(
+            &run_environment(captured.as_ref(), &self.base_env),
+            run.config,
         );
+        // Always said, so that one the user's start-up files export does not move the record.
+        env.insert("SYNAPSE_PIPELINE_WORK_DIR".into(), run.records.into());
         let mut command = tokio::process::Command::new(program_path(&self.binary, &env));
         command
-            .args(["run", pipeline, "--input", "-", "--id", &id])
-            .args(run_name.map(|name| ["--name", name]).into_iter().flatten())
-            .args(records.map(|_| "--unattended"))
-            .current_dir(&folder)
+            .args(&run.args)
+            .current_dir(run.folder)
             .env_clear()
             .envs(env)
-            .stdin(std::process::Stdio::piped())
+            .stdin(if run.input.is_some() {
+                std::process::Stdio::piped()
+            } else {
+                std::process::Stdio::null()
+            })
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(false);
@@ -349,7 +460,7 @@ impl RunStarter {
         command.process_group(0);
         let mut child = command
             .spawn()
-            .map_err(|_| RunNotStarted(format!("{} could not be run", self.binary)))?;
+            .map_err(|_| LaunchError::NotRun(format!("{} could not be run", self.binary)))?;
         let pid = child.id();
 
         let stderr = Arc::new(Mutex::new(String::new()));
@@ -368,8 +479,7 @@ impl RunStarter {
                 }
             });
         }
-        if let Some(mut stdin) = child.stdin.take() {
-            let text = input.to_string();
+        if let (Some(mut stdin), Some(text)) = (child.stdin.take(), run.input) {
             tokio::spawn(async move {
                 let _ = stdin.write_all(text.as_bytes()).await;
                 // Closing it says the input is all there is.
@@ -377,45 +487,42 @@ impl RunStarter {
             });
         }
         let exited = Arc::new(AtomicBool::new(false));
-        let (done, children, run_id) = (exited.clone(), self.children.clone(), id.clone());
-        let card_records = records.map(PathBuf::from);
-        let kept = id.clone();
+        let (done, children, run_id) = (exited.clone(), self.children.clone(), id.to_owned());
+        let on_success = run.on_success;
         tokio::spawn(async move {
             let status = child.wait().await;
-            // A card keeps only its last completed run: the run that ended well replaces the others.
-            if let (Ok(status), Some(records)) = (status, card_records) {
+            if let (Ok(status), Some(on_success)) = (status, on_success) {
                 if status.success() {
-                    remove_other_runs(&records, &kept);
+                    on_success();
                 }
             }
             done.store(true, Ordering::SeqCst);
-            children.lock().unwrap().remove(&run_id);
+            let mut children = children.lock().unwrap();
+            // The same run may have been continued since, by another program.
+            if children.get(&run_id).copied() == pid {
+                children.remove(&run_id);
+            }
         });
 
-        // The run makes its record folder as it begins; a run that is refused exits without making it,
-        // and says why on standard error.
         let deadline = Instant::now() + FIND_TIMEOUT;
         loop {
-            if record.is_dir() {
-                if let Some(pid) = pid {
-                    if !exited.load(Ordering::SeqCst) {
-                        self.children.lock().unwrap().insert(id.clone(), pid);
-                    }
+            // Read first: a run that begins and ends while it is looked for has begun.
+            let over = exited.load(Ordering::SeqCst) || Instant::now() > deadline;
+            if begun() {
+                let mut children = self.children.lock().unwrap();
+                if let Some(pid) = pid.filter(|_| !exited.load(Ordering::SeqCst)) {
+                    children.insert(id.to_owned(), pid);
                 }
-                return Ok(id);
+                return Ok(());
             }
-            if exited.load(Ordering::SeqCst) || Instant::now() > deadline {
+            if over {
                 if let Some(pid) = pid {
                     kill_tree(pid);
                 }
                 // What the program printed may still be on its way out.
                 tokio::time::sleep(POLL).await;
-                let why = stderr.lock().unwrap().trim().to_string();
-                return Err(RunNotStarted(if why.is_empty() {
-                    "the run left no record".into()
-                } else {
-                    why
-                }));
+                let said = stderr.lock().unwrap().trim().to_string();
+                return Err(LaunchError::Ended(said));
             }
             tokio::time::sleep(POLL).await;
         }
@@ -436,22 +543,51 @@ impl RunStarter {
     }
 
     /// Answers a run that waits without a terminal, or tells it to take its edge: runs
-    /// `answer <id> -- <text>` or `answer <id> --take` and waits for it to end. The command finds
-    /// the run's record in the work directory of `config`.
+    /// `answer <id> -- <text>` or `answer <id> --take`.
     pub async fn answer_run(
         &self,
         execution_id: &str,
         answer: &RunReply,
         config: &AppConfig,
-    ) -> Result<(), AnswerError> {
-        let env = cli_environment(&self.base_env, config);
+    ) -> Result<(), CommandError> {
         // `--` keeps a text that is `--take` a text.
         let last: &[&str] = match answer {
             RunReply::Text(text) => &["--", text.as_str()],
             RunReply::Take => &["--take"],
         };
+        self.tell_run("answer", execution_id, last, config).await
+    }
+
+    /// Holds a run before its next step: runs `pause <id>`.
+    pub async fn pause_run(
+        &self,
+        execution_id: &str,
+        config: &AppConfig,
+    ) -> Result<(), CommandError> {
+        self.tell_run("pause", execution_id, &[], config).await
+    }
+
+    /// Lets a paused run go on: runs `resume <id>`.
+    pub async fn resume_run(
+        &self,
+        execution_id: &str,
+        config: &AppConfig,
+    ) -> Result<(), CommandError> {
+        self.tell_run("resume", execution_id, &[], config).await
+    }
+
+    /// Runs a command that tells a run something through its record, and waits for it to end. The
+    /// command finds the record in the work directory of `config`.
+    async fn tell_run(
+        &self,
+        command: &str,
+        execution_id: &str,
+        last: &[&str],
+        config: &AppConfig,
+    ) -> Result<(), CommandError> {
+        let env = cli_environment(&self.base_env, config);
         let output = tokio::process::Command::new(program_path(&self.binary, &env))
-            .args(["answer", execution_id])
+            .args([command, execution_id])
             .args(last)
             .env_clear()
             .envs(env)
@@ -460,13 +596,13 @@ impl RunStarter {
             .stderr(std::process::Stdio::piped())
             .output()
             .await
-            .map_err(|_| AnswerError::NotRun(format!("{} could not be run", self.binary)))?;
+            .map_err(|_| CommandError::NotRun(format!("{} could not be run", self.binary)))?;
         if output.status.success() {
             return Ok(());
         }
         let said = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        Err(AnswerError::Refused(if said.is_empty() {
-            format!("{} answer ended with {}", self.binary, output.status)
+        Err(CommandError::Refused(if said.is_empty() {
+            format!("{} {command} ended with {}", self.binary, output.status)
         } else {
             said
         }))

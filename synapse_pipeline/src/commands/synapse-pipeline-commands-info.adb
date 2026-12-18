@@ -1,9 +1,12 @@
+with Ada.Calendar;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
 with Synapse.Pipeline.Commands.Clients;
 with Synapse.Pipeline.Commands.Usage;
+with Synapse.Pipeline.File_System;
 with Synapse.Pipeline.Registry_Store;
+with Synapse.Pipeline.Timestamps;
 
 package body Synapse.Pipeline.Commands.Info is
 
@@ -26,10 +29,67 @@ package body Synapse.Pipeline.Commands.Info is
    function Member (Key : String; Item : JSON.Value) return JSON.Member is
      (Key => To_Unbounded_String (Key), Item => Item);
 
-   --  The run in brief for a person, with its name when Name holds one.
-   function Describe
-     (Brief : JSON.Value; Name : Registry_Store.Maybe_Content) return String
+   --  The call Command, a brief's `command`, that is open in the run Id, for
+   --  a person: for how long it has been, since when its programs have used
+   --  no processor time and since when no file in the run's folder has
+   --  changed. What is not known is left out.
+   function Describe_Command
+     (Env : Environment; Id : String; Command : JSON.Value) return String
    is
+      use type Ada.Calendar.Time;
+
+      Now    : constant Timestamps.Time_Options.Option :=
+        Timestamps.Time_Of (Env.Clock.Timestamp);
+
+      --  The length of time since Then, or empty when one of the two is not
+      --  known.
+      function Since (Then_At : Timestamps.Time_Options.Option) return String
+      is (if Now.Found and then Then_At.Found
+          then Timestamps.Length_Of (Now.Value - Then_At.Value) else "");
+
+      --  When a file in the folder the run works in last changed.
+      function Newest_Change return Timestamps.Time_Options.Option is
+         Held   : constant Registry_Store.Maybe_Content :=
+           Env.Registry.Read_Summary (Id);
+         Parsed : constant JSON.Parse_Result :=
+           (if Held.Found then JSON.Parse (To_String (Held.Value))
+            else (Ok => False, others => <>));
+         Folder : constant String :=
+           (if Parsed.Ok then Text_Of (Parsed.Item, "directory") else "");
+         Newest : constant File_System.Time_Options.Option :=
+           (if Folder = "" then File_System.Time_Options.None
+            else Env.Files.Newest_Change (Folder, File_System.Longest_Walk));
+      begin
+         return
+           (if Newest.Found
+            then Timestamps.Time_Options.Of_Value (Newest.Value)
+            else Timestamps.Time_Options.None);
+      end Newest_Change;
+
+      Open  : constant String :=
+        Since (Timestamps.Time_Of (Text_Of (Command, "since")));
+      Idle  : constant String :=
+        Since (Timestamps.Time_Of (Text_Of (Command, "cpu_idle_since")));
+      Still : constant String := Since (Newest_Change);
+   begin
+      return
+        "command    " & Text_Of (Command, "text")
+        & (if Open = "" then "" else ", for " & Open) & LF
+        & (if Idle = "" then ""
+           else "processor  not used by its programs for " & Idle & LF)
+        & (if Still = "" then ""
+           else "files      none changed in the working folder for " & Still
+                & LF);
+   end Describe_Command;
+
+   --  The run Id in brief for a person, with its name when it has one. The
+   --  registry is open.
+   function Describe
+     (Env : Environment; Id : String; Brief : JSON.Value) return String
+   is
+      Name   : constant Registry_Store.Maybe_Content :=
+        Env.Registry.Read_Name (Id);
+      Time   : constant String := Clients.Run_Time (Env, Brief);
       Result : Unbounded_String;
    begin
       Append (Result, "execution  " & Text_Of (Brief, "execution_id") & LF);
@@ -37,7 +97,9 @@ package body Synapse.Pipeline.Commands.Info is
          Append (Result, "name       " & To_String (Name.Value) & LF);
       end if;
       Append (Result, "pipeline   " & Text_Of (Brief, "pipeline") & LF);
-      Append (Result, "status     " & Text_Of (Brief, "status") & LF);
+      Append
+        (Result,
+         "status     " & Clients.Shown_Status (Env, Id, Brief) & LF);
       Append (Result, "step       " & Text_Of (Brief, "current_step") & LF);
       if JSON.Has_Member (Brief, "parent")
         and then JSON.Kind_Of (JSON.Member_Value (Brief, "parent")) =
@@ -69,6 +131,21 @@ package body Synapse.Pipeline.Commands.Info is
             "steps run  "
             & JSON.To_String (JSON.Member_Value (Brief, "steps_run")) & LF);
       end if;
+      if Time /= "" then
+         Append
+           (Result,
+            (if Text_Of (Brief, "status") = "running"
+             then "running for " else "took       ")
+            & Time & LF);
+      end if;
+      if JSON.Has_Member (Brief, "command")
+        and then JSON.Kind_Of (JSON.Member_Value (Brief, "command")) =
+                 JSON.JSON_Object
+      then
+         Append
+           (Result,
+            Describe_Command (Env, Id, JSON.Member_Value (Brief, "command")));
+      end if;
       if JSON.Has_Member (Brief, "failure")
         and then JSON.Kind_Of (JSON.Member_Value (Brief, "failure")) =
                  JSON.JSON_Object
@@ -85,6 +162,10 @@ package body Synapse.Pipeline.Commands.Info is
                   then " (resets at " & Text_Of (Cause, "reset") & ")"
                   else "") & LF);
          end;
+      end if;
+      if JSON.Has_Member (Brief, "can_continue") then
+         Append
+           (Result, "continue   " & Clients.Continue_Command (Id) & LF);
       end if;
       return To_String (Result);
    end Describe;
@@ -220,9 +301,7 @@ package body Synapse.Pipeline.Commands.Info is
                     (Env,
                      (if To_String (Format) = "json"
                       then JSON.To_String (Brief) & LF
-                      else
-                        Describe
-                          (Brief, Env.Registry.Read_Name (To_String (Id)))));
+                      else Describe (Env, To_String (Id), Brief)));
                   return 0;
                end;
             end if;
@@ -241,9 +320,7 @@ package body Synapse.Pipeline.Commands.Info is
                   & LF);
             else
                Env.Registry.Open (To_String (Work));
-               Say
-                 (Env,
-                  Describe (Result, Env.Registry.Read_Name (To_String (Id))));
+               Say (Env, Describe (Env, To_String (Id), Result));
             end if;
             return 0;
          end;
