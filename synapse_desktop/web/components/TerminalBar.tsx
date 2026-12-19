@@ -9,6 +9,7 @@ import {
 } from '../domain/terminal-bar.ts'
 import { TERMINAL_LABELS } from '../state/state.ts'
 import { useUsage } from '../state/useUsage.ts'
+import { band } from '../domain/usage.ts'
 import { transport } from '../transport/index.ts'
 
 // How often the folder's repository is read again while the terminal shows.
@@ -49,26 +50,32 @@ export function TerminalBar({ folder, harness, conversation, visible }: Terminal
   return (
     <div className="terminal-bar" aria-label="Where the terminal works">
       {position !== null && (
-        <span className="terminal-bar-place">
+        <span className="terminal-bar-group terminal-bar-place">
           <strong className="terminal-bar-name">{position.name}</strong>
-          {position.head !== null && <span>⎇ {position.head}</span>}
+          {position.head !== null && <span className="terminal-bar-head">⎇ {position.head}</span>}
           {(position.added !== 0 || position.removed !== 0) && (
             <span>
-              +{position.added} −{position.removed}
+              <span className="terminal-bar-added">+{position.added}</span>{' '}
+              <span className="terminal-bar-removed">−{position.removed}</span>
             </span>
           )}
         </span>
       )}
       {shown !== null && (
-        <span className="terminal-bar-harness">
-          <span>{TERMINAL_LABELS[shown]}</span>
-          {figures?.model != null && <span>{figures.model}</span>}
+        <span className="terminal-bar-group terminal-bar-harness">
+          <span className="terminal-bar-harness-name">{TERMINAL_LABELS[shown]}</span>
+          {figures?.model != null && <span className="terminal-bar-model">{figures.model}</span>}
           {figures?.effort != null && <span>{figures.effort}</span>}
           {figures?.tokens != null && <span>this session {tokensText(figures.tokens)} tokens</span>}
           {figures?.spendUsd != null && <span>this session ${figures.spendUsd.toFixed(2)}</span>}
-          {windows.length > 0 && (
-            <span>{windows.map((w) => `${w.name} ${w.percent}%`).join('  ')}</span>
-          )}
+          {windows.map((w) => (
+            <span
+              key={w.name}
+              className={`terminal-bar-limit terminal-bar-limit-${band(w.percent)}`}
+            >
+              {w.name} {w.percent}%
+            </span>
+          ))}
         </span>
       )}
     </div>
