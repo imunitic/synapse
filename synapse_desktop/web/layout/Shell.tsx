@@ -294,6 +294,14 @@ export function Shell() {
                     clearReview(id)
                     dispatch({ type: 'closeTerminal', id })
                   }}
+                  onResume={(id, conversation) => {
+                    const newId = Math.random().toString(36).slice(2, 8)
+                    // The name the person gave the tab stays with it.
+                    const name = state.terminals.find((t) => t.id === id)?.name
+                    if (name !== undefined) storeName(newId, name)
+                    clearReview(id)
+                    dispatch({ type: 'resumeTerminal', id, newId, resume: conversation })
+                  }}
                   onEnded={endTerminal}
                   onClaimed={(id) => dispatch({ type: 'terminalClaimed', id })}
                   onRename={(id, name) => {

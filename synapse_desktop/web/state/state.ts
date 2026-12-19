@@ -285,6 +285,9 @@ export type Action =
   | { type: 'attachRunTerminal'; id: string; executionId: string; title: string }
   // The program of a session ended.
   | { type: 'terminalEnded'; id: string; failure?: string }
+  // An ended harness session gives its tab, in its place, to a new session `newId` that resumes
+  // the conversation `resume` in the same folder.
+  | { type: 'resumeTerminal'; id: string; newId: string; resume: string }
   // The host holds the session now: a view that is made again for it attaches, and starts none.
   | { type: 'terminalClaimed'; id: string }
   // The page of a child run of the session's run takes the terminal, or gives it back.
@@ -710,6 +713,31 @@ function step(state: ShellState, action: Action): ShellState {
         terminals: state.terminals.map((t) =>
           t.id === action.id ? { ...t, ended: true, ...reason } : t,
         ),
+      }
+    }
+
+    case 'resumeTerminal': {
+      const old = state.terminals.find((t) => t.id === action.id)
+      if (old?.ended !== true || old.kind === 'Pipeline' || old.kind === 'Shell') return state
+      const session: TerminalSession = {
+        id: action.newId,
+        kind: old.kind,
+        title: old.title,
+        cwd: old.cwd,
+        resume: action.resume,
+        ...(old.name === undefined ? {} : { name: old.name }),
+      }
+      // What the sidebar showed for the old session goes with it, as when its tab is closed.
+      return {
+        ...state,
+        terminals: state.terminals.map((t) => (t.id === action.id ? session : t)),
+        activeTerminal: state.activeTerminal === action.id ? action.newId : state.activeTerminal,
+        changesTabs: without(state.changesTabs, action.id),
+        gitCommits: without(state.gitCommits, action.id),
+        gitQueries: without(state.gitQueries, action.id),
+        activityKinds: without(state.activityKinds, action.id),
+        activityFiles: without(state.activityFiles, action.id),
+        changesShut: without(state.changesShut, action.id),
       }
     }
 

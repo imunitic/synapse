@@ -32,6 +32,22 @@ import { terminalName, type TerminalSession } from '../state/state.ts'
 // The kinds of session that run a harness from the start.
 export const HARNESS_KINDS: ReadonlySet<string> = new Set(['Claude', 'Codex', 'Opencode'])
 
+// The kinds whose conversation the host names itself, so that an ended tab knows the id to resume.
+// A Codex session's id is known only when it was opened to resume one.
+const NAMED_KINDS: ReadonlySet<string> = new Set(['Claude', 'Opencode'])
+
+// The conversation an ended session can resume in its tab: the last one of its own harness that it
+// followed, else the one it was opened to resume; null when it has none.
+export function resumableConversation(
+  kind: string,
+  followed: readonly { id: string; harness: string }[],
+  resume: string | undefined,
+): string | null {
+  if (!HARNESS_KINDS.has(kind)) return null
+  const own = NAMED_KINDS.has(kind) ? followed.findLast((f) => f.harness === kind)?.id : undefined
+  return own ?? resume ?? null
+}
+
 // One session: an xterm.js terminal and the program in it. The session is asked
 // for once the terminal is on the page. When the view goes away it only lets go of
 // the session: React does that to every view whose code is swapped in development,
@@ -40,6 +56,8 @@ export type TerminalViewProps = {
   session: TerminalSession
   visible: boolean
   onClose: () => void
+  // Starts, in this tab, a new session that resumes the conversation; absent where a tab cannot.
+  onResume?: (conversation: string) => void
   // The program ended; `failure` is why the host did not start or lost it.
   onEnded: (failure?: string) => void
   // The host holds the session, so that a view made again for it attaches.
@@ -55,6 +73,7 @@ export function TerminalView({
   session,
   visible,
   onClose,
+  onResume,
   onEnded,
   onClaimed,
   onRun,
@@ -308,6 +327,10 @@ export function TerminalView({
 
   // The bar shows the conversation the session followed last.
   const latest = followed.at(-1)
+  const resumable =
+    ended && onResume !== undefined
+      ? resumableConversation(session.kind, followed, session.resume)
+      : null
 
   return (
     <div className="terminal-view" hidden={!visible}>
@@ -363,6 +386,11 @@ export function TerminalView({
       {ended && (
         <p className="terminal-ended" role="status">
           <span>The session ended.</span>
+          {resumable !== null && (
+            <button className="link" onClick={() => onResume?.(resumable)}>
+              Resume
+            </button>
+          )}
           <button className="link" onClick={onClose}>
             Close the tab
           </button>
