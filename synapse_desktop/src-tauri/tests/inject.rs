@@ -15,7 +15,7 @@ use synapse_desktop_host::inject::{
     SessionPlan, Tracking,
 };
 use synapse_desktop_host::messages::Harness;
-use synapse_desktop_host::status::{find_content_root, find_executable};
+use synapse_desktop_host::status::{find_content_root, find_executable, with_content_root};
 use tempfile::{tempdir, TempDir};
 
 fn put(path: &Path, text: &str) {
@@ -146,6 +146,31 @@ fn the_content_is_the_folder_synapse_content_root_names_and_the_package_of_the_l
     let none = environment(&w.home, &[]);
     assert_eq!(find_content_root(&none, &[]), None);
     assert!(find_content_root(&none, std::slice::from_ref(&w.pkg)).is_some());
+}
+
+#[test]
+fn the_apps_programs_get_the_content_root_unless_one_is_set() {
+    let w = World::new();
+    let root = |e: &synapse_desktop_host::environment::Environment| {
+        e.var("SYNAPSE_CONTENT_ROOT").map(str::to_string)
+    };
+    // The bundled folders are the only content: the bundled `synapse` has no launcher to name it.
+    let bundled = with_content_root(environment(&w.home, &[]), std::slice::from_ref(&w.pkg));
+    assert_eq!(
+        root(&bundled),
+        Some(s(&dunce::canonicalize(&w.pkg).unwrap()))
+    );
+    // A root that is set stays as it is.
+    let named = with_content_root(
+        environment(&w.home, &[("SYNAPSE_CONTENT_ROOT", "/elsewhere")]),
+        std::slice::from_ref(&w.pkg),
+    );
+    assert_eq!(root(&named).as_deref(), Some("/elsewhere"));
+    // No content found: nothing is set.
+    assert_eq!(
+        root(&with_content_root(environment(&w.home, &[]), &[])),
+        None
+    );
 }
 
 #[test]
