@@ -25,6 +25,7 @@ import { followTouchScrolling } from '../domain/terminal-touch.ts'
 import { SEARCH_LIMIT } from '../domain/search.ts'
 import { TerminalSearch } from './TerminalSearch.tsx'
 import { TerminalBar } from './TerminalBar.tsx'
+import { endNotice } from '../domain/terminal-end.ts'
 import { osc7Folder, type ConversationStart } from '../domain/terminal-bar.ts'
 import type { FollowedHarness } from '../domain/activity.ts'
 import { terminalName, type TerminalSession } from '../state/state.ts'
@@ -236,14 +237,14 @@ export function TerminalView({
           },
           onRun,
           onExit: (code) => {
-            terminal.write(`\r\n\x1b[2m[the program ended with code ${code}]\x1b[0m\r\n`)
+            terminal.write(endNotice(`[the program ended with code ${code}]`, 'dim'))
             handle = null
             setEnded(true)
             onEnded()
           },
           onDetached: (message) => setDetached(message),
           onError: (message) => {
-            terminal.write(`\r\n\x1b[31m${message}\x1b[0m\r\n`)
+            terminal.write(endNotice(message, 'error'))
             handle = null
             setEnded(true)
             onEnded(message)
