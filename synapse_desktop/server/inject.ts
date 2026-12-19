@@ -80,6 +80,15 @@ export async function findContentRoot(
   return null
 }
 
+// The SYNAPSE_CONTENT_ROOT to give the app's own programs, when the environment sets none: a
+// `synapse` with no launcher to set it, as the one the app is bundled with, lists none of the
+// shipped views and reports without it. Null when one is set or none is found.
+export async function contentRootToSet(
+  env: Record<string, string | undefined>,
+): Promise<string | null> {
+  return env.SYNAPSE_CONTENT_ROOT ? null : findContentRoot(env)
+}
+
 // The first file of that name on PATH.
 export async function findExecutable(name: string, pathVariable: string): Promise<string | null> {
   const names = process.platform === 'win32' ? [`${name}.exe`, name] : [name]

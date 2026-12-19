@@ -2,7 +2,14 @@
 // names. What it shows is decided in `domain/home-cards.ts`; this only lays it out. It never shows
 // raw JSON.
 
-import { isPipelineCard, isStale, layOut, type LaidOut } from '../domain/home-cards.ts'
+import {
+  isPipelineCard,
+  isStale,
+  layOut,
+  misfitsText,
+  type LaidOut,
+  type ListRow,
+} from '../domain/home-cards.ts'
 import { timeAgo } from '../domain/format.ts'
 import type { HomeCardView } from '../state/useHomeCards.ts'
 import type { Page } from '../state/state.ts'
@@ -103,9 +110,7 @@ export function PipelineResultCard({
       )}
       {shown !== null && <ResultBody laidOut={shown.laidOut} />}
       {shown !== null && shown.misfits.length > 0 && (
-        <p className="muted small">
-          The result does not fit the view in {shown.misfits.join(', ')}.
-        </p>
+        <p className="muted small">{misfitsText(shown.misfits)}</p>
       )}
       {failed !== null && (
         <p className="small home-result-failed" role="alert">
@@ -160,53 +165,100 @@ export function ResultBody({
             <div key={group.heading ?? `none-${index}`} className="attention-group">
               {group.heading !== null && <h3 className="attention-title">{group.heading}</h3>}
               <ul className="attention-list">
-                {group.rows.map((row, rowIndex) => (
-                  <li key={rowIndex} className="attention-item home-result-row">
-                    <span className="attention-label">
+                {group.rows.map((row, rowIndex) =>
+                  // A row that only opens a note or a web page is one link over the whole row, as
+                  // the rows of Continue are. A row with a second link or details keeps its parts.
+                  row.link2 === undefined &&
+                  row.details === undefined &&
+                  ((row.note !== undefined && onOpenNote !== undefined) ||
+                    row.link !== undefined) ? (
+                    <li key={rowIndex}>
                       {row.note !== undefined && onOpenNote !== undefined ? (
-                        <button className="link" onClick={() => onOpenNote(row.note ?? '')}>
-                          {row.title}
+                        <button
+                          className="attention-item attention-link home-result-row"
+                          onClick={() => onOpenNote(row.note ?? '')}
+                        >
+                          <RowText row={row} />
                         </button>
-                      ) : row.link !== undefined ? (
-                        <WebLink href={row.link}>{row.title}</WebLink>
                       ) : (
-                        row.title
+                        <WebLink
+                          className="attention-item attention-link home-result-row"
+                          href={row.link ?? ''}
+                        >
+                          <RowText row={row} />
+                        </WebLink>
                       )}
-                      {row.badge !== undefined && (
-                        <span className="chip-plain home-result-badge" data-tone={row.tone}>
-                          {row.badge}
-                        </span>
-                      )}
-                    </span>
-                    {/* The subtitle and the second link share one line, so a row takes two. */}
-                    {(row.subtitle !== undefined || row.link2 !== undefined) && (
-                      <span className="small home-result-meta">
-                        {row.subtitle !== undefined && (
-                          <span className="muted attention-detail">{row.subtitle}</span>
+                    </li>
+                  ) : (
+                    <li
+                      key={rowIndex}
+                      className="attention-item attention-link home-result-row row-with-parts"
+                    >
+                      <span className="attention-label">
+                        {row.note !== undefined && onOpenNote !== undefined ? (
+                          <button className="link" onClick={() => onOpenNote(row.note ?? '')}>
+                            {row.title}
+                          </button>
+                        ) : row.link !== undefined ? (
+                          <WebLink href={row.link}>{row.title}</WebLink>
+                        ) : (
+                          row.title
                         )}
-                        {row.subtitle !== undefined && row.link2 !== undefined && (
-                          <span className="muted" aria-hidden="true">
-                            ·
+                        {row.badge !== undefined && (
+                          <span className="chip-plain home-result-badge" data-tone={row.tone}>
+                            {row.badge}
                           </span>
                         )}
-                        {row.link2 !== undefined && (
-                          <WebLink href={row.link2}>{row.link2Label}</WebLink>
-                        )}
                       </span>
-                    )}
-                    {/* Folded until opened, so a long text does not push the other rows down. */}
-                    {row.details !== undefined && (
-                      <details className="small home-result-details">
-                        <summary className="muted">{row.detailsLabel}</summary>
-                        <p className="home-result-details-text">{row.details}</p>
-                      </details>
-                    )}
-                  </li>
-                ))}
+                      {/* The subtitle and the second link share one line, so a row takes two. */}
+                      {(row.subtitle !== undefined || row.link2 !== undefined) && (
+                        <span className="small home-result-meta">
+                          {row.subtitle !== undefined && (
+                            <span className="muted attention-detail">{row.subtitle}</span>
+                          )}
+                          {row.subtitle !== undefined && row.link2 !== undefined && (
+                            <span className="muted" aria-hidden="true">
+                              ·
+                            </span>
+                          )}
+                          {row.link2 !== undefined && (
+                            <WebLink href={row.link2}>{row.link2Label}</WebLink>
+                          )}
+                        </span>
+                      )}
+                      {/* Folded until opened, so a long text does not push the other rows down. */}
+                      {row.details !== undefined && (
+                        <details className="small home-result-details">
+                          <summary className="muted">{row.detailsLabel}</summary>
+                          <p className="home-result-details-text">{row.details}</p>
+                        </details>
+                      )}
+                    </li>
+                  ),
+                )}
               </ul>
             </div>
           ))}
         </>
       )
   }
+}
+
+// The title of a row with its badge, and the subtitle under it.
+function RowText({ row }: { row: ListRow }) {
+  return (
+    <>
+      <span className="attention-label">
+        {row.title}
+        {row.badge !== undefined && (
+          <span className="chip-plain home-result-badge" data-tone={row.tone}>
+            {row.badge}
+          </span>
+        )}
+      </span>
+      {row.subtitle !== undefined && (
+        <span className="muted small attention-detail">{row.subtitle}</span>
+      )}
+    </>
+  )
 }

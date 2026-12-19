@@ -19,6 +19,11 @@ const deciding = windows.filter(
   (window) => window.name === 'Current session' || window.name === 'Current week (all models)',
 )
 const highest = Math.round(Math.max(...deciding.map((window) => window.percent)))
+// The limit the figure belongs to: the first deciding window with the highest percent.
+const limit =
+  deciding.find((window) => Math.round(window.percent) === highest)?.name === 'Current session'
+    ? '5h'
+    : 'week'
 const band = highest <= 50 ? 'green' : highest <= 85 ? 'orange' : 'red'
 
 // The event comes once all three harnesses are read; the stub Codex app-server exits at once.
@@ -33,7 +38,7 @@ test('shows the Claude usage in the status bar and every window in its panel', a
   const claude = usage.getByRole('button', { name: /^Claude:/ })
   await expect(claude).toBeVisible({ timeout: READ_MS })
   await expect(items).toHaveCount(1)
-  await expect(claude).toHaveText(`Claude ${highest}%`)
+  await expect(claude).toHaveText(`Claude ${limit} ${highest}%`)
   await expect(claude.locator('.usage-dot')).toHaveClass(new RegExp(`usage-dot-${band}`))
   await expect(usage.getByRole('button', { name: /^Codex:/ })).toHaveCount(0)
   await expect(usage.getByRole('button', { name: /^Opencode:/ })).toHaveCount(0)

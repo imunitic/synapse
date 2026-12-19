@@ -4,7 +4,7 @@
 
 import type { UsageEvent } from '../../shared/usage.ts'
 import type { FollowedHarness } from './activity.ts'
-import { percentNow } from './usage.ts'
+import { type LimitName, limitName, percentNow } from './usage.ts'
 
 export interface SessionFigures {
   harness: FollowedHarness
@@ -196,16 +196,8 @@ export function osc7Folder(data: string): string | null {
 }
 
 export interface BarWindow {
-  name: '5h' | 'week'
+  name: LimitName
   percent: number
-}
-
-// The window names of Claude (`Current session`, `Current week (all models)`) and Codex (`5h`,
-// `weekly`) as the bar shows them.
-function windowName(name: string): BarWindow['name'] | null {
-  if (name === 'Current session' || name === '5h') return '5h'
-  if (name === 'Current week (all models)' || name === 'weekly') return 'week'
-  return null
 }
 
 // The limits of a harness as the bar shows them, as whole percents. Nothing for a harness that
@@ -220,7 +212,7 @@ export function barUsage(
   if (reading === undefined || (reading.state !== 'ok' && reading.state !== 'stale')) return []
   const windows: BarWindow[] = []
   for (const window of reading.windows) {
-    const name = windowName(window.name)
+    const name = limitName(window.name)
     if (name === null || windows.some((w) => w.name === name)) continue
     windows.push({ name, percent: Math.round(percentNow(window, now)) })
   }

@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { BUS_PATH } from '../shared/constants.ts'
 import { ports } from '../shared/ports.ts'
 import { runCli, runCliBytes } from './cli.ts'
+import { contentRootToSet } from './inject.ts'
 import { configFile } from './config-store.ts'
 import { attachBus, GATEWAY_MAX_MESSAGE_BYTES, nodeCapabilities } from './bus.ts'
 import { dropUnclaimedUpgrades } from './upgrade.ts'
@@ -27,6 +28,9 @@ import { hostRelease } from './release.ts'
 requireSupportedHostMode(process.env)
 
 const { web: WEB_PORT, server: SERVER_PORT } = ports(process.env)
+// The app's own programs find the shipped views and reports by the content root.
+const contentRoot = await contentRootToSet(process.env)
+if (contentRoot !== null) process.env.SYNAPSE_CONTENT_ROOT = contentRoot
 const environment = { env: process.env, home: homedir() }
 const suppliedToken = process.env.SYNAPSE_DESKTOP_TOKEN
 const bindAddress = privateNetworkBind(process.env)

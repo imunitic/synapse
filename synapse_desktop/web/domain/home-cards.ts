@@ -270,7 +270,7 @@ function rowsResult(rows: Record<string, unknown>[]): CardResult {
 // view's Fields, and the count of rows.
 export function viewCardFields(fields: readonly string[]): ViewFields {
   return {
-    lists: [{ name: viewRowsField, itemFields: [viewPathField, ...fields] }],
+    lists: [{ name: viewRowsField, itemFields: [...new Set([viewPathField, ...fields])] }],
     integers: [viewCountField],
     strings: [],
   }
@@ -382,6 +382,24 @@ export type LaidOut =
   | { layout: 'tiles'; tiles: LaidOutTile[] }
   | { layout: 'text'; markdown: string }
 
+// A field of the result that does not hold what a setting of the card needs, named by the label
+// the card's form gives the setting.
+export interface Misfit {
+  field: string
+  setting: string
+  need: 'text' | 'whole number' | 'list of rows' | 'web address'
+}
+
+// `the field path in Link of a row holds no web address`.
+export function misfitText(misfit: Misfit): string {
+  return `the field ${misfit.field} in ${misfit.setting} holds no ${misfit.need}`
+}
+
+// A card's misfits as one sentence, each told once.
+export function misfitsText(misfits: readonly Misfit[]): string {
+  return `Some rows do not fit: ${[...new Set(misfits.map(misfitText))].join('; ')}.`
+}
+
 // The result shown in the card's view. It never fails: a field the view names that the data
 // lacks, or that holds a value of another type, is named in `misfits` and the rest is shown. An
 // item without a subtitle, link, badge, tone, second link, details or group is shown without it;
@@ -392,8 +410,8 @@ export function layOut(
   view: HomeView,
   result: CardResult,
   noteField?: string,
-): { laidOut: LaidOut; misfits: string[] } {
-  const misfits = new Set<string>()
+): { laidOut: LaidOut; misfits: Misfit[] } {
+  const misfits = new Misfits()
   switch (view.layout) {
     case 'text':
       return { laidOut: { layout: 'text', markdown: result.summary }, misfits: [] }
@@ -402,7 +420,7 @@ export function layOut(
       for (const tile of view.tiles) {
         const value = result.data[tile.field]
         if (typeof value !== 'number' || !Number.isInteger(value)) {
-          misfits.add(tile.field)
+          misfits.add(tile.field, `the tile ${tile.label}`, 'whole number')
           continue
         }
         const shown: LaidOutTile = { label: tile.label, value }
@@ -412,64 +430,64 @@ export function layOut(
             const tone = toneOf(word)
             if (tone !== null) shown.tone = tone
           } else if (word !== undefined && word !== null) {
-            misfits.add(tile.tone)
+            misfits.add(tile.tone, `the colour of ${tile.label}`, 'text')
           }
         }
         tiles.push(shown)
       }
-      return { laidOut: { layout: 'tiles', tiles }, misfits: [...misfits] }
+      return { laidOut: { layout: 'tiles', tiles }, misfits: misfits.all() }
     }
     case 'list': {
       const items = result.data[view.items]
       const groups: { heading: string | null; rows: ListRow[] }[] = []
       if (!Array.isArray(items)) {
-        misfits.add(view.items)
-        return { laidOut: { layout: 'list', groups }, misfits: [...misfits] }
+        misfits.add(view.items, 'The list', 'list of rows')
+        return { laidOut: { layout: 'list', groups }, misfits: misfits.all() }
       }
       const byHeading = new Map<string | null, ListRow[]>()
       for (const item of items) {
         if (typeof item !== 'object' || item === null || Array.isArray(item)) {
-          misfits.add(view.items)
+          misfits.add(view.items, 'The list', 'list of rows')
           continue
         }
         const fields = item as Record<string, unknown>
         const title = text(fields[view.title])
         if (title === null) {
-          misfits.add(view.title)
+          misfits.add(view.title, 'Title of a row', 'text')
           continue
         }
         const row: ListRow = { title }
         const note = noteField === undefined ? null : text(fields[noteField])
         if (note !== null) row.note = note
-        const subtitle = optionalText(fields, view.subtitle, misfits)
+        const subtitle = optionalText(fields, view.subtitle, 'Line under the title', misfits)
         if (subtitle !== null) row.subtitle = subtitle
-        const badge = optionalText(fields, view.badge, misfits)
+        const badge = optionalText(fields, view.badge, 'Badge', misfits)
         if (badge !== null) row.badge = badge
-        const tone = optionalText(fields, view.tone, misfits)
+        const tone = optionalText(fields, view.tone, 'Badge colour from', misfits)
         if (tone !== null) {
           const known = toneOf(tone)
           if (known !== null) row.tone = known
         }
-        const link = optionalText(fields, view.link, misfits)
+        const link = optionalText(fields, view.link, 'Link of a row', misfits)
         if (link !== null && view.link !== undefined) {
           if (isWebLink(link)) row.link = link
-          else misfits.add(view.link)
+          else misfits.add(view.link, 'Link of a row', 'web address')
         }
-        const link2 = optionalText(fields, view.link2, misfits)
+        const link2 = optionalText(fields, view.link2, 'Second link', misfits)
         if (link2 !== null && view.link2 !== undefined) {
           if (isWebLink(link2)) {
             row.link2 = link2
             if (view.link2Label !== undefined) row.link2Label = view.link2Label
           } else {
-            misfits.add(view.link2)
+            misfits.add(view.link2, 'Second link', 'web address')
           }
         }
-        const details = optionalText(fields, view.details, misfits)
+        const details = optionalText(fields, view.details, 'Details, folded', misfits)
         if (details !== null && details.trim() !== '' && view.detailsLabel !== undefined) {
           row.details = details
           row.detailsLabel = view.detailsLabel
         }
-        const heading = optionalText(fields, view.group, misfits)
+        const heading = optionalText(fields, view.group, 'Group rows by', misfits)
         let rows = byHeading.get(heading)
         if (rows === undefined) {
           rows = []
@@ -478,7 +496,7 @@ export function layOut(
         }
         rows.push(row)
       }
-      return { laidOut: { layout: 'list', groups }, misfits: [...misfits] }
+      return { laidOut: { layout: 'list', groups }, misfits: misfits.all() }
     }
   }
 }
@@ -495,14 +513,28 @@ function text(value: unknown): string | null {
 function optionalText(
   fields: Record<string, unknown>,
   name: string | undefined,
-  misfits: Set<string>,
+  setting: string,
+  misfits: Misfits,
 ): string | null {
   if (name === undefined) return null
   const value = fields[name]
   if (value === undefined || value === null) return null
   const shown = text(value)
-  if (shown === null) misfits.add(name)
+  if (shown === null) misfits.add(name, setting, 'text')
   return shown
+}
+
+// The misfits of one result, each field and setting once.
+class Misfits {
+  private readonly found = new Map<string, Misfit>()
+
+  add(field: string, setting: string, need: Misfit['need']): void {
+    this.found.set(`${field}\u0000${setting}`, { field, setting, need })
+  }
+
+  all(): Misfit[] {
+    return [...this.found.values()]
+  }
 }
 
 // The colour a tone word gives, or null for `neutral` and any other word.

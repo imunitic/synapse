@@ -401,7 +401,8 @@
   flex: 1;
   min-height: 0;
   height: auto;
-  margin: 24px;
+  /* The tabs sit close to the top, as the tab bar of the window does above them. */
+  margin: 6px 24px 24px;
 }
 
 /* Pages */
@@ -1902,8 +1903,44 @@ div.activity-row::before {
   text-overflow: ellipsis;
 }
 
+/* Where the terminal works, and the harness: a thin line between the two groups, a dot between
+   the items of a group. */
+.terminal-bar-group + .terminal-bar-group {
+  padding-left: 16px;
+  border-left: 1px solid var(--border);
+}
+
+.terminal-bar-group > * + *::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--border-strong, #52525b);
+}
+
 .terminal-bar-name {
   color: var(--accent-text);
+}
+
+.terminal-bar-head,
+.terminal-bar-harness-name {
+  color: var(--text);
+}
+
+.terminal-bar-model {
+  color: var(--accent-text);
+}
+
+.terminal-bar-added,
+.terminal-bar-limit-green {
+  color: var(--usage-green);
+}
+
+.terminal-bar-removed,
+.terminal-bar-limit-red {
+  color: var(--usage-red);
+}
+
+.terminal-bar-limit-orange {
+  color: var(--usage-orange);
 }
 
 .terminal-ended {
@@ -4879,4 +4916,34 @@ a img.viewable {
    typed in: a path or a choice does not stretch across a wide window. */
 .settings-page :is(input:not([type='checkbox'], [type='radio']), select) {
   max-width: 40rem;
+}
+
+/* A whole row that is a link to a web page looks as a row that is a button does. */
+a.attention-link,
+a.attention-link:hover {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* A row with a second link or details: its title is plain, and its click area covers the row, as a
+   whole-row link does. The second link and the details stay clickable over it. */
+.row-with-parts {
+  position: relative;
+}
+
+.row-with-parts .attention-label > :is(a, button.link),
+.row-with-parts .attention-label > :is(a, button.link):hover {
+  color: inherit;
+  text-decoration: none;
+}
+
+.row-with-parts .attention-label > :is(a, button.link)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.row-with-parts :is(.home-result-meta a, .home-result-details) {
+  position: relative;
+  z-index: 1;
 }

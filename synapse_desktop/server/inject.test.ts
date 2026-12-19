@@ -16,6 +16,7 @@ import { spawnSync } from 'node:child_process'
 import { chmod } from 'node:fs/promises'
 import { delimiter } from 'node:path'
 import {
+  contentRootToSet,
   findContentRoot,
   findExecutable,
   isInstalled,
@@ -87,6 +88,14 @@ describe('finding the content and the hook', () => {
     // A launcher in `<package>/bin`, as npm makes it.
     await put(join(pkg, 'bin', 'synapse'), '#!/bin/sh\n')
     expect(await findContentRoot({ PATH: join(pkg, 'bin') })).toBe(pkg)
+  })
+
+  it("gives the app's programs the content root unless one is set", async () => {
+    await put(join(pkg, 'bin', 'synapse'), '#!/bin/sh\n')
+    expect(await contentRootToSet({ PATH: join(pkg, 'bin') })).toBe(pkg)
+    expect(
+      await contentRootToSet({ PATH: join(pkg, 'bin'), SYNAPSE_CONTENT_ROOT: '/elsewhere' }),
+    ).toBeNull()
   })
 
   it('finds a program on PATH, and nothing when it is not there', async () => {
