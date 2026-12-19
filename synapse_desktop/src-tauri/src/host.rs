@@ -8,6 +8,7 @@ use crate::families::{agent_families, first_families, last_families, next_famili
 use crate::inject::{injected_dir, InjectDeps};
 use crate::link::HostLink;
 use crate::protocol::{Capabilities, HostKind};
+use crate::status::with_content_root;
 use crate::terminal::{Sessions, TerminalDeps};
 use crate::terminal_bus::{terminal_handlers, terminal_stream, ChannelSink};
 use crate::topics::{subscriber, TopicTiming};
@@ -30,7 +31,9 @@ pub struct Host {
 impl Host {
     /// A host that runs programs on this machine.
     pub fn system(environment: Environment, kind: HostKind, bundled_roots: Vec<PathBuf>) -> Host {
-        let context = Arc::new(Context::system(environment.clone(), bundled_roots));
+        // The app's own programs get the content root; the terminals keep the environment they had.
+        let programs = with_content_root(environment.clone(), &bundled_roots);
+        let context = Arc::new(Context::system(programs, bundled_roots));
         let inject = InjectDeps {
             data_dir: injected_dir(&environment),
             bundled_roots: context.bundled_roots.clone(),

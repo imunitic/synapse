@@ -404,6 +404,21 @@ pub fn find_content_root(environment: &Environment, bundled: &[PathBuf]) -> Opti
         .and_then(|c| dunce::canonicalize(c).ok())
 }
 
+/// The environment with `SYNAPSE_CONTENT_ROOT` set to the content root, when it is not set and a
+/// content root is found. The `synapse` the app is bundled with has no launcher to set it, and
+/// without it lists none of the shipped views and reports.
+pub fn with_content_root(mut environment: Environment, bundled: &[PathBuf]) -> Environment {
+    if environment.var("SYNAPSE_CONTENT_ROOT").is_none() {
+        if let Some(root) = find_content_root(&environment, bundled) {
+            environment.env.insert(
+                "SYNAPSE_CONTENT_ROOT".into(),
+                root.to_string_lossy().into_owned(),
+            );
+        }
+    }
+    environment
+}
+
 /// The folder of the `synapse-pipeline` package, with its skills.
 pub fn find_pipeline_root(environment: &Environment, bundled: &[PathBuf]) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
