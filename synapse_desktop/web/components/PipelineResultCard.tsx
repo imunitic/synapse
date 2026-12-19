@@ -2,7 +2,7 @@
 // names. What it shows is decided in `domain/home-cards.ts`; this only lays it out. It never shows
 // raw JSON.
 
-import { isPipelineCard, isStale, layOut, type LaidOut } from '../domain/home-cards.ts'
+import { isPipelineCard, isStale, layOut, misfitsText, type LaidOut } from '../domain/home-cards.ts'
 import { timeAgo } from '../domain/format.ts'
 import type { HomeCardView } from '../state/useHomeCards.ts'
 import type { Page } from '../state/state.ts'
@@ -103,9 +103,7 @@ export function PipelineResultCard({
       )}
       {shown !== null && <ResultBody laidOut={shown.laidOut} />}
       {shown !== null && shown.misfits.length > 0 && (
-        <p className="muted small">
-          The result does not fit the view in {shown.misfits.join(', ')}.
-        </p>
+        <p className="muted small">{misfitsText(shown.misfits)}</p>
       )}
       {failed !== null && (
         <p className="small home-result-failed" role="alert">
