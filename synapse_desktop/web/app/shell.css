@@ -4827,3 +4827,33 @@ a img.viewable {
 .settings-page :is(input:not([type='checkbox'], [type='radio']), select) {
   max-width: 40rem;
 }
+
+/* A whole row that is a link to a web page looks as a row that is a button does. */
+a.attention-link,
+a.attention-link:hover {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* A row with a second link or details: its title is plain, and its click area covers the row, as a
+   whole-row link does. The second link and the details stay clickable over it. */
+.row-with-parts {
+  position: relative;
+}
+
+.row-with-parts .attention-label > :is(a, button.link),
+.row-with-parts .attention-label > :is(a, button.link):hover {
+  color: inherit;
+  text-decoration: none;
+}
+
+.row-with-parts .attention-label > :is(a, button.link)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.row-with-parts :is(.home-result-meta a, .home-result-details) {
+  position: relative;
+  z-index: 1;
+}

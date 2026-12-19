@@ -4,9 +4,18 @@
 import type { ReactNode } from 'react'
 import { openWebAddress } from '../state/open-address.ts'
 
-export function WebLink({ href, children }: { href: string; children: ReactNode }) {
+export function WebLink({
+  href,
+  children,
+  className,
+}: {
+  href: string
+  children: ReactNode
+  className?: string
+}) {
   return (
     <a
+      className={className}
       href={href}
       target="_blank"
       rel="noreferrer noopener"
