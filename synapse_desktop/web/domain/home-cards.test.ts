@@ -18,6 +18,7 @@ import {
   cardsToRefresh,
   isStale,
   layOut,
+  misfitsText,
   cardStep,
   cardWork,
   readCardRuns,
@@ -247,6 +248,11 @@ describe('a view card', () => {
       integers: ['count'],
       strings: [],
     })
+    // A view that names the path among its fields offers it once.
+    expect(viewCardFields(['path', 'frontmatter.title']).lists[0]?.itemFields).toEqual([
+      'path',
+      'frontmatter.title',
+    ])
   })
 
   it('is read by running its view each time', async () => {
@@ -432,7 +438,9 @@ describe('layOut', () => {
       LIST,
       result({ prs: [{ title: 'Fix', repo: 'web', url: 'file:///etc/passwd', kind: 'mine' }] }),
     )
-    expect(misfits).toEqual(['url'])
+    expect(misfitsText(misfits)).toBe(
+      'Some rows do not fit: the field url in Link of a row holds no web address.',
+    )
     expect(laidOut).toEqual({
       layout: 'list',
       groups: [{ heading: 'mine', rows: [{ title: 'Fix', subtitle: 'web' }] }],
@@ -442,7 +450,7 @@ describe('layOut', () => {
   it('gives no rows and one misfit when the items field is missing', () => {
     const { laidOut, misfits } = layOut(LIST, result({ other: [] }))
     expect(laidOut).toEqual({ layout: 'list', groups: [] })
-    expect(misfits).toEqual(['prs'])
+    expect(misfits.map((m) => m.field)).toEqual(['prs'])
   })
 
   it('names a Tiles field with a string value and shows the rest', () => {
@@ -455,7 +463,7 @@ describe('layOut', () => {
     }
     const { laidOut, misfits } = layOut(view, result({ open: 4, stale: 'two' }))
     expect(laidOut).toEqual({ layout: 'tiles', tiles: [{ label: 'Open', value: 4 }] })
-    expect(misfits).toEqual(['stale'])
+    expect(misfits.map((m) => m.field)).toEqual(['stale'])
   })
 
   it('colours a badge from its tone field and ignores an unknown word', () => {
@@ -500,7 +508,7 @@ describe('layOut', () => {
       view,
       result({ prs: [{ title: 'Fix', tone: { good: 1 } }] }),
     )
-    expect(misfits).toEqual(['tone'])
+    expect(misfits.map((m) => m.field)).toEqual(['tone'])
     expect(laidOut).toEqual({
       layout: 'list',
       groups: [{ heading: null, rows: [{ title: 'Fix' }] }],
@@ -525,7 +533,7 @@ describe('layOut', () => {
         ],
       }),
     )
-    expect(misfits).toEqual(['build'])
+    expect(misfits.map((m) => m.field)).toEqual(['build'])
     expect(laidOut).toEqual({
       layout: 'list',
       groups: [
@@ -560,7 +568,7 @@ describe('layOut', () => {
         ],
       }),
     )
-    expect(misfits).toEqual(['last_comment'])
+    expect(misfits.map((m) => m.field)).toEqual(['last_comment'])
     expect(laidOut).toEqual({
       layout: 'list',
       groups: [
@@ -608,7 +616,7 @@ describe('layOut', () => {
         { label: 'Merged', value: 5 },
       ],
     })
-    expect(misfits).toEqual(['stale_tone'])
+    expect(misfits.map((m) => m.field)).toEqual(['stale_tone'])
   })
 
   it('shows the summary in a Text card', () => {

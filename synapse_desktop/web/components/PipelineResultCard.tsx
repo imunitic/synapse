@@ -6,6 +6,7 @@ import {
   isPipelineCard,
   isStale,
   layOut,
+  misfitsText,
   type LaidOut,
   type ListRow,
 } from '../domain/home-cards.ts'
@@ -109,9 +110,7 @@ export function PipelineResultCard({
       )}
       {shown !== null && <ResultBody laidOut={shown.laidOut} />}
       {shown !== null && shown.misfits.length > 0 && (
-        <p className="muted small">
-          The result does not fit the view in {shown.misfits.join(', ')}.
-        </p>
+        <p className="muted small">{misfitsText(shown.misfits)}</p>
       )}
       {failed !== null && (
         <p className="small home-result-failed" role="alert">

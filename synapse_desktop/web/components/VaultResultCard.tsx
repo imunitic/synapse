@@ -9,6 +9,7 @@ import {
   cardSource,
   isReportCard,
   layOut,
+  misfitsText,
   readReportCard,
   readViewCard,
   viewPathField,
@@ -81,7 +82,7 @@ export function VaultResultCard({
         <ResultBody laidOut={shown.laidOut} onOpenNote={(path) => onOpen({ kind: 'note', path })} />
       )}
       {shown !== null && shown.misfits.length > 0 && (
-        <p className="muted small">The rows do not fit the layout in {shown.misfits.join(', ')}.</p>
+        <p className="muted small">{misfitsText(shown.misfits)}</p>
       )}
     </section>
   )

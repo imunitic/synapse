@@ -108,12 +108,15 @@ function FieldChoice({
   names,
   value,
   required,
+  hint,
   onChange,
 }: {
   label: string
   names: readonly string[]
   value: string
   required: boolean
+  // A line under the choice that says what it takes.
+  hint?: string
   onChange: (value: string) => void
 }) {
   return (
@@ -127,6 +130,7 @@ function FieldChoice({
           </option>
         ))}
       </select>
+      {hint !== undefined && <span className="muted small">{hint}</span>}
     </label>
   )
 }
@@ -526,6 +530,11 @@ export function HomeCardForm({
             names={itemFields}
             value={list.link}
             required={false}
+            hint={
+              source === 'pipeline'
+                ? 'A field with a web address.'
+                : 'A row opens its note. Choose a field only for a web address.'
+            }
             onChange={(value) => chooseList({ link: value })}
           />
           <FieldChoice
