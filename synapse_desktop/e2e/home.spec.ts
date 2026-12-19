@@ -101,7 +101,8 @@ test('the cards over the shipped views list what the vault wants decided, and a 
     ] as const
     for (const [title, note, id] of cards) {
       const card = page.getByRole('region', { name: title, exact: true })
-      await expect(card.getByRole('button', { name: note, exact: true })).toBeVisible()
+      // A row is one button: its name is the title, then the badge and the id under it.
+      await expect(card.getByRole('button', { name: new RegExp(`^${note} `) })).toBeVisible()
       await expect(card).toContainText(id)
     }
     await expect(page.getByRole('region', { name: 'In progress', exact: true })).toContainText(
@@ -113,7 +114,7 @@ test('the cards over the shipped views list what the vault wants decided, and a 
 
     await page
       .getByRole('region', { name: 'Open questions', exact: true })
-      .getByRole('button', { name: 'Asks', exact: true })
+      .getByRole('button', { name: /^Asks / })
       .click()
     await expect(page.getByRole('tab', { name: 'Asks' })).toHaveAttribute('aria-selected', 'true')
   } finally {
