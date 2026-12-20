@@ -93,7 +93,7 @@ The development branch adds `server/gateway-sessions.ts` with tests. It is a bou
 
 - Issue a 256-bit random, opaque session token; store only a SHA-256 digest for lookups, and map the record to one fixed user identity.
 - Accept the token from a single strictly validated `synapse_session` cookie; reject absent, malformed and duplicated session cookies.
-- Produce `Secure`, `HttpOnly`, `SameSite=Strict`, root-scoped cookie attributes; provide a matching cookie-clearing value.
+- Produce `Secure`, `HttpOnly`, `SameSite=Lax`, root-scoped cookie attributes; provide a matching cookie-clearing value. Lax, not Strict: Chrome on iPad leaves a Strict cookie off the first load of a new tab, so each new tab asked for the password; every request that changes state is a POST or a WebSocket that checks Origin.
 - Enforce a configurable fixed expiry (default eight hours), bounded active sessions (default 32), per-user cap (default eight), per-session revocation and per-user revocation. When a user reaches their cap, the oldest _same-user_ session is evicted, and the WebSocket revalidation callback sees it as revoked.
 - The gateway revalidates active WebSockets periodically. The opt-in private gateway entrypoint now wires session issuance and revocation to the HTTP authentication handlers; this does not provision a public listener or HTTPS termination.
 

@@ -134,6 +134,10 @@ export function sessionTokenFromCookie(header: string | undefined): string | nul
   return token
 }
 
+// SameSite=Lax, not Strict: Chrome on iPad (WebKit) leaves a Strict cookie off
+// the first load of a new tab, even for a typed address, so each new tab asked
+// for the password. Lax still keeps the cookie off cross-site subrequests; every
+// request that changes state is a POST or a WebSocket that checks Origin.
 // maxAgeSeconds: the time left until the login expires, so that the browser
 // keeps the cookie after the app is closed exactly as long as the server
 // accepts it.
@@ -141,11 +145,11 @@ export function sessionCookie(token: string, maxAgeSeconds?: number): string {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('invalid session token')
   const maxAge =
     maxAgeSeconds === undefined ? '' : `; Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`
-  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict${maxAge}`
+  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax${maxAge}`
 }
 
 export function clearSessionCookie(): string {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`
 }
 
 function validStored(value: unknown): value is StoredSession {

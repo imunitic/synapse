@@ -77,10 +77,10 @@ describe('private gateway sessions', () => {
 
   it('sets restrictive cookies and clears them with matching attributes', () => {
     const token = 'b'.repeat(43)
-    expect(sessionCookie(token)).toContain('HttpOnly; Secure; SameSite=Strict')
+    expect(sessionCookie(token)).toContain('HttpOnly; Secure; SameSite=Lax')
     expect(sessionCookie(token)).toContain('Path=/')
     expect(clearSessionCookie()).toContain('Max-Age=0')
-    expect(clearSessionCookie()).toContain('Path=/; HttpOnly; Secure; SameSite=Strict')
+    expect(clearSessionCookie()).toContain('Path=/; HttpOnly; Secure; SameSite=Lax')
     expect(() => sessionCookie('bad')).toThrow()
   })
 
