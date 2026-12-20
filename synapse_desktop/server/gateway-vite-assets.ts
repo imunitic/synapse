@@ -9,6 +9,18 @@ const MAX_FILE_BYTES = 8 * 1024 * 1024
 const MAX_TOTAL_BYTES = 64 * 1024 * 1024
 const MAX_ASSETS = 256
 
+// Files Vite copies from `public/` to the build root. Only these fixed names are served outside
+// `/assets/`; each must exist, so a build without one fails instead of skipping it.
+export const ROOT_FILES = [
+  'manifest.webmanifest',
+  'sw.js',
+  'favicon.ico',
+  'apple-touch-icon.png',
+  'icon-192.png',
+  'icon-512.png',
+  'icon-maskable-512.png',
+] as const
+
 const CONTENT_TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.gif': 'image/gif',
@@ -20,6 +32,7 @@ const CONTENT_TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.wasm': 'application/wasm',
+  '.webmanifest': 'application/manifest+json',
   '.webp': 'image/webp',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
@@ -99,15 +112,26 @@ export async function loadViteProtectedAssets(
     if (!contentType) throw new Error('unsupported Vite asset type')
     assets.set(`/${path}`, { content, contentType })
   }
-  // Vite rewrites HTML script and stylesheet references to output asset URLs.
-  // Fail closed if a build references a file we would refuse to serve. This
-  // does not parse arbitrary HTML; it checks the generated Vite index contract.
+  for (const name of ROOT_FILES) {
+    const content = await loadBounded(root, name)
+    totalBytes += content.length
+    if (totalBytes > MAX_TOTAL_BYTES) throw new Error('Vite build exceeds asset budget')
+    const contentType = CONTENT_TYPES[extname(name).toLowerCase()]
+    if (!contentType) throw new Error('unsupported Vite asset type')
+    assets.set(`/${name}`, { content, contentType })
+  }
+  // Vite rewrites HTML script and stylesheet references to output asset URLs,
+  // and the install links name root files. Fail closed if a build references
+  // a file we would refuse to serve. This does not parse arbitrary HTML; it
+  // checks the generated Vite index contract.
   const html = index.toString('utf8')
   const resourceTags = html.match(/<(?:script|link)\b[^>]*>/gi) ?? []
   for (const tag of resourceTags) {
     const reference = /\b(?:src|href)\s*=\s*(["'])([^"']+)\1/i.exec(tag)?.[2]
     if (reference === undefined) continue
-    if (!reference.startsWith('/assets/') || !assets.has(reference)) {
+    const served =
+      reference.startsWith('/assets/') || ROOT_FILES.some((name) => reference === `/${name}`)
+    if (!served || !assets.has(reference)) {
       throw new Error('Vite HTML references an unserved asset')
     }
   }

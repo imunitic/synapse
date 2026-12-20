@@ -31,6 +31,14 @@ describe('prepareAsset', () => {
     expect(prepareAsset('/', big, 'text/html').cacheControl).toBe('private, no-store')
   })
 
+  it('makes the browser ask again before it uses a root file', () => {
+    expect(prepareAsset('/sw.js', big, 'text/javascript').cacheControl).toBe('private, no-cache')
+    expect(
+      prepareAsset('/manifest.webmanifest', '{}', 'application/manifest+json').cacheControl,
+    ).toBe('private, no-cache')
+    expect(prepareAsset('/', big, 'text/html').cacheControl).toBe('private, no-store')
+  })
+
   it('compresses text and leaves images and small files as they are', () => {
     expect(
       Object.keys(prepareAsset('/assets/a.css', big, 'text/css; charset=utf-8').encoded),

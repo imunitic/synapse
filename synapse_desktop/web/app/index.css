@@ -129,6 +129,14 @@ body,
   margin: 0;
 }
 
+/* Keep the app clear of the notch and home indicator in a standalone PWA;
+   the insets are 0 in a desktop browser and in Tauri. */
+#root {
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
 body {
   background: var(--ground);
   color: var(--text);
