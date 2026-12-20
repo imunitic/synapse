@@ -5,6 +5,8 @@ import './index.css'
 import { startTheme } from '../state/theme.ts'
 import { startPlainTyping } from '../state/plain-typing.ts'
 import { startFileDropGuard } from '../state/file-drop.ts'
+import { inTauri } from '../transport/tauri-link.ts'
+import { registerServiceWorker } from './service-worker.ts'
 
 const root = document.getElementById('root')
 if (root === null) throw new Error('index.html has no #root element')
@@ -15,6 +17,12 @@ startTheme()
 startPlainTyping()
 // A file dropped beside the place that takes it does not replace the app.
 startFileDropGuard()
+// A production build in a browser caches its hashed assets; the desktop app and development do not.
+registerServiceWorker({
+  production: import.meta.env.PROD,
+  inDesktopApp: inTauri(),
+  serviceWorker: navigator.serviceWorker,
+})
 
 createRoot(root).render(
   <StrictMode>

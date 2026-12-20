@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { loadViteProtectedAssets } from './gateway-vite-assets.ts'
+import { ROOT_FILES, loadViteProtectedAssets } from './gateway-vite-assets.ts'
 
 const directories: string[] = []
 const entry = { file: 'assets/index-a1.js', css: ['assets/index-a1.css'] }
@@ -16,6 +16,7 @@ async function fixture(manifest: object = { 'index.html': entry }): Promise<stri
   await writeFile(join(root, '.vite', 'manifest.json'), JSON.stringify(manifest))
   await writeFile(join(root, 'assets', 'index-a1.js'), 'console.log("private")')
   await writeFile(join(root, 'assets', 'index-a1.css'), 'body{color:white}')
+  for (const name of ROOT_FILES) await writeFile(join(root, name), `root file ${name}`)
   return root
 }
 
@@ -28,11 +29,52 @@ describe('private Vite build asset loader', () => {
     const root = await fixture()
     await writeFile(join(root, 'assets', 'not-listed.js'), 'should not be served')
     const assets = await loadViteProtectedAssets(root)
-    expect([...assets.keys()]).toEqual(['/', '/assets/index-a1.js', '/assets/index-a1.css'])
+    expect([...assets.keys()]).toEqual([
+      '/',
+      '/assets/index-a1.js',
+      '/assets/index-a1.css',
+      ...ROOT_FILES.map((name) => `/${name}`),
+    ])
     expect(assets.get('/')?.content.toString()).toContain('private Synapse')
     expect(assets.get('/assets/index-a1.js')?.contentType).toContain('javascript')
     expect(assets.has('/assets/not-listed.js')).toBe(false)
     expect(assets.has('/.vite/manifest.json')).toBe(false)
+    expect(assets.get('/manifest.webmanifest')?.contentType).toBe('application/manifest+json')
+    expect(assets.get('/sw.js')?.contentType).toBe('text/javascript; charset=utf-8')
+    expect(assets.get('/sw.js')?.content.toString()).toBe('root file sw.js')
+    for (const name of ['/apple-touch-icon.png', '/icon-192.png', '/icon-512.png']) {
+      expect(assets.get(name)?.contentType).toBe('image/png')
+    }
+    expect(assets.get('/icon-maskable-512.png')?.contentType).toBe('image/png')
+    expect(assets.get('/favicon.ico')?.contentType).toBe('image/x-icon')
+  })
+
+  it('rejects a build that lacks a root file', async () => {
+    const root = await fixture()
+    await rm(join(root, 'sw.js'))
+    await expect(loadViteProtectedAssets(root)).rejects.toThrow()
+  })
+
+  it('rejects a root file that is a symlink outside the build directory', async () => {
+    const root = await fixture()
+    const outside = await mkdtemp(join(tmpdir(), 'synapse-secret-'))
+    directories.push(outside)
+    await writeFile(join(outside, 'favicon.ico'), 'secret')
+    await rm(join(root, 'favicon.ico'))
+    await symlink(join(outside, 'favicon.ico'), join(root, 'favicon.ico'))
+    await expect(loadViteProtectedAssets(root)).rejects.toThrow('asset symlink escapes')
+  })
+
+  it('accepts HTML install links to root files', async () => {
+    const root = await fixture()
+    await writeFile(
+      join(root, 'index.html'),
+      '<html><link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"><link rel="icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/apple-touch-icon.png"></html>',
+    )
+    const assets = await loadViteProtectedAssets(root)
+    expect(assets.has('/manifest.webmanifest')).toBe(true)
+    expect(assets.has('/favicon.ico')).toBe(true)
+    expect(assets.has('/apple-touch-icon.png')).toBe(true)
   })
 
   it('accepts Vite-rewritten HTML when every referenced resource is protected', async () => {
@@ -47,7 +89,12 @@ describe('private Vite build asset loader', () => {
   })
 
   it('refuses HTML references to unlisted or public build resources', async () => {
-    for (const reference of ['/assets/unlisted.js', '/favicon.svg', 'https://other.example/a.js']) {
+    for (const reference of [
+      '/assets/unlisted.js',
+      '/favicon.svg',
+      '/robots.txt',
+      'https://other.example/a.js',
+    ]) {
       const root = await fixture()
       await writeFile(join(root, 'index.html'), `<html><script src="${reference}"></script></html>`)
       await expect(loadViteProtectedAssets(root)).rejects.toThrow(

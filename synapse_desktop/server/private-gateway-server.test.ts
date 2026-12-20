@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { hashGatewayPassword } from './gateway-password-verifier.ts'
+import { ROOT_FILES } from './gateway-vite-assets.ts'
 import { stopChild } from './gateway-test-waits.ts'
 
 const children: ChildProcess[] = []
@@ -143,6 +144,7 @@ describe('private gateway executable', () => {
     )
     await writeFile(join(dist, 'index.html'), '<script src="/assets/main.js"></script>')
     await writeFile(join(dist, 'assets', 'main.js'), 'console.log("fixture")')
+    for (const name of ROOT_FILES) await writeFile(join(dist, name), name)
     return JSON.stringify({
       port: 5180,
       publicHost: 'staging.example.test',
@@ -253,6 +255,7 @@ describe('private gateway executable', () => {
       '<html><script src="/assets/main.js"></script></html>',
     )
     await writeFile(join(dist, 'assets', 'main.js'), 'console.log("fixture")')
+    for (const name of ROOT_FILES) await writeFile(join(dist, name), name)
     const port = await freePort()
     const backendPort = await freePort()
     const publicHost = `127.0.0.1:${port}`

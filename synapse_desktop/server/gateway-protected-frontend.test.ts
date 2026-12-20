@@ -26,6 +26,8 @@ async function fixture() {
       ['/assets/main.js', { content: 'console.log("ok")', contentType: 'text/javascript' }],
       ['/assets/app-abc123.js', { content: APP_JS, contentType: 'text/javascript; charset=utf-8' }],
       ['/manifest.webmanifest', { content: '{}', contentType: 'application/manifest+json' }],
+      ['/sw.js', { content: 'self.skipWaiting()', contentType: 'text/javascript; charset=utf-8' }],
+      ['/favicon.ico', { content: Buffer.alloc(16), contentType: 'image/x-icon' }],
     ]),
   })
   return {
@@ -62,6 +64,24 @@ describe('protected PWA frontend assets', () => {
     expect((await f.request('/')).status).toBe(401)
     expect((await f.request('/assets/main.js')).status).toBe(401)
     expect((await f.request('/manifest.webmanifest')).status).toBe(401)
+  })
+
+  it('refuses the root files without a session and sends them no-cache with one', async () => {
+    const f = await fixture()
+    for (const path of ['/manifest.webmanifest', '/sw.js', '/favicon.ico']) {
+      const refused = await f.request(path)
+      expect(refused.status).toBe(401)
+      expect(refused.headers.get('cache-control')).toBe('no-store')
+    }
+    const cookie = sessionCookie(f.sessions.issue('alice').token).split(';')[0]
+    const csp = (await f.request('/', cookie)).headers.get('content-security-policy')
+    expect(csp).toContain("default-src 'self'")
+    for (const path of ['/sw.js', '/manifest.webmanifest']) {
+      const served = await f.request(path, cookie)
+      expect(served.status).toBe(200)
+      expect(served.headers.get('cache-control')).toBe('private, no-cache')
+      expect(served.headers.get('content-security-policy')).toBe(csp)
+    }
   })
 
   it('serves only allowlisted assets to an authenticated browser', async () => {

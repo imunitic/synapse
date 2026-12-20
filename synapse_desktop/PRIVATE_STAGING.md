@@ -161,6 +161,21 @@ Claude Code, Codex, OpenCode (`opencode-ai`) and the GitHub CLI belong to each u
 - When the connection closes for another reason than 4001 or 4029, the PWA asks `/auth/me`, giving up after 5 s: 401 shows a sign-in dialog ("Your session has expired. Please sign in again.") and stops retrying; 200 says the workspace is not responding; anything else, or no answer, says Synapse cannot be reached. Retries wait 1 s, doubling up to 30 s, and happen at once when the browser comes back online or the app returns to the foreground. A connection that closes within 10 s of opening does not start the waits over. Signing in again as the same account reconnects without reloading; another account clears stored state and reloads. Signing out and the login page clear what the browser stored too. The desktop app and localhost development keep their one-second retry.
 - The WebSocket upgrade on `/api/bus` answers 401 without a valid login, 403 for a wrong Host or Origin or a user without a host, 429 with `Retry-After` at the connection limit when the 4029 close cannot be sent, 502 when the user's backend cannot be reached, and 503 when the login store fails. Any other path is dropped without an answer.
 
+## Installing the app
+
+The PWA can be installed on iPad, Android and desktop browsers. The browser offers installation only after sign-in, because the manifest and the icons need a login like the rest of the app.
+
+- The gateway serves a fixed list of root files besides `/` and the hashed `/assets/*`: `/manifest.webmanifest`, `/sw.js`, `/favicon.ico`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png` and `/icon-maskable-512.png`. Each needs a valid login (401 without one) and is sent `Cache-Control: private, no-cache`. A build without one of them stops the gateway at startup.
+- The service worker (`public/sw.js`) caches only the hashed `/assets/*` files, in a cache named after the build, and deletes older caches when a new build activates. It never answers `/`, `/login`, `/auth/*` or `/api/*` from a cache. When a navigation fails because the host cannot be reached, it shows "Synapse host unreachable, retrying" and retries every 5 s. The desktop app and development builds do not register it.
+- `npm run icons:web` regenerates the icons in `public/` from `src-tauri/icons/icon.png`. Commit its output.
+
+Manual acceptance check, on iPad Safari and on Android Chrome, against the live host after a deployment:
+
+1. Sign in, then use Add to Home Screen (Safari: Share, Add to Home Screen; Chrome: menu, Install app or Add to Home screen).
+2. Launch the app from the home screen. It opens standalone, without the browser's address bar, with the Synapse icon and name.
+3. Sign in if asked, and open a terminal. It takes input and shows output.
+4. After the login has expired or been signed out on another device, the open app shows "Your session has expired. Please sign in again.", and launching the app again shows the login page, not the app.
+
 ## Reset a password
 
 There is no reset by email: the operator sets a new password on the VPS, as `synapse-deploy` in `/opt/synapse`.

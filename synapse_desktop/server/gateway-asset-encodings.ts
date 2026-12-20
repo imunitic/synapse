@@ -17,9 +17,18 @@ export interface PreparedAsset {
 
 // Vite names every file under /assets/ by a hash of its content: a new build is a new name, so the
 // browser may keep each one. The page that names them, '/', is never kept, so that a deploy and a
-// sign-out take effect at the next load. `private` keeps shared caches out in both cases.
+// sign-out take effect at the next load. The root files (the web app manifest, the service worker
+// and the icons) keep fixed names, so the browser may keep them but must ask again before each use.
+// `private` keeps shared caches out in every case.
 export const IMMUTABLE_CACHE = 'private, max-age=31536000, immutable'
 export const NO_STORE = 'private, no-store'
+export const NO_CACHE = 'private, no-cache'
+
+function cacheControlOf(path: string): string {
+  if (path.startsWith('/assets/')) return IMMUTABLE_CACHE
+  if (path === '/') return NO_STORE
+  return NO_CACHE
+}
 
 // Types worth compressing; images and fonts are compressed already.
 function compressible(contentType: string): boolean {
@@ -57,7 +66,7 @@ export function prepareAsset(
     identity,
     hash,
     encoded,
-    cacheControl: path.startsWith('/assets/') ? IMMUTABLE_CACHE : NO_STORE,
+    cacheControl: cacheControlOf(path),
   }
 }
 

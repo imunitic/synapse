@@ -234,6 +234,8 @@ try {
     page.on('pageerror', (error) => pageErrors.push(error.message))
     const beforeLogin = await context.request.get(`${origin}${scriptPath}`)
     assert.equal(beforeLogin.status(), 401, 'production bundle leaked before sign-in')
+    const manifestBeforeLogin = await context.request.get(`${origin}/manifest.webmanifest`)
+    assert.equal(manifestBeforeLogin.status(), 401, 'web app manifest leaked before sign-in')
     await page.goto(origin, { waitUntil: 'domcontentloaded' })
     await page.locator('#login-form').waitFor()
     assert.equal(new URL(page.url()).pathname, '/login')
@@ -248,6 +250,41 @@ try {
       bundle.headers()['content-security-policy'] ?? '',
       /default-src 'self'/,
       'protected bundle is missing CSP',
+    )
+    // The signed-in app is installable: its manifest and every icon load with the session.
+    const install = await page.evaluate(async () => {
+      const response = await fetch('/manifest.webmanifest', { credentials: 'include' })
+      const manifest = (await response.json()) as {
+        display?: string
+        icons?: { src: string }[]
+      }
+      const icons = await Promise.all(
+        (manifest.icons ?? []).map(async ({ src }) => {
+          const icon = await fetch(src, { credentials: 'include' })
+          return { src, status: icon.status, type: icon.headers.get('content-type') }
+        }),
+      )
+      return { status: response.status, display: manifest.display, icons }
+    })
+    assert.equal(install.status, 200, 'signed-in browser cannot fetch the manifest')
+    assert.equal(install.display, 'standalone', 'manifest does not ask for standalone display')
+    assert.ok(install.icons.length > 0, 'manifest lists no icons')
+    for (const icon of install.icons) {
+      assert.equal(icon.status, 200, `manifest icon ${icon.src} did not load`)
+      assert.equal(icon.type, 'image/png', `manifest icon ${icon.src} is not a PNG`)
+    }
+    // The service worker activates, and controls the page after one reload, so every
+    // later check, the logout one included, runs with the worker in place.
+    const workerState = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready
+      return registration.active?.state
+    })
+    assert.equal(workerState, 'activated', 'service worker did not activate')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.locator('.shell').waitFor({ timeout: 15_000 })
+    assert.ok(
+      await page.evaluate(() => navigator.serviceWorker.controller !== null),
+      'service worker does not control the page after a reload',
     )
     // Exercise the actual React terminal component and xterm.js DOM using
     // the protected gateway and a deterministic protocol-level fake backend.
@@ -357,7 +394,11 @@ try {
     assert.equal(revokedSocket, 200)
     await page.goto(origin, { waitUntil: 'domcontentloaded' })
     await page.locator('#login-form').waitFor()
-    assert.equal(new URL(page.url()).pathname, '/login', 'logout did not revoke page access')
+    assert.equal(
+      new URL(page.url()).pathname,
+      '/login',
+      'logout did not revoke page access while the service worker controlled the page',
+    )
     assert.equal(
       (await context.request.get(`${origin}${scriptPath}`)).status(),
       401,
