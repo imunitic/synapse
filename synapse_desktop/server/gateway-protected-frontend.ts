@@ -30,6 +30,17 @@ export interface ProtectedFrontendOptions {
 const CSP =
   "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; base-uri 'none'; object-src 'none'; frame-ancestors 'none'"
 
+// The app icons, served without a login. iPadOS fetches the apple-touch-icon for a home-screen
+// icon without the session cookie, so behind the login it gets a 401 and shows a placeholder.
+// They are the desktop app's public artwork; the manifest, sw.js and the app keep the login.
+export const PUBLIC_ICON_PATHS: readonly string[] = [
+  '/favicon.ico',
+  '/apple-touch-icon.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
+]
+
 // Paths other handlers own, from their own definitions, so that a route added there is reserved here.
 const RESERVED: readonly string[] = [...AUTH_PATHS, GATEWAY_HEALTH_PATH, BUS_PATH]
 
@@ -107,9 +118,11 @@ export function createProtectedFrontendHandler(options: ProtectedFrontendOptions
     void (async () => {
       try {
         // Navigation and static asset requests often have no Origin header.
-        // They must rely on the exact Host and an authenticated HttpOnly cookie.
-        const session = await options.sessions.authenticate(request)
-        if (!session) {
+        // They must rely on the exact Host and an authenticated HttpOnly cookie,
+        // but for the public app icons.
+        const open = PUBLIC_ICON_PATHS.includes(path)
+        const session = open ? null : await options.sessions.authenticate(request)
+        if (!open && !session) {
           // Only an ordinary browser navigation to the application root may
           // discover the public login page. Never redirect scripts or APIs.
           if (

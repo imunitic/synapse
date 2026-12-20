@@ -3,7 +3,7 @@ import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
 import { GATEWAY_HEALTH_PATH } from './gateway-health.ts'
 import { AUTH_PATHS } from './gateway-http-auth.ts'
-import { attachProtectedFrontend } from './gateway-protected-frontend.ts'
+import { attachProtectedFrontend, PUBLIC_ICON_PATHS } from './gateway-protected-frontend.ts'
 import { createGatewaySessions, sessionCookie } from './gateway-sessions.ts'
 
 const servers: Server[] = []
@@ -68,7 +68,7 @@ describe('protected PWA frontend assets', () => {
 
   it('refuses the root files without a session and sends them no-cache with one', async () => {
     const f = await fixture()
-    for (const path of ['/manifest.webmanifest', '/sw.js', '/favicon.ico']) {
+    for (const path of ['/manifest.webmanifest', '/sw.js']) {
       const refused = await f.request(path)
       expect(refused.status).toBe(401)
       expect(refused.headers.get('cache-control')).toBe('no-store')
@@ -82,6 +82,27 @@ describe('protected PWA frontend assets', () => {
       expect(served.headers.get('cache-control')).toBe('private, no-cache')
       expect(served.headers.get('content-security-policy')).toBe(csp)
     }
+  })
+
+  it('serves the app icons without a session, and nothing else beside them', async () => {
+    const f = await fixture()
+    const icon = await f.request('/favicon.ico')
+    expect(icon.status).toBe(200)
+    expect(icon.headers.get('content-type')).toBe('image/x-icon')
+    expect(icon.headers.get('cache-control')).toBe('private, no-cache')
+    // An icon path the build does not hold is not found, still without a session.
+    expect((await f.request('/icon-192.png')).status).toBe(404)
+    // A file next to the icons, or an icon name under another folder, keeps the login.
+    for (const path of [
+      '/sw.js',
+      '/manifest.webmanifest',
+      '/assets/favicon.ico',
+      '/favicon.ico/',
+    ]) {
+      expect((await f.request(path)).status).toBe(401)
+    }
+    expect(PUBLIC_ICON_PATHS).not.toContain('/manifest.webmanifest')
+    expect(PUBLIC_ICON_PATHS).not.toContain('/sw.js')
   })
 
   it('serves only allowlisted assets to an authenticated browser', async () => {

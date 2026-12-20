@@ -163,9 +163,10 @@ Claude Code, Codex, OpenCode (`opencode-ai`) and the GitHub CLI belong to each u
 
 ## Installing the app
 
-The PWA can be installed on iPad, Android and desktop browsers. The browser offers installation only after sign-in, because the manifest and the icons need a login like the rest of the app.
+The PWA can be installed on iPad, Android and desktop browsers. The browser offers installation only after sign-in, because the manifest needs a login like the rest of the app. On iPad there is no install prompt: Share, then Add to Home Screen, in Safari.
 
-- The gateway serves a fixed list of root files besides `/` and the hashed `/assets/*`: `/manifest.webmanifest`, `/sw.js`, `/favicon.ico`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png` and `/icon-maskable-512.png`. Each needs a valid login (401 without one) and is sent `Cache-Control: private, no-cache`. A build without one of them stops the gateway at startup.
+- The gateway serves a fixed list of root files besides `/` and the hashed `/assets/*`: `/manifest.webmanifest`, `/sw.js`, `/favicon.ico`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png` and `/icon-maskable-512.png`. Each is sent `Cache-Control: private, no-cache`. A build without one of them stops the gateway at startup.
+- The manifest and `/sw.js` need a valid login (401 without one). The five icon files (`PUBLIC_ICON_PATHS` in `server/gateway-protected-frontend.ts`) are served without one: iPadOS fetches the apple-touch-icon for the home screen without the login cookie and shows a placeholder when it is refused. They are the desktop app's artwork, already public in this repository. After a change of icon, remove the app from the iPad home screen and add it again: iPadOS keeps the icon it fetched first.
 - The service worker (`public/sw.js`) caches only the hashed `/assets/*` files, in a cache named after the build, and deletes older caches when a new build activates. It never answers `/`, `/login`, `/auth/*` or `/api/*` from a cache. When a navigation fails because the host cannot be reached, it shows "Synapse host unreachable, retrying" and retries every 5 s. The desktop app and development builds do not register it.
 - `npm run icons:web` regenerates the icons in `public/` from `src-tauri/icons/icon.png`. Commit its output.
 

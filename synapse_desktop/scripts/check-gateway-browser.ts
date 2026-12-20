@@ -236,6 +236,10 @@ try {
     assert.equal(beforeLogin.status(), 401, 'production bundle leaked before sign-in')
     const manifestBeforeLogin = await context.request.get(`${origin}/manifest.webmanifest`)
     assert.equal(manifestBeforeLogin.status(), 401, 'web app manifest leaked before sign-in')
+    // iPadOS asks for the home-screen icon without the login cookie: it must load signed out.
+    const touchIcon = await context.request.get(`${origin}/apple-touch-icon.png`)
+    assert.equal(touchIcon.status(), 200, 'apple-touch-icon needs a login, iPadOS shows no icon')
+    assert.equal(touchIcon.headers()['content-type'], 'image/png')
     await page.goto(origin, { waitUntil: 'domcontentloaded' })
     await page.locator('#login-form').waitFor()
     assert.equal(new URL(page.url()).pathname, '/login')
