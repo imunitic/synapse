@@ -85,7 +85,7 @@ describe('private gateway HTTP authentication', () => {
     )
     expect(good.status).toBe(200)
     const cookie = good.headers.get('set-cookie') ?? ''
-    expect(cookie).toContain('HttpOnly; Secure; SameSite=Strict')
+    expect(cookie).toContain('HttpOnly; Secure; SameSite=Lax')
     const tokenCookie = cookie.split(';')[0]
     expect(tokenCookie).toMatch(/^synapse_session=[A-Za-z0-9_-]{43}$/)
     expect(cookie).not.toContain('fixture-password')
@@ -306,7 +306,7 @@ describe('private gateway login lifetime', () => {
     const f = await fixture(20)
     const standard = await login(f)
     expect(standard.status).toBe(200)
-    expect(standard.headers.get('set-cookie')).toContain('HttpOnly; Secure; SameSite=Strict')
+    expect(standard.headers.get('set-cookie')).toContain('HttpOnly; Secure; SameSite=Lax')
     expect(maxAgeOf(standard)).toBe(24 * 60 * 60)
     const remembered = await login(f, { remember: true })
     expect(maxAgeOf(remembered)).toBe(30 * 24 * 60 * 60)
