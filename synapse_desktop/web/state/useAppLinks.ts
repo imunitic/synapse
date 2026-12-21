@@ -6,6 +6,7 @@ import { resolveAppLink, type LinkOutcome } from '../domain/open-link.ts'
 import { transport } from '../transport/index.ts'
 import { useConfig } from './config.tsx'
 import { onAppLink } from './link-source.ts'
+import { scrollWhenShown } from './note-headings.ts'
 import { pageTitle, type Action } from './state.ts'
 
 // What the dialog about a link says: why there is nothing to show, or what waits to be shown.
@@ -33,6 +34,12 @@ function nameOf({ page, run }: Shown): string {
       return `the run ${pageTitle(page)}`
     case 'definition':
       return `the pipeline ${pageTitle(page)}`
+    case 'view':
+      return `the view ${page.id}`
+    case 'report':
+      return `the report ${page.id}`
+    case 'schema':
+      return `the schema ${page.id}`
     default:
       return pageTitle(page)
   }
@@ -55,9 +62,15 @@ async function closeOtherDialogs(): Promise<void> {
 
 // A link for a run opens the run dialog over the page that shows, as the Run button of the
 // pipeline list does; any other link opens its page.
-function showIt(dispatch: Dispatch<Action>, { page, run }: Shown): void {
+// What it says once the page shows, such as a heading the note does not have; null for nothing.
+function showIt(
+  dispatch: Dispatch<Action>,
+  { page, run, heading, notice }: Shown,
+): LinkMessage | null {
   if (run !== undefined) dispatch({ type: 'openRunDialog', ...run })
   else dispatch({ type: 'openPage', page })
+  if (heading !== undefined && page.kind === 'note') scrollWhenShown(page.path, heading)
+  return notice === undefined ? null : { kind: 'problem', message: notice }
 }
 
 export function useAppLinks(dispatch: Dispatch<Action>): AppLinks {
@@ -79,8 +92,7 @@ export function useAppLinks(dispatch: Dispatch<Action>): AppLinks {
       } else if (document.querySelector(OTHER_DIALOGS) !== null) {
         setMessage({ kind: 'waiting', what: nameOf(outcome), shows: outcome })
       } else {
-        setMessage(null)
-        showIt(dispatch, outcome)
+        setMessage(showIt(dispatch, outcome))
       }
     })
     return () => {
@@ -94,7 +106,7 @@ export function useAppLinks(dispatch: Dispatch<Action>): AppLinks {
       if (message?.kind !== 'waiting') return
       const { shows } = message
       setMessage(null)
-      void closeOtherDialogs().then(() => showIt(dispatch, shows))
+      void closeOtherDialogs().then(() => setMessage(showIt(dispatch, shows)))
     },
     dismiss: (dismissed) => setMessage((now) => (now === dismissed ? null : now)),
   }

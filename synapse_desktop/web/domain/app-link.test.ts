@@ -86,13 +86,18 @@ describe('readAppLink', () => {
     }
   })
 
-  it('refuses a parameter and a fragment', () => {
-    for (const path of ['note/a', 'execution/exec-1', 'pipeline/A']) {
+  it('refuses a parameter and a fragment, except the heading of a note', () => {
+    for (const path of ['execution/exec-1', 'pipeline/A', 'view/V', 'report/R', 'schema/a/v1']) {
       for (const extra of ['?x=1', '#x', '?x=1\n#y']) {
         expect(problemOf(`synapse://${path}${extra}`)).toBe(
           'a link to this kind of page has nothing after a ? or a #.',
         )
       }
+    }
+    for (const extra of ['?x=1', '?x=1\n#y']) {
+      expect(problemOf(`synapse://note/a${extra}`)).toBe(
+        'a link to this kind of page has nothing after a ? or a #.',
+      )
     }
   })
 
@@ -242,5 +247,37 @@ describe('readAppLink, a link for a run', () => {
     for (const extra of ['#x', '?name=a#x']) {
       expect(problemOf(START + extra)).toBe('a link to a run has nothing after a #.')
     }
+  })
+
+  it('reads a link to a view, a report and a schema', () => {
+    expect(readAppLink('synapse://view/Ready_Without_Task')).toEqual({
+      ok: true,
+      target: { kind: 'view', id: 'Ready_Without_Task' },
+    })
+    expect(readAppLink('synapse://report/Vault_Health')).toEqual({
+      ok: true,
+      target: { kind: 'report', id: 'Vault_Health' },
+    })
+    expect(readAppLink('synapse://schema/vault-task-note/v1')).toEqual({
+      ok: true,
+      target: { kind: 'schema', id: 'vault-task-note/v1' },
+    })
+    expect(problemOf('synapse://view/no such')).toBe('"no such" is not the name of a view.')
+    expect(problemOf('synapse://schema/vault-task-note')).toBe(
+      '"vault-task-note" is not the id of a schema.',
+    )
+  })
+
+  it('reads the heading of a note after a #, and refuses one that is empty', () => {
+    expect(readAppLink('synapse://note/synapse-176#Approach::Alternatives%20considered')).toEqual({
+      ok: true,
+      target: { kind: 'note', note: 'synapse-176', heading: 'Approach::Alternatives considered' },
+    })
+    expect(problemOf('synapse://note/synapse-176#')).toBe(
+      'the heading in it is empty or has a control character.',
+    )
+    expect(problemOf('synapse://view/Vault_Health#Top')).toBe(
+      'a link to this kind of page has nothing after a ? or a #.',
+    )
   })
 })

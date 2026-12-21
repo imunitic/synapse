@@ -3,6 +3,7 @@
 // a stranger had typed it. Nothing is looked up here. A link for a run also fills in the
 // run dialog:
 // `synapse://run/<pipeline>?input=<json>&name=<text>&folder=<path>&terminal=<yes|no>`.
+// A note link can name one of its sections after a `#`: `synapse://note/<id>#<heading>`.
 
 import { isAbsolutePath } from './vaults.ts'
 
@@ -16,10 +17,22 @@ export interface RunPrefill {
 }
 
 export type LinkTarget =
-  | { kind: 'note'; note: string }
+  // `heading` is a heading's path below the note's title (`Approach::Alternatives considered`), or
+  // its last part alone.
+  | { kind: 'note'; note: string; heading?: string }
   | { kind: 'execution'; id: string }
   | { kind: 'pipeline'; name: string }
   | { kind: 'run'; pipeline: string; prefill: RunPrefill }
+  | { kind: 'view'; id: string }
+  | { kind: 'report'; id: string }
+  | { kind: 'schema'; id: string }
+
+const KINDS = ['note', 'execution', 'pipeline', 'run', 'view', 'report', 'schema'] as const
+type Kind = (typeof KINDS)[number]
+
+function isKind(text: string): text is Kind {
+  return (KINDS as readonly string[]).includes(text)
+}
 
 // `problem` is a sentence that goes on after a colon.
 export type ReadLink = { ok: true; target: LinkTarget } | { ok: false; problem: string }
@@ -111,9 +124,7 @@ export function readAppLink(link: string): ReadLink {
   const parts = /^synapse:\/\/([^/?#]*)(?:\/([^?#]*))?([^]*)$/i.exec(link)
   if (parts === null) return refused('it does not start with synapse://.')
   const [, kind = '', encoded = '', extra = ''] = parts
-  if (kind !== 'note' && kind !== 'execution' && kind !== 'pipeline' && kind !== 'run') {
-    return refused(`it asks for "${kind}", which the app does not know.`)
-  }
+  if (!isKind(kind)) return refused(`it asks for "${kind}", which the app does not know.`)
 
   const named = kind === 'run' ? 'pipeline' : kind
   const value = decoded(encoded.replace(/\/$/, ''))
@@ -122,13 +133,33 @@ export function readAppLink(link: string): ReadLink {
     return refused(`it does not say which ${named} to ${kind === 'run' ? 'run' : 'show'}.`)
   }
   if (CONTROL.test(value)) return refused(`the ${named} in it has a control character.`)
-  if (extra !== '' && kind !== 'run') {
+  // A note link may name a section after a `#`; only a link for a run takes a `?`.
+  const heading = kind === 'note' && extra.startsWith('#') ? decoded(extra.slice(1)) : undefined
+  if (heading === null) return refused('the heading in it is not encoded correctly.')
+  if (heading !== undefined && (heading.trim() === '' || CONTROL.test(heading))) {
+    return refused('the heading in it is empty or has a control character.')
+  }
+  if (extra !== '' && kind !== 'run' && heading === undefined) {
     return refused(`a link to this kind of page has nothing after a ? or a #.`)
   }
 
   switch (kind) {
     case 'note':
-      return { ok: true, target: { kind, note: value } }
+      return {
+        ok: true,
+        target: heading === undefined ? { kind, note: value } : { kind, note: value, heading },
+      }
+    case 'view':
+    case 'report':
+      // The rule for the name of a view or a report, as for a pipeline.
+      if (!isPipelineName(value)) return refused(`"${value}" is not the name of a ${kind}.`)
+      return { ok: true, target: { kind, id: value } }
+    case 'schema':
+      // `{kind}/v{n}`, as `synapse schema` names a schema.
+      if (!/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)+$/.test(value)) {
+        return refused(`"${value}" is not the id of a schema.`)
+      }
+      return { ok: true, target: { kind, id: value } }
     case 'execution':
       // The engine's own rule for the id of a run.
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(value)) return refused(`"${value}" is not the id of a run.`)

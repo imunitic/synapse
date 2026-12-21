@@ -177,6 +177,40 @@ test('a link in a terminal opens one new page on a click with Cmd or Ctrl only',
   await popup.close()
 })
 
+test('an app link in a terminal opens in the app on a click with Cmd or Ctrl', async ({ page }) => {
+  await openTerminals(page, world().root)
+  await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
+  // A printed app link. An OSC 8 link with an app address is not one: the terminal takes OSC 8
+  // links of web addresses only, so that a `file://` one is not taken for a link either.
+  await type(page, String.raw`clear; printf 'see synapse://pipeline/Develop_Feature.\n'`)
+  const line = (text: string) =>
+    screen(page)
+      .locator('.xterm-rows > div')
+      .filter({ hasText: new RegExp(`^${text.replaceAll(' ', '\\s')}\\s*$`) })
+  const mac = await page.evaluate(() => navigator.platform.startsWith('Mac'))
+  const modifier = mac ? 'Meta' : 'Control'
+  const clickOn = async (text: string, x: number) => {
+    await expect(line(text)).toBeVisible()
+    const box = await line(text).boundingBox()
+    if (box === null) throw new Error(`the line ${text} has no place on the page`)
+    await page.mouse.move(box.x + x, box.y + box.height / 2)
+    await expect(screen(page).locator('.xterm-cursor-pointer')).toHaveCount(1)
+    await page.keyboard.down(modifier)
+    await page.mouse.down()
+    await page.mouse.up()
+    await page.keyboard.up(modifier)
+  }
+
+  // Past "see ", on the link; the full stop after it is not part of it.
+  await clickOn('see synapse://pipeline/Develop_Feature\\.', 60)
+  await expect(page.getByRole('tab', { name: 'Develop_Feature' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  // No page of the browser was opened for it.
+  expect(page.context().pages()).toEqual([page])
+})
+
 test('claude typed in the shell starts with Synapse loaded for that run only', async ({ page }) => {
   await openTerminals(page, world().root)
   await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()

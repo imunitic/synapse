@@ -84,6 +84,7 @@ import {
   stopChildRun,
   type RunStarter,
 } from './runs.ts'
+import type { LinkHub } from './links.ts'
 import type { Usage } from './usage.ts'
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024
@@ -106,6 +107,8 @@ export interface Context {
   models?: ModelStore
   // The usage of the harnesses, published on the `usage` topic. Without it the topic says nothing.
   usage?: Usage
+  // The app links from the host's terminals, for the page that subscribed to them last.
+  links?: LinkHub
 }
 
 // The store of a context that was not given one, made once for it.

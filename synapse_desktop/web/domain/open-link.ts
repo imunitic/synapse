@@ -7,10 +7,20 @@ import { readAppLink, type LinkTarget, type RunPrefill } from './app-link.ts'
 import { listDefinitions } from './definitions.ts'
 import { runsFolder } from './executions.ts'
 import { listNotes, notesWithId } from './notes.ts'
-import { schemaRoles } from './schemas.ts'
+import { headingPath, noteOutline } from './outline.ts'
+import { listSchemas, schemaRoles } from './schemas.ts'
+import { listReports, listViews } from './views.ts'
 
 export type LinkOutcome =
-  | { kind: 'show'; page: Page; run?: { pipeline: string; prefill: RunPrefill } }
+  | {
+      kind: 'show'
+      page: Page
+      run?: { pipeline: string; prefill: RunPrefill }
+      // The doc-map path of the heading of a note to scroll to.
+      heading?: string
+      // What to tell the person once the page shows, such as a heading the note does not have.
+      notice?: string
+    }
   | { kind: 'problem'; message: string }
 
 function problem(message: string): LinkOutcome {
@@ -54,6 +64,39 @@ async function findNote(transport: Transport, note: string): Promise<LinkOutcome
   return { kind: 'show', page: { kind: 'note', path } }
 }
 
+// A note, and the heading the link names in it: when the note has no such heading, it opens at its
+// top and the person is told.
+async function findNoteHeading(
+  transport: Transport,
+  note: string,
+  heading: string | undefined,
+): Promise<LinkOutcome> {
+  const found = await findNote(transport, note)
+  if (heading === undefined || found.kind !== 'show' || found.page.kind !== 'note') return found
+  const path = headingPath(await noteOutline(transport, found.page.path), heading)
+  return path === null
+    ? { ...found, notice: `The note has no heading "${heading}", or more than one.` }
+    : { ...found, heading: path }
+}
+
+async function findView(transport: Transport, id: string): Promise<LinkOutcome> {
+  const views = await listViews(transport)
+  if (!views.some((view) => view.id === id)) return problem(`There is no view ${id}.`)
+  return { kind: 'show', page: { kind: 'view', id } }
+}
+
+async function findReport(transport: Transport, id: string): Promise<LinkOutcome> {
+  const reports = await listReports(transport)
+  if (!reports.some((report) => report.id === id)) return problem(`There is no report ${id}.`)
+  return { kind: 'show', page: { kind: 'report', id } }
+}
+
+async function findSchema(transport: Transport, id: string): Promise<LinkOutcome> {
+  const schemas = await listSchemas(transport)
+  if (!schemas.some((schema) => schema.id === id)) return problem(`There is no schema ${id}.`)
+  return { kind: 'show', page: { kind: 'schema', id } }
+}
+
 async function findRun(
   transport: Transport,
   pipeline: string,
@@ -66,13 +109,19 @@ async function findRun(
 function find(transport: Transport, target: LinkTarget): Promise<LinkOutcome> {
   switch (target.kind) {
     case 'note':
-      return findNote(transport, target.note)
+      return findNoteHeading(transport, target.note, target.heading)
     case 'execution':
       return findExecution(transport, target.id)
     case 'pipeline':
       return findPipeline(transport, target.name)
     case 'run':
       return findRun(transport, target.pipeline, target.prefill)
+    case 'view':
+      return findView(transport, target.id)
+    case 'report':
+      return findReport(transport, target.id)
+    case 'schema':
+      return findSchema(transport, target.id)
   }
 }
 

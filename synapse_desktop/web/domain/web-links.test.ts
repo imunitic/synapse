@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { opensTerminalLink, outsideUrl } from './web-links.ts'
+import { appLinksIn, opensTerminalLink, outsideUrl } from './web-links.ts'
 
 describe('outsideUrl', () => {
   it('keeps web addresses, whatever the letter case', () => {
@@ -83,5 +83,35 @@ describe('opensTerminalLink', () => {
       expect(opensTerminalLink(click({ button, metaKey: true }), 'MacIntel')).toBe(false)
       expect(opensTerminalLink(click({ button, ctrlKey: true }), 'Win32')).toBe(false)
     }
+  })
+})
+
+describe('appLinksIn', () => {
+  const links = (line: string) => appLinksIn(line).map(({ link }) => link)
+
+  it('finds a link with where it starts and ends', () => {
+    expect(appLinksIn('see synapse-180, synapse://note/synapse-180 now')).toEqual([
+      { start: 17, end: 43, link: 'synapse://note/synapse-180' },
+    ])
+  })
+
+  it('leaves out the punctuation of the sentence after a link', () => {
+    expect(links('Open synapse://note/p-1.')).toEqual(['synapse://note/p-1'])
+    expect(links('(see synapse://report/Vault_Health)')).toEqual(['synapse://report/Vault_Health'])
+    expect(links('"synapse://view/Ready_Without_Task", then')).toEqual([
+      'synapse://view/Ready_Without_Task',
+    ])
+  })
+
+  it('keeps a bracket that the link itself opened', () => {
+    expect(links('synapse://note/CORE%20(CORE-1).')).toEqual(['synapse://note/CORE%20(CORE-1)'])
+  })
+
+  it('finds every link of a line, and nothing that only starts like one', () => {
+    expect(links('synapse://note/a and synapse://schema/vault-task-note/v1')).toEqual([
+      'synapse://note/a',
+      'synapse://schema/vault-task-note/v1',
+    ])
+    expect(links('synapse:// and https://example.com')).toEqual([])
   })
 })

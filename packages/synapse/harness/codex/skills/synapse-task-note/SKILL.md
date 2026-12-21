@@ -62,7 +62,7 @@ Do not change the design note's status. From here on the task note's `status` tr
 
 ## Confirm
 
-Report the path, title and `task_id` of the task note. Tell the user that the `synapse-task` skill moves `status` from `TODO` to `IN-PROGRESS` to `REVIEW` once work starts, and that a person sets `DONE`.
+Report the path, title and `task_id` of the task note, the `task_id` with its link: `{task_id}, synapse://note/{task_id}`. Tell the user that the `synapse-task` skill moves `status` from `TODO` to `IN-PROGRESS` to `REVIEW` once work starts, and that a person sets `DONE`.
 
 ---
 

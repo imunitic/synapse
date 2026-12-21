@@ -3,6 +3,7 @@
 // them to.
 
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { transport } from '../transport/index.ts'
 import { inTauri } from '../transport/tauri-link.ts'
 
 const FRAGMENT = '#open='
@@ -43,6 +44,19 @@ export function fragmentLink(hash: string): string | null {
   return hash.startsWith(FRAGMENT) ? hash.slice(FRAGMENT.length) : null
 }
 
+// The links the host sends from its terminals. The host gives a link to the page that subscribed
+// last, so the page subscribes again when its window gets the focus: the one the person looks at
+// shows it.
+function startHostSource(source: LinkSource): void {
+  const watch = transport.watchLinks?.bind(transport)
+  if (watch === undefined) return
+  let stop = watch((link) => source.arrive(link))
+  window.addEventListener('focus', () => {
+    stop()
+    stop = watch((link) => source.arrive(link))
+  })
+}
+
 function startBrowserSource(source: LinkSource): void {
   const take = () => {
     const link = fragmentLink(location.hash)
@@ -63,12 +77,25 @@ function startTauriSource(source: LinkSource): void {
 
 let pageSource: LinkSource | null = null
 
-// Calls the handler with each link that reaches the page. Returns what ends the subscription.
-export function onAppLink(handler: (link: string) => void): () => void {
+function source(): LinkSource {
   if (pageSource === null) {
     pageSource = new LinkSource()
     if (inTauri()) startTauriSource(pageSource)
-    else startBrowserSource(pageSource)
+    else {
+      startBrowserSource(pageSource)
+      startHostSource(pageSource)
+    }
   }
-  return pageSource.subscribe(handler)
+  return pageSource
+}
+
+// Calls the handler with each link that reaches the page. Returns what ends the subscription.
+export function onAppLink(handler: (link: string) => void): () => void {
+  return source().subscribe(handler)
+}
+
+// A link from inside the page, such as one clicked in a terminal: it is shown as one from the
+// system is, without leaving the page.
+export function arriveAppLink(link: string): void {
+  source().arrive(link)
 }

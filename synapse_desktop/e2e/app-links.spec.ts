@@ -43,7 +43,35 @@ const PAGES = [
   { shows: 'a run', link: 'synapse://execution/exec-fixture1', tab: 'exec-fixture1' },
   { shows: 'a note by its path', link: 'synapse://note/designs/a.md', tab: 'a' },
   { shows: 'a note by its id', link: 'synapse://note/e2e-901', tab: 'linked' },
+  { shows: 'a view', link: 'synapse://view/Ready_Without_Task', tab: 'Ready_Without_Task' },
+  { shows: 'a report', link: 'synapse://report/Vault_Health', tab: 'Vault_Health' },
+  { shows: 'a schema', link: 'synapse://schema/vault-task-note/v1', tab: 'vault-task-note/v1' },
 ]
+
+test('a link to a section of a note scrolls the note to it, and says when there is none', async ({
+  page,
+}) => {
+  const long = join(world().vault, 'designs', 'long.md')
+  const filler = Array.from({ length: 80 }, (_, i) => `Paragraph ${i} of the note.`).join('\n\n')
+  writeFileSync(long, `# long\n\n## Near\n\n${filler}\n\n## Far\n\nThe end.\n`)
+  try {
+    await page.goto('/#open=synapse://note/designs/long.md#Far')
+    const far = showingPage(page).getByRole('heading', { level: 2, name: 'Far' })
+    await expect(far).toBeInViewport()
+    await expect(message(page)).toHaveCount(0)
+
+    await openLink(page, 'synapse://note/designs/long.md#Nowhere')
+    await expect(message(page)).toContainText(
+      'The note has no heading "Nowhere", or more than one.',
+    )
+    await expect(page.getByRole('tab', { name: 'long', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  } finally {
+    rmSync(long, { force: true })
+  }
+})
 
 for (const { shows, link, tab } of PAGES) {
   test(`a link shows ${shows}, when the app starts with it and when it is open`, async ({
@@ -154,6 +182,42 @@ const startRun = (page: Page) => runDialog(page).getByRole('button', { name: 'St
 const problems = (page: Page) =>
   runDialog(page).getByRole('status', { name: 'Problems with the input' })
 const filledIn = 'A link filled this in. Check it before you start the run.'
+
+test("a link a terminal's program sends to the host opens over the page without a reload", async ({
+  page,
+}) => {
+  await page.goto('/')
+  await openLaunch(page)
+  await page.getByLabel('Start in').fill(world().root)
+  await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
+  await expect(page.getByRole('tab', { name: 'Terminals' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  // A mark on the page that a reload would take away.
+  await page.evaluate('window.notReloaded = true')
+  // What synapse-open does in a terminal of the host: it posts the link with the links token.
+  const terminal = page.locator('.terminal-view:not([hidden]) .terminal-host')
+  await terminal.click()
+  await page.keyboard.type(
+    `curl -s -X POST -H "Authorization: Bearer $SYNAPSE_DESKTOP_LINKS_TOKEN" --data 'synapse://run/Structured_Input?name=Sent' "$SYNAPSE_DESKTOP_LINKS"; echo`,
+  )
+  await page.keyboard.press('Enter')
+  await expect(terminal).toContainText('{"shown":true}')
+  const dialog = runDialog(page)
+  await expect(dialog.getByLabel('Name (optional)')).toHaveValue('Sent')
+  await expect(page.getByRole('tab', { name: 'Terminals' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  expect(await page.evaluate('window.notReloaded')).toBe(true)
+  // The page's own token is not in the terminal.
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await terminal.click()
+  await page.keyboard.type('echo "token:[${SYNAPSE_DESKTOP_TOKEN:-none}]"')
+  await page.keyboard.press('Enter')
+  await expect(terminal).toContainText('token:[none]')
+})
 
 test('a link for a run leaves the Terminals page where it is, with the folder the link gives', async ({
   page,

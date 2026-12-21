@@ -221,6 +221,7 @@ impl Host {
             code_indexes: synapse_desktop_host::code_index::CodeIndexes::new(),
             bundled_roots: vec![],
             usage: synapse_desktop_host::usage::Usage::none(),
+            links: Default::default(),
             environment,
         };
         let mut handlers = Handlers::new();

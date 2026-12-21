@@ -12,6 +12,7 @@ use crate::status::with_content_root;
 use crate::terminal::{Sessions, TerminalDeps};
 use crate::terminal_bus::{terminal_handlers, terminal_stream, ChannelSink};
 use crate::topics::{subscriber, TopicTiming};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,6 +32,17 @@ pub struct Host {
 impl Host {
     /// A host that runs programs on this machine.
     pub fn system(environment: Environment, kind: HostKind, bundled_roots: Vec<PathBuf>) -> Host {
+        Host::system_with_terminals(environment, kind, bundled_roots, BTreeMap::new())
+    }
+
+    /// As `system`, with variables every terminal gets on top, such as where `synapse-open` sends a
+    /// link when the host serves the page in a browser.
+    pub fn system_with_terminals(
+        environment: Environment,
+        kind: HostKind,
+        bundled_roots: Vec<PathBuf>,
+        terminal_environment: BTreeMap<String, String>,
+    ) -> Host {
         // The app's own programs get the content root; the terminals keep the environment they had.
         let programs = with_content_root(environment.clone(), &bundled_roots);
         let context = Arc::new(Context::system(programs, bundled_roots));
@@ -43,6 +55,7 @@ impl Host {
         // A harness that just ended has likely changed its usage.
         let usage = context.usage.clone();
         deps.on_exit = Some(Arc::new(move || usage.nudge()));
+        deps.terminal_environment = terminal_environment;
         let sessions = Sessions::new(deps);
         Host {
             context,

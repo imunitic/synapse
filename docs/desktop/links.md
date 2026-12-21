@@ -12,6 +12,11 @@ A link only shows. It never starts a run, answers one, or changes or deletes any
 | `synapse://execution/<id>` | The page of a run. |
 | `synapse://pipeline/<name>` | The page of a pipeline, such as `synapse://pipeline/Develop_Feature`. |
 | `synapse://run/<pipeline>` | The [run dialog](definitions.md#run-a-pipeline) of a pipeline, over the page that shows, as the pipeline's run button opens it. |
+| `synapse://view/<id>` | A view of the vault, such as `synapse://view/Ready_Without_Task`. |
+| `synapse://report/<id>` | A report of the vault, such as `synapse://report/Vault_Health`. |
+| `synapse://schema/<id>` | A note schema, such as `synapse://schema/vault-task-note/v1`. |
+
+A note link can name one of its sections after a `#`: `synapse://note/synapse-176#Open%20Questions` opens the note and scrolls it to that heading. Name a heading by its path below the note's title, with `::` between the levels, such as `Approach::Alternatives%20considered`, or by its last part alone when only one heading has it. When the note has no such heading, it opens at its top and the app says so.
 
 A link to the run dialog can also fill it in. These go after a `?`, with `&` between them, and each is optional:
 
@@ -48,8 +53,12 @@ The app says why, and opens nothing:
 
 ```sh
 synapse-open note synapse-001
+synapse-open note "synapse-176#Open Questions"
 synapse-open execution <id>
 synapse-open pipeline Develop_Feature
+synapse-open view Ready_Without_Task
+synapse-open report Vault_Health
+synapse-open schema vault-task-note/v1
 synapse-open run Develop_Feature --input input.json --name "Export to CSV" --folder .
 synapse-open run Develop_Feature --without-terminal
 ```
@@ -68,6 +77,12 @@ synapse-open run Develop_Feature --without-terminal
 It is also how an agent starts a pipeline for you: it fills in the run dialog, and you start the run. That run belongs to the app, so it goes on when you close the agent's terminal. A run that an agent starts itself with `synapse-pipeline run` is part of its session and stops with it.
 
 It does not say whether the app found what the link names: the app shows that.
+
+In the app in a browser, as the served build is used, `synapse-open` in one of the app's terminals hands the link to the app's host, and the page you look at shows it in place, without loading again: a run dialog opens over the Terminals page. When no page of the app is open, it opens the link through the system instead and says so. Only a program in one of the app's terminals can send a link this way.
+
+### Click a link in a terminal
+
+A `synapse://` link printed in a terminal of the app is a link: Cmd-click on macOS, Ctrl-click elsewhere, shows what it names in the app. Agents print the id and the link of a note side by side, such as `synapse-180, synapse://note/synapse-180`, when they make one or first name it. A plain click opens nothing.
 
 On Windows a link can have at most 2,000 characters, because Windows does not pass on much longer ones. Elsewhere the limit is 100,000. `synapse-open` refuses a longer link and says so. For a long input, start the run with `synapse-pipeline run`; see [synapse-pipeline](../synapse/synapse-pipeline.md).
 

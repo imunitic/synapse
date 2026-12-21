@@ -35,6 +35,7 @@ pub mod screen;
 pub mod status;
 pub mod terminal;
 pub mod terminal_bus;
+pub mod terminal_links;
 pub mod time;
 pub mod topics;
 pub mod transcripts;

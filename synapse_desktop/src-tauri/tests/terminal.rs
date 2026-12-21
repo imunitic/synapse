@@ -216,6 +216,7 @@ fn rig() -> Rig {
         ("CLAUDECODE", "1"),
         ("CLAUDE_CODE_CHILD_SESSION", "1"),
         ("CLAUDE_CODE_MESSAGING_TOKEN", "secret"),
+        ("SYNAPSE_DESKTOP_TOKEN", "the page"),
     ]
     .iter()
     .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -234,6 +235,7 @@ fn rig() -> Rig {
         schedule,
         login_environment,
         on_exit: None,
+        terminal_environment: variables(&[("SYNAPSE_DESKTOP_LINKS", "http://127.0.0.1:1/links")]),
     });
     Rig {
         dir,
@@ -800,6 +802,30 @@ async fn a_harness_is_given_what_the_login_shell_exports_under_what_the_app_and_
         assert!(!env.contains_key(name), "{name}");
     }
     assert_eq!(rig.login_reads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn every_terminal_gets_the_links_route_and_none_the_page_token() {
+    let rig = rig();
+    rig.begin(&connect(&rig, "local"), json!({ "kind": "Shell" }))
+        .await
+        .unwrap();
+    rig.begin(&connect(&rig, "local"), json!({ "session": "second" }))
+        .await
+        .unwrap();
+    let spawned = rig.spawned.lock().unwrap();
+    assert_eq!(spawned.len(), 2);
+    for terminal in spawned.iter() {
+        assert_eq!(
+            terminal
+                .options
+                .env
+                .get("SYNAPSE_DESKTOP_LINKS")
+                .map(String::as_str),
+            Some("http://127.0.0.1:1/links")
+        );
+        assert!(!terminal.options.env.contains_key("SYNAPSE_DESKTOP_TOKEN"));
+    }
 }
 
 #[tokio::test]
