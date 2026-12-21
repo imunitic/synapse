@@ -38,6 +38,11 @@ const text = z.string()
 const path = z.string().min(1).max(4096)
 const draftText = z.string().max(200_000)
 const viewKindSchema = z.enum(['view', 'report'])
+// A note schema's id, such as `meeting-note/v1`: two or more `/`-separated segments of letters,
+// digits, `_` and `-`, as `Is_Safe_Schema_Id` of the CLI has it.
+const schemaIdSchema = z.string().regex(/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)+$/)
+// What `schema.write` writes: a schema of the vault, or the vault's override of a shipped schema.
+const schemaTargetSchema = z.enum(['schema', 'override'])
 const nullResult = z.null()
 
 // What a task note's `status` may be.
@@ -305,7 +310,7 @@ export const messages = {
     params: z.discriminatedUnion('kind', [
       z.object({
         kind: z.literal('definition'),
-        what: z.enum(['pipeline', 'system', 'agent', 'prompt', 'view', 'report']),
+        what: z.enum(['pipeline', 'system', 'agent', 'prompt', 'view', 'report', 'schema']),
         prompt: z.string().min(1).max(20_000),
         ...agentChoice,
         current: draftText.optional(),
@@ -313,7 +318,7 @@ export const messages = {
           .array(
             z.object({
               name: definitionNameSchema,
-              kind: z.enum(['pipeline', 'system', 'agent', 'prompt', 'view', 'report']),
+              kind: z.enum(['pipeline', 'system', 'agent', 'prompt', 'view', 'report', 'schema']),
             }),
           )
           .max(1000),
@@ -325,6 +330,8 @@ export const messages = {
         prompt: z.string().min(1).max(20_000),
         ...agentChoice,
         project: z.string().min(1).max(64).optional(),
+        // The schema the note declares, whose starting note it is written from.
+        schema: schemaIdSchema.optional(),
         run: runIdSchema.optional(),
       }),
       z.object({
@@ -419,6 +426,35 @@ export const messages = {
         text: draftText,
       }),
       z.object({ mode: z.literal('delete'), kind: viewKindSchema, id: definitionNameSchema }),
+    ]),
+    result: z.object({ path: z.string() }),
+  },
+  // A note schema of the vault, in `<vault>/.synapse/schema/<id>.synapse`, or with the target
+  // `override` the vault's override of a shipped schema, in
+  // `<vault>/.synapse/schema-overrides/<id>.synapse`: the id is the only part of the path that is
+  // given. A new schema is made by `synapse schema new`, never by this message; a new override is.
+  'schema.write': {
+    params: z.union([
+      // Refused when the file is there.
+      z.object({
+        mode: z.literal('create'),
+        target: z.literal('override'),
+        id: schemaIdSchema,
+        text: draftText,
+      }),
+      // Refused when the file is not what the caller read.
+      z.object({
+        mode: z.literal('replace'),
+        target: schemaTargetSchema.optional(),
+        id: schemaIdSchema,
+        previous: draftText,
+        text: draftText,
+      }),
+      z.object({
+        mode: z.literal('delete'),
+        target: schemaTargetSchema.optional(),
+        id: schemaIdSchema,
+      }),
     ]),
     result: z.object({ path: z.string() }),
   },
@@ -568,6 +604,7 @@ export const methodHomes = {
   saveDefinition: 'definition.write',
   deleteDefinition: 'definition.write',
   writeView: 'view.write',
+  writeSchema: 'schema.write',
   generateDefinition: 'agent.run',
   createNote: 'agent.run',
   editNote: 'agent.run',

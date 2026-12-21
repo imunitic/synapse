@@ -104,6 +104,51 @@ describe('the new view and report pages', () => {
   })
 })
 
+describe('schema pages', () => {
+  it('are a page for each schema, named by its id, opened once, in the vault', () => {
+    const task = { kind: 'schema', id: 'vault-task-note/v1' } as const
+    const meeting = { kind: 'schema', id: 'meeting-note/v1' } as const
+    expect(pageId(task)).toBe('schema:vault-task-note/v1')
+    expect(pageTitle(task)).toBe('vault-task-note/v1')
+    expect(sectionOf(meeting)).toEqual({ section: 'vault' })
+    expect(sidebarOf(meeting)).toBeNull()
+    const opened = run([
+      { type: 'openPage', page: task },
+      { type: 'openPage', page: meeting },
+      { type: 'openPage', page: task },
+    ])
+    expect(opened.tabs.map((t) => t.id)).toEqual([
+      'schema:vault-task-note/v1',
+      'schema:meeting-note/v1',
+    ])
+    expect(opened.activeId).toBe('schema:vault-task-note/v1')
+    expect(opened.section).toBe('vault')
+  })
+
+  it('have one new schema page, in the vault, that gives way to the schema made', () => {
+    const page = { kind: 'new-schema' } as const
+    expect(pageId(page)).toBe('new-schema')
+    expect(pageTitle(page)).toBe('New schema')
+    expect(sectionOf(page)).toEqual({ section: 'vault' })
+    const twice = run([
+      { type: 'openPage', page },
+      { type: 'openPage', page },
+    ])
+    expect(twice.tabs.map((t) => t.id)).toEqual(['new-schema'])
+    const made = run(
+      [
+        {
+          type: 'definitionCreated',
+          closeId: 'new-schema',
+          page: { kind: 'schema', id: 'meeting-note/v1' },
+        },
+      ],
+      twice,
+    )
+    expect(made.tabs.map((t) => t.id)).toEqual(['schema:meeting-note/v1'])
+  })
+})
+
 describe('the new note page', () => {
   it('is one tab, with its own id and title, that opening again does not repeat', () => {
     const page = { kind: 'new-note' } as const
@@ -125,6 +170,21 @@ describe('the new note page', () => {
     })
     expect(done.tabs.map((t) => t.id)).toEqual(['note:research/A.md'])
     expect(done.reloadToken).toBe(opened.reloadToken + 1)
+  })
+})
+
+describe('the new note page of a schema', () => {
+  it('is a tab of its own for each schema, apart from the plain new note page', () => {
+    const page = { kind: 'new-note', schema: 'meeting-note/v1' } as const
+    expect(pageId(page)).toBe('new-note:meeting-note/v1')
+    expect(pageTitle(page)).toBe('New meeting-note/v1 note')
+    const both = reduce(reduce(initialState, { type: 'openPage', page }), {
+      type: 'openPage',
+      page: { kind: 'new-note' },
+    })
+    expect(both.tabs.map((t) => t.id)).toEqual(['new-note:meeting-note/v1', 'new-note'])
+    expect(reduce(both, { type: 'openPage', page }).tabs).toHaveLength(2)
+    expect(both.section).toBe('vault')
   })
 })
 

@@ -24,6 +24,7 @@ import {
 import type { Action, ShellState } from '../state/state.ts'
 import { useLoad } from '../state/useLoad.ts'
 import { useWatch } from '../state/useWatch.ts'
+import { NewSchemaButton, SchemasList } from './SchemasList.tsx'
 import { NewViewMenu, ViewsList } from './ViewsList.tsx'
 
 function Folder({
@@ -191,7 +192,8 @@ function TreeSortBar({ sort, onSort }: { sort: TreeSort; onSort: (sort: TreeSort
   )
 }
 
-// The vault's notes as a tree of folders and a search over their text, or its views and reports.
+// The vault's notes as a tree of folders and a search over their text, its views and reports, or
+// its note schemas.
 export function VaultPanel({ state, dispatch }: { state: ShellState; dispatch: Dispatch<Action> }) {
   const loadAll = useCallback(() => listNoteDetails(transport), [])
   // Read again when a note has been written.
@@ -208,11 +210,14 @@ export function VaultPanel({ state, dispatch }: { state: ShellState; dispatch: D
     | { status: 'failed'; error: string }
   >({ status: 'idle' })
   const active = state.activeId?.startsWith('note:') ? state.activeId.slice(5) : null
-  // The views are shown first when the page that opens the panel is a view or a report.
-  const [showing, setShowing] = useState<'notes' | 'views'>(() =>
+  // The views are shown first when the page that opens the panel is a view or a report, and the
+  // schemas when it is a schema.
+  const [showing, setShowing] = useState<'notes' | 'views' | 'schemas'>(() =>
     state.activeId?.startsWith('view:') === true || state.activeId?.startsWith('report:') === true
       ? 'views'
-      : 'notes',
+      : state.activeId?.startsWith('schema:') === true || state.activeId === 'new-schema'
+        ? 'schemas'
+        : 'notes',
   )
 
   function openNote(path: string) {
@@ -328,6 +333,8 @@ export function VaultPanel({ state, dispatch }: { state: ShellState; dispatch: D
           </button>
           {showing === 'views' ? (
             <NewViewMenu dispatch={dispatch} />
+          ) : showing === 'schemas' ? (
+            <NewSchemaButton dispatch={dispatch} />
           ) : (
             <button
               className="icon-button"
@@ -354,9 +361,18 @@ export function VaultPanel({ state, dispatch }: { state: ShellState; dispatch: D
         >
           Views
         </button>
+        <button
+          className="subtab"
+          aria-pressed={showing === 'schemas'}
+          onClick={() => setShowing('schemas')}
+        >
+          Schemas
+        </button>
       </div>
       {showing === 'views' ? (
         <ViewsList state={state} dispatch={dispatch} />
+      ) : showing === 'schemas' ? (
+        <SchemasList state={state} dispatch={dispatch} />
       ) : (
         <>
           <form className="panel-search" role="search" onSubmit={search}>

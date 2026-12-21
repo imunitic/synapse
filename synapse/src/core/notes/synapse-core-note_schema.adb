@@ -75,7 +75,7 @@ package body Synapse.Core.Note_Schema is
       if Unknown_Key
           (Rule,
            "type required const min_length pattern mutable format timezone" &
-           " update_on items enum description",
+           " update_on items enum description role",
            Key)
       then
          return Bad (Prefix & "." & To_String (Key) & ": unsupported v1 key");
@@ -139,6 +139,15 @@ package body Synapse.Core.Note_Schema is
            and then Kind_Of (Child (Rule, "description")) /= JSON_String
          then
             return Bad (Prefix & ".description: must be string");
+         end if;
+
+         --  A role tells a tool that this field holds the note's id or its
+         --  status; validating a note never reads it.
+         if Has (Rule, "role")
+           and then (Kind_Of (Child (Rule, "role")) /= JSON_String
+                     or else Text_At (Rule, "role") not in "id" | "status")
+         then
+            return Bad (Prefix & ".role: must be id or status");
          end if;
 
          if Type_Name = "list" then
@@ -214,7 +223,7 @@ package body Synapse.Core.Note_Schema is
       if Unknown_Key
           (Section,
            "title level required non_empty max_occurs content children" &
-           " repeatable title_pattern",
+           " repeatable title_pattern role",
            Key)
       then
          return Bad (Prefix & "." & To_String (Key) & ": unsupported v1 key");
@@ -283,6 +292,14 @@ package body Synapse.Core.Note_Schema is
                return Bad (Prefix & ".content.enum: must be a string list");
             end if;
          end;
+      end if;
+
+      --  A section can only hold a note's status.
+      if Has (Section, "role")
+        and then (Kind_Of (Child (Section, "role")) /= JSON_String
+                  or else Text_At (Section, "role") /= "status")
+      then
+         return Bad (Prefix & ".role: must be status");
       end if;
 
       if Has (Section, "children") then

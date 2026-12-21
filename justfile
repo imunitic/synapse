@@ -167,10 +167,19 @@ syntax:
     done
     echo "syntax ok: $n scripts"
 
-# Verify the generated cli.md and rendered diagrams match their sources, and that the desktop docs pages, screenshots and screenshot spec agree.
+# The reference pages on note schemas, the npm package's own copies of docs/synapse/: the app gives them to an agent that writes a schema.
+reference_pages := "synapse-note-schema.md synapse-schema-rules.md"
+
+# Copy the reference pages from docs/synapse/ into packages/synapse/reference/.
+sync-reference:
+    mkdir -p packages/synapse/reference
+    for f in {{ reference_pages }}; do cp "docs/synapse/$f" "packages/synapse/reference/$f"; done
+
+# Verify the generated cli.md and rendered diagrams match their sources, that the package's reference pages match docs/synapse/, and that the desktop docs pages, screenshots and screenshot spec agree.
 docs-check:
     ./docs/synapse/generate-cli-reference.sh --check
     ./docs/synapse/generate-diagrams.sh --check
+    for f in {{ reference_pages }}; do cmp -s "docs/synapse/$f" "packages/synapse/reference/$f" || { echo "packages/synapse/reference/$f differs from docs/synapse/$f: run just sync-reference" >&2; exit 1; }; done
     ./docs/desktop/check-screenshots.sh
 
 # Verify the npm package actually includes every shipped schema document, that every shipped skill's frontmatter is valid YAML, and the checks' own tests.
@@ -228,6 +237,7 @@ diff:
 fix:
     ./docs/synapse/generate-cli-reference.sh
     ./docs/synapse/generate-diagrams.sh
+    just sync-reference
 
 # The full gate -- run before pushing (see WHAT TO RUN WHEN at the top).
 check: build test prove gen-check acceptance syntax docs-check npm-check desktop-check desktop-host-check

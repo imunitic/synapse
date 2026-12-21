@@ -35,6 +35,7 @@ import type {
   RunInputRequest,
   RunRequest,
   RunSelection,
+  SchemaWrite,
   TerminalHandle,
   TerminalInfo,
   TerminalListener,
@@ -96,6 +97,10 @@ export class BusTransport implements Transport {
 
   writeView(item: ViewWrite): Promise<{ path: string }> {
     return this.bus.request('view.write', item)
+  }
+
+  writeSchema(item: SchemaWrite): Promise<{ path: string }> {
+    return this.bus.request('schema.write', item)
   }
 
   snapshotChanges(folder: string): Promise<Snapshot> {

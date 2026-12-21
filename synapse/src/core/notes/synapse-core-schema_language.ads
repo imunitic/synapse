@@ -21,17 +21,23 @@ with Synapse.Core.Language.Source_Errors;
 --    }
 --
 --  The part kinds are Field, Heading, Preamble, Lead, Checklist, Section,
---  Check and Lint. A Check or Lint may also take `When` (a rule over the
---  note), `For_Each` (the path of a list in the note's data) and `Where` (a
---  rule over an item, only with `For_Each`); a Lint may take `Message`. An
---  override has the same form under the keyword `Override` and names the
---  parts it changes. Read parses one text and checks what it can on its own:
---  the attributes of each part kind and the kind of their values, `Version`
---  on both kinds, a part name used once, one Heading, Lead and Checklist at
---  most, and, in a schema, `Under`, the attributes each part kind requires
---  and `For_Each` with every `Where`. An override's `Under`, the attributes
---  a part it adds requires and its `Where` are checked when Apply applies it
---  to its schema.
+--  Check and Lint. Two types say where a tool finds a note's id and status,
+--  whatever they are called: a Field may take `Type => Id` (a string that
+--  never changes, is unique in the vault and has the id pattern, so it takes
+--  no `Pattern`, `Unique` or `Fixed`) or `Type => Status` (a string, which
+--  needs `Enum`); a Section may take `Type => Status` only, also with `Enum`.
+--  A schema has at most one part of each. A Check or Lint may also take
+--  `When` (a rule over the note), `For_Each` (the path of a list in the
+--  note's data) and `Where` (a rule over an item, only with `For_Each`); a
+--  Lint may take `Message`. An override has the same form under the keyword
+--  `Override` and names the parts it changes. Read parses one text and checks
+--  what it can on its own: the attributes of each part kind and the kind of
+--  their values, `Version` on both kinds, a part name used once, one Heading,
+--  Lead and Checklist at most, a section's Type, and, in a schema, `Under`,
+--  the attributes each part kind requires, `For_Each` with every `Where` and
+--  the rules of the types Id and Status. An override's `Under`, the
+--  attributes a part it adds requires, its `Where` and the rules of Id and
+--  Status are checked when Apply applies it to its schema.
 
 package Synapse.Core.Schema_Language with
   SPARK_Mode => Off
@@ -73,10 +79,15 @@ is
    --  with each section that has `Under` in its parent's `children`, and
    --  `section_order: relative` when there are sections), `checks` and
    --  `lints`. The checks start with the ones a Field's `Unique` and
-   --  `In_Vocabulary` give, in field order, then each Check as written.
-   --  A Check or Lint is its rule's members (wrapped in `on_create` with
-   --  `On => Create`) plus `when`, `for_each`, `where` and `message` when
-   --  given, and a lint's `severity`.
+   --  `In_Vocabulary` give, in field order, each named "from field
+   --  {name}", then each Check as written.
+   --  A field of type Id is a string with the id pattern, `mutable: false`,
+   --  `role: "id"` and the check of `Unique`; a field of type Status is a
+   --  string with its `enum` and `role: "status"`; a section of type Status
+   --  has `role: "status"` next to its `content`.
+   --  A Check or Lint is its `name` as written, its rule's members (wrapped
+   --  in `on_create` with `On => Create`) plus `when`, `for_each`, `where`
+   --  and `message` when given, and a lint's `severity`.
    --  Defaults the text leaves out are filled in; `Description` is not
    --  carried over.
    function To_JSON (Def : Language.Definition) return Synapse.Core.JSON.Value

@@ -61,6 +61,7 @@ package body Acceptance.Cli_Usage_Tests is
       Reaches ("vault-check");
       Reaches ("vault-ambiguous");
       Reaches ("vault-rename");
+      Reaches ("schema");
    end Vault_Commands_Are_Reachable;
 
    procedure Tags_Cache_Without_Arguments (T : in out Test_Cases_Class) is
@@ -130,7 +131,7 @@ package body Acceptance.Cli_Usage_Tests is
          "graph-clean: outside a repo exits 1, an unknown flag exits 2");
       Register_Routine
         (T, Vault_Commands_Are_Reachable'Access,
-         "vault-check, vault-ambiguous, vault-rename are reachable");
+         "vault-check, vault-ambiguous, vault-rename, schema are reachable");
       Register_Routine
         (T, Tags_Cache_Without_Arguments'Access,
          "tags-cache: missing arguments is exit 2");

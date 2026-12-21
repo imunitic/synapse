@@ -16,14 +16,18 @@ Three schemas ship in the `@imunitic/synapse` package, under `$SYNAPSE_CONTENT_R
 | `vault-design-note/v1` | a design note (`/synapse-design-note`) | `schema/vault-design-note/v1.synapse` |
 | `vault-task-note/v1` | a task note (`/synapse-task-note`) | `schema/vault-task-note/v1.synapse` |
 
-A schema is written in the `.synapse` language, the same language as pipelines, views and reports. A vault can change a shipped schema with an override file (see [Schema overrides](#schema-overrides)).
+A schema is written in the `.synapse` language, the same language as pipelines, views and reports. A vault can change a shipped schema with an override file (see [Schema overrides](#schema-overrides)), and it can have schemas of its own for kinds of note that Synapse does not ship, such as meeting notes (see [Where schema files live](#where-schema-files-live)). The [`synapse schema` commands](#the-synapse-schema-commands) list, show, check and start schemas.
 
 ## Where schema files live
 
-A schema id has the form `{kind}/v{n}`. It always resolves to one file:
+A schema id has the form `{kind}/v{n}`. It is looked up in two places, in this order, and the first file found is the schema:
 
-- The shipped schema: `$SYNAPSE_CONTENT_ROOT/schema/{kind}/v{n}.synapse`.
-- The vault's override, if there is one: `<vault>/.synapse/schema-overrides/{kind}/v{n}.synapse`.
+1. The vault: `<vault>/.synapse/schema/{kind}/v{n}.synapse`, a schema of the vault's own.
+2. The package: `$SYNAPSE_CONTENT_ROOT/schema/{kind}/v{n}.synapse`, a shipped schema.
+
+A schema of the vault is used as it is written. A shipped schema is changed by the vault's override, if there is one, at `<vault>/.synapse/schema-overrides/{kind}/v{n}.synapse` (see [Schema overrides](#schema-overrides)).
+
+The ids of the shipped schemas are reserved. A vault file under one of them, such as `<vault>/.synapse/schema/vault-task-note/v1.synapse`, does not replace the shipped schema: every note that declares the id is refused with `{file}:{line}:{column}: vault-task-note/v1 is a shipped schema; copy it under a kind name of your own`, and `vault-check`, `synapse schema list` and `synapse schema check` report the file. To vary a shipped kind, copy it under a kind of your own: `synapse schema show vault-task-note/v1` prints its text, and the copy gets another name, such as `Schema My_Task_Note [Version => 1]` at `<vault>/.synapse/schema/my-task-note/v1.synapse`. Without `$SYNAPSE_CONTENT_ROOT` only the vault's schemas can be loaded, and no id is reserved.
 
 The id must stay inside those folders. An id that is empty, absolute, contains `..` or has other unsafe segments is rejected.
 
@@ -38,9 +42,8 @@ This is the start of the shipped task-note schema:
 Schema Vault_Task_Note [Version => 1,
    Description => "A tracked task, from TODO to REVIEW; a person sets DONE."] {
    Field schema   [Type => String, Required => True, Const => "vault-task-note/v1"];
-   Field task_id  [Type => String, Required => True, Fixed => True, Unique => True,
-                   Pattern => """^[a-z][a-z0-9-]*-[0-9]{3,}$"""];
-   Field status   [Type => String, Required => True,
+   Field task_id  [Type => Id, Required => True];
+   Field status   [Type => Status, Required => True,
                    Enum => ["TODO", "IN-PROGRESS", "REVIEW", "DONE", "CANCELED"]];
 
    Heading   Title       [Equals => "frontmatter.title"];
@@ -80,7 +83,7 @@ Each part kind takes the attributes below. An attribute the table does not list 
 
 | Part | Attribute | Value | Default |
 |---|---|---|---|
-| `Field` | `Type` (required) | `String`, `Integer`, `Boolean`, `Timestamp` or `List` | |
+| `Field` | `Type` (required) | `String`, `Integer`, `Boolean`, `Timestamp`, `List`, `Id` or `Status` (see [Fields](#fields)) | |
 | | `Required` | Boolean | `False` |
 | | `Min_Length` | integer, at least 1 | |
 | | `Const` | string the value must equal | |
@@ -102,7 +105,8 @@ Each part kind takes the attributes below. An attribute the table does not list 
 | | `Min_Items` | integer | |
 | | `Nested_Items` | Boolean | |
 | | `Allowed_Children` | JSON array of block kinds | |
-| `Section` | `Title` | string | the name, each `_` written as a space |
+| `Section` | `Type` | `Status`: the section's text is the note's status (see [Sections](#sections)) | |
+| | `Title` | string | the name, each `_` written as a space |
 | | `Level` | integer | 2, or the parent's level + 1 with `Under` |
 | | `Required` | Boolean | `True` |
 | | `Non_Empty` | Boolean | `True`, but `False` when `Enum` is given |
@@ -126,6 +130,13 @@ Each part kind takes the attributes below. An attribute the table does not list 
 
 Each `Field` part is one frontmatter field. A `Timestamp` is local time with its offset (`YYYY-MM-DDTHH:MM:SSZ07:00`). `Fixed => True` makes the field byte-identical on every `vault-write` and `vault-patch` after creation.
 
+Two types say what a field is for, so that a tool can find a note's id and its status whatever the field is called:
+
+- `Type => Id` is the note's id, such as `task_id: synapse-184`. The value is a string that matches `^[a-z][a-z0-9-]*-[0-9]{3,}$`, never changes after creation, and is unique in the vault, as if the field had `Pattern`, `Fixed => True` and `Unique => True`. Giving one of those three as well is an error at that attribute: `'Pattern' is implied by Type => Id`.
+- `Type => Status` is the note's status, such as `status: TODO`. The value is a string, and the field must have `Enum`, the allowed statuses; without it the error is `Type => Status needs Enum`, at the field's name.
+
+A schema has at most one part of type `Id` and at most one of type `Status`, a `Status` field and a `Status` section counted together. A second one is the error `a schema has at most one part of type Id` (or `Status`), at its name. These rules hold for the parts an override adds or changes as well.
+
 Frontmatter stays **open-world**: a field the schema does not declare is kept and ignored, never an error. Both flow (`tags: [a, b]`) and block (`tags:` with `- a` lines) list styles are accepted in a note.
 
 ### Heading, Preamble, Lead and Checklist
@@ -136,15 +147,17 @@ Frontmatter stays **open-world**: a field the schema does not declare is kept an
 
 Each `Section` part is a named heading below the H1. Sections must appear in the note in the order the schema writes them. `Under => Approach` makes a section a child of the section `Approach`, one level deeper. The parent must be written earlier and must not have `Under` itself, so sections nest one level only.
 
+A note can keep its status in a section instead of a field. `Type => Status` on a section makes its text the note's status, as the `## Status` section of a design note is. Such a section must have `Enum`, the allowed texts (`Type => Status needs Enum` otherwise). `Status` is the only type a section takes: any other is the error `a section's Type can only be Status`, at the value.
+
 Body validation is structural: which headings exist, in what order, and whether they are empty. It does not judge the text inside them.
 
 ### Derived checks
 
-Two field attributes add a check of their own. Derived checks run before the written `Check` parts, in field order, because a write reports only the first check that fails.
+Two field attributes add a check of their own. Derived checks run before the written `Check` parts, in field order, because a write reports only the first check that fails. In the JSON form a derived check is named `from field F`.
 
 | Attribute | Check | Message |
 |---|---|---|
-| `Unique => True` on field F | on creation, no other note in the vault has the same F | `frontmatter.F: identity already exists` |
+| `Unique => True` or `Type => Id` on field F | on creation, no other note in the vault has the same F | `frontmatter.F: identity already exists` |
 | `In_Vocabulary => "V"` on a `String` field F | the value is in `V.conf` | `frontmatter.F: not in V.conf` |
 | `In_Vocabulary => "V"` on a `List` field F | every value is in `V.conf` | `frontmatter.F: every value must be in V.conf` |
 
@@ -274,15 +287,28 @@ A rejected write never reaches the disk or Git. Validation is a correctness boun
 synapse vault-check
 ```
 
-`vault-check` only reads. It lists the vault, and for every note that declares a `schema` field it loads the schema and validates the note, printing one `note <TAB> message` line per violation. It ends with a summary:
+`vault-check` only reads. It lists the vault, and for every note that declares a `schema` field it loads the schema and validates the note, printing one `note <TAB> schema-id (source) <TAB> message` line per violation, where the source says where the schema was found: `vault`, `package`, or `missing`. It ends with a summary:
 
 ```
 337 notes: 229 schema-declaring (229 conformant, 0 violations), 108 legacy, 10 view and report files (0 problems)
 ```
 
-It also checks the schema files: every shipped schema under `$SYNAPSE_CONTENT_ROOT/schema/` and every override under `<vault>/.synapse/schema-overrides/`. Each must read without error, have the kind and id its folder and path give, and, with its override applied, be a valid schema. Each problem prints as `file:line:column: message`, as for views and reports (see [synapse-vault-views.md](synapse-vault-views.md#checking-them)); the summary's count of view and report files also counts each schema or override file that has a problem, and its problem count includes their problems. Schema files without a problem are not counted.
+It also checks the schema files: every shipped schema under `$SYNAPSE_CONTENT_ROOT/schema/`, every schema of the vault under `<vault>/.synapse/schema/` and every override under `<vault>/.synapse/schema-overrides/`. A schema of the vault with a shipped id is a problem (see [Where schema files live](#where-schema-files-live)). Each file must read without error, have the kind and id its folder and path give, and, with its override applied, be a valid schema. Each problem prints as `file:line:column: message`, as for views and reports (see [synapse-vault-views.md](synapse-vault-views.md#checking-them)); the summary's count of view and report files also counts each schema or override file that has a problem, and its problem count includes their problems. Schema files without a problem are not counted.
 
 It exits `0` when every schema-declaring note conforms and no file has a problem, and `1` otherwise. Legacy notes are only counted.
+
+## The `synapse schema` commands
+
+`synapse schema` lists, shows, checks and starts schemas, and shows and checks overrides. Each subcommand prints plain text, and `--json` prints the JSON that Synapse Desktop and scripts read. `list`, `show` and `new` use the vault `vault-check` uses; `check` needs no vault.
+
+| Command | What it does | `--json` |
+|---|---|---|
+| `synapse schema list` | One row per schema, vault and shipped: `id <TAB> vault\|package <TAB> notes`, where notes is the number of notes that declare it. A schema that cannot be used, such as a vault file with a shipped id, has its problem in a fourth column. | `{"schemas": [{"id", "source", "path", "notes", "reserved", "overridden", "id_field", "status", "problem"}]}`. `overridden` is true for a shipped schema that the vault has an override for. `id_field` is the name of the `Id` field, `status` is `{"field": name}` or `{"section": title}`; both are null when the schema has no such part or a problem. |
+| `synapse schema show <id>` | The schema's text, then, for a shipped schema the vault overrides, a line `-- overridden by {path}` and the override's text, then what the schema says in words: its fields with their rules, its sections, its checks and lints by name, and where its id and status are. The words describe the schema with the override applied. An unknown id prints `no schema {id}` and exits 1. | `{"id", "source", "path", "text", "override", "summary", "skeleton", "problem"}`. `override` is null, or `{"path", "text", "parts"}` for the vault's override of a shipped schema; `parts` lists each part the override names, as `{"kind", "name", "attributes": [{"name", "value"}]}` with each value as written (a string in quotes). `summary`, `skeleton` and the id and status in them are those of the schema with the override applied. `skeleton` is the start of a note of the schema: the required fields, the heading, and the required sections. A schema with a problem has a null `summary` and `skeleton` and exits 1. |
+| `synapse schema check <file>` or `-` | Reads a schema or override text from a file, or from stdin with `-`, and prints each problem as `[file:]line:column: message`, or `no problems`. For a schema it finds what the language and the schema JSON rules find, a shipped id outside the shipped file itself, and, for a file under `.synapse/schema/`, an id its path does not give. An override is applied to the shipped schema of its id, as `vault-check` applies it: it finds the problems of the override text, of applying it (each at its line and column in the override), and of the result, an id with no shipped schema (`no shipped schema {id} for this override`), and, for a file under `.synapse/schema-overrides/`, an id its path does not give. A file under `.synapse/schema/` must hold a Schema and one under `.synapse/schema-overrides/` an Override. It exits 1 when there are problems. | `{"problems": [{"file", "line", "column", "message"}]}`, the shape `vault-check --source -` uses. |
+| `synapse schema new <kind>` | Writes a starting schema at `<vault>/.synapse/schema/{kind}/v1.synapse` and prints its path. The kind is lower-case words of letters and digits joined by `-`, such as `meeting-note`. The schema has the fields `schema` and `title`, the heading and one section, with a comment above each part, and passes `schema check`. A shipped id or a file that is there already is refused with exit 1. | `{"id", "path"}` |
+
+A usage error exits 2. To make a schema of your own: run `synapse schema new meeting-note`, change the file, run `synapse schema check` on it until it prints `no problems`, and declare `schema: meeting-note/v1` in a note.
 
 ## The JSON form
 
@@ -294,13 +320,15 @@ A schema is read into a JSON value, and validation works on that value. A pipeli
 | `Type`, `Items` | `type`, `items`, in lower case (`"string"`, `"timestamp"`, `"list"`, `"integer"`, `"boolean"`) |
 | `Required`, `Min_Length`, `Const`, `Pattern`, `Enum`, `Update_On`, `Description` | `required`, `min_length`, `const`, `pattern`, `enum`, `update_on`, `description` |
 | `Fixed => True` | `mutable: false` |
+| `Type => Id` | `type: "string"`, the id `pattern`, `mutable: false`, `role: "id"`, and the derived check of `Unique` |
+| `Type => Status` | on a field, `type: "string"` with its `enum` and `role: "status"`; on a section, `role: "status"` beside its `content` |
 | `Heading` | `body.h1` with `required`, `count: 1` and `equals` |
 | `Preamble` | an entry of the `body.preamble` array |
 | `Lead` | `body.lead` |
 | `Checklist` | `body.checklist` |
 | `Section` | an entry of `body.sections`, or of its parent's `children` with `Under`; `body.section_order` is `"relative"` |
-| `Check` | an entry of `checks`: the rule's members plus `message`; `On => Create` wraps the rule as `{"on_create": rule}`; `When`, `For_Each` and `Where` as `when`, `for_each` and `where` |
-| `Lint` | an entry of `lints`: the rule's members plus `severity` in lower case, and `message`, `when`, `for_each` and `where` when given |
+| `Check` | an entry of `checks`: `name` as written, the rule's members plus `message`; `On => Create` wraps the rule as `{"on_create": rule}`; `When`, `For_Each` and `Where` as `when`, `for_each` and `where` |
+| `Lint` | an entry of `lints`: `name` as written, the rule's members plus `severity` in lower case, and `message`, `when`, `for_each` and `where` when given |
 
 Two things exist only in the JSON form. A field rule may have `type: "any"`, which constrains nothing. `frontmatter.field_order: "relative"` requires the declared fields to appear in the note in the order the schema declares them.
 

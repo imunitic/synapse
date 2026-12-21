@@ -45,7 +45,7 @@ package Synapse.Core.Schema_Rules is
 
    --  The shape of one `checks:` or `lints:` entry: exactly one key that
    --  defines the rule (any operator name) besides the optional `message`,
-   --  `severity`, `when`, `for_each` and `where`.
+   --  `severity`, `name`, `when`, `for_each` and `where`.
    type Entry_Shape (Is_Rule : Boolean := False) is record
       case Is_Rule is
          when True =>

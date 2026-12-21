@@ -427,6 +427,46 @@ fn projects_may_be_listed_and_one_added_and_nothing_else_of_it() {
     refuses(SynapsePipeline, &["projects"], "not allowed");
 }
 
+#[test]
+fn the_four_schema_forms_the_app_needs_are_allowed_each_with_json_and_nothing_else() {
+    let refusal = "schema takes list, show <id>, check - or new <kind>, each with --json";
+    for list in [
+        &["schema", "list", "--json"][..],
+        &["schema", "show", "vault-task-note/v1", "--json"],
+        &["schema", "show", "my_kind/v2", "--json"],
+        &["schema", "show", "a/b/c", "--json"],
+        &["schema", "check", "-", "--json"],
+        &["schema", "new", "meeting-note", "--json"],
+        &["schema", "new", "m2", "--json"],
+    ] {
+        allowed(Synapse, list);
+    }
+    for list in [
+        &["schema"][..],
+        &["schema", "list"],
+        &["schema", "list", "--json", "--extra"],
+        &["schema", "show", "meeting-note", "--json"],
+        &["schema", "show", "../etc/v1", "--json"],
+        &["schema", "show", "kind/", "--json"],
+        &["schema", "show", "/v1", "--json"],
+        &["schema", "show", "kind/v1"],
+        &["schema", "check", "file.synapse", "--json"],
+        &["schema", "check", "-"],
+        &["schema", "new", "Meeting", "--json"],
+        &["schema", "new", "-kind", "--json"],
+        &["schema", "new", "kind/v1", "--json"],
+        &["schema", "new", "meeting-note"],
+        &["schema", "delete", "kind/v1", "--json"],
+    ] {
+        assert_eq!(refused(Synapse, list).as_deref(), Some(refusal), "{list:?}");
+    }
+    refuses(
+        SynapsePipeline,
+        &["schema", "list", "--json"],
+        "not allowed",
+    );
+}
+
 const NS: [&str; 2] = ["--namespace", "widget@main"];
 
 /// The words before the namespace, and the namespace.

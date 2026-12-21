@@ -106,6 +106,7 @@ with Synapse.Core.Language.Lexer.Tests;
 with Synapse.Core.Language.Parser.Tests;
 with Synapse.Core.Vault_Views.Tests;
 with Synapse.Core.Schema_Language.Tests;
+with Synapse.Core.Schema_Summary.Tests;
 with Synapse.Pipeline.Parser.Tests;
 with Synapse.Pipeline.Definitions.Tests;
 with Synapse.Pipeline.Search_Paths.Tests;
@@ -213,6 +214,7 @@ with Synapse.Core.Decimal_Image.Tests;
 with Synapse.Core.Float_Image.Tests;
 with Synapse.Commands.Frontmatter.Tests;
 with Synapse.Commands.Vault_Check.Tests;
+with Synapse.Commands.Schema.Tests;
 with Synapse.Commands.Vault_Search.Tests;
 with Synapse.Commands.Vault_Links.Tests;
 with Synapse.Commands.Vault_Read.Tests;
@@ -387,6 +389,8 @@ package body Test_Suites is
    Vault_Views_Tests : aliased Synapse.Core.Vault_Views.Tests.Test_Case;
    Schema_Language_Tests :
      aliased Synapse.Core.Schema_Language.Tests.Test_Case;
+   Schema_Summary_Tests :
+     aliased Synapse.Core.Schema_Summary.Tests.Test_Case;
    Pipeline_Parser_Tests : aliased Synapse.Pipeline.Parser.Tests.Test_Case;
    Pipeline_Definitions_Tests :
      aliased Synapse.Pipeline.Definitions.Tests.Test_Case;
@@ -580,6 +584,8 @@ package body Test_Suites is
      aliased Synapse.Commands.Frontmatter.Tests.Test_Case;
    Commands_Vault_Check_Tests     :
      aliased Synapse.Commands.Vault_Check.Tests.Test_Case;
+   Commands_Schema_Tests          :
+     aliased Synapse.Commands.Schema.Tests.Test_Case;
    Commands_Vault_Search_Tests    :
      aliased Synapse.Commands.Vault_Search.Tests.Test_Case;
    Commands_Vault_Links_Tests     :
@@ -633,6 +639,7 @@ package body Test_Suites is
       Result.Add_Test (Language_Parser_Tests'Access);
       Result.Add_Test (Vault_Views_Tests'Access);
       Result.Add_Test (Schema_Language_Tests'Access);
+      Result.Add_Test (Schema_Summary_Tests'Access);
       Result.Add_Test (Pipeline_Parser_Tests'Access);
       Result.Add_Test (Pipeline_Definitions_Tests'Access);
       Result.Add_Test (Pipeline_Search_Paths_Tests'Access);
@@ -741,6 +748,7 @@ package body Test_Suites is
       Result.Add_Test (Core_Float_Image_Tests'Access);
       Result.Add_Test (Commands_Frontmatter_Tests'Access);
       Result.Add_Test (Commands_Vault_Check_Tests'Access);
+      Result.Add_Test (Commands_Schema_Tests'Access);
       Result.Add_Test (Commands_Vault_Search_Tests'Access);
       Result.Add_Test (Commands_Vault_Links_Tests'Access);
       Result.Add_Test (Commands_Vault_Read_Tests'Access);

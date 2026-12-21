@@ -2,7 +2,7 @@
 
 The vault is the folder of Markdown notes that Synapse reads and writes: designs, tasks, research and what agents have learned. The Vault area lets you browse and read every note, shows the vault's views and reports, and has an agent write or change a note for you. Open it with the vault icon on the rail. To choose the vault, see [Getting started](getting-started.md#choose-the-vault).
 
-The side panel has two lists, chosen at its top: Notes, the notes of the vault, and Views, its views and reports.
+The side panel has three lists, chosen at its top: Notes, the notes of the vault, Views, its views and reports, and Schemas, the note schemas.
 
 ![The report Status, with the views and reports in the side panel](img/vault.png)
 
@@ -18,7 +18,7 @@ The side panel shows the vault as a tree of folders. Click a folder to open or s
 
 The buttons above the tree sort the notes inside each folder. "Updated" puts the newest first, and "Name" puts them from A to Z; the arrow next to them turns the order round. Notes without an update time come after the others, by name. Folders stay first and in name order, and a folder's Index and README stay at its top. The app remembers the sort you chose; until you choose one, the newest notes come first.
 
-A note that has an id, a status or an update time shows them on a second, muted line under its name, for example `synapse-172 · DONE · 3 days ago`. Hold the pointer over the time to see the exact time the note was updated. A note with none of these stays one line.
+A note that has an id, a status or an update time shows them on a second, muted line under its name, for example `synapse-172 · DONE · 3 days ago`. The id and the status are where the note's schema keeps them, so a note kind of your own with an id field named `ref` shows that, and a design note shows the status from its Status section. Hold the pointer over the time to see the exact time the note was updated. A note with none of these stays one line.
 
 Type into "Search the notes" and the search starts as soon as you stop typing; Enter starts it at once. Clear the field to go back to the tree.
 
@@ -101,6 +101,29 @@ A view or report in the vault has Edit and Delete:
 
 "New view" and "New report" at the top of the list open an empty one in the same editor. Write it there, or describe it under "Describe what it should do", choose the harness and the model, and click "Build": the text the agent writes replaces what is in the editor, and undo brings back what was there. The name is in the text, and the page says the file it is saved as. A new one with the name of a shipped one takes its place; one with the name of a view or report already in the vault is refused.
 
+## Make note schemas
+
+A note schema says what a kind of note must have: its properties, its sections and the rules a note of that kind is checked against. A note that declares a schema in its `schema` property is checked against it every time it is written. Synapse ships three schemas, for notes, design notes and task notes, and a vault can have schemas of its own, for kinds such as meeting notes, in its `.synapse/schema/` folder.
+
+Click Schemas at the top of the side panel to list them. Each row shows the kind, the version, where it comes from, "shipped" or "vault", and how many notes declare it. A schema in the vault that uses the id of a shipped one cannot be used, and its row says so: copy the shipped schema under a kind of your own instead.
+
+Click a schema to open its page. It shows:
+
+- The schema's text.
+- What it says in words: its properties and their rules, its sections, its checks and lints by name, and which property holds a note's id and its status.
+- Its health: how many of the notes that declare it pass, and each note that fails, with its first problem. Click a failing note to open it.
+
+"New note of this kind" has an agent write a note of that kind. Describe the note, choose the harness and the model, and start it. The agent starts from the schema's outline of a note, fills it from your description and writes it through Synapse, so the schema checks it.
+
+The text of a shipped schema cannot be edited, but a vault can change it with an override, a file in its `.synapse/schema-overrides/` folder that names only the parts it changes. Click "Change with an override" at the top of the shipped schema's page. The editor starts with an empty override of that schema, with the names of its properties, sections, checks and lints as comments inside, to copy from. It is checked as you type, like a schema, and "Save" writes it. Once the vault has an override, the Schemas list marks the schema "overridden", and its page says what it asks for and its health with the override applied. An Override section on the page shows the override's file, each part it changes with what it sets, such as `Lint No_Hard_Wrap: Severity Error`, and its text. "Edit the override" opens it in the editor again. "Delete the override" asks first, then removes the file, and the shipped schema is used as it is again.
+
+A schema in the vault has Edit and Delete:
+
+- Edit opens its text in an editor. As you type, the text is checked, and each problem is listed under the editor by its line and marked where it is. "Save" is ready once the text has no problems; "Cancel" leaves the file as it was. "Revise with an agent" takes what should change, and the agent's text replaces what is in the editor, unsaved.
+- Delete asks first, and says how many notes declare the schema.
+
+"New schema" at the top of the list asks for the kind, in lower case words joined by `-`, such as `meeting-note`. Both "Write by hand" and "Build with an agent" first write a starting schema `{kind}/v1` into the vault's `.synapse/schema/` folder, so the schema exists from that moment, and the page shows where it was written. "Write by hand" then opens the starting schema in the editor. "Build with an agent" takes a description of the notes, and the agent writes the schema into the editor, unsaved. Either way, the changes in the editor are saved only when you click "Save", and "Keep the starting text" leaves the starting schema as it was written.
+
 ## Learn more
 
-The notes, their folders and their kinds are described in [Synapse Vault](../synapse/synapse-vault.md). The properties each kind of note has are listed in [the note schema](../synapse/synapse-note-schema.md). The language of views and reports, and how to run them on the command line, are described in [Views and reports of the vault](../synapse/synapse-vault-views.md). The vault folder and how the vault is kept are set in [Settings](settings.md#vault).
+The notes, their folders and their kinds are described in [Synapse Vault](../synapse/synapse-vault.md). The properties each kind of note has, the language of schemas and how to make one on the command line are described in [the note schema](../synapse/synapse-note-schema.md). The language of views and reports, and how to run them on the command line, are described in [Views and reports of the vault](../synapse/synapse-vault-views.md). The vault folder and how the vault is kept are set in [Settings](settings.md#vault).

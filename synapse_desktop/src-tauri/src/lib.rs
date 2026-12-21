@@ -30,6 +30,7 @@ pub mod pty;
 pub mod registries;
 pub mod run_input;
 pub mod runs;
+pub mod schemas;
 pub mod screen;
 pub mod status;
 pub mod terminal;

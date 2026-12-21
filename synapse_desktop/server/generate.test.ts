@@ -7,9 +7,11 @@ import { handleMessage, type Context } from './calls.ts'
 import {
   agentCommand,
   findPipelineSkill,
+  findSchemaReference,
   findVaultSkill,
   promptFor,
   referenceFrom,
+  schemaReferenceText,
   systemFor,
   textOf,
   viewReferenceFrom,
@@ -191,6 +193,81 @@ describe('what the agent is given for a view or a report', () => {
     await expect(findVaultSkill({ SYNAPSE_CONTENT_ROOT: pkg, PATH: '' })).rejects.toThrow(
       /not found/,
     )
+  })
+})
+
+describe('what the agent is given for a schema', () => {
+  const reference = {
+    noteSchema: '# Vault note schemas\nA schema file has fields.',
+    rules: '# Schema rules\nA rule is JsonLogic.',
+    example: 'Schema Vault_Task_Note [Version => 1] {\n   Field task_id [Type => Id];\n};',
+  }
+  const schema: GenerateRequest = { kind: 'schema', prompt: 'A meeting note.', definitions: [] }
+
+  it('has both reference pages and the example schema, and none of the other skills', () => {
+    const system = systemFor(schema, schemaReferenceText(reference))
+    expect(system).toContain('You write note schemas for Synapse Vault')
+    expect(system).toContain('synapse schema check -')
+    expect(system).toContain('When the current text is an Override')
+    expect(system).toContain('A schema file has fields.')
+    expect(system).toContain('A rule is JsonLogic.')
+    expect(system).toContain('Field task_id [Type => Id];')
+    expect(system).not.toContain('synapse-pipeline')
+    expect(system).not.toContain('same name')
+  })
+
+  it('gives the current text when it revises a schema', () => {
+    const asked = { ...schema, current: 'Schema Meeting_Note [Version => 1] {};\n' }
+    expect(promptFor(asked)).toContain('Change this schema')
+    expect(promptFor(asked)).toContain(
+      'The current text:\n\nSchema Meeting_Note [Version => 1] {};',
+    )
+    expect(systemFor(asked, schemaReferenceText(reference))).toContain('same name')
+    expect(promptFor(schema)).toContain('Write a new schema')
+  })
+
+  it('takes the kind schema', () => {
+    expect(
+      messages['agent.run'].params.safeParse({
+        kind: 'definition',
+        what: 'schema',
+        prompt: 'p',
+        current: 'Schema S [Version => 1] {};',
+        definitions: [],
+      }).success,
+    ).toBe(true)
+  })
+
+  it('reads the pages from the reference folder of the package, else from docs in the checkout', async () => {
+    const pkg = join(dir, 'packages', 'synapse')
+    await mkdir(join(pkg, 'harness'), { recursive: true })
+    await mkdir(join(pkg, 'skills'), { recursive: true })
+    await mkdir(join(pkg, 'schema', 'vault-task-note'), { recursive: true })
+    await writeFile(join(pkg, 'schema', 'vault-task-note', 'v1.synapse'), reference.example)
+    const env = { SYNAPSE_CONTENT_ROOT: pkg, PATH: '' }
+    const docs = join(dir, 'docs', 'synapse')
+    await mkdir(docs, { recursive: true })
+    await writeFile(join(docs, 'synapse-note-schema.md'), 'docs page')
+    await writeFile(join(docs, 'synapse-schema-rules.md'), 'docs rules')
+    expect(await findSchemaReference(env)).toEqual({
+      noteSchema: 'docs page',
+      rules: 'docs rules',
+      example: reference.example,
+    })
+    await mkdir(join(pkg, 'reference'))
+    await writeFile(join(pkg, 'reference', 'synapse-note-schema.md'), reference.noteSchema)
+    await writeFile(join(pkg, 'reference', 'synapse-schema-rules.md'), reference.rules)
+    expect(await findSchemaReference(env)).toEqual(reference)
+    await rm(join(pkg, 'reference'), { recursive: true })
+    await rm(docs, { recursive: true })
+    await expect(findSchemaReference(env)).rejects.toThrow(/not found/)
+  })
+
+  it('finds the pages and the example of this checkout', async () => {
+    const pkg = join(import.meta.dirname, '../../packages/synapse')
+    const found = await findSchemaReference({ SYNAPSE_CONTENT_ROOT: pkg, PATH: '' })
+    expect(found.noteSchema).toContain('# Vault note schemas')
+    expect(found.example).toContain('Schema Vault_Task_Note')
   })
 })
 

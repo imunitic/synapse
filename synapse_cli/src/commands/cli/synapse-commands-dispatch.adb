@@ -14,6 +14,7 @@ with Synapse.Commands.Enumerate;
 with Synapse.Commands.Frontmatter;
 with Synapse.Commands.Index;
 with Synapse.Commands.Refs;
+with Synapse.Commands.Schema;
 with Synapse.Commands.Tags;
 with Synapse.Commands.Tags_Cache;
 with Synapse.Commands.Vault_Check;
@@ -43,6 +44,7 @@ package body Synapse.Commands.Dispatch is
    Vault_Read_Name          : aliased constant String := "vault-read";
    Vault_List_Name          : aliased constant String := "vault-list";
    Vault_Check_Name         : aliased constant String := "vault-check";
+   Schema_Name              : aliased constant String := "schema";
    Vault_Search_Name        : aliased constant String := "vault-search";
    Vault_Search_Text_Name   : aliased constant String := "vault-search-text";
    Vault_Doc_Map_Name       : aliased constant String := "vault-doc-map";
@@ -81,6 +83,7 @@ package body Synapse.Commands.Dispatch is
      (Vault_Read_Name'Access, Vault_Read.Run_Read'Access),
      (Vault_List_Name'Access, Vault_Read.Run_List'Access),
      (Vault_Check_Name'Access, Vault_Check.Run'Access),
+     (Schema_Name'Access, Schema.Run'Access),
      (Vault_Search_Name'Access, Vault_Search.Run_Search'Access),
      (Vault_Search_Text_Name'Access, Vault_Search.Run_Search_Text'Access),
      (Vault_Doc_Map_Name'Access, Vault_Read.Run_Doc_Map'Access),

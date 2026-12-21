@@ -34,6 +34,7 @@ import {
   createdPath,
   NoteFailed,
   notePrompt,
+  noteSchemaFrom,
   pathsOf,
   reasonOf,
   vaultDirOf,
@@ -62,6 +63,7 @@ import {
 import { addProject, listProjects, loadProjects } from './projects.ts'
 import { inspectVault, seedVault } from './vault.ts'
 import { viewReadRoots, writeView } from './views.ts'
+import { writeSchema } from './schemas.ts'
 import { vaultImage } from './vault-image.ts'
 import { diagnose } from './doctor.ts'
 import { histories, listSessions, listWorkspaces } from './history/history.ts'
@@ -585,6 +587,18 @@ const handlers: Handlers = {
     return writeView(vault, item)
   },
 
+  async 'schema.write'(item, context) {
+    const config = await loadConfig(context.configFile, context.environment)
+    const settings = await context.runCli({
+      binary: 'synapse',
+      args: ['config', 'list', '--format', 'json'],
+      config,
+    })
+    const vault = vaultDirOf(settings.stdout)
+    if (vault === null) throw new HostError('conflict', 'no vault is set up to write the schema in')
+    return writeSchema(vault, item)
+  },
+
   async 'changes.snapshot'({ folder }) {
     if (!isAbsolute(folder)) throw new HostError('bad_request', 'the folder must be absolute')
     const tree = await headTree(folder)
@@ -774,6 +788,18 @@ async function createNoteFrom(
   if (request.project !== undefined && chosen === undefined) {
     throw new HostError('conflict', `${request.project} is not a project in synapse-projects.conf`)
   }
+  // A note that declares a schema starts from that schema's starting note.
+  const schema =
+    request.schema === undefined
+      ? undefined
+      : noteSchemaFrom(
+          request.schema,
+          await context.runCli({
+            binary: 'synapse',
+            args: ['schema', 'show', request.schema, '--json'],
+            config,
+          }),
+        )
   const list = async (): Promise<string[]> => {
     const result = await context.runCli({ binary: 'synapse', args: ['vault-list'], config })
     if (result.code !== 0) {
@@ -786,7 +812,7 @@ async function createNoteFrom(
   let run: CliResult
   try {
     run = await session(
-      notePrompt(request.what, request.prompt, harness, projects, chosen),
+      notePrompt(request.what, request.prompt, harness, projects, chosen, schema),
       handle === undefined ? undefined : { signal: handle.signal, onLine: handle.publish },
     )
   } finally {

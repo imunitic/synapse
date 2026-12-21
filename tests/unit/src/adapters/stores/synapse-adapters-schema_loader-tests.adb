@@ -6,6 +6,7 @@ with Synapse.Adapters.Fake_Variables;
 with Synapse.Adapters.File_Bytes;
 with Synapse.Core.JSON;
 with Synapse.Core.Language.Source_Errors;
+with Synapse.Core.Schema_Language;
 with Synapse.Test_Scratch;
 
 package body Synapse.Adapters.Schema_Loader.Tests is
@@ -35,6 +36,12 @@ package body Synapse.Adapters.Schema_Loader.Tests is
      ("Schema " & Name & " [Version => 1] {" & LF &
       "   Field tags  [Type => List, Required => True];" & LF &
       "   Field title [Type => String];" & LF &
+      "   Heading Title [Required => False];" & LF & "}" & LF);
+
+   --  A schema that passes Note_Schema.Validate_Schema.
+   function Title_Schema (Name : String) return String is
+     ("Schema " & Name & " [Version => 1] {" & LF &
+      "   Field title [Type => String, Required => True];" & LF &
       "   Heading Title [Required => False];" & LF & "}" & LF);
 
    function Fault (Result : Load_Result) return String is
@@ -154,6 +161,88 @@ package body Synapse.Adapters.Schema_Loader.Tests is
          raise;
    end A_Vault_Override_Is_Applied;
 
+   procedure An_Override_Text_Is_Applied_To_Its_Shipped_Schema
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      package Read_Results renames Core.Schema_Language.Read_Results;
+      Dir : constant Scratch := Make;
+      V   : Fake_Variables.Fake_Variables;
+
+      function Applied (Text : String) return Read_Results.Result is
+        (Apply_Override
+           (V, Read_Results.Value (Core.Schema_Language.Read (Text, ""))));
+
+      function Message (Result : Read_Results.Result) return String is
+        (if Read_Results.Is_Success (Result) then "<applied>"
+         else Core.Language.Source_Errors.Image (Read_Results.Error (Result)));
+   begin
+      Put (Path (Dir, "content/schema/a/v1.synapse"), Tags_Schema ("A"));
+      Assert
+        (Message
+           (Applied
+              ("Override A [Version => 1] {" & LF & "   Section Risks;" & LF &
+               "}" & LF))
+         = "1:10: no shipped schema a/v1 for this override",
+         "no content root, no shipped schema");
+      V.Set ("SYNAPSE_CONTENT_ROOT", Path (Dir, "content"));
+      declare
+         Got : constant Read_Results.Result :=
+           Applied
+             ("Override A [Version => 1] {" & LF &
+              "   Field tags [Required => False];" & LF & "}" & LF);
+      begin
+         Assert
+           (Read_Results.Is_Success (Got)
+            and then not Core.JSON.As_Boolean
+              (Core.JSON.Member_Value
+                 (Core.JSON.Member_Value
+                    (Core.JSON.Member_Value
+                       (Core.JSON.Member_Value
+                          (Core.Schema_Language.To_JSON
+                             (Read_Results.Value (Got)),
+                           "frontmatter"),
+                        "fields"),
+                     "tags"),
+                  "required")),
+            "the override changes the shipped field: " & Message (Got));
+      end;
+      Assert
+        (Message
+           (Applied
+              ("Override B [Version => 1] {" & LF & "   Section Risks;" & LF &
+               "}" & LF))
+         = "1:10: no shipped schema b/v1 for this override",
+         "an id the package lacks");
+      declare
+         Found : constant String :=
+           Message
+             (Applied
+                ("Override A [Version => 1] {" & LF &
+                 "   Section Risks [Under => Nowhere];" & LF & "}" & LF));
+      begin
+         Assert
+           (Found'Length > 2
+            and then Found (Found'First .. Found'First + 1) = "2:",
+            "what Apply finds, with no file: " & Found);
+      end;
+      Put (Path (Dir, "content/schema/a/v1.synapse"), "Schema A {");
+      Assert
+        (Ada.Strings.Unbounded.Index
+           (To_Unbounded_String
+              (Message
+                 (Applied
+                    ("Override A [Version => 1] {" & LF &
+                     "   Section Risks;" & LF & "}" & LF))),
+            Path (Dir, "content/schema/a/v1.synapse") & ":") = 1,
+         "a broken shipped file is its own error");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end An_Override_Text_Is_Applied_To_Its_Shipped_Schema;
+
    procedure An_Override_In_The_Configuration_Is_Not_Read
      (T : in out Test_Cases_Class)
    is
@@ -252,6 +341,47 @@ package body Synapse.Adapters.Schema_Loader.Tests is
       Assert (Images (V, "") = "", "shipped schemas: " & Images (V, ""));
    end The_Shipped_Schemas_Have_No_Problems;
 
+   procedure The_Shipped_Design_Schema_Marks_Its_Id_And_Status
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use Core.JSON;
+      V      : Fake_Variables.Fake_Variables;
+      Result : Load_Result;
+   begin
+      V.Set ("SYNAPSE_CONTENT_ROOT", "../../packages/synapse");
+      Result := Load_Schema (V, "", "vault-design-note/v1");
+      Assert (Load_Results.Is_Success (Result), Fault (Result));
+      declare
+         Doc      : constant Value := Load_Results.Value (Result);
+         Note_Id  : constant Value :=
+           Member_Value
+             (Member_Value (Member_Value (Doc, "frontmatter"), "fields"),
+              "note_id");
+         Sections : constant Value :=
+           Member_Value (Member_Value (Doc, "body"), "sections");
+         Found    : Boolean := False;
+      begin
+         Assert
+           (As_String (Member_Value (Note_Id, "role")) = "id",
+            "note_id has role id");
+         for I in 1 .. Length (Sections) loop
+            if As_String (Member_Value (Element (Sections, I), "title"))
+              = "Status"
+            then
+               Found := True;
+               Assert
+                 (Has_Member (Element (Sections, I), "role")
+                  and then As_String
+                    (Member_Value (Element (Sections, I), "role"))
+                    = "status",
+                  "the Status section has role status");
+            end if;
+         end loop;
+         Assert (Found, "the design schema has a Status section");
+      end;
+   end The_Shipped_Design_Schema_Marks_Its_Id_And_Status;
+
    procedure A_Broken_Override_Is_One_Problem (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Dir   : constant Scratch := Make;
@@ -330,6 +460,171 @@ package body Synapse.Adapters.Schema_Loader.Tests is
          Remove (Dir);
          raise;
    end A_Broken_Override_Is_One_Problem;
+
+   procedure A_Vault_Schema_Is_Found_First (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir   : constant Scratch := Make;
+      V     : Fake_Variables.Fake_Variables;
+      Vault : constant String  := Path (Dir, "vault");
+      Own   : constant String  :=
+        Path (Dir, "vault/.synapse/schema/meeting/v1.synapse");
+      Where : Location;
+   begin
+      Put (Own, Tags_Schema ("Meeting"));
+      Where := Locate (V, Vault, "meeting/v1");
+      Assert
+        (Where.Found and then Where.Source = From_Vault
+         and then To_String (Where.Path) = Own,
+         "the vault file is found without a content root");
+      Assert
+        (Tags_Required (Load_Schema (V, Vault, "meeting/v1")),
+         "and loads without one: "
+         & Fault (Load_Schema (V, Vault, "meeting/v1")));
+      Assert
+        (Fault (Load_Schema (V, Vault, "a/v1")) = "ContentRootMissing",
+         "only a package schema needs the content root");
+
+      V.Set ("SYNAPSE_CONTENT_ROOT", Path (Dir, "content"));
+      Put (Path (Dir, "content/schema/a/v1.synapse"), Tags_Schema ("A"));
+      Assert
+        (Tags_Required (Load_Schema (V, Vault, "meeting/v1")),
+         "a vault schema loads with a content root too");
+      Where := Locate (V, Vault, "a/v1");
+      Assert
+        (Where.Found and then Where.Source = From_Package
+         and then To_String (Where.Path) =
+           Path (Dir, "content/schema/a/v1.synapse"),
+         "with no vault file the package is used");
+      Assert (Tags_Required (Load_Schema (V, Vault, "a/v1")), "and loads");
+      Assert
+        (not Locate (V, Vault, "none/v1").Found
+         and then Fault (Load_Schema (V, Vault, "none/v1")) = "FileNotFound",
+         "neither file");
+      Assert
+        (not Locate (V, Vault, "../meeting/v1").Found,
+         "an unsafe id is never looked up");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Vault_Schema_Is_Found_First;
+
+   procedure A_Shipped_Id_In_The_Vault_Is_Refused
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir   : constant Scratch := Make;
+      V     : Fake_Variables.Fake_Variables;
+      Vault : constant String  := Path (Dir, "vault");
+      Copy  : constant String  :=
+        Path (Dir, "vault/.synapse/schema/a/v1.synapse");
+      Want  : constant String  :=
+        Copy & ":1:8: a/v1 is a shipped schema; copy it under a kind name "
+        & "of your own";
+   begin
+      V.Set ("SYNAPSE_CONTENT_ROOT", Path (Dir, "content"));
+      Put (Path (Dir, "content/schema/a/v1.synapse"), Title_Schema ("A"));
+      Put (Copy, Title_Schema ("A"));
+      Assert
+        (Fault (Load_Schema (V, Vault, "a/v1")) = Want,
+         "Load_Schema refuses it: " & Fault (Load_Schema (V, Vault, "a/v1")));
+      Assert
+        (Images (V, Vault) = Want & LF,
+         "Check_Files names it: " & Images (V, Vault));
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Shipped_Id_In_The_Vault_Is_Refused;
+
+   procedure A_Broken_Vault_Schema_Is_A_Problem
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir   : constant Scratch := Make;
+      V     : Fake_Variables.Fake_Variables;
+      Vault : constant String  := Path (Dir, "vault");
+      Own   : constant String  :=
+        Path (Dir, "vault/.synapse/schema/meeting/v1.synapse");
+   begin
+      Put (Own, Title_Schema ("Meeting"));
+      Assert (Images (V, Vault) = "", "a good one: " & Images (V, Vault));
+      Put (Own, Title_Schema ("Other"));
+      Assert
+        (Images (V, Vault) =
+         Own & ":1:8: the schema in this file is other/v1, but its path says "
+         & "meeting/v1" & LF,
+         "the id of its path: " & Images (V, Vault));
+      Assert
+        (Fault (Load_Schema (V, Vault, "meeting/v1")) =
+         Own & ":1:8: the schema in this file is other/v1, but its path says "
+         & "meeting/v1",
+         "Load_Schema gives the same: "
+         & Fault (Load_Schema (V, Vault, "meeting/v1")));
+      Put
+        (Own,
+         "Schema Meeting [Version => 1] {" & LF &
+         "   Field status [Type => Status];" & LF & "}" & LF);
+      Assert
+        (Images (V, Vault) = Own & ":2:10: Type => Status needs Enum" & LF,
+         "an error at its line and column: " & Images (V, Vault));
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Broken_Vault_Schema_Is_A_Problem;
+
+   procedure Schemas_Are_Listed_From_Both_Sources
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir    : constant Scratch := Make;
+      V      : Fake_Variables.Fake_Variables;
+      Vault  : constant String  := Path (Dir, "vault");
+      Listed : Listed_Vectors.Vector;
+
+      procedure Expect
+        (At_Index : Positive; Id, File : String; Source : Schema_Source;
+         Reserved : Boolean)
+      is
+         Item : constant Listed_Schema := Listed (At_Index);
+      begin
+         Assert
+           (To_String (Item.Id) = Id and then To_String (Item.Path) = File
+            and then Item.Source = Source and then Item.Reserved = Reserved,
+            "row" & At_Index'Image & ": " & To_String (Item.Id) & " "
+            & To_String (Item.Path) & " " & Item.Source'Image
+            & Item.Reserved'Image);
+      end Expect;
+   begin
+      V.Set ("SYNAPSE_CONTENT_ROOT", Path (Dir, "content"));
+      Put (Path (Dir, "content/schema/b/v1.synapse"), Tags_Schema ("B"));
+      Put
+        (Path (Dir, "vault/.synapse/schema/b/v1.synapse"), Tags_Schema ("B"));
+      Put
+        (Path (Dir, "vault/.synapse/schema/a/v1.synapse"), Tags_Schema ("A"));
+      Listed := List_Schemas (V, Vault);
+      Assert (Natural (Listed.Length) = 3, "three rows" & Listed.Length'Image);
+      Expect
+        (1, "a/v1", Path (Dir, "vault/.synapse/schema/a/v1.synapse"),
+         From_Vault, False);
+      Expect
+        (2, "b/v1", Path (Dir, "vault/.synapse/schema/b/v1.synapse"),
+         From_Vault, True);
+      Expect
+        (3, "b/v1", Path (Dir, "content/schema/b/v1.synapse"), From_Package,
+         False);
+      Assert
+        (Natural (List_Schemas (V, "").Length) = 1, "no vault: the package");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Schemas_Are_Listed_From_Both_Sources;
 
    procedure Vocabularies_Are_Found_Through_The_Tiers
      (T : in out Test_Cases_Class)
@@ -410,6 +705,9 @@ package body Synapse.Adapters.Schema_Loader.Tests is
         (T, A_Vault_Override_Is_Applied'Access,
          "A vault override is applied");
       Register_Routine
+        (T, An_Override_Text_Is_Applied_To_Its_Shipped_Schema'Access,
+         "An override text is applied to its shipped schema");
+      Register_Routine
         (T, An_Override_In_The_Configuration_Is_Not_Read'Access,
          "An override in the configuration is not read");
       Register_Routine
@@ -419,8 +717,23 @@ package body Synapse.Adapters.Schema_Loader.Tests is
         (T, The_Shipped_Schemas_Have_No_Problems'Access,
          "The shipped schemas have no problems");
       Register_Routine
+        (T, The_Shipped_Design_Schema_Marks_Its_Id_And_Status'Access,
+         "The shipped design schema marks its id and status");
+      Register_Routine
         (T, A_Broken_Override_Is_One_Problem'Access,
          "A broken override is one problem");
+      Register_Routine
+        (T, A_Vault_Schema_Is_Found_First'Access,
+         "A vault schema is found first");
+      Register_Routine
+        (T, A_Shipped_Id_In_The_Vault_Is_Refused'Access,
+         "A shipped id in the vault is refused");
+      Register_Routine
+        (T, A_Broken_Vault_Schema_Is_A_Problem'Access,
+         "A broken vault schema is a problem");
+      Register_Routine
+        (T, Schemas_Are_Listed_From_Both_Sources'Access,
+         "Schemas are listed from both sources");
       Register_Routine
         (T, Vocabularies_Are_Found_Through_The_Tiers'Access,
          "Vocabularies are found through the tiers");

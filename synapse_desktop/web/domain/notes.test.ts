@@ -12,6 +12,7 @@ import {
   nameIndex,
   noteBacklinks,
   noteLinks,
+  notesWithId,
   parseHits,
   parseNote,
   recentlyUpdated,
@@ -280,11 +281,28 @@ describe('the details of a note', () => {
   const fields = (values: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(values).map(([key, value]) => [`frontmatter.${key}`, value]))
 
-  it('take the id from note_id before task_id, and from task_id without note_id', () => {
+  it('take the id from task_id before note_id without a schema, as the note page does', () => {
     expect(detailsOf(fields({ note_id: 'synapse-172', task_id: 'synapse-183' })).id).toBe(
-      'synapse-172',
+      'synapse-183',
     )
-    expect(detailsOf(fields({ note_id: null, task_id: 'synapse-183' })).id).toBe('synapse-183')
+    expect(detailsOf(fields({ note_id: 'synapse-172', task_id: null })).id).toBe('synapse-172')
+  })
+
+  it('take the id and the status from the fields the schema names', () => {
+    const roles = new Map([
+      ['meeting/v1', { idField: 'ref', status: { field: 'state' } }],
+      ['vault-design-note/v1', { idField: 'note_id', status: { section: 'Status' } }],
+    ])
+    const meeting = {
+      'frontmatter.schema': 'meeting/v1',
+      'frontmatter.ref': 'mtg-004',
+      'frontmatter.state': 'HELD',
+      'frontmatter.status': 'ignored',
+    }
+    expect(detailsOf(meeting, roles)).toMatchObject({ id: 'mtg-004', status: 'HELD' })
+    const design = { 'frontmatter.schema': 'vault-design-note/v1', 'frontmatter.note_id': 'p-1' }
+    expect(detailsOf(design, roles, 'Ready')).toMatchObject({ id: 'p-1', status: 'Ready' })
+    expect(detailsOf(design, roles, null).status).toBeNull()
   })
 
   it('have no status when it is a number or null, and no date when it does not parse', () => {
@@ -301,11 +319,12 @@ describe('the details of a note', () => {
     expect(detailsOf({})).toEqual({ id: null, status: null, updated: null })
   })
 
-  it('are read for every note in one search with the rule true and four fields', async () => {
+  it('are read in one search with the rule true when there are no schemas', async () => {
     const calls: { args: string[]; stdin: string | undefined }[] = []
     const transport = {
       cli: (_binary: string, args: string[], options?: { stdin?: string }) => {
         calls.push({ args, stdin: options?.stdin })
+        if (args[0] === 'schema') return Promise.resolve(ok(JSON.stringify({ schemas: [] })))
         const rows = [
           {
             path: 'tasks/a.md',
@@ -322,18 +341,80 @@ describe('the details of a note', () => {
     expect(await listNoteDetails(transport)).toEqual([
       { path: 'tasks/a.md', details: { id: 'p-2', status: 'TODO', updated: null } },
     ])
-    expect(calls).toEqual([
+    expect(calls.filter((call) => call.args[0] === 'vault-search')).toEqual([
       {
         args: [
           'vault-search',
           '--fields',
-          'frontmatter.note_id,frontmatter.task_id,frontmatter.status,frontmatter.updated',
+          'frontmatter.schema,frontmatter.note_id,frontmatter.task_id,frontmatter.status,frontmatter.updated',
           '--format',
           'json',
         ],
         stdin: 'true',
       },
     ])
+  })
+
+  it("ask for the schemas' own fields, and for a status section only for its schemas", async () => {
+    const listed = (id: string, idField: string, status: unknown) => ({
+      id,
+      source: 'vault',
+      path: `/v/${id}.synapse`,
+      notes: 1,
+      reserved: false,
+      overridden: false,
+      id_field: idField,
+      status,
+      problem: null,
+    })
+    const searches: { fields: string; stdin: string | undefined }[] = []
+    const transport = {
+      cli: (_binary: string, args: string[], options?: { stdin?: string }) => {
+        if (args[0] === 'schema') {
+          const schemas = [
+            listed('meeting/v1', 'ref', { field: 'state' }),
+            listed('design/v1', 'note_id', { section: 'Status' }),
+          ]
+          return Promise.resolve(ok(JSON.stringify({ schemas })))
+        }
+        const fields = args[2] ?? ''
+        searches.push({ fields, stdin: options?.stdin })
+        const rows = fields.startsWith('body.')
+          ? [{ path: 'd.md', fields: { 'body.sections.Status.text': '\nReady\n\nmore' } }]
+          : [
+              {
+                path: 'm.md',
+                fields: {
+                  'frontmatter.schema': 'meeting/v1',
+                  'frontmatter.ref': 'mtg-4',
+                  'frontmatter.state': 'HELD',
+                },
+              },
+              {
+                path: 'd.md',
+                fields: { 'frontmatter.schema': 'design/v1', 'frontmatter.note_id': 'p-1' },
+              },
+            ]
+        const stdout = JSON.stringify({
+          format: 'synapse-vault-search/v1',
+          sections: [{ id: 'search', title: 'search', rows }],
+        })
+        return Promise.resolve(ok(stdout))
+      },
+    } as unknown as Transport
+    expect(await listNoteDetails(transport)).toEqual([
+      { path: 'm.md', details: { id: 'mtg-4', status: 'HELD', updated: null } },
+      { path: 'd.md', details: { id: 'p-1', status: 'Ready', updated: null } },
+    ])
+    expect(searches).toContainEqual({
+      fields:
+        'frontmatter.schema,frontmatter.note_id,frontmatter.task_id,frontmatter.status,frontmatter.updated,frontmatter.ref,frontmatter.state',
+      stdin: 'true',
+    })
+    expect(searches).toContainEqual({
+      fields: 'body.sections.Status.text',
+      stdin: JSON.stringify({ in: [{ var: 'frontmatter.schema' }, ['design/v1']] }),
+    })
   })
 })
 
@@ -524,5 +605,37 @@ describe('the nodes of a code graph', () => {
     expect(isGraphNodePath('synapse-notes/A.md')).toBe(false)
     expect(isGraphNodePath('designs/synapse/A design.md')).toBe(false)
     expect(isGraphNodePath('Index.md')).toBe(false)
+  })
+})
+
+describe('the notes with an id', () => {
+  const ROLES = new Map([
+    ['meeting-note/v1', { idField: 'meeting_id', status: null }],
+    ['vault-task-note/v1', { idField: 'task_id', status: { field: 'status' } }],
+    ['vault-note/v1', { idField: null, status: null }],
+  ])
+
+  it('look for it in every Id field of a schema, and in note_id and task_id', async () => {
+    const stdins: (string | undefined)[] = []
+    const seen: string[][] = []
+    const transport = {
+      cli: (_binary: string, args: string[], options?: { stdin?: string }) => {
+        seen.push(args)
+        stdins.push(options?.stdin)
+        return Promise.resolve(ok('meetings/m.md\tnull\tnull\tmt-7\n'))
+      },
+    } as unknown as Transport
+    expect(await notesWithId(transport, 'mt-7', ROLES)).toEqual(['meetings/m.md'])
+    const fields = ['frontmatter.note_id', 'frontmatter.task_id', 'frontmatter.meeting_id']
+    expect(seen).toEqual([['vault-search', '--fields', fields.join(',')]])
+    expect(JSON.parse(stdins[0] ?? '')).toEqual({
+      or: fields.map((field) => ({ '==': [{ var: field }, 'mt-7'] })),
+    })
+  })
+
+  it('look in note_id and task_id alone without the roles', async () => {
+    const { transport, seen } = answering(() => ok(''))
+    expect(await notesWithId(transport, 'sb-1')).toEqual([])
+    expect(seen).toEqual([['vault-search', '--fields', 'frontmatter.note_id,frontmatter.task_id']])
   })
 })

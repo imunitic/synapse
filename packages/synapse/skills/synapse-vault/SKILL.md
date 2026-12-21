@@ -166,7 +166,7 @@ The folder of a design or task note is the prefix, the same value as its `projec
 
 - **Quote every value filled in from a placeholder**: `title`, the id, `project`, `created`, `updated` and each tag, as in `note_id: "proj-007"` and `project: "proj"`. An unquoted all-digit value is read as a number. `schema` and `status` are fixed words and are written unquoted, as the templates show.
 - **Time comes from `synapse now`.** Run it once and use the same value for `created` and `updated`. Never infer or type the time. The CLI updates `updated` on later writes.
-- **Schemas.** A note that declares `schema:` (`vault-note/v1`, `vault-task-note/v1`, `vault-design-note/v1`) is checked against that schema on every `vault-write` and `vault-patch`, and a write that breaks it is refused. A note without `schema:` is never checked; do not add `schema:` to old notes. `synapse vault-check` audits every note that declares a schema.
+- **Schemas.** A note that declares `schema:` (`vault-note/v1`, `vault-task-note/v1`, `vault-design-note/v1`) is checked against that schema on every `vault-write` and `vault-patch`, and a write that breaks it is refused. A note without `schema:` is never checked; do not add `schema:` to old notes. `synapse vault-check` audits every note that declares a schema. To write a schema of one's own, follow the `synapse-schema` skill.
 
 ## Tags
 

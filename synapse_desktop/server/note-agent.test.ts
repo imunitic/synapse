@@ -8,6 +8,7 @@ import {
   NOTE_TOOLS,
   noteCommand,
   notePrompt,
+  noteSchemaFrom,
   OPENCODE_PERMISSION,
   OPENCODE_READ_PERMISSION,
   pathsOf,
@@ -83,6 +84,45 @@ describe('the prompt for a note', () => {
     expect(text).toContain('in designs/synapse/ and its project is sb')
     expect(text).not.toContain('eon=ecs')
     expect(text).not.toContain('Never add a project')
+  })
+
+  it('writes a note of a schema from its starting note, and one without a schema is unchanged', () => {
+    const schema = {
+      id: 'meeting-note/v1',
+      skeleton: '---\nschema: meeting-note/v1\ntitle: ""\n---\n\n# Title\n\n## Attendees\n',
+    }
+    for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
+      const text = notePrompt('note', 'Weekly sync', harness, [], undefined, schema)
+      expect(text).toContain('Write a note that declares the schema meeting-note/v1.')
+      expect(text).toContain(
+        `The starting note of meeting-note/v1:\n\n${schema.skeleton.trimEnd()}`,
+      )
+      expect(text).toContain('`synapse vault-write`, which checks it against the schema')
+      expect(text).not.toContain('synapse-note skill in bare mode')
+      expect(text.endsWith('Description:\nWeekly sync')).toBe(true)
+      expect(notePrompt('note', 'x', harness, [], undefined, undefined)).toBe(
+        notePrompt('note', 'x', harness),
+      )
+    }
+  })
+
+  it('takes the starting note of a schema from schema show, and refuses one that has none', () => {
+    const shown = JSON.stringify({
+      id: 'a/v1',
+      skeleton: '---\nschema: a/v1\n---\n',
+      problem: null,
+    })
+    expect(noteSchemaFrom('a/v1', { code: 0, stdout: shown, stderr: '' })).toEqual({
+      id: 'a/v1',
+      skeleton: '---\nschema: a/v1\n---\n',
+    })
+    const broken = JSON.stringify({ id: 'a/v1', skeleton: null, problem: 'line 3: bad' })
+    expect(() => noteSchemaFrom('a/v1', { code: 1, stdout: broken, stderr: '' })).toThrow(
+      'No note of a/v1 can be written: line 3: bad',
+    )
+    expect(() =>
+      noteSchemaFrom('b/v1', { code: 1, stdout: '', stderr: 'no schema b/v1\n' }),
+    ).toThrow('No note of b/v1 can be written: no schema b/v1')
   })
 
   it('says nothing of projects to a plain note', () => {

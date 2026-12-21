@@ -3,6 +3,7 @@
 //! hosts read, are what keeps the two the same. A request with nothing to say answers `null`, which
 //! is `()` here.
 
+use crate::cli::is_schema_id;
 use crate::config::{is_definition_name, is_execution_id, is_model_name};
 use crate::efforts::is_variant_name;
 use serde::{Deserialize, Serialize};
@@ -671,6 +672,7 @@ pub enum DefinitionKind {
     Prompt,
     View,
     Report,
+    Schema,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -718,6 +720,9 @@ pub enum AgentRunParams {
         effort: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project: Option<String>,
+        /// The schema the note declares, whose starting note it is written from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        schema: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         run: Option<String>,
     },
@@ -889,6 +894,42 @@ pub enum ViewWriteParams {
         kind: ViewKind,
         id: String,
     },
+}
+
+/// A note schema in `<vault>/.synapse/schema/<id>.synapse`, or with the target `override` the vault's
+/// override of a shipped schema in `<vault>/.synapse/schema-overrides/<id>.synapse`: the id is the
+/// only part of the path that is given. A new schema is made by `synapse schema new`, never by this
+/// message; a new override is.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "mode", rename_all = "lowercase")]
+pub enum SchemaWriteParams {
+    /// Refused when the file is there. Only an override is created.
+    Create {
+        target: SchemaTarget,
+        id: String,
+        text: String,
+    },
+    /// Refused when the file is not what the caller read.
+    Replace {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<SchemaTarget>,
+        id: String,
+        previous: String,
+        text: String,
+    },
+    Delete {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<SchemaTarget>,
+        id: String,
+    },
+}
+
+/// What `schema.write` writes: a schema of the vault, or the vault's override of a shipped schema.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum SchemaTarget {
+    Schema,
+    Override,
 }
 
 /// The folders of a Home card: the one its runs work in and the one they are recorded in.
@@ -1269,12 +1310,16 @@ impl Validate for AgentRunParams {
                 model,
                 effort,
                 project,
+                schema,
                 run,
                 ..
             } => {
                 within("the prompt", prompt, 1, 20_000)?;
                 agent_choice(model, effort)?;
                 run_choice(run)?;
+                if let Some(id) = schema {
+                    named("schema id", is_schema_id(id), id)?;
+                }
                 match project {
                     Some(project) => within("the project", project, 1, 64),
                     None => Ok(()),
@@ -1372,6 +1417,31 @@ impl Validate for ViewWriteParams {
                 at_most("the text", text, DRAFT)
             }
             ViewWriteParams::Delete { id, .. } => named("view id", is_definition_name(id), id),
+        }
+    }
+}
+
+impl Validate for SchemaWriteParams {
+    fn check(&self) -> Result<(), String> {
+        match self {
+            SchemaWriteParams::Create { target, id, text } => {
+                if *target != SchemaTarget::Override {
+                    return Err(
+                        "only an override is created; a schema is made by synapse schema new"
+                            .to_string(),
+                    );
+                }
+                named("schema id", is_schema_id(id), id)?;
+                at_most("the text", text, DRAFT)
+            }
+            SchemaWriteParams::Replace {
+                id, previous, text, ..
+            } => {
+                named("schema id", is_schema_id(id), id)?;
+                at_most("the text", previous, DRAFT)?;
+                at_most("the text", text, DRAFT)
+            }
+            SchemaWriteParams::Delete { id, .. } => named("schema id", is_schema_id(id), id),
         }
     }
 }
@@ -1708,6 +1778,7 @@ messages! {
     "definition.preview" => PreviewParams, CliResult;
     "definition.write" => DefinitionWriteParams, WrittenPath;
     "view.write" => ViewWriteParams, WrittenPath;
+    "schema.write" => SchemaWriteParams, WrittenPath;
     "run.start" => RunStartParams, ExecutionId;
     "run.stop" => ExecutionIdParams, ();
     "run.answer" => RunAnswerParams, Answered;
