@@ -60,7 +60,16 @@ pub fn write_schema(vault: &Path, params: SchemaWriteParams) -> Result<WrittenPa
     } else {
         schema_folder(vault)
     };
-    let path = folder.join(format!("{id}.synapse"));
+    // Each part of the id is a part of the path, so that the path holds the system's own separator.
+    let mut path = folder.clone();
+    let mut parts = id.split('/').peekable();
+    while let Some(part) = parts.next() {
+        if parts.peek().is_some() {
+            path.push(part);
+        } else {
+            path.push(format!("{part}.synapse"));
+        }
+    }
     let written = WrittenPath {
         path: path.to_string_lossy().to_string(),
     };
