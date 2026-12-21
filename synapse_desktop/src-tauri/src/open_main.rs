@@ -2,7 +2,8 @@
 
 use std::process::exit;
 use synapse_desktop_host::open_command::{
-    asked, opener, run_opener, Asked, Refused, LINK_LIMIT, OPEN_WAIT, USAGE,
+    asked, opener, run_opener, send_to_host, Asked, Refused, HOST_WAIT, LINK_LIMIT, OPEN_WAIT,
+    USAGE,
 };
 
 fn read_input(file: &str) -> std::io::Result<String> {
@@ -33,6 +34,22 @@ fn main() {
         Ok(Asked::Help) => print!("{USAGE}"),
         Ok(Asked::Print(link)) => println!("{link}"),
         Ok(Asked::Open(link)) => {
+            // In a terminal of the app's host the page takes the link itself, without a reload; the
+            // system's opener is used when that host is not there or no page of it took the link.
+            if let (Ok(address), Ok(token)) = (
+                std::env::var("SYNAPSE_DESKTOP_LINKS"),
+                std::env::var("SYNAPSE_DESKTOP_LINKS_TOKEN"),
+            ) {
+                match send_to_host(&link, &address, &token, HOST_WAIT) {
+                    Ok(true) => return,
+                    Ok(false) => eprintln!(
+                        "synapse-open: no page of the app is open; opening the link through the system"
+                    ),
+                    Err(why) => eprintln!(
+                        "synapse-open: the app did not take the link ({why}); opening it through the system"
+                    ),
+                }
+            }
             if let Err(why) = run_opener(opener(&link), OPEN_WAIT) {
                 eprintln!("synapse-open: {why}");
                 exit(1);

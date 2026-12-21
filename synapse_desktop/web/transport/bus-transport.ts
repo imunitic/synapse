@@ -345,6 +345,13 @@ export class BusTransport implements Transport {
     })
   }
 
+  // A link that is not text is dropped.
+  watchLinks(onLink: (link: string) => void): Unsubscribe {
+    return this.bus.subscribe('links', (data) => {
+      if (typeof data === 'string') onLink(data)
+    })
+  }
+
   async listTerminals(): Promise<TerminalInfo[]> {
     return (await this.bus.request('terminal.list', {})).sessions
   }

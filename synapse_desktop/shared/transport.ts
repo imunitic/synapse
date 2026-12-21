@@ -530,6 +530,9 @@ export interface Transport {
   watch(place: WatchPlace, onChange: () => void): Unsubscribe
   // How much of each harness's limit is used: the last reading at once, then each new one.
   watchUsage(onEvent: (event: UsageEvent) => void): Unsubscribe
+  // The app links a program in one of the host's terminals sent to the page; only a host that
+  // serves the page in a browser has them.
+  watchLinks?(onLink: (link: string) => void): Unsubscribe
 
   // `records` is the card's records folder when the run is a Home card's.
   runRequest(executionId: string, request: RunRequest, records?: string): Promise<RunAnswer>

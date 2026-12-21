@@ -32,11 +32,12 @@ export const runIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
 
 // What a client subscribes to. The files of a place change (no cursor: a client that reconnects
 // reads again what it shows), a run publishes its events, each with its own index as cursor, and
-// `usage` carries how much of each harness's limit is used.
+// `usage` carries how much of each harness's limit is used, and `links` the app links a program in
+// one of the host's terminals asked the page to show.
 export const topicSchema = z
   .string()
   .regex(
-    /^(usage|files\.(work|definitions|vault)|run\.[A-Za-z0-9_-]{1,64}|note-run\.[A-Za-z0-9_-]{1,64})$/,
+    /^(usage|links|files\.(work|definitions|vault)|run\.[A-Za-z0-9_-]{1,64}|note-run\.[A-Za-z0-9_-]{1,64})$/,
   )
 
 export type Topic = z.infer<typeof topicSchema>

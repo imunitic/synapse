@@ -299,3 +299,56 @@ pub fn run_opener(mut command: Command, wait: Duration) -> Result<(), String> {
         why => format!("{program} failed ({status}): {why}"),
     })
 }
+
+/// How long the host has to answer a link before the system's opener is used instead.
+pub const HOST_WAIT: Duration = Duration::from_secs(3);
+
+/// Sends the link to the host whose terminal this is, at `address` (`http://127.0.0.1:<port>/links`,
+/// from `SYNAPSE_DESKTOP_LINKS`) with the links token. True when a page of the app took it; an error
+/// says why it was not sent, such as no host answering, and the caller then opens it through the
+/// system.
+pub fn send_to_host(
+    link: &str,
+    address: &str,
+    token: &str,
+    wait: Duration,
+) -> Result<bool, String> {
+    use std::io::Write;
+    use std::net::{TcpStream, ToSocketAddrs};
+    let rest = address
+        .strip_prefix("http://")
+        .ok_or_else(|| format!("{address} is not an http address"))?;
+    let (authority, path) = match rest.find('/') {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, "/"),
+    };
+    let socket = authority
+        .to_socket_addrs()
+        .map_err(|e| e.to_string())?
+        .next()
+        .ok_or_else(|| format!("{authority} has no address"))?;
+    let mut stream = TcpStream::connect_timeout(&socket, wait).map_err(|e| e.to_string())?;
+    stream
+        .set_read_timeout(Some(wait))
+        .map_err(|e| e.to_string())?;
+    stream
+        .set_write_timeout(Some(wait))
+        .map_err(|e| e.to_string())?;
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nhost: {authority}\r\nauthorization: Bearer {token}\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{link}",
+        link.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let mut response = String::new();
+    stream
+        .read_to_string(&mut response)
+        .map_err(|e| e.to_string())?;
+    match response.split(' ').nth(1) {
+        Some("200") => Ok(true),
+        Some("409") => Ok(false),
+        Some(status) => Err(format!("the app answered {status}")),
+        None => Err("the app did not answer".into()),
+    }
+}

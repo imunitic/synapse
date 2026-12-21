@@ -2,7 +2,9 @@
 
 use std::io;
 use std::path::Path;
-use synapse_desktop_host::open_command::{asked, opener, Asked, Refused, LINK_LIMIT};
+use synapse_desktop_host::open_command::{
+    asked, opener, send_to_host, Asked, Refused, HOST_WAIT, LINK_LIMIT,
+};
 
 fn ask(args: &[&str]) -> Result<Asked, Refused> {
     ask_in(args, LINK_LIMIT, Path::new("/"), &mut no_input)
@@ -390,4 +392,68 @@ fn a_note_with_a_heading_has_it_after_a_hash() {
     );
     // A `#` with nothing on one side is part of the value.
     assert_eq!(ask(&["note", "a#"]), opens("synapse://note/a%23"));
+}
+
+/// A host that answers one request with `status` and gives back what it was sent.
+fn one_answer(status: &'static str) -> (String, std::thread::JoinHandle<String>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/links", listener.local_addr().unwrap());
+    let handle = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut buffer = [0u8; 1024];
+        // The request ends with the link, which the test sends.
+        while !String::from_utf8_lossy(&request).ends_with("synapse://note/a") {
+            let read = stream.read(&mut buffer).unwrap();
+            if read == 0 {
+                break;
+            }
+            request.extend_from_slice(&buffer[..read]);
+        }
+        let body = if status == "200" {
+            r#"{"shown":true}"#
+        } else {
+            r#"{"shown":false}"#
+        };
+        let response = format!(
+            "HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(response.as_bytes()).unwrap();
+        String::from_utf8(request).unwrap()
+    });
+    (address, handle)
+}
+
+#[test]
+fn a_link_is_sent_to_the_host_with_its_token() {
+    let (address, host) = one_answer("200");
+    let sent = send_to_host("synapse://note/a", &address, "tok", HOST_WAIT);
+    assert_eq!(sent, Ok(true));
+    let request = host.join().unwrap();
+    assert!(request.starts_with("POST /links HTTP/1.1\r\n"), "{request}");
+    assert!(
+        request.contains("authorization: Bearer tok\r\n"),
+        "{request}"
+    );
+    assert!(request.ends_with("\r\n\r\nsynapse://note/a"), "{request}");
+}
+
+#[test]
+fn the_host_says_when_no_page_took_the_link_and_a_missing_host_is_an_error() {
+    let (address, host) = one_answer("409");
+    assert_eq!(
+        send_to_host("synapse://note/a", &address, "tok", HOST_WAIT),
+        Ok(false)
+    );
+    host.join().unwrap();
+    // A port nothing listens on: bound and dropped.
+    let free = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let missing = format!("http://{free}/links");
+    assert!(send_to_host("synapse://note/a", &missing, "tok", HOST_WAIT).is_err());
+    assert!(send_to_host("synapse://note/a", "ftp://x/links", "tok", HOST_WAIT).is_err());
 }

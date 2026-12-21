@@ -127,11 +127,13 @@ beforeEach(async () => {
         CLAUDECODE: '1',
         CLAUDE_CODE_CHILD_SESSION: '1',
         CLAUDE_CODE_MESSAGING_TOKEN: 'secret',
+        SYNAPSE_DESKTOP_TOKEN: 'the page',
       },
       home: dir,
     },
     configFile: join(dir, 'config.json'),
     spawn,
+    terminalEnvironment: { SYNAPSE_DESKTOP_LINKS: 'http://127.0.0.1:1/links' },
     plan: (kind) =>
       Promise.resolve({
         command: kind.toLowerCase(),
@@ -458,6 +460,16 @@ describe('a session', () => {
       expect(spawned[0]?.env).not.toHaveProperty(name)
     }
     expect(loginReads).toBe(1)
+  })
+
+  it("gives every terminal the links route, and none the page's token", async () => {
+    await begin(connect(), { kind: 'Shell' })
+    await begin(connect(), { session: 'second' })
+    for (const terminal of spawned) {
+      expect(terminal.env).toMatchObject({ SYNAPSE_DESKTOP_LINKS: 'http://127.0.0.1:1/links' })
+      expect(terminal.env).not.toHaveProperty('SYNAPSE_DESKTOP_TOKEN')
+    }
+    expect(spawned).toHaveLength(2)
   })
 
   it('does not give a shell the login shell environment, since it reads its own files', async () => {

@@ -74,6 +74,8 @@ pub struct Context {
     pub bundled_roots: Vec<PathBuf>,
     /// The usage of the harnesses, published on the `usage` topic.
     pub usage: Usage,
+    /// The app links from the host's terminals, for the page that subscribed to them last.
+    pub links: crate::terminal_links::LinkHub,
 }
 
 impl Context {
@@ -96,6 +98,7 @@ impl Context {
                 config_file(&environment),
                 login_path.clone(),
             ),
+            links: crate::terminal_links::LinkHub::default(),
             login_path,
             runs: RunStarter::new("synapse-pipeline", environment.env.clone())
                 .with_login_environment(LoginEnvironment::shell(&environment)),

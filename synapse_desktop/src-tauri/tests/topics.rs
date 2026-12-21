@@ -74,6 +74,7 @@ fn world_in(dir: TempDir) -> World {
         bundled_roots: vec![],
         // One provider that says Codex is not installed, so that a subscription to `usage` shows
         // that it reached the usage.
+        links: Default::default(),
         usage: Usage::new(UsageOptions::new(vec![Arc::new(|| {
             Box::pin(async {
                 UsageReading {

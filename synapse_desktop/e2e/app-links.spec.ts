@@ -183,6 +183,42 @@ const problems = (page: Page) =>
   runDialog(page).getByRole('status', { name: 'Problems with the input' })
 const filledIn = 'A link filled this in. Check it before you start the run.'
 
+test("a link a terminal's program sends to the host opens over the page without a reload", async ({
+  page,
+}) => {
+  await page.goto('/')
+  await openLaunch(page)
+  await page.getByLabel('Start in').fill(world().root)
+  await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
+  await expect(page.getByRole('tab', { name: 'Terminals' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  // A mark on the page that a reload would take away.
+  await page.evaluate('window.notReloaded = true')
+  // What synapse-open does in a terminal of the host: it posts the link with the links token.
+  const terminal = page.locator('.terminal-view:not([hidden]) .terminal-host')
+  await terminal.click()
+  await page.keyboard.type(
+    `curl -s -X POST -H "Authorization: Bearer $SYNAPSE_DESKTOP_LINKS_TOKEN" --data 'synapse://run/Structured_Input?name=Sent' "$SYNAPSE_DESKTOP_LINKS"; echo`,
+  )
+  await page.keyboard.press('Enter')
+  await expect(terminal).toContainText('{"shown":true}')
+  const dialog = runDialog(page)
+  await expect(dialog.getByLabel('Name (optional)')).toHaveValue('Sent')
+  await expect(page.getByRole('tab', { name: 'Terminals' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  expect(await page.evaluate('window.notReloaded')).toBe(true)
+  // The page's own token is not in the terminal.
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await terminal.click()
+  await page.keyboard.type('echo "token:[${SYNAPSE_DESKTOP_TOKEN:-none}]"')
+  await page.keyboard.press('Enter')
+  await expect(terminal).toContainText('token:[none]')
+})
+
 test('a link for a run leaves the Terminals page where it is, with the folder the link gives', async ({
   page,
 }) => {
