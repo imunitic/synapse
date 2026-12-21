@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest'
 import type { CliResult, Transport } from '../../shared/transport.ts'
 import {
   buildTree,
+  detailsLine,
+  detailsOf,
+  idMatches,
   isGraphNodePath,
   linkifyWikilinks,
+  listNoteDetails,
   listNotes,
   nameIndex,
   noteBacklinks,
@@ -14,10 +18,10 @@ import {
   updatedNotes,
   readNote,
   resolveLink,
+  groupHits,
   searchExact,
+  searchGroups,
   searchNotes,
-  searchTiered,
-  tierHits,
   titleOf,
   wikilinkTarget,
   withoutTitleHeading,
@@ -47,21 +51,107 @@ describe('names and the tree', () => {
   })
 
   it('make folders of folders, sorted, folders first and the index before the notes', () => {
-    const tree = buildTree([
-      'tasks/p/B.md',
-      'Index.md',
-      'designs/p/Talk.md',
-      'README.md',
-      'tasks/p/A.md',
-      'tasks/Loose.md',
-      'zeta.md',
-    ])
+    const none = { id: null, status: null, updated: null }
+    const tree = buildTree(
+      [
+        'tasks/p/B.md',
+        'Index.md',
+        'designs/p/Talk.md',
+        'README.md',
+        'tasks/p/A.md',
+        'tasks/Loose.md',
+        'zeta.md',
+      ].map((path) => ({ path, details: none })),
+    )
     expect(tree.folders.map((f) => f.name)).toEqual(['designs', 'tasks'])
     expect(tree.notes.map((n) => n.name)).toEqual(['Index', 'README', 'zeta'])
     const tasks = tree.folders[1]
     expect(tasks?.notes.map((n) => n.name)).toEqual(['Loose'])
     expect(tasks?.folders[0]).toMatchObject({ name: 'p', path: 'tasks/p' })
     expect(tasks?.folders[0]?.notes.map((n) => n.path)).toEqual(['tasks/p/A.md', 'tasks/p/B.md'])
+  })
+
+  describe('sorted', () => {
+    const at = (updated: string | null) => ({ id: null, status: null, updated })
+    const rows = [
+      { path: 'n/Old.md', details: at('2026-12-01T10:00:00+01:00') },
+      { path: 'n/Undated b.md', details: at(null) },
+      { path: 'n/New.md', details: at('2026-12-20T10:00:00+01:00') },
+      { path: 'n/Index.md', details: at(null) },
+      { path: 'n/Undated a.md', details: at(null) },
+      // The same moment as Old, written in another offset.
+      { path: 'n/Also old.md', details: at('2026-12-01T11:00:00+02:00') },
+      { path: 'n/Mid.md', details: at('2026-12-10T10:00:00+01:00') },
+      { path: 'n/sub/Deep.md', details: at('2026-12-21T10:00:00+01:00') },
+    ]
+    const names = (descending: boolean, key: 'name' | 'updated') =>
+      buildTree(rows, { key, descending }).folders[0]?.notes.map((n) => n.name)
+
+    it('by update time put the newest first, then the undated by name, the index on top', () => {
+      expect(names(true, 'updated')).toEqual([
+        'Index',
+        'New',
+        'Mid',
+        'Also old',
+        'Old',
+        'Undated a',
+        'Undated b',
+      ])
+    })
+
+    it('by update time the other way put the oldest first and keep the undated last', () => {
+      expect(names(false, 'updated')).toEqual([
+        'Index',
+        'Also old',
+        'Old',
+        'Mid',
+        'New',
+        'Undated a',
+        'Undated b',
+      ])
+    })
+
+    it('by name go A to Z or Z to A, the index on top', () => {
+      expect(names(false, 'name')).toEqual([
+        'Index',
+        'Also old',
+        'Mid',
+        'New',
+        'Old',
+        'Undated a',
+        'Undated b',
+      ])
+      expect(names(true, 'name')).toEqual([
+        'Index',
+        'Undated b',
+        'Undated a',
+        'Old',
+        'New',
+        'Mid',
+        'Also old',
+      ])
+    })
+
+    it('keep the folders first and in name order whatever the sort', () => {
+      const tree = buildTree(
+        [
+          { path: 'b/x.md', details: at('2026-12-01T10:00:00+01:00') },
+          { path: 'a/y.md', details: at('2026-12-20T10:00:00+01:00') },
+        ],
+        { key: 'updated', descending: false },
+      )
+      expect(tree.folders.map((f) => f.name)).toEqual(['a', 'b'])
+    })
+  })
+
+  it('keep the details of a note in the tree', () => {
+    const details = { id: 'p-1', status: 'DONE', updated: '2026-12-01T10:00:00+01:00' }
+    const tree = buildTree([{ path: 'tasks/p/A.md', details }])
+    expect(tree.folders[0]?.folders[0]?.notes[0]).toEqual({
+      name: 'A',
+      path: 'tasks/p/A.md',
+      details,
+    })
   })
 })
 
@@ -96,25 +186,72 @@ describe('reading from the vault', () => {
     expect(JSON.parse(stdins[0] ?? '')).toEqual({ in: ['note-"002"', { var: 'content' }] })
   })
 
-  it('puts the exact matches first, in ranked order, and the rest of the ranked after', () => {
+  it('search groups put the exact matches in ranked order, and the rest of the ranked after', () => {
     const ranked = [
       { path: 'r1.md', score: 9 },
       { path: 'x2.md', score: 5 },
       { path: 'r2.md', score: 3 },
       { path: 'x1.md', score: 1 },
     ]
-    expect(tierHits(['x1.md', 'b/zeta.md', 'x2.md', 'a/alpha.md'], ranked)).toEqual({
+    expect(groupHits([], ['x1.md', 'b/zeta.md', 'x2.md', 'a/alpha.md'], ranked)).toEqual({
+      id: [],
       exact: ['x2.md', 'x1.md', 'a/alpha.md', 'b/zeta.md'],
       related: ['r1.md', 'r2.md'],
+      exactError: null,
+      relatedError: null,
     })
-    expect(tierHits([], ranked).exact).toEqual([])
+    expect(groupHits([], [], ranked).exact).toEqual([])
   })
 
-  it('still shows the ranked results when the exact search fails', async () => {
+  it('search groups do not repeat a note of the id group in exact or related', () => {
+    const ranked = [
+      { path: 'i.md', score: 9 },
+      { path: 'r.md', score: 3 },
+    ]
+    const groups = groupHits(['i.md'], ['i.md', 'x.md'], ranked)
+    expect(groups.id).toEqual(['i.md'])
+    expect(groups.exact).toEqual(['x.md'])
+    expect(groups.related).toEqual(['r.md'])
+  })
+
+  it('search groups do not repeat a note of the exact group in related', () => {
+    const ranked = [
+      { path: 'x.md', score: 9 },
+      { path: 'r.md', score: 3 },
+    ]
+    const groups = groupHits([], ['x.md'], ranked)
+    expect(groups.exact).toEqual(['x.md'])
+    expect(groups.related).toEqual(['r.md'])
+  })
+
+  const idRows = [
+    { path: 'tasks/T.md', details: { id: 'synapse-001', status: null, updated: null } },
+  ]
+
+  it('search groups keep the id and related groups when the exact search fails', async () => {
     const { transport } = answering((args) =>
-      args[0] === 'vault-search' ? { code: 2, stdout: '', stderr: 'no' } : ok('a.md\t2\t1\n'),
+      args[0] === 'vault-search' ? { code: 2, stdout: '', stderr: 'bad rule' } : ok('a.md\t2\t1\n'),
     )
-    expect(await searchTiered(transport, 'words')).toEqual({ exact: [], related: ['a.md'] })
+    expect(await searchGroups(transport, '001', idRows)).toEqual({
+      id: ['tasks/T.md'],
+      exact: [],
+      related: ['a.md'],
+      exactError: 'bad rule',
+      relatedError: null,
+    })
+  })
+
+  it('search groups keep the id and exact groups when the ranked search fails', async () => {
+    const { transport } = answering((args) =>
+      args[0] === 'vault-search' ? ok('x.md\tX\n') : { code: 2, stdout: '', stderr: 'no index' },
+    )
+    expect(await searchGroups(transport, '001', idRows)).toEqual({
+      id: ['tasks/T.md'],
+      exact: ['x.md'],
+      related: [],
+      exactError: null,
+      relatedError: 'no index',
+    })
   })
 
   it('reads the links of a note and the notes that link to it', async () => {
@@ -136,6 +273,128 @@ describe('reading from the vault', () => {
     }))
     await expect(listNotes(transport)).rejects.toThrow('no vault')
     await expect(readNote(transport, 'a.md')).rejects.toThrow('no vault')
+  })
+})
+
+describe('the details of a note', () => {
+  const fields = (values: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(values).map(([key, value]) => [`frontmatter.${key}`, value]))
+
+  it('take the id from note_id before task_id, and from task_id without note_id', () => {
+    expect(detailsOf(fields({ note_id: 'synapse-172', task_id: 'synapse-183' })).id).toBe(
+      'synapse-172',
+    )
+    expect(detailsOf(fields({ note_id: null, task_id: 'synapse-183' })).id).toBe('synapse-183')
+  })
+
+  it('have no status when it is a number or null, and no date when it does not parse', () => {
+    expect(detailsOf(fields({ status: 3 })).status).toBeNull()
+    expect(detailsOf(fields({ status: null })).status).toBeNull()
+    expect(detailsOf(fields({ status: 'DONE' })).status).toBe('DONE')
+    expect(detailsOf(fields({ updated: 'not a date' })).updated).toBeNull()
+    expect(detailsOf(fields({ updated: '2026-12-21T15:09:59+01:00' })).updated).toBe(
+      '2026-12-21T15:09:59+01:00',
+    )
+  })
+
+  it('are all null for a row with nothing', () => {
+    expect(detailsOf({})).toEqual({ id: null, status: null, updated: null })
+  })
+
+  it('are read for every note in one search with the rule true and four fields', async () => {
+    const calls: { args: string[]; stdin: string | undefined }[] = []
+    const transport = {
+      cli: (_binary: string, args: string[], options?: { stdin?: string }) => {
+        calls.push({ args, stdin: options?.stdin })
+        const rows = [
+          {
+            path: 'tasks/a.md',
+            fields: { 'frontmatter.task_id': 'p-2', 'frontmatter.status': 'TODO' },
+          },
+        ]
+        const stdout = JSON.stringify({
+          format: 'synapse-vault-search/v1',
+          sections: [{ id: 'search', title: 'search', rows }],
+        })
+        return Promise.resolve(ok(stdout))
+      },
+    } as unknown as Transport
+    expect(await listNoteDetails(transport)).toEqual([
+      { path: 'tasks/a.md', details: { id: 'p-2', status: 'TODO', updated: null } },
+    ])
+    expect(calls).toEqual([
+      {
+        args: [
+          'vault-search',
+          '--fields',
+          'frontmatter.note_id,frontmatter.task_id,frontmatter.status,frontmatter.updated',
+          '--format',
+          'json',
+        ],
+        stdin: 'true',
+      },
+    ])
+  })
+})
+
+describe('the details line', () => {
+  const now = new Date('2026-12-21T12:00:00Z')
+  const details = (id: string | null, status: string | null, updated: string | null) => ({
+    id,
+    status,
+    updated,
+  })
+
+  it('joins id, status and the time since the update', () => {
+    expect(detailsLine(details('synapse-172', 'DONE', '2026-12-18T12:00:00Z'), now)).toBe(
+      'synapse-172 · DONE · 3 days ago',
+    )
+  })
+
+  it('shows id and date only for a note without status', () => {
+    expect(detailsLine(details('synapse-176', null, '2026-12-21T09:00:00Z'), now)).toBe(
+      'synapse-176 · 3 hours ago',
+    )
+  })
+
+  it('shows the status alone when it is the only detail', () => {
+    expect(detailsLine(details(null, 'TODO', null), now)).toBe('TODO')
+  })
+
+  it('is null for a note without details', () => {
+    expect(detailsLine(details(null, null, null), now)).toBeNull()
+  })
+})
+
+describe('the id match', () => {
+  const row = (path: string, id: string | null) => ({
+    path,
+    details: { id, status: null, updated: null },
+  })
+
+  it('finds a note by its id in any case and by its number alone', () => {
+    const rows = [row('designs/Talk.md', 'synapse-035')]
+    expect(idMatches(rows, 'synapse-035')).toEqual(['designs/Talk.md'])
+    expect(idMatches(rows, 'SYNAPSE-035')).toEqual(['designs/Talk.md'])
+    expect(idMatches(rows, '035')).toEqual(['designs/Talk.md'])
+  })
+
+  it('does not find a note by a number without its leading zero', () => {
+    expect(idMatches([row('designs/Talk.md', 'synapse-035')], '35')).toEqual([])
+  })
+
+  it('lists the same number in two projects, sorted by id', () => {
+    const rows = [row('s.md', 'synapse-035'), row('c.md', 'core-035')]
+    expect(idMatches(rows, '035')).toEqual(['c.md', 's.md'])
+  })
+
+  it('puts an equal id before a suffix match', () => {
+    const rows = [row('suffix.md', 'a-p-1'), row('equal.md', 'p-1')]
+    expect(idMatches(rows, 'p-1')).toEqual(['equal.md', 'suffix.md'])
+  })
+
+  it('never matches a note without an id', () => {
+    expect(idMatches([row('plain.md', null)], 'plain')).toEqual([])
   })
 })
 

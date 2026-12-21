@@ -2559,6 +2559,12 @@ button.activity-file:hover {
   width: 100%;
 }
 
+/* Name or Updated, and the direction, between the search box and the tree. */
+.panel .tree-sort {
+  align-items: center;
+  padding: 0 12px 6px;
+}
+
 .tree {
   display: flex;
   flex-direction: column;
@@ -2758,6 +2764,21 @@ button.activity-file:hover {
 .tree-spacer {
   flex: none;
   width: 14px;
+}
+
+/* A note with details stacks its name over a muted second line. */
+.tree-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tree-details {
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .grow {

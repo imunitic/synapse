@@ -16,7 +16,15 @@ Status is shipped with Synapse. To change it, copy it to the vault; see [Use vie
 
 The side panel shows the vault as a tree of folders. Click a folder to open or shut it, and click a note to open it in a tab.
 
-Type words into "Search the notes" and press Enter to search the text of every note. The results come in two groups: "Exact matches", the notes that have the words, and "Related", notes about the same thing. Clear the field to go back to the tree.
+The buttons above the tree sort the notes inside each folder. "Updated" puts the newest first, and "Name" puts them from A to Z; the arrow next to them turns the order round. Notes without an update time come after the others, by name. Folders stay first and in name order, and a folder's Index and README stay at its top. The app remembers the sort you chose; until you choose one, the newest notes come first.
+
+A note that has an id, a status or an update time shows them on a second, muted line under its name, for example `synapse-172 · DONE · 3 days ago`. Hold the pointer over the time to see the exact time the note was updated. A note with none of these stays one line.
+
+Type into "Search the notes" and the search starts as soon as you stop typing; Enter starts it at once. Clear the field to go back to the tree.
+
+An id matches in any case and by its number alone: `synapse-035`, `SYNAPSE-035` and `035` all find the note `synapse-035`. When two projects have a note with the same number, both are found.
+
+The results come in up to three groups, in this order: "Id matches", the notes whose id is what you typed; "Exact matches", the notes that have the words; and "Related", notes about the same thing. A note shows only in the first group it belongs to, and an empty group is left out. Each result shows the note's id, status and update time under its name. If one of the searches fails, its group shows why and the other groups still show.
 
 ## Read a note
 

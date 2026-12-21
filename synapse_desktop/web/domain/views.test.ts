@@ -12,6 +12,7 @@ import {
   reportsUsing,
   runReport,
   runView,
+  searchRule,
   templateFor,
   type ReportDefinition,
 } from './views.ts'
@@ -168,6 +169,39 @@ describe('running a view or a report', () => {
     await expect(
       runView(answering({ code: 1, stdout: '', stderr }).transport, 'Mine'),
     ).rejects.toThrow("the view 'Mine' needs 'Fields'")
+  })
+})
+
+describe('searchRule', () => {
+  it('sends the rule as JSON on stdin with the fields, and reads the rows of all sections', async () => {
+    const { transport, calls } = answering(ok(rows))
+    const rule = { '==': [{ var: 'frontmatter.status' }, 'TODO'] }
+    const found = await searchRule(transport, rule, ['frontmatter.title', 'frontmatter.priority'])
+    expect(calls).toEqual([
+      {
+        binary: 'synapse',
+        args: [
+          'vault-search',
+          '--fields',
+          'frontmatter.title,frontmatter.priority',
+          '--format',
+          'json',
+        ],
+        options: { stdin: JSON.stringify(rule) },
+      },
+    ])
+    expect(found).toEqual([
+      {
+        path: 'tasks/a.md',
+        fields: { 'frontmatter.title': 'A', 'frontmatter.priority': 2, tags: ['x'] },
+      },
+    ])
+  })
+
+  it('throws when the answer is not JSON', async () => {
+    await expect(
+      searchRule(answering({ code: 0, stdout: 'not json', stderr: '' }).transport, true, ['x']),
+    ).rejects.toThrow('did not answer JSON')
   })
 })
 
