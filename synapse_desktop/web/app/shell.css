@@ -863,9 +863,23 @@
   font-size: 0.8125rem;
 }
 
+/* A link, or a button that acts as one, looks the same everywhere in the app: the accent colour,
+   underlined only under the pointer or when it has the keyboard's focus. A link in the text of a
+   note keeps its underline (`.markdown a`). */
+a,
 .link {
   color: var(--accent-text);
+  text-decoration: none;
+}
+
+a:hover,
+a:focus-visible,
+.link:hover:not(:disabled),
+.link:focus-visible {
   text-decoration: underline;
+}
+
+.link {
   margin-right: 12px;
 }
 
@@ -2726,6 +2740,7 @@ button.activity-file:hover {
 
 .markdown a {
   color: var(--accent-text);
+  text-decoration: underline;
 }
 
 .markdown li > input[type='checkbox'] {
@@ -4750,6 +4765,11 @@ a img.viewable {
 
 .view-rows tbody tr {
   cursor: pointer;
+}
+
+/* A whole row opens its note, so the whole row shows it is under the pointer. */
+.view-rows tbody tr:hover {
+  background: var(--raised);
 }
 
 /* 1. A chip beside the eyebrow word of a page, such as VIEW and SHIPPED. */
