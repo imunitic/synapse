@@ -43,7 +43,7 @@ Once a note declares one, every write to it goes through:
    An `update` never lists or scans the vault at all; only `create`/`migration` do.
 2. **Refresh `updated`** to the current local timestamp, at this boundary, before validation runs —
    so no caller above it has to pre-read a note just to own that timestamp.
-3. **Resolve and parse the schema** (`${SYNAPSE_CONTENT_ROOT}/schema/{schema_id}.yaml`) — a resolve
+3. **Resolve and parse the schema** (`${SYNAPSE_CONTENT_ROOT}/schema/{schema_id}.synapse`) — a resolve
    or parse failure rejects the write with the error named.
 4. **Check for a duplicate identity value** elsewhere in the vault, `create`/`migration` only — the
    schema's own `unique` declaration names which frontmatter field has to be one-of-a-kind.

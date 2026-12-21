@@ -22,10 +22,12 @@ package body Synapse.Core.Language.Parser.Tests is
    begin
       Result.Kinds.Append
         (Kind_Rule'(Keyword => To_Unbounded_String ("Thing"),
-                    Has_Body => False));
+                    Has_Body => False,
+                    others   => <>));
       Result.Kinds.Append
         (Kind_Rule'(Keyword => To_Unbounded_String ("Group"),
-                    Has_Body => True));
+                    Has_Body => True,
+                    others   => <>));
       Result.Item_Noun := To_Unbounded_String ("member");
       Result.Allows_Chains := False;
       Result.Reserved.Append (To_Unbounded_String ("Thing"));
@@ -33,9 +35,35 @@ package body Synapse.Core.Language.Parser.Tests is
       return Result;
    end Toy;
 
+   --  A grammar with item kinds: `Group` with a body of plain items and
+   --  chains, `Shape` with a body of parts that open with `Field`, `Heading`
+   --  or `Section`, and `Group` and `Shape` reserved.
+   function Shapes return Grammar is
+      Result : Grammar;
+      Shape  : Kind_Rule :=
+        (Keyword => To_Unbounded_String ("Shape"), Has_Body => True,
+         others  => <>);
+   begin
+      Shape.Item_Kinds.Append (To_Unbounded_String ("Field"));
+      Shape.Item_Kinds.Append (To_Unbounded_String ("Heading"));
+      Shape.Item_Kinds.Append (To_Unbounded_String ("Section"));
+      Result.Kinds.Append
+        (Kind_Rule'(Keyword  => To_Unbounded_String ("Group"),
+                    Has_Body => True,
+                    others   => <>));
+      Result.Kinds.Append (Shape);
+      Result.Item_Noun := To_Unbounded_String ("part");
+      Result.Allows_Chains := True;
+      Result.Reserved.Append (To_Unbounded_String ("Group"));
+      Result.Reserved.Append (To_Unbounded_String ("Shape"));
+      return Result;
+   end Shapes;
+
    --  The definition in Source, which must parse.
-   function Parsed (Source : String) return Definition is
-      R : constant Parse_Results.Result := Parse_Source (Source, Toy);
+   function Parsed
+     (Source : String; Rules : Grammar := Toy) return Definition
+   is
+      R : constant Parse_Results.Result := Parse_Source (Source, Rules);
    begin
       Assert
         (Parse_Results.Is_Success (R),
@@ -46,9 +74,13 @@ package body Synapse.Core.Language.Parser.Tests is
 
    --  Source must fail with exactly Message, at Line and Column.
    procedure Assert_Fails
-     (Source : String; Line, Column : Positive; Message : String)
+     (Source  : String;
+      Line    : Positive;
+      Column  : Positive;
+      Message : String;
+      Rules   : Grammar := Toy)
    is
-      R : constant Parse_Results.Result := Parse_Source (Source, Toy);
+      R : constant Parse_Results.Result := Parse_Source (Source, Rules);
    begin
       Assert (not Parse_Results.Is_Success (R), "fails: " & Source);
       if not Parse_Results.Is_Success (R) then
@@ -162,6 +194,100 @@ package body Synapse.Core.Language.Parser.Tests is
          "expected '}' to close the group, found the end of the file");
    end An_Open_Body_Names_Its_Kind;
 
+   procedure An_Item_Kind_Opens_An_Item (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      D : constant Definition :=
+        Parsed
+          ("Shape Note {" & LF
+           & "  Field title [Type => String];" & LF
+           & "  Section Problem;" & LF
+           & "}", Shapes);
+   begin
+      Assert (Natural (D.Items.Length) = 2, "two items");
+      Assert (To_String (D.Items (1).Kind.Name) = "Field", "a Field");
+      Assert (D.Items (1).Kind.Line = 2 and then D.Items (1).Kind.Column = 3,
+              "the kind's position");
+      Assert (To_String (D.Items (1).Name.Name) = "title", "named title");
+      Assert (D.Items (1).Name.Line = 2 and then D.Items (1).Name.Column = 9,
+              "the name's position");
+      Assert (Natural (D.Items (1).Attributes.Length) = 1
+              and then To_String (D.Items (1).Attributes (1).Name.Name)
+                       = "Type", "its Type");
+      Assert (To_String (D.Items (2).Kind.Name) = "Section", "a Section");
+      Assert (To_String (D.Items (2).Name.Name) = "Problem",
+              "named Problem");
+      Assert (D.Items (2).Attributes.Is_Empty, "with no attributes");
+      Assert (D.Chains.Is_Empty, "no chains");
+   end An_Item_Kind_Opens_An_Item;
+
+   procedure An_Item_Kind_Word_Is_Not_Reserved
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      D : constant Definition :=
+        Parsed
+          ("Shape Note {" & LF
+           & "  Section Section;" & LF
+           & "  Field Field [Type => String];" & LF
+           & "}", Shapes);
+   begin
+      Assert (Natural (D.Items.Length) = 2, "two items");
+      Assert (To_String (D.Items (1).Name.Name) = "Section",
+              "a Section named Section");
+      Assert (To_String (D.Items (2).Name.Name) = "Field",
+              "a Field named Field");
+   end An_Item_Kind_Word_Is_Not_Reserved;
+
+   procedure An_Unknown_Item_Kind_Names_The_Kinds
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert_Fails
+        ("Shape Note {" & LF & "  Part title;" & LF & "}", 2, 3,
+         "expected Field, Heading or Section, found 'Part'", Shapes);
+      Assert_Fails
+        ("Shape Note {" & LF & "  A -> B;" & LF & "}", 2, 3,
+         "expected Field, Heading or Section, found 'A'", Shapes);
+   end An_Unknown_Item_Kind_Names_The_Kinds;
+
+   procedure An_Item_Kind_Needs_A_Name (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Assert_Fails
+        ("Shape Note {" & LF & "  Field ;" & LF & "}", 2, 9,
+         "expected a part name, found ';'", Shapes);
+      Assert_Fails
+        ("Shape Note {" & LF & "  Field Group;" & LF & "}", 2, 9,
+         "'Group' is a keyword and cannot name a part", Shapes);
+      Assert_Fails
+        ("Shape Note {" & LF & "  Field a -> b;" & LF & "}", 2, 11,
+         "expected '[' or ';' after the part name 'a', found '->'", Shapes);
+   end An_Item_Kind_Needs_A_Name;
+
+   procedure A_Kind_Without_Item_Kinds_Reads_As_Before
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      D : constant Definition :=
+        Parsed
+          ("Group Team {" & LF & "  A -> B -> C;" & LF & "  B [];" & LF
+           & "}", Shapes);
+   begin
+      Assert_Fails
+        ("Group Team {" & LF & "  Problem;" & LF & "}", 2, 10,
+         "expected '[' or '->' after the part name 'Problem', found ';'",
+         Shapes);
+      Assert_Fails
+        ("Group Team {" & LF & "  Problem;" & LF & "}", 2, 10,
+         "expected '[' after the member name 'Problem', found ';'");
+      Assert (Natural (D.Chains.Length) = 1
+              and then Natural (D.Chains (1).Names.Length) = 3,
+              "one chain of three names");
+      Assert (Natural (D.Items.Length) = 1, "one item");
+      Assert (Length (D.Items (1).Kind.Name) = 0, "the item has no kind");
+   end A_Kind_Without_Item_Kinds_Reads_As_Before;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -194,6 +320,21 @@ package body Synapse.Core.Language.Parser.Tests is
       Register_Routine
         (T, An_Open_Body_Names_Its_Kind'Access,
          "An open body names its kind");
+      Register_Routine
+        (T, An_Item_Kind_Opens_An_Item'Access,
+         "An item kind opens an item, with or without attributes");
+      Register_Routine
+        (T, An_Item_Kind_Word_Is_Not_Reserved'Access,
+         "An item kind word is not reserved");
+      Register_Routine
+        (T, An_Unknown_Item_Kind_Names_The_Kinds'Access,
+         "An unknown item kind names the item kinds");
+      Register_Routine
+        (T, An_Item_Kind_Needs_A_Name'Access,
+         "An item kind needs a name, then '[' or ';'");
+      Register_Routine
+        (T, A_Kind_Without_Item_Kinds_Reads_As_Before'Access,
+         "A kind without item kinds reads items and chains as before");
    end Register_Tests;
 
 end Synapse.Core.Language.Parser.Tests;

@@ -4,9 +4,11 @@ with Interfaces;
 
 with AUnit.Assertions;
 with Synapse.Core.JSON_Logic;
-with Synapse.Core.Schema_YAML;
+with Synapse.Test_Schema_YAML;
 
 package body Synapse.Core.Schema_Rules.Tests is
+
+   package Schema_YAML renames Synapse.Test_Schema_YAML;
 
    use AUnit.Assertions;
    use Ada.Strings.Unbounded;

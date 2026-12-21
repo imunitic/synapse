@@ -15,12 +15,14 @@ package body Synapse.Pipeline.Parser is
    begin
       Rules.Kinds.Append
         (Generic_Parser.Kind_Rule'
-           (Keyword => To_Unbounded_String ("Pipeline"), Has_Body => True));
+           (Keyword  => To_Unbounded_String ("Pipeline"), Has_Body => True,
+            others   => <>));
       for Kind in Syntax.System_Definition .. Syntax.Prompt_Definition loop
          Rules.Kinds.Append
            (Generic_Parser.Kind_Rule'
               (Keyword  => To_Unbounded_String (Syntax.Keyword (Kind)),
-               Has_Body => False));
+               Has_Body => False,
+               others   => <>));
       end loop;
       Rules.Item_Noun := To_Unbounded_String ("step");
       Rules.Allows_Chains := True;

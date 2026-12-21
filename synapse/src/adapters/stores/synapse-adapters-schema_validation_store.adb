@@ -1,4 +1,3 @@
-with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
 with Synapse.Adapters.Schema_Loader;
@@ -22,9 +21,12 @@ package body Synapse.Adapters.Schema_Validation_Store is
    function Create
      (Inner : not null access Port.Store'Class;
       Vars  : not null access Ports.Variables.Variables'Class;
+      Vault : String;
       Clock : not null access Ports.Clock.Clock'Class)
       return Validation_Store is
-     (Port.Store with Inner => Inner, Vars => Vars, Clock => Clock);
+     (Port.Store with
+      Inner => Inner, Vars => Vars, Vault => To_Unbounded_String (Vault),
+      Clock => Clock);
 
    overriding function Read
      (S : in out Validation_Store; Node : String) return Port.Maybe_Text is
@@ -151,7 +153,8 @@ package body Synapse.Adapters.Schema_Validation_Store is
                    (Content, "updated", S.Clock.Timestamp)
                else Content);
             Loaded    : constant Schema_Loader.Load_Result :=
-              Schema_Loader.Load_Schema (S.Vars.all, Schema_Id);
+              Schema_Loader.Load_Schema
+                (S.Vars.all, To_String (S.Vault), Schema_Id);
          begin
             if not Schema_Loader.Load_Results.Is_Success (Loaded) then
                return

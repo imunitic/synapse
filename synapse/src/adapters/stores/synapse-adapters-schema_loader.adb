@@ -1,23 +1,89 @@
+with Ada.Directories;
 with Ada.IO_Exceptions;
 with Ada.Text_IO;
 
 with Synapse.Adapters.Conf_Files;
 with Synapse.Adapters.File_Bytes;
-with Synapse.Core.Fault_Names;
-with Synapse.Core.Schema_YAML;
+with Synapse.Core.Language;
+with Synapse.Core.Note_Operators;
+with Synapse.Core.Note_Schema;
+with Synapse.Core.Schema_Language;
+with Synapse.Core.Text_Lists;
 
 package body Synapse.Adapters.Schema_Loader is
 
    use Ada.Strings.Unbounded;
 
+   package Language renames Synapse.Core.Language;
+   package Schema_Language renames Synapse.Core.Schema_Language;
+   package Source_Errors renames Synapse.Core.Language.Source_Errors;
+   package Read_Results renames Schema_Language.Read_Results;
+   package Note_Schema renames Synapse.Core.Note_Schema;
+   package Note_Operators renames Synapse.Core.Note_Operators;
+
+   use type Schema_Language.Kind;
+
    Largest_Schema     : constant := 1_024 * 1_024;
    Largest_Vocabulary : constant := 4 * 1_024 * 1_024;
-
 
    function Failed (Name : String) return Load_Result is
      (Load_Results.Failure (To_Unbounded_String (Name)));
 
-   function Load_Schema (V : Variables; Schema_Id : String) return Load_Result
+   function Failed (Error : Source_Errors.Source_Error) return Load_Result is
+     (Failed (Source_Errors.Image (Error)));
+
+   function Kind_Word (K : Schema_Language.Kind) return String is
+     (case K is
+        when Schema_Language.Schema_Kind   => "a Schema",
+        when Schema_Language.Override_Kind => "an Override");
+
+   --  The definition in the file at Path, which must be of kind Want and
+   --  have the id Id; anything wrong is the error, with Path as its file. A
+   --  missing or too large file raises as File_Bytes.Read does.
+   function Read_Checked
+     (Path : String; Want : Schema_Language.Kind; Id : String)
+      return Read_Results.Result
+   is
+      Read : constant Read_Results.Result :=
+        Schema_Language.Read (File_Bytes.Read (Path, Largest_Schema), Path);
+
+      function Wrong
+        (Message : String; At_Ref : Language.Reference)
+         return Read_Results.Result is
+        (Read_Results.Failure
+           (Source_Errors.With_File
+              (Source_Errors.Make (Message, At_Ref.Line, At_Ref.Column),
+               Path)));
+   begin
+      if not Read_Results.Is_Success (Read) then
+         return Read;
+      end if;
+      declare
+         Def : constant Language.Definition := Read_Results.Value (Read);
+      begin
+         if Schema_Language.Kind_Of (Def) /= Want then
+            return
+              Wrong
+                ("expected " & Kind_Word (Want) & ", found "
+                 & Kind_Word (Schema_Language.Kind_Of (Def)),
+                 Def.Keyword);
+         end if;
+         if Schema_Language.Id_Of (Def) /= Id then
+            return
+              Wrong
+                ("the schema in this file is " & Schema_Language.Id_Of (Def)
+                 & ", but its path says " & Id,
+                 Def.Name);
+         end if;
+         return Read;
+      end;
+   end Read_Checked;
+
+   function Override_Path (Vault, Schema_Id : String) return String is
+     (Vault & "/.synapse/schema-overrides/" & Schema_Id & ".synapse");
+
+   function Load_Schema
+     (V : Variables; Vault : String; Schema_Id : String) return Load_Result
    is
       Root : constant Synapse.Ports.Variables.Maybe_Value :=
         V.Get ("SYNAPSE_CONTENT_ROOT");
@@ -27,63 +93,45 @@ package body Synapse.Adapters.Schema_Loader is
       end if;
 
       declare
-         Source : constant String                        :=
-           File_Bytes.Read
-             (To_String (Root.Value) & "/schema/" & Schema_Id & ".yaml",
-              Largest_Schema);
-         Base   : constant Core.Schema_YAML.Parse_Result :=
-           Core.Schema_YAML.Parse (Source);
+         Path : constant String :=
+           To_String (Root.Value) & "/schema/" & Schema_Id & ".synapse";
+         Base : constant Read_Results.Result :=
+           Read_Checked (Path, Schema_Language.Schema_Kind, Schema_Id);
+         Patch_Path : constant String := Override_Path (Vault, Schema_Id);
       begin
-         if not Core.Schema_YAML.Parse_Results.Is_Success (Base) then
+         if not Read_Results.Is_Success (Base) then
+            return Failed (Read_Results.Error (Base));
+         end if;
+         if Vault'Length = 0 or else not Ada.Directories.Exists (Patch_Path)
+         then
             return
-              Failed
-                (Core.Fault_Names.Camel
-                   (Core.Schema_YAML.Parse_Fault'Image
-                      (Core.Schema_YAML.Parse_Results.Error (Base).Fault)));
+              Load_Results.Success
+                (Schema_Language.To_JSON (Read_Results.Value (Base)));
          end if;
 
          declare
-            Found : constant Conf_Files.Maybe_Path :=
-              Conf_Files.Resolve_Conf_Path
-                (V, "schema-overrides/" & Schema_Id & ".yaml");
+            Patch : constant Read_Results.Result :=
+              Read_Checked
+                (Patch_Path, Schema_Language.Override_Kind, Schema_Id);
          begin
-            if not Found.Found then
-               return
-                 Load_Results.Success
-                   (Core.Schema_YAML.Parse_Results.Value (Base));
+            if not Read_Results.Is_Success (Patch) then
+               return Failed (Read_Results.Error (Patch));
             end if;
+
             declare
-               Patch : constant Core.Schema_YAML.Parse_Result :=
-                 Core.Schema_YAML.Parse
-                   (File_Bytes.Read (To_String (Found.Value), Largest_Schema));
+               Applied : constant Read_Results.Result :=
+                 Schema_Language.Apply
+                   (Read_Results.Value (Base), Read_Results.Value (Patch));
             begin
-               if not Core.Schema_YAML.Parse_Results.Is_Success (Patch) then
+               if not Read_Results.Is_Success (Applied) then
                   return
                     Failed
-                      (Core.Fault_Names.Camel
-                         (Core.Schema_YAML.Parse_Fault'Image
-                            (Core.Schema_YAML.Parse_Results.Error (Patch)
-                               .Fault)));
+                      (Source_Errors.With_File
+                         (Read_Results.Error (Applied), Patch_Path));
                end if;
-               declare
-                  Merged : constant Core.Schema_YAML.Merge_Result :=
-                    Core.Schema_YAML.Merge
-                      (Core.Schema_YAML.Parse_Results.Value (Base),
-                       Core.Schema_YAML.Parse_Results.Value (Patch));
-               begin
-                  if not Core.Schema_YAML.Merge_Results.Is_Success (Merged)
-                  then
-                     return
-                       Failed
-                         (Core.Fault_Names.Camel
-                            (Core.Schema_YAML.Merge_Fault'Image
-                               (Core.Schema_YAML.Merge_Results.Error
-                                  (Merged))));
-                  end if;
-                  return
-                    Load_Results.Success
-                      (Core.Schema_YAML.Merge_Results.Value (Merged));
-               end;
+               return
+                 Load_Results.Success
+                   (Schema_Language.To_JSON (Read_Results.Value (Applied)));
             end;
          end;
       end;
@@ -93,6 +141,202 @@ package body Synapse.Adapters.Schema_Loader is
       when File_Bytes.Too_Large                                       =>
          return Failed ("StreamTooLong");
    end Load_Schema;
+
+   package Sorting is new Core.Text_Lists.Vectors.Generic_Sorting;
+
+   --  The simple names of the entries of Directory of kind Of_Kind, sorted,
+   --  without dot entries; none when Directory is not there.
+   function Names_In
+     (Directory : String; Of_Kind : Ada.Directories.File_Kind)
+      return Core.Text_Lists.Vector
+   is
+      use Ada.Directories;
+      Names  : Core.Text_Lists.Vector;
+      Search : Search_Type;
+      Item   : Directory_Entry_Type;
+      Filter : Filter_Type := [others => False];
+   begin
+      if not Exists (Directory)
+        or else Kind (Directory) /= Ada.Directories.Directory
+      then
+         return Names;
+      end if;
+      Filter (Of_Kind) := True;
+      Start_Search (Search, Directory, "", Filter);
+      while More_Entries (Search) loop
+         Get_Next_Entry (Search, Item);
+         declare
+            Simple : constant String := Simple_Name (Item);
+         begin
+            if Simple (Simple'First) /= '.' then
+               Names.Append (To_Unbounded_String (Simple));
+            end if;
+         end;
+      end loop;
+      End_Search (Search);
+      Sorting.Sort (Names);
+      return Names;
+   end Names_In;
+
+   --  The ids of the `{kind}/v{n}.synapse` files under Directory, sorted.
+   function Ids_In (Directory : String) return Core.Text_Lists.Vector is
+      Extension : constant String := ".synapse";
+      Ids       : Core.Text_Lists.Vector;
+   begin
+      for Kind_Name of Names_In (Directory, Ada.Directories.Directory) loop
+         for Name of Names_In
+           (Directory & "/" & To_String (Kind_Name),
+            Ada.Directories.Ordinary_File)
+         loop
+            declare
+               Simple : constant String := To_String (Name);
+            begin
+               if Simple'Length > Extension'Length + 1
+                 and then Simple (Simple'First) = 'v'
+                 and then Simple (Simple'Last - Extension'Length + 1
+                                  .. Simple'Last) = Extension
+               then
+                  Ids.Append
+                    (Kind_Name & "/"
+                     & Simple (Simple'First
+                               .. Simple'Last - Extension'Length));
+               end if;
+            end;
+         end loop;
+      end loop;
+      return Ids;
+   end Ids_In;
+
+   function Check_Files
+     (V : Variables; Vault : String) return Problem_Vectors.Vector
+   is
+      Root     : constant Synapse.Ports.Variables.Maybe_Value :=
+        V.Get ("SYNAPSE_CONTENT_ROOT");
+      Has_Root : constant Boolean :=
+        Root.Found and then Length (Root.Value) > 0;
+      Problems : Problem_Vectors.Vector;
+
+      function Shipped_Path (Id : String) return String is
+        (To_String (Root.Value) & "/schema/" & Id & ".synapse");
+
+      procedure Problem
+        (Path, Message : String; Line, Column : Positive := 1) is
+      begin
+         Problems.Append
+           (Source_Errors.With_File
+              (Source_Errors.Make (Message, Line, Column), Path));
+      end Problem;
+
+      --  The definition at Path, checked by Read_Checked; Ok is False, with
+      --  a problem added, when it is not usable.
+      procedure Read_One
+        (Path : String; Want : Schema_Language.Kind; Id : String;
+         Def  : out Read_Results.Result; Ok : out Boolean) is
+      begin
+         Def := Read_Checked (Path, Want, Id);
+         Ok  := Read_Results.Is_Success (Def);
+         if not Ok then
+            Problems.Append (Read_Results.Error (Def));
+         end if;
+      exception
+         when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error
+            | Ada.IO_Exceptions.Device_Error | File_Bytes.Too_Large =>
+            Problem
+              (Path,
+               "cannot be read: it is missing, unreadable or larger than"
+               & Natural'Image (Largest_Schema / 1_024) & " KiB");
+            Ok := False;
+      end Read_One;
+
+      --  Validate_Schema over the document of Def, a problem at line 1,
+      --  column 1 of Path when it fails.
+      procedure Validate (Path, Id : String; Def : Language.Definition) is
+         Valid : constant Note_Schema.Check_Result :=
+           Note_Schema.Validate_Schema
+             (Schema_Language.To_JSON (Def), Id, Note_Operators.Operators);
+      begin
+         if not Note_Schema.Check_Results.Is_Success (Valid) then
+            Problem
+              (Path, To_String (Note_Schema.Check_Results.Error (Valid)));
+         end if;
+      end Validate;
+   begin
+      if Has_Root then
+         for Id of Ids_In (To_String (Root.Value) & "/schema") loop
+            declare
+               Path : constant String := Shipped_Path (To_String (Id));
+               Def  : Read_Results.Result;
+               Ok   : Boolean;
+            begin
+               Read_One
+                 (Path, Schema_Language.Schema_Kind, To_String (Id), Def, Ok);
+               if Ok then
+                  Validate (Path, To_String (Id), Read_Results.Value (Def));
+               end if;
+            end;
+         end loop;
+      end if;
+
+      if Vault'Length = 0 then
+         return Problems;
+      end if;
+      for Id of Ids_In (Vault & "/.synapse/schema-overrides") loop
+         declare
+            Path : constant String := Override_Path (Vault, To_String (Id));
+            Over : Read_Results.Result;
+            Ok   : Boolean;
+         begin
+            Read_One
+              (Path, Schema_Language.Override_Kind, To_String (Id), Over, Ok);
+            if Ok and then Has_Root then
+               if not Ada.Directories.Exists (Shipped_Path (To_String (Id)))
+               then
+                  Problem
+                    (Path,
+                     "no shipped schema " & To_String (Id)
+                     & " for this override",
+                     Read_Results.Value (Over).Name.Line,
+                     Read_Results.Value (Over).Name.Column);
+               else
+                  declare
+                     Base : constant Read_Results.Result :=
+                       Read_Checked
+                         (Shipped_Path (To_String (Id)),
+                          Schema_Language.Schema_Kind, To_String (Id));
+                  begin
+                     --  A broken shipped schema is the shipped file's
+                     --  problem, already reported above.
+                     if Read_Results.Is_Success (Base) then
+                        declare
+                           Applied : constant Read_Results.Result :=
+                             Schema_Language.Apply
+                               (Read_Results.Value (Base),
+                                Read_Results.Value (Over));
+                        begin
+                           if Read_Results.Is_Success (Applied) then
+                              Validate
+                                (Path, To_String (Id),
+                                 Read_Results.Value (Applied));
+                           else
+                              Problems.Append
+                                (Source_Errors.With_File
+                                   (Read_Results.Error (Applied), Path));
+                           end if;
+                        end;
+                     end if;
+                  exception
+                     when Ada.IO_Exceptions.Name_Error
+                        | Ada.IO_Exceptions.Use_Error
+                        | Ada.IO_Exceptions.Device_Error
+                        | File_Bytes.Too_Large =>
+                        null;
+                  end;
+               end if;
+            end if;
+         end;
+      end loop;
+      return Problems;
+   end Check_Files;
 
    function Load_Vocabulary (V : Variables; Name : String) return Maybe_Text is
       Found : constant Conf_Files.Maybe_Path :=

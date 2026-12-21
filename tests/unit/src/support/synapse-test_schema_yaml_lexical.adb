@@ -1,4 +1,4 @@
-package body Synapse.Core.Schema_YAML_Lexical with SPARK_Mode is
+package body Synapse.Test_Schema_YAML_Lexical with SPARK_Mode is
 
    NUL : constant Character := Character'Val (0);
 
@@ -75,4 +75,4 @@ package body Synapse.Core.Schema_YAML_Lexical with SPARK_Mode is
       return (Found => False, Stray_Bracket => False, Offset => 0);
    end Pair_Colon;
 
-end Synapse.Core.Schema_YAML_Lexical;
+end Synapse.Test_Schema_YAML_Lexical;

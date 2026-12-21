@@ -1,3 +1,5 @@
+with Ada.Strings.Unbounded;
+
 with Synapse.Core.Text_Lists;
 with Synapse.Ports.Clock;
 with Synapse.Ports.Store;
@@ -18,10 +20,12 @@ package Synapse.Adapters.Schema_Validation_Store is
    type Validation_Store is limited new Port.Store with private;
 
    --  Vars says where the schemas (`SYNAPSE_CONTENT_ROOT`) and the
-   --  vocabulary files are; Clock stamps `updated`.
+   --  vocabulary files are; the vault at Vault holds the schema overrides
+   --  (`.synapse/schema-overrides/`); Clock stamps `updated`.
    function Create
      (Inner : not null access Port.Store'Class;
       Vars  : not null access Ports.Variables.Variables'Class;
+      Vault : String;
       Clock : not null access Ports.Clock.Clock'Class)
       return Validation_Store;
 
@@ -58,6 +62,7 @@ private
    type Validation_Store is limited new Port.Store with record
       Inner : not null access Port.Store'Class;
       Vars  : not null access Ports.Variables.Variables'Class;
+      Vault : Ada.Strings.Unbounded.Unbounded_String;
       Clock : not null access Ports.Clock.Clock'Class;
    end record;
 

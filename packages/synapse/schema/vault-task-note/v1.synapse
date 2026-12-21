@@ -1,0 +1,45 @@
+-- The schema of a task note: one tracked piece of work and its checklist.
+Schema Vault_Task_Note [Version => 1,
+   Description => "A tracked task, from TODO to REVIEW; a person sets DONE."] {
+   Field schema   [Type => String, Required => True, Const => "vault-task-note/v1"];
+   Field title    [Type => String, Required => True, Min_Length => 1];
+   Field project  [Type => String, Required => True, Min_Length => 1,
+                   In_Vocabulary => "synapse-projects"];
+   Field task_id  [Type => String, Required => True, Fixed => True, Unique => True,
+                   Pattern => """^[a-z][a-z0-9-]*-[0-9]{3,}$"""];
+   Field created  [Type => Timestamp, Required => True, Fixed => True];
+   Field updated  [Type => Timestamp, Required => True,
+                   Update_On => ["vault-write", "vault-patch"]];
+   Field tags     [Type => List, Items => String, Required => True,
+                   In_Vocabulary => "synapse-tag-vocabulary"];
+   Field status   [Type => String, Required => True,
+                   Enum => ["TODO", "IN-PROGRESS", "REVIEW", "DONE", "CANCELED"]];
+
+   Heading   Title       [Equals => "frontmatter.title"];
+   Preamble  Design_Note [Marker => "> Design note:", Required => False,
+                          Pattern => """^> Design note: \[\[[^\]]+\]\]$"""];
+   Lead      Lead;
+   Checklist Items       [Min_Items => 1, Nested_Items => False,
+                          Allowed_Children => ["paragraph", "fenced_code"]];
+   Section   Checklist   [Non_Empty => False];
+   Section   Notes       [Required => False, Non_Empty => False, Max_Occurs => 1];
+   Section   Dated_Entry [Under => Notes, Required => False, Non_Empty => False,
+                          Repeatable => True,
+                          Title_Pattern => """^[0-9]{4}-[0-9]{2}-[0-9]{2} — .+$"""];
+
+   Check Filename_Is_Title  [Rule => {"eq": [{"var": "filename.stem"}, {"var": "frontmatter.title"}]},
+                             Message => "filename.stem: must equal frontmatter.title"];
+   Check Updated_After      [Rule => {"lte": [{"var": "created_epoch"}, {"var": "updated_epoch"}]},
+                             Message => "frontmatter.updated: must not precede frontmatter.created"];
+   Check Created_Is_Updated [On => Create,
+                             Rule => {"eq": [{"var": "created_epoch"}, {"var": "updated_epoch"}]},
+                             Message => "frontmatter.created: must equal frontmatter.updated on creation"];
+   Check Todo_On_Create     [On => Create,
+                             Rule => {"eq": [{"var": "frontmatter.status"}, "TODO"]},
+                             Message => "frontmatter.status: must equal TODO on creation"];
+
+   Lint No_Hard_Wrap        [Rule => {"no_hard_wrap": {"var": "body.prose"}}, Severity => Warn];
+   Lint Title_Without_Id    [Rule => {"!": {"starts_with": [{"var": "frontmatter.title"},
+                                                             {"var": "frontmatter.task_id"}]}},
+                             Severity => Warn];
+}

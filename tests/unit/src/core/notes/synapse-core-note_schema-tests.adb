@@ -5,9 +5,12 @@ with Ada.Streams.Stream_IO;
 with AUnit.Assertions;
 with Synapse.Core.Note_Operators;
 with Synapse.Core.Schema_Rules;
-with Synapse.Core.Schema_YAML;
+with Synapse.Core.Schema_Language;
+with Synapse.Test_Schema_YAML;
 
 package body Synapse.Core.Note_Schema.Tests is
+
+   package Schema_YAML renames Synapse.Test_Schema_YAML;
 
    use AUnit.Assertions;
    use JSON;
@@ -587,7 +590,7 @@ package body Synapse.Core.Note_Schema.Tests is
       pragma Unreferenced (T);
 
       procedure Check (Name : String) is
-         Path : constant String := Schema_Dir & "/" & Name & "/v1.yaml";
+         Path : constant String := Schema_Dir & "/" & Name & "/v1.synapse";
          File : Ada.Streams.Stream_IO.File_Type;
       begin
          Assert (Ada.Directories.Exists (Path), Path & " exists");
@@ -601,21 +604,23 @@ package body Synapse.Core.Note_Schema.Tests is
             String'Read (Ada.Streams.Stream_IO.Stream (File), Text);
             Ada.Streams.Stream_IO.Close (File);
             declare
-               Parsed : constant Schema_YAML.Parse_Result :=
-                 Schema_YAML.Parse (Text);
+               Read : constant Schema_Language.Read_Results.Result :=
+                 Schema_Language.Read (Text, Path);
             begin
                Assert
-                 (Schema_YAML.Parse_Results.Is_Success (Parsed),
-                  Name & " parses");
+                 (Schema_Language.Read_Results.Is_Success (Read),
+                  Name & " reads: "
+                  & (if Schema_Language.Read_Results.Is_Success (Read) then ""
+                     else Schema_Language.Source_Errors.Image
+                            (Schema_Language.Read_Results.Error (Read))));
                declare
-                  Id     : constant String       :=
-                    As_String
-                      (Member_Value
-                         (Schema_YAML.Parse_Results.Value (Parsed), "id"));
+                  Schema : constant Value  :=
+                    Schema_Language.To_JSON
+                      (Schema_Language.Read_Results.Value (Read));
+                  Id     : constant String :=
+                    As_String (Member_Value (Schema, "id"));
                   Result : constant Check_Result :=
-                    Validate_Schema
-                      (Schema_YAML.Parse_Results.Value (Parsed), Id,
-                       Operators);
+                    Validate_Schema (Schema, Id, Operators);
                begin
                   Assert
                     (Check_Results.Is_Success (Result),
@@ -625,15 +630,12 @@ package body Synapse.Core.Note_Schema.Tests is
                           (Check_Results.Error (Result))));
                   Assert
                     (not Check_Results.Is_Success
-                       (Validate_Schema
-                          (Schema_YAML.Parse_Results.Value (Parsed),
-                           "other/v1", Operators)),
+                       (Validate_Schema (Schema, "other/v1", Operators)),
                      Name & " is bound to its own id");
                   if Name = "vault-note" then
                      declare
                         Stems : constant Schema_Rules.String_Array :=
-                          Schema_Rules.Needed_Vocabulary_Stems
-                            (Schema_YAML.Parse_Results.Value (Parsed));
+                          Schema_Rules.Needed_Vocabulary_Stems (Schema);
                      begin
                         Assert
                           (Stems'Length = 1
@@ -642,8 +644,7 @@ package body Synapse.Core.Note_Schema.Tests is
                              "synapse-tag-vocabulary",
                            "vault-note reads the tag vocabulary");
                         Assert
-                          (Schema_Rules.Needs_Identity_Scan
-                             (Schema_YAML.Parse_Results.Value (Parsed)),
+                          (Schema_Rules.Needs_Identity_Scan (Schema),
                            "vault-note checks identity");
                      end;
                   end if;

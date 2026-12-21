@@ -77,9 +77,9 @@ behind what's actually on disk.
 
 Filenames are the human-readable title itself — no timestamp prefix, no slug — since a wikilink
 resolves by filename stem, not by title or path. Newly authored notes declare one of four shipped
-contracts: `vault-note/v1`, `vault-design-note/v1` or `vault-task-note/v1`. Their YAML schema files
+contracts: `vault-note/v1`, `vault-design-note/v1` or `vault-task-note/v1`. Their schema files
 ship under `packages/synapse/schema/` and resolve at runtime from
-`$SYNAPSE_CONTENT_ROOT/schema/{schema-id}.yaml`.
+`$SYNAPSE_CONTENT_ROOT/schema/{schema-id}.synapse`.
 
 The validator checks required typed frontmatter, filename/title/H1 equality, the note kind's
 Markdown outline, configured project/tag vocabularies, immutable creation/identity fields, and

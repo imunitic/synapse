@@ -3,9 +3,10 @@ with Synapse.Core.Results;
 with Synapse.Core.Options;
 --  Note schemas: checking that a schema document is itself well formed.
 --
---  A schema document (read by Schema_YAML) declares the frontmatter fields a
---  note may have, the body structure it must follow, and the JsonLogic
---  `checks:` and `lints:` that apply to it. Validate_Schema checks the
+--  A schema document (a JSON value, read from a `.synapse` file by
+--  Schema_Language) declares the frontmatter fields a note may have, the body
+--  structure it must follow, and the JsonLogic `checks:` and `lints:` that
+--  apply to it. Validate_Schema checks the
 --  document against the v1 schema language and reports the first problem as a
 --  one-line diagnostic; a schema that passes can be used to check notes.
 

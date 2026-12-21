@@ -93,12 +93,12 @@ package body Synapse.Commands.Vault_Write.Tests is
       Use_Vault (F, Dir);
       Put_Schema
         (Dir, "t-note/v1",
-         "schema: synapse-note-schema/v1" & LF & "id: t-note/v1" & LF &
-         "frontmatter:" & LF & "  fields:" & LF & "    title:" & LF &
-         "      type: string" & LF & "      required: true" & LF & "body:" &
-         LF & "  h1:" & LF & "    required: false" & LF & "checks:" & LF &
-         "  - eq:" & LF & "      - var: filename.stem" & LF &
-         "      - var: filename.stem" & LF);
+         "Schema T_Note [Version => 1] {" & LF &
+         "   Field title [Type => String, Required => True];" & LF &
+         "   Heading Title [Required => False];" & LF &
+         "   Check Stem [Rule => {""eq"": [{""var"": ""filename.stem""}," &
+         " {""var"": ""filename.stem""}]}, Message => ""never""];" & LF &
+         "}" & LF);
       F.Console.Set_Stdin
         ("---" & LF & "schema: t-note/v1" & LF & "---" & LF & "# X" & LF);
       Assert (Run_Write (Env (F), Args ("x.md")) = 1, "code 1");

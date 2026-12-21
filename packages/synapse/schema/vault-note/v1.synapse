@@ -1,0 +1,29 @@
+-- The schema of a plain note: one piece of durable knowledge.
+Schema Vault_Note [Version => 1,
+   Description => "A plain note: a summary, then details and references."] {
+   Field schema   [Type => String, Required => True, Const => "vault-note/v1"];
+   Field title    [Type => String, Required => True, Min_Length => 1];
+   Field note_id  [Type => String, Required => True, Fixed => True, Unique => True,
+                   Pattern => """^[a-z][a-z0-9-]*-[0-9]{3,}$"""];
+   Field created  [Type => Timestamp, Required => True, Fixed => True];
+   Field updated  [Type => Timestamp, Required => True,
+                   Update_On => ["vault-write", "vault-patch"]];
+   Field tags     [Type => List, Items => String, Required => True,
+                   In_Vocabulary => "synapse-tag-vocabulary"];
+
+   Heading Title          [Equals => "frontmatter.title"];
+   Section Summary        [Non_Empty => False];
+   Section Details        [Required => False, Non_Empty => False];
+   Section References     [Required => False, Non_Empty => False];
+   Section Open_Questions [Required => False, Non_Empty => False];
+
+   Check Filename_Is_Title  [Rule => {"eq": [{"var": "filename.stem"}, {"var": "frontmatter.title"}]},
+                             Message => "filename.stem: must equal frontmatter.title"];
+   Check Updated_After      [Rule => {"lte": [{"var": "created_epoch"}, {"var": "updated_epoch"}]},
+                             Message => "frontmatter.updated: must not precede frontmatter.created"];
+   Check Created_Is_Updated [On => Create,
+                             Rule => {"eq": [{"var": "created_epoch"}, {"var": "updated_epoch"}]},
+                             Message => "frontmatter.created: must equal frontmatter.updated on creation"];
+
+   Lint No_Hard_Wrap        [Rule => {"no_hard_wrap": {"var": "body.prose"}}, Severity => Warn];
+}

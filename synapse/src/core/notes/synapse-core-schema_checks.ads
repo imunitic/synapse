@@ -38,8 +38,6 @@ package Synapse.Core.Schema_Checks is
      (JSON.As_String (Child (V, Key))) with
      Pre => String_At (V, Key);
 
-   function Is_String_List (V : JSON.Value) return Boolean;
-
    --  The first key of V that Allowed (space-separated names) does not list;
    --  a value that is not a mapping has the key `<non-mapping>`.
    function Unknown_Key

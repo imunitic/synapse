@@ -88,6 +88,10 @@ is
    function Element (V : Value; Index : Positive) return Value with
      Pre => Kind_Of (V) = JSON_Array and then Index <= Length (V);
 
+   --  Whether V is an array whose every element is a JSON_String; an empty
+   --  array is one.
+   function Is_String_List (V : Value) return Boolean;
+
    function Has_Member (V : Value; Key : String) return Boolean with
      Pre => Kind_Of (V) = JSON_Object;
 

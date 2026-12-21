@@ -8,9 +8,12 @@ with Interfaces;
 
 with AUnit.Assertions;
 with Synapse.Core.Note_Operators;
-with Synapse.Core.Schema_YAML;
+with Synapse.Core.Schema_Language;
+with Synapse.Test_Schema_YAML;
 
 package body Synapse.Core.Note_Check.Tests is
+
+   package Schema_YAML renames Synapse.Test_Schema_YAML;
 
    use AUnit.Assertions;
    use Ada.Strings.Unbounded;
@@ -968,11 +971,18 @@ package body Synapse.Core.Note_Check.Tests is
    end Read_File;
 
    function Shipped (Name : String) return JSON.Value is
-      Result : constant Schema_YAML.Parse_Result :=
-        Schema_YAML.Parse (Read_File (Schema_Dir & "/" & Name & "/v1.yaml"));
+      Path   : constant String := Schema_Dir & "/" & Name & "/v1.synapse";
+      Result : constant Schema_Language.Read_Results.Result :=
+        Schema_Language.Read (Read_File (Path), Path);
    begin
-      Assert (Schema_YAML.Parse_Results.Is_Success (Result), Name & " parses");
-      return Schema_YAML.Parse_Results.Value (Result);
+      Assert
+        (Schema_Language.Read_Results.Is_Success (Result),
+         Name & " reads: "
+         & (if Schema_Language.Read_Results.Is_Success (Result) then ""
+            else Schema_Language.Source_Errors.Image
+                   (Schema_Language.Read_Results.Error (Result))));
+      return
+        Schema_Language.To_JSON (Schema_Language.Read_Results.Value (Result));
    end Shipped;
 
    procedure Shipped_Schemas_Accept_Conforming_Notes

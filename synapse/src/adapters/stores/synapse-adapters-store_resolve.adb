@@ -155,7 +155,7 @@ package body Synapse.Adapters.Store_Resolve is
       --  wraps it.
       S.Validation :=
         new Schema_Validation_Store.Validation_Store'
-          (Schema_Validation_Store.Create (S.Disk, Vars, S.Clock));
+          (Schema_Validation_Store.Create (S.Disk, Vars, Vault, S.Clock));
 
       if Parse_Results.Value (Parsed).Contains (To_Unbounded_String ("git"))
       then

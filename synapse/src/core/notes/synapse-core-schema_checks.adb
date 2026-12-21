@@ -14,19 +14,6 @@ package body Synapse.Core.Schema_Checks is
    function Bad (Message : String) return Check_Result is
      (Note_Schema.Check_Results.Failure (To_Unbounded_String (Message)));
 
-   function Is_String_List (V : Value) return Boolean is
-   begin
-      if Kind_Of (V) /= JSON_Array then
-         return False;
-      end if;
-      for I in 1 .. Length (V) loop
-         if Kind_Of (Element (V, I)) /= JSON_String then
-            return False;
-         end if;
-      end loop;
-      return True;
-   end Is_String_List;
-
    function Unknown_Key
      (V : Value; Allowed : String; Key : out Unbounded_String) return Boolean
    is

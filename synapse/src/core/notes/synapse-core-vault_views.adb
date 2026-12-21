@@ -20,10 +20,12 @@ package body Synapse.Core.Vault_Views is
    begin
       Result.Kinds.Append
         (Parser.Kind_Rule'(Keyword  => To_Unbounded_String ("View"),
-                           Has_Body => False));
+                           Has_Body => False,
+                           others   => <>));
       Result.Kinds.Append
         (Parser.Kind_Rule'(Keyword  => To_Unbounded_String ("Report"),
-                           Has_Body => True));
+                           Has_Body => True,
+                           others   => <>));
       Result.Item_Noun := To_Unbounded_String ("section");
       Result.Allows_Chains := False;
       Result.Reserved.Append (To_Unbounded_String ("View"));

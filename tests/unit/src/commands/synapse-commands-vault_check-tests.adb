@@ -20,24 +20,22 @@ package body Synapse.Commands.Vault_Check.Tests is
    HT : constant Character := ASCII.HT;
 
    Schema : constant String :=
-     "schema: synapse-note-schema/v1" & LF & "id: vault-note/v1" & LF &
-     "frontmatter:" & LF & "  fields:" & LF & "    schema:" & LF &
-     "      type: string" & LF & "      required: true" & LF &
-     "      const: vault-note/v1" & LF & "    title:" & LF &
-     "      type: string" & LF & "      required: true" & LF & "    note_id:" &
-     LF & "      type: string" & LF & "      required: true" & LF &
-     "    tags:" & LF & "      type: list" & LF & "      required: true" & LF &
-     "      items: string" & LF & "body:" & LF & "  h1:" & LF &
-     "    required: true" & LF & "    count: 1" & LF &
-     "    equals: frontmatter.title" & LF & "checks:" & LF & "  - eq:" & LF &
-     "      - var: filename.stem" & LF & "      - var: frontmatter.title" &
-     LF & "  - all:" & LF & "      - var: frontmatter.tags" & LF &
-     "      - in:" & LF & "          - var: ''" & LF &
-     "          - var: vocabularies.synapse-tag-vocabulary" & LF &
-     "    message: not in the vocabulary" & LF & "lints:" & LF &
-     "  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-     "    severity: warn" & LF &
-     "    message: 'body: no_hard_wrap paragraph is wrapped'" & LF;
+     "Schema Vault_Note [Version => 1] {" & LF &
+     "   Field schema  [Type => String, Required => True," &
+     " Const => ""vault-note/v1""];" & LF &
+     "   Field title   [Type => String, Required => True];" & LF &
+     "   Field note_id [Type => String, Required => True];" & LF &
+     "   Field tags    [Type => List, Items => String, Required => True];" &
+     LF & "   Heading Title [Equals => ""frontmatter.title""];" & LF &
+     "   Check Filename_Is_Title [Rule => {""eq"": [{""var"": " &
+     """filename.stem""}, {""var"": ""frontmatter.title""}]}," &
+     " Message => ""filename.stem: must equal frontmatter.title""];" & LF &
+     "   Check Tags_Known [Rule => {""all"": [{""var"": " &
+     """frontmatter.tags""}, {""in"": [{""var"": """"}, {""var"": " &
+     """vocabularies.synapse-tag-vocabulary""}]}]}," &
+     " Message => ""not in the vocabulary""];" & LF &
+     "   Lint No_Hard_Wrap [Rule => {""no_hard_wrap"": {""var"": " &
+     """body.prose""}}, Severity => Warn];" & LF & "}" & LF;
 
    function Note
      (Title : String; Tags : String := "[a]"; Text : String := "Short.";
@@ -163,7 +161,8 @@ package body Synapse.Commands.Vault_Check.Tests is
         (F.Console.Out_Text =
          "1 notes: 1 schema-declaring (1 conformant, 0 violations), 0 legacy" &
          LF & LF & "Lint (advisory, 1 finding(s) across 1 note(s)):" & LF &
-         "W.md" & HT & "body: no_hard_wrap paragraph is wrapped" & LF,
+         "W.md" & HT & "rule failed: {""no_hard_wrap"":{""var"":" &
+         """body.prose""}}" & LF,
          "the advisory section: " & F.Console.Out_Text);
       Remove (Dir);
    exception
@@ -205,11 +204,11 @@ package body Synapse.Commands.Vault_Check.Tests is
       Use_Vault (F, Dir);
       Put_Schema
         (Dir, "vault-note/v1",
-         "schema: synapse-note-schema/v1" & LF & "id: vault-note/v1" & LF &
-         "frontmatter:" & LF & "  fields:" & LF & "    title:" & LF &
-         "      type: string" & LF & "body:" & LF & "  h1:" & LF &
-         "    required: false" & LF & "checks:" & LF & "  - hard_wrap:" & LF &
-         "      - var: body.prose" & LF & "      - 0" & LF);
+         "Schema Vault_Note [Version => 1] {" & LF &
+         "   Field title [Type => String];" & LF &
+         "   Heading Title [Required => False];" & LF &
+         "   Check Hard_Wrap [Rule => {""hard_wrap"": [{""var"": " &
+         """body.prose""}, 0]}, Message => ""wrapped""];" & LF & "}" & LF);
       Put
         (Dir, "x.md",
          "---" & LF & "schema: vault-note/v1" & LF & "title: X" & LF & "---" &
@@ -307,6 +306,51 @@ package body Synapse.Commands.Vault_Check.Tests is
          raise;
    end Check_Reports_A_Broken_View_File_With_Its_Place;
 
+   procedure Check_Reports_A_Broken_Override_With_Its_Place
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      F    : aliased Fixture;
+      File : constant String  :=
+        Path (Dir, "vault/.synapse/schema-overrides/vault-note/v1.synapse");
+   begin
+      Prepare (F, Dir);
+      Put (Dir, "Good.md", Note ("Good"));
+      Put
+        (Dir, ".synapse/schema-overrides/vault-note/v1.synapse",
+         "Override Vault_Note [Version => 1] {" & LF &
+         "   Lint No_Hard_Wrapp [Severity => Error];" & LF & "}" & LF);
+      Assert (Run (Env (F), Args) = 1, "a broken override is code 1");
+      declare
+         Out_Text : constant String := F.Console.Out_Text;
+         Want     : constant String :=
+           File & ":2:9: vault-note/v1 has no Lint 'No_Hard_Wrapp', and a "
+           & "new Lint needs 'Rule'" & LF;
+      begin
+         Assert
+           (Ada.Strings.Fixed.Index (Out_Text, Want) > 0,
+            "the override with file, line and column: " & Out_Text);
+      end;
+      F.Console.Clear;
+      Put
+        (Dir, ".synapse/schema-overrides/vault-note/v1.synapse",
+         "Override Vault_Note [Version => 1] {" & LF &
+         "   Lint No_Hard_Wrap [Severity => Error];" & LF & "}" & LF);
+      Assert
+        (Run (Env (F), Args) = 0, "a valid override: " & F.Console.Out_Text);
+      Assert
+        (F.Console.Out_Text =
+         "1 notes: 1 schema-declaring (1 conformant, 0 violations), " &
+         "0 legacy" & LF,
+         "nothing said about a valid override: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Check_Reports_A_Broken_Override_With_Its_Place;
+
    procedure Check_Source_Checks_Only_The_Text_On_Stdin
      (T : in out Test_Cases_Class)
    is
@@ -381,7 +425,8 @@ package body Synapse.Commands.Vault_Check.Tests is
          """,""line"":2,""column"":15," &
          """message"":""unknown view 'Missing'""}]," &
          """lint"":[{""name"":""W.md"",""message"":" &
-         """body: no_hard_wrap paragraph is wrapped""}]}" & LF,
+         """rule failed: {\""no_hard_wrap\"":{\""var\"":" &
+         "\""body.prose\""}}""}]}" & LF,
          "the shape: " & F.Console.Out_Text);
       F.Console.Clear;
       F.Console.Set_Stdin (Good_View);
@@ -466,6 +511,9 @@ package body Synapse.Commands.Vault_Check.Tests is
       Register_Routine
         (T, Check_Reports_A_Broken_View_File_With_Its_Place'Access,
          "Check reports a broken view file with its place");
+      Register_Routine
+        (T, Check_Reports_A_Broken_Override_With_Its_Place'Access,
+         "Check reports a broken override with its place");
       Register_Routine
         (T, Check_Source_Checks_Only_The_Text_On_Stdin'Access,
          "Check --source checks only the text on stdin");

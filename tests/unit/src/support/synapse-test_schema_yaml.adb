@@ -1,12 +1,12 @@
 with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
-with Synapse.Core.Schema_YAML_Lexical;
+with Synapse.Test_Schema_YAML_Lexical;
 with Synapse.Core.UTF8;
 
-package body Synapse.Core.Schema_YAML with SPARK_Mode => Off is
+package body Synapse.Test_Schema_YAML with SPARK_Mode => Off is
 
-   package Lexical renames Synapse.Core.Schema_YAML_Lexical;
+   package Lexical renames Synapse.Test_Schema_YAML_Lexical;
 
    use JSON;
 
@@ -192,7 +192,7 @@ package body Synapse.Core.Schema_YAML with SPARK_Mode => Off is
 
       function Checked_String (S : String; Line : Natural) return Value is
       begin
-         if S'Length > 0 and then not UTF8.Is_Valid (S) then
+         if S'Length > 0 and then not Core.UTF8.Is_Valid (S) then
             Fail (Invalid_UTF8, Line);
          end if;
          return Make_String (S);
@@ -613,192 +613,4 @@ package body Synapse.Core.Schema_YAML with SPARK_Mode => Off is
            Parse_Results.Failure ((Fault => Error_Kind, Line => Error_Line));
    end Parse;
 
-   ---------------------------------------------------------------------------
-   --  Merging
-   ---------------------------------------------------------------------------
-
-   function Merge (Base, Override : Value) return Merge_Result is
-
-      Failure    : exception;
-      Error_Kind : Merge_Fault := Patch_On_Non_List;
-
-      procedure Fail (Kind : Merge_Fault) is
-      begin
-         Error_Kind := Kind;
-         raise Failure;
-      end Fail;
-
-      function Is_Patch_Entry (V : Value) return Boolean
-      is (Kind_Of (V) = JSON_Object and then Has_Member (V, "match"));
-
-      --  A list with at least one `match` entry is a patch list.
-      function Is_Patch_List (V : Value) return Boolean is
-      begin
-         if Kind_Of (V) /= JSON_Array then
-            return False;
-         end if;
-         for I in 1 .. Length (V) loop
-            if Is_Patch_Entry (Element (V, I)) then
-               return True;
-            end if;
-         end loop;
-         return False;
-      end Is_Patch_List;
-
-      function Merge_Value (B, O : Value) return Value;
-
-      function Merge_Maps (B, O : Value) return Value is
-         Members : Member_Vectors.Vector;
-      begin
-         for I in 1 .. Length (B) loop
-            declare
-               Key : constant String := Member_Key (B, I);
-               Mine : constant Value := Member_At (B, I);
-            begin
-               if Has_Member (O, Key) then
-                  declare
-                     Theirs : constant Value := Member_Value (O, Key);
-                  begin
-                     --  A null in the override removes the key.
-                     if Kind_Of (Theirs) /= JSON_Null then
-                        Members.Append
-                          (Member'
-                             (Key  => Ada.Strings.Unbounded.To_Unbounded_String
-                                        (Key),
-                              Item => Merge_Value (Mine, Theirs)));
-                     end if;
-                  end;
-               else
-                  Members.Append
-                    (Member'
-                        (Key  =>
-                           Ada.Strings.Unbounded.To_Unbounded_String (Key),
-                        Item => Mine));
-               end if;
-            end;
-         end loop;
-
-         for I in 1 .. Length (O) loop
-            declare
-               Key    : constant String := Member_Key (O, I);
-               Theirs : constant Value := Member_At (O, I);
-            begin
-               if not Has_Member (B, Key)
-                 and then Kind_Of (Theirs) /= JSON_Null
-               then
-                  --  A patch with no list of the base's to patch.
-                  if Is_Patch_List (Theirs) then
-                     Fail (Patch_On_Non_List);
-                  end if;
-                  Members.Append
-                    (Member'
-                        (Key  =>
-                           Ada.Strings.Unbounded.To_Unbounded_String (Key),
-                        Item => Theirs));
-               end if;
-            end;
-         end loop;
-         return Make_Object_From (Members);
-      end Merge_Maps;
-
-      --  Every field of Pattern appears in Entry with an equal value.
-      function Matches (Candidate, Pattern : Value) return Boolean is
-      begin
-         if Kind_Of (Candidate) /= JSON_Object then
-            return False;
-         end if;
-         for I in 1 .. Length (Pattern) loop
-            declare
-               Key : constant String := Member_Key (Pattern, I);
-            begin
-               if not Has_Member (Candidate, Key)
-                 or else Member_Value (Candidate, Key)
-                         /= Member_At (Pattern, I)
-               then
-                  return False;
-               end if;
-            end;
-         end loop;
-         return True;
-      end Matches;
-
-      function Merge_List_Patch (B, Patches : Value) return Value is
-         Working : Value_Vectors.Vector;
-      begin
-         if Kind_Of (B) /= JSON_Array then
-            Fail (Patch_On_Non_List);
-         end if;
-         for I in 1 .. Length (B) loop
-            Working.Append (Element (B, I));
-         end loop;
-
-         for P in 1 .. Length (Patches) loop
-            declare
-               Patch : constant Value := Element (Patches, P);
-            begin
-               if not Is_Patch_Entry (Patch) then
-                  Fail (Mixed_Patch_List);
-               end if;
-               declare
-                  Pattern : constant Value := Member_Value (Patch, "match");
-                  Delta_Members : Member_Vectors.Vector;
-                  Found   : Natural := 0;
-                  I       : Natural := 1;
-               begin
-                  if Kind_Of (Pattern) /= JSON_Object then
-                     Fail (Patch_Match_Not_Map);
-                  end if;
-                  for M in 1 .. Length (Patch) loop
-                     if Member_Key (Patch, M) /= "match" then
-                        Delta_Members.Append
-                          (Member'
-                             (Key  => Ada.Strings.Unbounded.To_Unbounded_String
-                                        (Member_Key (Patch, M)),
-                              Item => Member_At (Patch, M)));
-                     end if;
-                  end loop;
-
-                  while I <= Natural (Working.Length) loop
-                     if Matches (Working (I), Pattern) then
-                        Found := Found + 1;
-                        if Delta_Members.Is_Empty then
-                           Working.Delete (I);
-                        else
-                           Working.Replace_Element
-                             (I,
-                              Merge_Maps
-                                (Working (I),
-                                 Make_Object_From (Delta_Members)));
-                           I := I + 1;
-                        end if;
-                     else
-                        I := I + 1;
-                     end if;
-                  end loop;
-                  if Found = 0 then
-                     Fail (Patch_Match_Not_Found);
-                  end if;
-               end;
-            end;
-         end loop;
-         return Make_Array_From (Working);
-      end Merge_List_Patch;
-
-      function Merge_Value (B, O : Value) return Value is
-      begin
-         if Kind_Of (B) = JSON_Object and then Kind_Of (O) = JSON_Object then
-            return Merge_Maps (B, O);
-         elsif Is_Patch_List (O) then
-            return Merge_List_Patch (B, O);
-         end if;
-         return O;
-      end Merge_Value;
-
-   begin
-      return Merge_Results.Success (Merge_Value (Base, Override));
-   exception
-      when Failure =>
-         return Merge_Results.Failure (Error_Kind);
-   end Merge;
-
-end Synapse.Core.Schema_YAML;
+end Synapse.Test_Schema_YAML;

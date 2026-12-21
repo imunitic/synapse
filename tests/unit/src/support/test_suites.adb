@@ -104,6 +104,8 @@ with Synapse.Pipeline.Data_Shapes.Tests;
 with Synapse.Core.Language.Lexer.Tests;
 with Synapse.Core.Language.Parser.Tests;
 with Synapse.Core.Vault_Views.Tests;
+with Synapse.Core.Schema_Language.Tests;
+with Synapse.Core.Schema_Equivalence.Tests;
 with Synapse.Pipeline.Parser.Tests;
 with Synapse.Pipeline.Definitions.Tests;
 with Synapse.Pipeline.Search_Paths.Tests;
@@ -226,7 +228,7 @@ with Synapse.Core.Note_Schema.Tests;
 with Synapse.Core.Note_Text.Tests;
 with Synapse.Core.Schema_Pattern.Tests;
 with Synapse.Core.Schema_Rules.Tests;
-with Synapse.Core.Schema_YAML.Tests;
+with Synapse.Test_Schema_YAML.Tests;
 with Synapse.Core.Frontmatter.Tests;
 with Synapse.Core.JSON.Tests;
 with Synapse.Core.JSON_Logic.Tests;
@@ -247,7 +249,7 @@ package body Test_Suites is
    Schema_Pattern_Tests : aliased Synapse.Core.Schema_Pattern.Tests.Test_Case;
    JSON_Logic_Tests : aliased Synapse.Core.JSON_Logic.Tests.Test_Case;
    Frontmatter_Tests : aliased Synapse.Core.Frontmatter.Tests.Test_Case;
-   Schema_YAML_Tests : aliased Synapse.Core.Schema_YAML.Tests.Test_Case;
+   Schema_YAML_Tests : aliased Synapse.Test_Schema_YAML.Tests.Test_Case;
    Schema_Rules_Tests : aliased Synapse.Core.Schema_Rules.Tests.Test_Case;
    Note_Schema_Tests : aliased Synapse.Core.Note_Schema.Tests.Test_Case;
    Note_Text_Tests : aliased Synapse.Core.Note_Text.Tests.Test_Case;
@@ -383,6 +385,10 @@ package body Test_Suites is
    Language_Parser_Tests :
      aliased Synapse.Core.Language.Parser.Tests.Test_Case;
    Vault_Views_Tests : aliased Synapse.Core.Vault_Views.Tests.Test_Case;
+   Schema_Language_Tests :
+     aliased Synapse.Core.Schema_Language.Tests.Test_Case;
+   Schema_Equivalence_Tests :
+     aliased Synapse.Core.Schema_Equivalence.Tests.Test_Case;
    Pipeline_Parser_Tests : aliased Synapse.Pipeline.Parser.Tests.Test_Case;
    Pipeline_Definitions_Tests :
      aliased Synapse.Pipeline.Definitions.Tests.Test_Case;
@@ -626,6 +632,8 @@ package body Test_Suites is
       Result.Add_Test (Language_Lexer_Tests'Access);
       Result.Add_Test (Language_Parser_Tests'Access);
       Result.Add_Test (Vault_Views_Tests'Access);
+      Result.Add_Test (Schema_Language_Tests'Access);
+      Result.Add_Test (Schema_Equivalence_Tests'Access);
       Result.Add_Test (Pipeline_Parser_Tests'Access);
       Result.Add_Test (Pipeline_Definitions_Tests'Access);
       Result.Add_Test (Pipeline_Search_Paths_Tests'Access);
