@@ -516,6 +516,177 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
          raise;
    end A_Missing_Vocabulary_Skips_The_File;
 
+   --  A schema of the vault's own, at .synapse/schema/meeting/v1.synapse.
+   Meeting_Schema : constant String :=
+     "Schema Meeting [Version => 1] {" & LF
+     & "   Field schema    [Type => String, Required => True,"
+     & " Const => ""meeting/v1""];" & LF
+     & "   Field title     [Type => String, Required => True];" & LF
+     & "   Field attendees [Type => List, Items => String, Required => True];"
+     & LF
+     & "   Heading Title [Equals => ""frontmatter.title""];" & LF
+     & "}" & LF;
+
+   function Meeting_Path (F : Fixture) return String
+   is (Path (F.Dir, "vault/.synapse/schema/meeting/v1.synapse"));
+
+   function Meeting
+     (Attendees : String := "attendees: [ana, ivo]" & LF) return String
+   is ("---" & LF & "schema: meeting/v1" & LF & "title: Standup" & LF
+       & Attendees & "---" & LF & LF & "# Standup" & LF);
+
+   procedure A_Note_Of_A_Vault_Schema_Is_Written
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Prepare (F);
+      Put (Meeting_Path (F), Meeting_Schema);
+      declare
+         S      : Validation_Store := Store_Of (F);
+         Result : constant Port.Write_Result := S.Write ("Standup.md", Meeting);
+      begin
+         Assert (Result.Accepted,
+                 "a conforming note: " & To_String (Result.Body_Text));
+         Assert (F.Fake.Writes = 1, "written");
+      end;
+      Remove (F.Dir);
+   exception
+      when others =>
+         Remove (F.Dir);
+         raise;
+   end A_Note_Of_A_Vault_Schema_Is_Written;
+
+   procedure A_Note_That_Breaks_A_Vault_Schema_Is_Refused
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Prepare (F);
+      Put (Meeting_Path (F), Meeting_Schema);
+      declare
+         S      : Validation_Store := Store_Of (F);
+         Result : constant Port.Write_Result :=
+           S.Write ("Standup.md", Meeting (Attendees => ""));
+      begin
+         Assert (not Result.Accepted and then Result.Status = 422, "refused");
+         Assert (Ada.Strings.Fixed.Index
+                   (To_String (Result.Body_Text), "frontmatter.attendees") > 0,
+                 "by the vault schema: " & To_String (Result.Body_Text));
+         Assert (F.Fake.Writes = 0, "never written");
+      end;
+      Remove (F.Dir);
+   exception
+      when others =>
+         Remove (F.Dir);
+         raise;
+   end A_Note_That_Breaks_A_Vault_Schema_Is_Refused;
+
+   procedure A_Broken_Vault_Schema_Refuses_The_Write
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Prepare (F);
+      Put (Meeting_Path (F),
+           "Schema Meeting [Version => 1] {" & LF
+           & "   Field status [Type => Status];" & LF & "}" & LF);
+      declare
+         S      : Validation_Store := Store_Of (F);
+         Result : constant Port.Write_Result := S.Write ("Standup.md", Meeting);
+      begin
+         Assert (not Result.Accepted and then Result.Status = 422, "refused");
+         Assert (To_String (Result.Body_Text)
+                 = "schema: " & Meeting_Path (F)
+                   & ":2:10: Type => Status needs Enum",
+                 "at the schema's file, line and column: "
+                 & To_String (Result.Body_Text));
+         Assert (F.Fake.Writes = 0, "never written");
+      end;
+      Remove (F.Dir);
+   exception
+      when others =>
+         Remove (F.Dir);
+         raise;
+   end A_Broken_Vault_Schema_Refuses_The_Write;
+
+   procedure A_Vault_Id_Field_Of_Its_Own_Name_Is_Unique
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F      : Fixture;
+      Schema : constant String :=
+        "Schema Meeting [Version => 1] {" & LF
+        & "   Field title      [Type => String, Required => True];" & LF
+        & "   Field meeting_id [Type => Id, Required => True];" & LF
+        & "   Heading Title [Required => False];" & LF & "}" & LF;
+
+      function With_Id (Title, Id : String) return String
+      is ("---" & LF & "schema: meeting/v1" & LF & "title: " & Title & LF
+          & "meeting_id: " & Id & LF & "---" & LF & LF & "# " & Title & LF);
+   begin
+      Prepare (F);
+      Put (Meeting_Path (F), Schema);
+      Seed (F, "Monday.md", With_Id ("Monday", "mt-001"));
+      declare
+         S      : Validation_Store := Store_Of (F);
+         Result : constant Port.Write_Result :=
+           S.Write ("Tuesday.md", With_Id ("Tuesday", "mt-001"));
+      begin
+         Assert (not Result.Accepted and then Result.Status = 422,
+                 "the schema's id field is scanned: "
+                 & To_String (Result.Body_Text));
+         Assert (F.Fake.Writes = 0, "never written");
+         Assert (S.Write ("Tuesday.md", With_Id ("Tuesday", "mt-002"))
+                   .Accepted, "a different id is fine");
+      end;
+      Remove (F.Dir);
+   exception
+      when others =>
+         Remove (F.Dir);
+         raise;
+   end A_Vault_Id_Field_Of_Its_Own_Name_Is_Unique;
+
+   procedure A_Vault_Copy_Of_A_Shipped_Schema_Refuses_The_Write
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F    : Fixture;
+      Copy : constant String :=
+        Path (F.Dir, "vault/.synapse/schema/vault-task-note/v1.synapse");
+      Task_Schema : constant String :=
+        "Schema Vault_Task_Note [Version => 1] {" & LF
+        & "   Field title [Type => String, Required => True];" & LF
+        & "   Heading Title [Required => False];" & LF & "}" & LF;
+   begin
+      Prepare (F);
+      Put (Path (F.Dir, "schema/vault-task-note/v1.synapse"), Task_Schema);
+      Put (Copy, Task_Schema);
+      declare
+         S      : Validation_Store := Store_Of (F);
+         Result : constant Port.Write_Result :=
+           S.Write ("Task.md",
+                    "---" & LF & "schema: vault-task-note/v1" & LF
+                    & "title: Task" & LF & "---" & LF & LF & "# Task" & LF);
+      begin
+         Assert (not Result.Accepted and then Result.Status = 422, "refused");
+         Assert (To_String (Result.Body_Text)
+                 = "schema: " & Copy & ":1:8: vault-task-note/v1 is a shipped"
+                   & " schema; copy it under a kind name of your own",
+                 "with the reserved-id message: "
+                 & To_String (Result.Body_Text));
+         Assert (F.Fake.Writes = 0, "never written");
+      end;
+      Remove (F.Dir);
+   exception
+      when others =>
+         Remove (F.Dir);
+         raise;
+   end A_Vault_Copy_Of_A_Shipped_Schema_Refuses_The_Write;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -566,6 +737,21 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
       Register_Routine
         (T, A_Missing_Vocabulary_Skips_The_File'Access,
          "A missing vocabulary skips the file");
+      Register_Routine
+        (T, A_Note_Of_A_Vault_Schema_Is_Written'Access,
+         "A note of a vault schema is written");
+      Register_Routine
+        (T, A_Note_That_Breaks_A_Vault_Schema_Is_Refused'Access,
+         "A note that breaks a vault schema is refused");
+      Register_Routine
+        (T, A_Broken_Vault_Schema_Refuses_The_Write'Access,
+         "A broken vault schema refuses the write");
+      Register_Routine
+        (T, A_Vault_Id_Field_Of_Its_Own_Name_Is_Unique'Access,
+         "A vault id field of its own name is unique");
+      Register_Routine
+        (T, A_Vault_Copy_Of_A_Shipped_Schema_Refuses_The_Write'Access,
+         "A vault copy of a shipped schema refuses the write");
    end Register_Tests;
 
 end Synapse.Adapters.Schema_Validation_Store.Tests;

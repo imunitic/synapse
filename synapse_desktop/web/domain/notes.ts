@@ -4,6 +4,7 @@
 
 import { parse as parseYaml } from 'yaml'
 import type { Transport } from '../../shared/transport.ts'
+import type { SchemaRoles } from './schemas.ts'
 import { runView, type SearchSection } from './views.ts'
 
 async function vault(transport: Transport, args: string[], stdin?: string): Promise<string> {
@@ -101,16 +102,18 @@ export async function searchExact(transport: Transport, query: string): Promise<
   return rows.map((row) => row.split('\t')[0] ?? '').filter((path) => path !== '')
 }
 
-// The notes that have the id in their frontmatter, as `note_id` or as `task_id`.
-export async function notesWithId(transport: Transport, id: string): Promise<string[]> {
-  const rule = JSON.stringify({
-    or: [
-      { '==': [{ var: 'frontmatter.note_id' }, id] },
-      { '==': [{ var: 'frontmatter.task_id' }, id] },
-    ],
-  })
-  const fields = 'frontmatter.note_id,frontmatter.task_id'
-  const rows = lines(await vault(transport, ['vault-search', '--fields', fields], rule))
+// The notes that have the id in their frontmatter: in the `Id` field of any schema, or as
+// `note_id` or `task_id`.
+export async function notesWithId(
+  transport: Transport,
+  id: string,
+  roles: SchemaRoles = new Map(),
+): Promise<string[]> {
+  const names = new Set(['note_id', 'task_id'])
+  for (const role of roles.values()) if (role.idField !== null) names.add(role.idField)
+  const vars = [...names].map((name) => `frontmatter.${name}`)
+  const rule = JSON.stringify({ or: vars.map((field) => ({ '==': [{ var: field }, id] })) })
+  const rows = lines(await vault(transport, ['vault-search', '--fields', vars.join(',')], rule))
   return rows.map((row) => row.split('\t')[0] ?? '').filter((path) => path !== '')
 }
 

@@ -209,7 +209,7 @@ function useDraftCheck(kind: ViewKind, id: string, text: string) {
   return { answer, failure }
 }
 
-function ProblemList({ problems }: { problems: Problem[] }) {
+export function ProblemList({ problems }: { problems: Problem[] }) {
   return (
     <ul className="problems mono">
       {problems.map((p, i) => (
@@ -227,7 +227,7 @@ function ProblemList({ problems }: { problems: Problem[] }) {
 }
 
 // Whether the text is written by hand or by an agent, as on the definition editor.
-function HowToWrite({
+export function HowToWrite({
   mode,
   existing,
   onChange,

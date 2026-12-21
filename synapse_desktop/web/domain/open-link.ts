@@ -7,6 +7,7 @@ import { readAppLink, type LinkTarget, type RunPrefill } from './app-link.ts'
 import { listDefinitions } from './definitions.ts'
 import { runsFolder } from './executions.ts'
 import { listNotes, notesWithId } from './notes.ts'
+import { schemaRoles } from './schemas.ts'
 
 export type LinkOutcome =
   | { kind: 'show'; page: Page; run?: { pipeline: string; prefill: RunPrefill } }
@@ -38,7 +39,9 @@ async function findExecution(transport: Transport, id: string): Promise<LinkOutc
 
 async function findNote(transport: Transport, note: string): Promise<LinkOutcome> {
   if (/^[A-Za-z][A-Za-z0-9]*-[0-9]+$/.test(note)) {
-    const [first, ...others] = await notesWithId(transport, note)
+    // Without the schemas' roles the id is still looked for as `note_id` and `task_id`.
+    const roles = await schemaRoles(transport).catch(() => undefined)
+    const [first, ...others] = await notesWithId(transport, note, roles)
     if (others.length > 0) return problem(`${others.length + 1} notes have the id ${note}.`)
     if (first !== undefined) return { kind: 'show', page: { kind: 'note', path: first } }
   }

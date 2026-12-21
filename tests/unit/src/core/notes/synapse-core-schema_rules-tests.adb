@@ -292,6 +292,14 @@ package body Synapse.Core.Schema_Rules.Tests is
         (Shape ("{""eq"": 1, ""message"": 5}").Message_Invalid,
          "a message that is not a string");
       Assert (not Shape ("{""eq"": 1, ""and"": 2}").Is_Rule, "two rule keys");
+      declare
+         S : constant Entry_Shape :=
+           Shape ("{""name"": ""Same"", ""eq"": [1, 2], ""message"": ""m""}");
+      begin
+         Assert
+           (S.Is_Rule and then To_String (S.Key) = "eq",
+            "a name is not a rule key");
+      end;
       Assert (not Shape ("{""severity"": ""warn""}").Is_Rule, "no rule key");
       Assert (not Shape ("[1]").Is_Rule, "not a mapping");
       Assert

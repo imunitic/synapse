@@ -133,7 +133,7 @@ package body Synapse.Core.Schema_Language is
                elsif Name in "Required" | "Non_Empty" | "Repeatable"
                then Boolean_Shape
                elsif Name = "Enum" then String_Array_Shape
-               elsif Name = "Under" then Name_Shape
+               elsif Name in "Under" | "Type" then Name_Shape
                else No_Shape);
          when Check_Part =>
             return
@@ -179,7 +179,7 @@ package body Synapse.Core.Schema_Language is
         when String_Shape       => "a string",
         when Name_Shape         => "a name",
         when Type_Shape         =>
-          "String, Integer, Boolean, Timestamp or List",
+          "String, Integer, Boolean, Timestamp, List, Id or Status",
         when Create_Shape       => "Create",
         when Severity_Shape     => "Ignore, Warn or Error",
         when Array_Shape        => "a JSON array",
@@ -219,7 +219,7 @@ package body Synapse.Core.Schema_Language is
          when Type_Shape =>
             return Item.Kind = Language.Name_Value
               and then Name in "String" | "Integer" | "Boolean"
-                | "Timestamp" | "List";
+                | "Timestamp" | "List" | "Id" | "Status";
          when Create_Shape =>
             return Item.Kind = Language.Name_Value and then Name = "Create";
          when Severity_Shape =>
@@ -326,6 +326,96 @@ package body Synapse.Core.Schema_Language is
       return Error_Options.None;
    end Check_Where;
 
+   --  "Id" or "Status" when Part is a Field or Section of that type, else "".
+   --  Only for a part whose attributes Check_Attributes accepted.
+   function Role_Of (Part : Language.Item) return String is
+      At_Type : constant Natural := Find (Part.Attributes, "Type");
+   begin
+      if At_Type = 0
+        or else Part_Of (Part) not in Field_Part | Section_Part
+      then
+         return "";
+      end if;
+      declare
+         Name : constant String :=
+           To_String (Part.Attributes (At_Type).Item.Name);
+      begin
+         return (if Name in "Id" | "Status" then Name else "");
+      end;
+   end Role_Of;
+
+   --  The error at the value when the section Part has a Type other than
+   --  Status, or none.
+   function Check_Section_Type
+     (Part : Language.Item) return Error_Options.Option
+   is
+      At_Type : constant Natural := Find (Part.Attributes, "Type");
+   begin
+      if Part_Of (Part) = Section_Part
+        and then At_Type > 0
+        and then To_String (Part.Attributes (At_Type).Item.Name) /= "Status"
+      then
+         return At_Value
+           (Part.Attributes (At_Type),
+            "a section's Type can only be Status");
+      end if;
+      return Error_Options.None;
+   end Check_Section_Type;
+
+   --  The first problem with the types Id and Status on the whole part Part,
+   --  or none: a section's Type can only be Status, `Type => Status` needs
+   --  `Enum` (at the part's name), and `Type => Id` already implies
+   --  `Pattern`, `Unique` and `Fixed` (at the one given).
+   function Check_Type_Rules
+     (Part : Language.Item) return Error_Options.Option
+   is
+      Problem : constant Error_Options.Option := Check_Section_Type (Part);
+      Role    : constant String := Role_Of (Part);
+   begin
+      if Problem.Found then
+         return Problem;
+      end if;
+      if Role = "Status" and then Find (Part.Attributes, "Enum") = 0 then
+         return At_Reference (Part.Name, "Type => Status needs Enum");
+      end if;
+      if Role = "Id" then
+         for Attribute of Part.Attributes loop
+            declare
+               Name : constant String := To_String (Attribute.Name.Name);
+            begin
+               if Name in "Pattern" | "Unique" | "Fixed" then
+                  return At_Reference
+                    (Attribute.Name,
+                     "'" & Name & "' is implied by Type => Id");
+               end if;
+            end;
+         end loop;
+      end if;
+      return Error_Options.None;
+   end Check_Type_Rules;
+
+   --  The error at Part's name when another part of Parts than the one at
+   --  Skip has Part's type Id or Status, or none. Read passes the parts
+   --  above Part, Apply all the others.
+   function Check_One_Role
+     (Parts : Language.Item_Vectors.Vector;
+      Part  : Language.Item;
+      Skip  : Natural) return Error_Options.Option
+   is
+      Role : constant String := Role_Of (Part);
+   begin
+      if Role = "" then
+         return Error_Options.None;
+      end if;
+      for I in Parts.First_Index .. Parts.Last_Index loop
+         if I /= Skip and then Role_Of (Parts (I)) = Role then
+            return At_Reference
+              (Part.Name, "a schema has at most one part of type " & Role);
+         end if;
+      end loop;
+      return Error_Options.None;
+   end Check_One_Role;
+
    --  Checks the attributes on the `Schema` or `Override` line itself and
    --  returns the first problem, or none. A schema may have `Version` and
    --  `Description`, an override only `Version`. `Version` must be there and
@@ -428,9 +518,31 @@ package body Synapse.Core.Schema_Language is
 
       if not Is_Schema then
          --  What an override's part names may be in its schema: Apply checks
-         --  `Under` and what a new part needs.
-         return Error_Options.None;
+         --  `Under`, what a new part needs and the rules of the types Id and
+         --  Status on the part it gives.
+         return Check_Section_Type (Item);
       end if;
+
+      declare
+         Type_Problem : constant Error_Options.Option :=
+           Check_Type_Rules (Item);
+         Earlier      : Language.Item_Vectors.Vector;
+      begin
+         if Type_Problem.Found then
+            return Type_Problem;
+         end if;
+         for J in Parsed.Items.First_Index .. Index - 1 loop
+            Earlier.Append (Parsed.Items (J));
+         end loop;
+         declare
+            Role_Problem : constant Error_Options.Option :=
+              Check_One_Role (Earlier, Item, 0);
+         begin
+            if Role_Problem.Found then
+               return Role_Problem;
+            end if;
+         end;
+      end;
 
       declare
          At_Under : constant Natural := Find (Item.Attributes, "Under");
@@ -596,16 +708,30 @@ package body Synapse.Core.Schema_Language is
       end if;
    end Add_If_Given;
 
+   --  The pattern of a field of type Id.
+   Id_Pattern : constant String := "^[a-z][a-z0-9-]*-[0-9]{3,}$";
+
+   --  A field of type Id or Status is a string with `role`; an Id also has
+   --  Id_Pattern and never changes.
    function Field_Value (Part : Language.Item) return JSON.Value is
       Members : Member_Lists.Vector;
+      Role    : constant String := Role_Of (Part);
    begin
-      Add_If_Given (Members, Part, "Type", "type");
+      if Role = "" then
+         Add_If_Given (Members, Part, "Type", "type");
+      else
+         Add (Members, "type", JSON.Make_String ("string"));
+      end if;
       Add (Members, "required",
            JSON.Make_Boolean (Flag (Part, "Required", False)));
       Add_If_Given (Members, Part, "Items", "items");
       Add_If_Given (Members, Part, "Min_Length", "min_length");
       Add_If_Given (Members, Part, "Const", "const");
-      Add_If_Given (Members, Part, "Pattern", "pattern");
+      if Role = "Id" then
+         Add (Members, "pattern", JSON.Make_String (Id_Pattern));
+      else
+         Add_If_Given (Members, Part, "Pattern", "pattern");
+      end if;
       Add_If_Given (Members, Part, "Enum", "enum");
       if Name_Of (Part, "Type") = "Timestamp" then
          Add (Members, "format",
@@ -613,8 +739,11 @@ package body Synapse.Core.Schema_Language is
          Add (Members, "timezone", JSON.Make_String ("local"));
       end if;
       Add_If_Given (Members, Part, "Update_On", "update_on");
-      if Flag (Part, "Fixed", False) then
+      if Flag (Part, "Fixed", False) or else Role = "Id" then
          Add (Members, "mutable", JSON.Make_Boolean (False));
+      end if;
+      if Role /= "" then
+         Add (Members, "role", JSON.Make_String (Lower (Role)));
       end if;
       Add_If_Given (Members, Part, "Description", "description");
       return To_Object (Members);
@@ -715,6 +844,9 @@ package body Synapse.Core.Schema_Language is
             Add (Members, "content", To_Object (Content));
          end;
       end if;
+      if Role_Of (Part) = "Status" then
+         Add (Members, "role", JSON.Make_String ("status"));
+      end if;
       Add_If_Given (Members, Part, "Max_Occurs", "max_occurs");
       Add_If_Given (Members, Part, "Repeatable", "repeatable");
       Add_If_Given (Members, Part, "Title_Pattern", "title_pattern");
@@ -737,11 +869,13 @@ package body Synapse.Core.Schema_Language is
         ([1 => (Key  => To_Unbounded_String ("var"),
                 Item => JSON.Make_String (Name))]));
 
+   --  `name`, then Rule's members, then `message`.
    function With_Message
-     (Rule : JSON.Value; Message : String) return JSON.Value
+     (Name : String; Rule : JSON.Value; Message : String) return JSON.Value
    is
       Members : Member_Lists.Vector;
    begin
+      Add (Members, "name", JSON.Make_String (Name));
       Add_Members (Members, Rule);
       Add (Members, "message", JSON.Make_String (Message));
       return To_Object (Members);
@@ -751,16 +885,18 @@ package body Synapse.Core.Schema_Language is
      (JSON.Make_Object
         ([1 => (Key => To_Unbounded_String (Key), Item => Item)]));
 
-   --  The checks a Field's Unique and In_Vocabulary give, in that order.
+   --  The checks a Field's Unique (or `Type => Id`) and In_Vocabulary give,
+   --  in that order, each named "from field {name}".
    procedure Add_Derived_Checks
      (Checks : in out Value_Lists.Vector; Part : Language.Item)
    is
       Field : constant String := "frontmatter." & To_String (Part.Name.Name);
+      Name  : constant String := "from field " & To_String (Part.Name.Name);
    begin
-      if Flag (Part, "Unique", False) then
+      if Flag (Part, "Unique", False) or else Role_Of (Part) = "Id" then
          Checks.Append
            (With_Message
-              (One_Member ("on_create", Var ("id_is_unique")),
+              (Name, One_Member ("on_create", Var ("id_is_unique")),
                Field & ": identity already exists"));
       end if;
       if Has (Part, "In_Vocabulary") then
@@ -773,7 +909,8 @@ package body Synapse.Core.Schema_Language is
             if Name_Of (Part, "Type") = "List" then
                Checks.Append
                  (With_Message
-                    (One_Member
+                    (Name,
+                     One_Member
                        ("all",
                         JSON.Make_Array
                           ([Var (Field),
@@ -784,7 +921,8 @@ package body Synapse.Core.Schema_Language is
             else
                Checks.Append
                  (With_Message
-                    (One_Member
+                    (Name,
+                     One_Member
                        ("in", JSON.Make_Array ([Var (Field), Listed])),
                      Field & ": not in " & Vocabulary & ".conf"));
             end if;
@@ -801,12 +939,13 @@ package body Synapse.Core.Schema_Language is
       Add_If_Given (Members, Part, "Where", "where");
    end Add_Per_Item;
 
-   --  The rule, wrapped in `on_create` with `On => Create`, then
+   --  `name`, the rule, wrapped in `on_create` with `On => Create`, then
    --  `when`, `for_each`, `where` and `message`.
    function Check_Value (Part : Language.Item) return JSON.Value is
       Rule    : constant JSON.Value := To_Value (Attribute_Of (Part, "Rule"));
       Members : Member_Lists.Vector;
    begin
+      Add (Members, "name", JSON.Make_String (To_String (Part.Name.Name)));
       Add_Members
         (Members,
          (if Has (Part, "On") then One_Member ("on_create", Rule) else Rule));
@@ -815,11 +954,12 @@ package body Synapse.Core.Schema_Language is
       return To_Object (Members);
    end Check_Value;
 
-   --  The rule, then `when`, `for_each`, `where`, `message` and `severity`
-   --  (Warn when not given).
+   --  `name`, the rule, then `when`, `for_each`, `where`, `message` and
+   --  `severity` (Warn when not given).
    function Lint_Value (Part : Language.Item) return JSON.Value is
       Members : Member_Lists.Vector;
    begin
+      Add (Members, "name", JSON.Make_String (To_String (Part.Name.Name)));
       Add_Members (Members, To_Value (Attribute_Of (Part, "Rule")));
       Add_Per_Item (Members, Part);
       Add_If_Given (Members, Part, "Message", "message");
@@ -1062,6 +1202,20 @@ package body Synapse.Core.Schema_Language is
             if not Problem.Found then
                Problem :=
                  Check_Where (Result.Items (Part_Index (Result, Name)));
+            end if;
+            if not Problem.Found then
+               declare
+                  At_Result : constant Positive := Part_Index (Result, Name);
+                  --  The applied part, named where the override names it.
+                  Applied   : Language.Item := Result.Items (At_Result);
+               begin
+                  Applied.Name := Change.Name;
+                  Problem := Check_Type_Rules (Applied);
+                  if not Problem.Found then
+                     Problem :=
+                       Check_One_Role (Result.Items, Applied, At_Result);
+                  end if;
+               end;
             end if;
             if Problem.Found then
                return Read_Results.Failure (Problem.Value);

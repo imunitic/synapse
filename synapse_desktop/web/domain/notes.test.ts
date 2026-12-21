@@ -8,6 +8,7 @@ import {
   nameIndex,
   noteBacklinks,
   noteLinks,
+  notesWithId,
   parseHits,
   parseNote,
   recentlyUpdated,
@@ -265,5 +266,37 @@ describe('the nodes of a code graph', () => {
     expect(isGraphNodePath('synapse-notes/A.md')).toBe(false)
     expect(isGraphNodePath('designs/synapse/A design.md')).toBe(false)
     expect(isGraphNodePath('Index.md')).toBe(false)
+  })
+})
+
+describe('the notes with an id', () => {
+  const ROLES = new Map([
+    ['meeting-note/v1', { idField: 'meeting_id', status: null }],
+    ['vault-task-note/v1', { idField: 'task_id', status: { field: 'status' } }],
+    ['vault-note/v1', { idField: null, status: null }],
+  ])
+
+  it('look for it in every Id field of a schema, and in note_id and task_id', async () => {
+    const stdins: (string | undefined)[] = []
+    const seen: string[][] = []
+    const transport = {
+      cli: (_binary: string, args: string[], options?: { stdin?: string }) => {
+        seen.push(args)
+        stdins.push(options?.stdin)
+        return Promise.resolve(ok('meetings/m.md\tnull\tnull\tmt-7\n'))
+      },
+    } as unknown as Transport
+    expect(await notesWithId(transport, 'mt-7', ROLES)).toEqual(['meetings/m.md'])
+    const fields = ['frontmatter.note_id', 'frontmatter.task_id', 'frontmatter.meeting_id']
+    expect(seen).toEqual([['vault-search', '--fields', fields.join(',')]])
+    expect(JSON.parse(stdins[0] ?? '')).toEqual({
+      or: fields.map((field) => ({ '==': [{ var: field }, 'mt-7'] })),
+    })
+  })
+
+  it('look in note_id and task_id alone without the roles', async () => {
+    const { transport, seen } = answering(() => ok(''))
+    expect(await notesWithId(transport, 'sb-1')).toEqual([])
+    expect(seen).toEqual([['vault-search', '--fields', 'frontmatter.note_id,frontmatter.task_id']])
   })
 })

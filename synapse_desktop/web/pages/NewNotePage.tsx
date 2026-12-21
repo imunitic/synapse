@@ -83,8 +83,15 @@ function ProjectChoice({
 }
 
 // Describe a note and have an agent write it into the vault the way the vault's
-// own commands do; the note opens when it is written.
-export function NewNotePage({ onCreated }: { onCreated: (page: Page) => void }) {
+// own commands do; the note opens when it is written. With a schema, the note declares
+// that schema and is written from its starting note, in place of one of the three kinds.
+export function NewNotePage({
+  schema,
+  onCreated,
+}: {
+  schema?: string
+  onCreated: (page: Page) => void
+}) {
   const { harness, model, effort, chooseHarness, chooseModel, chooseEffort } = useRunChoice()
   const [kind, setKind] = useState<NoteKind>('note')
   const [project, setProject] = useState('')
@@ -106,7 +113,8 @@ export function NewNotePage({ onCreated }: { onCreated: (page: Page) => void }) 
         harness,
         ...(model === null ? {} : { model }),
         ...(effort === null ? {} : { effort }),
-        ...(kind !== 'note' && project !== '' ? { project } : {}),
+        ...(schema === undefined && kind !== 'note' && project !== '' ? { project } : {}),
+        ...(schema === undefined ? {} : { schema }),
       })
       onCreated({ kind: 'note', path })
     } catch (error) {
@@ -120,21 +128,34 @@ export function NewNotePage({ onCreated }: { onCreated: (page: Page) => void }) 
     <div className="page full">
       <h1 className="page-title">New note</h1>
       <section className="card agent-card" aria-label="Write a note with an agent">
-        <div className="subtabs" role="group" aria-label="Kind of note">
-          {KINDS.map((k) => (
-            <button
-              key={k.kind}
-              className="subtab"
-              aria-pressed={kind === k.kind}
-              disabled={working}
-              onClick={() => setKind(k.kind)}
-            >
-              {k.label}
-            </button>
-          ))}
-        </div>
-        <p className="muted small">{current?.about}</p>
-        {kind !== 'note' && (
+        {schema !== undefined && (
+          <>
+            <p>
+              Note of kind <code>{schema}</code>
+            </p>
+            <p className="muted small">
+              The agent starts from the schema&apos;s starting note, and the schema checks the note
+              when it is written.
+            </p>
+          </>
+        )}
+        {schema === undefined && (
+          <div className="subtabs" role="group" aria-label="Kind of note">
+            {KINDS.map((k) => (
+              <button
+                key={k.kind}
+                className="subtab"
+                aria-pressed={kind === k.kind}
+                disabled={working}
+                onClick={() => setKind(k.kind)}
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {schema === undefined && <p className="muted small">{current?.about}</p>}
+        {schema === undefined && kind !== 'note' && (
           <ProjectChoice value={project} onChange={setProject} disabled={working} />
         )}
         <label className="field">
@@ -144,7 +165,7 @@ export function NewNotePage({ onCreated }: { onCreated: (page: Page) => void }) 
             value={prompt}
             disabled={working}
             onChange={(event) => setPrompt(event.target.value)}
-            placeholder={current?.placeholder}
+            placeholder={schema === undefined ? current?.placeholder : 'What should the note say?'}
           />
         </label>
         <RunChoice

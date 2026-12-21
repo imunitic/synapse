@@ -89,7 +89,8 @@ package body Synapse.Commands.Vault_Check.Tests is
       Assert (Run (Env (F), Args) = 1, "code 1");
       Assert
         (F.Console.Out_Text =
-         "Bad.md" & HT & "frontmatter.note_id: required field is missing" &
+         "Bad.md" & HT & "vault-note/v1 (package)" & HT &
+         "frontmatter.note_id: required field is missing" &
          LF &
          "1 notes: 1 schema-declaring (0 conformant, 1 violations), 0 legacy" &
          LF,
@@ -113,7 +114,7 @@ package body Synapse.Commands.Vault_Check.Tests is
       Assert (Run (Env (F), Args) = 1, "code 1");
       Assert
         (F.Console.Out_Text =
-         "U.md" & HT & "FileNotFound" & LF &
+         "U.md" & HT & "nope/v9 (missing)" & HT & "FileNotFound" & LF &
          "1 notes: 1 schema-declaring (0 conformant, 1 violations), 0 legacy" &
          LF,
          "named by its fault: " & F.Console.Out_Text);
@@ -139,7 +140,8 @@ package body Synapse.Commands.Vault_Check.Tests is
       Assert (Run (Env (F), Args) = 1, "one violation");
       Assert
         (F.Console.Out_Text =
-         "Out.md" & HT & "not in the vocabulary" & LF &
+         "Out.md" & HT & "vault-note/v1 (package)" & HT &
+         "not in the vocabulary" & LF &
          "2 notes: 2 schema-declaring (1 conformant, 1 violations), 0 legacy" &
          LF,
          "only the tag outside the vocabulary: " & F.Console.Out_Text);
@@ -219,7 +221,8 @@ package body Synapse.Commands.Vault_Check.Tests is
       Assert (Run (Env (F), Args) = 1, "code 1");
       Assert
         (F.Console.Out_Text =
-         "x.md" & HT & "InvalidArguments" & LF &
+         "x.md" & HT & "vault-note/v1 (package)" & HT & "InvalidArguments" &
+         LF &
          "2 notes: 1 schema-declaring (0 conformant, 1 violations), 1 legacy" &
          LF,
          "the sweep went on: " & F.Console.Out_Text);
@@ -418,7 +421,8 @@ package body Synapse.Commands.Vault_Check.Tests is
          """notes"":{""checked"":2,""conformant"":1,""violations"":1," &
          """legacy"":0}," &
          """violations"":[{""name"":""Bad.md"",""message"":" &
-         """frontmatter.note_id: required field is missing""}]," &
+         """frontmatter.note_id: required field is missing""," &
+         """schema"":""vault-note/v1"",""schema_source"":""package""}]," &
          """definitions"":[{""file"":""" &
          Path (Dir, "vault/.synapse/views/Ok.synapse") &
          """,""id"":""Ok"",""kind"":""view""}]," &
@@ -476,6 +480,90 @@ package body Synapse.Commands.Vault_Check.Tests is
          raise;
    end Check_Other_Arguments_Are_A_Usage_Error;
 
+   --  A kind of the vault's own: a meeting note needs an attendee list.
+   Meeting_Schema : constant String :=
+     "Schema Meeting_Note [Version => 1] {" & LF &
+     "   Field schema    [Type => String, Required => True," &
+     " Const => ""meeting-note/v1""];" & LF &
+     "   Field title     [Type => String, Required => True];" & LF &
+     "   Field attendees [Type => List, Items => String, Required => True];" &
+     LF & "   Heading Title [Equals => ""frontmatter.title""];" & LF & "}" &
+     LF;
+
+   procedure Check_Names_A_Vault_Schema_On_A_Violation
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Prepare (F, Dir);
+      Put (Dir, ".synapse/schema/meeting-note/v1.synapse", Meeting_Schema);
+      Put
+        (Dir, "M.md",
+         "---" & LF & "schema: meeting-note/v1" & LF & "title: M" & LF &
+         "---" & LF & "# M" & LF);
+      Assert (Run (Env (F), Args) = 1, "code 1");
+      Assert
+        (F.Console.Out_Text =
+         "M.md" & HT & "meeting-note/v1 (vault)" & HT &
+         "frontmatter.attendees: required field is missing" & LF &
+         "1 notes: 1 schema-declaring (0 conformant, 1 violations), 0 legacy" &
+         LF,
+         "the vault schema in the row: " & F.Console.Out_Text);
+      F.Console.Clear;
+      Assert (Run (Env (F), Args ("--format", "json")) = 1, "code 1 as JSON");
+      Assert
+        (Ada.Strings.Fixed.Index
+           (F.Console.Out_Text,
+            """violations"":[{""name"":""M.md"",""message"":" &
+            """frontmatter.attendees: required field is missing""," &
+            """schema"":""meeting-note/v1"",""schema_source"":""vault""}]") >
+         0,
+         "the vault schema in the JSON: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Check_Names_A_Vault_Schema_On_A_Violation;
+
+   procedure Check_Names_A_Shipped_Schema_On_A_Violation
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Prepare (F, Dir);
+      Put (Dir, "Bad.md", Note ("Bad", Id => ""));
+      Put (Dir, "U.md", "---" & LF & "schema: nope/v9" & LF & "---" & LF);
+      Assert (Run (Env (F), Args) = 1, "code 1");
+      Assert
+        (Ada.Strings.Fixed.Index
+           (F.Console.Out_Text,
+            "Bad.md" & HT & "vault-note/v1 (package)" & HT) > 0,
+         "the shipped schema in the row: " & F.Console.Out_Text);
+      F.Console.Clear;
+      Assert (Run (Env (F), Args ("--format", "json")) = 1, "code 1 as JSON");
+      Assert
+        (Ada.Strings.Fixed.Index
+           (F.Console.Out_Text,
+            """schema"":""vault-note/v1"",""schema_source"":""package""}") >
+         0,
+         "the shipped schema in the JSON: " & F.Console.Out_Text);
+      Assert
+        (Ada.Strings.Fixed.Index
+           (F.Console.Out_Text,
+            """schema"":""nope/v9"",""schema_source"":null}") > 0,
+         "a missing schema has a null source: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Check_Names_A_Shipped_Schema_On_A_Violation;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -523,6 +611,12 @@ package body Synapse.Commands.Vault_Check.Tests is
       Register_Routine
         (T, Check_Other_Arguments_Are_A_Usage_Error'Access,
          "Check other arguments are a usage error");
+      Register_Routine
+        (T, Check_Names_A_Vault_Schema_On_A_Violation'Access,
+         "Check names a vault schema on a violation");
+      Register_Routine
+        (T, Check_Names_A_Shipped_Schema_On_A_Violation'Access,
+         "Check names a shipped schema on a violation");
    end Register_Tests;
 
 end Synapse.Commands.Vault_Check.Tests;

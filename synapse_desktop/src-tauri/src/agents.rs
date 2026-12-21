@@ -411,6 +411,58 @@ pub fn view_reference_from(skill: &str) -> Result<String, HostError> {
 
 const VIEW_RULES: &str = "The text is checked afterwards with `synapse vault-check --source -`, and the rows it gives are shown before the person saves it.";
 
+const SCHEMA_RULES: &str = "The text is checked afterwards with `synapse schema check -`, and its problems are shown before the person saves it. Write it in the .synapse language that the reference below describes; the shipped schema at its end is an example of one. When the current text is an Override, it changes a shipped schema: keep it an Override that names only the parts it changes, as the section Schema overrides of the reference says.";
+
+/// The two reference pages on note schemas, and a shipped schema as an example of one.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SchemaReference {
+    pub note_schema: String,
+    pub rules: String,
+    pub example: String,
+}
+
+/// The reference pages of the installed `synapse` package, in its `reference` folder; in this checkout
+/// they are in `docs/synapse`, two folders up from the package. The example is the shipped task note
+/// schema.
+pub fn find_schema_reference(
+    environment: &Environment,
+    bundled: &[PathBuf],
+) -> Result<SchemaReference, HostError> {
+    let not_found = || {
+        HostError::conflict("the reference on note schemas was not found in the synapse package")
+    };
+    let root = find_content_root(environment, bundled).ok_or_else(not_found)?;
+    let example = std::fs::read_to_string(root.join("schema/vault-task-note/v1.synapse"))
+        .map_err(|_| not_found())?;
+    for folder in [root.join("reference"), root.join("../../docs/synapse")] {
+        let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+        if let (Some(note_schema), Some(rules)) = (
+            read("synapse-note-schema.md"),
+            read("synapse-schema-rules.md"),
+        ) {
+            return Ok(SchemaReference {
+                note_schema,
+                rules,
+                example,
+            });
+        }
+    }
+    Err(not_found())
+}
+
+/// The reference as the instructions give it: each page, then the example.
+pub fn schema_reference_text(reference: &SchemaReference) -> String {
+    [
+        "The reference page synapse-note-schema.md:",
+        reference.note_schema.trim(),
+        "The reference page synapse-schema-rules.md:",
+        reference.rules.trim(),
+        "An example, the shipped schema vault-task-note/v1:",
+        reference.example.trim(),
+    ]
+    .join("\n\n")
+}
+
 const REPLY_RULES: &str = "Reply with the text of one file and nothing else: no code fences, no explanation before or after. You cannot run commands or write files here; the text you give is checked afterwards, so it has to be right as written.";
 
 const REVISE_RULES: &str = "You are given the current text of the file. Reply with the whole revised text, with the same name and the same kind of definition, and change only what the description asks for.";
@@ -432,6 +484,7 @@ fn kind_word(kind: DefinitionKind) -> &'static str {
         DefinitionKind::Prompt => "prompt",
         DefinitionKind::View => "view",
         DefinitionKind::Report => "report",
+        DefinitionKind::Schema => "schema",
     }
 }
 
@@ -439,6 +492,9 @@ fn is_vault_kind(kind: DefinitionKind) -> bool {
     matches!(kind, DefinitionKind::View | DefinitionKind::Report)
 }
 
+/// The instructions of the session. `skill` is the skill the kind is written by: synapse-vault for a
+/// view or a report, synapse-pipeline for the others; for a schema it is the reference of
+/// `schema_reference_text`.
 pub fn system_for(request: &GenerateRequest, skill: &str) -> Result<String, HostError> {
     let revising = if request.current.is_some() {
         format!("\n\n{REVISE_RULES}")
@@ -464,6 +520,9 @@ pub fn system_for(request: &GenerateRequest, skill: &str) -> Result<String, Host
         DefinitionKind::Prompt => pipeline("a Prompt definition: `Prompt Name [Description => \"...\", Prompt => \"\"\"...\"\"\"];`, one reusable text that steps, systems and agents name in their Prompt."),
         DefinitionKind::View => vault("a View: one saved vault-search, with its Description, Where and Fields."),
         DefinitionKind::Report => vault("a Report: a named set of sections, each naming a View in the list below or giving its own Where and Fields."),
+        DefinitionKind::Schema => Ok(format!(
+            "You write note schemas for Synapse Vault. Write a Schema: the fields, sections and checks a note of one kind must have.\n\n{REPLY_RULES} {SCHEMA_RULES}{revising}\n\n{skill}"
+        )),
     }
 }
 
@@ -535,17 +594,19 @@ pub async fn generate_text(
         effort,
         env,
     } = choice;
-    let skill = if is_vault_kind(request.kind) {
+    let skill = if is_vault_kind(request.kind) || request.kind == DefinitionKind::Schema {
         // The variables set in the app win, as they do for the programs it runs.
         let mut vars = environment.env.clone();
         vars.extend(env.clone());
-        find_vault_skill(
-            &Environment {
-                env: vars,
-                home: environment.home.clone(),
-            },
-            bundled,
-        )?
+        let content = Environment {
+            env: vars,
+            home: environment.home.clone(),
+        };
+        if request.kind == DefinitionKind::Schema {
+            schema_reference_text(&find_schema_reference(&content, bundled)?)
+        } else {
+            find_vault_skill(&content, bundled)?
+        }
     } else {
         find_pipeline_skill(environment, bundled)?
     };
@@ -689,6 +750,55 @@ pub fn edit_prompt(path: &str, description: &str, harness: Harness) -> String {
     lines.join("\n")
 }
 
+/// A schema the note is to declare: its id, and the starting note `synapse schema show` gives for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteSchema {
+    pub id: String,
+    pub skeleton: String,
+}
+
+/// The schema a note is to declare, from what `synapse schema show <id> --json` answered: its starting
+/// note, or a refusal that says why there is none, as for a schema that cannot be used or is not there.
+pub fn note_schema_from(id: &str, shown: &CliResult) -> Result<NoteSchema, HostError> {
+    let answer: serde_json::Value =
+        serde_json::from_str(&shown.stdout).unwrap_or(serde_json::Value::Null);
+    if let Some(skeleton) = answer.get("skeleton").and_then(|v| v.as_str()) {
+        return Ok(NoteSchema {
+            id: id.to_string(),
+            skeleton: skeleton.to_string(),
+        });
+    }
+    let why = match answer.get("problem").and_then(|v| v.as_str()) {
+        Some(problem) if !problem.is_empty() => problem.to_string(),
+        _ => {
+            let stderr = shown.stderr.trim();
+            if stderr.is_empty() {
+                "it has no starting note".to_string()
+            } else {
+                stderr.to_string()
+            }
+        }
+    };
+    Err(HostError::conflict(format!(
+        "No note of {id} can be written: {why}"
+    )))
+}
+
+/// What the session is told to write: a note of one of the three kinds, by its skill, or a note that
+/// declares a schema, from that schema's starting note.
+fn what_to_write(kind: NoteKind, schema: Option<&NoteSchema>) -> Vec<String> {
+    let Some(schema) = schema else {
+        return vec![format!("Write {}. Follow that skill and the synapse-vault skill: search the vault first and link to the notes that already exist, put the note where the skill says, tag it, and write the content the description asks for. The note is not finished while it is only a title.", kind_instructions(kind))];
+    };
+    vec![
+        format!("Write a note that declares the schema {}. Start from its starting note below, keep its `schema` field as it is, and fill every field and section from the description. Follow the synapse-vault skill: search the vault first and link to the notes that already exist, put the note where the skill says, tag it, and write the content the description asks for. Write it with `synapse vault-write`, which checks it against the schema: when it refuses the note, correct what it names and write it again. The note is not finished while it is only a title.", schema.id),
+        String::new(),
+        format!("The starting note of {}:", schema.id),
+        String::new(),
+        schema.skeleton.trim_end().to_string(),
+    ]
+}
+
 pub fn note_prompt(
     kind: NoteKind,
     description: &str,
@@ -696,12 +806,24 @@ pub fn note_prompt(
     projects: &[Project],
     chosen: Option<&Project>,
 ) -> String {
+    note_prompt_with(kind, description, harness, projects, chosen, None)
+}
+
+/// The prompt for a new note, which declares the schema when there is one.
+pub fn note_prompt_with(
+    kind: NoteKind,
+    description: &str,
+    harness: Harness,
+    projects: &[Project],
+    chosen: Option<&Project>,
+    schema: Option<&NoteSchema>,
+) -> String {
     let mut lines = vec![
         "Create one note in my Synapse Vault from the description below. Nobody can answer questions in this session, so decide what you would otherwise ask and carry on.".to_string(),
         String::new(),
-        format!("Write {}. Follow that skill and the synapse-vault skill: search the vault first and link to the notes that already exist, put the note where the skill says, tag it, and write the content the description asks for. The note is not finished while it is only a title.", kind_instructions(kind)),
-        String::new(),
     ];
+    lines.extend(what_to_write(kind, schema));
+    lines.push(String::new());
     lines.extend(command_rules(harness));
     lines.push(if harness == Harness::Claude {
         NEW_NOTE_FILE_RULE.into()

@@ -97,17 +97,59 @@ export function editPrompt(path: string, description: string, harness: Harness):
   ].join('\n')
 }
 
+// A schema the note is to declare: its id, and the starting note `synapse schema show` gives for it.
+export interface NoteSchema {
+  id: string
+  skeleton: string
+}
+
+// The schema a note is to declare, from what `synapse schema show <id> --json` answered: its starting
+// note, or a refusal that says why there is none, as for a schema that cannot be used or is not there.
+export function noteSchemaFrom(id: string, shown: CliResult): NoteSchema {
+  let answer: { skeleton?: unknown; problem?: unknown } = {}
+  try {
+    const parsed: unknown = JSON.parse(shown.stdout)
+    if (typeof parsed === 'object' && parsed !== null) answer = parsed
+  } catch {
+    // Not JSON: the reason is on standard error.
+  }
+  if (typeof answer.skeleton === 'string') return { id, skeleton: answer.skeleton }
+  const why =
+    typeof answer.problem === 'string' && answer.problem !== ''
+      ? answer.problem
+      : shown.stderr.trim() || 'it has no starting note'
+  throw new NoteFailed(`No note of ${id} can be written: ${why}`, 'conflict')
+}
+
+// What the session is told to write: a note of one of the three kinds, by its skill, or a note that
+// declares a schema, from that schema's starting note.
+function whatToWrite(kind: NoteKind, schema?: NoteSchema): string[] {
+  if (schema === undefined) {
+    return [
+      `Write ${KIND_INSTRUCTIONS[kind]}. Follow that skill and the synapse-vault skill: search the vault first and link to the notes that already exist, put the note where the skill says, tag it, and write the content the description asks for. The note is not finished while it is only a title.`,
+    ]
+  }
+  return [
+    `Write a note that declares the schema ${schema.id}. Start from its starting note below, keep its \`schema\` field as it is, and fill every field and section from the description. Follow the synapse-vault skill: search the vault first and link to the notes that already exist, put the note where the skill says, tag it, and write the content the description asks for. Write it with \`synapse vault-write\`, which checks it against the schema: when it refuses the note, correct what it names and write it again. The note is not finished while it is only a title.`,
+    '',
+    `The starting note of ${schema.id}:`,
+    '',
+    schema.skeleton.trimEnd(),
+  ]
+}
+
 export function notePrompt(
   kind: NoteKind,
   description: string,
   harness: Harness,
   projects: readonly Project[] = [],
   chosen?: Project,
+  schema?: NoteSchema,
 ): string {
   return [
     'Create one note in my Synapse Vault from the description below. Nobody can answer questions in this session, so decide what you would otherwise ask and carry on.',
     '',
-    `Write ${KIND_INSTRUCTIONS[kind]}. Follow that skill and the synapse-vault skill: search the vault first and link to the notes that already exist, put the note where the skill says, tag it, and write the content the description asks for. The note is not finished while it is only a title.`,
+    ...whatToWrite(kind, schema),
     '',
     ...(harness === 'Codex' ? [] : [COMMAND_RULES, '']),
     harness === 'Claude'

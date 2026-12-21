@@ -34,10 +34,14 @@ package body Synapse.Commands.Vault_Check is
    package Vault_Views renames Synapse.Core.Vault_Views;
 
    use type Synapse.Core.Vault_Views.Definition_Kind;
+   use type Synapse.Adapters.Schema_Loader.Schema_Source;
 
-   --  One note and what is said about it: a violation or a lint.
+   --  One note and what is said about it: a violation or a lint. A
+   --  violation also names the schema the note was checked against and
+   --  where it came from: "vault", "package", or empty when it was not found.
    type Row is record
-      Name, Message : Unbounded_String;
+      Name, Message  : Unbounded_String;
+      Schema, Source : Unbounded_String;
    end record;
    package Row_Vectors is new Ada.Containers.Vectors (Positive, Row);
 
@@ -89,14 +93,24 @@ package body Synapse.Commands.Vault_Check is
          --  Each vocabulary file is read once however many notes need it.
          Cache : Core.Note_Model.Vocabulary_Vectors.Vector;
 
+         --  The schema id and source of the note being checked, for its
+         --  violation.
+         Current_Schema, Current_Source : Unbounded_String;
+
          procedure Violation (Name, Message : String) is
          begin
-            Result.Violations.Append (Row'(Key (Name), Key (Message)));
+            Result.Violations.Append
+              (Row'
+                 (Name   => Key (Name), Message => Key (Message),
+                  Schema => Current_Schema, Source => Current_Source));
          end Violation;
 
          procedure Lint (Name, Message : String) is
          begin
-            Result.Lint.Append (Row'(Key (Name), Key (Message)));
+            Result.Lint.Append
+              (Row'
+                 (Name   => Key (Name), Message => Key (Message),
+                  others => <>));
          end Lint;
 
          function Cached (Stem : String) return Boolean is
@@ -120,9 +134,16 @@ package body Synapse.Commands.Vault_Check is
             Result.Declared := Result.Declared + 1;
             declare
                Id     : constant String := To_String (Declares.Value);
+               Where  : constant Loader.Location :=
+                 Loader.Locate (Env.Vars.all, Vault, Id);
                Loaded : constant Loader.Load_Result :=
                  Loader.Load_Schema (Env.Vars.all, Vault, Id);
             begin
+               Current_Schema := Key (Id);
+               Current_Source :=
+                 (if not Where.Found then Null_Unbounded_String
+                  elsif Where.Source = Loader.From_Vault then Key ("vault")
+                  else Key ("package"));
                if not Adapters.Schema_Loader.Load_Results.Is_Success (Loaded)
                then
                   Violation
@@ -268,7 +289,7 @@ package body Synapse.Commands.Vault_Check is
             return;
          end if;
       end loop;
-      Seen.Append (Row'(Key (File), Null_Unbounded_String));
+      Seen.Append (Row'(Name => Key (File), others => <>));
       Result.Files := Result.Files + 1;
    end Count_File;
 
@@ -341,14 +362,32 @@ package body Synapse.Commands.Vault_Check is
       end;
    end Check_Draft;
 
-   function Rows_JSON (Rows : Row_Vectors.Vector) return JSON.Value is
+   --  Each row as `{name, message}`; With_Schema adds `schema` and
+   --  `schema_source`, null when the schema was not found.
+   function Rows_JSON
+     (Rows : Row_Vectors.Vector; With_Schema : Boolean) return JSON.Value
+   is
       Items : JSON.Value_Array (1 .. Natural (Rows.Length));
    begin
       for I in Items'Range loop
-         Items (I) := JSON.Make_Object
-           ([(Key ("name"), JSON.Make_String (To_String (Rows (I).Name))),
-             (Key ("message"),
-              JSON.Make_String (To_String (Rows (I).Message)))]);
+         declare
+            R : Row renames Rows (I);
+         begin
+            if With_Schema then
+               Items (I) := JSON.Make_Object
+                 ([(Key ("name"), JSON.Make_String (To_String (R.Name))),
+                   (Key ("message"), JSON.Make_String (To_String (R.Message))),
+                   (Key ("schema"), JSON.Make_String (To_String (R.Schema))),
+                   (Key ("schema_source"),
+                    (if Length (R.Source) = 0 then JSON.Null_Value
+                     else JSON.Make_String (To_String (R.Source))))]);
+            else
+               Items (I) := JSON.Make_Object
+                 ([(Key ("name"), JSON.Make_String (To_String (R.Name))),
+                   (Key ("message"),
+                    JSON.Make_String (To_String (R.Message)))]);
+            end if;
+         end;
       end loop;
       return JSON.Make_Array (Items);
    end Rows_JSON;
@@ -395,10 +434,11 @@ package body Synapse.Commands.Vault_Check is
                      (Long_Long_Integer (Result.Violations.Length))),
                   (Key ("legacy"),
                    JSON.Make_Integer (Long_Long_Integer (Result.Legacy)))])),
-             (Key ("violations"), Rows_JSON (Result.Violations)),
+             (Key ("violations"),
+              Rows_JSON (Result.Violations, With_Schema => True)),
              (Key ("definitions"), JSON.Make_Array (Defs)),
              (Key ("problems"), JSON.Make_Array (Problems)),
-             (Key ("lint"), Rows_JSON (Result.Lint))]))
+             (Key ("lint"), Rows_JSON (Result.Lint, With_Schema => False))]))
         & LF;
    end To_JSON;
 
@@ -411,7 +451,12 @@ package body Synapse.Commands.Vault_Check is
       Parts : Unbounded_String;
    begin
       for R of Result.Violations loop
-         Append (Text, R.Name & HT & R.Message & LF);
+         Append
+           (Text,
+            R.Name & HT & R.Schema & " (" &
+            (if Length (R.Source) = 0 then To_Unbounded_String ("missing")
+             else R.Source) &
+            ")" & HT & R.Message & LF);
       end loop;
       for P of Result.Problems loop
          Append (Text, Vault_Views.Source_Errors.Image (P) & LF);

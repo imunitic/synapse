@@ -128,7 +128,8 @@ export type Page =
   | { kind: 'settings'; section: SettingsSection }
   | { kind: 'create'; definition: DefinitionKind }
   // Describing a note for an agent to write into the vault.
-  | { kind: 'new-note' }
+  // With a schema, the note declares that schema; else it is one of the three kinds.
+  | { kind: 'new-note'; schema?: string }
   // A definition's .synapse file.
   | { kind: 'definition'; definition: DefinitionKind; name: string; path: string }
   // `records` is the records folder of the Home card whose run it is; none for a run recorded in the
@@ -143,6 +144,10 @@ export type Page =
   | { kind: 'report'; id: string }
   // Writing a new view or report of the vault, by hand or with an agent.
   | { kind: 'new-view'; view: 'view' | 'report' }
+  // A note schema, shipped or the vault's own, by its id (`task-note/v1`).
+  | { kind: 'schema'; id: string }
+  // Writing a new note schema into the vault.
+  | { kind: 'new-schema' }
   // The terminals: one page with a tab for each session.
   | { kind: 'terminals' }
   // Where a shell, or a harness in a folder it works in, is started.
@@ -339,7 +344,7 @@ export function pageId(page: Page): string {
     case 'create':
       return `create:${page.definition}`
     case 'new-note':
-      return 'new-note'
+      return page.schema === undefined ? 'new-note' : `new-note:${page.schema}`
     case 'definition':
       return `definition:${page.definition}:${page.name}`
     case 'execution':
@@ -354,6 +359,10 @@ export function pageId(page: Page): string {
       return `report:${page.id}`
     case 'new-view':
       return `new-view:${page.view}`
+    case 'schema':
+      return `schema:${page.id}`
+    case 'new-schema':
+      return 'new-schema'
     case 'terminals':
       return 'terminals'
     case 'launch':
@@ -370,7 +379,7 @@ export function pageTitle(page: Page): string {
     case 'create':
       return `New ${DEFINITION_LABELS[page.definition].singular}`
     case 'new-note':
-      return 'New note'
+      return page.schema === undefined ? 'New note' : `New ${page.schema} note`
     case 'definition':
       return page.name
     case 'execution':
@@ -385,6 +394,10 @@ export function pageTitle(page: Page): string {
       return page.id
     case 'new-view':
       return `New ${page.view}`
+    case 'schema':
+      return page.id
+    case 'new-schema':
+      return 'New schema'
     case 'terminals':
       return 'Terminals'
     case 'launch':
@@ -415,6 +428,8 @@ export function sectionOf(page: Page): { section: RailSection; kind?: Definition
     case 'view':
     case 'report':
     case 'new-view':
+    case 'schema':
+    case 'new-schema':
       return { section: 'vault' }
     case 'execution':
       return { section: 'executions' }

@@ -245,6 +245,7 @@ package body Synapse.Core.Schema_Rules is
                   Message_Invalid := True;
                end if;
             elsif Name /= "severity"
+              and then Name /= "name"
               and then Name /= "when"
               and then Name /= "for_each"
               and then Name /= "where"

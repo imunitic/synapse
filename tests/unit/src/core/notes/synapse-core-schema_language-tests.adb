@@ -193,8 +193,8 @@ package body Synapse.Core.Schema_Language.Tests is
          2, 41, "'Required' takes True or False, not a string");
       Assert_Fails
         (Schema_With ("   Field a [Type => Text];"), 2, 21,
-         "'Type' takes String, Integer, Boolean, Timestamp or List, "
-         & "not 'Text'");
+         "'Type' takes String, Integer, Boolean, Timestamp, List, Id or "
+         & "Status, not 'Text'");
    end A_Wrong_Value_Kind_Fails;
 
    procedure A_Part_Name_Is_Used_Once (T : in out Test_Cases_Class) is
@@ -239,6 +239,44 @@ package body Synapse.Core.Schema_Language.Tests is
          "the check 'C' needs 'Message'");
    end A_Part_Needs_Its_Attributes;
 
+   procedure The_Rules_Of_Id_And_Status_Are_Checked
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert_Fails
+        (Schema_With ("   Section S [Type => String, Enum => [""a""]];"),
+         2, 23, "a section's Type can only be Status");
+      Assert_Fails
+        (Schema_With ("   Field s [Type => Status];"), 2, 10,
+         "Type => Status needs Enum");
+      Assert_Fails
+        (Schema_With ("   Section S [Type => Status];"), 2, 12,
+         "Type => Status needs Enum");
+      Assert_Fails
+        (Schema_With ("   Field i [Type => Id, Pattern => ""x""];"), 2, 25,
+         "'Pattern' is implied by Type => Id");
+      Assert_Fails
+        (Schema_With ("   Field i [Type => Id, Unique => True];"), 2, 25,
+         "'Unique' is implied by Type => Id");
+      Assert_Fails
+        (Schema_With ("   Field i [Type => Id, Fixed => True];"), 2, 25,
+         "'Fixed' is implied by Type => Id");
+      Assert_Fails
+        (Schema_With
+           ("   Field i [Type => Id];" & LF & "   Field j [Type => Id];"),
+         3, 10, "a schema has at most one part of type Id");
+      Assert_Fails
+        (Schema_With
+           ("   Field s [Type => Status, Enum => [""a""]];" & LF
+            & "   Section T [Type => Status, Enum => [""a""]];"),
+         3, 12, "a schema has at most one part of type Status");
+      Assert_Fails
+        ("Override Vault_Design_Note [Version => 1] {" & LF
+         & "   Section Status [Type => String];" & LF & "}" & LF,
+         2, 28, "a section's Type can only be Status");
+   end The_Rules_Of_Id_And_Status_Are_Checked;
+
    procedure An_Override_Takes_No_Description
      (T : in out Test_Cases_Class)
    is
@@ -253,6 +291,7 @@ package body Synapse.Core.Schema_Language.Tests is
    ---------------------------------------------------------------------------
    --  To_JSON
    ---------------------------------------------------------------------------
+
 
    package JSON renames Synapse.Core.JSON;
 
@@ -282,6 +321,90 @@ package body Synapse.Core.Schema_Language.Tests is
          What & ": want " & JSON.To_String (Parsed (Want)) & ", got "
          & JSON.To_String (Got));
    end Assert_JSON;
+
+   procedure An_Id_Field_Is_A_Fixed_Unique_String
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Doc : constant JSON.Value :=
+        Document
+          (Schema_With ("Field note_id [Type => Id, Required => True];"));
+   begin
+      Assert_JSON
+        (JSON.Member_Value (JSON.Member_Value (Doc, "frontmatter"), "fields"),
+         "{""note_id"": {""type"": ""string"", ""required"": true,"
+         & " ""pattern"": ""^[a-z][a-z0-9-]*-[0-9]{3,}$"","
+         & " ""mutable"": false, ""role"": ""id""}}",
+         "the Id field");
+      Assert_JSON
+        (JSON.Member_Value (Doc, "checks"),
+         "[{""name"": ""from field note_id"","
+         & " ""on_create"": {""var"": ""id_is_unique""},"
+         & " ""message"": ""frontmatter.note_id: identity already exists""}]",
+         "the check Unique gives");
+   end An_Id_Field_Is_A_Fixed_Unique_String;
+
+   procedure A_Status_Field_And_Section_Have_A_Role
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Doc : constant JSON.Value :=
+        Document
+          (Schema_With
+             ("Field status [Type => Status, Required => True,"
+              & " Enum => [""TODO"", ""DONE""]];"));
+   begin
+      Assert_JSON
+        (JSON.Member_Value (JSON.Member_Value (Doc, "frontmatter"), "fields"),
+         "{""status"": {""type"": ""string"", ""required"": true,"
+         & " ""enum"": [""TODO"", ""DONE""], ""role"": ""status""}}",
+         "the Status field");
+      Assert_JSON
+        (JSON.Member_Value (Doc, "checks"), "[]", "no derived check");
+      Assert_JSON
+        (Sections_Of
+           ("Section Status [Type => Status,"
+            & " Enum => [""Discussing"", ""Ready""]];"),
+         "[{""title"": ""Status"", ""level"": 2, ""required"": true,"
+         & " ""content"": {""type"": ""string"","
+         & " ""enum"": [""Discussing"", ""Ready""]},"
+         & " ""role"": ""status""}]",
+         "the Status section");
+   end A_Status_Field_And_Section_Have_A_Role;
+
+   --  A schema with neither type has no `role` anywhere.
+   function Has_Role (Item : JSON.Value) return Boolean is
+   begin
+      case JSON.Kind_Of (Item) is
+         when JSON.JSON_Object =>
+            for I in 1 .. JSON.Length (Item) loop
+               if JSON.Member_Key (Item, I) = "role"
+                 or else Has_Role (JSON.Member_At (Item, I))
+               then
+                  return True;
+               end if;
+            end loop;
+         when JSON.JSON_Array =>
+            for I in 1 .. JSON.Length (Item) loop
+               if Has_Role (JSON.Element (Item, I)) then
+                  return True;
+               end if;
+            end loop;
+         when others =>
+            null;
+      end case;
+      return False;
+   end Has_Role;
+
+   procedure A_Schema_Without_The_Types_Has_No_Role
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert
+        (not Has_Role (Document (Design_Note)),
+         "no role in " & JSON.To_String (Document (Design_Note)));
+   end A_Schema_Without_The_Types_Has_No_Role;
 
    procedure The_Design_Schema_Validates (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -411,16 +534,19 @@ package body Synapse.Core.Schema_Language.Tests is
    begin
       Assert_JSON
         (JSON.Member_Value (Doc, "checks"),
-         "[{""in"": [{""var"": ""frontmatter.project""},"
+         "[{""name"": ""from field project"","
+         & " ""in"": [{""var"": ""frontmatter.project""},"
          & " {""var"": ""vocabularies.p""}],"
          & " ""message"": ""frontmatter.project: not in p.conf""},"
-         & " {""on_create"": {""var"": ""id_is_unique""},"
+         & " {""name"": ""from field note_id"","
+         & " ""on_create"": {""var"": ""id_is_unique""},"
          & " ""message"": ""frontmatter.note_id: identity already exists""},"
-         & " {""all"": [{""var"": ""frontmatter.tags""},"
+         & " {""name"": ""from field tags"","
+         & " ""all"": [{""var"": ""frontmatter.tags""},"
          & " {""in"": [{""var"": """"}, {""var"": ""vocabularies.t""}]}],"
          & " ""message"": ""frontmatter.tags: every value must be in"
          & " t.conf""},"
-         & " {""eq"": [1, 1], ""message"": ""same""}]",
+         & " {""name"": ""Same"", ""eq"": [1, 1], ""message"": ""same""}]",
          "the derived checks, then the written one");
       Assert_JSON
         (JSON.Member_Value (JSON.Member_Value (Doc, "frontmatter"), "fields"),
@@ -447,12 +573,13 @@ package body Synapse.Core.Schema_Language.Tests is
    begin
       Assert_JSON
         (JSON.Member_Value (Doc, "checks"),
-         "[{""on_create"": {""eq"": [1, 1]}, ""message"": ""fresh""}]",
+         "[{""name"": ""Fresh"", ""on_create"": {""eq"": [1, 1]},"
+         & " ""message"": ""fresh""}]",
          "On => Create");
       Assert_JSON
         (JSON.Member_Value (Doc, "lints"),
-         "[{""eq"": [1, 2], ""severity"": ""error""},"
-         & " {""eq"": [2, 2], ""severity"": ""warn""}]",
+         "[{""name"": ""Loud"", ""eq"": [1, 2], ""severity"": ""error""},"
+         & " {""name"": ""Quiet"", ""eq"": [2, 2], ""severity"": ""warn""}]",
          "the lints, Warn by default");
    end On_Create_Wraps_The_Rule;
 
@@ -478,7 +605,7 @@ package body Synapse.Core.Schema_Language.Tests is
    begin
       Assert_JSON
         (JSON.Member_Value (Doc, "lints"),
-         "[{""=="": [{""var"": ""lines""}, 1],"
+         "[{""name"": ""No_Hard_Wrap"", ""=="": [{""var"": ""lines""}, 1],"
          & " ""for_each"": ""body.blocks"","
          & " ""where"": {""=="": [{""var"": ""kind""}, ""paragraph""]},"
          & " ""message"": ""a paragraph is wrapped by hand"","
@@ -486,7 +613,7 @@ package body Synapse.Core.Schema_Language.Tests is
          "the design's No_Hard_Wrap");
       Assert_JSON
         (JSON.Member_Value (Doc, "checks"),
-         "[{""on_create"": {""=="": [1, 1]},"
+         "[{""name"": ""Fresh"", ""on_create"": {""=="": [1, 1]},"
          & " ""when"": {""=="": [{""var"": ""body.sections.Status.text""},"
          & " ""Ready""]}, ""for_each"": ""body.blocks"","
          & " ""message"": ""fresh""}]",
@@ -584,7 +711,7 @@ package body Synapse.Core.Schema_Language.Tests is
          "the new pattern, the rest kept");
       Assert_JSON
         (JSON.Element (JSON.Member_Value (Doc, "lints"), 1),
-         "{""=="": [{""var"": ""lines""}, 1],"
+         "{""name"": ""No_Hard_Wrap"", ""=="": [{""var"": ""lines""}, 1],"
          & " ""for_each"": ""body.blocks"","
          & " ""where"": {""=="": [{""var"": ""kind""}, ""paragraph""]},"
          & " ""message"": ""a paragraph is wrapped by hand"","
@@ -651,7 +778,7 @@ package body Synapse.Core.Schema_Language.Tests is
         (JSON.Length (Checks) = 7, "three derived, three written, one new");
       Assert_JSON
         (JSON.Element (Checks, 7),
-         "{""eq"": [1, 1], ""message"": ""words""}",
+         "{""name"": ""Words"", ""eq"": [1, 1], ""message"": ""words""}",
          "the new check comes last");
       Assert_JSON
         (JSON.Element (Body_Member (Doc, "sections"), 3),
@@ -717,6 +844,26 @@ package body Synapse.Core.Schema_Language.Tests is
          2, 25, "'Where' needs 'For_Each'");
    end An_Override_Sets_Per_Item_Attributes;
 
+   procedure An_Override_Gives_The_Types (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Doc : constant JSON.Value :=
+        Applied_Document
+          (Override_With ("   Section Status [Type => Status];"));
+   begin
+      Assert_JSON
+        (JSON.Member_Value
+           (JSON.Element (Body_Member (Doc, "sections"), 1), "role"),
+         """status""", "the base Status section gets the role");
+      Assert_Apply_Fails
+        (Override_With ("   Field kind [Type => Status];"), 2, 10,
+         "Type => Status needs Enum");
+      Assert_Apply_Fails
+        (Override_With
+           ("   Section Status [Type => Status];" & LF
+            & "   Field kind [Type => Status, Enum => [""a""]];"),
+         3, 10, "a schema has at most one part of type Status");
+   end An_Override_Gives_The_Types;
+
    procedure An_Override_For_Another_Schema_Fails
      (T : in out Test_Cases_Class)
    is
@@ -749,6 +896,21 @@ package body Synapse.Core.Schema_Language.Tests is
    procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
+      Register_Routine
+        (T, The_Rules_Of_Id_And_Status_Are_Checked'Access,
+         "The rules of the types Id and Status are checked");
+      Register_Routine
+        (T, An_Id_Field_Is_A_Fixed_Unique_String'Access,
+         "An Id field is a fixed, unique string with the id pattern");
+      Register_Routine
+        (T, A_Status_Field_And_Section_Have_A_Role'Access,
+         "A Status field and a Status section have the role status");
+      Register_Routine
+        (T, A_Schema_Without_The_Types_Has_No_Role'Access,
+         "A schema without the types has no role");
+      Register_Routine
+        (T, An_Override_Gives_The_Types'Access,
+         "An override gives the types, and Apply checks their rules");
       Register_Routine
         (T, The_Design_Schema_Reads'Access,
          "The design-note schema of the design reads");

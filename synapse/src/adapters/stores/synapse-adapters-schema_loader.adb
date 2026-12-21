@@ -4,10 +4,8 @@ with Ada.Text_IO;
 
 with Synapse.Adapters.Conf_Files;
 with Synapse.Adapters.File_Bytes;
-with Synapse.Core.Language;
 with Synapse.Core.Note_Operators;
 with Synapse.Core.Note_Schema;
-with Synapse.Core.Schema_Language;
 with Synapse.Core.Text_Lists;
 
 package body Synapse.Adapters.Schema_Loader is
@@ -20,8 +18,6 @@ package body Synapse.Adapters.Schema_Loader is
    package Read_Results renames Schema_Language.Read_Results;
    package Note_Schema renames Synapse.Core.Note_Schema;
    package Note_Operators renames Synapse.Core.Note_Operators;
-
-   use type Schema_Language.Kind;
 
    Largest_Schema     : constant := 1_024 * 1_024;
    Largest_Vocabulary : constant := 4 * 1_024 * 1_024;
@@ -82,19 +78,117 @@ package body Synapse.Adapters.Schema_Loader is
    function Override_Path (Vault, Schema_Id : String) return String is
      (Vault & "/.synapse/schema-overrides/" & Schema_Id & ".synapse");
 
-   function Load_Schema
-     (V : Variables; Vault : String; Schema_Id : String) return Load_Result
-   is
+   function No_Shipped_Message (Schema_Id : String) return String is
+     ("no shipped schema " & Schema_Id & " for this override");
+
+   function Vault_Schema_Path (Vault, Schema_Id : String) return String is
+     (Vault & "/.synapse/schema/" & Schema_Id & ".synapse");
+
+   function Package_Path (Root, Schema_Id : String) return String is
+     (Root & "/schema/" & Schema_Id & ".synapse");
+
+   --  The content root, or empty when there is none.
+   function Content_Root (V : Variables) return String is
       Root : constant Synapse.Ports.Variables.Maybe_Value :=
         V.Get ("SYNAPSE_CONTENT_ROOT");
    begin
-      if not Root.Found or else Length (Root.Value) = 0 then
+      return (if Root.Found then To_String (Root.Value) else "");
+   end Content_Root;
+
+   --  Whether the package has a schema Schema_Id; never without a root.
+   function Is_Shipped (Root, Schema_Id : String) return Boolean is
+     (Root'Length > 0
+      and then Ada.Directories.Exists (Package_Path (Root, Schema_Id)));
+
+   --  The reserved-id error for the vault file at Path: at the name of the
+   --  definition in it, or at line 1, column 1 when it cannot be read.
+   function Reserved_Error
+     (Path, Schema_Id : String) return Source_Errors.Source_Error
+   is
+      Line, Column : Positive := 1;
+   begin
+      begin
+         declare
+            Read : constant Read_Results.Result :=
+              Schema_Language.Read
+                (File_Bytes.Read (Path, Largest_Schema), Path);
+         begin
+            if Read_Results.Is_Success (Read) then
+               Line   := Read_Results.Value (Read).Name.Line;
+               Column := Read_Results.Value (Read).Name.Column;
+            end if;
+         end;
+      exception
+         when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error
+            | Ada.IO_Exceptions.Device_Error | File_Bytes.Too_Large =>
+            null;
+      end;
+      return
+        Source_Errors.With_File
+          (Source_Errors.Make
+             (Schema_Id & " is a shipped schema; copy it under a kind name "
+              & "of your own",
+              Line, Column),
+           Path);
+   end Reserved_Error;
+
+   function Locate (V : Variables; Vault, Schema_Id : String) return Location
+   is
+      Root : constant String := Content_Root (V);
+   begin
+      if not Is_Safe_Schema_Id (Schema_Id) then
+         return (Found => False, Source => From_Package, Path => <>);
+      end if;
+      if Vault'Length > 0
+        and then Ada.Directories.Exists (Vault_Schema_Path (Vault, Schema_Id))
+      then
+         return
+           (Found  => True,
+            Source => From_Vault,
+            Path   =>
+              To_Unbounded_String (Vault_Schema_Path (Vault, Schema_Id)));
+      end if;
+      if Root'Length = 0 then
+         return (Found => False, Source => From_Package, Path => <>);
+      end if;
+      return
+        (Found  => Ada.Directories.Exists (Package_Path (Root, Schema_Id)),
+         Source => From_Package,
+         Path   => To_Unbounded_String (Package_Path (Root, Schema_Id)));
+   end Locate;
+
+   function Load_Schema
+     (V : Variables; Vault : String; Schema_Id : String) return Load_Result
+   is
+      Root  : constant String   := Content_Root (V);
+      Where : constant Location := Locate (V, Vault, Schema_Id);
+      Path  : constant String   := To_String (Where.Path);
+   begin
+      if Where.Found and then Where.Source = From_Vault then
+         if Is_Shipped (Root, Schema_Id) then
+            return Failed (Reserved_Error (Path, Schema_Id));
+         end if;
+         declare
+            Own : constant Read_Results.Result :=
+              Read_Checked (Path, Schema_Language.Schema_Kind, Schema_Id);
+         begin
+            if not Read_Results.Is_Success (Own) then
+               return Failed (Read_Results.Error (Own));
+            end if;
+            return
+              Load_Results.Success
+                (Schema_Language.To_JSON (Read_Results.Value (Own)));
+         end;
+      end if;
+
+      if Root'Length = 0 then
          return Failed ("ContentRootMissing");
+      end if;
+      if not Where.Found then
+         return Failed ("FileNotFound");
       end if;
 
       declare
-         Path : constant String :=
-           To_String (Root.Value) & "/schema/" & Schema_Id & ".synapse";
          Base : constant Read_Results.Result :=
            Read_Checked (Path, Schema_Language.Schema_Kind, Schema_Id);
          Patch_Path : constant String := Override_Path (Vault, Schema_Id);
@@ -141,6 +235,46 @@ package body Synapse.Adapters.Schema_Loader is
       when File_Bytes.Too_Large                                       =>
          return Failed ("StreamTooLong");
    end Load_Schema;
+
+   function Apply_Override
+     (V : Variables; Override : Synapse.Core.Language.Definition)
+      return Synapse.Core.Schema_Language.Read_Results.Result
+   is
+      Root : constant String := Content_Root (V);
+      Id   : constant String := Schema_Language.Id_Of (Override);
+   begin
+      if not Is_Safe_Schema_Id (Id) or else not Is_Shipped (Root, Id) then
+         return
+           Read_Results.Failure
+             (Source_Errors.Make
+                (No_Shipped_Message (Id), Override.Name.Line,
+                 Override.Name.Column));
+      end if;
+      declare
+         Path : constant String := Package_Path (Root, Id);
+         Base : Read_Results.Result;
+      begin
+         begin
+            Base := Read_Checked (Path, Schema_Language.Schema_Kind, Id);
+         exception
+            when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error
+               | Ada.IO_Exceptions.Device_Error | File_Bytes.Too_Large =>
+               return
+                 Read_Results.Failure
+                   (Source_Errors.With_File
+                      (Source_Errors.Make
+                         ("cannot be read: it is missing, unreadable or "
+                          & "larger than"
+                          & Natural'Image (Largest_Schema / 1_024) & " KiB",
+                          1, 1),
+                       Path));
+         end;
+         if not Read_Results.Is_Success (Base) then
+            return Base;
+         end if;
+         return Schema_Language.Apply (Read_Results.Value (Base), Override);
+      end;
+   end Apply_Override;
 
    package Sorting is new Core.Text_Lists.Vectors.Generic_Sorting;
 
@@ -214,6 +348,7 @@ package body Synapse.Adapters.Schema_Loader is
         V.Get ("SYNAPSE_CONTENT_ROOT");
       Has_Root : constant Boolean :=
         Root.Found and then Length (Root.Value) > 0;
+      Root_Text : constant String := Content_Root (V);
       Problems : Problem_Vectors.Vector;
 
       function Shipped_Path (Id : String) return String is
@@ -280,6 +415,24 @@ package body Synapse.Adapters.Schema_Loader is
       if Vault'Length = 0 then
          return Problems;
       end if;
+      for Id of Ids_In (Vault & "/.synapse/schema") loop
+         declare
+            Path : constant String :=
+              Vault_Schema_Path (Vault, To_String (Id));
+            Def  : Read_Results.Result;
+            Ok   : Boolean;
+         begin
+            if Has_Root and then Is_Shipped (Root_Text, To_String (Id)) then
+               Problems.Append (Reserved_Error (Path, To_String (Id)));
+            else
+               Read_One
+                 (Path, Schema_Language.Schema_Kind, To_String (Id), Def, Ok);
+               if Ok then
+                  Validate (Path, To_String (Id), Read_Results.Value (Def));
+               end if;
+            end if;
+         end;
+      end loop;
       for Id of Ids_In (Vault & "/.synapse/schema-overrides") loop
          declare
             Path : constant String := Override_Path (Vault, To_String (Id));
@@ -292,9 +445,7 @@ package body Synapse.Adapters.Schema_Loader is
                if not Ada.Directories.Exists (Shipped_Path (To_String (Id)))
                then
                   Problem
-                    (Path,
-                     "no shipped schema " & To_String (Id)
-                     & " for this override",
+                    (Path, No_Shipped_Message (To_String (Id)),
                      Read_Results.Value (Over).Name.Line,
                      Read_Results.Value (Over).Name.Column);
                else
@@ -337,6 +488,45 @@ package body Synapse.Adapters.Schema_Loader is
       end loop;
       return Problems;
    end Check_Files;
+
+   function List_Schemas
+     (V : Variables; Vault : String) return Listed_Vectors.Vector
+   is
+      Root   : constant String := Content_Root (V);
+      Listed : Listed_Vectors.Vector;
+
+      function Before (Left, Right : Listed_Schema) return Boolean is
+        (Left.Id < Right.Id
+         or else (Left.Id = Right.Id and then Left.Source < Right.Source));
+
+      package Listed_Sorting is new Listed_Vectors.Generic_Sorting (Before);
+   begin
+      if Vault'Length > 0 then
+         for Id of Ids_In (Vault & "/.synapse/schema") loop
+            Listed.Append
+              (Listed_Schema'
+                 (Id       => Id,
+                  Path     =>
+                    To_Unbounded_String
+                      (Vault_Schema_Path (Vault, To_String (Id))),
+                  Source   => From_Vault,
+                  Reserved => Is_Shipped (Root, To_String (Id))));
+         end loop;
+      end if;
+      if Root'Length > 0 then
+         for Id of Ids_In (Root & "/schema") loop
+            Listed.Append
+              (Listed_Schema'
+                 (Id       => Id,
+                  Path     =>
+                    To_Unbounded_String (Package_Path (Root, To_String (Id))),
+                  Source   => From_Package,
+                  Reserved => False));
+         end loop;
+      end if;
+      Listed_Sorting.Sort (Listed);
+      return Listed;
+   end List_Schemas;
 
    function Load_Vocabulary (V : Variables; Name : String) return Maybe_Text is
       Found : constant Conf_Files.Maybe_Path :=

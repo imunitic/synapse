@@ -256,6 +256,34 @@ package body Synapse.Core.Note_Schema.Tests is
             "      min_length: 3" & LF));
    end A_Schema_Without_Descriptions_Is_Valid_As_Before;
 
+   procedure A_Role_Is_Accepted_On_A_Field_And_A_Section
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Prefix : constant String := "schema.frontmatter.fields.title";
+
+      function Sections (Lines : String) return String is
+        (With_Body (H1_Ok & "  sections:" & LF & Lines));
+   begin
+      Accepts (With_Field ("      type: string" & LF & "      role: id" & LF));
+      Accepts
+        (With_Field ("      type: string" & LF & "      role: status" & LF));
+      Rejects
+        (With_Field ("      type: string" & LF & "      role: owner" & LF),
+         Prefix & ".role: must be id or status");
+      Rejects
+        (With_Field ("      type: string" & LF & "      role: 5" & LF),
+         Prefix & ".role: must be id or status");
+      Accepts
+        (Sections
+           ("    - title: Status" & LF & "      role: status" & LF
+            & "      content:" & LF & "        type: string" & LF
+            & "        enum: [A, B]" & LF));
+      Rejects
+        (Sections ("    - title: Status" & LF & "      role: id" & LF),
+         "schema.body.sections[0].role: must be status");
+   end A_Role_Is_Accepted_On_A_Field_And_A_Section;
+
    procedure Pattern_Faults_Have_Stable_Names
      (T : in out Test_Cases_Class)
    is
@@ -734,6 +762,9 @@ package body Synapse.Core.Note_Schema.Tests is
       Register_Routine
         (T, A_Schema_Without_Descriptions_Is_Valid_As_Before'Access,
          "A schema without descriptions is valid as before");
+      Register_Routine
+        (T, A_Role_Is_Accepted_On_A_Field_And_A_Section'Access,
+         "A role is accepted on a field and on a section");
       Register_Routine
         (T, Pattern_Faults_Have_Stable_Names'Access,
          "Pattern faults have stable names");

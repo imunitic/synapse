@@ -678,6 +678,29 @@ package body Synapse.Core.Note_Check.Tests is
                "frontmatter.a: must equal frontmatter.b");
    end Equality_Of_Two_Missing_Fields_Holds;
 
+   --  `name`, as To_JSON writes it on every check, is not part of the rule.
+   procedure A_Named_Check_Evaluates_As_Before (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Source : constant String :=
+        Schema (Extra_Fields =>
+                  "    a:" & LF & "      type: string" & LF
+                  & "      required: false" & LF
+                  & "    b:" & LF & "      type: string" & LF
+                  & "      required: false" & LF,
+                Checks => "checks:" & LF & "  - name: Same_Values" & LF
+                & "    eq:" & LF
+                & "      - var: frontmatter.a" & LF
+                & "      - var: frontmatter.b" & LF
+                & "    message: 'frontmatter.a: must equal frontmatter.b'"
+                & LF);
+   begin
+      Accepts
+        (Source, Note ("title: Example" & LF & "a: x" & LF & "b: x" & LF));
+      Rejects (Source, Note ("title: Example" & LF & "a: x" & LF),
+               "frontmatter.a: must equal frontmatter.b");
+   end A_Named_Check_Evaluates_As_Before;
+
    procedure Creation_Only_Rules_Skip_Updates (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Source : constant String :=
@@ -1467,6 +1490,9 @@ package body Synapse.Core.Note_Check.Tests is
       Register_Routine
         (T, Equality_Of_Two_Missing_Fields_Holds'Access,
          "Equality of two missing fields holds");
+      Register_Routine
+        (T, A_Named_Check_Evaluates_As_Before'Access,
+         "A named check evaluates as before");
       Register_Routine
         (T, Creation_Only_Rules_Skip_Updates'Access,
          "Creation-only rules skip updates");
