@@ -43,7 +43,7 @@ FROM node:24-bookworm-slim
 # The remote host must be able to clone repositories and run the Git-backed
 # task/diff workflow. Agent credentials are never part of this image.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git ca-certificates procps \
+    && apt-get install -y --no-install-recommends git ca-certificates procps bubblewrap \
     && rm -rf /var/lib/apt/lists/*
 
 # The system libraries headless Chromium needs (Playwright's list for Debian 12)

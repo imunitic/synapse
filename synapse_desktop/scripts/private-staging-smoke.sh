@@ -93,6 +93,7 @@ for backend in backend_a backend_b; do
   # Harnesses are seeded into each home and updates land there too.
   "${compose[@]}" exec -T "$backend" bash -ec '
     synapse-harnesses status
+    bwrap --version
     for h in claude codex opencode gh; do test "$(command -v "$h")" = "/home/node/.local/bin/$h"; done
     test "$(npm config get prefix)" = /home/node/.local
   '
