@@ -53,9 +53,11 @@ async function closeOtherDialogs(): Promise<void> {
   )
 }
 
+// A link for a run opens the run dialog over the page that shows, as the Run button of the
+// pipeline list does; any other link opens its page.
 function showIt(dispatch: Dispatch<Action>, { page, run }: Shown): void {
-  dispatch({ type: 'openPage', page })
   if (run !== undefined) dispatch({ type: 'openRunDialog', ...run })
+  else dispatch({ type: 'openPage', page })
 }
 
 export function useAppLinks(dispatch: Dispatch<Action>): AppLinks {

@@ -359,10 +359,8 @@ export function PipelinePage({
           firstStep={description?.steps[0]?.name}
           input={description?.input}
           onClose={() => setRunning(false)}
-          onStarted={(id) => {
-            setRunning(false)
-            onOpen({ kind: 'execution', id })
-          }}
+          // The pipeline's page stays; the run is in the Executions list.
+          onStarted={() => setRunning(false)}
           onStartInteractive={(input, folder, runName, selection) => {
             setRunning(false)
             onStartInteractive(input, folder, runName, selection)

@@ -153,6 +153,13 @@ export interface Tab {
   page: Page
 }
 
+// A file chosen in a list of changed files, and the key of what the list showed when it was chosen:
+// once the list shows something else, the choice no longer counts.
+export interface ChosenFile {
+  key: string
+  path: string
+}
+
 export interface ShellState {
   section: RailSection
   panelOpen: boolean
@@ -174,6 +181,9 @@ export interface ShellState {
   // The repositories and folders shut in the sidebar's lists of files, by the id of the session or
   // the run whose they are; none is all open.
   changesShut: Record<string, string[]>
+  // The file chosen in each list of the Changes sidebar, by owner and then by the list's scope, with
+  // the key it was chosen under. Kept here so that it stays when the list is taken off the screen.
+  changesChosen: Record<string, Record<string, ChosenFile>>
   definitionKind: DefinitionKind
   tabs: Tab[]
   activeId: string | null
@@ -218,6 +228,7 @@ export const initialState: ShellState = {
   activityKinds: {},
   activityFiles: {},
   changesShut: {},
+  changesChosen: {},
   definitionKind: 'pipeline',
   tabs: [],
   activeId: null,
@@ -252,6 +263,7 @@ export type Action =
   | { type: 'setActivityFile'; session: string; file: string | null }
   // A repository or a folder of a session's or a run's lists is shut, or opened again.
   | { type: 'toggleChangesShut'; owner: string; item: string }
+  | { type: 'chooseChangesFile'; owner: string; scope: string; choice: ChosenFile }
   | { type: 'showChanges'; path?: string }
   | { type: 'selectDefinitionKind'; kind: DefinitionKind }
   | { type: 'openPage'; page: Page }
@@ -498,6 +510,11 @@ function step(state: ShellState, action: Action): ShellState {
         ...state,
         activityFiles: { ...state.activityFiles, [action.session]: action.file },
       }
+
+    case 'chooseChangesFile': {
+      const chosen = { ...state.changesChosen[action.owner], [action.scope]: action.choice }
+      return { ...state, changesChosen: { ...state.changesChosen, [action.owner]: chosen } }
+    }
 
     case 'toggleChangesShut': {
       const shut = state.changesShut[action.owner] ?? []
@@ -762,6 +779,7 @@ function step(state: ShellState, action: Action): ShellState {
         activityKinds: without(state.activityKinds, action.id),
         activityFiles: without(state.activityFiles, action.id),
         changesShut: without(state.changesShut, action.id),
+        changesChosen: without(state.changesChosen, action.id),
       }
       // The page has nothing to show without a session.
       return shells.length === 0 ? reduce(next, { type: 'closeTab', id: 'terminals' }) : next
@@ -840,6 +858,7 @@ function step(state: ShellState, action: Action): ShellState {
           gitCommits: without(state.gitCommits, closing.id),
           gitQueries: without(state.gitQueries, closing.id),
           changesShut: without(state.changesShut, closing.id),
+          changesChosen: without(state.changesChosen, closing.id),
         }
       // Closing the terminals page ends the sessions in it, except an interactive run that is going
       // on: closing the tab is not stopping the run, which stays where it can be shown again.
