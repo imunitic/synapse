@@ -38,7 +38,8 @@ fn schema_file(vault: &Path, id: &str, text: &str) -> PathBuf {
     let path = vault
         .join(".synapse")
         .join("schema")
-        .join(format!("{id}.synapse"));
+        .join(id.split_once('/').map_or(id, |(kind, _)| kind))
+        .join(format!("{}.synapse", id.rsplit('/').next().unwrap_or(id)));
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, text).unwrap();
     path
