@@ -97,7 +97,7 @@ Use the folder name exactly as `Index.md` spells it. The note goes flat at `{cat
 
 ## Confirm
 
-Report the file path and the id.
+Report the file path, and the id with its link as the `synapse-vault` skill's "Give the link with the name" says: `{id}, synapse://note/{id}`.
 
 - Bare mode: also report the Summary that was written.
 - Task mode: remind the user that the `synapse-task` skill manages later status changes.

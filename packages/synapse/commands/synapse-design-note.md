@@ -68,7 +68,7 @@ The id lives only in frontmatter. The title, the `# ` heading and the filename a
 
 ## Workflow
 
-The discussion is free-form, with no fixed order of steps. Create the note at the first substantive answer. Update it after every meaningful exchange; do not wait until the end.
+The discussion is free-form, with no fixed order of steps. Create the note at the first substantive answer, and give its id and link when you do: `{note_id}, synapse://note/{note_id}`. Update it after every meaningful exchange; do not wait until the end.
 
 Angles worth covering (skip the ones that do not apply):
 - What problem are we solving, and why now?
@@ -94,8 +94,8 @@ A note stays `Discussing` by default. Mark it `Ready` only when both of these ho
 - No question left in `## Open Questions` blocks the work. A deferred question that synapse-task-note does not need answered is allowed; a blocking one is not.
 
 Then:
-- Both hold: set `Ready` and say "Design note ready: `designs/{project}/{Topic}.md`. Generate the task with `/synapse-task-note \"{topic}\"` whenever you want to implement it."
-- There is nothing to build: set `Reference` and say "Design note concluded as Reference: `designs/{project}/{Topic}.md`. No task note needed."
+- Both hold: set `Ready` and say "Design note ready: `designs/{project}/{Topic}.md` ({note_id}, synapse://note/{note_id}). Generate the task with `/synapse-task-note \"{topic}\"` whenever you want to implement it."
+- There is nothing to build: set `Reference` and say "Design note concluded as Reference: `designs/{project}/{Topic}.md` ({note_id}, synapse://note/{note_id}). No task note needed."
 - Anything else: it stays `Discussing`. This is the usual outcome and needs no apology.
 
 If you are unsure which applies, ask the user.

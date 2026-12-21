@@ -63,12 +63,22 @@ function startTauriSource(source: LinkSource): void {
 
 let pageSource: LinkSource | null = null
 
-// Calls the handler with each link that reaches the page. Returns what ends the subscription.
-export function onAppLink(handler: (link: string) => void): () => void {
+function source(): LinkSource {
   if (pageSource === null) {
     pageSource = new LinkSource()
     if (inTauri()) startTauriSource(pageSource)
     else startBrowserSource(pageSource)
   }
-  return pageSource.subscribe(handler)
+  return pageSource
+}
+
+// Calls the handler with each link that reaches the page. Returns what ends the subscription.
+export function onAppLink(handler: (link: string) => void): () => void {
+  return source().subscribe(handler)
+}
+
+// A link from inside the page, such as one clicked in a terminal: it is shown as one from the
+// system is, without leaving the page.
+export function arriveAppLink(link: string): void {
+  source().arrive(link)
 }

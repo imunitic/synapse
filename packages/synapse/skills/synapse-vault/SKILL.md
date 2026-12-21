@@ -43,6 +43,10 @@ A search that finds nothing is a real result. Say so in one line in the note you
 
 When `synapse-open` is on the `PATH` and the person asks to see a note in the app, run `synapse-open note <id or path>`. Never run it on your own initiative: it takes the focus from what the person is doing.
 
+### Give the link with the name
+
+The first time a reply names a note, give its id and its link side by side: `synapse-180, synapse://note/synapse-180`. Later mentions in the same reply give the id alone. A note without an id gets its path in the link, with each space as `%20`. Name a view, a report or a schema the same way: `Vault_Health, synapse://report/Vault_Health`, `Ready_Without_Task, synapse://view/Ready_Without_Task`, `vault-task-note/v1, synapse://schema/vault-task-note/v1`. When the reply points at one section of a note, link the section: `synapse://note/synapse-176#Open%20Questions`, with a sub-section as `Approach::Alternatives%20considered`. Write the link as plain text, not as a Markdown link. Printing a link opens nothing: in Synapse Desktop's terminal the person opens it with Cmd or Ctrl and a click, and elsewhere the system opens it in the app.
+
 ## Views and reports
 
 A view is a saved `vault-search`: a JsonLogic rule and the fields each row shows. A report is a named set of views. Use them when the question is already saved, instead of writing the rule again:
@@ -125,7 +129,7 @@ Create notes with the authoring commands:
 - `/synapse-design-note` creates a design note under `designs/{project}/`.
 - `/synapse-task-note` compiles a `Ready` design note into a task note.
 
-They pick the folder, the id, the tags and the time. If you must create a note with `vault-write` directly, follow the steps of the matching command exactly.
+They pick the folder, the id, the tags and the time. If you must create a note with `vault-write` directly, follow the steps of the matching command exactly. After creating a note, report its id and its link as "Give the link with the name" says.
 
 The rules every note follows:
 
