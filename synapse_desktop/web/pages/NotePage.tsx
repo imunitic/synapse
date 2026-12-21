@@ -48,7 +48,7 @@ import { opensNoteSearch } from '../domain/note-search.ts'
 import { usePageVisible } from '../state/page-visible.tsx'
 import type { Page } from '../state/state.ts'
 import { addNoteComment } from '../state/note-reviews.ts'
-import { registerNoteHeadings } from '../state/note-headings.ts'
+import { pendingHeading, registerNoteHeadings, takePendingHeading } from '../state/note-headings.ts'
 import { useLoad } from '../state/useLoad.ts'
 import { useWatch } from '../state/useWatch.ts'
 
@@ -327,6 +327,18 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
     }),
     [paths, shared, commentable, commenting, path],
   )
+
+  // A link that named a heading of this note: the page scrolls to it once the heading is paired
+  // with its place in the body.
+  useEffect(() => {
+    const section = pendingHeading(path)
+    if (section === null || ![...paths.values()].includes(section)) return
+    takePendingHeading(path)
+    const element = [
+      ...(article.current?.querySelectorAll<HTMLElement>('[data-section]') ?? []),
+    ].find((candidate) => candidate.dataset.section === section)
+    element?.scrollIntoView({ block: 'start' })
+  }, [path, paths])
 
   // The Outline sidebar reaches the headings through the registry while this page shows the note.
   useEffect(

@@ -29,3 +29,29 @@ export function registerNoteHeadings(path: string, headings: NoteHeadings): () =
 export function noteHeadings(path: string): NoteHeadings | null {
   return registered.get(path) ?? null
 }
+
+// A heading a link asked for, by note path, until the note's page has it on the page and scrolls
+// to it. Kept on the global object for the same reason as the registry.
+const pendingGlobal = globalThis as typeof globalThis & {
+  __synapsePendingHeadings?: Map<string, string>
+}
+pendingGlobal.__synapsePendingHeadings ??= new Map()
+const pending = pendingGlobal.__synapsePendingHeadings
+
+// Asks the page of the note at `path` to scroll to the heading with this doc-map path, now or once
+// it shows the heading.
+export function scrollWhenShown(path: string, section: string): void {
+  pending.set(path, section)
+}
+
+// The heading a link asked the note at `path` to scroll to, if any, which is then forgotten.
+export function takePendingHeading(path: string): string | null {
+  const section = pending.get(path) ?? null
+  pending.delete(path)
+  return section
+}
+
+// The heading a link asked for, without forgetting it.
+export function pendingHeading(path: string): string | null {
+  return pending.get(path) ?? null
+}

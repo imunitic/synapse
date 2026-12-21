@@ -364,3 +364,30 @@ mod running {
         assert!(started.elapsed() < Duration::from_secs(4));
     }
 }
+
+#[test]
+fn a_view_a_report_and_a_schema_have_their_links() {
+    assert_eq!(
+        ask(&["view", "Ready_Without_Task"]),
+        opens("synapse://view/Ready_Without_Task")
+    );
+    assert_eq!(
+        ask(&["report", "Vault_Health", "--print"]),
+        prints("synapse://report/Vault_Health")
+    );
+    // The `/` of a schema id is encoded; the app decodes the value.
+    assert_eq!(
+        ask(&["schema", "vault-task-note/v1"]),
+        opens("synapse://schema/vault-task-note%2Fv1")
+    );
+}
+
+#[test]
+fn a_note_with_a_heading_has_it_after_a_hash() {
+    assert_eq!(
+        ask(&["note", "synapse-176#Approach::Alternatives considered"]),
+        opens("synapse://note/synapse-176#Approach%3A%3AAlternatives%20considered")
+    );
+    // A `#` with nothing on one side is part of the value.
+    assert_eq!(ask(&["note", "a#"]), opens("synapse://note/a%23"));
+}

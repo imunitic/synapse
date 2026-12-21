@@ -43,7 +43,35 @@ const PAGES = [
   { shows: 'a run', link: 'synapse://execution/exec-fixture1', tab: 'exec-fixture1' },
   { shows: 'a note by its path', link: 'synapse://note/designs/a.md', tab: 'a' },
   { shows: 'a note by its id', link: 'synapse://note/e2e-901', tab: 'linked' },
+  { shows: 'a view', link: 'synapse://view/Ready_Without_Task', tab: 'Ready_Without_Task' },
+  { shows: 'a report', link: 'synapse://report/Vault_Health', tab: 'Vault_Health' },
+  { shows: 'a schema', link: 'synapse://schema/vault-task-note/v1', tab: 'vault-task-note/v1' },
 ]
+
+test('a link to a section of a note scrolls the note to it, and says when there is none', async ({
+  page,
+}) => {
+  const long = join(world().vault, 'designs', 'long.md')
+  const filler = Array.from({ length: 80 }, (_, i) => `Paragraph ${i} of the note.`).join('\n\n')
+  writeFileSync(long, `# long\n\n## Near\n\n${filler}\n\n## Far\n\nThe end.\n`)
+  try {
+    await page.goto('/#open=synapse://note/designs/long.md#Far')
+    const far = showingPage(page).getByRole('heading', { level: 2, name: 'Far' })
+    await expect(far).toBeInViewport()
+    await expect(message(page)).toHaveCount(0)
+
+    await openLink(page, 'synapse://note/designs/long.md#Nowhere')
+    await expect(message(page)).toContainText(
+      'The note has no heading "Nowhere", or more than one.',
+    )
+    await expect(page.getByRole('tab', { name: 'long', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  } finally {
+    rmSync(long, { force: true })
+  }
+})
 
 for (const { shows, link, tab } of PAGES) {
   test(`a link shows ${shows}, when the app starts with it and when it is open`, async ({

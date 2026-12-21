@@ -34,9 +34,13 @@ usage: synapse-open <kind> <value> [--print]
 
 Shows something in Synapse Desktop. It only shows: nothing is started or changed.
 
-  note <id or path>   a note of the vault
+  note <id or path>   a note of the vault; <id>#<heading> scrolls it to a heading,
+                      named by its path below the title, such as Approach::Notes
   execution <id>      a run
   pipeline <name>     a pipeline
+  view <id>           a view of the vault
+  report <id>         a report of the vault
+  schema <id>         a note schema, such as vault-task-note/v1
   run <pipeline>      the dialog that starts a run, filled in; the person starts it
 
   --input <file>      with run, the JSON input; '-' reads it from standard input
@@ -86,7 +90,10 @@ pub fn asked(
     let Some((kind, rest)) = args.split_first() else {
         return Err(usage("say what to open"));
     };
-    if !matches!(kind.as_str(), "note" | "execution" | "pipeline" | "run") {
+    if !matches!(
+        kind.as_str(),
+        "note" | "execution" | "pipeline" | "run" | "view" | "report" | "schema"
+    ) {
         return Err(usage(format!("unknown kind '{kind}'")));
     }
     let mut print = false;
@@ -141,7 +148,14 @@ pub fn asked(
     }
 
     let query = run_query(&options, folder, read)?;
-    let link = format!("synapse://{kind}/{}{query}", encoded(value));
+    // A note's heading goes after a `#`, encoded on its own.
+    let target = match (kind.as_str(), value.split_once('#')) {
+        ("note", Some((note, heading))) if !note.is_empty() && !heading.is_empty() => {
+            format!("{}#{}", encoded(note), encoded(heading))
+        }
+        _ => encoded(value),
+    };
+    let link = format!("synapse://{kind}/{target}{query}");
     // An encoded link is ASCII, so its bytes are its characters.
     if link.len() > limit {
         let mut message = format!(

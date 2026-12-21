@@ -42,6 +42,41 @@ function searchIds(stdin: string | undefined): CliResult {
   return ok(rows.map((n) => `${n.path}\t${n.note_id ?? 'null'}\t${n.task_id ?? 'null'}\n`).join(''))
 }
 
+const definition = (id: string) => ({ id, description: '', shipped: true, file: `/s/${id}` })
+const DEFINED: Record<'--views' | '--reports', string> = {
+  '--views': JSON.stringify({
+    format: 'synapse-vault-search-definitions/v1',
+    views: [{ ...definition('Ready_Without_Task'), fields: [] }],
+  }),
+  '--reports': JSON.stringify({
+    format: 'synapse-vault-search-definitions/v1',
+    reports: [{ ...definition('Vault_Health'), sections: [] }],
+  }),
+}
+
+const SCHEMAS = JSON.stringify({
+  schemas: [
+    {
+      id: 'vault-task-note/v1',
+      source: 'package',
+      path: '/p/vault-task-note/v1.synapse',
+      notes: 1,
+      reserved: false,
+      overridden: false,
+      id_field: 'task_id',
+      status: { field: 'status' },
+      problem: null,
+    },
+  ],
+})
+
+const DOC_MAP = [
+  'heading\ta b',
+  'heading\ta b::Approach',
+  'heading\ta b::Approach::Alternatives considered',
+  'frontmatter\tnote_id',
+].join('\n')
+
 function world(recordsDir: string | null = '/runs'): Transport {
   return fakeTransport({
     paths: { definitionDirs: [], recordsDir },
@@ -53,12 +88,18 @@ function world(recordsDir: string | null = '/runs'): Transport {
         case 'vault-list':
           return ok(NOTES.map((note) => `${note.path}\n`).join(''))
         case 'vault-search':
+          if (args[1] === '--views' || args[1] === '--reports') return ok(DEFINED[args[1]])
           expect(args).toEqual([
             'vault-search',
             '--fields',
             'frontmatter.note_id,frontmatter.task_id',
           ])
           return searchIds(options?.stdin)
+        case 'vault-doc-map':
+          return ok(DOC_MAP)
+        case 'schema':
+          expect(args).toEqual(['schema', 'list', '--json'])
+          return ok(SCHEMAS)
         default:
           throw new Error(`not expected: ${args.join(' ')}`)
       }
@@ -198,5 +239,49 @@ describe('a link that cannot be opened', () => {
         problem('The link could not be opened: no vault is configured'),
       )
     }
+  })
+})
+
+describe('a link to a view, a report or a schema', () => {
+  it('shows its page', async () => {
+    expect(await resolveAppLink(world(), 'synapse://view/Ready_Without_Task')).toEqual({
+      kind: 'show',
+      page: { kind: 'view', id: 'Ready_Without_Task' },
+    })
+    expect(await resolveAppLink(world(), 'synapse://report/Vault_Health')).toEqual({
+      kind: 'show',
+      page: { kind: 'report', id: 'Vault_Health' },
+    })
+    expect(await resolveAppLink(world(), 'synapse://schema/vault-task-note/v1')).toEqual({
+      kind: 'show',
+      page: { kind: 'schema', id: 'vault-task-note/v1' },
+    })
+  })
+
+  it('says when there is none', async () => {
+    expect(await resolveAppLink(world(), 'synapse://view/Nope')).toEqual(
+      problem('There is no view Nope.'),
+    )
+    expect(await resolveAppLink(world(), 'synapse://report/Nope')).toEqual(
+      problem('There is no report Nope.'),
+    )
+    expect(await resolveAppLink(world(), 'synapse://schema/nope/v1')).toEqual(
+      problem('There is no schema nope/v1.'),
+    )
+  })
+})
+
+describe('a link to a section of a note', () => {
+  it('shows the note with the full path of the heading to scroll to', async () => {
+    expect(
+      await resolveAppLink(world(), 'synapse://note/demo-001#Alternatives%20considered'),
+    ).toEqual({ ...note('designs/a b.md'), heading: 'a b::Approach::Alternatives considered' })
+  })
+
+  it('shows the note with a notice when it has no such heading', async () => {
+    expect(await resolveAppLink(world(), 'synapse://note/demo-001#Nothing')).toEqual({
+      ...note('designs/a b.md'),
+      notice: 'The note has no heading "Nothing", or more than one.',
+    })
   })
 })
