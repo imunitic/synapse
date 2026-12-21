@@ -15,8 +15,10 @@ with Synapse.Ports.Store;
 --  filtering, which would be too much to put in front of a reader, and not so
 --  little that answering a question needs a second read of every match.
 --
---  A filter sees `path`, `content`, `frontmatter.*` and `tags`. Links and
---  backlinks would need an index of the whole vault and are not here.
+--  A filter sees `path`, `content`, `frontmatter.*` and `tags`, and
+--  `body.blocks` and `body.sections` when the filter or a field reads one of
+--  them: the body is parsed into blocks only then. Links and backlinks would
+--  need an index of the whole vault and are not here.
 
 package Synapse.Core.Vault_Query is
 
@@ -39,7 +41,9 @@ package Synapse.Core.Vault_Query is
    --  evaluation fails (an unknown operator): it just does not match. For
    --  each match every field is read as `{"var": field}`, a field that cannot
    --  be evaluated or is not there reading as null. Fields may be empty,
-   --  giving only the paths.
+   --  giving only the paths. A note's data has `body.blocks` and
+   --  `body.sections` only when the filter references either (a `var` path
+   --  equal to it or below it) or a field's path is either or below it.
    --
    --  A clause of a top-level `and` that mentions nothing but `path`, or a
    --  filter that does so as a whole, is tried on the name alone first: a
@@ -55,6 +59,9 @@ package Synapse.Core.Vault_Query is
 
    --  `{path, content, frontmatter, tags}`: everything a filter in this vault
    --  has had to match on. `tags` is also reachable as `frontmatter.tags`.
-   function Note_Data (Path, Text : String) return JSON.Value;
+   --  With With_Blocks, also `body` with `blocks` and `sections` from
+   --  Note_Blocks, each `line` counted in the whole note file.
+   function Note_Data
+     (Path, Text : String; With_Blocks : Boolean := False) return JSON.Value;
 
 end Synapse.Core.Vault_Query;

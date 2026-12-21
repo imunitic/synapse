@@ -506,6 +506,9 @@ package body Synapse.Core.Note_Schema.Tests is
 
    procedure Lints_Are_Checked (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
+      Wrap : constant String :=
+        "  - hard_wrap:" & LF & "      - var: body.prose" & LF & "      - 80"
+        & LF;
    begin
       Accepts (Head & Fm_Ok & Body_Ok & Checks_Ok);
       Rejects
@@ -515,22 +518,16 @@ package body Synapse.Core.Note_Schema.Tests is
         (With_Lints ("  - severity: warn" & LF),
          "schema.lints[0]: exactly one rule operator is required");
       Rejects
-        (With_Lints
-           ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-            "    severity: warn" & LF & "    extra: 1" & LF),
+        (With_Lints (Wrap & "    severity: warn" & LF & "    extra: 1" & LF),
          "schema.lints[0]: exactly one rule operator is required");
       Rejects
-        (With_Lints
-           ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-            "    message: 5" & LF & "    severity: warn" & LF),
+        (With_Lints (Wrap & "    message: 5" & LF & "    severity: warn" & LF),
          "schema.lints[0].message: must be string");
       Rejects
-        (With_Lints ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF),
+        (With_Lints (Wrap),
          "schema.lints[0].severity: required string is missing");
       Rejects
-        (With_Lints
-           ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-            "    severity: critical" & LF),
+        (With_Lints (Wrap & "    severity: critical" & LF),
          "schema.lints[0].severity: unsupported value 'critical'");
       Rejects
         (With_Lints
@@ -540,19 +537,54 @@ package body Synapse.Core.Note_Schema.Tests is
       Rejects
         (With_Lints ("  - eq: null" & LF & "    severity: warn" & LF),
          "schema.lints[0].eq: a bare null is not valid here");
-      Accepts
-        (With_Lints
-           ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-            "    severity: ignore" & LF));
-      Accepts
-        (With_Lints
-           ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-            "    severity: warn" & LF));
-      Accepts
-        (With_Lints
-           ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-            "    severity: error" & LF));
+      Accepts (With_Lints (Wrap & "    severity: ignore" & LF));
+      Accepts (With_Lints (Wrap & "    severity: warn" & LF));
+      Accepts (With_Lints (Wrap & "    severity: error" & LF));
    end Lints_Are_Checked;
+
+   procedure Per_Item_Keys_Are_Checked (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Rule : constant String :=
+        "  - eq:" & LF & "      - var: lines" & LF & "      - 1" & LF;
+   begin
+      Accepts
+        (With_Lints
+           (Rule & "    when:" & LF & "      var: body.prose" & LF &
+            "    for_each: body.blocks" & LF & "    where:" & LF &
+            "      eq:" & LF & "        - var: kind" & LF &
+            "        - paragraph" & LF &
+            "    message: a paragraph is wrapped by hand" & LF &
+            "    severity: warn" & LF));
+      Rejects
+        (With_Lints
+           (Rule & "    where:" & LF & "      var: kind" & LF &
+            "    severity: warn" & LF),
+         "schema.lints[0].where: needs for_each");
+      Rejects
+        (With_Checks
+           ("checks:" & LF & Rule & "    for_each: """"" & LF),
+         "schema.checks[0].for_each: must be a non-empty string");
+      Rejects
+        (With_Checks ("checks:" & LF & Rule & "    for_each: 3" & LF),
+         "schema.checks[0].for_each: must be a non-empty string");
+      Rejects
+        (With_Checks ("checks:" & LF & Rule & "    when: null" & LF),
+         "schema.checks[0].when: a bare null is not valid here");
+      Rejects
+        (With_Checks
+           ("checks:" & LF & Rule & "    when:" & LF & "      frob: 1" & LF),
+         "schema.checks[0].when: unknown operator 'frob'");
+      Rejects
+        (With_Checks
+           ("checks:" & LF & Rule & "    for_each: body.blocks" & LF &
+            "    where: null" & LF),
+         "schema.checks[0].where: a bare null is not valid here");
+      Rejects
+        (With_Checks
+           ("checks:" & LF & Rule & "    for_each: body.blocks" & LF &
+            "    where:" & LF & "      frob: 1" & LF),
+         "schema.checks[0].where: unknown operator 'frob'");
+   end Per_Item_Keys_Are_Checked;
 
    procedure Severities_Parse (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -572,14 +604,28 @@ package body Synapse.Core.Note_Schema.Tests is
       pragma Unreferenced (T);
       Source : constant String :=
         With_Lints
-          ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-           "    severity: warn" & LF);
+          ("  - hard_wrap:" & LF & "      - var: body.prose" & LF &
+           "      - 80" & LF & "    severity: warn" & LF);
+
+      --  A lint with one of the operators this release removed.
+      function Removed (Name : String) return String
+      is (With_Lints
+            ("  - " & Name & ":" & LF & "      var: body.prose" & LF &
+             "    severity: warn" & LF));
    begin
       Assert
         (Message_Of (Source, JSON_Logic.No_Operators) =
-         "schema.lints[0]: unknown operator 'no_hard_wrap'",
+         "schema.lints[0]: unknown operator 'hard_wrap'",
          "unknown without the set");
       Assert (Message_Of (Source, Operators) = "<valid>", "known with it");
+      Assert
+        (Message_Of (Removed ("no_hard_wrap"), Operators) =
+         "schema.lints[0]: unknown operator 'no_hard_wrap'",
+         "no_hard_wrap is gone");
+      Assert
+        (Message_Of (Removed ("no_stray_frontmatter"), Operators) =
+         "schema.lints[0]: unknown operator 'no_stray_frontmatter'",
+         "no_stray_frontmatter is gone");
    end The_Operators_Come_From_The_Set;
 
    ---------------------------------------------------------------------------
@@ -703,6 +749,9 @@ package body Synapse.Core.Note_Schema.Tests is
          "Preamble, lead and checklist are checked");
       Register_Routine (T, Checks_Are_Checked'Access, "Checks are checked");
       Register_Routine (T, Lints_Are_Checked'Access, "Lints are checked");
+      Register_Routine
+        (T, Per_Item_Keys_Are_Checked'Access,
+         "When, for_each and where are checked");
       Register_Routine (T, Severities_Parse'Access, "Severities parse");
       Register_Routine
         (T, The_Operators_Come_From_The_Set'Access,

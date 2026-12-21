@@ -31,9 +31,37 @@ Schema Vault_Design_Note [Version => 1,
    Check Created_Is_Updated [On => Create,
                              Rule => {"eq": [{"var": "created_epoch"}, {"var": "updated_epoch"}]},
                              Message => "frontmatter.created: must equal frontmatter.updated on creation"];
+   -- Every link used inside a section is listed under References.
+   -- {"!": {"!": ...}} means "the note has a References section".
+   Check Links_Listed       [When     => {"!": {"!": {"var": "body.sections.References"}}},
+                             For_Each => "body.blocks",
+                             Where    => {"and": [{"!=": [{"var": "section"}, ""]},
+                                                  {"!=": [{"var": "section"}, "References"]}]},
+                             Rule     => {"all": [{"var": "links"},
+                                                  {"in": [{"var": ""},
+                                                          {"var": "note.body.sections.References.links"}]}]},
+                             Message  => "a link used here is missing from References"];
 
-   Lint No_Hard_Wrap        [Rule => {"no_hard_wrap": {"var": "body.prose"}}, Severity => Warn];
+   Lint No_Hard_Wrap        [For_Each => "body.blocks",
+                             Where    => {"==": [{"var": "kind"}, "paragraph"]},
+                             Rule     => {"==": [{"var": "lines"}, 1]},
+                             Message  => "a paragraph is wrapped by hand",
+                             Severity => Warn];
    Lint Title_Without_Id    [Rule => {"!": {"starts_with": [{"var": "frontmatter.title"},
                                                              {"var": "frontmatter.note_id"}]}},
+                             Severity => Warn];
+   -- A Ready design has no hedges.
+   Lint No_Hedges           [When     => {"==": [{"var": "body.sections.Status.text"}, "Ready"]},
+                             For_Each => "body.blocks",
+                             Rule     => {"!": {"or": [{"in": ["TBD", {"var": "text"}]},
+                                                       {"in": ["leaning toward", {"var": "text"}]},
+                                                       {"in": ["something like", {"var": "text"}]}]}},
+                             Message  => "a Ready design states decisions, not hedges",
+                             Severity => Warn];
+   -- A design note is not a transcript.
+   Lint No_Transcript       [For_Each => "body.blocks",
+                             Rule     => {"!": {"or": [{"in": ["the user pointed out", {"var": "text"}]},
+                                                       {"in": ["corrected during discussion", {"var": "text"}]}]}},
+                             Message  => "write what is true now, not how the discussion found it",
                              Severity => Warn];
 }

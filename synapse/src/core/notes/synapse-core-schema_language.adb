@@ -137,13 +137,14 @@ package body Synapse.Core.Schema_Language is
                else No_Shape);
          when Check_Part =>
             return
-              (if Name = "Rule" then Object_Shape
-               elsif Name = "Message" then String_Shape
+              (if Name in "Rule" | "When" | "Where" then Object_Shape
+               elsif Name in "Message" | "For_Each" then String_Shape
                elsif Name = "On" then Create_Shape
                else No_Shape);
          when Lint_Part =>
             return
-              (if Name = "Rule" then Object_Shape
+              (if Name in "Rule" | "When" | "Where" then Object_Shape
+               elsif Name in "Message" | "For_Each" then String_Shape
                elsif Name = "Severity" then Severity_Shape
                else No_Shape);
       end case;
@@ -312,6 +313,19 @@ package body Synapse.Core.Schema_Language is
       return Error_Options.None;
    end Check_Attributes;
 
+   --  The error at the word `Where` when Part has `Where` and no
+   --  `For_Each`, or none.
+   function Check_Where (Part : Language.Item) return Error_Options.Option
+   is
+      At_Where : constant Natural := Find (Part.Attributes, "Where");
+   begin
+      if At_Where > 0 and then Find (Part.Attributes, "For_Each") = 0 then
+         return At_Reference
+           (Part.Attributes (At_Where).Name, "'Where' needs 'For_Each'");
+      end if;
+      return Error_Options.None;
+   end Check_Where;
+
    --  Checks the attributes on the `Schema` or `Override` line itself and
    --  returns the first problem, or none. A schema may have `Version` and
    --  `Description`, an override only `Version`. `Version` must be there and
@@ -367,9 +381,10 @@ package body Synapse.Core.Schema_Language is
    --  * there is only one Heading, one Lead and one Checklist
    --
    --  In a schema it also checks that `Under` names a section above that is
-   --  not itself under another, and that the part has the attributes it
-   --  must have. An override skips these two: its parts change parts of the
-   --  schema, so Apply checks them once the override is applied.
+   --  not itself under another, that the part has the attributes it must
+   --  have, and that `Where` comes with `For_Each`. An override skips
+   --  these: its parts change parts of the schema, so Apply checks them once
+   --  the override is applied.
    function Check_Part
      (Parsed : Language.Definition; Index : Positive)
       return Error_Options.Option
@@ -458,7 +473,7 @@ package body Synapse.Core.Schema_Language is
                & "'");
          end if;
       end loop;
-      return Error_Options.None;
+      return Check_Where (Item);
    end Check_Part;
 
    --  The first problem with a parsed Schema or Override, or none: its own
@@ -777,20 +792,37 @@ package body Synapse.Core.Schema_Language is
       end if;
    end Add_Derived_Checks;
 
-   function Check_Value (Part : Language.Item) return JSON.Value is
-      Rule : constant JSON.Value := To_Value (Attribute_Of (Part, "Rule"));
+   --  `when`, `for_each` and `where`, each when Part gives it.
+   procedure Add_Per_Item
+     (Members : in out Member_Lists.Vector; Part : Language.Item) is
    begin
-      return
-        With_Message
-          ((if Has (Part, "On") then One_Member ("on_create", Rule)
-            else Rule),
-           To_String (Attribute_Of (Part, "Message").Text));
+      Add_If_Given (Members, Part, "When", "when");
+      Add_If_Given (Members, Part, "For_Each", "for_each");
+      Add_If_Given (Members, Part, "Where", "where");
+   end Add_Per_Item;
+
+   --  The rule, wrapped in `on_create` with `On => Create`, then
+   --  `when`, `for_each`, `where` and `message`.
+   function Check_Value (Part : Language.Item) return JSON.Value is
+      Rule    : constant JSON.Value := To_Value (Attribute_Of (Part, "Rule"));
+      Members : Member_Lists.Vector;
+   begin
+      Add_Members
+        (Members,
+         (if Has (Part, "On") then One_Member ("on_create", Rule) else Rule));
+      Add_Per_Item (Members, Part);
+      Add_If_Given (Members, Part, "Message", "message");
+      return To_Object (Members);
    end Check_Value;
 
+   --  The rule, then `when`, `for_each`, `where`, `message` and `severity`
+   --  (Warn when not given).
    function Lint_Value (Part : Language.Item) return JSON.Value is
       Members : Member_Lists.Vector;
    begin
       Add_Members (Members, To_Value (Attribute_Of (Part, "Rule")));
+      Add_Per_Item (Members, Part);
+      Add_If_Given (Members, Part, "Message", "message");
       Add (Members, "severity",
            JSON.Make_String
              (if Has (Part, "Severity") then Lower (Name_Of (Part, "Severity"))
@@ -1026,6 +1058,10 @@ package body Synapse.Core.Schema_Language is
                Problem :=
                  Check_Under
                    (Result, Result.Items (Part_Index (Result, Name)), Id);
+            end if;
+            if not Problem.Found then
+               Problem :=
+                 Check_Where (Result.Items (Part_Index (Result, Name)));
             end if;
             if Problem.Found then
                return Read_Results.Failure (Problem.Value);

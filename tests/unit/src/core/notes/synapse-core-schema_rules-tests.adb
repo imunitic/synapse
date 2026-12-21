@@ -108,8 +108,7 @@ package body Synapse.Core.Schema_Rules.Tests is
       Assert (Key_After ("not") = "!", "not");
       Assert (Key_After ("and") = "and", "an operator that is already a word");
       Assert (Key_After ("var") = "var", "var");
-      Assert
-        (Key_After ("no_hard_wrap") = "no_hard_wrap", "a custom operator");
+      Assert (Key_After ("hard_wrap") = "hard_wrap", "a custom operator");
    end A_Word_Alias_Is_Renamed;
 
    procedure A_Multi_Key_Object_Is_Data (T : in out Test_Cases_Class) is
@@ -171,7 +170,7 @@ package body Synapse.Core.Schema_Rules.Tests is
       Schema : constant Value :=
         Yaml
           ("checks:" & LF & "  - and:" & LF &
-           "      - no_hard_wrap: body.prose" & LF & "      - eq:" & LF &
+           "      - hard_wrap: body.prose" & LF & "      - eq:" & LF &
            "          - var: frontmatter.status" & LF & "          - Ready" &
            LF);
       Rule   : constant Value :=
@@ -285,7 +284,7 @@ package body Synapse.Core.Schema_Rules.Tests is
       end;
       declare
          S : constant Entry_Shape :=
-           Shape ("{""no_hard_wrap"": 1, ""message"": ""words""}");
+           Shape ("{""hard_wrap"": 1, ""message"": ""words""}");
       begin
          Assert (S.Is_Rule and then S.Message_Present, "a string message");
       end;
@@ -322,6 +321,71 @@ package body Synapse.Core.Schema_Rules.Tests is
       Assert
         (not Needs_Identity_Scan (Yaml ("a: 1" & LF)), "no checks at all");
    end Schemas_Report_What_They_Need;
+
+   procedure Per_Item_Keys_Are_Not_The_Rule (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      S : constant Entry_Shape :=
+        Shape_Of
+          (Json_Of
+             ("{""=="": [{""var"": ""lines""}, 1],"
+              & " ""when"": {""=="": [1, 1]},"
+              & " ""for_each"": ""body.blocks"","
+              & " ""where"": {""=="": [{""var"": ""kind""}, ""paragraph""]},"
+              & " ""message"": ""wrapped"", ""severity"": ""warn""}"));
+   begin
+      Assert (S.Is_Rule, "one rule besides when, for_each and where");
+      Assert (To_String (S.Key) = "==", "the rule key");
+      Assert (S.Message_Present, "the message");
+   end Per_Item_Keys_Are_Not_The_Rule;
+
+   procedure A_Var_Prefix_Matches_Whole_Segments
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      function Reads (Path : String) return Boolean
+      is (References_Var_Prefix
+            (Json_Of ("{""and"": [{""var"": """ & Path & """}]}"),
+             "body.blocks"));
+   begin
+      Assert (Reads ("body.blocks"), "the prefix itself");
+      Assert (Reads ("body.blocks.1"), "a path below it");
+      Assert (not Reads ("body.blockset"), "a longer segment");
+      Assert (not Reads ("body"), "a shorter path");
+   end A_Var_Prefix_Matches_Whole_Segments;
+
+   procedure Schemas_Say_Whether_They_Read_Blocks
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert
+        (Needs_Blocks
+           (Json_Of
+              ("{""lints"": [{""=="": [{""var"": ""lines""}, 1],"
+               & " ""for_each"": ""body.blocks""}]}")),
+         "a for_each entry");
+      Assert
+        (Needs_Blocks
+           (Json_Of
+              ("{""checks"": [{""=="": [1, 1], ""when"": {""var"":"
+               & " ""body.sections.Status.text""}}]}")),
+         "a when that reads sections");
+      Assert
+        (Needs_Blocks
+           (Json_Of
+              ("{""checks"": [{"">"": [{""var"":"
+               & " ""body.sections.Summary.words""}, 0]}]}")),
+         "a rule that reads sections");
+      Assert
+        (not Needs_Blocks
+           (Json_Of
+              ("{""checks"": [{""=="": [{""var"": ""frontmatter.status""},"
+               & " ""Ready""]}], ""lints"": [{""!="": [{""var"":"
+               & " ""frontmatter.title""}, """"], ""severity"": ""warn""}]}")),
+         "a frontmatter-only schema");
+      Assert (not Needs_Blocks (Json_Of ("[1]")), "not a schema");
+   end Schemas_Say_Whether_They_Read_Blocks;
 
    ---------------------------------------------------------------------------
    --  Properties
@@ -458,6 +522,15 @@ package body Synapse.Core.Schema_Rules.Tests is
       Register_Routine
         (T, Schemas_Report_What_They_Need'Access,
          "Schemas report what they need");
+      Register_Routine
+        (T, Per_Item_Keys_Are_Not_The_Rule'Access,
+         "Per-item keys are not the rule");
+      Register_Routine
+        (T, A_Var_Prefix_Matches_Whole_Segments'Access,
+         "A var prefix matches whole segments");
+      Register_Routine
+        (T, Schemas_Say_Whether_They_Read_Blocks'Access,
+         "Schemas say whether they read blocks");
       Register_Routine
         (T, Conversion_Is_Idempotent_And_Total_On_Null_Free_Trees'Access,
          "Conversion is idempotent on null-free trees");

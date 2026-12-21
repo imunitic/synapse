@@ -489,7 +489,9 @@ package body Synapse.Core.Note_Schema is
          for I in 1 .. Length (Checks) loop
             declare
                Result : constant Check_Result :=
-                 Entry_Rule (Element (Checks, I), "checks", I - 1, Ops, False);
+                 Entry_Rule
+                   (Element (Checks, I), "checks", I - 1, Ops,
+                    With_Severity => False, Per_Item => True);
             begin
                if not Check_Results.Is_Success (Result) then
                   return Result;
@@ -518,7 +520,9 @@ package body Synapse.Core.Note_Schema is
          for I in 1 .. Length (Lints) loop
             declare
                Result : constant Check_Result :=
-                 Entry_Rule (Element (Lints, I), "lints", I - 1, Ops, True);
+                 Entry_Rule
+                   (Element (Lints, I), "lints", I - 1, Ops,
+                    With_Severity => True, Per_Item => True);
             begin
                if not Check_Results.Is_Success (Result) then
                   return Result;

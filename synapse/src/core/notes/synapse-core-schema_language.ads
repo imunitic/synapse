@@ -15,17 +15,23 @@ with Synapse.Core.Language.Source_Errors;
 --       Section  Problem;
 --       Section  Alternatives_considered [Under => Approach];
 --       Check    Filename_Is_Title [Rule => {...}, Message => "..."];
---       Lint     No_Hard_Wrap  [Rule => {...}, Severity => Warn];
+--       Lint     No_Hard_Wrap  [For_Each => "body.blocks", Where => {...},
+--                               Rule => {...}, Message => "...",
+--                               Severity => Warn];
 --    }
 --
 --  The part kinds are Field, Heading, Preamble, Lead, Checklist, Section,
---  Check and Lint. An override has the same form under the keyword
---  `Override` and names the parts it changes. Read parses one text and checks
---  what it can on its own: the attributes of each part kind and the kind of
---  their values, `Version` on both kinds, a part name used once, one Heading,
---  Lead and Checklist at most, and, in a schema, `Under` and the attributes
---  each part kind requires. An override's `Under` and the attributes a part
---  it adds requires are checked when Apply applies it to its schema.
+--  Check and Lint. A Check or Lint may also take `When` (a rule over the
+--  note), `For_Each` (the path of a list in the note's data) and `Where` (a
+--  rule over an item, only with `For_Each`); a Lint may take `Message`. An
+--  override has the same form under the keyword `Override` and names the
+--  parts it changes. Read parses one text and checks what it can on its own:
+--  the attributes of each part kind and the kind of their values, `Version`
+--  on both kinds, a part name used once, one Heading, Lead and Checklist at
+--  most, and, in a schema, `Under`, the attributes each part kind requires
+--  and `For_Each` with every `Where`. An override's `Under`, the attributes
+--  a part it adds requires and its `Where` are checked when Apply applies it
+--  to its schema.
 
 package Synapse.Core.Schema_Language with
   SPARK_Mode => Off
@@ -68,6 +74,9 @@ is
    --  `section_order: relative` when there are sections), `checks` and
    --  `lints`. The checks start with the ones a Field's `Unique` and
    --  `In_Vocabulary` give, in field order, then each Check as written.
+   --  A Check or Lint is its rule's members (wrapped in `on_create` with
+   --  `On => Create`) plus `when`, `for_each`, `where` and `message` when
+   --  given, and a lint's `severity`.
    --  Defaults the text leaves out are filled in; `Description` is not
    --  carried over.
    function To_JSON (Def : Language.Definition) return Synapse.Core.JSON.Value
@@ -82,8 +91,9 @@ is
    --  its parent's last child), which then needs the attributes its kind
    --  requires, else an error at its name. A second Heading, Lead or
    --  Checklist is an error, and `Under` must name a section of the result
-   --  that is not under another. No part can be removed. Errors carry no
-   --  file; the caller adds it.
+   --  that is not under another. A part of the result with `Where` and no
+   --  `For_Each` is an error at `Where`. No part can be removed. Errors carry
+   --  no file; the caller adds it.
    function Apply
      (Base, Override : Language.Definition) return Read_Results.Result
    with

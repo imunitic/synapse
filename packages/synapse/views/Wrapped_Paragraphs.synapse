@@ -1,0 +1,6 @@
+View Wrapped_Paragraphs [Description => "Notes with a paragraph wrapped by hand (No_Hard_Wrap).",
+   Where  => {"and": [{"!": {"!": {"var": "frontmatter.schema"}}},
+                      {"!": {"all": [{"var": "body.blocks"},
+                                     {"or": [{"!=": [{"var": "kind"}, "paragraph"]},
+                                             {"==": [{"var": "lines"}, 1]}]}]}}]},
+   Fields => ["frontmatter.title", "path"]];

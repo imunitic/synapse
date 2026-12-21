@@ -279,9 +279,11 @@ package body Synapse.Adapters.View_Loader.Tests is
          end loop;
          Assert
            (To_String (Ids)
-            = "Designs_Discussing Ready_With_Open_Questions"
+            = "Designs_Discussing Empty_Summary Links_Not_Listed"
+              & " Ready_With_Hedges Ready_With_Open_Questions"
               & " Ready_Without_Task Recently_Updated Tasks_In_Review"
-              & " Tasks_Open Status ",
+              & " Tasks_Open Transcript_Wording Wrapped_Paragraphs"
+              & " Status Vault_Health ",
             "every shipped view and report, got " & To_String (Ids));
       end;
       Remove (Dir);

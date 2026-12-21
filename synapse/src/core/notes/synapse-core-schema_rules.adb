@@ -180,6 +180,44 @@ package body Synapse.Core.Schema_Rules is
       end case;
    end References_Var;
 
+   function References_Var_Prefix
+     (Rule : JSON.Value; Prefix : String) return Boolean
+   is
+      Is_Var : Boolean;
+      Found  : constant String := Var_Path (Rule, Is_Var);
+   begin
+      if Is_Var then
+         return
+           Found = Prefix
+           or else
+             (Found'Length > Prefix'Length
+              and then
+                Found (Found'First .. Found'First + Prefix'Length - 1)
+                = Prefix
+              and then Found (Found'First + Prefix'Length) = '.');
+      end if;
+      case Kind_Of (Rule) is
+         when JSON_Object =>
+            for I in 1 .. Length (Rule) loop
+               if References_Var_Prefix (Member_At (Rule, I), Prefix) then
+                  return True;
+               end if;
+            end loop;
+            return False;
+
+         when JSON_Array =>
+            for I in 1 .. Length (Rule) loop
+               if References_Var_Prefix (Element (Rule, I), Prefix) then
+                  return True;
+               end if;
+            end loop;
+            return False;
+
+         when others =>
+            return False;
+      end case;
+   end References_Var_Prefix;
+
    ---------------------------------------------------------------------------
    --  Entries
    ---------------------------------------------------------------------------
@@ -206,7 +244,11 @@ package body Synapse.Core.Schema_Rules is
                else
                   Message_Invalid := True;
                end if;
-            elsif Name /= "severity" then
+            elsif Name /= "severity"
+              and then Name /= "when"
+              and then Name /= "for_each"
+              and then Name /= "where"
+            then
                if Found then
                   return (Is_Rule => False);  --  two rule-shaped keys
                end if;
@@ -307,5 +349,68 @@ package body Synapse.Core.Schema_Rules is
          return False;
       end;
    end Needs_Identity_Scan;
+
+   function Needs_Blocks (Schema : JSON.Value) return Boolean is
+
+      function Reads_Blocks (Value : JSON.Value) return Boolean
+      is (References_Var_Prefix (Value, "body.blocks")
+          or else References_Var_Prefix (Value, "body.sections"));
+
+      function Entry_Needs (Entry_Value : JSON.Value) return Boolean is
+         Shape : constant Entry_Shape := Shape_Of (Entry_Value);
+      begin
+         if Shape.Is_Rule and then Reads_Blocks (Rule_Object (Shape)) then
+            return True;
+         end if;
+         if Kind_Of (Entry_Value) /= JSON_Object then
+            return False;
+         end if;
+         for Key of String_Array'[To_Unbounded_String ("when"),
+                                  To_Unbounded_String ("where")]
+         loop
+            if Has_Member (Entry_Value, To_String (Key))
+              and then
+                Reads_Blocks (Member_Value (Entry_Value, To_String (Key)))
+            then
+               return True;
+            end if;
+         end loop;
+         if Has_Member (Entry_Value, "for_each") then
+            declare
+               Each : constant JSON.Value :=
+                 Member_Value (Entry_Value, "for_each");
+            begin
+               return
+                 Kind_Of (Each) = JSON_String
+                 and then As_String (Each) in "body.blocks" | "body.sections";
+            end;
+         end if;
+         return False;
+      end Entry_Needs;
+
+   begin
+      if Kind_Of (Schema) /= JSON_Object then
+         return False;
+      end if;
+      for Key of String_Array'[To_Unbounded_String ("checks"),
+                               To_Unbounded_String ("lints")]
+      loop
+         if Has_Member (Schema, To_String (Key)) then
+            declare
+               List : constant JSON.Value :=
+                 Member_Value (Schema, To_String (Key));
+            begin
+               if Kind_Of (List) = JSON_Array then
+                  for I in 1 .. Length (List) loop
+                     if Entry_Needs (Element (List, I)) then
+                        return True;
+                     end if;
+                  end loop;
+               end if;
+            end;
+         end if;
+      end loop;
+      return False;
+   end Needs_Blocks;
 
 end Synapse.Core.Schema_Rules;

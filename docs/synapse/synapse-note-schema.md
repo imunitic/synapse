@@ -53,7 +53,11 @@ Schema Vault_Task_Note [Version => 1,
 
    Check Updated_After  [Rule => {"lte": [{"var": "created_epoch"}, {"var": "updated_epoch"}]},
                          Message => "frontmatter.updated: must not precede frontmatter.created"];
-   Lint  No_Hard_Wrap   [Rule => {"no_hard_wrap": {"var": "body.prose"}}, Severity => Warn];
+   Lint  No_Hard_Wrap   [For_Each => "body.blocks",
+                         Where    => {"==": [{"var": "kind"}, "paragraph"]},
+                         Rule     => {"==": [{"var": "lines"}, 1]},
+                         Message  => "a paragraph is wrapped by hand",
+                         Severity => Warn];
 }
 ```
 
@@ -110,8 +114,13 @@ Each part kind takes the attributes below. An attribute the table does not list 
 | `Check` | `Rule` (required) | JSON, a rule (see [Schema rule language](synapse-schema-rules.md)) | |
 | | `Message` (required) | string | |
 | | `On` | `Create`: the check runs only when the note is created | |
+| | `When` | JSON, a rule over the note: the check runs only when it is true | |
+| | `For_Each` | string, the path of a list such as `"body.blocks"`: the rule runs once per item | |
+| | `Where` | JSON, a rule over an item: only with `For_Each`, skips the items it is false for | |
 | `Lint` | `Rule` (required) | JSON, a rule | |
+| | `Message` | string | `rule failed: ` and the rule's JSON |
 | | `Severity` | `Ignore`, `Warn` or `Error` | `Warn` |
+| | `When`, `For_Each`, `Where` | as for `Check` | |
 
 ### Fields
 
@@ -151,6 +160,8 @@ Check Created_Is_Updated [On => Create,
                           Message => "frontmatter.created: must equal frontmatter.updated on creation"];
 ```
 
+`When`, `For_Each` and `Where` make a check that runs over the blocks or sections of the body; a failing item is reported as `path:line: message`. [Rules over blocks and sections](synapse-schema-rules.md#rules-over-blocks-and-sections) describes them.
+
 [Schema rule language](synapse-schema-rules.md) describes the operators, the data a rule reads, and more examples.
 
 ### Lints
@@ -163,9 +174,46 @@ A `Lint` is an advisory rule. It never blocks a write on its own; what happens d
 | `Warn` | The rule runs. A finding prints to stderr (`synapse: {path}: {message}`) and does not change the write's result, its exit code or stdout. The write goes ahead. |
 | `Error` | The rule runs. A finding blocks the write the same way a failing check does. |
 
-A lint has no `Message`. A finding reads `rule failed: ` followed by the rule's JSON.
+A lint's finding is its `Message`, or `rule failed: ` followed by the rule's JSON when it has none. A lint with `For_Each` gives one finding for every item that fails, each as `path:line: message`.
 
 `synapse vault-check` reports every lint finding whatever its severity. It only reads notes, so it has nothing to block, and `Error` there means "flag prominently".
+
+### The shipped rules
+
+Each shipped schema has the checks and lints below, beside the checks its fields derive. A check is an error: the write is refused. A lint is a warning: the write goes ahead and the finding is printed. A rule over the text of a note is a check when it is mechanical and a write can always satisfy it, and a lint when it judges wording. A word list matches phrases, not intent, so a note that quotes a hedge would be refused if `No_Hedges` were an error.
+
+All three schemas:
+
+| Rule | Kind | What it requires |
+|---|---|---|
+| `Filename_Is_Title` | check | The file name is the title. |
+| `Updated_After` | check | `updated` does not precede `created`. |
+| `Created_Is_Updated` | check, on creation | A new note has `created` equal to `updated`. |
+| `No_Hard_Wrap` | lint, warning | Every paragraph is written on one line. |
+
+Design notes (`vault-design-note/v1`):
+
+| Rule | Kind | What it requires |
+|---|---|---|
+| `Links_Listed` | check | When the note has a `## References` section, every wikilink used in a section is also listed under References. Only blocks inside a section count: the text above the first `##`, such as a `> Compiled task:` line, is not checked. |
+| `Title_Without_Id` | lint, warning | The title does not start with the note's `note_id`. |
+| `No_Hedges` | lint, warning | A design whose Status is `Ready` has no "TBD", "leaning toward" or "something like" in any block. |
+| `No_Transcript` | lint, warning | No block says "the user pointed out" or "corrected during discussion". |
+
+Task notes (`vault-task-note/v1`):
+
+| Rule | Kind | What it requires |
+|---|---|---|
+| `Todo_On_Create` | check, on creation | A new task starts at `TODO`. |
+| `Title_Without_Id` | lint, warning | The title does not start with the note's `task_id`. |
+
+Plain notes (`vault-note/v1`):
+
+| Rule | Kind | What it requires |
+|---|---|---|
+| `Summary_Has_Content` | check | The `## Summary` section has at least one word. |
+
+The shipped report `Vault_Health` lists the notes each of `No_Hard_Wrap`, `No_Hedges`, `No_Transcript`, `Links_Listed` and `Summary_Has_Content` flags (see [Views and reports](synapse-vault-views.md)). A vault can raise a lint to an error, lower it to `Ignore`, or add rules of its own, with an override (see [Schema overrides](#schema-overrides)).
 
 ## Schema overrides
 
@@ -251,8 +299,8 @@ A schema is read into a JSON value, and validation works on that value. A pipeli
 | `Lead` | `body.lead` |
 | `Checklist` | `body.checklist` |
 | `Section` | an entry of `body.sections`, or of its parent's `children` with `Under`; `body.section_order` is `"relative"` |
-| `Check` | an entry of `checks`: the rule's members plus `message`; `On => Create` wraps the rule as `{"on_create": rule}` |
-| `Lint` | an entry of `lints`: the rule's members plus `severity` in lower case |
+| `Check` | an entry of `checks`: the rule's members plus `message`; `On => Create` wraps the rule as `{"on_create": rule}`; `When`, `For_Each` and `Where` as `when`, `for_each` and `where` |
+| `Lint` | an entry of `lints`: the rule's members plus `severity` in lower case, and `message`, `when`, `for_each` and `where` when given |
 
 Two things exist only in the JSON form. A field rule may have `type: "any"`, which constrains nothing. `frontmatter.field_order: "relative"` requires the declared fields to appear in the note in the order the schema declares them.
 

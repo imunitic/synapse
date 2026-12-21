@@ -1,5 +1,5 @@
---  Checks on the shape of Markdown prose: whether paragraphs are wrapped by
---  hand and whether a body holds a stray frontmatter block.
+--  The kind of a line of Markdown, and whether the paragraphs of a text are
+--  greedily wrapped at a width.
 --
 --  Text is split at line feeds; a carriage return at the end of a line is not
 --  part of it. Fenced code (a line of three backticks or tildes opens it and
@@ -7,13 +7,21 @@
 
 package Synapse.Core.Prose is
 
-   --  Whether a line never counts toward a paragraph: it is blank, indented,
-   --  a heading, a blockquote, a table row, a list item (`- `, `* `, `+ `,
-   --  or digits followed by `.` or `)` and a space) or a fence line.
-   function Is_Excluded_Line (Line : String) return Boolean;
+   --  What a single line of Markdown is, on its own.
+   type Line_Kind is
+     (Blank, Fence, Heading, Quote, Table_Row, List_Item, Indented,
+      Paragraph_Line);
 
-   --  False when some paragraph of Text spans two or more consecutive lines.
-   function No_Hard_Wrap (Text : String) return Boolean;
+   --  Checked in this order: blank (empty after the CR is cut), fence,
+   --  indented (first character a space or tab), heading (`#`), quote (`>`),
+   --  table row (`|`), list item (`- `, `* `, `+ `, digits then `.` or `)`
+   --  and a space), else a paragraph line.
+   function Kind_Of_Line (Line : String) return Line_Kind;
+
+   --  Whether a line never counts toward a paragraph: its kind is anything
+   --  but a paragraph line.
+   function Is_Excluded_Line (Line : String) return Boolean
+   is (Kind_Of_Line (Line) /= Paragraph_Line);
 
    --  True when every paragraph of Text is broken exactly where a greedy word
    --  wrap at Max_Chars would break it: a word goes on the current line when
@@ -22,10 +30,5 @@ package Synapse.Core.Prose is
    --  overshoots is final for its line. A word longer than the width stands
    --  alone on its line.
    function Hard_Wrap (Text : String; Max_Chars : Positive) return Boolean;
-
-   --  False when, outside fenced code, a `---` line is followed by at least
-   --  one `key: value` line with a non-empty value and then another `---`
-   --  line. A lone `---` and a block of lines without a value are fine.
-   function No_Stray_Frontmatter (Text : String) return Boolean;
 
 end Synapse.Core.Prose;

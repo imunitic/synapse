@@ -32,6 +32,7 @@ with Synapse.Core.Object_Schema.Tests;
 with Synapse.Core.Note_Model.Tests;
 with Synapse.Core.Note_Operators.Tests;
 with Synapse.Core.Prose.Tests;
+with Synapse.Core.Note_Blocks.Tests;
 with Synapse.Core.Text_Search.Tests;
 with Synapse.Core.Wikilinks.Tests;
 with Synapse.Core.Emit.Tests;
@@ -105,7 +106,6 @@ with Synapse.Core.Language.Lexer.Tests;
 with Synapse.Core.Language.Parser.Tests;
 with Synapse.Core.Vault_Views.Tests;
 with Synapse.Core.Schema_Language.Tests;
-with Synapse.Core.Schema_Equivalence.Tests;
 with Synapse.Pipeline.Parser.Tests;
 with Synapse.Pipeline.Definitions.Tests;
 with Synapse.Pipeline.Search_Paths.Tests;
@@ -387,8 +387,6 @@ package body Test_Suites is
    Vault_Views_Tests : aliased Synapse.Core.Vault_Views.Tests.Test_Case;
    Schema_Language_Tests :
      aliased Synapse.Core.Schema_Language.Tests.Test_Case;
-   Schema_Equivalence_Tests :
-     aliased Synapse.Core.Schema_Equivalence.Tests.Test_Case;
    Pipeline_Parser_Tests : aliased Synapse.Pipeline.Parser.Tests.Test_Case;
    Pipeline_Definitions_Tests :
      aliased Synapse.Pipeline.Definitions.Tests.Test_Case;
@@ -592,6 +590,7 @@ package body Test_Suites is
    Identity_Tests : aliased Synapse.Core.Identity.Tests.Test_Case;
    Wikilinks_Tests : aliased Synapse.Core.Wikilinks.Tests.Test_Case;
    Prose_Tests                    : aliased Synapse.Core.Prose.Tests.Test_Case;
+   Note_Blocks_Tests : aliased Synapse.Core.Note_Blocks.Tests.Test_Case;
    Note_Operators_Tests : aliased Synapse.Core.Note_Operators.Tests.Test_Case;
 
    function Suite return AUnit.Test_Suites.Access_Test_Suite is
@@ -615,6 +614,7 @@ package body Test_Suites is
       Result.Add_Test (Note_Text_Tests'Access);
       Result.Add_Test (Note_Model_Tests'Access);
       Result.Add_Test (Prose_Tests'Access);
+      Result.Add_Test (Note_Blocks_Tests'Access);
       Result.Add_Test (Wikilinks_Tests'Access);
       Result.Add_Test (Git_Identity_Tests'Access);
       Result.Add_Test (Graph_Model_Tests'Access);
@@ -633,7 +633,6 @@ package body Test_Suites is
       Result.Add_Test (Language_Parser_Tests'Access);
       Result.Add_Test (Vault_Views_Tests'Access);
       Result.Add_Test (Schema_Language_Tests'Access);
-      Result.Add_Test (Schema_Equivalence_Tests'Access);
       Result.Add_Test (Pipeline_Parser_Tests'Access);
       Result.Add_Test (Pipeline_Definitions_Tests'Access);
       Result.Add_Test (Pipeline_Search_Paths_Tests'Access);

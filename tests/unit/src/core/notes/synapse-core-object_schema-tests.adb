@@ -193,6 +193,23 @@ package body Synapse.Core.Object_Schema.Tests is
          "two operators");
    end Unknown_Operator_Is_Refused;
 
+   procedure Per_Item_Keys_Are_Refused (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Head : constant String :=
+        "{""fields"": {""x"": {""type"": ""string""," &
+        " ""description"": ""d""}}, ""checks"": [{""var"": ""x"", ";
+   begin
+      Expect
+        (Declaration_Problems (Head & """for_each"": ""x""}]}"),
+         "input.checks[1].for_each: unsupported key", "for_each");
+      Expect
+        (Declaration_Problems (Head & """when"": true}]}"),
+         "input.checks[1].when: unsupported key", "when");
+      Expect
+        (Declaration_Problems (Head & """where"": true}]}"),
+         "input.checks[1].where: unsupported key", "where");
+   end Per_Item_Keys_Are_Refused;
+
    procedure Every_Declaration_Problem (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
    begin
@@ -427,6 +444,9 @@ package body Synapse.Core.Object_Schema.Tests is
       Register_Routine
         (T, Unknown_Operator_Is_Refused'Access,
          "A check with an unknown operator is refused");
+      Register_Routine
+        (T, Per_Item_Keys_Are_Refused'Access,
+         "When, for_each and where are refused in a check");
       Register_Routine
         (T, Every_Declaration_Problem'Access,
          "Every problem is reported, not only the first");

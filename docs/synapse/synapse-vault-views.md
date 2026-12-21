@@ -74,7 +74,7 @@ A view takes these attributes:
 | Attribute | Value | Required | Meaning |
 |---|---|---|---|
 | `Description` | string | no | One line on what the view shows. `--views` lists it. |
-| `Where` | JSON object | yes | A JsonLogic rule over `path`, `frontmatter`, `tags` and `content`, the members `vault-search` reads. A note is a row when the rule is true for it. |
+| `Where` | JSON object | yes | A JsonLogic rule over `path`, `frontmatter`, `tags` and `content`, the members `vault-search` reads, and `body.blocks` and `body.sections` (see below). A note is a row when the rule is true for it. |
 | `Fields` | JSON array of strings | yes | The values each row shows, as field paths such as `frontmatter.title`. Each must be a non-empty string. `[]` shows the path alone. |
 | `Sort` | string | no | A field path to sort the rows by. Without it, rows come in the store's order. |
 | `Order` | `Ascending` or `Descending` | no | The sort order. Default `Ascending`. |
@@ -92,6 +92,27 @@ of a line. There are no character classes and no groups: `[a-z]` and `(a|b)` are
 characters. To match a line, put the line break before it, as `"\n> -? ?Compiled task:"` above
 matches the line `> Compiled task:` (or `> - Compiled task:`) and not the same words inside a
 paragraph.
+
+A rule or a field may read `body.blocks`, the note's paragraphs, list items and other blocks, and
+`body.sections`, its sections by heading path. Their members are those a schema rule reads, listed in
+[synapse-schema-rules.md](synapse-schema-rules.md#blocks-and-sections). They are built only for a
+view whose `Where` or one of whose `Fields` names `body.blocks` or `body.sections`, so a view over
+frontmatter alone reads no more than before. A field such as `body.sections.Status.text` shows a
+section's text; a rule over one section reads it directly:
+
+```
+View Empty_Summary [Where  => {"and": [{"==": [{"var": "frontmatter.schema"}, "vault-note/v1"]},
+                                       {"!": {">": [{"var": "body.sections.Summary.words"}, 0]}}]},
+                    Fields => ["frontmatter.title", "path"]];
+```
+
+There is no `some`, so "some block fails" is written as "not every block passes", with `all` and
+`!`. Inside `all` over blocks, a path such as `text` or `kind` reads the block, and a path the block
+lacks, such as `frontmatter.status`, reads the note:
+
+```
+{"!": {"all": [{"var": "body.blocks"}, {"!": {"in": ["TBD", {"var": "text"}]}}]}}
+```
 
 How `Sort` orders the rows:
 
@@ -162,6 +183,21 @@ does not exist is no problem.
 Synapse ships the report `Status` and its views: `Designs_Discussing`, `Ready_Without_Task`,
 `Ready_With_Open_Questions`, `Tasks_Open` and `Tasks_In_Review`. It also ships `Recently_Updated`,
 the ten notes updated last.
+
+It also ships the report `Vault_Health`, the notes each shipped note rule flags (see
+[synapse-note-schema.md](synapse-note-schema.md#the-shipped-rules)). It has one section per view,
+titled after the rule:
+
+| Section | View | Notes it lists |
+|---|---|---|
+| `No_Hard_Wrap` | `Wrapped_Paragraphs` | Notes with a schema that have a paragraph wrapped by hand |
+| `No_Hedges` | `Ready_With_Hedges` | Ready designs with "TBD", "leaning toward" or "something like" |
+| `No_Transcript` | `Transcript_Wording` | Designs that say "the user pointed out" or "corrected during discussion" |
+| `Links_Listed` | `Links_Not_Listed` | Designs with a References section that miss a link used in a section |
+| `Summary_Has_Content` | `Empty_Summary` | Plain notes whose Summary is empty |
+
+Each view tests the blocks the same way its schema rule does. `vault-check` reports the same notes,
+each with its line; the report lists them by title and path.
 
 ## Running and listing them
 

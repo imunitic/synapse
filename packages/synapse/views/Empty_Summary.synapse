@@ -1,0 +1,4 @@
+View Empty_Summary [Description => "Notes whose Summary is empty or missing (Summary_Has_Content).",
+   Where  => {"and": [{"==": [{"var": "frontmatter.schema"}, "vault-note/v1"]},
+                      {"!": {">": [{"var": "body.sections.Summary.words"}, 0]}}]},
+   Fields => ["frontmatter.title", "path"]];

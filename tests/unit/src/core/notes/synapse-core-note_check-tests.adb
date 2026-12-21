@@ -806,9 +806,15 @@ package body Synapse.Core.Note_Check.Tests is
      "# Example" & LF & LF & "## Summary" & LF
      & "This is one continuous line, exactly as the convention wants." & LF;
 
+   --  The per-item No_Hard_Wrap lint, in YAML, without its severity.
+   Wrap_Lint : constant String :=
+     "  - eq:" & LF & "      - var: lines" & LF & "      - 1" & LF
+     & "    for_each: body.blocks" & LF & "    where:" & LF & "      eq:"
+     & LF & "        - var: kind" & LF & "        - paragraph" & LF
+     & "    message: a paragraph is wrapped by hand" & LF;
+
    function No_Wrap (Severity : String) return String
-   is (Lint_Schema ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF
-                    & "    severity: " & Severity & LF));
+   is (Lint_Schema (Wrap_Lint & "    severity: " & Severity & LF));
 
    function Lints_Of (Source, Text : String) return Finding_Vectors.Vector
    is (Lint_Note (Parsed (Source), Text, "x.md"));
@@ -827,8 +833,9 @@ package body Synapse.Core.Note_Check.Tests is
    begin
       Assert (Found.Length = 1, "one finding");
       Assert (Found (1).Level = Note_Schema.Warn, "its severity");
-      Assert (Ada.Strings.Unbounded.Index (Found (1).Message, "no_hard_wrap")
-              > 0, "the rule is named: " & To_String (Found (1).Message));
+      Assert (To_String (Found (1).Message)
+              = "x.md:7: a paragraph is wrapped by hand",
+              "its message: " & To_String (Found (1).Message));
       Assert (Lints_Of (No_Wrap ("warn"), Example (Joined)).Is_Empty,
               "a clean note");
    end A_Wrapped_Paragraph_Is_A_Finding;
@@ -856,8 +863,7 @@ package body Synapse.Core.Note_Check.Tests is
    procedure Every_Failing_Lint_Is_Collected (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Source : constant String :=
-        Lint_Schema ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF
-                     & "    severity: warn" & LF
+        Lint_Schema (Wrap_Lint & "    severity: warn" & LF
                      & "  - eq: [1, 2]" & LF & "    message: always"
                      & LF & "    severity: error" & LF
                      & "  - eq: [1, 1]" & LF & "    severity: warn" & LF
@@ -891,6 +897,138 @@ package body Synapse.Core.Note_Check.Tests is
                           & "code line one" & LF & "code line two" & LF
                           & "```" & LF)).Is_Empty, "excluded shapes");
    end Prose_That_Is_Not_Wrapped_Passes_The_Lint;
+
+   ---------------------------------------------------------------------------
+   --  Per-item checks and lints, written in the .synapse language
+   ---------------------------------------------------------------------------
+
+   --  A schema `X` with a title field, a heading and Rules, read and
+   --  validated.
+   function Language_Schema (Rules : String) return JSON.Value is
+      Source : constant String :=
+        "Schema X [Version => 1] {" & LF
+        & "   Field title [Type => String, Required => True];" & LF
+        & "   Heading Title;" & LF & Rules & LF & "}" & LF;
+      Read   : constant Schema_Language.Read_Results.Result :=
+        Schema_Language.Read (Source, "x.synapse");
+   begin
+      Assert
+        (Schema_Language.Read_Results.Is_Success (Read),
+         "the schema reads: "
+         & (if Schema_Language.Read_Results.Is_Success (Read) then ""
+            else Schema_Language.Source_Errors.Image
+                   (Schema_Language.Read_Results.Error (Read))));
+      declare
+         Doc   : constant JSON.Value :=
+           Schema_Language.To_JSON (Schema_Language.Read_Results.Value (Read));
+         Valid : constant Note_Schema.Check_Result :=
+           Note_Schema.Validate_Schema (Doc, "x/v1", Note_Operators.Operators);
+      begin
+         Assert
+           (Note_Schema.Check_Results.Is_Success (Valid),
+            "the schema is valid: "
+            & (if Note_Schema.Check_Results.Is_Success (Valid) then ""
+               else To_String (Note_Schema.Check_Results.Error (Valid))));
+         return Doc;
+      end;
+   end Language_Schema;
+
+   function Checked (Schema : JSON.Value; Text : String) return String is
+      Result : constant Note_Schema.Check_Result :=
+        Validate_Note (Schema, Text, "x.md", Create_Ctx);
+   begin
+      return
+        (if Note_Schema.Check_Results.Is_Success (Result) then "<valid>"
+         else To_String (Note_Schema.Check_Results.Error (Result)));
+   end Checked;
+
+   procedure A_False_When_Skips_The_Check (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Skipped : constant JSON.Value :=
+        Language_Schema
+          ("   Check Never [When => {""=="": [1, 2]}, "
+           & "Rule => {""=="": [1, 2]}, Message => ""never""];");
+      Run     : constant JSON.Value :=
+        Language_Schema
+          ("   Check Never [When => {""=="": [1, 1]}, "
+           & "Rule => {""=="": [1, 2]}, Message => ""never""];");
+   begin
+      Assert (Checked (Skipped, Example) = "<valid>",
+              "skipped: " & Checked (Skipped, Example));
+      Assert (Checked (Run, Example) = "never",
+              "run: " & Checked (Run, Example));
+   end A_False_When_Skips_The_Check;
+
+   No_Hard_Wrap_Lint : constant String :=
+     "   Lint No_Hard_Wrap [For_Each => ""body.blocks""," & LF
+     & "      Where => {""=="": [{""var"": ""kind""}, ""paragraph""]}," & LF
+     & "      Rule => {""=="": [{""var"": ""lines""}, 1]}," & LF
+     & "      Message => ""a paragraph is wrapped by hand""," & LF
+     & "      Severity => Warn];";
+
+   procedure Each_Wrapped_Paragraph_Is_A_Finding_With_Its_Line
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      --  Lines 1 to 3 are the frontmatter, the body starts on line 4.
+      Found : constant Finding_Vectors.Vector :=
+        Lint_Note
+          (Language_Schema (No_Hard_Wrap_Lint),
+           Example ("# Example" & LF & LF & "## Summary" & LF
+                    & "First paragraph," & LF & "wrapped." & LF & LF
+                    & "One line." & LF & LF
+                    & "Second paragraph," & LF & "wrapped too." & LF),
+           "x.md");
+   begin
+      Assert (Found.Length = 2, "two findings:" & Found.Length'Image);
+      Assert (To_String (Found (1).Message)
+              = "x.md:7: a paragraph is wrapped by hand",
+              "first: " & To_String (Found (1).Message));
+      Assert (To_String (Found (2).Message)
+              = "x.md:12: a paragraph is wrapped by hand",
+              "second: " & To_String (Found (2).Message));
+      Assert (Found (1).Level = Note_Schema.Warn, "its severity");
+   end Each_Wrapped_Paragraph_Is_A_Finding_With_Its_Line;
+
+   --  The design's Links_Listed, with its When written without a bare
+   --  null: `!` twice means "the note has a References section".
+   Links_Listed : constant String :=
+     "   Check Links_Listed [When => {""!"": {""!"": {""var"": "
+     & """body.sections.References""}}}," & LF
+     & "      For_Each => ""body.blocks""," & LF
+     & "      Where => {""and"": [{""!="": [{""var"": ""section""}, """"]},"
+     & LF
+     & "                         {""!="": [{""var"": ""section""}, "
+     & """References""]}]}," & LF
+     & "      Rule => {""all"": [{""var"": ""links""}," & LF
+     & "                         {""in"": [{""var"": """"}, {""var"": "
+     & """note.body.sections.References.links""}]}]}," & LF
+     & "      Message => ""a link used here is missing from References""];";
+
+   procedure Links_Must_Be_Listed_Under_References
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Schema : constant JSON.Value := Language_Schema (Links_Listed);
+
+      function Design (Problem : String) return String
+      is (Example ("# Example" & LF & LF & "> Compiled task: [[Task]]" & LF
+                   & LF & "## Problem" & LF & Problem & LF & LF
+                   & "## References" & LF & "- [[Listed]]" & LF));
+   begin
+      --  Line 9 is the Problem paragraph.
+      Assert (Checked (Schema, Design ("See [[Other]] and [[Listed]]."))
+              = "x.md:9: a link used here is missing from References",
+              "unlisted: "
+              & Checked (Schema, Design ("See [[Other]] and [[Listed]].")));
+      Assert (Checked (Schema, Design ("See [[Listed|it]].")) = "<valid>",
+              "the task link above the first section is not checked: "
+              & Checked (Schema, Design ("See [[Listed|it]].")));
+      Assert (Checked (Schema,
+                       Example ("# Example" & LF & LF & "## Problem" & LF
+                                & "See [[Other]]." & LF)) = "<valid>",
+              "no References section, no check");
+   end Links_Must_Be_Listed_Under_References;
 
    procedure A_Title_Starting_With_Its_Id_Fires
      (T : in out Test_Cases_Class)
@@ -985,27 +1123,25 @@ package body Synapse.Core.Note_Check.Tests is
         Schema_Language.To_JSON (Schema_Language.Read_Results.Value (Result));
    end Shipped;
 
+   --  A context with the vocabularies the shipped schemas read.
+   function Ctx_For (Mode : Note_Model.Mode) return Context is
+      Ctx : Context := (Mode => Mode, others => <>);
+   begin
+      Ctx.Vocabularies.Append
+        (Vocabulary_Source'
+           (Stem    => To_Unbounded_String ("synapse-projects"),
+            Content => To_Unbounded_String ("synapse=sb" & LF)));
+      Ctx.Vocabularies.Append
+        (Vocabulary_Source'
+           (Stem    => To_Unbounded_String ("synapse-tag-vocabulary"),
+            Content => To_Unbounded_String ("synapse" & LF & "ada" & LF)));
+      return Ctx;
+   end Ctx_For;
+
    procedure Shipped_Schemas_Accept_Conforming_Notes
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
-
-      Projects : constant String := "synapse=sb" & LF;
-      Tags     : constant String := "synapse" & LF & "ada" & LF;
-
-      function Ctx_For (Mode : Note_Model.Mode) return Context is
-         Ctx : Context := (Mode => Mode, others => <>);
-      begin
-         Ctx.Vocabularies.Append
-           (Vocabulary_Source'
-              (Stem    => To_Unbounded_String ("synapse-projects"),
-               Content => To_Unbounded_String (Projects)));
-         Ctx.Vocabularies.Append
-           (Vocabulary_Source'
-              (Stem    => To_Unbounded_String ("synapse-tag-vocabulary"),
-               Content => To_Unbounded_String (Tags)));
-         return Ctx;
-      end Ctx_For;
 
       Task_Note : constant String :=
         "---" & LF & "schema: vault-task-note/v1" & LF & "title: Example" & LF
@@ -1067,6 +1203,128 @@ package body Synapse.Core.Note_Check.Tests is
       Assert (Lint_Note (Shipped ("vault-task-note"), Task_Note,
                          "tasks/s/Example.md").Is_Empty, "no findings");
    end Shipped_Schemas_Accept_Conforming_Notes;
+
+   --  Each shipped per-item and section rule refuses or flags a note that
+   --  breaks it and accepts one that keeps it.
+   procedure Shipped_Rules_Fail_And_Pass (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      Frontmatter : constant String :=
+        "created: ""2026-10-06T10:00:00+02:00""" & LF
+        & "updated: ""2026-10-06T10:00:00+02:00""" & LF
+        & "tags: [synapse, ada]" & LF & "---" & LF;
+
+      --  Lines 1 to 9 are the frontmatter; the Problem text is on line 16.
+      function Design
+        (Status : String; Problem : String; References : String := "")
+         return String
+      is ("---" & LF & "schema: vault-design-note/v1" & LF
+          & "title: Example" & LF & "project: ""sb""" & LF
+          & "note_id: ""sb-001""" & LF & Frontmatter
+          & "# Example" & LF & LF & "## Status" & LF & Status & LF & LF
+          & "## Problem" & LF & Problem & LF & LF
+          & "## Approach" & LF & "An approach." & LF & LF
+          & "## Constraints" & LF & "- one" & LF
+          & (if References = "" then ""
+             else LF & "## References" & LF & References & LF));
+
+      --  Lines 1 to 8 are the frontmatter; the Summary text is on line 12.
+      function Plain (Summary : String) return String
+      is ("---" & LF & "schema: vault-note/v1" & LF & "title: Example" & LF
+          & "note_id: ""sb-081""" & LF & Frontmatter
+          & "# Example" & LF & LF & "## Summary" & LF & Summary & LF);
+
+      --  Lines 1 to 10 are the frontmatter; the lead prose is on line 13.
+      function Task_Of (Lead : String) return String
+      is ("---" & LF & "schema: vault-task-note/v1" & LF
+          & "title: Example" & LF & "project: ""sb""" & LF
+          & "task_id: ""sb-001""" & LF & "status: TODO" & LF & Frontmatter
+          & "# Example" & LF & LF & Lead & LF & LF & "## Checklist" & LF
+          & LF & "- [ ] first" & LF);
+
+      function Validated (Name, Text : String) return String is
+         Result : constant Note_Schema.Check_Result :=
+           Validate_Note
+             (Shipped (Name), Text, "x/Example.md", Ctx_For (Create));
+      begin
+         return
+           (if Note_Schema.Check_Results.Is_Success (Result) then "<valid>"
+            else To_String (Note_Schema.Check_Results.Error (Result)));
+      end Validated;
+
+      --  The lint findings of Text, one message per line.
+      function Linted (Name, Text : String) return String is
+         Found  : constant Finding_Vectors.Vector :=
+           Lint_Note (Shipped (Name), Text, "x.md");
+         Result : Unbounded_String;
+      begin
+         for F of Found loop
+            Append (Result, F.Message & LF);
+         end loop;
+         return To_String (Result);
+      end Linted;
+
+      Wrapped    : constant String := "Wrapped" & LF & "by hand.";
+      Hedge      : constant String := "This is TBD for now.";
+      Transcript : constant String := "As the user pointed out, no.";
+      Unlisted   : constant String :=
+        Design ("Ready", "See [[Other]].", "- [[Listed]]");
+      Listed     : constant String :=
+        Design ("Ready", "See [[Listed]].", "- [[Listed]]");
+   begin
+      --  No_Hard_Wrap, in each schema.
+      Assert (Linted ("vault-design-note", Design ("Ready", Wrapped))
+              = "x.md:16: a paragraph is wrapped by hand" & LF,
+              "design wrapped: "
+              & Linted ("vault-design-note", Design ("Ready", Wrapped)));
+      Assert (Linted ("vault-note", Plain (Wrapped))
+              = "x.md:12: a paragraph is wrapped by hand" & LF,
+              "note wrapped: " & Linted ("vault-note", Plain (Wrapped)));
+      Assert (Linted ("vault-task-note", Task_Of (Wrapped))
+              = "x.md:13: a paragraph is wrapped by hand" & LF,
+              "task wrapped: "
+              & Linted ("vault-task-note", Task_Of (Wrapped)));
+      Assert (Linted ("vault-note", Plain ("One line.")) = "",
+              "note not wrapped: "
+              & Linted ("vault-note", Plain ("One line.")));
+      Assert (Linted ("vault-task-note", Task_Of ("One line.")) = "",
+              "task not wrapped: "
+              & Linted ("vault-task-note", Task_Of ("One line.")));
+
+      --  No_Hedges, only in a Ready design.
+      Assert (Linted ("vault-design-note", Design ("Ready", Hedge))
+              = "x.md:16: a Ready design states decisions, not hedges" & LF,
+              "ready hedge: "
+              & Linted ("vault-design-note", Design ("Ready", Hedge)));
+      Assert (Linted ("vault-design-note", Design ("Discussing", Hedge)) = "",
+              "discussing hedge: "
+              & Linted ("vault-design-note", Design ("Discussing", Hedge)));
+      Assert (Linted ("vault-design-note", Design ("Ready", "Decided.")) = "",
+              "ready decided: "
+              & Linted ("vault-design-note", Design ("Ready", "Decided.")));
+
+      --  No_Transcript.
+      Assert (Linted ("vault-design-note", Design ("Discussing", Transcript))
+              = "x.md:16: write what is true now, not how the discussion "
+                & "found it" & LF,
+              "transcript: "
+              & Linted ("vault-design-note",
+                        Design ("Discussing", Transcript)));
+
+      --  Links_Listed.
+      Assert (Validated ("vault-design-note", Unlisted)
+              = "x/Example.md:16: a link used here is missing from "
+                & "References",
+              "unlisted: " & Validated ("vault-design-note", Unlisted));
+      Assert (Validated ("vault-design-note", Listed) = "<valid>",
+              "listed: " & Validated ("vault-design-note", Listed));
+
+      --  Summary_Has_Content.
+      Assert (Validated ("vault-note", Plain ("")) = "the Summary is empty",
+              "empty summary: " & Validated ("vault-note", Plain ("")));
+      Assert (Validated ("vault-note", Plain ("Useful.")) = "<valid>",
+              "summary: " & Validated ("vault-note", Plain ("Useful.")));
+   end Shipped_Rules_Fail_And_Pass;
 
    procedure Random_Notes_Never_Raise (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -1240,6 +1498,15 @@ package body Synapse.Core.Note_Check.Tests is
         (T, Prose_That_Is_Not_Wrapped_Passes_The_Lint'Access,
          "Prose that is not wrapped passes the lint");
       Register_Routine
+        (T, A_False_When_Skips_The_Check'Access,
+         "A false When skips the check");
+      Register_Routine
+        (T, Each_Wrapped_Paragraph_Is_A_Finding_With_Its_Line'Access,
+         "Each wrapped paragraph is a finding with its line");
+      Register_Routine
+        (T, Links_Must_Be_Listed_Under_References'Access,
+         "Links must be listed under References");
+      Register_Routine
         (T, A_Title_Starting_With_Its_Id_Fires'Access,
          "A title starting with its id fires");
       Register_Routine
@@ -1248,6 +1515,9 @@ package body Synapse.Core.Note_Check.Tests is
       Register_Routine
         (T, Shipped_Schemas_Accept_Conforming_Notes'Access,
          "Shipped schemas accept conforming notes");
+      Register_Routine
+        (T, Shipped_Rules_Fail_And_Pass'Access,
+         "Shipped rules fail and pass");
       Register_Routine
         (T, Random_Notes_Never_Raise'Access, "Random notes never raise");
    end Register_Tests;

@@ -34,8 +34,11 @@ package body Synapse.Commands.Vault_Check.Tests is
      """frontmatter.tags""}, {""in"": [{""var"": """"}, {""var"": " &
      """vocabularies.synapse-tag-vocabulary""}]}]}," &
      " Message => ""not in the vocabulary""];" & LF &
-     "   Lint No_Hard_Wrap [Rule => {""no_hard_wrap"": {""var"": " &
-     """body.prose""}}, Severity => Warn];" & LF & "}" & LF;
+     "   Lint No_Hard_Wrap [For_Each => ""body.blocks""," &
+     " Where => {""=="": [{""var"": ""kind""}, ""paragraph""]}," &
+     " Rule => {""=="": [{""var"": ""lines""}, 1]}," &
+     " Message => ""a paragraph is wrapped by hand""," &
+     " Severity => Warn];" & LF & "}" & LF;
 
    function Note
      (Title : String; Tags : String := "[a]"; Text : String := "Short.";
@@ -161,8 +164,7 @@ package body Synapse.Commands.Vault_Check.Tests is
         (F.Console.Out_Text =
          "1 notes: 1 schema-declaring (1 conformant, 0 violations), 0 legacy" &
          LF & LF & "Lint (advisory, 1 finding(s) across 1 note(s)):" & LF &
-         "W.md" & HT & "rule failed: {""no_hard_wrap"":{""var"":" &
-         """body.prose""}}" & LF,
+         "W.md" & HT & "W.md:9: a paragraph is wrapped by hand" & LF,
          "the advisory section: " & F.Console.Out_Text);
       Remove (Dir);
    exception
@@ -425,8 +427,7 @@ package body Synapse.Commands.Vault_Check.Tests is
          """,""line"":2,""column"":15," &
          """message"":""unknown view 'Missing'""}]," &
          """lint"":[{""name"":""W.md"",""message"":" &
-         """rule failed: {\""no_hard_wrap\"":{\""var\"":" &
-         "\""body.prose\""}}""}]}" & LF,
+         """W.md:9: a paragraph is wrapped by hand""}]}" & LF,
          "the shape: " & F.Console.Out_Text);
       F.Console.Clear;
       F.Console.Set_Stdin (Good_View);
