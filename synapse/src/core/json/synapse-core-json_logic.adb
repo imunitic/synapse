@@ -234,7 +234,25 @@ package body Synapse.Core.JSON_Logic with SPARK_Mode => Off is
    function Current_Or_Data (Where : Scope) return Value
    is (if Where.Has_Item then Where.Item else Where.Data);
 
-   --  A path through nested objects, one dotted segment at a time.
+   --  Where a path starts: the item, inside `all`, when it is an object with
+   --  a member named by the path's first segment; the data tree otherwise.
+   function Path_Root (Path : String; Where : Scope) return Value is
+      Stop : Natural := Path'First;
+   begin
+      if not Where.Has_Item or else Kind_Of (Where.Item) /= JSON_Object then
+         return Where.Data;
+      end if;
+      while Stop <= Path'Last and then Path (Stop) /= '.' loop
+         Stop := Stop + 1;
+      end loop;
+      return
+        (if Has_Member (Where.Item, Path (Path'First .. Stop - 1))
+         then Where.Item
+         else Where.Data);
+   end Path_Root;
+
+   --  A path through nested objects, one dotted segment at a time, from
+   --  Path_Root.
    function Eval_Var (Args : Value_Array; Where : Scope) return Value is
    begin
       if Args'Length = 0 or else Kind_Of (Args (Args'First)) /= JSON_String
@@ -246,7 +264,7 @@ package body Synapse.Core.JSON_Logic with SPARK_Mode => Off is
          Path    : constant String := As_String (Args (Args'First));
          Default : constant Value :=
            (if Args'Length >= 2 then Args (Args'First + 1) else Null_Value);
-         Current : Value := Where.Data;
+         Current : Value := Path_Root (Path, Where);
          First   : Positive := Path'First;
       begin
          if Path'Length = 0 then

@@ -1,0 +1,7 @@
+Report Vault_Health [Description => "The notes each shipped note rule flags."] {
+   Wrapped_Paragraphs [View => Wrapped_Paragraphs, Title => "No_Hard_Wrap"];
+   Ready_With_Hedges  [View => Ready_With_Hedges, Title => "No_Hedges"];
+   Transcript_Wording [View => Transcript_Wording, Title => "No_Transcript"];
+   Links_Not_Listed   [View => Links_Not_Listed, Title => "Links_Listed"];
+   Empty_Summary      [View => Empty_Summary, Title => "Summary_Has_Content"];
+}

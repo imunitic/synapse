@@ -407,6 +407,86 @@ package body Synapse.Core.Vault_Query.Tests is
          "tags are an empty list when the note has none");
    end Note_Data_Has_The_Four_Fields;
 
+   --  A design note with a Status of Ready and an empty Summary, and a plain
+   --  note whose Summary has words.
+   procedure Put_Block_Notes (S : in out Recording_Store) is
+   begin
+      Put
+        (S, "designs/empty.md",
+         "---" & LF & "title: Empty" & LF & "---" & LF & "# Empty" & LF & LF
+         & "## Summary" & LF & LF & "## Status" & LF & LF & "Ready" & LF);
+      Put
+        (S, "notes/full.md",
+         "---" & LF & "title: Full" & LF & "---" & LF & "# Full" & LF & LF
+         & "## Summary" & LF & LF & "Two words." & LF);
+   end Put_Block_Notes;
+
+   procedure Views_Read_Blocks_And_Sections_When_Asked
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      S    : Recording_Store;
+      Rows : Row_Vectors.Vector;
+   begin
+      Put_Block_Notes (S);
+      Rows :=
+        Query
+          (S,
+           Parsed
+             ("{""=="": [{""var"": ""body.sections.Summary.words""}, 0]}"),
+           Fields_Of ("path"));
+      Assert (Rows.Length = 1, "one note has an empty Summary");
+      Assert
+        (To_String (Rows (1).Path) = "designs/empty.md",
+         "the empty Summary is found");
+
+      Rows :=
+        Query
+          (S, Parsed ("{""glob"": [""designs/*"", {""var"": ""path""}]}"),
+           Fields_Of ("body.sections.Status.text"));
+      Assert (Rows.Length = 1, "one design");
+      Assert
+        (JSON.Kind_Of (Rows (1).Values (1)) = JSON.JSON_String
+         and then JSON.As_String (Rows (1).Values (1)) = "Ready",
+         "a field alone brings the sections");
+
+      Rows :=
+        Query
+          (S, Parsed ("{""glob"": [""designs/*"", {""var"": ""path""}]}"),
+           Fields_Of ("body.sections.Summary.line"));
+      Assert
+        (JSON.Kind_Of (Rows (1).Values (1)) = JSON.JSON_Integer
+         and then JSON.As_Integer (Rows (1).Values (1)) = 6,
+         "a line is counted in the whole note, frontmatter included");
+   end Views_Read_Blocks_And_Sections_When_Asked;
+
+   procedure A_Frontmatter_Only_Query_Builds_No_Body
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      S    : Recording_Store;
+      Rows : Row_Vectors.Vector;
+   begin
+      Put_Block_Notes (S);
+      Rows :=
+        Query
+          (S, Parsed ("{""=="": [{""var"": ""frontmatter.title""}, ""Full""]}"),
+           Fields_Of ("body"));
+      Assert (Rows.Length = 1, "the frontmatter filter matches");
+      Assert
+        (JSON.Kind_Of (Rows (1).Values (1)) = JSON.JSON_Null,
+         "no body without a reader of blocks or sections");
+      Assert
+        (not JSON.Has_Member (Note_Data ("a.md", "# A" & LF), "body"),
+         "Note_Data has no body by default");
+      Assert
+        (JSON.Has_Member
+           (JSON.Member_Value
+              (Note_Data ("a.md", "# A" & LF, With_Blocks => True), "body"),
+            "blocks"),
+         "Note_Data has body.blocks when asked");
+   end A_Frontmatter_Only_Query_Builds_No_Body;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -464,6 +544,12 @@ package body Synapse.Core.Vault_Query.Tests is
       Register_Routine
         (T, Note_Data_Has_The_Four_Fields'Access,
          "Note data has the four fields");
+      Register_Routine
+        (T, Views_Read_Blocks_And_Sections_When_Asked'Access,
+         "Views read blocks and sections when asked");
+      Register_Routine
+        (T, A_Frontmatter_Only_Query_Builds_No_Body'Access,
+         "A frontmatter-only query builds no body");
    end Register_Tests;
 
 end Synapse.Core.Vault_Query.Tests;

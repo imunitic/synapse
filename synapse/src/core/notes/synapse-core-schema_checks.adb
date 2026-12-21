@@ -11,6 +11,10 @@ package body Synapse.Core.Schema_Checks is
 
    subtype Value is JSON.Value;
 
+   Per_Item_Key_Names : constant array (1 .. 3) of Unbounded_String :=
+     [To_Unbounded_String ("when"), To_Unbounded_String ("for_each"),
+      To_Unbounded_String ("where")];
+
    function Bad (Message : String) return Check_Result is
      (Note_Schema.Check_Results.Failure (To_Unbounded_String (Message)));
 
@@ -115,10 +119,73 @@ package body Synapse.Core.Schema_Checks is
       end case;
    end First_Unknown_Operator;
 
+   --  The rule under Key of an entry (`when` or `where`): no bare null and
+   --  no unknown operator, reported under "<Prefix>.<Key>".
+   function Condition_Rule
+     (Item : Value; Key, Prefix : String;
+      Ops  : JSON_Logic.Operator_Set'Class) return Check_Result
+   is
+      Converted : Schema_Rules.Rule_Result;
+      Name      : Unbounded_String;
+   begin
+      if not Has (Item, Key) then
+         return Fine;
+      end if;
+      Converted := Schema_Rules.To_Rule (Child (Item, Key));
+      if not Converted.Found then
+         return Bad (Prefix & "." & Key & ": a bare null is not valid here");
+      end if;
+      if First_Unknown_Operator (Converted.Value, Ops, Name) then
+         return
+           Bad
+             (Prefix & "." & Key & ": unknown operator '" & To_String (Name) &
+              "'");
+      end if;
+      return Fine;
+   end Condition_Rule;
+
+   --  `when`, `for_each` and `where`: allowed only Per_Item; then `when` and
+   --  `where` are rules, `for_each` a non-empty string, and `where` needs
+   --  `for_each`.
+   function Per_Item_Keys
+     (Item     : Value; Prefix : String; Ops : JSON_Logic.Operator_Set'Class;
+      Per_Item : Boolean) return Check_Result
+   is
+   begin
+      if not Per_Item then
+         for Key of Per_Item_Key_Names loop
+            if Has (Item, To_String (Key)) then
+               return Bad (Prefix & "." & To_String (Key) & ": unsupported key");
+            end if;
+         end loop;
+         return Fine;
+      end if;
+
+      if Has (Item, "for_each")
+        and then
+        (not String_At (Item, "for_each")
+         or else Text_At (Item, "for_each") = "")
+      then
+         return Bad (Prefix & ".for_each: must be a non-empty string");
+      end if;
+      if Has (Item, "where") and then not Has (Item, "for_each") then
+         return Bad (Prefix & ".where: needs for_each");
+      end if;
+      declare
+         When_Result : constant Check_Result :=
+           Condition_Rule (Item, "when", Prefix, Ops);
+      begin
+         if not Note_Schema.Check_Results.Is_Success (When_Result) then
+            return When_Result;
+         end if;
+      end;
+      return Condition_Rule (Item, "where", Prefix, Ops);
+   end Per_Item_Keys;
+
    function Entry_Rule
-     (Item : Value; Section : String; Index : Natural;
-      Ops  : JSON_Logic.Operator_Set'Class; With_Severity : Boolean)
-      return Check_Result
+     (Item     : Value; Section : String; Index : Natural;
+      Ops      : JSON_Logic.Operator_Set'Class; With_Severity : Boolean;
+      Per_Item : Boolean) return Check_Result
    is
       Prefix : constant String                   :=
         "schema." & Section & "[" & Decimal_Image.Image (Index) & "]";
@@ -131,6 +198,14 @@ package body Synapse.Core.Schema_Checks is
       if Shape.Message_Invalid then
          return Bad (Prefix & ".message: must be string");
       end if;
+      declare
+         Keys_Result : constant Check_Result :=
+           Per_Item_Keys (Item, Prefix, Ops, Per_Item);
+      begin
+         if not Note_Schema.Check_Results.Is_Success (Keys_Result) then
+            return Keys_Result;
+         end if;
+      end;
 
       if With_Severity then
          if not String_At (Item, "severity") then

@@ -2,8 +2,9 @@
 --  schemas use: var, and, or, !, ==, !=, in, <, <=, >, >=, glob, regexp,
 --  all, xor, starts_with. It follows the published JsonLogic language except
 --  where noted: `all` over an empty array is true, string-to-number coercion
---  accepts digit-only strings alone, and xor, starts_with, glob and regexp
---  are additions.
+--  accepts digit-only strings alone, inside `all` a `var` path reads an
+--  object element when the element has the path's first segment, and xor,
+--  starts_with, glob and regexp are additions.
 --
 --  A rule is a single-key object naming an operator, such as
 --  {"==": [a, b]}; anything else is a literal and evaluates to itself.
@@ -18,7 +19,9 @@ package Synapse.Core.JSON_Logic with SPARK_Mode => Off is
 
    --  What a rule is evaluated against: the data tree and, inside `all`, the
    --  element being tested. `{"var": ""}` reads Item when Has_Item is set and
-   --  the whole data tree otherwise.
+   --  the whole data tree otherwise. Any other path reads Item when Has_Item
+   --  is set and Item is an object with a member named by the path's first
+   --  segment, and Data otherwise.
    type Scope is record
       Data     : JSON.Value;
       Item     : JSON.Value := JSON.Null_Value;

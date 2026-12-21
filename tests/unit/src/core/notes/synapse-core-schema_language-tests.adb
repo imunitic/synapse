@@ -73,8 +73,14 @@ package body Synapse.Core.Schema_Language.Tests is
      & LF & "                             Message => ""frontmatter.cre"
      & "ated: must equal frontmatter.updated on creation""];"
      & LF & ""
-     & LF & "   Lint No_Hard_Wrap        [Rule => {""no_hard_wrap"": {"""
-     & "var"": ""body.prose""}}, Severity => Warn];"
+     & LF & "   Lint No_Hard_Wrap        [For_Each => ""body.blocks"","
+     & LF & "                             Where    => {""=="": [{""var"": "
+     & """kind""}, ""paragraph""]},"
+     & LF & "                             Rule     => {""=="": [{""var"": "
+     & """lines""}, 1]},"
+     & LF & "                             Message  => ""a paragraph is wra"
+     & "pped by hand"","
+     & LF & "                             Severity => Warn];"
      & LF & "   Lint Title_Without_Id    [Rule => {""!"": {""starts_with"
      & """: [{""var"": ""frontmatter.title""},"
      & LF & "                                                        "
@@ -450,6 +456,66 @@ package body Synapse.Core.Schema_Language.Tests is
          "the lints, Warn by default");
    end On_Create_Wraps_The_Rule;
 
+   --  The design's No_Hard_Wrap lint.
+   No_Hard_Wrap_Lint : constant String :=
+     "Lint No_Hard_Wrap [For_Each => ""body.blocks"","
+     & " Where => {""=="": [{""var"": ""kind""}, ""paragraph""]},"
+     & " Rule => {""=="": [{""var"": ""lines""}, 1]},"
+     & " Message => ""a paragraph is wrapped by hand"", Severity => Warn];";
+
+   procedure Per_Item_Attributes_Are_Carried (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Doc    : constant JSON.Value :=
+        Document
+          (Schema_With
+             ("Heading T;" & LF & No_Hard_Wrap_Lint & LF
+              & "Check Fresh [On => Create,"
+              & " When => {""=="": [{""var"": ""body.sections.Status.text""},"
+              & " ""Ready""]}, For_Each => ""body.blocks"","
+              & " Rule => {""=="": [1, 1]}, Message => ""fresh""];"));
+      Result : constant Note_Schema.Check_Result :=
+        Note_Schema.Validate_Schema (Doc, "x/v1", Note_Operators.Operators);
+   begin
+      Assert_JSON
+        (JSON.Member_Value (Doc, "lints"),
+         "[{""=="": [{""var"": ""lines""}, 1],"
+         & " ""for_each"": ""body.blocks"","
+         & " ""where"": {""=="": [{""var"": ""kind""}, ""paragraph""]},"
+         & " ""message"": ""a paragraph is wrapped by hand"","
+         & " ""severity"": ""warn""}]",
+         "the design's No_Hard_Wrap");
+      Assert_JSON
+        (JSON.Member_Value (Doc, "checks"),
+         "[{""on_create"": {""=="": [1, 1]},"
+         & " ""when"": {""=="": [{""var"": ""body.sections.Status.text""},"
+         & " ""Ready""]}, ""for_each"": ""body.blocks"","
+         & " ""message"": ""fresh""}]",
+         "On => Create wraps only the rule");
+      Assert
+        (Note_Schema.Check_Results.Is_Success (Result),
+         "Validate_Schema accepts it: "
+         & (if Note_Schema.Check_Results.Is_Success (Result) then ""
+            else To_String (Note_Schema.Check_Results.Error (Result))));
+   end Per_Item_Attributes_Are_Carried;
+
+   procedure Where_Needs_For_Each (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Assert_Fails
+        (Schema_With
+           ("   Lint L [Where => {""=="": [1, 1]},"
+            & " Rule => {""=="": [1, 1]}];"),
+         2, 12, "'Where' needs 'For_Each'");
+      Assert_Fails
+        (Schema_With
+           ("   Check C [Rule => {""=="": [1, 1]}, Message => ""m"","
+            & " Where => {""=="": [1, 1]}];"),
+         2, 53, "'Where' needs 'For_Each'");
+      Assert_Fails
+        (Schema_With ("   Check C [For_Each => [1], Rule => {}];"), 2, 25,
+         "'For_Each' takes a string, not a JSON array");
+   end Where_Needs_For_Each;
+
    ---------------------------------------------------------------------------
    --  Apply
    ---------------------------------------------------------------------------
@@ -518,7 +584,10 @@ package body Synapse.Core.Schema_Language.Tests is
          "the new pattern, the rest kept");
       Assert_JSON
         (JSON.Element (JSON.Member_Value (Doc, "lints"), 1),
-         "{""no_hard_wrap"": {""var"": ""body.prose""},"
+         "{""=="": [{""var"": ""lines""}, 1],"
+         & " ""for_each"": ""body.blocks"","
+         & " ""where"": {""=="": [{""var"": ""kind""}, ""paragraph""]},"
+         & " ""message"": ""a paragraph is wrapped by hand"","
          & " ""severity"": ""error""}",
          "No_Hard_Wrap is an error");
       Assert
@@ -614,6 +683,40 @@ package body Synapse.Core.Schema_Language.Tests is
          & "'Alternatives_considered' is");
    end An_Added_Part_Is_Checked;
 
+   procedure An_Override_Sets_Per_Item_Attributes
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Doc     : constant JSON.Value :=
+        Applied_Document
+          (Override_With
+             ("   Check Updated_After [When => {""=="": [1, 1]}];" & LF
+              & "   Lint Title_Without_Id [For_Each => ""body.blocks"","
+              & " Where => {""=="": [2, 2]}, Message => ""m""];"));
+      Updated : constant JSON.Value :=
+        JSON.Element (JSON.Member_Value (Doc, "checks"), 5);
+      Title   : constant JSON.Value :=
+        JSON.Element (JSON.Member_Value (Doc, "lints"), 2);
+   begin
+      Assert_JSON
+        (JSON.Member_Value (Updated, "when"), "{""=="": [1, 1]}",
+         "When added to the base check");
+      Assert (JSON.Has_Member (Updated, "message"), "its message kept");
+      Assert_JSON
+        (JSON.Member_Value (Title, "where"), "{""=="": [2, 2]}",
+         "Where added to the base lint");
+      Assert_JSON
+        (JSON.Member_Value (Title, "for_each"), """body.blocks""",
+         "For_Each added to the base lint");
+      Assert_JSON
+        (JSON.Member_Value (Title, "message"), """m""",
+         "Message added to the base lint");
+      Assert_Apply_Fails
+        (Override_With
+           ("   Check Updated_After [Where => {""=="": [1, 1]}];"),
+         2, 25, "'Where' needs 'For_Each'");
+   end An_Override_Sets_Per_Item_Attributes;
+
    procedure An_Override_For_Another_Schema_Fails
      (T : in out Test_Cases_Class)
    is
@@ -704,6 +807,12 @@ package body Synapse.Core.Schema_Language.Tests is
         (T, On_Create_Wraps_The_Rule'Access,
          "On => Create wraps the rule, and lints carry their severity");
       Register_Routine
+        (T, Per_Item_Attributes_Are_Carried'Access,
+         "When, For_Each, Where and a lint's Message are carried");
+      Register_Routine
+        (T, Where_Needs_For_Each'Access,
+         "Where needs For_Each, and For_Each takes a string");
+      Register_Routine
         (T, The_Design_Override_Applies'Access,
          "The design's override changes the pattern and the lint severity");
       Register_Routine
@@ -721,6 +830,9 @@ package body Synapse.Core.Schema_Language.Tests is
       Register_Routine
         (T, An_Added_Part_Is_Checked'Access,
          "A second Heading and a wrong Under fail");
+      Register_Routine
+        (T, An_Override_Sets_Per_Item_Attributes'Access,
+         "An override adds When, For_Each, Where and Message by part name");
       Register_Routine
         (T, An_Override_For_Another_Schema_Fails'Access,
          "An override of another name or version fails");

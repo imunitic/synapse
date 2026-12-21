@@ -6,8 +6,7 @@ package body Synapse.Core.Note_Operators is
 
    overriding
    function Has_Operator (Set : Note_Operators; Name : String) return Boolean
-   is (Name in "on_create" | "no_hard_wrap" | "hard_wrap"
-             | "no_stray_frontmatter");
+   is (Name in "on_create" | "hard_wrap");
 
    function Is_Create (Data : Value) return Boolean
    is (Kind_Of (Data) = JSON_Object
@@ -35,26 +34,6 @@ package body Synapse.Core.Note_Operators is
          Require (1);
          return (if Is_Create (Where.Data) then Eval (1)
                  else Make_Boolean (True));
-      elsif Name = "no_hard_wrap" then
-         Require (1);
-         declare
-            Text : constant Value := Eval (1);
-         begin
-            return
-              Make_Boolean
-                (Kind_Of (Text) /= JSON_String
-                 or else Prose.No_Hard_Wrap (As_String (Text)));
-         end;
-      elsif Name = "no_stray_frontmatter" then
-         Require (1);
-         declare
-            Text : constant Value := Eval (1);
-         begin
-            return
-              Make_Boolean
-                (Kind_Of (Text) /= JSON_String
-                 or else Prose.No_Stray_Frontmatter (As_String (Text)));
-         end;
       elsif Name = "hard_wrap" then
          Require (2);
          declare

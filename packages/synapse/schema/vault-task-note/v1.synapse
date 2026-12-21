@@ -38,7 +38,11 @@ Schema Vault_Task_Note [Version => 1,
                              Rule => {"eq": [{"var": "frontmatter.status"}, "TODO"]},
                              Message => "frontmatter.status: must equal TODO on creation"];
 
-   Lint No_Hard_Wrap        [Rule => {"no_hard_wrap": {"var": "body.prose"}}, Severity => Warn];
+   Lint No_Hard_Wrap        [For_Each => "body.blocks",
+                             Where    => {"==": [{"var": "kind"}, "paragraph"]},
+                             Rule     => {"==": [{"var": "lines"}, 1]},
+                             Message  => "a paragraph is wrapped by hand",
+                             Severity => Warn];
    Lint Title_Without_Id    [Rule => {"!": {"starts_with": [{"var": "frontmatter.title"},
                                                              {"var": "frontmatter.task_id"}]}},
                              Severity => Warn];

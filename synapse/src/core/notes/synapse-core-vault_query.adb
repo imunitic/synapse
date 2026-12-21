@@ -1,9 +1,13 @@
+with Synapse.Core.Frontmatter;
 with Synapse.Core.JSON_Logic;
+with Synapse.Core.Note_Blocks;
 with Synapse.Core.Note_Model;
+with Synapse.Core.Schema_Rules;
 
 package body Synapse.Core.Vault_Query is
 
    use type JSON.Kind;
+   use type JSON.Member_Array;
 
    --  Evaluates Rule against Data; the three ways an evaluation can fail are
    --  one answer: it could not be done.
@@ -111,23 +115,83 @@ package body Synapse.Core.Vault_Query is
       return Result;
    end Path_Only_Clauses;
 
-   function Note_Data (Path, Text : String) return JSON.Value is
+   --  Whether Path is Prefix or starts with Prefix and a dot.
+   function Path_Under (Path, Prefix : String) return Boolean
+   is (Path = Prefix
+       or else (Path'Length > Prefix'Length
+                and then Path (Path'First .. Path'First + Prefix'Length - 1) =
+                  Prefix
+                and then Path (Path'First + Prefix'Length) = '.'));
+
+   --  Whether the filter or a field reads `body.blocks` or `body.sections`,
+   --  the only case worth parsing the body for.
+   function Reads_Blocks
+     (Filter : JSON.Value; Fields : Text_Lists.Vector) return Boolean
+   is
+   begin
+      if Schema_Rules.References_Var_Prefix (Filter, "body.blocks")
+        or else Schema_Rules.References_Var_Prefix (Filter, "body.sections")
+      then
+         return True;
+      end if;
+      for Field of Fields loop
+         if Path_Under (To_String (Field), "body.blocks")
+           or else Path_Under (To_String (Field), "body.sections")
+         then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Reads_Blocks;
+
+   --  `{blocks, sections}` of Text's body, each `line` counted in the whole
+   --  note: the body starts on 1 plus the line feeds before it.
+   function Body_Data (Text : String) return JSON.Value is
+      LF         : constant Character := Character'Val (10);
+      Body_Span  : constant Frontmatter.Span := Frontmatter.Body_After (Text);
+      Body_Text  : constant String :=
+        Text (Text'First + Body_Span.First .. Text'First + Body_Span.Stop - 1);
+      First_Line : Positive := 1;
+   begin
+      for I in Text'First .. Text'First + Body_Span.First - 1 loop
+         if Text (I) = LF then
+            First_Line := First_Line + 1;
+         end if;
+      end loop;
+      return
+        JSON.Make_Object
+          ([(Key  => To_Unbounded_String ("blocks"),
+             Item => Note_Blocks.Blocks_JSON (Body_Text, First_Line)),
+            (Key  => To_Unbounded_String ("sections"),
+             Item => Note_Blocks.Sections_JSON (Body_Text, First_Line))]);
+   end Body_Data;
+
+   function Note_Data
+     (Path, Text : String; With_Blocks : Boolean := False) return JSON.Value
+   is
       Frontmatter : constant JSON.Value :=
         Note_Model.Frontmatter_As_JSON (Text);
       Tags        : constant JSON.Value :=
         (if JSON.Has_Member (Frontmatter, "tags") then
            JSON.Member_Value (Frontmatter, "tags")
          else JSON.Make_Array (JSON.Value_Array'(1 .. 0 => JSON.Null_Value)));
+      Plain       : constant JSON.Member_Array :=
+        [(Key  => To_Unbounded_String ("path"),
+          Item => JSON.Make_String (Path)),
+         (Key  => To_Unbounded_String ("content"),
+          Item => JSON.Make_String (Text)),
+         (Key => To_Unbounded_String ("frontmatter"), Item => Frontmatter),
+         (Key => To_Unbounded_String ("tags"), Item => Tags)];
    begin
+      if not With_Blocks then
+         return JSON.Make_Object (Plain);
+      end if;
       return
         JSON.Make_Object
-          ([
-           (Key  => To_Unbounded_String ("path"),
-            Item => JSON.Make_String (Path)),
-           (Key  => To_Unbounded_String ("content"),
-            Item => JSON.Make_String (Text)),
-           (Key => To_Unbounded_String ("frontmatter"), Item => Frontmatter),
-           (Key => To_Unbounded_String ("tags"), Item => Tags)]);
+          (Plain
+           & JSON.Member'
+               (Key  => To_Unbounded_String ("body"),
+                Item => Body_Data (Text)));
    end Note_Data;
 
    function Query
@@ -136,6 +200,7 @@ package body Synapse.Core.Vault_Query is
    is
       Names     : constant Text_Lists.Vector    := Source.List;
       Path_Only : constant Value_Vectors.Vector := Path_Only_Clauses (Filter);
+      Blocks    : constant Boolean := Reads_Blocks (Filter, Fields);
       Result    : Row_Vectors.Vector;
    begin
       for Name_Item of Names loop
@@ -166,7 +231,7 @@ package body Synapse.Core.Vault_Query is
                   if Content.Found then
                      declare
                         Data    : constant JSON.Value :=
-                          Note_Data (Name, To_String (Content.Value));
+                          Note_Data (Name, To_String (Content.Value), Blocks);
                         Matched : JSON.Value;
                         Done    : Boolean;
                      begin

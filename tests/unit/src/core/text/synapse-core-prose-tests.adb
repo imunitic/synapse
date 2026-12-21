@@ -57,56 +57,40 @@ package body Synapse.Core.Prose.Tests is
       Prose_Line ("é text");
    end Excluded_Lines_Never_Count;
 
-   procedure A_Paragraph_Of_Two_Lines_Is_Hard_Wrapped
-     (T : in out Test_Cases_Class)
-   is
+   procedure Each_Line_Has_Its_Kind (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
-   begin
-      Assert (not No_Hard_Wrap ("This is a sentence that got" & LF
-                                & "hard-wrapped across two lines." & LF),
-              "two lines");
-      Assert (No_Hard_Wrap ("One continuous line." & LF), "one line");
-      Assert (No_Hard_Wrap ("One." & LF & LF & "Two." & LF),
-              "two paragraphs");
-      Assert (No_Hard_Wrap (""), "empty");
-      Assert (No_Hard_Wrap ("one"), "no line break");
-      Assert (not No_Hard_Wrap ("a" & LF & "b"), "no final line break");
-      Assert (not No_Hard_Wrap ("a" & CR & LF & "b" & CR & LF), "CRLF");
-      Assert (not No_Hard_Wrap ("a" & LF & "b" & LF & "c" & LF), "three");
-      Assert (No_Hard_Wrap ("a" & LF & "# h" & LF & "b" & LF),
-              "a heading ends the run");
-      Assert (No_Hard_Wrap ("a" & LF & "> q" & LF & "b" & LF),
-              "a quote ends it");
-      Assert (not No_Hard_Wrap ("# h" & LF & "a" & LF & "b" & LF),
-              "after a heading");
-   end A_Paragraph_Of_Two_Lines_Is_Hard_Wrapped;
 
-   procedure Tables_Lists_And_Code_Are_Not_Paragraphs
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
+      procedure Is_Kind (Line : String; Kind : Line_Kind) is
+      begin
+         Assert
+           (Kind_Of_Line (Line) = Kind,
+            "'" & Line & "' is " & Kind_Of_Line (Line)'Image
+            & ", expected " & Kind'Image);
+      end Is_Kind;
    begin
-      Assert (No_Hard_Wrap
-                ("| a | b |" & LF & "| c | d |" & LF & LF
-                 & "- item one" & LF & "  a continuation paragraph" & LF
-                 & "  and another line" & LF & LF
-                 & "```" & LF & "code line one" & LF & "code line two" & LF
-                 & "```" & LF),
-              "table, list continuation and fence");
-      Assert (No_Hard_Wrap ("```" & LF & "two" & LF & "lines" & LF & "```"
-                            & LF), "backtick fence");
-      Assert (No_Hard_Wrap ("~~~" & LF & "two" & LF & "lines" & LF & "~~~"
-                            & LF), "tilde fence");
-      Assert (No_Hard_Wrap ("```" & LF & "two" & LF & "lines" & LF),
-              "an unclosed fence hides the rest");
-      Assert (not No_Hard_Wrap ("```" & LF & "x" & LF & "```" & LF & "two"
-                                & LF & "lines" & LF),
-              "prose after a fence counts");
-      Assert (No_Hard_Wrap ("1. one" & LF & "2) two" & LF & "+ three" & LF),
-              "list markers");
-      Assert (not No_Hard_Wrap ("1.5 apples" & LF & "2.5 pears" & LF),
-              "decimals are prose");
-   end Tables_Lists_And_Code_Are_Not_Paragraphs;
+      Is_Kind ("", Blank);
+      Is_Kind ("" & CR, Blank);
+      Is_Kind ("```", Fence);
+      Is_Kind ("~~~ text", Fence);
+      Is_Kind ("   ```ada", Fence);
+      Is_Kind ("  indented", Indented);
+      Is_Kind (Character'Val (9) & "tab indented", Indented);
+      Is_Kind ("  - nested item", Indented);
+      Is_Kind ("# Heading", Heading);
+      Is_Kind ("#no space still a hash", Heading);
+      Is_Kind ("> quote", Quote);
+      Is_Kind ("| a | b |", Table_Row);
+      Is_Kind ("- item", List_Item);
+      Is_Kind ("* item", List_Item);
+      Is_Kind ("+ item", List_Item);
+      Is_Kind ("- [ ] task", List_Item);
+      Is_Kind ("1. item", List_Item);
+      Is_Kind ("12) item", List_Item);
+      Is_Kind ("plain words", Paragraph_Line);
+      Is_Kind ("plain words" & CR, Paragraph_Line);
+      Is_Kind ("1.5 is a number", Paragraph_Line);
+      Is_Kind ("-no space", Paragraph_Line);
+   end Each_Line_Has_Its_Kind;
 
    function Wrapped (Text : String; Width : Positive) return Boolean
    is (Hard_Wrap (Text, Width));
@@ -154,53 +138,6 @@ package body Synapse.Core.Prose.Tests is
       Assert (not Wrapped ("aa" & LF & "bb" & LF & "cc" & LF, 5),
               "words that fit but are split");
    end Extra_Or_Missing_Words_Fail;
-
-   procedure Stray_Frontmatter_Needs_A_Value_Between_Fences
-     (T : in out Test_Cases_Class)
-   is
-      pragma Unreferenced (T);
-   begin
-      Assert (not No_Stray_Frontmatter
-                    ("Some prose." & LF & LF & "---" & LF
-                     & "leftover: fragment" & LF & "---" & LF & LF
-                     & "More prose." & LF),
-              "a pasted block");
-      Assert (No_Stray_Frontmatter
-                ("Above." & LF & LF & "---" & LF & LF & "Below." & LF),
-              "a lone divider");
-      Assert (No_Stray_Frontmatter
-                ("Example:" & LF & LF & "```" & LF & "---" & LF & "key: value"
-                 & LF & "---" & LF & "```" & LF),
-              "inside a fence");
-      Assert (No_Stray_Frontmatter ("Just prose." & LF), "clean");
-      Assert (No_Stray_Frontmatter (""), "empty");
-      Assert (No_Stray_Frontmatter ("---" & LF & "key:" & LF & "---" & LF),
-              "a key with no value");
-      Assert (No_Stray_Frontmatter ("---" & LF & "no colon" & LF & "---" & LF),
-              "lines without a key");
-      Assert (No_Stray_Frontmatter
-                ("---" & LF & "  indented: v" & LF & "---" & LF),
-              "an indented line");
-      Assert (No_Stray_Frontmatter ("---" & LF & ": v" & LF & "---" & LF),
-              "an empty key");
-      Assert (not No_Stray_Frontmatter
-                    ("---" & CR & LF & "k: v" & CR & LF & "---" & CR & LF),
-              "CRLF");
-      Assert (not No_Stray_Frontmatter ("---" & LF & "k: v" & LF & "---"),
-              "no final line break");
-      Assert (No_Stray_Frontmatter ("---" & LF & "k: v" & LF),
-              "an unclosed block");
-      Assert (No_Stray_Frontmatter ("--- " & LF & "k: v" & LF & "--- " & LF),
-              "a divider with a trailing space is not a fence");
-      Assert (No_Stray_Frontmatter
-                ("---" & LF & "a" & LF & "---" & LF & "k: v" & LF & "---" & LF
-                 & "---" & LF),
-              "pairs are matched in order: a pair without a value is fine");
-      Assert (No_Stray_Frontmatter
-                ("---" & LF & "k: v" & LF & "~~~" & LF & "---" & LF & "~~~"
-                 & LF),
-              "a tilde fence hides the closing fence");
-   end Stray_Frontmatter_Needs_A_Value_Between_Fences;
 
    ---------------------------------------------------------------------------
    --  Properties
@@ -283,17 +220,6 @@ package body Synapse.Core.Prose.Tests is
       return Result;
    end Reference_Wrap;
 
-   function Lines_In (S : String) return Natural is
-      Count : Natural := 0;
-   begin
-      for C of S loop
-         if C = LF then
-            Count := Count + 1;
-         end if;
-      end loop;
-      return Count;
-   end Lines_In;
-
    procedure Reference_Wrapped_Text_Always_Passes
      (T : in out Test_Cases_Class)
    is
@@ -313,8 +239,6 @@ package body Synapse.Core.Prose.Tests is
             begin
                Assert (Hard_Wrap (Text, Width),
                        "reference wrap passes, round" & Round'Image);
-               Assert (No_Hard_Wrap (Text) = (Lines_In (Text) <= 1),
-                       "and is hand-wrapped exactly when it has two lines");
             end;
          end;
       end loop;
@@ -395,9 +319,7 @@ package body Synapse.Core.Prose.Tests is
             declare
                Note  : constant String := To_String (Text);
                Width : constant Positive := 1 + Next (30);
-               Ignore : constant Boolean :=
-                 No_Hard_Wrap (Note) or else Hard_Wrap (Note, Width)
-                 or else No_Stray_Frontmatter (Note);
+               Ignore : constant Boolean := Hard_Wrap (Note, Width);
                pragma Unreferenced (Ignore);
             begin
                null;
@@ -425,20 +347,13 @@ package body Synapse.Core.Prose.Tests is
       Register_Routine
         (T, Excluded_Lines_Never_Count'Access, "Excluded lines never count");
       Register_Routine
-        (T, A_Paragraph_Of_Two_Lines_Is_Hard_Wrapped'Access,
-         "A paragraph of two lines is hard-wrapped");
-      Register_Routine
-        (T, Tables_Lists_And_Code_Are_Not_Paragraphs'Access,
-         "Tables, lists and code are not paragraphs");
+        (T, Each_Line_Has_Its_Kind'Access, "Each line has its kind");
       Register_Routine
         (T, Greedy_Wrapping_Follows_The_Nearest_Fit'Access,
          "Greedy wrapping follows the nearest fit");
       Register_Routine
         (T, Extra_Or_Missing_Words_Fail'Access,
          "Extra or missing words fail");
-      Register_Routine
-        (T, Stray_Frontmatter_Needs_A_Value_Between_Fences'Access,
-         "Stray frontmatter needs a value between fences");
       Register_Routine
         (T, Reference_Wrapped_Text_Always_Passes'Access,
          "Reference-wrapped text always passes");

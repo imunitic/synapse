@@ -21,6 +21,15 @@ package Synapse.Core.Note_Check is
    --  checked in the schema's order, then the body, then the `checks:` rules
    --  in order. A failing rule gives its `message:`, or `rule failed: ` and
    --  the rule as JSON, cut to 512 bytes.
+   --
+   --  An entry whose `when` is not truthy over the note data is skipped.
+   --  An entry with `for_each` runs once per item of the list at that path
+   --  (a value that is not an array has no items), against the item's
+   --  members plus `note`, the note data. An item whose `where` is not
+   --  truthy is skipped; the first item the rule fails gives
+   --  `Path:line: message`, `line` from the item, or `Path: message` for an
+   --  item without one. The note's blocks and sections are built only when
+   --  Schema_Rules.Needs_Blocks says the schema reads them.
    function Validate_Note
      (Schema : JSON.Value;
       Note   : String;
@@ -36,7 +45,9 @@ package Synapse.Core.Note_Check is
 
    --  One finding for every `lints:` rule that does not hold, each with its
    --  own severity. A rule of severity `ignore` is not evaluated. A schema
-   --  with no `lints:` gives none. The note is linted as an update.
+   --  with no `lints:` gives none. The note is linted as an update. `when`,
+   --  `for_each` and `where` work as for Validate_Note, except that a
+   --  per-item lint gives one finding for every failing item.
    function Lint_Note
      (Schema : JSON.Value; Note, Path : String) return Finding_Vectors.Vector;
 

@@ -717,6 +717,117 @@ package body Synapse.Core.Note_Check is
         (JSON_Logic.Evaluate
            (Rule, (Data => Data, others => <>), Note_Operators.Operators)));
 
+   --  Whether the entry's `when` or `where` (Key) holds over Data; an entry
+   --  without one always passes it.
+   function Condition_Holds
+     (Entry_Value : Value; Key : String; Data : Value) return Boolean
+   is
+   begin
+      if not Has (Entry_Value, Key) then
+         return True;
+      end if;
+      declare
+         Converted : constant Schema_Rules.Rule_Result :=
+           Schema_Rules.To_Rule (Member_Value (Entry_Value, Key));
+      begin
+         return not Converted.Found or else Holds (Converted.Value, Data);
+      end;
+   end Condition_Holds;
+
+   --  What a per-item rule is evaluated against: the item's members, when it
+   --  is an object, and `note` holding the data of the whole note.
+   function Item_Scope (Item, Data : Value) return Value is
+      Own     : constant Natural :=
+        (if Is_Mapping (Item) then Length (Item) else 0);
+      Members : Member_Array (1 .. Own + 1);
+   begin
+      for I in 1 .. Own loop
+         Members (I) :=
+           (Key  => To_Unbounded_String (Member_Key (Item, I)),
+            Item => Member_At (Item, I));
+      end loop;
+      Members (Own + 1) := (Key => To_Unbounded_String ("note"), Item => Data);
+      return Make_Object (Members);
+   end Item_Scope;
+
+   --  A failing item's message: `Path:line: Message`, or `Path: Message`
+   --  for an item without a whole-number `line`.
+   function Item_Message (Item : Value; Path, Message : String) return String
+   is
+     (if Has (Item, "line") and then Kind_Of (Member_Value (Item, "line")) =
+          JSON_Integer
+      then
+        Path & ":" &
+        Decimal_Image.Image (As_Integer (Member_Value (Item, "line"))) &
+        ": " & Message
+      else Path & ": " & Message);
+
+   package Message_Vectors is new Ada.Containers.Vectors
+     (Positive, Unbounded_String);
+
+   --  The failures of one `checks:` or `lints:` entry over Data. None when
+   --  the entry has no rule or its `when` does not hold. Without
+   --  `for_each`, one when the rule does not hold. With it, the value at
+   --  that path is the list (anything but an array has no items), and each
+   --  item whose `where` holds and whose rule does not is one failure,
+   --  named by Item_Message. First_Only stops at the first failing item.
+   function Failures
+     (Entry_Value, Data : Value; Path : String; First_Only : Boolean)
+      return Message_Vectors.Vector
+   is
+      Result : Message_Vectors.Vector;
+      Found  : Boolean;
+      Rule   : Value;
+      Shape  : Schema_Rules.Entry_Shape;
+   begin
+      Rule_Of (Entry_Value, Found, Rule, Shape);
+      if not Found or else not Condition_Holds (Entry_Value, "when", Data)
+      then
+         return Result;
+      end if;
+      if not Has_String (Entry_Value, "for_each") then
+         if not Holds (Rule, Data) then
+            Result.Append
+              (To_Unbounded_String
+                 (Failure_Message (Entry_Value, Shape, Rule)));
+         end if;
+         return Result;
+      end if;
+      declare
+         List_Rule : constant Value :=
+           Make_Object
+             ((1 =>
+                 (Key  => To_Unbounded_String ("var"),
+                  Item =>
+                    Make_String (String_At (Entry_Value, "for_each")))));
+         Items     : constant Value :=
+           JSON_Logic.Evaluate
+             (List_Rule, (Data => Data, others => <>),
+              Note_Operators.Operators);
+         Message   : constant String :=
+           Failure_Message (Entry_Value, Shape, Rule);
+      begin
+         if Kind_Of (Items) /= JSON_Array then
+            return Result;
+         end if;
+         for I in 1 .. Length (Items) loop
+            declare
+               Item  : constant Value := Element (Items, I);
+               Scope : constant Value := Item_Scope (Item, Data);
+            begin
+               if Condition_Holds (Entry_Value, "where", Scope)
+                 and then not Holds (Rule, Scope)
+               then
+                  Result.Append
+                    (To_Unbounded_String (Item_Message (Item, Path, Message)));
+                  exit when First_Only;
+               end if;
+            end;
+         end loop;
+      end;
+      return Result;
+   end Failures;
+
    function Check_Rules
      (Schema : Value; Note, Path : String; Ctx : Context)
       return Note_Schema.Check_Result
@@ -727,18 +838,18 @@ package body Synapse.Core.Note_Check is
          return Good;
       end if;
       declare
-         Data : constant Value := Data_Tree (Path, Note, Ctx);
+         Data : constant Value :=
+           Data_Tree
+             (Path, Note, Ctx,
+              With_Blocks => Schema_Rules.Needs_Blocks (Schema));
       begin
          for I in 1 .. Length (Checks) loop
             declare
-               Entry_Value : constant Value := Element (Checks, I);
-               Found       : Boolean;
-               Rule        : Value;
-               Shape       : Schema_Rules.Entry_Shape;
+               Failed : constant Message_Vectors.Vector :=
+                 Failures (Element (Checks, I), Data, Path, First_Only => True);
             begin
-               Rule_Of (Entry_Value, Found, Rule, Shape);
-               if Found and then not Holds (Rule, Data) then
-                  return Bad (Failure_Message (Entry_Value, Shape, Rule));
+               if not Failed.Is_Empty then
+                  return Bad (To_String (Failed.First_Element));
                end if;
             end;
          end loop;
@@ -783,7 +894,10 @@ package body Synapse.Core.Note_Check is
       end if;
       declare
          Lints : constant Value := Member_Value (Schema, "lints");
-         Data  : constant Value := Data_Tree (Path, Note, (others => <>));
+         Data  : constant Value :=
+           Data_Tree
+             (Path, Note, (others => <>),
+              With_Blocks => Schema_Rules.Needs_Blocks (Schema));
       begin
          for I in 1 .. Length (Lints) loop
             declare
@@ -791,20 +905,14 @@ package body Synapse.Core.Note_Check is
                Level       : constant Note_Schema.Maybe_Severity :=
                  Note_Schema.Parse_Severity
                    (String_At (Entry_Value, "severity"));
-               Found       : Boolean;
-               Rule        : Value;
-               Shape       : Schema_Rules.Entry_Shape;
             begin
                if Level.Found and then Level.Value /= Note_Schema.Ignore then
-                  Rule_Of (Entry_Value, Found, Rule, Shape);
-                  if Found and then not Holds (Rule, Data) then
+                  for Message of Failures
+                    (Entry_Value, Data, Path, First_Only => False)
+                  loop
                      Result.Append
-                       (Finding'
-                          (Message =>
-                             To_Unbounded_String
-                               (Failure_Message (Entry_Value, Shape, Rule)),
-                           Level   => Level.Value));
-                  end if;
+                       (Finding'(Message => Message, Level => Level.Value));
+                  end loop;
                end if;
             end;
          end loop;

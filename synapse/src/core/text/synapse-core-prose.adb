@@ -33,19 +33,26 @@ package body Synapse.Core.Prose is
    function Is_Digit (C : Character) return Boolean
    is (C in '0' .. '9');
 
-   function Is_Excluded_Line (Line : String) return Boolean is
+   function Kind_Of_Line (Line : String) return Line_Kind is
       Text : constant String := Without_CR (Line);
    begin
-      if Text'Length = 0 or else Text (Text'First) in ' ' | HT then
-         return True;
-      end if;
-      if Text (Text'First) in '#' | '>' | '|'
-        or else Starts_With (Text, "- ")
+      if Text'Length = 0 then
+         return Blank;
+      elsif Note_Text.Is_Fence_Line (Text) then
+         return Fence;
+      elsif Text (Text'First) in ' ' | HT then
+         return Indented;
+      elsif Text (Text'First) = '#' then
+         return Heading;
+      elsif Text (Text'First) = '>' then
+         return Quote;
+      elsif Text (Text'First) = '|' then
+         return Table_Row;
+      elsif Starts_With (Text, "- ")
         or else Starts_With (Text, "* ")
         or else Starts_With (Text, "+ ")
-        or else Note_Text.Is_Fence_Line (Text)
       then
-         return True;
+         return List_Item;
       end if;
 
       --  An ordered list item: digits, `.` or `)`, a space.
@@ -55,13 +62,16 @@ package body Synapse.Core.Prose is
          while I <= Text'Last and then Is_Digit (Text (I)) loop
             I := I + 1;
          end loop;
-         return
-           I > Text'First
+         if I > Text'First
            and then I < Text'Last
            and then Text (I) in '.' | ')'
-           and then Text (I + 1) = ' ';
+           and then Text (I + 1) = ' '
+         then
+            return List_Item;
+         end if;
       end;
-   end Is_Excluded_Line;
+      return Paragraph_Line;
+   end Kind_Of_Line;
 
    ---------------------------------------------------------------------------
    --  Paragraph runs
@@ -122,15 +132,6 @@ package body Synapse.Core.Prose is
       end loop;
       return Flush;
    end Every_Run;
-
-   function Single_Line (First, Stop, Lines : Natural) return Boolean
-   is (Lines <= 1 and then First <= Stop + 1);
-
-   function No_Hard_Wrap (Text : String) return Boolean is
-      function All_Single is new Every_Run (Single_Line);
-   begin
-      return All_Single (Text);
-   end No_Hard_Wrap;
 
    ---------------------------------------------------------------------------
    --  Greedy wrapping
@@ -282,75 +283,5 @@ package body Synapse.Core.Prose is
    begin
       return All_Match (Text);
    end Hard_Wrap;
-
-   ---------------------------------------------------------------------------
-   --  Stray frontmatter
-   ---------------------------------------------------------------------------
-
-   --  Whether a line is `key: value` at column zero with a value.
-   function Has_Key_Value (Line : String) return Boolean is
-   begin
-      if Line'Length = 0 or else Line (Line'First) in ' ' | HT then
-         return False;
-      end if;
-      for I in Line'Range loop
-         if Line (I) = ':' then
-            declare
-               Key_Blank : Boolean := True;
-               Value_Blank : Boolean := True;
-            begin
-               for K in Line'First .. I - 1 loop
-                  if Line (K) /= ' ' then
-                     Key_Blank := False;
-                  end if;
-               end loop;
-               for K in I + 1 .. Line'Last loop
-                  if Line (K) /= ' ' then
-                     Value_Blank := False;
-                  end if;
-               end loop;
-               return not Key_Blank and then not Value_Blank;
-            end;
-         end if;
-      end loop;
-      return False;
-   end Has_Key_Value;
-
-   function No_Stray_Frontmatter (Text : String) return Boolean is
-      In_Fence   : Boolean := False;
-      Block_Open : Boolean := False;
-      Saw_Value  : Boolean := False;
-      Position   : Positive := Text'First;
-   begin
-      loop
-         declare
-            Line_Stop : Natural;
-            After     : Positive;
-         begin
-            Next_Line (Text, Position, Line_Stop, After);
-            declare
-               Line : constant String :=
-                 Without_CR (Text (Position .. Line_Stop - 1));
-            begin
-               if Note_Text.Is_Fence_Line (Line) then
-                  In_Fence := not In_Fence;
-               elsif not In_Fence then
-                  if Line = "---" then
-                     if Block_Open and then Saw_Value then
-                        return False;
-                     end if;
-                     Block_Open := not Block_Open;
-                     Saw_Value := False;
-                  elsif Block_Open and then Has_Key_Value (Line) then
-                     Saw_Value := True;
-                  end if;
-               end if;
-            end;
-            exit when Line_Stop > Text'Last;
-            Position := After;
-         end;
-      end loop;
-      return True;
-   end No_Stray_Frontmatter;
 
 end Synapse.Core.Prose;

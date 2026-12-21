@@ -46,8 +46,11 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
      & """created_epoch""}, {""var"": ""updated_epoch""}]},"
      & " Message => ""frontmatter.updated: must not precede"
      & " frontmatter.created""];" & LF
-     & "   Lint No_Hard_Wrap [Rule => {""no_hard_wrap"": {""var"": "
-     & """body.prose""}}, Severity => Warn];" & LF
+     & "   Lint No_Hard_Wrap [For_Each => ""body.blocks"","
+     & " Where => {""=="": [{""var"": ""kind""}, ""paragraph""]},"
+     & " Rule => {""=="": [{""var"": ""lines""}, 1]},"
+     & " Message => ""a paragraph is wrapped by hand"","
+     & " Severity => Warn];" & LF
      & "}" & LF;
 
    Stamp : constant String := "'2026-08-30T01:00:00+02:00'";
@@ -328,7 +331,7 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
       begin
          Assert (not Result.Accepted and then Result.Status = 422, "refused");
          Assert (To_String (Result.Body_Text)
-                 = "rule failed: {""no_hard_wrap"":{""var"":""body.prose""}}",
+                 = "Example.md:13: a paragraph is wrapped by hand",
                  "by the rule: " & To_String (Result.Body_Text));
          Assert (F.Fake.Writes = 0, "never written");
       end;

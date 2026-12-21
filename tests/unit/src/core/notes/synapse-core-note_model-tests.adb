@@ -696,6 +696,47 @@ package body Synapse.Core.Note_Model.Tests is
                                     "section_names")) = 1, "heading found");
    end Text_That_Is_Not_UTF8_Still_Makes_A_Tree;
 
+   procedure Blocks_Come_Only_When_Asked_For (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      --  Six frontmatter lines (the two fences included), then the H1 on
+      --  line 7, a blank line, and the first paragraph on line 9.
+      Note : constant String :=
+        Fm ("title: X" & LF & "tags: [a]" & LF & "created: x" & LF
+            & "updated: y" & LF)
+        & "# X" & LF & LF & "First paragraph." & LF & LF
+        & "## Status" & LF & LF & "Ready" & LF;
+      Plain : constant Value := Member_Value (Tree (Note), "body");
+      Full  : constant Value :=
+        Member_Value (Data_Tree ("x.md", Note, (others => <>),
+                                 With_Blocks => True), "body");
+      Blocks    : Value;
+      Paragraph : Value := Null_Value;
+   begin
+      Assert (not Has_Member (Plain, "blocks"), "no blocks by default");
+      Assert (not Has_Member (Plain, "sections"), "no sections by default");
+      Assert (Has_Member (Full, "prose") and then Has_Member
+                (Full, "section_names"), "prose and section_names stay");
+
+      Blocks := Member_Value (Full, "blocks");
+      for I in 1 .. Length (Blocks) loop
+         if As_String (Member_Value (Element (Blocks, I), "kind"))
+           = "paragraph"
+         then
+            Paragraph := Element (Blocks, I);
+            exit;
+         end if;
+      end loop;
+      Assert (Kind_Of (Paragraph) = JSON_Object, "a paragraph block");
+      Assert (As_String (Member_Value (Paragraph, "text"))
+              = "First paragraph.", "its text");
+      Assert (As_Integer (Member_Value (Paragraph, "line")) = 9,
+              "its line in the file: "
+              & To_String (Member_Value (Paragraph, "line")));
+      Assert (As_String (Member_Value (Member_Value
+                (Member_Value (Full, "sections"), "Status"), "text"))
+              = "Ready", "sections are there too");
+   end Blocks_Come_Only_When_Asked_For;
+
    ---------------------------------------------------------------------------
    --  Properties
    ---------------------------------------------------------------------------
@@ -864,6 +905,9 @@ package body Synapse.Core.Note_Model.Tests is
       Register_Routine
         (T, Text_That_Is_Not_UTF8_Still_Makes_A_Tree'Access,
          "Text that is not UTF-8 still makes a tree");
+      Register_Routine
+        (T, Blocks_Come_Only_When_Asked_For'Access,
+         "Blocks come only when asked for");
       Register_Routine
         (T, Random_Notes_Never_Raise'Access, "Random notes never raise");
    end Register_Tests;

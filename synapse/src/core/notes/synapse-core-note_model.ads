@@ -158,7 +158,12 @@ package Synapse.Core.Note_Model is
    --    path, filename.stem, frontmatter, body.prose, body.section_names,
    --    is_create, id_is_unique, created_epoch, updated_epoch, vocabularies.
    --  `id_is_unique` is null unless the write creates or migrates the note.
+   --  With With_Blocks, `body` also has `blocks` and `sections` from
+   --  `Note_Blocks`, their `line` counted in the whole note file.
    function Data_Tree
-     (Path : String; Note : String; Ctx : Context) return JSON.Value;
+     (Path        : String;
+      Note        : String;
+      Ctx         : Context;
+      With_Blocks : Boolean := False) return JSON.Value;
 
 end Synapse.Core.Note_Model;
