@@ -178,7 +178,7 @@ test('a search says when no note has the words', async ({ page }) => {
   await openVault(page)
   await sidePanel(page).getByRole('searchbox', { name: 'Search the notes' }).fill('zzzzqqqq')
   await page.keyboard.press('Enter')
-  await expect(sidePanel(page)).toContainText('No note has those words.')
+  await expect(sidePanel(page)).toContainText('No note matches.')
 })
 
 test('the vault items on the home page open their notes', async ({ page }) => {
@@ -248,20 +248,108 @@ test('the side panel is on the vault again when a note is the page that shows', 
   await expect(sidePanel(page).getByRole('heading', { level: 2, name: 'Vault' })).toBeVisible()
 })
 
-test('a search puts the notes with the exact text first, an id in the frontmatter included', async ({
+test('a search lists the note with the id first, and not again among the exact or related ones', async ({
   page,
 }) => {
   await openVault(page)
-  // `p-1` is only in Talk's frontmatter, as its note_id.
+  // `p-1` is Talk's note_id.
   await sidePanel(page).getByRole('searchbox', { name: 'Search the notes' }).fill('p-1')
   await page.keyboard.press('Enter')
-  const exact = sidePanel(page).getByLabel('Exact matches')
-  await expect(exact.getByRole('button', { name: /Talk/ })).toBeVisible()
-  await expect(exact.getByRole('button')).toHaveCount(1)
-  // A note in the exact group is not listed again among the related ones.
+  const ids = sidePanel(page).getByLabel('Id matches')
+  await expect(ids.getByRole('button', { name: /Talk/ })).toBeVisible()
+  await expect(ids.getByRole('button')).toHaveCount(1)
+  // A note in the id group is not listed again among the exact or the related ones.
+  await expect(
+    sidePanel(page).getByLabel('Exact matches').getByRole('button', { name: /Talk/ }),
+  ).toHaveCount(0)
   await expect(
     sidePanel(page).getByLabel('Related notes').getByRole('button', { name: /Talk/ }),
   ).toHaveCount(0)
-  await exact.getByRole('button', { name: /Talk/ }).click()
+  await ids.getByRole('button', { name: /Talk/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Talk' })).toBeVisible()
+})
+
+test('a search starts while typing, and an id matches in any case', async ({ page }) => {
+  await openVault(page)
+  // No Enter: the search starts by itself after the typing stops.
+  await sidePanel(page).getByRole('searchbox', { name: 'Search the notes' }).fill('P-1')
+  const ids = sidePanel(page).getByLabel('Id matches')
+  await expect(ids.getByRole('button', { name: /Talk/ })).toBeVisible()
+  await expect(ids.getByRole('button')).toHaveCount(1)
+})
+
+test('a note with an id shows it on a second line in the tree', async ({ page }) => {
+  await openVault(page)
+  const tree = sidePanel(page).getByLabel('Notes', { exact: true })
+  await tree.getByRole('button', { name: /designs/ }).click()
+  await tree.getByRole('button', { name: 'p', exact: true }).click()
+  const talk = tree.getByRole('button', { name: /Talk/ })
+  await expect(talk.locator('.tree-name')).toHaveText('Talk')
+  await expect(talk.locator('.tree-details')).toHaveText(/^p-1 · /)
+  // A note without details stays one line.
+  await expect(tree.getByRole('button', { name: 'Index' }).locator('.tree-details')).toHaveCount(0)
+})
+
+test('a search typed while the notes are read again runs for the new text', async ({ page }) => {
+  // The page's timers run only when the test moves the clock, so the notes are read again while
+  // the search of the typed text still waits for the typing to stop.
+  await page.clock.install()
+  await openVault(page)
+  const box = sidePanel(page).getByRole('searchbox', { name: 'Search the notes' })
+  await box.fill('p-1')
+  await page.keyboard.press('Enter')
+  const ids = sidePanel(page).getByLabel('Id matches')
+  await expect(ids.getByRole('button', { name: /Talk/ })).toBeVisible()
+  await box.fill('p-2')
+  // Talk gets a status; its line in the results shows when the notes have been read again.
+  const talk = join(vault, 'designs', 'p', 'Talk.md')
+  writeFileSync(
+    talk,
+    readFileSync(talk, 'utf8').replace('note_id: p-1\n', 'note_id: p-1\nstatus: REVIEW\n'),
+  )
+  await sidePanel(page).getByRole('button', { name: 'Refresh the notes' }).click()
+  await expect(ids.getByRole('button', { name: /Talk/ })).toContainText('p-1 · REVIEW')
+  await page.clock.runFor(300)
+  await expect(ids.getByRole('button', { name: /Work/ })).toBeVisible()
+  await expect(ids.getByRole('button')).toHaveCount(1)
+})
+
+test('the notes of a folder are newest first, and the sort can change and is kept', async ({
+  page,
+}) => {
+  const old = new Date(Date.now() - 3 * 86_400_000).toISOString()
+  writeFileSync(
+    join(vault, 'designs', 'p', 'Older.md'),
+    `---\ntitle: Older\nupdated: ${old}\n---\n# Older\n`,
+  )
+  writeFileSync(join(vault, 'designs', 'p', 'Undated.md'), '# Undated\n')
+  await openVault(page)
+  const tree = sidePanel(page).getByLabel('Notes', { exact: true })
+  const open = async () => {
+    await tree.getByRole('button', { name: /designs/ }).click()
+    await tree.getByRole('button', { name: 'p', exact: true }).click()
+  }
+  const names = () => tree.locator('.tree-name').filter({ hasText: /^(Talk|Older|Undated)$/ })
+  const sorting = sidePanel(page).getByRole('group', { name: 'Sort the notes' })
+
+  await open()
+  // Newest first, and a note without a time after the dated ones.
+  await expect(names()).toHaveText(['Talk', 'Older', 'Undated'])
+  await expect(sorting.getByRole('button', { name: 'Updated' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await sorting.getByRole('button', { name: 'Newest first' }).click()
+  await expect(names()).toHaveText(['Older', 'Talk', 'Undated'])
+
+  await sorting.getByRole('button', { name: 'Name' }).click()
+  await expect(names()).toHaveText(['Older', 'Talk', 'Undated'])
+  await sorting.getByRole('button', { name: 'A to Z' }).click()
+  await expect(names()).toHaveText(['Undated', 'Talk', 'Older'])
+
+  // The choice is kept when the app is opened again.
+  await openVault(page)
+  await open()
+  await expect(names()).toHaveText(['Undated', 'Talk', 'Older'])
+  await expect(sorting.getByRole('button', { name: 'Z to A' })).toBeVisible()
 })
