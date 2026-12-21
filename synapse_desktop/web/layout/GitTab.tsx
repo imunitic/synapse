@@ -10,6 +10,7 @@ import {
   FileChanges,
   type DiffReview,
   type OpenedTexts,
+  type Chosen,
   type Shut,
 } from '../components/FileChanges.tsx'
 import type { ImageFiles } from '../domain/change-image.ts'
@@ -105,6 +106,7 @@ export function GitTab({
   review,
   focusFile,
   shut,
+  chosen,
 }: {
   list: CommitListState
   view: CommitViewState
@@ -128,6 +130,7 @@ export function GitTab({
   // A file of the shown commit to show, as a comment in the review asked.
   focusFile: string | null
   shut: Shut
+  chosen: Chosen
 }) {
   const now = new Date()
 
@@ -175,6 +178,7 @@ export function GitTab({
             texts={texts}
             onOpenTexts={onOpenTexts}
             shut={shut}
+            chosen={chosen}
             scope={view.hash}
             review={review}
           />

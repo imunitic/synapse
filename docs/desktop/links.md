@@ -1,6 +1,6 @@
 # Links into the app
 
-The app opens links of its own, which start with `synapse://`. A link brings the app to the front and shows one thing in it: a note, a run, a pipeline, or a pipeline with its run dialog filled in. If the app is not running, the link starts it. You can keep such a link in a document or a message, and an agent can open one for you with [`synapse-open`](#open-a-link-from-a-terminal).
+The app opens links of its own, which start with `synapse://`. A link brings the app to the front and shows one thing in it: a note, a run, a pipeline, or the run dialog of a pipeline, filled in. If the app is not running, the link starts it. You can keep such a link in a document or a message, and an agent can open one for you with [`synapse-open`](#open-a-link-from-a-terminal).
 
 A link only shows. It never starts a run, answers one, or changes or deletes anything.
 
@@ -11,7 +11,7 @@ A link only shows. It never starts a run, answers one, or changes or deletes any
 | `synapse://note/<id or path>` | A note of the vault, by its id, such as `synapse://note/synapse-001`, or by its path in the vault, with or without `.md`. |
 | `synapse://execution/<id>` | The page of a run. |
 | `synapse://pipeline/<name>` | The page of a pipeline, such as `synapse://pipeline/Develop_Feature`. |
-| `synapse://run/<pipeline>` | The page of a pipeline with its [run dialog](definitions.md#run-a-pipeline) open over it. |
+| `synapse://run/<pipeline>` | The [run dialog](definitions.md#run-a-pipeline) of a pipeline, over the page that shows, as the pipeline's run button opens it. |
 
 A link to the run dialog can also fill it in. These go after a `?`, with `&` between them, and each is optional:
 

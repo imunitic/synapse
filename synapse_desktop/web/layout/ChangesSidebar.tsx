@@ -1,6 +1,12 @@
 import { useMemo, useRef, useState } from 'react'
 import { RefreshIcon } from '../components/icons.tsx'
-import { FileChanges, OpenedView, type OpenedTexts, type Shut } from '../components/FileChanges.tsx'
+import {
+  FileChanges,
+  OpenedView,
+  type Chosen,
+  type OpenedTexts,
+  type Shut,
+} from '../components/FileChanges.tsx'
 import { imageFiles, type ImageFiles } from '../domain/change-image.ts'
 import { baseName, groupTotals, pathMatches, repositoryName } from '../domain/changes.ts'
 import type { TextFiles } from '../domain/file-texts.ts'
@@ -132,6 +138,7 @@ function RepositoryGroup({
   name,
   focusFile,
   shut,
+  chosen,
   review,
   images,
   onOpenTexts,
@@ -140,6 +147,7 @@ function RepositoryGroup({
   name: string
   focusFile: string | null
   shut: Shut
+  chosen: Chosen
   review: DiffReview | null
   // Whether changed images show as pictures.
   images: boolean
@@ -177,6 +185,7 @@ function RepositoryGroup({
           resetKey={`${group.id}|${focusFile ?? ''}`}
           readFile={readFile}
           shut={shut}
+          chosen={chosen}
           scope={group.id}
           review={review}
           imageFiles={pictures}
@@ -205,6 +214,7 @@ export function ChangesSidebar({
   activity,
   runActivity,
   shut,
+  chosen: chosenFiles,
 }: {
   state: ChangesState
   onRefresh: () => void
@@ -228,6 +238,8 @@ export function ChangesSidebar({
   runActivity: RunActivity | null
   // The repositories and folders shut in the lists of the session or the run shown.
   shut: Shut
+  // The file chosen in each list of the session or the run shown.
+  chosen: Chosen
 }) {
   const { width, handleProps } = useResizableWidth({ ...CHANGES_WIDTH, edge: 'right' })
   const sidebar = useRef<HTMLElement>(null)
@@ -432,6 +444,7 @@ export function ChangesSidebar({
           onLoadMore={git.onLoadMore}
           review={commitReview(git.commit)}
           shut={shut}
+          chosen={chosenFiles}
           focusFile={shown !== null && shown.commit === git.commit ? shown.path : null}
         />
       )}
@@ -497,6 +510,7 @@ export function ChangesSidebar({
               resetKey={`${single.id}|${changesFocus ?? ''}`}
               readFile={readFile}
               shut={shut}
+              chosen={chosenFiles}
               scope={single.id}
               review={changesReview(single.folder)}
               imageFiles={pictures}
@@ -514,6 +528,7 @@ export function ChangesSidebar({
                   name={repositoryName(g.folder, shownFolders)}
                   focusFile={changesFocus}
                   shut={shut}
+                  chosen={chosenFiles}
                   review={changesReview(g.folder)}
                   images={images}
                   onOpenTexts={setOpened}

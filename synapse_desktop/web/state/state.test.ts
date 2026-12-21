@@ -988,6 +988,36 @@ describe('the Changes sidebar', () => {
     expect(state.changesShut).toEqual({ s2: ['/w/one'] })
   })
 
+  it('keeps the file chosen in each list for each session and run, until that one is closed', () => {
+    let state = run(
+      [
+        { type: 'openTerminal', kind: 'Shell', cwd: '/w', id: 's1' },
+        { type: 'openTerminal', kind: 'Shell', cwd: '/w', id: 's2' },
+        { type: 'openPage', page: { kind: 'execution', id: 'exec-1' } },
+      ],
+      startState,
+    )
+    const choose = (owner: string, scope: string, path: string) =>
+      reduce(state, { type: 'chooseChangesFile', owner, scope, choice: { key: 'k', path } })
+    state = choose('s1', '/w/one', 'a.txt')
+    state = choose('s1', '/w/two', 'b.txt')
+    state = choose('s2', '/w/one', 'c.txt')
+    state = choose('exec-1', '/w/one', 'd.txt')
+    // A second choice in a list takes the place of the first, and touches no other list.
+    state = choose('s1', '/w/one', 'e.txt')
+    expect(state.changesChosen).toEqual({
+      s1: { '/w/one': { key: 'k', path: 'e.txt' }, '/w/two': { key: 'k', path: 'b.txt' } },
+      s2: { '/w/one': { key: 'k', path: 'c.txt' } },
+      'exec-1': { '/w/one': { key: 'k', path: 'd.txt' } },
+    })
+    // Another page in between changes nothing.
+    state = reduce(state, { type: 'activateTab', id: 'home' })
+    expect(state.changesChosen['s1']?.['/w/one']?.path).toBe('e.txt')
+    state = reduce(state, { type: 'closeTerminal', id: 's1' })
+    state = reduce(state, { type: 'closeTab', id: 'execution:exec-1' })
+    expect(state.changesChosen).toEqual({ s2: { '/w/one': { key: 'k', path: 'c.txt' } } })
+  })
+
   it('comes to the changes of a run when its activity names a file, whatever tab it showed', () => {
     const git: Action = { type: 'setChangesTab', owner: 'exec-1', tab: 'git' }
     const page: Action = { type: 'openPage', page: { kind: 'execution', id: 'exec-1' } }

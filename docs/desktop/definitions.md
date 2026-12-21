@@ -100,6 +100,6 @@ Click the play button next to a pipeline in the list, or "Run" on its page. "Run
 6. To see what the first step will get, open "The prompt of the first step, with this input". It follows what you type.
 7. Click "Start run".
 
-The run's page opens. See [Executions](executions.md) for following it.
+A run in a terminal opens on the Terminals page, where you follow it and answer its agents. A run without a terminal starts and leaves you on the page you were on; it is in the Executions list. See [Executions](executions.md) for following a run.
 
 On the command line, `synapse-pipeline run` starts a run; see [synapse-pipeline](../synapse/synapse-pipeline.md).

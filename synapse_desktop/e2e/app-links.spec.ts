@@ -1,7 +1,17 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from './fixtures.ts'
-import { executions, resetWorldSettings, setEditorText, showingPage, world } from './helpers.ts'
+import {
+  executions,
+  launchCard,
+  openLaunch,
+  openSection,
+  resetWorldSettings,
+  setEditorText,
+  showingPage,
+  sidePanel,
+  world,
+} from './helpers.ts'
 
 const linked = () => join(world().vault, 'designs', 'linked.md')
 
@@ -145,7 +155,30 @@ const problems = (page: Page) =>
   runDialog(page).getByRole('status', { name: 'Problems with the input' })
 const filledIn = 'A link filled this in. Check it before you start the run.'
 
-test('a link for a run fills in the run dialog over the page of the pipeline and starts nothing', async ({
+test('a link for a run leaves the Terminals page where it is, with the folder the link gives', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await openLaunch(page)
+  await page.getByLabel('Start in').fill(world().root)
+  await launchCard(page, 'Shell').getByRole('button', { name: 'New shell' }).click()
+  await expect(page.getByRole('tab', { name: 'Terminals' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  const folder = join(world().root, 'elsewhere')
+  await openLink(page, runLink('Structured_Input', { name: 'From a link', folder }))
+  const dialog = runDialog(page)
+  await expect(dialog.getByLabel(/Folder its agents work in/)).toHaveValue(folder)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Terminals' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+})
+
+test('a link for a run fills in the run dialog over the page that shows and starts nothing', async ({
   page,
 }) => {
   const before = executions()
@@ -155,9 +188,11 @@ test('a link for a run fills in the run dialog over the page of the pipeline and
   )
   const dialog = runDialog(page)
   await expect(dialog.getByRole('note')).toHaveText(filledIn)
+  // The dialog opens over the page that shows, as the Run button of the pipeline list does.
+  await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true')
   await expect(
     page.getByRole('tab', { name: 'Structured_Input', exact: true, includeHidden: true }),
-  ).toHaveAttribute('aria-selected', 'true')
+  ).toHaveCount(0)
   // The fields show once the declaration is read, which leaves the input as the link gave it.
   await expect(dialog.getByLabel('Fields of the input')).toContainText('attempts')
   await expect(dialog.getByLabel('Input as JSON')).toContainText('"task_id": "synapse-1"')
@@ -183,8 +218,9 @@ test('a link chooses a run without a terminal, and the person can choose again',
   await expect(without).not.toBeChecked()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
 
-  // The next opening starts with a terminal again.
-  await showingPage(page).getByRole('button', { name: 'Run', exact: true }).click()
+  // The next opening, from the Run button of the pipeline list, starts with a terminal again.
+  await openSection(page, 'Definitions')
+  await sidePanel(page).getByRole('button', { name: 'Run Held_Run' }).click()
   await expect(dialog.getByRole('radio', { name: 'In a terminal' })).toBeChecked()
 })
 
