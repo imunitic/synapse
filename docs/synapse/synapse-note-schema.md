@@ -1,273 +1,224 @@
 # Vault note schemas
 
-A note decides to be validated by declaring a schema:
+A note decides to be validated by declaring a schema in its frontmatter:
 
 ```yaml
 schema: vault-note/v1
 ```
 
-in its frontmatter. The schema system is opt-in — a note without that field is a
-plain **legacy** note, always valid, and validation never runs on it. A note that
-*does* declare a schema is held to its contract on every `vault-write`/`vault-patch`
-(see [Writes](#writes)), and a `vault-check` run audits every schema-declaring note in one
-pass (see [vault-check](#vault-check)).
+The schema system is opt-in. A note without that field is a plain **legacy** note: it is always valid, and validation never runs on it. A note that declares a schema is held to it on every `vault-write` and `vault-patch` (see [Writes](#writes)), and `vault-check` checks every schema-declaring note in one pass (see [vault-check](#vault-check)).
 
-Three schemas ship in the `@imunitic/synapse` package, under
-`$SYNAPSE_CONTENT_ROOT/schema/`:
+Three schemas ship in the `@imunitic/synapse` package, under `$SYNAPSE_CONTENT_ROOT/schema/`:
 
 | Schema id | Note kind | Shipped file |
 |---|---|---|
-| `vault-note/v1` | a general research/decision note | `schema/vault-note/v1.yaml` |
-| `vault-design-note/v1` | a design note (`/synapse-design-note`) | `schema/vault-design-note/v1.yaml` |
-| `vault-task-note/v1` | a task note (`/synapse-task-note`) | `schema/vault-task-note/v1.yaml` |
+| `vault-note/v1` | a general research or decision note | `schema/vault-note/v1.synapse` |
+| `vault-design-note/v1` | a design note (`/synapse-design-note`) | `schema/vault-design-note/v1.synapse` |
+| `vault-task-note/v1` | a task note (`/synapse-task-note`) | `schema/vault-task-note/v1.synapse` |
 
-A schema id has the form `{kind}/{version}` and always resolves to
-`$SYNAPSE_CONTENT_ROOT/schema/{kind}/{version}.yaml` — it must stay safely inside that
-directory (a schema id is rejected if it points anywhere else).
+A schema is written in the `.synapse` language, the same language as pipelines, views and reports. A vault can change a shipped schema with an override file (see [Schema overrides](#schema-overrides)).
+
+## Where schema files live
+
+A schema id has the form `{kind}/v{n}`. It always resolves to one file:
+
+- The shipped schema: `$SYNAPSE_CONTENT_ROOT/schema/{kind}/v{n}.synapse`.
+- The vault's override, if there is one: `<vault>/.synapse/schema-overrides/{kind}/v{n}.synapse`.
+
+The id must stay inside those folders. An id that is empty, absolute, contains `..` or has other unsafe segments is rejected.
+
+The id comes from the definition's name and `Version`: the name in lower case, each `_` written as `-`, then `/v` and the version. `Schema Vault_Design_Note [Version => 1]` is `vault-design-note/v1`, and `Graph_Node` with version 1 is `graph-node/v1`. The id a file defines must equal the id its path gives. A file at `schema/vault-note/v1.synapse` that defines `Vault_Task_Note` fails with `{file}:{line}:{column}: the schema in this file is vault-task-note/v1, but its path says vault-note/v1`, at the definition's name.
 
 ## What a schema file looks like
 
-A schema document is written in a deliberately small YAML subset (see
-[the YAML subset](#the-yaml-subset)). Its shape:
+This is the start of the shipped task-note schema:
 
-```yaml
-# Declared keys are the full v1 spec; enforcement is a deliberate subset —
-# unknown note fields are ignored, never an error.
-schema: synapse-note-schema/v1     # the schema-document language, fixed
-id: vault-task-note/v1             # must equal the schema id the note declares
-frontmatter:
-  fields:
-    task_id:
-      type: string                 # string | timestamp | list | integer | boolean
-      required: true
-      pattern: '^[a-z][a-z0-9-]*-[0-9]{3,}$'
-      mutable: false               # absent means mutable on update
-body:
-  h1:                              # the H1 heading under the frontmatter
-    required: true
-    count: 1
-    equals: frontmatter.title      # H1 text must equal this scalar
-  sections:                        # named H2+ headings, in order
-    - title: Checklist
-      level: 2
-      required: true
-  lead:                            # prose directly under the H1
-    type: prose
-    required: true
-checks:                            # cross-field invariants, JsonLogic expressions
-  - on_create:
-      var: id_is_unique
-    message: 'frontmatter.task_id: identity already exists'
-  - lte:
-      - var: created_epoch
-      - var: updated_epoch
-    message: 'frontmatter.updated: must not precede frontmatter.created'
+```
+-- The schema of a task note: one tracked piece of work and its checklist.
+Schema Vault_Task_Note [Version => 1,
+   Description => "A tracked task, from TODO to REVIEW; a person sets DONE."] {
+   Field schema   [Type => String, Required => True, Const => "vault-task-note/v1"];
+   Field task_id  [Type => String, Required => True, Fixed => True, Unique => True,
+                   Pattern => """^[a-z][a-z0-9-]*-[0-9]{3,}$"""];
+   Field status   [Type => String, Required => True,
+                   Enum => ["TODO", "IN-PROGRESS", "REVIEW", "DONE", "CANCELED"]];
+
+   Heading   Title       [Equals => "frontmatter.title"];
+   Preamble  Design_Note [Marker => "> Design note:", Required => False,
+                          Pattern => """^> Design note: \[\[[^\]]+\]\]$"""];
+   Lead      Lead;
+   Checklist Items       [Min_Items => 1, Nested_Items => False];
+   Section   Checklist   [Non_Empty => False];
+   Section   Notes       [Required => False, Non_Empty => False, Max_Occurs => 1];
+
+   Check Updated_After  [Rule => {"lte": [{"var": "created_epoch"}, {"var": "updated_epoch"}]},
+                         Message => "frontmatter.updated: must not precede frontmatter.created"];
+   Lint  No_Hard_Wrap   [Rule => {"no_hard_wrap": {"var": "body.prose"}}, Severity => Warn];
+}
 ```
 
-See [Schema rule language](synapse-schema-rules.md) for the full `checks:`/`lints:` syntax.
+## The language
 
-## `frontmatter.fields`
+The lexical rules are those of every `.synapse` file, described in [synapse-pipeline-language.md](synapse-pipeline-language.md#lexical-rules): comments run from `--` to the end of the line, names are case-sensitive, strings are double-quoted with JSON escapes, a `"""..."""` block takes its text as it is, and after `=>` a `{` or `[` starts a JSON value.
 
-`fields` and `field_order` are the only keys under `frontmatter` in v1. Each field under `fields`
-is a mapping of rules:
+What is specific to schemas:
 
-| Rule | Meaning |
-|---|---|
-| `type` | `string`, `timestamp`, `list`, `integer`, `boolean`, or `any` (no shape constraint; no shipped schema uses it today). For `list`, `items` says the element type — v1 supports only `string` elements. |
-| `required` | The field must be present. |
-| `min_length` | String/timestamp length floor, **at least 1**. |
-| `const` | The field must equal this exact string. |
-| `pattern` | A bounded regex the scalar must match (see [the pattern dialect](#the-pattern-dialect)). |
-| `enum` | String allow-list the scalar must be in. |
-| `mutable` | `false` freezes the field across updates — the value must be byte-identical on every `vault-write`/`vault-patch` after creation. Absent, or `true`, means it may change. |
-| `format` / `timezone` / `update_on` | Declared metadata for `timestamp` fields (local time, refreshed on write/patch). Declared-but-soft — see [Declared keys vs. enforcement](#declared-keys-vs-enforcement). |
-| `description` | Optional. What the field means, for a person reading the schema. It must be a string. Validation never reads it. |
+- There are two kinds: `Schema` and `Override`. Both have a body. `Schema` and `Override` are reserved words.
+- `Version` (an integer, at least 1) is required on both. `Description` (a string) is allowed on a `Schema` only. It is for people reading the file; validation never reads it.
+- The body is a list of parts. A part is `Kind Name [attributes];`, or `Kind Name;` when it has no attributes. The kind is one of `Field`, `Heading`, `Preamble`, `Lead`, `Checklist`, `Section`, `Check` and `Lint`. These words are not reserved, so `Field schema` and `Section Status` are valid.
+- A part name is used once in a definition. A schema has at most one `Heading`, one `Lead` and one `Checklist`.
+- A Boolean value is the name `True` or `False`. A type is a name, such as `String`.
+- Every error gives its file, line and column, at the word that is wrong.
 
-Known-but-unenforced flags appear in the shipped schemas today (`format`,
-`timezone`, `update_on`) — they document intent without adding a rule the validator
-doesn't implement.
+## Parts
 
-`field_order: relative` (a sibling of `fields`, only value currently accepted) requires every pair
-of declared fields to appear in the real note in the same relative order the schema declares
-them. It keeps a long field, such as a list that can run to hundreds of entries, behind the small
-scalars a reader looks up most.
+Each part kind takes the attributes below. An attribute the table does not list for a kind is an error, and so is a value of the wrong kind (`Required => "yes"`). In a `Schema`, a part must have the attributes marked as required.
 
-Frontmatter stays **open-world**: a field not declared by the schema is preserved and
-ignored, never an error. Both flow (`tags: [a, b]`) and block
-(`tags:\n  - a\n  - b`) YAML list styles are accepted for list-valued fields.
+| Part | Attribute | Value | Default |
+|---|---|---|---|
+| `Field` | `Type` (required) | `String`, `Integer`, `Boolean`, `Timestamp` or `List` | |
+| | `Required` | Boolean | `False` |
+| | `Min_Length` | integer, at least 1 | |
+| | `Const` | string the value must equal | |
+| | `Pattern` | string, a [pattern](#the-pattern-dialect) the value must match | |
+| | `Enum` | JSON array of the allowed values | |
+| | `Items` | the element type of a `List` (only `String` today) | |
+| | `Fixed` | Boolean: the value must not change after creation | `False` |
+| | `Unique` | Boolean: no other note has this value (see [Derived checks](#derived-checks)) | `False` |
+| | `In_Vocabulary` | string, a vocabulary name (see [Derived checks](#derived-checks)) | |
+| | `Update_On` | JSON array of command names | |
+| | `Description` | string, for people reading the schema | |
+| `Heading` | `Equals` | string, a scalar the H1 must equal, such as `"frontmatter.title"` | |
+| | `Required` | Boolean | `True` |
+| `Preamble` | `Marker` (required) | string, the blockquote prefix a line must start with | |
+| | `Pattern` | string, a pattern the line must match | |
+| | `Required` | Boolean | `True` |
+| `Lead` | `Required` | Boolean | `True` |
+| `Checklist` | `Required` | Boolean | `True` |
+| | `Min_Items` | integer | |
+| | `Nested_Items` | Boolean | |
+| | `Allowed_Children` | JSON array of block kinds | |
+| `Section` | `Title` | string | the name, each `_` written as a space |
+| | `Level` | integer | 2, or the parent's level + 1 with `Under` |
+| | `Required` | Boolean | `True` |
+| | `Non_Empty` | Boolean | `True`, but `False` when `Enum` is given |
+| | `Enum` | JSON array of the allowed contents | |
+| | `Under` | the name of a `Section` written earlier | |
+| | `Max_Occurs` | integer | |
+| | `Repeatable` | Boolean | |
+| | `Title_Pattern` | string, a pattern the title must match instead of `Title` | |
+| `Check` | `Rule` (required) | JSON, a rule (see [Schema rule language](synapse-schema-rules.md)) | |
+| | `Message` (required) | string | |
+| | `On` | `Create`: the check runs only when the note is created | |
+| `Lint` | `Rule` (required) | JSON, a rule | |
+| | `Severity` | `Ignore`, `Warn` or `Error` | `Warn` |
 
-## `body`
+### Fields
 
-| Key | Meaning |
-|---|---|
-| `h1` | The first `#` heading. `required`, `count` (default 1), and `equals` (must match a scalar, e.g. `frontmatter.title`). |
-| `preamble` | A list of blockquotes/glue directly under the H1 (`type`, `required`, `position`, `marker`, `pattern`) — `marker` is the literal blockquote prefix a candidate line must start with (e.g. `'> Compiled task:'`), so more than one preamble shape can share the same validation logic. Used by the design-note schema for the `> Compiled task:` backlink, and the task-note schema for its `> Design note:` backlink back. |
-| `sections` | Named headings below the H1, in `section_order` (`relative` in every v1 schema). Each entry: `title` (or `title_pattern`), `level`, `required`, `non_empty`, `max_occurs`, `content` (`type`/`enum`), `children` (recursive section rules). |
-| `lead` | Prose directly under the H1 (`type: prose`, `required`, `position`). Task notes hold their lead this way. |
-| `checklist` | Task-note checklist: `required`, `min_items`, `nested_items`, `allowed_children`, `position`. The checklist must sit under a named `## Checklist` H2 (a sibling of `## Notes`, not nested under it) — which is also what lets `vault-patch` scope a checklist edit without touching the body around it. |
+Each `Field` part is one frontmatter field. A `Timestamp` is local time with its offset (`YYYY-MM-DDTHH:MM:SSZ07:00`). `Fixed => True` makes the field byte-identical on every `vault-write` and `vault-patch` after creation.
 
-Body enforcement is structural (which headings exist, in what order, non-empty or not)
-rather than body-text freeform validation.
+Frontmatter stays **open-world**: a field the schema does not declare is kept and ignored, never an error. Both flow (`tags: [a, b]`) and block (`tags:` with `- a` lines) list styles are accepted in a note.
 
-## `checks`
+### Heading, Preamble, Lead and Checklist
 
-A list of cross-field invariants; each entry is a JsonLogic expression plus an optional `message:`
-sibling carrying its diagnostic text. See [Schema rule language](synapse-schema-rules.md) for the
-full operator reference, the data tree a rule evaluates against, and worked examples — this
-section covers only what's specific to `checks:` itself.
+`Heading` is the note's one `#` heading. `Preamble` is a blockquote directly under it; a schema may have several, each with its own `Marker`. The design-note schema uses one for the `> Compiled task:` link, the task-note schema one for its `> Design note:` link back. `Lead` is the prose directly under the heading, before the first section. `Checklist` is the task-note checklist; it sits under a `## Checklist` section, which is also what lets `vault-patch` edit the checklist without touching the text around it.
 
-Every entry in `checks:` blocks the write outright when it fails; there's no severity choice the
-way `lints:` has one. A create-only invariant wraps its condition in `on_create` rather than
-carrying a separate `when:` key:
+### Sections
 
-```yaml
-checks:
-  - on_create:
-      var: id_is_unique
-    message: 'frontmatter.note_id: identity already exists'
+Each `Section` part is a named heading below the H1. Sections must appear in the note in the order the schema writes them. `Under => Approach` makes a section a child of the section `Approach`, one level deeper. The parent must be written earlier and must not have `Under` itself, so sections nest one level only.
+
+Body validation is structural: which headings exist, in what order, and whether they are empty. It does not judge the text inside them.
+
+### Derived checks
+
+Two field attributes add a check of their own. Derived checks run before the written `Check` parts, in field order, because a write reports only the first check that fails.
+
+| Attribute | Check | Message |
+|---|---|---|
+| `Unique => True` on field F | on creation, no other note in the vault has the same F | `frontmatter.F: identity already exists` |
+| `In_Vocabulary => "V"` on a `String` field F | the value is in `V.conf` | `frontmatter.F: not in V.conf` |
+| `In_Vocabulary => "V"` on a `List` field F | every value is in `V.conf` | `frontmatter.F: every value must be in V.conf` |
+
+How a vocabulary file is found is described in [Schema rule language](synapse-schema-rules.md#vocabularies-resolved-by-reference-not-declared).
+
+### Checks
+
+A `Check` is a rule across fields or across the frontmatter and the body. Every failing check blocks the write; there is no severity. `On => Create` makes a check that runs only when the note is created:
+
+```
+Check Created_Is_Updated [On => Create,
+                          Rule => {"eq": [{"var": "created_epoch"}, {"var": "updated_epoch"}]},
+                          Message => "frontmatter.created: must equal frontmatter.updated on creation"];
 ```
 
-## `lints`
+[Schema rule language](synapse-schema-rules.md) describes the operators, the data a rule reads, and more examples.
 
-A list of advisory rules; each entry is a JsonLogic expression plus a required `severity` and an
-optional `message:`, same as `checks:` — see [Schema rule language](synapse-schema-rules.md) for
-the operator reference. Unlike `checks:`, a lint never blocks a write on its own — what happens
-depends entirely on its `severity`:
+### Lints
+
+A `Lint` is an advisory rule. It never blocks a write on its own; what happens depends on its `Severity`:
 
 | Severity | Behavior |
 |---|---|
-| `ignore` | The rule is skipped entirely — not run, not silently discarded output, just never evaluated. |
-| `warn` | The rule runs; a finding is printed to stderr (`synapse: {path}: {message}`), never surfaced in `WriteResult`, the exit code, or stdout. The write proceeds regardless. |
-| `error` | The rule runs; a finding blocks the write the same way a `checks:` violation does — a 422-style rejection, the candidate never reaches the inner store. |
+| `Ignore` | The rule is not run. |
+| `Warn` | The rule runs. A finding prints to stderr (`synapse: {path}: {message}`) and does not change the write's result, its exit code or stdout. The write goes ahead. |
+| `Error` | The rule runs. A finding blocks the write the same way a failing check does. |
 
-```yaml
-lints:
-  - no_hard_wrap:
-      var: body.prose
-    severity: warn
-    message: 'body: no_hard_wrap paragraph is wrapped'
-```
+A lint has no `Message`. A finding reads `rule failed: ` followed by the rule's JSON.
 
-`synapse vault-check` always reports every lint finding regardless of severity — a read-only sweep
-over already-persisted notes has nothing to block, so `error` there means "flag prominently," not
-"refuse."
+`synapse vault-check` reports every lint finding whatever its severity. It only reads notes, so it has nothing to block, and `Error` there means "flag prominently".
 
 ## Schema overrides
 
-A shipped schema (`schema/{kind}/{version}.yaml`) can be corrected locally without forking the
-whole file: a `schema-overrides/{kind}/{version}.yaml` file, resolved through the standard tiered
-config cascade (see [synapse-config.md](synapse-config.md#where-a-conf-file-actually-lives)) —
-`$XDG_CONFIG_HOME/synapse/schema-overrides/{kind}/{version}.yaml` if set, else
-`~/.config/synapse/schema-overrides/{kind}/{version}.yaml`, else
-`~/.claude/schema-overrides/{kind}/{version}.yaml`. No separate opt-in: the override file's own
-presence is the opt-in, the same way a `{ext}.scm` grammar override works. Absent entirely, schema
-loading is byte-identical to not having this feature at all.
+A vault can change a shipped schema without copying it, with an override file at `<vault>/.synapse/schema-overrides/{kind}/v{n}.synapse`. The file's presence is the opt-in. Without one, the shipped schema is used as it is. An override changes only the schema whose id its path gives; the other schemas are not affected.
 
-When an override resolves, it's parsed with the same strict YAML subset as the base schema and
-deep-merged onto it before validation runs:
+An override is an `Override` definition with the same name and `Version` as the schema it changes. Its parts name the parts they change:
 
-- **Maps merge key by key, recursively, at every depth** — an override can touch
-  `frontmatter.fields`, `body`, or any other nested map exactly the same way it touches the
-  top level. A key the override doesn't mention is left exactly as the base schema declared it.
-- **A literal `null` at a map key deletes that key from the merged result** — the way to remove a
-  field from `frontmatter.fields` (or any other map-valued key) entirely, rather than restating
-  everything else around it.
-- **A scalar, or a key where the two sides disagree on map-ness, is replaced wholesale.**
-- **A list is either a literal replacement or a set of `match`-shaped patches, never both.** A
-  plain list (today's only shape, still the default) replaces the base's list wholesale — omitting
-  an entry removes it, including one adds it. A list whose entries are *all* shaped `{match, ...}`
-  is patch mode instead: `match` is a partial pattern naming only the fields needed to find an
-  entry already in the base list (regardless of what other fields that entry also has), and every
-  other key in the same patch entry merges onto every entry `match` finds, using the same
-  key-by-key rules above. A `match` that finds nothing is a schema-load error, not a silent no-op;
-  finding more than one entry is not an error — the merge applies to each one independently. A
-  patch entry with `match` and nothing else removes every entry it finds. Adding a wholly new
-  entry that doesn't already exist in the base list is not patch mode's job — that stays the plain
-  list's wholesale-replace, the same as it always has been. Mixing `match`-shaped and plain entries
-  in the same list is a schema-load error.
-
-Example — promote `no_hard_wrap` to a blocking error, naming only its operator and argument rather
-than restating the whole entry, and drop the `tags` field's own rule entirely, for `vault-note/v1`
-only:
-
-```yaml
-# schema-overrides/vault-note/v1.yaml
-lints:
-  - match:
-      no_hard_wrap:
-        var: body.prose
-    severity: error
-frontmatter:
-  fields:
-    tags: null
+```
+-- <vault>/.synapse/schema-overrides/vault-design-note/v1.synapse
+Override Vault_Design_Note [Version => 1] {
+   Preamble Compiled_Task [Pattern => """^> Compiled task: \[\[[^\]]+\]\]"""];
+   Lint     No_Hard_Wrap  [Severity => Error];
+   Section  Open_Questions [Required => True];
+}
 ```
 
-`match` also composes into a bulk edit — every entry `match` finds gets the delta, not just the
-first one:
+- **Changing a part.** A part whose name and kind match a part of the schema changes it: each attribute the override gives replaces the schema's value, or is added. Attributes the override does not give stay as the schema has them.
+- **Adding a part.** A part whose name the schema does not have is added at the end of the parts. A new `Section` with `Under` goes after the last section under its parent. A new part must have the attributes its kind requires. A second `Heading`, `Lead` or `Checklist` is an error.
+- **Removing a part is not possible.** To relax a part, change it: `Required => False` on a field or section, `Severity => Ignore` on a lint.
 
-```yaml
-# schema-overrides/vault-task-note/v1.yaml
-lints:
-  - match:
-      severity: warn
-    severity: error
-```
+A mistake in an override fails loudly, with the override's file, line and column:
 
-And a `match` entry with nothing beside it removes every entry it finds, rather than being read as
-a no-op:
+| Mistake | Message |
+|---|---|
+| Another name or version than the schema | `this override is for vault-task-note/v1, but the schema is vault-design-note/v1` |
+| The same name as a part of another kind | `'Problem' is a Section in vault-design-note/v1, not a Field` |
+| A mistyped name, so a new part without its required attributes | `vault-design-note/v1 has no Lint 'No_Hard_Wrapp', and a new Lint needs 'Rule'` |
+| No shipped schema for the override's id (`vault-check` only) | `no shipped schema {id} for this override` |
 
-```yaml
-# schema-overrides/vault-note/v1.yaml
-lints:
-  - match:
-      not:
-        starts_with:
-          - var: frontmatter.title
-          - var: frontmatter.note_id
-```
+A mistyped `Field`, `Preamble`, `Check` or `Lint` name always fails this way, because a new part of those kinds needs `Type`, `Marker`, `Rule` or `Message`. A mistyped `Section` name adds a section, which `vault-check` then reports on the notes that lack it.
 
-`vault-task-note/v1` and `vault-design-note/v1` are completely unaffected — an override always
-targets exactly the one schema id its own path names.
+[Schema rule language](synapse-schema-rules.md#overrides-for-common-changes) gives an override for each common change.
 
-## Declared keys vs. enforcement
+Overrides are no longer read from the configuration folders, and YAML overrides are no longer read at all. A file under `schema-overrides/` in `~/.config/synapse/` or `~/.claude/` has no effect. Translate it into this form in the vault.
 
-`validateSchema`'s allow-lists accept a **superset** of what a note is checked against,
-deliberately: the shipped schema files are the full v1 spec, while enforcement is a
-subset. A key that is declared but not enforced (`format`, `timezone`, `update_on`,
-`body.preamble.*`, `body.lead.*`, `body.checklist.nested_items`/`allowed_children`/
-`position`, `body.section_order`, `body.h1.equals`) documents
-intent without adding a rule the validator doesn't run. This is option A of the v1
-contract — the validator guarantees that declared fields are present and correctly
-formatted, and that's all. Note frontmatter stays open-world on top of that.
+## Declared attributes and enforcement
 
-The DSL is strict about the *schema document itself*: an unsupported key is an explicit
-schema error, never silently skipped. Negative counts are rejected at schema-validation
-time (a `min_length: -1` fails before any note is judged against it), boolean rule-values
-are type-checked, and `min_length`/count diagnostics carry the configured bound rather
-than a generic message.
+Some attributes are accepted and kept in the schema without adding a rule that validation runs: the `Timestamp` format, `Update_On`, the `Preamble` attributes, the `Lead` attributes, `Nested_Items` and `Allowed_Children` on a `Checklist`, and `Equals` on a `Heading`. They document intent. Validation guarantees that declared fields are present and correctly formatted. Note frontmatter stays open-world on top of that.
+
+The language is strict about the schema file itself. An unknown attribute or a value of the wrong kind is an error at its line and column, never skipped. A `Min_Length` below 1 fails before any note is judged against it.
 
 ## Writes
 
-`vault-write`/`vault-patch` go through the mandatory `SchemaValidationStore` boundary
-(always immediately above `DiskStore`, wrapping it even with no integration configured).
-On write it:
+`vault-write` and `vault-patch` go through the `SchemaValidationStore` boundary. It always sits directly above `DiskStore`, even with no integration configured. On a write it:
 
-1. Reads the existing note (if any) and the candidate's `schema` field. Removing a schema
-   from a note that already declares one is rejected.
-2. Rejects an unsafe schema id (empty, absolute, `..`, or non-alpha-numeric segments).
-3. Determines the mode — `create` (no existing note), `migration` (existing note that had
-   no schema, or a different one), or `update`.
-4. Refreshes `updated` to the current local time on any update, before validation.
-5. Loads and validates the schema document, then validates the note against it — loading
-   whichever `<stem>.conf` vocabulary files the schema's own rules actually reference (see
-   [Schema rule language](synapse-schema-rules.md#vocabularies-resolved-by-reference-not-declared))
-   and scanning the vault for a colliding identity on create/migration, only when the schema
-   references `id_is_unique` in the first place.
-6. Persists through the inner store only if every check passes; otherwise returns a
-   422-style rejection with the diagnostic.
+1. Reads the existing note, if any, and the candidate's `schema` field. Removing a schema from a note that declares one is rejected.
+2. Rejects an unsafe schema id.
+3. Decides the mode: `create` (no existing note), `migration` (an existing note that had no schema, or another one), or `update`.
+4. Sets `updated` to the current local time on an update, before validation.
+5. Loads the schema, applies the vault's override if there is one, and validates the note against the result. It loads the `<stem>.conf` vocabulary files the schema's rules use (see [Schema rule language](synapse-schema-rules.md#vocabularies-resolved-by-reference-not-declared)). On create and migration it scans the vault for a note with the same identity, but only when the schema uses `id_is_unique`.
+6. Writes through the inner store only if every check passes. Otherwise it returns a 422-style rejection with the message.
 
-So a rejected write never reaches disk or Git — validation is a correctness
-boundary, not a configurable integration.
+A rejected write never reaches the disk or Git. Validation is a correctness boundary, not a configurable integration.
 
 ## `vault-check`
 
@@ -275,34 +226,38 @@ boundary, not a configurable integration.
 synapse vault-check
 ```
 
-A **read-only** conformance audit: lists the vault, and for every note that declares a
-`schema` field resolves, validates, and interprets the schema, printing one
-`note <TAB> message` line per violation. It summarizes at the end:
+`vault-check` only reads. It lists the vault, and for every note that declares a `schema` field it loads the schema and validates the note, printing one `note <TAB> message` line per violation. It ends with a summary:
 
 ```
-244 notes: 0 schema-declaring (0 conformant, 0 violations), 244 legacy
+337 notes: 229 schema-declaring (229 conformant, 0 violations), 108 legacy, 10 view and report files (0 problems)
 ```
 
-It exits `0` when every schema-declaring note conforms (or there are none), `1` when any
-declared note has a violation. Legacy notes are only counted — an audit over the schema
-contract has nothing to say about notes that opted out of it. This is the command a
-migration or a review runs when it wants the whole vault's conformance in one pass rather
-than a write-by-write yes.
+It also checks the schema files: every shipped schema under `$SYNAPSE_CONTENT_ROOT/schema/` and every override under `<vault>/.synapse/schema-overrides/`. Each must read without error, have the kind and id its folder and path give, and, with its override applied, be a valid schema. Each problem prints as `file:line:column: message`, as for views and reports (see [synapse-vault-views.md](synapse-vault-views.md#checking-them)); the summary's count of view and report files also counts each schema or override file that has a problem, and its problem count includes their problems. Schema files without a problem are not counted.
 
-## The YAML subset
+It exits `0` when every schema-declaring note conforms and no file has a problem, and `1` otherwise. Legacy notes are only counted.
 
-Schema documents are parsed by a strict, small YAML reader (`core/schema_yaml`), not a
-general-purpose one. It accepts mappings, lists, strings, decimal integers, booleans, and
-comments — and **refuses** what makes YAML stateful or surprising: anchors/aliases, tags,
-block scalars, flow maps, multiple documents, tabs for indentation, and implicit scalar
-typing. A schema file is trusted, internal input and must parse deterministically to the
-letter.
+## The JSON form
+
+A schema is read into a JSON value, and validation works on that value. A pipeline's `Input` is written directly in this JSON form (see [synapse-pipeline-language.md](synapse-pipeline-language.md#input)). Its keys follow the parts:
+
+| Part or attribute | JSON |
+|---|---|
+| `Field` | a member of `frontmatter.fields`, in written order |
+| `Type`, `Items` | `type`, `items`, in lower case (`"string"`, `"timestamp"`, `"list"`, `"integer"`, `"boolean"`) |
+| `Required`, `Min_Length`, `Const`, `Pattern`, `Enum`, `Update_On`, `Description` | `required`, `min_length`, `const`, `pattern`, `enum`, `update_on`, `description` |
+| `Fixed => True` | `mutable: false` |
+| `Heading` | `body.h1` with `required`, `count: 1` and `equals` |
+| `Preamble` | an entry of the `body.preamble` array |
+| `Lead` | `body.lead` |
+| `Checklist` | `body.checklist` |
+| `Section` | an entry of `body.sections`, or of its parent's `children` with `Under`; `body.section_order` is `"relative"` |
+| `Check` | an entry of `checks`: the rule's members plus `message`; `On => Create` wraps the rule as `{"on_create": rule}` |
+| `Lint` | an entry of `lints`: the rule's members plus `severity` in lower case |
+
+Two things exist only in the JSON form. A field rule may have `type: "any"`, which constrains nothing. `frontmatter.field_order: "relative"` requires the declared fields to appear in the note in the order the schema declares them.
 
 ## The pattern dialect
 
-`pattern` (on fields, and section `title_pattern`/preamble `pattern`) uses a bounded
-regular-expression dialect (`core/schema_pattern`) — the extra power that
-`regex_lite` deliberately lacks. Supported: literals, `.`, character classes (including
-ranges and negation), `*`/`+`/`?`, counted repetition `{n}`/`{n,}`/`{n,m}`, and `^`/`$`
-anchors. **Not** supported: groups, alternation, captures, backreferences. Matches
-anywhere in the value unless anchored with `^`.
+`Pattern` on fields and preambles, and `Title_Pattern` on sections, use a bounded regular-expression dialect (`core/schema_pattern`). Supported: literals, `.`, character classes (with ranges and negation), `*`, `+`, `?`, counted repetition `{n}`, `{n,}`, `{n,m}`, and the anchors `^` and `$`. Not supported: groups, alternation, captures and backreferences. A pattern matches anywhere in the value unless it is anchored with `^`.
+
+A `"""..."""` string keeps backslashes as they are, so a pattern needs no extra escaping there.

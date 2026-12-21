@@ -58,8 +58,12 @@ package Synapse.Core.Language is
    package Attribute_Vectors is new Ada.Containers.Vectors
      (Positive, Attribute);
 
-   --  `Name [attributes];` inside a body.
+   --  `Name [attributes];` inside a body, or `Kind Name [attributes];` and
+   --  `Kind Name;` where the definition's kind lists item kinds. Kind is the
+   --  item kind as written, with an empty Name when the definition's kind
+   --  lists none.
    type Item is record
+      Kind       : Reference;
       Name       : Reference;
       Attributes : Attribute_Vectors.Vector;
    end record;

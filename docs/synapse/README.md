@@ -30,8 +30,8 @@ matches what you're trying to understand.
   runs on top of the Vault: `/synapse-design-note`, `/synapse-task-note`, the `synapse-task` status-tracking skill,
   and the optional GitHub-issue mirror.
 - **[synapse-note-schema.md](synapse-note-schema.md)** — the versioned `v1` note-schema contract: the
-  DSL (frontmatter fields, body structure, cross-field checks), the bounded YAML subset and regex
-  dialect it uses, how enforcement relates to the declared keys, the write path through
+  `.synapse` schema language (frontmatter fields, body structure, cross-field checks), vault
+  overrides, the bounded regex dialect, how enforcement relates to the declared keys, the write path through
   `SchemaValidationStore`, and `synapse vault-check`.
 - **[synapse-code-cache.md](synapse-code-cache.md)** — **Synapse Code Cache**: the vault-free
   acceleration layer underneath the code index. Build path (`synapse tags` → `synapse tags-cache` →

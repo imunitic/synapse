@@ -7,6 +7,7 @@ with Interfaces;
 
 with AUnit.Assertions;
 
+with Synapse.Core.JSON.Builders;
 with Synapse.Core.JSON_Indent;
 with Synapse.Core.JSON_Lexical;
 
@@ -184,6 +185,48 @@ package body Synapse.Core.JSON.Tests is
       Assert (Parsed ("{""a"":1}") /= Parsed ("{""b"":1}"), "keys differ");
       Assert (Null_Value = Parsed ("null"), "null equals null");
    end Equality_Is_Structural;
+
+   procedure Tells_A_List_Of_Strings (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Assert
+        (Is_String_List (Parsed ("[""Ready"", ""Discussing""]")),
+         "an array of strings is one");
+      Assert (Is_String_List (Parsed ("[]")), "an empty array is one");
+      Assert
+        (not Is_String_List (Parsed ("[""Ready"", 3]")),
+         "an array with a number in it is not");
+      Assert
+        (not Is_String_List (Parsed ("[[""Ready""]]")),
+         "an array of arrays is not");
+      Assert
+        (not Is_String_List (Parsed ("""Ready""")), "a string alone is not");
+      Assert
+        (not Is_String_List (Parsed ("{""a"": ""b""}")), "an object is not");
+   end Tells_A_List_Of_Strings;
+
+   procedure Builds_Arrays_And_Objects (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Items   : Builders.Value_Lists.Vector;
+      Members : Builders.Member_Lists.Vector;
+   begin
+      Assert
+        (Builders.To_Array (Items) = Parsed ("[]"), "no items, an empty array");
+      Assert
+        (Builders.To_Object (Members) = Parsed ("{}"),
+         "no members, an empty object");
+      Items.Append (Make_Integer (1));
+      Items.Append (Make_String ("two"));
+      Assert
+        (To_String (Builders.To_Array (Items)) = "[1,""two""]",
+         "the items in their order");
+      Builders.Add (Members, "b", Make_Boolean (True));
+      Builders.Add (Members, "a", Builders.To_Array (Items));
+      Assert
+        (To_String (Builders.To_Object (Members))
+         = "{""b"":true,""a"":[1,""two""]}",
+         "the members in their order");
+   end Builds_Arrays_And_Objects;
 
    procedure Copies_Share_One_Tree (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -716,6 +759,10 @@ package body Synapse.Core.JSON.Tests is
         (T, Builds_And_Reads_Values'Access, "Builds and reads values");
       Register_Routine
         (T, Equality_Is_Structural'Access, "Equality is structural");
+      Register_Routine
+        (T, Tells_A_List_Of_Strings'Access, "Tells a list of strings");
+      Register_Routine
+        (T, Builds_Arrays_And_Objects'Access, "Builds arrays and objects");
       Register_Routine
         (T, Copies_Share_One_Tree'Access, "Copies share one tree");
       Register_Routine (T, Classifies_Numbers'Access, "Classifies numbers");

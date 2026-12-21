@@ -56,8 +56,9 @@ package body Synapse.Commands.Vault_Check is
       Lint_Notes                          : Natural := 0;
       Definitions                         : Definition_Vectors.Vector;
       Problems                            : View_Loader.Problem_Vectors.Vector;
-      --  The view and report files looked at: those that loaded and those
-      --  with a problem, each once.
+      --  The view and report files looked at (those that loaded and those
+      --  with a problem) and the schema and override files with a problem,
+      --  each once.
       Files                               : Natural := 0;
    end record;
 
@@ -120,7 +121,7 @@ package body Synapse.Commands.Vault_Check is
             declare
                Id     : constant String := To_String (Declares.Value);
                Loaded : constant Loader.Load_Result :=
-                 Loader.Load_Schema (Env.Vars.all, Id);
+                 Loader.Load_Schema (Env.Vars.all, Vault, Id);
             begin
                if not Adapters.Schema_Loader.Load_Results.Is_Success (Loaded)
                then
@@ -271,8 +272,8 @@ package body Synapse.Commands.Vault_Check is
       Result.Files := Result.Files + 1;
    end Count_File;
 
-   --  The views and reports of the vault at Vault and the shipped ones,
-   --  into Result.
+   --  The views and reports of the vault at Vault and the shipped ones, and
+   --  the problems of the schema and override files, into Result.
    procedure Check_Definitions
      (Env : Environment; Vault : String; Result : in out Outcome)
    is
@@ -289,6 +290,10 @@ package body Synapse.Commands.Vault_Check is
          Count_File (Result, Seen, To_String (R.File));
       end loop;
       for P of Defs.Problems loop
+         Result.Problems.Append (P);
+         Count_File (Result, Seen, To_String (P.File));
+      end loop;
+      for P of Loader.Check_Files (Env.Vars.all, Vault) loop
          Result.Problems.Append (P);
          Count_File (Result, Seen, To_String (P.File));
       end loop;

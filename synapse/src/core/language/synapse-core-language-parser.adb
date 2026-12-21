@@ -72,6 +72,20 @@ package body Synapse.Core.Language.Parser is
       return To_String (Result);
    end Kind_List;
 
+   --  Item kinds as a message lists them, the way Kind_List does.
+   function Item_Kind_List (Kinds : Text_Vectors.Vector) return String is
+      Result : Unbounded_String;
+      Last   : constant Natural := Kinds.Last_Index;
+   begin
+      for I in Kinds.First_Index .. Last loop
+         if I > Kinds.First_Index then
+            Append (Result, (if I = Last then " or " else ", "));
+         end if;
+         Append (Result, Kinds (I));
+      end loop;
+      return To_String (Result);
+   end Item_Kind_List;
+
    function Parse
      (Tokens : Lexer.Token_Vectors.Vector; Rules : Grammar)
       return Parse_Results.Result
@@ -207,6 +221,45 @@ package body Synapse.Core.Language.Parser is
          end loop;
       end Parse_Attributes;
 
+      --  `Kind Name [attributes];` or `Kind Name;`, where Kind is one of
+      --  Item_Kinds.
+      procedure Parse_Kind_Item
+        (Item_Kinds : Text_Vectors.Vector;
+         Items      : in out Item_Vectors.Vector)
+      is
+         Opening : constant Lexer.Token := Here;
+         Made    : Item;
+      begin
+         if Opening.Kind /= Lexer.Identifier
+           or else not Item_Kinds.Contains (Opening.Name)
+         then
+            Fail
+              (Opening,
+               "expected " & Item_Kind_List (Item_Kinds) & ", found "
+               & Describe (Opening));
+            return;
+         end if;
+         Made.Kind := Reference_Of (Opening);
+         Advance;
+         if not Take_Name ("a " & Noun & " name", Noun, Made.Name) then
+            return;
+         end if;
+         if Here.Kind = Lexer.Left_Bracket then
+            Parse_Attributes (Made.Attributes);
+            if not Failed and then Expect (Lexer.Semicolon, "';'") then
+               Items.Append (Made);
+            end if;
+         elsif Here.Kind = Lexer.Semicolon then
+            Advance;
+            Items.Append (Made);
+         else
+            Fail
+              (Here,
+               "expected '[' or ';' after the " & Noun & " name '"
+               & To_String (Made.Name.Name) & "', found " & Describe (Here));
+         end if;
+      end Parse_Kind_Item;
+
       --  A statement of a body: an item, or a chain where chains are
       --  allowed.
       procedure Parse_Statement
@@ -315,7 +368,11 @@ package body Synapse.Core.Language.Parser is
                      & ", found the end of the file");
                   return;
                end if;
-               Parse_Statement (Result.Items, Result.Chains);
+               if Rule.Item_Kinds.Is_Empty then
+                  Parse_Statement (Result.Items, Result.Chains);
+               else
+                  Parse_Kind_Item (Rule.Item_Kinds, Result.Items);
+               end if;
             end loop;
             if not Failed then
                Advance;

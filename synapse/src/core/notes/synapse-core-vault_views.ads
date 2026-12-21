@@ -2,7 +2,6 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON;
-with Synapse.Core.Options;
 with Synapse.Core.Results;
 with Synapse.Core.Language.Parser;
 with Synapse.Core.Language.Source_Errors;
@@ -94,8 +93,7 @@ package Synapse.Core.Vault_Views is
    package Read_Results is new Synapse.Core.Results
      (Definition, Source_Errors.Source_Error);
 
-   package Error_Options is new Synapse.Core.Options
-     (Source_Errors.Source_Error);
+   package Error_Options renames Source_Errors.Error_Options;
 
    --  The grammar of the vault language: `View` without a body, `Report`
    --  with a body of items called "section", no chains, `View` and `Report`

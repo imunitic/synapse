@@ -4,7 +4,7 @@
 --  a quoted run that ends at the same quote character, and inside double
 --  quotes a backslash escapes the next character.
 
-package Synapse.Core.Schema_YAML_Lexical with SPARK_Mode is
+package Synapse.Test_Schema_YAML_Lexical with SPARK_Mode is
 
    function Is_Alpha (C : Character) return Boolean
    is (C in 'a' .. 'z' | 'A' .. 'Z');
@@ -79,4 +79,4 @@ package Synapse.Core.Schema_YAML_Lexical with SPARK_Mode is
    function Has_Anchor_Mark (Text : String) return Boolean
    is (for some C of Text => C in '&' | '*');
 
-end Synapse.Core.Schema_YAML_Lexical;
+end Synapse.Test_Schema_YAML_Lexical;

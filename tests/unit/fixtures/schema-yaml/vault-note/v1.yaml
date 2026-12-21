@@ -55,10 +55,6 @@ body:
   section_order: relative
 
 checks:
-  - eq:
-      - var: filename.stem
-      - var: frontmatter.title
-    message: 'filename.stem: must equal frontmatter.title'
   - on_create:
       var: id_is_unique
     message: 'frontmatter.note_id: identity already exists'
@@ -67,7 +63,11 @@ checks:
       - in:
           - var: ''
           - var: vocabularies.synapse-tag-vocabulary
-    message: 'frontmatter.tags: every tag must be in synapse-tag-vocabulary.conf'
+    message: 'frontmatter.tags: every value must be in synapse-tag-vocabulary.conf'
+  - eq:
+      - var: filename.stem
+      - var: frontmatter.title
+    message: 'filename.stem: must equal frontmatter.title'
   - lte:
       - var: created_epoch
       - var: updated_epoch

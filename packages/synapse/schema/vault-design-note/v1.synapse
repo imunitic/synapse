@@ -1,0 +1,39 @@
+-- The schema of a design note: one design discussion in the vault.
+Schema Vault_Design_Note [Version => 1,
+   Description => "A design discussion, from Discussing to Ready or Reference."] {
+   Field schema   [Type => String, Required => True, Const => "vault-design-note/v1"];
+   Field title    [Type => String, Required => True, Min_Length => 1];
+   Field project  [Type => String, Required => True, Min_Length => 1,
+                   In_Vocabulary => "synapse-projects"];
+   Field note_id  [Type => String, Required => True, Fixed => True, Unique => True,
+                   Pattern => """^[a-z][a-z0-9-]*-[0-9]{3,}$"""];
+   Field created  [Type => Timestamp, Required => True, Fixed => True];
+   Field updated  [Type => Timestamp, Required => True,
+                   Update_On => ["vault-write", "vault-patch"]];
+   Field tags     [Type => List, Items => String, Required => True,
+                   In_Vocabulary => "synapse-tag-vocabulary"];
+
+   Heading  Title          [Equals => "frontmatter.title"];
+   Preamble Compiled_Task  [Marker => "> Compiled task:", Required => False,
+                            Pattern => """^> Compiled task: \[\[[^\]]+\]\]$"""];
+   Section  Status         [Enum => ["Discussing", "Ready", "Reference"]];
+   Section  Problem;
+   Section  Approach;
+   Section  Alternatives_considered [Under => Approach, Required => False];
+   Section  Constraints;
+   Section  Open_Questions [Required => False];
+   Section  References     [Required => False];
+
+   Check Filename_Is_Title  [Rule => {"eq": [{"var": "filename.stem"}, {"var": "frontmatter.title"}]},
+                             Message => "filename.stem: must equal frontmatter.title"];
+   Check Updated_After      [Rule => {"lte": [{"var": "created_epoch"}, {"var": "updated_epoch"}]},
+                             Message => "frontmatter.updated: must not precede frontmatter.created"];
+   Check Created_Is_Updated [On => Create,
+                             Rule => {"eq": [{"var": "created_epoch"}, {"var": "updated_epoch"}]},
+                             Message => "frontmatter.created: must equal frontmatter.updated on creation"];
+
+   Lint No_Hard_Wrap        [Rule => {"no_hard_wrap": {"var": "body.prose"}}, Severity => Warn];
+   Lint Title_Without_Id    [Rule => {"!": {"starts_with": [{"var": "frontmatter.title"},
+                                                             {"var": "frontmatter.note_id"}]}},
+                             Severity => Warn];
+}

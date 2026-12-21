@@ -33,7 +33,7 @@ package body Synapse.Test_Vault is
    is
    begin
       Write_File
-        (Synapse.Test_Scratch.Path (Dir, "content/schema/" & Id & ".yaml"),
+        (Synapse.Test_Scratch.Path (Dir, "content/schema/" & Id & ".synapse"),
          Text);
    end Put_Schema;
 

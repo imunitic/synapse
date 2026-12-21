@@ -1,5 +1,7 @@
 with Ada.Strings.Unbounded;
 
+with Synapse.Core.Options;
+
 --  What is wrong with a piece of source in the language of `.synapse` files
 --  and where: a message and a line and column counted from 1, and the file it
 --  is in when it came from one. The lexer, the parser, the loading of
@@ -13,6 +15,11 @@ package Synapse.Core.Language.Source_Errors is
       Column  : Positive := 1;
       File    : Ada.Strings.Unbounded.Unbounded_String;
    end record;
+
+   --  A source error, or none: what a check returns that finds the first
+   --  problem or nothing. Every language uses this one instance, so an
+   --  option from one package is the type another expects.
+   package Error_Options is new Synapse.Core.Options (Source_Error);
 
    function Make
      (Message : String; Line, Column : Positive) return Source_Error;

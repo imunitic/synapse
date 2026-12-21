@@ -3,9 +3,11 @@ with Ada.Characters.Latin_1;
 with AUnit.Assertions;
 with Synapse.Core.Note_Model;
 with Synapse.Core.Note_Schema;
-with Synapse.Core.Schema_YAML;
+with Synapse.Test_Schema_YAML;
 
 package body Synapse.Core.Note_Operators.Tests is
+
+   package Schema_YAML renames Synapse.Test_Schema_YAML;
 
    use AUnit.Assertions;
    use JSON;

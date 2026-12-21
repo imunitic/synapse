@@ -1,6 +1,6 @@
-with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
+with Synapse.Core.JSON.Builders;
 with Synapse.Core.Object_Schema;
 with Synapse.Core.Optional_Text;
 with Synapse.Pipeline.Outcomes;
@@ -9,12 +9,8 @@ package body Synapse.Pipeline.Step_Data is
 
    use Ada.Strings.Unbounded;
    use type JSON.Kind;
-   use type JSON.Member;
 
-   package Member_Lists is new Ada.Containers.Vectors (Positive, JSON.Member);
-
-   package Value_Lists is new Ada.Containers.Vectors
-     (Positive, JSON.Value, JSON."=");
+   use Synapse.Core.JSON.Builders;
 
    function Is_Object (Item : JSON.Value) return Boolean is
      (JSON.Kind_Of (Item) = JSON.JSON_Object);
@@ -31,24 +27,6 @@ package body Synapse.Pipeline.Step_Data is
 
    function Member (Key : String; Item : JSON.Value) return JSON.Member is
      (Key => To_Unbounded_String (Key), Item => Item);
-
-   function To_Object (List : Member_Lists.Vector) return JSON.Value is
-      Members : JSON.Member_Array (1 .. Natural (List.Length));
-   begin
-      for I in Members'Range loop
-         Members (I) := List (I);
-      end loop;
-      return JSON.Make_Object (Members);
-   end To_Object;
-
-   function To_Array (List : Value_Lists.Vector) return JSON.Value is
-      Items : JSON.Value_Array (1 .. Natural (List.Length));
-   begin
-      for I in Items'Range loop
-         Items (I) := List (I);
-      end loop;
-      return JSON.Make_Array (Items);
-   end To_Array;
 
    --  The members of Item in order, nothing when it is not an object.
    procedure Append_Members

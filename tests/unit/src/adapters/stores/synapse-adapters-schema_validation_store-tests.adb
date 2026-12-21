@@ -23,33 +23,32 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
    LF : constant Character := Character'Val (10);
 
    Test_Schema : constant String :=
-     "schema: synapse-note-schema/v1" & LF & "id: vault-note/v1" & LF
-     & "frontmatter:" & LF & "  fields:" & LF
-     & "    schema:" & LF & "      type: string" & LF & "      required: true"
-     & LF & "      const: vault-note/v1" & LF
-     & "    title:" & LF & "      type: string" & LF & "      required: true"
+     "Schema Vault_Note [Version => 1] {" & LF
+     & "   Field schema  [Type => String, Required => True,"
+     & " Const => ""vault-note/v1""];" & LF
+     & "   Field title   [Type => String, Required => True];" & LF
+     & "   Field note_id [Type => String, Required => True, Fixed => True];"
      & LF
-     & "    note_id:" & LF & "      type: string" & LF & "      required: true"
-     & LF & "      mutable: false" & LF
-     & "    created:" & LF & "      type: timestamp" & LF
-     & "      required: true" & LF & "      mutable: false" & LF
-     & "    updated:" & LF & "      type: timestamp" & LF
-     & "      required: true" & LF
-     & "    tags:" & LF & "      type: list" & LF & "      required: true" & LF
-     & "      items: string" & LF
-     & "body:" & LF & "  h1:" & LF & "    required: true" & LF
-     & "    count: 1" & LF & "    equals: frontmatter.title" & LF
-     & "  sections:" & LF & "    - title: Summary" & LF & "      level: 2" & LF
-     & "      required: true" & LF
-     & "checks:" & LF
-     & "  - eq:" & LF & "      - var: filename.stem" & LF
-     & "      - var: frontmatter.title" & LF
-     & "  - on_create:" & LF & "      var: id_is_unique" & LF
-     & "  - lte:" & LF & "      - var: created_epoch" & LF
-     & "      - var: updated_epoch" & LF
-     & "lints:" & LF & "  - no_hard_wrap:" & LF & "      var: body.prose" & LF
-     & "    severity: warn" & LF
-     & "    message: 'body: no_hard_wrap paragraph is wrapped'" & LF;
+     & "   Field created [Type => Timestamp, Required => True, Fixed => True];"
+     & LF
+     & "   Field updated [Type => Timestamp, Required => True];" & LF
+     & "   Field tags    [Type => List, Items => String, Required => True];"
+     & LF
+     & "   Heading Title [Equals => ""frontmatter.title""];" & LF
+     & "   Section Summary [Non_Empty => False];" & LF
+     & "   Check Filename_Is_Title [Rule => {""eq"": [{""var"": "
+     & """filename.stem""}, {""var"": ""frontmatter.title""}]},"
+     & " Message => ""filename.stem: must equal frontmatter.title""];" & LF
+     & "   Check Unique_Id [On => Create,"
+     & " Rule => {""var"": ""id_is_unique""},"
+     & " Message => ""frontmatter.note_id: already taken""];" & LF
+     & "   Check Updated_After [Rule => {""lte"": [{""var"": "
+     & """created_epoch""}, {""var"": ""updated_epoch""}]},"
+     & " Message => ""frontmatter.updated: must not precede"
+     & " frontmatter.created""];" & LF
+     & "   Lint No_Hard_Wrap [Rule => {""no_hard_wrap"": {""var"": "
+     & """body.prose""}}, Severity => Warn];" & LF
+     & "}" & LF;
 
    Stamp : constant String := "'2026-08-30T01:00:00+02:00'";
 
@@ -79,7 +78,8 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
       File_Bytes.Write (Path, Text);
    end Put;
 
-   --  A content root holding the test schema, and everything a store needs.
+   --  A content root holding the test schema, a vault for its overrides, and
+   --  everything a store needs.
    type Fixture is limited record
       Dir   : Scratch := Make;
       Fake  : aliased Fake_Store.Fake_Store;
@@ -89,13 +89,18 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
 
    procedure Prepare (F : in out Fixture; Schema : String := Test_Schema) is
    begin
-      Put (Path (F.Dir, "schema/vault-note/v1.yaml"), Schema);
+      Put (Path (F.Dir, "schema/vault-note/v1.synapse"), Schema);
       F.Vars.Set ("SYNAPSE_CONTENT_ROOT", Path (F.Dir));
       F.Clock.Now := To_Unbounded_String ("2026-08-30T02:00:00+02:00");
    end Prepare;
 
    function Store_Of (F : in out Fixture) return Validation_Store
-   is (Create (F.Fake'Access, F.Vars'Access, F.Clock'Access));
+   is (Create (F.Fake'Access, F.Vars'Access, Path (F.Dir, "vault"),
+               F.Clock'Access));
+
+   --  Where the vault's override of vault-note/v1 goes.
+   function Override_Path (F : Fixture) return String
+   is (Path (F.Dir, "vault/.synapse/schema-overrides/vault-note/v1.synapse"));
 
    procedure Seed (F : in out Fixture; Node, Text : String) is
    begin
@@ -305,10 +310,10 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
    function Severity_Error return String is
       Text  : constant String := Test_Schema;
       Start : constant Natural :=
-        Ada.Strings.Fixed.Index (Text, "severity: warn");
+        Ada.Strings.Fixed.Index (Text, "Severity => Warn");
    begin
-      return Text (Text'First .. Start - 1) & "severity: error"
-        & Text (Start + 14 .. Text'Last);
+      return Text (Text'First .. Start - 1) & "Severity => Error"
+        & Text (Start + 16 .. Text'Last);
    end Severity_Error;
 
    procedure An_Error_Finding_Blocks_The_Write (T : in out Test_Cases_Class) is
@@ -323,8 +328,8 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
       begin
          Assert (not Result.Accepted and then Result.Status = 422, "refused");
          Assert (To_String (Result.Body_Text)
-                 = "body: no_hard_wrap paragraph is wrapped",
-                 "by the rule's message");
+                 = "rule failed: {""no_hard_wrap"":{""var"":""body.prose""}}",
+                 "by the rule: " & To_String (Result.Body_Text));
          Assert (F.Fake.Writes = 0, "never written");
       end;
       Remove (F.Dir);
@@ -339,25 +344,22 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
       F : Fixture;
    begin
       Prepare (F);
-      F.Vars.Set ("XDG_CONFIG_HOME", Path (F.Dir));
-      Put (Path (F.Dir, "synapse/schema-overrides/vault-note/v1.yaml"),
-           "lints:" & LF & "  - no_hard_wrap:" & LF & "      var: body.prose"
-           & LF & "    severity: error" & LF);
       declare
          S : Validation_Store := Store_Of (F);
       begin
-         Assert (not S.Write ("Example.md", Wrapped).Accepted,
-                 "a replaced lint list blocks");
+         Assert (S.Write ("Example.md", Wrapped).Accepted,
+                 "without the override the lint only warns");
       end;
 
-      Put (Path (F.Dir, "synapse/schema-overrides/vault-note/v1.yaml"),
-           "lints:" & LF & "  - match:" & LF & "      no_hard_wrap:" & LF
-           & "        var: body.prose" & LF & "    severity: error" & LF);
+      Put (Override_Path (F),
+           "Override Vault_Note [Version => 1] {" & LF
+           & "   Lint No_Hard_Wrap [Severity => Error];" & LF & "}" & LF);
+      F.Fake.Writes := 0;
       declare
          S : Validation_Store := Store_Of (F);
       begin
          Assert (not S.Write ("Example.md", Wrapped).Accepted,
-                 "a match bumps one lint without restating the list");
+                 "the override names the lint and raises it");
          Assert (F.Fake.Writes = 0, "never written");
       end;
       Remove (F.Dir);
@@ -367,7 +369,7 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
          raise;
    end An_Override_Can_Raise_A_Severity;
 
-   procedure An_Override_Can_Remove_A_Required_Field
+   procedure An_Override_Can_Relax_A_Required_Field
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -375,16 +377,16 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
       No_Tags : constant String := Note (Tags => "");
    begin
       Prepare (F);
-      F.Vars.Set ("XDG_CONFIG_HOME", Path (F.Dir));
       declare
          S : Validation_Store := Store_Of (F);
       begin
          Assert (not S.Write ("Example.md", No_Tags).Accepted,
                  "the base schema requires tags");
-         Put (Path (F.Dir, "synapse/schema-overrides/vault-note/v1.yaml"),
-              "frontmatter:" & LF & "  fields:" & LF & "    tags: null" & LF);
+         Put (Override_Path (F),
+              "Override Vault_Note [Version => 1] {" & LF
+              & "   Field tags [Required => False];" & LF & "}" & LF);
          Assert (S.Write ("Example.md", No_Tags).Accepted,
-                 "the override removes the rule");
+                 "the override makes tags optional");
          Assert (F.Fake.Writes = 1, "written once");
       end;
       Remove (F.Dir);
@@ -392,7 +394,7 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
       when others =>
          Remove (F.Dir);
          raise;
-   end An_Override_Can_Remove_A_Required_Field;
+   end An_Override_Can_Relax_A_Required_Field;
 
    procedure A_Schema_That_Does_Not_Load_Refuses_The_Write
      (T : in out Test_Cases_Class)
@@ -418,7 +420,9 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
          Assert (To_String (Result.Body_Text) = "schema: ContentRootMissing",
                  "no content root");
       end;
-      Put (Path (F.Dir, "schema/bad/v1.yaml"), "id: bad/v1" & LF);
+      Put (Path (F.Dir, "schema/bad/v1.synapse"),
+           "Schema Bad [Version => 1] {" & LF
+           & "   Field title [Type => String];" & LF & "}" & LF);
       F.Vars.Set ("SYNAPSE_CONTENT_ROOT", Path (F.Dir));
       declare
          S      : Validation_Store := Store_Of (F);
@@ -444,11 +448,12 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
       pragma Unreferenced (T);
       F      : Fixture;
       Broken : constant String :=
-        "schema: synapse-note-schema/v1" & LF & "id: vault-note/v1" & LF
-        & "frontmatter:" & LF & "  fields:" & LF & "    title:" & LF
-        & "      type: string" & LF & "body:" & LF & "  h1:" & LF
-        & "    required: false" & LF & "checks:" & LF & "  - hard_wrap:" & LF
-        & "      - var: body.prose" & LF & "      - 0" & LF;
+        "Schema Vault_Note [Version => 1] {" & LF
+        & "   Field title [Type => String];" & LF
+        & "   Heading Title [Required => False];" & LF
+        & "   Check Hard_Wrap [Rule => {""hard_wrap"": [{""var"": "
+        & """body.prose""}, 0]}, Message => ""wrapped""];" & LF
+        & "}" & LF;
    begin
       Prepare (F, Broken);
       declare
@@ -473,15 +478,14 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
       pragma Unreferenced (T);
       F      : Fixture;
       Vocab  : constant String :=
-        "schema: synapse-note-schema/v1" & LF & "id: vault-note/v1" & LF
-        & "frontmatter:" & LF & "  fields:" & LF & "    tags:" & LF
-        & "      type: list" & LF & "      items: string" & LF & "body:" & LF
-        & "  h1:" & LF
-        & "    required: false" & LF & "checks:" & LF & "  - all:" & LF
-        & "      - var: frontmatter.tags" & LF & "      - in:" & LF
-        & "          - var: ''" & LF
-        & "          - var: vocabularies.synapse-tag-vocabulary" & LF
-        & "    message: not in the vocabulary" & LF;
+        "Schema Vault_Note [Version => 1] {" & LF
+        & "   Field tags [Type => List, Items => String];" & LF
+        & "   Heading Title [Required => False];" & LF
+        & "   Check Tags_Known [Rule => {""all"": [{""var"": "
+        & """frontmatter.tags""}, {""in"": [{""var"": """"}, {""var"": "
+        & """vocabularies.synapse-tag-vocabulary""}]}]},"
+        & " Message => ""not in the vocabulary""];" & LF
+        & "}" & LF;
       With_Tag : constant String :=
         "---" & LF & "schema: vault-note/v1" & LF & "title: T" & LF
         & "tags: [a]" & LF & "---" & LF & "# T" & LF;
@@ -548,8 +552,8 @@ package body Synapse.Adapters.Schema_Validation_Store.Tests is
         (T, An_Override_Can_Raise_A_Severity'Access,
          "An override can raise a severity");
       Register_Routine
-        (T, An_Override_Can_Remove_A_Required_Field'Access,
-         "An override can remove a required field");
+        (T, An_Override_Can_Relax_A_Required_Field'Access,
+         "An override can relax a required field");
       Register_Routine
         (T, A_Schema_That_Does_Not_Load_Refuses_The_Write'Access,
          "A schema that does not load refuses the write");

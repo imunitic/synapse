@@ -13,6 +13,9 @@ with Synapse.Core.Language.Source_Errors;
 --    definition = Kind Name [ attributes ] "{" { statement } "}"  (with body)
 --               | Kind Name attributes ";"                     (without body)
 --    statement  = Name attributes ";"
+--               | ItemKind Name [ attributes ] ";"
+--                     (only when the kind lists item kinds, and then the
+--                     only form; no chains)
 --               | Name { "->" Name } [ attributes ] ";"
 --                     (only when chains are allowed; one "->" or more)
 --    attributes = "[" [ attribute { "," attribute } ] "]"
@@ -26,20 +29,25 @@ package Synapse.Core.Language.Parser is
 
    use type Lexer.Token_Kind;
 
-   --  A kind of definition: the keyword that opens it, and whether it has a
-   --  body in braces or ends with `;` after its attributes. The close
-   --  message calls the kind by its keyword in lower case.
+   package Text_Vectors is new Ada.Containers.Vectors
+     (Positive, Ada.Strings.Unbounded.Unbounded_String,
+      Ada.Strings.Unbounded."=");
+
+   --  A kind of definition: the keyword that opens it, whether it has a
+   --  body in braces or ends with `;` after its attributes, and the words
+   --  that may open an item of its body. The close message calls the kind
+   --  by its keyword in lower case. An item kind word is not reserved: it
+   --  may also name an item.
    type Kind_Rule is record
-      Keyword  : Ada.Strings.Unbounded.Unbounded_String;
-      Has_Body : Boolean := False;
+      Keyword    : Ada.Strings.Unbounded.Unbounded_String;
+      Has_Body   : Boolean := False;
+      --  In the order "expected A, B or C" names them; empty: items are
+      --  `Name [attributes];` as before.
+      Item_Kinds : Text_Vectors.Vector;
    end record;
 
    package Kind_Rule_Vectors is new Ada.Containers.Vectors
      (Positive, Kind_Rule);
-
-   package Text_Vectors is new Ada.Containers.Vectors
-     (Positive, Ada.Strings.Unbounded.Unbounded_String,
-      Ada.Strings.Unbounded."=");
 
    type Grammar is record
       --  In the order "expected A, B or C" names them.

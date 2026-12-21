@@ -1,4 +1,3 @@
-with Synapse.Core.Options;
 with Synapse.Pipeline.Source_Errors;
 with Synapse.Pipeline.Syntax;
 
@@ -50,8 +49,7 @@ package Synapse.Pipeline.Attributes is
      (Step_Context, Edge_Context, System_Context, Agent_Context,
       Pipeline_Context, Prompt_Context);
 
-   package Error_Options is new Synapse.Core.Options
-     (Source_Errors.Source_Error);
+   package Error_Options renames Source_Errors.Error_Options;
 
    --  What is wrong with Item as an attribute of a Where, or nothing. The
    --  error is at the attribute's name when the attribute does not belong
