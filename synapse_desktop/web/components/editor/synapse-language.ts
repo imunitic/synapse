@@ -38,7 +38,17 @@ const parser: StreamParser<State> = {
       return 'string'
     }
     if (stream.match(/^"(?:[^"\\]|\\.)*"/)) return 'string'
-    if (stream.match(/^(?:Pipeline|System|Agent|Prompt|View|Report|End)\b/)) return 'keyword'
+    if (stream.match(/^(?:Pipeline|System|Agent|Prompt|View|Report|Schema|Override|End)\b/)) {
+      return 'keyword'
+    }
+    // The word that opens a part of a schema, such as `Section Status;`. It is not reserved, so it is
+    // a keyword only first on its line and before the part's name.
+    if (
+      stream.string.slice(0, stream.pos).trim() === '' &&
+      stream.match(/^(?:Field|Heading|Preamble|Lead|Checklist|Section|Check|Lint)(?=\s+[A-Za-z_])/)
+    ) {
+      return 'keyword'
+    }
     if (stream.match(/^[A-Z][A-Za-z_]*(?=\s*=>)/)) return 'propertyName'
     if (stream.match(/^(?:->|=>)/)) return 'operator'
     if (stream.match(/^\d+/)) return 'number'
