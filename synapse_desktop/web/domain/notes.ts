@@ -5,7 +5,8 @@
 import { parse as parseYaml } from 'yaml'
 import type { Transport } from '../../shared/transport.ts'
 import { timeAgo } from './format.ts'
-import type { SchemaRoles } from './schemas.ts'
+import { idAndStatus } from './note-summary.ts'
+import { schemaRoles, type SchemaRoles } from './schemas.ts'
 import { runView, searchRule, type SearchSection } from './views.ts'
 
 async function vault(transport: Transport, args: string[], stdin?: string): Promise<string> {
@@ -37,31 +38,96 @@ export interface NoteRow {
   details: NoteDetails
 }
 
-// A note's details from its frontmatter fields: the id from `note_id`, else `task_id`; the status
-// only when it is a non-empty string; the update time only when it reads as a date. No other key
-// is read.
-export function detailsOf(fields: Readonly<Record<string, unknown>>): NoteDetails {
-  const text = (value: unknown): string | null =>
-    typeof value === 'string' && value !== '' ? value : null
-  const updated = fields['frontmatter.updated']
+const FRONTMATTER = 'frontmatter.'
+
+// A note's details from the fields of a search: its id and status where its schema's roles put
+// them, as the note page reads them (`note-summary.ts`), and the update time only when it reads as a
+// date. `sectionStatus` is the text of the section that holds the note's status, for a schema
+// whose status is a section.
+export function detailsOf(
+  fields: Readonly<Record<string, unknown>>,
+  roles: SchemaRoles = new Map(),
+  sectionStatus: string | null = null,
+): NoteDetails {
+  const frontmatter: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(fields)) {
+    if (key.startsWith(FRONTMATTER)) frontmatter[key.slice(FRONTMATTER.length)] = value
+  }
+  const { id, status } = idAndStatus(frontmatter, roles, () => sectionStatus)
+  const updated = frontmatter.updated
   return {
-    id: text(fields['frontmatter.note_id']) ?? text(fields['frontmatter.task_id']),
-    status: text(fields['frontmatter.status']),
+    id,
+    status,
     updated: typeof updated === 'string' && !Number.isNaN(Date.parse(updated)) ? updated : null,
   }
 }
 
 const DETAIL_FIELDS = [
+  'frontmatter.schema',
   'frontmatter.note_id',
   'frontmatter.task_id',
   'frontmatter.status',
   'frontmatter.updated',
 ] as const
 
-// Every note with its details, in one call.
+// The first line of a section's text with words on it: a status section holds its status there.
+function firstLine(text: unknown): string | null {
+  if (typeof text !== 'string') return null
+  return (
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line !== '') ?? null
+  )
+}
+
+// The status of each note whose schema keeps its status in a section, by path: one search per
+// section title, over the notes of the schemas that use it. Nothing when it cannot be read.
+async function sectionStatuses(
+  transport: Transport,
+  roles: SchemaRoles,
+): Promise<Map<string, string>> {
+  const schemasBySection = new Map<string, string[]>()
+  for (const [schema, role] of roles) {
+    if (role.status === null || !('section' in role.status)) continue
+    // A schema names a section with `_` for a space, as its parts are named.
+    const title = role.status.section.replace(/_/g, ' ')
+    schemasBySection.set(title, [...(schemasBySection.get(title) ?? []), schema])
+  }
+  const statuses = new Map<string, string>()
+  await Promise.all(
+    [...schemasBySection].map(async ([title, schemas]) => {
+      const field = `body.sections.${title}.text`
+      const rule = { in: [{ var: 'frontmatter.schema' }, schemas] }
+      const rows = await searchRule(transport, rule, [field]).catch(() => [])
+      for (const row of rows) {
+        const status = firstLine(row.fields[field])
+        if (status !== null) statuses.set(row.path, status)
+      }
+    }),
+  )
+  return statuses
+}
+
+// Every note with its details. The schemas' roles name the fields that hold an id or a status;
+// without them, the notes are read by `note_id`, `task_id` and `status`.
 export async function listNoteDetails(transport: Transport): Promise<NoteRow[]> {
-  const rows = await searchRule(transport, true, DETAIL_FIELDS)
-  return rows.map((row) => ({ path: row.path, details: detailsOf(row.fields) }))
+  const roles: SchemaRoles = await schemaRoles(transport).catch(() => new Map())
+  const fields = new Set<string>(DETAIL_FIELDS)
+  for (const role of roles.values()) {
+    if (role.idField !== null) fields.add(`${FRONTMATTER}${role.idField}`)
+    if (role.status !== null && 'field' in role.status) {
+      fields.add(`${FRONTMATTER}${role.status.field}`)
+    }
+  }
+  const [rows, statuses] = await Promise.all([
+    searchRule(transport, true, [...fields]),
+    sectionStatuses(transport, roles),
+  ])
+  return rows.map((row) => ({
+    path: row.path,
+    details: detailsOf(row.fields, roles, statuses.get(row.path) ?? null),
+  }))
 }
 
 // The line under a note's name: its id, status and how long ago it was updated, joined by ` · `,

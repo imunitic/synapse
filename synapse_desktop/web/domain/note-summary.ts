@@ -60,6 +60,18 @@ function statusOf(
   return text(sectionText?.(status.section) ?? null)
 }
 
+// A note's id and status as its schema's roles place them, by the same rules as the summary; for
+// the Vault panel's tree, which reads them from a search and not from a whole note.
+export function idAndStatus(
+  frontmatter: Record<string, unknown> | null | undefined,
+  roles?: SchemaRoles,
+  sectionText?: SectionText,
+): { id: string | null; status: string | null } {
+  const found = frontmatter ?? {}
+  const role = roleOf(found, roles)
+  return { id: idOf(found, role), status: statusOf(found, role, sectionText) }
+}
+
 export function noteSummary(
   frontmatter: Record<string, unknown> | null | undefined,
   now: Date,

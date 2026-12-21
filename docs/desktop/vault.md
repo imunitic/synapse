@@ -18,7 +18,7 @@ The side panel shows the vault as a tree of folders. Click a folder to open or s
 
 The buttons above the tree sort the notes inside each folder. "Updated" puts the newest first, and "Name" puts them from A to Z; the arrow next to them turns the order round. Notes without an update time come after the others, by name. Folders stay first and in name order, and a folder's Index and README stay at its top. The app remembers the sort you chose; until you choose one, the newest notes come first.
 
-A note that has an id, a status or an update time shows them on a second, muted line under its name, for example `synapse-172 · DONE · 3 days ago`. Hold the pointer over the time to see the exact time the note was updated. A note with none of these stays one line.
+A note that has an id, a status or an update time shows them on a second, muted line under its name, for example `synapse-172 · DONE · 3 days ago`. The id and the status are where the note's schema keeps them, so a note kind of your own with an id field named `ref` shows that, and a design note shows the status from its Status section. Hold the pointer over the time to see the exact time the note was updated. A note with none of these stays one line.
 
 Type into "Search the notes" and the search starts as soon as you stop typing; Enter starts it at once. Clear the field to go back to the tree.
 
