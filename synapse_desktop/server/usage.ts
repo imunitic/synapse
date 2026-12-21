@@ -7,6 +7,7 @@ import type { UsageEvent, UsageReading } from '../shared/usage.ts'
 import { loadConfig } from './config-store.ts'
 import type { Environment } from './roots.ts'
 import { findExecutable } from './inject.ts'
+import { combinedPath, loginShellPath } from './doctor.ts'
 import { readClaudeUsage, runProgram } from './usage-claude.ts'
 import { readCodexUsage, spawnCodex } from './usage-codex.ts'
 import { readOpencodeUsage } from './usage-opencode.ts'
@@ -92,18 +93,35 @@ export function createUsage(options: UsageOptions): Usage {
   }
 }
 
-// The three providers as they read this machine: programs on the host's PATH, run in the work
-// directory, or the home folder when none is set.
+// The three providers as they read this machine: prefer the login shell's PATH, as terminals
+// do, with the host's PATH as a fallback.
 export function systemProviders(
   environment: Environment,
   configFile: string,
+  loginPath = () => loginShellPath(environment.env, process.platform),
 ): UsageOptions['providers'] {
-  const path = environment.env.PATH ?? ''
-  const findProgram = (name: string) => findExecutable(name, path)
-  // A program is run with the PATH it was found on.
-  const run: typeof runProgram = (program, args, options) =>
-    runProgram(program, args, { ...options, path })
-  const spawnOnPath = (program: string, args: string[]) => spawnCodex(program, args, path)
+  // Share an in-flight lookup across the three concurrent providers, but allow later reads
+  // to discover changes to the user's shell configuration.
+  let pending: Promise<string> | undefined
+  const resolvePath = () => {
+    pending ??= loginPath()
+      .catch(() => null)
+      .then((login) => combinedPath(login, environment.env.PATH))
+      .finally(() => {
+        pending = undefined
+      })
+    return pending
+  }
+  const programs = async () => {
+    const path = await resolvePath()
+    const run: typeof runProgram = (program, args, options) =>
+      runProgram(program, args, { ...options, path })
+    return {
+      findProgram: (name: string) => findExecutable(name, path),
+      run,
+      spawn: (program: string, args: string[]) => spawnCodex(program, args, path),
+    }
+  }
   const workDir = async () => {
     try {
       const { workDir } = await loadConfig(configFile, environment)
@@ -114,14 +132,13 @@ export function systemProviders(
   }
   const now = () => new Date()
   return [
-    () => readClaudeUsage({ findProgram, run, workDir, now }),
-    () =>
+    async () => readClaudeUsage({ ...(await programs()), workDir, now }),
+    async () =>
       readCodexUsage({
-        findProgram,
-        spawn: spawnOnPath,
+        ...(await programs()),
         clientVersion: process.env.npm_package_version ?? '0.0.0',
         now,
       }),
-    () => readOpencodeUsage({ findProgram, run, workDir, now }),
+    async () => readOpencodeUsage({ ...(await programs()), workDir, now }),
   ]
 }

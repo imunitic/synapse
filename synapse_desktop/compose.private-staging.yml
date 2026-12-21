@@ -1,0 +1,134 @@
+# Private staging only. Supply external configuration and unique tokens.
+# No service publishes a public port. The gateway is reachable on host loopback.
+# The live deployment is this project. A fixed name keeps every Compose call
+# on its home volumes (synapse_desktop_home_a, synapse_desktop_home_b) unless
+# -p or COMPOSE_PROJECT_NAME deliberately selects another project, as CI does.
+name: synapse_desktop
+# What both user backends share. Each service still writes out its own mem_limit, pids_limit and
+# init: scripts/live-deploy.sh reads those from the service block itself to verify the containers,
+# and does not follow this anchor.
+x-backend: &backend
+  build:
+    context: ..
+    dockerfile: synapse_desktop/Dockerfile.private-host
+    args:
+      SYNAPSE_RELEASE: ${SYNAPSE_RELEASE:-dev}
+  # A TCP connection proves the Node host listens; no token is sent. The address is the
+  # container's own bind address, from its environment.
+  healthcheck:
+    test:
+      - CMD
+      - node
+      - -e
+      - "require('node:net').connect(5174, process.env.SYNAPSE_DESKTOP_PRIVATE_BIND_ADDRESS).on('connect', () => process.exit(0)).on('error', () => process.exit(1))"
+    interval: 15s
+    timeout: 5s
+    start_period: 20s
+    retries: 3
+  cpus: 1.0
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  # A crash, an out-of-memory kill or a restart of the Docker daemon starts the container again;
+  # only a stop by live-deploy.sh or an operator keeps it stopped.
+  restart: unless-stopped
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: synapse_desktop/Dockerfile.private-gateway
+    # Tagged per release so that scripts/live-deploy.sh can start an earlier
+    # release without building it again.
+    image: synapse-live/gateway:${SYNAPSE_RELEASE:-dev}
+    # Brings the gateway back for both users when its process ends; see x-backend.
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://172.29.103.2:5180/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    environment:
+      SYNAPSE_PRIVATE_GATEWAY_CONTAINER_BIND: '1'
+      SYNAPSE_PRIVATE_GATEWAY_BIND_ADDRESS: 172.29.103.2
+      SYNAPSE_PRIVATE_GATEWAY_CONFIG: /run/secrets/gateway.json
+      # Logins survive a gateway restart. Only digests of tokens are stored.
+      SYNAPSE_PRIVATE_GATEWAY_SESSION_FILE: /var/lib/synapse-gateway/sessions.json
+    # The operator's config file, mounted read-only at /run/secrets/gateway.json.
+    secrets:
+      - source: gateway_config
+        target: gateway.json
+    volumes:
+      # Private to the gateway; never mounted in a user container.
+      - gateway_state:/var/lib/synapse-gateway
+    ports:
+      - '${SYNAPSE_GATEWAY_PUBLISH_ADDRESS:-127.0.0.1}:5180:5180'
+    networks:
+      ingress:
+        ipv4_address: 172.29.103.2
+      user_a:
+        ipv4_address: 172.29.101.3
+      user_b:
+        ipv4_address: 172.29.102.3
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  backend_a:
+    <<: *backend
+    image: synapse-live/backend_a:${SYNAPSE_RELEASE:-dev}
+    # Reap orphaned terminal and agent processes, which count towards pids_limit.
+    init: true
+    environment:
+      SYNAPSE_DESKTOP_PRIVATE_BIND_ADDRESS: 172.29.101.2
+      SYNAPSE_DESKTOP_TOKEN: ${SYNAPSE_BACKEND_A_TOKEN:?required}
+      SYNAPSE_DESKTOP_PRIVATE_BACKEND_ORIGIN: http://gateway.internal
+    networks:
+      user_a:
+        ipv4_address: 172.29.101.2
+    volumes:
+      - home_a:/home/node
+    # This user runs several agents at once and reached the smaller limits.
+    mem_limit: 3g
+    pids_limit: 512
+  backend_b:
+    <<: *backend
+    image: synapse-live/backend_b:${SYNAPSE_RELEASE:-dev}
+    # Reap orphaned terminal and agent processes, which count towards pids_limit.
+    init: true
+    environment:
+      SYNAPSE_DESKTOP_PRIVATE_BIND_ADDRESS: 172.29.102.2
+      SYNAPSE_DESKTOP_TOKEN: ${SYNAPSE_BACKEND_B_TOKEN:?required}
+      SYNAPSE_DESKTOP_PRIVATE_BACKEND_ORIGIN: http://gateway.internal
+    networks:
+      user_b:
+        ipv4_address: 172.29.102.2
+    volumes:
+      - home_b:/home/node
+    mem_limit: 2g
+    pids_limit: 256
+networks:
+  ingress:
+    ipam:
+      config:
+        - subnet: 172.29.103.0/24
+  user_a:
+    ipam:
+      config:
+        - subnet: 172.29.101.0/24
+  user_b:
+    ipam:
+      config:
+        - subnet: 172.29.102.0/24
+secrets:
+  # Outside the repository; scripts/live-deploy.sh and the smoke test supply its path.
+  gateway_config:
+    file: ${SYNAPSE_GATEWAY_CONFIG:?required}
+volumes:
+  home_a:
+  home_b:
+  gateway_state:

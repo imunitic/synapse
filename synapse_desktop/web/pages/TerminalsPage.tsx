@@ -41,6 +41,7 @@ export function TerminalsPage({
   visible,
   onSelect,
   onClose,
+  onResume,
   onEnded,
   onClaimed,
   onRename,
@@ -55,6 +56,7 @@ export function TerminalsPage({
   visible: boolean
   onSelect: (id: string) => void
   onClose: (id: string) => void
+  onResume: (id: string, conversation: string) => void
   onEnded: (id: string, failure?: string) => void
   onClaimed: (id: string) => void
   onRename: (id: string, name: string) => void
@@ -144,6 +146,7 @@ export function TerminalsPage({
           session={session}
           visible={visible && session.id === activeId}
           onClose={() => onClose(session.id)}
+          onResume={(conversation) => onResume(session.id, conversation)}
           onEnded={(failure) => onEnded(session.id, failure)}
           onClaimed={() => onClaimed(session.id)}
           onRun={(executionId) => onRun(session.id, executionId)}

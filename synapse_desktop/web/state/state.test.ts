@@ -865,6 +865,33 @@ describe('tabs', () => {
     expect(reduce(state, { type: 'terminalEnded', id: 'nope' })).toBe(state)
   })
 
+  it('give the tab of an ended harness session to one that resumes its conversation', () => {
+    const state = run([
+      { type: 'openTerminal', kind: 'Shell', cwd: '', id: 's' },
+      { type: 'openTerminal', kind: 'Claude', cwd: '/work', id: 'a' },
+      { type: 'renameTerminal', id: 'a', name: 'fix' },
+      { type: 'terminalClaimed', id: 'a' },
+    ])
+    const resume = { type: 'resumeTerminal', id: 'a', newId: 'b', resume: 'conv-1' } as const
+    // A session that is still going is not replaced.
+    expect(reduce(state, resume)).toBe(state)
+    const ended = reduce(state, { type: 'terminalEnded', id: 'a', failure: 'host restarted' })
+    const resumed = reduce(ended, resume)
+    expect(resumed.terminals.map((t) => t.id)).toEqual(['s', 'b'])
+    expect(resumed.terminals[1]).toEqual({
+      id: 'b',
+      kind: 'Claude',
+      title: ended.terminals[1]!.title,
+      cwd: '/work',
+      resume: 'conv-1',
+      name: 'fix',
+    })
+    expect(resumed.activeTerminal).toBe('b')
+    // A shell has nothing to resume.
+    const shell = reduce(ended, { type: 'terminalEnded', id: 's' })
+    expect(reduce(shell, { ...resume, id: 's' })).toBe(shell)
+  })
+
   it('keep why the host ended a session when it said why, and have no reason without one', () => {
     const state = reduce(initialState, { type: 'openTerminal', kind: 'Shell', cwd: '', id: 'a' })
     const failed = reduce(state, {

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { transport } from '../transport/index.ts'
 import { DiagnosisContext, type DiagnosisApi, type DiagnosisState } from './diagnosis.tsx'
+import { useConnected } from './reconnected.ts'
 
 // What window focus asks again at most this often.
 const FOCUS_RECHECK_MS = 5000
@@ -58,6 +59,12 @@ export function DiagnosisProvider({ children }: { children: ReactNode }) {
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [check])
+
+  // What is installed may have changed while the connection was down, and a check that failed would
+  // otherwise stay failed.
+  useConnected((reconnect) => {
+    if (reconnect || state.status === 'failed') void check()
+  })
 
   const recheck = useCallback(() => void check(), [check])
 

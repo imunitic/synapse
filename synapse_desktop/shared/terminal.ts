@@ -59,7 +59,13 @@ export const terminalStartSchema = z.object({
 
 export type TerminalStartParams = z.infer<typeof terminalStartSchema>
 
-export const terminalAttachSchema = z.object({ session: sessionIdSchema, ...sizeSchema })
+export const terminalAttachSchema = z.object({
+  session: sessionIdSchema,
+  ...sizeSchema,
+  // The page asks for the lines of each conversation by `transcript-page`. A page that does not say
+  // so (one from before paging) is sent the lines kept, in `transcript` batches, after the sources.
+  pages: z.boolean().optional(),
+})
 
 // What the host says of a session when it starts, when it is attached to and when they are listed.
 export const terminalInfoSchema = z.object({
@@ -79,10 +85,21 @@ export const terminalInfoSchema = z.object({
 
 export type TerminalInfo = z.infer<typeof terminalInfoSchema>
 
+// The number of a line of a followed conversation: the first line the host kept is 0.
+const lineNumberSchema = z.number().int().nonnegative()
+
 // What the page sends on a session's stream.
 export const terminalClientStreamSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('input'), data: z.string().max(MAX_INPUT_BYTES) }),
   z.object({ type: z.literal('resize'), ...sizeSchema }),
+  // A page of a followed conversation, from a host that announces `transcriptPages`: the lines
+  // just before `before`, the lines from `after` on, or with neither the most recent.
+  z.object({
+    type: z.literal('transcript-page'),
+    id: z.string().max(256),
+    before: lineNumberSchema.optional(),
+    after: lineNumberSchema.optional(),
+  }),
 ])
 
 export type TerminalClientStream = z.infer<typeof terminalClientStreamSchema>
@@ -102,9 +119,27 @@ export const terminalHostStreamSchema = z.discriminatedUnion('type', [
     effort: z.string().optional(),
     // The model a Claude session was started with, when it is known.
     model: z.string().optional(),
+    // From a host that pages: the lines it keeps, from `first` up to but not including `next`.
+    first: lineNumberSchema.optional(),
+    next: lineNumberSchema.optional(),
   }),
-  // Lines of that conversation's session file, as they were appended.
-  z.object({ type: z.literal('transcript'), id: z.string(), lines: z.array(z.string()) }),
+  // Lines of that conversation's session file, as they were appended; from a host that pages,
+  // `from` is the number of the first.
+  z.object({
+    type: z.literal('transcript'),
+    id: z.string(),
+    lines: z.array(z.string()),
+    from: lineNumberSchema.optional(),
+  }),
+  // The answer to a `transcript-page`.
+  z.object({
+    type: z.literal('transcript-page'),
+    id: z.string(),
+    lines: z.array(z.string()),
+    from: lineNumberSchema,
+    first: lineNumberSchema,
+    next: lineNumberSchema,
+  }),
   z.object({ type: z.literal('exit'), code: z.number() }),
 ])
 

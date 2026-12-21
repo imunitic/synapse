@@ -12,3 +12,15 @@ export const TOKEN_HEADER = 'x-synapse-desktop-token'
 
 // The bus: one WebSocket carrying the messages between the page and the host.
 export const BUS_PATH = '/api/bus'
+
+// Close codes the private gateway ends a browser's bus connection with, so that the page can
+// tell why. A newer connection of the same login took this one's place: the page waits until
+// the person asks to use it here, so open tabs do not keep replacing each other.
+export const CLOSE_REPLACED = 4001
+// The account already has as many open connections as the gateway allows: the page says so
+// and retries with growing waits.
+export const CLOSE_TOO_MANY = 4029
+
+// The most lines of one followed conversation a host keeps, and so the most a page holds: lines
+// older than these cannot be loaded again.
+export const MAX_KEPT_TRANSCRIPT_LINES = 5000

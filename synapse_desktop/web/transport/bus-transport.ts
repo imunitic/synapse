@@ -1,7 +1,7 @@
 // The Transport the pages use, over a Bus: each method is one message, or a choice inside one.
 // The pages keep the interface they had; what changed is what is behind it.
 
-import type { Bus } from '../../shared/bus.ts'
+import { BusError, type Bus } from '../../shared/bus.ts'
 import type {
   ChangedFileBytes,
   CommitLog,
@@ -50,9 +50,17 @@ import type {
 } from '../../shared/transport.ts'
 import { terminalHostStreamSchema } from '../../shared/terminal.ts'
 import { usageEventSchema, type UsageEvent } from '../../shared/usage.ts'
+import { ConversationPages } from './transcript-pages.ts'
 
 // How many commits the Git tab asks for at a time.
 const COMMIT_PAGE = 50
+
+// What a terminal says when its host no longer has its session: the host restarted (as an update
+// does), which ends every running terminal, or the session ended while the app was away.
+export const TERMINAL_GONE =
+  'This terminal ended because its host restarted, for example after an update. Open a new terminal or resume the conversation.'
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 export class BusTransport implements Transport {
   private readonly get: () => Bus
@@ -372,6 +380,16 @@ export class BusTransport implements Transport {
     let size = { cols: start.cols, rows: start.rows }
     // What is typed before the program has started waits, and goes to it then.
     const typed: string[] = []
+    // Whether the terminal is shown, and whether a lost connection left it to attach again.
+    let active = true
+    let stale = false
+    // With a host that pages conversations, which lines of each the page has.
+    const pages = new ConversationPages(
+      (conversation, query) =>
+        bus.stream(id, { type: 'transcript-page', id: conversation, ...query }),
+      (event) => listener.onTranscript(event),
+    )
+    const paging = () => bus.capabilities?.transcriptPages === true
 
     const stopStream = bus.onStream(id, (raw) => {
       const parsed = terminalHostStreamSchema.safeParse(raw)
@@ -393,9 +411,15 @@ export class BusTransport implements Transport {
             ...(message.effort === undefined ? {} : { effort: message.effort }),
             ...(message.model === undefined ? {} : { model: message.model }),
           })
+          if (paging()) pages.source(message.id, message.first ?? 0, message.next ?? 0)
           break
         case 'transcript':
-          listener.onTranscript({ kind: 'lines', id: message.id, lines: message.lines })
+          if (paging() && message.from !== undefined) {
+            pages.live(message.id, message.from, message.lines)
+          } else listener.onTranscript({ kind: 'lines', id: message.id, lines: message.lines })
+          break
+        case 'transcript-page':
+          if (paging()) pages.answer(message)
           break
         case 'exit':
           ended = true
@@ -409,7 +433,7 @@ export class BusTransport implements Transport {
       if (ended) return
       ended = true
       running = false
-      listener.onError(error instanceof Error ? error.message : String(error))
+      listener.onError(errorText(error))
     }
 
     const onClaimed = (info: TerminalInfo) => {
@@ -421,7 +445,9 @@ export class BusTransport implements Transport {
       if (info.executionId !== undefined) listener.onRun(info.executionId)
     }
 
-    const attach = () => bus.request('terminal.attach', { session: id, ...size })
+    // With a paging host the page asks for conversation lines; an older host ignores `pages`.
+    const attach = () =>
+      bus.request('terminal.attach', { session: id, ...size, ...(paging() ? { pages: true } : {}) })
     const first =
       start.attach === true
         ? attach()
@@ -440,12 +466,26 @@ export class BusTransport implements Transport {
           })
     first.then(onClaimed, fail)
 
-    // After a lost connection the host's session is still there: attach to it on the next.
+    // Attaching again fails this terminal alone: a session that is gone ends it, and anything else
+    // leaves it to be reconnected.
+    const attachAgain = () => {
+      attach().then(onClaimed, (error: unknown) => {
+        if (ended) return
+        const gone = error instanceof BusError && error.code === 'not_found'
+        if (gone) fail(new Error(TERMINAL_GONE))
+        else if (listener.onDetached === undefined) {
+          fail(new Error(`This terminal could not reconnect: ${errorText(error)}`))
+        } else listener.onDetached(errorText(error))
+      })
+    }
+
+    // After a lost connection the host's session is still there: attach to it on the next, at
+    // once when the terminal is shown, and otherwise when it is shown.
     const stopHello = bus.onHello(() => {
       if (!claimed || ended) return
-      attach().then(onClaimed, (error: unknown) =>
-        fail(new Error(`The session is gone: ${String(error)}`)),
-      )
+      pages.reconnected()
+      if (active) attachAgain()
+      else stale = true
     })
 
     return {
@@ -458,6 +498,18 @@ export class BusTransport implements Transport {
         ended = true
         stopStream()
         stopHello()
+      },
+      setActive: (shown) => {
+        active = shown
+        if (!shown || !stale || ended) return
+        stale = false
+        attachAgain()
+      },
+      reconnect: () => {
+        if (claimed && !ended) attachAgain()
+      },
+      loadEarlier: (conversation) => {
+        if (paging()) pages.earlier(conversation)
       },
     }
   }

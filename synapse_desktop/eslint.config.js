@@ -29,11 +29,16 @@ export default defineConfig([
     files: [
       'server/**/*.ts',
       'scripts/**/*.ts',
+      'private-host/**/*.mjs',
       'e2e/**/*.ts',
       'vite.config.ts',
       'playwright.config.ts',
       'eslint.config.js',
     ],
     languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['public/sw.js'],
+    languageOptions: { globals: globals.serviceworker },
   },
 ])
