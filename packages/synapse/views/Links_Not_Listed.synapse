@@ -1,0 +1,10 @@
+View Links_Not_Listed [Description => "Design notes that use a link missing from References (Links_Listed).",
+   Where  => {"and": [{"glob": ["designs/*", {"var": "path"}]},
+                      {"!": {"!": {"var": "body.sections.References"}}},
+                      {"!": {"all": [{"var": "body.blocks"},
+                                     {"or": [{"==": [{"var": "section"}, ""]},
+                                             {"==": [{"var": "section"}, "References"]},
+                                             {"all": [{"var": "links"},
+                                                      {"in": [{"var": ""},
+                                                              {"var": "body.sections.References.links"}]}]}]}]}}]},
+   Fields => ["frontmatter.title", "path"]];

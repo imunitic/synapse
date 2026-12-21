@@ -20,12 +20,14 @@ package body Synapse.Adapters.Store_Resolve.Tests is
 
    LF : constant Character := Character'Val (10);
 
-   --  A schema with one required field and nothing else to trip over.
+   --  A schema with one required field and nothing else to trip over; its
+   --  one check always holds, since a schema needs a list of checks.
    Schema : constant String :=
-     "schema: synapse-note-schema/v1" & LF & "id: vault-note/v1" & LF &
-     "frontmatter:" & LF & "  fields:" & LF & "    title:" & LF &
-     "      type: string" & LF & "      required: true" & LF & "body:" & LF &
-     "  h1:" & LF & "    required: false" & LF & "checks: []" & LF;
+     "Schema Vault_Note [Version => 1] {" & LF &
+     "   Field title [Type => String, Required => True];" & LF &
+     "   Heading Title [Required => False];" & LF &
+     "   Check Always [Rule => {""=="": [1, 1]}, Message => ""never""];" &
+     LF & "}" & LF;
 
    Good : constant String :=
      "---" & LF & "schema: vault-note/v1" & LF & "title: Good" & LF & "---" &
@@ -54,7 +56,7 @@ package body Synapse.Adapters.Store_Resolve.Tests is
       Integrations : String := "")
    is
    begin
-      Put (Path (Dir, "content/schema/vault-note/v1.yaml"), Schema);
+      Put (Path (Dir, "content/schema/vault-note/v1.synapse"), Schema);
       Ada.Directories.Create_Path (Path (Dir, "home"));
       Ada.Directories.Create_Path (Path (Dir, "vault"));
       Vars.Set ("HOME", Path (Dir, "home"));
@@ -181,7 +183,14 @@ package body Synapse.Adapters.Store_Resolve.Tests is
          Assert
            (Outer.Write ("legacy.md", "no schema").Accepted,
             "legacy passes through");
-         Assert (Outer.Write ("good.md", Good).Accepted, "a valid note");
+         declare
+            Written : constant Port.Write_Result :=
+              Outer.Write ("good.md", Good);
+         begin
+            Assert
+              (Written.Accepted,
+               "a valid note: " & To_String (Written.Body_Text));
+         end;
          declare
             Refused : constant Port.Write_Result :=
               Outer.Write ("bad.md", Bad);

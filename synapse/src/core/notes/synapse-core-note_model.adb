@@ -1,4 +1,5 @@
 with Synapse.Core.Frontmatter;
+with Synapse.Core.Note_Blocks;
 with Synapse.Core.Note_Text;
 with Synapse.Core.UTF8;
 
@@ -637,7 +638,10 @@ package body Synapse.Core.Note_Model is
    end Vocabulary_Items;
 
    function Data_Tree
-     (Path : String; Note : String; Ctx : Context) return JSON.Value
+     (Path        : String;
+      Note        : String;
+      Ctx         : Context;
+      With_Blocks : Boolean := False) return JSON.Value
    is
       Body_Span : constant Frontmatter.Span := Frontmatter.Body_After (Note);
       Prose     : constant String := Slice (Note, Body_Span);
@@ -660,6 +664,38 @@ package body Synapse.Core.Note_Model is
          return
            (if Valid then JSON.Make_Integer (Seconds) else JSON.Null_Value);
       end Epoch;
+
+      --  The line of the note file the body starts on: 1 plus the line
+      --  feeds before it.
+      function Body_First_Line return Positive is
+         Count : Positive := 1;
+      begin
+         for I in Note'First .. Note'First + Body_Span.First - 1 loop
+            if Note (I) = LF then
+               Count := Count + 1;
+            end if;
+         end loop;
+         return Count;
+      end Body_First_Line;
+
+      function Body_Value return JSON.Value is
+         Members : Member_Vectors.Vector;
+      begin
+         Members.Append (Member ("prose", JSON_String (Prose)));
+         Members.Append (Member ("section_names", To_Array (Names)));
+         if With_Blocks then
+            declare
+               First : constant Positive := Body_First_Line;
+            begin
+               Members.Append
+                 (Member ("blocks", Note_Blocks.Blocks_JSON (Prose, First)));
+               Members.Append
+                 (Member ("sections",
+                          Note_Blocks.Sections_JSON (Prose, First)));
+            end;
+         end if;
+         return To_Object (Members);
+      end Body_Value;
    begin
       for H of Headings loop
          Names.Append (H.Title);
@@ -677,10 +713,7 @@ package body Synapse.Core.Note_Model is
                     JSON.Make_Object
                       ([Member ("stem", JSON_String (Slice (Path, Stem)))])),
             Member ("frontmatter", Frontmatter_As_JSON (Note)),
-            Member ("body",
-                    JSON.Make_Object
-                      ([Member ("prose", JSON_String (Prose)),
-                        Member ("section_names", To_Array (Names))])),
+            Member ("body", Body_Value),
             Member ("is_create", JSON.Make_Boolean (Creating)),
             Member ("id_is_unique",
                     (if Creating

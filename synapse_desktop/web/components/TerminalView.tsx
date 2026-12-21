@@ -18,8 +18,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { TerminalHandle, TerminalTranscript } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'
 import { followHarnessFolder, startSessionFolder } from '../state/session-folders.ts'
+import { arriveAppLink } from '../state/link-source.ts'
 import { openWebAddress } from '../state/open-address.ts'
-import { opensTerminalLink } from '../domain/web-links.ts'
+import { appLinksIn, opensTerminalLink } from '../domain/web-links.ts'
 import { opensTerminalSearch } from '../domain/terminal-search.ts'
 import { followTouchScrolling } from '../domain/terminal-touch.ts'
 import { SEARCH_LIMIT } from '../domain/search.ts'
@@ -113,8 +114,11 @@ export function TerminalView({
     const element = host.current
     if (element === null) return
     // A click that selects text or focuses the terminal opens nothing.
+    // An app link goes to the page's own link handling; a web address to the browser.
     const openLink = (event: MouseEvent, address: string) => {
-      if (opensTerminalLink(event, navigator.platform)) openWebAddress(address)
+      if (!opensTerminalLink(event, navigator.platform)) return
+      if (/^synapse:\/\//i.test(address)) arriveAppLink(address)
+      else openWebAddress(address)
     }
     const terminal = new Terminal({
       // The widths of characters and the marks of the search need it.
@@ -130,6 +134,22 @@ export function TerminalView({
     terminal.loadAddon(fitter)
     // Makes a web address printed as text a link.
     terminal.loadAddon(new WebLinksAddon(openLink))
+    // Makes an app link printed as text a link, such as `synapse://note/synapse-180`.
+    const appLinks = terminal.registerLinkProvider({
+      provideLinks(y, callback) {
+        const line = terminal.buffer.active.getLine(y - 1)?.translateToString(true) ?? ''
+        const found = appLinksIn(line)
+        callback(
+          found.length === 0
+            ? undefined
+            : found.map(({ start, end, link }) => ({
+                range: { start: { x: start + 1, y }, end: { x: end, y } },
+                text: link,
+                activate: (event: MouseEvent) => openLink(event, link),
+              })),
+        )
+      },
+    })
     // Characters such as emoji take the cells that the programs which draw them count.
     terminal.loadAddon(new Unicode11Addon())
     terminal.unicode.activeVersion = '11'
@@ -284,6 +304,7 @@ export function TerminalView({
       handle?.detach()
       opened.current = null
       unregister()
+      appLinks.dispose()
       terminal.dispose()
       term.current = null
       fit.current = null

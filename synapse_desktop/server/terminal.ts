@@ -97,6 +97,8 @@ export interface TerminalDeps {
   // The environment of the user's login shell, read for each harness that is started, so
   // that what the user's start-up files export reaches it; the real one asks the shell.
   loginEnvironment?: () => Promise<Record<string, string> | null>
+  // What every terminal gets on top, such as where `synapse-open` sends a link to the page.
+  terminalEnvironment?: Record<string, string>
 }
 
 // Where the app keeps what it makes for the harnesses it injects Synapse into.
@@ -132,6 +134,10 @@ export function defaultPlan(environment: Environment): TerminalDeps['plan'] {
 // What a harness sets for the programs it starts, which tells one of them that it
 // is inside another session, and how to reach that session. A terminal of the app
 // is a session of its own, so it does not have them.
+// The page's token gives the whole bus; a program in a terminal must not get it. The links token,
+// which only sends a link, is given instead.
+const OF_THE_PAGE = ['SYNAPSE_DESKTOP_TOKEN']
+
 const OF_ANOTHER_SESSION = [
   'CLAUDECODE',
   'CLAUDE_CODE_CHILD_SESSION',
@@ -259,11 +265,12 @@ export async function prepare(
   const env: Record<string, string> = {
     ...Object.fromEntries(
       Object.entries(strings(cliEnvironment(base, config))).filter(
-        ([name]) => !OF_ANOTHER_SESSION.includes(name),
+        ([name]) => !OF_ANOTHER_SESSION.includes(name) && !OF_THE_PAGE.includes(name),
       ),
     ),
     ...plan.env,
     ...extra,
+    ...deps.terminalEnvironment,
     TERM: 'xterm-256color',
   }
   if (message.kind === 'Codex') {

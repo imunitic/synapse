@@ -693,13 +693,25 @@ test('an interactive run has its terminal on the page of the run', async ({ page
   await expect(page.getByRole('region', { name: 'Terminal', exact: true })).toHaveCount(0)
 })
 
-test('a run chosen to run without a terminal starts with no terminal card', async ({ page }) => {
+test('a run chosen to run without a terminal starts with no terminal card, and the page stays', async ({
+  page,
+}) => {
   const dialog = await openRunDialog(page, 'Develop_Feature')
   await dialog.getByLabel(/Folder its agents work in/).fill(world().root)
   await dialog.getByRole('radio', { name: /^Without a terminal/ }).check()
   await dialog.getByRole('button', { name: 'Start run' }).click()
 
-  // The page of the run, which goes to its end with no terminal on it.
+  // The dialog closes and the page that showed stays: nothing needs the person yet.
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true')
+
+  // The run is in the Executions list, and its page goes to its end with no terminal on it.
+  await openSection(page, 'Executions')
+  await sidePanel(page)
+    .locator('.list-row', { hasText: 'Develop_Feature' })
+    .first()
+    .locator('.list-item')
+    .click({ timeout: 30_000 })
   await expect(showingPage(page).getByRole('heading', { level: 1 })).toHaveText(/^exec-/, {
     timeout: 30_000,
   })
@@ -707,6 +719,22 @@ test('a run chosen to run without a terminal starts with no terminal card', asyn
     timeout: 30_000,
   })
   await expect(page.getByRole('region', { name: 'Terminal', exact: true })).toHaveCount(0)
+})
+
+test("a run started without a terminal from a pipeline's page leaves that page showing", async ({
+  page,
+}) => {
+  await page.goto('/')
+  await openSection(page, 'Definitions')
+  await sidePanel(page).getByRole('button', { name: 'Develop_Feature', exact: true }).click()
+  await expect(showingPage(page).getByRole('heading', { level: 1 })).toHaveText('Develop_Feature')
+  await page.getByRole('button', { name: 'Run', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel(/Folder its agents work in/).fill(world().root)
+  await dialog.getByRole('radio', { name: /^Without a terminal/ }).check()
+  await dialog.getByRole('button', { name: 'Start run' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(showingPage(page).getByRole('heading', { level: 1 })).toHaveText('Develop_Feature')
 })
 
 // Opens the run dialog of a pipeline from the definitions list.

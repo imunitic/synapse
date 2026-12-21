@@ -11,6 +11,7 @@ import { configFile } from './config-store.ts'
 import { attachBus, GATEWAY_MAX_MESSAGE_BYTES, nodeCapabilities } from './bus.ts'
 import { dropUnclaimedUpgrades } from './upgrade.ts'
 import { runAgent } from './generate.ts'
+import { createLinkHub, handleLinks, linksEnvironment, newLinksToken } from './links.ts'
 import { createModelStore, modelCacheFile } from './model-store.ts'
 import { createNoteSession } from './note-agent.ts'
 import { createNoteRuns } from './note-runs.ts'
@@ -37,6 +38,9 @@ const bindAddress = privateNetworkBind(process.env)
 // The backend credential belongs to the bus policy, not to spawned programs.
 delete process.env.SYNAPSE_DESKTOP_TOKEN
 const token = suppliedToken ? suppliedToken : randomBytes(24).toString('hex')
+// The links of the host's terminals, for the page; their token only sends a link.
+const links = createLinkHub()
+const linksToken = newLinksToken()
 
 const policy = {
   allowedHosts: new Set([
@@ -70,10 +74,12 @@ const context = {
   noteRuns: createNoteRuns(),
   noteSession: createNoteSession((harness) => defaultPlan(environment)(harness)),
   usage,
+  links,
 }
 
-// Everything but the bus and the terminals is refused: the host has no HTTP interface.
-const server = createServer((_req, res) => {
+// Everything but the bus, the terminals and the links of the terminals is refused.
+const server = createServer((req, res) => {
+  if (handleLinks(req, res, links, linksToken)) return
   res.writeHead(404, { 'content-type': 'text/plain' })
   res.end('not found')
 })
@@ -85,6 +91,7 @@ const sessions = createSessions({
   plan: defaultPlan(environment),
   maxTerminals: 8,
   sessionsRoot: sessionsRoot(environment),
+  terminalEnvironment: linksEnvironment(SERVER_PORT, linksToken),
   // A harness that just ended has likely changed its usage.
   onExit: usage.nudge,
 })

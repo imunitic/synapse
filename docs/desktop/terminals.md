@@ -20,11 +20,11 @@ The Sessions tab of a harness card lists its past sessions, the newest first, wi
 
 ## Synapse in a harness you start here
 
-A harness started from the app has Synapse, even one where it is not installed. When you type `claude`, `codex` or `opencode` in a shell of the app, or start a harness from its card, the app loads its own Synapse into that session only. Nothing is installed in your home folder. A harness that has Synapse installed, for example from [Integrations](settings.md), is started as it is. To install Synapse for every session, see [Getting started](getting-started.md#install-synapse-into-your-harnesses). It also has `synapse-open`, which shows a note, a run or a pipeline in the app; see [Links into the app](links.md#open-a-link-from-a-terminal).
+A harness started from the app has Synapse, even one where it is not installed. When you type `claude`, `codex` or `opencode` in a shell of the app, or start a harness from its card, the app loads its own Synapse into that session only. Nothing is installed in your home folder. A harness that has Synapse installed, for example from [Integrations](settings.md), is started as it is. To install Synapse for every session, see [Getting started](getting-started.md#install-synapse-into-your-harnesses). It also has `synapse-open`, which shows a note, a run, a pipeline, a view, a report or a schema in the app; see [Links into the app](links.md#open-a-link-from-a-terminal).
 
 ## Open a link
 
-Cmd-click on macOS, Ctrl-click elsewhere, opens a web address printed in a terminal, or a link shown as other text, in your browser. A plain click opens nothing: it selects and focuses as in any terminal. Only `http` and `https` addresses open. The terminal of a pipeline run on its [execution page](executions.md) works the same way.
+Cmd-click on macOS, Ctrl-click elsewhere, opens a web address printed in a terminal, or a link shown as other text, in your browser. The same click on a `synapse://` link printed in a terminal shows what it names in the app; see [Links into the app](links.md#click-a-link-in-a-terminal). A plain click opens nothing: it selects and focuses as in any terminal. Only `http`, `https` and printed `synapse://` addresses open. The terminal of a pipeline run on its [execution page](executions.md) works the same way.
 
 ## Scroll a terminal
 

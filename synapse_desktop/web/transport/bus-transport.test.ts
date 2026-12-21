@@ -611,6 +611,8 @@ describe('the Transport over a bus', () => {
     await transport.previewDraft({ kind: 'pipeline', name: 'Develop', text: 'x' })
     await transport.writeView({ mode: 'delete', kind: 'view', id: 'Mine' })
     expect(asked.at(-1)?.params).toEqual({ mode: 'delete', kind: 'view', id: 'Mine' })
+    await transport.writeSchema({ mode: 'delete', id: 'meeting-note/v1' })
+    expect(asked.at(-1)?.params).toEqual({ mode: 'delete', id: 'meeting-note/v1' })
     await transport.restoreNote('a.md', 'a', 'b')
     await transport.getDiagnosis()
     await transport.getIntegrations()
@@ -669,6 +671,7 @@ describe('the Transport over a bus', () => {
       'cli',
       'definition.preview',
       'view.write',
+      'schema.write',
       'note.restore',
       'diagnose',
       'integrations',

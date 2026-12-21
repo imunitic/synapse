@@ -163,6 +163,43 @@ package body Synapse.Core.JSON_Logic.Tests is
       Raises_Invalid_Arguments ("{'all': [[1]]}");
    end All_Tests_Every_Element;
 
+   procedure A_Var_Inside_All_Reads_An_Object_Item
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Data  : constant String :=
+        "{'text': 'top', 'limit': 2, 'body': {'blocks': ["
+        & "{'kind': 'paragraph', 'text': 'Done', 'lines': 1},"
+        & " {'kind': 'paragraph', 'text': 'TBD later', 'lines': 3}]},"
+        & " 'vocabularies': {'x': ['a', 'b']}}";
+      No_TBD : constant String :=
+        "{'all': [{'var': 'body.blocks'},"
+        & " {'!': {'in': ['TBD', {'var': 'text'}]}}]}";
+   begin
+      Assert (Is_False (Run (No_TBD, Data)),
+              "{'var': 'text'} reads each block, not the data's text");
+      Assert
+        (Is_True
+           (Run ("{'all': [{'var': 'body.blocks'},"
+                 & " {'==': [{'var': 'kind'}, 'paragraph']}]}", Data)),
+         "a member of the item");
+      Assert
+        (Is_False
+           (Run ("{'all': [{'var': 'body.blocks'},"
+                 & " {'<=': [{'var': 'lines'}, {'var': 'limit'}]}]}", Data)),
+         "a path the item lacks reads the data");
+      Assert
+        (Is_True
+           (Run ("{'all': [['a', 'b'],"
+                 & " {'in': [{'var': ''}, {'var': 'vocabularies.x'}]}]}",
+                 Data)),
+         "over strings, a path reads the data");
+      Assert
+        (As_String
+           (Run ("{'var': 'text'}", Data)) = "top",
+         "outside all, a path reads the data");
+   end A_Var_Inside_All_Reads_An_Object_Item;
+
    procedure All_Checks_Tags_Against_A_Vocabulary
      (T : in out Test_Cases_Class)
    is
@@ -757,6 +794,9 @@ package body Synapse.Core.JSON_Logic.Tests is
          "A dot in a key splits the path");
       Register_Routine
         (T, All_Tests_Every_Element'Access, "all tests every element");
+      Register_Routine
+        (T, A_Var_Inside_All_Reads_An_Object_Item'Access,
+         "A var inside all reads an object item");
       Register_Routine
         (T, All_Checks_Tags_Against_A_Vocabulary'Access,
          "all checks tags against a vocabulary");

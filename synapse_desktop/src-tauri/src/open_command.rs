@@ -34,9 +34,13 @@ usage: synapse-open <kind> <value> [--print]
 
 Shows something in Synapse Desktop. It only shows: nothing is started or changed.
 
-  note <id or path>   a note of the vault
+  note <id or path>   a note of the vault; <id>#<heading> scrolls it to a heading,
+                      named by its path below the title, such as Approach::Notes
   execution <id>      a run
   pipeline <name>     a pipeline
+  view <id>           a view of the vault
+  report <id>         a report of the vault
+  schema <id>         a note schema, such as vault-task-note/v1
   run <pipeline>      the dialog that starts a run, filled in; the person starts it
 
   --input <file>      with run, the JSON input; '-' reads it from standard input
@@ -86,7 +90,10 @@ pub fn asked(
     let Some((kind, rest)) = args.split_first() else {
         return Err(usage("say what to open"));
     };
-    if !matches!(kind.as_str(), "note" | "execution" | "pipeline" | "run") {
+    if !matches!(
+        kind.as_str(),
+        "note" | "execution" | "pipeline" | "run" | "view" | "report" | "schema"
+    ) {
         return Err(usage(format!("unknown kind '{kind}'")));
     }
     let mut print = false;
@@ -141,7 +148,14 @@ pub fn asked(
     }
 
     let query = run_query(&options, folder, read)?;
-    let link = format!("synapse://{kind}/{}{query}", encoded(value));
+    // A note's heading goes after a `#`, encoded on its own.
+    let target = match (kind.as_str(), value.split_once('#')) {
+        ("note", Some((note, heading))) if !note.is_empty() && !heading.is_empty() => {
+            format!("{}#{}", encoded(note), encoded(heading))
+        }
+        _ => encoded(value),
+    };
+    let link = format!("synapse://{kind}/{target}{query}");
     // An encoded link is ASCII, so its bytes are its characters.
     if link.len() > limit {
         let mut message = format!(
@@ -284,4 +298,57 @@ pub fn run_opener(mut command: Command, wait: Duration) -> Result<(), String> {
         "" => format!("{program} failed ({status})"),
         why => format!("{program} failed ({status}): {why}"),
     })
+}
+
+/// How long the host has to answer a link before the system's opener is used instead.
+pub const HOST_WAIT: Duration = Duration::from_secs(3);
+
+/// Sends the link to the host whose terminal this is, at `address` (`http://127.0.0.1:<port>/links`,
+/// from `SYNAPSE_DESKTOP_LINKS`) with the links token. True when a page of the app took it; an error
+/// says why it was not sent, such as no host answering, and the caller then opens it through the
+/// system.
+pub fn send_to_host(
+    link: &str,
+    address: &str,
+    token: &str,
+    wait: Duration,
+) -> Result<bool, String> {
+    use std::io::Write;
+    use std::net::{TcpStream, ToSocketAddrs};
+    let rest = address
+        .strip_prefix("http://")
+        .ok_or_else(|| format!("{address} is not an http address"))?;
+    let (authority, path) = match rest.find('/') {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, "/"),
+    };
+    let socket = authority
+        .to_socket_addrs()
+        .map_err(|e| e.to_string())?
+        .next()
+        .ok_or_else(|| format!("{authority} has no address"))?;
+    let mut stream = TcpStream::connect_timeout(&socket, wait).map_err(|e| e.to_string())?;
+    stream
+        .set_read_timeout(Some(wait))
+        .map_err(|e| e.to_string())?;
+    stream
+        .set_write_timeout(Some(wait))
+        .map_err(|e| e.to_string())?;
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nhost: {authority}\r\nauthorization: Bearer {token}\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{link}",
+        link.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let mut response = String::new();
+    stream
+        .read_to_string(&mut response)
+        .map_err(|e| e.to_string())?;
+    match response.split(' ').nth(1) {
+        Some("200") => Ok(true),
+        Some("409") => Ok(false),
+        Some(status) => Err(format!("the app answered {status}")),
+        None => Err("the app did not answer".into()),
+    }
 }

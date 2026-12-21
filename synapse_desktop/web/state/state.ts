@@ -128,7 +128,8 @@ export type Page =
   | { kind: 'settings'; section: SettingsSection }
   | { kind: 'create'; definition: DefinitionKind }
   // Describing a note for an agent to write into the vault.
-  | { kind: 'new-note' }
+  // With a schema, the note declares that schema; else it is one of the three kinds.
+  | { kind: 'new-note'; schema?: string }
   // A definition's .synapse file.
   | { kind: 'definition'; definition: DefinitionKind; name: string; path: string }
   // `records` is the records folder of the Home card whose run it is; none for a run recorded in the
@@ -143,6 +144,10 @@ export type Page =
   | { kind: 'report'; id: string }
   // Writing a new view or report of the vault, by hand or with an agent.
   | { kind: 'new-view'; view: 'view' | 'report' }
+  // A note schema, shipped or the vault's own, by its id (`task-note/v1`).
+  | { kind: 'schema'; id: string }
+  // Writing a new note schema into the vault.
+  | { kind: 'new-schema' }
   // The terminals: one page with a tab for each session.
   | { kind: 'terminals' }
   // Where a shell, or a harness in a folder it works in, is started.
@@ -151,6 +156,13 @@ export type Page =
 export interface Tab {
   id: string
   page: Page
+}
+
+// A file chosen in a list of changed files, and the key of what the list showed when it was chosen:
+// once the list shows something else, the choice no longer counts.
+export interface ChosenFile {
+  key: string
+  path: string
 }
 
 export interface ShellState {
@@ -174,6 +186,9 @@ export interface ShellState {
   // The repositories and folders shut in the sidebar's lists of files, by the id of the session or
   // the run whose they are; none is all open.
   changesShut: Record<string, string[]>
+  // The file chosen in each list of the Changes sidebar, by owner and then by the list's scope, with
+  // the key it was chosen under. Kept here so that it stays when the list is taken off the screen.
+  changesChosen: Record<string, Record<string, ChosenFile>>
   definitionKind: DefinitionKind
   tabs: Tab[]
   activeId: string | null
@@ -218,6 +233,7 @@ export const initialState: ShellState = {
   activityKinds: {},
   activityFiles: {},
   changesShut: {},
+  changesChosen: {},
   definitionKind: 'pipeline',
   tabs: [],
   activeId: null,
@@ -252,6 +268,7 @@ export type Action =
   | { type: 'setActivityFile'; session: string; file: string | null }
   // A repository or a folder of a session's or a run's lists is shut, or opened again.
   | { type: 'toggleChangesShut'; owner: string; item: string }
+  | { type: 'chooseChangesFile'; owner: string; scope: string; choice: ChosenFile }
   | { type: 'showChanges'; path?: string }
   | { type: 'selectDefinitionKind'; kind: DefinitionKind }
   | { type: 'openPage'; page: Page }
@@ -342,7 +359,7 @@ export function pageId(page: Page): string {
     case 'create':
       return `create:${page.definition}`
     case 'new-note':
-      return 'new-note'
+      return page.schema === undefined ? 'new-note' : `new-note:${page.schema}`
     case 'definition':
       return `definition:${page.definition}:${page.name}`
     case 'execution':
@@ -357,6 +374,10 @@ export function pageId(page: Page): string {
       return `report:${page.id}`
     case 'new-view':
       return `new-view:${page.view}`
+    case 'schema':
+      return `schema:${page.id}`
+    case 'new-schema':
+      return 'new-schema'
     case 'terminals':
       return 'terminals'
     case 'launch':
@@ -373,7 +394,7 @@ export function pageTitle(page: Page): string {
     case 'create':
       return `New ${DEFINITION_LABELS[page.definition].singular}`
     case 'new-note':
-      return 'New note'
+      return page.schema === undefined ? 'New note' : `New ${page.schema} note`
     case 'definition':
       return page.name
     case 'execution':
@@ -388,6 +409,10 @@ export function pageTitle(page: Page): string {
       return page.id
     case 'new-view':
       return `New ${page.view}`
+    case 'schema':
+      return page.id
+    case 'new-schema':
+      return 'New schema'
     case 'terminals':
       return 'Terminals'
     case 'launch':
@@ -418,6 +443,8 @@ export function sectionOf(page: Page): { section: RailSection; kind?: Definition
     case 'view':
     case 'report':
     case 'new-view':
+    case 'schema':
+    case 'new-schema':
       return { section: 'vault' }
     case 'execution':
       return { section: 'executions' }
@@ -501,6 +528,11 @@ function step(state: ShellState, action: Action): ShellState {
         ...state,
         activityFiles: { ...state.activityFiles, [action.session]: action.file },
       }
+
+    case 'chooseChangesFile': {
+      const chosen = { ...state.changesChosen[action.owner], [action.scope]: action.choice }
+      return { ...state, changesChosen: { ...state.changesChosen, [action.owner]: chosen } }
+    }
 
     case 'toggleChangesShut': {
       const shut = state.changesShut[action.owner] ?? []
@@ -790,6 +822,7 @@ function step(state: ShellState, action: Action): ShellState {
         activityKinds: without(state.activityKinds, action.id),
         activityFiles: without(state.activityFiles, action.id),
         changesShut: without(state.changesShut, action.id),
+        changesChosen: without(state.changesChosen, action.id),
       }
       // The page has nothing to show without a session.
       return shells.length === 0 ? reduce(next, { type: 'closeTab', id: 'terminals' }) : next
@@ -868,6 +901,7 @@ function step(state: ShellState, action: Action): ShellState {
           gitCommits: without(state.gitCommits, closing.id),
           gitQueries: without(state.gitQueries, closing.id),
           changesShut: without(state.changesShut, closing.id),
+          changesChosen: without(state.changesChosen, closing.id),
         }
       // Closing the terminals page ends the sessions in it, except an interactive run that is going
       // on: closing the tab is not stopping the run, which stays where it can be shown again.

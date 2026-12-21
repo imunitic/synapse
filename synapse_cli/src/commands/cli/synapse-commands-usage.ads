@@ -58,6 +58,9 @@ package Synapse.Commands.Usage is
       "rsively" & LF &
       "  vault-check                read-only conformance audit o" &
       "ver schema-declaring notes" & LF &
+      "  schema list|show <id>|check <file>|-|new <kind> [--json]" & LF &
+      "                             the note schemas of the vault a" &
+      "nd the package" & LF &
       "  vault-search [--fields <f1,f2,...>]   JsonLogic filter f" &
       "rom stdin, TSV rows out" & LF &
       "  vault-search-text <query> [--namespace <repo>@<branch>] " &

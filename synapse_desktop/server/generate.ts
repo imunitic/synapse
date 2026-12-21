@@ -208,10 +208,59 @@ const REVISE_RULES = `You are given the current text of the file. Reply with the
 
 const VIEW_RULES = `The text is checked afterwards with \`synapse vault-check --source -\`, and the rows it gives are shown before the person saves it.`
 
+const SCHEMA_RULES = `The text is checked afterwards with \`synapse schema check -\`, and its problems are shown before the person saves it. Write it in the .synapse language that the reference below describes; the shipped schema at its end is an example of one. When the current text is an Override, it changes a shipped schema: keep it an Override that names only the parts it changes, as the section Schema overrides of the reference says.`
+
+// The two reference pages on note schemas, and a shipped schema as an example of one.
+export interface SchemaReference {
+  noteSchema: string
+  rules: string
+  example: string
+}
+
+// The reference pages of the installed \`synapse\` package, in its \`reference\` folder; in this
+// checkout they are in \`docs/synapse\`, two folders up from the package. The example is the shipped
+// task note schema.
+export async function findSchemaReference(
+  env: Record<string, string | undefined>,
+): Promise<SchemaReference> {
+  const root = await findContentRoot(env)
+  if (root !== null) {
+    const example = await readFile(
+      join(root, 'schema', 'vault-task-note', 'v1.synapse'),
+      'utf8',
+    ).catch(() => null)
+    for (const folder of [join(root, 'reference'), join(root, '..', '..', 'docs', 'synapse')]) {
+      const read = (name: string) => readFile(join(folder, name), 'utf8').catch(() => null)
+      const noteSchema = await read('synapse-note-schema.md')
+      const rules = await read('synapse-schema-rules.md')
+      if (noteSchema !== null && rules !== null && example !== null) {
+        return { noteSchema, rules, example }
+      }
+    }
+  }
+  throw new SkillNotFound('the reference on note schemas was not found in the synapse package')
+}
+
+// The reference as the instructions give it: each page, then the example.
+export function schemaReferenceText(reference: SchemaReference): string {
+  return [
+    'The reference page synapse-note-schema.md:',
+    reference.noteSchema.trim(),
+    'The reference page synapse-schema-rules.md:',
+    reference.rules.trim(),
+    'An example, the shipped schema vault-task-note/v1:',
+    reference.example.trim(),
+  ].join('\n\n')
+}
+
 // The instructions of the session. \`skill\` is the skill the kind is written by:
-// synapse-vault for a view or a report, synapse-pipeline for the others.
+// synapse-vault for a view or a report, synapse-pipeline for the others; for a schema it is the
+// reference of \`schemaReferenceText\`.
 export function systemFor(request: GenerateRequest, skill: string): string {
   const revising = request.current === undefined ? '' : `\n\n${REVISE_RULES}`
+  if (request.kind === 'schema') {
+    return `You write note schemas for Synapse Vault. Write a Schema: the fields, sections and checks a note of one kind must have.\n\n${REPLY_RULES} ${SCHEMA_RULES}${revising}\n\n${skill}`
+  }
   if (request.kind === 'view' || request.kind === 'report') {
     const wanted =
       request.kind === 'view'
@@ -265,7 +314,7 @@ export async function generateText(
   request: GenerateRequest,
   deps: {
     pathVariable: string
-    // The environment the \`synapse\` package is found in, for a view or a report.
+    // The environment the \`synapse\` package is found in, for a view, a report or a schema.
     contentEnv: Record<string, string | undefined>
     agent: AgentRunner
     harness: Harness
@@ -277,9 +326,11 @@ export async function generateText(
   },
 ): Promise<string> {
   const skill =
-    request.kind === 'view' || request.kind === 'report'
-      ? await findVaultSkill(deps.contentEnv)
-      : await findPipelineSkill(deps.pathVariable)
+    request.kind === 'schema'
+      ? schemaReferenceText(await findSchemaReference(deps.contentEnv))
+      : request.kind === 'view' || request.kind === 'report'
+        ? await findVaultSkill(deps.contentEnv)
+        : await findPipelineSkill(deps.pathVariable)
   const result = await deps.agent({
     env: deps.env,
     harness: deps.harness,

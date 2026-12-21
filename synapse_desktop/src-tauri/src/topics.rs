@@ -284,6 +284,11 @@ pub fn subscriber(
                     push(serde_json::to_value(event).unwrap_or(Value::Null), None)
                 }));
             }
+            if name == "links" {
+                return context
+                    .links
+                    .subscribe(Arc::new(move |link| push(Value::String(link), None)));
+            }
             if let Some(id) = name.strip_prefix("note-run.") {
                 return context.note_runs.subscribe(id, after, push);
             }

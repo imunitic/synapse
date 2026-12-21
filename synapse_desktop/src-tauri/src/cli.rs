@@ -37,6 +37,7 @@ fn allowed_subcommands(binary: CliBinary) -> &'static [&'static str] {
             "config",
             "index",
             "projects",
+            "schema",
             "vault-check",
             "vault-list",
             "vault-read",
@@ -336,6 +337,44 @@ fn name_of(binary: CliBinary) -> &'static str {
     }
 }
 
+/// A schema's id: two or more `/`-separated segments of letters, digits, `_` and `-`, as
+/// `Is_Safe_Schema_Id` of the CLI has it.
+pub fn is_schema_id(text: &str) -> bool {
+    let segments: Vec<&str> = text.split('/').collect();
+    segments.len() >= 2
+        && segments.iter().all(|segment| {
+            !segment.is_empty()
+                && segment
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        })
+}
+
+/// The kind of a new schema: lower case, digits and `-`, starting with a letter.
+fn is_schema_kind(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_lowercase())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// `schema list --json`, `schema show <id> --json`, `schema check - --json` and
+/// `schema new <kind> --json`, and nothing else of `synapse schema`.
+fn refuse_schema(args: &[String]) -> Option<String> {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let fits = match words.as_slice() {
+        ["schema", "list", "--json"] | ["schema", "check", "-", "--json"] => true,
+        ["schema", "show", id, "--json"] => is_schema_id(id),
+        ["schema", "new", kind, "--json"] => is_schema_kind(kind),
+        _ => false,
+    };
+    if fits {
+        None
+    } else {
+        Some("schema takes list, show <id>, check - or new <kind>, each with --json".into())
+    }
+}
+
 /// The reason the call is refused, or none when it may run.
 pub fn refuse_cli(binary: CliBinary, args: &[String]) -> Option<String> {
     let Some(subcommand) = args.first() else {
@@ -364,6 +403,7 @@ pub fn refuse_cli(binary: CliBinary, args: &[String]) -> Option<String> {
     }
     match subcommand.as_str() {
         "projects" => refuse_projects(args),
+        "schema" => refuse_schema(args),
         "index" | "callers" => refuse_index(args),
         s if s.starts_with("vault-") => refuse_vault(args),
         _ => refuse_config(args),

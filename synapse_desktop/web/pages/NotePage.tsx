@@ -28,7 +28,8 @@ import {
   withoutTitleHeading,
 } from '../domain/notes.ts'
 import { outsideUrl } from '../domain/web-links.ts'
-import { noteSummary, schemaId } from '../domain/note-summary.ts'
+import { noteSummary, schemaId, sectionTextOf } from '../domain/note-summary.ts'
+import { schemaRoles } from '../domain/schemas.ts'
 import { duplicatePaths, noteOutline, pairHeadings } from '../domain/outline.ts'
 import { recordOpened } from '../domain/recent.ts'
 import { isWide, setWide } from '../domain/wide-notes.ts'
@@ -47,7 +48,7 @@ import { opensNoteSearch } from '../domain/note-search.ts'
 import { usePageVisible } from '../state/page-visible.tsx'
 import type { Page } from '../state/state.ts'
 import { addNoteComment } from '../state/note-reviews.ts'
-import { registerNoteHeadings } from '../state/note-headings.ts'
+import { pendingHeading, registerNoteHeadings, takePendingHeading } from '../state/note-headings.ts'
 import { useLoad } from '../state/useLoad.ts'
 import { useWatch } from '../state/useWatch.ts'
 
@@ -211,7 +212,10 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
   const readBacklinks = useCallback(() => noteBacklinks(transport, path), [path])
   const readAll = useCallback(() => listNotes(transport), [])
   const readOutline = useCallback(() => noteOutline(transport, path), [path])
+  const readRoles = useCallback(() => schemaRoles(transport), [])
   const note = useLoad(read)
+  // Where each schema keeps a note's id and status; without them the usual fields are read.
+  const roles = useLoad(readRoles)
   const outline = useLoad(readOutline)
   // A note that was read is one that was opened, which the home page offers again.
   useEffect(() => {
@@ -324,6 +328,18 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
     [paths, shared, commentable, commenting, path],
   )
 
+  // A link that named a heading of this note: the page scrolls to it once the heading is paired
+  // with its place in the body.
+  useEffect(() => {
+    const section = pendingHeading(path)
+    if (section === null || ![...paths.values()].includes(section)) return
+    takePendingHeading(path)
+    const element = [
+      ...(article.current?.querySelectorAll<HTMLElement>('[data-section]') ?? []),
+    ].find((candidate) => candidate.dataset.section === section)
+    element?.scrollIntoView({ block: 'start' })
+  }, [path, paths])
+
   // The Outline sidebar reaches the headings through the registry while this page shows the note.
   useEffect(
     () =>
@@ -363,8 +379,9 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
   }
   const { title, frontmatter } = note.state.data
   const properties = Object.entries(frontmatter ?? {}).filter(([key]) => key !== 'title')
-  const summary = noteSummary(frontmatter, new Date())
-  const id = schemaId(frontmatter)
+  const known = roles.state.status === 'ready' ? roles.state.data : undefined
+  const summary = noteSummary(frontmatter, new Date(), known, sectionTextOf(note.state.data.body))
+  const id = schemaId(frontmatter, known)
   // A task note has a task id and a status, which a person can set to DONE from here.
   const taskStatus =
     frontmatter !== null && 'task_id' in frontmatter && typeof frontmatter.status === 'string'

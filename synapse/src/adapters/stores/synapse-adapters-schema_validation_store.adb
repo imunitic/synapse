@@ -1,4 +1,3 @@
-with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
 with Synapse.Adapters.Schema_Loader;
@@ -22,9 +21,12 @@ package body Synapse.Adapters.Schema_Validation_Store is
    function Create
      (Inner : not null access Port.Store'Class;
       Vars  : not null access Ports.Variables.Variables'Class;
+      Vault : String;
       Clock : not null access Ports.Clock.Clock'Class)
       return Validation_Store is
-     (Port.Store with Inner => Inner, Vars => Vars, Clock => Clock);
+     (Port.Store with
+      Inner => Inner, Vars => Vars, Vault => To_Unbounded_String (Vault),
+      Clock => Clock);
 
    overriding function Read
      (S : in out Validation_Store; Node : String) return Port.Maybe_Text is
@@ -43,8 +45,48 @@ package body Synapse.Adapters.Schema_Validation_Store is
      (Accepted  => False, Status => Rejected,
       Body_Text => To_Unbounded_String (Message));
 
-   function Field_Name (N : Positive) return String is
-     (if N = 1 then "note_id" else "task_id");
+   --  The fields that hold a note's identity under Schema: its field with
+   --  `role: "id"` (from `Type => Id`), else `note_id` and then `task_id`.
+   function Identity_Fields
+     (Schema : Core.JSON.Value) return Core.Text_Lists.Vector
+   is
+      use Core.JSON;
+      Names : Core.Text_Lists.Vector;
+   begin
+      if Kind_Of (Schema) = JSON_Object
+        and then Has_Member (Schema, "frontmatter")
+        and then Kind_Of (Member_Value (Schema, "frontmatter")) = JSON_Object
+        and then Has_Member (Member_Value (Schema, "frontmatter"), "fields")
+      then
+         declare
+            Fields : constant Value :=
+              Member_Value (Member_Value (Schema, "frontmatter"), "fields");
+         begin
+            if Kind_Of (Fields) = JSON_Object then
+               for I in 1 .. Length (Fields) loop
+                  declare
+                     Field : constant Value := Member_At (Fields, I);
+                  begin
+                     if Kind_Of (Field) = JSON_Object
+                       and then Has_Member (Field, "role")
+                       and then Kind_Of (Member_Value (Field, "role"))
+                                = JSON_String
+                       and then As_String (Member_Value (Field, "role"))
+                                = "id"
+                     then
+                        Names.Append
+                          (To_Unbounded_String (Member_Key (Fields, I)));
+                        return Names;
+                     end if;
+                  end;
+               end loop;
+            end if;
+         end;
+      end if;
+      Names.Append (To_Unbounded_String ("note_id"));
+      Names.Append (To_Unbounded_String ("task_id"));
+      return Names;
+   end Identity_Fields;
 
    --  The text of the identity field Field in Note, when it is a non-empty
    --  string.
@@ -61,20 +103,22 @@ package body Synapse.Adapters.Schema_Validation_Store is
       return (Found => False);
    end Identity_In;
 
-   --  The candidate's own note id (else task id), when another note than
-   --  Candidate_Path holds the same one. Only asked for when the schema's
-   --  rules consult `id_is_unique`.
+   --  The candidate's own identity (see Identity_Fields), when another note
+   --  than Candidate_Path holds the same one. Only asked for when the
+   --  schema's rules consult `id_is_unique`.
    function Duplicate_Identity
      (S              : in out Validation_Store; Schema : Core.JSON.Value;
       Candidate_Path :    String; Candidate : String) return Port.Maybe_Text
    is
       Wanted : Port.Maybe_Text;
+      Fields : Core.Text_Lists.Vector;
    begin
       if not Core.Schema_Rules.Needs_Identity_Scan (Schema) then
          return (Found => False);
       end if;
-      for N in 1 .. 2 loop
-         Wanted := Identity_In (Candidate, Field_Name (N));
+      Fields := Identity_Fields (Schema);
+      for Field of Fields loop
+         Wanted := Identity_In (Candidate, To_String (Field));
          exit when Wanted.Found;
       end loop;
       if not Wanted.Found then
@@ -88,11 +132,11 @@ package body Synapse.Adapters.Schema_Validation_Store is
                  S.Inner.Read (To_String (Name));
             begin
                if Other.Found then
-                  for N in 1 .. 2 loop
+                  for Field of Fields loop
                      declare
                         Held : constant Port.Maybe_Text :=
                           Identity_In
-                            (To_String (Other.Value), Field_Name (N));
+                            (To_String (Other.Value), To_String (Field));
                      begin
                         if Held.Found and then Held.Value = Wanted.Value then
                            return Wanted;
@@ -151,7 +195,8 @@ package body Synapse.Adapters.Schema_Validation_Store is
                    (Content, "updated", S.Clock.Timestamp)
                else Content);
             Loaded    : constant Schema_Loader.Load_Result :=
-              Schema_Loader.Load_Schema (S.Vars.all, Schema_Id);
+              Schema_Loader.Load_Schema
+                (S.Vars.all, To_String (S.Vault), Schema_Id);
          begin
             if not Schema_Loader.Load_Results.Is_Success (Loaded) then
                return

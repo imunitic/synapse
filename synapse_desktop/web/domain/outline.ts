@@ -135,3 +135,14 @@ export function pairHeadings(
     return null
   })
 }
+
+// The full path of the heading a link names, as `vault-doc-map` gives it, or null when the note has
+// no such heading or more than one. The link names the heading's path below the note's title
+// (`Approach::Alternatives considered`), or its last part alone when only one heading has it.
+export function headingPath(headings: readonly OutlineHeading[], wanted: string): string | null {
+  const below = (path: string) => path.split('::').slice(1).join('::')
+  const exact = headings.filter((heading) => below(heading.path) === wanted)
+  if (exact.length === 1) return exact[0]?.path ?? null
+  const last = headings.filter((heading) => heading.path.split('::').at(-1) === wanted)
+  return last.length === 1 ? (last[0]?.path ?? null) : null
+}

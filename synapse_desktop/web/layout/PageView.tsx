@@ -12,6 +12,7 @@ import { NewNotePage } from '../pages/NewNotePage.tsx'
 import { NotePage } from '../pages/NotePage.tsx'
 import { RunStartingPage } from '../pages/RunStartingPage.tsx'
 import { PipelinePage } from '../pages/PipelinePage.tsx'
+import { NewSchemaPage, SchemaPage } from '../pages/SchemaPage.tsx'
 import { NewViewPage, ViewPage } from '../pages/ViewPage.tsx'
 import { SettingsPage } from '../pages/SettingsPages.tsx'
 import type { Page, Restart, TerminalKind, TerminalSession } from '../state/state.ts'
@@ -179,7 +180,13 @@ export function PageView({
         />
       )
     case 'new-note':
-      return <NewNotePage onCreated={onCreated} />
+      return (
+        <NewNotePage
+          key={page.schema ?? ''}
+          {...(page.schema === undefined ? {} : { schema: page.schema })}
+          onCreated={onCreated}
+        />
+      )
     case 'view':
     case 'report':
       return (
@@ -201,6 +208,10 @@ export function PageView({
           onCancel={onCancel}
         />
       )
+    case 'schema':
+      return <SchemaPage key={page.id} id={page.id} onOpen={onOpen} onChanged={onChanged} />
+    case 'new-schema':
+      return <NewSchemaPage onCreated={onCreated} onCancel={onCancel} />
     case 'definition':
       return (
         <DefinitionView page={page} onOpen={onOpen} onChanged={onChanged} onStartRun={onStartRun} />

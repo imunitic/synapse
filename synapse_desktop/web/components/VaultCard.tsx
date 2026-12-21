@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { VaultInfo } from '../../shared/transport.ts'
+import { forgetSchemaRoles } from '../domain/schemas.ts'
 import { saveSetting, type SynapseSetting } from '../domain/settings.ts'
 import { describeVault, isAbsolutePath, rememberVault } from '../domain/vaults.ts'
 import { transport } from '../transport/index.ts'
@@ -58,6 +59,8 @@ export function VaultCard({
     try {
       if (seed) await transport.seedVault(resolved)
       await saveSetting(transport, 'SYNAPSE_VAULT_DIR', resolved)
+      // The roles of the schemas kept for the old vault are not those of this one.
+      forgetSchemaRoles(transport)
       await save({ recentVaults: rememberVault(recent, resolved) })
       setPath('')
       onChanged()

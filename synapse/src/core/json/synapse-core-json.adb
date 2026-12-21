@@ -121,6 +121,19 @@ is
    function Element (V : Value; Index : Positive) return Value is
      (V.Ref.Items (Index));
 
+   function Is_String_List (V : Value) return Boolean is
+   begin
+      if Kind_Of (V) /= JSON_Array then
+         return False;
+      end if;
+      for I in 1 .. Length (V) loop
+         if Kind_Of (Element (V, I)) /= JSON_String then
+            return False;
+         end if;
+      end loop;
+      return True;
+   end Is_String_List;
+
    function Find (V : Value; Key : String) return Natural is
    begin
       for I in V.Ref.Members.First_Index .. V.Ref.Members.Last_Index loop

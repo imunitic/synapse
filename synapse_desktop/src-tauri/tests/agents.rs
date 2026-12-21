@@ -12,11 +12,12 @@ use std::sync::{Arc, Mutex};
 use support::environment;
 use synapse_desktop_host::agents::{
     agent_command, created_path, edit_note, edit_prompt, failure_of, find_pipeline_skill,
-    find_vault_skill, folder_sentence, generate_text, note_command, note_path_problem, note_prompt,
-    note_tools, opencode_permission, opencode_read_permission, paths_of, prompt_for, read_tools,
-    reason_of, reference_from, restore_note, session_prompt, stream_text, system_for, text_of,
-    touched_elsewhere, vault_dir_of, view_reference_from, Access, AgentChoice, AgentRun,
-    AgentRunner, GenerateRequest, NoteSession, NoteSessionRun, Seen,
+    find_schema_reference, find_vault_skill, folder_sentence, generate_text, note_command,
+    note_path_problem, note_prompt, note_prompt_with, note_schema_from, note_tools,
+    opencode_permission, opencode_read_permission, paths_of, prompt_for, read_tools, reason_of,
+    reference_from, restore_note, schema_reference_text, session_prompt, stream_text, system_for,
+    text_of, touched_elsewhere, vault_dir_of, view_reference_from, Access, AgentChoice, AgentRun,
+    AgentRunner, GenerateRequest, NoteSchema, NoteSession, NoteSessionRun, SchemaReference, Seen,
 };
 use synapse_desktop_host::cli::{CliRun, CliRunner};
 use synapse_desktop_host::dispatch::{serve, Handlers, ServeOptions};
@@ -177,6 +178,101 @@ fn the_section_is_in_the_vault_skill_that_ships_with_the_synapse_package() {
     let reference = view_reference_from(&fs::read_to_string(real).unwrap()).unwrap();
     assert!(reference.contains("synapse vault-check --source -"));
     assert!(!reference.contains("## Which command changes a note"));
+}
+
+fn schema_reference() -> SchemaReference {
+    SchemaReference {
+        note_schema: "# Vault note schemas\nA schema file has fields.".into(),
+        rules: "# Schema rules\nA rule is JsonLogic.".into(),
+        example: "Schema Vault_Task_Note [Version => 1] {\n   Field task_id [Type => Id];\n};"
+            .into(),
+    }
+}
+
+#[test]
+fn a_schema_is_written_with_both_reference_pages_and_the_example_schema() {
+    let text = schema_reference_text(&schema_reference());
+    let system = system_for(&request(DefinitionKind::Schema, &[], None), &text).unwrap();
+    assert!(system.contains("You write note schemas for Synapse Vault"));
+    assert!(system.contains("synapse schema check -"));
+    assert!(system.contains("When the current text is an Override"));
+    assert!(system.contains("A schema file has fields."));
+    assert!(system.contains("A rule is JsonLogic."));
+    assert!(system.contains("Field task_id [Type => Id];"));
+    assert!(!system.contains("synapse-pipeline"));
+    assert!(!system.contains("same name"));
+    assert!(prompt_for(&request(DefinitionKind::Schema, &[], None)).contains("Write a new schema"));
+}
+
+#[test]
+fn a_schema_is_revised_from_its_current_text() {
+    let current = "Schema Meeting_Note [Version => 1] {};\n";
+    let asked = request(DefinitionKind::Schema, &[], Some(current));
+    let prompt = prompt_for(&asked);
+    assert!(prompt.contains("Change this schema"));
+    assert!(prompt.contains("The current text:\n\nSchema Meeting_Note [Version => 1] {};"));
+    let text = schema_reference_text(&schema_reference());
+    assert!(system_for(&asked, &text).unwrap().contains("same name"));
+    assert!(serde_json::from_value::<AgentRunParams>(json!({
+        "kind": "definition", "what": "schema", "prompt": "p",
+        "current": current, "definitions": [],
+    }))
+    .is_ok());
+}
+
+#[test]
+fn the_schema_reference_is_read_from_the_package_else_from_docs_in_the_checkout() {
+    let dir = tempdir().unwrap();
+    let pkg = dir.path().join("packages/synapse");
+    fs::create_dir_all(pkg.join("harness")).unwrap();
+    fs::create_dir_all(pkg.join("skills")).unwrap();
+    fs::create_dir_all(pkg.join("schema/vault-task-note")).unwrap();
+    let wanted = schema_reference();
+    fs::write(
+        pkg.join("schema/vault-task-note/v1.synapse"),
+        &wanted.example,
+    )
+    .unwrap();
+    let docs = dir.path().join("docs/synapse");
+    fs::create_dir_all(&docs).unwrap();
+    fs::write(docs.join("synapse-note-schema.md"), "docs page").unwrap();
+    fs::write(docs.join("synapse-schema-rules.md"), "docs rules").unwrap();
+    let root = pkg.to_string_lossy().to_string();
+    let env = environment(
+        dir.path(),
+        &[("PATH", ""), ("SYNAPSE_CONTENT_ROOT", root.as_str())],
+    );
+    let from_docs = find_schema_reference(&env, &[]).unwrap();
+    assert_eq!(from_docs.note_schema, "docs page");
+    assert_eq!(from_docs.rules, "docs rules");
+    assert_eq!(from_docs.example, wanted.example);
+    fs::create_dir_all(pkg.join("reference")).unwrap();
+    fs::write(
+        pkg.join("reference/synapse-note-schema.md"),
+        &wanted.note_schema,
+    )
+    .unwrap();
+    fs::write(pkg.join("reference/synapse-schema-rules.md"), &wanted.rules).unwrap();
+    assert_eq!(find_schema_reference(&env, &[]).unwrap(), wanted);
+    fs::remove_dir_all(pkg.join("reference")).unwrap();
+    fs::remove_dir_all(&docs).unwrap();
+    let none = find_schema_reference(&env, &[]).unwrap_err();
+    assert!(none.message.contains("not found"));
+    assert_eq!(none.code, ErrorCode::Conflict);
+}
+
+#[test]
+fn the_schema_reference_of_this_checkout_is_found() {
+    let pkg = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/synapse");
+    let root = pkg.to_string_lossy().to_string();
+    let dir = tempdir().unwrap();
+    let env = environment(
+        dir.path(),
+        &[("PATH", ""), ("SYNAPSE_CONTENT_ROOT", root.as_str())],
+    );
+    let found = find_schema_reference(&env, &[]).unwrap();
+    assert!(found.note_schema.contains("# Vault note schemas"));
+    assert!(found.example.contains("Schema Vault_Task_Note"));
 }
 
 #[test]
@@ -409,6 +505,66 @@ fn p(name: &str, prefix: &str) -> Project {
         name: name.into(),
         prefix: prefix.into(),
     }
+}
+
+#[test]
+fn a_note_of_a_schema_is_written_from_its_starting_note_and_one_without_is_unchanged() {
+    let schema = NoteSchema {
+        id: "meeting-note/v1".into(),
+        skeleton: "---\nschema: meeting-note/v1\ntitle: \"\"\n---\n\n# Title\n\n## Attendees\n"
+            .into(),
+    };
+    for harness in [Harness::Claude, Harness::Codex, Harness::Opencode] {
+        let text = note_prompt_with(
+            NoteKind::Note,
+            "Weekly sync",
+            harness,
+            &[],
+            None,
+            Some(&schema),
+        );
+        assert!(text.contains("Write a note that declares the schema meeting-note/v1."));
+        assert!(text.contains(&format!(
+            "The starting note of meeting-note/v1:\n\n{}",
+            schema.skeleton.trim_end()
+        )));
+        assert!(text.contains("`synapse vault-write`, which checks it against the schema"));
+        assert!(!text.contains("synapse-note skill in bare mode"));
+        assert!(text.ends_with("Description:\nWeekly sync"));
+        assert_eq!(
+            note_prompt_with(NoteKind::Note, "x", harness, &[], None, None),
+            note_prompt(NoteKind::Note, "x", harness, &[], None)
+        );
+    }
+}
+
+#[test]
+fn the_starting_note_of_a_schema_comes_from_schema_show_and_one_without_is_refused() {
+    let result = |code: i32, stdout: &str, stderr: &str| CliResult {
+        code,
+        stdout: stdout.into(),
+        stderr: stderr.into(),
+    };
+    let shown = json!({"id": "a/v1", "skeleton": "---\nschema: a/v1\n---\n", "problem": null});
+    assert_eq!(
+        note_schema_from("a/v1", &result(0, &shown.to_string(), "")).unwrap(),
+        NoteSchema {
+            id: "a/v1".into(),
+            skeleton: "---\nschema: a/v1\n---\n".into()
+        }
+    );
+    let broken = json!({"id": "a/v1", "skeleton": null, "problem": "line 3: bad"});
+    let refused = note_schema_from("a/v1", &result(1, &broken.to_string(), "")).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(
+        refused.message,
+        "No note of a/v1 can be written: line 3: bad"
+    );
+    let missing = note_schema_from("b/v1", &result(1, "", "no schema b/v1\n")).unwrap_err();
+    assert_eq!(
+        missing.message,
+        "No note of b/v1 can be written: no schema b/v1"
+    );
 }
 
 #[test]
@@ -1505,6 +1661,7 @@ impl Rig {
             code_indexes: synapse_desktop_host::code_index::CodeIndexes::new(),
             bundled_roots: vec![],
             usage: synapse_desktop_host::usage::Usage::none(),
+            links: Default::default(),
             environment: env,
         };
         let context = Arc::new(context);

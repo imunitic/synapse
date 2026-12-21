@@ -87,6 +87,10 @@ fn same_sink(a: &Arc<dyn Sink>, b: &Arc<dyn Sink>) -> bool {
 // Starting a program
 // ---------------------------------------------------------------------------------------------
 
+/// The page's token gives the whole bus; a program in a terminal must not get it. The links token,
+/// which only sends a link, is given instead.
+const OF_THE_PAGE: [&str; 1] = ["SYNAPSE_DESKTOP_TOKEN"];
+
 /// What a harness sets for the programs it starts, which tells one of them that it is inside another
 /// session, and how to reach that session. A terminal of the app is a session of its own, so it does not
 /// have them.
@@ -172,6 +176,8 @@ pub struct TerminalDeps {
     pub login_environment: LoginEnvironment,
     /// Called when the program of a session exits.
     pub on_exit: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// What every terminal gets on top, such as where `synapse-open` sends a link to the page.
+    pub terminal_environment: BTreeMap<String, String>,
 }
 
 impl TerminalDeps {
@@ -197,6 +203,7 @@ impl TerminalDeps {
             schedule: tokio_schedule(),
             login_environment,
             on_exit: None,
+            terminal_environment: BTreeMap::new(),
         }
     }
 }
@@ -427,10 +434,13 @@ async fn prepare(
     };
     let mut env: BTreeMap<String, String> = cli_environment(&base, &config)
         .into_iter()
-        .filter(|(name, _)| !OF_ANOTHER_SESSION.contains(&name.as_str()))
+        .filter(|(name, _)| {
+            !OF_ANOTHER_SESSION.contains(&name.as_str()) && !OF_THE_PAGE.contains(&name.as_str())
+        })
         .collect();
     env.extend(plan.env.clone());
     env.extend(extra);
+    env.extend(deps.terminal_environment.clone());
     env.insert("TERM".into(), "xterm-256color".into());
     env.insert("COLORTERM".into(), "truecolor".into());
     ensure_utf8_locale(&mut env);

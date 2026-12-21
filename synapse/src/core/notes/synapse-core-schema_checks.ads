@@ -38,8 +38,6 @@ package Synapse.Core.Schema_Checks is
      (JSON.As_String (Child (V, Key))) with
      Pre => String_At (V, Key);
 
-   function Is_String_List (V : JSON.Value) return Boolean;
-
    --  The first key of V that Allowed (space-separated names) does not list;
    --  a value that is not a mapping has the key `<non-mapping>`.
    function Unknown_Key
@@ -60,11 +58,14 @@ package Synapse.Core.Schema_Checks is
 
    --  One `checks:` or `lints:` entry: one rule, an optional string message,
    --  no stray null, no unknown operator, and a severity With_Severity.
+   --  Per_Item allows `when` and `where` (rules held to the same tests,
+   --  `where` only with `for_each`) and `for_each` (a non-empty string);
+   --  without it each of the three is an unsupported key.
    --  Problems are reported under "schema.<Section>[<Index>]".
    function Entry_Rule
-     (Item : JSON.Value; Section : String; Index : Natural;
-      Ops  : JSON_Logic.Operator_Set'Class; With_Severity : Boolean)
-      return Check_Result;
+     (Item     : JSON.Value; Section : String; Index : Natural;
+      Ops      : JSON_Logic.Operator_Set'Class; With_Severity : Boolean;
+      Per_Item : Boolean) return Check_Result;
 
 private
 

@@ -10,6 +10,7 @@ use synapse_desktop_host::guards::{check_upgrade, Policy};
 use synapse_desktop_host::host::Host;
 use synapse_desktop_host::link::HostLink;
 use synapse_desktop_host::protocol::{ClientMessage, HostKind};
+use synapse_desktop_host::terminal_links;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
@@ -113,10 +114,30 @@ async fn main() {
     // package says (the packages of the app are bundled with it in the desktop build).
     let packages = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages");
     let bundled = vec![packages.join("synapse-pipeline"), packages.join("synapse")];
-    let host = Arc::new(Host::system(
+    // The links of the terminals reach the page through a listener of their own; its address and a
+    // token that only sends a link go to every terminal, for `synapse-open`.
+    let links_listener = match TcpListener::bind(("127.0.0.1", 0)).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("links: {error}");
+            std::process::exit(1);
+        }
+    };
+    let links_address = links_listener
+        .local_addr()
+        .map(|address| address.to_string())
+        .unwrap_or_default();
+    let links_token = terminal_links::new_token();
+    let host = Arc::new(Host::system_with_terminals(
         Environment::from_process(),
         HostKind::Tauri,
         bundled,
+        terminal_links::links_environment(&links_address, &links_token),
+    ));
+    tokio::spawn(terminal_links::serve(
+        links_listener,
+        host.context().links.clone(),
+        links_token,
     ));
     let listener = match TcpListener::bind(("127.0.0.1", server_port)).await {
         Ok(listener) => listener,

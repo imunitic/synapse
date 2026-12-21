@@ -24,6 +24,7 @@ const ALLOWED_SUBCOMMANDS: Record<CliBinary, readonly string[]> = {
     'config',
     'index',
     'projects',
+    'schema',
     'vault-check',
     'vault-list',
     'vault-read',
@@ -229,6 +230,30 @@ function refuseImport(args: readonly string[]): string | null {
     : 'import takes only - and --json, then --dry-run and --replace with names'
 }
 
+// A schema's id: two or more `/`-separated segments of letters, digits, `_` and `-`, as
+// `Is_Safe_Schema_Id` of the CLI has it.
+const SCHEMA_ID = /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)+$/
+// The kind of a new schema: lower case, digits and `-`, starting with a letter.
+const SCHEMA_KIND = /^[a-z][a-z0-9-]*$/
+
+// `schema list --json`, `schema show <id> --json`, `schema check - --json` and
+// `schema new <kind> --json`, and nothing else of `synapse schema`.
+function refuseSchema(args: readonly string[]): string | null {
+  const [, action, ...rest] = args
+  const fits =
+    (action === 'list' && rest.length === 1 && rest[0] === '--json') ||
+    (action === 'show' &&
+      rest.length === 2 &&
+      SCHEMA_ID.test(rest[0] ?? '') &&
+      rest[1] === '--json') ||
+    (action === 'check' && rest.length === 2 && rest[0] === '-' && rest[1] === '--json') ||
+    (action === 'new' &&
+      rest.length === 2 &&
+      SCHEMA_KIND.test(rest[0] ?? '') &&
+      rest[1] === '--json')
+  return fits ? null : 'schema takes list, show <id>, check - or new <kind>, each with --json'
+}
+
 // The reason the call is refused, or null when it may run.
 export function refuseCli(binary: CliBinary, args: readonly string[]): string | null {
   const [subcommand] = args
@@ -246,6 +271,7 @@ export function refuseCli(binary: CliBinary, args: readonly string[]): string | 
     return importing ? refuseImport(args) : null
   }
   if (subcommand === 'projects') return refuseProjects(args)
+  if (subcommand === 'schema') return refuseSchema(args)
   if (subcommand === 'index' || subcommand === 'callers') return refuseIndex(args)
   if (subcommand?.startsWith('vault-')) return refuseVault(args)
   return refuseConfig(args)

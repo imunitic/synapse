@@ -1,6 +1,10 @@
+with Ada.Directories;
+with Ada.Streams.Stream_IO;
+
 with AUnit.Assertions;
 
 with Synapse.Adapters.Fake_Store;
+with Synapse.Core.Text_Lists;
 
 package body Synapse.Core.Vault_Views.Tests is
 
@@ -360,6 +364,134 @@ package body Synapse.Core.Vault_Views.Tests is
          "without a sort, the first three in the store's order");
    end Limit_Cuts_After_Sorting;
 
+   --  The shipped views and reports of this checkout; the tests run from
+   --  tests/unit.
+   Shipped_Root : constant String := "../../packages/synapse";
+
+   function Read_File (Path : String) return String is
+      File : Ada.Streams.Stream_IO.File_Type;
+   begin
+      Assert (Ada.Directories.Exists (Path), Path & " exists");
+      Ada.Streams.Stream_IO.Open (File, Ada.Streams.Stream_IO.In_File, Path);
+      declare
+         Text : String (1 .. Natural (Ada.Streams.Stream_IO.Size (File)));
+      begin
+         String'Read (Ada.Streams.Stream_IO.Stream (File), Text);
+         Ada.Streams.Stream_IO.Close (File);
+         return Text;
+      end;
+   end Read_File;
+
+   --  The definition in the shipped file Folder/Name.synapse.
+   function Shipped (Folder, Name : String) return Definition is
+      Path : constant String :=
+        Shipped_Root & "/" & Folder & "/" & Name & ".synapse";
+      R    : constant Read_Results.Result := Read (Read_File (Path), Path);
+   begin
+      Assert
+        (Read_Results.Is_Success (R),
+         "reads: " & (if Read_Results.Is_Success (R) then ""
+                      else Source_Errors.Image (Read_Results.Error (R))));
+      return Read_Results.Value (R);
+   end Shipped;
+
+   --  Every shipped view, in file-name order.
+   function Shipped_Views return View_Vectors.Vector is
+      use Ada.Directories;
+      Names  : Synapse.Core.Text_Lists.Set;
+      Search : Search_Type;
+      Found  : Directory_Entry_Type;
+      Views  : View_Vectors.Vector;
+   begin
+      Start_Search
+        (Search, Shipped_Root & "/views", "*.synapse",
+         [Ordinary_File => True, others => False]);
+      while More_Entries (Search) loop
+         Get_Next_Entry (Search, Found);
+         Names.Include (Base_Name (Simple_Name (Found)));
+      end loop;
+      End_Search (Search);
+      for Name of Names loop
+         declare
+            D : constant Definition := Shipped ("views", Name);
+         begin
+            Assert (D.Kind = View_Definition, Name & " is a view");
+            Assert
+              (To_String (D.The_View.Id) = Name,
+               Name & " is named after its file");
+            Views.Append (D.The_View);
+         end;
+      end loop;
+      return Views;
+   end Shipped_Views;
+
+   type Report_Names is array (Positive range <>) of Unbounded_String;
+
+   function "+" (S : String) return Unbounded_String
+     renames To_Unbounded_String;
+
+   procedure Every_Shipped_File_Reads (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Views : constant View_Vectors.Vector := Shipped_Views;
+   begin
+      Assert (Natural (Views.Length) >= 11, "every shipped view");
+      for Name of Report_Names'[+"Status", +"Vault_Health"] loop
+         declare
+            D       : constant Definition :=
+              Shipped ("reports", To_String (Name));
+            Item    : Report := D.The_Report;
+            Problem : Error_Options.Option;
+         begin
+            Assert
+              (D.Kind = Report_Definition, To_String (Name) & " is a report");
+            Problem := Resolve (Item, Views);
+            Assert
+              (not Problem.Found,
+               To_String (Name) & " names only shipped views: "
+               & (if Problem.Found then Source_Errors.Image (Problem.Value)
+                  else ""));
+         end;
+      end loop;
+      declare
+         Health : constant Report := Shipped ("reports", "Vault_Health")
+                                       .The_Report;
+         Titles : Unbounded_String;
+      begin
+         for Section of Health.Sections loop
+            Append (Titles, Section.Title & " ");
+         end loop;
+         Assert
+           (To_String (Titles)
+            = "No_Hard_Wrap No_Hedges No_Transcript Links_Listed "
+              & "Summary_Has_Content ",
+            "one section a rule, titled after it, got " & To_String (Titles));
+      end;
+   end Every_Shipped_File_Reads;
+
+   function Design_Note (Status, Text : String) return String is
+     ("---" & LF & "title: ""D""" & LF & "schema: vault-design-note/v1"
+      & LF & "tags: []" & LF & "---" & LF & "# D" & LF & LF
+      & "## Status" & LF & Status & LF & LF & "## Approach" & LF & Text
+      & LF);
+
+   procedure Ready_With_Hedges_Finds_Ready (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      S : Synapse.Adapters.Fake_Store.Fake_Store;
+   begin
+      S.Nodes.Include
+        ("designs/p/Ready.md", Design_Note ("Ready", "Storage is TBD."));
+      S.Nodes.Include
+        ("designs/p/Talk.md", Design_Note ("Discussing", "Storage is TBD."));
+      S.Nodes.Include
+        ("designs/p/Decided.md", Design_Note ("Ready", "Storage is SQLite."));
+      S.Nodes.Include
+        ("notes/Ready.md", Design_Note ("Ready", "Storage is TBD."));
+      Assert_Paths
+        (Run (S, Shipped ("views", "Ready_With_Hedges").The_View),
+         "designs/p/Ready.md" & LF,
+         "the Ready design with TBD, not the Discussing one");
+   end Ready_With_Hedges_Finds_Ready;
+
    --  A report of two sections, each naming a view, resolved.
    function Two_Sections return Report is
       Views : View_Vectors.Vector;
@@ -524,6 +656,13 @@ package body Synapse.Core.Vault_Views.Tests is
       Register_Routine
         (T, Untitled_Text_Is_Vault_Search'Access,
          "Untitled text is what vault-search --fields prints");
+      Register_Routine
+        (T, Every_Shipped_File_Reads'Access,
+         "Every shipped view and report reads, the reports resolve");
+      Register_Routine
+        (T, Ready_With_Hedges_Finds_Ready'Access,
+         "Ready_With_Hedges finds a Ready design with TBD, not a Discussing "
+         & "one");
    end Register_Tests;
 
 end Synapse.Core.Vault_Views.Tests;

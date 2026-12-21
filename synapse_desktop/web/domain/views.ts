@@ -136,6 +136,18 @@ export async function runReport(transport: Transport, id: string): Promise<Searc
   return (await ask(transport, args, searchSchema)).sections
 }
 
+// The rows of every note the rule matches, with the fields as typed values, the rows of all
+// sections in one list.
+export async function searchRule(
+  transport: Transport,
+  rule: unknown,
+  fields: readonly string[],
+): Promise<SearchRow[]> {
+  const args = ['vault-search', '--fields', fields.join(','), '--format', 'json']
+  const { sections } = await ask(transport, args, searchSchema, JSON.stringify(rule))
+  return sections.flatMap((section) => section.rows)
+}
+
 function problemOf(file: string, line: number, column: number, message: string): Problem {
   return { severity: 'error', file: file === '' ? null : file, line, column, message }
 }

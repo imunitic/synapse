@@ -215,6 +215,41 @@ describe('refuseCli', () => {
     expect(refuseCli('synapse-pipeline', ['projects'])).toMatch(/not allowed/)
   })
 
+  it('allows the four schema forms the app needs, each with --json, and nothing else', () => {
+    const refusal = 'schema takes list, show <id>, check - or new <kind>, each with --json'
+    for (const args of [
+      ['schema', 'list', '--json'],
+      ['schema', 'show', 'vault-task-note/v1', '--json'],
+      ['schema', 'show', 'my_kind/v2', '--json'],
+      ['schema', 'show', 'a/b/c', '--json'],
+      ['schema', 'check', '-', '--json'],
+      ['schema', 'new', 'meeting-note', '--json'],
+      ['schema', 'new', 'm2', '--json'],
+    ]) {
+      expect(refuseCli('synapse', args)).toBeNull()
+    }
+    for (const args of [
+      ['schema'],
+      ['schema', 'list'],
+      ['schema', 'list', '--json', '--extra'],
+      ['schema', 'show', 'meeting-note', '--json'],
+      ['schema', 'show', '../etc/v1', '--json'],
+      ['schema', 'show', 'kind/', '--json'],
+      ['schema', 'show', '/v1', '--json'],
+      ['schema', 'show', 'kind/v1'],
+      ['schema', 'check', 'file.synapse', '--json'],
+      ['schema', 'check', '-'],
+      ['schema', 'new', 'Meeting', '--json'],
+      ['schema', 'new', '-kind', '--json'],
+      ['schema', 'new', 'kind/v1', '--json'],
+      ['schema', 'new', 'meeting-note'],
+      ['schema', 'delete', 'kind/v1', '--json'],
+    ]) {
+      expect(refuseCli('synapse', args)).toBe(refusal)
+    }
+    expect(refuseCli('synapse-pipeline', ['schema', 'list', '--json'])).toMatch(/not allowed/)
+  })
+
   describe('of the code index', () => {
     const ns = ['--namespace', 'widget@main']
     const refused = (...args: string[]) =>

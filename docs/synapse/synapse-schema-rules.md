@@ -1,52 +1,21 @@
-# Schema rule language (`checks:`/`lints:`)
+# Schema rule language (`Check` and `Lint`)
 
-A schema's `checks:` and `lints:` lists (see [Note Schemas](synapse-note-schema.md)) are each
-made of entries written in one small, composable expression language — the same
-[JsonLogic](https://jsonlogic.com/)-shaped evaluator `vault-search` itself uses to filter notes,
-extended with a handful of note-specific operators. One evaluator, one syntax, two call sites.
+A schema's `Check` and `Lint` parts (see [Note Schemas](synapse-note-schema.md)) each carry a rule as a JSON value after `Rule =>`. The rule is written in one small expression language: the same [JsonLogic](https://jsonlogic.com/) evaluator `vault-search` uses to filter notes, with a few note-specific operators added. One evaluator and one syntax serve both.
 
-```yaml
-checks:
-  - eq:
-      - var: filename.stem
-      - var: frontmatter.title
-    message: 'filename.stem: must equal frontmatter.title'
+```
+Check Filename_Is_Title [Rule => {"eq": [{"var": "filename.stem"}, {"var": "frontmatter.title"}]},
+                         Message => "filename.stem: must equal frontmatter.title"];
 ```
 
-An entry is a single-key mapping naming an operator, whose value is that operator's argument(s).
-Operators compose: any operator's argument can itself be another operator, nested as deep as the
-rule needs. `eq`/`in`/`and`/`or`/etc. are exactly the built-ins `vault-search`'s own JsonLogic
-queries already use — a rule referencing `frontmatter`/`body` here reads the same way a
-`vault-search` query does.
+A rule is a JSON object with one key, the operator, whose value holds the operator's arguments. Operators compose: any argument can itself be another operator, nested as deep as the rule needs. A rule that reads `frontmatter` or `body` reads the same way a `vault-search` query does.
 
-## Block YAML only
+After `Rule =>`, the `{` starts a JSON value that runs to its matching `}`, so a rule may span several lines.
 
-Every argument that itself contains an operator or a `var` reference is written in block form, one
-key per line — never JSON's inline flow-map form:
+## Operator names
 
-```yaml
-# Right: block form.
-- eq:
-    - var: frontmatter.status
-    - REVIEW
+A rule may name a comparison by its symbol or by a word. The word is renamed to the symbol when the schema is loaded:
 
-# Wrong: schema documents refuse this outright (error.FlowMap).
-- eq: [{var: frontmatter.status}, REVIEW]
-```
-
-Schema documents are parsed by a strict YAML subset (see
-[the YAML subset](synapse-note-schema.md#the-yaml-subset)) that refuses flow-map syntax
-(`{a: b}`) entirely — a deliberate, pre-existing restriction, not something this rule language
-loosens. A rule with several `var` references is more vertical than the JSON-flavored examples
-JsonLogic's own site shows, but it's the same tree either way.
-
-## Word-alias operators
-
-That same strict parser also refuses a mapping key built from symbol characters — `==`, `!=`,
-`<`, `<=`, `>`, `>=`, and `!` can't be written as YAML keys at all. A schema instead uses a
-MongoDB-style word alias, renamed to the real operator during schema load:
-
-| Word alias | Operator |
+| Word | Operator |
 |---|---|
 | `eq` | `==` |
 | `ne` | `!=` |
@@ -56,201 +25,255 @@ MongoDB-style word alias, renamed to the real operator during schema load:
 | `gte` | `>=` |
 | `not` | `!` |
 
-`and`, `or`, `in`, `var`, `glob`, `regexp`, `all`, and `xor` are already alphabetic and appear
-exactly as named below.
+The shipped schemas use both forms: `eq` and `lte` in their older checks, `==`, `!=`, `>` and `!` in their rules over blocks and sections. `and`, `or`, `in`, `var`, `glob`, `regexp`, `all` and `xor` have only the names below.
 
 ## Built-in operators
 
 | Operator | Meaning |
 |---|---|
-| `var` | Looks up a dotted path in the data tree (see [The data tree](#the-data-tree)) — `{var: frontmatter.title}`. An empty path (`{var: ""}`) resolves to the current element inside `all` (see below), or the whole data tree everywhere else. A missing path resolves to `null`, not an error. |
-| `and` / `or` | True iff every / any operand is truthy. |
+| `var` | Looks up a dotted path in the data tree (see [The data tree](#the-data-tree)): `{"var": "frontmatter.title"}`. An empty path (`{"var": ""}`) is the current element inside `all` (see below), or the whole data tree everywhere else. A missing path gives `null`, not an error. |
+| `and` / `or` | True if every / any operand is truthy. |
 | `not` (`!`) | Negates one operand. |
-| `eq` (`==`) / `ne` (`!=`) | Deep equality (or its negation) between two operands. `null == null` is `true` — a rule that must also require both sides present composes that separately (e.g. `ne: [{var: frontmatter.a}, null]`). |
-| `in` | `[needle, haystack]` — true if `needle` appears in a `haystack` array (deep-equal membership) or as a substring of a `haystack` string. |
-| `lt` / `lte` / `gt` / `gte` (`<` / `<=` / `>` / `>=`) | Numeric or lexicographic comparison, whichever both operands agree on. Two digit-only *strings* compare lexicographically (`"9" < "10"` is `false`); a string against a number coerces. |
-| `glob` / `regexp` | Pattern-match a string value: `[pattern, value]`. |
-| `all` | `[array, condition]` — true iff `condition` holds for every element of `array` (vacuously true on an empty array). Inside `condition`, `{var: ""}` is the current element; every other `var` path still resolves against the full data tree, not the element — see [Iterating a list](#iterating-a-list-all). |
-| `xor` | True iff exactly one operand is truthy (not "an odd count truthy"). |
-| `starts_with` | `[value, prefix]` — true iff `value` starts with `prefix`. A non-string `value` or `prefix` is `false`, not an error; an empty `prefix` is `true` with no special case. |
+| `eq` (`==`) / `ne` (`!=`) | Deep equality between two operands, or its negation. `null == null` is `true`; a rule that also needs both sides present checks that separately (for example `{"ne": [{"var": "frontmatter.a"}, null]}`). |
+| `in` | `[needle, haystack]`: true if `needle` is in a `haystack` array (deep-equal membership) or is a substring of a `haystack` string. |
+| `lt` / `lte` / `gt` / `gte` (`<` / `<=` / `>` / `>=`) | Numeric or lexicographic comparison, whichever both operands agree on. Two digit-only strings compare lexicographically (`"9" < "10"` is `false`); a string against a number is converted. |
+| `glob` / `regexp` | Match a string value against a pattern: `[pattern, value]`. |
+| `all` | `[array, condition]`: true if `condition` holds for every element of `array`, and true on an empty array. Inside `condition`, `{"var": ""}` is the current element. A path whose first segment is a member of the current element reads that element, when the element is an object; every other path still resolves against the whole data tree. See [Iterating a list](#iterating-a-list-all). |
+| `xor` | True if exactly one operand is truthy. |
+| `starts_with` | `[value, prefix]`: true if `value` starts with `prefix`. A `value` or `prefix` that is not a string gives `false`, not an error; an empty `prefix` gives `true`. |
 
 ## Custom operators
 
-A handful of note-specific checks can't be expressed by composing the built-ins above — each is
-one statically-registered function, taking the same shape as a built-in (no plugin/dynamic-loading
-mechanism of any kind):
+A few note-specific checks cannot be built from the operators above. Each is one function registered in the same table as the built-ins; there is no plugin or dynamic loading.
 
 | Operator | Arguments | Meaning |
 |---|---|---|
-| `on_create` | one sub-expression | Short-circuits to `true` without evaluating its argument when the note isn't being created (`is_create` is `false`); otherwise evaluates and returns its argument. The way every create-only rule in the shipped schemas is written. |
-| `no_hard_wrap` | `[text]` | True unless some paragraph in `text` is wrapped across two or more consecutive lines instead of written as one line for Obsidian to soft-wrap. Table rows, list continuations, and fenced code never count toward a wrapped run. |
-| `hard_wrap` | `[text, max_chars]` | True only if every paragraph in `text` is filled toward `max_chars` the way a greedy nearest-fit word-wrap would produce it — the positive check, for a schema that wants to *require* wrapping rather than forbid it. |
-| `no_stray_frontmatter` | `[text]` | True unless `text` contains a line shaped like a stray frontmatter key (`key: value` at column zero) outside the note's real frontmatter block — catches a copy-pasted block that looks like it belongs in the header. |
+| `on_create` | one sub-expression | Gives `true` without evaluating its argument when the note is not being created (`is_create` is `false`); otherwise gives its argument's value. A `Check` with `On => Create` is wrapped in it. |
+| `hard_wrap` | `[text, max_chars]` | True only if every paragraph in `text` is filled toward `max_chars` the way a greedy word wrap would fill it. This is the opposite check, for a schema that requires wrapping. |
 
-Every operator, built-in or custom, returns only a boolean — none of them can allocate or do I/O,
-and a custom operator can't produce its own diagnostic text (see [Diagnostic
-messages](#diagnostic-messages) for where that text actually comes from).
+A wrapped paragraph is found by a per-item lint over `body.blocks` (see [Rules over blocks and sections](#rules-over-blocks-and-sections)), not by an operator.
+
+Every operator, built-in or custom, gives only a boolean. None of them allocates or does I/O, and none produces its own message (see [Messages](#messages)).
 
 ## The data tree
 
-Every rule evaluates against one tree, built fresh per note:
+Every rule is evaluated against one tree, built for each note:
 
 ```
 {
   frontmatter: { <field>: string | [string, ...] },
   body: {
     prose: "<body text after frontmatter>",
-    section_names: ["<heading title>", ...]
+    section_names: ["<heading title>", ...],
+    blocks: [<block>, ...],               // only when the schema reads it
+    sections: { "<heading path>": <section>, ... }   // only when the schema reads it
   },
   path: "<repo-relative path>",
   filename: { stem: "<path's filename, extension and directory stripped>" },
   is_create: bool,
-  id_is_unique: bool | null,      // null on an ordinary update -- never computed
-  created_epoch: number | null,   // parsed from frontmatter.created; null if missing/malformed
-  updated_epoch: number | null,   // parsed from frontmatter.updated; null if missing/malformed
+  id_is_unique: bool | null,      // null on an ordinary update: never computed
+  created_epoch: number | null,   // from frontmatter.created; null if missing or malformed
+  updated_epoch: number | null,   // from frontmatter.updated; null if missing or malformed
   vocabularies: { "<conf-file stem>": [item, ...] }
 }
 ```
 
-- **`frontmatter`** projects every declared frontmatter field. A list-valued field resolves to a
-  JSON array regardless of which YAML list style the note itself uses — flow (`tags: [a, b]`) and
-  block (`tags:` / `  - a` / `  - b`) both produce the same value here.
-- **`body.section_names`** is a flat list of heading titles, presence-only — no position, no
-  content. It's what lets a rule span frontmatter *and* body structure in one expression, e.g. "a
-  task note whose `status` is `REVIEW` must have a `Notes` section":
-  `{"or": [{"ne": [{"var": "frontmatter.status"}, "REVIEW"]}, {"in": ["Notes", {"var": "body.section_names"}]}]}`.
-- **`id_is_unique`** is precomputed by the write path itself, not by any operator's own logic: on
-  creation (or a schema migration), the write path scans the vault for another note whose
-  `note_id`/`task_id` collides with the candidate's, but only when the schema's own `checks:`
-  actually reference `id_is_unique` in the first place — a schema with no identity check triggers
-  no scan at all. On an ordinary update it's `null`, not `false`, so `on_create: {var: id_is_unique}`
-  reads correctly either way.
-- **`created_epoch`**/**`updated_epoch`** turn `frontmatter.created`/`frontmatter.updated` into
-  real Unix instants, so a comparison like `lte: [{var: created_epoch}, {var: updated_epoch}]`
-  compares actual elapsed time rather than doing a lexical string compare — the naive approach gets
-  a DST transition backwards, since `"+01:00"` sorts before `"+02:00"` even when it names the later
-  instant.
+- **`frontmatter`** holds every declared frontmatter field. A list field is a JSON array whichever list style the note uses: flow (`tags: [a, b]`) and block (`tags:` with `- a` lines) give the same value.
+- **`body.section_names`** is a flat list of heading titles, with no position and no content. It lets one rule cover both frontmatter and body structure, for example "a task note whose `status` is `REVIEW` has a `Notes` section": `{"or": [{"ne": [{"var": "frontmatter.status"}, "REVIEW"]}, {"in": ["Notes", {"var": "body.section_names"}]}]}`.
+- **`body.blocks`** and **`body.sections`** are the body parsed into paragraphs, list items and the other blocks, and into its sections. [Blocks and sections](#blocks-and-sections) lists their members. They are built only when a rule, a `When`, a `For_Each` or a `Where` of the schema names `body.blocks` or `body.sections`, so a schema that does not read them costs nothing extra.
+- **`id_is_unique`** is computed by the write path, not by an operator. On creation or a schema migration, the write path scans the vault for another note with the same `note_id` or `task_id`, but only when the schema uses `id_is_unique`. A field with `Unique => True` adds such a check (see [Derived checks](synapse-note-schema.md#derived-checks)). A schema without one triggers no scan. On an ordinary update the value is `null`, not `false`, so `{"on_create": {"var": "id_is_unique"}}` reads correctly either way.
+- **`created_epoch`** and **`updated_epoch`** turn `frontmatter.created` and `frontmatter.updated` into Unix instants, so `{"lte": [{"var": "created_epoch"}, {"var": "updated_epoch"}]}` compares real time instead of strings. A string compare gets a daylight-saving change wrong, since `"+01:00"` sorts before `"+02:00"` even when it names the later instant.
+
+## Blocks and sections
+
+`body.blocks` is the list of the body's blocks, in order. Each block is an object:
+
+| Member | Value |
+|---|---|
+| `kind` | `paragraph`, `heading`, `quote`, `table_row`, `code`, `list_item` or `task_item` |
+| `text` | The block's text. A paragraph, quote or list item has its lines joined with one space; a quote drops each line's `>` and one space; a list item drops its marker, a task item also its `[ ] ` or `[x] `; a heading is its title without the `#`s; a code block is the lines between its fences, joined with a line feed. |
+| `line` | The block's first line, counted from 1 in the whole note file, frontmatter included. For a code block, the opening fence. |
+| `lines` | The number of lines from the block's first line to its last non-blank line. A paragraph written as one line has `1`. |
+| `section` | The heading path the block is in, below the H1, as `vault-patch` names it (`Approach::Alternatives considered`). `""` above the first `##` heading and for the H1 itself. |
+| `words` | The number of runs of characters in `text` that are not a space, tab or line feed. |
+| `links` | The targets of the wikilinks in the block, normalized, each once, in order. |
+| `depth` | List and task items only: `0` at column zero, one more for every 2 spaces or 1 tab of indentation. |
+| `checked` | Task items only: `true` for `- [x] ` or `- [X] `. |
+
+A paragraph is a run of lines that are not blank, a fence, a heading, a quote, a table row, a list item or indented. A list item runs from its marker line over the indented lines after it, up to a line at column zero or a fence. A line that fits no block, such as an indented line after no list item, belongs to none.
+
+`body.sections` is an object from each section's heading path to the section:
+
+| Member | Value |
+|---|---|
+| `text` | The section's own content, from below its heading to the next heading of any level, blank lines and spaces trimmed at both ends |
+| `line` | The line of its heading in the whole note file |
+| `words` | As for a block, over `text` |
+| `links` | As for a block, over the section's own content |
+
+When two sections have the same heading path, the first one is kept. A missing section reads as `null`, so `{"var": "body.sections.Summary.words"}` is `null` in a note without a `## Summary`. A `var` path splits at every `.`, so a section whose heading contains a dot cannot be read this way.
+
+## Rules over blocks and sections
+
+A `Check` or `Lint` may take three more attributes:
+
+| Attribute | Value | Meaning |
+|---|---|---|
+| `When` | a rule over the note's data | The check or lint runs only when it is true. |
+| `For_Each` | the path of a list, such as `"body.blocks"` | The rule runs once for every item of the list. A value that is not a list has no items. |
+| `Where` | a rule over an item | Only with `For_Each`: an item for which it is false is skipped. |
+
+With `For_Each`, the rule and `Where` read the item's own members (`{"var": "kind"}`, `{"var": "text"}`) and the note's data under `note.` (`{"var": "note.frontmatter.status"}`). `When` reads the note's data directly, as any rule without `For_Each` does.
+
+A failing item is reported as `path:line: message`, with the `line` of the item, or `path: message` for an item without a `line`. A per-item `Check` reports the first item that fails and blocks the write. A per-item `Lint` reports every item that fails, each as its own finding.
+
+The shipped `No_Hard_Wrap` lint flags each paragraph written over more than one line:
+
+```
+Lint No_Hard_Wrap [For_Each => "body.blocks",
+                   Where    => {"==": [{"var": "kind"}, "paragraph"]},
+                   Rule     => {"==": [{"var": "lines"}, 1]},
+                   Message  => "a paragraph is wrapped by hand",
+                   Severity => Warn];
+```
+
+The shipped `Links_Listed` check on design notes reads both the item and the note. Inside `all`, the items are strings, so `note.body.sections.References.links` reads the note's data:
+
+```
+Check Links_Listed [When     => {"!": {"!": {"var": "body.sections.References"}}},
+                    For_Each => "body.blocks",
+                    Where    => {"and": [{"!=": [{"var": "section"}, ""]},
+                                         {"!=": [{"var": "section"}, "References"]}]},
+                    Rule     => {"all": [{"var": "links"},
+                                         {"in": [{"var": ""},
+                                                 {"var": "note.body.sections.References.links"}]}]},
+                    Message  => "a link used here is missing from References"];
+```
+
+`When` and `Where` cannot be a bare `null`, so "the note has a References section" is written as `{"!": {"!": ...}}`, which is true exactly when the section exists. A rule over one section needs no `For_Each`: `{">": [{"var": "body.sections.Summary.words"}, 0]}` is true when the Summary has at least one word.
 
 ## Vocabularies: resolved by reference, not declared
 
-`vocabularies` is keyed by a conf file's name with its extension stripped (`synapse-tag-vocabulary`,
-not `synapse-tag-vocabulary.conf`) — the key can't contain a literal `.`, since `var`'s dotted-path
-resolution has no way to escape one. A schema never declares which vocabulary files it needs in a
-separate field: the write path scans a schema's own `checks:`/`lints:` once at load time for every
-`{"var": "vocabularies.<stem>"}` reference and loads exactly those files, wherever they resolve
-through the standard tiered config cascade (see
-[synapse-config.md](synapse-config.md#where-a-conf-file-actually-lives)). Drop a new
-`<stem>.conf` file where the cascade looks, reference it from a rule, and it just resolves — no
-second place to register it.
+`vocabularies` is keyed by a conf file's name without its extension (`synapse-tag-vocabulary`, not `synapse-tag-vocabulary.conf`). The key cannot contain a `.`, since a `var` path has no way to escape one. A schema never lists the vocabulary files it needs. When the schema is loaded, the write path looks through its checks and lints for every `{"var": "vocabularies.<stem>"}` and loads exactly those files, wherever they resolve in the configuration tiers (see [synapse-config.md](synapse-config.md#where-a-conf-file-actually-lives)). The checks `In_Vocabulary` derives use the same references. To use a new vocabulary, put a `<stem>.conf` file where the tiers look and name it in a rule or in `In_Vocabulary`.
 
-A conf file's own shape decides what its vocabulary items are: a `key=value` line (`synapse-projects.conf`'s
-shape) contributes the value side; a plain line (`synapse-tag-vocabulary.conf`'s shape) contributes
-itself whole.
+A conf file's shape decides its items: a `key=value` line (the shape of `synapse-projects.conf`) gives the value; a plain line (the shape of `synapse-tag-vocabulary.conf`) gives the whole line.
 
 ### Iterating a list (`all`)
 
-"Every tag must be in the allow-list" needs one quantifier plus two built-ins already documented
-above, not a dedicated vocabulary operator:
+"Every tag must be in the vocabulary" needs one quantifier and two built-ins:
 
-```yaml
-- all:
-    - var: frontmatter.tags
-    - in:
-        - var: ''
-        - var: vocabularies.synapse-tag-vocabulary
+```
+{"all": [{"var": "frontmatter.tags"},
+         {"in": [{"var": ""}, {"var": "vocabularies.synapse-tag-vocabulary"}]}]}
 ```
 
-`all`'s condition sees `{"var": ""}` as the tag currently being tested, while `{"var":
-"vocabularies.synapse-tag-vocabulary"}` still resolves against the full data tree — both stay
-reachable in the same expression because `all` threads the current element alongside the data
-tree rather than replacing it.
+Inside `all`, `{"var": ""}` is the tag being tested, while `{"var": "vocabularies.synapse-tag-vocabulary"}` still resolves against the whole data tree. `In_Vocabulary => "synapse-tag-vocabulary"` on a `List` field writes this check for you.
 
-## Diagnostic messages
+When the elements are objects, such as the blocks of `body.blocks`, a path whose first segment is a member of the element reads the element. This view rule is true when no block has "TBD" in its `text`:
 
-An operator's own return value is a bare boolean, so the text a failing entry reports comes from
-an optional `message:` sibling key instead:
-
-```yaml
-- eq:
-    - var: filename.stem
-    - var: frontmatter.title
-  message: 'filename.stem: must equal frontmatter.title'
+```
+{"all": [{"var": "body.blocks"}, {"!": {"in": ["TBD", {"var": "text"}]}}]}
 ```
 
-Omitting `message:` is valid — a failing entry with none falls back to a diagnostic built from the
-rule's own JSON shape (e.g. `rule failed: {"in":[{"var":"frontmatter.project"},{"var":"vocabularies.synapse-projects"}]}`),
-which is legible for debugging but names no note-specific values. Every check in the shipped
-schemas carries an explicit `message:` for exactly that reason.
+A path the element lacks, such as `frontmatter.status`, still reads the whole data tree.
 
-## Severity (`lints:` only)
+## Messages
 
-A `lints:` entry additionally carries `severity`, deciding what happens when it fails — see [the
-`lints:` section of Note Schemas](synapse-note-schema.md#lints) for the `ignore`/`warn`/`error`
-table. `checks:` has no severity: every entry there blocks the write outright.
+An operator gives only a boolean, so the text a failing rule reports comes from elsewhere:
+
+- A `Check` must have a `Message`. That text is what a failing check reports.
+- A check derived from `Unique` or `In_Vocabulary` has a fixed message (see [Derived checks](synapse-note-schema.md#derived-checks)).
+- A `Lint` may have a `Message`. A lint without one reports `rule failed: ` followed by the rule's JSON, for example `rule failed: {"!":{"starts_with":[{"var":"frontmatter.title"},{"var":"frontmatter.task_id"}]}}`.
+- A check or lint with `For_Each` puts the failing item's line before its message: `path:line: message` (see [Rules over blocks and sections](#rules-over-blocks-and-sections)).
+
+## Severity (`Lint` only)
+
+A `Lint` has a `Severity` that decides what happens when it fails; see [Lints in Note Schemas](synapse-note-schema.md#lints) for `Ignore`, `Warn` and `Error`. A `Check` has no severity: every failing check blocks the write.
 
 ## Composing a named operator
 
-Because a custom operator sits in the same dispatch table as every built-in, it composes with
-`and`/`or`/`xor` instead of having to be an entire entry on its own:
+A custom operator sits in the same table as every built-in, so it composes with `and`, `or` and `xor` instead of being a whole rule on its own:
 
-```yaml
-lints:
-  - no_hard_wrap:                  # a named rule alone
-      var: body.prose
-    severity: warn
+```
+Lint  Filled_To_72    [Rule => {"hard_wrap": [{"var": "body.prose"}, 72]}, Severity => Warn];
 
-checks:
-  - and:                           # a named rule composed with a primitive
-      - no_hard_wrap:
-          var: body.prose
-      - eq:
-          - var: frontmatter.status
-          - Ready
-    message: 'body: must be wrap-clean once status reaches Ready'
+Check Review_Is_Filled [Rule => {"or": [{"ne": [{"var": "frontmatter.status"}, "REVIEW"]},
+                                        {"hard_wrap": [{"var": "body.prose"}, 72]}]},
+                        Message => "body: must be filled to 72 columns once status reaches REVIEW"];
 ```
 
-Both forms dispatch through the same evaluator — a schema author reaches for the bare form when
-the whole entry is one rule, and drops it inside a composition the moment it needs to combine with
-something else.
+Both go through the same evaluator. Use the bare form when the whole rule is one operator, and put it inside a composition when it has to combine with something else.
 
-## Worked examples from the shipped schemas
+## Examples from the shipped schemas
 
-`on_create` guarding a one-time check:
+`On => Create` for a check that runs once, on creation:
 
-```yaml
-- on_create:
-    eq:
-      - var: created_epoch
-      - var: updated_epoch
-  message: 'frontmatter.created: must equal frontmatter.updated on creation'
+```
+Check Created_Is_Updated [On => Create,
+                          Rule => {"eq": [{"var": "created_epoch"}, {"var": "updated_epoch"}]},
+                          Message => "frontmatter.created: must equal frontmatter.updated on creation"];
 ```
 
-`on_create` wrapping the precomputed identity scan:
+A field whose value must be unique in the vault and keep its value after creation:
 
-```yaml
-- on_create:
-    var: id_is_unique
-  message: 'frontmatter.note_id: identity already exists'
+```
+Field note_id [Type => String, Required => True, Fixed => True, Unique => True,
+               Pattern => """^[a-z][a-z0-9-]*-[0-9]{3,}$"""];
 ```
 
-A membership check against a vocabulary file, for a single-string field (not wrapped in `all`,
-since `frontmatter.project` is one scalar, not a list):
+A field whose value must be in a vocabulary file:
 
-```yaml
-- in:
-    - var: frontmatter.project
-    - var: vocabularies.synapse-projects
-  message: 'frontmatter.project: not in synapse-projects.conf'
+```
+Field project [Type => String, Required => True, Min_Length => 1,
+               In_Vocabulary => "synapse-projects"];
 ```
 
-A composed built-in as a lint, flagging a title that redundantly repeats its own identity prefix
-(e.g. `sb-908 — Something` when `task_id: sb-908`):
+A lint that flags a title repeating its own id (`sb-908 — Something` when `task_id` is `sb-908`):
 
-```yaml
-lints:
-  - not:
-      starts_with:
-        - var: frontmatter.title
-        - var: frontmatter.task_id
-    severity: warn
 ```
+Lint Title_Without_Id [Rule => {"!": {"starts_with": [{"var": "frontmatter.title"},
+                                                      {"var": "frontmatter.task_id"}]}},
+                       Severity => Warn];
+```
+
+## Overrides for common changes
+
+An override in `<vault>/.synapse/schema-overrides/{kind}/v{n}.synapse` changes a shipped schema by naming its parts (see [Schema overrides](synapse-note-schema.md#schema-overrides)). These are the common changes.
+
+Raising `No_Hard_Wrap` to an error, so a wrapped paragraph blocks the write:
+
+```
+Override Vault_Note [Version => 1] {
+   Lint No_Hard_Wrap [Severity => Error];
+}
+```
+
+Relaxing a pattern, here an id with two digits or more instead of three:
+
+```
+Override Vault_Note [Version => 1] {
+   Field note_id [Pattern => """^[a-z][a-z0-9-]*-[0-9]{2,}$"""];
+}
+```
+
+Making an optional section required:
+
+```
+Override Vault_Design_Note [Version => 1] {
+   Section Open_Questions [Required => True];
+}
+```
+
+Adding a lint. A new part needs the attributes its kind requires, here `Rule`. This one flags every paragraph longer than 120 words:
+
+```
+Override Vault_Task_Note [Version => 1] {
+   Lint Long_Paragraph [For_Each => "body.blocks",
+                        Where    => {"==": [{"var": "kind"}, "paragraph"]},
+                        Rule     => {"<=": [{"var": "words"}, 120]},
+                        Message  => "a paragraph has more than 120 words",
+                        Severity => Warn];
+}
+```
+
+Adding a check works the same way, with `Rule` and `Message`. It runs after the schema's own checks.

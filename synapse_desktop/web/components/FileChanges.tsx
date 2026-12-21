@@ -15,6 +15,7 @@ import type { FileTexts, TextFiles } from '../domain/file-texts.ts'
 import { quoteOf, type ReviewComment } from '../domain/review.ts'
 import type { FileDiff, PatchLine } from '../domain/unified-diff.ts'
 import { useDiffColours } from '../state/useDiffColours.ts'
+import type { ChosenFile } from '../state/state.ts'
 import { useFileTexts } from '../state/useFileTexts.ts'
 import { CodeView } from './CodeView.tsx'
 import { diffLineTokens, type LineToken } from './editor/highlight-lines.ts'
@@ -506,12 +507,20 @@ export interface Shut {
   onToggle: (item: string) => void
 }
 
+// The file chosen in each list, by the list's scope. Kept outside the lists, as `Shut` is, so that a
+// choice stays when the list is taken off the screen and shown again.
+export interface Chosen {
+  files: Readonly<Record<string, ChosenFile>>
+  onChoose: (scope: string, choice: ChosenFile) => void
+}
+
 export function FileChanges({
   set,
   focusFile,
   resetKey,
   readFile,
   shut,
+  chosen,
   scope,
   review = null,
   imageFiles = null,
@@ -526,6 +535,7 @@ export function FileChanges({
   // Reads a new file's whole patch when its row is chosen; null when the set has every file's.
   readFile: ((path: string) => Promise<FileDiff | null>) | null
   shut: Shut
+  chosen: Chosen
   // Tells this list's folders from those of the same name in another list.
   scope: string
   // How the diff is commented on; none where it cannot be.
@@ -537,7 +547,7 @@ export function FileChanges({
   // The versions of a file are to be opened over the window.
   onOpenTexts: (opened: OpenedTexts) => void
 }) {
-  const [selection, setSelection] = useState<{ key: string; path: string } | null>(null)
+  const selection = chosen.files[scope] ?? null
   const [opened, setOpened] = useState<{ path: string; diff: FileDiff | null } | null>(null)
 
   const files = set.files
@@ -603,7 +613,7 @@ export function FileChanges({
                     key={file.path}
                     file={file}
                     selected={file.path === current?.path}
-                    onSelect={() => setSelection({ key: resetKey, path: file.path })}
+                    onSelect={() => chosen.onChoose(scope, { key: resetKey, path: file.path })}
                   />
                 ))}
             </div>

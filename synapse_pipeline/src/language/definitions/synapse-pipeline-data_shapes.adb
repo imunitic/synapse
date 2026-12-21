@@ -1,29 +1,20 @@
-with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
+
+with Synapse.Core.JSON.Builders;
 
 package body Synapse.Pipeline.Data_Shapes is
 
    use Ada.Strings.Unbounded;
    use type JSON.Kind;
-   use type JSON.Member;
 
-   package Member_Lists is new Ada.Containers.Vectors (Positive, JSON.Member);
+   use Synapse.Core.JSON.Builders;
 
    function Is_Object (Item : JSON.Value) return Boolean is
      (JSON.Kind_Of (Item) = JSON.JSON_Object);
 
    function Member (Key : String; Item : JSON.Value) return JSON.Member is
      (Key => To_Unbounded_String (Key), Item => Item);
-
-   function To_Object (List : Member_Lists.Vector) return JSON.Value is
-      Members : JSON.Member_Array (1 .. Natural (List.Length));
-   begin
-      for I in Members'Range loop
-         Members (I) := List (I);
-      end loop;
-      return JSON.Make_Object (Members);
-   end To_Object;
 
    --  The field mapping Shapes declares, or null when it has none.
    function Fields_Of (Shapes : JSON.Value) return JSON.Value is

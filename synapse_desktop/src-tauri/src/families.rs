@@ -2,9 +2,9 @@
 //! the projects and conventions, and what it says of the machine.
 
 use crate::agents::{
-    created_path, edit_note, generate_text, note_prompt, paths_of, reason_of, restore_note,
-    set_note_status, vault_dir_of, Access, AgentChoice, AgentRunner, GenerateRequest, NoteSession,
-    NoteSessionRun, OnLine,
+    created_path, edit_note, generate_text, note_prompt_with, note_schema_from, paths_of,
+    reason_of, restore_note, set_note_status, vault_dir_of, Access, AgentChoice, AgentRunner,
+    GenerateRequest, NoteSession, NoteSessionRun, OnLine,
 };
 use crate::cli::{cli_environment, refuse_cli, CliBytesRunner, CliRun, CliRunner};
 use crate::code_index::CodeIndexes;
@@ -30,6 +30,7 @@ use crate::runs::{
     ask_run, runs_folders, socket_path, stop_child_run, AskError, CommandError, RunReply,
     RunStarter,
 };
+use crate::schemas::write_schema;
 use crate::status::{
     diagnose, find_content_root, inspect_integrations, LoginEnvironment, LoginPath, VersionOf,
 };
@@ -73,6 +74,8 @@ pub struct Context {
     pub bundled_roots: Vec<PathBuf>,
     /// The usage of the harnesses, published on the `usage` topic.
     pub usage: Usage,
+    /// The app links from the host's terminals, for the page that subscribed to them last.
+    pub links: crate::terminal_links::LinkHub,
 }
 
 impl Context {
@@ -95,6 +98,7 @@ impl Context {
                 config_file(&environment),
                 login_path.clone(),
             ),
+            links: crate::terminal_links::LinkHub::default(),
             login_path,
             runs: RunStarter::new("synapse-pipeline", environment.env.clone())
                 .with_login_environment(LoginEnvironment::shell(&environment)),
@@ -546,6 +550,26 @@ pub fn next_families(handlers: &mut Handlers, context: Arc<Context>) {
         }
     });
 
+    let c = context.clone();
+    handlers.on::<SchemaWriteParams, WrittenPath, _, _>("schema.write", move |params| {
+        let c = c.clone();
+        async move {
+            let config = c.config()?;
+            let settings = c
+                .cli
+                .run(CliRun::new(
+                    CliBinary::Synapse,
+                    &["config", "list", "--format", "json"],
+                    config,
+                ))
+                .await
+                .map_err(HostError::unavailable)?;
+            let vault = vault_dir_of(&settings.stdout)
+                .ok_or_else(|| HostError::conflict("no vault is set up to write the schema in"))?;
+            write_schema(Path::new(&vault), params)
+        }
+    });
+
     let c = context;
     handlers.on::<HistoryParams, HistoryAnswer, _, _>("history.get", move |params| {
         let environment = c.environment.clone();
@@ -650,6 +674,7 @@ async fn create_note(
         model,
         effort,
         project,
+        schema,
         ..
     } = request
     else {
@@ -668,6 +693,22 @@ async fn create_note(
         Some(name) => Some(projects.iter().find(|p| &p.name == name).ok_or_else(|| {
             HostError::conflict(format!("{name} is not a project in synapse-projects.conf"))
         })?),
+    };
+    // A note that declares a schema starts from that schema's starting note.
+    let schema = match schema {
+        None => None,
+        Some(id) => {
+            let shown = context
+                .cli
+                .run(CliRun::new(
+                    CliBinary::Synapse,
+                    &["schema", "show", id, "--json"],
+                    config.clone(),
+                ))
+                .await
+                .map_err(HostError::unavailable)?;
+            Some(note_schema_from(id, &shown)?)
+        }
     };
     let list = || async {
         let result = context
@@ -690,9 +731,16 @@ async fn create_note(
         Ok(paths_of(&result.stdout))
     };
     let before: std::collections::BTreeSet<String> = list().await?.into_iter().collect();
-    let run = session(note_prompt(*what, prompt, harness, &projects, chosen))
-        .await
-        .map_err(HostError::unavailable)?;
+    let run = session(note_prompt_with(
+        *what,
+        prompt,
+        harness,
+        &projects,
+        chosen,
+        schema.as_ref(),
+    ))
+    .await
+    .map_err(HostError::unavailable)?;
     if let Some(path) = created_path(&run.stdout, &before, &list().await?) {
         return Ok(path);
     }

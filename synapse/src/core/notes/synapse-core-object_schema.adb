@@ -258,7 +258,8 @@ package body Synapse.Core.Object_Schema is
                      Result : constant Check_Result :=
                        Entry_Rule
                          (Element (Checks, I), "checks", I,
-                          JSON_Logic.No_Operators, False);
+                          JSON_Logic.No_Operators,
+                          With_Severity => False, Per_Item => False);
                   begin
                      if not Note_Schema.Check_Results.Is_Success (Result) then
                         Add

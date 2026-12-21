@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { fakeTransport } from './fake-transport.ts'
 import {
   duplicatePaths,
+  headingPath,
   noteOutline,
   outlineTree,
   pairHeadings,
@@ -225,5 +226,36 @@ describe('visibleTitle', () => {
   it('keeps snake_case and the markdown inside a code span', () => {
     expect(visibleTitle('The snake_case_name')).toBe('The snake_case_name')
     expect(visibleTitle('Use `a *b* c`')).toBe('Use a *b* c')
+  })
+})
+
+describe('headingPath', () => {
+  const headings = [
+    'Talk',
+    'Talk::Status',
+    'Talk::Approach',
+    'Talk::Approach::Alternatives considered',
+    'Talk::Approach::Notes',
+    'Talk::Notes',
+  ].map((path) => ({
+    path,
+    title: path.split('::').at(-1) ?? path,
+    depth: path.split('::').length,
+  }))
+
+  it('finds a heading by its path below the title, or by its last part when only one has it', () => {
+    expect(headingPath(headings, 'Approach::Alternatives considered')).toBe(
+      'Talk::Approach::Alternatives considered',
+    )
+    expect(headingPath(headings, 'Alternatives considered')).toBe(
+      'Talk::Approach::Alternatives considered',
+    )
+    expect(headingPath(headings, 'Status')).toBe('Talk::Status')
+  })
+
+  it('prefers the path to a last part that two headings share, and finds nothing else', () => {
+    expect(headingPath(headings, 'Notes')).toBe('Talk::Notes')
+    expect(headingPath(headings, 'Approach::Notes')).toBe('Talk::Approach::Notes')
+    expect(headingPath(headings, 'Nothing')).toBeNull()
   })
 })

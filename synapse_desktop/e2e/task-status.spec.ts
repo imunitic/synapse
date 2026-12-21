@@ -56,7 +56,9 @@ async function openNote(page: Page, folders: string[], name: string) {
   await page.goto('/')
   await openSection(page, 'Vault')
   const panel = sidePanel(page)
-  for (const folder of folders) await panel.getByRole('button', { name: folder }).click()
+  for (const folder of folders) {
+    await panel.getByRole('button', { name: folder, exact: true }).click()
+  }
   await panel.getByRole('button', { name }).click()
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
 }
@@ -95,7 +97,7 @@ test('a note that is already done shows the check filled, and it cannot be press
     TASK.replace('status: REVIEW', 'status: DONE'),
   )
   await openNote(page, ['tasks', 'p'], 'Make the widget')
-  await expect(page.getByRole('button', { name: 'Done' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Mark as done' })).toHaveCount(0)
 })
 

@@ -37,9 +37,15 @@ package Synapse.Core.Schema_Rules is
    --  Whether `{"var": Path}` occurs anywhere in Rule, as an exact match.
    function References_Var (Rule : JSON.Value; Path : String) return Boolean;
 
+   --  Whether some `{"var": P}` in Rule has P equal to Prefix or starting
+   --  with Prefix and a dot, so `body.blocks` matches `body.blocks.1` but
+   --  not `body.blockset`.
+   function References_Var_Prefix
+     (Rule : JSON.Value; Prefix : String) return Boolean;
+
    --  The shape of one `checks:` or `lints:` entry: exactly one key that
-   --  defines the rule (any operator name) besides the optional `message` and
-   --  `severity`.
+   --  defines the rule (any operator name) besides the optional `message`,
+   --  `severity`, `name`, `when`, `for_each` and `where`.
    type Entry_Shape (Is_Rule : Boolean := False) is record
       case Is_Rule is
          when True =>
@@ -69,5 +75,11 @@ package Synapse.Core.Schema_Rules is
    --  Whether a `checks:` entry references `id_is_unique`, so a caller can
    --  skip a vault-wide identity scan for a schema that never asks.
    function Needs_Identity_Scan (Schema : JSON.Value) return Boolean;
+
+   --  Whether a `checks:` or `lints:` entry reads `body.blocks` or
+   --  `body.sections`: its rule, `when` or `where` references either by
+   --  References_Var_Prefix, or its `for_each` is one of them. A caller
+   --  builds the blocks of a note only for such a schema.
+   function Needs_Blocks (Schema : JSON.Value) return Boolean;
 
 end Synapse.Core.Schema_Rules;

@@ -35,6 +35,7 @@ import type {
   RunInputRequest,
   RunRequest,
   RunSelection,
+  SchemaWrite,
   TerminalHandle,
   TerminalInfo,
   TerminalListener,
@@ -104,6 +105,10 @@ export class BusTransport implements Transport {
 
   writeView(item: ViewWrite): Promise<{ path: string }> {
     return this.bus.request('view.write', item)
+  }
+
+  writeSchema(item: SchemaWrite): Promise<{ path: string }> {
+    return this.bus.request('schema.write', item)
   }
 
   snapshotChanges(folder: string): Promise<Snapshot> {
@@ -345,6 +350,13 @@ export class BusTransport implements Transport {
     return this.bus.subscribe('usage', (data) => {
       const parsed = usageEventSchema.safeParse(data)
       if (parsed.success) onEvent(parsed.data)
+    })
+  }
+
+  // A link that is not text is dropped.
+  watchLinks(onLink: (link: string) => void): Unsubscribe {
+    return this.bus.subscribe('links', (data) => {
+      if (typeof data === 'string') onLink(data)
     })
   }
 

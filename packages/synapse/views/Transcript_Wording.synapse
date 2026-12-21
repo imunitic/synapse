@@ -1,0 +1,6 @@
+View Transcript_Wording [Description => "Design notes that tell how the discussion went (No_Transcript).",
+   Where  => {"and": [{"glob": ["designs/*", {"var": "path"}]},
+                      {"!": {"all": [{"var": "body.blocks"},
+                                     {"!": {"or": [{"in": ["the user pointed out", {"var": "text"}]},
+                                                   {"in": ["corrected during discussion", {"var": "text"}]}]}}]}}]},
+   Fields => ["frontmatter.title", "path"]];

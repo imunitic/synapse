@@ -77,9 +77,9 @@ behind what's actually on disk.
 
 Filenames are the human-readable title itself — no timestamp prefix, no slug — since a wikilink
 resolves by filename stem, not by title or path. Newly authored notes declare one of four shipped
-contracts: `vault-note/v1`, `vault-design-note/v1` or `vault-task-note/v1`. Their YAML schema files
+contracts: `vault-note/v1`, `vault-design-note/v1` or `vault-task-note/v1`. Their schema files
 ship under `packages/synapse/schema/` and resolve at runtime from
-`$SYNAPSE_CONTENT_ROOT/schema/{schema-id}.yaml`.
+`$SYNAPSE_CONTENT_ROOT/schema/{schema-id}.synapse`.
 
 The validator checks required typed frontmatter, filename/title/H1 equality, the note kind's
 Markdown outline, configured project/tag vocabularies, immutable creation/identity fields, and
@@ -100,12 +100,15 @@ The schema contract itself — the DSL, the v1 reference, how enforcement relate
 declared keys, and the write path — is documented in
 [synapse-note-schema.md](synapse-note-schema.md).
 
+A vault can also have note schemas of its own, for kinds of note Synapse does not ship, at `<vault>/.synapse/schema/{kind}/v{n}.synapse`. They are looked up before the shipped ones, the shipped ids are reserved, and `synapse schema list|show|check|new` lists, shows, checks and starts them; see [Where schema files live](synapse-note-schema.md#where-schema-files-live) and [The `synapse schema` commands](synapse-note-schema.md#the-synapse-schema-commands). The `synapse-schema` skill builds one with an agent in a terminal.
+
 ### Checking conformance
 
 `synapse vault-check` runs a read-only audit over every schema-declaring note in one pass:
 it lists the vault, resolves the schema each note declares, validates the schema document
-and the note itself, prints one `note <TAB> message` line per violation, and exits `0`
-when all declared notes conform or `1` when any doesn't. It reports a summary like
+and the note itself, prints one `note <TAB> schema-id (vault|package|missing) <TAB> message`
+line per violation, and exits `0` when all declared notes conform or `1` when any doesn't. It
+reports a summary like
 
 ```
 244 notes: 0 schema-declaring (0 conformant, 0 violations), 244 legacy

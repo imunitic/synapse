@@ -104,6 +104,51 @@ describe('the new view and report pages', () => {
   })
 })
 
+describe('schema pages', () => {
+  it('are a page for each schema, named by its id, opened once, in the vault', () => {
+    const task = { kind: 'schema', id: 'vault-task-note/v1' } as const
+    const meeting = { kind: 'schema', id: 'meeting-note/v1' } as const
+    expect(pageId(task)).toBe('schema:vault-task-note/v1')
+    expect(pageTitle(task)).toBe('vault-task-note/v1')
+    expect(sectionOf(meeting)).toEqual({ section: 'vault' })
+    expect(sidebarOf(meeting)).toBeNull()
+    const opened = run([
+      { type: 'openPage', page: task },
+      { type: 'openPage', page: meeting },
+      { type: 'openPage', page: task },
+    ])
+    expect(opened.tabs.map((t) => t.id)).toEqual([
+      'schema:vault-task-note/v1',
+      'schema:meeting-note/v1',
+    ])
+    expect(opened.activeId).toBe('schema:vault-task-note/v1')
+    expect(opened.section).toBe('vault')
+  })
+
+  it('have one new schema page, in the vault, that gives way to the schema made', () => {
+    const page = { kind: 'new-schema' } as const
+    expect(pageId(page)).toBe('new-schema')
+    expect(pageTitle(page)).toBe('New schema')
+    expect(sectionOf(page)).toEqual({ section: 'vault' })
+    const twice = run([
+      { type: 'openPage', page },
+      { type: 'openPage', page },
+    ])
+    expect(twice.tabs.map((t) => t.id)).toEqual(['new-schema'])
+    const made = run(
+      [
+        {
+          type: 'definitionCreated',
+          closeId: 'new-schema',
+          page: { kind: 'schema', id: 'meeting-note/v1' },
+        },
+      ],
+      twice,
+    )
+    expect(made.tabs.map((t) => t.id)).toEqual(['schema:meeting-note/v1'])
+  })
+})
+
 describe('the new note page', () => {
   it('is one tab, with its own id and title, that opening again does not repeat', () => {
     const page = { kind: 'new-note' } as const
@@ -125,6 +170,21 @@ describe('the new note page', () => {
     })
     expect(done.tabs.map((t) => t.id)).toEqual(['note:research/A.md'])
     expect(done.reloadToken).toBe(opened.reloadToken + 1)
+  })
+})
+
+describe('the new note page of a schema', () => {
+  it('is a tab of its own for each schema, apart from the plain new note page', () => {
+    const page = { kind: 'new-note', schema: 'meeting-note/v1' } as const
+    expect(pageId(page)).toBe('new-note:meeting-note/v1')
+    expect(pageTitle(page)).toBe('New meeting-note/v1 note')
+    const both = reduce(reduce(initialState, { type: 'openPage', page }), {
+      type: 'openPage',
+      page: { kind: 'new-note' },
+    })
+    expect(both.tabs.map((t) => t.id)).toEqual(['new-note:meeting-note/v1', 'new-note'])
+    expect(reduce(both, { type: 'openPage', page }).tabs).toHaveLength(2)
+    expect(both.section).toBe('vault')
   })
 })
 
@@ -1013,6 +1073,36 @@ describe('the Changes sidebar', () => {
     state = reduce(state, { type: 'closeTerminal', id: 's1' })
     state = reduce(state, { type: 'closeTab', id: 'execution:exec-1' })
     expect(state.changesShut).toEqual({ s2: ['/w/one'] })
+  })
+
+  it('keeps the file chosen in each list for each session and run, until that one is closed', () => {
+    let state = run(
+      [
+        { type: 'openTerminal', kind: 'Shell', cwd: '/w', id: 's1' },
+        { type: 'openTerminal', kind: 'Shell', cwd: '/w', id: 's2' },
+        { type: 'openPage', page: { kind: 'execution', id: 'exec-1' } },
+      ],
+      startState,
+    )
+    const choose = (owner: string, scope: string, path: string) =>
+      reduce(state, { type: 'chooseChangesFile', owner, scope, choice: { key: 'k', path } })
+    state = choose('s1', '/w/one', 'a.txt')
+    state = choose('s1', '/w/two', 'b.txt')
+    state = choose('s2', '/w/one', 'c.txt')
+    state = choose('exec-1', '/w/one', 'd.txt')
+    // A second choice in a list takes the place of the first, and touches no other list.
+    state = choose('s1', '/w/one', 'e.txt')
+    expect(state.changesChosen).toEqual({
+      s1: { '/w/one': { key: 'k', path: 'e.txt' }, '/w/two': { key: 'k', path: 'b.txt' } },
+      s2: { '/w/one': { key: 'k', path: 'c.txt' } },
+      'exec-1': { '/w/one': { key: 'k', path: 'd.txt' } },
+    })
+    // Another page in between changes nothing.
+    state = reduce(state, { type: 'activateTab', id: 'home' })
+    expect(state.changesChosen['s1']?.['/w/one']?.path).toBe('e.txt')
+    state = reduce(state, { type: 'closeTerminal', id: 's1' })
+    state = reduce(state, { type: 'closeTab', id: 'execution:exec-1' })
+    expect(state.changesChosen).toEqual({ s2: { '/w/one': { key: 'k', path: 'c.txt' } } })
   })
 
   it('comes to the changes of a run when its activity names a file, whatever tab it showed', () => {

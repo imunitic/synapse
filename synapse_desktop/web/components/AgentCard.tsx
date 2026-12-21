@@ -13,10 +13,10 @@ export function AgentCard({
   current,
   onWritten,
 }: {
-  // A definition of synapse-pipeline, or a view or a report of the vault.
-  definition: DefinitionKind | ViewKind
+  // A definition of synapse-pipeline, a view or a report of the vault, or a note schema.
+  definition: DefinitionKind | ViewKind | 'schema'
   // What exists, or null until it has been read.
-  existing: { definitions: { name: string; kind: DefinitionKind | ViewKind }[] } | null
+  existing: { definitions: { name: string; kind: DefinitionKind | ViewKind | 'schema' }[] } | null
   // The text to change; absent when the definition is to be written new.
   current?: string
   onWritten: (text: string) => void
@@ -27,7 +27,7 @@ export function AgentCard({
   const [failure, setFailure] = useState<string | null>(null)
   const run = useRun()
   const label =
-    definition === 'view' || definition === 'report'
+    definition === 'view' || definition === 'report' || definition === 'schema'
       ? definition
       : DEFINITION_LABELS[definition].singular
 

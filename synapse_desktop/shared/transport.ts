@@ -211,10 +211,25 @@ export type ViewWrite =
   | { mode: 'replace'; kind: 'view' | 'report'; id: string; previous: string; text: string }
   | { mode: 'delete'; kind: 'view' | 'report'; id: string }
 
+// A note schema of the vault to write in `<vault>/.synapse/schema/<id>.synapse`, or with the target
+// `override` the vault's override of a shipped schema in
+// `<vault>/.synapse/schema-overrides/<id>.synapse`: a new override, the text of one that was read,
+// or none. A new schema is made by `synapse schema new`.
+export type SchemaWrite =
+  | { mode: 'create'; target: 'override'; id: string; text: string }
+  | {
+      mode: 'replace'
+      target?: 'schema' | 'override'
+      id: string
+      previous: string
+      text: string
+    }
+  | { mode: 'delete'; target?: 'schema' | 'override'; id: string }
+
 // A description to have an agent write a definition from. What exists is given
 // so that the text reuses it and does not take a name that is used.
 export interface GenerateRequest {
-  kind: 'pipeline' | 'system' | 'agent' | 'prompt' | 'view' | 'report'
+  kind: 'pipeline' | 'system' | 'agent' | 'prompt' | 'view' | 'report' | 'schema'
   prompt: string
   // The harness that writes it; the default harness when absent.
   harness?: Harness
@@ -227,7 +242,7 @@ export interface GenerateRequest {
   current?: string
   definitions: {
     name: string
-    kind: 'pipeline' | 'system' | 'agent' | 'prompt' | 'view' | 'report'
+    kind: 'pipeline' | 'system' | 'agent' | 'prompt' | 'view' | 'report' | 'schema'
   }[]
   // The id the client made for this run, to watch and stop it by.
   run?: string
@@ -338,6 +353,8 @@ export interface NoteRequest {
   prompt: string
   // The project of a task or design note, by name; the agent matches one when absent.
   project?: string
+  // The schema the note declares, by id; the note is then written from its starting note.
+  schema?: string
   // The harness that writes it; the default harness when absent.
   harness?: Harness
   // The model it is asked to use; the default model of the harness when absent.
@@ -526,6 +543,9 @@ export interface Transport {
   watch(place: WatchPlace, onChange: () => void): Unsubscribe
   // How much of each harness's limit is used: the last reading at once, then each new one.
   watchUsage(onEvent: (event: UsageEvent) => void): Unsubscribe
+  // The app links a program in one of the host's terminals sent to the page; only a host that
+  // serves the page in a browser has them.
+  watchLinks?(onLink: (link: string) => void): Unsubscribe
 
   // `records` is the card's records folder when the run is a Home card's.
   runRequest(executionId: string, request: RunRequest, records?: string): Promise<RunAnswer>
@@ -551,6 +571,9 @@ export interface Transport {
   // Writes or removes a view or report in `<vault>/.synapse/views/` or `.synapse/reports/`. A new
   // file never replaces one, and a replace is refused when the file no longer holds `previous`.
   writeView(item: ViewWrite): Promise<{ path: string }>
+  // Replaces or removes a note schema in `<vault>/.synapse/schema/`. A replace is refused when the
+  // file no longer holds `previous`, and the ids of the shipped schemas are refused.
+  writeSchema(item: SchemaWrite): Promise<{ path: string }>
 
   // What is not committed in a folder: the tree of its last commit, which is null when the folder is
   // not in a git repository, and the changes since a tree. Nothing in the repository is touched.

@@ -439,6 +439,11 @@ export function Shell() {
                 onToggle: (item) =>
                   owner !== null && dispatch({ type: 'toggleChangesShut', owner, item }),
               }}
+              chosen={{
+                files: owner === null ? {} : (state.changesChosen[owner] ?? {}),
+                onChoose: (scope, choice) =>
+                  owner !== null && dispatch({ type: 'chooseChangesFile', owner, scope, choice }),
+              }}
               activity={
                 session === null
                   ? null
@@ -519,10 +524,9 @@ export function Shell() {
             terminals={state.terminals}
             activeTerminal={state.activeTerminal}
             onClose={() => dispatch({ type: 'closeRunDialog' })}
-            onStarted={(id) => {
-              dispatch({ type: 'closeRunDialog' })
-              dispatch({ type: 'openPage', page: { kind: 'execution', id } })
-            }}
+            // A run without a terminal needs nothing from the person now: the page that shows
+            // stays, and the run is in the Executions list.
+            onStarted={() => dispatch({ type: 'closeRunDialog' })}
             onStartInteractive={(input, folder, runName, selection) => {
               const pipeline = state.runDialog?.pipeline
               dispatch({ type: 'closeRunDialog' })

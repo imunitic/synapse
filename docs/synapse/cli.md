@@ -43,6 +43,8 @@ usage: synapse <subcommand> [args]
   vault-write <path>         write a note's full body, from stdin
   vault-list                 every note in the vault, recursively
   vault-check                read-only conformance audit over schema-declaring notes
+  schema list|show <id>|check <file>|-|new <kind> [--json]
+                             the note schemas of the vault and the package
   vault-search [--fields <f1,f2,...>]   JsonLogic filter from stdin, TSV rows out
   vault-search-text <query> [--namespace <repo>@<branch>] [--path-filter]   full-text search: node, score, matching line ranges
   vault-doc-map <path>       headings/block ids/frontmatter keys, for a vault-patch target
@@ -231,6 +233,20 @@ usage: synapse vault-check [--source -] [--format json|text]
   and every view and report file
   --source - check only the view or report text on stdin
   --format   text (the default) or json (synapse-vault-check/v1)
+```
+
+### synapse schema
+
+```
+usage: synapse schema list [--json]
+       synapse schema show <id> [--json]
+       synapse schema check <file>|- [--json]
+       synapse schema new <kind> [--json]
+
+  list   every schema: id, vault or package, and the notes that declare it
+  show   a schema's text and what it says in words
+  check  the problems of one schema or override text, from a file or stdin
+  new    a starting schema at .synapse/schema/<kind>/v1.synapse in the vault
 ```
 
 ### synapse vault-search

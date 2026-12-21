@@ -114,6 +114,36 @@ test('the Changes sidebar is shut until it is opened, and shows what changed in 
   }
 })
 
+test('the file chosen in the Changes tab stays chosen after another tab or page', async ({
+  page,
+}) => {
+  const dir = repository()
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
+    mkdirSync(join(dir, 'src'))
+    writeFileSync(join(dir, 'src', 'new.txt'), 'hello\nworld\n')
+    await toggle(page).click()
+    const files = sidebar(page).getByRole('group', { name: 'Changed files' })
+    await files.getByRole('button', { name: /new\.txt/ }).click()
+    const chosen = sidebar(page).getByRole('region', { name: 'Changes in src/new.txt' })
+    await expect(chosen).toContainText('hello')
+
+    // Another tab of the sidebar and back.
+    await sidebar(page).getByRole('tab', { name: 'Git' }).click()
+    await expect(chosen).toHaveCount(0)
+    await sidebar(page).getByRole('tab', { name: 'Changes' }).click()
+    await expect(chosen).toContainText('hello')
+
+    // Another page and back.
+    await page.getByRole('tab', { name: 'Home' }).click()
+    await page.getByRole('tab', { name: 'Terminals' }).click()
+    await expect(chosen).toContainText('hello')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test.describe('with room to widen the sidebar', () => {
   test.use({ viewport: { width: 1600, height: 900 } })
 

@@ -1,0 +1,13 @@
+{
+  "name": "schema.write",
+  "params": {
+    "mode": "replace",
+    "target": "override",
+    "id": "vault-task-note/v1",
+    "previous": "a",
+    "text": "b"
+  },
+  "result": {
+    "path": "/vault/.synapse/schema-overrides/vault-task-note/v1.synapse"
+  }
+}

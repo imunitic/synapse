@@ -5,9 +5,12 @@ with Ada.Streams.Stream_IO;
 with AUnit.Assertions;
 with Synapse.Core.Note_Operators;
 with Synapse.Core.Schema_Rules;
-with Synapse.Core.Schema_YAML;
+with Synapse.Core.Schema_Language;
+with Synapse.Test_Schema_YAML;
 
 package body Synapse.Core.Note_Schema.Tests is
+
+   package Schema_YAML renames Synapse.Test_Schema_YAML;
 
    use AUnit.Assertions;
    use JSON;
@@ -252,6 +255,34 @@ package body Synapse.Core.Note_Schema.Tests is
            ("      type: string" & LF & "      required: true" & LF &
             "      min_length: 3" & LF));
    end A_Schema_Without_Descriptions_Is_Valid_As_Before;
+
+   procedure A_Role_Is_Accepted_On_A_Field_And_A_Section
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Prefix : constant String := "schema.frontmatter.fields.title";
+
+      function Sections (Lines : String) return String is
+        (With_Body (H1_Ok & "  sections:" & LF & Lines));
+   begin
+      Accepts (With_Field ("      type: string" & LF & "      role: id" & LF));
+      Accepts
+        (With_Field ("      type: string" & LF & "      role: status" & LF));
+      Rejects
+        (With_Field ("      type: string" & LF & "      role: owner" & LF),
+         Prefix & ".role: must be id or status");
+      Rejects
+        (With_Field ("      type: string" & LF & "      role: 5" & LF),
+         Prefix & ".role: must be id or status");
+      Accepts
+        (Sections
+           ("    - title: Status" & LF & "      role: status" & LF
+            & "      content:" & LF & "        type: string" & LF
+            & "        enum: [A, B]" & LF));
+      Rejects
+        (Sections ("    - title: Status" & LF & "      role: id" & LF),
+         "schema.body.sections[0].role: must be status");
+   end A_Role_Is_Accepted_On_A_Field_And_A_Section;
 
    procedure Pattern_Faults_Have_Stable_Names
      (T : in out Test_Cases_Class)
@@ -503,6 +534,9 @@ package body Synapse.Core.Note_Schema.Tests is
 
    procedure Lints_Are_Checked (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
+      Wrap : constant String :=
+        "  - hard_wrap:" & LF & "      - var: body.prose" & LF & "      - 80"
+        & LF;
    begin
       Accepts (Head & Fm_Ok & Body_Ok & Checks_Ok);
       Rejects
@@ -512,22 +546,16 @@ package body Synapse.Core.Note_Schema.Tests is
         (With_Lints ("  - severity: warn" & LF),
          "schema.lints[0]: exactly one rule operator is required");
       Rejects
-        (With_Lints
-           ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-            "    severity: warn" & LF & "    extra: 1" & LF),
+        (With_Lints (Wrap & "    severity: warn" & LF & "    extra: 1" & LF),
          "schema.lints[0]: exactly one rule operator is required");
       Rejects
-        (With_Lints
-           ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-            "    message: 5" & LF & "    severity: warn" & LF),
+        (With_Lints (Wrap & "    message: 5" & LF & "    severity: warn" & LF),
          "schema.lints[0].message: must be string");
       Rejects
-        (With_Lints ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF),
+        (With_Lints (Wrap),
          "schema.lints[0].severity: required string is missing");
       Rejects
-        (With_Lints
-           ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-            "    severity: critical" & LF),
+        (With_Lints (Wrap & "    severity: critical" & LF),
          "schema.lints[0].severity: unsupported value 'critical'");
       Rejects
         (With_Lints
@@ -537,19 +565,54 @@ package body Synapse.Core.Note_Schema.Tests is
       Rejects
         (With_Lints ("  - eq: null" & LF & "    severity: warn" & LF),
          "schema.lints[0].eq: a bare null is not valid here");
-      Accepts
-        (With_Lints
-           ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-            "    severity: ignore" & LF));
-      Accepts
-        (With_Lints
-           ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-            "    severity: warn" & LF));
-      Accepts
-        (With_Lints
-           ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-            "    severity: error" & LF));
+      Accepts (With_Lints (Wrap & "    severity: ignore" & LF));
+      Accepts (With_Lints (Wrap & "    severity: warn" & LF));
+      Accepts (With_Lints (Wrap & "    severity: error" & LF));
    end Lints_Are_Checked;
+
+   procedure Per_Item_Keys_Are_Checked (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Rule : constant String :=
+        "  - eq:" & LF & "      - var: lines" & LF & "      - 1" & LF;
+   begin
+      Accepts
+        (With_Lints
+           (Rule & "    when:" & LF & "      var: body.prose" & LF &
+            "    for_each: body.blocks" & LF & "    where:" & LF &
+            "      eq:" & LF & "        - var: kind" & LF &
+            "        - paragraph" & LF &
+            "    message: a paragraph is wrapped by hand" & LF &
+            "    severity: warn" & LF));
+      Rejects
+        (With_Lints
+           (Rule & "    where:" & LF & "      var: kind" & LF &
+            "    severity: warn" & LF),
+         "schema.lints[0].where: needs for_each");
+      Rejects
+        (With_Checks
+           ("checks:" & LF & Rule & "    for_each: """"" & LF),
+         "schema.checks[0].for_each: must be a non-empty string");
+      Rejects
+        (With_Checks ("checks:" & LF & Rule & "    for_each: 3" & LF),
+         "schema.checks[0].for_each: must be a non-empty string");
+      Rejects
+        (With_Checks ("checks:" & LF & Rule & "    when: null" & LF),
+         "schema.checks[0].when: a bare null is not valid here");
+      Rejects
+        (With_Checks
+           ("checks:" & LF & Rule & "    when:" & LF & "      frob: 1" & LF),
+         "schema.checks[0].when: unknown operator 'frob'");
+      Rejects
+        (With_Checks
+           ("checks:" & LF & Rule & "    for_each: body.blocks" & LF &
+            "    where: null" & LF),
+         "schema.checks[0].where: a bare null is not valid here");
+      Rejects
+        (With_Checks
+           ("checks:" & LF & Rule & "    for_each: body.blocks" & LF &
+            "    where:" & LF & "      frob: 1" & LF),
+         "schema.checks[0].where: unknown operator 'frob'");
+   end Per_Item_Keys_Are_Checked;
 
    procedure Severities_Parse (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -569,14 +632,28 @@ package body Synapse.Core.Note_Schema.Tests is
       pragma Unreferenced (T);
       Source : constant String :=
         With_Lints
-          ("  - no_hard_wrap:" & LF & "      var: body.prose" & LF &
-           "    severity: warn" & LF);
+          ("  - hard_wrap:" & LF & "      - var: body.prose" & LF &
+           "      - 80" & LF & "    severity: warn" & LF);
+
+      --  A lint with one of the operators this release removed.
+      function Removed (Name : String) return String
+      is (With_Lints
+            ("  - " & Name & ":" & LF & "      var: body.prose" & LF &
+             "    severity: warn" & LF));
    begin
       Assert
         (Message_Of (Source, JSON_Logic.No_Operators) =
-         "schema.lints[0]: unknown operator 'no_hard_wrap'",
+         "schema.lints[0]: unknown operator 'hard_wrap'",
          "unknown without the set");
       Assert (Message_Of (Source, Operators) = "<valid>", "known with it");
+      Assert
+        (Message_Of (Removed ("no_hard_wrap"), Operators) =
+         "schema.lints[0]: unknown operator 'no_hard_wrap'",
+         "no_hard_wrap is gone");
+      Assert
+        (Message_Of (Removed ("no_stray_frontmatter"), Operators) =
+         "schema.lints[0]: unknown operator 'no_stray_frontmatter'",
+         "no_stray_frontmatter is gone");
    end The_Operators_Come_From_The_Set;
 
    ---------------------------------------------------------------------------
@@ -587,7 +664,7 @@ package body Synapse.Core.Note_Schema.Tests is
       pragma Unreferenced (T);
 
       procedure Check (Name : String) is
-         Path : constant String := Schema_Dir & "/" & Name & "/v1.yaml";
+         Path : constant String := Schema_Dir & "/" & Name & "/v1.synapse";
          File : Ada.Streams.Stream_IO.File_Type;
       begin
          Assert (Ada.Directories.Exists (Path), Path & " exists");
@@ -601,21 +678,23 @@ package body Synapse.Core.Note_Schema.Tests is
             String'Read (Ada.Streams.Stream_IO.Stream (File), Text);
             Ada.Streams.Stream_IO.Close (File);
             declare
-               Parsed : constant Schema_YAML.Parse_Result :=
-                 Schema_YAML.Parse (Text);
+               Read : constant Schema_Language.Read_Results.Result :=
+                 Schema_Language.Read (Text, Path);
             begin
                Assert
-                 (Schema_YAML.Parse_Results.Is_Success (Parsed),
-                  Name & " parses");
+                 (Schema_Language.Read_Results.Is_Success (Read),
+                  Name & " reads: "
+                  & (if Schema_Language.Read_Results.Is_Success (Read) then ""
+                     else Schema_Language.Source_Errors.Image
+                            (Schema_Language.Read_Results.Error (Read))));
                declare
-                  Id     : constant String       :=
-                    As_String
-                      (Member_Value
-                         (Schema_YAML.Parse_Results.Value (Parsed), "id"));
+                  Schema : constant Value  :=
+                    Schema_Language.To_JSON
+                      (Schema_Language.Read_Results.Value (Read));
+                  Id     : constant String :=
+                    As_String (Member_Value (Schema, "id"));
                   Result : constant Check_Result :=
-                    Validate_Schema
-                      (Schema_YAML.Parse_Results.Value (Parsed), Id,
-                       Operators);
+                    Validate_Schema (Schema, Id, Operators);
                begin
                   Assert
                     (Check_Results.Is_Success (Result),
@@ -625,15 +704,12 @@ package body Synapse.Core.Note_Schema.Tests is
                           (Check_Results.Error (Result))));
                   Assert
                     (not Check_Results.Is_Success
-                       (Validate_Schema
-                          (Schema_YAML.Parse_Results.Value (Parsed),
-                           "other/v1", Operators)),
+                       (Validate_Schema (Schema, "other/v1", Operators)),
                      Name & " is bound to its own id");
                   if Name = "vault-note" then
                      declare
                         Stems : constant Schema_Rules.String_Array :=
-                          Schema_Rules.Needed_Vocabulary_Stems
-                            (Schema_YAML.Parse_Results.Value (Parsed));
+                          Schema_Rules.Needed_Vocabulary_Stems (Schema);
                      begin
                         Assert
                           (Stems'Length = 1
@@ -642,8 +718,7 @@ package body Synapse.Core.Note_Schema.Tests is
                              "synapse-tag-vocabulary",
                            "vault-note reads the tag vocabulary");
                         Assert
-                          (Schema_Rules.Needs_Identity_Scan
-                             (Schema_YAML.Parse_Results.Value (Parsed)),
+                          (Schema_Rules.Needs_Identity_Scan (Schema),
                            "vault-note checks identity");
                      end;
                   end if;
@@ -688,6 +763,9 @@ package body Synapse.Core.Note_Schema.Tests is
         (T, A_Schema_Without_Descriptions_Is_Valid_As_Before'Access,
          "A schema without descriptions is valid as before");
       Register_Routine
+        (T, A_Role_Is_Accepted_On_A_Field_And_A_Section'Access,
+         "A role is accepted on a field and on a section");
+      Register_Routine
         (T, Pattern_Faults_Have_Stable_Names'Access,
          "Pattern faults have stable names");
       Register_Routine
@@ -702,6 +780,9 @@ package body Synapse.Core.Note_Schema.Tests is
          "Preamble, lead and checklist are checked");
       Register_Routine (T, Checks_Are_Checked'Access, "Checks are checked");
       Register_Routine (T, Lints_Are_Checked'Access, "Lints are checked");
+      Register_Routine
+        (T, Per_Item_Keys_Are_Checked'Access,
+         "When, for_each and where are checked");
       Register_Routine (T, Severities_Parse'Access, "Severities parse");
       Register_Routine
         (T, The_Operators_Come_From_The_Set'Access,
