@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -104,6 +104,20 @@ describe('the topic of a place', () => {
     await sleep(150)
     expect(seen).toHaveLength(0)
     await mkdir(join(dir, 'vault'))
+    await until(() => seen.length > 0)
+  })
+
+  it('says when the config changes, even from a broken file, and nothing of its neighbours', async () => {
+    const seen = subscribed('files.config')
+    await settle(seen)
+    await writeFile(join(dir, 'other.json'), '{}')
+    await sleep(200)
+    expect(seen).toHaveLength(0)
+    await writeFile(join(dir, 'config.json'), '{ broken')
+    await until(() => seen.length > 0)
+    await settle(seen)
+    await writeFile(join(dir, 'config.json.tmp'), '{}')
+    await rename(join(dir, 'config.json.tmp'), join(dir, 'config.json'))
     await until(() => seen.length > 0)
   })
 

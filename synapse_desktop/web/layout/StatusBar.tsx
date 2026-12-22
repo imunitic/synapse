@@ -5,7 +5,7 @@ import { useConfig } from '../state/config.tsx'
 import { useUsage } from '../state/useUsage.ts'
 
 export function StatusBar() {
-  const { state } = useConfig()
+  const { state, reloadError } = useConfig()
   const workDir =
     state.status === 'ready'
       ? (state.config.workDir ?? 'none')
@@ -21,6 +21,11 @@ export function StatusBar() {
   return (
     <footer className="statusbar">
       <span className="mono">work dir: {workDir}</span>
+      {state.status === 'ready' && reloadError !== null && (
+        <span className="statusbar-error" role="alert" title={reloadError}>
+          The settings file could not be read; the last good settings stay.
+        </span>
+      )}
       {/* No `mono` class here: the docs screenshots select `.statusbar .mono`. */}
       <div className="statusbar-usage">
         {shown.map((reading) => (

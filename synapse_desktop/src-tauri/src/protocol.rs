@@ -59,7 +59,12 @@ impl Topic {
             (_, Some(run)) => id(run),
             _ => matches!(
                 text,
-                "usage" | "links" | "files.work" | "files.definitions" | "files.vault"
+                "usage"
+                    | "links"
+                    | "files.work"
+                    | "files.definitions"
+                    | "files.vault"
+                    | "files.config"
             ),
         };
         valid.then(|| Topic(text.to_string()))

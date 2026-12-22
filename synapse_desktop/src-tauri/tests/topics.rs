@@ -232,6 +232,26 @@ async fn the_definition_folders_are_watched_too() {
 }
 
 #[tokio::test]
+async fn a_changed_config_is_told_even_from_a_broken_file_and_nothing_of_its_neighbours() {
+    let w = world();
+    let mut stops = vec![];
+    let seen = subscribed(&w, "files.config", None, &mut stops).await;
+    settle(&seen).await;
+    let config = w.dir.path().join("config.json");
+    std::fs::write(w.dir.path().join("other.json"), "{}").unwrap();
+    sleep(200).await;
+    assert!(seen.lock().unwrap().is_empty());
+    std::fs::write(&config, "{ broken").unwrap();
+    until(|| !seen.lock().unwrap().is_empty()).await;
+    settle(&seen).await;
+    let temporary = w.dir.path().join("config.json.tmp");
+    std::fs::write(&temporary, "{}").unwrap();
+    std::fs::rename(&temporary, &config).unwrap();
+    until(|| !seen.lock().unwrap().is_empty()).await;
+    stop_all(stops);
+}
+
+#[tokio::test]
 async fn it_stops_telling_when_it_is_ended() {
     let w = world();
     let mut stops = vec![];

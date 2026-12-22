@@ -37,7 +37,7 @@ export const runIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
 export const topicSchema = z
   .string()
   .regex(
-    /^(usage|links|files\.(work|definitions|vault)|run\.[A-Za-z0-9_-]{1,64}|note-run\.[A-Za-z0-9_-]{1,64})$/,
+    /^(usage|links|files\.(work|definitions|vault|config)|run\.[A-Za-z0-9_-]{1,64}|note-run\.[A-Za-z0-9_-]{1,64})$/,
   )
 
 export type Topic = z.infer<typeof topicSchema>

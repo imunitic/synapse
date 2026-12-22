@@ -3,7 +3,7 @@
 // with its connection.
 
 import { watch as fsWatch, type FSWatcher } from 'node:fs'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { Cursor, Topic } from '../shared/protocol.ts'
 import { askRun, NotListening, socketPath } from './run-socket.ts'
 import { loadConfig } from './config-store.ts'
@@ -32,6 +32,9 @@ function ignored(name: string | null): boolean {
 }
 
 async function placeDirs(place: string, context: Context): Promise<string[]> {
+  // Looked up without reading the config, so that a broken file is still watched for its repair. The
+  // folder is watched and not the file, since a save renames a new file over it.
+  if (place === 'config') return existingDirs([dirname(context.configFile)])
   const config = await loadConfig(context.configFile, context.environment)
   switch (place) {
     case 'work':
@@ -50,6 +53,12 @@ async function placeDirs(place: string, context: Context): Promise<string[]> {
     default:
       return []
   }
+}
+
+// Whether a change to this name is a change of the place. The config's folder holds other files.
+function concerns(place: string, name: string | null, context: Context): boolean {
+  if (place === 'config') return name === null || name === basename(context.configFile)
+  return !ignored(name)
 }
 
 export function createTopics(options: TopicOptions) {
@@ -88,7 +97,7 @@ export function createTopics(options: TopicOptions) {
       for (const dir of dirs) {
         try {
           const watcher = watch(dir, { recursive: true }, (_event, name) => {
-            if (!ignored(name)) changed()
+            if (concerns(place, name, context)) changed()
           })
           watcher.on('error', () => undefined)
           watchers.push(watcher)

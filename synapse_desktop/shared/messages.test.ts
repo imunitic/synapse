@@ -109,6 +109,7 @@ describe('the envelope', () => {
       'files.work',
       'files.definitions',
       'files.vault',
+      'files.config',
       'run.exec-1a2b',
       'note-run.abc_1',
     ]) {
