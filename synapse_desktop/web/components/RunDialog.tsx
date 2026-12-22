@@ -23,6 +23,7 @@ import {
   type SelectionDraft,
 } from '../domain/run-selection.ts'
 import { transport } from '../transport/index.ts'
+import { ModelPicker } from './ModelPicker.tsx'
 import { PromptView } from './PromptView.tsx'
 import { PathInput } from './PathInput.tsx'
 import { RunInputEditor } from './RunInputEditor.tsx'
@@ -341,17 +342,20 @@ export function RunDialog({
               </select>
             </div>
             <div className="run-selection-part">
-              <label htmlFor="run-model" className="muted small">
-                Model
-              </label>
-              <input
-                id="run-model"
-                type="text"
-                className="mono"
+              <span className="muted small">Model</span>
+              <ModelPicker
+                // Another harness has another list and begins with no model.
+                key={draft.harness ?? 'none'}
+                harness={draft.harness ?? 'Claude'}
+                label="Model of the run"
+                // The picker keeps its own text, and tells of it as it is typed: a click on "Start
+                // run" straight after typing uses it.
+                value={null}
+                onChange={(model) => setDraft((now) => chooseModel(now, model ?? ''))}
+                onDraft={(text) => setDraft((now) => chooseModel(now, text))}
+                floating
                 disabled={!fields.modelEnabled}
-                value={draft.model}
                 placeholder={fields.modelEnabled ? 'Its default' : ''}
-                onChange={(event) => setDraft(chooseModel(draft, event.target.value))}
               />
             </div>
             <div className="run-selection-part">

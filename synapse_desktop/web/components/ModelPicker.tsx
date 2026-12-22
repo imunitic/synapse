@@ -1,11 +1,16 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Harness, ModelCatalog } from '../../shared/transport.ts'
 import { timeAgo } from '../domain/format.ts'
 import { filterModels, isModelName } from '../domain/models.ts'
+import { useFloatPlace } from '../state/useFloatPlace.ts'
 import { transport } from '../transport/index.ts'
 
 // How many models the list shows at once: the rest are found by typing.
 const SHOWN = 40
+
+// The size of a floating list, in rem.
+const FLOAT_WIDTH = 24
+const FLOAT_HEIGHT = 18
 
 // The models of each harness, asked for once and when a picker is first used, since OpenCode has
 // hundreds and printing them is not free.
@@ -39,6 +44,8 @@ export function ModelPicker({
   harness,
   value,
   onChange,
+  onDraft,
+  floating = false,
   label,
   disabled = false,
   placeholder = 'The model the harness uses itself',
@@ -48,6 +55,11 @@ export function ModelPicker({
   harness: Harness
   value: string | null
   onChange: (model: string | null) => void
+  // Told of the text of the box on every change, for a caller that uses it as it is typed. Such a
+  // caller also says what is wrong with it.
+  onDraft?: (text: string) => void
+  // The list floats over the window and not over the page, so that a dialog does not cut it off.
+  floating?: boolean
   label: string
   disabled?: boolean
   placeholder?: string
@@ -56,7 +68,8 @@ export function ModelPicker({
   clearLabel?: string
 }) {
   const id = useId()
-  const [draft, setDraft] = useState(value ?? '')
+  const [draft, setShownDraft] = useState(value ?? '')
+  const box = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
@@ -82,11 +95,16 @@ export function ModelPicker({
     const returned = sent !== null && sent.model === value
     setSent(null)
     if (returned) return
-    setDraft(value ?? '')
+    setShownDraft(value ?? '')
     setProblem(null)
     // Only a new `value` is read here; `sent` is what that value is compared with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value])
+
+  function setDraft(text: string) {
+    setShownDraft(text)
+    onDraft?.(text)
+  }
 
   function load() {
     if (catalog.status !== 'idle' && catalog.status !== 'failed') return
@@ -130,7 +148,7 @@ export function ModelPicker({
       return
     }
     if (!isModelName(name)) {
-      setProblem(BAD_NAME)
+      if (onDraft === undefined) setProblem(BAD_NAME)
       return
     }
     setProblem(null)
@@ -147,6 +165,8 @@ export function ModelPicker({
   }
 
   const listed = open && found.shown.length > 0
+  const place = useFloatPlace(box, floating && open, FLOAT_WIDTH, FLOAT_HEIGHT)
+  const note = catalog.status === 'ready' && open ? catalog.catalog.note : null
   // When the list was read, and a way to read it again. It is at the foot of the list when there is
   // one, since the list lies over what is under the box, and under the box when there is not.
   const reread =
@@ -167,12 +187,33 @@ export function ModelPicker({
         </button>
       </>
     ) : null
+  const hints = (
+    <>
+      {!listed && reread !== null && <p className="muted small">{reread}</p>}
+      {catalog.status === 'loading' && open && <p className="muted small">Reading the models…</p>}
+      {catalog.status === 'failed' && (
+        <p className="muted small">The models could not be listed. Type a name instead.</p>
+      )}
+      {note !== null && !(floating && listed) && <p className="muted small">{note}</p>}
+      {catalog.status === 'ready' &&
+        open &&
+        found.total === 0 &&
+        draft.trim() !== '' &&
+        catalog.catalog.models.length > 0 && (
+          <p className="muted small">
+            No listed model has those words. The name typed is used as it is.
+          </p>
+        )}
+    </>
+  )
+  const floatStyle = { ...place, width: `${FLOAT_WIDTH}rem` }
   const optionId = (index: number) => `${id}-option-${index}`
 
   return (
     <div className="model-picker">
       <div className="row">
         <input
+          ref={box}
           className="mono model-input"
           role="combobox"
           aria-label={label}
@@ -213,6 +254,8 @@ export function ModelPicker({
               if (picked === undefined) commit(draft)
               else choose(picked.id)
             } else if (event.key === 'Escape') {
+              // The first press shuts the list, and only the next one the dialog around it.
+              if (open) event.preventDefault()
               setOpen(false)
               setDraft(chosen ?? '')
               setProblem(null)
@@ -232,7 +275,8 @@ export function ModelPicker({
       )}
       {listed && (
         <ul
-          className="model-list"
+          className={floating ? 'model-list model-list-floating' : 'model-list'}
+          style={floating ? floatStyle : undefined}
           role="listbox"
           id={`${id}-list`}
           aria-label={`Models of ${label}`}
@@ -264,25 +308,24 @@ export function ModelPicker({
           <li className="model-more muted small" role="presentation">
             {reread}
           </li>
+          {floating && note !== null && (
+            <li className="model-more muted small" role="presentation">
+              {note}
+            </li>
+          )}
         </ul>
       )}
-      {!listed && reread !== null && <p className="muted small">{reread}</p>}
-      {catalog.status === 'loading' && open && <p className="muted small">Reading the models…</p>}
-      {catalog.status === 'failed' && (
-        <p className="muted small">The models could not be listed. Type a name instead.</p>
+      {!floating && hints}
+      {/* Under the box they would move what is below it when they come and go. */}
+      {floating && open && !listed && catalog.status !== 'idle' && (
+        <div
+          className="model-list model-list-floating"
+          style={floatStyle}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          {hints}
+        </div>
       )}
-      {catalog.status === 'ready' && open && catalog.catalog.note !== null && (
-        <p className="muted small">{catalog.catalog.note}</p>
-      )}
-      {catalog.status === 'ready' &&
-        open &&
-        found.total === 0 &&
-        draft.trim() !== '' &&
-        catalog.catalog.models.length > 0 && (
-          <p className="muted small">
-            No listed model has those words. The name typed is used as it is.
-          </p>
-        )}
     </div>
   )
 }

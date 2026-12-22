@@ -3388,6 +3388,20 @@ button.activity-file:hover {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
+.model-list-floating {
+  position: fixed;
+  top: auto;
+  left: auto;
+  right: auto;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+}
+
+.model-list-floating > p {
+  margin: 0;
+  padding: 5px 8px;
+}
+
 .model-list [role='option'] {
   padding: 5px 8px;
   border-radius: 5px;
