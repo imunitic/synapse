@@ -485,6 +485,10 @@
   --usage-grey: #a1a1aa;
 }
 
+.statusbar-error {
+  color: var(--bad-text);
+}
+
 .statusbar-usage {
   position: relative;
   display: flex;

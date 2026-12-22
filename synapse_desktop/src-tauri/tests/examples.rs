@@ -134,6 +134,7 @@ fn the_topics_are_the_files_of_a_place_and_the_events_of_a_run() {
         "files.work",
         "files.definitions",
         "files.vault",
+        "files.config",
         "run.exec-1a2b",
     ] {
         assert!(Topic::parse(topic).is_some(), "{topic}");

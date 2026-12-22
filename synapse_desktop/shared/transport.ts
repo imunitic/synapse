@@ -17,7 +17,7 @@ export type { TerminalInfo }
 
 export type Unsubscribe = () => void
 
-export type WatchPlace = 'work' | 'definitions' | 'vault'
+export type WatchPlace = 'work' | 'definitions' | 'vault' | 'config'
 
 export type Harness = 'Claude' | 'Codex' | 'Opencode'
 

@@ -54,7 +54,21 @@ fn ignored(path: &Path, roots: &[PathBuf]) -> bool {
     })
 }
 
+/// Whether a change to this path is a change of the place. The config's folder holds other files.
+fn concerns(place: &str, path: &Path, roots: &[PathBuf], config_file: &Path) -> bool {
+    if place == "config" {
+        return path.file_name() == config_file.file_name();
+    }
+    !ignored(path, roots)
+}
+
 async fn place_dirs(place: &str, context: &Context) -> Vec<String> {
+    // Looked up without reading the config, so that a broken file is still watched for its repair.
+    // The folder is watched and not the file, since a save renames a new file over it.
+    if place == "config" {
+        let folder = context.config_file.parent().map(Path::to_path_buf);
+        return existing_dirs(folder.as_slice());
+    }
     let Ok(config) = crate::config::load_config(&context.config_file, &context.environment) else {
         return vec![];
     };
@@ -154,6 +168,7 @@ fn files(place: String, push: Push, context: Arc<Context>, timing: TopicTiming) 
                 let mut watchers = Vec::new();
                 for dir in &dirs {
                     let (changed, roots) = (changed.clone(), roots.clone());
+                    let (place, config_file) = (place.clone(), context.config_file.clone());
                     let made =
                         notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
                             if let Ok(event) = event {
@@ -163,7 +178,10 @@ fn files(place: String, push: Push, context: Arc<Context>, timing: TopicTiming) 
                                 if matches!(event.kind, notify::EventKind::Access(_)) {
                                     return;
                                 }
-                                if event.paths.iter().any(|p| !ignored(p, &roots))
+                                if event
+                                    .paths
+                                    .iter()
+                                    .any(|p| concerns(&place, p, &roots, &config_file))
                                     || event.paths.is_empty()
                                 {
                                     changed.notify_one();

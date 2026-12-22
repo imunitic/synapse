@@ -1,4 +1,4 @@
-// The app's settings, loaded once from the server and shared with every page: the context, and the
+// The app's settings, loaded from the server and shared with every page: the context, and the
 // hook that reads it.
 
 import { createContext, useContext } from 'react'
@@ -11,6 +11,9 @@ export type ConfigState =
 
 export interface ConfigApi {
   state: ConfigState
+  // Why the settings file could not be read after it changed; `state` then keeps the last settings
+  // that could be. Null when the last read worked.
+  reloadError: string | null
   save: (patch: Partial<AppConfig>) => Promise<void>
 }
 

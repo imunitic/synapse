@@ -22,6 +22,8 @@ The settings and what each one means are described in [synapse-config](../synaps
 
 The pipeline, view and report cards of the [Home page](home.md#read-the-pipeline-view-and-report-cards) and how often the pipeline cards refresh. These settings are kept in this app only and are not written to `synapse.conf`.
 
+They are in the app's own settings file, `~/.config/synapse-desktop/config.json`, or under `$XDG_CONFIG_HOME` when that is set. The app reads the file again when it changes, so a card an agent adds there shows on Home without a restart. When the file cannot be read, the app keeps the last good settings and says so in the status bar.
+
 - Refresh Home pipelines every: how many hours pass between two runs of each card's pipeline while the app runs, a whole number from 1 to 168. The default is 2. A result older than this is marked "Stale". Click "Save" to keep a new value.
 - Home cards: the cards on Home, pipeline, view and report cards alike. Each shows its title, what it shows (such as `view Tasks_Open`), and buttons to edit and remove it. The five vault cards are listed here too. "Add a card" opens the card form. Cards you have not placed yet show on Home at the end of the right column, in the order of this list. To place them, [arrange them on Home](home.md#arrange-the-cards) by dragging a card's header.
 

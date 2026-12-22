@@ -189,3 +189,32 @@ test('a running card shows one line of what its run does, and the run is not amo
   await card.getByRole('button', { name: 'Stop' }).click()
   await expect(card.getByRole('status')).toHaveCount(0, { timeout: 30_000 })
 })
+
+test('a card written into the settings file shows without a reload, and a broken file changes nothing', async ({
+  page,
+}) => {
+  const settings = join(world().xdg, 'synapse-desktop', 'config.json')
+  const before = JSON.parse(readFileSync(settings, 'utf8'))
+  const withCard = (id: string, title: string) =>
+    JSON.stringify({
+      ...before,
+      homeCards: [{ id, pipeline: 'Open_Prs', title, input: null, view: { layout: 'text' } }],
+    })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  // The watch is made after the page asks for it.
+  await page.waitForTimeout(1000)
+
+  writeFileSync(settings, withCard('from-agent', 'From an agent'))
+  const card = page.getByRole('region', { name: 'From an agent' })
+  await expect(card).toContainText('It has not run yet.')
+
+  writeFileSync(settings, '{ broken')
+  const alert = page.locator('.statusbar').getByRole('alert')
+  await expect(alert).toContainText('The settings file could not be read')
+  await expect(card).toBeVisible()
+
+  writeFileSync(settings, withCard('from-agent', 'Repaired card'))
+  await expect(page.getByRole('region', { name: 'Repaired card' })).toBeVisible()
+  await expect(alert).toHaveCount(0)
+})
