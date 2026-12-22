@@ -37,6 +37,7 @@ import { isImageAddress } from '../domain/vault-image.ts'
 import { transport } from '../transport/index.ts'
 import type { VaultImage } from '../../shared/transport.ts'
 import { RefreshIcon } from '../components/icons.tsx'
+import { CodeBlock } from '../components/CodeBlock.tsx'
 import { CopyNoteId } from '../components/CopyNoteId.tsx'
 import { EditNote } from '../components/EditNote.tsx'
 import { WideSwitch } from '../components/WideSwitch.tsx'
@@ -189,13 +190,14 @@ function BodyHeading({
   )
 }
 
-const HEADING_COMPONENTS: Components = {
+const BODY_COMPONENTS: Components = {
   h1: (props) => <BodyHeading level={1} {...props} />,
   h2: (props) => <BodyHeading level={2} {...props} />,
   h3: (props) => <BodyHeading level={3} {...props} />,
   h4: (props) => <BodyHeading level={4} {...props} />,
   h5: (props) => <BodyHeading level={5} {...props} />,
   h6: (props) => <BodyHeading level={6} {...props} />,
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
 }
 
 function samePaths(a: ReadonlyMap<number, string | null>, b: ReadonlyMap<number, string | null>) {
@@ -471,7 +473,7 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
               remarkPlugins={[remarkGfm]}
               urlTransform={safeUrl}
               components={{
-                ...HEADING_COMPONENTS,
+                ...BODY_COMPONENTS,
                 img({ src, alt }) {
                   return (
                     <NoteImage
