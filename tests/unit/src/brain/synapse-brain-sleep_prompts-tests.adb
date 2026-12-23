@@ -122,6 +122,36 @@ package body Synapse.Brain.Sleep_Prompts.Tests is
             "the rest");
       end;
 
+      R :=
+        Read
+          (Lesson
+             ("4", "[""test-parser""]",
+              ",""state"":""after-error"",""one_harness"":true,"
+              & """variants"":[[""parser"",""testovi""],[""with""],"
+              & "[""test-parser""],[""suite""],[""a1""],[""a2""],[""a3""]]"));
+      declare
+         Triggers : Fragments.Trigger_Vectors.Vector renames
+           R.Lessons (1).Triggers;
+      begin
+         Assert
+           (Natural (Triggers.Length) = 6
+            and then Triggers (1).Terms (1) = "test-parser"
+            and then Triggers (2).Terms (2) = "testovi"
+            and then Triggers (3).Terms (1) = "suite"
+            and then Triggers (6).Terms (1) = "a3",
+            "variants need not be in the turn; common words and one that is "
+            & "there are left out");
+         Assert
+           ((for all V of Triggers =>
+               V.State = After_Error and then not V.Any
+               and then V.Harness = Codex),
+            "a variant has the state and the harness of its lesson");
+      end;
+      R :=
+        Read
+          (Lesson ("4", "[""gone""]", ",""variants"":[[""test-parser""]]"));
+      Assert (R.Lessons.Is_Empty, "variants do not stand for the cue");
+
       R := Read (Lesson ("1", "[""with""]"));
       Assert (R.Lessons.Is_Empty, "a cue of common words");
       R := Read (Lesson ("2", "[""make""]"));
@@ -167,6 +197,19 @@ package body Synapse.Brain.Sleep_Prompts.Tests is
       Assert
         (R.Drafts (2).Text = "B" and then R.Drafts (2).Tested = "2026-01-05",
          "without the useless one; a date");
+      R :=
+        Read_Condensed
+          ("{""fragments"":["
+           & One
+               ("A",
+                "[[""c1""],[""c2""],[""c1""],[""c3""],[""c4""],[""c5""],"
+                & "[""c6""],[""c7""]]")
+           & "]}",
+           Common);
+      Assert
+        (Natural (R.Drafts (1).Triggers.Length) = 6
+         and then R.Drafts (1).Triggers (6).Terms (1) = "c6",
+         "at most six cues, each once");
       Assert
         (Read_Condensed ("{""fragments"":[]}", Common).Ok
          and then not Read_Condensed ("{}", Common).Ok,

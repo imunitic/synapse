@@ -18,8 +18,8 @@ package body Synapse.Brain.Sleep_Prompts is
    --  How many replayed turns a part begins with.
    Turns_Before : constant := 6;
 
-   --  The most cues of one fragment.
-   Most_Cues : constant := 3;
+   --  The most cues of one fragment, variants included.
+   Most_Cues : constant := 6;
 
    --  The most lines of a list in a prompt, and the most bytes of each.
    Most_Lines   : constant := 50;
@@ -77,6 +77,14 @@ package body Synapse.Brain.Sleep_Prompts is
      & LF
      & """version"" is the version of the tool it was tested with, or """"."
      & LF;
+
+   --  A cue goes by the exact words, so other words for the same need a cue
+   --  of their own.
+   Rules_For_Variants : constant String :=
+     "other ways in which this person would say the same, such as synonyms, "
+     & "the plural and other forms of a word, and the words of another "
+     & "language that the person writes in. The name of a command or an "
+     & "option has no variants.";
 
    Rules_For_State : constant String :=
      """state"" is ""after-error"" when it only helps after a command "
@@ -153,6 +161,32 @@ package body Synapse.Brain.Sleep_Prompts is
    function Is_Useful
      (T : Fragments.Trigger; Common : Core.Text_Lists.Set) return Boolean is
      (not Trigger_Tests.Has_Only_Common_Words (T, Common));
+
+   --  Adds a trigger for each list of words in Lists to Triggers, up to
+   --  Most_Cues in all. A list with only Common words, or with the words of
+   --  one that is there, gives none.
+   procedure Take_Cues
+     (Triggers : in out Fragments.Trigger_Vectors.Vector;
+      Lists    : JSON.Value;
+      State    : String;
+      Harness  : Harness_Kind;
+      Common   : Core.Text_Lists.Set)
+   is
+      use type Core.Text_Lists.Vector;
+
+      T : Fragments.Trigger;
+   begin
+      for I in 1 .. Count (Lists) loop
+         exit when Natural (Triggers.Length) >= Most_Cues;
+         T := Trigger_Of (JSON.Element (Lists, I), State);
+         T.Harness := Harness;
+         if Is_Useful (T, Common)
+           and then (for all Other of Triggers => Other.Terms /= T.Terms)
+         then
+            Triggers.Append (T);
+         end if;
+      end loop;
+   end Take_Cues;
 
    --  What a draft for a lesson and one for a note have in common.
    function Draft_Of (Item : JSON.Value) return Draft is
@@ -250,13 +284,16 @@ package body Synapse.Brain.Sleep_Prompts is
         & "four words that stand in exactly that turn and would stand in the "
         & "same situation again: rare ones such as the name of a command or "
         & "an option, no common words and no names of this one case. All of "
-        & "them have to occur for the lesson to come up." & LF
+        & "them have to occur for the lesson to come up. ""variants"" has at "
+        & "most five more such lists, whose words need not stand in the turn: "
+        & Rules_For_Variants & LF
         & Rules_For_State & Rules_For_Text
         & """one_harness"" is true when the lesson is about the program the "
         & "agent runs in and not about the work." & LF & LF
         & Only_JSON
         & "{""used"":[""f-00000000""],""corrections"":[1],""lessons"":["
-        & "{""text"":"""",""turn"":1,""cue"":[""""],""state"":""any"","
+        & "{""text"":"""",""turn"":1,""cue"":[""""],""variants"":[[""""]],"
+        & """state"":""any"","
         & """one_harness"":false,""foreign"":false,""version"":""""}]}"
         & LF & LF
         & Marked ("What the agent was shown or opened", List_Of (Shown))
@@ -328,6 +365,10 @@ package body Synapse.Brain.Sleep_Prompts is
                T.Harness := Harness;
             end if;
             D.Triggers.Append (T);
+            --  Only beside a cue that was really there.
+            Take_Cues
+              (D.Triggers, Member (Item, "variants"),
+               Text_Member (Item, "state"), T.Harness, Common);
             Result.Lessons.Append (D);
          end if;
       end Take_Lesson;
@@ -384,11 +425,12 @@ package body Synapse.Brain.Sleep_Prompts is
       & Rules_For_Text
       & """tested"" is the date (YYYY-MM-DD) on which the note says it was "
       & "tested, or """"." & LF
-      & """cues"" has one to three lists of one to four words each. A "
+      & """cues"" has one to six lists of one to four words each. A "
       & "fragment comes up when all words of one list occur in a prompt, a "
       & "command or its output. Take rare words that will stand there when "
       & "the knowledge is needed, such as the name of a command, an option "
-      & "or a part of an error message, and no common words." & LF
+      & "or a part of an error message, and no common words. Use the "
+      & "further lists for variants: " & Rules_For_Variants & LF
       & Rules_For_State & LF
       & Only_JSON
       & "{""fragments"":[{""text"":"""",""cues"":[[""""]],""state"":""any"","
@@ -426,17 +468,11 @@ package body Synapse.Brain.Sleep_Prompts is
             Item  : constant JSON.Value := JSON.Element (Items, I);
             Lists : constant JSON.Value := Member (Item, "cues");
             D     : Draft := Draft_Of (Item);
-            T     : Fragments.Trigger;
          begin
             D.Tested := +Date_In (Text_Member (Item, "tested"));
-            for J in 1 .. Natural'Min (Most_Cues, Count (Lists)) loop
-               T :=
-                 Trigger_Of
-                   (JSON.Element (Lists, J), Text_Member (Item, "state"));
-               if Is_Useful (T, Common) then
-                  D.Triggers.Append (T);
-               end if;
-            end loop;
+            Take_Cues
+              (D.Triggers, Lists, Text_Member (Item, "state"), Unknown,
+               Common);
             if Is_Keepable (D) and then not D.Triggers.Is_Empty then
                Result.Drafts.Append (D);
             end if;
@@ -588,10 +624,11 @@ package body Synapse.Brain.Sleep_Prompts is
         & "If there is one, give it as one fragment, in general words and "
         & "without the names of projects or people." & LF
         & Rules_For_Text
-        & """cues"" has one to three lists of one to four words each. The "
+        & """cues"" has one to six lists of one to four words each. The "
         & "fragment comes up when all words of one list occur in a prompt, a "
         & "command or its output. Take rare words that will stand there when "
-        & "the pattern matters, and no common words." & LF
+        & "the pattern matters, and no common words. Use the further lists "
+        & "for variants: " & Rules_For_Variants & LF
         & Rules_For_State & LF
         & Only_JSON
         & "{""fragments"":[{""text"":"""",""cues"":[[""""]],""state"":""any"","

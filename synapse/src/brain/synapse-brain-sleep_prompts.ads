@@ -83,6 +83,9 @@ package Synapse.Brain.Sleep_Prompts is
    --  - a cue word that does not occur in that turn; a command and its result
    --    count as one turn, as in a lookup,
    --  - a lesson that is left with nothing but Common words as its cue.
+   --
+   --  The variants of a cue need not occur in the turn. They count only for a
+   --  lesson whose cue does.
    function Read_Replay
      (Answer    : String;
       Turns     : Episodes.Turn_Vectors.Vector;

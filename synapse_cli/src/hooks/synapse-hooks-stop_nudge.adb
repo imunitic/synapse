@@ -96,7 +96,10 @@ package body Synapse.Hooks.Stop_Nudge is
       (if S.Id = "" then ""
        else " --session " & Synapse.Brain.Image (S.Harness) & ":" &
          To_String (S.Id)) &
-      "`. The brain forgets on purpose, so knowledge that has to last goes " &
+      "`. It comes up only when the words of a cue occur exactly, so give a " &
+      "`--cue` for each way the person may say it: synonyms, plurals and " &
+      "other forms, also in another language they write in. " &
+      "The brain forgets on purpose, so knowledge that has to last goes " &
       "into a note. Everything else goes nowhere. If you already stored " &
       "something earlier this session, check only what came since then.");
 

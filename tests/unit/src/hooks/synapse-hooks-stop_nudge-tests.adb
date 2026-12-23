@@ -276,6 +276,9 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
               (Text,
                "`synapse brain learn --cue \""<words>\"" --session codex:s1`"),
             "a lesson: " & Text);
+         Assert
+           (Has (Text, "a `--cue` for each way the person may say it"),
+            "variants: " & Text);
          Assert (Has (Text, "Everything else goes nowhere."), "nowhere");
          Assert (not Has (Text, Old), "and not the old question");
       end;

@@ -19,7 +19,7 @@ For work across repositories, `synapse index list` shows the other indexes on th
 ## What goes where
 
 - The vault, as a note: what a person or a later session would want to read.
-- The brain, with `synapse brain learn`: a small lesson on how to work, with this session as its source. The brain forgets on purpose, so knowledge that has to last goes into a note.
+- The brain, with `synapse brain learn`: a small lesson on how to work, with this session as its source. It comes up only when the words of a cue occur exactly, so give a `--cue` for each way the person may say it: synonyms, plurals and other forms, also in another language they write in. The brain forgets on purpose, so knowledge that has to last goes into a note.
 - Nowhere: everything else.
 
 Pin a fragment (`synapse brain pin`) only when the person asks for it, and never a rule that is already in CLAUDE.md or MEMORY.md.

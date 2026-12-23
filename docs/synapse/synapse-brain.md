@@ -84,6 +84,14 @@ echo "The deploy script needs a clean checkout, or it packs old files." |
   synapse brain learn --cue "deploy script" --source "research/How the deploy script works.md"
 ```
 
+A cue goes by the exact words: `scripts` is not `script`. So give a `--cue` for each way you may say it, such as a synonym, a plural or a word of another language you write in. One of them is enough:
+
+```sh
+synapse brain learn --cue "deploy script" --cue "release script" --cue "deploy skripta" ...
+```
+
+The names of commands and options need no variants. The sleep run gives a fragment up to six cues in this way.
+
 To correct a fragment, learn the right one with `--corrects <id>`. The wrong one is taken out.
 
 What goes where:
@@ -187,7 +195,7 @@ Delete the folder `brain/` in the work directory. The vault is not touched. What
 
 ## Known limits
 
-- The words of a cue have to occur as they are. A synonym or a typing error brings up nothing.
+- The words of a cue have to occur as they are. A synonym or another form of a word needs a cue of its own, and a typing error brings up nothing.
 - `Bearer` and `Basic` count as the start of a secret in ordinary text too, so "Basic auth" is recorded as "Basic [secret]". A password given as a separate word, such as `--password x`, is not recognised.
 - A command inside quotes, such as `bash -c "rm x"`, is not seen as hard to undo.
 - The record only grows. Nothing shortens it.
