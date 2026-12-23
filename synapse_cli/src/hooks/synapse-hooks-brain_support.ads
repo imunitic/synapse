@@ -85,19 +85,13 @@ package Synapse.Hooks.Brain_Support is
    --  What the brain has to say to Text in S, or "". It is in the record as
    --  shown when this returns; "" too when it could not be written there,
    --  because the session would then be told the same again and again. "" when
-   --  the lookup is switched off. Known is what Open gave for S.
-   function Look_Up
-     (Env   : Environment;
-      S     : Session;
-      Known : Synapse.Brain.Store.Opened;
-      Text  : String;
-      State : Synapse.Brain.Situation) return String;
-
-   --  The same for a hook that has not opened the brain. In_View are fragment
-   --  ids and locators that the agent has just seen; they are not brought up.
+   --  the lookup is switched off. Known is what Open gave for S. In_View are
+   --  fragment ids and locators that the agent has just seen; they are not
+   --  brought up.
    function Look_Up
      (Env     : Environment;
       S       : Session;
+      Known   : Synapse.Brain.Store.Opened;
       Text    : String;
       State   : Synapse.Brain.Situation;
       In_View : Synapse.Core.Text_Lists.Vector :=

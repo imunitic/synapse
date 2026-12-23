@@ -18,6 +18,7 @@ with Synapse.Brain.Entries;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
 with Synapse.Brain.Layers;
+with Synapse.Brain.Light_Sleeps;
 with Synapse.Brain.Lists;
 with Synapse.Brain.Lookups;
 with Synapse.Brain.Naps;
@@ -35,6 +36,7 @@ package body Synapse.Commands.Brain is
    use Ada.Strings.Unbounded;
    use Synapse.Commands.Brain_Support;
    use type Ada.Directories.File_Kind;
+   use type Synapse.Adapters.Brain_Settings.Sleep_Kind;
    use type Synapse.Brain.Experiences.Experience_Kind;
    use type Synapse.Brain.Agents.Harness_Kind;
    use type Synapse.Brain.Severity;
@@ -91,7 +93,7 @@ package body Synapse.Commands.Brain is
      "       synapse brain pin [--severity warn|ask] <id>" & LF &
      "       synapse brain unpin <id>" & LF &
      "       synapse brain nap [--rebuild]" & LF &
-     "       synapse brain sleep --harness claude|codex|opencode" & LF &
+     "       synapse brain sleep [--harness claude|codex|opencode]" & LF &
      "       synapse brain report [<date>]" & LF &
      LF &
      "  ask    searches the brain and then the vault, and says for each " &
@@ -157,12 +159,17 @@ package body Synapse.Commands.Brain is
      "  nap    works what is new in the record and the vault into the " &
      "brain;" & LF &
      "         --rebuild does so from the beginning" & LF &
-     "  sleep  learns from past sessions and from notes with the model of " &
-     "the" & LF &
-     "         harness, which gets the text of its own sessions and of " &
-     "notes. It" & LF &
-     "         runs only when SYNAPSE_BRAIN_SLEEP is on, and uses at most" &
-     LF &
+     "  sleep  puts in order what the brain holds, without a model: joins " &
+     "fragments" & LF &
+     "         that say the same, links those that are used together, learns" &
+     " cues from" & LF &
+     "         searches and drops cues that never help. With --harness it " &
+     "then learns" & LF &
+     "         from past sessions and from notes with the model of the " &
+     "harness, which" & LF &
+     "         gets the text of its own sessions and of notes. That runs " &
+     "only when" & LF &
+     "         SYNAPSE_BRAIN_SLEEP is deep, and uses at most" & LF &
      "         SYNAPSE_BRAIN_SLEEP_TOKENS a day" & LF &
      "  report what the sleep runs of a day did, such as 2026-01-31, or of " &
      "the last" & LF &
@@ -1398,8 +1405,66 @@ package body Synapse.Commands.Brain is
    --  sleep
    ---------------------------------------------------------------------------
 
+   package Light_Sleeps renames Synapse.Brain.Light_Sleeps;
    package Models renames Agents.Models;
    package Sleeps renames Agents.Sleeps;
+
+   Held_Text      : constant String := "another sleep run is at work";
+   Sleep_Off_Text : constant String :=
+     "the sleep run is switched off (SYNAPSE_BRAIN_SLEEP)";
+
+   --  Runs the light sleep and says what went wrong.
+   function Sleep_Lightly
+     (Env : Environment; Set : Settings) return Light_Sleeps.State
+   is
+      use type Light_Sleeps.State;
+
+      Ended : constant Light_Sleeps.Outcome :=
+        Light_Sleeps.Run
+          (Root_Of (Env), Env.Clock.Timestamp,
+           Synapse.Adapters.Conf_Files.Load_Stopwords (Env.Vars.all), Set);
+   begin
+      if Ended.State = Light_Sleeps.Failed then
+         Complain
+           (Env,
+            Prog & ": the light sleep failed: " & To_String (Ended.Problem)
+            & LF);
+      elsif Ended.Problem /= "" then
+         Complain (Env, Prog & ": " & To_String (Ended.Problem) & LF);
+      end if;
+      return Ended.State;
+   end Sleep_Lightly;
+
+   function Run_Light_Sleep
+     (Env : Environment; Set : Settings) return Exit_Code is
+   begin
+      case Sleep_Lightly (Env, Set) is
+         when Light_Sleeps.Done   =>
+            return 0;
+
+         when Light_Sleeps.Held   =>
+            Complain (Env, Prog & ": " & Held_Text & LF);
+            return 0;
+
+         when Light_Sleeps.Failed =>
+            return 1;
+      end case;
+   end Run_Light_Sleep;
+
+   --  Runs the light sleep unless there was one today. Whatever comes of it,
+   --  the deep one can go on, which also says when another one is at work.
+   procedure Sleep_Lightly_First (Env : Environment; Set : Settings) is
+      --  The date is the first ten characters of the time.
+      Today   : constant Unbounded_String := Head (+Env.Clock.Timestamp, 10);
+      Known   : constant Base.Base := Store.Open (Root_Of (Env), Set).Base;
+      Ignored : Light_Sleeps.State;
+   begin
+      if not Known.Last_Sleep.Contains ("")
+        or else Known.Last_Sleep ("") /= Today
+      then
+         Ignored := Sleep_Lightly (Env, Set);
+      end if;
+   end Sleep_Lightly_First;
 
    --  The model of a harness.
    type Harness_Model
@@ -1415,7 +1480,7 @@ package body Synapse.Commands.Brain is
      (M : in out Harness_Model; Prompt : String) return Models.Reply is
      (Models.Ask (M.Runner.all, To_String (M.Root), M.Harness, Prompt));
 
-   function Run_Sleep
+   function Run_Deep_Sleep
      (Env : Environment; Harness : Models.Asked_Harness; Set : Settings)
       return Exit_Code
    is
@@ -1426,6 +1491,7 @@ package body Synapse.Commands.Brain is
       Model : Harness_Model (Env.Runner, Harness);
       Ended : Sleeps.Outcome;
    begin
+      Sleep_Lightly_First (Env, Set);
       Open_Vault (Env, Vault, Ok);
       if not Ok then
          return Failure (Env, "there is no vault");
@@ -1444,7 +1510,7 @@ package body Synapse.Commands.Brain is
            Env.Clock.all,
            Synapse.Adapters.Conf_Files.Load_Stopwords (Env.Vars.all), Set);
       if Ended.State = Sleeps.Held then
-         Complain (Env, Prog & ": another sleep run is at work" & LF);
+         Complain (Env, Prog & ": " & Held_Text & LF);
       elsif Ended.State = Sleeps.Failed then
          return
            Failure
@@ -1453,7 +1519,7 @@ package body Synapse.Commands.Brain is
          Complain (Env, Prog & ": " & To_String (Ended.Problem) & LF);
       end if;
       return 0;
-   end Run_Sleep;
+   end Run_Deep_Sleep;
 
    ---------------------------------------------------------------------------
    --  report
@@ -1561,21 +1627,33 @@ package body Synapse.Commands.Brain is
            and then Is_Date (To_String (Args (2)))
          then
             return Run_Report (Env, To_String (Args (2)));
+         elsif Sub = "sleep" and then Count = 1 then
+            if Set.Sleep = Synapse.Adapters.Brain_Settings.Off then
+               return Failure (Env, Sleep_Off_Text);
+            end if;
+            return Run_Light_Sleep (Env, Set);
          elsif Sub = "sleep" and then Count = 3
            and then Args (2) = "--harness"
            and then
              Agents.Harness_Of (To_String (Args (3)))
              in Models.Asked_Harness
          then
-            if not Set.Sleep then
-               return
-                 Failure
-                   (Env,
-                    "the sleep run is switched off (SYNAPSE_BRAIN_SLEEP)");
-            end if;
-            return
-              Run_Sleep
-                (Env, Agents.Harness_Of (To_String (Args (3))), Set);
+            case Set.Sleep is
+               when Synapse.Adapters.Brain_Settings.Off   =>
+                  return Failure (Env, Sleep_Off_Text);
+
+               when Synapse.Adapters.Brain_Settings.Light =>
+                  return
+                    Failure
+                      (Env,
+                       "the deep sleep is switched off (SYNAPSE_BRAIN_SLEEP " &
+                       "is light)");
+
+               when Synapse.Adapters.Brain_Settings.Deep  =>
+                  return
+                    Run_Deep_Sleep
+                      (Env, Agents.Harness_Of (To_String (Args (3))), Set);
+            end case;
          end if;
          return Usage_Error (Env, Usage_Text);
       end;

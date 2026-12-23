@@ -52,7 +52,8 @@ package body Synapse.Test_Brain is
       Any     : Boolean := True;
       State   : Synapse.Brain.Situation := Synapse.Brain.Neither;
       Foreign : Boolean := False;
-      Topic   : String  := "")
+      Topic   : String  := "";
+      Text    : String  := "")
    is
       T : Fragments.Trigger;
       F : Fragments.Fragment;
@@ -62,7 +63,7 @@ package body Synapse.Test_Brain is
       T.Any := Any;
       T.State := State;
       F.Id := +("f-" & Name);
-      F.Text := +("Text of " & Name);
+      F.Text := +(if Text = "" then "Text of " & Name else Text);
       F.Source := +"episode claude:s0";
       F.Foreign := Foreign;
       F.Topic := +Topic;

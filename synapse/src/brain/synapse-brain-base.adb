@@ -106,15 +106,71 @@ package body Synapse.Brain.Base is
       end loop;
    end Close;
 
+   --  From no longer brings up To.
+   procedure Unlink (B : in out Base; From, To : String) is
+   begin
+      if B.Links.Contains (To) then
+         B.Links (To).Exclude (From);
+         if B.Links (To).Is_Empty then
+            B.Links.Delete (To);
+         end if;
+      end if;
+   end Unlink;
+
+   --  The ids of those that the fragment Id brings up.
+   function Brought_Up_By (B : Base; Id : String) return Core.Text_Lists.Set
+   is
+      Result : Core.Text_Lists.Set;
+   begin
+      for C in B.Links.Iterate loop
+         if B.Links (C).Contains (Id) then
+            Result.Include (Link_Maps.Key (C));
+         end if;
+      end loop;
+      return Result;
+   end Brought_Up_By;
+
+   --  Takes away every link from and to the fragment Id.
+   procedure Unlink (B : in out Base; Id : String) is
+   begin
+      for Other of Brought_Up_By (B, Id) loop
+         Unlink (B, From => Id, To => Other);
+      end loop;
+      B.Links.Exclude (Id);
+   end Unlink;
+
    --  Takes the fragment Id out, but not the counts of its triggers.
    procedure Take_Out (B : in out Base; Id : String) is
    begin
       Lists.Remove (B.List, Id);
       Close (B, Id);
+      Unlink (B, Id);
       B.Pins.Exclude (Id);
       B.Pasts.Exclude (Id);
+      for S of B.Episodes loop
+         S.Waiting.Exclude (Id);
+      end loop;
       B.Fragments.Delete (Id);
    end Take_Out;
+
+   --  Nothing is taken in any more as the fragment Id, except from the item at
+   --  Kept.
+   procedure Forget_Intake
+     (B    : in out Base;
+      Id   : Unbounded_String;
+      Kept : Unbounded_String := Null_Unbounded_String)
+   is
+      Gone : Core.Text_Lists.Set;
+   begin
+      for C in B.Taken.Iterate loop
+         if B.Taken (C).Id = Id and then Intake_Maps.Key (C) /= Kept then
+            Gone.Include (Intake_Maps.Key (C));
+         end if;
+      end loop;
+      for Locator of Gone loop
+         B.Taken.Delete (Locator);
+      end loop;
+   end Forget_Intake;
 
    --  The fragment Id was pushed out of its list. Its triggers stay behind
    --  when there is something they can point to.
@@ -124,6 +180,7 @@ package body Synapse.Brain.Base is
         F.Source /= ""
         and then not Fragments.Is_Episode (To_String (F.Source));
    begin
+      Forget_Intake (B, F.Id);
       Take_Out (B, Id);
       for T of reverse F.Triggers loop
          if Points then
@@ -230,9 +287,33 @@ package body Synapse.Brain.Base is
       end if;
    end Make;
 
-   procedure Retire (B : in out Base; Id : String) is
+   --  E took in the item that its fragment comes from.
+   procedure Take_In
+     (B        : in out Base;
+      E        : Entries.Item;
+      Ordinal  : Natural;
+      Settings : Brain_Settings)
+   is
+      Locator : constant String := To_String (E.Made.Source);
+   begin
+      if E.Made.Id = "" or else Locator = "" then
+         return;
+      end if;
+      --  Before Make, which can push the new fragment out again.
+      B.Taken.Include (Locator, (E.Made.Id, E.At_Time));
+      B.Openers.Exclude (Locator);
+      Make (B, E, Ordinal, Settings);
+   end Take_In;
+
+   procedure Retire (B : in out Base; Id : String; At_Time : Unbounded_String)
+   is
    begin
       if B.Fragments.Contains (Id) then
+         for I of B.Taken loop
+            if I.Id = Id then
+               I := (Null_Unbounded_String, At_Time);
+            end if;
+         end loop;
          for T of B.Fragments.Element (Id).Triggers loop
             B.Counts.Exclude (To_String (T.Id));
          end loop;
@@ -316,6 +397,31 @@ package body Synapse.Brain.Base is
        and then Has_Trigger (B.Fragments (To_String (Target)), Trigger_Id))
       or else (for some L of B.Left => L.Trigger.Id = Trigger_Id));
 
+   --  The episode was shown Target and has not acted on it yet. There are the
+   --  words of it that say nothing about a use, because they were there
+   --  before. Only a fragment waits.
+   procedure Wait
+     (B          : in out Base;
+      Episode_Id : String;
+      Target     : String;
+      There      : Core.Text_Lists.Set) is
+   begin
+      if B.Episodes.Contains (Episode_Id)
+        and then B.Fragments.Contains (Target)
+      then
+         declare
+            Waiting : Waiting_Maps.Map renames
+              B.Episodes (Episode_Id).Waiting;
+         begin
+            if Waiting.Contains (Target) then
+               Waiting (Target).Union (There);
+            else
+               Waiting.Insert (Target, There);
+            end if;
+         end;
+      end if;
+   end Wait;
+
    procedure Fire (B : in out Base; E : Entries.Item) is
       Trigger : constant String := To_String (E.Trigger_Id);
    begin
@@ -332,6 +438,7 @@ package body Synapse.Brain.Base is
       if E.Episode /= "" then
          B.Episodes (To_String (E.Episode)).Shown.Include
            (To_String (E.Target));
+         Wait (B, To_String (E.Episode), To_String (E.Target), E.There);
       end if;
    end Fire;
 
@@ -393,6 +500,44 @@ package body Synapse.Brain.Base is
       end if;
    end Add_User;
 
+   --  The episode searched for Query and found the fragment Id. It has read
+   --  it now, but that is not yet acting on it.
+   procedure Find
+     (B : in out Base; Episode_Id, Id : String; Query : Unbounded_String)
+   is
+      Words : Core.Text_Lists.Set;
+   begin
+      if B.Episodes.Contains (Episode_Id) and then B.Fragments.Contains (Id)
+      then
+         for Word of Cues.Words_Of (To_String (Query)) loop
+            Words.Include (To_String (Word));
+         end loop;
+         Wait (B, Episode_Id, Id, Words);
+         B.Episodes (Episode_Id).Shown.Include (Id);
+      end if;
+   end Find;
+
+   --  Counts the episode of E as one that opened the item at its target.
+   procedure Add_Opener (B : in out Base; E : Entries.Item) is
+      Target : constant String := To_String (E.Target);
+   begin
+      if E.Found_By /= "" or else E.Episode = "" or else Target = ""
+        or else To_String (Head (E.Target, 2)) in "f-" | "e-"
+        or else
+          (B.Taken.Contains (Target) and then B.Taken (Target).Id /= "")
+      then
+         return;
+      end if;
+      if not B.Openers.Contains (Target) then
+         B.Openers.Insert (Target, Core.Text_Lists.Sets.Empty_Set);
+      end if;
+      if Natural (B.Openers (Target).Length) < Openings_To_Take_In then
+         B.Openers (Target).Include
+           (Fragments.Episode_Source
+              (To_String (E.Origin), To_String (E.Episode)));
+      end if;
+   end Add_Opener;
+
    procedure Use_Target
      (B        : in out Base;
       E        : Entries.Item;
@@ -412,6 +557,13 @@ package body Synapse.Brain.Base is
                From_It.Include (To_String (F.Id));
                Credit (B, Episode_Id, To_String (F.Id));
             end if;
+         end loop;
+      end if;
+      if E.Found_By /= "" then
+         Find (B, Episode_Id, Target, E.Found_By);
+      elsif B.Episodes.Contains (Episode_Id) then
+         for Id of From_It loop
+            B.Episodes (Episode_Id).Waiting.Exclude (Id);
          end loop;
       end if;
       for Id of From_It loop
@@ -460,6 +612,23 @@ package body Synapse.Brain.Base is
             B.Items.Include (New_Locator, It);
          end;
       end if;
+      if B.Openers.Contains (Old_Locator) then
+         declare
+            Episodes : constant Core.Text_Lists.Set :=
+              B.Openers (Old_Locator);
+         begin
+            B.Openers.Delete (Old_Locator);
+            B.Openers.Include (New_Locator, Episodes);
+         end;
+      end if;
+      if B.Taken.Contains (Old_Locator) then
+         declare
+            I : constant Intake := B.Taken (Old_Locator);
+         begin
+            B.Taken.Delete (Old_Locator);
+            B.Taken.Include (New_Locator, I);
+         end;
+      end if;
    end Rename;
 
    procedure Oppose (B : in out Base; Target, Other : Unbounded_String) is
@@ -473,6 +642,22 @@ package body Synapse.Brain.Base is
          B.Open.Append (Contradiction'(Target, Other));
       end if;
    end Oppose;
+
+   --  From brings up To.
+   procedure Link (B : in out Base; From, To : String) is
+   begin
+      if From /= To
+        and then B.Fragments.Contains (From)
+        and then B.Fragments.Contains (To)
+        and then not B.Pins.Contains (From)
+        and then not B.Pins.Contains (To)
+      then
+         if not B.Links.Contains (To) then
+            B.Links.Insert (To, Core.Text_Lists.Sets.Empty_Set);
+         end if;
+         B.Links (To).Include (From);
+      end if;
+   end Link;
 
    procedure Miss (B : in out Base; Query : Unbounded_String) is
       Before : constant Natural := B.Gaps.Find_Index (Query);
@@ -488,6 +673,213 @@ package body Synapse.Brain.Base is
          B.Gaps.Delete_Last;
       end if;
    end Miss;
+
+   ---------------------------------------------------------------------------
+   --  Two fragments become one
+   ---------------------------------------------------------------------------
+
+   function May_Join (B : Base; Target, Other : String) return Boolean is
+      Left  : constant Unbounded_String := To_Unbounded_String (Target);
+      Right : constant Unbounded_String := To_Unbounded_String (Other);
+   begin
+      if Target = Other
+        or else not B.Fragments.Contains (Target)
+        or else not B.Fragments.Contains (Other)
+        or else B.Pins.Contains (Target)
+        or else B.Pins.Contains (Other)
+        or else B.Open.Contains (Contradiction'(Left, Right))
+        or else B.Open.Contains (Contradiction'(Right, Left))
+      then
+         return False;
+      end if;
+      declare
+         T : Fragments.Fragment renames B.Fragments (Target);
+         O : Fragments.Fragment renames B.Fragments (Other);
+      begin
+         return
+           (T.Version = "" or else O.Version = ""
+            or else T.Version = O.Version)
+           and then
+             (T.Topic = O.Topic
+              or else not (T.Is_Private or else O.Is_Private));
+      end;
+   end May_Join;
+
+   --  Trigger ids: what each became.
+   package Id_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps (String, Unbounded_String);
+
+   --  Adds the triggers of Other to F, each with the id it has there. New_Ids
+   --  gets these by their old ones.
+   procedure Add_Triggers
+     (F       : in out Fragments.Fragment;
+      Other   : Fragments.Fragment;
+      New_Ids : out Id_Maps.Map) is
+   begin
+      New_Ids.Clear;
+      for Old of Other.Triggers loop
+         declare
+            T     : Fragments.Trigger := Old;
+            Known : Boolean := False;
+         begin
+            T.Id :=
+              To_Unbounded_String (Fragments.Id_For (Old, To_String (F.Id)));
+            New_Ids.Include (To_String (Old.Id), T.Id);
+            for Own of F.Triggers loop
+               if Own.Id = T.Id then
+                  Own.Any := Own.Any or else T.Any;
+                  Known := True;
+               end if;
+            end loop;
+            if not Known then
+               F.Triggers.Append (T);
+            end if;
+         end;
+      end loop;
+   end Add_Triggers;
+
+   --  The past of a fragment that Kept and Gone became. Kept is that of the
+   --  one whose source stays, and Gone_Source is the source of the other one.
+   function Joined_Past
+     (Kept, Gone : Past; Gone_Source : Unbounded_String) return Past
+   is
+      Result : Past := (Made => Kept.Made, others => <>);
+   begin
+      for User of Core.Text_Lists.Set'(Kept.Users.Union (Gone.Users)) loop
+         if Gone_Source /= User
+           and then Natural (Result.Users.Length) < Most_Users
+         then
+            Result.Users.Include (User);
+         end if;
+      end loop;
+      return Result;
+   end Joined_Past;
+
+   --  Puts Target in the place of the fragment Other in S.
+   procedure Replace
+     (S             : in out Episode;
+      Other, Target : String;
+      New_Ids       : Id_Maps.Map)
+   is
+      procedure Replace (Ids : in out Core.Text_Lists.Set) is
+      begin
+         if Ids.Contains (Other) then
+            Ids.Exclude (Other);
+            Ids.Include (Target);
+         end if;
+      end Replace;
+   begin
+      Replace (S.Shown);
+      Replace (S.Stopped);
+      if S.Waiting.Contains (Other) then
+         if S.Waiting.Contains (Target) then
+            S.Waiting (Target).Union (S.Waiting.Element (Other));
+         else
+            S.Waiting.Insert (Target, S.Waiting.Element (Other));
+         end if;
+         S.Waiting.Delete (Other);
+      end if;
+      for F of S.Firings loop
+         if F.Target = Other then
+            F.Target := To_Unbounded_String (Target);
+            if New_Ids.Contains (To_String (F.Trigger_Id)) then
+               F.Trigger_Id := New_Ids (To_String (F.Trigger_Id));
+            end if;
+         end if;
+      end loop;
+   end Replace;
+
+   --  The fragment Other goes into the fragment Target.
+   procedure Join (B : in out Base; Target, Other : String) is
+
+      function Is_From_Item (F : Fragments.Fragment) return Boolean is
+        (F.Source /= ""
+         and then not Fragments.Is_Episode (To_String (F.Source)));
+
+      --  Counts what the trigger Old did for New_One.
+      procedure Move_Count (Old : String; New_One : String) is
+         Moved : Count;
+      begin
+         if B.Counts.Contains (Old) then
+            Moved := B.Counts (Old);
+            B.Counts.Delete (Old);
+            if B.Counts.Contains (New_One) then
+               Moved.Fired := Moved.Fired + B.Counts (New_One).Fired;
+               Moved.Helped := Moved.Helped + B.Counts (New_One).Helped;
+            end if;
+            B.Counts.Include (New_One, Moved);
+         end if;
+      end Move_Count;
+   begin
+      if not May_Join (B, Target, Other) then
+         return;
+      end if;
+      declare
+         F       : Fragments.Fragment := B.Fragments (Target);
+         Gone    : constant Fragments.Fragment := B.Fragments (Other);
+         History : Past := B.Pasts (Target);
+         Open    : constant Contradiction_Vectors.Vector := B.Open;
+         New_Ids : Id_Maps.Map;
+      begin
+         --  The day of a test goes with the version that was tested.
+         if F.Version = ""
+           and then (Gone.Version /= "" or else F.Tested = "")
+         then
+            F.Version := Gone.Version;
+            F.Tested  := Gone.Tested;
+         end if;
+         if F.Topic /= Gone.Topic then
+            F.Topic := To_Unbounded_String (General);
+         end if;
+         F.Is_Private := F.Is_Private or else Gone.Is_Private;
+         F.Foreign := F.Foreign and then Gone.Foreign;
+         F.Guess := F.Guess and then Gone.Guess;
+         if Is_From_Item (Gone) and then not Is_From_Item (F) then
+            History := Joined_Past (B.Pasts (Other), History, F.Source);
+            F.Source := Gone.Source;
+            F.Title  := Gone.Title;
+         else
+            History := Joined_Past (History, B.Pasts (Other), Gone.Source);
+         end if;
+         Add_Triggers (F, Gone, New_Ids);
+
+         for C in New_Ids.Iterate loop
+            Move_Count (Id_Maps.Key (C), To_String (New_Ids (C)));
+         end loop;
+         for S of B.Episodes loop
+            Replace (S, Other, Target, New_Ids);
+         end loop;
+         for C of Open loop
+            if C.Target = Other then
+               Oppose (B, F.Id, C.Other);
+            elsif C.Other = Other then
+               Oppose (B, C.Target, F.Id);
+            end if;
+         end loop;
+         if B.Links.Contains (Other) then
+            for Third of Core.Text_Lists.Set'(B.Links (Other)) loop
+               Link (B, From => Third, To => Target);
+            end loop;
+         end if;
+         for Third of Brought_Up_By (B, Other) loop
+            Link (B, From => Target, To => Third);
+         end loop;
+         --  A later change of the item must not overwrite what the other one
+         --  said.
+         Forget_Intake (B, F.Id);
+         Forget_Intake (B, Gone.Id);
+
+         Lists.Join (B.List, Id => Other, Into => Target);
+         Take_Out (B, Other);
+         B.Fragments (Target) := F;
+         B.Pasts (Target) := History;
+         Hold (B, Layers.Facts, F);
+      end;
+   end Join;
+
+   ---------------------------------------------------------------------------
+   --  Ids and entries
+   ---------------------------------------------------------------------------
 
    function Id_For (B : Base; F : Fragments.Fragment) return String is
       LF   : constant Character := Character'Val (10);
@@ -537,6 +929,7 @@ package body Synapse.Brain.Base is
                end if;
                if E.Cleared then
                   B.Episodes (Episode_Id).Shown.Clear;
+                  B.Episodes (Episode_Id).Waiting.Clear;
                end if;
             end if;
 
@@ -549,10 +942,12 @@ package body Synapse.Brain.Base is
             if Episode_Id /= "" then
                B.Episodes (Episode_Id).Stopped.Include (Target);
                B.Episodes (Episode_Id).Shown.Include (Target);
+               Wait (B, Episode_Id, Target, E.There);
             end if;
 
          when Used =>
             Add_Act (B, E);
+            Add_Opener (B, E);
             Use_Target (B, E, Ordinal, Settings);
 
          --  Only the sleep run reads the last four.
@@ -571,7 +966,12 @@ package body Synapse.Brain.Base is
             end if;
 
          when Fragment_Made =>
+            --  What somebody else says now must not change with the item.
+            Forget_Intake (B, E.Made.Id, Kept => E.Made.Source);
             Make (B, E, Ordinal, Settings);
+
+         when Taken_In =>
+            Take_In (B, E, Ordinal, Settings);
 
          when Trigger_Set =>
             Set_Trigger (B, Target, E.New_Trigger);
@@ -582,6 +982,7 @@ package body Synapse.Brain.Base is
          when Pinned =>
             if B.Fragments.Contains (Target) then
                Lists.Remove (B.List, Target);
+               Unlink (B, Target);
                B.Pins.Include (Target, E.Severity);
             end if;
 
@@ -592,10 +993,19 @@ package body Synapse.Brain.Base is
             end if;
 
          when Retired =>
-            Retire (B, Target);
+            Retire (B, Target, E.At_Time);
 
          when Entries.Contradiction =>
             Oppose (B, E.Target, E.Other);
+
+         when Joined =>
+            Join (B, Target, To_String (E.Other));
+
+         when Linked =>
+            Link (B, From => Target, To => To_String (E.Other));
+
+         when Unlinked =>
+            Unlink (B, From => Target, To => To_String (E.Other));
 
          when Replayed =>
             if B.Episodes.Contains (Episode_Id) then

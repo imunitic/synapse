@@ -7,6 +7,7 @@ with AUnit.Assertions;
 with Synapse.Adapters.File_Bytes;
 with Synapse.Brain.Agents;
 with Synapse.Brain.Entries;
+with Synapse.Hooks.Before_Command;
 with Synapse.Test_Brain;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
@@ -60,20 +61,25 @@ package body Synapse.Hooks.After_Command.Tests is
       return F.Console.Out_Text;
    end Told;
 
-   --  The targets of what Command opened, each with a line feed.
+   --  The targets of what Command opened, each with a line feed. One that a
+   --  search found has " < " and the search behind it.
    function Opened
      (Command : String; Output : String := ""; Failed : Boolean := False)
       return String
    is
       Result : Unbounded_String;
    begin
-      for Target of
+      for O of
         Opened_By
           ((Command => To_Unbounded_String (Command),
             Text    => To_Unbounded_String (Output),
             Failed  => Failed))
       loop
-         Append (Result, Target & LF);
+         Append
+           (Result,
+            O.Target
+            & (if O.Found_By = "" then "" else " < " & To_String (O.Found_By))
+            & LF);
       end loop;
       return To_String (Result);
    end Opened;
@@ -205,9 +211,14 @@ package body Synapse.Hooks.After_Command.Tests is
         & "  memory e-00000000 Check first (a memory of 2026-12-23): in the "
         & "text" & LF
         & "vault synapse-181 designs/d.md ""D""";
-      Named  : constant String :=
-        "f-1234abcd" & LF & "designs/a b.md" & LF & "notes/c.md" & LF
-        & "e-1a2b3c4d" & LF & "designs/d.md" & LF;
+
+      --  All that Answer names, found by Search.
+      function Named (Search : String) return String is
+        ("f-1234abcd < " & Search & LF & "designs/a b.md < " & Search & LF
+         & "notes/c.md < " & Search & LF & "e-1a2b3c4d < " & Search & LF
+         & "designs/d.md < " & Search & LF);
+
+      One : constant String := "brain f-1 Check first (learned once): a";
    begin
       Assert
         (Opened ("synapse vault-read ""designs/a b.md""")
@@ -228,12 +239,30 @@ package body Synapse.Hooks.After_Command.Tests is
         (Opened ("synapse vault-read a.md", Failed => True) = "", "failed");
 
       Assert
-        (Opened ("synapse brain ask ""gradle cache""", Answer) = Named,
+        (Opened ("synapse brain ask ""gradle cache""", Answer)
+         = Named ("gradle cache"),
          "what ask found: " & Opened ("synapse brain ask x", Answer));
       Assert (Opened ("cat answer.txt", Answer) = "", "not from ask");
       Assert
         (Opened ("synapse brain ask x", "nothing found") = "", "nothing");
       Assert (Opened ("synapse brain ask x") = "", "no output");
+      Assert
+        (Opened ("synapse brain ask ""$words""", One) = "f-1 < ?" & LF,
+         "a search with a variable");
+      Assert
+        (Opened ("synapse brain ask a; synapse brain ask b", One)
+         = "f-1 < ?" & LF,
+         "two different searches");
+      Assert
+        (Opened ("synapse brain ask a; synapse brain ask a", One)
+         = "f-1 < a" & LF,
+         "the same search twice");
+      Assert
+        (Opened
+           ("synapse brain ask a; synapse vault-read notes/c.md",
+            One & LF & "vault - notes/c.md ""C""")
+         = "notes/c.md" & LF & "f-1 < a" & LF,
+         "one that was opened and found counts as opened");
    end What_A_Command_Opened;
 
    procedure Uses_Are_Recorded
@@ -262,7 +291,9 @@ package body Synapse.Hooks.After_Command.Tests is
          Assert
            (Used (1).Target = "designs/a b.md"
             and then Used (1).Episode = "s1"
-            and then Used (2).Target = "f-1",
+            and then Used (1).Found_By = ""
+            and then Used (2).Target = "f-1"
+            and then Used (2).Found_By = "gradle",
             "what was used by whom");
       end;
       Assert (Recorded (Dir, Entries.Fired).Is_Empty, "nothing fired");
@@ -272,6 +303,85 @@ package body Synapse.Hooks.After_Command.Tests is
          Remove (Dir);
          raise;
    end Uses_Are_Recorded;
+
+   Lesson : constant String := "Give gradle the option --no-daemon";
+
+   procedure Acting_On_What_Was_Shown_Is_A_Use
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      function Uses return Natural is
+        (Natural (Recorded (Dir, Entries.Used).Length));
+   begin
+      Use_Brain (F, Dir);
+      Learn (Dir, "1", "gradle", Text => Lesson);
+      Assert (Told (F, "gradle --no-daemon") /= "", "it is shown");
+      Assert (Uses = 0, "the command that woke it");
+      Assert (Told (F, "gradle --no-daemon") = "", "the same again");
+      Assert (Uses = 0, "its words were there before");
+
+      Clear_Session (Dir, "s1");
+      Assert (Told (F, "gradle build") /= "", "it is shown again");
+      Assert (Told (F, "ls", "--no-daemon") = "", "only in a result");
+      Assert (Uses = 0, "a result is no action");
+      Assert
+        (Told (F, "gradle --no-daemon", "error", Failed => True) = "",
+         "a failed command");
+      Assert (Uses = 0, "a failed command is no use");
+      Assert
+        (Told (F, "synapse brain learn ""--no-daemon"" --cue x") = "",
+         "a lesson");
+      Assert (Uses = 0, "a call of the brain is no use");
+
+      Assert (Told (F, "gradle --no-daemon") = "", "acted on");
+      Assert (Uses = 1, "one use");
+      declare
+         Used : constant Entries.Item := Recorded (Dir, Entries.Used) (1);
+      begin
+         Assert
+           (Used.Target = "f-1" and then Used.Episode = "s1"
+            and then Used.Found_By = "",
+            "what was used by whom");
+      end;
+      Assert (Told (F, "gradle --no-daemon") = "", "once more");
+      Assert (Uses = 1, "none a second time");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Acting_On_What_Was_Shown_Is_A_Use;
+
+   procedure A_Use_After_A_Stop_Counts_Without_The_Lookup
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Brain (F, Dir);
+      F.Vars.Set ("SYNAPSE_BRAIN_LOOKUP", "off");
+      Learn (Dir, "1", "gradle", Text => Lesson);
+      Pin (Dir, "1");
+      F.Console.Set_Stdin
+        ("{""session_id"": ""s1"", ""cwd"": ""/home/user/project"","
+         & " ""hook_event_name"": ""PreToolUse"", ""tool_name"": ""Bash"","
+         & " ""tool_input"": {""command"": ""gradle build""}}");
+      Before_Command.Run (Env (F), Agents.Claude);
+      Assert (Recorded (Dir, Entries.Stopped).Length = 1, "it is stopped");
+      Assert (Told (F, "gradle build") = "", "sent as it was");
+      Assert (Recorded (Dir, Entries.Used).Is_Empty, "that is no use");
+      Assert (Told (F, "gradle build --no-daemon") = "", "changed");
+      Assert (Recorded (Dir, Entries.Used).Length = 1, "that is one");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Use_After_A_Stop_Counts_Without_The_Lookup;
 
    procedure The_Brain_Itself_Wakes_Nothing
      (T : in out Test_Cases_Class)
@@ -395,6 +505,12 @@ package body Synapse.Hooks.After_Command.Tests is
       Register_Routine
         (T, Uses_Are_Recorded'Access,
          "Uses are recorded");
+      Register_Routine
+        (T, Acting_On_What_Was_Shown_Is_A_Use'Access,
+         "Acting on what was shown is a use");
+      Register_Routine
+        (T, A_Use_After_A_Stop_Counts_Without_The_Lookup'Access,
+         "A use after a stop counts without the lookup");
       Register_Routine
         (T, The_Brain_Itself_Wakes_Nothing'Access,
          "A command of the brain itself wakes nothing");

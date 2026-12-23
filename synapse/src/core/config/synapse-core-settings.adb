@@ -77,8 +77,9 @@ package body Synapse.Core.Settings is
      "Commands that can't be taken back, beside those Synapse knows, such " &
      "as docker push, terraform apply.";
    Brain_Sleep_Text       : aliased constant String :=
-     "The daily sleep run, which sends transcripts and changed notes to a " &
-     "model to find new fragments. It uses tokens.";
+     "What runs once a day. light puts in order what the brain holds, " &
+     "without a model. deep also sends transcripts and changed notes to a " &
+     "model to find new fragments, and uses tokens.";
    Brain_Evict_Text       : aliased constant String :=
      "Which fragment leaves the full list: the oldest, or a random one.";
    Brain_Size_Text        : aliased constant String :=
@@ -117,7 +118,7 @@ package body Synapse.Core.Settings is
    Push_Every_Default     : aliased constant String := "5";
    Work_Dir_Default       : aliased constant String := "~/.cache/synapse/work";
    On_Default             : aliased constant String := "on";
-   Off_Default            : aliased constant String := "off";
+   Sleep_Default          : aliased constant String := "light";
    Evict_Default          : aliased constant String := "oldest";
    Size_Default           : aliased constant String := "1000";
    Shown_Default          : aliased constant String := "2";
@@ -128,6 +129,7 @@ package body Synapse.Core.Settings is
    Small_Days_Default     : aliased constant String := "7";
 
    No_Choices             : aliased constant String := "";
+   Sleep_Choices          : aliased constant String := "off,light,deep";
    Evict_Choices          : aliased constant String := "oldest,random";
 
    All_Settings : constant array (Index) of Setting :=
@@ -162,8 +164,8 @@ package body Synapse.Core.Settings is
        Switch_Kind, False, True, No_Choices'Access),
       (Irreversible_Name'Access, Irreversible_Text'Access, No_Default'Access,
        List_Kind, False, True, No_Choices'Access),
-      (Brain_Sleep_Name'Access, Brain_Sleep_Text'Access, Off_Default'Access,
-       Switch_Kind, False, True, No_Choices'Access),
+      (Brain_Sleep_Name'Access, Brain_Sleep_Text'Access, Sleep_Default'Access,
+       Choice_Kind, False, True, Sleep_Choices'Access),
       (Brain_Evict_Name'Access, Brain_Evict_Text'Access, Evict_Default'Access,
        Choice_Kind, False, True, Evict_Choices'Access),
       (Brain_Size_Name'Access, Brain_Size_Text'Access, Size_Default'Access,

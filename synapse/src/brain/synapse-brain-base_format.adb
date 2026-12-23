@@ -124,6 +124,37 @@ package body Synapse.Brain.Base_Format is
       end loop;
    end Put;
 
+   procedure Put
+     (To : in out Unbounded_String; Openers : Base.Opener_Maps.Map) is
+   begin
+      Put (To, Openers.Length);
+      for C in Openers.Iterate loop
+         Put (To, Base.Opener_Maps.Key (C));
+         Put (To, Openers (C));
+      end loop;
+   end Put;
+
+   procedure Put (To : in out Unbounded_String; Taken : Base.Intake_Maps.Map)
+   is
+   begin
+      Put (To, Taken.Length);
+      for C in Taken.Iterate loop
+         Put (To, Base.Intake_Maps.Key (C));
+         Put (To, Taken (C).Id);
+         Put (To, Taken (C).At_Time);
+      end loop;
+   end Put;
+
+   procedure Put (To : in out Unbounded_String; Links : Base.Link_Maps.Map)
+   is
+   begin
+      Put (To, Links.Length);
+      for C in Links.Iterate loop
+         Put (To, Base.Link_Maps.Key (C));
+         Put (To, Links (C));
+      end loop;
+   end Put;
+
    procedure Put (To : in out Unbounded_String; L : Lists.List) is
       Places : constant Lists.Place_Vectors.Vector := Lists.Places (L);
    begin
@@ -156,6 +187,11 @@ package body Synapse.Brain.Base_Format is
       for F of S.Firings loop
          Put (To, F.Trigger_Id);
          Put (To, F.Target);
+      end loop;
+      Put (To, S.Waiting.Length);
+      for C in S.Waiting.Iterate loop
+         Put (To, Base.Waiting_Maps.Key (C));
+         Put (To, S.Waiting (C));
       end loop;
    end Put;
 
@@ -227,6 +263,8 @@ package body Synapse.Brain.Base_Format is
       end loop;
       Put (Data, B.Pasts);
       Put (Data, B.Pins);
+      Put (Data, B.Openers);
+      Put (Data, B.Taken);
       Put (Data, B.List);
       Put (Data, B.Counts.Length);
       for C in B.Counts.Iterate loop
@@ -261,6 +299,7 @@ package body Synapse.Brain.Base_Format is
          Put (Data, O.Target);
          Put (Data, O.Other);
       end loop;
+      Put (Data, B.Links);
       Put (Data, B.Gaps);
       Put (Data, B.Acts);
       Put (Data, B.Document_Counts.Length);
@@ -430,6 +469,49 @@ package body Synapse.Brain.Base_Format is
       end loop;
    end Get;
 
+   procedure Get (From : in out Input; Openers : out Base.Opener_Maps.Map) is
+   begin
+      Openers.Clear;
+      for I in 1 .. Count (From) loop
+         declare
+            Locator  : constant String := Text (From);
+            Episodes : Core.Text_Lists.Set;
+         begin
+            Get (From, Episodes);
+            Openers.Include (Locator, Episodes);
+         end;
+      end loop;
+   end Get;
+
+   procedure Get (From : in out Input; Intakes : out Base.Intake_Maps.Map) is
+   begin
+      Intakes.Clear;
+      for I in 1 .. Count (From) loop
+         declare
+            Locator : constant String := Text (From);
+            One     : Base.Intake;
+         begin
+            Get (From, One.Id);
+            Get (From, One.At_Time);
+            Intakes.Include (Locator, One);
+         end;
+      end loop;
+   end Get;
+
+   procedure Get (From : in out Input; Links : out Base.Link_Maps.Map) is
+   begin
+      Links.Clear;
+      for I in 1 .. Count (From) loop
+         declare
+            Id    : constant String := Text (From);
+            Other : Core.Text_Lists.Set;
+         begin
+            Get (From, Other);
+            Links.Include (Id, Other);
+         end;
+      end loop;
+   end Get;
+
    procedure Get (From : in out Input; L : out Lists.List) is
       Places : Lists.Place_Vectors.Vector;
    begin
@@ -471,6 +553,16 @@ package body Synapse.Brain.Base_Format is
             Get (From, F.Trigger_Id);
             Get (From, F.Target);
             S.Firings.Append (F);
+         end;
+      end loop;
+      S.Waiting.Clear;
+      for I in 1 .. Count (From) loop
+         declare
+            Id    : constant String := Text (From);
+            Words : Core.Text_Lists.Set;
+         begin
+            Get (From, Words);
+            S.Waiting.Include (Id, Words);
          end;
       end loop;
    end Get;
@@ -550,6 +642,8 @@ package body Synapse.Brain.Base_Format is
       end loop;
       Get (From, B.Pasts);
       Get (From, B.Pins);
+      Get (From, B.Openers);
+      Get (From, B.Taken);
       Get (From, B.List);
       for I in 1 .. Count (From) loop
          declare
@@ -608,6 +702,7 @@ package body Synapse.Brain.Base_Format is
             B.Open.Append (O);
          end;
       end loop;
+      Get (From, B.Links);
       Get (From, B.Gaps);
       Get (From, B.Acts);
       for I in 1 .. Count (From) loop

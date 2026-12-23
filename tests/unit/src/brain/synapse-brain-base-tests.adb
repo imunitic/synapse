@@ -40,7 +40,9 @@ package body Synapse.Brain.Base.Tests is
       E.Episode := +Episode;
       if Kind in Fired | Trigger_Dropped then
          E.Trigger_Id := +Trigger;
-      elsif Kind in Note_Changed | Retired | Entries.Contradiction then
+      elsif Kind in Note_Changed | Retired | Entries.Contradiction | Joined
+        | Linked | Unlinked
+      then
          E.Other := +Other;
       end if;
       if Kind /= Episode_Began then
@@ -182,6 +184,107 @@ package body Synapse.Brain.Base.Tests is
       Next (B, Used, "f-a", "s2");
       Assert (B.Counts ("t-a").Helped = 1, "helped across the clear");
    end Episodes_Start_And_Clear;
+
+   --  The words that wait with the fragment Id in s2, each followed by a
+   --  space, or "none" when it does not wait.
+   function Waiting (B : Base; Id : String) return String is
+      Result : Unbounded_String;
+   begin
+      if not B.Episodes ("s2").Waiting.Contains (Id) then
+         return "none";
+      end if;
+      for Word of B.Episodes ("s2").Waiting (Id) loop
+         Append (Result, Word & " ");
+      end loop;
+      return To_String (Result);
+   end Waiting;
+
+   procedure What_Waits_For_A_Use (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base;
+
+      procedure Show
+        (Id : String; There : Core.Text_Lists.Set; Episode : String := "s2")
+      is
+      begin
+         Next
+           (B,
+            (Kind    => Fired,
+             Episode => +Episode,
+             Target  => +Id,
+             There   => There,
+             others  => <>));
+      end Show;
+
+      procedure Find (Id, Query : String; Episode : String := "s2") is
+      begin
+         Next
+           (B,
+            (Kind     => Used,
+             Episode  => +Episode,
+             Target   => +Id,
+             Found_By => +Query,
+             others   => <>));
+      end Find;
+   begin
+      Make (B, A_Fragment ("a"));
+      Make (B, A_Fragment ("b"));
+      Make (B, A_Fragment ("c", Source => "notes/c.md"));
+      Show ("f-a", ["one"]);
+      Show ("f-a", ["two"]);
+      Assert (Waiting (B, "f-a") = "one two ", "both firings count");
+      Next
+        (B,
+         (Kind    => Stopped,
+          Episode => +"s2",
+          Target  => +"f-b",
+          There   => ["main"],
+          others  => <>));
+      Assert (Waiting (B, "f-b") = "main ", "after a stop");
+      Show (Note, []);
+      Show ("e-a", []);
+      Assert (B.Episodes ("s2").Waiting.Length = 2, "only fragments wait");
+      Show ("f-a", [], "");
+      Show ("f-a", [], "s3");
+
+      Next (B, Used, "f-a", "s2");
+      Assert (Waiting (B, "f-a") = "none", "used");
+      Assert (Waiting (B, "f-b") = "main ", "the other one was not");
+      Assert (B.Episodes ("s3").Waiting.Contains ("f-a"), "another episode");
+      Show ("f-a", []);
+      Show ("f-c", []);
+      Next (B, Used, Note, "s2");
+      Assert
+        (Waiting (B, "f-a") = "none" and then Waiting (B, "f-b") = "none",
+         "their source was opened");
+      Assert (Waiting (B, "f-c") = "", "it has another source");
+
+      Next (B, Fired, "f-b", "s2", "t-b");
+      Find ("f-b", "How to push?");
+      Assert (Waiting (B, "f-b") = "how push to ", "found by a search");
+      Assert (B.Counts ("t-b").Helped = 1, "which helps as before");
+      Assert (Place_Of (B, "f-b") = 1, "and moves it as before");
+      Next (B, Episode_Began, Episode => "s4");
+      Find ("f-b", "push", "s4");
+      Assert (B.Episodes ("s4").Shown.Contains ("f-b"), "it was read");
+      Find (Note, "push");
+      Assert (Waiting (B, "f-a") = "none", "a note that was found");
+      Assert (Waiting (B, "f-b") = "how push to ", "takes nothing out");
+      Find ("f-b", "push", "s9");
+      Assert (not B.Episodes.Contains ("s9"), "it keeps no episode");
+
+      Next (B, Retired, "f-b");
+      Assert
+        ((for all S of B.Episodes => not S.Waiting.Contains ("f-b")),
+         "one that is gone waits nowhere");
+      Next
+        (B,
+         (Kind    => Episode_Began,
+          Episode => +"s2",
+          Cleared => True,
+          others  => <>));
+      Assert (B.Episodes ("s2").Waiting.Is_Empty, "nothing after a clear");
+   end What_Waits_For_A_Use;
 
    procedure The_Newest_Episodes_Stay (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -525,6 +628,33 @@ package body Synapse.Brain.Base.Tests is
       Assert (B.Left.Is_Empty, "a leftover dropped");
    end Triggers_Change;
 
+   --  The episodes that opened Locator, each followed by a space.
+   function Openers (B : Base; Locator : String) return String is
+      Result : Unbounded_String;
+   begin
+      if B.Openers.Contains (Locator) then
+         for Episode of B.Openers (Locator) loop
+            Append (Result, Episode & " ");
+         end loop;
+      end if;
+      return To_String (Result);
+   end Openers;
+
+   procedure Take_In
+     (B       : in out Base;
+      F       : Fragments.Fragment;
+      At_Time : String := "2026-01-05T10:00:00Z";
+      Size    : Positive := 200) is
+   begin
+      Next
+        (B,
+         (Kind    => Taken_In,
+          At_Time => +At_Time,
+          Made    => F,
+          others  => <>),
+         Size);
+   end Take_In;
+
    procedure A_Renamed_Note (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       New_Note : constant String := "notes/new.md";
@@ -538,6 +668,8 @@ package body Synapse.Brain.Base.Tests is
       B.Pointers.Append (P);
       B.Items.Insert
         (Note, (Title => +"A", Locator => +Note, others => <>));
+      Next (B, Used, Note, "s1");
+      Take_In (B, A_Fragment ("t", Source => "notes/t.md"));
       Next (B, Note_Changed, Note);
       Assert (B.Fragments ("f-b").Source = Note, "only changed");
       Next (B, Note_Changed, Note, Other => New_Note);
@@ -548,7 +680,413 @@ package body Synapse.Brain.Base.Tests is
       Assert (not B.Items.Contains (Note), "the old item");
       Assert (B.Items (New_Note).Locator = New_Note, "the item");
       Assert (B.Items (New_Note).Title = "A", "its title");
+      Assert (Openers (B, Note) = "", "nobody opened the old one");
+      Assert (Openers (B, New_Note) = "episode :s1 ", "who opened it");
+      Next (B, Note_Changed, "notes/t.md", Other => "notes/u.md");
+      Assert (not B.Taken.Contains ("notes/t.md"), "the old intake");
+      Assert (B.Taken ("notes/u.md").Id = "f-t", "the intake");
    end A_Renamed_Note;
+
+   procedure Who_Opened_A_Note (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base;
+   begin
+      Next (B, Used, Note, "s1");
+      Next (B, Used, Note, "s1");
+      Assert (Openers (B, Note) = "episode :s1 ", "each episode once");
+      Next
+        (B,
+         (Kind     => Used,
+          Episode  => +"s2",
+          Target   => +Note,
+          Found_By => +"push",
+          others   => <>));
+      Next (B, Used, Note, "");
+      Assert (Openers (B, Note) = "episode :s1 ", "no search, no nobody");
+      Next
+        (B,
+         (Kind    => Used,
+          Origin  => +"codex",
+          Episode => +"s1",
+          Target  => +Note,
+          others  => <>));
+      Next (B, Used, Note, "s3");
+      Assert
+        (Openers (B, Note) = "episode :s1 episode codex:s1 ",
+         "no more than are needed");
+      Next (B, Used, "f-a", "s1");
+      Next (B, Used, "e-a", "s1");
+      Assert (B.Openers.Length = 1, "only items");
+   end Who_Opened_A_Note;
+
+   procedure A_Note_Is_Taken_In (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Later : constant String := "2026-01-06T10:00:00Z";
+      B     : Base;
+   begin
+      Next (B, Used, Note, "s1");
+      Take_In (B, A_Fragment ("a"));
+      Assert (B.Fragments ("f-a").Source = Note, "the fragment");
+      Assert (Place_Of (B, "f-a") = 1, "in the list");
+      Assert
+        (B.Taken (Note) = (+"f-a", +"2026-01-05T10:00:00Z"), "the intake");
+      Assert (Openers (B, Note) = "", "they have done their part");
+      Next (B, Used, Note, "s1");
+      Assert (Openers (B, Note) = "", "nothing to take in");
+
+      Next
+        (B,
+         (Kind    => Retired,
+          At_Time => +Later,
+          Target  => +"f-a",
+          others  => <>));
+      Assert (B.Taken (Note) = (+"", +Later), "retired");
+      Next (B, Used, Note, "s1");
+      Assert (Openers (B, Note) = "episode :s1 ", "opened anew");
+
+      Take_In (B, A_Fragment ("b"), Later);
+      Take_In (B, A_Fragment ("c", Source => "notes/c.md"), Later, Size => 1);
+      Assert (not B.Fragments.Contains ("f-b"), "pushed out");
+      Assert (not B.Taken.Contains (Note), "and its intake with it");
+      Assert (B.Taken.Contains ("notes/c.md"), "the other one stays");
+
+      Make (B, A_Fragment ("c", Source => "notes/c.md"));
+      Assert (B.Taken.Contains ("notes/c.md"), "made again from its note");
+      Make (B, A_Fragment ("c", Source => "episode claude:s1"));
+      Assert (not B.Taken.Contains ("notes/c.md"), "learned by an episode");
+
+      Take_In (B, A_Fragment ("d", Source => ""));
+      Assert (not B.Fragments.Contains ("f-d"), "from nowhere");
+   end A_Note_Is_Taken_In;
+
+   procedure What_May_Be_Joined (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Plain : Base;
+
+      --  Whether f-a and f-b may be joined when they are Left and Right.
+      function May
+        (Left, Right : Fragments.Fragment) return Boolean
+      is
+         B : Base;
+      begin
+         Make (B, Left);
+         Make (B, Right);
+         Assert
+           (May_Join (B, "f-a", "f-b") = May_Join (B, "f-b", "f-a"),
+            "the same both ways");
+         return May_Join (B, "f-a", "f-b");
+      end May;
+
+      A : Fragments.Fragment := A_Fragment ("a", Topic => "wd");
+      C : Fragments.Fragment := A_Fragment ("b", Topic => "x");
+   begin
+      Assert (May (A, C), "two topics");
+      A.Version := +"2.1";
+      Assert (May (A, C), "one has a version");
+      C.Version := +"2.1";
+      Assert (May (A, C), "the same version");
+      C.Version := +"2.2";
+      Assert (not May (A, C), "two versions");
+      C.Version := A.Version;
+      C.Is_Private := True;
+      Assert (not May (A, C), "a private one of another topic");
+      C.Topic := A.Topic;
+      Assert (May (A, C), "a private one of the same topic");
+
+      Make (Plain, A_Fragment ("a"));
+      Make (Plain, A_Fragment ("b"));
+      Assert (not May_Join (Plain, "f-a", "f-a"), "one with itself");
+      Assert (not May_Join (Plain, "f-a", "f-z"), "no other");
+      Assert (not May_Join (Plain, "f-z", "f-a"), "no target");
+      for Id of Core.Text_Lists.Set'(["f-a", "f-b"]) loop
+         declare
+            B : Base := Plain;
+         begin
+            Next (B, Pinned, Id);
+            Assert (not May_Join (B, "f-a", "f-b"), Id & " is pinned");
+            Next (B, Joined, "f-a", Other => "f-b");
+            Assert (B.Fragments.Length = 2, "and so nothing is joined");
+         end;
+      end loop;
+      Next (Plain, Entries.Contradiction, "f-a", Other => "f-b");
+      Assert (not May_Join (Plain, "f-a", "f-b"), "they contradict");
+      Assert (not May_Join (Plain, "f-b", "f-a"), "the other way round");
+   end What_May_Be_Joined;
+
+   --  B after f-b went into f-a, which are Left and Right.
+   function Joined_Base (Left, Right : Fragments.Fragment) return Base is
+   begin
+      return B : Base do
+         Make (B, Left);
+         Make (B, Right);
+         Next (B, Joined, "f-a", Other => "f-b");
+         Assert (not B.Fragments.Contains ("f-b"), "it went into f-a");
+         Assert (not B.Pasts.Contains ("f-b"), "with its past");
+         Assert (Place_Of (B, "f-b") = 0, "and its place");
+      end return;
+   end Joined_Base;
+
+   procedure What_A_Joined_One_Says (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      function One (Left, Right : Fragments.Fragment)
+        return Fragments.Fragment
+      is (Joined_Base (Left, Right).Fragments ("f-a"));
+
+      A : Fragments.Fragment := A_Fragment ("a", Topic => "wd", Text => "A");
+      C : Fragments.Fragment := A_Fragment ("b", Topic => "wd", Text => "B");
+   begin
+      Assert (One (A, C).Text = "A", "the text of the target");
+      Assert (One (A, C).Topic = "wd", "the common topic");
+      A.Is_Private := True;
+      Assert (One (A, C).Is_Private, "private when the target is");
+      Assert (One (A, C).Topic = "wd", "at its topic");
+      A.Is_Private := False;
+      C.Is_Private := True;
+      Assert (One (A, C).Is_Private, "private when the other one is");
+      C.Is_Private := False;
+      C.Topic := +"x";
+      Assert (One (A, C).Topic = General, "two topics are none");
+
+      A.Foreign := True;
+      C.Guess := True;
+      Assert
+        (not One (A, C).Foreign and then not One (A, C).Guess,
+         "one that is known is enough");
+      C.Foreign := True;
+      A.Guess := True;
+      Assert (One (A, C).Foreign and then One (A, C).Guess, "both");
+
+      A.Tested := +"2026-01-01";
+      Assert (One (A, C).Tested = "2026-01-01", "neither has a version");
+      C.Tested := +"2026-02-02";
+      C.Version := +"2.1";
+      Assert
+        (One (A, C).Tested = "2026-02-02" and then One (A, C).Version = "2.1",
+         "only the other one has a version");
+      A.Version := +"2.1";
+      Assert (One (A, C).Tested = "2026-01-01", "both have one");
+   end What_A_Joined_One_Says;
+
+   procedure Where_A_Joined_One_Comes_From (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      --  The users of f-a, each followed by a space, after f-b went into it.
+      --  Both come from the source given, and were used in the episodes
+      --  whose names are the letters in Uses_A and Uses_B.
+      procedure Check
+        (Source_A, Source_B : String;
+         Uses_A, Uses_B     : String;
+         Source, Made       : String;
+         Users              : String;
+         Why                : String)
+      is
+         B     : Base;
+         A     : Fragments.Fragment := A_Fragment ("a", Source => Source_A);
+         C     : Fragments.Fragment := A_Fragment ("b", Source => Source_B);
+         Found : Unbounded_String;
+      begin
+         A.Title := +Source_A;
+         C.Title := +Source_B;
+         Make_At (B, A, Early);
+         Make_At (B, C, Late);
+         for U of Uses_A loop
+            Use_It (B, "f-a", [U]);
+         end loop;
+         for U of Uses_B loop
+            Use_It (B, "f-b", [U]);
+         end loop;
+         Next (B, Joined, "f-a", Other => "f-b");
+         Assert
+           (B.Fragments ("f-a").Source = Source
+            and then B.Fragments ("f-a").Title = Source,
+            Why & ": the source");
+         Assert (B.Pasts ("f-a").Made = Made, Why & ": the time");
+         for User of B.Pasts ("f-a").Users loop
+            Append (Found, User (User'Last) & " ");
+         end loop;
+         Assert (Found = Users, Why & ": used by " & To_String (Found));
+      end Check;
+
+      X : constant String := "episode claude:x";
+      Y : constant String := "episode claude:y";
+   begin
+      Check (X, Y, "p", "q", X, Early, "p q ", "two episodes");
+      Check (X, Y, "p", "p", X, Early, "p ", "one that used both");
+      Check (X, Y, "xp", "y", X, Early, "p x ", "one that made the other");
+      Check (X, Note, "xp", "q", Note, Late, "p q ", "only the other's item");
+      Check (Note, X, "p", "xq", Note, Early, "p q ", "only its own item");
+      Check
+        (Note, "notes/b.md", "p", "q", Note, Early, "p q ", "two items");
+      Check ("", Note, "p", "", Note, Late, "p ", "its item is gone");
+      Check (Note, "", "p", "", Note, Early, "p ", "the other's is gone");
+      Check (X, Y, "pqr", "stu", X, Early, "p q r ", "at most so many");
+   end Where_A_Joined_One_Comes_From;
+
+   procedure The_Cues_Of_A_Joined_One (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B    : Base;
+      A    : Fragments.Fragment := A_Fragment ("a");
+      C    : Fragments.Fragment := A_Fragment ("b");
+      Same : Fragments.Trigger := A_Trigger ("", "same");
+      New_Id : constant String :=
+        Fragments.Id_For (C.Triggers.First_Element, "f-a");
+   begin
+      Same.Any := False;
+      Same.Id := +Fragments.Id_For (Same, "f-a");
+      A.Triggers.Append (Same);
+      Same.Any := True;
+      Same.Id := +"t-same";
+      C.Triggers.Append (Same);
+      Make (B, A);
+      Make (B, C);
+      Next (B, Fired, "f-b", "s2", "t-b");
+      Next (B, Fired, "f-b", "s2", "t-same");
+      Next
+        (B, Fired, "f-a", "s3", To_String (A.Triggers.Last_Element.Id));
+      Next (B, Used, "f-b", "s2");
+      Next (B, Fired, "f-b", "s4", "t-b");
+      Next (B, Joined, "f-a", Other => "f-b");
+
+      declare
+         Now  : Fragments.Trigger_Vectors.Vector renames
+           B.Fragments ("f-a").Triggers;
+      begin
+         Assert (Now.Length = 3, "each cue once");
+         Assert (Now (1).Id = "t-a", "its own one");
+         Assert (Now (2).Id = A.Triggers (2).Id, "the one both have");
+         Assert (Now (2).Any, "which counts in any situation now");
+         Assert
+           (Now (3) = A_Trigger (New_Id, "b"),
+            "that of the other one, with a new id");
+         Assert
+           (B.Counts (To_String (Now (2).Id)) = (Fired => 2, Helped => 1),
+            "the counts add up");
+         Assert (B.Counts (New_Id) = (2, 1), "or move");
+         Assert (B.Counts.Length = 2, "nothing is left of the old ids");
+      end;
+      Assert
+        (Holders (B, "b").Contains ((Of_Fragment, +"f-a", 0)),
+         "its word wakes the target");
+      Next (B, Used, "f-a", "s4");
+      Assert (B.Counts (New_Id).Helped = 2, "a firing goes on under it");
+   end The_Cues_Of_A_Joined_One;
+
+   procedure What_Names_A_Joined_One (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base;
+
+      procedure Show (Id : String; There : Core.Text_Lists.Set) is
+      begin
+         Next
+           (B,
+            (Kind    => Stopped,
+             Episode => +"s2",
+             Target  => +Id,
+             There   => There,
+             others  => <>));
+      end Show;
+   begin
+      for Name of String'("abcde") loop
+         Make (B, A_Fragment ([Name]));
+      end loop;
+      Next (B, Entries.Contradiction, "f-c", Other => "f-b");
+      Next (B, Entries.Contradiction, "f-a", Other => "f-d");
+      Next (B, Entries.Contradiction, "f-b", Other => "f-d");
+      Next (B, Linked, "f-b", Other => "f-a");
+      Next (B, Linked, "f-b", Other => "f-e");
+      Next (B, Linked, "f-b", Other => "f-c");
+      Next (B, Linked, "f-a", Other => "f-c");
+      Next (B, Linked, "f-d", Other => "f-b");
+      Show ("f-a", ["one"]);
+      Show ("f-b", ["two"]);
+      Next (B, Fired, "f-b", "s3", "t-b");
+      Next (B, Joined, "f-a", Other => "f-b");
+
+      Assert (B.Open.Length = 2, "each contradiction once");
+      Assert
+        (B.Open.Contains (Contradiction'(+"f-a", +"f-d"))
+         and then B.Open.Contains (Contradiction'(+"f-c", +"f-a")),
+         "with the target");
+      Assert
+        (Core.Text_Lists.Sets."=" (B.Links ("f-a"), ["f-d"])
+         and then Core.Text_Lists.Sets."=" (B.Links ("f-e"), ["f-a"])
+         and then Core.Text_Lists.Sets."=" (B.Links ("f-c"), ["f-a"])
+         and then B.Links.Length = 3,
+         "its links, and none with itself");
+      Assert
+        (Core.Text_Lists.Sets."=" (B.Episodes ("s2").Shown, ["f-a"])
+         and then Core.Text_Lists.Sets."="
+                    (B.Episodes ("s2").Stopped, ["f-a"]),
+         "what the episode was shown");
+      Assert (Waiting (B, "f-a") = "one two ", "what waits there");
+      Assert (Waiting (B, "f-b") = "none", "and no longer waits");
+      Assert
+        (B.Episodes ("s3").Shown.Contains ("f-a")
+         and then B.Episodes ("s3").Waiting.Contains ("f-a")
+         and then B.Episodes ("s3").Firings (1).Target = "f-a",
+         "an episode that was shown only the other one");
+      Next (B, Joined, "f-a", Other => "f-b");
+      Assert (B.Fragments.Length = 4, "a second time does nothing");
+   end What_Names_A_Joined_One;
+
+   procedure The_Place_And_Intake_Of_A_Joined_One
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      B : Base;
+   begin
+      Take_In (B, A_Fragment ("a"));
+      Take_In (B, A_Fragment ("c", Source => "notes/c.md"));
+      Take_In (B, A_Fragment ("b", Source => "notes/b.md"));
+      Assert (Place_Of (B, "f-a") = 3, "before");
+      Next (B, Joined, "f-a", Other => "f-b");
+      Assert (Place_Of (B, "f-a") = 1, "the better place");
+      Assert (Place_Of (B, "f-c") = 2, "the others stay");
+      Assert
+        (B.Taken.Length = 1 and then B.Taken.Contains ("notes/c.md"),
+         "neither is made again from its note");
+   end The_Place_And_Intake_Of_A_Joined_One;
+
+   procedure Links_Come_And_Go (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base;
+
+      function Has_Link (From, To : String) return Boolean is
+        (B.Links.Contains (To) and then B.Links (To).Contains (From));
+   begin
+      for Name of String'("abcd") loop
+         Make (B, A_Fragment ([Name]));
+      end loop;
+      Next (B, Pinned, "f-d");
+      Next (B, Linked, "f-a", Other => "f-a");
+      Next (B, Linked, "f-a", Other => "f-z");
+      Next (B, Linked, "f-z", Other => "f-a");
+      Next (B, Linked, "f-a", Other => "f-d");
+      Next (B, Linked, "f-d", Other => "f-a");
+      Assert (B.Links.Is_Empty, "itself, none and a pinned one");
+
+      Next (B, Linked, "f-a", Other => "f-b");
+      Next (B, Linked, "f-c", Other => "f-b");
+      Next (B, Linked, "f-b", Other => "f-a");
+      Assert
+        (Has_Link ("f-a", "f-b") and then Has_Link ("f-b", "f-a")
+         and then Has_Link ("f-c", "f-b") and then not Has_Link ("f-b", "f-c"),
+         "only the way it says");
+      Next (B, Unlinked, "f-b", Other => "f-a");
+      Next (B, Unlinked, "f-b", Other => "f-c");
+      Assert
+        (not B.Links.Contains ("f-a") and then Has_Link ("f-a", "f-b"),
+         "one way gone, the other way stays");
+      Next (B, Linked, "f-b", Other => "f-a");
+      Next (B, Retired, "f-a");
+      Assert
+        (not B.Links.Contains ("f-a") and then not Has_Link ("f-a", "f-b"),
+         "gone with its fragment, both ways");
+      Assert (Has_Link ("f-c", "f-b"), "the other one stays");
+      Next (B, Pinned, "f-c");
+      Assert (B.Links.Is_Empty, "gone with a pin");
+   end Links_Come_And_Go;
 
    procedure Gaps_And_Sleep (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -716,6 +1254,8 @@ package body Synapse.Brain.Base.Tests is
       Register_Routine
         (T, Episodes_Start_And_Clear'Access, "Episodes start and clear");
       Register_Routine
+        (T, What_Waits_For_A_Use'Access, "What waits for a use");
+      Register_Routine
         (T, The_Newest_Episodes_Stay'Access, "The newest episodes stay");
       Register_Routine
         (T, Pushed_Out'Access, "A fragment pushed out leaves its triggers");
@@ -739,6 +1279,25 @@ package body Synapse.Brain.Base.Tests is
         (T, Retired_And_Contradicted'Access, "Retired and contradicted");
       Register_Routine (T, Triggers_Change'Access, "Triggers change");
       Register_Routine (T, A_Renamed_Note'Access, "A renamed note");
+      Register_Routine (T, Who_Opened_A_Note'Access, "Who opened a note");
+      Register_Routine
+        (T, A_Note_Is_Taken_In'Access, "A note is taken in");
+      Register_Routine
+        (T, What_May_Be_Joined'Access, "What may be joined");
+      Register_Routine
+        (T, What_A_Joined_One_Says'Access, "What a joined fragment says");
+      Register_Routine
+        (T, Where_A_Joined_One_Comes_From'Access,
+         "Where a joined fragment comes from");
+      Register_Routine
+        (T, The_Cues_Of_A_Joined_One'Access, "The cues of a joined fragment");
+      Register_Routine
+        (T, What_Names_A_Joined_One'Access, "What names a joined fragment");
+      Register_Routine
+        (T, The_Place_And_Intake_Of_A_Joined_One'Access,
+         "The place and the intake of a joined fragment");
+      Register_Routine
+        (T, Links_Come_And_Go'Access, "Links come and go");
       Register_Routine (T, Gaps_And_Sleep'Access, "Gaps and sleep");
       Register_Routine (T, The_Table_Of_Words'Access, "The table of words");
       Register_Routine

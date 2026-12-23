@@ -3,6 +3,7 @@ with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Strings.Unbounded;
 
 with Synapse.Brain.Cues;
+with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
 with Synapse.Core.Note_Text;
 
@@ -61,7 +62,6 @@ package body Synapse.Brain.Naps is
    function Common_Words return Core.Text_Lists.Set is
      (Set_Of (Cues.Words_Of (Common_Text)));
 
-   --  The characters of a UTF-8 text: every byte that continues none.
    function Characters (Text : String) return Natural is
       Result : Natural := 0;
    begin
@@ -319,7 +319,21 @@ package body Synapse.Brain.Naps is
    --  Takes out what points to an item that is not in Present.
    procedure Forget_Gone (B : in out Base.Base; Present : Core.Text_Lists.Set)
    is
+      Openers : Base.Opener_Maps.Map;
+      Taken   : Base.Intake_Maps.Map;
    begin
+      for C in B.Openers.Iterate loop
+         if Present.Contains (Base.Opener_Maps.Key (C)) then
+            Openers.Insert (Base.Opener_Maps.Key (C), B.Openers (C));
+         end if;
+      end loop;
+      B.Openers := Openers;
+      for C in B.Taken.Iterate loop
+         if Present.Contains (Base.Intake_Maps.Key (C)) then
+            Taken.Insert (Base.Intake_Maps.Key (C), B.Taken (C));
+         end if;
+      end loop;
+      B.Taken := Taken;
       for F of B.Fragments loop
          if not Fragments.Is_Episode (To_String (F.Source))
            and then not Present.Contains (To_String (F.Source))
@@ -411,5 +425,148 @@ package body Synapse.Brain.Naps is
       Base.Compile (B);
       return B;
    end Napped;
+
+   ---------------------------------------------------------------------------
+   --  Taking in
+   ---------------------------------------------------------------------------
+
+   --  The triggers of the fragment Id for the names that only the item at
+   --  Locator has.
+   function Cues_Of
+     (B : Base.Base; Locator, Id : String)
+      return Fragments.Trigger_Vectors.Vector
+   is
+      Result : Fragments.Trigger_Vectors.Vector;
+   begin
+      for P of B.Pointers loop
+         if Natural (P.Items.Length) = 1
+           and then P.Items.First_Element = Locator
+         then
+            declare
+               T : Fragments.Trigger := (Terms => P.Terms, others => <>);
+            begin
+               T.Id := To_Unbounded_String (Fragments.Id_For (T, Id));
+               Result.Append (T);
+            end;
+         end if;
+      end loop;
+      return Result;
+   end Cues_Of;
+
+   function Intakes
+     (B : Base.Base; From : in out Source.Source'Class; Now : String)
+      return Entries.Entry_Vectors.Vector
+   is
+      At_Time : constant Unbounded_String := To_Unbounded_String (Now);
+      Result  : Entries.Entry_Vectors.Vector;
+
+      --  The ids of the new fragments in Result.
+      New_Ids : Core.Text_Lists.Set;
+
+      --  How the item begins, or "" when nothing of it can be taken in.
+      function Opening (Locator : String) return Unbounded_String is
+         Text : constant Source.Maybe_Text :=
+           From.Opening (Locator, Fragments.Max_Text);
+      begin
+         return
+           (if Text.Found
+              and then Fragments.Why_Not (To_String (Text.Value)) = ""
+            then Text.Value
+            else Null_Unbounded_String);
+      end Opening;
+
+      --  F with what It says of itself, and with Text.
+      procedure Take
+        (F : in out Fragments.Fragment; It : Source.Item;
+         Text : Unbounded_String) is
+      begin
+         F.Text := Text;
+         F.Title := It.Title;
+         F.Topic := It.Topic;
+         F.Is_Private := It.Topic /= General;
+      end Take;
+
+      procedure Add (F : Fragments.Fragment) is
+      begin
+         Result.Append
+           (Entries.Item'
+              (Kind    => Entries.Taken_In,
+               At_Time => At_Time,
+               Topic   => F.Topic,
+               Made    => F,
+               others  => <>));
+      end Add;
+
+      procedure Take_New (It : Source.Item) is
+         Locator : constant String := To_String (It.Locator);
+         Text    : constant Unbounded_String := Opening (Locator);
+         F       : Fragments.Fragment;
+      begin
+         if Text = "" then
+            return;
+         end if;
+         Take (F, It, Text);
+         F.Source := It.Locator;
+         declare
+            Id : constant String := Base.Id_For (B, F);
+         begin
+            if not B.Fragments.Contains (Id) and then not New_Ids.Contains (Id)
+            then
+               F.Id := To_Unbounded_String (Id);
+               F.Triggers := Cues_Of (B, Locator, Id);
+               New_Ids.Include (Id);
+               Add (F);
+            end if;
+         end;
+      end Take_New;
+
+      procedure Take_Again (It : Source.Item; Id : String) is
+         Text : constant Unbounded_String :=
+           Opening (To_String (It.Locator));
+         F    : Fragments.Fragment := B.Fragments (Id);
+      begin
+         if Text = "" then
+            Result.Append
+              (Entries.Item'
+                 (Kind    => Entries.Retired,
+                  At_Time => At_Time,
+                  Topic   => It.Topic,
+                  Target  => F.Id,
+                  others  => <>));
+         else
+            Take (F, It, Text);
+            Add (F);
+         end if;
+      end Take_Again;
+
+      procedure Look_At (Locator : String; It : Source.Item) is
+         Changed : constant Long_Long_Integer :=
+           Experiences.Instant (It.Changed);
+         Known   : constant Boolean := B.Taken.Contains (Locator);
+         Before  : constant Base.Intake :=
+           (if Known then B.Taken (Locator) else (others => <>));
+      begin
+         if Before.Id /= "" then
+            if B.Fragments.Contains (To_String (Before.Id))
+              and then not B.Pins.Contains (To_String (Before.Id))
+              and then Changed >= Experiences.Instant (Before.At_Time)
+            then
+               Take_Again (It, To_String (Before.Id));
+            end if;
+         elsif B.Openers.Contains (Locator)
+           and then Natural (B.Openers (Locator).Length)
+                    >= Base.Openings_To_Take_In
+           and then
+             (not Known or else Changed > Experiences.Instant (Before.At_Time))
+         then
+            Take_New (It);
+         end if;
+      end Look_At;
+   begin
+      for C in B.Items.Iterate loop
+         Look_At (Base.Item_Maps.Key (C), B.Items (C));
+      end loop;
+      return Result;
+   end Intakes;
 
 end Synapse.Brain.Naps;

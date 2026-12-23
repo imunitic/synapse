@@ -297,6 +297,70 @@ package body Synapse.Brain.Vault_Source.Tests is
          raise;
    end What_Is_No_Note_Is_No_Item;
 
+   procedure Opening_Is_From_The_Summary_Or_The_Lead
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Synapse.Test_Environment.Fixture;
+      S   : Vault_Source;
+
+      --  Expects Expected for a note with that text, or nothing for "".
+      procedure Check_Opening
+        (Text, Expected, What : String; Most : Positive := 600) is
+      begin
+         Put (Dir, "n.md", Note ("title: ""A. Title.""", Text));
+         declare
+            Found : constant Port.Maybe_Text := S.Opening ("n.md", Most);
+         begin
+            Assert (Found.Found = (Expected /= ""), What & ": found");
+            if Found.Found then
+               Check (To_String (Found.Value), Expected, What);
+            end if;
+         end;
+      end Check_Opening;
+   begin
+      Open_Vault (F, Dir, S);
+      Check_Opening
+        ("# T" & LF & "The lead." & LF & "## Summary" & LF & LF
+         & "### Part" & LF & "The sum." & LF & "## More" & LF & "More.",
+         "The sum.", "the summary wins");
+      Check_Opening
+        ("# T" & LF & "The lead." & LF & "```" & LF & "## Summary" & LF
+         & "Code." & LF & "```",
+         "The lead.", "a heading in a fence is none");
+      Check_Opening
+        ("Before." & LF & "# T" & LF & LF & "> Design note: [[D]]." & LF & LF
+         & "The lead. It goes on" & LF & LF & "Next." & LF & "## More",
+         "The lead.", "the lead after a quote");
+      Check_Opening
+        ("# T" & LF & "It is" & Character'Val (13) & LF & "wrapped.  " & LF
+         & "Twice.",
+         "It is wrapped. Twice.", "a wrapped paragraph");
+      Check_Opening
+        ("# T" & LF & "```" & LF & "Code." & LF & "```" & LF & "| Row. |" & LF
+         & "What follows:" & LF & LF & "The text.",
+         "The text.", "code, a table and what is no sentence");
+      Check_Opening
+        ("# T" & LF & "This one is long." & LF & LF & "Short.", "Short.",
+         "one that is too long", Most => 10);
+      Check_Opening ("Only text.", "Only text.", "no heading");
+      Check_Opening
+        ("Only text." & LF & "## More" & LF & "More.", "Only text.",
+         "before the first heading");
+      Check_Opening ("# T" & LF & "- One." & LF & "- Two.", "", "only a list");
+      Check_Opening
+        ("# T" & LF & "## More" & LF & "More.", "",
+         "neither a summary nor a lead");
+      Check_Opening ("", "", "no text");
+      Assert (not S.Opening ("none.md", 600).Found, "no note");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Opening_Is_From_The_Summary_Or_The_Lead;
+
    procedure Search_Gives_The_Best_First
      (T : in out Test_Cases_Class)
    is
@@ -357,6 +421,9 @@ package body Synapse.Brain.Vault_Source.Tests is
       Register_Routine
         (T, What_Is_No_Note_Is_No_Item'Access,
          "What is no note is no item");
+      Register_Routine
+        (T, Opening_Is_From_The_Summary_Or_The_Lead'Access,
+         "Opening is from the summary or the lead");
       Register_Routine
         (T, Search_Gives_The_Best_First'Access,
          "Search gives the best first");

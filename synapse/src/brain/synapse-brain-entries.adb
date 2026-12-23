@@ -33,6 +33,21 @@ package body Synapse.Brain.Entries is
       end if;
    end Add_Count;
 
+   procedure Add_Words
+     (Members : in out Builders.Member_Lists.Vector;
+      Key     : String;
+      Words   : Core.Text_Lists.Set)
+   is
+      Items : Builders.Value_Lists.Vector;
+   begin
+      if not Words.Is_Empty then
+         for Word of Words loop
+            Items.Append (Text_Value (To_Unbounded_String (Word)));
+         end loop;
+         Builders.Add (Members, Key, Builders.To_Array (Items));
+      end if;
+   end Add_Words;
+
    function To_Line (E : Item) return String is
       Members : Builders.Member_Lists.Vector;
    begin
@@ -46,11 +61,24 @@ package body Synapse.Brain.Entries is
             Add_Flag (Members, "cleared", E.Cleared);
             Add_Text (Members, "trace", E.Trace);
 
-         when Fired | Trigger_Dropped =>
+         when Fired =>
+            Add_Text (Members, "target", E.Target);
+            Add_Text (Members, "trigger_id", E.Trigger_Id);
+            Add_Words (Members, "there", E.There);
+
+         when Stopped =>
+            Add_Text (Members, "target", E.Target);
+            Add_Words (Members, "there", E.There);
+
+         when Trigger_Dropped =>
             Add_Text (Members, "target", E.Target);
             Add_Text (Members, "trigger_id", E.Trigger_Id);
 
-         when Stopped | Used | Unpinned | Condensed | Remembered =>
+         when Used =>
+            Add_Text (Members, "target", E.Target);
+            Add_Text (Members, "found_by", Clean (E.Found_By));
+
+         when Unpinned | Condensed | Remembered =>
             Add_Text (Members, "target", E.Target);
 
          when Pinned =>
@@ -60,7 +88,8 @@ package body Synapse.Brain.Entries is
                  (Members, "severity", JSON.Make_String (Image (E.Severity)));
             end if;
 
-         when Note_Changed | Retired | Contradiction | Compared =>
+         when Note_Changed | Retired | Contradiction | Joined | Linked
+            | Unlinked | Compared =>
             Add_Text (Members, "target", E.Target);
             Add_Text (Members, "other", E.Other);
 
@@ -71,7 +100,7 @@ package body Synapse.Brain.Entries is
          when Searched | Gap =>
             Add_Text (Members, "query", Clean (E.Query));
 
-         when Fragment_Made =>
+         when Fragment_Made | Taken_In =>
             Builders.Add (Members, "fragment", To_Value (E.Made));
 
          when Replayed =>
@@ -143,6 +172,26 @@ package body Synapse.Brain.Entries is
       return Result;
    end Turns_Of;
 
+   function Words_Of
+     (V : JSON.Value; Key : String) return Core.Text_Lists.Set
+   is
+      Result : Core.Text_Lists.Set;
+   begin
+      if JSON.Has_Member (V, Key) then
+         declare
+            Words : constant JSON.Value := Needed (V, Key, JSON.JSON_Array);
+         begin
+            if not JSON.Is_String_List (Words) then
+               raise Malformed with Key;
+            end if;
+            for I in 1 .. JSON.Length (Words) loop
+               Result.Include (JSON.As_String (JSON.Element (Words, I)));
+            end loop;
+         end;
+      end if;
+      return Result;
+   end Words_Of;
+
    function Kind_In (V : JSON.Value) return Entry_Kind is
       Word : constant String :=
         JSON.As_String (Needed (V, "kind", JSON.JSON_String));
@@ -186,18 +235,32 @@ package body Synapse.Brain.Entries is
             Result.Cleared    := Flag_Of (V, "cleared");
             Result.Trace := Text_Of (V, "trace");
 
-         when Fired | Trigger_Dropped =>
+         when Fired =>
+            Result.Target     := Text_Of (V, "target");
+            Result.Trigger_Id := Text_Of (V, "trigger_id");
+            Result.There      := Words_Of (V, "there");
+
+         when Stopped =>
+            Result.Target := Text_Of (V, "target");
+            Result.There  := Words_Of (V, "there");
+
+         when Trigger_Dropped =>
             Result.Target     := Text_Of (V, "target");
             Result.Trigger_Id := Text_Of (V, "trigger_id");
 
-         when Stopped | Used | Unpinned | Condensed | Remembered =>
+         when Used =>
+            Result.Target   := Text_Of (V, "target");
+            Result.Found_By := Text_Of (V, "found_by");
+
+         when Unpinned | Condensed | Remembered =>
             Result.Target := Text_Of (V, "target");
 
          when Pinned =>
             Result.Target   := Text_Of (V, "target");
             Result.Severity := Severity_In (V);
 
-         when Note_Changed | Retired | Contradiction | Compared =>
+         when Note_Changed | Retired | Contradiction | Joined | Linked
+            | Unlinked | Compared =>
             Result.Target := Text_Of (V, "target");
             Result.Other  := Text_Of (V, "other");
 
@@ -209,7 +272,7 @@ package body Synapse.Brain.Entries is
          when Searched | Gap =>
             Result.Query := Text_Of (V, "query");
 
-         when Fragment_Made =>
+         when Fragment_Made | Taken_In =>
             Result.Made :=
               To_Fragment (Needed (V, "fragment", JSON.JSON_Object));
 

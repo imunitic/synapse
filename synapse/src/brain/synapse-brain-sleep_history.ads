@@ -8,6 +8,7 @@ with Synapse.Core.Text_Lists;
 
 --  What a sleep run has to know of the record and what the base does not
 --  keep: every episode, what was done with each note, and what was spent.
+--  A light sleep is no sleep run here.
 
 package Synapse.Brain.Sleep_History is
 
@@ -45,7 +46,7 @@ package Synapse.Brain.Sleep_History is
       --  When it was read to be condensed.
       Read_At : Unbounded_String;
 
-      --  A fragment was made from it at some time.
+      --  A fragment was made from it at some time, other than by a nap.
       Gave_Fragments : Boolean := False;
    end record;
 
@@ -53,7 +54,8 @@ package Synapse.Brain.Sleep_History is
      Ada.Containers.Indefinite_Ordered_Maps (String, Note);
 
    type Fragment_State is record
-      --  As it was last made, also when it is gone since.
+      --  As it was last made, also when it is gone since, but with the
+      --  triggers it got and lost after that.
       Last : Fragments.Fragment;
 
       --  The number of the entry that gave it its text.

@@ -17,6 +17,9 @@ package Synapse.Brain.Naps is
    --  English words of four and more letters that say nothing by themselves.
    function Common_Words return Core.Text_Lists.Set;
 
+   --  The characters of a UTF-8 text: every byte that continues none.
+   function Characters (Text : String) return Natural;
+
    --  Old with New_Entries worked in and the names of From as they are now.
    --  Next is the offset in the record after New_Entries. Now is the time
    --  before the nap began to read, as RFC 3339, so that the next one sees
@@ -40,5 +43,17 @@ package Synapse.Brain.Naps is
       Rebuild     : Boolean;
       Stopwords   : Core.Text_Lists.Set;
       Settings    : Adapters.Brain_Settings.Settings) return Base.Base;
+
+   --  The entries that take in what is due: the items of B that enough
+   --  episodes opened, and those that changed since they were taken in. Now is
+   --  that of Napped. The caller adds them to the record; B does not have them
+   --  yet.
+   --
+   --  A new fragment wakes by the names that only its item has. One whose
+   --  item no longer begins with a sentence is retired. A pinned one stays as
+   --  it is.
+   function Intakes
+     (B : Base.Base; From : in out Source.Source'Class; Now : String)
+      return Entries.Entry_Vectors.Vector;
 
 end Synapse.Brain.Naps;

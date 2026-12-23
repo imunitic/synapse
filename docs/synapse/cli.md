@@ -47,7 +47,7 @@ usage: synapse <subcommand> [args]
   brain pin [--severity warn|ask] <id>   keep a fragment outside the list, as a rule
   brain unpin <id>           put it back into the list
   brain nap [--rebuild]      work what is new into the brain
-  brain sleep --harness <name>   learn from past sessions and notes, with a model
+  brain sleep [--harness <name>]   put the brain in order, and with a harness learn from past sessions and notes, with its model
   brain report [<date>]      what the sleep runs of a day did
   personality seed [<prompt>|--file <path>]   begin the character of the agents, or from stdin
   personality notice|show|log|reset [...]   a trait that showed, what there is, what changed, and back
@@ -231,7 +231,7 @@ usage: synapse brain ask <text>
        synapse brain pin [--severity warn|ask] <id>
        synapse brain unpin <id>
        synapse brain nap [--rebuild]
-       synapse brain sleep --harness claude|codex|opencode
+       synapse brain sleep [--harness claude|codex|opencode]
        synapse brain report [<date>]
 
   ask    searches the brain and then the vault, and says for each line where
@@ -271,9 +271,12 @@ usage: synapse brain ask <text>
          again changes the severity
   nap    works what is new in the record and the vault into the brain;
          --rebuild does so from the beginning
-  sleep  learns from past sessions and from notes with the model of the
-         harness, which gets the text of its own sessions and of notes. It
-         runs only when SYNAPSE_BRAIN_SLEEP is on, and uses at most
+  sleep  puts in order what the brain holds, without a model: joins fragments
+         that say the same, links those that are used together, learns cues from
+         searches and drops cues that never help. With --harness it then learns
+         from past sessions and from notes with the model of the harness, which
+         gets the text of its own sessions and of notes. That runs only when
+         SYNAPSE_BRAIN_SLEEP is deep, and uses at most
          SYNAPSE_BRAIN_SLEEP_TOKENS a day
   report what the sleep runs of a day did, such as 2026-01-31, or of the last
          day that has a report

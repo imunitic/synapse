@@ -67,6 +67,13 @@ package Synapse.Brain.Source is
    function Read
      (S : in out Source; Locator : String) return Maybe_Text is abstract;
 
+   --  The first sentences of the item at Locator, word for word, in at most
+   --  Most bytes. Nothing when there is no item, or when it does not begin
+   --  with a whole sentence of that length.
+   function Opening
+     (S : in out Source; Locator : String; Most : Positive)
+      return Maybe_Text is abstract;
+
    --  The items that match Query, best first, at most Limit.
    function Search
      (S : in out Source; Query : String; Limit : Positive)

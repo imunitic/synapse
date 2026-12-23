@@ -66,8 +66,9 @@ package Synapse.Commands.Usage is
       "  brain unpin <id>           put it back into the list" & LF &
       "  brain nap [--rebuild]      work what is new into the bra" &
       "in" & LF &
-      "  brain sleep --harness <name>   learn from past sessions " &
-      "and notes, with a model" & LF &
+      "  brain sleep [--harness <name>]   put the brain in order, " &
+      "and with a harness learn from past sessions and notes, wi" &
+      "th its model" & LF &
       "  brain report [<date>]      what the sleep runs of a day " &
       "did" & LF &
       "  personality seed [<prompt>|--file <path>]   begin the cha" &

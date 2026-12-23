@@ -59,9 +59,9 @@ package Synapse.Brain.Agents.Sleeps is
    --  2. Condense: the notes that were used, the last used first, and then
    --     those that changed since the record began. A note is condensed again
    --     when it changed, or when it is used and its fragments are gone.
-   --  3. Test the triggers that are new since the last run, and those that
-   --     fired ten times and never helped, over the newest 100 sessions. The
-   --     triggers of pinned fragments are left alone.
+   --  3. Test the triggers that are new since the last run over the newest
+   --     100 sessions. The triggers of pinned fragments are left alone. Those
+   --     that never help are dropped by the light sleep.
    --  4. Compare: at most 20 pairs of fragments about the same subject. When
    --     two contradict each other and both were tested with the same
    --     version, the one tested later wins. Otherwise a person decides, and

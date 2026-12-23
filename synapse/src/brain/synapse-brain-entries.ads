@@ -3,6 +3,7 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Brain.Fragments;
 with Synapse.Core.Options;
+with Synapse.Core.Text_Lists;
 
 --  The entries of the record: what happened in the episodes, each as one line
 --  of JSON.
@@ -34,6 +35,10 @@ package Synapse.Brain.Entries is
       --  A fragment is new, or replaces the one with the same id.
       Fragment_Made,
 
+      --  A nap took in how an item begins, as a new fragment or in place of
+      --  the one it made before.
+      Taken_In,
+
       --  A fragment got a trigger, or lost one.
       Trigger_Set, Trigger_Dropped,
 
@@ -46,6 +51,13 @@ package Synapse.Brain.Entries is
 
       --  Two fragments contradict each other, for a person to decide.
       Contradiction,
+
+      --  Two fragments say the same: Other went into Target.
+      Joined,
+
+      --  When Target was shown, a single word brings up Other, because
+      --  Target is mostly used together with it; or no longer.
+      Linked, Unlinked,
 
       --  The trace of an episode was replayed.
       Replayed,
@@ -89,7 +101,7 @@ package Synapse.Brain.Entries is
          when Searched | Gap =>
             Query : Unbounded_String;
 
-         when Fragment_Made =>
+         when Fragment_Made | Taken_In =>
             Made : Fragments.Fragment;
 
          when Replayed =>
@@ -109,20 +121,32 @@ package Synapse.Brain.Entries is
 
          when Fired | Stopped | Used | Note_Changed | Trigger_Set
             | Trigger_Dropped | Pinned | Unpinned | Retired | Contradiction
-            | Condensed | Compared | Remembered =>
+            | Joined | Linked | Unlinked | Condensed | Compared
+            | Remembered =>
             --  A fragment id. For Fired and Used also a locator, and for
             --  Note_Changed and Condensed always one. For Remembered, and
             --  also for Fired and Used, the id of an experience.
             Target : Unbounded_String;
 
             case Kind is
-               when Note_Changed | Retired | Contradiction | Compared =>
+               when Note_Changed | Retired | Contradiction | Joined | Linked
+                  | Unlinked | Compared =>
                   --  The new locator of a renamed note, or the other fragment.
                   --  "" for a Retired one that nothing replaced.
                   Other : Unbounded_String;
 
-               when Fired | Trigger_Dropped =>
+               when Fired | Stopped | Trigger_Dropped =>
+                  --  "" for a Stopped, and for a Fired without a trigger.
                   Trigger_Id : Unbounded_String;
+
+                  --  For Fired and Stopped: the telling words of the fragment
+                  --  that stood in the text already.
+                  There : Core.Text_Lists.Set;
+
+               when Used =>
+                  --  What was searched for on purpose when a search found the
+                  --  target, or "" when it was opened or acted on.
+                  Found_By : Unbounded_String;
 
                when Trigger_Set =>
                   New_Trigger : Fragments.Trigger;
@@ -147,8 +171,8 @@ package Synapse.Brain.Entries is
 
    --  E as one line of JSON, without a line feed. A member with its default
    --  value is left out. Secrets are taken out of everything that is free
-   --  text: Query, Text, and the text, title, version and terms of a
-   --  fragment. Ids and locators stay as they are. A byte that is not UTF-8
+   --  text: Query, Found_By, Text, and the text, title, version and terms of
+   --  a fragment. Ids and locators stay as they are. A byte that is not UTF-8
    --  becomes U+FFFD.
    function To_Line (E : Item) return String;
 

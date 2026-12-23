@@ -23,6 +23,18 @@ package body Synapse.Adapters.Brain_Settings is
          else Default);
    end Switch;
 
+   function Sleep_Of
+     (V : Conf_Files.Variables; Default : Sleep_Kind) return Sleep_Kind
+   is
+      Text : constant String := Text_Of (V, "SYNAPSE_BRAIN_SLEEP");
+   begin
+      return
+        (if Text = "off" then Off
+         elsif Text = "light" then Light
+         elsif Text = "deep" then Deep
+         else Default);
+   end Sleep_Of;
+
    --  A whole number of at most 9 digits that is not under Least.
    function Number
      (V : Conf_Files.Variables; Key : String; Least, Default : Natural)
@@ -80,7 +92,7 @@ package body Synapse.Adapters.Brain_Settings is
            Enabled and then Switch (V, "SYNAPSE_BRAIN_STOP", Usual.Stop),
          Irreversible => List (V, "SYNAPSE_BRAIN_IRREVERSIBLE"),
          Sleep        =>
-           Enabled and then Switch (V, "SYNAPSE_BRAIN_SLEEP", Usual.Sleep),
+           (if not Enabled then Off else Sleep_Of (V, Usual.Sleep)),
          Evict        =>
            (if Text_Of (V, "SYNAPSE_BRAIN_EVICT") = "random" then Random
             else Usual.Evict),

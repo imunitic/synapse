@@ -36,6 +36,11 @@ package Synapse.Brain.Lists is
    --  Does nothing when Id is not in the list.
    procedure Remove (L : in out List; Id : String);
 
+   --  Id goes. Into takes its place when that is further ahead than its own.
+   --  Does nothing when one of the two is not in the list, or when both are
+   --  the same.
+   procedure Join (L : in out List; Id, Into : String);
+
    --  Brings the list back to its limits; to be called after each Add and
    --  Used. What the front part holds beyond half of Size goes to the head of
    --  the rear part. If the list is then longer than Size, one fragment of

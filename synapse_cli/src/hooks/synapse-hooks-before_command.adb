@@ -4,6 +4,7 @@ with Synapse.Brain.Agents.Situations;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Lookups;
 with Synapse.Brain.Store;
+with Synapse.Brain.Uses;
 with Synapse.Hooks.Brain_Support;
 with Synapse.Hooks.Common;
 
@@ -72,6 +73,8 @@ package body Synapse.Hooks.Before_Command is
            (Entries.Item'
               (Kind   => Entries.Stopped,
                Target => Holds.Value.Id,
+               There  =>
+                 Synapse.Brain.Uses.Already_In (Holds.Value, Command),
                others => <>));
          --  A stop that is not in the record would come again each time, and
          --  the command could never run.

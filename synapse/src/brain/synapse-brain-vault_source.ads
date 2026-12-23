@@ -40,6 +40,16 @@ package Synapse.Brain.Vault_Source is
    function Read
      (S : in out Vault_Source; Locator : String) return Port.Maybe_Text;
 
+   --  From the section `## Summary` when the note has one, else from its lead:
+   --  what stands between the `# ` heading and the next heading, or before the
+   --  first heading when there is no `# `. It is the first paragraph there
+   --  that begins with a whole sentence of that length, on one line. Quotes,
+   --  lists, tables and code are passed over.
+   overriding
+   function Opening
+     (S : in out Vault_Source; Locator : String; Most : Positive)
+      return Port.Maybe_Text;
+
    --  The ranked search of the vault's store.
    overriding
    function Search

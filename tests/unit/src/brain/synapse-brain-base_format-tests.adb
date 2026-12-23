@@ -58,8 +58,26 @@ package body Synapse.Brain.Base_Format.Tests is
              others  => <>));
       end Make;
 
+      procedure Take_In (Id, Source : String) is
+         F : Fragments.Fragment;
+      begin
+         F.Id     := +Id;
+         F.Source := +Source;
+         Next
+           ((Kind    => Taken_In,
+             At_Time => +"2026-12-23T07:30:00Z",
+             Made    => F,
+             others  => <>));
+      end Take_In;
+
       P : Base.Pointer;
    begin
+      Take_In ("f-wrong", "notes/wrong.md");
+      Next
+        ((Kind    => Retired,
+          At_Time => +"2026-12-23T08:30:00Z",
+          Target  => +"f-wrong",
+          others  => <>));
       Make ("a");
       Make ("b");
       Make ("c");
@@ -71,6 +89,13 @@ package body Synapse.Brain.Base_Format.Tests is
           Severity => Ask,
           others   => <>));
       Make ("e");
+      Take_In ("f-e", "notes/taken.md");
+      Next
+        ((Kind    => Used,
+          Origin  => +"claude",
+          Episode => +"s1",
+          Target  => +"notes/opened.md",
+          others  => <>));
       Next
         ((Kind       => Episode_Began,
           Episode    => +"s2",
@@ -81,6 +106,7 @@ package body Synapse.Brain.Base_Format.Tests is
           Episode    => +"s2",
           Target     => +"f-d",
           Trigger_Id => +"t-d",
+          There      => ["--force", "main"],
           others     => <>));
       Next
         ((Kind    => Stopped,
@@ -106,6 +132,11 @@ package body Synapse.Brain.Base_Format.Tests is
           others  => <>));
       Next
         ((Kind   => Entries.Contradiction,
+          Target => +"f-d",
+          Other  => +"f-e",
+          others => <>));
+      Next
+        ((Kind   => Linked,
           Target => +"f-d",
           Other  => +"f-e",
           others => <>));
@@ -152,12 +183,17 @@ package body Synapse.Brain.Base_Format.Tests is
       Assert
         (not B.Left.Is_Empty and then not B.Pins.Is_Empty
          and then not B.Counts.Is_Empty and then not B.Open.Is_Empty
+         and then B.Links ("f-e").Contains ("f-d")
          and then not B.Gaps.Is_Empty and then not B.Last_Sleep.Is_Empty
          and then not B.Acts.Is_Empty
+         and then not B.Openers ("notes/opened.md").Is_Empty
+         and then B.Taken ("notes/taken.md").Id = "f-e"
+         and then B.Taken ("notes/wrong.md").At_Time /= ""
          and then not B.Fragments.Is_Empty and then not B.Words.Is_Empty
          and then (for some P of B.Pasts =>
                      P.Made /= "" and then not P.Users.Is_Empty)
-         and then not B.Episodes ("s2").Firings.Is_Empty,
+         and then not B.Episodes ("s2").Firings.Is_Empty
+         and then not B.Episodes ("s2").Waiting ("f-d").Is_Empty,
          "the sample has something everywhere");
       Assert (Back.Found, "is read");
       Assert (Back.Value = B, "is the same");

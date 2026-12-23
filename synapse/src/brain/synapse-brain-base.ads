@@ -70,6 +70,10 @@ package Synapse.Brain.Base is
 
    package Firing_Vectors is new Ada.Containers.Vectors (Positive, Firing);
 
+   package Waiting_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps
+       (String, Core.Text_Lists.Set, "=" => Core.Text_Lists.Sets."=");
+
    type Episode is record
       --  The ordinal of the last entry that showed the episode at work.
       Last : Natural := 0;
@@ -87,6 +91,10 @@ package Synapse.Brain.Base is
 
       --  Those that no use has followed yet.
       Firings : Firing_Vectors.Vector;
+
+      --  By fragment id: what it was shown and did not act on since, with the
+      --  words that were there already.
+      Waiting : Waiting_Maps.Map;
    end record;
 
    --  What happened to a fragment, as far as its certainty needs it.
@@ -101,6 +109,19 @@ package Synapse.Brain.Base is
 
    --  The most Users that are kept: the one that made it, and two others.
    Most_Users : constant := 3;
+
+   --  What a nap took in from an item.
+   type Intake is record
+      --  The fragment, or "" when that was retired: it was not true, or the
+      --  item no longer begins with a sentence.
+      Id      : Unbounded_String;
+
+      --  When it was taken in, or retired.
+      At_Time : Unbounded_String;
+   end record;
+
+   --  So many episodes have to open an item before it is taken in.
+   Openings_To_Take_In : constant := 2;
 
    --  Two fragments that cannot both be true, for a person to decide.
    type Contradiction is record
@@ -155,6 +176,14 @@ package Synapse.Brain.Base is
      Ada.Containers.Indefinite_Ordered_Maps (String, Past);
    package Pin_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Severity);
+   package Opener_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps
+       (String, Core.Text_Lists.Set, "=" => Core.Text_Lists.Sets."=");
+   package Intake_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps (String, Intake);
+   package Link_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps
+       (String, Core.Text_Lists.Set, "=" => Core.Text_Lists.Sets."=");
    package Experience_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Experiences.Experience);
    package Act_Maps renames Experiences.Act_Maps;
@@ -197,6 +226,14 @@ package Synapse.Brain.Base is
       --  List.
       Pins : Pin_Maps.Map;
 
+      --  By locator: the episodes that opened an item of which nothing is
+      --  taken in now, at most Openings_To_Take_In, each as in the Source of
+      --  a fragment. The item need not be in Items.
+      Openers : Opener_Maps.Map;
+
+      --  By locator.
+      Taken : Intake_Maps.Map;
+
       List : Lists.List;
 
       --  By trigger id.
@@ -214,6 +251,11 @@ package Synapse.Brain.Base is
       Episodes : Episode_Maps.Map;
 
       Open : Contradiction_Vectors.Vector;
+
+      --  By fragment id: the ids of those that bring it up by a single word
+      --  once they were shown. That goes one way, and the other way only when
+      --  it is there too. No pinned fragment is in it.
+      Links : Link_Maps.Map;
 
       --  What was searched for and not found, the newest first.
       Gaps : Core.Text_Lists.Vector;
@@ -251,6 +293,12 @@ package Synapse.Brain.Base is
          when Layers.Facts      => B.Fragments (Id),
          when Layers.Experience => B.Experiences (Id).What)
    with Pre => Has (B, K, Id);
+
+   --  Whether Other may go into Target: both are there and neither is pinned,
+   --  no contradiction between them is open, they do not hold for different
+   --  versions, and when one is private both have the same topic. What they
+   --  say is not looked at.
+   function May_Join (B : Base; Target, Other : String) return Boolean;
 
    --  Works E into B. Ordinal is the number of the entry in the record,
    --  counted from 1 over all that can be read. It is also the seed when a

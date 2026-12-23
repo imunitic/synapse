@@ -9,7 +9,8 @@ with Synapse.Core.Text_Lists;
 
 --  The report of a sleep run, for the person: what it added, remembered,
 --  contradicted, guessed and dropped, how the personality changed, and what is
---  left to do. It is written without a model, from what the run did.
+--  left to do. That of a light sleep says what it joined, linked, learned and
+--  dropped. It is written without a model, from what the run did.
 --
 --  Reports are kept, so they name an experience only by its id, kind, day,
 --  topic and episode. Its matter and text would stay here after it was
@@ -20,7 +21,10 @@ package Synapse.Brain.Reports is
    use Ada.Strings.Unbounded;
 
    type Section is
-     (Added,
+     (Joined,
+      Linked,
+      Learned,
+      Added,
       Remembered,
       Contradicted,
       Guessed,
@@ -35,6 +39,9 @@ package Synapse.Brain.Reports is
    --  The heading of S, without the `## ` before it.
    function Heading (S : Section) return String is
      (case S is
+         when Joined         => "Joined",
+         when Linked         => "Linked",
+         when Learned        => "Learned",
          when Added          => "Added",
          when Remembered     => "Remembered",
          when Contradicted   => "Contradicted",
@@ -55,7 +62,8 @@ package Synapse.Brain.Reports is
    end record;
 
    --  Adds what E, an entry that a sleep run writes, means to a person. B is
-   --  the base before E is worked in. Most kinds of entries add nothing.
+   --  the base before E is worked in. Most kinds of entries add nothing. One
+   --  without an origin is of a light sleep.
    procedure Note
      (R : in out Report; E : Entries.Item; B : Base.Base);
 
@@ -112,8 +120,9 @@ package Synapse.Brain.Reports is
       Left         : Left_Over;
       Problem      : String);
 
-   --  R as Markdown, with every heading and without secrets. At_Time is when
-   --  the run began, as RFC 3339.
+   --  R as Markdown, with every heading of its kind and without secrets.
+   --  Origin is "" for a light sleep. At_Time is when the run began, as
+   --  RFC 3339.
    function Text
      (R : Report; Origin, At_Time : String) return String;
 

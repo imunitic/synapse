@@ -109,6 +109,66 @@ package body Synapse.Brain.Sleep_History is
             end if;
          end Remember;
 
+         --  Takes the trigger T_Id from the fragment Id.
+         procedure Drop_Trigger (Id : String; T_Id : Unbounded_String) is
+         begin
+            if Result.Known.Contains (Id) then
+               declare
+                  Triggers : Fragments.Trigger_Vectors.Vector renames
+                    Result.Known (Id).Last.Triggers;
+               begin
+                  for I in reverse 1 .. Triggers.Last_Index loop
+                     if Triggers (I).Id = T_Id then
+                        Triggers.Delete (I);
+                     end if;
+                  end loop;
+               end;
+            end if;
+         end Drop_Trigger;
+
+         procedure Set_Trigger (Id : String; T : Fragments.Trigger) is
+         begin
+            Drop_Trigger (Id, T.Id);
+            if Result.Known.Contains (Id) then
+               Result.Known (Id).Last.Triggers.Append (T);
+            end if;
+         end Set_Trigger;
+
+         --  Other went into Target, which is a guess only when both were.
+         procedure Join_Guesses (Target, Other : String) is
+         begin
+            if not Result.Guesses.Contains (Other) then
+               Result.Guesses.Exclude (Target);
+            elsif Result.Guesses.Contains (Target)
+              and then Result.Guesses (Other).Was_Used
+            then
+               Result.Guesses (Target).Was_Used := True;
+            end if;
+            Result.Guesses.Exclude (Other);
+         end Join_Guesses;
+
+         --  The triggers of Other have other ids in Target. One that is new
+         --  stays so.
+         procedure Join_Triggers (Target, Other : String) is
+         begin
+            if not Result.Known.Contains (Other) then
+               return;
+            end if;
+            for Old of Fragments.Trigger_Vectors.Vector'
+                         (Result.Known (Other).Last.Triggers)
+            loop
+               declare
+                  T : Fragments.Trigger := Old;
+               begin
+                  T.Id := To_Unbounded_String (Fragments.Id_For (T, Target));
+                  if Result.New_Triggers.Contains (To_String (Old.Id)) then
+                     Result.New_Triggers.Include (To_String (T.Id));
+                  end if;
+                  Set_Trigger (Target, T);
+               end;
+            end loop;
+         end Join_Triggers;
+
          procedure Use_Guesses is
             Target  : constant String := To_String (E.Target);
             Episode : constant String := To_String (E.Episode);
@@ -172,14 +232,16 @@ package body Synapse.Brain.Sleep_History is
                   Result.Notes.Exclude (To_String (E.Target));
                end if;
 
-            when Fragment_Made =>
+            when Fragment_Made | Taken_In =>
                With_Episode (E, Keep'Access);
-               --  A guess says nothing about what the note itself gives.
-               if not E.Made.Guess then
+               --  A guess says nothing about what the note itself gives, and
+               --  neither does its beginning.
+               if E.Kind = Fragment_Made and then not E.Made.Guess then
                   With_Note (To_String (E.Made.Source), Note_Fragment'Access);
                end if;
                Remember (E.Made);
-               --  Only a sleep run has an origin and no episode.
+               --  Only a sleep run has an origin and no episode. A nap has
+               --  neither.
                if E.Origin = "" or else E.Episode /= "" then
                   By_Others.Include (To_String (E.Made.Id));
                elsif not By_Others.Contains (To_String (E.Made.Id)) then
@@ -191,6 +253,10 @@ package body Synapse.Brain.Sleep_History is
 
             when Trigger_Set =>
                Result.New_Triggers.Include (To_String (E.New_Trigger.Id));
+               Set_Trigger (To_String (E.Target), E.New_Trigger);
+
+            when Trigger_Dropped =>
+               Drop_Trigger (To_String (E.Target), E.Trigger_Id);
 
             when Replayed =>
                With_Episode (E, Replay'Access);
@@ -199,12 +265,15 @@ package body Synapse.Brain.Sleep_History is
                With_Episode (E, Note_Experience'Access);
 
             when Slept =>
-               Result.New_Triggers.Clear;
-               Result.Gaps.Clear;
-               Result.Corrected.Clear;
-               for G of Result.Guesses loop
-                  G.Runs := G.Runs + 1;
-               end loop;
+               --  A light sleep has no origin. It looks at none of this.
+               if E.Origin /= "" then
+                  Result.New_Triggers.Clear;
+                  Result.Gaps.Clear;
+                  Result.Corrected.Clear;
+                  for G of Result.Guesses loop
+                     G.Runs := G.Runs + 1;
+                  end loop;
+               end if;
 
             when Asked =>
                if Head (E.At_Time, 10) = Today then
@@ -237,8 +306,19 @@ package body Synapse.Brain.Sleep_History is
                        (Result.Known (To_String (E.Target)).Last, E.Other));
                end if;
 
-            when Searched | Trigger_Dropped | Pinned | Unpinned
-               | Contradiction =>
+            when Joined =>
+               --  It now also stands for what a person or an episode said.
+               if By_Others.Contains (To_String (E.Other)) then
+                  By_Others.Include (To_String (E.Target));
+                  Result.From_Notes.Exclude (To_String (E.Target));
+               end if;
+               if E.Target /= E.Other then
+                  Join_Guesses (To_String (E.Target), To_String (E.Other));
+                  Join_Triggers (To_String (E.Target), To_String (E.Other));
+               end if;
+
+            when Searched | Pinned | Unpinned | Contradiction | Linked
+               | Unlinked =>
                null;
          end case;
       end Look_At;

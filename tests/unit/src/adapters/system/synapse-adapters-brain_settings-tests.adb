@@ -32,7 +32,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
    begin
       V.Set ("HOME", Path (Dir));
       Assert (Load (V) = Settings'(others => <>), "the defaults");
-      Assert (not Load (V).Sleep, "the sleep run is off by itself");
+      Assert (Load (V).Sleep = Light, "the light sleep runs by itself");
       Assert (Load (V).Experience, "experience is on by itself");
       Assert
         (Load (V).Experience_Episode = 5
@@ -63,7 +63,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
         (Dir,
          "SYNAPSE_BRAIN_LOOKUP=off" & LF & "SYNAPSE_BRAIN_STOP=off" & LF &
          "SYNAPSE_BRAIN_IRREVERSIBLE="" docker push,, deploy ,""" & LF &
-         "SYNAPSE_BRAIN_SLEEP=on" & LF & "SYNAPSE_BRAIN_EVICT=random" & LF &
+         "SYNAPSE_BRAIN_SLEEP=deep" & LF & "SYNAPSE_BRAIN_EVICT=random" & LF &
          "SYNAPSE_BRAIN_SIZE=50" & LF & "SYNAPSE_BRAIN_SHOWN=3" & LF &
          "SYNAPSE_BRAIN_SLEEP_TOKENS=0" & LF &
          "SYNAPSE_BRAIN_EXPERIENCE=off" & LF &
@@ -79,7 +79,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
           Irreversible          =>
             [To_Unbounded_String ("docker push"),
              To_Unbounded_String ("deploy")],
-          Sleep                 => True,
+          Sleep                 => Deep,
           Evict   => Random, Size => 50, Shown => 3, Sleep_Tokens => 0,
           Experience            => False,
           Experience_Episode    => 4,
@@ -140,6 +140,10 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       V.Set ("SYNAPSE_PERSONALITY", "no");
       V.Set ("SYNAPSE_PERSONALITY_EVICT", "newest");
       Assert (Load (V) = Settings'(others => <>), "all the defaults");
+      V.Set ("SYNAPSE_BRAIN_SLEEP", "on");
+      Assert (Load (V).Sleep = Light, "on is no word of the sleep");
+      V.Set ("SYNAPSE_BRAIN_SLEEP", "off");
+      Assert (Load (V).Sleep = Off, "off is one");
       Remove (Dir);
    exception
       when others =>
@@ -158,7 +162,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       V.Set ("SYNAPSE_BRAIN", "off");
       V.Set ("SYNAPSE_BRAIN_LOOKUP", "on");
       V.Set ("SYNAPSE_BRAIN_STOP", "on");
-      V.Set ("SYNAPSE_BRAIN_SLEEP", "on");
+      V.Set ("SYNAPSE_BRAIN_SLEEP", "deep");
       V.Set ("SYNAPSE_BRAIN_EXPERIENCE", "on");
       V.Set ("SYNAPSE_PERSONALITY", "on");
       declare
@@ -167,7 +171,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
          Assert (not Loaded.Enabled, "the brain");
          Assert (not Loaded.Lookup, "the lookup");
          Assert (not Loaded.Stop, "the stop");
-         Assert (not Loaded.Sleep, "the sleep run");
+         Assert (Loaded.Sleep = Off, "the sleep");
          Assert (not Loaded.Experience, "experience");
          Assert (not Loaded.Personality, "the personality");
       end;

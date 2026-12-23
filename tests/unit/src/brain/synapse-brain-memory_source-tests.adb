@@ -83,6 +83,19 @@ package body Synapse.Brain.Memory_Source.Tests is
       Assert (S.Describe ("a").Value = It, "describe");
    end Read_And_Describe_Give_The_Item;
 
+   procedure Opening_Gives_The_First_Sentences
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      S : Memory_Source;
+   begin
+      S.Put (Item_At ("a", "A", Monday), "One. Two. And more");
+      Assert (S.Opening ("a", 600).Value = "One. Two.", "whole sentences");
+      Assert (S.Opening ("a", 5).Value = "One.", "at most the limit");
+      Assert (not S.Opening ("a", 3).Found, "none is that short");
+      Assert (not S.Opening ("b", 600).Found, "no item");
+   end Opening_Gives_The_First_Sentences;
+
    procedure Search_Gives_The_Best_First (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       S : Memory_Source;
@@ -133,6 +146,9 @@ package body Synapse.Brain.Memory_Source.Tests is
       Register_Routine
         (T, Read_And_Describe_Give_The_Item'Access,
          "Read and Describe give the item");
+      Register_Routine
+        (T, Opening_Gives_The_First_Sentences'Access,
+         "Opening gives the first sentences");
       Register_Routine
         (T, Search_Gives_The_Best_First'Access,
          "Search gives the best first");

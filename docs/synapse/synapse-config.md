@@ -70,7 +70,7 @@ configure it — the row below just documents the value, not which of the two yo
 | `SYNAPSE_BRAIN_LOOKUP` | `on` | Fragments and pointers to notes with a prompt and with the result of a command. `on` or `off`. |
 | `SYNAPSE_BRAIN_STOP` | `on` | A pinned fragment stops a command once, with its text as the reason, and any other one that fits stops a command that can't be taken back. `on` or `off`. |
 | `SYNAPSE_BRAIN_IRREVERSIBLE` | — (nothing more) | Commands that can't be taken back, beside those Synapse knows, with commas between them, such as `docker push, terraform apply`. Each is a program and the words that follow it; options may stand between them. See [Which commands can't be taken back](synapse-brain.md#which-commands-cant-be-taken-back). |
-| `SYNAPSE_BRAIN_SLEEP` | `off` | The daily sleep run, which sends transcripts and changed notes to a model to find new fragments, and so uses tokens. `on` or `off`. |
+| `SYNAPSE_BRAIN_SLEEP` | `light` | What runs once a day: `off`, `light` or `deep`. `light` puts in order what the brain holds, without a model. `deep` does that too, and then sends transcripts and changed notes to a model to find new fragments, and so uses tokens. Any other value counts as `light`. See [Sleep](synapse-brain.md#sleep). |
 | `SYNAPSE_BRAIN_EVICT` | `oldest` | Which fragment leaves the full list: `oldest` or `random`. |
 | `SYNAPSE_BRAIN_SIZE` | `1000` | How many fragments the brain holds, at least 1. The pinned ones are not counted. |
 | `SYNAPSE_BRAIN_SHOWN` | `2` | How many fragments one lookup shows at most, at least 1. |

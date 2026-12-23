@@ -184,6 +184,43 @@ package body Synapse.Brain.Lists.Tests is
       Check (L, "bdca", "after");
    end A_Long_Break;
 
+   procedure Two_Become_One (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      --  The front part is ba, the rear part is dc.
+      Full : List := Listed ("abcd");
+      L    : List;
+   begin
+      Used (Full, "a", "s2");
+      Used (Full, "b", "s2");
+      Check (Full, "badc", "before");
+
+      L := Full;
+      Join (L, Id => "b", Into => "c");
+      Check (L, "cad", "from the rear into the front part");
+      Assert (Position (L, "b") = 0, "it is gone");
+      Assert
+        (Places (L) (1).In_Front and then Places (L) (2).In_Front
+         and then not Places (L) (3).In_Front,
+         "the parts keep their length");
+
+      L := Full;
+      Join (L, Id => "c", Into => "a");
+      Check (L, "bad", "it stays when it is further ahead");
+      L := Full;
+      Join (L, Id => "b", Into => "a");
+      Check (L, "adc", "both in the front part");
+      L := Full;
+      Join (L, Id => "d", Into => "c");
+      Check (L, "bac", "both in the rear part");
+
+      L := Full;
+      Join (L, Id => "x", Into => "c");
+      Join (L, Id => "b", Into => "x");
+      Join (L, Id => "b", Into => "b");
+      Assert (L = Full, "nothing to join");
+   end Two_Become_One;
+
    procedure There_And_Back (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       L    : List := Listed ("abc");
@@ -213,6 +250,7 @@ package body Synapse.Brain.Lists.Tests is
    procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
+      Register_Routine (T, Two_Become_One'Access, "Two become one");
       Register_Routine
         (T, Added_Used_And_Removed'Access, "Added, used and removed");
       Register_Routine

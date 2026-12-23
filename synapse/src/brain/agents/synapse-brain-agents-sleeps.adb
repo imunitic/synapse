@@ -3,9 +3,7 @@ with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Exceptions;
 
-with Synapse.Adapters.Atomic_File;
 with Synapse.Adapters.Dir_Lock;
-with Synapse.Adapters.File_Bytes;
 with Synapse.Brain.Agents.Conversations;
 with Synapse.Brain.Agents.Situations;
 with Synapse.Brain.Agents.Sleep_Prompts;
@@ -38,12 +36,8 @@ package body Synapse.Brain.Agents.Sleeps is
    package Dir_Lock renames Synapse.Adapters.Dir_Lock;
    package Prompts renames Synapse.Brain.Agents.Sleep_Prompts;
 
-   --  The lock is renewed after every question.
-   Stale_After : constant Duration := 2.0 * 3_600.0;
-
    Oldest_Session : constant := 30 * 24 * 3_600;   --  seconds
    Most_Tested    : constant := 100;               --  sessions
-   Fired_In_Vain  : constant := 10;
 
    --  A cue is a frequent mistake when its command failed in so many
    --  sessions.
@@ -58,9 +52,6 @@ package body Synapse.Brain.Agents.Sleeps is
    Condense_Share : constant := 8;
    Compare_Share  : constant := 9;
    Dream_Share    : constant := 10;
-
-   --  The most bytes of a report file that another run adds to.
-   Largest_Report : constant := 10 * 1_024 * 1_024;
 
    --  So many experiences of a topic, and days of them together, are needed
    --  to look for some that say the same. A group needs the days too.
@@ -179,6 +170,7 @@ package body Synapse.Brain.Agents.Sleeps is
       Began   : constant String := Clock.Timestamp;
 
       --  The date of the last sleep run of any harness before this one, or "".
+      --  A light sleep does not count, because it asks nothing.
       Last_Run : Unbounded_String;
 
       --  The fragments that got their text in this run, and what a replay in
@@ -768,9 +760,14 @@ package body Synapse.Brain.Agents.Sleeps is
       --  Condensing notes
       ------------------------------------------------------------------------
 
+      --  Whether there is a fragment of the note, other than a guess and the
+      --  one a nap took in.
       function Has_Fragment_From (Locator : String) return Boolean is
         (for some F of B.Fragments =>
-           F.Source = Locator and then not F.Guess);
+           F.Source = Locator and then not F.Guess
+           and then not
+             (B.Taken.Contains (Locator)
+              and then B.Taken (Locator).Id = F.Id));
 
       function Candidates return Candidate_Vectors.Vector is
          Found   : Candidate_Vectors.Vector;
@@ -1013,11 +1010,7 @@ package body Synapse.Brain.Agents.Sleeps is
       end Try_All;
 
       function Is_Due (T : Fragments.Trigger) return Boolean is
-        (History.New_Triggers.Contains (To_String (T.Id))
-         or else
-           (B.Counts.Contains (To_String (T.Id))
-            and then B.Counts (To_String (T.Id)).Fired >= Fired_In_Vain
-            and then B.Counts (To_String (T.Id)).Helped = 0));
+        (History.New_Triggers.Contains (To_String (T.Id)));
 
       procedure Drop (P : Trigger_Tests.Probe) is
       begin
@@ -1434,27 +1427,17 @@ package body Synapse.Brain.Agents.Sleeps is
       end Note_Sessions;
 
       procedure Write_Report is
-         Path   : constant String :=
-           Store.Report_Path (Root, Date_Of (Began));
-         Before : Unbounded_String;
       begin
          Reports.Note_Use
            (Report, Result.Tokens, Budget, "token", Left,
             To_String (Result.Problem));
-         if Ada.Directories.Exists (Path) then
-            Before :=
-              +(Adapters.File_Bytes.Read (Path, Largest_Report)
-                & Character'Val (10));
+         if not Store.Add_Report
+                  (Root, Date_Of (Began),
+                   Reports.Text (Report, Image (Harness), Began))
+           and then Result.Problem = ""
+         then
+            Result.Problem := +"the report cannot be written";
          end if;
-         Adapters.Atomic_File.Write
-           (Path,
-            To_String (Before)
-            & Reports.Text (Report, Image (Harness), Began));
-      exception
-         when others =>
-            if Result.Problem = "" then
-               Result.Problem := +"the report cannot be written";
-            end if;
       end Write_Report;
 
       --  Whether there is anything to report.
@@ -1470,7 +1453,9 @@ package body Synapse.Brain.Agents.Sleeps is
          Result.Problem := +"there is no brain yet";
          return Result;
       end if;
-      Dir_Lock.Try_Acquire (Store.Sleep_Lock (Root), Stale_After, Lock);
+      --  The lock is renewed after every question.
+      Dir_Lock.Try_Acquire
+        (Store.Sleep_Lock (Root), Store.Sleep_Stale_After, Lock);
       if not Dir_Lock.Held (Lock) then
          if Ada.Directories.Exists (Store.Sleep_Lock (Root)) then
             Result.State := Held;
@@ -1490,9 +1475,11 @@ package body Synapse.Brain.Agents.Sleeps is
             return Result;
          end if;
          B := Opened.Base;
-         for Date of B.Last_Sleep loop
-            if Date > Last_Run then
-               Last_Run := Date;
+         for C in B.Last_Sleep.Iterate loop
+            if Base.Last_Sleep_Maps.Key (C) /= ""
+              and then Base.Last_Sleep_Maps.Element (C) > Last_Run
+            then
+               Last_Run := Base.Last_Sleep_Maps.Element (C);
             end if;
          end loop;
       end;

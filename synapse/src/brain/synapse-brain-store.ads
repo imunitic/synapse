@@ -36,6 +36,11 @@ package Synapse.Brain.Store is
      (Folder (Root) & "/nap.lock");
    function Sleep_Lock (Root : String) return String is
      (Folder (Root) & "/sleep.lock");
+
+   --  When a sleep that holds the lock and has not renewed it counts as dead.
+   --  All kinds of sleep share the lock, so they need the same time.
+   Sleep_Stale_After : constant Duration := 2.0 * 3_600.0;
+
    function Experience_Path (Root : String) return String is
      (Folder (Root) & "/experience.jsonl");
    function Experience_Lock (Root : String) return String is
@@ -90,6 +95,10 @@ package Synapse.Brain.Store is
    function Add
      (Root : String; Items : Entries.Entry_Vectors.Vector) return Boolean;
 
+   --  Adds Text to the report of Date, which is created when it is missing.
+   --  What is in it stays on top. Whether it was written.
+   function Add_Report (Root, Date, Text : String) return Boolean;
+
    --  How many bytes of the record may wait for a nap.
    Most_Waiting : constant := 64 * 1_024;
 
@@ -103,6 +112,10 @@ package Synapse.Brain.Store is
    --  Works what is new in the record and in From into a new base. Now and
    --  Stopwords are those of Naps.Napped. Without a base that can be read it
    --  is a rebuild in any case. When it fails, the old base stays.
+   --
+   --  What Naps.Intakes gives is added to the record after that, so Open knows
+   --  it and the next nap works it in. When it cannot be added, the next nap
+   --  tries again.
    --
    --  With Settings.Experience on, the experiences grow old too, and the uses
    --  of those that are gone are dropped. When another program is writing them

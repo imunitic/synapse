@@ -1,6 +1,7 @@
 with Synapse.Adapters.Projects;
 with Synapse.Adapters.System_Spawner;
 with Synapse.Adapters.Work_Dirs;
+with Synapse.Brain.Base;
 with Synapse.Brain.Lookups;
 
 package body Synapse.Hooks.Brain_Support is
@@ -105,58 +106,51 @@ package body Synapse.Hooks.Brain_Support is
    end Add;
 
    function Look_Up
-     (Env   : Environment;
-      S     : Session;
-      Known : Store.Opened;
-      Text  : String;
-      State : Synapse.Brain.Situation) return String
+     (Env     : Environment;
+      S       : Session;
+      Known   : Store.Opened;
+      Text    : String;
+      State   : Synapse.Brain.Situation;
+      In_View : Synapse.Core.Text_Lists.Vector :=
+        Synapse.Core.Text_Lists.Vectors.Empty_Vector) return String
    is
+      function Answer_From
+        (B : Synapse.Brain.Base.Base) return Synapse.Brain.Lookups.Answer
+      is (Synapse.Brain.Lookups.Look_Up
+            (B,
+             (Text    => To_Unbounded_String (Text),
+              Topic   => S.Topic,
+              Episode => S.Id,
+              Origin  => Synapse.Brain.Agents.Origin_Of (S.Harness),
+              State   => State),
+             S.Settings.Shown));
+
+      --  Known.Base with In_View as shown.
+      function With_View return Synapse.Brain.Base.Base is
+         Id : constant String := To_String (S.Id);
+      begin
+         return B : Synapse.Brain.Base.Base := Known.Base do
+            if not B.Episodes.Contains (Id) then
+               B.Episodes.Insert (Id, (others => <>));
+            end if;
+            for Target of In_View loop
+               B.Episodes (Id).Shown.Include (To_String (Target));
+            end loop;
+         end return;
+      end With_View;
+
       Answer : Synapse.Brain.Lookups.Answer;
    begin
       if not S.Settings.Lookup or else Known.State /= Store.Ready then
          return "";
       end if;
       Answer :=
-        Synapse.Brain.Lookups.Look_Up
-          (Known.Base,
-           (Text    => To_Unbounded_String (Text),
-            Topic   => S.Topic,
-            Episode => S.Id,
-            Origin  => Synapse.Brain.Agents.Origin_Of (S.Harness),
-            State   => State),
-           S.Settings.Shown);
+        (if In_View.Is_Empty then Answer_From (Known.Base)
+         else Answer_From (With_View));
       if Answer.Fired.Is_Empty or else not Add (Env, S, Answer.Fired) then
          return "";
       end if;
       return To_String (Answer.Text);
-   exception
-      when others =>
-         return "";
-   end Look_Up;
-
-   function Look_Up
-     (Env     : Environment;
-      S       : Session;
-      Text    : String;
-      State   : Synapse.Brain.Situation;
-      In_View : Synapse.Core.Text_Lists.Vector :=
-        Synapse.Core.Text_Lists.Vectors.Empty_Vector) return String
-   is
-      Id    : constant String := To_String (S.Id);
-      Known : Store.Opened;
-   begin
-      if not S.Settings.Lookup then
-         return "";
-      end if;
-      Known := Open (S);
-      if not In_View.Is_Empty and then not Known.Base.Episodes.Contains (Id)
-      then
-         Known.Base.Episodes.Insert (Id, (others => <>));
-      end if;
-      for Target of In_View loop
-         Known.Base.Episodes (Id).Shown.Include (To_String (Target));
-      end loop;
-      return Look_Up (Env, S, Known, Text, State);
    exception
       when others =>
          return "";

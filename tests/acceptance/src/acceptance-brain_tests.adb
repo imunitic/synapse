@@ -446,6 +446,62 @@ package body Acceptance.Brain_Tests is
       end loop;
    end The_Stand_Goes_To_The_Others;
 
+   --  Nothing here sets SYNAPSE_BRAIN_SLEEP, so the light sleep is on by
+   --  default.
+   procedure A_Light_Sleep_Joins_Two_Lessons (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : Fixture;
+
+      --  How many fragments `synapse brain list` has.
+      function Listed return Natural is
+        (Ada.Strings.Fixed.Count
+           (Synapse_Says (F, Args ("brain", "list")), LF & "  f-"));
+   begin
+      Set_Up (F);
+      declare
+         First  : constant String :=
+           Learn
+             (F, Claude, "one", "kestrel manual",
+              "Look in the archive first.");
+         Second : constant String :=
+           Learn
+             (F, Codex, "two", "falcon handbook",
+              "look in the Archive first, please.");
+      begin
+         Nap (F);
+         Assert (Listed = 2, "two fragments before the sleep");
+         Assert_Equal
+           (Synapse_Says (F, Args ("brain", "sleep")), "", "a light sleep");
+         Assert (Listed = 1, "one fragment after it");
+         declare
+            --  Which one stays depends on the second each was made in.
+            List   : constant String :=
+              Synapse_Says (F, Args ("brain", "list"));
+            Stays  : constant String :=
+              (if Contains (List, First) then First else Second);
+            Goes   : constant String :=
+              (if Stays = First then Second else First);
+            Report : constant String :=
+              Synapse_Says (F, Args ("brain", "report"));
+         begin
+            Assert_Contains (List, Stays, "the one that stays");
+            Assert_Contains
+              (Told (F, Claude, "three", "Where is the kestrel manual?"),
+               Stays, "the cue of the first");
+            Assert_Contains
+              (Told (F, Codex, "four", "Where is the falcon handbook?"),
+               Stays, "the cue of the second");
+            Assert_Contains (Report, "# Light sleep of ", "the report");
+            Assert_Contains
+              (Report, "## Joined" & LF & LF & "- """, "the section");
+            Assert_Contains (Report, "(" & Goes & ", ", "what went");
+            Assert_Contains
+              (Report, " says the same as """, "what was done");
+            Assert_Contains (Report, "(" & Stays & ", ", "what stayed");
+         end;
+      end;
+   end A_Light_Sleep_Joins_Two_Lessons;
+
    procedure Switched_Off_It_Is_As_Before (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F     : Fixture;
@@ -533,6 +589,9 @@ package body Acceptance.Brain_Tests is
       Register_Routine
         (T, The_Stand_Goes_To_The_Others'Access,
          "where the work stands goes from one harness to the next");
+      Register_Routine
+        (T, A_Light_Sleep_Joins_Two_Lessons'Access,
+         "a light sleep joins two lessons and says so");
       Register_Routine
         (T, Switched_Off_It_Is_As_Before'Access,
          "SYNAPSE_BRAIN=off leaves the hooks as they were and writes nothing");

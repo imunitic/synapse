@@ -15,7 +15,7 @@ package Synapse.Test_Brain is
      (F   : in out Synapse.Test_Environment.Fixture;
       Dir : Synapse.Test_Scratch.Scratch);
 
-   --  The fragment "f-" with Name, with the text "Text of " with Name. Its
+   --  The fragment "f-" with Name, with Text or else "Text of " and Name. Its
    --  one trigger is Cue, and it is general knowledge without a Topic.
    procedure Learn
      (Dir     : Synapse.Test_Scratch.Scratch;
@@ -24,7 +24,8 @@ package Synapse.Test_Brain is
       Any     : Boolean := True;
       State   : Synapse.Brain.Situation := Synapse.Brain.Neither;
       Foreign : Boolean := False;
-      Topic   : String  := "");
+      Topic   : String  := "";
+      Text    : String  := "");
 
    procedure Pin
      (Dir      : Synapse.Test_Scratch.Scratch;

@@ -336,6 +336,228 @@ package body Synapse.Brain.Naps.Tests is
       Assert (Again = B, "nothing else");
    end Nothing_New;
 
+   --  The entry that the episode opened the item, or what else was done.
+   function Opened
+     (Locator, Episode : String) return Entries.Item is
+     ((Kind    => Used,
+       Episode => +Episode,
+       Target  => +Locator,
+       others  => <>));
+
+   --  A nap after Items, and then what it takes in worked into B, as the next
+   --  nap does. Got is what it took in.
+   procedure Take_In
+     (B     : in out Base.Base;
+      From  : in out Memory_Source.Memory_Source;
+      Now   : String;
+      Items : Entries.Entry_Vectors.Vector;
+      Got   : out Entries.Entry_Vectors.Vector) is
+   begin
+      B := Nap (B, From, Now, Items);
+      Got := Intakes (B, From, Now);
+      for E of Got loop
+         Base.Apply (B, E, B.Ordinal + 1, (others => <>));
+      end loop;
+   end Take_In;
+
+   --  Two episodes opened the item.
+   function Twice (Locator : String) return Entries.Entry_Vectors.Vector is
+     ([Opened (Locator, "s1"), Opened (Locator, "s2")]);
+
+   --  The terms of the triggers of F, each followed by a space.
+   function Cues_In (F : Fragments.Fragment) return String is
+      Result : Unbounded_String;
+   begin
+      for T of F.Triggers loop
+         for Term of T.Terms loop
+            Append (Result, Term & " ");
+         end loop;
+      end loop;
+      return To_String (Result);
+   end Cues_In;
+
+   procedure Opened_In_Two_Episodes (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      S   : Memory_Source.Memory_Source;
+      B   : Base.Base;
+      Got : Entries.Entry_Vectors.Vector;
+   begin
+      Put
+        (S, "a", "Gradle cache", "wd-1", Topic => "wd",
+         Text => "The cache is warm. It stays so.");
+      Put (S, "b", "Gradle cache", "wd-2", Text => "Another one.");
+      Take_In (B, S, Tuesday, [Opened ("a", "s1"), Opened ("a", "s1")], Got);
+      Assert (Got.Is_Empty, "one episode");
+
+      Take_In (B, S, Wednesday, [Opened ("a", "s2")], Got);
+      Assert (Got.Length = 1, "two episodes");
+      Assert
+        (Got (1).Kind = Taken_In and then Got (1).At_Time = Wednesday
+         and then Got (1).Origin = "" and then Got (1).Episode = ""
+         and then Got (1).Topic = "wd",
+         "the entry");
+      declare
+         F : constant Fragments.Fragment := Got (1).Made;
+      begin
+         Assert
+           (F.Text = "The cache is warm. It stays so.", "its first sentences");
+         Assert (F.Source = "a" and then F.Title = "Gradle cache", "from it");
+         Assert (F.Topic = "wd" and then F.Is_Private, "only at its topic");
+         Assert
+           (Cues_In (F) = "wd-1 ",
+            "the name of two is no cue: " & Cues_In (F));
+         Assert
+           (F.Triggers (1).Any
+            and then
+              F.Triggers (1).Id
+              = Fragments.Id_For (F.Triggers (1), To_String (F.Id)),
+            "its trigger");
+      end;
+
+      Take_In (B, S, Thursday, Twice ("b"), Got);
+      Assert
+        (Got.Length = 1 and then not Got (1).Made.Is_Private,
+         "general without a topic");
+      Take_In (B, S, Thursday, No_Entries, Got);
+      Assert (Got.Is_Empty, "nothing twice");
+   end Opened_In_Two_Episodes;
+
+   procedure Nothing_To_Take_In (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      S     : Memory_Source.Memory_Source;
+      B     : Base.Base;
+      Items : Entries.Entry_Vectors.Vector;
+      Got   : Entries.Entry_Vectors.Vector;
+   begin
+      Put (S, "list", "Gradle cache", Text => "- no sentence");
+      Put (S, "secret", "Helm chart", Text => "Use password=made-up here.");
+      Put (S, "one", "Podman image", Text => "The same words.");
+      Put (S, "two", "Docker image", Text => "The same words.");
+      for Locator of
+        Core.Text_Lists.Set'["gone", "list", "one", "secret", "two"]
+      loop
+         Items.Append (Twice (Locator));
+      end loop;
+      Take_In (B, S, Tuesday, Items, Got);
+      Assert (Got.Length = 1, "one text gives one fragment");
+      Assert (Got (1).Made.Source = "one", "of the first item");
+      Take_In (B, S, Wednesday, No_Entries, Got);
+      Assert (Got.Is_Empty, "there is one already");
+      Assert (not B.Openers.Contains ("gone"), "an item that is not there");
+   end Nothing_To_Take_In;
+
+   procedure A_Taken_Item_Changes (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      S       : Memory_Source.Memory_Source;
+      B       : Base.Base;
+      Learned : Fragments.Trigger;
+      Id      : Unbounded_String;
+      Own_Cue : Unbounded_String;
+      Got     : Entries.Entry_Vectors.Vector;
+   begin
+      Learned.Id := +"t-learned";
+      Learned.Terms.Append (+"warm");
+      Put (S, "a", "Gradle cache", "wd-1", Text => "It is warm.");
+      Take_In (B, S, Tuesday, Twice ("a"), Got);
+      Id := Got (1).Made.Id;
+      Own_Cue := Got (1).Made.Triggers.First_Element.Id;
+
+      Put
+        (S, "a", "Podman image", "wd-1", Changed => Wednesday, Topic => "wd",
+         Text => "It is cold.");
+      Take_In
+        (B, S, Wednesday,
+         [(Kind        => Trigger_Set,
+           Target      => Id,
+           New_Trigger => Learned,
+           others      => <>),
+          (Kind       => Trigger_Dropped,
+           Target     => Id,
+           Trigger_Id => Own_Cue,
+           others     => <>)],
+         Got);
+      Assert (Got.Length = 1 and then Got (1).Made.Id = Id, "the same one");
+      declare
+         F : Fragments.Fragment renames B.Fragments (To_String (Id));
+      begin
+         Assert (F.Text = "It is cold.", "its new text");
+         Assert (F.Title = "Podman image", "its new title");
+         Assert (F.Topic = "wd" and then F.Is_Private, "its new topic");
+         Assert
+           ((for some C of F.Triggers => C.Id = "t-learned"),
+            "a learned cue stays");
+         Assert
+           ((for all C of F.Triggers => C.Id /= Own_Cue),
+            "a dropped one stays away");
+         Assert
+           ((for all C of F.Triggers => not C.Terms.Contains (+"podman")),
+            "a new title gives no new cue");
+      end;
+
+      Put (S, "a", "Podman image", "wd-1", Changed => Thursday, Text => "Hm");
+      Take_In
+        (B, S, Thursday,
+         [(Kind => Pinned, Target => Id, others => <>)], Got);
+      Assert (Got.Is_Empty, "a pinned one stays as it is");
+      Take_In
+        (B, S, Thursday,
+         [(Kind => Unpinned, Target => Id, others => <>)], Got);
+      Assert
+        (Got.Length = 1 and then Got (1).Kind = Retired
+         and then Got (1).Target = Id and then Got (1).Other = "",
+         "no sentence any more");
+      Assert (not B.Fragments.Contains (To_String (Id)), "it is gone");
+   end A_Taken_Item_Changes;
+
+   procedure Retired_Until_It_Changes (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      S     : Memory_Source.Memory_Source;
+      B     : Base.Base;
+      Items : Entries.Entry_Vectors.Vector;
+      Got   : Entries.Entry_Vectors.Vector;
+   begin
+      Put (S, "a", "Gradle cache", Text => "It is warm.");
+      Take_In (B, S, Tuesday, Twice ("a"), Got);
+      Items.Append
+        (Entries.Item'
+           (Kind    => Retired,
+            At_Time => +Wednesday,
+            Target  => Got (1).Made.Id,
+            others  => <>));
+      Items.Append (Twice ("a"));
+      Take_In (B, S, Wednesday, Items, Got);
+      Assert (Got.Is_Empty, "it was not true");
+
+      Put
+        (S, "a", "Gradle cache", Changed => Thursday, Text => "It is cold.");
+      Take_In (B, S, Thursday, No_Entries, Got);
+      Assert
+        (Got.Length = 1 and then Got (1).Made.Text = "It is cold.",
+         "it says something else now");
+   end Retired_Until_It_Changes;
+
+   procedure A_Taken_Item_Is_Deleted (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      S   : Memory_Source.Memory_Source;
+      B   : Base.Base;
+      Got : Entries.Entry_Vectors.Vector;
+   begin
+      Put (S, "a", "Gradle cache", Text => "It is warm.");
+      Put (S, "b", "Helm chart", Text => "It is small.");
+      Take_In
+        (B, S, Tuesday,
+         [Opened ("a", "s1"), Opened ("a", "s2"), Opened ("b", "s1")], Got);
+      Assert
+        (B.Taken.Contains ("a") and then B.Openers.Contains ("b"), "before");
+      S.Remove ("a");
+      S.Remove ("b");
+      Take_In (B, S, Wednesday, No_Entries, Got);
+      Assert (Got.Is_Empty, "nothing to say");
+      Assert (B.Taken.Is_Empty and then B.Openers.Is_Empty, "both are gone");
+      Assert
+        (B.Fragments.First_Element.Text = "It is warm.", "the text stays");
+   end A_Taken_Item_Is_Deleted;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -361,6 +583,19 @@ package body Synapse.Brain.Naps.Tests is
          "Two steps and a rebuild give the same base");
       Register_Routine
         (T, Nothing_New'Access, "Nothing new changes only the time");
+      Register_Routine
+        (T, Opened_In_Two_Episodes'Access,
+         "An item that two episodes opened is taken in");
+      Register_Routine
+        (T, Nothing_To_Take_In'Access, "Items that give nothing");
+      Register_Routine
+        (T, A_Taken_Item_Changes'Access, "An item that was taken in changes");
+      Register_Routine
+        (T, Retired_Until_It_Changes'Access,
+         "One that was retired is not made again until its item changes");
+      Register_Routine
+        (T, A_Taken_Item_Is_Deleted'Access,
+         "An item that was taken in is deleted");
    end Register_Tests;
 
 end Synapse.Brain.Naps.Tests;

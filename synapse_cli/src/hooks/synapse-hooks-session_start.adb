@@ -1,6 +1,7 @@
 with Ada.Directories;
 with Ada.Strings.Unbounded;
 
+with Synapse.Adapters.Brain_Settings;
 with Synapse.Adapters.Code_Index_Store;
 with Synapse.Adapters.File_Bytes;
 with Synapse.Adapters.System_Spawner;
@@ -21,6 +22,7 @@ package body Synapse.Hooks.Session_Start is
 
    use Ada.Strings.Unbounded;
 
+   use type Synapse.Adapters.Brain_Settings.Sleep_Kind;
    use type Synapse.Brain.Store.State;
 
    package Entries renames Synapse.Brain.Entries;
@@ -386,9 +388,10 @@ package body Synapse.Hooks.Session_Start is
               1));
    end Record_Start;
 
-   --  Starts the sleep run when it is switched on and this harness has not
-   --  had one today. A base that cannot be read does not tell, so then the
-   --  session after the next nap starts it.
+   --  Starts the deep sleep when it is switched on and this harness has not
+   --  had one today. It begins with the light one. Otherwise starts the light
+   --  one when there was none today. A base that cannot be read does not tell,
+   --  so then the session after the next nap starts it.
    procedure Sleep_If_Due
      (Env    : Environment;
       S      : Brain_Support.Session;
@@ -400,19 +403,28 @@ package body Synapse.Hooks.Session_Start is
       Origin  : constant String := Synapse.Brain.Agents.Image (S.Harness);
       Args    : Core.Text_Lists.Vector;
       Ignored : Boolean;
+
+      --  By is "" for the light sleep.
+      function Slept_Today (By : String) return Boolean is
+        (Opened.Base.Last_Sleep.Contains (By)
+         and then Opened.Base.Last_Sleep (By) = Today);
    begin
-      if not S.Settings.Sleep
-        or else Opened.State = Synapse.Brain.Store.Unreadable
-        or else
-          (Opened.Base.Last_Sleep.Contains (Origin)
-           and then Opened.Base.Last_Sleep (Origin) = Today)
-      then
+      if Opened.State = Synapse.Brain.Store.Unreadable then
          return;
       end if;
       Args.Append (To_Unbounded_String ("brain"));
       Args.Append (To_Unbounded_String ("sleep"));
-      Args.Append (To_Unbounded_String ("--harness"));
-      Args.Append (To_Unbounded_String (Origin));
+      if S.Settings.Sleep = Adapters.Brain_Settings.Deep
+        and then not Slept_Today (Origin)
+      then
+         Args.Append (To_Unbounded_String ("--harness"));
+         Args.Append (To_Unbounded_String (Origin));
+      elsif S.Settings.Sleep = Adapters.Brain_Settings.Off
+        or else Opened.State /= Synapse.Brain.Store.Ready
+        or else Slept_Today ("")
+      then
+         return;
+      end if;
       Adapters.System_Spawner.Spawn_Detached
         (Common.Synapse_Program (Env), Args, Ignored);
    end Sleep_If_Due;

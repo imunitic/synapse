@@ -9,6 +9,7 @@ with Synapse.Brain.Base;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Light_Sleeps;
 with Synapse.Brain.Lists;
 with Synapse.Brain.Lookups;
 with Synapse.Brain.Memory_Source;
@@ -626,6 +627,18 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          Assert
            (Base_Of (W).Fragments.Contains ("f-hand"),
             "what a person made stays, also after it was confirmed");
+
+         Learn (W, "other", "daemon");
+         Add
+           (W,
+            (Kind   => Entries.Joined,
+             Target => +Own,
+             Other  => +"f-other",
+             others => <>));
+         Read_Again ("2026-02-06", Of_All (Locks));
+         Assert
+           (Base_Of (W).Fragments.Contains (Own),
+            "one that something a person made went into stays too");
       end;
       Remove (W.Dir);
    exception
@@ -633,6 +646,58 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          Remove (W.Dir);
          raise;
    end A_Note_Is_Read_Again;
+
+   procedure A_Note_A_Nap_Took_In (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      W : World;
+      F : Fragments.Fragment;
+
+      procedure Use_Note is
+      begin
+         Add
+           (W, (Kind => Entries.Used, Target => +"new.md", others => <>));
+      end Use_Note;
+   begin
+      Record_Session (W, "s1", "");
+      Put_Note (W, "new.md", "It is warm.", "2025-01-01T00:00:00Z");
+      F.Id     := +"f-taken";
+      F.Text   := +"It is warm.";
+      F.Source := +"new.md";
+      Add (W, (Kind => Entries.Taken_In, Made => F, others => <>));
+      Use_Note;
+      W.Model.Says (Condense).Append
+        (+("{""fragments"":["
+           & Of_Note ("Delete locks after a crash.", "locks") & "]}"));
+      Sleep_Well (W);
+      Assert (Asked (W.Model, Condense) = 1, "it is condensed all the same");
+      Assert
+        (Base_Of (W).Fragments.Contains ("f-taken")
+         and then Natural (Base_Of (W).Fragments.Length) = 2,
+         "the fragment of the nap stays beside the new one");
+
+      Use_Note;
+      Sleep_Well (W);
+      Assert (Asked (W.Model, Condense) = 1, "its own fragment is there");
+      for Known of Base_Of (W).Fragments loop
+         if Known.Id /= "f-taken" then
+            Add
+              (W,
+               (Kind => Entries.Retired, Target => Known.Id, others => <>));
+         end if;
+      end loop;
+      Use_Note;
+      Sleep_Well (W);
+      Assert
+        (Asked (W.Model, Condense) = 2,
+         "condensed again when only that of the nap is left");
+      Assert
+        (Base_Of (W).Fragments.Contains ("f-taken"), "which is not retired");
+      Remove (W.Dir);
+   exception
+      when others =>
+         Remove (W.Dir);
+         raise;
+   end A_Note_A_Nap_Took_In;
 
    procedure Triggers_Are_Tested (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -643,6 +708,21 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
       for I in 1 .. 6 loop
          Append (Many, Says ("git status please"));
       end loop;
+      --  Tested by the last run. That it never helped is a matter of the
+      --  light sleep.
+      Learn (W, "old", "git");
+      for I in 1 .. 10 loop
+         Add
+           (W,
+            (Kind       => Entries.Fired,
+             Episode    => +"s0",
+             Target     => +"f-old",
+             Trigger_Id => +"t-old",
+             others     => <>));
+      end loop;
+      Add
+        (W,
+         (Kind => Entries.Slept, Origin => Origin_Of (Claude), others => <>));
       Record_Session (W, "s1", To_String (Many));
       Learn (W, "broad", "git");
       Learn (W, "worse", "status");
@@ -673,6 +753,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          Assert (Triggers ("empty") = 0, "only common words, dropped");
          Assert (Triggers ("pinned") = 1, "a pinned one is left alone");
          Assert (Triggers ("good") = 1, "one that did not fire stays");
+         Assert (Triggers ("old") = 1, "one that is not new is left alone");
       end;
       Before := Asked (W.Model, Narrow);
       Assert (Before = 3, "asked once for each:" & Before'Image);
@@ -682,6 +763,68 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          Remove (W.Dir);
          raise;
    end Triggers_Are_Tested;
+
+   procedure Triggers_Of_A_Joined_One (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      W    : World;
+      Many : Unbounded_String;
+
+      procedure Join (Name : String) is
+      begin
+         Add
+           (W,
+            (Kind   => Entries.Joined,
+             Target => +"f-into",
+             Other  => +("f-" & Name),
+             others => <>));
+      end Join;
+   begin
+      for I in 1 .. 6 loop
+         Append (Many, Says ("git status please"));
+      end loop;
+      Learn (W, "tested", "please");
+      Learn (W, "into", "worktree");
+      Add
+        (W,
+         (Kind => Entries.Slept, Origin => Origin_Of (Claude), others => <>));
+      Record_Session (W, "s1", To_String (Many));
+      Learn (W, "new", "git");
+      declare
+         Later : Fragments.Trigger;
+      begin
+         Later.Id := +"t-later";
+         Later.Terms.Append (+"status");
+         Add
+           (W,
+            (Kind        => Entries.Trigger_Set,
+             Target      => +"f-new",
+             New_Trigger => Later,
+             others      => <>));
+      end;
+      Join ("tested");
+      Join ("new");
+      Assert
+        (Natural (Base_Of (W).Fragments ("f-into").Triggers.Length) = 4,
+         "it has the triggers of all three");
+      Sleep_Well (W);
+      declare
+         B    : constant Base.Base := Base_Of (W);
+         Left : Core.Text_Lists.Set;
+      begin
+         for Trigger of B.Fragments ("f-into").Triggers loop
+            Left.Include (To_String (Trigger.Terms.First_Element));
+         end loop;
+         Assert (not Left.Contains ("git"), "the one it was made with goes");
+         Assert (not Left.Contains ("status"), "the one it got later too");
+         Assert (Left.Contains ("please"), "a tested one is left alone");
+         Assert (Left.Contains ("worktree"), "and so is its own");
+      end;
+      Remove (W.Dir);
+   exception
+      when others =>
+         Remove (W.Dir);
+         raise;
+   end Triggers_Of_A_Joined_One;
 
    --  A fragment about the cache of the daemon, which every one of them has
    --  in common.
@@ -1357,6 +1500,121 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          raise;
    end When_It_Is_Asked;
 
+   --  The light sleep comes first, on the same day, and leaves everything that
+   --  the run looks at since the last one.
+   procedure After_A_Light_Sleep (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      procedure Sleep_Lightly (W : World) is
+         use type Light_Sleeps.State;
+      begin
+         Assert
+           (Light_Sleeps.Run (Root (W), To_String (W.Clock.Now), [], W.Set)
+              .State
+            = Light_Sleeps.Done,
+            "a light sleep");
+      end Sleep_Lightly;
+
+      procedure Check_Gaps is
+         W : World;
+      begin
+         Add
+           (W, (Kind => Entries.Gap, Query => +"where is it", others => <>));
+         Sleep_Lightly (W);
+         Sleep_Well (W);
+         Assert
+           (Has (Report_Of (W, "2026-02-01"), "- ""where is it"""),
+            "the gap is reported: " & Report_Of (W, "2026-02-01"));
+         Remove (W.Dir);
+      exception
+         when others =>
+            Remove (W.Dir);
+            raise;
+      end Check_Gaps;
+
+      procedure Check_Guess is
+         W  : World;
+         Id : Unbounded_String;
+      begin
+         Dream_Once (W, Id);
+         for Day in 3 .. 5 loop
+            Assert
+              (Base_Of (W).Fragments.Contains (To_String (Id)),
+               "the guess is there before day" & Day'Image);
+            W.Clock.Now :=
+              +("2026-02-0" & Character'Val (48 + Day) & "T10:00:00Z");
+            Sleep_Lightly (W);
+            Sleep_Well (W);
+         end loop;
+         Assert
+           (not Base_Of (W).Fragments.Contains (To_String (Id)),
+            "and goes with the third run");
+         Remove (W.Dir);
+      exception
+         when others =>
+            Remove (W.Dir);
+            raise;
+      end Check_Guess;
+
+      --  A fragment goes into a newer guess that says the same. It is a guess
+      --  itself that was used, or a person made it.
+      procedure Check_Joined (Is_Guess : Boolean) is
+         W    : World;
+         Id   : Unbounded_String;
+         F    : Fragments.Fragment;
+         What : constant String :=
+           (if Is_Guess then "a guess" else "a lesson");
+      begin
+         Dream_Once (W, Id);
+         F.Id := +"f-known";
+         F.Text := +"finding nothing is not proof";
+         F.Guess := Is_Guess;
+         Add (W, (Kind => Entries.Fragment_Made, Made => F, others => <>));
+         if Is_Guess then
+            Add (W, (Kind => Entries.Used, Target => F.Id, others => <>));
+         end if;
+         Sleep_Lightly (W);
+         Assert
+           (Recorded (W, Entries.Joined).First_Element.Target = Id
+            and then not Base_Of (W).Fragments.Contains ("f-known"),
+            What & " goes into the newer guess");
+         for Day in 3 .. 5 loop
+            W.Clock.Now :=
+              +("2026-02-0" & Character'Val (48 + Day) & "T10:00:00Z");
+            Sleep_Well (W);
+         end loop;
+         Assert
+           (Base_Of (W).Fragments.Contains (To_String (Id)),
+            What & " is still there after three runs");
+         Remove (W.Dir);
+      exception
+         when others =>
+            Remove (W.Dir);
+            raise;
+      end Check_Joined;
+
+      procedure Check_Facts is
+         W  : World;
+         Id : Ids (1 .. 3);
+      begin
+         Remember_Three (W, Id);
+         Sleep_Lightly (W);
+         Sleep_Well (W);
+         Assert (Asked (W.Model, Same) = 1, "experiences are looked at");
+         Remove (W.Dir);
+      exception
+         when others =>
+            Remove (W.Dir);
+            raise;
+      end Check_Facts;
+   begin
+      Check_Gaps;
+      Check_Guess;
+      Check_Joined (Is_Guess => False);
+      Check_Joined (Is_Guess => True);
+      Check_Facts;
+   end After_A_Light_Sleep;
+
    ---------------------------------------------------------------------------
    --  The personality
    ---------------------------------------------------------------------------
@@ -1679,8 +1937,14 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
         (T, A_Note_Is_Read_Again'Access,
          "A note that is read again confirms its fragments");
       Register_Routine
+        (T, A_Note_A_Nap_Took_In'Access,
+         "What a nap took in from a note does not stand in for the run");
+      Register_Routine
         (T, Triggers_Are_Tested'Access,
          "Triggers that fire for nothing are narrowed or dropped");
+      Register_Routine
+        (T, Triggers_Of_A_Joined_One'Access,
+         "New triggers are tested also after a join");
       Register_Routine
         (T, The_Later_Test_Wins'Access,
          "Of two with the same version the one tested later wins");
@@ -1718,6 +1982,8 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
       Register_Routine
         (T, When_It_Is_Asked'Access,
          "Whether some say the same is asked only with news");
+      Register_Routine
+        (T, After_A_Light_Sleep'Access, "After a light sleep");
       Register_Routine
         (T, A_Trait_Enters'Access,
          "A trait of three sessions on three days enters the personality");

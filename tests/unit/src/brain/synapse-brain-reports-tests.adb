@@ -123,6 +123,7 @@ package body Synapse.Brain.Reports.Tests is
 
       Happens
         ((Kind       => Entries.Trigger_Dropped,
+          Origin     => +"claude",
           Target     => +"f-new",
           Trigger_Id => +"t-new",
           others     => <>));
@@ -291,6 +292,11 @@ package body Synapse.Brain.Reports.Tests is
               (Whole, "# Sleep run of 2026-02-01, 10:05, with codex" & LF)
             = 1,
             "its day, time and harness: " & Whole);
+         for S in Joined .. Learned loop
+            Assert
+              (Ada.Strings.Fixed.Index (Whole, "## " & Heading (S)) = 0,
+               "nothing of a light sleep: " & Heading (S));
+         end loop;
          for S in Added .. Character loop
             Assert
               (Part (Whole, S)'Length > 10
@@ -303,6 +309,98 @@ package body Synapse.Brain.Reports.Tests is
             "nothing left");
       end;
    end An_Empty_Run;
+
+   procedure A_Light_Sleep (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+      R : Report;
+
+      procedure Happens (E : Entries.Item) is
+         Settings : Adapters.Brain_Settings.Settings;
+      begin
+         Base.Apply (B, E, B.Ordinal + 1, Settings);
+      end Happens;
+
+      New_Cue : Fragments.Trigger;
+   begin
+      Happens (Made (A_Fragment ("a", "a.md")));
+      Happens (Made (A_Fragment ("b")));
+      Assert
+        (Text (R, "", At_Time)
+         = "# Light sleep of 2026-02-01, 10:05" & LF
+           & LF & "## Joined" & LF & LF
+           & "No two fragments said the same." & LF
+           & LF & "## Linked" & LF & LF & "Nothing was linked." & LF
+           & LF & "## Learned" & LF & LF & "No cue was learned." & LF
+           & LF & "## Dropped" & LF & LF & "Nothing was dropped." & LF,
+         "without anything: " & Text (R, "", At_Time));
+
+      Note
+        (R,
+         (Kind   => Entries.Joined,
+          Target => +"f-a",
+          Other  => +"f-b",
+          others => <>),
+         B);
+      Note
+        (R,
+         (Kind   => Entries.Linked,
+          Target => +"f-a",
+          Other  => +"f-b",
+          others => <>),
+         B);
+      Note
+        (R,
+         (Kind   => Entries.Unlinked,
+          Target => +"f-b",
+          Other  => +"f-a",
+          others => <>),
+         B);
+      New_Cue.Terms.Append (+"one");
+      New_Cue.Terms.Append (+"two");
+      Note
+        (R,
+         (Kind        => Entries.Trigger_Set,
+          Target      => +"f-a",
+          New_Trigger => New_Cue,
+          others      => <>),
+         B);
+      for I in 1 .. 12 loop
+         Happens
+           ((Kind       => Entries.Fired,
+             Target     => +"f-a",
+             Trigger_Id => +"t-a",
+             others     => <>));
+      end loop;
+      Note
+        (R,
+         (Kind       => Entries.Trigger_Dropped,
+          Target     => +"f-a",
+          Trigger_Id => +"t-a",
+          others     => <>),
+         B);
+      Assert
+        (Text (R, "", At_Time)
+         = "# Light sleep of 2026-02-01, 10:05" & LF
+           & LF & "## Joined" & LF & LF
+           & "- ""Text of b"" (f-b) says the same as ""Text of a"" (f-a, "
+           & "from a.md), so they are one now." & LF
+           & LF & "## Linked" & LF & LF
+           & "- ""Text of a"" (f-a, from a.md) brings up ""Text of b"" "
+           & "(f-b) by a single word now, because it is mostly used "
+           & "together with it." & LF
+           & LF & "## Learned" & LF & LF
+           & "- The cue ""one, two"" for ""Text of a"" (f-a, from a.md), "
+           & "because a search with these words found it and it was then "
+           & "used." & LF
+           & LF & "## Dropped" & LF & LF
+           & "- ""Text of b"" (f-b) no longer brings up ""Text of a"" "
+           & "(f-a, from a.md) by a single word, because it is mostly used "
+           & "without it." & LF
+           & "- The cue ""git, a"" of ""Text of a"" (f-a, from a.md), "
+           & "because it came up 12 times and never helped." & LF,
+         "with one of each: " & Text (R, "", At_Time));
+   end A_Light_Sleep;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -319,6 +417,7 @@ package body Synapse.Brain.Reports.Tests is
       Register_Routine
         (T, The_Personality'Access, "What changed in the personality");
       Register_Routine (T, An_Empty_Run'Access, "A run without anything");
+      Register_Routine (T, A_Light_Sleep'Access, "A light sleep");
    end Register_Tests;
 
 end Synapse.Brain.Reports.Tests;

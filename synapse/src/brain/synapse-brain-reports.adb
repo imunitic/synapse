@@ -66,6 +66,11 @@ package body Synapse.Brain.Reports is
 
       function Get (Id : Unbounded_String) return Fragments.Fragment is
         (B.Fragments (To_String (Id)));
+
+      function Firings_Of (Trigger_Id : Unbounded_String) return Natural is
+        (if B.Counts.Contains (To_String (Trigger_Id))
+         then B.Counts (To_String (Trigger_Id)).Fired
+         else 0);
    begin
       case E.Kind is
          when Fragment_Made =>
@@ -85,7 +90,14 @@ package body Synapse.Brain.Reports is
             end if;
 
          when Trigger_Set =>
-            if Has (E.Target) then
+            if Has (E.Target) and then E.Origin = "" then
+               Add
+                 (R, Learned,
+                  "The cue " & Cue_Of (E.New_Trigger) & " for "
+                  & Named (B, Get (E.Target))
+                  & ", because a search with these words found it and it was "
+                  & "then used.");
+            elsif Has (E.Target) then
                Add
                  (R, Added,
                   "The narrower cue " & Cue_Of (E.New_Trigger) & " for "
@@ -100,8 +112,14 @@ package body Synapse.Brain.Reports is
                        (R, Dropped,
                         "The cue " & Cue_Of (T) & " of "
                         & Named (B, Get (E.Target))
-                        & ", because it came up mostly for nothing or has "
-                        & "only common words.");
+                        & (if E.Origin = ""
+                           then
+                             ", because it came up "
+                             & Counted (Firings_Of (T.Id), "time")
+                             & " and never helped."
+                           else
+                             ", because it came up mostly for nothing or has "
+                             & "only common words."));
                   end if;
                end loop;
             end if;
@@ -140,10 +158,37 @@ package body Synapse.Brain.Reports is
                   & "brain learn --corrects` with its id.");
             end if;
 
+         when Entries.Joined =>
+            if Has (E.Target) and then Has (E.Other) then
+               Add
+                 (R, Joined,
+                  Named (B, Get (E.Other)) & " says the same as "
+                  & Named (B, Get (E.Target)) & ", so they are one now.");
+            end if;
+
+         when Entries.Linked =>
+            if Has (E.Target) and then Has (E.Other) then
+               Add
+                 (R, Linked,
+                  Named (B, Get (E.Target)) & " brings up "
+                  & Named (B, Get (E.Other))
+                  & " by a single word now, because it is mostly used "
+                  & "together with it.");
+            end if;
+
+         when Unlinked =>
+            if Has (E.Target) and then Has (E.Other) then
+               Add
+                 (R, Dropped,
+                  Named (B, Get (E.Target)) & " no longer brings up "
+                  & Named (B, Get (E.Other))
+                  & " by a single word, because it is mostly used without "
+                  & "it.");
+            end if;
+
          when Episode_Began | Fired | Stopped | Entries.Used | Searched
-            | Gap | Note_Changed | Pinned | Unpinned | Replayed | Slept
-            | Asked | Condensed | Compared
-            | Entries.Remembered =>
+            | Gap | Note_Changed | Taken_In | Pinned | Unpinned | Replayed
+            | Slept | Asked | Condensed | Compared | Entries.Remembered =>
             null;
       end case;
    end Note;
@@ -342,6 +387,9 @@ package body Synapse.Brain.Reports is
 
    function Nothing (S : Section) return String is
      (case S is
+         when Joined         => "No two fragments said the same.",
+         when Linked         => "Nothing was linked.",
+         when Learned        => "No cue was learned.",
          when Added          => "Nothing was added.",
          when Remembered     => "Nothing was remembered.",
          when Contradicted   => "No two fragments contradicted each other.",
@@ -354,6 +402,11 @@ package body Synapse.Brain.Reports is
          when Character      => "The personality did not change.",
          when Used           => "Nothing was used.");
 
+   --  Whether a report of the kind that Origin says has S.
+   function Is_In (S : Section; Origin : String) return Boolean is
+     (if Origin = "" then S in Joined | Linked | Learned | Dropped
+      else S not in Joined | Linked | Learned);
+
    function Text
      (R : Report; Origin, At_Time : String) return String
    is
@@ -361,13 +414,13 @@ package body Synapse.Brain.Reports is
    begin
       Append
         (Result,
-         "# Sleep run of "
+         (if Origin = "" then "# Light sleep of " else "# Sleep run of ")
          & (if At_Time'Length < 16 then At_Time
             else
               At_Time (At_Time'First .. At_Time'First + 9) & ", "
               & At_Time (At_Time'First + 11 .. At_Time'First + 15))
-         & ", with " & Origin & LF);
-      for S in Section loop
+         & (if Origin = "" then "" else ", with " & Origin) & LF);
+      for S in Section when Is_In (S, Origin) loop
          Append (Result, LF & "## " & Heading (S) & LF & LF);
          if R.Lines (S).Is_Empty then
             Append (Result, Nothing (S) & LF);

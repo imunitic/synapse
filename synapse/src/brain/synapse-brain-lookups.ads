@@ -40,7 +40,8 @@ package Synapse.Brain.Lookups is
       Text : Unbounded_String;
 
       --  A Fired for each trigger that brought up something in Text, and one
-      --  without a trigger for a name. At_Time is left to the caller.
+      --  without a trigger for a name or a link. At_Time is left to the
+      --  caller.
       Fired : Entries.Entry_Vectors.Vector;
    end record;
 
@@ -101,10 +102,15 @@ package Synapse.Brain.Lookups is
    --  then the one whose trigger helped most often for its firings, then the
    --  one further ahead in the list, where a pinned one is ahead of all.
    --
-   --  An experience wakes in the same way, but not in the episode that wrote
-   --  it last. The one that was changed last comes up. Where a topic stands
-   --  is given at the start of an episode there, so it wakes only elsewhere;
-   --  in an episode without a topic its name is enough.
+   --  When the episode was shown a fragment that this one is linked with, one
+   --  telling word of a trigger for the state and the origin of R is enough,
+   --  also away from its topic, where a private one still stays silent. No
+   --  trigger counts that, and in the order it is like one that never fired.
+   --
+   --  An experience wakes in the same way, though never by a link, but not in
+   --  the episode that wrote it last. The one that was changed last comes up.
+   --  Where a topic stands is given at the start of an episode there, so it
+   --  wakes only elsewhere; in an episode without a topic its name is enough.
    --
    --  The line is for an exact name, else for a leftover trigger, else for a
    --  title, and of each the one that comes first in the text. An exact name

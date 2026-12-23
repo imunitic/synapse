@@ -51,6 +51,37 @@ package body Synapse.Brain.Lists is
       end if;
    end Remove;
 
+   procedure Join (L : in out List; Id, Into : String) is
+      Place : constant Natural := Position (L, Id);
+      Own   : constant Natural := Position (L, Into);
+
+      --  Puts Moved where Id stands in Part, if it does.
+      procedure Replace (Part : in out Member_Vectors.Vector; Moved : Member)
+      is
+         Found : constant Natural := Index_Of (Part, Id);
+      begin
+         if Found > 0 then
+            Part.Replace_Element (Found, Moved);
+         end if;
+      end Replace;
+
+      Moved : Member;
+   begin
+      if Place = 0 or else Own = 0 or else Place = Own then
+         return;
+      elsif Own < Place then
+         Remove (L, Id);
+      else
+         Moved :=
+           (if Index_Of (L.Front, Into) > 0
+            then L.Front (Index_Of (L.Front, Into))
+            else L.Rear (Index_Of (L.Rear, Into)));
+         Remove (L, Into);
+         Replace (L.Front, Moved);
+         Replace (L.Rear, Moved);
+      end if;
+   end Join;
+
    function Evict
      (L : in out List; Size : Positive; How : Eviction; Seed : Natural)
       return String

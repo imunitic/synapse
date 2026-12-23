@@ -7,6 +7,7 @@ with AUnit.Assertions;
 with Synapse.Adapters.File_Bytes;
 with Synapse.Brain.Agents;
 with Synapse.Brain.Entries;
+with Synapse.Core.Text_Lists;
 with Synapse.Test_Brain;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
@@ -84,6 +85,33 @@ package body Synapse.Hooks.Before_Command.Tests is
          Remove (Dir);
          raise;
    end A_Pinned_Fragment_Stops_A_Command_Once;
+
+   procedure A_Stop_Keeps_What_Was_There
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Brain (F, Dir);
+      Learn
+        (Dir, "1", "deploy", Text => "To deploy widget give --dry-run first");
+      Pin (Dir, "1");
+      Assert (Is_Denial (Asked (F, "make deploy now")), "it stops");
+      declare
+         There : Synapse.Core.Text_Lists.Set renames
+           Recorded (Dir, Entries.Stopped) (1).There;
+      begin
+         Assert
+           (There.Length = 1 and then There.Contains ("deploy"),
+            "the words of the fragment that the command holds already");
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Stop_Keeps_What_Was_There;
 
    procedure The_Severity_Says_What_To_Do
      (T : in out Test_Cases_Class)
@@ -324,6 +352,9 @@ package body Synapse.Hooks.Before_Command.Tests is
       Register_Routine
         (T, A_Pinned_Fragment_Stops_A_Command_Once'Access,
          "A pinned fragment stops a command once");
+      Register_Routine
+        (T, A_Stop_Keeps_What_Was_There'Access,
+         "A stop keeps which words were there");
       Register_Routine
         (T, The_Severity_Says_What_To_Do'Access,
          "The severity says what to do");

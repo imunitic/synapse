@@ -162,6 +162,79 @@ package body Synapse.Brain.Store.Tests is
          raise;
    end The_Record_Counts_Before_And_After_A_Nap;
 
+   procedure A_Nap_Takes_In_A_Note (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      use type Base.Fragment_Maps.Map;
+      use type Base.Intake_Maps.Map;
+
+      Dir  : constant Scratch := Make;
+      Root : constant String  := Path (Dir, "work");
+      S    : Memory_Source.Memory_Source;
+
+      --  How many notes the record says were taken in.
+      function Taken_In return Natural is
+         use type Entries.Entry_Kind;
+         Items  : Entries.Entry_Vectors.Vector;
+         Next   : Natural;
+         Result : Natural := 0;
+      begin
+         Record_File.Read_From (Record_Path (Root), 0, Items, Next);
+         for E of Items loop
+            if E.Kind = Entries.Taken_In then
+               Result := Result + 1;
+            end if;
+         end loop;
+         return Result;
+      end Taken_In;
+   begin
+      S.Put
+        ((Title   => +"Gradle cache",
+          Locator => +"a",
+          Changed => +Monday,
+          others  => <>),
+         "The cache is warm.");
+      for Episode of Core.Text_Lists.Set'["s1", "s2"] loop
+         Assert
+           (Add
+              (Root,
+               [(Kind    => Entries.Used,
+                 Episode => +Episode,
+                 Target  => +"a",
+                 others  => <>)]),
+            "opened");
+      end loop;
+      Assert (Nap (Root, S) = Done, "a nap");
+      Assert (Taken_In = 1, "in the record");
+      Assert
+        (Current_Base (Root).Value.Fragments.Is_Empty,
+         "not yet in the base of the nap");
+      Assert
+        (Open (Root, Usual).Base.Fragments.First_Element.Text
+         = "The cache is warm.",
+         "known at once");
+
+      Assert (Nap (Root, S) = Done, "a second nap");
+      Assert (Taken_In = 1, "takes in nothing more");
+      declare
+         In_Steps : constant Base.Base := Current_Base (Root).Value;
+         Again    : Base.Base;
+      begin
+         Assert (Nap (Root, S, Rebuild => True) = Done, "a rebuild");
+         Again := Current_Base (Root).Value;
+         Assert (Taken_In = 1, "neither does it");
+         Assert
+           (not Again.Fragments.Is_Empty
+            and then Again.Fragments = In_Steps.Fragments
+            and then Again.Taken = In_Steps.Taken,
+            "the same fragments");
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Nap_Takes_In_A_Note;
+
    procedure A_Base_That_Cannot_Be_Read (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Dir  : constant Scratch := Make;
@@ -182,6 +255,30 @@ package body Synapse.Brain.Store.Tests is
          Remove (Dir);
          raise;
    end A_Base_That_Cannot_Be_Read;
+
+   procedure Two_Reports_Of_A_Day (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      Root : constant String  := Path (Dir, "work");
+      Date : constant String  := "2026-01-05";
+   begin
+      Assert (Add_Report (Root, Date, "One." & LF), "the first");
+      Assert (Add_Report (Root, Date, "Two." & LF), "the second");
+      Assert
+        (Adapters.File_Bytes.Read (Report_Path (Root, Date), 100)
+         = "One." & LF & LF & "Two." & LF,
+         "share a file, the first one on top");
+
+      Ada.Directories.Create_Path (Report_Path (Root, "2026-01-06"));
+      Assert
+        (not Add_Report (Root, "2026-01-06", "One."), "cannot be written");
+      Assert (not Add_Report ("", Date, "One."), "no root");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Two_Reports_Of_A_Day;
 
    procedure A_Nap_Is_Due_After_Enough (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -1156,7 +1253,11 @@ package body Synapse.Brain.Store.Tests is
         (T, The_Record_Counts_Before_And_After_A_Nap'Access,
          "The record counts before and after a nap");
       Register_Routine
+        (T, A_Nap_Takes_In_A_Note'Access, "A nap takes in a note");
+      Register_Routine
         (T, A_Base_That_Cannot_Be_Read'Access, "A base that cannot be read");
+      Register_Routine
+        (T, Two_Reports_Of_A_Day'Access, "Two reports of a day");
       Register_Routine
         (T, A_Nap_Is_Due_After_Enough'Access, "A nap is due after enough");
       Register_Routine (T, One_Nap_At_A_Time'Access, "One nap at a time");

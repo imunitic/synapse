@@ -129,11 +129,19 @@ package body Synapse.Commands.Config.Tests is
            (Ada.Strings.Fixed.Count (Out_Text, """key"":") = 24,
             "every setting is listed");
          Assert
-           (Ada.Strings.Fixed.Count (Out_Text, """choices"":[]") = 22,
+           (Ada.Strings.Fixed.Count (Out_Text, """choices"":[]") = 21,
             "a setting that is not a choice has no words");
          Assert
            (Has (Out_Text, """choices"":[""oldest"",""random""]"),
             "the words of a choice");
+         Assert
+           (Has
+              (Out_Text,
+               """key"":""SYNAPSE_BRAIN_SLEEP"",""kind"":""choice"""),
+            "the sleep is a choice");
+         Assert
+           (Has (Out_Text, """choices"":[""off"",""light"",""deep""]"),
+            "the words of the sleep");
          Assert
            (Has
               (Out_Text, """key"":""SYNAPSE_BRAIN"",""kind"":""switch"""),
@@ -186,6 +194,21 @@ package body Synapse.Commands.Config.Tests is
         (Read (Conf_Path (Dir)) =
          "SYNAPSE_BRAIN=off" & LF & "SYNAPSE_BRAIN_EVICT=random" & LF,
          "both are written: " & Read (Conf_Path (Dir)));
+      for Item of Lists.Vector'(Args ("off", "light", "deep")) loop
+         declare
+            Word : constant String :=
+              Ada.Strings.Unbounded.To_String (Item);
+         begin
+            Assert
+              (Run (Env (F), Args ("set", "SYNAPSE_BRAIN_SLEEP", Word)) = 0,
+               Word);
+            Assert
+              (Has
+                 (Read (Conf_Path (Dir)),
+                  "SYNAPSE_BRAIN_SLEEP=" & Word & LF),
+               "the sleep is written: " & Read (Conf_Path (Dir)));
+         end;
+      end loop;
       Remove (Dir);
    exception
       when others =>
@@ -291,6 +314,8 @@ package body Synapse.Commands.Config.Tests is
       Refused ("SYNAPSE_BRAIN", "", "takes on or off");
       Refused
         ("SYNAPSE_BRAIN_EVICT", "newest", "takes one of oldest,random");
+      Refused
+        ("SYNAPSE_BRAIN_SLEEP", "on", "takes one of off,light,deep");
       Refused ("NOT_A_SETTING", "1", "unknown setting");
       Assert
         (not Ada.Directories.Exists (Conf_Path (Dir)), "no file was made");

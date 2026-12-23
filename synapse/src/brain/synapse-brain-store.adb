@@ -25,6 +25,9 @@ package body Synapse.Brain.Store is
    Personality_Stale_After : constant Duration := 60.0;
    Personality_Tries       : constant := 301;
 
+   --  The most bytes of a report that another one is added to.
+   Largest_Report : constant := 10 * 1_024 * 1_024;
+
    LF : constant String := [1 => Character'Val (10)];
 
    --  On Windows a file cannot be opened at the moment it is replaced, and
@@ -221,6 +224,26 @@ package body Synapse.Brain.Store is
          return False;
    end Add;
 
+   function Add_Report (Root, Date, Text : String) return Boolean is
+      Path   : constant String := Report_Path (Root, Date);
+      Before : Unbounded_String;
+   begin
+      if Root = "" then
+         return False;
+      end if;
+      if Ada.Directories.Exists (Path) then
+         --  Not with Bytes_Of: a report that cannot be read is not replaced.
+         Before :=
+           To_Unbounded_String
+             (Adapters.File_Bytes.Read (Path, Largest_Report) & LF);
+      end if;
+      Adapters.Atomic_File.Write (Path, To_String (Before) & Text);
+      return True;
+   exception
+      when others =>
+         return False;
+   end Add_Report;
+
    function Nap_Due (Root : String; Known : Opened) return Boolean is
    begin
       return
@@ -323,8 +346,12 @@ package body Synapse.Brain.Store is
             B : Base.Base :=
               Naps.Napped
                 (Old, Items, Next, From, Now, Anew, Stopwords, Settings);
+            Intakes : constant Entries.Entry_Vectors.Vector :=
+              Naps.Intakes (B, From, Now);
+            Added : Boolean with Unreferenced;
          begin
             Write_Aged (Root, B, Now, Settings);
+            Added := Add (Root, Intakes);
          end;
       end;
       return Done;

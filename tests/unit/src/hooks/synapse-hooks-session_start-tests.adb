@@ -729,30 +729,41 @@ package body Synapse.Hooks.Session_Start.Tests is
    is
       pragma Unreferenced (T);
 
-      --  Whether a session of Claude Code starts one, when the harness By
-      --  had its last one at When_Slept.
-      function Sleeps
-        (Switch     : String;
-         When_Slept : String;
-         By         : Agents.Harness_Kind) return Boolean
+      --  Which sleeps a session of Claude Code starts, when the last light one
+      --  was at Light and the last deep one, of the harness By, at Deep. There
+      --  was none for "".
+      function Started_With
+        (Switch, Light, Deep : String;
+         By                  : Agents.Harness_Kind := Agents.Claude)
+         return String
       is
          Dir    : constant Scratch := Make_Outside_Git;
          F      : aliased Fixture;
-         Result : Boolean;
+         Result : Unbounded_String;
+
+         procedure Slept (At_Time : String; Origin : Unbounded_String) is
+         begin
+            if At_Time /= "" then
+               Assert
+                 (Synapse.Brain.Store.Add
+                    (Path (Dir, Synapse.Test_Repo.Root_Rel),
+                     Entries.Entry_Vectors.To_Vector
+                       (Entries.Item'
+                          (Kind    => Entries.Slept,
+                           At_Time => To_Unbounded_String (At_Time),
+                           Origin  => Origin,
+                           others  => <>),
+                        1)),
+                  "the last run");
+            end if;
+         end Slept;
       begin
          Synapse.Test_Brain.Use_Brain (F, Dir);
-         F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", Switch);
-         Assert
-           (Synapse.Brain.Store.Add
-              (Path (Dir, Synapse.Test_Repo.Root_Rel),
-               Entries.Entry_Vectors.To_Vector
-                 (Entries.Item'
-                    (Kind    => Entries.Slept,
-                     At_Time => To_Unbounded_String (When_Slept),
-                     Origin  => Agents.Origin_Of (By),
-                     others  => <>),
-                  1)),
-            "the last run");
+         if Switch /= "" then
+            F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", Switch);
+         end if;
+         Slept (Light, Null_Unbounded_String);
+         Slept (Deep, Agents.Origin_Of (By));
          declare
             Ignored : constant String :=
               Started (F, Dir, Payload (Path (Dir)));
@@ -761,14 +772,30 @@ package body Synapse.Hooks.Session_Start.Tests is
             Assert (Has_Run (Dir, "brain nap in "), "the nap");
          end;
          delay 0.5;
-         Result := Has (Ran (Dir), "brain sleep --harness claude in ");
+         if Has (Ran (Dir), "brain sleep in ") then
+            Append (Result, "light ");
+         end if;
+         if Has (Ran (Dir), "brain sleep --harness claude in ") then
+            Append (Result, "deep ");
+         end if;
          Remove (Dir);
-         return Result;
+         return To_String (Result);
       exception
          when others =>
             Remove (Dir);
             raise;
-      end Sleeps;
+      end Started_With;
+
+      procedure Check
+        (Switch, Light, Deep, Expected, What : String;
+         By : Agents.Harness_Kind := Agents.Claude)
+      is
+         Found : constant String := Started_With (Switch, Light, Deep, By);
+      begin
+         Assert
+           (Found = Expected,
+            Switch & ", " & What & ": """ & Found & """");
+      end Check;
 
       Today     : constant String := "2026-12-23T01:00:00+01:00";
       Yesterday : constant String := "2026-12-22T23:00:00+01:00";
@@ -776,14 +803,19 @@ package body Synapse.Hooks.Session_Start.Tests is
       if On_Windows then
          return;
       end if;
-      Assert
-        (Sleeps ("on", Yesterday, Agents.Claude), "not yet today");
-      Assert
-        (not Sleeps ("on", Today, Agents.Claude), "already today");
-      Assert
-        (Sleeps ("on", Today, Agents.Codex), "another harness did");
-      Assert
-        (not Sleeps ("off", Yesterday, Agents.Claude), "off");
+      Check ("deep", Yesterday, Yesterday, "deep ", "none today");
+      Check ("deep", Today, Yesterday, "deep ", "only a light one today");
+      Check ("deep", Yesterday, Today, "light ", "only a deep one today");
+      Check ("deep", Today, Today, "", "both today");
+      Check
+        ("deep", Today, Today, "deep ", "another harness did",
+         Agents.Codex);
+      Check ("light", Yesterday, Yesterday, "light ", "none today");
+      Check ("light", Yesterday, Today, "light ", "only a deep one today");
+      Check ("light", Today, Yesterday, "", "a light one today");
+      Check ("", Yesterday, "", "light ", "by itself");
+      Check ("", "", "", "", "without a brain");
+      Check ("off", Yesterday, Yesterday, "", "off");
    end The_Sleep_Run_Starts_Once_A_Day_When_It_Is_On;
 
    ---------------------------------------------------------------------------

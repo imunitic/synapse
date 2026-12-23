@@ -2,6 +2,7 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Strings.Maps;
 
+with Synapse.Brain.Texts;
 with Synapse.Core.Text_Search;
 
 package body Synapse.Brain.Memory_Source is
@@ -66,6 +67,22 @@ package body Synapse.Brain.Memory_Source is
      (if S.Items.Contains (Locator)
       then (Found => True, Value => S.Items.Element (Locator).Text)
       else (Found => False));
+
+   overriding
+   function Opening
+     (S : in out Memory_Source; Locator : String; Most : Positive)
+      return Port.Maybe_Text
+   is
+      Text  : constant Port.Maybe_Text := S.Read (Locator);
+      First : constant String          :=
+        (if Text.Found
+         then Texts.First_Sentences (To_String (Text.Value), Most)
+         else "");
+   begin
+      return
+        (if First = "" then (Found => False)
+         else (Found => True, Value => To_Unbounded_String (First)));
+   end Opening;
 
    overriding
    function Search

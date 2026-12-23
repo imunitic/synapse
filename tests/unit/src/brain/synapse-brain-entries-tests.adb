@@ -65,8 +65,17 @@ package body Synapse.Brain.Entries.Tests is
          when Fired =>
             Result.Target     := +"f-00000001";
             Result.Trigger_Id := +"t-00000001";
+            Result.There      := ["--force", "main"];
 
-         when Stopped | Used | Unpinned | Condensed =>
+         when Stopped =>
+            Result.Target := +"f-00000001";
+            Result.There  := ["main"];
+
+         when Used =>
+            Result.Target   := +"f-00000001";
+            Result.Found_By := +"how to push";
+
+         when Unpinned | Condensed =>
             Result.Target := +"f-00000001";
 
          when Pinned =>
@@ -79,11 +88,12 @@ package body Synapse.Brain.Entries.Tests is
          when Searched | Gap =>
             Result.Query := +"how to push";
 
-         when Note_Changed | Retired | Contradiction | Compared =>
+         when Note_Changed | Retired | Contradiction | Joined | Linked
+            | Unlinked | Compared =>
             Result.Target := +"notes/Basic a.md";
             Result.Other  := +"notes/b.md";
 
-         when Fragment_Made =>
+         when Fragment_Made | Taken_In =>
             Result.Made := A_Fragment;
 
          when Trigger_Set =>
@@ -132,12 +142,46 @@ package body Synapse.Brain.Entries.Tests is
         (Line
          = "{""kind"":""fired"",""at"":""2026-12-23T13:00:00+01:00"","
            & """origin"":""claude"",""episode"":""s-1"",""topic"":""wd"","
-           & """target"":""f-00000001"",""trigger_id"":""t-00000001""}",
+           & """target"":""f-00000001"",""trigger_id"":""t-00000001"","
+           & """there"":[""--force"",""main""]}",
          "got: " & Line);
       Assert
         (From_Line ("{""kind"":""gap"",""later"":[1]}").Found,
          "an unknown member is ignored");
    end The_Members_Of_A_Line;
+
+   procedure What_Was_There_And_What_Found_It (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Shown  : Item (Fired);
+      Opened : Item (Used);
+   begin
+      Shown.Target := +"f-1";
+      Assert
+        (To_Line (Shown) = "{""kind"":""fired"",""target"":""f-1""}",
+         "no words are left out: " & To_Line (Shown));
+      Assert
+        (From_Line ("{""kind"":""fired"",""target"":""f-1""}")
+         = (Found => True, Value => Shown),
+         "an old line of a firing");
+      Assert
+        (From_Line ("{""kind"":""fired"",""target"":""f-1"",""there"":[]}")
+         = (Found => True, Value => Shown),
+         "an empty list");
+      Opened.Target := +"f-1";
+      Assert
+        (To_Line (Opened) = "{""kind"":""used"",""target"":""f-1""}",
+         "no search is left out: " & To_Line (Opened));
+      Assert
+        (From_Line ("{""kind"":""used"",""target"":""f-1""}")
+         = (Found => True, Value => Opened),
+         "an old line of a use");
+      Opened.Found_By := +"how to push";
+      Assert
+        (To_Line (Opened)
+         = "{""kind"":""used"",""target"":""f-1"","
+           & """found_by"":""how to push""}",
+         "a search: " & To_Line (Opened));
+   end What_Was_There_And_What_Found_It;
 
    procedure The_Severity_Of_A_Pin (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -199,6 +243,10 @@ package body Synapse.Brain.Entries.Tests is
       Check ("{""kind"":""dreamt""}");
       Check ("{""kind"":7}");
       Check ("{""kind"":""used"",""target"":7}");
+      Check ("{""kind"":""fired"",""there"":""main""}");
+      Check ("{""kind"":""fired"",""there"":[""main"",1]}");
+      Check ("{""kind"":""stopped"",""there"":{}}");
+      Check ("{""kind"":""used"",""found_by"":[""how""]}");
       Check ("{""kind"":""pinned"",""target"":""f-1"",""severity"":""no""}");
       Check ("{""kind"":""pinned"",""target"":""f-1"",""severity"":""""}");
       Check ("{""kind"":""pinned"",""target"":""f-1"",""severity"":1}");
@@ -216,6 +264,7 @@ package body Synapse.Brain.Entries.Tests is
    procedure Secrets_Are_Taken_Out (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Search : Item (Gap) := Sample (Gap);
+      Found  : Item (Used) := Sample (Used);
       Slept  : Item (Entries.Slept) := Sample (Entries.Slept);
       Made   : Item (Fragment_Made) := Sample (Fragment_Made);
    begin
@@ -224,6 +273,11 @@ package body Synapse.Brain.Entries.Tests is
         (From_Line (To_Line (Search)).Value.Query
          = "why does password=[secret] fail",
          "in a query");
+      Found.Found_By := +"why does password=made-up fail";
+      Assert
+        (From_Line (To_Line (Found)).Value.Found_By
+         = "why does password=[secret] fail",
+         "in a search that found something");
       Slept.Text := +"token=made-up";
       Assert (not Holds (To_Line (Slept), "made-up"), "in a text");
       Made.Made.Text    := +"use ghp_made0up";
@@ -263,6 +317,9 @@ package body Synapse.Brain.Entries.Tests is
         (T, Every_Kind_There_And_Back'Access, "Every kind there and back");
       Register_Routine
         (T, The_Members_Of_A_Line'Access, "The members of a line");
+      Register_Routine
+        (T, What_Was_There_And_What_Found_It'Access,
+         "What was there and what found it");
       Register_Routine
         (T, The_Severity_Of_A_Pin'Access, "The severity of a pin");
       Register_Routine

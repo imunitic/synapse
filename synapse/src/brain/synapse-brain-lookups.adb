@@ -4,6 +4,7 @@ with Synapse.Brain.Cues;
 with Synapse.Brain.Lists;
 with Synapse.Brain.Naps;
 with Synapse.Brain.Source;
+with Synapse.Brain.Uses;
 
 package body Synapse.Brain.Lookups is
 
@@ -47,11 +48,14 @@ package body Synapse.Brain.Lookups is
      (not Terms.Is_Empty
       and then (for all Term of Terms => Says (H, To_String (Term))));
 
+   --  Whether T is for the state and the origin of R.
+   function Is_For (T : Fragments.Trigger; R : Request) return Boolean is
+     ((T.Any or else T.State = R.State)
+      and then (T.Origin = "" or else T.Origin = R.Origin));
+
    function Fits
      (T : Fragments.Trigger; R : Request; H : Heard) return Boolean is
-     ((T.Any or else T.State = R.State)
-      and then (T.Origin = "" or else T.Origin = R.Origin)
-      and then Says_All (H, T.Terms));
+     (Is_For (T, R) and then Says_All (H, T.Terms));
 
    function Is_Clear (T : Fragments.Trigger) return Boolean is
       Common : constant Core.Text_Lists.Set := Naps.Common_Words;
@@ -183,13 +187,46 @@ package body Synapse.Brain.Lookups is
            or else (R.Topic = General and then not F.Is_Private));
    end Reaches;
 
+   function Was_Shown
+     (B : Base.Base; R : Request; Target : Unbounded_String) return Boolean is
+     (B.Episodes.Contains (To_String (R.Episode))
+      and then
+        B.Episodes (To_String (R.Episode)).Shown.Contains
+          (To_String (Target)));
+
+   --  Whether a fragment that brings F up was shown to the episode of R, and
+   --  one telling word of a trigger of F is in the text of H.
+   function Wakes_By_Link
+     (B : Base.Base; F : Fragments.Fragment; R : Request; H : Heard)
+      return Boolean
+   is
+      Id : constant String := To_String (F.Id);
+
+      function Says_A_Word (T : Fragments.Trigger) return Boolean is
+        (for some Term of T.Terms =>
+           Uses.Telling_Words (To_String (Term)).Overlap (H.Known));
+   begin
+      return
+        B.Links.Contains (Id)
+        and then
+          (for some Other of B.Links (Id) =>
+             Was_Shown (B, R, To_Unbounded_String (Other)))
+        and then May_Come_Up (F.Topic, F.Is_Private, R.Topic)
+        and then
+          (for some T of F.Triggers =>
+             Is_For (T, R) and then Says_A_Word (T));
+   end Wakes_By_Link;
+
    --  What Holders has of the layer K with a trigger that fits, best first.
+   --  With By_Link also the fragments that a link wakes. Such a one has the
+   --  trigger "", so that no trigger counts it.
    function Woken
      (B       : Base.Base;
       K       : Layers.Layer_Kind;
       R       : Request;
       H       : Heard;
-      Holders : Holder_Vectors.Vector) return Candidate_Vectors.Vector
+      Holders : Holder_Vectors.Vector;
+      By_Link : Boolean) return Candidate_Vectors.Vector
    is
       Result : Candidate_Vectors.Vector;
    begin
@@ -212,6 +249,12 @@ package body Synapse.Brain.Lookups is
                      C.Triggers.Append (T.Id);
                   end if;
                end loop;
+               if By_Link
+                 and then C.Triggers.Is_Empty
+                 and then Wakes_By_Link (B, F, R, H)
+               then
+                  C.Triggers.Append (Null_Unbounded_String);
+               end if;
                if not C.Triggers.Is_Empty then
                   C.Id := F.Id;
                   C.Is_Home := Is_Home (F.Topic, R.Topic);
@@ -400,13 +443,6 @@ package body Synapse.Brain.Lookups is
    --  Lookup
    ---------------------------------------------------------------------------
 
-   function Was_Shown
-     (B : Base.Base; R : Request; Target : Unbounded_String) return Boolean is
-     (B.Episodes.Contains (To_String (R.Episode))
-      and then
-        B.Episodes (To_String (R.Episode)).Shown.Contains
-          (To_String (Target)));
-
    --  The note to point to, with Number 0 when there is none. Not_From holds
    --  the sources of the fragments in the answer.
    function Note_For
@@ -510,7 +546,10 @@ package body Synapse.Brain.Lookups is
          Append (Result.Text, LF & Line);
       end Add_Line;
 
-      procedure Add_Fired (Target, Trigger_Id : Unbounded_String) is
+      procedure Add_Fired
+        (Target, Trigger_Id : Unbounded_String;
+         There              : Core.Text_Lists.Set :=
+           Core.Text_Lists.Sets.Empty_Set) is
       begin
          Result.Fired.Append
            (Entries.Item'
@@ -520,19 +559,23 @@ package body Synapse.Brain.Lookups is
                Episode    => R.Episode,
                Topic      => R.Topic,
                Target     => Target,
-               Trigger_Id => Trigger_Id));
+               Trigger_Id => Trigger_Id,
+               There      => There));
       end Add_Fired;
 
-      procedure Add_Fired (C : Candidate) is
+      procedure Add_Fired
+        (C     : Candidate;
+         There : Core.Text_Lists.Set := Core.Text_Lists.Sets.Empty_Set) is
       begin
          for Trigger_Id of C.Triggers loop
-            Add_Fired (C.Id, Trigger_Id);
+            Add_Fired (C.Id, Trigger_Id, There);
          end loop;
       end Add_Fired;
 
       procedure Add_Facts is
       begin
-         for C of Woken (B, Layers.Facts, R, H, Holders) loop
+         for C of Woken (B, Layers.Facts, R, H, Holders, By_Link => True)
+         loop
             exit when Count = Shown;
             if not Was_Shown (B, R, C.Id) then
                declare
@@ -541,8 +584,8 @@ package body Synapse.Brain.Lookups is
                begin
                   Add_Line (Line_Of (B, F, R));
                   Sources.Include (To_String (F.Source));
+                  Add_Fired (C, Uses.Already_In (F, To_String (R.Text)));
                end;
-               Add_Fired (C);
                Count := Count + 1;
             end if;
          end loop;
@@ -554,7 +597,9 @@ package body Synapse.Brain.Lookups is
            Fragments.Episode_Source
              (To_String (R.Origin), To_String (R.Episode));
       begin
-         for C of Woken (B, Layers.Experience, R, H, Holders) loop
+         for C of
+           Woken (B, Layers.Experience, R, H, Holders, By_Link => False)
+         loop
             declare
                E : constant Experiences.Experience :=
                  B.Experiences (To_String (C.Id));
@@ -605,8 +650,10 @@ package body Synapse.Brain.Lookups is
       then
          return (Found => False);
       end if;
-      --  Only facts stop anything.
-      for C of Woken (B, Layers.Facts, R, H, Touched (B, H)) loop
+      --  Only facts stop anything, and only by a trigger that fits in full.
+      for C of
+        Woken (B, Layers.Facts, R, H, Touched (B, H), By_Link => False)
+      loop
          declare
             Id : constant String := To_String (C.Id);
          begin

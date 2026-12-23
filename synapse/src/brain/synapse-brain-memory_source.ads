@@ -33,6 +33,11 @@ package Synapse.Brain.Memory_Source is
    function Read
      (S : in out Memory_Source; Locator : String) return Port.Maybe_Text;
 
+   overriding
+   function Opening
+     (S : in out Memory_Source; Locator : String; Most : Positive)
+      return Port.Maybe_Text;
+
    --  An item matches when its title or text holds a word of Query, whatever
    --  the case. More occurrences are better; equals are in the order of their
    --  locators.

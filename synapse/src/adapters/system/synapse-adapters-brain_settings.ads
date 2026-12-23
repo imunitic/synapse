@@ -9,6 +9,10 @@ package Synapse.Adapters.Brain_Settings is
    --  Which fragment leaves a full list.
    type Eviction is (Oldest, Random);
 
+   --  Which sleep runs once a day. Deep is the light one and then the one with
+   --  a model.
+   type Sleep_Kind is (Off, Light, Deep);
+
    type Settings is record
       --  The brain as a whole.
       Enabled      : Boolean  := True;
@@ -24,8 +28,7 @@ package Synapse.Adapters.Brain_Settings is
       --  as the person writes it, such as `docker push`.
       Irreversible : Core.Text_Lists.Vector;
 
-      --  The daily run with a model.
-      Sleep        : Boolean  := False;
+      Sleep        : Sleep_Kind := Light;
 
       Evict        : Eviction := Oldest;
 
@@ -61,7 +64,7 @@ package Synapse.Adapters.Brain_Settings is
 
    --  The settings, each found through Conf_Files.Resolve. A value that does
    --  not fit its setting counts as the default. With Enabled False the
-   --  switches of its parts are False too.
+   --  switches of its parts are False too, and Sleep is Off.
    function Load (V : Conf_Files.Variables) return Settings;
 
 end Synapse.Adapters.Brain_Settings;

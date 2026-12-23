@@ -297,7 +297,8 @@ package body Synapse.Brain.Lookups.Tests is
              Episode    => +"s1",
              Topic      => +"wd",
              Target     => +"f-a",
-             Trigger_Id => +"t-a")),
+             Trigger_Id => +"t-a",
+             There      => <>)),
          "the entry");
       Record_It (B, A);
       Assert (Ask (B, "hurl").Text = "", "not again");
@@ -310,6 +311,33 @@ package body Synapse.Brain.Lookups.Tests is
           others  => <>));
       Assert (Ask (B, "hurl").Text /= "", "again after a clear");
    end Once_In_A_Episode;
+
+   procedure The_Words_That_Were_There (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+      F : Fragments.Fragment := A_Fragment ("a", "hurl");
+      A : Answer;
+   begin
+      F.Text := +"Call hurl with --very-verbose and a file.";
+      Learn (B, F);
+      A := Ask (B, "hurl --very-verbose of the api");
+      Assert (Targets (A) = "f-a ", "it wakes");
+      Assert
+        (Core.Text_Lists.Sets."="
+           (A.Fired.First_Element.There, ["--very-verbose", "hurl"]),
+         "its telling words that stand in the text");
+
+      Remember (B, An_Experience ("m", "sunny"));
+      A := Ask (B, "sunny text");
+      Assert (Targets (A) = "e-m ", "an experience wakes");
+      Assert (A.Fired.First_Element.There.Is_Empty, "it has none");
+
+      Add_Note (B, "notes/x.md", "wd-1", "X");
+      Add_Name (B, One ("TKT-73"), True, "notes/x.md");
+      A := Ask (B, "TKT-73");
+      Assert (Targets (A) = "notes/x.md ", "a note comes up");
+      Assert (A.Fired.First_Element.There.Is_Empty, "neither has a note");
+   end The_Words_That_Were_There;
 
    procedure The_Strongest_First (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -610,6 +638,105 @@ package body Synapse.Brain.Lookups.Tests is
       Assert (Stopped_By ("s2") = "", "a foreign one never stops");
    end Stops_A_Command;
 
+   --  Two fragments about wd, of which f-a brings up f-b: f-a wakes by
+   --  "hurl" or by "curl with flags", and f-b by "helm" beside "token with
+   --  chart".
+   function Two_Linked
+     (Is_Private : Boolean := False; Any : Boolean := True) return Base.Base
+   is
+      F : Fragments.Fragment := A_Fragment ("b", "helm", Topic => "wd");
+      A : Fragments.Fragment := A_Fragment ("a", "hurl", Topic => "wd");
+   begin
+      A.Triggers.Append
+        (Fragments.Trigger'
+           (Id => +"t-c", Terms => One ("curl with flags"), others => <>));
+      F.Is_Private := Is_Private;
+      F.Triggers (1).Any := Any;
+      F.Triggers (1).State := After_Error;
+      F.Triggers (1).Terms.Append (+"token with chart");
+      return B : Base.Base do
+         Learn (B, A);
+         Learn (B, F);
+         Apply
+           (B,
+            (Kind   => Linked,
+             Target => +"f-a",
+             Other  => +"f-b",
+             others => <>));
+      end return;
+   end Two_Linked;
+
+   procedure A_Link_Wakes_By_A_Word (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base := Two_Linked;
+      A : Answer;
+   begin
+      Assert (Ask (B, "the chart", "wd").Text = "", "nothing was shown");
+      Record_It (B, Ask (B, "hurl", "wd"));
+      Assert (Targets (Ask (B, "the chart", "wd")) = "f-b ", "at its topic");
+      Assert (Targets (Ask (B, "the chart", "syn")) = "f-b ", "away from it");
+      Assert (Targets (Ask (B, "the chart")) = "f-b ", "without a topic");
+      Assert (Ask (B, "go with it", "wd").Text = "", "not a common word");
+      Assert (Ask (B, "something else", "wd").Text = "", "no word of it");
+      Assert
+        (Ask (B, "the chart", "wd", Episode => "s2").Text = "",
+         "another episode");
+
+      A := Ask (B, "the chart", "syn");
+      Assert (A.Fired.Length = 1, "one entry");
+      Assert (A.Fired.First_Element.Trigger_Id = "", "without a trigger");
+      Record_It (B, A);
+      Assert (not B.Counts.Contains ("t-b"), "its trigger counts nothing");
+      Assert (Ask (B, "the chart", "wd").Text = "", "once in an episode");
+
+      Apply
+        (B,
+         (Kind    => Episode_Began,
+          Episode => +"s1",
+          Cleared => True,
+          others  => <>));
+      Assert (Ask (B, "the chart", "wd").Text = "", "not after a clear");
+      Record_It (B, Ask (B, "hurl", "wd"));
+      Assert
+        (Targets (Ask (B, "the chart", "wd")) = "f-b ",
+         "until the other one is shown again");
+
+      A := Ask (B, "helm: token with chart", "wd");
+      Assert
+        (A.Fired.Length = 1 and then A.Fired.First_Element.Trigger_Id = "t-b",
+         "a trigger that fits counts as ever");
+   end A_Link_Wakes_By_A_Word;
+
+   procedure What_A_Link_Does_Not_Do (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base := Two_Linked (Any => False);
+
+      function Stops (Text : String) return Boolean is
+        (Stopping
+           (B, (+Text, +"wd", +"s1", +"claude", Before_Irreversible)).Found);
+   begin
+      Record_It (B, Ask (B, "hurl", "wd"));
+      Assert (Ask (B, "the chart", "wd").Text = "", "another state");
+      Assert
+        (Targets (Ask (B, "the chart", "wd", State => After_Error)) = "f-b ",
+         "its state");
+
+      B := Two_Linked (Is_Private => True);
+      Record_It (B, Ask (B, "hurl", "wd"));
+      Assert (Ask (B, "the chart", "syn").Text = "", "a private one away");
+      Assert
+        (Targets (Ask (B, "the chart", "wd")) = "f-b ", "a private one here");
+
+      B := Two_Linked;
+      Record_It (B, Ask (B, "helm token with chart", "wd"));
+      Assert (Ask (B, "the flags", "wd").Text = "", "one way only");
+
+      B := Two_Linked;
+      Record_It (B, Ask (B, "hurl", "wd"));
+      Assert (not Stops ("the chart"), "it stops no command");
+      Assert (Stops ("helm token with chart"), "a trigger that fits does");
+   end What_A_Link_Does_Not_Do;
+
    procedure Answers_A_Question (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       B : Base.Base;
@@ -876,6 +1003,8 @@ package body Synapse.Brain.Lookups.Tests is
          "A stand wakes by the name of its topic");
       Register_Routine (T, Once_In_A_Episode'Access, "Once in an episode");
       Register_Routine
+        (T, The_Words_That_Were_There'Access, "The words that were there");
+      Register_Routine
         (T, The_Strongest_First'Access, "The strongest come first");
       Register_Routine
         (T, Lines_Of_Fragments'Access, "The lines of fragments");
@@ -891,6 +1020,10 @@ package body Synapse.Brain.Lookups.Tests is
       Register_Routine (T, Which_Note'Access, "Which note gets the line");
       Register_Routine (T, A_Leftover_Trigger'Access, "A leftover trigger");
       Register_Routine (T, Stops_A_Command'Access, "What stops a command");
+      Register_Routine
+        (T, A_Link_Wakes_By_A_Word'Access, "A link wakes by a word");
+      Register_Routine
+        (T, What_A_Link_Does_Not_Do'Access, "What a link does not do");
       Register_Routine (T, Answers_A_Question'Access, "A question");
       Register_Routine
         (T, An_Experience_Wakes'Access, "What wakes an experience");

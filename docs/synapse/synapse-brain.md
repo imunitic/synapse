@@ -4,7 +4,7 @@ The **brain** is a small memory beside the vault that comes up by itself. The [v
 
 There is one brain for each person and machine. Claude Code, Codex and OpenCode share it: what a session in one of them learned comes up in the other two.
 
-The brain is on by default. The part that uses a model, the [sleep run](#the-sleep-run), is off until you turn it on. Everything else works without a model and uses no tokens except for the lines it gives the agent.
+The brain is on by default. Once a day it [sleeps](#sleep). The light sleep is on by default too, and puts in order what the brain holds. Only the deep sleep uses a model, and it is off until you turn it on. Everything else works without a model and uses no tokens except for the lines it gives the agent.
 
 After an update from a version without the brain, run `synapse configure <harness>` again for each harness. Until then the hooks do not name their harness, and the brain stays out.
 
@@ -27,9 +27,13 @@ Each fragment has a **topic**, or none. In a repository the topic is the project
 - A session at the topic gets the fragment when a trigger fits. One without a topic comes up everywhere like this.
 - Elsewhere the cue has to be clear by itself: two words that are not common, or one that looks like a name, such as `vault-read`. The word `build` alone wakes nothing from another project. Such a fragment begins with "About" and its topic, and comes after those of the session's own topic.
 
-A **private** fragment never comes up outside its topic, neither by itself nor with `synapse brain ask`. Mark what must not turn up elsewhere, such as the internals of an employer while you work on a public repository. What the [sleep run](#the-sleep-run) finds is always private, because nobody has looked at it yet.
+A **private** fragment never comes up outside its topic, neither by itself nor with `synapse brain ask`. Mark what must not turn up elsewhere, such as the internals of an employer while you work on a public repository. What the [deep sleep](#deep-sleep) finds is always private, because nobody has looked at it yet.
 
 The names of notes work as triggers too. When a prompt names a ticket number or the id of a note, the agent gets one line that says there is a note about it, with the command that reads it. This works everywhere. The words of a title bring up such a line only at the note's own topic, or everywhere for a note without one, and only when two of its rare words occur or one that looks like a name.
+
+One fragment can be **linked** to another, when it is mostly used together with it. The [light sleep](#light-sleep) makes the links. When a session was shown the first, a single word of a cue is enough to bring up the second, also away from its topic. A link goes one way; the other way there is one only when that holds there too. The word must not be a common one, the state still has to fit, and a private fragment still stays at its topic. A link alone never stops a command.
+
+**A note that two sessions opened leaves a fragment**: its first sentences, word for word, at most 600 bytes. They come from the section `## Summary`, or from the text before the first section when there is none. A note that has no whole sentence there leaves none. The fragment has the topic of the note and is private, because nobody has looked at it yet; for a note without a topic it comes up everywhere. It comes up by the names that only this note has, in place of the line about the note. When the note changes, the fragment is made again. A pinned one stays as it is.
 
 What stands before a fragment says [how sure the brain is](#how-sure-the-brain-is). Where a fragment and its note differ, the note is right.
 
@@ -41,7 +45,7 @@ The brain says how far a fragment can be trusted, so that the agent knows whethe
 |---|---|---|
 | **Sure** | It comes from a note, or two other sessions used it, and nothing below applies | Go on |
 | **Check first** | A lesson from one session that fewer than two others used; text that others wrote, such as a ticket or a web page; its note was changed since, or is gone; it holds for another version than the one in the text; every [experience](#experience) | Look it up, then go on |
-| **A guess** | The brain [dreamed](#the-sleep-run) it, or it contradicts another fragment and that is not settled | Do not build on it, find out or ask |
+| **A guess** | The brain [dreamed](#deep-sleep) it, or it contradicts another fragment and that is not settled | Do not build on it, find out or ask |
 
 What is sure has no mark. The other two say why in brackets. One line of each:
 
@@ -54,7 +58,7 @@ What is sure has no mark. The other two say why in brackets. One line of each:
 Nobody states the level, neither a person nor a model. The brain works it out at each lookup from what has happened, so it is right at once when something changed. It decides only what is said, not which fragment comes up or in which order. It does not fall with time:
 
 - **A lesson becomes sure** when two sessions other than the one that learned it have used it. [Being shown is not a use](#the-list-and-the-nap).
-- **When a note changes**, its fragments are "check first" until they are made from it again, by the sleep run or by a session that learns them anew.
+- **When a note changes**, its fragments are "check first" until they are made from it again, by the deep sleep or by a session that learns them anew. The one with its first sentences is made again by the next nap.
 - **When the text names another version** than the one the fragment holds for, the line says so, as in "Check first (it holds for version 6.1, not 7.0)".
 - **Before a step that can't be taken back**, such as `git push`, what is sure is checked first too. What has to be checked anyway stays "check first", because it is known once it was looked up; only when it cannot be checked, the agent asks you. The reason then is "can't be taken back". So that this is known before and not after, such a command is stopped once when a fragment fits that the session has not seen yet. With a prompt the brain cannot know what the next step is, so the agents are told to do this by themselves.
 
@@ -101,7 +105,7 @@ They count beside the list. Options may stand between the words, so `docker --co
 | A session starts | Gives the [personality](#personality) first, when there is one. Then gives the pinned fragments of the topic and those without one, [where the topic stands](#experience), and one line that says how to search and what the session is called. The text of `Index.md` is left out. |
 | A prompt | Gives at most two fragments that fit, then at most one experience, and at most one line that points to a note. |
 | Before a shell command | A pinned fragment that fits stops the command once, with its text as the reason. Before a command that can't be taken back, any other fragment that fits does so too, unless the session was shown it already, it is a guess, or others wrote it. The same command runs when the agent sends it again. |
-| After a shell command | Looks up the command and its result together, and gives what fits, as with a prompt. |
+| After a shell command | Notices when the command [acted on](#the-list-and-the-nap) a fragment the session was shown. Then looks up the command and its result together, and gives what fits, as with a prompt. |
 | The 8th turn | The stop hook asks for experience, when the session has kept none yet. With a personality it then also asks whether a trait showed. |
 | Every 25 turns | The stop hook asks what is worth keeping, and where: a note, the brain, or nowhere. It asks for experience too, and names at most one that may have become a fact. With a personality it also asks whether a trait showed. |
 | A session ends | Starts a [nap](#the-list-and-the-nap) in the background. |
@@ -110,7 +114,7 @@ Each fragment, each experience and each note comes up once in a session, and aga
 
 The very first session has no brain yet. It gets the instructions and the `Index.md` that a session without the brain gets. The same happens when the brain cannot be read. A personality is given in both cases.
 
-**A hook never breaks a session.** On any error it gives nothing and lets the agent go on. It never waits for a nap, a sleep run or a model.
+**A hook never breaks a session.** On any error it gives nothing and lets the agent go on. It never waits for a nap, a sleep or a model.
 
 Two kinds of sessions get no brain: subagents, and the steps of a [pipeline](synapse-pipeline.md), which start without prior knowledge on purpose. A note that such a step writes still reaches the brain.
 
@@ -143,8 +147,10 @@ synapse brain list              what the brain holds, contradictions, and search
 synapse brain pin <id>          never forget a fragment, and let it stop a command
 synapse brain unpin <id>        take the pin away
 synapse brain nap               work what is new into the brain now
-synapse brain sleep             learn from past sessions with a model
-synapse brain report            what the last sleep run did
+synapse brain sleep             put the brain in order, without a model
+synapse brain sleep --harness <name>
+                                the same, and then learn from past sessions with a model
+synapse brain report            what the last sleep did
 ```
 
 The [CLI reference](cli.md) has every option.
@@ -164,7 +170,7 @@ A cue goes by the exact words: `scripts` is not `script`. So give a `--cue` for 
 synapse brain learn --cue "deploy script" --cue "release script" --cue "deploy skripta" ...
 ```
 
-The names of commands and options need no variants. The sleep run gives a fragment up to six cues in this way.
+The names of commands and options need no variants. The deep sleep gives a fragment up to six cues in this way.
 
 To correct a fragment, learn the right one with `--corrects <id>`. The wrong one is taken out.
 
@@ -203,13 +209,19 @@ The fragments of all topics are in one **list**. It holds 1,000 fragments unless
 
 The list has two parts. A new fragment enters the rear part, and gets into the front part when a second session uses it. So one busy day does not push out what helped for months.
 
-Being shown is not a use. A use is when the agent opens the source of a fragment, finds the fragment with `synapse brain ask`, or, as the sleep run finds later, acted on it.
+Being shown is not a use. A use is when the agent does one of these:
+
+- It opens the source of the fragment.
+- It finds the fragment with `synapse brain ask`.
+- It **acts on** a fragment it was shown. The hook after a shell command notices this by the words: the command holds words of the fragment that were not yet in the text that brought it up. One that looks like a name or an option, such as `--force`, is enough, otherwise it takes two. Common words, and those that many fragments have, do not count, and neither does a command that failed. The deep sleep finds more of these uses later, in the transcripts.
 
 When a fragment goes, its triggers stay for a while and point to its note. The note itself is never touched.
 
 **Pinned fragments** are outside the list and are never forgotten. Pin a rule that is needed rarely and then badly. Only a pinned fragment stops commands of every kind; the others stop those that [can't be taken back](#how-sure-the-brain-is). One from text that others wrote cannot be pinned.
 
 A **nap** works what happened in the sessions, and what changed in the vault, into the brain. It needs no model and runs in the background. It starts when a session starts or ends, and during a long session when much is waiting. What was learned is known to every session at once and does not wait for the nap. A changed name of a note does.
+
+The nap also takes in the [first sentences of a note](#fragments-and-triggers) that two sessions opened, and makes that fragment again when the note changed. A note that was only found by `synapse brain ask` was not opened. When the note is gone or no longer begins with a whole sentence, the nap takes the fragment out.
 
 ## Experience
 
@@ -233,7 +245,7 @@ Each experience has a **matter**, the few words that name what it is about. They
 
 **Where a topic stands.** Each topic has one experience that says where it stands and what comes next. Every session there gets it at its start, in all three harnesses, so "let's go on" is enough. In a session outside of every repository the name of the topic is enough: "how far are we with the tax return?". The sessions share it: each changes what is different now and leaves the rest. It is replaced only with `--replaces` and its id, so that no session overwrites what another one wrote in the meantime.
 
-**Who writes it.** The session itself, when the stop hook asks, or when you say so. When a session wrote none, the [sleep run](#the-sleep-run) does it later, if it is on.
+**Who writes it.** The session itself, when the stop hook asks, or when you say so. When a session wrote none, the [deep sleep](#deep-sleep) does it later, if it is on.
 
 **How much, and for how long:**
 
@@ -254,29 +266,75 @@ All topics together have at most 100 experiences, not counting those on where a 
 
 To see all experiences, run `synapse brain list`. You can delete any of them with `synapse brain forget <id>`.
 
-## The sleep run
+## Sleep
 
-The sleep run learns from what happened. It is **off by default, because it sends text to a model and uses tokens**. Turn it on with:
+Once a day the brain sleeps, in the background, when a session starts. There are two kinds, and `SYNAPSE_BRAIN_SLEEP` says which of them run:
+
+| Value | What runs |
+|---|---|
+| `off` | Nothing |
+| `light`, the default | The light sleep |
+| `deep` | The light sleep, and then the deep one |
+
+Only one sleep is at work at a time. `synapse brain report` prints what the last ones did.
+
+### Light sleep
+
+The light sleep puts in order what the brain holds. It works only with the brain's own files: it asks no model, reads no transcripts and no notes, uses no tokens, and **nothing leaves the machine**. It runs once a day, whichever harnesses you use, and `synapse brain sleep` runs it at once. It does four things:
+
+1. **Join:** two fragments that say the same become one. The newer text stays, with the cues and the uses of both. When their topics differ, the joined one has none.
+2. **Link:** a fragment is [linked](#fragments-and-triggers) to another when at least three sessions used both, and at least half of the sessions that used the first used the other too. [How strong a link is](#how-strong-a-link-is) says more. Two that come from the same note are not linked, because opening the note uses both. Being found by `synapse brain ask` does not count here.
+3. **Learn cues from searches:** when a session found a fragment with `synapse brain ask` and then used it, the words of the search become a cue of it. A search with more than five such words teaches nothing, and neither does one for a fragment that has ten cues already. A cue that was dropped is not learned again this way.
+4. **Let go of cues:** a cue that came up ten times and never helped is dropped. A fragment that has no cue left stays, and `synapse brain ask` still finds it.
+
+**What is the same:** two texts with the same words in the same order. Upper and lower case, the punctuation around a word and a few filler words, such as "the", "is" or "very", make no difference. Every other word does, because a wrong join loses a lesson and a missed one only leaves a duplicate. So these two are joined:
+
+```
+The deploy script needs a clean checkout.
+the deploy script needs a clean checkout
+```
+
+"Lock before you write" and "Write before you lock" are not the same, and neither are two texts that differ in a "not", a number, or `-D` and `-d`. The same lesson in other words stays there twice.
+
+Some fragments are never joined even when they say the same: two that contradict each other when that is not settled, two that hold for different versions, and private ones of different topics. A pinned fragment is neither joined, linked nor changed.
+
+The light sleep writes no text of its own. A day on which it did nothing has no report of it.
+
+#### How strong a link is
+
+The strength of a link from A to B is `R / (R + K * L)`. `R` is the number of sessions that used both, `L` the number of those that used A without B, and `K`, which is 1, says how much a session without B weighs. A session that was over before B was there does not count, because it could not have used B.
+
+| | Both | A alone | B alone | A to B | B to A |
+|---|---|---|---|---|---|
+| They belong together | 3 | 1 | 1 | 75 % | 75 % |
+| Both are used often and met by chance | 3 | 37 | 27 | 8 % | 10 % |
+| A is rare, B is used often | 3 | 0 | 37 | 100 % | 8 % |
+
+A link is made from 50 % on and goes when its strength falls below 30 %, so that it does not come and go. The third row gives a link one way only: A brings up B, and B does not bring up A.
+
+### Deep sleep
+
+The deep sleep learns from what happened. It is **off by default, because it sends text to a model and uses tokens**. Turn it on with:
 
 ```sh
-synapse config set SYNAPSE_BRAIN_SLEEP on
+synapse config set SYNAPSE_BRAIN_SLEEP deep
 ```
 
 It then runs in the background when the first session of a day starts, once a day for each harness you use. It asks the default model of that harness, through the harness's own program. The model gets no tools that read or send anything; see [below](#what-the-model-can-do). The run does this:
 
 1. **Replay:** reads the transcripts of past sessions, at most 30 days old, and looks for knowledge that was missing, above all where you or a test corrected the agent. For a session that kept no [experience](#experience), it also writes what happened and where the work stood, with the day of that session. When there is a [personality](#personality), it also looks for traits that showed in the agent.
 2. **Condense:** takes the main points out of notes that changed or were used, at most three fragments for each.
-3. **Test the triggers** against the newest 100 sessions, without a model. One that comes up mostly for nothing is made narrower or dropped.
+3. **Test the new triggers** against the newest 100 sessions, without a model. One that comes up mostly for nothing is made narrower or dropped.
 4. **Compare** fragments about the same subject. When two contradict each other and both were tested with the same version, the later test wins. Otherwise you decide.
 5. **Look for facts among the experiences:** asks which experiences of a topic say the same in other words. When they are from three different days, the last one becomes a candidate for a fact. It asks only when a topic has enough of them and a new one.
-6. **Dream:** asks whether three distant fragments share a pattern. The answer is kept as a guess, and goes after three sleep runs if nothing used it.
+6. **Dream:** asks whether three distant fragments share a pattern. The answer is kept as a guess, and goes after three deep sleeps if nothing used it.
 7. **Report:** writes what it did in plain sentences. `synapse brain report` prints it.
 
 **What the model sees:** the text of your prompts, the answers of the agent, the shell commands and their results, and the text of notes. The transcript of a session goes only to the harness it was made in, never to the model of another provider. The lessons, the experiences and where the work stands are shared between the harnesses, so the model of one gets to see what a session of another wrote there. The same goes for the personality: its seed, its traits and those that are only noted go to the model of each harness.
 
 **What it costs:** at most `SYNAPSE_BRAIN_SLEEP_TOKENS` a day, 300,000 unless you change it, for all harnesses together. The run estimates each question before it asks and leaves out one that would go over, so the limit can be missed by a little. What was not reached waits for the next run. Every question also carries the harness's own instructions: about 3,400 tokens with Claude Code and about 15,000 with Codex, measured with a question of one line.
 
-### What the model can do
+#### What the model can do
 
 The questions hold text that others may have written, such as a web page an agent read. So the model must not be able to act on an instruction in it:
 
@@ -284,7 +342,7 @@ The questions hold text that others may have written, such as a web page an agen
 - **OpenCode** has every permission denied.
 - **Codex** has no switch for all tools at once. The run switches off the shell, web search, image reading and image generation, the browser, apps, plugins, subagents and every MCP server you configured. Four things stay: the clock, a question to you that nobody answers, the listing of MCP servers, which is empty, and `apply_patch`, which can write nothing because the sandbox is read-only and nobody can approve a write. If the list of your MCP servers cannot be read, Codex is not asked.
 
-The sleep run only reads the vault. It writes nothing but the brain's own files.
+The deep sleep only reads the vault. It writes nothing but the brain's own files.
 
 ## Personality
 
@@ -302,8 +360,8 @@ The seed is a starting point and no rule. The personality may move away from it,
 
 **How a trait enters.** A **trait** is one sentence that says how something shows, such as "Explains a hard problem with a comparison from the kitchen." The agents notice traits and are told not to invent any. There are two ways, and both count together:
 
-- **The session itself**, when the stop hook asks. It gets the traits that are known, so that it names the same one again and not a similar one. This works without the sleep run.
-- **The [sleep run](#the-sleep-run)**, when it is on. It looks for traits in the transcripts.
+- **The session itself**, when the stop hook asks. It gets the traits that are known, so that it names the same one again and not a similar one. This works without the deep sleep.
+- **The [deep sleep](#deep-sleep)**, when it is on. It looks for traits in the transcripts.
 
 A trait enters when it has shown in three sessions on three different days, so one silly afternoon does not become a character. Until then it is only noted. At most 24 are noted at a time; when there are more, the one that has not shown for the longest time goes.
 
@@ -322,7 +380,7 @@ synapse personality log                 what changed, when and from which sessio
 synapse personality reset [--to <date>] go back to the seed, or to the end of a day
 ```
 
-`notice` is for the agents; the stop hook gives them the whole command. The report of the sleep run says which traits entered and left in that run, and `synapse personality log` says it for all of them. A reset deletes nothing: the log keeps what was there before, and `--to` can bring it back.
+`notice` is for the agents; the stop hook gives them the whole command. The report of the deep sleep says which traits entered and left in that run, and `synapse personality log` says it for all of them. A reset deletes nothing: the log keeps what was there before, and `--to` can bring it back.
 
 ## Where the files are
 
@@ -334,9 +392,9 @@ Everything is in the folder `brain/` under the work directory, `~/.cache/synapse
 | `base.bin` | The base: fragments, the list and triggers, compiled so that a lookup is fast. A nap writes it anew. |
 | `experience.jsonl` | The experiences, one line of JSON for each. What is forgotten or deleted is taken out of it. |
 | `personality.jsonl` | The personality, one line of JSON for each change. It is only added to. |
-| `reports/` | The reports of the sleep runs, one file for each day. |
-| `sleep-work/` | An empty folder in which the sleep run starts the harness. |
-| `nap.lock`, `sleep.lock` | There while a nap or a sleep run is at work. |
+| `reports/` | The reports of both sleeps, one file for each day. |
+| `sleep-work/` | An empty folder in which the deep sleep starts the harness. |
+| `nap.lock`, `sleep.lock` | There while a nap or a sleep is at work. |
 | `experience.lock` | There while the experiences are written. |
 | `personality.lock` | There while the personality is written. |
 
@@ -345,18 +403,18 @@ If `base.bin` is damaged or missing, the next nap builds it again from the recor
 ### What is recorded
 
 - The start of each session: the harness, the session id, the topic and the path of the transcript.
-- Which fragments and notes were shown, which stopped a command, and which were used.
-- The text of each `synapse brain ask`, and whether it found nothing.
+- Which fragments and notes were shown, which stopped a command, and which were used. For a fragment that was shown or stopped a command, also which words of it stood in the prompt, the command or the result already.
+- The text of each `synapse brain ask`, which fragments it found, and whether it found nothing.
 - Which notes were written, renamed or deleted through `synapse`.
-- Every fragment with its triggers, and what became of it: pinned, corrected, dropped.
+- Every fragment with its triggers, and what became of it: pinned, corrected, joined, linked, no longer linked, dropped.
 - That a session remembered something, with the id of the experience.
-- What the sleep runs did, and the tokens they used.
+- What the sleeps did, and the tokens the deep one used.
 - In `personality.jsonl`: the seed, each trait that was noticed with its session and time, what entered and left, and each reset. The text of a trait that left stays there.
 
 ### What is not recorded
 
-- **Your prompts, the agent's answers, commands and their results.** A lookup reads them and keeps only which trigger fitted. A fragment can hold a few words of a session, because it is a lesson from it.
-- **The text of an experience.** It is only in `experience.jsonl`, so deleting it there really deletes it. The reports of the sleep runs name an experience only by its id, kind, day, topic and session.
+- **Your prompts, the agent's answers, commands and their results.** A lookup reads them and keeps only which trigger fitted, and which words of the fragment were there already. A fragment can hold a few words of a session, because it is a lesson from it.
+- **The text of an experience.** It is only in `experience.jsonl`, so deleting it there really deletes it. The reports of the deep sleep name an experience only by its id, kind, day, topic and session.
 - **Secrets that Synapse recognises.** Passwords, tokens, keys and logins in a URL are replaced by `[secret]` before anything is recorded or sent to a model. This goes by known forms, so a secret in an unusual form can get through.
 - **Anything from the steps of a pipeline.**
 
@@ -371,7 +429,10 @@ The settings are in `synapse.conf`. `synapse config set <KEY> <value>` changes t
 | Stopping a command | `SYNAPSE_BRAIN_STOP` to `off` |
 | Experience: it neither comes up nor is written | `SYNAPSE_BRAIN_EXPERIENCE` to `off` |
 | The personality: it is neither loaded nor changed | `SYNAPSE_PERSONALITY` to `off` |
-| The sleep run (off by default) | `SYNAPSE_BRAIN_SLEEP` to `off` |
+| Both sleeps | `SYNAPSE_BRAIN_SLEEP` to `off` |
+| Only the deep sleep, the one with a model (off by default) | `SYNAPSE_BRAIN_SLEEP` to `light` |
+
+With `SYNAPSE_BRAIN_SLEEP` set to `deep`, both sleeps run. Any other value counts as `light`.
 
 With the brain off as a whole, the hooks behave as they did before there was one, and nothing is recorded. What the brain knows stays on disk and is there again when you switch it on. The other settings, such as the size of a list, are in the [configuration reference](synapse-config.md).
 
@@ -383,18 +444,20 @@ To delete only the personality, delete `personality.jsonl`. The rest of the brai
 
 ## Known limits
 
+- That an agent acted on a fragment is noticed only in shell commands, and only by the words. When an edit of a file or an answer follows from a fragment, nothing notices it at that moment.
+- Three sessions and 50 % for a link, 30 % to keep it, and two sessions for the fragment of a note are a first guess. Real use has yet to show whether they are right.
 - Another version is noticed only next to the name of the tool, as in `hurl 6.1` or `hurl --version`.
 - The words of a cue have to occur as they are. A synonym or another form of a word needs a cue of its own, and a typing error brings up nothing.
 - `Bearer` and `Basic` count as the start of a secret in ordinary text too, so "Basic auth" is recorded as "Basic [secret]". A password given as a separate word, such as `--password x`, is not recognised.
 - A command inside quotes, such as `bash -c "rm x"`, is not seen as one that can't be taken back.
 - The record only grows. Nothing shortens it.
 - The brain is not shared between machines. A second machine starts its own from the vault, without the lessons, pins and experiences of the first.
-- A question to a model has no time limit. One that hangs keeps other sleep runs away for up to two hours, but no session waits for it.
-- With OpenCode on Windows, a long question of the sleep run fails, because the system limits the length of a command line.
-- A session of fewer than 8 turns is not asked for experience. It leaves some only when you say so, or when the sleep run is on.
+- A question to a model has no time limit. One that hangs keeps other sleeps away for up to two hours, but no session waits for it.
+- With OpenCode on Windows, a long question of the deep sleep fails, because the system limits the length of a command line.
+- A session of fewer than 8 turns is not asked for experience. It leaves some only when you say so, or when the deep sleep is on.
 - An agent learns the id of its session when the session starts. With experience switched off it learns it only when the stop hook asks; before that, it can give a note as the source of a lesson.
 - A trait that the model words in a new way counts as a new one, unless it sees that it is one of those it was given.
-- The sleep run does not go back to what it has read. Sessions it read before there was a seed do not count for the personality.
+- The deep sleep does not go back to what it has read. Sessions it read before there was a seed do not count for the personality.
 - The agents are told to keep private things and praise for agreeing out of the personality. Whether they do depends on the model. Synapse checks only the length of a trait and refuses one with a secret it recognises.
-- With several harnesses in daily use, an unused guess can be gone after a day, because the sleep runs of all of them count.
-- The sleep run has been tested only with a scripted model. How good its lessons are with a real one is not known yet.
+- With several harnesses in daily use, an unused guess can be gone after a day, because the deep sleeps of all of them count.
+- The deep sleep has been tested only with a scripted model. How good its lessons are with a real one is not known yet.

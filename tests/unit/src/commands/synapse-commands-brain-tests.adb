@@ -13,6 +13,7 @@ with Synapse.Brain.Base;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Record_File;
 with Synapse.Brain.Store;
 with Synapse.Core.JSON;
 with Synapse.Ports.Process_Runner;
@@ -26,6 +27,7 @@ package body Synapse.Commands.Brain.Tests is
    use AUnit.Assertions;
    use Synapse.Test_Environment;
    use Synapse.Test_Scratch;
+   use type Synapse.Brain.Entries.Entry_Kind;
    use type Synapse.Brain.Experiences.Experience_Kind;
    use type Synapse.Brain.Situation;
    use type Synapse.Brain.Severity;
@@ -171,7 +173,7 @@ package body Synapse.Commands.Brain.Tests is
       Do_It (F, Args ("pin", "--severity", "error", "f-1"), 2);
       Do_It (F, Args ("unpin", "--severity", "ask", "f-1"), 2);
       Do_It (F, Args ("nap", "--now"), 2);
-      Do_It (F, Args ("sleep"), 2);
+      Do_It (F, Args ("sleep", "--harness"), 2);
       Do_It (F, Args ("sleep", "--harness", "vim"), 2);
       Do_It (F, Args ("list", "--format", "yaml"), 2);
       Do_It (F, Args ("list", "--topic"), 2);
@@ -1238,18 +1240,66 @@ package body Synapse.Commands.Brain.Tests is
          others => <>);
    end Run;
 
+   --  What SYNAPSE_BRAIN was in the environment before any test ran.
+   Had_Brain   : constant Boolean :=
+     Ada.Environment_Variables.Exists ("SYNAPSE_BRAIN");
+   Brain_Value : constant String :=
+     Ada.Environment_Variables.Value ("SYNAPSE_BRAIN", "");
+
+   --  Undoes what a deep sleep sets, because the next tests start programs
+   --  too.
+   procedure Restore is
+   begin
+      if Had_Brain then
+         Ada.Environment_Variables.Set ("SYNAPSE_BRAIN", Brain_Value);
+      else
+         Ada.Environment_Variables.Clear ("SYNAPSE_BRAIN");
+      end if;
+   end Restore;
+
+   --  The origins of the sleeps in the record, in their order, each with a
+   --  blank after it. A light one is "-".
+   function Sleeps_Of (F : Fixture) return String is
+      Items  : Entries.Entry_Vectors.Vector;
+      Next   : Natural;
+      Result : Unbounded_String;
+   begin
+      Synapse.Brain.Record_File.Read_From
+        (Store.Record_Path (Root (F)), 0, Items, Next);
+      for E of Items loop
+         if E.Kind = Entries.Slept then
+            Append (Result, (if E.Origin = "" then +"-" else E.Origin));
+            Append (Result, " ");
+         end if;
+      end loop;
+      return To_String (Result);
+   end Sleeps_Of;
+
    procedure Sleep_Needs_Its_Switch (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Dir : constant Scratch := Make;
       F   : aliased Fixture;
    begin
       Set_Up (F, Dir);
+      F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "off");
+      for List of Lists_Of_Args'
+        [Args ("sleep"), Args ("sleep", "--harness", "claude")]
+      loop
+         Do_It (F, List, 1);
+         Assert
+           (F.Console.Err_Text =
+            "synapse brain: the sleep run is switched off "
+            & "(SYNAPSE_BRAIN_SLEEP)" & LF,
+            F.Console.Err_Text);
+      end loop;
+      F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "light");
       Do_It (F, Args ("sleep", "--harness", "claude"), 1);
       Assert
         (F.Console.Err_Text =
-         "synapse brain: the sleep run is switched off (SYNAPSE_BRAIN_SLEEP)"
-         & LF,
+         "synapse brain: the deep sleep is switched off "
+         & "(SYNAPSE_BRAIN_SLEEP is light)" & LF,
          F.Console.Err_Text);
+      Do_It (F, Args ("sleep", "claude"), 2);
       Assert
         (not Ada.Directories.Exists (Store.Folder (Root (F))),
          "nothing is written");
@@ -1260,6 +1310,86 @@ package body Synapse.Commands.Brain.Tests is
          raise;
    end Sleep_Needs_Its_Switch;
 
+   procedure The_Light_Sleep_Needs_No_Vault (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Set_Up (F, Dir);
+      F.Vars.Set ("SYNAPSE_VAULT_DIR", Path (Dir, "gone"));
+      Do_It (F, Args ("sleep"), 1);
+      Assert
+        (F.Console.Err_Text =
+         "synapse brain: the light sleep failed: there is no brain yet" & LF,
+         F.Console.Err_Text);
+      declare
+         First  : constant String :=
+           Learn (F, "Run one test with just test-one.", "parser tests");
+         Second : constant String :=
+           Learn (F, "run one test with just test-one", "suite slow");
+      begin
+         Assert (First /= Second, "two fragments");
+         Do_It (F, Args ("sleep"));
+         Assert
+           (F.Console.Out_Text = "" and then F.Console.Err_Text = "",
+            F.Console.Err_Text);
+         Assert
+           (Natural (Base_Of (F).Fragments.Length) = 1, "they are one now");
+      end;
+      Assert (Sleeps_Of (F) = "- ", "a light one: " & Sleeps_Of (F));
+      Do_It (F, Args ("report"));
+      Assert
+        (Has (F.Console.Out_Text, "# Light sleep of 2026-01-05"),
+         F.Console.Out_Text);
+
+      Ada.Directories.Create_Path (Store.Sleep_Lock (Root (F)));
+      Do_It (F, Args ("sleep"));
+      Assert (Has (F.Console.Err_Text, "another sleep"), "a held lock");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end The_Light_Sleep_Needs_No_Vault;
+
+   procedure The_Light_Sleep_Comes_First_Once_A_Day
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      F    : aliased Fixture;
+      Deep : constant Lists.Vector := Args ("sleep", "--harness", "claude");
+   begin
+      Set_Up (F, Dir);
+      F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "deep");
+      Do_It (F, Deep, 1);
+      Assert
+        (Has (F.Console.Err_Text, "the light sleep failed: ")
+         and then Has (F.Console.Err_Text, "the sleep run failed: "),
+         "the deep one still runs: " & F.Console.Err_Text);
+
+      --  No question is asked: there is no session and no used note.
+      Do_It
+        (F, Args ("learn", "--cue", "parser", "--general", "--session",
+                  "claude:s1"),
+         Input => "Run one test." & LF);
+      Do_It (F, Args ("sleep"));
+      Do_It (F, Deep);
+      Assert (Sleeps_Of (F) = "- claude ", "not again: " & Sleeps_Of (F));
+      F.Clock.Now := +"2026-01-06T10:00:00Z";
+      Do_It (F, Deep);
+      Assert
+        (Sleeps_Of (F) = "- claude - claude ",
+         "the next day: " & Sleeps_Of (F));
+      Restore;
+      Remove (Dir);
+   exception
+      when others =>
+         Restore;
+         Remove (Dir);
+         raise;
+   end The_Light_Sleep_Comes_First_Once_A_Day;
+
    procedure Sleep_Only_Reads_The_Vault (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Note   : constant String := "designs/wd/Gradle cache.md";
@@ -1267,20 +1397,6 @@ package body Synapse.Commands.Brain.Tests is
       F      : aliased Fixture;
       Runner : aliased Fake_Harness;
       Items  : Entries.Entry_Vectors.Vector;
-      Had    : constant Boolean :=
-        Ada.Environment_Variables.Exists ("SYNAPSE_BRAIN");
-      Value  : constant String :=
-        Ada.Environment_Variables.Value ("SYNAPSE_BRAIN", "");
-
-      --  The next tests start programs too.
-      procedure Restore is
-      begin
-         if Had then
-            Ada.Environment_Variables.Set ("SYNAPSE_BRAIN", Value);
-         else
-            Ada.Environment_Variables.Clear ("SYNAPSE_BRAIN");
-         end if;
-      end Restore;
 
       --  Every file under the folder, with its bytes.
       function Contents (Folder : String) return String is
@@ -1310,7 +1426,7 @@ package body Synapse.Commands.Brain.Tests is
       end Contents;
    begin
       Set_Up (F, Dir);
-      F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "on");
+      F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "deep");
       Items.Append
         (Entries.Item'
            (Kind    => Entries.Used,
@@ -1442,6 +1558,12 @@ package body Synapse.Commands.Brain.Tests is
          "List the experiences, as text and JSON");
       Register_Routine
         (T, Sleep_Needs_Its_Switch'Access, "Sleep runs only when it is on");
+      Register_Routine
+        (T, The_Light_Sleep_Needs_No_Vault'Access,
+         "The light sleep needs no vault");
+      Register_Routine
+        (T, The_Light_Sleep_Comes_First_Once_A_Day'Access,
+         "The light sleep comes before the deep one, once a day");
       Register_Routine
         (T, Sleep_Only_Reads_The_Vault'Access,
          "Sleep only reads the vault");

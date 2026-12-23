@@ -6,6 +6,8 @@ with Ada.Strings.Unbounded;
 
 with AUnit.Assertions;
 
+with Synapse.Core.Text_Lists;
+
 with Acceptance.Fixtures;
 
 package body Acceptance.Lint_Tests is
@@ -613,6 +615,42 @@ package body Acceptance.Lint_Tests is
       Assert_Equal (To_String (Bad), "", "the brain knows too much");
    end The_Brain_Knows_No_Agent_And_No_Project;
 
+   --  The light sleep needs neither a vault nor a model. It works with what
+   --  the brain holds, so it uses no source and nothing of the agents.
+   procedure The_Light_Sleep_Uses_No_Source_And_No_Agents
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Bad   : Unbounded_String;
+      Files : Path_Vectors.Vector;
+   begin
+      for Unit of Synapse.Core.Text_Lists.Vector'
+        (Args ("light_sleeps", "sameness", "uses"))
+      loop
+         for Suffix of Synapse.Core.Text_Lists.Vector'(Args (".ads", ".adb"))
+         loop
+            Files.Append
+              (Checkout & "/synapse/src/brain/synapse-brain-" & Unit
+               & Suffix);
+         end loop;
+      end loop;
+      for Path of Files loop
+         declare
+            Text : constant String :=
+              Ada.Characters.Handling.To_Lower (Read_File (To_String (Path)));
+         begin
+            for Name of Synapse.Core.Text_Lists.Vector'
+              (Args ("synapse.brain.source", "synapse.brain.agents"))
+            loop
+               if Contains (Text, To_String (Name)) then
+                  Append (Bad, "  " & Path & " names " & Name & LF);
+               end if;
+            end loop;
+         end;
+      end loop;
+      Assert_Equal (To_String (Bad), "", "the light sleep uses too much");
+   end The_Light_Sleep_Uses_No_Source_And_No_Agents;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -637,6 +675,9 @@ package body Acceptance.Lint_Tests is
       Register_Routine
         (T, The_Brain_Knows_No_Agent_And_No_Project'Access,
          "the brain outside of its agents knows no harness and no project");
+      Register_Routine
+        (T, The_Light_Sleep_Uses_No_Source_And_No_Agents'Access,
+         "the light sleep uses neither the source nor the agents");
       Register_Routine
         (T, Every_Codex_Mirror_Keeps_The_Template_Of_Its_Command'Access,
          "every command's note template is in its Codex mirror");

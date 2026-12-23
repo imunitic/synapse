@@ -6,9 +6,12 @@ with Ada.Strings.Fixed;
 
 with Synapse.Adapters.Conf_Files;
 with Synapse.Adapters.Projects;
+with Synapse.Brain.Texts;
 with Synapse.Core.Node_Path;
+with Synapse.Core.Node_Query;
 with Synapse.Core.Note_Model;
 with Synapse.Core.Note_Text;
+with Synapse.Core.Prose;
 
 package body Synapse.Brain.Vault_Source is
 
@@ -184,6 +187,121 @@ package body Synapse.Brain.Vault_Source is
      (if Is_Item (Locator)
       then Adapters.Store_Resolve.Store (S.Stack).Read (Locator)
       else (Found => False));
+
+   --  The first sentences of a note without its frontmatter, or "".
+   function Opening_Of (Text : String; Most : Positive) return String is
+
+      --  Where a line stands. Preamble is before the first heading.
+      type Part is (Preamble, Lead, Summary, Rest);
+
+      Seen     : array (Part) of Boolean :=
+        [Preamble => True, others => False];
+      Found    : array (Part) of Unbounded_String;
+      Now      : Part := Preamble;
+      Run      : Unbounded_String;
+      In_Fence : Boolean := False;
+
+      procedure End_Run is
+      begin
+         if Found (Now) = "" then
+            Found (Now) :=
+              To_Unbounded_String
+                (Texts.First_Sentences (To_String (Run), Most));
+         end if;
+         Run := Null_Unbounded_String;
+      end End_Run;
+
+      procedure Enter (Heading : String) is
+         Level : constant Natural := Core.Note_Text.Heading_Level (Heading);
+      begin
+         if Level = 0 or else (Now = Summary and then Level > 2) then
+            return;
+         end if;
+         declare
+            Title : constant Core.Note_Text.Span :=
+              Core.Note_Text.Heading_Title (Heading, Level);
+         begin
+            if Level = 1 and then not Seen (Lead) then
+               Now := Lead;
+            elsif Level = 2
+              and then not Seen (Summary)
+              and then
+                Heading
+                  (Heading'First + Title.First
+                   .. Heading'First + Title.Stop - 1)
+                = "Summary"
+            then
+               Now := Summary;
+            else
+               Now := Rest;
+            end if;
+         end;
+         Seen (Now) := True;
+      end Enter;
+
+      procedure Take (Line : String) is
+         use all type Core.Prose.Line_Kind;
+         Kind : constant Core.Prose.Line_Kind :=
+           Core.Prose.Kind_Of_Line (Line);
+      begin
+         if Kind = Paragraph_Line and then not In_Fence then
+            if Run /= "" then
+               Append (Run, " ");
+            end if;
+            Append (Run, Ada.Strings.Fixed.Trim (Line, Ada.Strings.Right));
+            return;
+         end if;
+         End_Run;
+         if Kind = Fence then
+            In_Fence := not In_Fence;
+         elsif Kind = Heading and then not In_Fence then
+            Enter (Line);
+         end if;
+      end Take;
+
+      LF    : constant String := [1 => Character'Val (10)];
+      CR    : constant Character := Character'Val (13);
+      First : Positive := Text'First;
+      Stop  : Natural;
+   begin
+      while First <= Text'Last loop
+         Stop := Ada.Strings.Fixed.Index (Text, LF, First);
+         if Stop = 0 then
+            Stop := Text'Last + 1;
+         end if;
+         Take
+           (if Stop > First and then Text (Stop - 1) = CR
+            then Text (First .. Stop - 2)
+            else Text (First .. Stop - 1));
+         First := Stop + 1;
+      end loop;
+      End_Run;
+      return
+        To_String
+          (Found
+             (if Seen (Summary) then Summary
+              elsif Seen (Lead) then Lead
+              else Preamble));
+   end Opening_Of;
+
+   overriding
+   function Opening
+     (S : in out Vault_Source; Locator : String; Most : Positive)
+      return Port.Maybe_Text
+   is
+      Note  : constant Port.Maybe_Text := S.Read (Locator);
+      First : constant String          :=
+        (if Note.Found
+         then
+           Opening_Of
+             (Core.Node_Query.Body_After_Frontmatter (To_String (Note.Value)),
+              Most)
+         else "");
+   begin
+      return
+        (if First = "" then (Found => False)
+         else (Found => True, Value => To_Unbounded_String (First)));
+   end Opening;
 
    overriding
    function Search

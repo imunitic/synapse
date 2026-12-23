@@ -63,9 +63,10 @@ SYNAPSE_GRAMMARS_DIR="$HOME/.cache/synapse/grammars"
 # Nothing by default.
 #SYNAPSE_BRAIN_IRREVERSIBLE="docker push, terraform apply"
 
-# The daily sleep run, which sends transcripts and changed notes to a model to
-# find new fragments, and so uses tokens. "on" or "off". Default off if unset.
-#SYNAPSE_BRAIN_SLEEP=off
+# What runs once a day: "off", "light" or "deep". "light" puts in order what the
+# brain holds, without a model. "deep" also sends transcripts and changed notes
+# to a model to find new fragments, and so uses tokens. Default light if unset.
+#SYNAPSE_BRAIN_SLEEP=light
 
 # Which fragment leaves the full list: "oldest" or "random". Default oldest if
 # unset.
