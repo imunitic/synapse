@@ -174,6 +174,36 @@ async fn a_new_file_is_listed_by_path_and_lines_and_has_its_content_only_when_as
 }
 
 #[tokio::test]
+async fn a_new_file_has_the_same_patch_from_the_root_and_from_a_folder_below_it() {
+    let dir = repository();
+    let root = dir.path();
+    let below = root.join("src");
+    let before = snapshot_tree(root).await.unwrap().unwrap();
+    // Windows has no file with a `*` in its name.
+    let odd = if cfg!(windows) {
+        "src/[x].txt"
+    } else {
+        "src/[x]*.txt"
+    };
+    let names = ["new.txt", "src/new.txt", odd, "src/x.txt"];
+    for name in names {
+        put(root, name, &format!("in {name}\n"));
+    }
+    for name in names {
+        let from_root = changes_since(root, &before, Some(name)).await.unwrap();
+        assert!(from_root.patch.contains(&format!("+in {name}")), "{name}");
+        assert_eq!(from_root.patch.matches("diff --git").count(), 1, "{name}");
+        let from_below = changes_since(&below, &before, Some(name)).await.unwrap();
+        assert_eq!(from_below.patch, from_root.patch, "{name}");
+    }
+    let hash = commit_all(root);
+    let from_root = commit_changes(root, &hash, Some(odd)).await.unwrap();
+    assert!(from_root.patch.contains(&format!("+in {odd}")));
+    let from_below = commit_changes(&below, &hash, Some(odd)).await.unwrap();
+    assert_eq!(from_below.patch, from_root.patch);
+}
+
+#[tokio::test]
 async fn a_deleted_file_is_in_the_patch_and_a_rename_is_one_file() {
     let dir = repository();
     let big: String = (0..30).map(|i| format!("line {i}\n")).collect();

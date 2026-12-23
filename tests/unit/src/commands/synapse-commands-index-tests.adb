@@ -13,6 +13,7 @@ with Synapse.Test_Scratch;
 with Synapse.Test_Repo;
 with Synapse.Test_Vault;
 with AUnit.Assertions;
+with GNAT.OS_Lib;
 
 package body Synapse.Commands.Index.Tests is
 
@@ -760,6 +761,119 @@ package body Synapse.Commands.Index.Tests is
          raise;
    end List_Says_Behind_After_A_New_Commit;
 
+   --  Has the file at Path changed at the beginning of Year, so that a test
+   --  need not wait for the clock: file times are whole seconds.
+   procedure Change_In (Path : String; Year : GNAT.OS_Lib.Year_Type) is
+   begin
+      GNAT.OS_Lib.Set_File_Last_Modify_Time_Stamp
+        (Path, GNAT.OS_Lib.GM_Time_Of (Year, 1, 2, 12, 0, 0));
+   end Change_In;
+
+   --  The same for the index of the test repository's namespace.
+   procedure Built_In (Dir : Scratch; Year : GNAT.OS_Lib.Year_Type) is
+   begin
+      Change_In (Store.Stamp_Path (Work (Dir)), Year);
+   end Built_In;
+
+   --  Lists the indexes and expects State at the end of the only line.
+   procedure Expect_State
+     (F : aliased in out Fixture; Dir : Scratch; State, Message : String) is
+   begin
+      F.Console.Clear;
+      Assert (Run (Env (F), Args ("list")) = 0, "list, " & Message);
+      Assert
+        (Says (F, " areas | " & State & LF),
+         Message & ": " & F.Console.Out_Text);
+   end Expect_State;
+
+   procedure List_Says_Behind_After_A_Change_Without_A_Commit
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      procedure Refresh_Then_Current (Message : String) is
+      begin
+         Assert (Index_Refresh.Refresh (Env (F), Repo (Dir)) = 0, "refresh");
+         Expect_State (F, Dir, "current", "refreshed after " & Message);
+      end Refresh_Then_Current;
+   begin
+      Setup (F, Dir);
+      Refresh_Then_Current ("nothing");
+
+      Built_In (Dir, 2020);
+      Put_File (Dir, "alpha/a01.ext", "changed");
+      Change_In (Repo (Dir) & "/alpha/a01.ext", 2021);
+      Expect_State (F, Dir, "behind", "a known file changed");
+      Refresh_Then_Current ("a change");
+
+      Ada.Directories.Delete_File (Repo (Dir) & "/alpha/a01.ext");
+      Expect_State (F, Dir, "behind", "a known file deleted");
+      Refresh_Then_Current ("a deletion");
+
+      --  The new name is older than the index: only the old one, which git
+      --  gives as a second path of the entry, says that something changed.
+      Git (Repo (Dir), "mv", "alpha/a02.ext", "alpha/z02.ext");
+      Change_In (Repo (Dir) & "/alpha/z02.ext", 2021);
+      Expect_State (F, Dir, "behind", "a known file renamed");
+      Refresh_Then_Current ("a rename");
+
+      Built_In (Dir, 2022);
+      Put_File (Dir, "new folder/new.ext", "n");
+      Change_In (Repo (Dir) & "/new folder/new.ext", 2023);
+      Expect_State (F, Dir, "behind", "a new file");
+      Refresh_Then_Current ("a new file");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end List_Says_Behind_After_A_Change_Without_A_Commit;
+
+   procedure List_Says_Current_When_Only_Files_Left_Out_Changed
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Setup (F, Dir);
+      Put_File (Dir, ".gitignore", "*.log" & LF);
+      Commit_All (Dir);
+      Assert (Index_Refresh.Refresh (Env (F), Repo (Dir)) = 0, "refresh");
+      Built_In (Dir, 2020);
+      Put_File (Dir, "alpha/out.log", "ignored by git");
+      Put_File (Dir, "alpha/logo.png", "binary by its name");
+      Expect_State (F, Dir, "current", "only files the index leaves out");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end List_Says_Current_When_Only_Files_Left_Out_Changed;
+
+   procedure List_Goes_By_The_Commit_When_Git_Fails
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Setup (F, Dir);
+      Assert (Index_Refresh.Refresh (Env (F), Repo (Dir)) = 0, "refresh");
+      Built_In (Dir, 2020);
+      Put_File (Dir, "alpha/a01.ext", "changed");
+      --  git status cannot read this; the head is a file of its own.
+      Synapse.Adapters.File_Bytes.Write (Repo (Dir) & "/.git/index", "x");
+      Expect_State (F, Dir, "current", "git status fails");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end List_Goes_By_The_Commit_When_Git_Fails;
+
    procedure List_Says_Gone_When_The_Checkout_Is_Removed
      (T : in out Test_Cases_Class)
    is
@@ -914,6 +1028,15 @@ package body Synapse.Commands.Index.Tests is
       Register_Routine
         (T, List_Says_Behind_After_A_New_Commit'Access,
          "List says behind after a new commit");
+      Register_Routine
+        (T, List_Says_Behind_After_A_Change_Without_A_Commit'Access,
+         "List says behind after a change without a commit");
+      Register_Routine
+        (T, List_Says_Current_When_Only_Files_Left_Out_Changed'Access,
+         "List says current when only files left out changed");
+      Register_Routine
+        (T, List_Goes_By_The_Commit_When_Git_Fails'Access,
+         "List goes by the commit when git fails");
       Register_Routine
         (T, List_Says_Gone_When_The_Checkout_Is_Removed'Access,
          "List says gone when the checkout is removed");

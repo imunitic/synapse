@@ -28,7 +28,7 @@ usage: synapse <subcommand> [args]
   index show <area|cluster>  what an area or a cluster holds
   index find <text>          the files, areas and clusters matching a text
   index list [--json]        every code index on this machine
-  enumerate [--reenumerate]  tracked files worth graphing, into the work dir
+  enumerate [--reenumerate]  files worth graphing, into the work dir
   frontmatter get <path> <key>             read one frontmatter field
   frontmatter set <path> <key> <value>    set one frontmatter field, byte-preserving
   frontmatter set <path> --add-tag|--remove-tag <tag>   same, for the tags field

@@ -12,7 +12,7 @@ import {
 } from '../domain/executions.ts'
 import { canRestart, restartRun } from '../domain/restart.ts'
 import { transport } from '../transport/index.ts'
-import { PlayIcon, RefreshIcon, TrashIcon } from '../components/icons.tsx'
+import { PlayIcon, TrashIcon } from '../components/icons.tsx'
 import {
   isLiveRun,
   openRunTerminal,
@@ -20,6 +20,7 @@ import {
   type Restart,
   type ShellState,
 } from '../state/state.ts'
+import { RefreshButton } from '../components/RefreshButton.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { CleanupDialog } from '../components/CleanupDialog.tsx'
 import { useLoad } from '../state/useLoad.ts'
@@ -63,7 +64,7 @@ export function ExecutionsPanel({
   state: ShellState
   dispatch: Dispatch<Action>
 }) {
-  const { state: load, reload } = useLoad(loadExecutions, REFRESH_MS)
+  const { state: load, reload, reading } = useLoad(loadExecutions, REFRESH_MS)
   useWatch('work', reload)
   const [problem, setProblem] = useState<string | null>(null)
   // The runs ticked in selection mode, or null when the panel is not in it.
@@ -142,9 +143,7 @@ export function ExecutionsPanel({
               </button>
             </>
           )}
-          <button className="icon-button" aria-label="Refresh the list" onClick={reload}>
-            <RefreshIcon />
-          </button>
+          <RefreshButton label="Refresh the list" onRefresh={reload} busy={reading} />
         </div>
       </div>
       {selected !== null && (

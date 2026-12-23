@@ -114,6 +114,71 @@ test('the Changes sidebar is shut until it is opened, and shows what changed in 
   }
 })
 
+test('a new file that cannot be read says why, and Try again reads it once more', async ({
+  page,
+}) => {
+  const dir = repository()
+  let answer: 'fails' | 'gone' | 'real' = 'fails'
+  let lastRead = 0
+  await overrideBus(page, {
+    'changes.diff': (real, params) => {
+      const one = (params as { path?: string }).path !== undefined
+      lastRead = Date.now()
+      if (one && answer === 'fails') {
+        return { error: { code: 'unavailable', message: 'git took too long' } }
+      }
+      return { result: one && answer === 'gone' ? { ...(real as object), patch: '' } : real }
+    },
+  })
+  try {
+    await startShellIn(page, dir)
+    writeFileSync(join(dir, 'new.txt'), 'hello\n')
+    await toggle(page).click()
+    const files = sidebar(page).getByRole('group', { name: 'Changed files' })
+    await files.getByRole('button', { name: /new\.txt/ }).click()
+    const file = sidebar(page).getByRole('region', { name: 'Changes in new.txt' })
+    await expect(file.getByRole('alert')).toContainText(
+      'The file could not be read: git took too long',
+    )
+    await expect(file).not.toContainText('Reading the file…')
+
+    // The changes are read again by themselves only while the window is seen. Without this, such a
+    // read can take the new answer, and the button with it, before the click. One that is under way
+    // ends first.
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    })
+    await expect.poll(() => Date.now() - lastRead).toBeGreaterThan(1500)
+    answer = 'gone'
+    await file.getByRole('button', { name: 'Try again' }).click()
+    await expect(file).toContainText('This file has no changes any more.')
+    await expect(file.getByRole('alert')).toHaveCount(0)
+
+    answer = 'real'
+    await sidebar(page).getByRole('button', { name: 'Read the changes again' }).click()
+    await expect(file.locator('.diff-row[data-kind="add"]')).toContainText('hello')
+    await expect(file).not.toContainText('This file has no changes any more.')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a new file is read in a session that works in a folder below the root', async ({ page }) => {
+  const dir = repository()
+  mkdirSync(join(dir, 'src'))
+  try {
+    await startShellIn(page, join(dir, 'src'))
+    writeFileSync(join(dir, 'src', 'new.txt'), 'hello\n')
+    await toggle(page).click()
+    const files = sidebar(page).getByRole('group', { name: 'Changed files' })
+    await files.getByRole('button', { name: /new\.txt/ }).click()
+    const file = sidebar(page).getByRole('region', { name: 'Changes in src/new.txt' })
+    await expect(file.locator('.diff-row[data-kind="add"]')).toContainText('hello')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('the file chosen in the Changes tab stays chosen after another tab or page', async ({
   page,
 }) => {
@@ -210,6 +275,33 @@ test("a long line's colour reaches its end, and every row is as wide as the long
     // The long line fits inside its own coloured row, and the short row is as wide as the long one.
     expect(long!.row).toBeGreaterThanOrEqual(long!.text)
     expect(short!.row).toBe(long!.row)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the name of the file and its button stay in view while its diff is scrolled', async ({
+  page,
+}) => {
+  const dir = repository()
+  try {
+    const lines = Array.from({ length: 200 }, (_, n) => `line ${n} ${'wide '.repeat(60)}`)
+    writeFileSync(join(dir, 'a.txt'), `${lines.join('\n')}\n`)
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    const diff = sidebar(page).getByRole('region', { name: 'Changes in a.txt' })
+    await expect(diff).toContainText('line 199')
+    const title = diff.getByRole('heading', { name: 'a.txt' })
+    const button = diff.getByRole('button', { name: 'Open side by side' })
+    const before = (await title.boundingBox())!
+
+    await diff.evaluate((box) => box.scrollTo(600, 1500))
+    await expect.poll(() => diff.evaluate((box) => box.scrollLeft)).toBe(600)
+    expect(await diff.evaluate((box) => box.scrollTop)).toBeGreaterThan(1000)
+    await expect(title).toBeInViewport({ ratio: 1 })
+    expect((await title.boundingBox())!.x).toBeCloseTo(before.x, 0)
+    // The button takes the click, so no line lies over it.
+    await button.click({ trial: true })
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -1196,6 +1288,34 @@ test('a repository and a folder that are shut stay shut after another page was s
   } finally {
     rmSync(first, { recursive: true, force: true })
     rmSync(second, { recursive: true, force: true })
+  }
+})
+
+test('with two repositories the diff of a file stays in sight below a long list of files', async ({
+  page,
+}) => {
+  const dir = repository()
+  const other = repository()
+  try {
+    for (let n = 10; n < 70; n += 1) writeFileSync(join(other, `new-${n}.txt`), `text ${n}\n`)
+    writeFileSync(join(other, 'a.txt'), 'one\nTWO\nthree\n')
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await addRepository(page, other)
+    const files = sidebar(page).getByRole('group', { name: 'Changed files' })
+    await files.getByRole('button', { name: /a\.txt/ }).click()
+    const diff = sidebar(page).getByRole('region', { name: 'Changes in a.txt' })
+    await expect(diff.locator('.diff-row[data-kind="add"]')).toBeInViewport()
+
+    // The list scrolls by itself: its last file is reached with the diff still in sight.
+    await files.evaluate((list) => list.scrollTo(0, list.scrollHeight))
+    await files.getByRole('button', { name: /new-69\.txt/ }).click()
+    const last = sidebar(page).getByRole('region', { name: 'Changes in new-69.txt' })
+    await expect(last.locator('.diff-row[data-kind="add"]')).toBeInViewport()
+    await expect(files.getByRole('button', { name: /new-69\.txt/ })).toBeInViewport()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(other, { recursive: true, force: true })
   }
 })
 

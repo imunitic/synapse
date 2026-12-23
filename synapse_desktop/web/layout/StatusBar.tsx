@@ -1,6 +1,14 @@
 import { useCallback, useState } from 'react'
 import { UsagePanel } from '../components/UsagePanel.tsx'
-import { ageText, describe, dot, figureText, headlineLimit, shownInBar } from '../domain/usage.ts'
+import {
+  ageText,
+  describe,
+  dot,
+  figureText,
+  headlineLimit,
+  saysNoUsage,
+  shownInBar,
+} from '../domain/usage.ts'
 import { useConfig } from '../state/config.tsx'
 import { useUsage } from '../state/useUsage.ts'
 
@@ -45,6 +53,17 @@ export function StatusBar() {
             {figureText(reading, now)}
           </button>
         ))}
+        {saysNoUsage(event?.readings ?? null) && (
+          <button
+            type="button"
+            className="usage-item"
+            aria-expanded={open}
+            onClick={() => setOpen((was) => !was)}
+          >
+            <span className="usage-dot usage-dot-grey" aria-hidden="true" />
+            No usage
+          </button>
+        )}
         {open && readings.length > 0 && (
           <UsagePanel readings={readings} now={now} onClose={close} />
         )}

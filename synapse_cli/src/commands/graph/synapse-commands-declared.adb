@@ -162,7 +162,7 @@ package body Synapse.Commands.Declared is
          declare
             Ok      : Boolean;
             Target  : Unbounded_String := Out_Path;
-            Tracked : Lists.Vector;
+            Files   : Lists.Vector;
             Failure : Enumerate.Listing_Failure;
             Found   : Core.Links.Path_Sets.Map;
             Probe   : Core.Namespace.Registry;
@@ -191,7 +191,7 @@ package body Synapse.Commands.Declared is
                      else "/_namespaces.tsv");
                end;
             end if;
-            Enumerate.Tracked_Files (Env, Root, Tracked, Failure);
+            Enumerate.Files_Of (Env, Root, Files, Failure);
             if Failure = Enumerate.Git_Failed then
                Complain
                  (Env, Prog (Which) & ": git ls-files failed in " & Root & LF);
@@ -202,8 +202,8 @@ package body Synapse.Commands.Declared is
             end if;
 
             Found :=
-              (if Which = Dependencies then Deps (Env, Root, Tracked)
-               else Namespaces (Env, Root, Tracked));
+              (if Which = Dependencies then Deps (Env, Root, Files)
+               else Namespaces (Env, Root, Files));
             declare
                Out_Text : Unbounded_String;
                Count    : Natural := 0;

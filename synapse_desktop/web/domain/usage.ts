@@ -73,6 +73,12 @@ export function shownInBar(reading: UsageReading): boolean {
   return reading.state === 'ok' || reading.state === 'stale'
 }
 
+// Whether the bar says "No usage": the host has sent readings and none of them has an item. Before
+// the first event `readings` is null and the bar stays empty.
+export function saysNoUsage(readings: readonly UsageReading[] | null): boolean {
+  return readings !== null && readings.length > 0 && !readings.some(shownInBar)
+}
+
 // `29%` or `$1.42`.
 export function figureText(reading: UsageReading, now: Date): string {
   const figure = headline(reading, now)

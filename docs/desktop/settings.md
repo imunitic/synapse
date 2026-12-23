@@ -59,6 +59,8 @@ The settings of the code index and the code cache under it: where grammars are k
 - Environment: variables the app sets for every program it starts, over the ones it was started with. They belong to the app and are not written to `synapse.conf`.
 - Variables Synapse reads: each variable, what it does, its default and its value now, with where that value comes from. "Use" puts the variable and its default into the form above, ready to change.
 
+The app takes its `PATH` from your login shell, so that it finds the same programs as your terminal also when you open it from the Dock. It asks the shell each time it starts and keeps the answer, only the `PATH` and no other variable, in `~/.local/share/synapse-desktop/login-path` (under `XDG_DATA_HOME` when that is set). When the shell takes longer than 5 seconds, as it can just after the machine has started, the app opens with the `PATH` it kept. A change to the `PATH` in your shell's start-up files reaches the whole app with its next start. On Windows the app uses the `PATH` it is given.
+
 ## Integrations
 
 What each harness, Claude Code, Codex and OpenCode, has of Synapse, and the buttons that install or update it. The page shows the version of Synapse the app has, and one card per harness with what it has now. "Install in all harnesses" asks first, naming the command and what it writes, and then runs it in a terminal tab you can watch and stop. It needs Node and npm.

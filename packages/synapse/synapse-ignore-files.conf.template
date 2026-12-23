@@ -18,8 +18,8 @@
 # globs, and negation with precedence, and a half-implementation of it that
 # silently disagrees with git on an edge case would be worse than an honest
 # regex list. If you want git's semantics, use git's: a tracked file can be
-# removed from the code index by untracking it, and `git ls-files` already
-# respects every ignore rule for untracked ones.
+# removed from the code index by untracking it and naming it in .gitignore:
+# every ignore rule of git applies to the files it does not track.
 #
 # Superseded nothing: $SYNAPSE_EXTRA_EXCLUDE_RE still works and is OR'd with
 # whatever is here, so an existing one-off invocation keeps behaving the same.

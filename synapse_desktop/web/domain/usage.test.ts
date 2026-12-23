@@ -10,6 +10,7 @@ import {
   headlineLimit,
   limitName,
   percentNow,
+  saysNoUsage,
   shownInBar,
 } from './usage.ts'
 
@@ -109,6 +110,24 @@ group('shownInBar', () => {
     expect(shownInBar(claude({ state: 'not-installed' }))).toBe(false)
     expect(shownInBar(claude({ state: 'not-signed-in' }))).toBe(false)
     expect(shownInBar(claude({ state: 'unavailable' }))).toBe(false)
+  })
+})
+
+group('saysNoUsage', () => {
+  const missing = claude({ state: 'not-installed', windows: [] })
+
+  it('is said when there are readings and none has an item in the bar', () => {
+    expect(saysNoUsage([missing, { ...opencode, state: 'unavailable', spend: null }])).toBe(true)
+  })
+
+  it('is not said when one reading has an item', () => {
+    expect(saysNoUsage([missing, opencode])).toBe(false)
+    expect(saysNoUsage([missing, claude({ state: 'stale' })])).toBe(false)
+  })
+
+  it('is not said before the first event, or when it holds no harness', () => {
+    expect(saysNoUsage(null)).toBe(false)
+    expect(saysNoUsage([])).toBe(false)
   })
 })
 

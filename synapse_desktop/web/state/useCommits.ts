@@ -53,7 +53,7 @@ export function useCommits(
   readFile: ((path: string) => Promise<FileDiff | null>) | null
   // The versions of a changed image of the commit shown; none while no commit is.
   imageFiles: ImageFiles | null
-  refresh: () => void
+  refresh: () => Promise<void>
   loadMore: () => void
 } {
   const [list, setList] = useState<CommitListState>({ status: 'none' })
@@ -194,9 +194,9 @@ export function useCommits(
   )
 
   const refresh = useCallback(() => {
-    void readList(false)
     // A commit does not change, but a page that could not read it tries again.
     if (commit !== null && folder !== null) setTick((n) => n + 1)
+    return readList(false)
   }, [readList, commit, folder])
 
   return { list, view, readFile, imageFiles, refresh, loadMore }

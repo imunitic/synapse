@@ -147,6 +147,37 @@ package body Synapse.Commands.Declared.Tests is
          raise;
    end Build_Deps_Leaves_Out_What_The_Ignore_Patterns_Exclude;
 
+   procedure Build_Deps_Takes_New_Files_And_Leaves_Out_Deleted_Ones
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Work (F, Dir);
+      Put_Config (Dir, "synapse-dependency-rules.conf", Deps_Rules);
+      Put_File (Dir, ".gitignore", "ignored.xx" & LF);
+      Sample (Dir);
+      Put_File (Dir, "widget/src/new.xx", "run" & LF);
+      Put_File (Dir, "widget/src/ignored.xx", "run" & LF);
+      Ada.Directories.Delete_File (Path (Dir, "repo/widget/src/main.xx"));
+      Assert
+        (Run_Deps
+           (Env (F), Args ("--repo", Repo (Dir), "--out", Out_Path (Dir))) =
+         0,
+         "success: " & F.Console.Err_Text);
+      Assert
+        (Synapse.Adapters.File_Bytes.Read (Out_Path (Dir), 10_000) =
+         "widget/src/new.xx" & HT & "gadget" & LF & "widget/src/new.xx" &
+         HT & "str" & LF,
+         "the edges of the new file only");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Build_Deps_Takes_New_Files_And_Leaves_Out_Deleted_Ones;
+
    procedure Build_Deps_Says_Why_It_Cannot (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Dir : constant Scratch := Make;
@@ -358,6 +389,9 @@ package body Synapse.Commands.Declared.Tests is
       Register_Routine
         (T, Build_Deps_Leaves_Out_What_The_Ignore_Patterns_Exclude'Access,
          "Build deps leaves out what the ignore patterns exclude");
+      Register_Routine
+        (T, Build_Deps_Takes_New_Files_And_Leaves_Out_Deleted_Ones'Access,
+         "Build deps takes new files and leaves out deleted ones");
       Register_Routine
         (T, Build_Deps_Says_Why_It_Cannot'Access,
          "Build deps says why it cannot");

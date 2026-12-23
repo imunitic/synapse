@@ -4,6 +4,7 @@
 // while a refresh runs, and never while the tab is hidden.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { CodeIndexState } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'
 import { onSessionFoldersChange } from './session-folders.ts'
@@ -30,8 +31,10 @@ export function useCodeIndexes(
   shown: boolean,
 ): {
   state: CodeIndexesState
-  readAgain: () => void
-  refreshIndex: (folder: string) => void
+  // Gives what was read, or null when it could not be.
+  readAgain: () => Promise<CodeIndexState[] | null>
+  // Over when the refresh is started, not when it ends: the state says so then.
+  refreshIndex: (folder: string) => Promise<void>
 } {
   // The folders as one text, as the list is a new one each time.
   const key = folders === null || !shown ? null : JSON.stringify(folders)
@@ -48,18 +51,24 @@ export function useCodeIndexes(
   const answered = useRef(0)
 
   const ask = useCallback(async () => {
-    if (key === null) return
+    if (key === null) return null
     const turn = ++asked.current
     const take = (next: (before: CodeIndexesState) => CodeIndexesState) => {
       if (latest.current !== key || turn < answered.current) return
       answered.current = turn
-      setRead((before) => ({ key, state: next(before.key === key ? before.state : NOTHING) }))
+      // Shown before the reading is over, so that the refresh button, which turns until then, already
+      // knows of a refresh that runs.
+      flushSync(() =>
+        setRead((before) => ({ key, state: next(before.key === key ? before.state : NOTHING) })),
+      )
     }
     try {
       const indexes = await transport.codeStates(JSON.parse(key) as string[])
       take(() => ({ indexes, error: null }))
+      return indexes
     } catch (error) {
       take((before) => ({ ...before, error: messageOf(error) }))
+      return null
     }
   }, [key])
 
@@ -92,23 +101,21 @@ export function useCodeIndexes(
     return () => clearTimeout(timer)
   }, [running, read, ask])
 
-  const readAgain = useCallback(() => void ask(), [ask])
-
   const refreshIndex = useCallback(
-    (folder: string) => {
-      transport
-        .refreshCodeIndex(folder)
-        .then(ask)
-        .catch((error: unknown) => {
-          setRead((before) =>
-            before.key === key
-              ? { key, state: { ...before.state, error: messageOf(error) } }
-              : before,
-          )
-        })
+    async (folder: string) => {
+      try {
+        await transport.refreshCodeIndex(folder)
+        await ask()
+      } catch (error) {
+        setRead((before) =>
+          before.key === key
+            ? { key, state: { ...before.state, error: messageOf(error) } }
+            : before,
+        )
+      }
     },
     [key, ask],
   )
 
-  return { state: read.key === key ? read.state : NOTHING, readAgain, refreshIndex }
+  return { state: read.key === key ? read.state : NOTHING, readAgain: ask, refreshIndex }
 }

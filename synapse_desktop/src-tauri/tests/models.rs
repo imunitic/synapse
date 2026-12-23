@@ -5,6 +5,7 @@ mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::path::Path;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use support::environment;
@@ -112,13 +113,6 @@ fn login(path: Option<&'static str>) -> LoginPath {
     LoginPath::new(move || async move { path.map(String::from) })
 }
 
-fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-    pairs
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect()
-}
-
 #[tokio::test]
 async fn opencode_is_asked_for_its_models_and_its_providers_by_the_path_of_the_login_shell() {
     let (run, calls) = runner(|_, args| {
@@ -128,10 +122,11 @@ async fn opencode_is_asked_for_its_models_and_its_providers_by_the_path_of_the_l
             ok(AUTH)
         }
     });
+    let home = tempdir().unwrap();
     let catalog = read_models(
         Harness::Opencode,
         &run,
-        &env(&[("PATH", "/own")]),
+        &environment(home.path(), &[("PATH", "/own")]),
         &login(Some("/login")),
     )
     .await;
@@ -156,7 +151,13 @@ async fn opencode_has_none_and_says_so_when_it_cannot_list_them_and_all_when_pro
         code: 127,
         stdout: String::new(),
     });
-    let catalog = read_models(Harness::Opencode, &failing, &env(&[]), &login(None)).await;
+    let catalog = read_models(
+        Harness::Opencode,
+        &failing,
+        &environment(Path::new("/h"), &[]),
+        &login(None),
+    )
+    .await;
     assert!(catalog.models.is_empty() && catalog.read_at.is_none());
     assert_eq!(
         catalog.note.as_deref(),
@@ -173,7 +174,13 @@ async fn opencode_has_none_and_says_so_when_it_cannot_list_them_and_all_when_pro
             }
         }
     });
-    let catalog = read_models(Harness::Opencode, &no_auth, &env(&[]), &login(None)).await;
+    let catalog = read_models(
+        Harness::Opencode,
+        &no_auth,
+        &environment(Path::new("/h"), &[]),
+        &login(None),
+    )
+    .await;
     let usable: Vec<&str> = catalog
         .models
         .iter()
@@ -288,8 +295,20 @@ async fn claude_is_asked_its_model_command_with_no_session_kept_and_codex_for_it
             &codex
         })
     });
-    let claude = read_models(Harness::Claude, &run, &env(&[]), &login(None)).await;
-    let codex = read_models(Harness::Codex, &run, &env(&[]), &login(None)).await;
+    let claude = read_models(
+        Harness::Claude,
+        &run,
+        &environment(Path::new("/h"), &[]),
+        &login(None),
+    )
+    .await;
+    let codex = read_models(
+        Harness::Codex,
+        &run,
+        &environment(Path::new("/h"), &[]),
+        &login(None),
+    )
+    .await;
     let asked: Vec<String> = calls
         .lock()
         .unwrap()
@@ -312,13 +331,25 @@ async fn it_says_what_to_do_when_a_list_cannot_be_had() {
         code: 127,
         stdout: String::new(),
     });
-    let claude = read_models(Harness::Claude, &failing, &env(&[]), &login(None)).await;
+    let claude = read_models(
+        Harness::Claude,
+        &failing,
+        &environment(Path::new("/h"), &[]),
+        &login(None),
+    )
+    .await;
     assert!(claude.models.is_empty());
     assert_eq!(
         claude.note.as_deref(),
         Some("Claude Code could not list its models. Type a name instead.")
     );
-    let codex = read_models(Harness::Codex, &failing, &env(&[]), &login(None)).await;
+    let codex = read_models(
+        Harness::Codex,
+        &failing,
+        &environment(Path::new("/h"), &[]),
+        &login(None),
+    )
+    .await;
     assert!(codex
         .note
         .unwrap()
