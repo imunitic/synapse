@@ -40,6 +40,33 @@ package body Synapse.Adapters.Brain_Settings is
          else Natural'Value (Text));
    end Number;
 
+   --  What the commas in the value of the key part, without the blanks around
+   --  it and without what is empty.
+   function List
+     (V : Conf_Files.Variables; Key : String) return Core.Text_Lists.Vector
+   is
+      Text   : constant String := Text_Of (V, Key) & ",";
+      Start  : Positive := Text'First;
+      Result : Core.Text_Lists.Vector;
+   begin
+      for I in Text'Range loop
+         if Text (I) = ',' then
+            declare
+               Part : constant Unbounded_String :=
+                 Trim
+                   (To_Unbounded_String (Text (Start .. I - 1)),
+                    Ada.Strings.Both);
+            begin
+               if Part /= "" then
+                  Result.Append (Part);
+               end if;
+            end;
+            Start := I + 1;
+         end if;
+      end loop;
+      return Result;
+   end List;
+
    function Load (V : Conf_Files.Variables) return Settings is
       Usual   : constant Settings := (others => <>);
       Enabled : constant Boolean :=
@@ -51,6 +78,7 @@ package body Synapse.Adapters.Brain_Settings is
            Enabled and then Switch (V, "SYNAPSE_BRAIN_LOOKUP", Usual.Lookup),
          Stop         =>
            Enabled and then Switch (V, "SYNAPSE_BRAIN_STOP", Usual.Stop),
+         Irreversible => List (V, "SYNAPSE_BRAIN_IRREVERSIBLE"),
          Sleep        =>
            Enabled and then Switch (V, "SYNAPSE_BRAIN_SLEEP", Usual.Sleep),
          Evict        =>

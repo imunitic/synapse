@@ -317,6 +317,157 @@ package body Synapse.Brain.Base.Tests is
       Assert (Place_Of (B, "f-a") = 1, "at the head of its list");
    end Pins;
 
+   procedure The_Severity_Of_A_Pin (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B, Before : Base;
+
+      procedure Pin (How : Severity) is
+      begin
+         Next
+           (B,
+            (Kind     => Pinned,
+             Target   => +"f-a",
+             Severity => How,
+             others   => <>));
+      end Pin;
+   begin
+      Make (B, A_Fragment ("a"));
+      Make (B, A_Fragment ("b"));
+      Next (B, Pinned, "f-a");
+      Assert (B.Pins ("f-a") = Warn, "a warning when nothing is said");
+      Before := B;
+      Pin (Ask);
+      Assert (B.Pins ("f-a") = Ask, "pinned again with another one");
+      Before.Pins ("f-a") := Ask;
+      Before.Ordinal := B.Ordinal;
+      Assert (B = Before, "nothing else changes");
+      Make (B, A_Fragment ("a", Text => "new"));
+      Assert (B.Pins ("f-a") = Ask, "it stays with a new text");
+      Next (B, Unpinned, "f-a");
+      Assert (B.Pins.Is_Empty, "unpinned");
+      Pin (Warn);
+      Assert (B.Pins ("f-a") = Warn, "pinned anew");
+   end The_Severity_Of_A_Pin;
+
+   Early : constant String := "2026-12-23T09:00:00+01:00";
+   Late  : constant String := "2026-12-24T09:00:00+01:00";
+
+   --  Makes F at the given time.
+   procedure Make_At
+     (B       : in out Base;
+      F       : Fragments.Fragment;
+      At_Time : String;
+      Size    : Positive := 200) is
+   begin
+      Next
+        (B,
+         (Kind    => Fragment_Made,
+          At_Time => +At_Time,
+          Origin  => +"claude",
+          Episode => +"s1",
+          Made    => F,
+          others  => <>),
+         Size);
+   end Make_At;
+
+   --  The episode of the origin claude uses Target.
+   procedure Use_It (B : in out Base; Target, Episode : String) is
+   begin
+      Next
+        (B,
+         (Kind    => Used,
+          Origin  => +"claude",
+          Episode => +Episode,
+          Target  => +Target,
+          others  => <>));
+   end Use_It;
+
+   procedure The_Time_It_Was_Made (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base;
+   begin
+      Make_At (B, A_Fragment ("a"), Early);
+      Assert (B.Pasts ("f-a").Made = Early, "the time of the entry");
+      Assert (B.Pasts ("f-a").Users.Is_Empty, "nobody used it");
+      Use_It (B, "f-a", "s2");
+      Make_At (B, A_Fragment ("a"), Late);
+      Assert (B.Pasts ("f-a").Made = Late, "the same text again");
+      Assert (B.Pasts ("f-a").Users.Length = 1, "its users stay");
+      Make_At (B, A_Fragment ("a", Text => "other"), Late);
+      Assert (B.Pasts ("f-a").Users.Is_Empty, "another text has no users");
+      Assert (B.Pasts ("f-a").Made = Late, "but a time");
+   end The_Time_It_Was_Made;
+
+   procedure Who_Used_It (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base;
+   begin
+      Make_At (B, A_Fragment ("a"), Early);
+      Make_At (B, A_Fragment ("b"), Early);
+      Make_At (B, A_Fragment ("c", Source => "notes/c.md"), Early);
+      Next (B, Pinned, "f-b");
+      Use_It (B, "f-a", "s2");
+      Use_It (B, "f-a", "s2");
+      Assert (B.Pasts ("f-a").Users.Length = 1, "one episode counts once");
+      Assert
+        (B.Pasts ("f-a").Users.Contains ("episode claude:s2"),
+         "as in a source");
+      Use_It (B, "f-a", "");
+      Assert (B.Pasts ("f-a").Users.Length = 1, "no episode");
+      Use_It (B, Note, "s3");
+      Assert (B.Pasts ("f-a").Users.Length = 2, "a use of the source");
+      Assert (B.Pasts ("f-b").Users.Length = 1, "also for a pinned one");
+      Assert (B.Pasts ("f-c").Users.Is_Empty, "not for another source");
+      Use_It (B, "f-b", "s4");
+      Assert (B.Pasts ("f-b").Users.Length = 2, "a pinned one itself");
+      Use_It (B, "f-a", "s4");
+      Use_It (B, "f-a", "s5");
+      Assert
+        (Natural (B.Pasts ("f-a").Users.Length) = Most_Users,
+         "at most so many");
+   end Who_Used_It;
+
+   procedure No_Past_Without_Its_Fragment (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base;
+   begin
+      Make_At (B, A_Fragment ("a"), Early);
+      Next (B, Retired, "f-a");
+      Assert (B.Pasts.Is_Empty, "retired");
+      Make_At (B, A_Fragment ("b"), Early);
+      Make_At (B, A_Fragment ("c"), Early, Size => 1);
+      Assert (not B.Pasts.Contains ("f-b"), "pushed out");
+      Assert (B.Pasts.Length = 1, "the other one has its past");
+   end No_Past_Without_Its_Fragment;
+
+   procedure The_Time_Of_A_Note (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      New_Note : constant String := "notes/new.md";
+      B        : Base;
+
+      procedure Change (At_Time : String; Other : String := "") is
+      begin
+         Next
+           (B,
+            (Kind    => Note_Changed,
+             At_Time => +At_Time,
+             Target  => +Note,
+             Other   => +Other,
+             others  => <>));
+      end Change;
+   begin
+      Change (Late);
+      Assert (B.Items.Is_Empty, "an unknown note");
+      B.Items.Insert
+        (Note, (Locator => +Note, Changed => +Early, others => <>));
+      Change ("");
+      Assert (B.Items (Note).Changed = Early, "without a time");
+      Change (Late);
+      Assert (B.Items (Note).Changed = Late, "changed");
+      Change ("2026-12-25T09:00:00+01:00", Other => New_Note);
+      Assert (B.Items (New_Note).Changed = Late, "only renamed");
+   end The_Time_Of_A_Note;
+
    procedure Retired_And_Contradicted (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       B : Base;
@@ -574,6 +725,16 @@ package body Synapse.Brain.Base.Tests is
         (T, The_Same_Record_The_Same_Base'Access,
          "The same record gives the same base");
       Register_Routine (T, Pins'Access, "Pinned and unpinned");
+      Register_Routine
+        (T, The_Severity_Of_A_Pin'Access, "The severity of a pin");
+      Register_Routine
+        (T, The_Time_It_Was_Made'Access, "The time a fragment was made");
+      Register_Routine
+        (T, Who_Used_It'Access, "The episodes that used a fragment");
+      Register_Routine
+        (T, No_Past_Without_Its_Fragment'Access,
+         "No past without its fragment");
+      Register_Routine (T, The_Time_Of_A_Note'Access, "The time of a note");
       Register_Routine
         (T, Retired_And_Contradicted'Access, "Retired and contradicted");
       Register_Routine (T, Triggers_Change'Access, "Triggers change");

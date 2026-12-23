@@ -19,7 +19,7 @@ package body Synapse.Hooks.After_Command is
    LF : constant Character := Character'Val (10);
 
    --  What a line of `synapse brain ask` names, or "": the id in
-   --  `brain <id> <text>` or `memory <id> of <day> <text>`, the path in
+   --  `brain <id> <text>` or `memory <id> <text>`, the path in
    --  `vault <id> <path> "<title>"`.
    function Named_In (Line : String) return String is
       Note_Mark : constant String := "vault ";
@@ -128,7 +128,8 @@ package body Synapse.Hooks.After_Command is
            (Env,
             S,
             Command & LF & To_String (Result.Text),
-            Situations.Of_Command (Command, Result.Failed),
+            Situations.Of_Command
+              (Command, Result.Failed, S.Settings.Irreversible),
             In_View => Opened));
    end Answer;
 

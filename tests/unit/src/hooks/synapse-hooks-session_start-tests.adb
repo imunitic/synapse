@@ -530,8 +530,8 @@ package body Synapse.Hooks.Session_Start.Tests is
            (Text =
             Printed
               ("FOR THE BRAIN" & LF & LF & LF & Pins_Heading & LF &
-               "- Text of 2 [f-2; episode claude:s0]" & LF &
-               "- Text of 1 [f-1; episode claude:s0]" & LF & LF &
+               "- Take care: Text of 2 [f-2; episode claude:s0]" & LF &
+               "- Take care: Text of 1 [f-1; episode claude:s0]" & LF & LF &
                Brain_Line & Session_Line & LF & LF & Building & LF &
                LF &
                Synapse.Core.Command_Map.Render),
@@ -569,8 +569,8 @@ package body Synapse.Hooks.Session_Start.Tests is
         (Started (F, Dir, Payload (Repo (Dir)))
          = Printed
              ("FOR THE BRAIN" & LF & LF & LF & Pins_Heading & LF &
-              "- Where widget stood on 2026-12-22, check " &
-              "it before you act on it: Memory of widget [" &
+              "- Check first (where widget stood on 2026-12-22): " &
+              "Memory of widget [" &
               To_String (Mine) & "; episode claude:s0]" & LF & LF &
               Brain_Line & Session_Line & LF & LF & Building & LF & LF &
               Synapse.Core.Command_Map.Render),

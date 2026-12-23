@@ -88,8 +88,8 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
 
    Rules_For_State : constant String :=
      """state"" is ""after-error"" when it only helps after a command "
-     & "failed, ""before-undoable"" when it only matters for a command that "
-     & "is hard to undo, else ""any""." & LF;
+     & "failed, ""before-irreversible"" when it only matters for a command "
+     & "that can't be taken back, else ""any""." & LF;
 
    Only_JSON : constant String :=
      "Answer with one JSON object and nothing else:" & LF;
@@ -151,9 +151,9 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
       if State = "after-error" then
          Result.Any := False;
          Result.State := After_Error;
-      elsif State = "before-undoable" then
+      elsif State = "before-irreversible" then
          Result.Any := False;
-         Result.State := Before_Undoable;
+         Result.State := Before_Irreversible;
       end if;
       return Result;
    end Trigger_Of;

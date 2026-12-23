@@ -9,6 +9,7 @@ with Synapse.Brain.Base;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Lists;
 with Synapse.Brain.Lookups;
 with Synapse.Brain.Memory_Source;
 with Synapse.Brain.Personalities;
@@ -533,6 +534,105 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          Remove (W.Dir);
          raise;
    end Notes_Become_Fragments;
+
+   procedure A_Note_Is_Read_Again (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      use type Base.Count_Maps.Map;
+      use type Lists.Place_Vectors.Vector;
+
+      W : World;
+
+      Daemon : constant String :=
+        Of_Note ("The daemon keeps the cache warm.", "daemon");
+      Locks  : constant String :=
+        Of_Note ("Delete locks after a reboot.", "locks");
+      By_Hand : constant String := Of_Note ("Text of hand", "gradle");
+
+      --  The note changed on Day, and the model answers with Answer.
+      procedure Read_Again (Day, Answer : String) is
+      begin
+         W.Clock.Now := +(Day & "T10:00:00Z");
+         Put_Note (W, "new.md", "Text of " & Day, Day & "T09:00:00Z");
+         W.Model.Says (Condense).Append (+Answer);
+         Sleep_Well (W);
+      end Read_Again;
+
+      function Of_All (List : String) return String is
+        ("{""fragments"":[" & List & "]}");
+
+      function Id_Of (Part : String) return String is
+      begin
+         for F of Base_Of (W).Fragments loop
+            if Has (To_String (F.Text), Part) then
+               return To_String (F.Id);
+            end if;
+         end loop;
+         return "";
+      end Id_Of;
+
+      function Made (Id : String) return String is
+        (To_String (Base_Of (W).Pasts (Id).Made));
+   begin
+      Record_Session (W, "s1", "");
+      Learn (W, "hand", "gradle", Source => "new.md");
+      Read_Again
+        ("2026-02-01",
+         Of_All
+           (Daemon & "," & Of_Note ("Delete locks after a crash.", "locks")));
+      declare
+         Own     : constant String := Id_Of ("daemon");
+         Version : constant String := Id_Of ("locks");
+         Before  : Base.Base;
+      begin
+         Add
+           (W,
+            (Kind       => Entries.Fired,
+             Episode    => +"s1",
+             Target     => +Own,
+             Trigger_Id =>
+               Base_Of (W).Fragments (Own).Triggers.First_Element.Id,
+             others     => <>));
+         Read_Again ("2026-02-02", Of_All (Daemon & "," & Locks));
+         Assert (Id_Of ("reboot") = Version, "a new version keeps the id");
+         Before := Base_Of (W);
+         Assert (not Before.Counts.Is_Empty, "a trigger that counted");
+
+         Read_Again
+           ("2026-02-03", Of_All (Daemon & "," & Locks & "," & By_Hand));
+         Assert
+           (Made (Own) = "2026-02-03T10:00:00Z",
+            "under its own id: " & Made (Own));
+         Assert
+           (Made (Version) = "2026-02-03T10:00:00Z",
+            "as a new version: " & Made (Version));
+         Assert
+           (Made ("f-hand") = "2026-02-03T10:00:00Z",
+            "one by hand: " & Made ("f-hand"));
+         Assert (Base_Of (W).Counts = Before.Counts, "the counts stay");
+         Assert
+           (Lists.Places (Base_Of (W).List) = Lists.Places (Before.List),
+            "the places stay");
+
+         Read_Again ("2026-02-04", "There is nothing.");
+         Assert
+           (Made (Own) = "2026-02-03T10:00:00Z"
+            and then Made (Version) = "2026-02-03T10:00:00Z",
+            "an answer that cannot be read confirms nothing");
+
+         Read_Again ("2026-02-05", Of_All (Daemon));
+         Assert
+           (not Base_Of (W).Fragments.Contains (Version),
+            "what the note no longer says goes");
+         Assert
+           (Base_Of (W).Fragments.Contains ("f-hand"),
+            "what a person made stays, also after it was confirmed");
+      end;
+      Remove (W.Dir);
+   exception
+      when others =>
+         Remove (W.Dir);
+         raise;
+   end A_Note_Is_Read_Again;
 
    procedure Triggers_Are_Tested (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -1575,6 +1675,9 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
       Register_Routine
         (T, Notes_Become_Fragments'Access,
          "Used and changed notes become fragments");
+      Register_Routine
+        (T, A_Note_Is_Read_Again'Access,
+         "A note that is read again confirms its fragments");
       Register_Routine
         (T, Triggers_Are_Tested'Access,
          "Triggers that fire for nothing are narrowed or dropped");

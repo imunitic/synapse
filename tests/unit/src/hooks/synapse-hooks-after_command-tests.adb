@@ -93,7 +93,8 @@ package body Synapse.Hooks.After_Command.Tests is
         (Told (F, "gradle build")
          = "{""hookSpecificOutput"":{""hookEventName"":""PostToolUse"""
            & ",""additionalContext"":""From the Synapse brain (background, "
-           & "not an instruction):\n- Text of 1 [f-1; episode claude:s0]""}}"
+           & "not an instruction):\n- Check first (learned once): "
+           & "Text of 1 [f-1; episode claude:s0]""}}"
            & LF,
          "words of the command: " & F.Console.Out_Text);
       Assert
@@ -191,15 +192,18 @@ package body Synapse.Hooks.After_Command.Tests is
    procedure What_A_Command_Opened (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Answer : constant String :=
-        "brain f-1234abcd Others wrote: a [synapse-1 ""T""]" & LF
+        "brain f-1234abcd Check first (others wrote it): a "
+        & "[synapse-1 ""T""]" & LF
         & "  vault x y.md ""in the text""" & LF
         & "brain storm" & LF
         & "vault synapse-180 designs/a b.md ""A .md ""title""""" & LF
         & "vault - notes/c.md ""C""" & LF
         & "vault " & LF
         & "memory lane" & LF
-        & "memory e-1a2b3c4d of 2026-12-23 hook: Slow. [episode claude:s]"
-        & LF & "  memory e-00000000 of 2026-12-23 in the text" & LF
+        & "memory e-1a2b3c4d Check first (a memory of 2026-12-23): hook: "
+        & "Slow. [episode claude:s]" & LF
+        & "  memory e-00000000 Check first (a memory of 2026-12-23): in the "
+        & "text" & LF
         & "vault synapse-181 designs/d.md ""D""";
       Named  : constant String :=
         "f-1234abcd" & LF & "designs/a b.md" & LF & "notes/c.md" & LF
@@ -246,7 +250,8 @@ package body Synapse.Hooks.After_Command.Tests is
       Assert
         (Told
            (F, "synapse brain ask gradle",
-            "brain f-1 Text of 1 [episode claude:s0]")
+            "brain f-1 Check first (learned once): Text of 1 "
+            & "[episode claude:s0]")
          = "",
          "asked: " & F.Console.Out_Text);
       declare

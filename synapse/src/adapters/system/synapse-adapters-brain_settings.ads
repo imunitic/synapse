@@ -1,4 +1,5 @@
 with Synapse.Adapters.Conf_Files;
+with Synapse.Core.Text_Lists;
 
 --  The settings of the brain, read together so that every part of it goes by
 --  the same values.
@@ -15,8 +16,13 @@ package Synapse.Adapters.Brain_Settings is
       --  Fragments and pointers with prompts and results.
       Lookup       : Boolean  := True;
 
-      --  A pinned fragment stops a command once.
+      --  A pinned fragment stops a command once, and any other one what is
+      --  irreversible.
       Stop         : Boolean  := True;
+
+      --  Actions that count as irreversible beside those that are known, each
+      --  as the person writes it, such as `docker push`.
+      Irreversible : Core.Text_Lists.Vector;
 
       --  The daily run with a model.
       Sleep        : Boolean  := False;

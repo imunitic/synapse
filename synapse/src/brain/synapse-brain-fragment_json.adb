@@ -11,7 +11,7 @@ package body Synapse.Brain.Fragment_Json is
      (case S is
          when Neither         => "neither",
          when After_Error     => "after-error",
-         when Before_Undoable => "before-undoable");
+         when Before_Irreversible => "before-irreversible");
 
    ---------------------------------------------------------------------------
    --  Writing

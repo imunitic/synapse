@@ -70,11 +70,17 @@ package body Synapse.Test_Brain is
       Add (Dir, (Kind => Entries.Fragment_Made, Made => F, others => <>));
    end Learn;
 
-   procedure Pin (Dir : Scratch; Name : String) is
+   procedure Pin
+     (Dir      : Scratch;
+      Name     : String;
+      Severity : Synapse.Brain.Severity := Synapse.Brain.Warn) is
    begin
       Add
         (Dir,
-         (Kind => Entries.Pinned, Target => +("f-" & Name), others => <>));
+         (Kind     => Entries.Pinned,
+          Target   => +("f-" & Name),
+          Severity => Severity,
+          others   => <>));
    end Pin;
 
    procedure Remember

@@ -44,7 +44,8 @@ usage: synapse <subcommand> [args]
   brain remember --matter <words>|--stand --session <harness>:<id> [...]   keep what happened, on stdin
   brain forget|unmark <id>   delete an experience, or say that it is no fact
   brain list [--topic <name>] [--format json|text]   what the brain holds
-  brain pin|unpin <id>       keep a fragment outside the list, or put it back
+  brain pin [--severity warn|ask] <id>   keep a fragment outside the list, as a rule
+  brain unpin <id>           put it back into the list
   brain nap [--rebuild]      work what is new into the brain
   brain sleep --harness <name>   learn from past sessions and notes, with a model
   brain report [<date>]      what the sleep runs of a day did
@@ -215,7 +216,7 @@ usage: synapse projects [list] [--format json|text]
 ```
 usage: synapse brain ask <text>
        synapse brain learn --cue <words> [--cue <words>]...
-                           [--state after-error|before-undoable]
+                           [--state after-error|before-irreversible]
                            [--source <note path> | --session <harness>:<id>]
                            [--general | [--private] [--topic <name> [--new-topic]]]
                            [--corrects <id>] [--from <id>]
@@ -227,7 +228,7 @@ usage: synapse brain ask <text>
        synapse brain forget <id>
        synapse brain unmark <id>
        synapse brain list [--topic <name>] [--format json|text]
-       synapse brain pin <id>
+       synapse brain pin [--severity warn|ask] <id>
        synapse brain unpin <id>
        synapse brain nap [--rebuild]
        synapse brain sleep --harness claude|codex|opencode
@@ -265,7 +266,9 @@ usage: synapse brain ask <text>
          experiences, open contradictions and what was searched for and not
          found
   pin    keeps a fragment outside the list: it is never forgotten, and stops
-         a command that wakes it once
+         a command that wakes it once. With --severity warn, the default, the
+         agent has to take care, with ask it has to ask you first. Pinning
+         again changes the severity
   nap    works what is new in the record and the vault into the brain;
          --rebuild does so from the beginning
   sleep  learns from past sessions and from notes with the model of the
@@ -585,7 +588,8 @@ usage: synapse-hook <hook> [--harness <claude|codex|opencode>]
   prompt-context   UserPromptSubmit: refresh a code index that fell behind,
                    and give what the brain knows about the prompt
   before-command   PreToolUse: stop a command once when a pinned fragment
-                   is about it
+                   is about it, or any fragment when it can't be taken
+                   back
   after-command    PostToolUse, PostToolUseFailure: give what the brain
                    knows about a command and its result
   session-start    SessionStart: refresh the code index, inject the vault

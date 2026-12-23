@@ -28,6 +28,7 @@ package body Synapse.Commands.Brain.Tests is
    use Synapse.Test_Scratch;
    use type Synapse.Brain.Experiences.Experience_Kind;
    use type Synapse.Brain.Situation;
+   use type Synapse.Brain.Severity;
    use type Lists.Vector;
 
    package Process_Runner renames Synapse.Ports.Process_Runner;
@@ -166,6 +167,9 @@ package body Synapse.Commands.Brain.Tests is
       Do_It (F, Args ("ask", "two", "texts"), 2);
       Do_It (F, Args ("pin"), 2);
       Do_It (F, Args ("unpin", "f-1", "f-2"), 2);
+      Do_It (F, Args ("pin", "--severity", "ask"), 2);
+      Do_It (F, Args ("pin", "--severity", "error", "f-1"), 2);
+      Do_It (F, Args ("unpin", "--severity", "ask", "f-1"), 2);
       Do_It (F, Args ("nap", "--now"), 2);
       Do_It (F, Args ("sleep"), 2);
       Do_It (F, Args ("sleep", "--harness", "vim"), 2);
@@ -257,6 +261,40 @@ package body Synapse.Commands.Brain.Tests is
          raise;
    end Ask_Goes_On_To_The_Vault;
 
+   procedure Ask_Says_How_Sure_It_Is (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir   : constant Scratch := Make;
+      F     : aliased Fixture;
+      Known : Synapse.Brain.Fragments.Fragment;
+      Items : Entries.Entry_Vectors.Vector;
+   begin
+      Set_Up (F, Dir);
+      Known.Id := +"f-0000000a";
+      Known.Text := +"Hurl prints the token.";
+      Known.Version := +"hurl 6.1";
+      Known.Source := +"designs/wd/Gradle cache.md";
+      Items.Append
+        (Entries.Item'
+           (Kind => Entries.Fragment_Made, Made => Known, others => <>));
+      Assert (Store.Add (Root (F), Items), "a fragment with a version");
+      Do_It (F, Args ("ask", "hurl 6.1.2 token"));
+      Assert
+        (Has (F.Console.Out_Text, "brain f-0000000a Hurl prints"),
+         "its version: " & F.Console.Out_Text);
+      Do_It (F, Args ("ask", "hurl 7.0 token"));
+      Assert
+        (Has
+           (F.Console.Out_Text,
+            "brain f-0000000a Check first (it holds for version 6.1, not "
+            & "7.0): Hurl prints"),
+         "another one: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Ask_Says_How_Sure_It_Is;
+
    procedure A_Gap_Is_Recorded (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Dir : constant Scratch := Make;
@@ -266,7 +304,8 @@ package body Synapse.Commands.Brain.Tests is
       Do_It (F, Args ("ask", "xylophone"));
       Assert
         (F.Console.Out_Text =
-         "nothing found in the brain or the vault" & LF,
+         "nothing found in the brain or the vault. Nothing is known about "
+         & "this here: look it up, and do not answer from memory" & LF,
          "says so: " & F.Console.Out_Text);
       Assert
         (Base_Of (F).Gaps.First_Element = "xylophone", "the gap is kept");
@@ -276,6 +315,11 @@ package body Synapse.Commands.Brain.Tests is
       F.Vars.Set ("SYNAPSE_VAULT_DIR", Path (Dir, "gone"));
       Do_It (F, Args ("ask", "marimba"));
       Assert (Has (F.Console.Err_Text, "no vault"), "without a vault");
+      Assert
+        (F.Console.Out_Text =
+         "nothing found in the brain. The vault could not be searched, so "
+         & "it may still be known there" & LF,
+         "only the brain: " & F.Console.Out_Text);
       Assert
         (Natural (Base_Of (F).Gaps.Length) = 1,
          "half a search shows no gap");
@@ -297,7 +341,8 @@ package body Synapse.Commands.Brain.Tests is
            Learn
              (F, "Look in the threads" & LF & "vault too.", "Slack answer");
          Line : constant String :=
-           "brain " & Id & " Look in the threads" & LF &
+           "brain " & Id & " Check first (learned once): " &
+           "Look in the threads" & LF &
            "  vault too. [episode claude:s1]" & LF;
       begin
          Do_It (F, Args ("ask", "slack"));
@@ -329,7 +374,7 @@ package body Synapse.Commands.Brain.Tests is
       declare
          Id    : constant String :=
            Learn
-             (F, "Read first.", "git push", "--state", "before-undoable");
+             (F, "Read first.", "git push", "--state", "before-irreversible");
          Again : constant String := Learn (F, "Read first.", "helm");
          Wide  : constant String :=
            Learn (F, "Read twice.", "helm", "--general");
@@ -344,7 +389,8 @@ package body Synapse.Commands.Brain.Tests is
             "each word of a cue is a term");
          Assert
            (not Made.Triggers (1).Any
-            and then Made.Triggers (1).State = Synapse.Brain.Before_Undoable
+            and then Made.Triggers (1).State
+                     = Synapse.Brain.Before_Irreversible
             and then Made.Triggers (2).Any,
             "the state of each");
          Assert
@@ -467,8 +513,16 @@ package body Synapse.Commands.Brain.Tests is
             Before : constant String := Record_Text (F);
          begin
             Do_It (F, Args ("pin", Id));
+            Do_It (F, Args ("pin", "--severity", "warn", Id));
             Assert (Record_Text (F) = Before, "a second pin writes nothing");
          end;
+         Assert (Base_Of (F).Pins (Id) = Synapse.Brain.Warn, "it warns");
+         Do_It (F, Args ("pin", "--severity", "ask", Id));
+         Assert (Base_Of (F).Pins (Id) = Synapse.Brain.Ask, "now it asks");
+         Do_It (F, Args ("pin", Id));
+         Assert (Base_Of (F).Pins (Id) = Synapse.Brain.Warn, "and warns");
+         Do_It (F, Args ("list"));
+         Assert (Has (F.Console.Out_Text, ", warn: Read first."), "listed");
          Do_It (F, Args ("unpin", Id));
          Assert (not Base_Of (F).Pins.Contains (Id), "unpinned");
          Do_It (F, Args ("pin", "f-00000000"), 1);
@@ -506,7 +560,7 @@ package body Synapse.Commands.Brain.Tests is
          Pinned : constant String := Learn (F, "Three.", "gamma", "--general");
          Items  : Entries.Entry_Vectors.Vector;
       begin
-         Do_It (F, Args ("pin", Pinned));
+         Do_It (F, Args ("pin", "--severity", "ask", Pinned));
          Items.Append
            (Entries.Item'
               (Kind       => Entries.Fired,
@@ -534,6 +588,7 @@ package body Synapse.Commands.Brain.Tests is
                and then
                  Place (Text, First) < Place (Text, "contradictions:"),
                "pinned, the newest first, contradictions: " & Text);
+            Assert (Has (Text, Pinned & ", ask: Three."), "how: " & Text);
             Assert
               (Has (Text, " alpha: fired 1, helped 0" & LF), "counts");
             Assert
@@ -546,6 +601,12 @@ package body Synapse.Commands.Brain.Tests is
          begin
             Assert (Synapse.Core.JSON.Parse (Text).Ok, "JSON: " & Text);
             Assert (Has (Text, """format"":""synapse-brain/v1"""), "format");
+            Assert
+              (Ada.Strings.Fixed.Count (Text, """severity"":") = 1
+               and then
+                 Place (Text, """severity"":""ask""")
+                 < Place (Text, """fragments"":"),
+               "only a pinned one has a severity: " & Text);
             Assert (Has (Text, """terms"":[""alpha""]"), "terms");
             Assert (Has (Text, """fired"":1,""helped"":0"), "counts");
             Assert
@@ -583,6 +644,20 @@ package body Synapse.Commands.Brain.Tests is
            (Has (F.Console.Out_Text, "vault wd-007")
             and then not Has (F.Console.Out_Text, "brain "),
             "only the vault: " & F.Console.Out_Text);
+         Do_It (F, Args ("ask", "xylophone"));
+         Assert
+           (F.Console.Out_Text =
+            "nothing found in the vault. The brain could not be read, so it "
+            & "may still be known there" & LF,
+            "nothing in the vault: " & F.Console.Out_Text);
+         F.Vars.Set ("SYNAPSE_VAULT_DIR", Path (Dir, "gone"));
+         Do_It (F, Args ("ask", "xylophone"));
+         Assert
+           (F.Console.Out_Text =
+            "neither the brain nor the vault could be searched, so nothing "
+            & "can be said about what is known" & LF,
+            "neither of them: " & F.Console.Out_Text);
+         F.Vars.Set ("SYNAPSE_VAULT_DIR", Path (Dir, "vault"));
          Do_It (F, Args ("list"), 1);
          Do_It (F, Args ("pin", Id), 1);
          Do_It (F, Args ("nap"));
@@ -635,8 +710,9 @@ package body Synapse.Commands.Brain.Tests is
          E     : constant Synapse.Brain.Experiences.Experience :=
            Base_Of (F).Experiences (Id);
          Line  : constant String :=
-           "memory " & Id & " of 2026-01-05 Session hook: It gets a second,"
-           & LF & "  so the nap starts later. [episode claude:s1]" & LF;
+           "memory " & Id & " Check first (a memory of 2026-01-05): "
+           & "Session hook: It gets a second," & LF
+           & "  so the nap starts later. [episode claude:s1]" & LF;
       begin
          Assert
            (E.Kind = Synapse.Brain.Experiences.Happened
@@ -680,8 +756,10 @@ package body Synapse.Commands.Brain.Tests is
                Assert
                  (Has
                     (Text,
-                     "memory " & Kept & " of 2026-01-05 where things"
-                     & " stand: Gradle comes next."),
+                     "memory " & Kept & " Check first (where "
+                     & (if E.What.Topic = "" then "things"
+                        else To_String (E.What.Topic))
+                     & " stood on 2026-01-05): Gradle comes next."),
                   "the stand: " & Text);
             end;
             for Matter of
@@ -968,7 +1046,8 @@ package body Synapse.Commands.Brain.Tests is
                "off: " & F.Console.Err_Text);
          end loop;
          Do_It (F, Args ("ask", "hook"));
-         Assert (not Has (F.Console.Out_Text, "memory"), "nothing comes up");
+         Assert
+           (not Has (F.Console.Out_Text, "memory " & Id), "nothing comes up");
          Do_It (F, Args ("forget", Id));
          F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "on");
          Assert
@@ -1321,6 +1400,8 @@ package body Synapse.Commands.Brain.Tests is
         (T, Switched_Off'Access, "Switched off only the help answers");
       Register_Routine
         (T, Ask_Goes_On_To_The_Vault'Access, "Ask goes on to the vault");
+      Register_Routine
+        (T, Ask_Says_How_Sure_It_Is'Access, "Ask says how sure it is");
       Register_Routine (T, A_Gap_Is_Recorded'Access, "A gap is recorded");
       Register_Routine
         (T, A_Lesson_Before_And_After_A_Nap'Access,

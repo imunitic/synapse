@@ -253,75 +253,62 @@ package body Synapse.Brain.Lookups is
       end;
    end Origin;
 
-   function Statement
-     (F : Fragments.Fragment; Here : Unbounded_String) return String
-   is
+   --  Says what F is about when that is not at home at Here, or "".
+   function About
+     (F : Fragments.Fragment; Here : Unbounded_String) return String is
+     (if Is_Home (F.Topic, Here) then ""
+      else "About " & To_String (F.Topic) & ": ");
+
+   --  Text with its further lines indented, so that none of them can pass for
+   --  a line of the brain.
+   function Indented (Text : Unbounded_String) return String is
       Result : Unbounded_String;
    begin
-      if not Is_Home (F.Topic, Here) then
-         Append (Result, "About " & F.Topic & ": ");
-      end if;
-      if F.Guess then
-         Append (Result, "A guess, check before use: ");
-      end if;
-      if F.Foreign then
-         Append (Result, "Others wrote: ");
-      end if;
-      --  Indented, so that a line of the text cannot pass for a line of the
-      --  brain.
-      for C of To_String (F.Text) loop
+      for C of To_String (Text) loop
          Append (Result, C);
          if C = LF then
             Append (Result, "  ");
          end if;
       end loop;
       return To_String (Result);
-   end Statement;
+   end Indented;
+
+   function Statement
+     (B : Base.Base; F : Fragments.Fragment; R : Request) return String is
+     (About (F, R.Topic)
+      & Certainties.Mark
+          (Certainties.Of_Fragment
+             (B, F, To_String (R.Text), R.Topic, R.State))
+      & Indented (F.Text));
 
    function Line_Of
-     (B : Base.Base; F : Fragments.Fragment; Here : Unbounded_String)
-      return String
+     (B : Base.Base; F : Fragments.Fragment; R : Request) return String
    is
       From : constant String := Origin (B, F);
    begin
       return
-        "- " & Statement (F, Here) & " [" & To_String (F.Id)
+        "- " & Statement (B, F, R) & " [" & To_String (F.Id)
         & (if From = "" then "" else "; " & From) & "]";
    end Line_Of;
 
+   function Memory_Statement
+     (E     : Experiences.Experience;
+      Here  : Unbounded_String;
+      State : Situation := Neither) return String is
+     (Certainties.Mark (Certainties.Of_Experience (E, State))
+      & (if E.What.Title = "" then "" else Indented (E.What.Title) & ": ")
+      --  The mark of a stand has named its topic already.
+      & (if E.Kind = Experiences.Stand then "" else About (E.What, Here))
+      & Indented (E.What.Text));
+
    function Memory_Line
-     (E : Experiences.Experience; Here : Unbounded_String) return String
-   is
-      Day    : constant String :=
-        To_String (Head (E.Changed, 10));
-      Matter : constant String := To_String (E.What.Title);
-   begin
-      return
-        "- "
-        & (case E.Kind is
-             when Experiences.Stand                        =>
-               "Where "
-               & (if E.What.Topic = "" then "things"
-                  else To_String (E.What.Topic))
-               & " stood on ",
-             when Experiences.Happened | Experiences.Small => "A memory of ",
-             when Experiences.Open_Point                   =>
-               "A memory of an open point of ",
-             when Experiences.Closed_Point                 =>
-               "A memory of a closed point of ")
-        & Day
-        & ", check it before you act on it: "
-        & (if Matter = "" then "" else Matter & ": ")
-        --  A stand has named its topic already.
-        & Statement
-            (E.What,
-             (if E.Kind = Experiences.Stand then E.What.Topic else Here))
-        & " ["
-        & To_String (E.What.Id)
-        & (if E.What.Source = "" then ""
-           else "; " & To_String (E.What.Source))
-        & "]";
-   end Memory_Line;
+     (E     : Experiences.Experience;
+      Here  : Unbounded_String;
+      State : Situation := Neither) return String is
+     ("- " & Memory_Statement (E, Here, State) & " ["
+      & To_String (E.What.Id)
+      & (if E.What.Source = "" then "" else "; " & To_String (E.What.Source))
+      & "]");
 
    --  A note to point to.
    type Pointed is record
@@ -367,16 +354,22 @@ package body Synapse.Brain.Lookups is
    function At_Start
      (B : Base.Base; Here : Unbounded_String) return String
    is
+      --  Nothing is going on yet.
+      R      : constant Request := (Topic => Here, others => <>);
       Result : Unbounded_String;
 
       procedure Add_Pins (Topic : Unbounded_String) is
       begin
-         for Id of B.Pins loop
-            if B.Fragments.Contains (Id)
-              and then B.Fragments (Id).Topic = Topic
-            then
-               Append (Result, LF & Line_Of (B, B.Fragments (Id), Here));
-            end if;
+         for C in B.Pins.Iterate loop
+            declare
+               Id : constant String := Base.Pin_Maps.Key (C);
+            begin
+               if B.Fragments.Contains (Id)
+                 and then B.Fragments (Id).Topic = Topic
+               then
+                  Append (Result, LF & Line_Of (B, B.Fragments (Id), R));
+               end if;
+            end;
          end loop;
       end Add_Pins;
    begin
@@ -546,7 +539,7 @@ package body Synapse.Brain.Lookups is
                   F : constant Fragments.Fragment :=
                     B.Fragments (To_String (C.Id));
                begin
-                  Add_Line (Line_Of (B, F, R.Topic));
+                  Add_Line (Line_Of (B, F, R));
                   Sources.Include (To_String (F.Source));
                end;
                Add_Fired (C);
@@ -568,7 +561,7 @@ package body Synapse.Brain.Lookups is
             begin
                if E.What.Source /= Here and then not Was_Shown (B, R, C.Id)
                then
-                  Add_Line (Memory_Line (E, R.Topic));
+                  Add_Line (Memory_Line (E, R.Topic, R.State));
                   Add_Fired (C);
                   return;
                end if;
@@ -607,17 +600,24 @@ package body Synapse.Brain.Lookups is
          and then
            B.Episodes (To_String (R.Episode)).Stopped.Contains (Id));
    begin
-      if R.Episode = "" or else B.Pins.Is_Empty then
+      if R.Episode = ""
+        or else (B.Pins.Is_Empty and then R.State /= Before_Irreversible)
+      then
          return (Found => False);
       end if;
-      --  Only a pinned fact stops anything.
+      --  Only facts stop anything.
       for C of Woken (B, Layers.Facts, R, H, Touched (B, H)) loop
          declare
             Id : constant String := To_String (C.Id);
          begin
-            if B.Pins.Contains (Id)
-              and then not B.Fragments (Id).Foreign
+            if not B.Fragments (Id).Foreign
               and then not Has_Stopped (Id)
+              and then
+                (B.Pins.Contains (Id)
+                 or else
+                   (R.State = Before_Irreversible
+                    and then not B.Fragments (Id).Guess
+                    and then not Was_Shown (B, R, C.Id)))
             then
                return (Found => True, Value => B.Fragments (Id));
             end if;

@@ -24,7 +24,9 @@ package body Synapse.Hooks.Dispatch is
      "                   and give what the brain knows about the prompt" & LF &
      "  before-command   PreToolUse: stop a command once when a pinned" &
      " fragment" & LF &
-     "                   is about it" & LF &
+     "                   is about it, or any fragment when it can't be" &
+     " taken" & LF &
+     "                   back" & LF &
      "  after-command    PostToolUse, PostToolUseFailure: give what the" &
      " brain" & LF &
      "                   knows about a command and its result" & LF &

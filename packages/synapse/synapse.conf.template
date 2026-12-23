@@ -53,9 +53,15 @@ SYNAPSE_GRAMMARS_DIR="$HOME/.cache/synapse/grammars"
 # command. "on" or "off". Default on if unset.
 #SYNAPSE_BRAIN_LOOKUP=on
 
-# Let a pinned fragment stop a command once, with its text as the reason.
+# Let a pinned fragment stop a command once, with its text as the reason, and any
+# other fragment a command that cannot be taken back.
 # "on" or "off". Default on if unset.
 #SYNAPSE_BRAIN_STOP=on
+
+# Commands that cannot be taken back, beside those Synapse knows (such as rm and
+# git push), with commas between them. Each is a program and what follows it.
+# Nothing by default.
+#SYNAPSE_BRAIN_IRREVERSIBLE="docker push, terraform apply"
 
 # The daily sleep run, which sends transcripts and changed notes to a model to
 # find new fragments, and so uses tokens. "on" or "off". Default off if unset.

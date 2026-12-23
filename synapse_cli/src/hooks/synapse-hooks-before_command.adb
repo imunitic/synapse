@@ -18,40 +18,60 @@ package body Synapse.Hooks.Before_Command is
 
    LF : constant Character := Character'Val (10);
 
-   --  Stops Command when a pinned fragment is about it.
+   --  What to do about a command that was stopped, by the severity of the pin.
+   function Next_Step (S : Synapse.Brain.Severity) return String is
+     (case S is
+         when Synapse.Brain.Warn =>
+           "Check your command against it, then send it, changed or as it "
+           & "is. Nobody has to be asked.",
+         when Synapse.Brain.Ask  =>
+           "This is a rule and no refusal. Ask the person whether to go on, "
+           & "and send the same command again when the answer is yes. When "
+           & "the person has asked for exactly this already, that is the "
+           & "yes.");
+
+   --  What to do about a command that was stopped because it is irreversible.
+   Look_First : constant String :=
+     "This command can't be taken back. Check what is said above first, then "
+     & "send the command, changed or as it is. Only when you cannot check it, "
+     & "ask the person.";
+
+   --  Stops Command when a pinned fragment is about it, or when it is
+   --  irreversible and any fragment is.
    procedure Check
      (Env : Environment; S : Brain_Support.Session; Command : String)
    is
       Opened : constant Synapse.Brain.Store.Opened := Brain_Support.Open (S);
-      Pinned : Lookups.Maybe_Fragment;
+      R      : constant Lookups.Request :=
+        (Text    => To_Unbounded_String (Command),
+         Topic   => S.Topic,
+         Episode => S.Id,
+         Origin  => Synapse.Brain.Agents.Origin_Of (S.Harness),
+         State   =>
+           Synapse.Brain.Agents.Situations.Of_Command
+             (Command, Failed => False, Own => S.Settings.Irreversible));
+      Holds : Lookups.Maybe_Fragment;
       Items  : Entries.Entry_Vectors.Vector;
    begin
       if Opened.State /= Synapse.Brain.Store.Ready then
          return;
       end if;
-      Pinned :=
-        Lookups.Stopping
-          (Opened.Base,
-           (Text    => To_Unbounded_String (Command),
-            Topic   => S.Topic,
-            Episode => S.Id,
-            Origin  => Synapse.Brain.Agents.Origin_Of (S.Harness),
-            State   =>
-              Synapse.Brain.Agents.Situations.Of_Command
-                (Command, Failed => False)));
-      if not Pinned.Found then
+      Holds := Lookups.Stopping (Opened.Base, R);
+      if not Holds.Found then
          return;
       end if;
       declare
          Reason : constant String :=
            Synapse.Brain.Agents.Stop_Heading & LF
-           & Lookups.Line_Of (Opened.Base, Pinned.Value, S.Topic) & LF
-           & "Send the same command again to run it.";
+           & Lookups.Line_Of (Opened.Base, Holds.Value, R) & LF
+           & (if Opened.Base.Pins.Contains (To_String (Holds.Value.Id))
+              then Next_Step (Opened.Base.Pins (To_String (Holds.Value.Id)))
+              else Look_First);
       begin
          Items.Append
            (Entries.Item'
               (Kind   => Entries.Stopped,
-               Target => Pinned.Value.Id,
+               Target => Holds.Value.Id,
                others => <>));
          --  A stop that is not in the record would come again each time, and
          --  the command could never run.

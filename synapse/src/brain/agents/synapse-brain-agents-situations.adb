@@ -11,8 +11,25 @@ package body Synapse.Brain.Agents.Situations is
 
    LF : constant Character := Ada.Characters.Latin_1.LF;
 
-   --  Whether one command, given as its words, is hard to undo.
-   function Undoes_Badly (Words : Core.Text_Lists.Vector) return Boolean is
+   --  The words of Text between blanks.
+   function Split (Text : String) return Core.Text_Lists.Vector is
+      Result : Core.Text_Lists.Vector;
+      Start  : Positive := Text'First;
+   begin
+      for I in Text'First .. Text'Last + 1 loop
+         if I > Text'Last or else Text (I) = ' ' then
+            if I > Start then
+               Result.Append (To_Unbounded_String (Text (Start .. I - 1)));
+            end if;
+            Start := I + 1;
+         end if;
+      end loop;
+      return Result;
+   end Split;
+
+   --  Whether one command, given as its words, can't be taken back.
+   function Is_Final
+     (Words, Own : Core.Text_Lists.Vector) return Boolean is
 
       Next : Positive := 1;   --  the first word not looked at yet
 
@@ -78,6 +95,26 @@ package body Synapse.Brain.Agents.Situations is
            or else (Name = "pr" and then Subcommand = "merge");
       end Gh;
 
+      --  Whether the command is Named, one of Own. Next is behind the
+      --  program, and is there again afterwards.
+      function Is_Named (Program, Named : String) return Boolean is
+         Wanted : constant Core.Text_Lists.Vector := Split (Named);
+         First  : constant Positive := Next;
+         Result : Boolean :=
+           not Wanted.Is_Empty and then Wanted (1) = Program;
+      begin
+         for I in 2 .. Natural (Wanted.Length) loop
+            exit when not Result;
+            Result :=
+              (if Starts_With (To_String (Wanted (I)), "-")
+               then (for some J in First .. Natural (Words.Length) =>
+                       Words (J) = Wanted (I))
+               else Subcommand = To_String (Wanted (I)));
+         end loop;
+         Next := First;
+         return Result;
+      end Is_Named;
+
    begin
       Skip_To_Program;
       if At_End then
@@ -92,6 +129,8 @@ package body Synapse.Brain.Agents.Situations is
       begin
          Next := Next + 1;
          return
+           (for some Named of Own => Is_Named (Program, To_String (Named)))
+           or else
            (if Program = "rm" then True
             elsif Program = "git" then Git
             elsif Program = "gh" then Gh
@@ -106,7 +145,7 @@ package body Synapse.Brain.Agents.Situations is
             then Subcommand in "vault-delete" | "vault-rename"
             else False);
       end;
-   end Undoes_Badly;
+   end Is_Final;
 
    --  The quote that closes the one at Open, or 0.
    function Closing (Text : String; Open : Positive) return Natural is
@@ -237,7 +276,10 @@ package body Synapse.Brain.Agents.Situations is
          else Given);
    end Note_Of;
 
-   function Is_Hard_To_Undo (Command : String) return Boolean is
-     (for some Words of Commands_In (Command) => Undoes_Badly (Words));
+   function Is_Irreversible
+     (Command : String;
+      Own     : Core.Text_Lists.Vector := Core.Text_Lists.Vectors.Empty_Vector)
+      return Boolean is
+     (for some Words of Commands_In (Command) => Is_Final (Words, Own));
 
 end Synapse.Brain.Agents.Situations;

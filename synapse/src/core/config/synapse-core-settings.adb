@@ -16,6 +16,8 @@ package body Synapse.Core.Settings is
    Brain_Name             : aliased constant String := "SYNAPSE_BRAIN";
    Brain_Lookup_Name      : aliased constant String := "SYNAPSE_BRAIN_LOOKUP";
    Brain_Stop_Name        : aliased constant String := "SYNAPSE_BRAIN_STOP";
+   Irreversible_Name      : aliased constant String :=
+     "SYNAPSE_BRAIN_IRREVERSIBLE";
    Brain_Sleep_Name       : aliased constant String := "SYNAPSE_BRAIN_SLEEP";
    Brain_Evict_Name       : aliased constant String := "SYNAPSE_BRAIN_EVICT";
    Brain_Size_Name        : aliased constant String := "SYNAPSE_BRAIN_SIZE";
@@ -69,8 +71,11 @@ package body Synapse.Core.Settings is
      "Bring up what the brain knows with a prompt and with the result of a " &
      "command.";
    Brain_Stop_Text        : aliased constant String :=
-     "Let a pinned fragment stop a command once, with its text as the " &
-     "reason.";
+     "Let a pinned fragment stop a command once, and any other one a " &
+     "command that can't be taken back.";
+   Irreversible_Text      : aliased constant String :=
+     "Commands that can't be taken back, beside those Synapse knows, such " &
+     "as docker push, terraform apply.";
    Brain_Sleep_Text       : aliased constant String :=
      "The daily sleep run, which sends transcripts and changed notes to a " &
      "model to find new fragments. It uses tokens.";
@@ -155,6 +160,8 @@ package body Synapse.Core.Settings is
        Switch_Kind, False, True, No_Choices'Access),
       (Brain_Stop_Name'Access, Brain_Stop_Text'Access, On_Default'Access,
        Switch_Kind, False, True, No_Choices'Access),
+      (Irreversible_Name'Access, Irreversible_Text'Access, No_Default'Access,
+       List_Kind, False, True, No_Choices'Access),
       (Brain_Sleep_Name'Access, Brain_Sleep_Text'Access, Off_Default'Access,
        Switch_Kind, False, True, No_Choices'Access),
       (Brain_Evict_Name'Access, Brain_Evict_Text'Access, Evict_Default'Access,

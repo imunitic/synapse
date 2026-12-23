@@ -89,6 +89,19 @@ package Synapse.Brain.Base is
       Firings : Firing_Vectors.Vector;
    end record;
 
+   --  What happened to a fragment, as far as its certainty needs it.
+   type Past is record
+      --  When its text was last taken from its source, or "".
+      Made  : Unbounded_String;
+
+      --  The episodes that used it, each as in the Source of a fragment. The
+      --  one that made it can be among them.
+      Users : Core.Text_Lists.Set;
+   end record;
+
+   --  The most Users that are kept: the one that made it, and two others.
+   Most_Users : constant := 3;
+
    --  Two fragments that cannot both be true, for a person to decide.
    type Contradiction is record
       Target : Unbounded_String;
@@ -138,6 +151,10 @@ package Synapse.Brain.Base is
      Ada.Containers.Indefinite_Ordered_Maps (String, Unbounded_String);
    package Fragment_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Fragments.Fragment);
+   package Past_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps (String, Past);
+   package Pin_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps (String, Severity);
    package Experience_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Experiences.Experience);
    package Act_Maps renames Experiences.Act_Maps;
@@ -173,8 +190,12 @@ package Synapse.Brain.Base is
       --  By id.
       Fragments : Fragment_Maps.Map;
 
-      --  The ids of the pinned ones. Every other fragment is in List.
-      Pins : Core.Text_Lists.Set;
+      --  By fragment id.
+      Pasts : Past_Maps.Map;
+
+      --  The severity of the pinned ones, by id. Every other fragment is in
+      --  List.
+      Pins : Pin_Maps.Map;
 
       List : Lists.List;
 

@@ -61,8 +61,9 @@ package Synapse.Commands.Usage is
       "that it is no fact" & LF &
       "  brain list [--topic <name>] [--format json|text]   w" &
       "hat the brain holds" & LF &
-      "  brain pin|unpin <id>       keep a fragment outside the l" &
-      "ist, or put it back" & LF &
+      "  brain pin [--severity warn|ask] <id>   keep a fragment ou" &
+      "tside the list, as a rule" & LF &
+      "  brain unpin <id>           put it back into the list" & LF &
       "  brain nap [--rebuild]      work what is new into the bra" &
       "in" & LF &
       "  brain sleep --harness <name>   learn from past sessions " &

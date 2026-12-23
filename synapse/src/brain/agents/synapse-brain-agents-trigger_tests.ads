@@ -58,11 +58,14 @@ package Synapse.Brain.Agents.Trigger_Tests is
    --  - the person's next turn is a correction.
    --
    --  Examples are only taken from sessions of Examples_From, because they
-   --  go into a prompt, and a conversation goes to no other provider.
+   --  go into a prompt, and a conversation goes to no other provider. Own is
+   --  that of Situations.Is_Irreversible.
    procedure Try
      (Probes        : in out Probe_Vectors.Vector;
       Over          : Session;
-      Examples_From : Harness_Kind);
+      Examples_From : Harness_Kind;
+      Own           : Core.Text_Lists.Vector :=
+        Core.Text_Lists.Vectors.Empty_Vector);
 
    --  Adds to Failed_In of every probe that fits a failed command of Over,
    --  once for the session. A command that calls the brain does not count.

@@ -63,9 +63,10 @@ package body Synapse.Hooks.Before_Command.Tests is
         (Asked (F, "make deploy")
          = "{""hookSpecificOutput"":{""hookEventName"":""PreToolUse"""
            & ",""permissionDecision"":""deny"",""permissionDecisionReason"":"
-           & """The Synapse brain stopped this command once, because of a "
-           & "pinned fragment:\n- Text of 1 [f-1; episode claude:s0]\n"
-           & "Send the same command again to run it.""}}" & ASCII.LF,
+           & """The Synapse brain stopped this command once:"
+           & "\n- Take care: Text of 1 [f-1; episode "
+           & "claude:s0]\nCheck your command against it, then send it, "
+           & "changed or as it is. Nobody has to be asked.""}}" & ASCII.LF,
          "the first time: " & F.Console.Out_Text);
       declare
          Stops : constant Entries.Entry_Vectors.Vector :=
@@ -83,6 +84,43 @@ package body Synapse.Hooks.Before_Command.Tests is
          Remove (Dir);
          raise;
    end A_Pinned_Fragment_Stops_A_Command_Once;
+
+   procedure The_Severity_Says_What_To_Do
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      function Says (Part : String) return Boolean is
+        (Ada.Strings.Fixed.Index (F.Console.Out_Text, Part) > 0);
+   begin
+      Use_Brain (F, Dir);
+      Learn (Dir, "1", "git push");
+      Learn (Dir, "2", "git reset");
+      Pin (Dir, "1", Synapse.Brain.Warn);
+      Pin (Dir, "2", Synapse.Brain.Ask);
+      Assert (Is_Denial (Asked (F, "git push origin")), "a warning stops");
+      Assert
+        (Says ("\n- Take care: Text of 1 [")
+         and then Says ("\nCheck your command against it, then send it, "
+                        & "changed or as it is. Nobody has to be asked."""),
+         "a warning, whatever the command: " & F.Console.Out_Text);
+      Assert (Is_Denial (Asked (F, "git reset --hard")), "a rule stops");
+      Assert
+        (Says ("\n- A rule, ask before you break it: Text of 2 [")
+         and then Says ("\nThis is a rule and no refusal. Ask the person "
+                        & "whether to go on, and send the same command again "
+                        & "when the answer is yes. When the person has asked "
+                        & "for exactly this already, that is the yes."""),
+         "one that asks: " & F.Console.Out_Text);
+      Assert (Asked (F, "git reset --hard") = "", "it too stops once");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end The_Severity_Says_What_To_Do;
 
    procedure The_Same_For_Every_Harness
      (T : in out Test_Cases_Class)
@@ -118,7 +156,7 @@ package body Synapse.Hooks.Before_Command.Tests is
          raise;
    end The_Same_For_Every_Harness;
 
-   procedure Only_Before_What_Is_Hard_To_Undo
+   procedure Only_Before_What_Is_Irreversible
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -128,7 +166,7 @@ package body Synapse.Hooks.Before_Command.Tests is
       Use_Brain (F, Dir);
       Learn
         (Dir, "1", "widget",
-         Any => False, State => Synapse.Brain.Before_Undoable);
+         Any => False, State => Synapse.Brain.Before_Irreversible);
       Pin (Dir, "1");
       Assert (Asked (F, "ls widget") = "", "a harmless command");
       Assert (Is_Denial (Asked (F, "rm widget")), "one that is not");
@@ -137,7 +175,36 @@ package body Synapse.Hooks.Before_Command.Tests is
       when others =>
          Remove (Dir);
          raise;
-   end Only_Before_What_Is_Hard_To_Undo;
+   end Only_Before_What_Is_Irreversible;
+
+   procedure Any_Fragment_Before_What_Is_Irreversible
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Brain (F, Dir);
+      Learn (Dir, "1", "widget");
+      Assert (Asked (F, "ls widget") = "", "a harmless command runs");
+      declare
+         Text : constant String := Asked (F, "rm widget");
+      begin
+         Assert (Is_Denial (Text), "one that is not is stopped: " & Text);
+         Assert
+           (Ada.Strings.Fixed.Index (Text, "can't be taken back): ") > 0,
+            "with its level: " & Text);
+         Assert
+           (Ada.Strings.Fixed.Index (Text, "when you cannot check it") > 0,
+            "and what to do: " & Text);
+      end;
+      Assert (Asked (F, "rm widget") = "", "it runs when it is sent again");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Any_Fragment_Before_What_Is_Irreversible;
 
    procedure Only_Pinned_Ones_Of_One_S_Own_Stop
      (T : in out Test_Cases_Class)
@@ -258,10 +325,16 @@ package body Synapse.Hooks.Before_Command.Tests is
         (T, A_Pinned_Fragment_Stops_A_Command_Once'Access,
          "A pinned fragment stops a command once");
       Register_Routine
+        (T, The_Severity_Says_What_To_Do'Access,
+         "The severity says what to do");
+      Register_Routine
         (T, The_Same_For_Every_Harness'Access,
          "The same for every harness");
       Register_Routine
-        (T, Only_Before_What_Is_Hard_To_Undo'Access,
+        (T, Any_Fragment_Before_What_Is_Irreversible'Access,
+         "Any fragment stops what is irreversible once");
+      Register_Routine
+        (T, Only_Before_What_Is_Irreversible'Access,
          "Only before what is hard to undo");
       Register_Routine
         (T, Only_Pinned_Ones_Of_One_S_Own_Stop'Access,

@@ -30,7 +30,7 @@ package Synapse.Brain.Agents.Situations is
    --  right after the subcommand, unless it is an option or holds a variable.
    function Note_Of (Call : Core.Text_Lists.Vector) return String;
 
-   --  Whether Command runs something that is hard to undo:
+   --  Whether Command runs something that can't be taken back:
    --
    --  - `rm`;
    --  - `git` with `push`, `reset --hard`, `clean`, `branch -D`,
@@ -40,18 +40,28 @@ package Synapse.Brain.Agents.Situations is
    --    `rollout`;
    --  - `helm` with `install`, `upgrade`, `uninstall` or `rollback`;
    --  - `npm publish`;
-   --  - `synapse vault-delete` and `synapse vault-rename`.
+   --  - `synapse vault-delete` and `synapse vault-rename`;
+   --  - what Own names, each a program and what has to follow it, such as
+   --    `docker push`: words in this order, with options between them or not,
+   --    and an option anywhere.
    --
    --  Every command in it counts, also after `cd x &&`, `sudo` or a variable,
    --  and with options before the subcommand, as in `git -C x push`. What
    --  stands in quotes, in a comment or in a script it starts is not looked
    --  at. This is a hint and no protection: a command can hide from it.
-   function Is_Hard_To_Undo (Command : String) return Boolean;
+   function Is_Irreversible
+     (Command : String;
+      Own     : Core.Text_Lists.Vector := Core.Text_Lists.Vectors.Empty_Vector)
+      return Boolean;
 
    --  The situation around Command: after it when it Failed, else before it.
-   function Of_Command (Command : String; Failed : Boolean) return Situation
+   function Of_Command
+     (Command : String;
+      Failed  : Boolean;
+      Own     : Core.Text_Lists.Vector := Core.Text_Lists.Vectors.Empty_Vector)
+      return Situation
    is (if Failed then After_Error
-       elsif Is_Hard_To_Undo (Command) then Before_Undoable
+       elsif Is_Irreversible (Command, Own) then Before_Irreversible
        else Neither);
 
 end Synapse.Brain.Agents.Situations;

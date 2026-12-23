@@ -19,7 +19,7 @@ package body Synapse.Brain.Entries.Tests is
       Result : Fragments.Trigger :=
         (Id      => +"t-00000001",
          Any     => False,
-         State   => Before_Undoable,
+         State   => Before_Irreversible,
          Origin  => +"codex",
          others  => <>);
    begin
@@ -66,8 +66,12 @@ package body Synapse.Brain.Entries.Tests is
             Result.Target     := +"f-00000001";
             Result.Trigger_Id := +"t-00000001";
 
-         when Stopped | Used | Pinned | Unpinned | Condensed =>
+         when Stopped | Used | Unpinned | Condensed =>
             Result.Target := +"f-00000001";
+
+         when Pinned =>
+            Result.Target   := +"f-00000001";
+            Result.Severity := Ask;
 
          when Remembered =>
             Result.Target := +"e-00000001";
@@ -135,6 +139,32 @@ package body Synapse.Brain.Entries.Tests is
          "an unknown member is ignored");
    end The_Members_Of_A_Line;
 
+   procedure The_Severity_Of_A_Pin (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Pin : Item (Pinned);
+   begin
+      Pin.Target := +"f-1";
+      Assert
+        (To_Line (Pin) = "{""kind"":""pinned"",""target"":""f-1""}",
+         "a warning is left out: " & To_Line (Pin));
+      Assert
+        (From_Line (To_Line (Pin)) = (Found => True, Value => Pin),
+         "a warning and back");
+      Assert
+        (From_Line
+           ("{""kind"":""pinned"",""target"":""f-1"",""severity"":""warn""}")
+         = (Found => True, Value => Pin),
+         "a warning that is written out");
+      Pin.Severity := Ask;
+      Assert
+        (To_Line (Pin)
+         = "{""kind"":""pinned"",""target"":""f-1"",""severity"":""ask""}",
+         "asking: " & To_Line (Pin));
+      Assert
+        (From_Line (To_Line (Pin)) = (Found => True, Value => Pin),
+         "asking and back");
+   end The_Severity_Of_A_Pin;
+
    procedure A_Member_Of_Another_Kind (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Used : Item (Entries.Used);
@@ -169,6 +199,9 @@ package body Synapse.Brain.Entries.Tests is
       Check ("{""kind"":""dreamt""}");
       Check ("{""kind"":7}");
       Check ("{""kind"":""used"",""target"":7}");
+      Check ("{""kind"":""pinned"",""target"":""f-1"",""severity"":""no""}");
+      Check ("{""kind"":""pinned"",""target"":""f-1"",""severity"":""""}");
+      Check ("{""kind"":""pinned"",""target"":""f-1"",""severity"":1}");
       Check ("{""kind"":""episode_began"",""cleared"":""yes""}");
       Check ("{""kind"":""replayed"",""count"":-1}");
       Check ("{""kind"":""replayed"",""count"":99999999999}");
@@ -230,6 +263,8 @@ package body Synapse.Brain.Entries.Tests is
         (T, Every_Kind_There_And_Back'Access, "Every kind there and back");
       Register_Routine
         (T, The_Members_Of_A_Line'Access, "The members of a line");
+      Register_Routine
+        (T, The_Severity_Of_A_Pin'Access, "The severity of a pin");
       Register_Routine
         (T, A_Member_Of_Another_Kind'Access, "A member of another kind");
       Register_Routine

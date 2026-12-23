@@ -2,6 +2,7 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
 with Synapse.Brain.Base;
+with Synapse.Brain.Certainties;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
@@ -59,15 +60,13 @@ package Synapse.Brain.Lookups is
    function Fits
      (T : Fragments.Trigger; R : Request; H : Heard) return Boolean;
 
-   --  Whether what is about Topic is at home in an episode at Here.
-   function Is_Home (Topic, Here : Unbounded_String) return Boolean is
-     (Topic = General or else Topic = Here);
+   function Is_Home (Topic, Here : Unbounded_String) return Boolean
+   renames Certainties.Is_Home;
 
-   --  Whether something about Topic may come up at Here at all.
    function May_Come_Up
      (Topic : Unbounded_String; Is_Private : Boolean; Here : Unbounded_String)
-      return Boolean is
-     (Is_Home (Topic, Here) or else not Is_Private);
+      return Boolean
+   renames Certainties.May_Come_Up;
 
    --  Whether T, a trigger of something about Topic, can wake it at Here. The
    --  place is one more cue: elsewhere the words of T have to be clear by
@@ -116,10 +115,13 @@ package Synapse.Brain.Lookups is
    function Look_Up
      (B : Base.Base; R : Request; Shown : Positive) return Answer;
 
-   --  The pinned fragment that the action in R wakes and that has not
-   --  stopped this episode yet, or none; of several the strongest. A foreign
-   --  one stops nothing. Without an episode there is none either, because
-   --  nobody could tell later that it was stopped already.
+   --  The fragment that holds back the action in R, or none; of several the
+   --  strongest. A pinned one that the action wakes holds it back once in an
+   --  episode. Before something irreversible every other one does too, unless
+   --  the episode was shown it already: what has to be checked first is said
+   --  before and not with the result. A foreign one stops nothing, and a
+   --  guess only when it is pinned. Without an episode there is none either,
+   --  because nobody could tell later that it was stopped already.
    function Stopping (B : Base.Base; R : Request) return Maybe_Fragment;
 
    --  What the layer K has on a question, best first, at most Limit: what
@@ -135,11 +137,11 @@ package Synapse.Brain.Lookups is
       K           : Layers.Layer_Kind := Layers.Facts)
       return Fragment_Vectors.Vector;
 
-   --  The text of F as an episode at Here gets it: with its topic when that is
-   --  another one, marked when others wrote it or when it is a guess, and with
-   --  its further lines indented.
+   --  The text of F as the episode of R gets it: with its topic when that is
+   --  another one, then how sure it is unless it is sure, and with its further
+   --  lines indented.
    function Statement
-     (F : Fragments.Fragment; Here : Unbounded_String) return String;
+     (B : Base.Base; F : Fragments.Fragment; R : Request) return String;
 
    --  Where F comes from, or "" when its note is gone. A note that no nap has
    --  seen yet, or that has no id, is named by its locator.
@@ -148,13 +150,20 @@ package Synapse.Brain.Lookups is
    --  F as one entry of a list: its Statement, and in brackets its id and
    --  where it comes from.
    function Line_Of
-     (B : Base.Base; F : Fragments.Fragment; Here : Unbounded_String)
-      return String;
+     (B : Base.Base; F : Fragments.Fragment; R : Request) return String;
 
-   --  E as one entry of a list: that it is a memory and of which day, its
-   --  matter and its text, and in brackets its id and the episode that wrote
-   --  it last.
+   --  What is said of E at Here: how sure it is, which names its day, then its
+   --  matter and its text.
+   function Memory_Statement
+     (E     : Experiences.Experience;
+      Here  : Unbounded_String;
+      State : Situation := Neither) return String;
+
+   --  E as one entry of a list: its Memory_Statement, and in brackets its id
+   --  and the episode that wrote it last.
    function Memory_Line
-     (E : Experiences.Experience; Here : Unbounded_String) return String;
+     (E     : Experiences.Experience;
+      Here  : Unbounded_String;
+      State : Situation := Neither) return String;
 
 end Synapse.Brain.Lookups;

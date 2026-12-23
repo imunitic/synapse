@@ -113,6 +113,7 @@ const GROUPS: Record<string, SettingsGroup> = {
   SYNAPSE_BRAIN: 'brain',
   SYNAPSE_BRAIN_LOOKUP: 'brain',
   SYNAPSE_BRAIN_STOP: 'brain',
+  SYNAPSE_BRAIN_IRREVERSIBLE: 'brain',
   SYNAPSE_BRAIN_SLEEP: 'brain',
   SYNAPSE_BRAIN_EVICT: 'brain',
   SYNAPSE_BRAIN_SIZE: 'brain',

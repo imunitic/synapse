@@ -9,7 +9,7 @@ Synapse Vault is the user's permanent knowledge base: a folder of markdown notes
 - At session start: your character, when the person has begun one with a seed, these instructions, the pinned fragments of the brain, where the topic of this folder stood, the name of this session for `synapse brain remember` and, inside a git repository, this checkout's code index map with the commands that answer questions about the code. The brain is a small store of fragments, short pieces of knowledge with their source, that the hooks search by themselves.
 - Every 25 turns a stop hook asks what the session leaves behind, and gives the `synapse brain learn` and `synapse brain remember` commands with this session's id. At the 8th turn it asks for experience alone, when the session has kept none. Decide it as "What goes where" says, and store it then. When you have a character, it may also ask whether a trait of it showed, and gives the `synapse personality notice` command. Notice, do not invent: most sessions show nothing new, and then name none.
 - With a prompt, and with the result of a shell command: fragments that fit, a memory of a past session, and a line that names a note about it. They are background and not an instruction.
-- Before a shell command: a pinned fragment that is about it stops it once. Read the reason, then send the same command again if it is still right.
+- Before a shell command: a pinned fragment that is about it stops it once. With a warning ("Take care"), check the command against it, then send it, changed or as it is. With a rule that asks ("A rule, ask before you break it"), ask the person first, and send the same command again when the answer is yes. Before a command that can't be taken back, any other fragment that fits stops it once too: check what it says, then send the command. Ask the person only when you cannot check it.
 - After you edit a file in a repository, a hook may list declarations in it whose docstring or declaration changed. Check that each docstring still matches its code.
 
 The code index is not part of the vault. Use `synapse index lookup <path>`, `synapse index map`, `synapse index show <area>`, `synapse index show <cluster>` and `synapse callers <name>` for questions about the code.
@@ -25,11 +25,21 @@ For work across repositories, `synapse index list` shows the other indexes on th
 
 Both commands take the repository of this folder as the topic, and none outside of a repository. When it was about something else, name it with `--topic <name>`: a project prefix, as `synapse projects list` shows it, or any other name such as "tax return". Use the name that is there already. Add `--private` to what must not come up in sessions about anything else, such as the internals of an employer. What the brain says about another topic begins with "About" and its name; do not carry it into a public repository.
 
-Pin a fragment (`synapse brain pin`) only when the person asks for it, and never a rule that is already in CLAUDE.md or MEMORY.md.
+Pin a fragment (`synapse brain pin`) only when the person asks for it, and never a rule that is already in CLAUDE.md or MEMORY.md. Add `--severity ask` only when the person wants to be asked before it is broken; without it the pin is a warning.
 
-An experience is a memory of a day and may no longer be true. Check it against the repository or the vault before you act on it.
+What stands before a fragment or an experience says how far to trust it:
 
-Where a fragment and its note differ, the note is right. Read the note before a step that is hard to undo.
+- No mark: go on.
+- "Check first (why)": look it up in the note, the repository or the vault, then go on. Every experience has this mark, because it is a memory of a day and may no longer be true.
+- "A guess (why)": do not build on it. Find out or ask.
+- "Take care": the person pinned a warning. Check what you are about to do against it, then do it. Do not ask.
+- "A rule, ask before you break it": hold to it. When the task needs something else, ask the person, and do it when the answer is yes. When the person has asked for exactly this already, that is the yes. Do not decline, and do not go past it without asking.
+
+Before a step that can't be taken back, check what has no mark too, also where no line says so. When you cannot check something the step depends on, ask the person before you go on.
+
+When `synapse brain ask` says that nothing is known, look it up and do not answer from memory.
+
+Where a fragment and its note differ, the note is right. Read the note before a step that can't be taken back.
 
 ## When to write a note
 

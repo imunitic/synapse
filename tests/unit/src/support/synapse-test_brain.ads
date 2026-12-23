@@ -26,7 +26,10 @@ package Synapse.Test_Brain is
       Foreign : Boolean := False;
       Topic   : String  := "");
 
-   procedure Pin (Dir : Synapse.Test_Scratch.Scratch; Name : String);
+   procedure Pin
+     (Dir      : Synapse.Test_Scratch.Scratch;
+      Name     : String;
+      Severity : Synapse.Brain.Severity := Synapse.Brain.Warn);
 
    --  Writes an experience of the claude session Session, changed at Changed,
    --  with "Memory of " and Matter as its text and the matter as its trigger.

@@ -37,6 +37,7 @@ package body Synapse.Commands.Brain is
    use type Ada.Directories.File_Kind;
    use type Synapse.Brain.Experiences.Experience_Kind;
    use type Synapse.Brain.Agents.Harness_Kind;
+   use type Synapse.Brain.Severity;
    use type Synapse.Brain.Store.State;
 
    package Agents renames Synapse.Brain.Agents;
@@ -66,7 +67,8 @@ package body Synapse.Commands.Brain is
    Usage_Text : constant String :=
      "usage: synapse brain ask <text>" & LF &
      "       synapse brain learn --cue <words> [--cue <words>]..." & LF &
-     "                           [--state after-error|before-undoable]" & LF &
+     "                           [--state " &
+     "after-error|before-irreversible]" & LF &
      "                           [--source <note path> | --session " &
      "<harness>:<id>]" & LF &
      "                           [--general | [--private] " &
@@ -86,7 +88,7 @@ package body Synapse.Commands.Brain is
      "       synapse brain unmark <id>" & LF &
      "       synapse brain list [--topic <name>] [--format json|text]" &
      LF &
-     "       synapse brain pin <id>" & LF &
+     "       synapse brain pin [--severity warn|ask] <id>" & LF &
      "       synapse brain unpin <id>" & LF &
      "       synapse brain nap [--rebuild]" & LF &
      "       synapse brain sleep --harness claude|codex|opencode" & LF &
@@ -147,7 +149,11 @@ package body Synapse.Commands.Brain is
      "         found" & LF &
      "  pin    keeps a fragment outside the list: it is never forgotten, " &
      "and stops" & LF &
-     "         a command that wakes it once" & LF &
+     "         a command that wakes it once. With --severity warn, the " &
+     "default, the" & LF &
+     "         agent has to take care, with ask it has to ask you first. " &
+     "Pinning" & LF &
+     "         again changes the severity" & LF &
      "  nap    works what is new in the record and the vault into the " &
      "brain;" & LF &
      "         --rebuild does so from the beginning" & LF &
@@ -215,13 +221,13 @@ package body Synapse.Commands.Brain is
    ---------------------------------------------------------------------------
 
    function Fragment_Line
-     (B : Base.Base; F : Fragments.Fragment; Here : Unbounded_String)
+     (B : Base.Base; F : Fragments.Fragment; R : Lookups.Request)
       return String
    is
       From : constant String := One_Line (Lookups.Origin (B, F));
    begin
       return
-        "brain " & To_String (F.Id) & " " & Lookups.Statement (F, Here)
+        "brain " & To_String (F.Id) & " " & Lookups.Statement (B, F, R)
         & (if From = "" then "" else " [" & From & "]") & LF;
    end Fragment_Line;
 
@@ -230,14 +236,10 @@ package body Synapse.Commands.Brain is
       & " " & To_String (It.Locator) & " """
       & One_Line (To_String (It.Title)) & """" & LF);
 
-   --  A memory says of which day it is, because it may no longer be true.
    function Memory_Line
      (E : Experiences.Experience; Here : Unbounded_String) return String is
-     ("memory " & To_String (E.What.Id) & " of "
-      & To_String (Head (E.Changed, 10)) & " "
-      & (if E.What.Title = "" then "where things stand"
-         else One_Line (To_String (E.What.Title)))
-      & ": " & Lookups.Statement (E.What, Here)
+     ("memory " & To_String (E.What.Id) & " "
+      & Lookups.Memory_Statement (E, Here)
       & (if E.What.Source = "" then ""
          else " [" & One_Line (To_String (E.What.Source)) & "]")
       & LF);
@@ -264,11 +266,29 @@ package body Synapse.Commands.Brain is
          Searched := False;
    end Ask_Vault;
 
+   --  What ask says when it found nothing. It says that nothing is
+   --  known only when both the brain and the vault were searched.
+   function Nothing_Found
+     (Brain_Searched, Vault_Searched : Boolean) return String
+   is (if Brain_Searched and then Vault_Searched
+       then "nothing found in the brain or the vault. Nothing is known about "
+            & "this here: look it up, and do not answer from memory"
+       elsif Brain_Searched
+       then "nothing found in the brain. The vault could not be searched, so "
+            & "it may still be known there"
+       elsif Vault_Searched
+       then "nothing found in the vault. The brain could not be read, so it "
+            & "may still be known there"
+       else "neither the brain nor the vault could be searched, so nothing "
+            & "can be said about what is known");
+
    function Run_Ask
      (Env : Environment; Query : String; Set : Settings) return Exit_Code
    is
       Root     : constant String := Root_Of (Env);
       Topic    : constant String := Topic_Here (Env);
+      R        : constant Lookups.Request :=
+        (Text => +Query, Topic => +Topic, others => <>);
       Opened   : constant Store.Opened := Store.Open (Root, Set);
       Readable : constant Boolean := Opened.State /= Store.Unreadable;
       Found    : Boolean := False;
@@ -281,7 +301,7 @@ package body Synapse.Commands.Brain is
            Lookups.Find (Opened.Base, Query, Topic, Most_Fragments)
          loop
             Found := True;
-            Say (Env, Fragment_Line (Opened.Base, F, +Topic));
+            Say (Env, Fragment_Line (Opened.Base, F, R));
          end loop;
       elsif not Readable then
          Complain (Env, Prog & ": " & Unreadable_Text & LF);
@@ -312,9 +332,9 @@ package body Synapse.Commands.Brain is
       if not Found then
          Say
            (Env,
-            (if Readable and then Searched
-             then "nothing found in the brain or the vault"
-             else "nothing found") & LF);
+            Nothing_Found
+              (Brain_Searched => Readable, Vault_Searched => Searched)
+            & LF);
          --  Where only one of the two was searched nothing is known to be
          --  missing.
          if Readable and then Searched then
@@ -390,8 +410,8 @@ package body Synapse.Commands.Brain is
                   L.Any := False;
                   if Value = "after-error" then
                      L.State := Synapse.Brain.After_Error;
-                  elsif Value = "before-undoable" then
-                     L.State := Synapse.Brain.Before_Undoable;
+                  elsif Value = "before-irreversible" then
+                     L.State := Synapse.Brain.Before_Irreversible;
                   else
                      Ok := False;
                   end if;
@@ -926,7 +946,7 @@ package body Synapse.Commands.Brain is
         (case T.State is
             when Synapse.Brain.Neither         => "neither",
             when Synapse.Brain.After_Error     => "after-error",
-            when Synapse.Brain.Before_Undoable => "before-undoable"));
+            when Synapse.Brain.Before_Irreversible => "before-irreversible"));
 
    function Count_Of
      (B : Base.Base; T : Fragments.Trigger) return Base.Count is
@@ -1018,10 +1038,14 @@ package body Synapse.Commands.Brain is
    function Fragment_Text
      (B : Base.Base; F : Fragments.Fragment) return String
    is
+      Id   : constant String := To_String (F.Id);
       From : constant String := One_Line (Lookups.Origin (B, F));
    begin
       return
-        "  " & To_String (F.Id) & Topic_Text (F) & ": "
+        "  " & Id & Topic_Text (F)
+        & (if B.Pins.Contains (Id) then ", " & Entries.Image (B.Pins (Id))
+           else "")
+        & ": "
         & One_Line (To_String (F.Text))
         & (if From = "" then "" else " [" & From & "]") & LF
         & Triggers_Text (B, F);
@@ -1053,10 +1077,14 @@ package body Synapse.Commands.Brain is
          end if;
       end Close_Part;
    begin
-      for Id of B.Pins loop
-         if Shows (V, B.Fragments (Id).Topic) then
-            Append (Part, Fragment_Text (B, B.Fragments (Id)));
-         end if;
+      for C in B.Pins.Iterate loop
+         declare
+            Id : constant String := Base.Pin_Maps.Key (C);
+         begin
+            if Shows (V, B.Fragments (Id).Topic) then
+               Append (Part, Fragment_Text (B, B.Fragments (Id)));
+            end if;
+         end;
       end loop;
       Close_Part ("pinned");
       for P of Synapse.Brain.Lists.Places (B.List) loop
@@ -1169,22 +1197,36 @@ package body Synapse.Commands.Brain is
             (+"triggers", Triggers_Json (B, E.What, Counts => False))]);
    end Experience_Json;
 
+   --  Only a pinned one has a severity.
    function Fragment_Json
-     (B : Base.Base; F : Fragments.Fragment) return JSON.Value is
+     (B : Base.Base; F : Fragments.Fragment) return JSON.Value
+   is
+      use type JSON.Member_Array;
+
+      Id   : constant String := To_String (F.Id);
+      None : constant JSON.Member_Array (1 .. 0) := [others => <>];
    begin
       return
         JSON.Make_Object
-          ([(+"id", Text_Json (F.Id)),
-            (+"text", Text_Json (F.Text)),
-            (+"topic", Text_Json (F.Topic)),
-            (+"private", JSON.Make_Boolean (F.Is_Private)),
-            (+"source", Text_Json (F.Source)),
-            (+"title", Text_Json (F.Title)),
-            (+"tested", Text_Json (F.Tested)),
-            (+"version", Text_Json (F.Version)),
-            (+"foreign", JSON.Make_Boolean (F.Foreign)),
-            (+"guess", JSON.Make_Boolean (F.Guess)),
-            (+"triggers", Triggers_Json (B, F))]);
+          (JSON.Member_Array'
+             [(+"id", Text_Json (F.Id)),
+              (+"text", Text_Json (F.Text)),
+              (+"topic", Text_Json (F.Topic)),
+              (+"private", JSON.Make_Boolean (F.Is_Private)),
+              (+"source", Text_Json (F.Source)),
+              (+"title", Text_Json (F.Title)),
+              (+"tested", Text_Json (F.Tested)),
+              (+"version", Text_Json (F.Version)),
+              (+"foreign", JSON.Make_Boolean (F.Foreign)),
+              (+"guess", JSON.Make_Boolean (F.Guess)),
+              (+"triggers", Triggers_Json (B, F))]
+           & (if B.Pins.Contains (Id)
+              then
+                JSON.Member_Array'
+                  [1 =>
+                     (+"severity",
+                      JSON.Make_String (Entries.Image (B.Pins (Id))))]
+              else None));
    end Fragment_Json;
 
    function List_Json (B : Base.Base; V : View) return String is
@@ -1194,10 +1236,14 @@ package body Synapse.Commands.Brain is
       Open   : Value_Vectors.Vector;
       Gaps   : Value_Vectors.Vector;
    begin
-      for Id of B.Pins loop
-         if Shows (V, B.Fragments (Id).Topic) then
-            Pinned.Append (Fragment_Json (B, B.Fragments (Id)));
-         end if;
+      for C in B.Pins.Iterate loop
+         declare
+            Id : constant String := Base.Pin_Maps.Key (C);
+         begin
+            if Shows (V, B.Fragments (Id).Topic) then
+               Pinned.Append (Fragment_Json (B, B.Fragments (Id)));
+            end if;
+         end;
       end loop;
       for P of Synapse.Brain.Lists.Places (B.List) loop
          if Shows (V, B.Fragments (To_String (P.Id)).Topic) then
@@ -1277,9 +1323,13 @@ package body Synapse.Commands.Brain is
    ---------------------------------------------------------------------------
 
    --  A fragment that is as it should be already is no error, and nothing is
-   --  recorded.
+   --  recorded. Severity counts only with Pin.
    function Run_Pin
-     (Env : Environment; Id : String; Pin : Boolean; Set : Settings)
+     (Env      : Environment;
+      Id       : String;
+      Pin      : Boolean;
+      Set      : Settings;
+      Severity : Synapse.Brain.Severity := Synapse.Brain.Warn)
       return Exit_Code
    is
       Root   : constant String := Root_Of (Env);
@@ -1294,7 +1344,9 @@ package body Synapse.Commands.Brain is
          return
            Failure
              (Env, Id & " comes from text others wrote and cannot be pinned");
-      elsif Opened.Base.Pins.Contains (Id) = Pin then
+      elsif Opened.Base.Pins.Contains (Id) = Pin
+        and then (not Pin or else Opened.Base.Pins (Id) = Severity)
+      then
          return 0;
       end if;
       declare
@@ -1304,6 +1356,9 @@ package body Synapse.Commands.Brain is
          E.At_Time := +Env.Clock.Timestamp;
          E.Topic   := Opened.Base.Fragments (Id).Topic;
          E.Target  := +Id;
+         if Pin then
+            E.Severity := Severity;
+         end if;
          Items.Append (E);
       end;
       return
@@ -1485,6 +1540,15 @@ package body Synapse.Commands.Brain is
             return Run_List (Env, Args, Set);
          elsif Sub in "pin" | "unpin" and then Count = 2 then
             return Run_Pin (Env, To_String (Args (2)), Sub = "pin", Set);
+         elsif Sub = "pin" and then Count = 4
+           and then Args (2) = "--severity"
+           and then To_String (Args (3)) in "warn" | "ask"
+         then
+            return
+              Run_Pin
+                (Env, To_String (Args (4)), True, Set,
+                 (if Args (3) = "ask" then Synapse.Brain.Ask
+                  else Synapse.Brain.Warn));
          elsif Sub = "nap" and then Count = 1 then
             return Run_Nap (Env, Rebuild => False, Set => Set);
          elsif Sub = "nap" and then Count = 2

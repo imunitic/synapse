@@ -10,6 +10,7 @@ with Synapse.Adapters.Child_Environment.Tests;
 with Synapse.Adapters.Conf_Files.Tests;
 with Synapse.Brain.Base.Tests;
 with Synapse.Brain.Base_Format.Tests;
+with Synapse.Brain.Certainties.Tests;
 with Synapse.Brain.Cues.Tests;
 with Synapse.Brain.Entries.Tests;
 with Synapse.Brain.Experiences.Tests;
@@ -313,6 +314,8 @@ package body Test_Suites is
    Brain_Base_Tests : aliased Synapse.Brain.Base.Tests.Test_Case;
    Brain_Base_Format_Tests :
      aliased Synapse.Brain.Base_Format.Tests.Test_Case;
+   Brain_Certainties_Tests :
+     aliased Synapse.Brain.Certainties.Tests.Test_Case;
    Brain_Cues_Tests : aliased Synapse.Brain.Cues.Tests.Test_Case;
    Brain_Entries_Tests : aliased Synapse.Brain.Entries.Tests.Test_Case;
    Brain_Experiences_Tests :
@@ -922,6 +925,7 @@ package body Test_Suites is
       Result.Add_Test (Brain_Settings_Tests'Access);
       Result.Add_Test (Brain_Base_Tests'Access);
       Result.Add_Test (Brain_Base_Format_Tests'Access);
+      Result.Add_Test (Brain_Certainties_Tests'Access);
       Result.Add_Test (Brain_Cues_Tests'Access);
       Result.Add_Test (Brain_Entries_Tests'Access);
       Result.Add_Test (Brain_Experiences_Tests'Access);

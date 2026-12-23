@@ -87,7 +87,7 @@ package body Synapse.Brain.Agents.Trigger_Tests.Tests is
       Probes (1).Trigger.State := After_Error;
       Try (Probes, S, Claude);
       Assert (Probes (1).Fired = 0, "not in another state");
-      Probes (1).Trigger.State := Before_Undoable;
+      Probes (1).Trigger.State := Before_Irreversible;
       Try (Probes, S, Claude);
       Assert (Probes (1).Fired = 1, "in its state");
       Probes (1).Trigger.Origin := Origin_Of (Codex);

@@ -59,6 +59,40 @@ package body Synapse.Brain.Lookups.Tests is
          (Kind => Fragment_Made, Episode => +"s0", Made => F, others => <>));
    end Learn;
 
+   --  The experience e-Name on the matter Matter, which is its first trigger;
+   --  its text is "Text of Name".
+   function An_Experience
+     (Name    : String;
+      Matter  : String;
+      Changed : String := "2026-12-23T10:00:00+01:00";
+      Kind    : Experiences.Experience_Kind := Experiences.Happened;
+      Topic   : String := "";
+      Source  : String := "episode claude:s0") return Experiences.Experience
+   is
+      E : Experiences.Experience;
+   begin
+      E.Kind := Kind;
+      E.What := A_Fragment (Name, Matter, Topic, Source);
+      E.What.Id := +("e-" & Name);
+      E.What.Title := +Matter;
+      if Kind = Experiences.Stand then
+         E.What.Triggers.Clear;
+      end if;
+      E.Changed := +Changed;
+      return E;
+   end An_Experience;
+
+   --  B with the experience E beside those it has.
+   procedure Remember (B : in out Base.Base; E : Experiences.Experience) is
+      Items : Experiences.Experience_Vectors.Vector;
+   begin
+      for Old of B.Experiences loop
+         Items.Append (Old);
+      end loop;
+      Items.Append (E);
+      Base.Set_Experiences (B, Items);
+   end Remember;
+
    procedure Pin (B : in out Base.Base; Id : String) is
    begin
       Apply (B, (Kind => Pinned, Target => +Id, others => <>));
@@ -173,7 +207,7 @@ package body Synapse.Brain.Lookups.Tests is
       Assert (Targets (Ask (B, "helm")) = "", "another harness");
       Assert
         (Targets
-           (Ask (B, "helm", Origin => "codex", State => Before_Undoable))
+           (Ask (B, "helm", Origin => "codex", State => Before_Irreversible))
          = "f-b ",
          "its harness, in any state");
    end State_And_Origin;
@@ -213,8 +247,13 @@ package body Synapse.Brain.Lookups.Tests is
         (Targets (Ask (B, "hurl token", "syn")) = "f-d f-e ",
          "home first: " & Targets (Ask (B, "hurl token", "syn")));
       Assert
-        (Has (Ask (B, "hurl token", "syn"), "- About wd: Text of e [")
-         and then Has (Ask (B, "hurl token", "syn"), "- Text of d ["),
+        (Has
+           (Ask (B, "hurl token", "syn"),
+            "- About wd: Check first (learned once): Text of e [")
+         and then
+           Has
+             (Ask (B, "hurl token", "syn"),
+              "- Check first (learned once): Text of d ["),
          "only what is from elsewhere says what it is about");
    end The_Place_Is_A_Cue;
 
@@ -236,7 +275,7 @@ package body Synapse.Brain.Lookups.Tests is
         (not Stopping
                (B,
                 (+"hurl token", +"syn", +"s2", +"claude",
-                 Before_Undoable)).Found,
+                 Before_Irreversible)).Found,
          "it stops no command elsewhere");
       Assert (At_Start (B, +"syn") = "", "nor is it given at the start");
    end What_Is_Private;
@@ -344,15 +383,72 @@ package body Synapse.Brain.Lookups.Tests is
       F.Title := +"";
       Learn (B, F);
       Check
-        ("- Others wrote: One" & LF & "  - two [f-a; episode codex:s7]",
+        ("- Check first (others wrote it; learned once): One" & LF
+         & "  - two [f-a; episode codex:s7]",
          "from others, in two lines");
       F.Foreign := False;
       F.Guess := True;
       F.Text := +"One";
       F.Source := +"";
       Learn (B, F);
-      Check ("- A guess, check before use: One [f-a]", "a guess, note gone");
+      Check ("- A guess (from a dream): One [f-a]", "a guess, note gone");
    end Lines_Of_Fragments;
+
+   procedure The_Level_Follows_The_Request (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+      F : Fragments.Fragment := A_Fragment ("a", "hurl", Source => "n/a.md");
+   begin
+      F.Version := +"hurl 6.1";
+      Learn (B, F);
+      Remember (B, An_Experience ("x", "hurl"));
+      Assert (Has (Ask (B, "hurl"), "- Text of a ["), "sure");
+      Assert
+        (Has
+           (Ask (B, "hurl 7.0"),
+            "- Check first (it holds for version 6.1, not 7.0): Text of a ["),
+         "the text names another version");
+      Assert
+        (Has
+           (Ask (B, "hurl", State => Before_Irreversible),
+            "- Check first (can't be taken back): Text of a ["),
+         "before something irreversible");
+      Assert
+        (Has
+           (Ask (B, "hurl", State => Before_Irreversible),
+            "- Check first (a memory of 2026-12-23; can't be taken back): "
+            & "hurl: Text of x ["),
+         "an experience there");
+      Assert (Has (Ask (B, "hurl"), "- Text of a ["), "nothing is kept");
+   end The_Level_Follows_The_Request;
+
+   procedure The_Level_Changes_No_Order (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+   begin
+      for Name of Core.Text_Lists.Vector'[+"a", +"b", +"c"] loop
+         Learn
+           (B,
+            A_Fragment
+              (To_String (Name),
+               (if Name = "c" then "helm" else "hurl"),
+               Source => "n/" & To_String (Name) & ".md"));
+      end loop;
+      Assert (Targets (Ask (B, "hurl")) = "f-b f-a ", "both sure");
+      Apply
+        (B,
+         (Kind   => Contradiction,
+          Target => +"f-b",
+          Other  => +"f-c",
+          others => <>));
+      Assert
+        (Has (Ask (B, "hurl"), "- A guess (it contradicts f-c): Text of b ["),
+         "one is a guess");
+      Assert
+        (Targets (Ask (B, "hurl")) = "f-b f-a "
+         and then Find (B, "hurl", "", 5).First_Element.Id = "f-b",
+         "in the same order");
+   end The_Level_Changes_No_Order;
 
    procedure A_Ticket_In_Passing (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -472,18 +568,32 @@ package body Synapse.Brain.Lookups.Tests is
       B : Base.Base;
       F : Fragments.Fragment := A_Fragment ("a", "git push");
 
-      function Stopped_By (Episode : String := "s1") return String is
+      function Stopped_By
+        (Episode : String := "s1"; State : Situation := Before_Irreversible)
+         return String
+      is
          M : constant Maybe_Fragment :=
            Stopping
              (B,
-              (+"git push origin", +"", +Episode, +"claude", Before_Undoable));
+              (+"git push origin", +"", +Episode, +"claude", State));
       begin
          return (if M.Found then To_String (M.Value.Id) else "");
       end Stopped_By;
    begin
       Learn (B, F);
-      Assert (Stopped_By = "", "not pinned");
+      Assert (Stopped_By (State => Neither) = "", "not pinned");
+      Assert (Stopped_By = "f-a", "but before something irreversible");
+      F.Guess := True;
+      Learn (B, F);
+      Assert (Stopped_By = "", "a guess does not");
+      F.Guess := False;
+      Learn (B, F);
+      Record_It (B, Ask (B, "git push", Episode => "s3"));
+      Assert (Stopped_By ("s3") = "", "nor one that was shown already");
+
       Pin (B, "f-a");
+      Assert (Stopped_By (State => Neither) = "f-a", "pinned in any state");
+      Assert (Stopped_By ("s3") = "f-a", "and also when it was shown");
       Assert (Stopped_By = "f-a", "pinned");
       Assert (Stopped_By ("") = "", "no episode, so it would never end");
       Record_It (B, Ask (B, "git push"));
@@ -538,40 +648,6 @@ package body Synapse.Brain.Lookups.Tests is
       Assert (Found ("") = "", "no question");
    end Answers_A_Question;
 
-   --  The experience e-Name on the matter Matter, which is its first trigger;
-   --  its text is "Text of Name".
-   function An_Experience
-     (Name    : String;
-      Matter  : String;
-      Changed : String := "2026-12-23T10:00:00+01:00";
-      Kind    : Experiences.Experience_Kind := Experiences.Happened;
-      Topic   : String := "";
-      Source  : String := "episode claude:s0") return Experiences.Experience
-   is
-      E : Experiences.Experience;
-   begin
-      E.Kind := Kind;
-      E.What := A_Fragment (Name, Matter, Topic, Source);
-      E.What.Id := +("e-" & Name);
-      E.What.Title := +Matter;
-      if Kind = Experiences.Stand then
-         E.What.Triggers.Clear;
-      end if;
-      E.Changed := +Changed;
-      return E;
-   end An_Experience;
-
-   --  B with the experience E beside those it has.
-   procedure Remember (B : in out Base.Base; E : Experiences.Experience) is
-      Items : Experiences.Experience_Vectors.Vector;
-   begin
-      for Old of B.Experiences loop
-         Items.Append (Old);
-      end loop;
-      Items.Append (E);
-      Base.Set_Experiences (B, Items);
-   end Remember;
-
    procedure An_Experience_Wakes (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       B : Base.Base;
@@ -587,7 +663,9 @@ package body Synapse.Brain.Lookups.Tests is
       Assert (Targets (Ask (B, "a nudge", "wd")) = "e-a ", "a further cue");
       Assert (Ask (B, "the hook", "wd").Text = "", "half of the matter");
       Assert
-        (Has (Ask (B, "stop hook", "syn"), "act on it: stop hook: About wd: "),
+        (Has
+           (Ask (B, "stop hook", "syn"),
+            "- Check first (a memory of 2026-12-23): stop hook: About wd: "),
          "elsewhere it says what it is about");
       Assert
         (Ask (B, "stop hook", "wd", Episode => "s0").Text = "",
@@ -612,7 +690,7 @@ package body Synapse.Brain.Lookups.Tests is
         (not Stopping
                (B,
                 (+"stop hook", +"wd", +"s2", +"claude",
-                 Before_Undoable)).Found,
+                 Before_Irreversible)).Found,
          "it stops no command");
    end An_Experience_Wakes;
 
@@ -652,23 +730,23 @@ package body Synapse.Brain.Lookups.Tests is
          A := Ask (B, "stop hook");
          Assert
            (A.Text
-            = Heading & LF & "- " & Start
-              & " of 2026-12-23, check it before you act on it: Stop hook: "
-              & "Text of a [e-a; episode claude:s0]",
+            = Heading & LF & "- Check first (" & Start
+              & " of 2026-12-23): Stop hook: Text of a [e-a; "
+              & "episode claude:s0]",
             Message & ": " & To_String (A.Text));
       end Check;
 
       E : Experiences.Experience := An_Experience ("a", "hurl");
    begin
-      Check (Experiences.Happened, "A memory", "what happened");
-      Check (Experiences.Small, "A memory", "a small thing");
-      Check (Experiences.Open_Point, "A memory of an open point", "open");
-      Check (Experiences.Closed_Point, "A memory of a closed point", "closed");
+      Check (Experiences.Happened, "a memory", "what happened");
+      Check (Experiences.Small, "a memory", "a small thing");
+      Check (Experiences.Open_Point, "an open point", "open");
+      Check (Experiences.Closed_Point, "a closed point", "closed");
       E.What.Text := +("One" & LF & "- two");
       Assert
         (Memory_Line (E, +"")
-         = "- A memory of 2026-12-23, check it before you act on it: hurl: One"
-           & LF & "  - two [e-a; episode claude:s0]",
+         = "- Check first (a memory of 2026-12-23): hurl: One" & LF
+           & "  - two [e-a; episode claude:s0]",
          "a further line is indented");
    end Lines_Of_Experiences;
 
@@ -677,8 +755,8 @@ package body Synapse.Brain.Lookups.Tests is
       B : Base.Base;
 
       Line : constant String :=
-        LF & "- Where wd stood on 2026-12-23, check it "
-        & "before you act on it: Text of a [e-a; episode claude:s0]";
+        LF & "- Check first (where wd stood on 2026-12-23): "
+        & "Text of a [e-a; episode claude:s0]";
    begin
       Remember
         (B, An_Experience ("a", "", Kind => Experiences.Stand,
@@ -691,14 +769,16 @@ package body Synapse.Brain.Lookups.Tests is
       Pin (B, "f-p");
       Assert
         (At_Start (B, +"wd")
-         = LF & "- Text of p [f-p; episode claude:s0]" & Line,
+         = LF & "- Take care: Text of p [f-p; episode claude:s0]" & Line,
          "after the pins");
       Remember (B, An_Experience ("c", "", Kind => Experiences.Stand));
       Assert
         (Ada.Strings.Fixed.Index (At_Start (B, +"wd"), "e-c") = 0,
          "a stand without a topic is for no other");
       Assert
-        (Has_Line (At_Start (B, +""), "- Where things stood on 2026-12-23"),
+        (Has_Line
+           (At_Start (B, +""),
+            "- Check first (where things stood on 2026-12-23): "),
          "and does not name one");
    end The_Stand_At_The_Start;
 
@@ -725,14 +805,15 @@ package body Synapse.Brain.Lookups.Tests is
       end Said;
    begin
       Assert
-        (Has_Line (Said ("go on with wd", ""), "- Where wd stood on "),
+        (Has_Line
+           (Said ("go on with wd", ""), "- Check first (where wd stood on "),
          "its name is enough without a topic");
       Assert
         (Said ("go on with wd", "syn") = "", "but not at another topic");
       Assert
         (Has_Line
            (Said ("the tax return", "syn", "tax return"),
-            "- Where tax return stood on "),
+            "- Check first (where tax return stood on "),
          "where it has to be clear by itself");
       Assert (Said ("wd", "wd") = "", "at home it was given at the start");
       Assert (Said ("wd", "", Is_Private => True) = "", "a private one");
@@ -798,6 +879,12 @@ package body Synapse.Brain.Lookups.Tests is
         (T, The_Strongest_First'Access, "The strongest come first");
       Register_Routine
         (T, Lines_Of_Fragments'Access, "The lines of fragments");
+      Register_Routine
+        (T, The_Level_Follows_The_Request'Access,
+         "The level follows the request");
+      Register_Routine
+        (T, The_Level_Changes_No_Order'Access,
+         "The level changes no order");
       Register_Routine
         (T, A_Ticket_In_Passing'Access, "A ticket number in passing");
       Register_Routine (T, A_Title'Access, "The words of a title");

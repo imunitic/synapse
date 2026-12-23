@@ -12,7 +12,9 @@ package body Synapse.Brain.Agents.Trigger_Tests is
    procedure Try
      (Probes        : in out Probe_Vectors.Vector;
       Over          : Session;
-      Examples_From : Harness_Kind)
+      Examples_From : Harness_Kind;
+      Own           : Core.Text_Lists.Vector :=
+        Core.Text_Lists.Vectors.Empty_Vector)
    is
       Turns : Conversations.Turn_Vectors.Vector renames Over.Turns;
 
@@ -85,7 +87,7 @@ package body Synapse.Brain.Agents.Trigger_Tests is
                         & (if Has_End
                            then LF & To_String (Turns (I + 1).Text)
                            else ""),
-                        Situations.Of_Command (Command, Failed),
+                        Situations.Of_Command (Command, Failed, Own),
                         Failed);
                   end if;
                   for Call of Situations.Synapse_Calls (Command) loop

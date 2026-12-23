@@ -37,7 +37,8 @@ package Synapse.Brain.Entries is
       --  A fragment got a trigger, or lost one.
       Trigger_Set, Trigger_Dropped,
 
-      --  A person pinned a fragment, or took the pin away.
+      --  A person pinned a fragment, or took the pin away. A Pinned for one
+      --  that is pinned already only changes its severity.
       Pinned, Unpinned,
 
       --  A fragment is no longer true; another took its place.
@@ -126,6 +127,9 @@ package Synapse.Brain.Entries is
                when Trigger_Set =>
                   New_Trigger : Fragments.Trigger;
 
+               when Pinned =>
+                  Severity : Brain.Severity := Warn;
+
                when others =>
                   null;
             end case;
@@ -137,6 +141,9 @@ package Synapse.Brain.Entries is
    package Item_Options is new Synapse.Core.Options (Item);
 
    subtype Maybe_Item is Item_Options.Option;
+
+   --  The name of a severity in the record: "warn" or "ask".
+   function Image (S : Severity) return String;
 
    --  E as one line of JSON, without a line feed. A member with its default
    --  value is left out. Secrets are taken out of everything that is free

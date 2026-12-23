@@ -433,11 +433,12 @@ package body Synapse.Brain.Agents.Sleep_Prompts.Tests is
          "the examples");
       R :=
         Read_Narrowed
-          ("{""cue"":[""git"",""worktree""],""state"":""before-undoable""}",
+          ("{""cue"":[""git"",""worktree""],"
+           & """state"":""before-irreversible""}",
            Old, Common);
       Assert
         (R.Ok and then Natural (R.Trigger.Terms.Length) = 2
-         and then R.Trigger.State = Before_Undoable
+         and then R.Trigger.State = Before_Irreversible
          and then R.Trigger.Origin = "claude",
          "the new cue");
       Assert

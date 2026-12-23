@@ -1,3 +1,4 @@
+with Ada.Strings.Unbounded;
 with Ada.Directories;
 
 with AUnit.Assertions;
@@ -7,6 +8,7 @@ with Synapse.Test_Scratch;
 
 package body Synapse.Adapters.Brain_Settings.Tests is
 
+   use Ada.Strings.Unbounded;
    use AUnit.Assertions;
    use Synapse.Test_Scratch;
 
@@ -42,6 +44,8 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       Assert
         (Load (V).Personality_Evict = Oldest,
          "the oldest trait leaves by itself");
+      Assert
+        (Load (V).Irreversible.Is_Empty, "no commands of one's own");
       Remove (Dir);
    exception
       when others =>
@@ -58,6 +62,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       Conf
         (Dir,
          "SYNAPSE_BRAIN_LOOKUP=off" & LF & "SYNAPSE_BRAIN_STOP=off" & LF &
+         "SYNAPSE_BRAIN_IRREVERSIBLE="" docker push,, deploy ,""" & LF &
          "SYNAPSE_BRAIN_SLEEP=on" & LF & "SYNAPSE_BRAIN_EVICT=random" & LF &
          "SYNAPSE_BRAIN_SIZE=50" & LF & "SYNAPSE_BRAIN_SHOWN=3" & LF &
          "SYNAPSE_BRAIN_SLEEP_TOKENS=0" & LF &
@@ -70,7 +75,11 @@ package body Synapse.Adapters.Brain_Settings.Tests is
          "SYNAPSE_PERSONALITY_EVICT=random" & LF);
       Assert
         (Load (V) =
-         (Enabled => True, Lookup => False, Stop => False, Sleep => True,
+         (Enabled => True, Lookup => False, Stop => False,
+          Irreversible          =>
+            [To_Unbounded_String ("docker push"),
+             To_Unbounded_String ("deploy")],
+          Sleep                 => True,
           Evict   => Random, Size => 50, Shown => 3, Sleep_Tokens => 0,
           Experience            => False,
           Experience_Episode    => 4,

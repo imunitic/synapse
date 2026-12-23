@@ -1,3 +1,5 @@
+with Ada.Strings.Unbounded;
+
 with AUnit.Assertions;
 
 package body Synapse.Brain.Agents.Situations.Tests is
@@ -10,12 +12,12 @@ package body Synapse.Brain.Agents.Situations.Tests is
 
    procedure Hard (Command : String) is
    begin
-      Assert (Is_Hard_To_Undo (Command), "hard to undo: " & Command);
+      Assert (Is_Irreversible (Command), "irreversible: " & Command);
    end Hard;
 
    procedure Easy (Command : String) is
    begin
-      Assert (not Is_Hard_To_Undo (Command), "not hard to undo: " & Command);
+      Assert (not Is_Irreversible (Command), "not irreversible: " & Command);
    end Easy;
 
    procedure Each_Command (T : in out Test_Cases_Class) is
@@ -97,11 +99,40 @@ package body Synapse.Brain.Agents.Situations.Tests is
       Easy ("echo """);
    end Quotes_And_Comments;
 
+   procedure Commands_Of_One_S_Own (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Own : constant Core.Text_Lists.Vector :=
+        [Ada.Strings.Unbounded.To_Unbounded_String ("docker push"),
+         Ada.Strings.Unbounded.To_Unbounded_String ("deploy"),
+         Ada.Strings.Unbounded.To_Unbounded_String
+           ("terraform  destroy -auto-approve")];
+
+      function Counts (Command : String) return Boolean is
+        (Is_Irreversible (Command, Own));
+   begin
+      Assert (Counts ("docker push x/y"), "as it is written");
+      Assert
+        (Counts ("cd a && sudo docker --context x push y"),
+         "anywhere, with options between");
+      Assert (not Counts ("docker pull x"), "another word");
+      Assert (not Counts ("docker image push x"), "not in this place");
+      Assert (not Counts ("echo docker push"), "not the program");
+      Assert (Counts ("./bin/deploy now"), "a program alone, by its name");
+      Assert (not Counts ("terraform destroy"), "without its option");
+      Assert (Counts ("terraform destroy x -auto-approve"), "with it");
+      Assert (Counts ("git push"), "the known ones stay");
+      Assert (not Is_Irreversible ("docker push x"), "nothing by itself");
+      Assert
+        (Of_Command ("docker push x", False, Own) = Before_Irreversible,
+         "the situation");
+   end Commands_Of_One_S_Own;
+
    procedure The_Situation_Of_A_Command (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
    begin
       Assert (Of_Command ("ls", False) = Neither, "harmless");
-      Assert (Of_Command ("rm x", False) = Before_Undoable, "hard to undo");
+      Assert
+        (Of_Command ("rm x", False) = Before_Irreversible, "irreversible");
       Assert (Of_Command ("ls", True) = After_Error, "failed");
       Assert (Of_Command ("rm x", True) = After_Error, "a failure wins");
    end The_Situation_Of_A_Command;
@@ -118,8 +149,10 @@ package body Synapse.Brain.Agents.Situations.Tests is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
-        (T, Each_Command'Access, "Each command that is hard to undo");
+        (T, Each_Command'Access, "Each command that is irreversible");
       Register_Routine (T, Harmless_Commands'Access, "Harmless commands");
+      Register_Routine
+        (T, Commands_Of_One_S_Own'Access, "Commands of one's own");
       Register_Routine
         (T, Anywhere_In_The_Line'Access, "It can stand anywhere in the line");
       Register_Routine

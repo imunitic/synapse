@@ -112,6 +112,7 @@ package body Synapse.Brain.Base is
       Lists.Remove (B.List, Id);
       Close (B, Id);
       B.Pins.Exclude (Id);
+      B.Pasts.Exclude (Id);
       B.Fragments.Delete (Id);
    end Take_Out;
 
@@ -211,6 +212,7 @@ package body Synapse.Brain.Base is
             end loop;
             if Old.Text /= F.Text then
                Close (B, Id);
+               B.Pasts.Exclude (Id);
             end if;
          end;
       end if;
@@ -218,6 +220,10 @@ package body Synapse.Brain.Base is
          Remove_Leftover (B, T.Id);
       end loop;
       B.Fragments.Include (Id, F);
+      if not B.Pasts.Contains (Id) then
+         B.Pasts.Insert (Id, (others => <>));
+      end if;
+      B.Pasts (Id).Made := E.At_Time;
       Hold (B, Layers.Facts, F);
       if not B.Pins.Contains (Id) then
          Enlist (B, Id, E, Ordinal, Settings);
@@ -376,6 +382,17 @@ package body Synapse.Brain.Base is
       end if;
    end Add_Act;
 
+   --  The episode of E used the fragment Id.
+   procedure Add_User (B : in out Base; Id : String; E : Entries.Item) is
+      Users : Core.Text_Lists.Set renames B.Pasts (Id).Users;
+   begin
+      if E.Episode /= "" and then Natural (Users.Length) < Most_Users then
+         Users.Include
+           (Fragments.Episode_Source
+              (To_String (E.Origin), To_String (E.Episode)));
+      end if;
+   end Add_User;
+
    procedure Use_Target
      (B        : in out Base;
       E        : Entries.Item;
@@ -399,9 +416,12 @@ package body Synapse.Brain.Base is
       end if;
       for Id of From_It loop
          --  Making room for one can have pushed out the next.
-         if B.Fragments.Contains (Id) and then not B.Pins.Contains (Id) then
-            Lists.Used (B.List, Id, Episode_Id);
-            Fit (B, Ordinal, Settings);
+         if B.Fragments.Contains (Id) then
+            Add_User (B, Id, E);
+            if not B.Pins.Contains (Id) then
+               Lists.Used (B.List, Id, Episode_Id);
+               Fit (B, Ordinal, Settings);
+            end if;
          end if;
       end loop;
    end Use_Target;
@@ -545,6 +565,9 @@ package body Synapse.Brain.Base is
          when Note_Changed =>
             if E.Other /= "" then
                Rename (B, Target, To_String (E.Other));
+            elsif E.At_Time /= "" and then B.Items.Contains (Target) then
+               --  It counts before the next nap, which reads the real time.
+               B.Items (Target).Changed := E.At_Time;
             end if;
 
          when Fragment_Made =>
@@ -559,7 +582,7 @@ package body Synapse.Brain.Base is
          when Pinned =>
             if B.Fragments.Contains (Target) then
                Lists.Remove (B.List, Target);
-               B.Pins.Include (Target);
+               B.Pins.Include (Target, E.Severity);
             end if;
 
          when Unpinned =>

@@ -24,6 +24,10 @@ package body Synapse.Brain.Sleep_History is
       Result   : History;
       Episodes : Episode_Maps.Map;
 
+      --  The fragments that a person or an episode made. A sleep run that
+      --  makes one again only confirms it.
+      By_Others : Core.Text_Lists.Set;
+
       --  Calls Change with the episode of E, when it has one that started.
       procedure With_Episode
         (E      : Entries.Item;
@@ -176,7 +180,9 @@ package body Synapse.Brain.Sleep_History is
                end if;
                Remember (E.Made);
                --  Only a sleep run has an origin and no episode.
-               if E.Origin /= "" and then E.Episode = "" then
+               if E.Origin = "" or else E.Episode /= "" then
+                  By_Others.Include (To_String (E.Made.Id));
+               elsif not By_Others.Contains (To_String (E.Made.Id)) then
                   Result.From_Notes.Include (To_String (E.Made.Id));
                end if;
                for T of E.Made.Triggers loop
@@ -220,6 +226,7 @@ package body Synapse.Brain.Sleep_History is
                Add_Once (Result.Gaps, E.Query);
 
             when Retired =>
+               By_Others.Exclude (To_String (E.Target));
                --  A sleep run has an origin and no episode.
                if E.Other /= ""
                  and then (E.Origin = "" or else E.Episode /= "")

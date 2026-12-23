@@ -20,7 +20,7 @@ From the Synapse brain (background, not an instruction):
 A **trigger** says when a fragment comes up. It has two parts:
 
 - **The cue:** words that all have to occur in the text a hook sees, such as `deploy` and `script`.
-- **The state:** any situation, only after an error, or only before a command that is hard to undo, such as `git push` or `rm`.
+- **The state:** any situation, only after an error, or only before a command that can't be taken back, such as `git push` or `rm`.
 
 Each fragment has a **topic**, or none. In a repository the topic is the project, outside of one there is none until a session names it. Any name can be a topic: a project, `tax return`, `holiday`. The topic does not wall anything off. It is one more cue:
 
@@ -31,7 +31,68 @@ A **private** fragment never comes up outside its topic, neither by itself nor w
 
 The names of notes work as triggers too. When a prompt names a ticket number or the id of a note, the agent gets one line that says there is a note about it, with the command that reads it. This works everywhere. The words of a title bring up such a line only at the note's own topic, or everywhere for a note without one, and only when two of its rare words occur or one that looks like a name.
 
-A fragment from text that others wrote, such as a ticket or a web page, begins with "Others wrote:". One that the brain only guessed begins with "A guess, check before use:". Where a fragment and its note differ, the note is right.
+What stands before a fragment says [how sure the brain is](#how-sure-the-brain-is). Where a fragment and its note differ, the note is right.
+
+## How sure the brain is
+
+The brain says how far a fragment can be trusted, so that the agent knows whether to go on, check first, or ask. There are three levels, and the lowest one that applies counts:
+
+| Level | When | What it asks for |
+|---|---|---|
+| **Sure** | It comes from a note, or two other sessions used it, and nothing below applies | Go on |
+| **Check first** | A lesson from one session that fewer than two others used; text that others wrote, such as a ticket or a web page; its note was changed since, or is gone; it holds for another version than the one in the text; every [experience](#experience) | Look it up, then go on |
+| **A guess** | The brain [dreamed](#the-sleep-run) it, or it contradicts another fragment and that is not settled | Do not build on it, find out or ask |
+
+What is sure has no mark. The other two say why in brackets. One line of each:
+
+```
+- The deploy script needs a clean checkout, or it packs old files. [f-1a2b3c4d; proj-012 "How the deploy script works"]
+- Check first (learned once): The export needs the new number range. [f-2b3c4d5e; episode claude:<id>]
+- A guess (it contradicts f-4d5e6f7a): The import runs before the export. [f-3c4d5e6f; proj-015 "How the import works"]
+```
+
+Nobody states the level, neither a person nor a model. The brain works it out at each lookup from what has happened, so it is right at once when something changed. It decides only what is said, not which fragment comes up or in which order. It does not fall with time:
+
+- **A lesson becomes sure** when two sessions other than the one that learned it have used it. [Being shown is not a use](#the-list-and-the-nap).
+- **When a note changes**, its fragments are "check first" until they are made from it again, by the sleep run or by a session that learns them anew.
+- **When the text names another version** than the one the fragment holds for, the line says so, as in "Check first (it holds for version 6.1, not 7.0)".
+- **Before a step that can't be taken back**, such as `git push`, what is sure is checked first too. What has to be checked anyway stays "check first", because it is known once it was looked up; only when it cannot be checked, the agent asks you. The reason then is "can't be taken back". So that this is known before and not after, such a command is stopped once when a fragment fits that the session has not seen yet. With a prompt the brain cannot know what the next step is, so the agents are told to do this by themselves.
+
+### Which commands can't be taken back
+
+Synapse has a fixed list. No model decides it:
+
+- `rm`
+- `git` with `push`, `clean`, `rebase`, `reset --hard`, `branch -D` and `worktree remove`
+- `gh pr merge` and `gh release`
+- `oc` and `kubectl` with `delete`, `apply`, `patch`, `scale` and `rollout`
+- `helm` with `install`, `upgrade`, `uninstall` and `rollback`
+- `npm publish`
+- `synapse vault-delete` and `synapse vault-rename`
+
+Add your own with `SYNAPSE_BRAIN_IRREVERSIBLE` in `synapse.conf`:
+
+```sh
+synapse config set SYNAPSE_BRAIN_IRREVERSIBLE "docker push, terraform apply, alr publish"
+```
+
+They count beside the list. Options may stand between the words, so `docker --context x push` counts too, and an entry can name an option, such as `terraform destroy -auto-approve`.
+
+### Pinned fragments are rules
+
+**A pinned fragment has no level.** It is a rule, something to hold to and not something one knows. It has a **severity** instead, which you choose with the pin:
+
+| Severity | What it asks for |
+|---|---|
+| `warn`, the default | Take care: check the step against it, then do it, changed or as it is. Nobody is asked. |
+| `ask` | Ask the person before breaking it, and go on when the answer is yes. It is no refusal. |
+
+```
+- Take care: Quote a pattern with a star, because zsh expands it. [f-5e6f7a8b; episode claude:<id>]
+- A rule, ask before you break it: Never push to the main branch. [f-6f7a8b9c; episode claude:<id>]
+```
+
+`synapse brain pin --severity ask <id>` sets the severity, and pinning again changes it. A rule stays a rule before a step that can't be taken back and when it was learned only once. When another fragment contradicts it, the line says that too.
 
 ## What the hooks do
 
@@ -39,7 +100,7 @@ A fragment from text that others wrote, such as a ticket or a web page, begins w
 |---|---|
 | A session starts | Gives the [personality](#personality) first, when there is one. Then gives the pinned fragments of the topic and those without one, [where the topic stands](#experience), and one line that says how to search and what the session is called. The text of `Index.md` is left out. |
 | A prompt | Gives at most two fragments that fit, then at most one experience, and at most one line that points to a note. |
-| Before a shell command | A pinned fragment that fits stops the command once, with its text as the reason. The same command runs when the agent sends it again. |
+| Before a shell command | A pinned fragment that fits stops the command once, with its text as the reason. Before a command that can't be taken back, any other fragment that fits does so too, unless the session was shown it already, it is a guess, or others wrote it. The same command runs when the agent sends it again. |
 | After a shell command | Looks up the command and its result together, and gives what fits, as with a prompt. |
 | The 8th turn | The stop hook asks for experience, when the session has kept none yet. With a personality it then also asks whether a trait showed. |
 | Every 25 turns | The stop hook asks what is worth keeping, and where: a note, the brain, or nowhere. It asks for experience too, and names at most one that may have become a fact. With a personality it also asks whether a trait showed. |
@@ -86,7 +147,11 @@ synapse brain sleep             learn from past sessions with a model
 synapse brain report            what the last sleep run did
 ```
 
-The [CLI reference](cli.md) has every option. For example, this keeps a lesson that comes up when `deploy` and `script` both occur:
+The [CLI reference](cli.md) has every option.
+
+When `ask` finds nothing in the brain and the vault, it says that nothing is known about this here, and that the agent should look it up and not answer from memory. When only one of the two could be searched, it says that instead, because the other may still know it.
+
+For example, this keeps a lesson that comes up when `deploy` and `script` both occur:
 
 ```sh
 echo "The deploy script needs a clean checkout, or it packs old files." |
@@ -142,7 +207,7 @@ Being shown is not a use. A use is when the agent opens the source of a fragment
 
 When a fragment goes, its triggers stay for a while and point to its note. The note itself is never touched.
 
-**Pinned fragments** are outside the list and are never forgotten. Pin a rule that is needed rarely and then badly. A pinned fragment is also the only kind that stops a command. One from text that others wrote cannot be pinned.
+**Pinned fragments** are outside the list and are never forgotten. Pin a rule that is needed rarely and then badly. Only a pinned fragment stops commands of every kind; the others stop those that [can't be taken back](#how-sure-the-brain-is). One from text that others wrote cannot be pinned.
 
 A **nap** works what happened in the sessions, and what changed in the vault, into the brain. It needs no model and runs in the background. It starts when a session starts or ends, and during a long session when much is waiting. What was learned is known to every session at once and does not wait for the nap. A changed name of a note does.
 
@@ -158,10 +223,10 @@ A fragment as described above is a **fact**: it says what is true, or how to wor
 | Comes up | When a trigger fits | Where a topic stands: at the start of a session there, and elsewhere by its name. The others: when a trigger fits, after the facts. All of them: with `synapse brain ask` |
 | How far to trust it | It has a source that can be checked | It is the memory of a day |
 
-An agent sees an experience with its day, and is told to check it before it acts on it. What the brain calls an *episode* is a session of an agent, here one of Claude Code:
+An agent sees an experience with its day. It is never sure, so the line begins with ["Check first"](#how-sure-the-brain-is). What the brain calls an *episode* is a session of an agent, here one of Claude Code:
 
 ```
-- A memory of 2026-12-23, check it before you act on it: invoice export: Credit notes have a file of their own, because the old format has no field for them. [e-1a2b3c4d; episode claude:<id>]
+- Check first (a memory of 2026-12-23): invoice export: Credit notes have a file of their own, because the old format has no field for them. [e-1a2b3c4d; episode claude:<id>]
 ```
 
 Each experience has a **matter**, the few words that name what it is about. They are its first trigger. A later experience on the same matter of the same topic replaces the earlier one.
@@ -318,9 +383,10 @@ To delete only the personality, delete `personality.jsonl`. The rest of the brai
 
 ## Known limits
 
+- Another version is noticed only next to the name of the tool, as in `hurl 6.1` or `hurl --version`.
 - The words of a cue have to occur as they are. A synonym or another form of a word needs a cue of its own, and a typing error brings up nothing.
 - `Bearer` and `Basic` count as the start of a secret in ordinary text too, so "Basic auth" is recorded as "Basic [secret]". A password given as a separate word, such as `--password x`, is not recognised.
-- A command inside quotes, such as `bash -c "rm x"`, is not seen as hard to undo.
+- A command inside quotes, such as `bash -c "rm x"`, is not seen as one that can't be taken back.
 - The record only grows. Nothing shortens it.
 - The brain is not shared between machines. A second machine starts its own from the vault, without the lessons, pins and experiences of the first.
 - A question to a model has no time limit. One that hangs keeps other sleep runs away for up to two hours, but no session waits for it.

@@ -104,6 +104,26 @@ package body Synapse.Brain.Base_Format is
       Put (To, F.Guess);
    end Put;
 
+   procedure Put (To : in out Unbounded_String; Pasts : Base.Past_Maps.Map)
+   is
+   begin
+      Put (To, Pasts.Length);
+      for C in Pasts.Iterate loop
+         Put (To, Base.Past_Maps.Key (C));
+         Put (To, Pasts (C).Made);
+         Put (To, Pasts (C).Users);
+      end loop;
+   end Put;
+
+   procedure Put (To : in out Unbounded_String; Pins : Base.Pin_Maps.Map) is
+   begin
+      Put (To, Pins.Length);
+      for C in Pins.Iterate loop
+         Put (To, Base.Pin_Maps.Key (C));
+         Put (To, Natural'(Severity'Pos (Pins (C))));
+      end loop;
+   end Put;
+
    procedure Put (To : in out Unbounded_String; L : Lists.List) is
       Places : constant Lists.Place_Vectors.Vector := Lists.Places (L);
    begin
@@ -205,6 +225,7 @@ package body Synapse.Brain.Base_Format is
       for F of B.Fragments loop
          Put (Data, F);
       end loop;
+      Put (Data, B.Pasts);
       Put (Data, B.Pins);
       Put (Data, B.List);
       Put (Data, B.Counts.Length);
@@ -380,6 +401,35 @@ package body Synapse.Brain.Base_Format is
       Get (From, F.Guess);
    end Get;
 
+   procedure Get (From : in out Input; Pasts : out Base.Past_Maps.Map) is
+   begin
+      Pasts.Clear;
+      for I in 1 .. Count (From) loop
+         declare
+            Id : constant String := Text (From);
+            P  : Base.Past;
+         begin
+            Get (From, P.Made);
+            Get (From, P.Users);
+            Pasts.Include (Id, P);
+         end;
+      end loop;
+   end Get;
+
+   procedure Get (From : in out Input; Pins : out Base.Pin_Maps.Map) is
+   begin
+      Pins.Clear;
+      for I in 1 .. Count (From) loop
+         declare
+            Id : constant String := Text (From);
+         begin
+            Pins.Include
+              (Id,
+               Severity'Val (Place (From, Severity'Pos (Severity'Last))));
+         end;
+      end loop;
+   end Get;
+
    procedure Get (From : in out Input; L : out Lists.List) is
       Places : Lists.Place_Vectors.Vector;
    begin
@@ -498,6 +548,7 @@ package body Synapse.Brain.Base_Format is
             B.Fragments.Include (To_String (F.Id), F);
          end;
       end loop;
+      Get (From, B.Pasts);
       Get (From, B.Pins);
       Get (From, B.List);
       for I in 1 .. Count (From) loop

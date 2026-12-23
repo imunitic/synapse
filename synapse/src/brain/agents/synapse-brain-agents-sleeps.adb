@@ -882,17 +882,32 @@ package body Synapse.Brain.Agents.Sleeps is
                      Items.Append
                        (Entries.Item'
                           (Kind    => Entries.Fragment_Made,
+                           At_Time => Read_At,
                            Topic   => It.Topic,
                            Made    => F,
                            others  => <>));
                   end if;
                else
-                  --  An unchanged text under the id it got as a version.
+                  --  An unchanged text under the id it got as a version, or
+                  --  of one that this run did not make. The note still says
+                  --  it, so it is made again as it is.
                   for F of B.Fragments loop
                      if Cues.Words_Of (To_String (F.Text))
                         = Cues.Words_Of (Text)
                      then
                         Old.Exclude (To_String (F.Id));
+                        if F.Source = It.Locator and then not F.Guess
+                          and then not Made.Contains (To_String (F.Id))
+                        then
+                           Made.Include (To_String (F.Id));
+                           Items.Append
+                             (Entries.Item'
+                                (Kind    => Entries.Fragment_Made,
+                                 At_Time => Read_At,
+                                 Topic   => It.Topic,
+                                 Made    => F,
+                                 others  => <>));
+                        end if;
                      end if;
                   end loop;
                end if;
@@ -989,7 +1004,9 @@ package body Synapse.Brain.Agents.Sleeps is
                   Turns       => Turns_Of (History.Episodes (I)),
                   Corrections => History.Episodes (I).Corrections);
             begin
-               Trigger_Tests.Try (Probes, Over, Examples_From => Harness);
+               Trigger_Tests.Try
+                 (Probes, Over, Examples_From => Harness,
+                  Own => Settings.Irreversible);
                Trigger_Tests.Count_Failures (All_Cues, Over);
             end;
          end loop;

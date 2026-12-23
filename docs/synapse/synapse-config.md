@@ -68,7 +68,8 @@ configure it — the row below just documents the value, not which of the two yo
 | `SYNAPSE_WORK_DIR` | `~/.cache/synapse/work` | The root of Synapse's working files. The code index keeps a folder in it for each namespace, `<repo>@<branch>`, with `_code_index.json` and the caches (`synapse work-dir` prints the one of the repository you are in, and `synapse work-dir --root` the root), and `synapse-pipeline` records its runs in `pipelines/` under it, handing the variable to every session it starts. A variable of the same name overrides the file; on Windows the default is under `USERPROFILE`. |
 | `SYNAPSE_BRAIN` | `on` | The brain as a whole: what Synapse remembers by itself and brings up when it fits. `on` or `off`; `off` turns every part of it off. |
 | `SYNAPSE_BRAIN_LOOKUP` | `on` | Fragments and pointers to notes with a prompt and with the result of a command. `on` or `off`. |
-| `SYNAPSE_BRAIN_STOP` | `on` | A pinned fragment stops a command once, with its text as the reason. `on` or `off`. |
+| `SYNAPSE_BRAIN_STOP` | `on` | A pinned fragment stops a command once, with its text as the reason, and any other one that fits stops a command that can't be taken back. `on` or `off`. |
+| `SYNAPSE_BRAIN_IRREVERSIBLE` | — (nothing more) | Commands that can't be taken back, beside those Synapse knows, with commas between them, such as `docker push, terraform apply`. Each is a program and the words that follow it; options may stand between them. See [Which commands can't be taken back](synapse-brain.md#which-commands-cant-be-taken-back). |
 | `SYNAPSE_BRAIN_SLEEP` | `off` | The daily sleep run, which sends transcripts and changed notes to a model to find new fragments, and so uses tokens. `on` or `off`. |
 | `SYNAPSE_BRAIN_EVICT` | `oldest` | Which fragment leaves the full list: `oldest` or `random`. |
 | `SYNAPSE_BRAIN_SIZE` | `1000` | How many fragments the brain holds, at least 1. The pinned ones are not counted. |

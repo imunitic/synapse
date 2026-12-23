@@ -15,6 +15,9 @@ package body Synapse.Brain.Entries is
    function Image (K : Entry_Kind) return String is
      (Ada.Characters.Handling.To_Lower (K'Image));
 
+   function Image (S : Severity) return String is
+     (Ada.Characters.Handling.To_Lower (S'Image));
+
    ---------------------------------------------------------------------------
    --  Writing
    ---------------------------------------------------------------------------
@@ -47,9 +50,15 @@ package body Synapse.Brain.Entries is
             Add_Text (Members, "target", E.Target);
             Add_Text (Members, "trigger_id", E.Trigger_Id);
 
-         when Stopped | Used | Pinned | Unpinned | Condensed
-            | Remembered =>
+         when Stopped | Used | Unpinned | Condensed | Remembered =>
             Add_Text (Members, "target", E.Target);
+
+         when Pinned =>
+            Add_Text (Members, "target", E.Target);
+            if E.Severity /= Warn then
+               Builders.Add
+                 (Members, "severity", JSON.Make_String (Image (E.Severity)));
+            end if;
 
          when Note_Changed | Retired | Contradiction | Compared =>
             Add_Text (Members, "target", E.Target);
@@ -146,6 +155,24 @@ package body Synapse.Brain.Entries is
       raise Malformed with "kind";
    end Kind_In;
 
+   function Severity_In (V : JSON.Value) return Severity is
+   begin
+      if not JSON.Has_Member (V, "severity") then
+         return Warn;
+      end if;
+      declare
+         Word : constant String :=
+           JSON.As_String (Needed (V, "severity", JSON.JSON_String));
+      begin
+         for S in Severity loop
+            if Image (S) = Word then
+               return S;
+            end if;
+         end loop;
+         raise Malformed with "severity";
+      end;
+   end Severity_In;
+
    --  The entry in the object V. Only the members of its kind are looked at.
    function To_Item (V : JSON.Value) return Item is
       Result : Item (Kind_In (V));
@@ -163,9 +190,12 @@ package body Synapse.Brain.Entries is
             Result.Target     := Text_Of (V, "target");
             Result.Trigger_Id := Text_Of (V, "trigger_id");
 
-         when Stopped | Used | Pinned | Unpinned | Condensed
-            | Remembered =>
+         when Stopped | Used | Unpinned | Condensed | Remembered =>
             Result.Target := Text_Of (V, "target");
+
+         when Pinned =>
+            Result.Target   := Text_Of (V, "target");
+            Result.Severity := Severity_In (V);
 
          when Note_Changed | Retired | Contradiction | Compared =>
             Result.Target := Text_Of (V, "target");

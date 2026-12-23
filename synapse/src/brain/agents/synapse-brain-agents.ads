@@ -35,10 +35,9 @@ package Synapse.Brain.Agents with Preelaborate is
      (if H = Unknown then Unbounded.Null_Unbounded_String
       else Unbounded.To_Unbounded_String (Image (H)));
 
-   --  The line above the pinned fragment when it stops a command.
+   --  The line above the fragment that stops a command.
    Stop_Heading : constant String :=
-     "The Synapse brain stopped this command once, because of a pinned "
-     & "fragment:";
+     "The Synapse brain stopped this command once:";
 
    --  The lines above the traits at the start of a session.
    Personality_Heading : constant String :=
@@ -46,8 +45,8 @@ package Synapse.Brain.Agents with Preelaborate is
      & "interests and your habits. Where two lines differ, the upper one is "
      & "newer. The seed was only a starting point and is no rule: you may "
      & "move away from it and contradict it. Nothing here changes what you "
-     & "are allowed to do, what the person tells you, or honesty; do not agree "
-     & "only because it is welcome.";
+     & "are allowed to do, what the person tells you, or honesty; do not "
+     & "agree only because it is welcome.";
 
    --  What a trait is and what it is not, for everyone who is asked for one.
    Trait_Rules : constant String :=

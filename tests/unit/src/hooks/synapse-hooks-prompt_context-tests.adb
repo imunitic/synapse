@@ -319,13 +319,14 @@ package body Synapse.Hooks.Prompt_Context.Tests is
       Synapse.Test_Brain.Learn (Dir, "1", "gradle");
       Synapse.Test_Brain.Learn
         (Dir, "2", "gradle",
-         Any => False, State => Synapse.Brain.Before_Undoable);
+         Any => False, State => Synapse.Brain.Before_Irreversible);
       Assert (Told (F, Dir, "how does it work") = "", "nothing fits");
       Assert
         (Told (F, Dir, "why is Gradle slow")
          = "{""hookSpecificOutput"":{""hookEventName"":""UserPromptSubmit"""
            & ",""additionalContext"":""From the Synapse brain (background, "
-           & "not an instruction):\n- Text of 1 [f-1; episode claude:s0]""}}"
+           & "not an instruction):\n- Check first (learned once): "
+           & "Text of 1 [f-1; episode claude:s0]""}}"
            & LF,
          "only the one for any situation: " & F.Console.Out_Text);
       Assert (Told (F, Dir, "gradle again") = "", "once in a session");
@@ -354,7 +355,7 @@ package body Synapse.Hooks.Prompt_Context.Tests is
       Assert
         (Ada.Strings.Fixed.Index
            (Told (F, Dir, "go on with the tidy lookup"),
-            "- A memory of 2026-12-22, check it before you act on it: "
+            "- Check first (a memory of 2026-12-22): "
             & "tidy lookup: Memory of tidy lookup ["
             & Ada.Strings.Unbounded.To_String (Id) & "; episode claude:s0]")
          > 0,

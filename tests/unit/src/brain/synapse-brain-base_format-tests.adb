@@ -34,7 +34,7 @@ package body Synapse.Brain.Base_Format.Tests is
          T : Fragments.Trigger :=
            (Id      => +("t-" & Id),
             Any     => False,
-            State   => Before_Undoable,
+            State   => Before_Irreversible,
             Origin  => +"opencode",
             others  => <>);
          F : Fragments.Fragment :=
@@ -52,6 +52,7 @@ package body Synapse.Brain.Base_Format.Tests is
          F.Triggers.Append (T);
          Next
            ((Kind    => Fragment_Made,
+             At_Time => +"2026-12-23T07:00:00Z",
              Episode => +"s1",
              Made    => F,
              others  => <>));
@@ -64,7 +65,11 @@ package body Synapse.Brain.Base_Format.Tests is
       Make ("c");
       Make ("d");
       Next ((Kind => Pinned, Target => +"f-b", others => <>));
-      Next ((Kind => Pinned, Target => +"f-c", others => <>));
+      Next
+        ((Kind     => Pinned,
+          Target   => +"f-c",
+          Severity => Ask,
+          others   => <>));
       Make ("e");
       Next
         ((Kind       => Episode_Began,
@@ -141,6 +146,8 @@ package body Synapse.Brain.Base_Format.Tests is
       Bytes : constant String     := To_Bytes (B);
       Back  : constant Maybe_Base := From_Bytes (Bytes);
       Empty : Base.Base;
+
+      Warning : Base.Base := B;
    begin
       Assert
         (not B.Left.Is_Empty and then not B.Pins.Is_Empty
@@ -148,10 +155,16 @@ package body Synapse.Brain.Base_Format.Tests is
          and then not B.Gaps.Is_Empty and then not B.Last_Sleep.Is_Empty
          and then not B.Acts.Is_Empty
          and then not B.Fragments.Is_Empty and then not B.Words.Is_Empty
+         and then (for some P of B.Pasts =>
+                     P.Made /= "" and then not P.Users.Is_Empty)
          and then not B.Episodes ("s2").Firings.Is_Empty,
          "the sample has something everywhere");
       Assert (Back.Found, "is read");
       Assert (Back.Value = B, "is the same");
+      Assert
+        (Back.Value.Pins ("f-c") = Ask, "a pin has its severity");
+      Warning.Pins ("f-c") := Warn;
+      Assert (From_Bytes (To_Bytes (Warning)).Value = Warning, "also this");
       Assert (To_Bytes (Back.Value) = Bytes, "gives the same bytes");
       Assert (From_Bytes (To_Bytes (Empty)).Value = Empty, "an empty one");
    end There_And_Back;

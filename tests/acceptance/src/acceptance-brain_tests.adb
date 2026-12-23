@@ -244,7 +244,8 @@ package body Acceptance.Brain_Tests is
             if H /= From then
                Assert_Contains
                  (Told (F, H, Image (H) & "-" & Moment_Name, Asked),
-                  "- " & Lesson & " [" & Id & "; episode " & Image (From)
+                  "- Check first (learned once): " & Lesson
+                  & " [" & Id & "; episode " & Image (From)
                   & ":teacher]",
                   Image (From) & " to " & Image (H) & ", " & Moment_Name);
             end if;
