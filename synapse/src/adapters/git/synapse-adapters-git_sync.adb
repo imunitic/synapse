@@ -23,17 +23,29 @@ package body Synapse.Adapters.Git_Sync is
    function Lock_Path (Vault : String) return String is
      (Vault & "/.git/synapse-sync.lock");
 
+   function Push_Lock_Path (Vault : String) return String is
+     (Vault & "/.git/synapse-push.lock");
+
+   procedure Acquire_For_Network
+     (Vault : String; Max_Tries : Positive; L : in out Dir_Lock.Lock) is
+   begin
+      Dir_Lock.Acquire_With_Retry
+        (Push_Lock_Path (Vault), Push_Stale_After, Max_Tries, L);
+   end Acquire_For_Network;
+
    procedure Try_Acquire (Vault : String; L : in out Dir_Lock.Lock) is
    begin
       Dir_Lock.Try_Acquire (Lock_Path (Vault), Lock_Stale_After, L);
    end Try_Acquire;
 
    procedure Acquire_With_Retry
-     (Vault : String; Max_Tries : Positive; L : in out Dir_Lock.Lock)
-   is
+     (Vault     : String;
+      Max_Tries : Positive;
+      L         : in out Dir_Lock.Lock;
+      Pause     : Duration := 0.2) is
    begin
       Dir_Lock.Acquire_With_Retry
-        (Lock_Path (Vault), Lock_Stale_After, Max_Tries, L);
+        (Lock_Path (Vault), Lock_Stale_After, Max_Tries, L, Pause);
    end Acquire_With_Retry;
 
    function Trimmed (S : String) return String is
@@ -104,36 +116,6 @@ package body Synapse.Adapters.Git_Sync is
       end if;
       return (Found => True, Value => To_Unbounded_String (Name));
    end Upstream_Of;
-
-   function Pull
-     (R : in out Runner.Runner'Class; Vault : String) return Boolean
-   is
-   begin
-      if not Upstream_Of (R, Vault).Found then
-         return True;
-      end if;
-      declare
-         Result : constant Runner.Result :=
-           Git
-             (R, Vault,
-              Words
-                ("-c", Ssh_Option, "pull", "--rebase", "--autostash",
-                 "--quiet"));
-      begin
-         if Runner.Succeeded (Result) then
-            return True;
-         end if;
-      end;
-      declare
-         Ignore : constant Runner.Result :=
-           Git (R, Vault, Words ("rebase", "--abort"));
-      begin
-         return False;
-      end;
-   exception
-      when Ports.Process_Runner.Process_Failure =>
-         return False;
-   end Pull;
 
    function Commit_Message (Staged : String) return String is
       Count : Natural := 1;
@@ -219,32 +201,79 @@ package body Synapse.Adapters.Git_Sync is
       end;
    end Commit_If_Dirty;
 
+   --  The number of commits in Commits, such as `origin/main..HEAD`; zero
+   --  when git does not say.
+   function Count_Of
+     (R : in out Runner.Runner'Class; Vault, Commits : String) return Natural
+   is
+      Result : constant Runner.Result :=
+        Git (R, Vault, Words ("rev-list", "--count", Commits));
+      Text   : constant String := Trimmed (To_String (Result.Output));
+   begin
+      if not Runner.Succeeded (Result) or else Text'Length = 0
+        or else not (for all C of Text => C in '0' .. '9')
+        or else Text'Length > 9
+      then
+         return 0;
+      end if;
+      return Natural'Value (Text);
+   end Count_Of;
+
    function Commits_Ahead
      (R : in out Runner.Runner'Class; Vault : String) return Natural
    is
       Upstream : constant Ports.Store.Maybe_Text := Upstream_Of (R, Vault);
    begin
+      return
+        (if Upstream.Found
+         then Count_Of (R, Vault, To_String (Upstream.Value) & "..HEAD")
+         else 0);
+   end Commits_Ahead;
+
+   function Pull
+     (R : in out Runner.Runner'Class; Vault : String) return Boolean
+   is
+      Upstream : constant Ports.Store.Maybe_Text := Upstream_Of (R, Vault);
+      L        : Dir_Lock.Lock;
+   begin
       if not Upstream.Found then
-         return 0;
+         return True;
+      elsif not Runner.Succeeded
+                  (Git
+                     (R, Vault, Words ("-c", Ssh_Option, "fetch", "--quiet")))
+      then
+         return False;
+      elsif Count_Of (R, Vault, "HEAD.." & To_String (Upstream.Value)) = 0
+      then
+         return True;
+      end if;
+      Acquire_With_Retry (Vault, Write_Tries, L, Write_Pause);
+      if not Dir_Lock.Held (L) then
+         return False;
+      end if;
+      Commit_If_Dirty (R, Vault);
+      --  --no-autostash, also against a configuration that asks for one: it
+      --  would reset files that something outside of Synapse writes. The
+      --  rebase then refuses, and the next one has better luck.
+      if Runner.Succeeded
+           (Git
+              (R, Vault,
+               Words
+                 ("rebase", "--no-autostash", "--quiet",
+                  To_String (Upstream.Value))))
+      then
+         return True;
       end if;
       declare
-         Result : constant Runner.Result :=
-           Git
-             (R, Vault,
-              Words
-                ("rev-list", "--count",
-                  To_String (Upstream.Value) & "..HEAD"));
-         Text   : constant String := Trimmed (To_String (Result.Output));
+         Ignore : constant Runner.Result :=
+           Git (R, Vault, Words ("rebase", "--abort"));
       begin
-         if not Runner.Succeeded (Result) or else Text'Length = 0
-           or else not (for all C of Text => C in '0' .. '9')
-           or else Text'Length > 9
-         then
-            return 0;
-         end if;
-         return Natural'Value (Text);
+         return False;
       end;
-   end Commits_Ahead;
+   exception
+      when Ports.Process_Runner.Process_Failure =>
+         return False;
+   end Pull;
 
    procedure Push_If_Ahead (R : in out Runner.Runner'Class; Vault : String) is
    begin
@@ -283,24 +312,55 @@ package body Synapse.Adapters.Git_Sync is
       Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "synapse: " & Text);
    end Report;
 
+   --  Ensure_Repo, or False after saying why there is none.
+   function Has_Repo
+     (R : in out Runner.Runner'Class; Vault : String) return Boolean is
+   begin
+      Ensure_Repo (R, Vault);
+      return True;
+   exception
+      when E : others =>
+         Report
+           ("git repo init failed, change kept local (" &
+            Ada.Exceptions.Exception_Name (E) & ")");
+         return False;
+   end Has_Repo;
+
+   procedure Acquire_For_Change
+     (R         : in out Runner.Runner'Class;
+      Vault     : String;
+      L         : in out Dir_Lock.Lock;
+      Busy      : out Boolean;
+      Max_Tries : Positive := Write_Tries) is
+   begin
+      Busy := False;
+      if Has_Repo (R, Vault)
+        and then Ada.Directories.Exists (Vault & "/.git")
+        and then
+          Ada.Directories.Kind (Vault & "/.git") = Ada.Directories.Directory
+      then
+         Acquire_With_Retry (Vault, Max_Tries, L, Write_Pause);
+         Busy := not Dir_Lock.Held (L);
+      end if;
+   end Acquire_For_Change;
+
    procedure Commit_Under_Lock
-     (R : in out Runner.Runner'Class; Vault : String; Committed : out Boolean)
+     (R         : in out Runner.Runner'Class;
+      Vault     : String;
+      Committed : out Boolean;
+      Mine      : access constant Dir_Lock.Lock := null)
    is
       L : Dir_Lock.Lock;
    begin
       Committed := False;
-      begin
-         Ensure_Repo (R, Vault);
-      exception
-         when E : others =>
-            Report
-              ("git repo init failed, change kept local (" &
-               Ada.Exceptions.Exception_Name (E) & ")");
+      if Mine = null or else not Dir_Lock.Held (Mine.all) then
+         if not Has_Repo (R, Vault) then
             return;
-      end;
-      Try_Acquire (Vault, L);
-      if not Dir_Lock.Held (L) then
-         return;
+         end if;
+         Try_Acquire (Vault, L);
+         if not Dir_Lock.Held (L) then
+            return;
+         end if;
       end if;
       begin
          Commit_If_Dirty (R, Vault);
@@ -314,21 +374,17 @@ package body Synapse.Adapters.Git_Sync is
    end Commit_Under_Lock;
 
    procedure Run_Pusher (R : in out Runner.Runner'Class; Vault : String) is
-      L : Dir_Lock.Lock;
+      Pushing : Dir_Lock.Lock;
+      Ignore  : Boolean;
    begin
-      Acquire_With_Retry (Vault, 10, L);
-      if not Dir_Lock.Held (L) then
+      Acquire_For_Network (Vault, 10, Pushing);
+      if not Dir_Lock.Held (Pushing) then
          return;
       end if;
       if not Pull (R, Vault) then
          return;
       end if;
-      begin
-         Commit_If_Dirty (R, Vault);
-      exception
-         when others =>
-            null;
-      end;
+      Commit_Under_Lock (R, Vault, Ignore);
       Push_If_Ahead (R, Vault);
    exception
       when others =>

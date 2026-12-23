@@ -63,32 +63,38 @@ The one shipped integration. Wraps a lower `Store` — `SchemaValidationStore`, 
 that exists today — and owns the vault's own git lifecycle. `read`/`list`/`search`/the link graph
 are pure delegations to whatever it wraps; only `write` and `renamer` do anything git-specific.
 
+**The lock.** A command that changes a note takes the sync lock before it reads the note and gives it
+back after the commit, so what is written is always what was read and the change to it. It waits up
+to ten seconds. When it does not get the lock, it changes nothing, says so and exits with 1. The lock
+is only ever held for work on this machine and never for the network, so the wait is short.
+
 **`write`** delegates to `inner.write()` first. A rejection (from `SchemaValidationStore`, in
 practice) comes back untouched — there is nothing to commit. On acceptance:
 
 1. `ensureRepo` initializes a repo on the vault's first write — a vault with no `.git` yet gets one,
    and a vault with no remote configured just gets local-only versioned history.
-2. `tryAcquire` takes a shared lock, non-blocking. If another write, rename, or the detached Pusher
-   already holds it, this call skips its own commit outright: the file already landed on disk, and
-   whichever operation does hold the lock (or the next write to acquire it) picks up the change in
-   its own `commitIfDirty` — nothing is lost, just not committed by this call specifically.
-3. Holding the lock, `commitIfDirty` commits whatever changed. If enough local commits have then
+2. The command holds the lock already, so the commit is made at once. A caller of the store that does
+   not hold it tries once, without waiting, and leaves its commit to the next operation when somebody
+   else has the lock.
+3. `commitIfDirty` commits whatever changed. If enough local commits have then
    piled up ahead of upstream (`SYNAPSE_VAULT_PUSH_EVERY`, default 5, counted in commits), a
    detached Pusher process is spawned (`argv[0] vault-git-pusher {vault}`) — never inline, since a
    network push has no business sitting on a write's critical path.
 
 **`renamer` (`GitRenamer`)** delegates the actual move to whatever the resolved chain's own renamer
 is (`DiskRenamer`, since `git` is the only integration composed over it today), then commits under
-the same lock-or-skip discipline as `write` — no separate push-threshold check here, since a rename
+the same lock as `write` — no separate push-threshold check here, since a rename
 landing between two writes still gets swept up by whichever side's own commit count crosses the
 threshold first.
 
-**The detached Pusher (`runPusher`)** acquires the lock with a short bounded retry, pulls
-(`--rebase --autostash`, aborting on conflict), commits anything a concurrent write had to skip
-while the Pusher held the lock, then pushes — pull and catch-up commit happen before the push, so a
-just-skipped change rides the same push cycle instead of waiting for a later one to notice it.
+**The detached Pusher (`runPusher`)** takes a second lock, which only pushers and the pull at the
+start of a session use, so that one of them at a time is on the network and nobody who writes waits
+for it. It fetches, which changes no file of the vault. Only when there is something new it takes the
+sync lock, commits what is there and rebases, aborting on conflict. Then it pushes. It never uses
+git's autostash: that resets files with uncommitted changes for a moment, and a write at that moment
+was lost.
 
-![GitStore.write: delegate to the inner store, then on acceptance ensure the repo, try the lock non-blocking, commit if held, and spawn a detached push once the commit threshold is crossed](diagrams/synapse-gitstore-write.png)
+![GitStore.write: delegate to the inner store, then on acceptance ensure the repo, commit under the lock the command holds, and spawn a detached push once the commit threshold is crossed](diagrams/synapse-gitstore-write.png)
 
 ## Future extended stores
 

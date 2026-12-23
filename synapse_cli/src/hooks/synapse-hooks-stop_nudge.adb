@@ -185,7 +185,7 @@ package body Synapse.Hooks.Stop_Nudge is
          Where : constant String := To_String (Vault.Value);
          Lock  : Adapters.Dir_Lock.Lock;
       begin
-         Adapters.Git_Sync.Acquire_With_Retry (Where, 5, Lock);
+         Adapters.Git_Sync.Acquire_For_Network (Where, 5, Lock);
          if not Adapters.Dir_Lock.Held (Lock) then
             return;
          end if;

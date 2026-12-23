@@ -185,7 +185,7 @@ package body Synapse.Commands.Frontmatter is
       Stack : Support.Store_Resolve.Stack;
       Ok    : Boolean;
    begin
-      Support.Open (Env, Prog, Vault, Stack, Ok);
+      Support.Open (Env, Prog, Vault, Stack, Ok, For_Change => True);
       if not Ok then
          return 1;
       end if;
