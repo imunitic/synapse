@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { marksFor } from '../domain/drafts.ts'
 import type { Problem } from '../domain/pipelines.ts'
+import type { SchemaKind } from '../domain/schema-reference.ts'
 import {
   checkSchema,
   deleteOverride,
@@ -23,6 +24,7 @@ import {
 import { transport } from '../transport/index.ts'
 import { AgentCard } from '../components/AgentCard.tsx'
 import { CodeEditor } from '../components/CodeEditor.tsx'
+import { SchemaReference } from '../components/SchemaReference.tsx'
 import { pageId, type Page } from '../state/state.ts'
 import { setUnsaved } from '../state/unsaved-pages.ts'
 import { useLoad } from '../state/useLoad.ts'
@@ -243,6 +245,7 @@ function SchemaEditor({
   original,
   isNew,
   startWith,
+  written,
   label,
   write,
   onSaved,
@@ -253,6 +256,7 @@ function SchemaEditor({
   // The schema was just written by `schema new`, with its starting text.
   isNew: boolean
   startWith: 'hand' | 'agent'
+  written: SchemaKind
   // What the editor holds, for its label.
   label: string
   write: (text: string) => Promise<unknown>
@@ -324,6 +328,7 @@ function SchemaEditor({
         />
         {checking && <p className="muted small">Checking…</p>}
       </section>
+      <SchemaReference kind={written} />
 
       <section
         className={problems.length > 0 ? 'alert' : 'card'}
@@ -495,6 +500,7 @@ export function SchemaPage({
           original={shown.text}
           isNew={false}
           startWith="hand"
+          written="schema"
           label={`Text of the schema ${id}`}
           write={(text) => saveSchema(transport, id, shown.text, text)}
           onCancel={() => setEditing(null)}
@@ -521,6 +527,7 @@ export function SchemaPage({
           original={original}
           isNew={false}
           startWith="hand"
+          written="override"
           label={`Text of the override of ${id}`}
           write={(text) =>
             override === null
@@ -640,6 +647,7 @@ export function SchemaPage({
           readOnly
         />
       </section>
+      <SchemaReference kind="schema" />
     </div>
   )
 }
@@ -755,6 +763,7 @@ export function NewSchemaPage({
           original={made.text}
           isNew
           startWith={made.startWith}
+          written="schema"
           label={`Text of the schema ${made.id}`}
           write={(text) => saveSchema(transport, made.id, made.text, text)}
           onSaved={() => open(made.id)}

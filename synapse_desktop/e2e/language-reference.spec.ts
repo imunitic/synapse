@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from './fixtures.ts'
 import { DSL_SHAPES } from '../web/domain/dsl-reference.ts'
+import { RULE_EXAMPLES, SCHEMA_SHAPES } from '../web/domain/schema-reference.ts'
 import { openSection, setEditorText, sidePanel, uniqueName } from './helpers.ts'
 
 type Kind = 'pipeline' | 'system' | 'agent' | 'prompt'
@@ -114,5 +115,21 @@ test('the four examples work together, as the checker reads a pipeline built fro
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the examples of schemas and rules are accepted as they are shown', () => {
+  const check = (text: string) => {
+    const result = spawnSync('synapse', ['schema', 'check', '-'], { encoding: 'utf8', input: text })
+    return `${result.status} ${result.stdout}${result.stderr}`.trim()
+  }
+  // The check is shown to be working before the examples are put to it.
+  expect(check('Schema Name [Version => 1] { Section }')).toMatch(/^1 /)
+  expect(check(SCHEMA_SHAPES.schema)).toBe('0 no problems')
+  expect(check(SCHEMA_SHAPES.override)).toBe('0 no problems')
+  for (const { rule, says } of RULE_EXAMPLES) {
+    const each = says.includes('For_Each') ? 'For_Each => "body.blocks", ' : ''
+    const lint = `   Lint Example [${each}Rule => ${rule}];\n}`
+    expect(check(SCHEMA_SHAPES.schema.replace(/\}$/, lint))).toBe('0 no problems')
   }
 })
