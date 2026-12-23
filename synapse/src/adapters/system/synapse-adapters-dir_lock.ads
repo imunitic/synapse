@@ -23,12 +23,13 @@ package Synapse.Adapters.Dir_Lock is
      (Path : String; Stale_After : Duration; L : in out Lock)
    with Pre => not Held (L);
 
-   --  Try_Acquire up to Max_Tries times, 0.2 seconds apart.
+   --  Try_Acquire up to Max_Tries times, Pause seconds apart.
    procedure Acquire_With_Retry
      (Path        : String;
       Stale_After : Duration;
       Max_Tries   : Positive;
-      L           : in out Lock)
+      L           : in out Lock;
+      Pause       : Duration := 0.2)
    with Pre => not Held (L);
 
    --  Sets the directory's modification time to now, so a holder that works

@@ -58,13 +58,14 @@ package body Synapse.Adapters.Dir_Lock is
      (Path        : String;
       Stale_After : Duration;
       Max_Tries   : Positive;
-      L           : in out Lock) is
+      L           : in out Lock;
+      Pause       : Duration := 0.2) is
    begin
       for Attempt in 1 .. Max_Tries loop
          Try_Acquire (Path, Stale_After, L);
          exit when L.Own;
          if Attempt < Max_Tries then
-            delay 0.2;
+            delay Pause;
          end if;
       end loop;
    end Acquire_With_Retry;

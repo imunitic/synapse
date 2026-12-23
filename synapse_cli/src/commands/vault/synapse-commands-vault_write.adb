@@ -75,7 +75,8 @@ package body Synapse.Commands.Vault_Write is
          Text : constant String := Env.Console.Read_Stdin;
       begin
          Support.Open
-           (Env, Prog, To_String (Vault), Stack, Ok, Spawner'Access);
+           (Env, Prog, To_String (Vault), Stack, Ok, Spawner'Access,
+            For_Change => True);
          if not Ok then
             return 1;
          end if;
@@ -241,7 +242,8 @@ package body Synapse.Commands.Vault_Write is
          Path    : constant String := To_String (Wanted.Path);
       begin
          Support.Open
-           (Env, Prog, To_String (Vault), Stack, Ok, Spawner'Access);
+           (Env, Prog, To_String (Vault), Stack, Ok, Spawner'Access,
+            For_Change => True);
          if not Ok then
             return 1;
          end if;
@@ -448,7 +450,8 @@ package body Synapse.Commands.Vault_Write is
             Old := Wanted.Old;
          end if;
          Support.Open
-           (Env, Prog, To_String (Vault), Stack, Ok, Spawner'Access);
+           (Env, Prog, To_String (Vault), Stack, Ok, Spawner'Access,
+            For_Change => True);
          if not Ok then
             return 1;
          end if;
@@ -529,7 +532,8 @@ package body Synapse.Commands.Vault_Write is
       if not Found then
          return 1;
       end if;
-      Support.Open (Env, Prog, To_String (Vault), Stack, Ok);
+      Support.Open
+        (Env, Prog, To_String (Vault), Stack, Ok, For_Change => True);
       if not Ok then
          return 1;
       end if;
@@ -569,7 +573,8 @@ package body Synapse.Commands.Vault_Write is
       if not Found then
          return 1;
       end if;
-      Support.Open (Env, Prog, To_String (Vault), Stack, Ok);
+      Support.Open
+        (Env, Prog, To_String (Vault), Stack, Ok, For_Change => True);
       if not Ok then
          return 1;
       end if;

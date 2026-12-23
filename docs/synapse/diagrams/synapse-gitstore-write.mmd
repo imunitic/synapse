@@ -6,9 +6,11 @@ flowchart TD
     INNER --> ACCEPTED{"accepted?"}
     ACCEPTED -->|"no"| REJECT["return the rejection unchanged<br/>-- nothing to commit"]
     ACCEPTED -->|"yes"| ENSURE["ensureRepo:<br/>git init on the vault's<br/>first write"]
-    ENSURE --> LOCK{"tryAcquire<br/>(non-blocking)"}
-    LOCK -->|"held by another<br/>write / rename / pusher"| SKIP["skip the commit --<br/>the file already landed;<br/>the lock holder picks it up"]
-    LOCK -->|"acquired"| COMMIT["commitIfDirty"]
+    ENSURE --> LOCK{"does the caller<br/>hold the lock?"}
+    LOCK -->|"yes: every command does,<br/>since before it read the note"| COMMIT["commitIfDirty"]
+    LOCK -->|"no"| TRY{"tryAcquire<br/>(one try)"}
+    TRY -->|"acquired"| COMMIT
+    TRY -->|"somebody else has it"| SKIP["skip the commit --<br/>the next one picks it up"]
     COMMIT --> THRESHOLD{"commits ahead of<br/>upstream % PUSH_EVERY == 0?"}
     THRESHOLD -->|"no"| DONE(["return the accepted result"])
     THRESHOLD -->|"yes"| SPAWN["spawn a detached Pusher<br/>(argv[0] vault-git-pusher)<br/>-- never inline"]
@@ -19,6 +21,6 @@ flowchart TD
     classDef decision fill:#fff3bf,stroke:#e8590c,color:#1e1e1e
     classDef action fill:#e5dbff,stroke:#6741d9,color:#1e1e1e
     classDef terminal fill:#d3f9d8,stroke:#2f9e44,color:#1e1e1e
-    class ACCEPTED,LOCK,THRESHOLD decision
+    class ACCEPTED,LOCK,TRY,THRESHOLD decision
     class INNER,ENSURE,COMMIT,SPAWN,SKIP,REJECT action
     class START,DONE,DONE2 terminal

@@ -2,6 +2,7 @@ with Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
 
 with Synapse.Adapters.Conf_Files;
+with Synapse.Adapters.Git_Sync;
 
 package body Synapse.Adapters.Store_Resolve is
 
@@ -106,6 +107,8 @@ package body Synapse.Adapters.Store_Resolve is
      (Git_Capabilities.Git_Renamer, Git_Renamer_Access);
    procedure Free is new Ada.Unchecked_Deallocation
      (Git_Capabilities.Git_Deleter, Git_Deleter_Access);
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Dir_Lock.Lock, Lock_Access);
 
    overriding procedure Finalize (S : in out Stack) is
    begin
@@ -117,6 +120,8 @@ package body Synapse.Adapters.Store_Resolve is
       Free (S.Git);
       Free (S.Validation);
       Free (S.Disk);
+      --  This gives it back.
+      Free (S.Lock);
       Free (S.Runner);
       Free (S.Clock);
    end Finalize;
@@ -159,20 +164,30 @@ package body Synapse.Adapters.Store_Resolve is
 
       if Parse_Results.Value (Parsed).Contains (To_Unbounded_String ("git"))
       then
+         S.Lock        := new Dir_Lock.Lock;
          S.Git         :=
            new Git_Store.Git_Store'
              (Git_Store.Create
                 (Inner => S.Validation, Runner => S.Runner, Vault => Vault,
                  Push_Every => Conf_Files.Push_Every (Vars.all),
-                 Spawner    => Spawner));
+                 Spawner    => Spawner,
+                 Lock       => S.Lock));
          S.Git_Mover   :=
            new Git_Capabilities.Git_Renamer'
-             (Git_Capabilities.Create (S.Mover, S.Runner, Vault));
+             (Git_Capabilities.Create (S.Mover, S.Runner, Vault, S.Lock));
          S.Git_Remover :=
            new Git_Capabilities.Git_Deleter'
-             (Git_Capabilities.Create (S.Remover, S.Runner, Vault));
+             (Git_Capabilities.Create (S.Remover, S.Runner, Vault, S.Lock));
       end if;
    end Resolve;
+
+   procedure Hold (S : in out Stack; Vault : String; Busy : out Boolean) is
+   begin
+      Busy := False;
+      if S.Lock /= null then
+         Git_Sync.Acquire_For_Change (S.Runner.all, Vault, S.Lock.all, Busy);
+      end if;
+   end Hold;
 
    function Store (S : in out Stack) return not null access Port.Store'Class is
      (if S.Git /= null then Port.Store'Class (S.Git.all)'Access

@@ -2,6 +2,7 @@ with Ada.Finalization;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.Results;
+with Synapse.Adapters.Dir_Lock;
 with Synapse.Adapters.Disk_Deleter;
 with Synapse.Adapters.Disk_Link_Graph;
 with Synapse.Adapters.Disk_Renamer;
@@ -64,6 +65,13 @@ package Synapse.Adapters.Store_Resolve is
       Vault   :        String; Namespace : String; Prog : String;
       Spawner :    access Git_Store.Pusher_Spawner'Class; Valid : out Boolean);
 
+   --  To be called before a note is read that will be changed: nobody else
+   --  changes the vault until the stack goes out of scope, so what is written
+   --  is what was read and the change to it. Under `git` it takes the sync
+   --  lock and waits for it a few seconds. Busy is True when somebody else
+   --  kept it; nothing may be written then. Without `git` it does nothing.
+   procedure Hold (S : in out Stack; Vault : String; Busy : out Boolean);
+
    --  The outermost layer. The stack must be valid.
    function Store (S : in out Stack) return not null access Port.Store'Class;
 
@@ -99,6 +107,7 @@ private
    type Disk_Deleter_Access is access Disk_Deleter.Disk_Deleter;
    type Git_Renamer_Access is access Git_Capabilities.Git_Renamer;
    type Git_Deleter_Access is access Git_Capabilities.Git_Deleter;
+   type Lock_Access is access Dir_Lock.Lock;
 
    type Stack is limited new Ada.Finalization.Limited_Controlled with record
       Disk        : Disk_Access;
@@ -111,6 +120,9 @@ private
       Remover     : Disk_Deleter_Access;
       Git_Mover   : Git_Renamer_Access;
       Git_Remover : Git_Deleter_Access;
+
+      --  Only with `git`.
+      Lock : Lock_Access;
    end record;
 
    overriding procedure Finalize (S : in out Stack);

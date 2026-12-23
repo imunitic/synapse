@@ -47,12 +47,12 @@ additionally owns the vault's own git lifecycle. Choosing it is the opt-in — a
 yet gets one initialized on its first write, and a vault with no remote configured just gets
 local-only versioned history.
 
-Every write commits under a lock shared with the push/pull steps below, so a commit and a rebase
-never interleave; a write that loses that lock to a concurrent push still lands on disk, just with
-its commit picked up by whichever operation runs next. Once enough local commits pile up
-(`SYNAPSE_VAULT_PUSH_EVERY`, default 5, counted in commits), a detached process pulls (`--rebase
---autostash`, aborting on conflict) and pushes what's still ahead, entirely off any turn's critical
-path. The same pull also runs once at `SessionStart`, for freshness before a session's first read —
+Every command that changes a note holds a lock from reading the note to its commit, and a rebase takes
+the same lock, so the two never interleave. When a command does not get the lock within ten seconds,
+it changes nothing and says that the vault is busy. Once enough local commits pile up
+(`SYNAPSE_VAULT_PUSH_EVERY`, default 5, counted in commits), a detached process fetches, rebases when
+there is something new (aborting on conflict) and pushes what's still ahead, entirely off any turn's
+critical path. It holds the lock for the rebase only and not while it waits for the network. The same pull also runs once at `SessionStart`, for freshness before a session's first read —
 a vault with no `git` in its configured integrations never touches git at all, even if a stray
 `.git` directory happens to sit in the vault folder.
 
