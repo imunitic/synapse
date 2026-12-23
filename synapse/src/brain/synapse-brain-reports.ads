@@ -1,0 +1,89 @@
+with Ada.Strings.Unbounded;
+
+with Synapse.Brain.Base;
+with Synapse.Brain.Entries;
+with Synapse.Brain.Fragments;
+with Synapse.Core.Text_Lists;
+
+--  The report of a sleep run, for the person: what it added, contradicted,
+--  guessed and dropped, and what is left to do. It is written without a
+--  model, from what the run did.
+
+package Synapse.Brain.Reports is
+
+   use Ada.Strings.Unbounded;
+
+   type Section is
+     (Added,
+      Contradicted,
+      Guessed,
+      Dropped,
+      Not_Found,
+      To_Correct,
+      Mistakes,
+      Used);
+
+   --  The heading of S, without the `## ` before it.
+   function Heading (S : Section) return String is
+     (case S is
+         when Added        => "Added",
+         when Contradicted => "Contradicted",
+         when Guessed      => "Guessed",
+         when Dropped      => "Dropped",
+         when Not_Found    => "Searches that found nothing",
+         when To_Correct   => "Notes that need a correction",
+         when Mistakes     => "Frequent mistakes",
+         when Used         => "Used");
+
+   type Sentences is array (Section) of Core.Text_Lists.Vector;
+
+   --  What has been noted so far, each as one line without its `- `.
+   type Report is record
+      Lines : Sentences;
+   end record;
+
+   --  Adds what E, an entry that a sleep run writes, means to a person. B is
+   --  the base before E is worked in. Most kinds of entries add nothing.
+   procedure Note
+     (R : in out Report; E : Entries.Item; B : Base.Base);
+
+   --  Query was searched for since the last run and not found.
+   procedure Note_Gap (R : in out Report; Query : String);
+
+   --  Wrong is no longer true, because of what Right says. Adds something
+   --  only when Wrong came from a note, which still says it.
+   procedure Note_Correction
+     (R     : in out Report;
+      B     : Base.Base;
+      Wrong : Fragments.Fragment;
+      Right : String);
+
+   --  The cue T of F fitted a command that failed in so many Sessions.
+   procedure Note_Mistake
+     (R        : in out Report;
+      B        : Base.Base;
+      F        : Fragments.Fragment;
+      T        : Fragments.Trigger;
+      Sessions : Positive);
+
+   --  What the budget did not reach.
+   type Left_Over is record
+      Sessions : Natural := 0;
+      Notes    : Natural := 0;
+      Cues     : Natural := 0;
+      Pairs    : Natural := 0;
+   end record;
+
+   --  Budget is what the run was allowed. Problem is what went wrong, or "".
+   procedure Note_Use
+     (R              : in out Report;
+      Tokens, Budget : Natural;
+      Left           : Left_Over;
+      Problem        : String);
+
+   --  R as Markdown, with every heading and without secrets. At_Time is when
+   --  the run began, as RFC 3339.
+   function Text
+     (R : Report; Harness : Harness_Kind; At_Time : String) return String;
+
+end Synapse.Brain.Reports;

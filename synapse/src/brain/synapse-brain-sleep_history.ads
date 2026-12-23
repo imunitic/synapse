@@ -1,0 +1,129 @@
+with Ada.Containers.Indefinite_Ordered_Maps;
+with Ada.Containers.Vectors;
+with Ada.Strings.Unbounded;
+
+with Synapse.Brain.Entries;
+with Synapse.Brain.Fragments;
+with Synapse.Core.Text_Lists;
+
+--  What a sleep run has to know of the record and what the base does not
+--  keep: every session, what was done with each note, and what was spent.
+
+package Synapse.Brain.Sleep_History is
+
+   use Ada.Strings.Unbounded;
+
+   type Session is record
+      --  Its last Session_Started, which tells where its transcript is.
+      Started : Entries.Item (Entries.Session_Started);
+
+      --  The number of that entry in the record.
+      Place : Positive := 1;
+
+      --  How many of its turns were replayed.
+      Replayed    : Natural := 0;
+      Corrections : Entries.Turn_Numbers.Vector;
+
+      --  Fragment ids and locators, each once.
+      Seen : Core.Text_Lists.Vector;
+
+      --  The texts of the fragments it made.
+      Kept : Core.Text_Lists.Vector;
+   end record;
+
+   package Session_Vectors is new Ada.Containers.Vectors (Positive, Session);
+
+   type Note is record
+      --  The numbers of the last entries that used it and that condensed it,
+      --  or 0.
+      Used      : Natural := 0;
+      Condensed : Natural := 0;
+
+      --  When it was read to be condensed.
+      Read_At : Unbounded_String;
+
+      --  A fragment was made from it at some time.
+      Gave_Fragments : Boolean := False;
+   end record;
+
+   package Note_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps (String, Note);
+
+   type Fragment_State is record
+      --  As it was last made, also when it is gone since.
+      Last : Fragments.Fragment;
+
+      --  The number of the entry that gave it its text.
+      Since : Positive := 1;
+   end record;
+
+   package Fragment_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps (String, Fragment_State);
+
+   --  A fragment that came from a dream.
+   type Guess is record
+      --  How many sleep runs began since.
+      Runs : Natural := 0;
+
+      --  It was asked for or acted on, or its note was opened in a session
+      --  that was shown it.
+      Was_Used : Boolean := False;
+   end record;
+
+   package Guess_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps (String, Guess);
+   package Place_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps (String, Positive);
+
+   --  A person, or an agent for one, replaced a fragment by another.
+   type Correction is record
+      Wrong : Fragments.Fragment;
+      Right : Unbounded_String;   --  a fragment id
+   end record;
+
+   package Correction_Vectors is new
+     Ada.Containers.Vectors (Positive, Correction);
+
+   --  The two ids in one order, so that a pair has one key.
+   function Pair_Key (Left, Right : String) return String is
+     (if Left < Right then Left & " " & Right else Right & " " & Left);
+
+   type History is record
+      --  When the record began, or "" when it is empty.
+      Began : Unbounded_String;
+
+      --  Those that have a Session_Started, the newest first.
+      Sessions : Session_Vectors.Vector;
+
+      --  By locator, under the name each has now. Also holds the fragment
+      --  ids that were used.
+      Notes : Note_Maps.Map;
+
+      --  The ids of the triggers made since the last sleep run began.
+      New_Triggers : Core.Text_Lists.Set;
+
+      --  The ids of the fragments a sleep run took from notes.
+      From_Notes : Core.Text_Lists.Set;
+
+      --  By id.
+      Known   : Fragment_Maps.Map;
+      Guesses : Guess_Maps.Map;
+
+      --  The number of the last entry that compared two fragments, by their
+      --  Pair_Key.
+      Compared : Place_Maps.Map;
+
+      --  Since the last sleep run began: what was searched for and not found,
+      --  each once, and what was corrected by hand.
+      Gaps      : Core.Text_Lists.Vector;
+      Corrected : Correction_Vectors.Vector;
+
+      --  The tokens that sleep runs used on Today.
+      Spent : Natural := 0;
+   end record;
+
+   --  Today is a date as in `2026-01-31`.
+   function Read
+     (Items : Entries.Entry_Vectors.Vector; Today : String) return History;
+
+end Synapse.Brain.Sleep_History;

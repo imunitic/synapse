@@ -1,0 +1,11 @@
+{
+  "tool": "shell",
+  "codemode": false,
+  "sessionID": "ses_1",
+  "agent": "build",
+  "messageID": "msg_1",
+  "id": "id_1",
+  "input": {
+    "command": "echo hello-ok"
+  }
+}

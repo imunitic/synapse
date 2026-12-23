@@ -2,6 +2,7 @@ with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Synapse.Adapters.File_Bytes;
+with Synapse.Test_Brain;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
 with Synapse.Test_Repo;
@@ -79,11 +80,11 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
       Use_Vault (F, Dir);
       for I in 1 .. 24 loop
          Feed (F, "{""session_id"": ""s1""}");
-         Run (Env (F));
+         Run (Env (F), Synapse.Brain.Unknown);
       end loop;
       Assert (F.Console.Out_Text = "", "quiet until then");
       Feed (F, "{""session_id"": ""s1""}");
-      Run (Env (F));
+      Run (Env (F), Synapse.Brain.Unknown);
       Assert
         (Has (F.Console.Out_Text, """hookEventName"":""Stop"""), "the event");
       Assert
@@ -104,11 +105,11 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
       F.Console.Clear;
       for I in 1 .. 24 loop
          Feed (F, "{""session_id"": ""s1""}");
-         Run (Env (F));
+         Run (Env (F), Synapse.Brain.Unknown);
       end loop;
       Assert (F.Console.Out_Text = "", "quiet again");
       Feed (F, "{""session_id"": ""s1""}");
-      Run (Env (F));
+      Run (Env (F), Synapse.Brain.Unknown);
       Assert
         (Has (F.Console.Out_Text, "(50 turns, re-armed"),
          "and the total keeps counting: " & F.Console.Out_Text);
@@ -226,7 +227,7 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
       F   : aliased Fixture;
    begin
       F.Vars.Set ("HOME", Path (Dir, "home"));
-      Run (Env (F));
+      Run (Env (F), Synapse.Brain.Unknown);
       Assert (F.Console.Out_Text = "", "quiet");
       Remove (Dir);
    exception
@@ -234,6 +235,62 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
          Remove (Dir);
          raise;
    end Nothing_Is_Counted_Without_A_Home;
+
+   procedure With_A_Brain_It_Asks_For_The_Kind_Of_Knowledge
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      --  What the twenty-fifth turn of a session gives.
+      function Nudge
+        (Sid : String; Harness : Synapse.Brain.Harness_Kind) return String is
+      begin
+         F.Console.Clear;
+         for I in 1 .. 25 loop
+            Assert (F.Console.Out_Text = "", "quiet until then");
+            Feed (F, "{""session_id"": """ & Sid & """}");
+            Run (Env (F), Harness);
+         end loop;
+         return F.Console.Out_Text;
+      end Nudge;
+
+      Old : constant String := "did this session produce a debugging/";
+   begin
+      Synapse.Test_Brain.Use_Brain (F, Dir);
+      Assert
+        (Has (Nudge ("s0", Synapse.Brain.Claude), Old),
+         "the old text while the brain knows nothing");
+      Synapse.Test_Brain.Learn (Dir, "1", "deploy");
+      declare
+         Text : constant String := Nudge ("s1", Synapse.Brain.Codex);
+      begin
+         Assert (Has (Text, "(25 turns, re-armed"), "the turns: " & Text);
+         Assert
+           (Has
+              (Text, "a note in Synapse Vault (" & Path (Dir, "vault") & ")"),
+            "a note: " & Text);
+         Assert
+           (Has
+              (Text,
+               "`synapse brain learn --cue \""<words>\"" --session codex:s1`"),
+            "a lesson: " & Text);
+         Assert (Has (Text, "Everything else goes nowhere."), "nowhere");
+         Assert (not Has (Text, Old), "and not the old question");
+      end;
+      Assert
+        (Has (Nudge ("s2", Synapse.Brain.Unknown), Old), "without a harness");
+      Synapse.Test_Brain.Break_Base (Dir);
+      Assert
+        (Has (Nudge ("s3", Synapse.Brain.Claude), Old),
+         "with a base that cannot be read");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end With_A_Brain_It_Asks_For_The_Kind_Of_Knowledge;
 
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -263,6 +320,9 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
       Register_Routine
         (T, Nothing_Is_Counted_Without_A_Home'Access,
          "Nothing is counted without a home");
+      Register_Routine
+        (T, With_A_Brain_It_Asks_For_The_Kind_Of_Knowledge'Access,
+         "With a brain it asks for the kind of knowledge");
    end Register_Tests;
 
 end Synapse.Hooks.Stop_Nudge.Tests;

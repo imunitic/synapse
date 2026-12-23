@@ -5,7 +5,7 @@ with Synapse.Core.JSON;
 with Synapse.Core.Optional_Text;
 
 --  What the hooks share: the payload on standard input, the vault, the
---  namespace and the one output shape Claude Code reads.
+--  namespace and the output shapes Claude Code reads.
 package Synapse.Hooks.Common is
 
    use Ada.Strings.Unbounded;
@@ -32,6 +32,22 @@ package Synapse.Hooks.Common is
    --  absolute, and the first `*** Update File:` or `*** Add File:` line of
    --  an `apply_patch`, which is relative to the payload's own `cwd`.
    function Tool_File (P : Payload) return Maybe_Text;
+
+   --  A shell command and what came of it.
+   type Tool_Result is record
+      Command : Unbounded_String;
+
+      --  Output and error together.
+      Text    : Unbounded_String;
+
+      Failed  : Boolean := False;
+   end record;
+
+   --  From Claude Code's `tool_response.stdout` and `.stderr`, or its `error`
+   --  when the command failed, and from Codex's `tool_response`, which is one
+   --  text. Codex does not say that a command failed, so there Failed is
+   --  always False. Before the command runs only Command is there.
+   function Shell_Result (P : Payload) return Tool_Result;
 
    --  The vault directory when it is configured and is a directory.
    function Vault (Env : Environment) return Maybe_Text;
@@ -79,6 +95,14 @@ package Synapse.Hooks.Common is
    --  Text}}` on standard output. Context and not a block: it is for the next
    --  turn and no reason to stop. Nothing for an empty text.
    procedure Emit_Context (Env : Environment; Event, Text : String);
+
+   --  Stops the command a PreToolUse hook was asked about: `permissionDecision`
+   --  "deny" with Reason, which the agent reads.
+   procedure Emit_Denial (Env : Environment; Reason : String);
+
+   --  The `synapse` beside this program, else the one on `PATH`: a hook
+   --  installed with its own binaries runs the `synapse` it shipped with.
+   function Synapse_Program (Env : Environment) return String;
 
    --  A JSON string literal, written here and not by a serializer: the
    --  escaping is what has to be right.

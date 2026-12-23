@@ -103,6 +103,68 @@ package body Synapse.Commands.Config.Tests is
          raise;
    end List_Gives_Every_Setting_As_Json;
 
+   procedure List_Names_The_Words_A_Setting_Takes
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Home (F, Dir);
+      Assert
+        (Run (Env (F), Args ("list", "--format", "json")) = 0, "success");
+      declare
+         Out_Text : constant String := F.Console.Out_Text;
+      begin
+         Assert
+           (Ada.Strings.Fixed.Count (Out_Text, """key"":") = 16,
+            "every setting is listed");
+         Assert
+           (Ada.Strings.Fixed.Count (Out_Text, """choices"":[]") = 15,
+            "a setting that is not a choice has no words");
+         Assert
+           (Has (Out_Text, """choices"":[""oldest"",""random""]"),
+            "the words of a choice");
+         Assert
+           (Has
+              (Out_Text, """key"":""SYNAPSE_BRAIN"",""kind"":""switch"""),
+            "a switch is named");
+         Assert
+           (Has
+              (Out_Text,
+               """key"":""SYNAPSE_BRAIN_EVICT"",""kind"":""choice"""),
+            "a choice is named");
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end List_Names_The_Words_A_Setting_Takes;
+
+   procedure Set_Takes_The_Words_Of_A_Switch_And_A_Choice
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Home (F, Dir);
+      Assert (Run (Env (F), Args ("set", "SYNAPSE_BRAIN", "off")) = 0, "off");
+      Assert
+        (Run (Env (F), Args ("set", "SYNAPSE_BRAIN_EVICT", "random")) = 0,
+         "random");
+      Assert
+        (Read (Conf_Path (Dir)) =
+         "SYNAPSE_BRAIN=off" & LF & "SYNAPSE_BRAIN_EVICT=random" & LF,
+         "both are written: " & Read (Conf_Path (Dir)));
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Set_Takes_The_Words_Of_A_Switch_And_A_Choice;
+
    procedure List_Says_What_Is_Unset_And_What_Is_Default
      (T : in out Test_Cases_Class)
    is
@@ -197,6 +259,10 @@ package body Synapse.Commands.Config.Tests is
       Refused ("SYNAPSE_DOCSTRING_STALENESS_DETECTION", "", "takes a value");
       Refused ("SYNAPSE_VAULT_DIR", "", "takes a path");
       Refused ("SYNAPSE_VAULT_DIR", "two" & LF & "lines", "one line");
+      Refused ("SYNAPSE_BRAIN", "maybe", "takes on or off");
+      Refused ("SYNAPSE_BRAIN", "", "takes on or off");
+      Refused
+        ("SYNAPSE_BRAIN_EVICT", "newest", "takes one of oldest,random");
       Refused ("NOT_A_SETTING", "1", "unknown setting");
       Assert
         (not Ada.Directories.Exists (Conf_Path (Dir)), "no file was made");
@@ -313,6 +379,12 @@ package body Synapse.Commands.Config.Tests is
       Register_Routine
         (T, List_Gives_Every_Setting_As_Json'Access,
          "List gives every setting as JSON");
+      Register_Routine
+        (T, List_Names_The_Words_A_Setting_Takes'Access,
+         "List names the words a setting takes");
+      Register_Routine
+        (T, Set_Takes_The_Words_Of_A_Switch_And_A_Choice'Access,
+         "Set takes the words of a switch and a choice");
       Register_Routine
         (T, List_Says_What_Is_Unset_And_What_Is_Default'Access,
          "List says what is unset and what is the default");

@@ -36,6 +36,7 @@ export type SettingsSection =
   | 'vault'
   | 'conventions'
   | 'graph'
+  | 'brain'
   | 'environment'
   | 'integrations'
   | 'terminals'
@@ -58,6 +59,11 @@ export const SETTINGS_SECTIONS: readonly {
     about: 'Projects, tags, stopwords and the code graph\u2019s rules',
   },
   { section: 'graph', label: 'Code graph', about: 'Grammars, authoring and staleness checks' },
+  {
+    section: 'brain',
+    label: 'Brain',
+    about: 'What Synapse remembers by itself, and which parts of it run.',
+  },
   { section: 'environment', label: 'Environment', about: 'Variables for what the app runs' },
   {
     section: 'integrations',

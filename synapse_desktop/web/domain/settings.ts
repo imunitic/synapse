@@ -6,12 +6,14 @@ import type { Transport } from '../../shared/transport.ts'
 
 const settingSchema = z.object({
   key: z.string(),
-  kind: z.enum(['path', 'list', 'number', 'toggle']),
+  kind: z.enum(['path', 'list', 'number', 'toggle', 'switch', 'choice']),
   description: z.string(),
   default: z.string().nullable(),
   required: z.boolean(),
   // A variable of the same name can set it.
   environment: z.boolean(),
+  // The words a choice takes; a Synapse from before there were choices does not say.
+  choices: z.array(z.string()).default([]),
   // What is in force.
   value: z.string().nullable(),
   source: z.enum(['environment', 'file', 'default', 'unset']),
@@ -82,6 +84,13 @@ export function listItems(value: string | null): string[] {
     .filter((item) => item !== '')
 }
 
+// The words a setting is chosen from, or null for a setting that is typed or ticked.
+export function wordsOf(setting: Pick<SynapseSetting, 'kind' | 'choices'>): string[] | null {
+  if (setting.kind === 'switch') return ['on', 'off']
+  if (setting.kind === 'choice') return setting.choices
+  return null
+}
+
 // The value of a list setting made of these names.
 export function joinItems(items: readonly string[]): string {
   return items.join(',')
@@ -96,11 +105,19 @@ export function isWholeNumber(text: string): boolean {
 // The pages the settings of synapse.conf are shown on. The vault's own setting is
 // on the vault page, as its own card; a setting that is not named here is with the
 // code graph, which is what most of them are about.
-export type SettingsGroup = 'vault' | 'graph'
+export type SettingsGroup = 'vault' | 'graph' | 'brain'
 
 const GROUPS: Record<string, SettingsGroup> = {
   SYNAPSE_VAULT_INTEGRATIONS: 'vault',
   SYNAPSE_VAULT_PUSH_EVERY: 'vault',
+  SYNAPSE_BRAIN: 'brain',
+  SYNAPSE_BRAIN_LOOKUP: 'brain',
+  SYNAPSE_BRAIN_STOP: 'brain',
+  SYNAPSE_BRAIN_SLEEP: 'brain',
+  SYNAPSE_BRAIN_EVICT: 'brain',
+  SYNAPSE_BRAIN_SIZE: 'brain',
+  SYNAPSE_BRAIN_SHOWN: 'brain',
+  SYNAPSE_BRAIN_SLEEP_TOKENS: 'brain',
 }
 
 export function groupOf(key: string): SettingsGroup {

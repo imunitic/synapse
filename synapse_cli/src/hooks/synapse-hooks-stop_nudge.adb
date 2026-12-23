@@ -6,6 +6,7 @@ with Synapse.Adapters.Git_Sync;
 with Synapse.Adapters.Replace_File;
 with Synapse.Adapters.Store_Resolve;
 with Synapse.Adapters.System_Spawner;
+with Synapse.Brain.Store;
 with Synapse.Core.Decimal_Image;
 with Synapse.Core.Timestamps;
 with Synapse.Hooks.Common;
@@ -14,6 +15,8 @@ with Synapse.Ports.Variables;
 package body Synapse.Hooks.Stop_Nudge is
 
    use Ada.Strings.Unbounded;
+
+   use type Synapse.Brain.Store.State;
 
    package Image renames Synapse.Core.Decimal_Image;
 
@@ -79,7 +82,30 @@ package body Synapse.Hooks.Stop_Nudge is
             "not fire on schedule (" & Path & ")" & LF);
    end Write_Count;
 
-   function Tick (Env : Environment; Home, Sid : String) return Tick_Result is
+   --  What the check-in asks after the words about the turns, in a session
+   --  with a brain.
+   function By_Kind
+     (S : Brain_Support.Session; Location : String) return String
+   is
+     ("Before continuing, decide by the kind of knowledge what this " &
+      "session leaves behind. What a person or a later session would want " &
+      "to read goes into a note in Synapse Vault (" & Location & "); write " &
+      "or update it now, while full context is still available, with the " &
+      "synapse-vault skill. A small lesson on how to work goes into the " &
+      "brain, on standard input: `synapse brain learn --cue ""<words>""" &
+      (if S.Id = "" then ""
+       else " --session " & Synapse.Brain.Image (S.Harness) & ":" &
+         To_String (S.Id)) &
+      "`. The brain forgets on purpose, so knowledge that has to last goes " &
+      "into a note. Everything else goes nowhere. If you already stored " &
+      "something earlier this session, check only what came since then.");
+
+   function Tick
+     (Env       : Environment;
+      Home, Sid : String;
+      Session   : Brain_Support.Maybe_Session := (Found => False))
+      return Tick_Result
+   is
       State_Dir  : constant String := Home & "/.claude/state";
       Total_Path : constant String :=
         State_Dir & "/synapse-stop-nudge-total-" & Sid;
@@ -106,13 +132,24 @@ package body Synapse.Hooks.Stop_Nudge is
                Location : constant String            :=
                  (if Vault.Found then To_String (Vault.Value)
                   else "the vault");
+               Turns    : constant String            :=
+                 "This session has grown substantial (" &
+                 Image.Image (Total) & " turns, re-armed at the " &
+                 Image.Image (N) & "-turn mark). ";
             begin
                Result.Due   := True;
+               if Session.Found
+                 and then Brain_Support.Open (Session.Value).State =
+                   Synapse.Brain.Store.Ready
+               then
+                  Result.Nudge :=
+                    To_Unbounded_String
+                      (Turns & By_Kind (Session.Value, Location));
+                  return Result;
+               end if;
                Result.Nudge :=
                  To_Unbounded_String
-                   ("This session has grown substantial (" &
-                    Image.Image (Total) & " turns, re-armed at the " &
-                    Image.Image (N) & "-turn mark). Before continuing: did " &
+                   (Turns & "Before continuing: did " &
                     "this session produce a debugging/investigation/" &
                     "research finding, decision, or piece of context worth " &
                     "persisting to Synapse Vault (" & Location & ")? If so, " &
@@ -130,7 +167,7 @@ package body Synapse.Hooks.Stop_Nudge is
       return Result;
    end Tick;
 
-   procedure Run (Env : Environment) is
+   procedure Run (Env : Environment; Harness : Synapse.Brain.Harness_Kind) is
       Home : constant Ports.Variables.Maybe_Value := Env.Vars.Get ("HOME");
    begin
       if not Home.Found then
@@ -143,7 +180,8 @@ package body Synapse.Hooks.Stop_Nudge is
          Done    : constant Tick_Result       :=
            Tick
              (Env, To_String (Home.Value),
-              (if Sid.Found then To_String (Sid.Value) else "default"));
+              (if Sid.Found then To_String (Sid.Value) else "default"),
+              Brain_Support.Session_Of (Env, Payload, Harness));
       begin
          if Done.Due then
             Common.Emit_Context (Env, "Stop", To_String (Done.Nudge));

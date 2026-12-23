@@ -1,0 +1,92 @@
+with Synapse.Adapters.Brain_Settings;
+with Synapse.Brain.Base;
+with Synapse.Brain.Base_Format;
+with Synapse.Brain.Entries;
+with Synapse.Brain.Source;
+with Synapse.Core.Text_Lists;
+
+--  The brain on disk: the record, the base and what belongs to them, in one
+--  folder. Every program reaches the two files through this unit.
+--
+--  Root is always that of Adapters.Work_Dirs. With "", which is no root,
+--  there is no brain and nothing is written. Nothing here raises.
+
+package Synapse.Brain.Store is
+
+   --  Where things are under Root.
+   function Folder (Root : String) return String is (Root & "/brain");
+   function Record_Path (Root : String) return String is
+     (Folder (Root) & "/record.jsonl");
+   function Base_Path (Root : String) return String is
+     (Folder (Root) & "/base.bin");
+   function Nap_Lock (Root : String) return String is
+     (Folder (Root) & "/nap.lock");
+   function Sleep_Lock (Root : String) return String is
+     (Folder (Root) & "/sleep.lock");
+   function Reports (Root : String) return String is
+     (Folder (Root) & "/reports");
+
+   --  The report of the sleep runs of Date, as in `2026-01-31`.
+   function Report_Path (Root, Date : String) return String is
+     (Reports (Root) & "/" & Date & ".md");
+
+   type State is
+     (
+      --  There is a base, a record or both.
+      Ready,
+
+      --  There is neither.
+      No_Brain,
+
+      --  There is a base, but of another version or damaged. The next nap
+      --  builds it again.
+      Unreadable);
+
+   type Opened is record
+      State : Store.State := No_Brain;
+
+      --  Everything the record says, also what no nap has worked in yet.
+      --  Empty unless Ready. Before the first nap its Built is "" and it
+      --  knows no names of the source.
+      Base : Synapse.Brain.Base.Base;
+
+      --  The offset in the record after what Base knows.
+      Next : Natural := 0;
+   end record;
+
+   function Open
+     (Root : String; Settings : Adapters.Brain_Settings.Settings)
+      return Opened;
+
+   --  The base as the last nap left it, or nothing when it is missing or
+   --  Unreadable. A nap replaces the file as a whole, so this is the last
+   --  good one while another is written.
+   function Current_Base (Root : String) return Base_Format.Maybe_Base;
+
+   --  Appends Items to the record, and creates the folder when it is missing.
+   --  Whether everything was written.
+   function Add
+     (Root : String; Items : Entries.Entry_Vectors.Vector) return Boolean;
+
+   --  How many bytes of the record may wait for a nap.
+   Most_Waiting : constant := 64 * 1_024;
+
+   --  Whether more than that waits, or the base is Unreadable. Known is what
+   --  Open gave for Root, so that a hook reads the base only once.
+   function Nap_Due (Root : String; Known : Opened) return Boolean;
+
+   --  Held: another nap is at work, which is no error.
+   type Nap_Result is (Done, Held, Failed);
+
+   --  Works what is new in the record and in From into a new base. Now and
+   --  Stopwords are those of Naps.Napped. Without a base that can be read it
+   --  is a rebuild in any case. When it fails, the old base stays.
+   function Run_Nap
+     (Root      : String;
+      From      : in out Source.Source'Class;
+      Now       : String;
+      Rebuild   : Boolean;
+      Stopwords : Core.Text_Lists.Set;
+      Settings  : Adapters.Brain_Settings.Settings) return Nap_Result;
+
+end Synapse.Brain.Store;

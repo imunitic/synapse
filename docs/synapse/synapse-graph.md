@@ -120,7 +120,7 @@ The cluster map, from `synapse index map --clusters`, has the same shape with on
 
 A cluster shows the deepest folder all its files share; one whose files share no folder shows up to three of its folders.
 
-The **prompt-context hook** says nothing. On each prompt it compares the index's recorded branch and commit with the checkout, reading `.git` directly with no process. When they differ, or there is no index, it starts a refresh detached. The fresh map is injected at the next session start, not in the middle of a session. `SYNAPSE_DISABLE_PROMPT_INJECTION` turns this off.
+The **prompt-context hook** says nothing about the code index. On each prompt it compares the index's recorded branch and commit with the checkout, reading `.git` directly with no process. When they differ, or there is no index, it starts a refresh detached. The fresh map is injected at the next session start, not in the middle of a session. `SYNAPSE_DISABLE_PROMPT_INJECTION` turns this off.
 
 From the area map, the agent goes down to the clusters and files it needs, then greps or uses LSP on them:
 

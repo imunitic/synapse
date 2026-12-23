@@ -1,6 +1,6 @@
 ---
 name: synapse-vault
-description: Synapse Vault is durable memory; only its Index.md is auto-injected. Load before answering from your own reasoning about tooling, a past decision, a convention or a gotcha a previous session may have recorded, and before creating or editing any vault note.
+description: Synapse Vault is durable memory; its notes have to be looked up, and at most Index.md or a few fragments of the brain are auto-injected. Load before answering from your own reasoning about tooling, a past decision, a convention or a gotcha a previous session may have recorded, and before creating or editing any vault note.
 ---
 
 # Synapse Vault: how to read and write it safely
@@ -11,7 +11,7 @@ Every `vault-*` command finds the vault itself (`SYNAPSE_VAULT_DIR`). Pass vault
 
 ## Search before you answer
 
-The SessionStart hook injects only the vault's `Index.md` (the folder layout). Every other note has to be looked up. Search the vault before you answer from your own reasoning about:
+The SessionStart hook injects at most the vault's `Index.md` (the folder layout). In a session with a brain it does not inject `Index.md` either: the instructions then say "There is a brain", and the hooks bring up short fragments and lines that name a note. Every note has to be looked up. Search the vault before you answer from your own reasoning about:
 
 - how a tool behaves, especially an option you have not used before
 - whether a decision was already made, and why
@@ -19,6 +19,7 @@ The SessionStart hook injects only the vault's `Index.md` (the folder layout). E
 - anything you would start with "I think it works like..."
 
 ```
+synapse brain ask <text>                   with a brain: it and the vault at once, each line with its origin
 synapse vault-search-text <query>          full-text, best 10 notes: path, score, matching line ranges
 synapse vault-search --fields <f1,f2,...>  JsonLogic on stdin over frontmatter, tags, content and path
 synapse vault-list                         every note path
@@ -190,7 +191,7 @@ To tag many existing notes at once, decide from the title, the folder and the fr
 
 ## Folders
 
-`Index.md` is the authority on the vault's folders and what each is for. Read it before choosing a folder.
+`Index.md` is the authority on the vault's folders and what each is for. Read it before choosing a folder: with a brain the session start does not inject it, so run `synapse vault-read Index.md` first.
 
 - `designs/` and `tasks/` are fixed. Notes there go into a project subfolder: `designs/{project}/`, `tasks/{project}/`, with `{project}` the project's prefix, the note's `project` value. Only the authoring commands write there.
 - Every other top-level folder in `Index.md` is a category a plain note can go in. If nothing fits, use the catch-all folder `Index.md` names (`inbox/` by default).

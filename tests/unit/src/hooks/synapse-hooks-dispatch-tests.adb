@@ -106,7 +106,10 @@ package body Synapse.Hooks.Dispatch.Tests is
       F.Vars.Set ("SYNAPSE_VAULT_DIR", Path (Dir, "nowhere"));
       Assert (Run (Env (F), Args ("staleness")) = 0, "staleness");
       Assert (Run (Env (F), Args ("prompt-context")) = 0, "prompt-context");
+      Assert (Run (Env (F), Args ("before-command")) = 0, "before-command");
+      Assert (Run (Env (F), Args ("after-command")) = 0, "after-command");
       Assert (Run (Env (F), Args ("session-start")) = 0, "session-start");
+      Assert (Run (Env (F), Args ("session-end")) = 0, "session-end");
       Assert (Run (Env (F), Args ("stop-nudge")) = 0, "stop-nudge");
       Assert (Run (Env (F), Args ("vault-pull")) = 0, "vault-pull");
       Remove (Dir);
@@ -115,6 +118,45 @@ package body Synapse.Hooks.Dispatch.Tests is
          Remove (Dir);
          raise;
    end A_Hook_Always_Exits_Zero;
+
+   procedure The_Harness_Follows_The_Hook_S_Name
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use type Synapse.Brain.Harness_Kind;
+      F : aliased Fixture;
+   begin
+      for H in Synapse.Brain.Harness_Kind loop
+         Assert
+           (Harness_In
+              (Args ("stop-nudge", "--harness", Synapse.Brain.Image (H))) = H,
+            H'Image);
+      end loop;
+      Assert
+        (Harness_In (Args) = Synapse.Brain.Unknown
+         and then Harness_In (Args ("stop-nudge")) = Synapse.Brain.Unknown
+         and then Harness_In (Args ("stop-nudge", "--harness")) =
+           Synapse.Brain.Unknown
+         and then Harness_In (Args ("stop-nudge", "--harness", "wat")) =
+           Synapse.Brain.Unknown
+         and then Harness_In (Args ("stop-nudge", "claude", "codex")) =
+           Synapse.Brain.Unknown,
+         "none, no value, another word, no option");
+
+      --  Whatever follows the name, the hook runs.
+      Assert
+        (Run (Env (F), Args ("stop-nudge", "--harness", "codex")) = 0,
+         "a harness");
+      Assert
+        (Run (Env (F), Args ("stop-nudge", "--harness", "wat")) = 0,
+         "another word");
+      Assert
+        (Run (Env (F), Args ("stop-nudge", "--harness")) = 0, "no value");
+      Assert (F.Console.Err_Text = "", "said: " & F.Console.Err_Text);
+      Assert
+        (Run (Env (F), Args ("wat", "--harness", "codex")) = 2,
+         "an unknown hook is still an error");
+   end The_Harness_Follows_The_Hook_S_Name;
 
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -130,6 +172,9 @@ package body Synapse.Hooks.Dispatch.Tests is
          "An unknown hook is a usage error and nothing else is");
       Register_Routine
         (T, A_Hook_Always_Exits_Zero'Access, "A hook always exits zero");
+      Register_Routine
+        (T, The_Harness_Follows_The_Hook_S_Name'Access,
+         "The harness follows the hook's name");
    end Register_Tests;
 
 end Synapse.Hooks.Dispatch.Tests;

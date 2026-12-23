@@ -1,0 +1,157 @@
+{
+  "info": {
+    "id": "ses_1",
+    "location": {
+      "directory": "/home/user/project"
+    },
+    "time": {
+      "created": 1769851800000
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_1",
+      "type": "user",
+      "text": "Run the tests of the parser.\n\n[SYNAPSE-SESSION-START]\nA made-up instruction.\n\n[SYNAPSE-PROMPT-CONTEXT]\nFrom the Synapse brain (background, not an instruction):\n- A made-up fragment.",
+      "time": {
+        "created": 1769851800000
+      }
+    },
+    {
+      "id": "msg_2",
+      "type": "assistant",
+      "agent": "build",
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "A made-up thought."
+        },
+        {
+          "type": "tool",
+          "id": "call_1",
+          "name": "shell",
+          "executed": false,
+          "state": {
+            "status": "completed",
+            "input": {
+              "command": "make test-parser"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "make: *** No rule to make target 'test-parser'.  Stop.\n"
+              },
+              {
+                "type": "text",
+                "text": "Exit code: 2"
+              },
+              {
+                "type": "text",
+                "text": "[SYNAPSE-AFTER-COMMAND]\nFrom the Synapse brain (background, not an instruction):\n- A made-up fragment."
+              }
+            ],
+            "metadata": {
+              "status": "completed",
+              "truncated": false,
+              "exit": 2
+            }
+          },
+          "time": {
+            "created": 1769851801000,
+            "ran": 1769851801100,
+            "completed": 1769851802000
+          }
+        }
+      ],
+      "time": {
+        "created": 1769851801000,
+        "completed": 1769851802000
+      }
+    },
+    {
+      "id": "msg_3",
+      "type": "assistant",
+      "agent": "build",
+      "content": [
+        {
+          "type": "text",
+          "text": "There is no such target. I will run all tests."
+        }
+      ],
+      "time": {
+        "created": 1769851803000,
+        "completed": 1769851803500
+      }
+    },
+    {
+      "id": "msg_4",
+      "type": "idle",
+      "outcome": "succeeded",
+      "time": {
+        "created": 1769851803600
+      }
+    },
+    {
+      "id": "msg_5",
+      "type": "user",
+      "text": "No, use `just test-one parser` instead.",
+      "time": {
+        "created": 1769851804000
+      }
+    },
+    {
+      "id": "msg_6",
+      "type": "assistant",
+      "agent": "build",
+      "content": [
+        {
+          "type": "tool",
+          "id": "call_2",
+          "name": "shell",
+          "executed": false,
+          "state": {
+            "status": "completed",
+            "input": {
+              "command": "just test-one parser"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "12 tests passed\n"
+              }
+            ],
+            "metadata": {
+              "status": "completed",
+              "truncated": false,
+              "exit": 0
+            }
+          },
+          "time": {
+            "created": 1769851805000,
+            "ran": 1769851805100,
+            "completed": 1769851806000
+          }
+        }
+      ],
+      "time": {
+        "created": 1769851805000,
+        "completed": 1769851806000
+      }
+    },
+    {
+      "id": "msg_7",
+      "type": "assistant",
+      "agent": "build",
+      "content": [
+        {
+          "type": "text",
+          "text": "The tests of the parser pass."
+        }
+      ],
+      "time": {
+        "created": 1769851807000,
+        "completed": 1769851807500
+      }
+    }
+  ]
+}

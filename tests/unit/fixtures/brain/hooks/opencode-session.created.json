@@ -1,0 +1,31 @@
+{
+  "id": "id_1",
+  "created": 0,
+  "type": "session.created",
+  "durable": {
+    "aggregateID": "ses_1",
+    "seq": 0,
+    "version": 1
+  },
+  "location": {
+    "directory": "/home/user/project"
+  },
+  "data": {
+    "sessionID": "ses_1",
+    "projectID": "project_1",
+    "location": {
+      "directory": "/home/user/project"
+    },
+    "subpath": "",
+    "parentID": "ses_0",
+    "slug": "a-session",
+    "title": "Run echo from-sub",
+    "agent": "general",
+    "model": {
+      "id": "id_1",
+      "providerID": "opencode",
+      "variant": "default"
+    },
+    "version": "2.5.1"
+  }
+}

@@ -4,9 +4,14 @@ with Ada.Strings.Unbounded;
 with Synapse.Adapters.Code_Index_Store;
 with Synapse.Adapters.File_Bytes;
 with Synapse.Adapters.System_Spawner;
+with Synapse.Brain.Base;
+with Synapse.Brain.Entries;
+with Synapse.Brain.Lookups;
+with Synapse.Brain.Store;
 with Synapse.Core.Code_Index;
 with Synapse.Core.Command_Map;
 with Synapse.Core.Text_Lists;
+with Synapse.Hooks.Brain_Support;
 with Synapse.Hooks.Stop_Nudge;
 with Synapse.Ports.Process_Runner;
 with Synapse.Ports.Variables;
@@ -15,6 +20,9 @@ package body Synapse.Hooks.Session_Start is
 
    use Ada.Strings.Unbounded;
 
+   use type Synapse.Brain.Store.State;
+
+   package Entries renames Synapse.Brain.Entries;
    package Runner renames Synapse.Ports.Process_Runner;
    package Store renames Synapse.Adapters.Code_Index_Store;
 
@@ -66,12 +74,17 @@ package body Synapse.Hooks.Session_Start is
    --  all a setup that sets neither has.
    type Name_Access is access constant String;
 
+   Brain_Instructions : aliased constant String :=
+     "synapse-instructions-brain.md";
+
    New_Instructions : aliased constant String := "synapse-instructions.md";
    Old_Instructions : aliased constant String := "synapse-claude.md";
 
-   --  The file of standing instructions, by the name it has now first.
-   Instruction_Files : constant array (1 .. 2) of Name_Access :=
-     [New_Instructions'Access, Old_Instructions'Access];
+   --  The file of standing instructions: the one for a brain, which only a
+   --  session with one gets, then the name it has now, then the old one.
+   Instruction_Files : constant array (1 .. 3) of Name_Access :=
+     [Brain_Instructions'Access, New_Instructions'Access,
+      Old_Instructions'Access];
 
    function Shipped_Path
      (Env : Environment; Name : String) return Common.Maybe_Text
@@ -91,23 +104,6 @@ package body Synapse.Hooks.Session_Start is
       end if;
       return (Found => False);
    end Shipped_Path;
-
-   --  The `synapse` beside this program, else the one on `PATH`: a hook
-   --  installed with its own binaries runs the `synapse` it shipped with.
-   function Synapse_Program (Env : Environment) return String is
-      Bin_Dir : constant Common.Maybe_Text := Dirname (To_String (Env.Argv0));
-   begin
-      if Bin_Dir.Found then
-         declare
-            Beside : constant String := To_String (Bin_Dir.Value) & "/synapse";
-         begin
-            if Ada.Directories.Exists (Beside) then
-               return Beside;
-            end if;
-         end;
-      end if;
-      return "synapse";
-   end Synapse_Program;
 
    Building_Text : constant String :=
      "The code index for this checkout is being built; synapse index map " &
@@ -138,7 +134,7 @@ package body Synapse.Hooks.Session_Start is
          end if;
          declare
             Work_Dir : constant String := To_String (Work.Value);
-            Program  : constant String := Synapse_Program (Env);
+            Program  : constant String := Common.Synapse_Program (Env);
             Args     : Core.Text_Lists.Vector;
          begin
             if Ada.Directories.Exists (Store.Path (Work_Dir)) then
@@ -198,7 +194,11 @@ package body Synapse.Hooks.Session_Start is
       end;
    end Code_Part;
 
-   function Build (Env : Environment; Cwd : String) return Common.Maybe_Text is
+   function Build
+     (Env   : Environment;
+      Cwd   : String;
+      Brain : Common.Maybe_Text := (Found => False)) return Common.Maybe_Text
+   is
       Vault_Dir : constant Common.Maybe_Text := Common.Vault (Env);
       Vault     : constant String            :=
         (if Vault_Dir.Found then To_String (Vault_Dir.Value) else "");
@@ -208,10 +208,10 @@ package body Synapse.Hooks.Session_Start is
       --  Synapse's own standing instructions, independent of the vault and
       --  the same for every harness. A package from before the rename ships
       --  them as `synapse-claude.md`, read when the new name is not there.
-      for Name of Instruction_Files loop
+      for I in (if Brain.Found then 1 else 2) .. Instruction_Files'Last loop
          declare
             Where   : constant Common.Maybe_Text :=
-              Shipped_Path (Env, Name.all);
+              Shipped_Path (Env, Instruction_Files (I).all);
             Content : constant Common.Maybe_Text :=
               (if Where.Found then
                  Read_Or_None (To_String (Where.Value), 1_024 * 1_024)
@@ -238,7 +238,9 @@ package body Synapse.Hooks.Session_Start is
               "or ~/.claude/synapse.conf.");
       end if;
 
-      if Vault /= "" then
+      if Brain.Found then
+         Base := Brain.Value;
+      elsif Vault /= "" then
          declare
             Index_Path : constant String            := Vault & "/Index.md";
             Content    : constant Common.Maybe_Text :=
@@ -310,16 +312,142 @@ package body Synapse.Hooks.Session_Start is
          return (Found => False);
    end Build;
 
-   procedure Run (Env : Environment) is
-      Payload : constant Common.Payload    := Common.Read (Env);
-      Cwd     : constant Common.Maybe_Text := Common.Str (Payload, "cwd");
+   --  The pinned fragments of the session's project, then the general ones,
+   --  and how to search the rest.
+   function Brain_Part
+     (S : Brain_Support.Session; B : Synapse.Brain.Base.Base) return String
+   is
+      Pinned : Unbounded_String;
+
+      procedure Add_Pins (Project : Unbounded_String) is
+      begin
+         for Id of B.Pins loop
+            if B.Fragments.Contains (Id)
+              and then B.Fragments (Id).Project = Project
+            then
+               Append
+                 (Pinned,
+                  LF & Synapse.Brain.Lookups.Line_Of (B, B.Fragments (Id)));
+            end if;
+         end loop;
+      end Add_Pins;
+   begin
+      Add_Pins (S.Project);
+      if S.Project /= Synapse.Brain.General then
+         Add_Pins (To_Unbounded_String (Synapse.Brain.General));
+      end if;
+      return
+        (if Pinned = "" then ""
+         else Synapse.Brain.Lookups.Heading & To_String (Pinned) & LF & LF) &
+        "There is a brain: `synapse brain ask ""<text>""` searches it and " &
+        "the vault. What it knows comes up by itself.";
+   end Brain_Part;
+
+   --  Puts the start of S into the record.
+   function Record_Start
+     (Env     : Environment;
+      S       : Brain_Support.Session;
+      Payload : Common.Payload) return Boolean
+   is
+      Source     : constant Common.Maybe_Text :=
+        Common.Str (Payload, "source");
+      Transcript : constant Common.Maybe_Text :=
+        Common.Str (Payload, "transcript_path");
+   begin
+      return
+        Brain_Support.Add
+          (Env, S,
+           Entries.Entry_Vectors.To_Vector
+             (Entries.Item'
+                (Kind       => Entries.Session_Started,
+                 Cleared    =>
+                   Source.Found
+                   and then To_String (Source.Value) in "clear" | "compact",
+                 Transcript =>
+                   (if Transcript.Found then Transcript.Value
+                    else Null_Unbounded_String),
+                 others     => <>),
+              1));
+   end Record_Start;
+
+   --  Starts the sleep run when it is switched on and this harness has not
+   --  had one today. A base that cannot be read does not tell, so then the
+   --  session after the next nap starts it.
+   procedure Sleep_If_Due
+     (Env    : Environment;
+      S      : Brain_Support.Session;
+      Opened : Synapse.Brain.Store.Opened)
+   is
+      --  The date is the first ten characters of the time.
+      Today   : constant Unbounded_String :=
+        Head (To_Unbounded_String (Env.Clock.Timestamp), 10);
+      Args    : Core.Text_Lists.Vector;
+      Ignored : Boolean;
+   begin
+      if not S.Settings.Sleep
+        or else Opened.State = Synapse.Brain.Store.Unreadable
+        or else
+          (Opened.Base.Last_Sleep.Contains (S.Harness)
+           and then Opened.Base.Last_Sleep (S.Harness) = Today)
+      then
+         return;
+      end if;
+      Args.Append (To_Unbounded_String ("brain"));
+      Args.Append (To_Unbounded_String ("sleep"));
+      Args.Append (To_Unbounded_String ("--harness"));
+      Args.Append (To_Unbounded_String (Synapse.Brain.Image (S.Harness)));
+      Adapters.System_Spawner.Spawn_Detached
+        (Common.Synapse_Program (Env), Args, Ignored);
+   end Sleep_If_Due;
+
+   --  Tells the brain that S begins, and returns what it has to say; none
+   --  when it knows nothing yet or cannot be read.
+   function Begin_Session
+     (Env     : Environment;
+      S       : Brain_Support.Session;
+      Payload : Common.Payload) return Common.Maybe_Text
+   is
+      --  Read before the start is recorded: the entry alone would make a
+      --  brain.
+      Opened   : constant Synapse.Brain.Store.Opened := Brain_Support.Open (S);
+      Recorded : constant Boolean := Record_Start (Env, S, Payload);
+   begin
+      if Recorded
+        or else Opened.State /= Synapse.Brain.Store.Ready
+        or else Opened.Base.Built = ""
+        or else Opened.Next /= Opened.Base.Offset
+      then
+         Brain_Support.Start_Nap (Env);
+      end if;
+      Sleep_If_Due (Env, S, Opened);
+      if Opened.State /= Synapse.Brain.Store.Ready then
+         return (Found => False);
+      end if;
+      return
+        (Found => True,
+         Value => To_Unbounded_String (Brain_Part (S, Opened.Base)));
+   exception
+      when others =>
+         return (Found => False);
+   end Begin_Session;
+
+   procedure Run (Env : Environment; Harness : Synapse.Brain.Harness_Kind) is
+      Payload : constant Common.Payload              := Common.Read (Env);
+      Cwd     : constant Common.Maybe_Text           :=
+        Common.Str (Payload, "cwd");
+      Session : constant Brain_Support.Maybe_Session :=
+        Brain_Support.Session_Of (Env, Payload, Harness);
    begin
       --  Detached, so this never waits on the network; `vault-pull` itself
       --  does nothing without a vault, a git backend or a remote.
       Stop_Nudge.Spawn_Pull (Env);
       declare
-         Text : constant Common.Maybe_Text :=
-           Build (Env, (if Cwd.Found then To_String (Cwd.Value) else "."));
+         Brain : constant Common.Maybe_Text :=
+           (if Session.Found then Begin_Session (Env, Session.Value, Payload)
+            else (Found => False));
+         Text  : constant Common.Maybe_Text :=
+           Build
+             (Env, (if Cwd.Found then To_String (Cwd.Value) else "."), Brain);
       begin
          if Text.Found then
             Common.Emit_Context (Env, "SessionStart", To_String (Text.Value));

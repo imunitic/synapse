@@ -1,0 +1,46 @@
+with Synapse.Brain.Entries;
+with Synapse.Test_Environment;
+with Synapse.Test_Scratch;
+
+--  A brain on disk for a hook under test: its record is written entry by
+--  entry, in the work directory `Dir/wroot`.
+package Synapse.Test_Brain is
+
+   --  Points the variables of F at the vault, the home and the work directory
+   --  of Dir. There is no brain yet.
+   procedure Use_Brain
+     (F   : in out Synapse.Test_Environment.Fixture;
+      Dir : Synapse.Test_Scratch.Scratch);
+
+   --  The fragment "f-" with Name, with the text "Text of " with Name. Its
+   --  one trigger is Cue, and it is general knowledge without a Project.
+   procedure Learn
+     (Dir     : Synapse.Test_Scratch.Scratch;
+      Name    : String;
+      Cue     : String;
+      Any     : Boolean := True;
+      State   : Synapse.Brain.Situation := Synapse.Brain.Neither;
+      Foreign : Boolean := False;
+      Project : String  := "");
+
+   procedure Pin (Dir : Synapse.Test_Scratch.Scratch; Name : String);
+
+   --  The session goes on with an empty context.
+   procedure Clear_Session
+     (Dir : Synapse.Test_Scratch.Scratch; Session : String);
+
+   --  Puts a base there that cannot be read.
+   procedure Break_Base (Dir : Synapse.Test_Scratch.Scratch);
+
+   --  Makes the record one that can be read but not written, or takes that
+   --  back.
+   procedure Lock_Record (Dir : Synapse.Test_Scratch.Scratch);
+   procedure Unlock_Record (Dir : Synapse.Test_Scratch.Scratch);
+
+   --  The entries of Kind in the record, in their order.
+   function Recorded
+     (Dir  : Synapse.Test_Scratch.Scratch;
+      Kind : Synapse.Brain.Entries.Entry_Kind)
+      return Synapse.Brain.Entries.Entry_Vectors.Vector;
+
+end Synapse.Test_Brain;

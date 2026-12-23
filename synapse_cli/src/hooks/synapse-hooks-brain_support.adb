@@ -1,0 +1,151 @@
+with Synapse.Adapters.System_Spawner;
+with Synapse.Adapters.Work_Dirs;
+with Synapse.Brain.Lookups;
+with Synapse.Brain.Projects;
+
+package body Synapse.Hooks.Brain_Support is
+
+   use type Synapse.Brain.Harness_Kind;
+   use type Synapse.Brain.Store.State;
+
+   package Store renames Synapse.Brain.Store;
+
+   function Session_Of
+     (Env     : Environment;
+      P       : Common.Payload;
+      Harness : Synapse.Brain.Harness_Kind) return Maybe_Session
+   is
+      S : Session;
+   begin
+      if Harness = Synapse.Brain.Unknown
+        or else Common.Str (P, "agent_id").Found
+      then
+         return (Found => False);
+      end if;
+      S.Settings := Adapters.Brain_Settings.Load (Env.Vars.all);
+      S.Root := To_Unbounded_String (Adapters.Work_Dirs.Root (Env.Vars.all));
+      if not S.Settings.Enabled or else S.Root = "" then
+         return (Found => False);
+      end if;
+      declare
+         Id  : constant Common.Maybe_Text := Common.Str (P, "session_id");
+         Cwd : constant Common.Maybe_Text := Common.Str (P, "cwd");
+      begin
+         S.Harness := Harness;
+         if Id.Found then
+            S.Id := Id.Value;
+         end if;
+         S.Project :=
+           To_Unbounded_String
+             (Synapse.Brain.Projects.Of_Checkout
+                (Env.Vars.all,
+                 (if Cwd.Found then To_String (Cwd.Value) else ".")));
+      end;
+      return (Found => True, Value => S);
+   exception
+      when others =>
+         return (Found => False);
+   end Session_Of;
+
+   function Open (S : Session) return Store.Opened is
+     (Store.Open (To_String (S.Root), S.Settings));
+
+   function Add
+     (Env   : Environment;
+      S     : Session;
+      Items : Synapse.Brain.Entries.Entry_Vectors.Vector) return Boolean
+   is
+      Whole : Synapse.Brain.Entries.Entry_Vectors.Vector := Items;
+   begin
+      for E of Whole loop
+         E.At_Time := To_Unbounded_String (Env.Clock.Timestamp);
+         E.Harness := S.Harness;
+         E.Session := S.Id;
+         E.Project := S.Project;
+      end loop;
+      return Store.Add (To_String (S.Root), Whole);
+   exception
+      when others =>
+         return False;
+   end Add;
+
+   function Look_Up
+     (Env   : Environment;
+      S     : Session;
+      Known : Store.Opened;
+      Text  : String;
+      State : Synapse.Brain.Situation) return String
+   is
+      Answer : Synapse.Brain.Lookups.Answer;
+   begin
+      if not S.Settings.Lookup or else Known.State /= Store.Ready then
+         return "";
+      end if;
+      Answer :=
+        Synapse.Brain.Lookups.Look_Up
+          (Known.Base,
+           (Text    => To_Unbounded_String (Text),
+            Project => S.Project,
+            Session => S.Id,
+            Harness => S.Harness,
+            State   => State),
+           S.Settings.Shown);
+      if Answer.Fired.Is_Empty or else not Add (Env, S, Answer.Fired) then
+         return "";
+      end if;
+      return To_String (Answer.Text);
+   exception
+      when others =>
+         return "";
+   end Look_Up;
+
+   function Look_Up
+     (Env     : Environment;
+      S       : Session;
+      Text    : String;
+      State   : Synapse.Brain.Situation;
+      In_View : Synapse.Core.Text_Lists.Vector :=
+        Synapse.Core.Text_Lists.Vectors.Empty_Vector) return String
+   is
+      Id    : constant String := To_String (S.Id);
+      Known : Store.Opened;
+   begin
+      if not S.Settings.Lookup then
+         return "";
+      end if;
+      Known := Open (S);
+      if not In_View.Is_Empty and then not Known.Base.Sessions.Contains (Id)
+      then
+         Known.Base.Sessions.Insert (Id, (others => <>));
+      end if;
+      for Target of In_View loop
+         Known.Base.Sessions (Id).Shown.Include (To_String (Target));
+      end loop;
+      return Look_Up (Env, S, Known, Text, State);
+   exception
+      when others =>
+         return "";
+   end Look_Up;
+
+   procedure Start_Nap (Env : Environment) is
+      Ignored : Boolean;
+   begin
+      Adapters.System_Spawner.Spawn_Detached
+        (Common.Synapse_Program (Env), "brain", "nap", Ignored);
+   exception
+      when others =>
+         null;
+   end Start_Nap;
+
+   procedure Nap_If_Due
+     (Env : Environment; S : Session; Known : Store.Opened) is
+   begin
+      if Store.Nap_Due (To_String (S.Root), Known) then
+         Start_Nap (Env);
+      end if;
+   exception
+      when others =>
+         null;
+   end Nap_If_Due;
+
+end Synapse.Hooks.Brain_Support;

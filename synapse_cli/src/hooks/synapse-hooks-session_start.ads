@@ -1,3 +1,4 @@
+with Synapse.Brain;
 with Synapse.Hooks.Common;
 
 --  `session-start`: SessionStart. Injects the vault's `Index.md`, so a session
@@ -12,14 +13,24 @@ with Synapse.Hooks.Common;
 --  session. Outside a repository or on a detached head there is no code
 --  part, and the code part does not need a vault.
 --
+--  With a brain that knows something, the pinned fragments and a line on how
+--  to search take the place of `Index.md`, which only the writing of a note
+--  needs. The start of the session goes into the record of the brain, and a
+--  nap and the sleep run are started detached when they are due.
+--
 --  The one network call is the vault pull, which `Run` starts detached. The
 --  hook only reads the vault.
 package Synapse.Hooks.Session_Start is
 
-   procedure Run (Env : Environment);
+   procedure Run (Env : Environment; Harness : Synapse.Brain.Harness_Kind);
 
    --  The text to inject for the repository at Cwd, or none when there is
-   --  nothing to say.
-   function Build (Env : Environment; Cwd : String) return Common.Maybe_Text;
+   --  nothing to say. Brain is what the brain has to say, none without one;
+   --  it takes the place of the vault's index, and the instructions are then
+   --  those for the brain.
+   function Build
+     (Env   : Environment;
+      Cwd   : String;
+      Brain : Common.Maybe_Text := (Found => False)) return Common.Maybe_Text;
 
 end Synapse.Hooks.Session_Start;

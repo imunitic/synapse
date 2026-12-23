@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "synapse-hook session-start"
+            "command": "synapse-hook session-start --harness claude"
           }
         ]
       }
@@ -15,7 +15,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "synapse-hook prompt-context"
+            "command": "synapse-hook prompt-context --harness claude"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "synapse-hook before-command --harness claude"
           }
         ]
       }
@@ -29,6 +40,26 @@
             "command": "synapse-hook staleness"
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "synapse-hook after-command --harness claude"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "synapse-hook after-command --harness claude"
+          }
+        ]
       }
     ],
     "Stop": [
@@ -36,7 +67,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "synapse-hook stop-nudge"
+            "command": "synapse-hook stop-nudge --harness claude"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "synapse-hook session-end --harness claude"
           }
         ]
       }

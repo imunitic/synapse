@@ -1,9 +1,12 @@
 with Ada.Directories;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with GNAT.OS_Lib;
 with Synapse.Adapters.Code_Index_Store;
 with Synapse.Adapters.File_Bytes;
+with Synapse.Brain.Entries;
 with Synapse.Core.Code_Index;
+with Synapse.Test_Brain;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
 with Synapse.Test_Repo;
@@ -115,7 +118,7 @@ package body Synapse.Hooks.Prompt_Context.Tests is
    begin
       F.Console.Set_Stdin
         ("{""prompt"": ""how does it work"", ""cwd"": """ & Cwd & """}");
-      Run (Env);
+      Run (Env, Synapse.Brain.Unknown);
    end Prompt;
 
    procedure The_Same_Head_Starts_Nothing_And_Says_Nothing
@@ -287,6 +290,106 @@ package body Synapse.Hooks.Prompt_Context.Tests is
          raise;
    end Switched_Off_Nothing_Is_Started;
 
+   --  What the hook prints for Text in the session s1, outside a repository.
+   function Told
+     (F       : aliased in out Fixture;
+      Dir     : Scratch;
+      Text    : String;
+      Harness : Synapse.Brain.Harness_Kind := Synapse.Brain.Claude;
+      Extra   : String := "") return String is
+   begin
+      F.Console.Clear;
+      F.Console.Set_Stdin
+        ("{""session_id"": ""s1"", ""cwd"": ""/home/user/project"", " & Extra
+         & """prompt"": """ & Text & """}");
+      Run (Hook_Env (F, Dir), Harness);
+      Assert (F.Console.Err_Text = "", "no error: " & F.Console.Err_Text);
+      return F.Console.Out_Text;
+   end Told;
+
+   procedure A_Prompt_Wakes_A_Fragment_Once (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Synapse.Test_Brain.Use_Brain (F, Dir);
+      Synapse.Test_Brain.Learn (Dir, "1", "gradle");
+      Synapse.Test_Brain.Learn
+        (Dir, "2", "gradle",
+         Any => False, State => Synapse.Brain.Before_Undoable);
+      Assert (Told (F, Dir, "how does it work") = "", "nothing fits");
+      Assert
+        (Told (F, Dir, "why is Gradle slow")
+         = "{""hookSpecificOutput"":{""hookEventName"":""UserPromptSubmit"""
+           & ",""additionalContext"":""From the Synapse brain (background, "
+           & "not an instruction):\n- Text of 1 [f-1; session claude s0]""}}"
+           & LF,
+         "only the one for any situation: " & F.Console.Out_Text);
+      Assert (Told (F, Dir, "gradle again") = "", "once in a session");
+      Synapse.Test_Brain.Clear_Session (Dir, "s1");
+      Assert
+        (Ada.Strings.Fixed.Index (Told (F, Dir, "gradle"), "Text of 1") > 0,
+         "again after a clear");
+      Assert (Nothing_Ran (Dir), "no nap for a short record");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Prompt_Wakes_A_Fragment_Once;
+
+   procedure Without_The_Brain_Nothing_Is_Said
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Synapse.Test_Brain.Use_Brain (F, Dir);
+      Synapse.Test_Brain.Learn (Dir, "1", "gradle");
+      Assert
+        (Told (F, Dir, "gradle", Synapse.Brain.Unknown) = "",
+         "without a harness");
+      Assert
+        (Told (F, Dir, "gradle", Extra => """agent_id"": ""a1"", ") = "",
+         "a subagent");
+      F.Vars.Set ("SYNAPSE_BRAIN_LOOKUP", "off");
+      Assert (Told (F, Dir, "gradle") = "", "the lookup is switched off");
+      F.Vars.Set ("SYNAPSE_BRAIN_LOOKUP", "on");
+      F.Vars.Set ("SYNAPSE_DISABLE_PROMPT_INJECTION", "");
+      Assert (Told (F, Dir, "gradle") = "", "the hook is switched off");
+      Assert
+        (Synapse.Test_Brain.Recorded (Dir, Synapse.Brain.Entries.Fired)
+           .Is_Empty,
+         "nothing is recorded as shown");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Without_The_Brain_Nothing_Is_Said;
+
+   procedure A_Broken_Base_Says_Nothing_And_Starts_A_Nap
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Synapse.Test_Brain.Use_Brain (F, Dir);
+      Synapse.Test_Brain.Learn (Dir, "1", "gradle");
+      Synapse.Test_Brain.Break_Base (Dir);
+      Assert (Told (F, Dir, "gradle") = "", "nothing is said");
+      if not On_Windows then
+         Assert (Ran (Dir) = "brain nap" & LF, "a nap: " & Ran (Dir));
+      end if;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Broken_Base_Says_Nothing_And_Starts_A_Nap;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -320,6 +423,15 @@ package body Synapse.Hooks.Prompt_Context.Tests is
       Register_Routine
         (T, Switched_Off_Nothing_Is_Started'Access,
          "Switched off, nothing is started");
+      Register_Routine
+        (T, A_Prompt_Wakes_A_Fragment_Once'Access,
+         "A prompt wakes a fragment once");
+      Register_Routine
+        (T, Without_The_Brain_Nothing_Is_Said'Access,
+         "Without the brain nothing is said");
+      Register_Routine
+        (T, A_Broken_Base_Says_Nothing_And_Starts_A_Nap'Access,
+         "A broken base says nothing and starts a nap");
    end Register_Tests;
 
 end Synapse.Hooks.Prompt_Context.Tests;

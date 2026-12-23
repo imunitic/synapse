@@ -98,6 +98,7 @@ cp -r "$here/synapse/diagrams/"*.png "$out/synapse/diagrams/" 2>/dev/null || tru
 
 synapse_pages="$here/synapse/README.md|index.html|Home
 $here/synapse/synapse-vault.md|synapse-vault.html|Synapse Vault
+$here/synapse/synapse-brain.md|synapse-brain.html|Synapse Brain
 $here/synapse/synapse-extended-store.md|synapse-extended-store.html|Extended Store
 $here/synapse/synapse-graph.md|synapse-graph.html|Code Index
 $here/synapse/design-task-workflow.md|design-task-workflow.html|Design -> Task Workflow

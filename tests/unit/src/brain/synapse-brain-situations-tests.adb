@@ -1,0 +1,131 @@
+with AUnit.Assertions;
+
+package body Synapse.Brain.Situations.Tests is
+
+   use AUnit.Assertions;
+
+   subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
+
+   LF : constant Character := Character'Val (10);
+
+   procedure Hard (Command : String) is
+   begin
+      Assert (Is_Hard_To_Undo (Command), "hard to undo: " & Command);
+   end Hard;
+
+   procedure Easy (Command : String) is
+   begin
+      Assert (not Is_Hard_To_Undo (Command), "not hard to undo: " & Command);
+   end Easy;
+
+   procedure Each_Command (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Hard ("rm x");
+      Hard ("git push");
+      Hard ("git reset --hard HEAD~1");
+      Hard ("git clean -fd");
+      Hard ("git branch -D old");
+      Hard ("git worktree remove ../x");
+      Hard ("git rebase main");
+      Hard ("gh pr merge 1 --squash");
+      Hard ("gh release create v1");
+      Hard ("oc delete pod x");
+      Hard ("kubectl apply -f x.yaml");
+      Hard ("oc patch dc/x");
+      Hard ("kubectl scale --replicas=0 deploy/x");
+      Hard ("oc rollout restart deploy/x");
+      Hard ("helm install x .");
+      Hard ("helm upgrade x .");
+      Hard ("helm uninstall x");
+      Hard ("helm rollback x 1");
+      Hard ("npm publish");
+      Hard ("synapse vault-delete x.md");
+      Hard ("synapse vault-rename x.md y.md");
+   end Each_Command;
+
+   procedure Harmless_Commands (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Easy ("");
+      Easy ("ls");
+      Easy ("git");
+      Easy ("git pull");
+      Easy ("git reset x");
+      Easy ("git branch -d old");
+      Easy ("git worktree add ../x");
+      Easy ("git log push");
+      Easy ("gh pr view 1");
+      Easy ("oc get pods");
+      Easy ("oc -n");
+      Easy ("helm list");
+      Easy ("npm install");
+      Easy ("synapse vault-read rm");
+      Easy ("echo rm x");
+      Easy ("trim x");
+   end Harmless_Commands;
+
+   procedure Anywhere_In_The_Line (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Hard ("cd x && rm -r y");
+      Hard ("cd x; rm y");
+      Hard ("cd x || rm y");
+      Hard ("cd x" & LF & "rm y" & LF & "ls");
+      Hard ("ls | xargs -0 rm");
+      Hard ("(rm x)");
+      Hard ("sudo /bin/rm x");
+      Hard ("GIT_TRACE=1 git push");
+      Hard ("if true; then rm x; fi");
+      Hard ("git -C ../x --no-pager push");
+      Hard ("oc -n rm --kubeconfig=x delete pod y");
+      Hard ("helm \" & LF & "  upgrade x .");
+      Hard ("""rm"" x");
+   end Anywhere_In_The_Line;
+
+   procedure Quotes_And_Comments (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Easy ("git commit -m ""tidy; rm the rest""");
+      Easy ("echo 'a" & LF & "rm b'");
+      Easy ("echo ""a \"" ; rm b""");
+      Easy ("ls # later; rm x");
+      Hard ("echo 'a\'; rm b");
+      Hard ("# don't stop" & LF & "rm 'x'");
+      Hard ("echo it's; rm x");
+      Easy ("echo \");
+      Easy ("echo """);
+   end Quotes_And_Comments;
+
+   procedure The_Situation_Of_A_Command (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Assert (Of_Command ("ls", False) = Neither, "harmless");
+      Assert (Of_Command ("rm x", False) = Before_Undoable, "hard to undo");
+      Assert (Of_Command ("ls", True) = After_Error, "failed");
+      Assert (Of_Command ("rm x", True) = After_Error, "a failure wins");
+   end The_Situation_Of_A_Command;
+
+   overriding
+   function Name (T : Test_Case) return AUnit.Message_String is
+      pragma Unreferenced (T);
+   begin
+      return AUnit.Format ("Synapse.Brain.Situations");
+   end Name;
+
+   overriding
+   procedure Register_Tests (T : in out Test_Case) is
+      use AUnit.Test_Cases.Registration;
+   begin
+      Register_Routine
+        (T, Each_Command'Access, "Each command that is hard to undo");
+      Register_Routine (T, Harmless_Commands'Access, "Harmless commands");
+      Register_Routine
+        (T, Anywhere_In_The_Line'Access, "It can stand anywhere in the line");
+      Register_Routine
+        (T, Quotes_And_Comments'Access, "Quotes and comments");
+      Register_Routine
+        (T, The_Situation_Of_A_Command'Access, "The situation of a command");
+   end Register_Tests;
+
+end Synapse.Brain.Situations.Tests;

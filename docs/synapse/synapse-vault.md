@@ -14,8 +14,8 @@ The boxes name the vault-relevant hooks; what each one does is here rather than 
 
 | Hook | Fires | What it does |
 |---|---|---|
-| `synapse-hook session-start` | `SessionStart` | Injects `Index.md`. In a repository it also refreshes the code index and injects its area map, which needs no vault (see [synapse-graph.md](synapse-graph.md#how-agents-use-it)). Also spawns a detached vault pull, a no-op unless the resolved backend is `git`. |
-| `synapse-hook stop-nudge` | `Stop`, every 25 turns | Forces a real "did anything here belong in the vault?" check-in rather than relying on the agent to remember unprompted. |
+| `synapse-hook session-start` | `SessionStart` | Injects `Index.md`, or with a [brain](synapse-brain.md) its pinned fragments instead. In a repository it also refreshes the code index and injects its area map, which needs no vault (see [synapse-graph.md](synapse-graph.md#how-agents-use-it)). Also spawns a detached vault pull, a no-op unless the resolved backend is `git`. |
+| `synapse-hook stop-nudge` | `Stop`, every 25 turns | Forces a real "did anything here belong in the vault?" check-in rather than relying on the agent to remember unprompted. With a brain it also asks for small lessons for the brain. |
 
 ## The vault
 
@@ -158,15 +158,20 @@ Nothing here runs on a schedule; everything is triggered by an actual session ev
 **`SessionStart` → `synapse-hook session-start`**
 Injects the vault's top-level `Index.md` into context at the start of every session, so its
 contents are live information from turn one rather than something Claude has to remember to go
-read. In a repository it also refreshes the code index and injects its area map; that part needs
-no vault and is described in [synapse-graph.md](synapse-graph.md#how-agents-use-it). It also spawns a detached vault pull (`synapse-hook vault-pull`) — a no-op unless the resolved
+read. With a [brain](synapse-brain.md) it injects the brain's pinned fragments and one line on how
+to search instead, and the `synapse-vault` skill reads `Index.md` when a note is written. In a
+repository it also refreshes the code index and injects its area map; that part needs no vault and is described in [synapse-graph.md](synapse-graph.md#how-agents-use-it). It also spawns a detached vault pull (`synapse-hook vault-pull`) — a no-op unless the resolved
 backend is `git`, see [Version control](#version-control-synapse_vault_integrationsgit) above.
 
 **`Stop` → `synapse-hook stop-nudge`**
 A turn-count-based nudge, firing every 25 turns, asking: *did anything in this stretch belong in
 the Vault and not get written down?* This exists because "remember to write notes" is
 exactly the shape of standing instruction that's easy to silently forget under task pressure — a
-periodic, mechanical prompt is more reliable than trusting recall alone.
+periodic, mechanical prompt is more reliable than trusting recall alone. With a brain it asks what
+belongs in a note, what in the brain and what nowhere.
+
+The hooks around prompts and shell commands bring up what the brain knows, a line that names a note
+included; see [synapse-brain.md](synapse-brain.md#what-the-hooks-do).
 
 ## The standing instruction
 
@@ -177,7 +182,8 @@ line. The hook reads `$CLAUDE_PLUGIN_ROOT/synapse-instructions.md` when running 
 plugin, or `$SYNAPSE_CONTENT_ROOT/synapse-instructions.md` when installed via npm
 (`synapse-setup configure <harness>` sets it), falling back to a path resolved relative to its own
 binary otherwise. A package from before the rename ships the file as `synapse-claude.md`, which the
-hook reads when the new name is missing. `~/.claude/CLAUDE.md`
+hook reads when the new name is missing. A session with a brain gets
+`synapse-instructions-brain.md` from the same place instead. `~/.claude/CLAUDE.md`
 is never touched — it stays entirely
 the user's own file, with nothing shipped into it to drift out of sync. Its core claim: this is
 a *primary* memory system, not an optional nicety, and specific triggers (a non-trivial bug fixed,

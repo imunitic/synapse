@@ -22,6 +22,7 @@
     "reports",
     "reference",
     "synapse-instructions.md",
+    "synapse-instructions-brain.md",
     "Index.md.template",
     "*.conf.template"
   ],

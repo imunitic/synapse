@@ -54,6 +54,10 @@ What Synapse has learned or been told, kept in files on this machine. An agent w
 
 The settings of the code index and the code cache under it: where grammars are kept and how long to wait for one, and whether an edit is checked for stale docstrings. For what the code index is, see [Synapse code index](../synapse/synapse-graph.md).
 
+## Brain
+
+What Synapse remembers by itself, and which parts of it run. [Synapse Brain](../synapse/synapse-brain.md) explains what the parts do, and what the sleep run costs. A part is switched `on` or `off`; `default` leaves the setting out of `synapse.conf`. [synapse-config](../synapse/synapse-config.md) says what each setting does.
+
 ## Environment
 
 - Environment: variables the app sets for every program it starts, over the ones it was started with. They belong to the app and are not written to `synapse.conf`.

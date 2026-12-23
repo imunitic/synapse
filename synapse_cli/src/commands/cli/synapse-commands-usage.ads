@@ -51,6 +51,20 @@ package Synapse.Commands.Usage is
       "ynapse-projects.conf" & LF &
       "  projects add <name> <prefix>   one more project, checked" &
       " first" & LF &
+      "  brain ask <text>           what the brain and the vault " &
+      "have on a question" & LF &
+      "  brain learn --cue <words> --session <harness>:<id> [...]" &
+      "   keep the lesson on stdin" & LF &
+      "  brain list [--project <prefix>] [--format json|text]   w" &
+      "hat the brain holds" & LF &
+      "  brain pin|unpin <id>       keep a fragment outside the l" &
+      "ist, or put it back" & LF &
+      "  brain nap [--rebuild]      work what is new into the bra" &
+      "in" & LF &
+      "  brain sleep --harness <name>   learn from past sessions " &
+      "and notes, with a model" & LF &
+      "  brain report [<date>]      what the sleep runs of a day " &
+      "did" & LF &
       "  vault-read <path>          a note's full body" & LF &
       "  vault-write <path>         write a note's full body, fro" &
       "m stdin" & LF &

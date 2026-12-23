@@ -1,0 +1,207 @@
+with Ada.Strings.Fixed;
+
+with AUnit.Assertions;
+
+with Synapse.Adapters.Brain_Settings;
+
+package body Synapse.Brain.Reports.Tests is
+
+   use AUnit.Assertions;
+
+   subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
+
+   LF : constant Character := Character'Val (10);
+
+   At_Time : constant String := "2026-02-01T10:05:00+01:00";
+
+   function "+" (S : String) return Unbounded_String
+   renames To_Unbounded_String;
+
+   --  The lines of S in the report Whole.
+   function Part (Whole : String; S : Section) return String is
+      Head  : constant String := "## " & Heading (S) & LF & LF;
+      First : constant Natural := Ada.Strings.Fixed.Index (Whole, Head);
+      Last  : Natural;
+   begin
+      Assert (First > 0, "there is " & Heading (S));
+      Last :=
+        Ada.Strings.Fixed.Index
+          (Whole, LF & "## ", From => First + Head'Length);
+      return
+        Whole
+          (First + Head'Length
+           .. (if Last = 0 then Whole'Last else Last - 1));
+   end Part;
+
+   function A_Fragment
+     (Name : String; Source : String := ""; Guess : Boolean := False)
+      return Fragments.Fragment
+   is
+      T : Fragments.Trigger;
+      F : Fragments.Fragment :=
+        (Id     => +("f-" & Name),
+         Text   => +("Text of" & LF & Name),
+         Source => +Source,
+         Guess  => Guess,
+         others => <>);
+   begin
+      T.Id := +("t-" & Name);
+      T.Terms.Append (+"git");
+      T.Terms.Append (+Name);
+      F.Triggers.Append (T);
+      return F;
+   end A_Fragment;
+
+   function Made (F : Fragments.Fragment) return Entries.Item is
+     (Kind => Entries.Fragment_Made, Made => F, others => <>);
+
+   procedure Every_Heading (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+      R : Report;
+
+      --  As a sleep run does it: first the report, then the base.
+      procedure Happens (E : Entries.Item) is
+         Settings : Adapters.Brain_Settings.Settings;
+      begin
+         Note (R, E, B);
+         Base.Apply (B, E, B.Ordinal + 1, Settings);
+      end Happens;
+
+      procedure Check (S : Section; Expected : String) is
+         Found : constant String := Part (Text (R, Claude, At_Time), S);
+      begin
+         Assert (Found = Expected & LF, Heading (S) & ": " & Found);
+      end Check;
+
+      Changed : Fragments.Fragment := A_Fragment ("a", "session claude s1");
+   begin
+      Happens (Made (A_Fragment ("a", "session claude s1")));
+      Changed.Text := +"New text";
+      Happens (Made (Changed));
+      Happens (Made (Changed));
+      Check
+        (Added,
+         "- ""Text of a"" (f-a, from session claude s1)." & LF
+         & "- ""New text"" (f-a, from session claude s1). Before it said "
+         & """Text of a"".");
+
+      R := (others => <>);
+      Happens (Made (A_Fragment ("dream", "n.md", Guess => True)));
+      Check
+        (Guessed,
+         "- This may be a pattern: ""Text of dream"" (f-dream, from n.md). "
+         & "Nobody has checked it, and it goes after three sleep runs unless "
+         & "it is used.");
+
+      Happens (Made (A_Fragment ("old", "old.md")));
+      Happens (Made (A_Fragment ("new", "new.md")));
+      Happens (Made (A_Fragment ("gone", "gone.md")));
+      Happens
+        ((Kind   => Entries.Contradiction,
+          Target => +"f-a",
+          Other  => +"f-new",
+          others => <>));
+      Happens
+        ((Kind   => Entries.Retired,
+          Target => +"f-old",
+          Other  => +"f-new",
+          others => <>));
+      Check
+        (Contradicted,
+         "- ""New text"" (f-a, from session claude s1) and ""Text of new"" "
+         & "(f-new, from new.md) cannot both be right. Please decide: "
+         & "correct the note of the wrong one, or give the right text to "
+         & "`synapse brain learn --corrects` with its id." & LF
+         & "- ""Text of old"" (f-old, from old.md) gave way to ""Text of "
+         & "new"" (f-new, from new.md), which was tested later with the same "
+         & "version.");
+      Check
+        (To_Correct,
+         "- old.md gave ""Text of old"", which is wrong by now: ""Text of "
+         & "new"". Please check the note.");
+
+      Happens
+        ((Kind       => Entries.Trigger_Dropped,
+          Target     => +"f-new",
+          Trigger_Id => +"t-new",
+          others     => <>));
+      Happens ((Kind => Entries.Retired, Target => +"f-gone", others => <>));
+      Happens ((Kind => Entries.Retired, Target => +"f-dream", others => <>));
+      Check
+        (Dropped,
+         "- The cue ""git, new"" of ""Text of new"" (f-new, from new.md), "
+         & "because it came up mostly for nothing or has only common words."
+         & LF
+         & "- ""Text of gone"" (f-gone, from gone.md), because its note no "
+         & "longer says so." & LF
+         & "- The guess ""Text of dream"" (f-dream, from n.md), because "
+         & "nobody used it.");
+
+      Note_Gap (R, "how to" & LF & "## log in");
+      Check (Not_Found, "- ""how to ## log in""");
+
+      Note_Correction (R, B, Changed, "Right.");
+      Check
+        (To_Correct,
+         "- old.md gave ""Text of old"", which is wrong by now: ""Text of "
+         & "new"". Please check the note.");
+
+      Note_Mistake
+        (R, B, Changed, Changed.Triggers.First_Element, Sessions => 6);
+      Check
+        (Mistakes,
+         "- Commands with ""git, a"" failed in 6 sessions. Look at session "
+         & "claude s1 first: ""New text""");
+
+      Note_Use
+        (R, 1_200, 300_000, (Notes => 1, Pairs => 3, others => 0), "no");
+      Check
+        (Used,
+         "- The run used 1200 tokens of the 300000 that were left for the "
+         & "day." & LF & "- Left for next time: 1 note, 3 pairs." & LF
+         & "- Something went wrong: no");
+   end Every_Heading;
+
+   procedure An_Empty_Run (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      R : Report;
+   begin
+      Note_Use (R, 0, 300_000, (others => 0), "");
+      declare
+         Whole : constant String := Text (R, Codex, At_Time);
+      begin
+         Assert
+           (Ada.Strings.Fixed.Index
+              (Whole, "# Sleep run of 2026-02-01, 10:05, with codex" & LF)
+            = 1,
+            "its day, time and harness: " & Whole);
+         for S in Added .. Mistakes loop
+            Assert
+              (Part (Whole, S)'Length > 10
+               and then Part (Whole, S) (Part (Whole, S)'First) /= '-',
+               "a sentence that there is nothing: " & Part (Whole, S));
+         end loop;
+         Assert
+           (Ada.Strings.Fixed.Index
+              (Part (Whole, Used), "Nothing was left for next time.") > 0,
+            "nothing left");
+      end;
+   end An_Empty_Run;
+
+   overriding
+   function Name (T : Test_Case) return AUnit.Message_String is
+      pragma Unreferenced (T);
+   begin
+      return AUnit.Format ("Synapse.Brain.Reports");
+   end Name;
+
+   overriding
+   procedure Register_Tests (T : in out Test_Case) is
+      use AUnit.Test_Cases.Registration;
+   begin
+      Register_Routine (T, Every_Heading'Access, "Every heading");
+      Register_Routine (T, An_Empty_Run'Access, "A run without anything");
+   end Register_Tests;
+
+end Synapse.Brain.Reports.Tests;

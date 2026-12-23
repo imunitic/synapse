@@ -431,9 +431,9 @@ package body Synapse.Commands.Doctor is
    end Grammar_Lock_Checks;
 
    ---------------------------------------------------------------------------
-   --  Whether the four hooks are registered once each in `settings.json`: a
-   --  hook wired twice fires twice, and the only symptom is duplicated
-   --  context nobody attributes to the settings.
+   --  Whether the seven hooks are registered in `settings.json`, each once for
+   --  each event it answers: a hook wired twice fires twice, and the only
+   --  symptom is duplicated context nobody attributes to the settings.
    ---------------------------------------------------------------------------
 
    function Occurrences (Text, Needle : String) return Natural is
@@ -453,8 +453,11 @@ package body Synapse.Commands.Doctor is
 
    Session_Start  : aliased constant String := "session-start";
    Prompt_Context : aliased constant String := "prompt-context";
+   Before_Command : aliased constant String := "before-command";
+   After_Command  : aliased constant String := "after-command";
    Staleness      : aliased constant String := "staleness";
    Stop_Nudge     : aliased constant String := "stop-nudge";
+   Session_End    : aliased constant String := "session-end";
 
    ---------------------------------------------------------------------------
    --  The programs: synapse-pipeline and the harnesses.
@@ -693,9 +696,20 @@ package body Synapse.Commands.Doctor is
       end if;
    end Harness_Checks;
 
-   Hook_Names : constant array (1 .. 4) of access constant String :=
-     [Session_Start'Access, Prompt_Context'Access, Staleness'Access,
-     Stop_Nudge'Access];
+   Hook_Names : constant array (1 .. 7) of access constant String :=
+     [Session_Start'Access, Prompt_Context'Access, Before_Command'Access,
+     After_Command'Access, Staleness'Access, Stop_Nudge'Access,
+     Session_End'Access];
+
+   --  How often a hook may be registered: `after-command` answers a command
+   --  that worked and one that failed, which are two events.
+   function Most (Hook : String) return Positive is
+     (if Hook = After_Command then 2 else 1);
+
+   --  Whether a hook has to be told its harness, without which the brain
+   --  stays out of it.
+   function Names_Harness (Hook : String) return Boolean is
+     (Hook /= Staleness);
 
    --  What Claude Code's settings.json says of Synapse's hooks, which is only
    --  looked at when there is one. That Synapse is in the harness at all is
@@ -722,35 +736,41 @@ package body Synapse.Commands.Doctor is
             Whole      : constant String := To_String (Text);
             Missing    : Natural         := 0;
             Duplicated : Natural         := 0;
+            Unnamed    : Natural         := 0;
          begin
             for Which in Hook_Names'Range loop
                declare
-                  N : constant Natural :=
-                    Occurrences
-                      (Whole, "synapse-hook " & Hook_Names (Which).all);
+                  Hook  : constant String  := Hook_Names (Which).all;
+                  Start : constant String  := "synapse-hook " & Hook;
+                  N     : constant Natural := Occurrences (Whole, Start);
                begin
                   if N = 0 then
                      Missing := Missing + 1;
                   end if;
-                  if N > 1 then
+                  if N > Most (Hook) then
                      Duplicated := Duplicated + 1;
+                  end if;
+                  if Names_Harness (Hook)
+                    and then Occurrences (Whole, Start & " --harness ") < N
+                  then
+                     Unnamed := Unnamed + 1;
                   end if;
                end;
             end loop;
             if Missing = 0 and then Duplicated = 0 then
-               Add (Into, "hooks", Report.Ok, "all four registered once");
+               Add (Into, "hooks", Report.Ok, "all seven registered");
             elsif Duplicated /= 0 then
                Add
                  (Into, "hooks", Report.Fail,
                   Image.Image (Duplicated) &
-                  " registered more than once -- each fires that many " &
-                  "times; fix ~/.claude/settings.json or re-run " &
+                  " registered more often than needed -- each fires that " &
+                  "many times; fix ~/.claude/settings.json or re-run " &
                   "`synapse-setup configure claude`");
             else
                Add
                  (Into, "hooks", Report.Fail,
                   Image.Image (Missing) &
-                  " of 4 not registered -- run `synapse-setup configure " &
+                  " of 7 not registered -- run `synapse-setup configure " &
                   "claude`");
             end if;
             --  A wrapper still named would take precedence over the binary
@@ -761,6 +781,12 @@ package body Synapse.Commands.Doctor is
                   "settings.json still names a hooks/*.sh wrapper -- fix " &
                   "~/.claude/settings.json or re-run `synapse-setup " &
                   "configure claude`");
+            elsif Unnamed > 0 then
+               Add
+                 (Into, "hook wiring", Report.Warn,
+                  Image.Image (Unnamed) &
+                  " registered without --harness, so the brain stays out " &
+                  "of them -- run `synapse configure claude` again");
             end if;
          end;
       end;

@@ -1,0 +1,148 @@
+with Ada.Containers.Vectors;
+with Ada.Strings.Unbounded;
+
+with Synapse.Brain.Fragments;
+with Synapse.Core.Options;
+
+--  The entries of the record: what happened in the sessions, each as one line
+--  of JSON.
+
+package Synapse.Brain.Entries is
+
+   use Ada.Strings.Unbounded;
+
+   type Entry_Kind is
+     (
+      --  A session began, or went on with an empty context.
+      Session_Started,
+
+      --  A fragment or a pointer to a note was shown because of a trigger.
+      Fired,
+
+      --  A pinned fragment stopped a command.
+      Stopped,
+
+      --  A fragment or a note was opened, asked for or acted on.
+      Used,
+
+      --  The brain and the vault were searched; a Gap found nothing.
+      Searched, Gap,
+
+      --  A note was written, renamed or deleted.
+      Note_Changed,
+
+      --  A fragment is new, or replaces the one with the same id.
+      Fragment_Made,
+
+      --  A fragment got a trigger, or lost one.
+      Trigger_Set, Trigger_Dropped,
+
+      --  A person pinned a fragment, or took the pin away.
+      Pinned, Unpinned,
+
+      --  A fragment is no longer true; another took its place.
+      Retired,
+
+      --  Two fragments contradict each other, for a person to decide.
+      Contradiction,
+
+      --  The transcript of a session was replayed.
+      Replayed,
+
+      --  A sleep run started.
+      Slept,
+
+      --  A sleep run asked a model.
+      Asked,
+
+      --  A sleep run took from a note what is worth a fragment. At_Time is
+      --  when it read the note.
+      Condensed,
+
+      --  A sleep run asked whether two fragments contradict each other.
+      Compared);
+
+   package Turn_Numbers is new Ada.Containers.Vectors (Positive, Positive);
+
+   --  One entry, with the members its kind uses. The default is there so that
+   --  a vector can hold entries of every kind.
+   type Item (Kind : Entry_Kind := Session_Started) is record
+      --  RFC 3339.
+      At_Time : Unbounded_String;
+
+      Harness : Harness_Kind := Unknown;
+      Session : Unbounded_String;
+      Project : Unbounded_String;
+
+      --  Without `others`, so that a new kind does not compile until its
+      --  members are decided.
+      case Kind is
+         when Session_Started =>
+            Cleared    : Boolean := False;
+            Transcript : Unbounded_String;
+
+         when Searched | Gap =>
+            Query : Unbounded_String;
+
+         when Fragment_Made =>
+            Made : Fragments.Fragment;
+
+         when Replayed =>
+            --  How many turns were replayed, from the first one on.
+            Count : Natural := 0;
+
+            --  Those since the last replay in which the person corrected the
+            --  agent, counted from 1 in the whole transcript.
+            Corrections : Turn_Numbers.Vector;
+
+         when Slept =>
+            --  The report file.
+            Text : Unbounded_String;
+
+         when Asked =>
+            Tokens : Natural := 0;
+
+         when Fired | Stopped | Used | Note_Changed | Trigger_Set
+            | Trigger_Dropped | Pinned | Unpinned | Retired | Contradiction
+            | Condensed | Compared =>
+            --  A fragment id. For Fired and Used also a locator, and for
+            --  Note_Changed and Condensed always one.
+            Target : Unbounded_String;
+
+            case Kind is
+               when Note_Changed | Retired | Contradiction | Compared =>
+                  --  The new locator of a renamed note, or the other fragment.
+                  --  "" for a Retired one that nothing replaced.
+                  Other : Unbounded_String;
+
+               when Fired | Trigger_Dropped =>
+                  Trigger_Id : Unbounded_String;
+
+               when Trigger_Set =>
+                  New_Trigger : Fragments.Trigger;
+
+               when others =>
+                  null;
+            end case;
+      end case;
+   end record;
+
+   package Entry_Vectors is new Ada.Containers.Vectors (Positive, Item);
+
+   package Item_Options is new Synapse.Core.Options (Item);
+
+   subtype Maybe_Item is Item_Options.Option;
+
+   --  E as one line of JSON, without a line feed. A member with its default
+   --  value is left out. Secrets are taken out of everything that is free
+   --  text: Query, Text, and the text, title, version and terms of a
+   --  fragment. Ids and locators stay as they are. A byte that is not UTF-8
+   --  becomes U+FFFD.
+   function To_Line (E : Item) return String;
+
+   --  The entry in Line, or nothing when it is no JSON object, has an unknown
+   --  kind or a member of the wrong type. A member that is unknown or belongs
+   --  to another kind is ignored.
+   function From_Line (Line : String) return Maybe_Item;
+
+end Synapse.Brain.Entries;

@@ -1,0 +1,461 @@
+with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
+
+with AUnit.Assertions;
+
+with Synapse.Core.JSON;
+with Synapse.Core.Text_Lists;
+
+with Acceptance.Fixtures;
+
+package body Acceptance.Brain_Tests is
+
+   use Acceptance.Fixtures;
+   use Ada.Strings.Unbounded;
+   use AUnit.Assertions;
+   use type Synapse.Core.JSON.Member_Array;
+
+   package JSON renames Synapse.Core.JSON;
+
+   subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
+
+   LF : constant Character := Character'Val (10);
+
+   type Harness is (Claude, Codex, OpenCode);
+
+   --  The name that `--harness` and `--session` take.
+   function Image (H : Harness) return String is
+     (case H is
+         when Claude   => "claude",
+         when Codex    => "codex",
+         when OpenCode => "opencode");
+
+   type Moment is (Start, Prompt, Before_Command);
+
+   ---------------------------------------------------------------------------
+   --  Payloads
+   ---------------------------------------------------------------------------
+
+   function Text (Value : String) return JSON.Value renames JSON.Make_String;
+
+   function Sample (File : String) return JSON.Value is
+      Parsed : constant JSON.Parse_Result :=
+        JSON.Parse
+          (Read_File
+             (Checkout & "/tests/unit/fixtures/brain/hooks/" & File
+              & ".json"));
+   begin
+      Assert (Parsed.Ok, "the sample is JSON: " & File);
+      return Parsed.Item;
+   end Sample;
+
+   --  V with the members of New_Ones, which replace those of the same key.
+   function Merged
+     (V : JSON.Value; New_Ones : JSON.Member_Array) return JSON.Value
+   is
+      Old : JSON.Member_Array (1 .. JSON.Length (V));
+   begin
+      for I in Old'Range loop
+         Old (I) :=
+           (To_Unbounded_String (JSON.Member_Key (V, I)),
+            JSON.Member_At (V, I));
+      end loop;
+      return JSON.Make_Object (Old & New_Ones);
+   end Merged;
+
+   --  What the hook program gets from H at M: the sample payload with this
+   --  Session, and the checkout of the test as its directory. The samples of
+   --  OpenCode are the events its plugin gets, so for them this is what the
+   --  plugin makes of one; `ci/opencode-plugin.test.cjs` checks that it does.
+   function Payload
+     (F : Fixture; H : Harness; M : Moment; Session, Said : String)
+      return String
+   is
+      Common : constant JSON.Member_Array :=
+        [(To_Unbounded_String ("session_id"), Text (Session)),
+         (To_Unbounded_String ("cwd"), Text (Repo (F)))];
+      Asked  : constant JSON.Member :=
+        (To_Unbounded_String ("prompt"), Text (Said));
+   begin
+      if H = OpenCode then
+         return
+           JSON.To_String
+             (JSON.Make_Object
+                (Common
+                 & (case M is
+                       when Start          =>
+                         JSON.Member'
+                           (To_Unbounded_String ("source"),
+                            Text ("startup")),
+                       when Prompt         => Asked,
+                       when Before_Command =>
+                         JSON.Member'
+                           (To_Unbounded_String ("tool_input"),
+                            JSON.Member_Value
+                              (Sample ("opencode-execute.before"),
+                               "input")))));
+      end if;
+      return
+        JSON.To_String
+          (case M is
+              when Start          =>
+                Merged (Sample (Image (H) & "-SessionStart"), Common),
+              when Prompt         =>
+                Merged
+                  (Sample (Image (H) & "-UserPromptSubmit"), Common & Asked),
+              when Before_Command =>
+                Merged (Sample (Image (H) & "-PreToolUse"), Common));
+   end Payload;
+
+   --  What the hook of H prints at M. With Names_Harness False it is called
+   --  as a setup from before the brain does.
+   function Hook
+     (F             : Fixture;
+      H             : Harness;
+      M             : Moment;
+      Session       : String;
+      Said          : String := "";
+      Names_Harness : Boolean := True) return String
+   is
+      R : constant Result :=
+        Run_Hook_Stdin
+          (F,
+           Payload (F, H, M, Session, Said),
+           (case M is
+               when Start          => "session-start",
+               when Prompt         => "prompt-context",
+               when Before_Command => "before-command"),
+           (if Names_Harness then "--harness" else ""),
+           (if Names_Harness then Image (H) else ""));
+   begin
+      Assert_Exit (R, 0, Image (H) & " " & M'Image);
+      return To_String (R.Output);
+   end Hook;
+
+   --  The member Key of the hook's answer, or "" when it said nothing.
+   function Said_In (Output, Key : String) return String is
+   begin
+      if Output = "" then
+         return "";
+      end if;
+      declare
+         Parsed : constant JSON.Parse_Result := JSON.Parse (Output);
+         Inner  : JSON.Value;
+      begin
+         Assert (Parsed.Ok, "the answer is JSON: " & Output);
+         Inner := JSON.Member_Value (Parsed.Item, "hookSpecificOutput");
+         return
+           (if JSON.Has_Member (Inner, Key)
+            then JSON.As_String (JSON.Member_Value (Inner, Key))
+            else "");
+      end;
+   end Said_In;
+
+   --  What the agent of H is told with a prompt.
+   function Told
+     (F : Fixture; H : Harness; Session, Said : String) return String is
+     (Said_In (Hook (F, H, Prompt, Session, Said), "additionalContext"));
+
+   ---------------------------------------------------------------------------
+   --  The brain
+   ---------------------------------------------------------------------------
+
+   function Brain_Dir (F : Fixture) return String is
+     (Work_Root (F) & "/brain");
+
+   function Has_Base (F : Fixture) return Boolean is
+     (Exists (Brain_Dir (F) & "/base.bin"));
+
+   function Record_Text (F : Fixture) return String is
+     (Read_File (Brain_Dir (F) & "/record.jsonl"));
+
+   procedure Use_Work_Root (F : in out Fixture) is
+   begin
+      Set_Env (F, "SYNAPSE_WORK_DIR", Work_Root (F));
+   end Use_Work_Root;
+
+   --  A checkout whose code index is current, so that no hook starts a
+   --  refresh.
+   procedure Set_Up (F : in out Fixture) is
+   begin
+      Use_Work_Root (F);
+      Make_Repo (F);
+      Write_Code_Index
+        (F, Work (F), Repo_Name (F), "src", "Source", "src/foo.aa");
+   end Set_Up;
+
+   --  Runs `synapse` with Stdin, and returns what it printed.
+   function Synapse_Says
+     (F : Fixture; Argv : Synapse.Core.Text_Lists.Vector; Stdin : String := "")
+      return String
+   is
+      R : constant Result :=
+        Run (F, Synapse_Bin, Argv, Repo (F), Stdin, Piped => True);
+   begin
+      Assert_Exit (R, 0, "synapse " & To_String (Argv.First_Element));
+      return To_String (R.Output);
+   end Synapse_Says;
+
+   --  Learns Lesson in a session of H, and returns the fragment's id.
+   function Learn
+     (F : Fixture; H : Harness; Session, Cue, Lesson : String) return String is
+     (Trim
+        (Synapse_Says
+           (F,
+            Args
+              ("brain", "learn", "--cue", Cue, "--session",
+               Image (H) & ":" & Session),
+            Lesson & LF)));
+
+   procedure Nap (F : Fixture) is
+   begin
+      Assert_Equal (Synapse_Says (F, Args ("brain", "nap")), "", "a nap");
+      Assert (Has_Base (F), "the nap leaves a base");
+   end Nap;
+
+   procedure Write_Note
+     (F : Fixture; Id, Title : String; Project : String := "other")
+   is
+      Ignored : constant String :=
+        Synapse_Says
+          (F,
+           Args ("vault-write", "research/" & Title & ".md"),
+           "---" & LF & "title: """ & Title & """" & LF & "note_id: """ & Id
+           & """" & LF & "project: """ & Project & """" & LF & "---" & LF & LF
+           & "# " & Title & LF & LF & "What is known about it." & LF);
+      pragma Unreferenced (Ignored);
+   begin
+      null;
+   end Write_Note;
+
+   ---------------------------------------------------------------------------
+   --  Tests
+   ---------------------------------------------------------------------------
+
+   --  A lesson learned in a session of From comes up in the other two.
+   procedure Check_Wakes_Elsewhere (From : Harness) is
+      F      : Fixture;
+      Lesson : constant String := "Look in the archive first.";
+      Asked  : constant String := "Where is the kestrel manual?";
+
+      procedure Check (Id, Moment_Name : String) is
+      begin
+         for H in Harness loop
+            if H /= From then
+               Assert_Contains
+                 (Told (F, H, Image (H) & "-" & Moment_Name, Asked),
+                  "- " & Lesson & " [" & Id & "; session " & Image (From)
+                  & " teacher]",
+                  Image (From) & " to " & Image (H) & ", " & Moment_Name);
+            end if;
+         end loop;
+      end Check;
+   begin
+      Set_Up (F);
+      declare
+         Id : constant String :=
+           Learn (F, From, "teacher", "kestrel manual", Lesson);
+      begin
+         Check (Id, "before a nap");
+         Assert (not Has_Base (F), "there was no nap yet");
+         Nap (F);
+         Check (Id, "after a nap");
+      end;
+      Assert_Equal
+        (Told (F, From, "unrelated", "Where is the falcon manual?"), "",
+         "another prompt");
+   end Check_Wakes_Elsewhere;
+
+   procedure From_Claude_Code (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Wakes_Elsewhere (Claude);
+   end From_Claude_Code;
+
+   procedure From_Codex (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Wakes_Elsewhere (Codex);
+   end From_Codex;
+
+   procedure From_OpenCode (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Wakes_Elsewhere (OpenCode);
+   end From_OpenCode;
+
+   procedure A_Ticket_Number_Gives_One_Line (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Set_Up (F);
+      Write_Note (F, "other-007", "WD-73 retry limit");
+      Nap (F);
+      for H in Harness loop
+         declare
+            Context : constant String :=
+              Told (F, H, Image (H) & "-1", "Go on with WD-73 please.");
+         begin
+            Assert_Contains
+              (Context, "other-007 ""WD-73 retry limit"", synapse vault-read "
+               & """research/WD-73 retry limit.md""", Image (H));
+            Assert
+              (Ada.Strings.Fixed.Count (Context, LF & "- ") = 1,
+               Image (H) & ": one line: " & Context);
+         end;
+      end loop;
+   end A_Ticket_Number_Gives_One_Line;
+
+   procedure A_Pin_Stops_Once_In_Each (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Set_Up (F);
+      declare
+         --  The command of all three samples is `echo hello-ok`.
+         Id      : constant String :=
+           Learn (F, Claude, "teacher", "echo hello-ok", "Ask before that.");
+         Ignored : constant String :=
+           Synapse_Says (F, Args ("brain", "pin", Id));
+         pragma Unreferenced (Ignored);
+      begin
+         for H in Harness loop
+            declare
+               Session : constant String := Image (H) & "-1";
+               First   : constant String :=
+                 Hook (F, H, Before_Command, Session);
+            begin
+               Assert_Equal
+                 (Said_In (First, "permissionDecision"), "deny", Image (H));
+               Assert_Contains
+                 (Said_In (First, "permissionDecisionReason"),
+                  "Ask before that. [" & Id, Image (H));
+               Assert_Equal
+                 (Hook (F, H, Before_Command, Session), "",
+                  Image (H) & ", the same command again");
+            end;
+         end loop;
+      end;
+   end A_Pin_Stops_Once_In_Each;
+
+   procedure A_New_Note_Wakes_After_A_Nap (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F     : Fixture;
+      Asked : constant String := "Is retry_budget set anywhere?";
+   begin
+      Set_Up (F);
+      Nap (F);
+      --  A title wakes only in the project of its note: the first is of this
+      --  checkout, the second is not.
+      Write_Note (F, "repo-008", "The retry_budget setting", "repo");
+      Write_Note (F, "other-008", "The backoff_factor setting");
+      Assert_Contains
+        (Record_Text (F), "The retry_budget setting.md",
+         "the write told the brain");
+      for H in Harness loop
+         Assert_Equal
+           (Told (F, H, Image (H) & "-1", Asked), "",
+            Image (H) & " before the nap");
+      end loop;
+      Nap (F);
+      for H in Harness loop
+         Assert_Contains
+           (Told (F, H, Image (H) & "-1", Asked),
+            "repo-008 ""The retry_budget setting""",
+            Image (H) & " after the nap");
+         Assert_Equal
+           (Told (F, H, Image (H) & "-1", "Is backoff_factor set anywhere?"),
+            "", Image (H) & ", a note of another project");
+      end loop;
+   end A_New_Note_Wakes_After_A_Nap;
+
+   procedure Switched_Off_It_Is_As_Before (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F     : Fixture;
+      Asked : constant String := "Where is the kestrel manual?";
+
+      --  Compares both hooks of every harness with a setup from before the
+      --  brain.
+      procedure Check (What : String) is
+      begin
+         for H in Harness loop
+            declare
+               Session : constant String := Image (H) & "-1";
+               Today   : constant String :=
+                 Hook (F, H, Start, Session, Names_Harness => False);
+            begin
+               Assert_Contains (Today, "The folders of this vault.", "today");
+               Assert_Equal
+                 (Hook (F, H, Start, Session), Today,
+                  What & ", session start, " & Image (H));
+               Assert_Equal
+                 (Hook (F, H, Prompt, Session, Asked), "",
+                  What & ", prompt, " & Image (H));
+            end;
+         end loop;
+      end Check;
+   begin
+      --  No repository here: the start of a session would refresh its index.
+      Use_Work_Root (F);
+      Set_Env (F, "SYNAPSE_CONTENT_ROOT", Checkout & "/packages/synapse");
+      Write_File
+        (Vault (F) & "/Index.md",
+         "# Index" & LF & LF & "The folders of this vault." & LF);
+
+      Set_Env (F, "SYNAPSE_BRAIN", "off");
+      Check ("no brain");
+      Write_Note (F, "other-009", "A plain note");
+      Assert (not Exists (Brain_Dir (F)), "nothing is written");
+
+      --  The same beside a brain that would have something to say.
+      Unset_Env (F, "SYNAPSE_BRAIN");
+      declare
+         Ignored : constant String :=
+           Learn (F, Claude, "teacher", "kestrel manual", "In the archive.");
+         pragma Unreferenced (Ignored);
+         Before  : constant String := Record_Text (F);
+      begin
+         Set_Env (F, "SYNAPSE_BRAIN", "off");
+         Check ("a brain switched off");
+         Assert_Equal (Record_Text (F), Before, "the record");
+         Assert (not Has_Base (F), "no nap was started");
+      end;
+      Unset_Env (F, "SYNAPSE_BRAIN");
+      Assert_Contains
+        (Told (F, Codex, "codex-1", Asked), "In the archive.",
+         "switched on again");
+   end Switched_Off_It_Is_As_Before;
+
+   overriding function Name (T : Test_Case) return AUnit.Message_String is
+      pragma Unreferenced (T);
+   begin
+      return AUnit.Format ("Acceptance: brain");
+   end Name;
+
+   overriding procedure Register_Tests (T : in out Test_Case) is
+      use AUnit.Test_Cases.Registration;
+   begin
+      Register_Routine
+        (T, From_Claude_Code'Access,
+         "a lesson from Claude Code wakes in Codex and OpenCode");
+      Register_Routine
+        (T, From_Codex'Access,
+         "a lesson from Codex wakes in Claude Code and OpenCode");
+      Register_Routine
+        (T, From_OpenCode'Access,
+         "a lesson from OpenCode wakes in Claude Code and Codex");
+      Register_Routine
+        (T, A_Ticket_Number_Gives_One_Line'Access,
+         "a ticket number in a prompt gives one line with the note");
+      Register_Routine
+        (T, A_Pin_Stops_Once_In_Each'Access,
+         "a pinned fragment stops a command once in each harness");
+      Register_Routine
+        (T, A_New_Note_Wakes_After_A_Nap'Access,
+         "a note written with vault-write wakes after a nap");
+      Register_Routine
+        (T, Switched_Off_It_Is_As_Before'Access,
+         "SYNAPSE_BRAIN=off leaves the hooks as they were and writes nothing");
+   end Register_Tests;
+
+end Acceptance.Brain_Tests;

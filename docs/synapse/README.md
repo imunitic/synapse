@@ -7,6 +7,9 @@ matches what you're trying to understand.
 - **[synapse-vault.md](synapse-vault.md)** — **Synapse Vault**: the vault itself, its folder
   layout, and the hooks and store behaviors that keep it alive across sessions (`SessionStart`
   injection, the `Stop` nudge, and the `git` integration's auto-commit).
+- **[synapse-brain.md](synapse-brain.md)** — **Synapse Brain**: a small memory beside the vault that
+  the hooks search by themselves. Fragments and triggers, what the hooks do in each harness, the nap
+  and the sleep run with its cost in tokens, what is recorded, and how to switch it off or delete it.
 - **[synapse-vault-views.md](synapse-vault-views.md)** — **views and reports of the vault**: saved
   JsonLogic questions about the notes and named sets of them, written in the language of `.synapse`
   files. Their attributes, where the files live and how a vault file replaces a shipped one,

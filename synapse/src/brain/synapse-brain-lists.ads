@@ -1,0 +1,83 @@
+with Ada.Containers.Vectors;
+with Ada.Strings.Unbounded;
+
+with Synapse.Adapters.Brain_Settings;
+
+--  A list of fragment ids, the last used first, that decides which fragment
+--  is forgotten. Only the order counts, never the time, so a holiday forgets
+--  nothing.
+--
+--  It has two parts. A new fragment enters the rear one and reaches the front
+--  one when a session other than the one that brought it in uses it, so that
+--  one busy session does not push out what helped for months. Fragments leave
+--  only from the rear part.
+--
+--  Being shown is no use, and a pinned fragment belongs in no list; both are
+--  up to the caller.
+
+package Synapse.Brain.Lists is
+
+   use Ada.Strings.Unbounded;
+
+   subtype Eviction is Adapters.Brain_Settings.Eviction;
+
+   --  Empty by default.
+   type List is private;
+
+   --  Puts the new fragment Id, which Session brought in, at the head of the
+   --  rear part. One that is in the list already keeps its place.
+   procedure Add (L : in out List; Id, Session : String);
+
+   --  Session used the fragment Id: it moves to the head of its part when
+   --  Session brought it in, else to the head of the front part. Does nothing
+   --  when Id is not in the list.
+   procedure Used (L : in out List; Id, Session : String);
+
+   --  Does nothing when Id is not in the list.
+   procedure Remove (L : in out List; Id : String);
+
+   --  Brings the list back to its limits; to be called after each Add and
+   --  Used. What the front part holds beyond half of Size goes to the head of
+   --  the rear part. If the list is then longer than Size, one fragment of
+   --  the rear part is taken out and returned, else the result is "". With
+   --  Oldest it is the last one, with Random the one Seed picks.
+   function Evict
+     (L : in out List; Size : Positive; How : Eviction; Seed : Natural)
+      return String;
+
+   --  The place of Id, where 1 is the head of the front part, or 0 when it is
+   --  not in the list.
+   function Position (L : List; Id : String) return Natural;
+
+   --  A fragment in the list, with the session that brought it in.
+   type Place is record
+      Id       : Unbounded_String;
+      Session  : Unbounded_String;
+      In_Front : Boolean := False;
+   end record;
+
+   package Place_Vectors is new Ada.Containers.Vectors (Positive, Place);
+
+   --  Everything in the list, in its order.
+   function Places (L : List) return Place_Vectors.Vector;
+
+   --  The list that Places gave Items for.
+   function From_Places (Items : Place_Vectors.Vector) return List;
+
+private
+
+   type Member is record
+      Id : Unbounded_String;
+
+      --  The session that brought it in.
+      Session : Unbounded_String;
+   end record;
+
+   package Member_Vectors is new Ada.Containers.Vectors (Positive, Member);
+
+   type List is record
+      Front : Member_Vectors.Vector;
+      Rear  : Member_Vectors.Vector;
+   end record;
+
+end Synapse.Brain.Lists;

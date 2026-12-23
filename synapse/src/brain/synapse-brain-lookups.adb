@@ -1,0 +1,506 @@
+with Ada.Characters.Latin_1;
+
+with Synapse.Brain.Cues;
+with Synapse.Brain.Lists;
+with Synapse.Brain.Naps;
+with Synapse.Brain.Source;
+
+package body Synapse.Brain.Lookups is
+
+   use type Base.Holder_Kind;
+
+   LF : constant Character := Ada.Characters.Latin_1.LF;
+
+   --  The fewest letters of a word that counts for Find without a trigger.
+   Shortest : constant := 4;
+
+   ---------------------------------------------------------------------------
+   --  What a text says
+   ---------------------------------------------------------------------------
+
+   function Hear (Text : String) return Heard is
+      Result : Heard;
+   begin
+      Result.Words := Cues.Words_Of (Text);
+      for Word of Result.Words loop
+         Result.Known.Include (To_String (Word));
+      end loop;
+      return Result;
+   end Hear;
+
+   --  The text can be long, so its words are gone through in their order only
+   --  for a term of several words that are all there.
+   function Says (H : Heard; Term : String) return Boolean is
+      Wanted : constant Core.Text_Lists.Vector := Cues.Words_Of (Term);
+   begin
+      return
+        not Wanted.Is_Empty
+        and then
+          (for all Word of Wanted => H.Known.Contains (To_String (Word)))
+        and then
+          (Natural (Wanted.Length) = 1 or else Cues.Occurs (Term, H.Words));
+   end Says;
+
+   function Says_All
+     (H : Heard; Terms : Core.Text_Lists.Vector) return Boolean is
+     (not Terms.Is_Empty
+      and then (for all Term of Terms => Says (H, To_String (Term))));
+
+   function Fits
+     (T : Fragments.Trigger; R : Request; H : Heard) return Boolean is
+     ((T.Any or else T.State = R.State)
+      and then (T.Harness = Unknown or else T.Harness = R.Harness)
+      and then Says_All (H, T.Terms));
+
+   package Holder_Vectors is new
+     Ada.Containers.Vectors (Positive, Base.Holder, "=" => Base."=");
+
+   --  What holds a word of the text, each once, in the order of the text.
+   function Touched (B : Base.Base; H : Heard) return Holder_Vectors.Vector is
+      Result : Holder_Vectors.Vector;
+      Seen   : Base.Holder_Sets.Set;
+      Done   : Core.Text_Lists.Set;
+   begin
+      for Word of H.Words loop
+         if not Done.Contains (To_String (Word)) then
+            Done.Include (To_String (Word));
+            for By of Base.Holders (B, To_String (Word)) loop
+               if not Seen.Contains (By) then
+                  Seen.Include (By);
+                  Result.Append (By);
+               end if;
+            end loop;
+         end if;
+      end loop;
+      return Result;
+   end Touched;
+
+   ---------------------------------------------------------------------------
+   --  Which fragment comes first
+   ---------------------------------------------------------------------------
+
+   type Candidate is record
+      Id : Unbounded_String;
+
+      --  How well it answers a question; always 0 for a trigger.
+      Score : Natural := 0;
+
+      --  Of its strongest trigger that fired.
+      Best : Base.Count;
+
+      --  0 when it is pinned.
+      Position : Natural := 0;
+
+      --  The ids of the triggers that fired.
+      Triggers : Core.Text_Lists.Vector;
+   end record;
+
+   --  Compares (Helped + 1) / (Fired + 2) in whole numbers. A trigger that
+   --  never fired is in the middle.
+   function Is_Stronger (Left, Right : Base.Count) return Boolean is
+     ((Long_Long_Integer (Left.Helped) + 1)
+      * (Long_Long_Integer (Right.Fired) + 2)
+      > (Long_Long_Integer (Right.Helped) + 1)
+        * (Long_Long_Integer (Left.Fired) + 2));
+
+   function Is_Before (Left, Right : Candidate) return Boolean is
+     (if Left.Score /= Right.Score then Left.Score > Right.Score
+      elsif Is_Stronger (Left.Best, Right.Best) then True
+      elsif Is_Stronger (Right.Best, Left.Best) then False
+      elsif Left.Position /= Right.Position
+      then Left.Position < Right.Position
+      else Left.Id < Right.Id);
+
+   package Candidate_Vectors is new
+     Ada.Containers.Vectors (Positive, Candidate);
+   package Sorting is new Candidate_Vectors.Generic_Sorting (Is_Before);
+
+   function Position_Of
+     (B : Base.Base; F : Fragments.Fragment) return Natural is
+     (if B.Lists.Contains (To_String (F.Project))
+      then Lists.Position (B.Lists (To_String (F.Project)), To_String (F.Id))
+      else 0);
+
+   function Count_Of
+     (B : Base.Base; Trigger_Id : Unbounded_String) return Base.Count is
+     (if B.Counts.Contains (To_String (Trigger_Id))
+      then B.Counts (To_String (Trigger_Id))
+      else (others => 0));
+
+   --  The fragments among Holders with a trigger that fits, best first.
+   function Woken
+     (B       : Base.Base;
+      R       : Request;
+      H       : Heard;
+      Holders : Holder_Vectors.Vector) return Candidate_Vectors.Vector
+   is
+      Result : Candidate_Vectors.Vector;
+   begin
+      for By of Holders loop
+         if By.Kind = Base.Of_Fragment
+           and then B.Fragments.Contains (To_String (By.Id))
+           and then
+             Belongs (B.Fragments (To_String (By.Id)).Project, R.Project)
+         then
+            declare
+               F : constant Fragments.Fragment :=
+                 B.Fragments (To_String (By.Id));
+               C : Candidate;
+            begin
+               for T of F.Triggers loop
+                  if Fits (T, R, H) then
+                     if C.Triggers.Is_Empty
+                       or else Is_Stronger (Count_Of (B, T.Id), C.Best)
+                     then
+                        C.Best := Count_Of (B, T.Id);
+                     end if;
+                     C.Triggers.Append (T.Id);
+                  end if;
+               end loop;
+               if not C.Triggers.Is_Empty then
+                  C.Id := F.Id;
+                  C.Position := Position_Of (B, F);
+                  Result.Append (C);
+               end if;
+            end;
+         end if;
+      end loop;
+      Sorting.Sort (Result);
+      return Result;
+   end Woken;
+
+   ---------------------------------------------------------------------------
+   --  Lines
+   ---------------------------------------------------------------------------
+
+   function Id_And_Title (Id, Title : Unbounded_String) return String is
+     (To_String (Id)
+      & (if Id = "" or else Title = "" then "" else " ")
+      & (if Title = "" then "" else '"' & To_String (Title) & '"'));
+
+   function Origin
+     (B : Base.Base; F : Fragments.Fragment) return String
+   is
+      Locator : constant String := To_String (F.Source);
+   begin
+      if Locator = "" then
+         return "";
+      elsif not B.Items.Contains (Locator) then
+         return Id_And_Title (F.Source, F.Title);
+      end if;
+      declare
+         It : constant Source.Item := B.Items (Locator);
+      begin
+         return
+           Id_And_Title ((if It.Id = "" then F.Source else It.Id), It.Title);
+      end;
+   end Origin;
+
+   function Statement (F : Fragments.Fragment) return String is
+      Result : Unbounded_String;
+   begin
+      if F.Guess then
+         Append (Result, "A guess, check before use: ");
+      end if;
+      if F.Foreign then
+         Append (Result, "Others wrote: ");
+      end if;
+      --  Indented, so that a line of the text cannot pass for a line of the
+      --  brain.
+      for C of To_String (F.Text) loop
+         Append (Result, C);
+         if C = LF then
+            Append (Result, "  ");
+         end if;
+      end loop;
+      return To_String (Result);
+   end Statement;
+
+   function Line_Of (B : Base.Base; F : Fragments.Fragment) return String is
+      From : constant String := Origin (B, F);
+   begin
+      return
+        "- " & Statement (F) & " [" & To_String (F.Id)
+        & (if From = "" then "" else "; " & From) & "]";
+   end Line_Of;
+
+   --  A note to point to.
+   type Pointed is record
+      --  The words it was found by.
+      Terms : Core.Text_Lists.Vector;
+
+      --  How many notes have the name.
+      Number : Natural := 0;
+
+      --  The latest of them, or "" for none.
+      Locator : Unbounded_String;
+
+      --  "" when a name brought it up.
+      Trigger_Id : Unbounded_String;
+   end record;
+
+   function Line_Of (B : Base.Base; P : Pointed) return String is
+      It    : constant Source.Item := B.Items (To_String (P.Locator));
+      About : Unbounded_String;
+   begin
+      for Term of P.Terms loop
+         Append (About, (if About = "" then "" else " and ") & Term);
+      end loop;
+      return
+        (if P.Number = 1 then "- There is a note about " & To_String (About)
+           & ": "
+         else
+           "- There are"
+           & Natural'Image (P.Number)
+           & " notes about "
+           & To_String (About)
+           & ", the latest is ")
+        & Id_And_Title (It.Id, It.Title)
+        & ", synapse vault-read """
+        & To_String (P.Locator)
+        & '"';
+   end Line_Of;
+
+   ---------------------------------------------------------------------------
+   --  Lookup
+   ---------------------------------------------------------------------------
+
+   function Was_Shown
+     (B : Base.Base; R : Request; Target : Unbounded_String) return Boolean is
+     (B.Sessions.Contains (To_String (R.Session))
+      and then
+        B.Sessions (To_String (R.Session)).Shown.Contains
+          (To_String (Target)));
+
+   --  The note to point to, with Number 0 when there is none. Not_From holds
+   --  the sources of the fragments in the answer.
+   function Note_For
+     (B        : Base.Base;
+      R        : Request;
+      H        : Heard;
+      Holders  : Holder_Vectors.Vector;
+      Not_From : Core.Text_Lists.Set) return Pointed
+   is
+      None : Pointed;
+
+      function Is_New (Locator : Unbounded_String) return Boolean is
+        (B.Items.Contains (To_String (Locator))
+         and then not Not_From.Contains (To_String (Locator))
+         and then not Was_Shown (B, R, Locator));
+
+      --  What the pointer gives here; Items has the latest first.
+      function By_Name (P : Base.Pointer) return Pointed is
+         Result : Pointed;
+      begin
+         if not Says_All (H, P.Terms) then
+            return None;
+         end if;
+         for Locator of P.Items loop
+            if B.Items.Contains (To_String (Locator))
+              and then
+                (P.Exact
+                 or else
+                   Belongs (B.Items (To_String (Locator)).Project, R.Project))
+            then
+               if Result.Number = 0 then
+                  Result.Locator := Locator;
+               end if;
+               Result.Number := Result.Number + 1;
+            end if;
+         end loop;
+         Result.Terms := P.Terms;
+         return
+           (if Result.Number > 0 and then Is_New (Result.Locator) then Result
+            else None);
+      end By_Name;
+
+      function By_Leftover (Trigger_Id : Unbounded_String) return Pointed is
+      begin
+         for L of B.Left loop
+            if L.Trigger.Id = Trigger_Id
+              and then Belongs (L.Project, R.Project)
+              and then Is_New (L.Locator)
+              and then Fits (L.Trigger, R, H)
+            then
+               return (L.Trigger.Terms, 1, L.Locator, Trigger_Id);
+            end if;
+         end loop;
+         return None;
+      end By_Leftover;
+
+      type Origin_Kind is (By_Exact_Name, By_Trigger, By_Title);
+
+      function Try (By : Base.Holder; Kind : Origin_Kind) return Pointed is
+        (case By.Kind is
+            when Base.Of_Fragment => None,
+            when Base.Of_Leftover =>
+              (if Kind = By_Trigger then By_Leftover (By.Id) else None),
+            when Base.Of_Pointer  =>
+              (if By.Place in 1 .. B.Pointers.Last_Index
+                 and then Kind
+                          = (if B.Pointers (By.Place).Exact
+                             then By_Exact_Name
+                             else By_Title)
+               then By_Name (B.Pointers (By.Place))
+               else None));
+   begin
+      for Kind in Origin_Kind loop
+         for By of Holders loop
+            declare
+               Result : constant Pointed := Try (By, Kind);
+            begin
+               if Result.Number > 0 then
+                  return Result;
+               end if;
+            end;
+         end loop;
+      end loop;
+      return None;
+   end Note_For;
+
+   function Look_Up
+     (B : Base.Base; R : Request; Shown : Positive) return Answer
+   is
+      H       : constant Heard := Hear (To_String (R.Text));
+      Holders : constant Holder_Vectors.Vector := Touched (B, H);
+      Sources : Core.Text_Lists.Set;
+      Count   : Natural := 0;
+      Result  : Answer;
+
+      procedure Add_Line (Line : String) is
+      begin
+         if Result.Text = "" then
+            Append (Result.Text, Heading);
+         end if;
+         Append (Result.Text, LF & Line);
+      end Add_Line;
+
+      procedure Add_Fired (Target, Trigger_Id : Unbounded_String) is
+      begin
+         Result.Fired.Append
+           (Entries.Item'
+              (Kind       => Entries.Fired,
+               At_Time    => Null_Unbounded_String,
+               Harness    => R.Harness,
+               Session    => R.Session,
+               Project    => R.Project,
+               Target     => Target,
+               Trigger_Id => Trigger_Id));
+      end Add_Fired;
+   begin
+      for C of Woken (B, R, H, Holders) loop
+         exit when Count = Shown;
+         if not Was_Shown (B, R, C.Id) then
+            declare
+               F : constant Fragments.Fragment :=
+                 B.Fragments (To_String (C.Id));
+            begin
+               Add_Line (Line_Of (B, F));
+               Sources.Include (To_String (F.Source));
+            end;
+            for Trigger_Id of C.Triggers loop
+               Add_Fired (C.Id, Trigger_Id);
+            end loop;
+            Count := Count + 1;
+         end if;
+      end loop;
+
+      declare
+         Note : constant Pointed := Note_For (B, R, H, Holders, Sources);
+      begin
+         if Note.Number > 0 then
+            Add_Line (Line_Of (B, Note));
+            Add_Fired (Note.Locator, Note.Trigger_Id);
+         end if;
+      end;
+      return Result;
+   end Look_Up;
+
+   function Stopping (B : Base.Base; R : Request) return Maybe_Fragment is
+      H : constant Heard := Hear (To_String (R.Text));
+
+      function Has_Stopped (Id : String) return Boolean is
+        (B.Sessions.Contains (To_String (R.Session))
+         and then
+           B.Sessions (To_String (R.Session)).Stopped.Contains (Id));
+   begin
+      if R.Session = "" or else B.Pins.Is_Empty then
+         return (Found => False);
+      end if;
+      for C of Woken (B, R, H, Touched (B, H)) loop
+         declare
+            Id : constant String := To_String (C.Id);
+         begin
+            if B.Pins.Contains (Id)
+              and then not B.Fragments (Id).Foreign
+              and then not Has_Stopped (Id)
+            then
+               return (Found => True, Value => B.Fragments (Id));
+            end if;
+         end;
+      end loop;
+      return (Found => False);
+   end Stopping;
+
+   ---------------------------------------------------------------------------
+   --  A question
+   ---------------------------------------------------------------------------
+
+   function Find
+     (B : Base.Base; Query, Project : String; Limit : Positive)
+      return Fragment_Vectors.Vector
+   is
+      Asked  : constant Core.Text_Lists.Set :=
+        Hear (Query).Known.Difference (Naps.Common_Words);
+      Here   : constant Unbounded_String := To_Unbounded_String (Project);
+      Found  : Candidate_Vectors.Vector;
+      Result : Fragment_Vectors.Vector;
+
+      --  F as an answer; its Score is 0 when it is none.
+      function Rated (F : Fragments.Fragment) return Candidate is
+         In_Text     : constant Core.Text_Lists.Set :=
+           Hear (To_String (F.Text)).Known;
+         In_Triggers : Core.Text_Lists.Set;
+         C           : Candidate;
+      begin
+         for T of F.Triggers loop
+            for Term of T.Terms loop
+               In_Triggers.Union (Hear (To_String (Term)).Known);
+            end loop;
+            if Is_Stronger (Count_Of (B, T.Id), C.Best) then
+               C.Best := Count_Of (B, T.Id);
+            end if;
+         end loop;
+         for Word of Asked loop
+            if In_Triggers.Contains (Word) then
+               C.Score := C.Score + 2;
+            elsif Word'Length >= Shortest and then In_Text.Contains (Word)
+            then
+               C.Score := C.Score + 1;
+            end if;
+         end loop;
+         C.Id := F.Id;
+         C.Position := Position_Of (B, F);
+         return C;
+      end Rated;
+   begin
+      for F of B.Fragments loop
+         if Belongs (F.Project, Here) then
+            declare
+               C : constant Candidate := Rated (F);
+            begin
+               if C.Score > 0 then
+                  Found.Append (C);
+               end if;
+            end;
+         end if;
+      end loop;
+      Sorting.Sort (Found);
+      for C of Found loop
+         exit when Natural (Result.Length) = Limit;
+         Result.Append (B.Fragments (To_String (C.Id)));
+      end loop;
+      return Result;
+   end Find;
+
+end Synapse.Brain.Lookups;

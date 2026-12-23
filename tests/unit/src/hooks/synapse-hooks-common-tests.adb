@@ -433,6 +433,109 @@ package body Synapse.Hooks.Common.Tests is
          raise;
    end A_JSON_String_Escapes_What_It_Must;
 
+   --  What Shell_Result makes of a sample payload of a harness.
+   function Result_Of (Sample : String) return Common.Tool_Result is
+      F : aliased Fixture;
+   begin
+      Feed
+        (F,
+         Synapse.Adapters.File_Bytes.Read
+           ("fixtures/brain/hooks/" & Sample & ".json", 100_000));
+      return Common.Shell_Result (Common.Read (Env (F)));
+   end Result_Of;
+
+   procedure Assert_Result
+     (Sample, Command, Text : String; Failed : Boolean := False)
+   is
+      Got : constant Common.Tool_Result := Result_Of (Sample);
+   begin
+      Assert
+        (To_String (Got.Command) = Command,
+         Sample & ", the command: " & To_String (Got.Command));
+      Assert
+        (To_String (Got.Text) = Text,
+         Sample & ", the text: " & To_String (Got.Text));
+      Assert (Got.Failed = Failed, Sample & ", failed");
+   end Assert_Result;
+
+   procedure A_Shell_Result_Is_Read_From_Each_Harness
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Missing : constant String :=
+        "ls: no-such-file: No such file or directory";
+   begin
+      Assert_Result ("claude-PreToolUse", "echo hello-ok", "");
+      Assert_Result ("claude-PostToolUse", "echo hello-ok", "hello-ok");
+      Assert_Result
+        ("claude-PostToolUseFailure", "ls no-such-file",
+         "Exit code 1" & LF & Missing, Failed => True);
+      Assert_Result ("codex-PreToolUse", "echo hello-ok", "");
+      Assert_Result ("codex-PostToolUse", "echo hello-ok", "hello-ok" & LF);
+      --  Codex does not say that it failed.
+      Assert_Result
+        ("codex-PostToolUse-failed", "ls no-such-file", Missing & LF);
+      Assert_Result ("claude-UserPromptSubmit", "", "");
+   end A_Shell_Result_Is_Read_From_Each_Harness;
+
+   procedure Output_And_Error_Come_On_Lines_Of_Their_Own
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      function Text_For (Output, Errors : String) return String is
+         F : aliased Fixture;
+      begin
+         Feed
+           (F,
+            "{""tool_response"": {""stdout"": " & Common.Json_String (Output) &
+            ", ""stderr"": " & Common.Json_String (Errors) & "}}");
+         return
+           To_String (Common.Shell_Result (Common.Read (Env (F))).Text);
+      end Text_For;
+   begin
+      Assert (Text_For ("a", "b") = "a" & LF & "b", "a line feed between");
+      Assert (Text_For ("a" & LF, "b") = "a" & LF & "b", "only one");
+      Assert (Text_For ("", "b") = "b", "only an error");
+      Assert (Text_For ("", "") = "", "neither");
+   end Output_And_Error_Come_On_Lines_Of_Their_Own;
+
+   procedure A_Denial_Goes_Out_With_Its_Reason (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      F : aliased Fixture;
+   begin
+      Common.Emit_Denial (Env (F), "say ""why""" & LF & "again");
+      Assert
+        (F.Console.Out_Text =
+         "{""hookSpecificOutput"":{""hookEventName"":""PreToolUse""," &
+         """permissionDecision"":""deny""," &
+         """permissionDecisionReason"":""say \""why\""\nagain""}}" & LF,
+         "the line: " & F.Console.Out_Text);
+   end A_Denial_Goes_Out_With_Its_Reason;
+
+   procedure The_Program_Is_The_One_Beside_The_Hook_Or_On_The_Path
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir    : constant Scratch := Make;
+      F      : aliased Fixture;
+      Hook   : Synapse.Hooks.Environment := Env (F);
+      Beside : constant String := Path (Dir, "bin/synapse");
+   begin
+      Assert (Common.Synapse_Program (Hook) = "synapse", "started by name");
+      Hook.Argv0 := To_Unbounded_String (Path (Dir, "bin/synapse-hook"));
+      Assert (Common.Synapse_Program (Hook) = "synapse", "none beside it");
+      Ada.Directories.Create_Path (Path (Dir, "bin"));
+      Synapse.Adapters.File_Bytes.Write (Beside, "x");
+      Assert (Common.Synapse_Program (Hook) = Beside, "the one beside it");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end The_Program_Is_The_One_Beside_The_Hook_Or_On_The_Path;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -479,6 +582,18 @@ package body Synapse.Hooks.Common.Tests is
       Register_Routine
         (T, A_JSON_String_Escapes_What_It_Must'Access,
          "A JSON string escapes what it must");
+      Register_Routine
+        (T, A_Shell_Result_Is_Read_From_Each_Harness'Access,
+         "A shell result is read from each harness");
+      Register_Routine
+        (T, Output_And_Error_Come_On_Lines_Of_Their_Own'Access,
+         "Output and error come on lines of their own");
+      Register_Routine
+        (T, A_Denial_Goes_Out_With_Its_Reason'Access,
+         "A denial goes out with its reason");
+      Register_Routine
+        (T, The_Program_Is_The_One_Beside_The_Hook_Or_On_The_Path'Access,
+         "The program is the one beside the hook or on the path");
    end Register_Tests;
 
 end Synapse.Hooks.Common.Tests;
