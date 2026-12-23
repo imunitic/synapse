@@ -13,12 +13,19 @@ package body Synapse.Brain.Store is
    --  A nap takes seconds.
    Nap_Stale_After : constant Duration := 600.0;
 
-   --  On Windows a file cannot be opened at the moment it is replaced.
-   Read_Tries : constant := 5;
+   --  On Windows a file cannot be opened at the moment it is replaced, and
+   --  may even seem not to be there.
+   Read_Tries : constant := 10;
    Read_Pause : constant Duration := 0.02;
 
-   --  The bytes of the base, "" when they cannot be read.
+   function Has_Base (Root : String) return Boolean is
+     (Root /= "" and then Ada.Directories.Exists (Base_Path (Root)));
+
+   --  The bytes of the base, "" when there is none or it cannot be read. One
+   --  that is missing twice in a row is not there, so that a session without
+   --  a brain waits only once.
    function Base_Bytes (Root : String) return String is
+      Missing : Boolean := False;
    begin
       for Attempt in 1 .. Read_Tries loop
          begin
@@ -26,6 +33,8 @@ package body Synapse.Brain.Store is
               Adapters.File_Bytes.Read (Base_Path (Root), Natural'Last);
          exception
             when others =>
+               exit when Missing and then not Has_Base (Root);
+               Missing := not Has_Base (Root);
                if Attempt < Read_Tries then
                   delay Read_Pause;
                end if;
@@ -33,9 +42,6 @@ package body Synapse.Brain.Store is
       end loop;
       return "";
    end Base_Bytes;
-
-   function Has_Base (Root : String) return Boolean is
-     (Root /= "" and then Ada.Directories.Exists (Base_Path (Root)));
 
    function Record_Size (Root : String) return Ada.Directories.File_Size is
      (if Ada.Directories.Exists (Record_Path (Root))
@@ -51,7 +57,7 @@ package body Synapse.Brain.Store is
 
    function Current_Base (Root : String) return Base_Format.Maybe_Base is
    begin
-      if not Has_Base (Root) then
+      if Root = "" or else not Ada.Directories.Exists (Folder (Root)) then
          return (Found => False);
       end if;
       return Base_Format.From_Bytes (Base_Bytes (Root));
@@ -67,17 +73,15 @@ package body Synapse.Brain.Store is
       Nothing : Opened;
       Result  : Opened;
       Items   : Entries.Entry_Vectors.Vector;
+      Found   : constant Base_Format.Maybe_Base := Current_Base (Root);
    begin
-      if Has_Base (Root) then
-         declare
-            Found : constant Base_Format.Maybe_Base := Current_Base (Root);
-         begin
-            if not Found.Found then
-               Nothing.State := Unreadable;
-               return Nothing;
-            end if;
-            Result.Base := Found.Value;
-         end;
+      --  Whether there is a base is asked only after it could not be read:
+      --  while it is replaced the answer may be no.
+      if Found.Found then
+         Result.Base := Found.Value;
+      elsif Has_Base (Root) then
+         Nothing.State := Unreadable;
+         return Nothing;
       elsif Root = "" or else not Ada.Directories.Exists (Record_Path (Root))
       then
          return Nothing;

@@ -391,11 +391,12 @@ package body Synapse.Brain.Store.Tests is
 
       task Reader is
          entry Start;
-         entry Finish (Opens, Bad : out Natural);
+         entry Finish (Opens, Bad : out Natural; Last : out State);
       end Reader;
 
       task body Reader is
          Total, Wrong : Natural := 0;
+         Last_Wrong   : State := Ready;
          Over         : Boolean := False;
       begin
          accept Start;
@@ -408,12 +409,14 @@ package body Synapse.Brain.Store.Tests is
                  or else not Now.Base.Fragments.Contains ("f-one")
                then
                   Wrong := Wrong + 1;
+                  Last_Wrong := Now.State;
                end if;
             end;
             select
-               accept Finish (Opens, Bad : out Natural) do
+               accept Finish (Opens, Bad : out Natural; Last : out State) do
                   Opens := Total;
                   Bad   := Wrong;
+                  Last  := Last_Wrong;
                end Finish;
                Over := True;
             else
@@ -422,14 +425,16 @@ package body Synapse.Brain.Store.Tests is
          end loop;
       exception
          when others =>
-            accept Finish (Opens, Bad : out Natural) do
+            accept Finish (Opens, Bad : out Natural; Last : out State) do
                Opens := Total;
                Bad   := Wrong + 1;
+               Last  := Last_Wrong;
             end Finish;
       end Reader;
 
       Naps_Done  : Natural := 0;
       Opens, Bad : Natural;
+      Last       : State;
    begin
       Put_Note (S);
       if Add (Root, Made ("one")) and then Nap (Root, S) = Done then
@@ -441,10 +446,13 @@ package body Synapse.Brain.Store.Tests is
             Naps_Done := Naps_Done + 1;
          end if;
       end loop;
-      Reader.Finish (Opens, Bad);
+      Reader.Finish (Opens, Bad, Last);
       Assert (Naps_Done = 201, "naps done:" & Naps_Done'Image);
       Assert (Opens > 1, "opened:" & Opens'Image);
-      Assert (Bad = 0, "not ready:" & Bad'Image & " of" & Opens'Image);
+      Assert
+        (Bad = 0,
+         "not ready:" & Bad'Image & " of" & Opens'Image & ", the last "
+         & Last'Image);
       Remove (Dir);
    exception
       when others =>
