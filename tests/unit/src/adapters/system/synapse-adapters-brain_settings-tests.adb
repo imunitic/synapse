@@ -31,6 +31,13 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       V.Set ("HOME", Path (Dir));
       Assert (Load (V) = Settings'(others => <>), "the defaults");
       Assert (not Load (V).Sleep, "the sleep run is off by itself");
+      Assert (Load (V).Experience, "experience is on by itself");
+      Assert
+        (Load (V).Experience_Session = 5
+         and then Load (V).Experience_Size = 100
+         and then Load (V).Experience_Days = 30
+         and then Load (V).Experience_Small_Days = 7,
+         "the numbers of experience");
       Remove (Dir);
    exception
       when others =>
@@ -49,11 +56,21 @@ package body Synapse.Adapters.Brain_Settings.Tests is
          "SYNAPSE_BRAIN_LOOKUP=off" & LF & "SYNAPSE_BRAIN_STOP=off" & LF &
          "SYNAPSE_BRAIN_SLEEP=on" & LF & "SYNAPSE_BRAIN_EVICT=random" & LF &
          "SYNAPSE_BRAIN_SIZE=50" & LF & "SYNAPSE_BRAIN_SHOWN=3" & LF &
-         "SYNAPSE_BRAIN_SLEEP_TOKENS=0" & LF);
+         "SYNAPSE_BRAIN_SLEEP_TOKENS=0" & LF &
+         "SYNAPSE_BRAIN_EXPERIENCE=off" & LF &
+         "SYNAPSE_BRAIN_EXPERIENCE_SESSION=4" & LF &
+         "SYNAPSE_BRAIN_EXPERIENCE_SIZE=60" & LF &
+         "SYNAPSE_BRAIN_EXPERIENCE_DAYS=20" & LF &
+         "SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS=3" & LF);
       Assert
         (Load (V) =
          (Enabled => True, Lookup => False, Stop => False, Sleep => True,
-          Evict   => Random, Size => 50, Shown => 3, Sleep_Tokens => 0),
+          Evict   => Random, Size => 50, Shown => 3, Sleep_Tokens => 0,
+          Experience            => False,
+          Experience_Session    => 4,
+          Experience_Size       => 60,
+          Experience_Days       => 20,
+          Experience_Small_Days => 3),
          "each value is the file's");
       Remove (Dir);
    exception
@@ -98,6 +115,11 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       V.Set ("SYNAPSE_BRAIN_SIZE", "0");
       V.Set ("SYNAPSE_BRAIN_SHOWN", "two");
       V.Set ("SYNAPSE_BRAIN_SLEEP_TOKENS", "9999999999");
+      V.Set ("SYNAPSE_BRAIN_EXPERIENCE", "yes");
+      V.Set ("SYNAPSE_BRAIN_EXPERIENCE_SESSION", "0");
+      V.Set ("SYNAPSE_BRAIN_EXPERIENCE_SIZE", "0");
+      V.Set ("SYNAPSE_BRAIN_EXPERIENCE_DAYS", "0");
+      V.Set ("SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS", "0");
       Assert (Load (V) = Settings'(others => <>), "all the defaults");
       Remove (Dir);
    exception
@@ -118,6 +140,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       V.Set ("SYNAPSE_BRAIN_LOOKUP", "on");
       V.Set ("SYNAPSE_BRAIN_STOP", "on");
       V.Set ("SYNAPSE_BRAIN_SLEEP", "on");
+      V.Set ("SYNAPSE_BRAIN_EXPERIENCE", "on");
       declare
          Loaded : constant Settings := Load (V);
       begin
@@ -125,6 +148,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
          Assert (not Loaded.Lookup, "the lookup");
          Assert (not Loaded.Stop, "the stop");
          Assert (not Loaded.Sleep, "the sleep run");
+         Assert (not Loaded.Experience, "experience");
       end;
       Remove (Dir);
    exception

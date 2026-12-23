@@ -1,4 +1,4 @@
-with Synapse.Brain;
+with Synapse.Brain.Agents;
 with Synapse.Commands;
 
 --  `synapse-hook <hook>`: the hooks, and the pull `session-start` starts
@@ -12,7 +12,7 @@ package Synapse.Hooks.Dispatch is
    --  brain: that is no error, and the brain stays out.
    function Harness_In
      (Args : Synapse.Commands.Lists.Vector)
-      return Synapse.Brain.Harness_Kind;
+      return Synapse.Brain.Agents.Harness_Kind;
 
    function Run
      (Env : Environment; Args : Synapse.Commands.Lists.Vector)

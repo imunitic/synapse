@@ -23,18 +23,33 @@ package Synapse.Adapters.Brain_Settings is
 
       Evict        : Eviction := Oldest;
 
-      --  How many fragments each list holds, and how many a lookup shows.
-      Size         : Positive := 200;
+      --  How many fragments the brain holds, the pinned ones not counted, and
+      --  how many a lookup shows.
+      Size         : Positive := 1_000;
       Shown        : Positive := 2;
 
       --  The most tokens the sleep runs of one day use, all harnesses
       --  together.
       Sleep_Tokens : Natural  := 300_000;
+
+      --  What happened in past sessions: off neither brings it up nor writes
+      --  it.
+      Experience            : Boolean  := True;
+
+      --  The most experiences one session writes, and the most of all topics
+      --  together. Where a topic stands is not counted.
+      Experience_Session    : Positive := 5;
+      Experience_Size       : Positive := 100;
+
+      --  Days until an experience is forgotten, and until a small thing or an
+      --  open point that was closed is.
+      Experience_Days       : Positive := 30;
+      Experience_Small_Days : Positive := 7;
    end record;
 
    --  The settings, each found through Conf_Files.Resolve. A value that does
-   --  not fit its setting counts as the default. With Enabled False the three
-   --  parts are False too.
+   --  not fit its setting counts as the default. With Enabled False the
+   --  switches of its parts are False too.
    function Load (V : Conf_Files.Variables) return Settings;
 
 end Synapse.Adapters.Brain_Settings;

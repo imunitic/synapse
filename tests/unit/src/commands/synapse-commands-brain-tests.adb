@@ -7,11 +7,12 @@ with AUnit.Assertions;
 
 with Synapse.Adapters.Brain_Settings;
 with Synapse.Adapters.File_Bytes;
+with Synapse.Adapters.Projects;
 with Synapse.Adapters.Work_Dirs;
 with Synapse.Brain.Base;
 with Synapse.Brain.Entries;
+with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
-with Synapse.Brain.Projects;
 with Synapse.Brain.Store;
 with Synapse.Core.JSON;
 with Synapse.Ports.Process_Runner;
@@ -25,6 +26,7 @@ package body Synapse.Commands.Brain.Tests is
    use AUnit.Assertions;
    use Synapse.Test_Environment;
    use Synapse.Test_Scratch;
+   use type Synapse.Brain.Experiences.Experience_Kind;
    use type Synapse.Brain.Situation;
    use type Lists.Vector;
 
@@ -35,6 +37,8 @@ package body Synapse.Commands.Brain.Tests is
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 
    LF : constant Character := Character'Val (10);
+
+   type Lists_Of_Args is array (Positive range <>) of Lists.Vector;
 
    function "+" (S : String) return Unbounded_String
    renames To_Unbounded_String;
@@ -113,6 +117,41 @@ package body Synapse.Commands.Brain.Tests is
      (Synapse.Adapters.File_Bytes.Read
         (Store.Record_Path (Root (F)), 1_000_000));
 
+   --  Remembers Text with the options of List and returns its id.
+   function Remember
+     (F : aliased in out Fixture; Text : String; List : Lists.Vector)
+      return String is
+   begin
+      Do_It (F, List, Input => Text & LF);
+      declare
+         Id : constant String := F.Console.Out_Text;
+      begin
+         Assert
+           (Id'Length = 11 and then Id (Id'First .. Id'First + 1) = "e-",
+            "an id: " & Id);
+         return Id (Id'First .. Id'Last - 1);
+      end;
+   end Remember;
+
+   --  The options for a matter, and for a stand, of the session s1.
+   function On (Matter : String) return Lists.Vector is
+     (Args ("remember", "--matter", Matter, "--session", "claude:s1"));
+   function A_Stand return Lists.Vector is
+     (Args ("remember", "--stand", "--session", "claude:s1"));
+
+   function With_More
+     (List : Lists.Vector; A1 : String; A2 : String := "")
+      return Lists.Vector
+   is
+      Result : Lists.Vector := List;
+   begin
+      Result.Append (+A1);
+      if A2 /= "" then
+         Result.Append (+A2);
+      end if;
+      return Result;
+   end With_More;
+
    procedure Help_And_Usage_Errors (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F : aliased Fixture;
@@ -131,7 +170,8 @@ package body Synapse.Commands.Brain.Tests is
       Do_It (F, Args ("sleep"), 2);
       Do_It (F, Args ("sleep", "--harness", "vim"), 2);
       Do_It (F, Args ("list", "--format", "yaml"), 2);
-      Do_It (F, Args ("list", "--project"), 2);
+      Do_It (F, Args ("list", "--topic"), 2);
+      Do_It (F, With_More (A_Stand, "--new-topic"), 2);
       Do_It (F, Args ("learn", "--session", "claude:s1"), 2);
       Do_It (F, Args ("learn", "--cue", "hurl"), 2);
       Do_It (F, Args ("learn", "--cue", "hurl", "--session", "vim:s1"), 2);
@@ -148,6 +188,18 @@ package body Synapse.Commands.Brain.Tests is
            ("learn", "--cue", "hurl", "--session", "claude:s1", "--state",
             "later"),
          2);
+      Do_It (F, Args ("forget"), 2);
+      Do_It (F, Args ("unmark", "e-1", "e-2"), 2);
+      Do_It (F, Args ("remember", "--session", "claude:s1"), 2);
+      Do_It (F, Args ("remember", "--matter", "hook"), 2);
+      Do_It (F, Args ("remember", "--stand"), 2);
+      Do_It
+        (F, Args ("remember", "--matter", "hook", "--session", "vim:s1"), 2);
+      Do_It (F, With_More (A_Stand, "--matter", "hook"), 2);
+      Do_It (F, With_More (A_Stand, "--cue", "hook"), 2);
+      Do_It (F, With_More (A_Stand, "--open"), 2);
+      Do_It (F, With_More (On ("hook"), "--open", "--small"), 2);
+      Do_It (F, With_More (On ("hook"), "--replaces", "e-1"), 2);
       Assert (Has (F.Console.Err_Text, "usage: synapse brain"), "says how");
    end Help_And_Usage_Errors;
 
@@ -160,7 +212,7 @@ package body Synapse.Commands.Brain.Tests is
       F.Vars.Set ("SYNAPSE_BRAIN", "off");
       for Form of
         Lists.Vector'[+"ask", +"learn", +"list", +"pin", +"unpin", +"nap",
-                      +"sleep"]
+                      +"sleep", +"remember", +"forget", +"unmark"]
       loop
          Do_It (F, Args (To_String (Form), "f-1"), 1);
          Assert
@@ -246,7 +298,7 @@ package body Synapse.Commands.Brain.Tests is
              (F, "Look in the threads" & LF & "vault too.", "Slack answer");
          Line : constant String :=
            "brain " & Id & " Look in the threads" & LF &
-           "  vault too. [session claude s1]" & LF;
+           "  vault too. [session claude:s1]" & LF;
       begin
          Do_It (F, Args ("ask", "slack"));
          Assert
@@ -296,10 +348,10 @@ package body Synapse.Commands.Brain.Tests is
             and then Made.Triggers (2).Any,
             "the state of each");
          Assert
-           (Made.Project =
-            Synapse.Brain.Projects.Of_Checkout (F.Vars, "."),
-            "the project of the checkout");
-         Assert (B.Fragments (Wide).Project = "", "general");
+           (Made.Topic =
+            Synapse.Adapters.Projects.Project_At (F.Vars, "."),
+            "the topic of the checkout");
+         Assert (B.Fragments (Wide).Topic = "", "general");
       end;
 
       Do_It
@@ -316,8 +368,8 @@ package body Synapse.Commands.Brain.Tests is
       begin
          Assert
            (Made.Source = "designs/wd/Gradle cache.md"
-            and then Made.Title = "Gradle cache" and then Made.Project = "wd",
-            "source, title and project of the note");
+            and then Made.Title = "Gradle cache" and then Made.Topic = "wd",
+            "source, title and topic of the note");
       end;
       Remove (Dir);
    exception
@@ -379,7 +431,7 @@ package body Synapse.Commands.Brain.Tests is
       begin
          Assert (not B.Fragments.Contains (Old), "the old one is gone");
          Assert
-           (B.Fragments (Right).Project = "", "the new one is general too");
+           (B.Fragments (Right).Topic = "", "the new one is general too");
          Do_It (F, Args ("ask", "hurl"));
          Assert
            (Has (F.Console.Out_Text, "stdout")
@@ -476,8 +528,8 @@ package body Synapse.Commands.Brain.Tests is
          begin
             Assert
               (Place (Text, "pinned:") = 1
-               and then Place (Text, Pinned) < Place (Text, "general:")
-               and then Place (Text, "general:") < Place (Text, Second)
+               and then Place (Text, Pinned) < Place (Text, "fragments:")
+               and then Place (Text, "fragments:") < Place (Text, Second)
                and then Place (Text, Second) < Place (Text, First)
                and then
                  Place (Text, First) < Place (Text, "contradictions:"),
@@ -503,10 +555,10 @@ package body Synapse.Commands.Brain.Tests is
                "contradictions");
          end;
 
-         Do_It (F, Args ("list", "--project", "wd"));
+         Do_It (F, Args ("list", "--topic", "wd"));
          Assert
            (F.Console.Out_Text = "the brain is empty" & LF,
-            "nothing of another project: " & F.Console.Out_Text);
+            "nothing of another topic: " & F.Console.Out_Text);
       end;
       Remove (Dir);
    exception
@@ -568,6 +620,512 @@ package body Synapse.Commands.Brain.Tests is
          Remove (Dir);
          raise;
    end A_Nap_Needs_The_Vault;
+
+   procedure Remember_And_Ask (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Set_Up (F, Dir);
+      declare
+         Id    : constant String :=
+           Remember
+             (F, "It gets a second," & LF & "so the nap starts later.",
+              With_More (On ("Session hook"), "--cue", "xylophone nap"));
+         E     : constant Synapse.Brain.Experiences.Experience :=
+           Base_Of (F).Experiences (Id);
+         Line  : constant String :=
+           "memory " & Id & " of 2026-01-05 Session hook: It gets a second,"
+           & LF & "  so the nap starts later. [session claude:s1]" & LF;
+      begin
+         Assert
+           (E.Kind = Synapse.Brain.Experiences.Happened
+            and then E.What.Title = "Session hook"
+            and then E.What.Topic =
+              Synapse.Adapters.Projects.Project_At (F.Vars, ".")
+            and then E.Made = "2026-01-05T10:00:00Z",
+            "its kind, matter, topic and time");
+         Assert
+           (Natural (E.What.Triggers.Length) = 2
+            and then
+              E.What.Triggers (1).Terms = Lists.Vector'[+"session", +"hook"]
+            and then
+              E.What.Triggers (2).Terms = Lists.Vector'[+"xylophone", +"nap"],
+            "the matter first, then the cue");
+
+         Do_It (F, Args ("ask", "xylophone"));
+         Assert (F.Console.Out_Text = Line, "only it: " & F.Console.Out_Text);
+         Assert (Base_Of (F).Gaps.Is_Empty, "that is no gap");
+
+         declare
+            Fact : constant String := Learn (F, "Warm it.", "gradle");
+            Late : constant String :=
+              Remember
+                (F, "Waits for a release.",
+                 With_More (On ("gradle"), "--open"));
+            Kept : constant String :=
+              Remember (F, "Gradle comes next.", A_Stand);
+         begin
+            Do_It (F, Args ("ask", "gradle"));
+            declare
+               Text : constant String := F.Console.Out_Text;
+            begin
+               Assert
+                 (Place (Text, "brain " & Fact) = 1
+                  and then Place (Text, "vault wd-007") > 0
+                  and then
+                    Place (Text, "vault wd-007")
+                    < Place (Text, "memory " & Late),
+                  "after the facts and the notes: " & Text);
+               Assert
+                 (Has
+                    (Text,
+                     "memory " & Kept & " of 2026-01-05 where things"
+                     & " stand: Gradle comes next."),
+                  "the stand: " & Text);
+            end;
+            for Matter of
+              Lists.Vector'[+"gradle one", +"gradle two", +"gradle three"]
+            loop
+               Do_It (F, On (To_String (Matter)), Input => "Text.");
+            end loop;
+            Do_It (F, Args ("ask", "gradle"));
+            Assert
+              (Ada.Strings.Fixed.Count (F.Console.Out_Text, "memory e-") = 3,
+               "three at most: " & F.Console.Out_Text);
+         end;
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Remember_And_Ask;
+
+   procedure What_Remember_Refuses (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      procedure Refused (List : Lists.Vector; Input, Why : String) is
+      begin
+         Do_It (F, List, 1, Input);
+         Assert
+           (Has (F.Console.Err_Text, Why)
+            and then F.Console.Out_Text = "",
+            Why & ": " & F.Console.Err_Text);
+      end Refused;
+
+      Many : Lists.Vector := On ("hook");
+   begin
+      Set_Up (F, Dir);
+      Refused (On ("hook"), " " & LF, "cannot be kept: it is empty");
+      Refused (On ("hook"), "password=hunter2", "a secret");
+      Refused (On ("hook"), [1 .. 601 => 'x'], "cannot be kept");
+      Refused (On ("about which"), "Text.", "the matter ""about which"" has");
+      Refused (On ("token=abcdef"), "Text.", "a matter cannot be used");
+      Refused
+        (With_More (On ("hook"), "--cue", "about which"), "Text.",
+         "the cue ""about which"" has only common words");
+      for Cue of Lists.Vector'[+"c1", +"c2", +"c3", +"c4", +"c5", +"c6"] loop
+         Many := With_More (Many, "--cue", To_String (Cue));
+      end loop;
+      Refused (Many, "Text.", "at most 6 triggers, its matter and 5 cues");
+      Assert
+        (not Ada.Directories.Exists (Store.Folder (Root (F))),
+         "nothing is written");
+
+      for Matter of
+        Lists.Vector'[+"alpha", +"beta", +"gamma", +"delta", +"epsilon"]
+      loop
+         Do_It (F, On (To_String (Matter)), Input => "Text.");
+      end loop;
+      Refused (On ("zeta"), "Text.", "epsilon");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end What_Remember_Refuses;
+
+   procedure A_Stand_Is_Replaced_By_Its_Id (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Set_Up (F, Dir);
+      declare
+         Old : constant String :=
+           Remember (F, "The lookup is done." & [1 .. 1_100 => 'x'], A_Stand);
+      begin
+         Do_It (F, A_Stand, 1, "Something else.");
+         Assert
+           (Has (F.Console.Err_Text, Old)
+            and then Has (F.Console.Err_Text, "The lookup is done."),
+            "without an id it prints the one there: " & F.Console.Err_Text);
+         Do_It
+           (F, With_More (A_Stand, "--replaces", "e-00000000"), 1, "Else.");
+         Assert
+           (Has (F.Console.Err_Text, "The lookup is done."),
+            "with a wrong one too: " & F.Console.Err_Text);
+         declare
+            Now : constant String :=
+              Remember
+                (F, "The commands come next.",
+                 With_More (A_Stand, "--replaces", Old));
+         begin
+            Assert
+              (Now /= Old
+               and then Natural (Base_Of (F).Experiences.Length) = 1
+               and then Base_Of (F).Experiences.Contains (Now),
+               "replaced");
+         end;
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Stand_Is_Replaced_By_Its_Id;
+
+   --  List with the topic named.
+   function About (List : Lists.Vector; Topic : String) return Lists.Vector is
+     (With_More (List, "--topic", Topic));
+
+   function A_Lesson return Lists.Vector is
+     (Args ("learn", "--cue", "gadget off", "--session", "claude:s1"));
+
+   procedure Another_Topic (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F   : aliased Fixture;
+      Dir : constant Scratch := Make;
+
+      procedure Refused (List : Lists.Vector; Why : String) is
+      begin
+         Do_It (F, List, 1, "Lost.");
+         Assert (Has (F.Console.Err_Text, Why), "got " & F.Console.Err_Text);
+      end Refused;
+   begin
+      Set_Up (F, Dir);
+      Synapse.Test_Vault.Put_Config
+        (Dir, "synapse-projects.conf", "gadget=gd" & LF);
+      declare
+         Stand  : constant String :=
+           Remember (F, "The gadget waits for a review.",
+                     About (A_Stand, "gd"));
+         Lesson : constant String :=
+           Learn (F, "Turn the gadget off first.", "gadget off",
+                  "--topic", "Gadget");
+         Trip   : constant String :=
+           Remember (F, "The flight is booked.",
+                     About (A_Stand, "Holiday in Solin"));
+         B      : constant Synapse.Brain.Base.Base := Base_Of (F);
+      begin
+         Assert (B.Experiences (Stand).What.Topic = "gd", "a prefix");
+         Assert (B.Fragments (Lesson).Topic = "gd", "a project in full");
+         Assert
+           (B.Experiences (Trip).What.Topic = "Holiday in Solin",
+            "a name nobody used before");
+      end;
+      for List of Lists_Of_Args'[A_Stand, A_Lesson] loop
+         Refused
+           (About (List, "holiday in Slin"),
+            "there is no topic holiday in Slin, but there is Holiday in Solin"
+            & "; --new-topic");
+         Refused (About (List, "gadgets"), "but there is gd");
+         Refused (About (List, "with"), "only common words");
+         Refused (About (List, [1 .. 61 => 'x']), "at most 60 bytes");
+         Refused (About (List, "two" & LF & "lines"), "one line");
+      end loop;
+      Refused
+        (About (A_Stand, "HOLIDAY in solin"), "The flight is booked.");
+      Do_It
+        (F, With_More (About (A_Lesson, "Holiday in Slin"), "--new-topic"),
+         0, "It rains there.");
+      Do_It
+        (F, With_More (About (A_Lesson, "gd"), "--general"), 2, "Both.");
+      Do_It (F, With_More (A_Lesson, "--new-topic"), 2, "No name.");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Another_Topic;
+
+   procedure Private_And_Twice (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F   : aliased Fixture;
+      Dir : constant Scratch := Make;
+
+      function Learned (Text : String; List : Lists.Vector) return String is
+      begin
+         Do_It (F, List, 0, Text);
+         return F.Console.Out_Text;
+      end Learned;
+
+      --  Without the line feed after it.
+      function Id_Of (Output : String) return String is
+        (Output (Output'First .. Output'First + 9));
+
+      function Kept (Id : Unbounded_String)
+         return Synapse.Brain.Fragments.Fragment
+      is
+         B : constant Synapse.Brain.Base.Base := Base_Of (F);
+      begin
+         return B.Fragments (To_String (Id));
+      end Kept;
+
+      Text  : constant String := "Turn it off first.";
+      One   : Unbounded_String;
+      Two   : Unbounded_String;
+      Mine  : Unbounded_String;
+      Other : Unbounded_String;
+   begin
+      Set_Up (F, Dir);
+      One := +Id_Of (Learned (Text, About (A_Lesson, "alpha")));
+      Assert
+        (Kept (One).Topic = "alpha",
+         "about one topic");
+      Two := +Id_Of (Learned (Text, About (A_Lesson, "bravo")));
+      Assert (One = Two, "the same lesson is one fragment");
+      Assert
+        (Kept (One).Topic = "", "and then about none");
+
+      Mine :=
+        +Id_Of
+           (Learned
+              (Text, With_More (About (A_Lesson, "alpha"), "--private")));
+      Assert (Mine /= One, "a private one is another fragment");
+      Assert
+        (Kept (Mine).Is_Private, "private");
+      Other :=
+        +Id_Of
+           (Learned
+              ("Better.", With_More (A_Lesson, "--corrects",
+                                     To_String (Mine))));
+      Assert
+        (Kept (Other).Is_Private
+         and then Kept (Other).Topic = "alpha",
+         "what corrects it is private too");
+      Do_It (F, Args ("list", "--topic", "alpha"));
+      Assert
+        (Has
+           (F.Console.Out_Text,
+            To_String (Other) & ", about alpha, private"),
+         "list says so: " & F.Console.Out_Text);
+      Other :=
+        +Id_Of
+           (Learned
+              ("Best.",
+               With_More
+                 (With_More (A_Lesson, "--corrects", To_String (Other)),
+                  "--general")));
+      Assert
+        (not Kept (Other).Is_Private,
+         "until it is made general");
+      Do_It
+        (F, With_More (With_More (A_Lesson, "--general"), "--private"), 2,
+         "Both.");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Private_And_Twice;
+
+   procedure Forget_And_Unmark (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+      Why : Unbounded_String;
+   begin
+      Set_Up (F, Dir);
+      Do_It (F, Args ("forget", "e-00000000"), 1);
+      Assert
+        (Has (F.Console.Err_Text, "no experience e-00000000"), "no brain");
+      Do_It (F, Args ("forget", "f-00000001"), 1);
+      Assert
+        (Has (F.Console.Err_Text, "learn --corrects f-00000001"),
+         "a fact: " & F.Console.Err_Text);
+      declare
+         Id : constant String := Remember (F, "It waits.", On ("hook"));
+      begin
+         Store.Mark (Root (F), Id, "2026-01-05T10:00:00Z", Why);
+         Assert (Why = "", "a candidate");
+         Do_It (F, Args ("unmark", "e-00000000"), 1);
+         Assert (Has (F.Console.Err_Text, "no experience"), "unknown");
+         Do_It (F, Args ("unmark", Id));
+         Assert (Base_Of (F).Experiences (Id).Marked = "", "no candidate");
+
+         F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "off");
+         for List of
+           Lists_Of_Args'[Args ("unmark", Id), On ("other"), A_Stand]
+         loop
+            Do_It (F, List, 1, "Text.");
+            Assert
+              (F.Console.Err_Text =
+               "synapse brain: switched off (SYNAPSE_BRAIN_EXPERIENCE)" & LF,
+               "off: " & F.Console.Err_Text);
+         end loop;
+         Do_It (F, Args ("ask", "hook"));
+         Assert (not Has (F.Console.Out_Text, "memory"), "nothing comes up");
+         Do_It (F, Args ("forget", Id));
+         F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "on");
+         Assert
+           (Base_Of (F).Experiences.Is_Empty, "deleted also when it is off");
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Forget_And_Unmark;
+
+   procedure A_Lesson_From_An_Experience (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Set_Up (F, Dir);
+      declare
+         Id     : constant String := Remember (F, "A second.", On ("hook"));
+         Other  : constant String := Remember (F, "Two.", On ("nap"));
+         Before : constant String := Record_Text (F);
+      begin
+         Do_It
+           (F,
+            Args
+              ("learn", "--cue", "hook", "--session", "claude:s1", "--from",
+               "e-00000000"),
+            1, "A hook gets a second.");
+         Assert
+           (Has (F.Console.Err_Text, "no experience e-00000000")
+            and then Record_Text (F) = Before,
+            "nothing is written without it");
+         declare
+            Fact : constant String :=
+              Learn (F, "A hook gets a second.", "hook", "--from", Id);
+            B    : constant Synapse.Brain.Base.Base := Base_Of (F);
+         begin
+            Assert (B.Fragments.Contains (Fact), "the lesson");
+            Assert
+              (not B.Experiences.Contains (Id)
+               and then B.Experiences.Contains (Other),
+               "takes the place of the experience");
+         end;
+         F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "off");
+         Assert
+           (Learn (F, "Naps take two.", "nap", "--from", Other) /= "",
+            "also when it is off");
+         F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "on");
+         Assert (Base_Of (F).Experiences.Is_Empty, "deleted too");
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Lesson_From_An_Experience;
+
+   procedure List_The_Experiences (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+      Why : Unbounded_String;
+
+      Fired : Entries.Item (Entries.Fired);
+   begin
+      Set_Up (F, Dir);
+      declare
+         Here  : constant String :=
+           Synapse.Adapters.Projects.Project_At (F.Vars, ".");
+         Of_It : constant String :=
+           (if Here = "" then "" else ", about " & Here);
+         Stand : constant String := Remember (F, "Half done.", A_Stand);
+         First : constant String := Remember (F, "A second.", On ("hook"));
+      begin
+         F.Clock.Now := +"2026-01-06T10:00:00Z";
+         declare
+            Second : constant String :=
+              Remember
+                (F, "Sunny.", With_More (On ("weather"), "--small"));
+         begin
+            Store.Mark (Root (F), First, "2026-01-06T10:00:00Z", Why);
+            Assert (Why = "", "a candidate");
+            Fired.At_Time := +"2026-01-06T10:00:00Z";
+            Fired.Origin  := +"claude";
+            Fired.Session := +"s2";
+            Fired.Target  := +First;
+            Fired.Trigger_Id :=
+              Base_Of (F).Experiences (First).What.Triggers.First_Element.Id;
+            Assert
+              (Store.Add
+                 (Root (F), Entries.Entry_Vectors.To_Vector (Fired, 1)),
+               "it came up");
+            Do_It (F, Args ("list"));
+            declare
+               Text : constant String := F.Console.Out_Text;
+            begin
+               Assert
+                 (Place (Text, "experience:" & LF & "  " & Stand) = 1
+                  and then Place (Text, Stand) < Place (Text, Second)
+                  and then Place (Text, Second) < Place (Text, First),
+                  "the stand, then the last changed: " & Text);
+               Assert
+                 (Has
+                    (Text,
+                     Stand & " 2026-01-05 stand" & Of_It
+                     & ": Half done. [session claude:s1]" & LF),
+                  "a stand: " & Text);
+               Assert
+                 (Has
+                    (Text,
+                     First & " 2026-01-05 happened" & Of_It
+                     & ", may be a fact: hook: A second."),
+                  "a candidate: " & Text);
+               Assert
+                 (Has (Text, " hook" & LF) and then not Has (Text, "fired"),
+                  "a trigger without counts, also after it fired: " & Text);
+            end;
+            Do_It (F, Args ("list", "--format", "json"));
+            declare
+               Text : constant String := F.Console.Out_Text;
+            begin
+               Assert (Synapse.Core.JSON.Parse (Text).Ok, "JSON: " & Text);
+               Assert
+                 (Has (Text, """format"":""synapse-brain/v1"""), "format");
+               Assert
+                 (Has
+                    (Text,
+                     """experiences"":[{""id"":""" & Stand
+                     & """,""kind"":""stand"",""matter"":"""""),
+                  "the stand first: " & Text);
+               Assert
+                 (Has
+                    (Text,
+                     """made"":""2026-01-05T10:00:00Z"",""changed"":"
+                     & """2026-01-05T10:00:00Z"",""days"":[""2026-01-05""],"
+                     & """candidate"":true,""triggers"":[{"),
+                  "a candidate: " & Text);
+               Assert
+                 (not Has (Text, """fired""")
+                  and then not Has (Text, """helped"""),
+                  "no counts: " & Text);
+            end;
+         end;
+         Do_It (F, Args ("list", "--topic", "elsewhere"));
+         Assert
+           (F.Console.Out_Text = "the brain is empty" & LF,
+            "none of another topic: " & F.Console.Out_Text);
+         Do_It (F, Args ("list", "--topic", Here));
+         Assert (Has (F.Console.Out_Text, Stand), "those of this one");
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end List_The_Experiences;
 
    --  Answers every question with one fragment, and notes what it was asked
    --  and whether the brain was off for it.
@@ -704,7 +1262,7 @@ package body Synapse.Commands.Brain.Tests is
          and then Has (To_String (Runner.Asked), "keeps it warm"),
          "the harness is asked about the note:" & Runner.Calls'Image);
       Assert (Runner.Brain = "off", "its session has no brain");
-      Do_It (F, Args ("list", "--project", "wd"));
+      Do_It (F, Args ("list", "--topic", "wd"));
       Assert
         (Has (F.Console.Out_Text, "Keep the daemon. [wd-007"),
          "the fragment: " & F.Console.Out_Text);
@@ -769,7 +1327,7 @@ package body Synapse.Commands.Brain.Tests is
          "Ask finds a lesson before and after a nap");
       Register_Routine
         (T, What_A_Lesson_Holds'Access,
-         "A lesson has its cues, its source and its project");
+         "A lesson has its cues, its source and its topic");
       Register_Routine
         (T, What_Learn_Refuses'Access, "What learn refuses");
       Register_Routine
@@ -783,6 +1341,24 @@ package body Synapse.Commands.Brain.Tests is
          "With a broken base only the vault is searched");
       Register_Routine
         (T, A_Nap_Needs_The_Vault'Access, "A nap needs the vault");
+      Register_Routine
+        (T, Remember_And_Ask'Access, "Ask finds what was remembered");
+      Register_Routine
+        (T, What_Remember_Refuses'Access, "What remember refuses");
+      Register_Routine (T, Another_Topic'Access, "Another topic");
+      Register_Routine
+        (T, Private_And_Twice'Access,
+         "What is private, and what is learned about two topics");
+      Register_Routine
+        (T, A_Stand_Is_Replaced_By_Its_Id'Access,
+         "A stand is replaced only by its id");
+      Register_Routine (T, Forget_And_Unmark'Access, "Forget and unmark");
+      Register_Routine
+        (T, A_Lesson_From_An_Experience'Access,
+         "A lesson takes the place of the experience it is made from");
+      Register_Routine
+        (T, List_The_Experiences'Access,
+         "List the experiences, as text and JSON");
       Register_Routine
         (T, Sleep_Needs_Its_Switch'Access, "Sleep runs only when it is on");
       Register_Routine

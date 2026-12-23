@@ -22,6 +22,16 @@ package body Synapse.Core.Settings is
    Brain_Shown_Name       : aliased constant String := "SYNAPSE_BRAIN_SHOWN";
    Brain_Tokens_Name      : aliased constant String :=
      "SYNAPSE_BRAIN_SLEEP_TOKENS";
+   Experience_Name        : aliased constant String :=
+     "SYNAPSE_BRAIN_EXPERIENCE";
+   Session_Name           : aliased constant String :=
+     "SYNAPSE_BRAIN_EXPERIENCE_SESSION";
+   Experiences_Name       : aliased constant String :=
+     "SYNAPSE_BRAIN_EXPERIENCE_SIZE";
+   Days_Name              : aliased constant String :=
+     "SYNAPSE_BRAIN_EXPERIENCE_DAYS";
+   Small_Days_Name        : aliased constant String :=
+     "SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS";
 
    Vault_Dir_Text         : aliased constant String :=
      "The vault: the folder of notes that Synapse reads and writes.";
@@ -62,14 +72,29 @@ package body Synapse.Core.Settings is
      "The daily sleep run, which sends transcripts and changed notes to a " &
      "model to find new fragments. It uses tokens.";
    Brain_Evict_Text       : aliased constant String :=
-     "Which fragment leaves a full list: the oldest, or a random one.";
+     "Which fragment leaves the full list: the oldest, or a random one.";
    Brain_Size_Text        : aliased constant String :=
-     "How many fragments each list of the brain holds.";
+     "How many fragments the brain holds, the pinned ones not counted.";
    Brain_Shown_Text       : aliased constant String :=
      "How many fragments one lookup shows at most.";
    Brain_Tokens_Text      : aliased constant String :=
      "The most tokens the sleep runs of one day use, all harnesses " &
      "together.";
+   Experience_Text        : aliased constant String :=
+     "What happened in past sessions and where a topic stands. off neither " &
+     "brings it up nor writes it.";
+   Session_Text           : aliased constant String :=
+     "The most experiences one session writes, not counting where a topic " &
+     "stands.";
+   Experiences_Text       : aliased constant String :=
+     "The most experiences of all topics together, not counting where a " &
+     "topic stands.";
+   Days_Text              : aliased constant String :=
+     "Days until an experience is forgotten, also where a topic stands when " &
+     "nobody changed it.";
+   Small_Days_Text        : aliased constant String :=
+     "Days until a small thing or an open point that was closed is " &
+     "forgotten.";
 
    No_Default             : aliased constant String := "";
    Grammars_Default       : aliased constant String :=
@@ -80,9 +105,13 @@ package body Synapse.Core.Settings is
    On_Default             : aliased constant String := "on";
    Off_Default            : aliased constant String := "off";
    Evict_Default          : aliased constant String := "oldest";
-   Size_Default           : aliased constant String := "200";
+   Size_Default           : aliased constant String := "1000";
    Shown_Default          : aliased constant String := "2";
    Tokens_Default         : aliased constant String := "300000";
+   Session_Default        : aliased constant String := "5";
+   Experiences_Default    : aliased constant String := "100";
+   Days_Default           : aliased constant String := "30";
+   Small_Days_Default     : aliased constant String := "7";
 
    No_Choices             : aliased constant String := "";
    Evict_Choices          : aliased constant String := "oldest,random";
@@ -126,7 +155,19 @@ package body Synapse.Core.Settings is
       (Brain_Shown_Name'Access, Brain_Shown_Text'Access, Shown_Default'Access,
        Number_Kind, False, True, No_Choices'Access),
       (Brain_Tokens_Name'Access, Brain_Tokens_Text'Access,
-       Tokens_Default'Access, Number_Kind, False, True, No_Choices'Access)];
+       Tokens_Default'Access, Number_Kind, False, True, No_Choices'Access),
+      (Experience_Name'Access, Experience_Text'Access, On_Default'Access,
+       Switch_Kind, False, True, No_Choices'Access),
+      (Session_Name'Access, Session_Text'Access, Session_Default'Access,
+       Number_Kind, False, True, No_Choices'Access),
+      (Experiences_Name'Access, Experiences_Text'Access,
+       Experiences_Default'Access, Number_Kind, False, True,
+       No_Choices'Access),
+      (Days_Name'Access, Days_Text'Access, Days_Default'Access,
+       Number_Kind, False, True, No_Choices'Access),
+      (Small_Days_Name'Access, Small_Days_Text'Access,
+       Small_Days_Default'Access, Number_Kind, False, True,
+       No_Choices'Access)];
 
    function Item (I : Index) return Setting is (All_Settings (I));
 

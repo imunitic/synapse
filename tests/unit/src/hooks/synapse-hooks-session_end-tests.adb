@@ -6,6 +6,7 @@ with AUnit.Assertions;
 with GNAT.OS_Lib;
 
 with Synapse.Adapters.File_Bytes;
+with Synapse.Brain.Agents;
 with Synapse.Brain.Store;
 with Synapse.Test_Brain;
 with Synapse.Test_Environment;
@@ -13,6 +14,8 @@ with Synapse.Test_Repo;
 with Synapse.Test_Scratch;
 
 package body Synapse.Hooks.Session_End.Tests is
+
+   package Agents renames Synapse.Brain.Agents;
 
    use Ada.Strings.Unbounded;
    use AUnit.Assertions;
@@ -33,7 +36,7 @@ package body Synapse.Hooks.Session_End.Tests is
    procedure End_Session
      (F       : aliased in out Fixture;
       Dir     : Scratch;
-      Harness : Synapse.Brain.Harness_Kind;
+      Harness : Agents.Harness_Kind;
       Name    : String := "claude-SessionEnd";
       Text    : String := "")
    is
@@ -64,13 +67,13 @@ package body Synapse.Hooks.Session_End.Tests is
    is
       pragma Unreferenced (T);
    begin
-      for H in Synapse.Brain.Claude .. Synapse.Brain.Codex loop
+      for H in Agents.Claude .. Agents.Codex loop
          declare
             Dir : constant Scratch := Make;
             F   : aliased Fixture;
          begin
             Use_Brain (F, Dir);
-            End_Session (F, Dir, H, Synapse.Brain.Image (H) & "-SessionEnd");
+            End_Session (F, Dir, H, Agents.Image (H) & "-SessionEnd");
             if not On_Windows then
                for Attempt in 1 .. 50 loop
                   exit when
@@ -109,12 +112,12 @@ package body Synapse.Hooks.Session_End.Tests is
       F   : aliased Fixture;
    begin
       Use_Brain (F, Dir);
-      End_Session (F, Dir, Synapse.Brain.Unknown);
+      End_Session (F, Dir, Agents.Unknown);
       End_Session
-        (F, Dir, Synapse.Brain.Claude,
+        (F, Dir, Agents.Claude,
          Text => "{""session_id"": ""s1"", ""agent_id"": ""a1""}");
       F.Vars.Set ("SYNAPSE_BRAIN", "off");
-      End_Session (F, Dir, Synapse.Brain.Claude);
+      End_Session (F, Dir, Agents.Claude);
       delay 0.5;
       Assert (not Ada.Directories.Exists (Ran (Dir)), "no nap");
       Remove (Dir);

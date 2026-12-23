@@ -34,7 +34,7 @@ package Synapse.Core.Settings is
       Choices     : Text_Access;
    end record;
 
-   Count : constant := 16;
+   Count : constant := 21;
 
    subtype Index is Positive range 1 .. Count;
 

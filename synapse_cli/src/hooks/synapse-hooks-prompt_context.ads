@@ -1,4 +1,4 @@
-with Synapse.Brain;
+with Synapse.Brain.Agents;
 
 --  `prompt-context`: UserPromptSubmit. It gives what the brain has to say to
 --  the prompt, and starts a nap when one is due. It also keeps this
@@ -16,7 +16,8 @@ with Synapse.Brain;
 --  working directory, the project directory Claude Code starts hooks in.
 package Synapse.Hooks.Prompt_Context is
 
-   procedure Run (Env : Environment; Harness : Synapse.Brain.Harness_Kind);
+   procedure Run
+     (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind);
 
    --  Whether the code index of the checkout at Cwd should be refreshed.
    function Needs_Refresh (Env : Environment; Cwd : String) return Boolean;

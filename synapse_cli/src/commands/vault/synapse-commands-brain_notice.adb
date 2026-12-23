@@ -1,9 +1,9 @@
 with Ada.Strings.Unbounded;
 
 with Synapse.Adapters.Brain_Settings;
+with Synapse.Adapters.Projects;
 with Synapse.Adapters.Work_Dirs;
 with Synapse.Brain.Entries;
-with Synapse.Brain.Projects;
 with Synapse.Brain.Store;
 
 package body Synapse.Commands.Brain_Notice is
@@ -23,9 +23,9 @@ package body Synapse.Commands.Brain_Notice is
            (Entries.Item'
               (Kind    => Entries.Note_Changed,
                At_Time => To_Unbounded_String (Env.Clock.Timestamp),
-               Project =>
+               Topic   =>
                  To_Unbounded_String
-                   (Synapse.Brain.Projects.Of_Checkout (Env.Vars.all, ".")),
+                   (Synapse.Adapters.Projects.Project_At (Env.Vars.all, ".")),
                Target  => To_Unbounded_String (Path),
                Other   => To_Unbounded_String (Renamed_To),
                others  => <>));

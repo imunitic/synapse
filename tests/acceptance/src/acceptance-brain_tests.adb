@@ -245,7 +245,7 @@ package body Acceptance.Brain_Tests is
                Assert_Contains
                  (Told (F, H, Image (H) & "-" & Moment_Name, Asked),
                   "- " & Lesson & " [" & Id & "; session " & Image (From)
-                  & " teacher]",
+                  & ":teacher]",
                   Image (From) & " to " & Image (H) & ", " & Moment_Name);
             end if;
          end loop;
@@ -369,6 +369,82 @@ package body Acceptance.Brain_Tests is
       end loop;
    end A_New_Note_Wakes_After_A_Nap;
 
+   --  Claude Code remembers where the work stands and one matter. The other
+   --  two get the first at their start and the second with a prompt.
+   procedure The_Stand_Goes_To_The_Others (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F      : Fixture;
+      Asked  : constant String := "What about the kestrel export?";
+      Stands : constant String := "The export is half done, tests come next.";
+      Reason : constant String := "It has its own file, the old one is full.";
+
+      --  Remembers Text in the session of Claude Code, and returns its id.
+      function Remember
+        (Argv : Synapse.Core.Text_Lists.Vector; Text : String)
+         return String is
+        (Trim (Synapse_Says (F, Argv, Text & LF)));
+
+      function At_Start (H : Harness; Session : String) return String is
+        (Said_In (Hook (F, H, Start, Session), "additionalContext"));
+   begin
+      Set_Up (F);
+      Nap (F);
+      declare
+         Stand_Id  : constant String :=
+           Remember
+             (Args
+                ("brain", "remember", "--stand", "--session",
+                 "claude:teacher"),
+              Stands);
+         Matter_Id : constant String :=
+           Remember
+             (Args
+                ("brain", "remember", "--matter", "kestrel export",
+                 "--session", "claude:teacher"),
+              Reason);
+      begin
+         for H in Codex .. OpenCode loop
+            declare
+               Session : constant String := Image (H) & "-1";
+               First   : constant String := At_Start (H, Session);
+            begin
+               Assert_Contains
+                 (First, " stood on ", Image (H));
+               Assert_Contains
+                 (First,
+                  Stands & " [" & Stand_Id & "; session claude:teacher]",
+                  Image (H) & ", the stand");
+               Assert_Lacks
+                 (First, Reason, Image (H) & ", the matter at the start");
+               Assert_Contains
+                 (Told (F, H, Session, Asked),
+                  "kestrel export: " & Reason & " [" & Matter_Id
+                  & "; session claude:teacher]",
+                  Image (H) & ", the matter");
+               Assert_Equal
+                 (Told (F, H, Session, Asked), "",
+                  Image (H) & ", the same prompt again");
+            end;
+         end loop;
+
+         Assert_Equal
+           (Synapse_Says (F, Args ("brain", "forget", Stand_Id))
+            & Synapse_Says (F, Args ("brain", "forget", Matter_Id)),
+            "", "forget");
+      end;
+      for H in Codex .. OpenCode loop
+         declare
+            Session : constant String := Image (H) & "-2";
+         begin
+            Assert_Lacks
+              (At_Start (H, Session), Stands, Image (H) & ", forgotten");
+            Assert_Equal
+              (Told (F, H, Session, Asked), "",
+               Image (H) & ", the forgotten matter");
+         end;
+      end loop;
+   end The_Stand_Goes_To_The_Others;
+
    procedure Switched_Off_It_Is_As_Before (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F     : Fixture;
@@ -453,6 +529,9 @@ package body Acceptance.Brain_Tests is
       Register_Routine
         (T, A_New_Note_Wakes_After_A_Nap'Access,
          "a note written with vault-write wakes after a nap");
+      Register_Routine
+        (T, The_Stand_Goes_To_The_Others'Access,
+         "where the work stands goes from one harness to the next");
       Register_Routine
         (T, Switched_Off_It_Is_As_Before'Access,
          "SYNAPSE_BRAIN=off leaves the hooks as they were and writes nothing");

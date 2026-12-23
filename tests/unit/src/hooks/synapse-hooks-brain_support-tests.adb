@@ -5,6 +5,7 @@ with GNAT.OS_Lib;
 with AUnit.Assertions;
 
 with Synapse.Adapters.File_Bytes;
+with Synapse.Brain.Agents;
 with Synapse.Brain.Record_File;
 with Synapse.Test_Environment;
 with Synapse.Test_Repo;
@@ -12,6 +13,8 @@ with Synapse.Test_Scratch;
 with Synapse.Test_Vault;
 
 package body Synapse.Hooks.Brain_Support.Tests is
+
+   package Agents renames Synapse.Brain.Agents;
 
    use AUnit.Assertions;
    use Synapse.Test_Environment;
@@ -24,7 +27,7 @@ package body Synapse.Hooks.Brain_Support.Tests is
 
    use type Entries.Entry_Kind;
    use type Store.State;
-   use type Synapse.Brain.Harness_Kind;
+   use type Agents.Harness_Kind;
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 
@@ -60,7 +63,7 @@ package body Synapse.Hooks.Brain_Support.Tests is
          Synapse.Adapters.File_Bytes.Read
            ("fixtures/brain/hooks/" & Name & ".json", 100_000)));
 
-   procedure A_Session_Has_Its_Harness_Id_And_Project
+   procedure A_Session_Has_Its_Harness_Id_And_Topic
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
@@ -81,24 +84,24 @@ package body Synapse.Hooks.Brain_Support.Tests is
                 (F,
                  "{""session_id"": ""s1"", ""cwd"": "
                  & Common.Json_String (Repo (Dir)) & "}"),
-              Synapse.Brain.Opencode);
+              Agents.Opencode);
          Outside : constant Maybe_Session :=
            Session_Of
-             (Env (F), Sample (F, "codex-PostToolUse"), Synapse.Brain.Codex);
+             (Env (F), Sample (F, "codex-PostToolUse"), Agents.Codex);
       begin
          Assert (In_Repo.Found, "a session");
-         Assert (In_Repo.Value.Harness = Synapse.Brain.Opencode, "harness");
+         Assert (In_Repo.Value.Harness = Agents.Opencode, "harness");
          Assert (In_Repo.Value.Id = "s1", "its id");
          Assert
-           (In_Repo.Value.Project = "widget",
-            "the project: " & To_String (In_Repo.Value.Project));
+           (In_Repo.Value.Topic = "widget",
+            "the project: " & To_String (In_Repo.Value.Topic));
          Assert (In_Repo.Value.Root = Path (Dir, Root_Rel), "the root");
          Assert (Outside.Found, "a sample payload");
          Assert
            (Outside.Value.Id = "00000000-0000-4000-8000-000000000001",
             "the id of the sample");
          Assert
-           (Outside.Value.Project = Synapse.Brain.General,
+           (Outside.Value.Topic = Synapse.Brain.General,
             "general outside a repository");
       end;
       Remove (Dir);
@@ -106,7 +109,7 @@ package body Synapse.Hooks.Brain_Support.Tests is
       when others =>
          Remove (Dir);
          raise;
-   end A_Session_Has_Its_Harness_Id_And_Project;
+   end A_Session_Has_Its_Harness_Id_And_Topic;
 
    procedure Some_Sessions_Get_No_Brain (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -114,25 +117,25 @@ package body Synapse.Hooks.Brain_Support.Tests is
       F   : aliased Fixture;
 
       function Has_Brain
-        (Name : String; Harness : Synapse.Brain.Harness_Kind) return Boolean
+        (Name : String; Harness : Agents.Harness_Kind) return Boolean
       is (Session_Of (Env (F), Sample (F, Name), Harness).Found);
    begin
       Set_Up (F, Dir);
       Assert
-        (Has_Brain ("claude-PostToolUse", Synapse.Brain.Claude),
+        (Has_Brain ("claude-PostToolUse", Agents.Claude),
          "a session of its own");
       Assert
-        (not Has_Brain ("claude-PostToolUse", Synapse.Brain.Unknown),
+        (not Has_Brain ("claude-PostToolUse", Agents.Unknown),
          "an unknown harness");
       Assert
-        (not Has_Brain ("claude-PostToolUse-subagent", Synapse.Brain.Claude),
+        (not Has_Brain ("claude-PostToolUse-subagent", Agents.Claude),
          "a subagent of Claude Code");
       Assert
-        (not Has_Brain ("codex-PostToolUse-subagent", Synapse.Brain.Codex),
+        (not Has_Brain ("codex-PostToolUse-subagent", Agents.Codex),
          "a subagent of Codex");
       F.Vars.Set ("SYNAPSE_BRAIN", "off");
       Assert
-        (not Has_Brain ("claude-PostToolUse", Synapse.Brain.Claude),
+        (not Has_Brain ("claude-PostToolUse", Agents.Claude),
          "switched off");
       Remove (Dir);
    exception
@@ -150,7 +153,7 @@ package body Synapse.Hooks.Brain_Support.Tests is
       Assert
         (not Session_Of
                (Env (F), Sample (F, "claude-PostToolUse"),
-                Synapse.Brain.Claude).Found,
+                Agents.Claude).Found,
          "neither a work directory nor a home");
    end Without_A_Work_Directory_There_Is_No_Brain;
 
@@ -166,9 +169,9 @@ package body Synapse.Hooks.Brain_Support.Tests is
       declare
          S : constant Session :=
            (Root    => +Path (Dir, Root_Rel),
-            Harness => Synapse.Brain.Codex,
+            Harness => Agents.Codex,
             Id      => +"s1",
-            Project => +"syn",
+            Topic   => +"syn",
             others  => <>);
       begin
          Assert (Open (S).State = Store.No_Brain, "nothing known yet");
@@ -191,9 +194,9 @@ package body Synapse.Hooks.Brain_Support.Tests is
          "what they say");
       for E of Read loop
          Assert (E.At_Time = Now, "the time");
-         Assert (E.Harness = Synapse.Brain.Codex, "the harness");
+         Assert (E.Origin = "codex", "the origin");
          Assert (E.Session = "s1", "the session");
-         Assert (E.Project = "syn", "the project");
+         Assert (E.Topic = "syn", "the project");
       end loop;
       Remove (Dir);
    exception
@@ -298,8 +301,8 @@ package body Synapse.Hooks.Brain_Support.Tests is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
-        (T, A_Session_Has_Its_Harness_Id_And_Project'Access,
-         "A session has its harness, id and project");
+        (T, A_Session_Has_Its_Harness_Id_And_Topic'Access,
+         "A session has its harness, id and topic");
       Register_Routine
         (T, Some_Sessions_Get_No_Brain'Access,
          "Some sessions get no brain");

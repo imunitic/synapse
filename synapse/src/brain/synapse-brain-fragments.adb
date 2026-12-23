@@ -25,23 +25,33 @@ package body Synapse.Brain.Fragments is
       for Term of T.Terms loop
          Append (Key, LF & Term);
       end loop;
-      if T.Harness /= Unknown then
-         Append (Key, LF & LF & Image (T.Harness));
+      if T.Origin /= "" then
+         Append (Key, LF & LF & T.Origin);
       end if;
       return "t-" & Short_Hash (To_String (Key));
    end Id_For;
 
    function Is_Session (Source : String) return Boolean is
-     (for some H in Claude .. Harness_Kind'Last =>
-        Ada.Strings.Fixed.Index (Source, "session " & Image (H) & " ")
-        = Source'First);
+     (Ada.Strings.Fixed.Index (Source, Session_Word) = Source'First
+      and then Ada.Strings.Fixed.Index (Source, ":") > 0);
 
-   function Why_Not (Text : String) return String is
+   procedure Take_Session
+     (Source : String; Origin, Id : out Unbounded_String)
+   is
+      First : constant Positive := Source'First + Session_Word'Length;
+      Colon : constant Positive := Ada.Strings.Fixed.Index (Source, ":");
+   begin
+      Origin := To_Unbounded_String (Source (First .. Colon - 1));
+      Id := To_Unbounded_String (Source (Colon + 1 .. Source'Last));
+   end Take_Session;
+
+   function Why_Not
+     (Text : String; Limit : Positive := Max_Text) return String is
      (if (for all C of Text => C in ' ' | HT | LF) then "it is empty"
-      elsif Text'Length > Max_Text
+      elsif Text'Length > Limit
       then
         "it has" & Integer'Image (Text'Length) & " bytes, more than"
-        & Integer'Image (Max_Text)
+        & Integer'Image (Limit)
       elsif not Core.UTF8.Is_Valid (Text) then "it is not UTF-8"
       elsif (for some C of Text => Is_Control (C))
       then "it holds a control character"

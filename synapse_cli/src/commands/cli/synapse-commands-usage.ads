@@ -55,6 +55,10 @@ package Synapse.Commands.Usage is
       "have on a question" & LF &
       "  brain learn --cue <words> --session <harness>:<id> [...]" &
       "   keep the lesson on stdin" & LF &
+      "  brain remember --matter <words>|--stand --session <harnes" &
+      "s>:<id> [...]   keep what happened, on stdin" & LF &
+      "  brain forget|unmark <id>   delete an experience, or say " &
+      "that it is no fact" & LF &
       "  brain list [--project <prefix>] [--format json|text]   w" &
       "hat the brain holds" & LF &
       "  brain pin|unpin <id>       keep a fragment outside the l" &

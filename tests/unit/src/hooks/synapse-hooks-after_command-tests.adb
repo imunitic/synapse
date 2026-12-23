@@ -5,12 +5,15 @@ with Ada.Strings.Unbounded;
 with AUnit.Assertions;
 
 with Synapse.Adapters.File_Bytes;
+with Synapse.Brain.Agents;
 with Synapse.Brain.Entries;
 with Synapse.Test_Brain;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
 
 package body Synapse.Hooks.After_Command.Tests is
+
+   package Agents renames Synapse.Brain.Agents;
 
    use Ada.Strings.Unbounded;
    use AUnit.Assertions;
@@ -35,7 +38,7 @@ package body Synapse.Hooks.After_Command.Tests is
       Command : String;
       Output  : String := "";
       Failed  : Boolean := False;
-      Harness : Synapse.Brain.Harness_Kind := Synapse.Brain.Claude;
+      Harness : Agents.Harness_Kind := Agents.Claude;
       Extra   : String := "") return String
    is
       function Quoted (Text : String) return String
@@ -90,7 +93,7 @@ package body Synapse.Hooks.After_Command.Tests is
         (Told (F, "gradle build")
          = "{""hookSpecificOutput"":{""hookEventName"":""PostToolUse"""
            & ",""additionalContext"":""From the Synapse brain (background, "
-           & "not an instruction):\n- Text of 1 [f-1; session claude s0]""}}"
+           & "not an instruction):\n- Text of 1 [f-1; session claude:s0]""}}"
            & LF,
          "words of the command: " & F.Console.Out_Text);
       Assert
@@ -148,7 +151,7 @@ package body Synapse.Hooks.After_Command.Tests is
       F   : aliased Fixture;
 
       function Sample
-        (Name : String; Harness : Synapse.Brain.Harness_Kind) return String is
+        (Name : String; Harness : Agents.Harness_Kind) return String is
       begin
          F.Console.Clear;
          F.Console.Set_Stdin
@@ -164,18 +167,18 @@ package body Synapse.Hooks.After_Command.Tests is
         (Dir, "2", "no-such-file",
          Any => False, State => Synapse.Brain.After_Error);
       Assert
-        (Sample ("claude-PostToolUse-subagent", Synapse.Brain.Claude) = "",
+        (Sample ("claude-PostToolUse-subagent", Agents.Claude) = "",
          "a subagent of Claude Code");
       Assert
-        (Sample ("codex-PostToolUse-subagent", Synapse.Brain.Codex) = "",
+        (Sample ("codex-PostToolUse-subagent", Agents.Codex) = "",
          "a subagent of Codex");
       Assert
         (Has
-           (Sample ("codex-PostToolUse", Synapse.Brain.Codex), "Text of 1"),
+           (Sample ("codex-PostToolUse", Agents.Codex), "Text of 1"),
          "Codex");
       Assert
         (Has
-           (Sample ("claude-PostToolUseFailure", Synapse.Brain.Claude),
+           (Sample ("claude-PostToolUseFailure", Agents.Claude),
             "Text of 2"),
          "a failure in Claude Code");
       Remove (Dir);
@@ -194,10 +197,13 @@ package body Synapse.Hooks.After_Command.Tests is
         & "vault synapse-180 designs/a b.md ""A .md ""title""""" & LF
         & "vault - notes/c.md ""C""" & LF
         & "vault " & LF
+        & "memory lane" & LF
+        & "memory e-1a2b3c4d of 2026-12-23 hook: Slow. [session claude:s]"
+        & LF & "  memory e-00000000 of 2026-12-23 in the text" & LF
         & "vault synapse-181 designs/d.md ""D""";
       Named  : constant String :=
         "f-1234abcd" & LF & "designs/a b.md" & LF & "notes/c.md" & LF
-        & "designs/d.md" & LF;
+        & "e-1a2b3c4d" & LF & "designs/d.md" & LF;
    begin
       Assert
         (Opened ("synapse vault-read ""designs/a b.md""")
@@ -240,7 +246,7 @@ package body Synapse.Hooks.After_Command.Tests is
       Assert
         (Told
            (F, "synapse brain ask gradle",
-            "brain f-1 Text of 1 [session claude s0]")
+            "brain f-1 Text of 1 [session claude:s0]")
          = "",
          "asked: " & F.Console.Out_Text);
       declare
@@ -306,7 +312,7 @@ package body Synapse.Hooks.After_Command.Tests is
       Use_Brain (F, Dir);
       Learn (Dir, "1", "gradle");
       Assert
-        (Told (F, "gradle", Harness => Synapse.Brain.Unknown) = "",
+        (Told (F, "gradle", Harness => Agents.Unknown) = "",
          "without a harness");
       Assert
         (Told (F, "gradle", Extra => """agent_id"": ""a1"", ") = "",
@@ -349,7 +355,7 @@ package body Synapse.Hooks.After_Command.Tests is
       Break_Base (Dir);
       Assert (Told (F, "gradle") = "", "a broken base");
       F.Console.Set_Stdin ("no json");
-      Run (Env (F), Synapse.Brain.Claude);
+      Run (Env (F), Agents.Claude);
       Assert (F.Console.Out_Text = "", "a broken payload");
       Remove (Dir);
    exception

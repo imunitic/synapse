@@ -10,6 +10,7 @@ package body Synapse.Brain.Lookups.Tests is
    use AUnit.Assertions;
    use type Ada.Containers.Count_Type;
    use type Base.Count;
+   use type Experiences.Experience_Kind;
    use all type Entries.Entry_Kind;
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
@@ -35,8 +36,8 @@ package body Synapse.Brain.Lookups.Tests is
    function A_Fragment
      (Name    : String;
       Cue     : String;
-      Project : String := "";
-      Source  : String := "session claude s0") return Fragments.Fragment
+      Topic   : String := "";
+      Source  : String := "session claude:s0") return Fragments.Fragment
    is
       T : Fragments.Trigger;
       F : Fragments.Fragment;
@@ -45,7 +46,7 @@ package body Synapse.Brain.Lookups.Tests is
       T.Terms := One (Cue);
       F.Id := +("f-" & Name);
       F.Text := +("Text of " & Name);
-      F.Project := +Project;
+      F.Topic := +Topic;
       F.Source := +Source;
       F.Triggers.Append (T);
       return F;
@@ -68,7 +69,7 @@ package body Synapse.Brain.Lookups.Tests is
       Locator : String;
       Id      : String;
       Title   : String;
-      Project : String := "")
+      Topic   : String := "")
    is
    begin
       B.Items.Include
@@ -76,7 +77,7 @@ package body Synapse.Brain.Lookups.Tests is
          Source.Item'
            (Id      => +Id,
             Title   => +Title,
-            Project => +Project,
+            Topic   => +Topic,
             Locator => +Locator,
             others  => <>));
    end Add_Note;
@@ -104,12 +105,12 @@ package body Synapse.Brain.Lookups.Tests is
    function Ask
      (B       : Base.Base;
       Text    : String;
-      Project : String := "";
+      Topic   : String := "";
       Session : String := "s1";
-      Harness : Harness_Kind := Claude;
+      Origin  : String := "claude";
       State   : Situation := Neither;
       Shown   : Positive := 2) return Answer is
-     (Look_Up (B, (+Text, +Project, +Session, Harness, State), Shown));
+     (Look_Up (B, (+Text, +Topic, +Session, +Origin, State), Shown));
 
    --  The targets of what fired, each followed by a space.
    function Targets (A : Answer) return String is
@@ -127,6 +128,9 @@ package body Synapse.Brain.Lookups.Tests is
          Apply (B, E);
       end loop;
    end Record_It;
+
+   function Has_Line (Text, Part : String) return Boolean is
+     (Ada.Strings.Fixed.Index (Text, LF & Part) > 0);
 
    function Has (A : Answer; Part : String) return Boolean is
      (Ada.Strings.Fixed.Index (To_String (A.Text), Part) > 0);
@@ -151,7 +155,7 @@ package body Synapse.Brain.Lookups.Tests is
       Assert (Ask (B, "").Text = "", "no text");
    end All_Terms_Occur;
 
-   procedure State_And_Harness (T : in out Test_Cases_Class) is
+   procedure State_And_Origin (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       B : Base.Base;
       F : Fragments.Fragment := A_Fragment ("a", "hurl");
@@ -160,7 +164,7 @@ package body Synapse.Brain.Lookups.Tests is
       F.Triggers (1).State := After_Error;
       Learn (B, F);
       F := A_Fragment ("b", "helm");
-      F.Triggers (1).Harness := Codex;
+      F.Triggers (1).Origin := +"codex";
       Learn (B, F);
       Assert (Targets (Ask (B, "hurl")) = "", "another state");
       Assert
@@ -169,22 +173,73 @@ package body Synapse.Brain.Lookups.Tests is
       Assert (Targets (Ask (B, "helm")) = "", "another harness");
       Assert
         (Targets
-           (Ask (B, "helm", Harness => Codex, State => Before_Undoable))
+           (Ask (B, "helm", Origin => "codex", State => Before_Undoable))
          = "f-b ",
          "its harness, in any state");
-   end State_And_Harness;
+   end State_And_Origin;
 
-   procedure Projects (T : in out Test_Cases_Class) is
+   procedure The_Place_Is_A_Cue (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       B : Base.Base;
+      F : Fragments.Fragment;
+
+      --  Whether Cue wakes a fragment about wd in a session about syn.
+      function Reaches_Out (Cue : String) return Boolean is
+        (Reaches (A_Fragment ("x", Cue).Triggers (1), +"wd", False, +"syn"));
    begin
-      Learn (B, A_Fragment ("a", "hurl", Project => "wd"));
+      Learn (B, A_Fragment ("a", "hurl", Topic => "wd"));
       Learn (B, A_Fragment ("b", "helm"));
-      Assert (Targets (Ask (B, "hurl", "wd")) = "f-a ", "its project");
-      Assert (Ask (B, "hurl", "syn").Text = "", "silent in another");
-      Assert (Ask (B, "hurl").Text = "", "silent without a project");
-      Assert (Targets (Ask (B, "helm", "syn")) = "f-b ", "a general one");
-   end Projects;
+      Assert (Targets (Ask (B, "hurl", "wd")) = "f-a ", "one word at home");
+      Assert (Ask (B, "hurl", "syn").Text = "", "is not enough elsewhere");
+      Assert (Ask (B, "hurl").Text = "", "nor in a session without a topic");
+      Assert (Targets (Ask (B, "helm", "syn")) = "f-b ", "one without topic");
+
+      Assert (not Reaches_Out ("hurl"), "one word");
+      Assert (not Reaches_Out ("hurl hurl"), "the same word twice");
+      Assert (not Reaches_Out ("with hurl"), "a common word does not count");
+      Assert (Reaches_Out ("hurl token"), "two words");
+      Assert (Reaches_Out ("vault-read"), "one that looks like a name");
+      F := A_Fragment ("c", "hurl");
+      F.Triggers (1).Terms.Append (+"token");
+      Assert (Reaches (F.Triggers (1), +"wd", False, +"syn"), "two terms");
+      Assert (not Reaches (F.Triggers (1), +"wd", True, +"syn"), "private");
+      Assert (Reaches (F.Triggers (1), +"wd", True, +"wd"), "private at home");
+
+      --  What is at home comes first, however often the other one helped.
+      Learn (B, A_Fragment ("d", "hurl token", Topic => "syn"));
+      Learn (B, A_Fragment ("e", "hurl token", Topic => "wd"));
+      B.Counts.Include ("t-e", (Fired => 4, Helped => 4));
+      Assert
+        (Targets (Ask (B, "hurl token", "syn")) = "f-d f-e ",
+         "home first: " & Targets (Ask (B, "hurl token", "syn")));
+      Assert
+        (Has (Ask (B, "hurl token", "syn"), "- About wd: Text of e [")
+         and then Has (Ask (B, "hurl token", "syn"), "- Text of d ["),
+         "only what is from elsewhere says what it is about");
+   end The_Place_Is_A_Cue;
+
+   procedure What_Is_Private (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+      F : Fragments.Fragment :=
+        A_Fragment ("a", "hurl token", Topic => "wd");
+   begin
+      F.Is_Private := True;
+      Learn (B, F);
+      Assert (Targets (Ask (B, "hurl token", "wd")) = "f-a ", "at home");
+      Assert (Ask (B, "hurl token", "syn").Text = "", "not elsewhere");
+      Assert (Ask (B, "hurl token").Text = "", "nor without a topic");
+      Assert (Find (B, "hurl", "syn", 5).Is_Empty, "nor when asked for");
+      Assert (Natural (Find (B, "hurl", "wd", 5).Length) = 1, "at home");
+      Pin (B, "f-a");
+      Assert
+        (not Stopping
+               (B,
+                (+"hurl token", +"syn", +"s2", +"claude",
+                 Before_Undoable)).Found,
+         "it stops no command elsewhere");
+      Assert (At_Start (B, +"syn") = "", "nor is it given at the start");
+   end What_Is_Private;
 
    procedure Once_In_A_Session (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -199,9 +254,9 @@ package body Synapse.Brain.Lookups.Tests is
            (A.Fired.First_Element,
             (Kind       => Fired,
              At_Time    => +"",
-             Harness    => Claude,
+             Origin     => +"claude",
              Session    => +"s1",
-             Project    => +"wd",
+             Topic      => +"wd",
              Target     => +"f-a",
              Trigger_Id => +"t-a")),
          "the entry");
@@ -239,11 +294,11 @@ package body Synapse.Brain.Lookups.Tests is
       Assert
         (Targets (Ask (B, "hurl", Shown => 1)) = "f-c ", "large numbers");
 
-      --  The heads of two lists have the same place, so the id decides.
       B.Counts.Clear;
-      Learn (B, A_Fragment ("0", "hurl", Project => "wd"));
+      Learn (B, A_Fragment ("0", "hurl", Topic => "wd"));
       Assert
-        (Targets (Ask (B, "hurl", "wd")) = "f-0 f-c ", "by id at the end");
+        (Targets (Ask (B, "hurl", "wd")) = "f-0 f-c ",
+         "one place in the list for all topics");
       Pin (B, "f-a");
       Assert
         (Targets (Ask (B, "hurl", "wd", Shown => 1)) = "f-a ",
@@ -285,11 +340,11 @@ package body Synapse.Brain.Lookups.Tests is
 
       F.Foreign := True;
       F.Text := +("One" & LF & "- two");
-      F.Source := +"session codex s7";
+      F.Source := +"session codex:s7";
       F.Title := +"";
       Learn (B, F);
       Check
-        ("- Others wrote: One" & LF & "  - two [f-a; session codex s7]",
+        ("- Others wrote: One" & LF & "  - two [f-a; session codex:s7]",
          "from others, in two lines");
       F.Foreign := False;
       F.Guess := True;
@@ -304,7 +359,7 @@ package body Synapse.Brain.Lookups.Tests is
       B : Base.Base;
       A : Answer;
    begin
-      Add_Note (B, "n/a.md", "wd-1", "Plan of TKT-73", Project => "wd");
+      Add_Note (B, "n/a.md", "wd-1", "Plan of TKT-73", Topic => "wd");
       Add_Name (B, One ("TKT-73"), True, "n/a.md");
       A := Ask (B, "do it like in tkt-73, please", "syn");
       Assert
@@ -313,7 +368,7 @@ package body Synapse.Brain.Lookups.Tests is
            & LF
            & "- There is a note about TKT-73: wd-1 ""Plan of TKT-73"", "
            & "synapse vault-read ""n/a.md""",
-         "one line, in another project: " & To_String (A.Text));
+         "one line, at another topic: " & To_String (A.Text));
       Assert (Targets (A) = "n/a.md ", "the entry");
       Assert (A.Fired.First_Element.Trigger_Id = "", "no trigger");
       Record_It (B, A);
@@ -328,16 +383,16 @@ package body Synapse.Brain.Lookups.Tests is
       Pair : Core.Text_Lists.Vector := One ("cache");
    begin
       Pair.Append (+"gradle");
-      Add_Note (B, "a", "wd-1", "Gradle cache", Project => "wd");
-      Add_Note (B, "b", "syn-1", "Cache of Gradle", Project => "syn");
+      Add_Note (B, "a", "wd-1", "Gradle cache", Topic => "wd");
+      Add_Note (B, "b", "syn-1", "Cache of Gradle", Topic => "syn");
       Add_Name (B, Pair, False, "a", "b");
       Assert (Ask (B, "the gradle", "wd").Text = "", "one of two words");
-      Assert (Ask (B, "gradle cache", "x").Text = "", "another project");
+      Assert (Ask (B, "gradle cache", "x").Text = "", "another topic");
       Assert
         (Has
            (Ask (B, "gradle cache", "syn"),
             "- There is a note about cache and gradle: syn-1 "),
-         "only the note of the project counts");
+         "only the note of the topic counts");
       Add_Note (B, "a", "wd-1", "Gradle cache");
       Assert
         (Has
@@ -386,12 +441,12 @@ package body Synapse.Brain.Lookups.Tests is
       L : Base.Leftover;
       A : Answer;
    begin
-      Add_Note (B, "a", "wd-1", "One", Project => "wd");
+      Add_Note (B, "a", "wd-1", "One", Topic => "wd");
       L.Trigger := A_Fragment ("x", "hurl").Triggers (1);
       L.Trigger.Any := False;
       L.Trigger.State := After_Error;
       L.Locator := +"a";
-      L.Project := +"wd";
+      L.Topic   := +"wd";
       B.Left.Append (L);
       Base.Compile (B);
       Assert (Ask (B, "hurl", "wd").Text = "", "another state");
@@ -421,7 +476,7 @@ package body Synapse.Brain.Lookups.Tests is
          M : constant Maybe_Fragment :=
            Stopping
              (B,
-              (+"git push origin", +"", +Session, Claude, Before_Undoable));
+              (+"git push origin", +"", +Session, +"claude", Before_Undoable));
       begin
          return (if M.Found then To_String (M.Value.Id) else "");
       end Stopped_By;
@@ -452,12 +507,12 @@ package body Synapse.Brain.Lookups.Tests is
 
       function Found
         (Query   : String;
-         Project : String := "";
+         Topic   : String := "";
          Limit   : Positive := 5) return String
       is
          Result : Unbounded_String;
       begin
-         for F of Find (B, Query, Project, Limit) loop
+         for F of Find (B, Query, Topic, Limit) loop
             Append (Result, F.Id & " ");
          end loop;
          return To_String (Result);
@@ -469,18 +524,253 @@ package body Synapse.Brain.Lookups.Tests is
       F := A_Fragment ("b", "hurl");
       F.Text := +"Not on the way out.";
       Learn (B, F);
-      F := A_Fragment ("c", "helm", Project => "wd");
+      F := A_Fragment ("c", "helm", Topic => "wd");
       F.Text := +"Token of the chart.";
       Learn (B, F);
       Assert (Found ("Does hurl print it?") = "f-b f-a ", "a trigger first");
-      Assert (Found ("hurl token prints") = "f-a f-b ", "more words first");
+      Assert
+        (Found ("hurl token prints") = "f-a f-b f-c ", "more words first");
       Assert (Found ("hurl token prints", Limit => 1) = "f-a ", "the limit");
       Assert (Found ("jq") = "f-a ", "a short word of a trigger");
       Assert (Found ("what is the way with every") = "", "common words");
-      Assert (Found ("token") = "f-a ", "not of another project");
-      Assert (Found ("token", "wd") = "f-c f-a ", "of its project too");
+      Assert (Found ("token") = "f-a f-c ", "that at home first");
+      Assert (Found ("token", "wd") = "f-c f-a ", "both at home");
       Assert (Found ("") = "", "no question");
    end Answers_A_Question;
+
+   --  The experience e-Name on the matter Matter, which is its first trigger;
+   --  its text is "Text of Name".
+   function An_Experience
+     (Name    : String;
+      Matter  : String;
+      Changed : String := "2026-12-23T10:00:00+01:00";
+      Kind    : Experiences.Experience_Kind := Experiences.Happened;
+      Topic   : String := "";
+      Source  : String := "session claude:s0") return Experiences.Experience
+   is
+      E : Experiences.Experience;
+   begin
+      E.Kind := Kind;
+      E.What := A_Fragment (Name, Matter, Topic, Source);
+      E.What.Id := +("e-" & Name);
+      E.What.Title := +Matter;
+      if Kind = Experiences.Stand then
+         E.What.Triggers.Clear;
+      end if;
+      E.Changed := +Changed;
+      return E;
+   end An_Experience;
+
+   --  B with the experience E beside those it has.
+   procedure Remember (B : in out Base.Base; E : Experiences.Experience) is
+      Items : Experiences.Experience_Vectors.Vector;
+   begin
+      for Old of B.Experiences loop
+         Items.Append (Old);
+      end loop;
+      Items.Append (E);
+      Base.Set_Experiences (B, Items);
+   end Remember;
+
+   procedure An_Experience_Wakes (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+      E : Experiences.Experience :=
+        An_Experience ("a", "stop hook", Topic => "wd");
+      A : Answer;
+   begin
+      E.What.Triggers.Append
+        (Fragments.Trigger'
+           (Id => +"t-a2", Terms => One ("nudge"), others => <>));
+      Remember (B, E);
+      Assert (Targets (Ask (B, "the stop hook", "wd")) = "e-a ", "its matter");
+      Assert (Targets (Ask (B, "a nudge", "wd")) = "e-a ", "a further cue");
+      Assert (Ask (B, "the hook", "wd").Text = "", "half of the matter");
+      Assert
+        (Has (Ask (B, "stop hook", "syn"), "act on it: stop hook: About wd: "),
+         "elsewhere it says what it is about");
+      Assert
+        (Ask (B, "stop hook", "wd", Session => "s0").Text = "",
+         "the session that wrote it");
+      Assert
+        (Ask (B, "stop hook", "wd", Session => "s0", Origin => "codex").Text
+         /= "",
+         "a session of another harness with the same id");
+
+      A := Ask (B, "nudge of the stop hook", "wd");
+      Assert (A.Fired.Length = 2, "an entry for each trigger that fitted");
+      Assert
+        (A.Fired (1).Trigger_Id = "t-a"
+         and then A.Fired (2).Trigger_Id = "t-a2",
+         "their triggers");
+      Record_It (B, A);
+      Assert (Ask (B, "stop hook", "wd").Text = "", "once in a session");
+      Assert
+        (Ask (B, "stop hook", "wd", Session => "s2").Text /= "",
+         "again in another");
+      Assert
+        (not Stopping
+               (B,
+                (+"stop hook", +"wd", +"s2", +"claude",
+                 Before_Undoable)).Found,
+         "it stops no command");
+   end An_Experience_Wakes;
+
+   procedure One_Experience_After_The_Facts (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+   begin
+      Learn (B, A_Fragment ("a", "hurl"));
+      Learn (B, A_Fragment ("b", "hurl"));
+      Add_Note (B, "n", "wd-1", "One");
+      Add_Name (B, One ("TKT-1"), True, "n");
+      --  In the order of the instants, not of the texts: the times of "x" and
+      --  "z" are 09:30 and 09:00 in UTC.
+      Remember (B, An_Experience ("x", "hurl", "2026-12-23T09:30:00Z"));
+      Remember (B, An_Experience ("y", "hurl", "2026-12-22T10:00:00Z"));
+      Remember (B, An_Experience ("z", "hurl", "2026-12-23T10:00:00+01:00"));
+      --  How often a trigger helped does not count here.
+      B.Counts.Include ("t-y", (Fired => 4, Helped => 4));
+      Assert
+        (Targets (Ask (B, "hurl TKT-1")) = "f-b f-a e-x n ",
+         "beyond the number of facts, before the note, the newest: "
+         & Targets (Ask (B, "hurl TKT-1")));
+      Record_It (B, Ask (B, "hurl"));
+      Assert (Targets (Ask (B, "hurl")) = "e-z ", "then the next one");
+   end One_Experience_After_The_Facts;
+
+   procedure Lines_Of_Experiences (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      procedure Check
+        (Kind : Experiences.Experience_Kind; Start, Message : String)
+      is
+         B : Base.Base;
+         A : Answer;
+      begin
+         Remember (B, An_Experience ("a", "Stop hook", Kind => Kind));
+         A := Ask (B, "stop hook");
+         Assert
+           (A.Text
+            = Heading & LF & "- " & Start
+              & " of 2026-12-23, check it before you act on it: Stop hook: "
+              & "Text of a [e-a; session claude:s0]",
+            Message & ": " & To_String (A.Text));
+      end Check;
+
+      E : Experiences.Experience := An_Experience ("a", "hurl");
+   begin
+      Check (Experiences.Happened, "A memory", "what happened");
+      Check (Experiences.Small, "A memory", "a small thing");
+      Check (Experiences.Open_Point, "A memory of an open point", "open");
+      Check (Experiences.Closed_Point, "A memory of a closed point", "closed");
+      E.What.Text := +("One" & LF & "- two");
+      Assert
+        (Memory_Line (E, +"")
+         = "- A memory of 2026-12-23, check it before you act on it: hurl: One"
+           & LF & "  - two [e-a; session claude:s0]",
+         "a further line is indented");
+   end Lines_Of_Experiences;
+
+   procedure The_Stand_At_The_Start (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+
+      Line : constant String :=
+        LF & "- Where wd stood on 2026-12-23, check it "
+        & "before you act on it: Text of a [e-a; session claude:s0]";
+   begin
+      Remember
+        (B, An_Experience ("a", "", Kind => Experiences.Stand,
+                           Topic => "wd"));
+      Remember (B, An_Experience ("b", "hurl", Topic => "wd"));
+      Assert (At_Start (B, +"wd") = Line, "only the stand");
+      Assert (At_Start (B, +"syn") = "", "another topic");
+      Assert (At_Start (B, +"") = "", "no topic");
+      Learn (B, A_Fragment ("p", "helm"));
+      Pin (B, "f-p");
+      Assert
+        (At_Start (B, +"wd")
+         = LF & "- Text of p [f-p; session claude:s0]" & Line,
+         "after the pins");
+      Remember (B, An_Experience ("c", "", Kind => Experiences.Stand));
+      Assert
+        (Ada.Strings.Fixed.Index (At_Start (B, +"wd"), "e-c") = 0,
+         "a stand without a topic is for no other");
+      Assert
+        (Has_Line (At_Start (B, +""), "- Where things stood on 2026-12-23"),
+         "and does not name one");
+   end The_Stand_At_The_Start;
+
+   procedure A_Stand_Wakes_By_Its_Topic (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      --  What a session at Here gets when it says Text and there is a stand
+      --  of Topic.
+      function Said
+        (Text, Here : String;
+         Topic      : String := "wd";
+         Is_Private : Boolean := False) return String
+      is
+         B : Base.Base;
+         E : Experiences.Experience :=
+           An_Experience ("a", "", Kind => Experiences.Stand, Topic => Topic);
+      begin
+         E.What.Is_Private := Is_Private;
+         E.What.Triggers.Append
+           (Fragments.Trigger'
+              (Id => +"t-a", Terms => One (Topic), others => <>));
+         Remember (B, E);
+         return To_String (Ask (B, Text, Here).Text);
+      end Said;
+   begin
+      Assert
+        (Has_Line (Said ("go on with wd", ""), "- Where wd stood on "),
+         "its name is enough without a topic");
+      Assert
+        (Said ("go on with wd", "syn") = "", "but not at another topic");
+      Assert
+        (Has_Line
+           (Said ("the tax return", "syn", "tax return"),
+            "- Where tax return stood on "),
+         "where it has to be clear by itself");
+      Assert (Said ("wd", "wd") = "", "at home it was given at the start");
+      Assert (Said ("wd", "", Is_Private => True) = "", "a private one");
+   end A_Stand_Wakes_By_Its_Topic;
+
+   procedure A_Question_Finds_Experience (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base.Base;
+      E : Experiences.Experience := An_Experience ("a", "jq");
+
+      function Found (Query : String; Topic : String := "") return String is
+         Result : Unbounded_String;
+      begin
+         for F of Find (B, Query, Topic, 5, Layers.Experience) loop
+            Append (Result, F.Id & " ");
+         end loop;
+         return To_String (Result);
+      end Found;
+   begin
+      Learn (B, A_Fragment ("f", "hurl"));
+      --  Only the matter has the word.
+      E.What.Triggers.Clear;
+      Remember (B, E);
+      Assert (Found ("What about jq?") = "e-a ", "the matter");
+      E := An_Experience ("b", "helm", "2026-12-20T10:00:00Z");
+      E.What.Text := +"The token of hurl is printed.";
+      Remember (B, E);
+      Assert (Found ("token") = "e-b ", "the text");
+      Remember (B, An_Experience ("c", "hurl", "2026-12-19T10:00:00Z"));
+      Assert (Found ("hurl") = "e-c e-b ", "the matter before the text");
+      Remember (B, An_Experience ("d", "hurl", "2026-12-21T10:00:00Z"));
+      Assert (Found ("hurl") = "e-d e-c e-b ", "the last changed first");
+      Remember (B, An_Experience ("e", "hurl", Topic => "wd"));
+      Assert (Found ("hurl") = "e-d e-c e-e e-b ", "those at home first");
+      Assert (Found ("hurl", "wd") = "e-e e-d e-c e-b ", "also there");
+      Assert
+        (Natural (Find (B, "hurl", "", 5).Length) = 1, "the facts as before");
+   end A_Question_Finds_Experience;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -495,9 +785,14 @@ package body Synapse.Brain.Lookups.Tests is
    begin
       Register_Routine (T, All_Terms_Occur'Access, "All terms have to occur");
       Register_Routine
-        (T, State_And_Harness'Access, "The state and the harness fit");
+        (T, State_And_Origin'Access, "The state and the origin fit");
       Register_Routine
-        (T, Projects'Access, "A fragment is silent in another project");
+        (T, The_Place_Is_A_Cue'Access, "The place is one more cue");
+      Register_Routine
+        (T, What_Is_Private'Access, "What is private stays at its topic");
+      Register_Routine
+        (T, A_Stand_Wakes_By_Its_Topic'Access,
+         "A stand wakes by the name of its topic");
       Register_Routine (T, Once_In_A_Session'Access, "Once in a session");
       Register_Routine
         (T, The_Strongest_First'Access, "The strongest come first");
@@ -510,6 +805,18 @@ package body Synapse.Brain.Lookups.Tests is
       Register_Routine (T, A_Leftover_Trigger'Access, "A leftover trigger");
       Register_Routine (T, Stops_A_Command'Access, "What stops a command");
       Register_Routine (T, Answers_A_Question'Access, "A question");
+      Register_Routine
+        (T, An_Experience_Wakes'Access, "What wakes an experience");
+      Register_Routine
+        (T, One_Experience_After_The_Facts'Access,
+         "One experience after the facts");
+      Register_Routine
+        (T, Lines_Of_Experiences'Access, "The lines of experiences");
+      Register_Routine
+        (T, The_Stand_At_The_Start'Access, "The stand at the start");
+      Register_Routine
+        (T, A_Question_Finds_Experience'Access,
+         "A question finds experience");
    end Register_Tests;
 
 end Synapse.Brain.Lookups.Tests;

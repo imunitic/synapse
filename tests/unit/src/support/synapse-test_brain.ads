@@ -1,4 +1,7 @@
+with Ada.Strings.Unbounded;
+
 with Synapse.Brain.Entries;
+with Synapse.Brain.Experiences;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
 
@@ -13,7 +16,7 @@ package Synapse.Test_Brain is
       Dir : Synapse.Test_Scratch.Scratch);
 
    --  The fragment "f-" with Name, with the text "Text of " with Name. Its
-   --  one trigger is Cue, and it is general knowledge without a Project.
+   --  one trigger is Cue, and it is general knowledge without a Topic.
    procedure Learn
      (Dir     : Synapse.Test_Scratch.Scratch;
       Name    : String;
@@ -21,9 +24,25 @@ package Synapse.Test_Brain is
       Any     : Boolean := True;
       State   : Synapse.Brain.Situation := Synapse.Brain.Neither;
       Foreign : Boolean := False;
-      Project : String  := "");
+      Topic   : String  := "");
 
    procedure Pin (Dir : Synapse.Test_Scratch.Scratch; Name : String);
+
+   --  Writes an experience of the claude session Session, changed at Changed,
+   --  with "Memory of " and Matter as its text and the matter as its trigger.
+   --  A Stand has no matter, so there Matter is only in the text. With a
+   --  Marked it is a candidate since then.
+   procedure Remember
+     (Dir     : Synapse.Test_Scratch.Scratch;
+      Matter      : String;
+      Id          : out Ada.Strings.Unbounded.Unbounded_String;
+      Kind        : Synapse.Brain.Experiences.Experience_Kind :=
+        Synapse.Brain.Experiences.Happened;
+      Topic       : String := "";
+      Session     : String := "s0";
+      Changed     : String := "2026-12-22T10:00:00+01:00";
+      Marked      : String := "";
+      Private_One : Boolean := False);
 
    --  The session goes on with an empty context.
    procedure Clear_Session

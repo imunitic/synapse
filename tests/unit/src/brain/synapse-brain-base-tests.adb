@@ -61,14 +61,14 @@ package body Synapse.Brain.Base.Tests is
    function A_Fragment
      (Name    : String;
       Source  : String := Note;
-      Project : String := "";
+      Topic   : String := "";
       Text    : String := "text") return Fragments.Fragment is
    begin
       return F : Fragments.Fragment do
          F.Id      := +("f-" & Name);
          F.Text    := +Text;
          F.Source  := +Source;
-         F.Project := +Project;
+         F.Topic   := +Topic;
          F.Triggers.Append (A_Trigger ("t-" & Name, Name));
       end return;
    end A_Fragment;
@@ -89,12 +89,9 @@ package body Synapse.Brain.Base.Tests is
          Size, How);
    end Make;
 
-   --  Where the fragment stands in the list of Project, 0 when nowhere.
-   function Place_Of
-     (B : Base; Id : String; Project : String := "") return Natural is
-     (if B.Lists.Contains (Project)
-      then Lists.Position (B.Lists (Project), Id)
-      else 0);
+   --  Where the fragment stands in the list, 0 when nowhere.
+   function Place_Of (B : Base; Id : String) return Natural is
+     (Lists.Position (B.List, Id));
 
    procedure Fired_Counts_And_Shows (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -145,14 +142,14 @@ package body Synapse.Brain.Base.Tests is
       B : Base;
    begin
       Make (B, A_Fragment ("a"));
-      Make (B, A_Fragment ("b", Project => "wd"));
+      Make (B, A_Fragment ("b", Topic => "wd"));
       Make (B, A_Fragment ("c", Source => "notes/c.md"));
-      Make (B, A_Fragment ("d", Source => "notes/c.md", Project => "wd"));
+      Make (B, A_Fragment ("d", Source => "notes/c.md", Topic => "wd"));
       Next (B, Fired, "f-a", "s2", "t-a");
       Next (B, Fired, "f-c", "s2", "t-c");
       Next (B, Used, Note, "s2");
-      Assert (Place_Of (B, "f-a") = 1, "a moved");
-      Assert (Place_Of (B, "f-b", "wd") = 1, "b moved in its own list");
+      Assert (Place_Of (B, "f-b") = 1, "b moved, whatever its topic");
+      Assert (Place_Of (B, "f-a") = 2, "a moved");
       Assert (B.Counts ("t-a").Helped = 1, "a helped");
       Assert (B.Counts ("t-c").Helped = 0, "c has another source");
    end A_Used_Locator;
@@ -209,11 +206,11 @@ package body Synapse.Brain.Base.Tests is
    begin
       Make (B, A_Fragment ("a"));
       Next (B, Fired, "f-a", "s1", "t-a");
-      Make (B, A_Fragment ("b", Source => "session claude s1"));
-      Make (B, A_Fragment ("c", Project => "wd"), Size => 2);
-      Make (B, A_Fragment ("d", Source => "notes/d.md"), Size => 2);
-      Assert (not B.Fragments.Contains ("f-a"), "a is gone");
-      Assert (B.Fragments.Contains ("f-c"), "another list");
+      Make (B, A_Fragment ("b", Source => "session claude:s1"));
+      Make
+        (B, A_Fragment ("d", Source => "notes/d.md", Topic => "wd"),
+         Size => 2);
+      Assert (not B.Fragments.Contains ("f-a"), "one list for all topics");
       Assert (B.Left.Length = 1, "one trigger is left over");
       Assert
         (B.Left (1) = (A_Trigger ("t-a", "a"), +Note, +""), "it is a's");
@@ -235,7 +232,7 @@ package body Synapse.Brain.Base.Tests is
       Assert (B.Left.Length = 3, "a, d and e");
       Assert (B.Left (1).Trigger.Id = "t-a", "the last one out first");
       Assert (B.Fragments.Contains ("f-g"), "the newest one stays");
-      Assert (B.Fragments.Length = 2, "and c in its own list");
+      Assert (B.Fragments.Length = 1, "and nothing else");
 
       for N in 1 .. Max_Leftovers + 1 loop
          Make (B, A_Fragment ("x" & N'Image), Size => 1);
@@ -267,10 +264,9 @@ package body Synapse.Brain.Base.Tests is
       Assert (not B.Counts.Contains ("t-old"), "a trigger that went");
       Assert (B.Open.Is_Empty, "another text is another statement");
 
-      F.Project := +"wd";
+      F.Topic := +"wd";
       Make (B, F);
-      Assert (Place_Of (B, "f-a") = 0, "not in the old list");
-      Assert (Place_Of (B, "f-a", "wd") = 1, "but in the new one");
+      Assert (Place_Of (B, "f-a") = 2, "also with another topic");
 
       F.Id := +"";
       Make (B, F);
@@ -428,11 +424,11 @@ package body Synapse.Brain.Base.Tests is
       Next
         (B,
          (Kind    => Slept,
-          Harness => Codex,
+          Origin  => +"codex",
           At_Time => +"2026-12-23T09:00:00+01:00",
           others  => <>));
-      Assert (B.Last_Sleep (Codex) = "2026-12-23", "the date");
-      Assert (not B.Last_Sleep.Contains (Claude), "of one harness");
+      Assert (B.Last_Sleep ("codex") = "2026-12-23", "the date");
+      Assert (not B.Last_Sleep.Contains ("claude"), "of one origin");
    end Gaps_And_Sleep;
 
    procedure The_Table_Of_Words (T : in out Test_Cases_Class) is
@@ -470,6 +466,84 @@ package body Synapse.Brain.Base.Tests is
       Assert (Holders (B, "b").Is_Empty, "gone");
    end The_Table_Of_Words;
 
+   --  The experience e-Name with the trigger t-Name on the word Name.
+   function An_Experience (Name : String) return Experiences.Experience is
+   begin
+      return E : Experiences.Experience do
+         E.What    := A_Fragment (Name, Source => "session claude:s1");
+         E.What.Id := +("e-" & Name);
+      end return;
+   end An_Experience;
+
+   procedure Acts_Are_Counted (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base;
+
+      procedure Use_It (Target, Session : String) is
+      begin
+         Next
+           (B,
+            (Kind    => Used,
+             At_Time => +"2026-12-23T09:00:00+01:00",
+             Origin  => +"codex",
+             Session => +Session,
+             Target  => +Target,
+             others  => <>));
+      end Use_It;
+   begin
+      Make (B, A_Fragment ("a"));
+      Use_It ("e-a", "s2");
+      Use_It ("e-a", "s3");
+      Use_It ("e-a", "");
+      Use_It ("f-a", "s2");
+      Use_It (Note, "s2");
+      Next (B, Remembered, "e-b", "s2");
+      Assert (B.Acts.Length = 1, "only of the experience that was used");
+      Assert (B.Acts ("e-a").Length = 2, "only with a session");
+      Assert
+        (Experiences."="
+           (B.Acts ("e-a") (1),
+            (Session => +"session codex:s2",
+             At_Time => +"2026-12-23T09:00:00+01:00")),
+         "the session as in a source, and the time");
+      Assert (B.Ordinal = 7, "every entry is counted");
+   end Acts_Are_Counted;
+
+   procedure Experiences_In_The_Base (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B     : Base;
+      Items : Experiences.Experience_Vectors.Vector;
+
+      function Is_Held (Id, Word : String) return Boolean is
+        (Holders (B, Word).Contains ((Of_Experience, +Id, 0)));
+   begin
+      Make (B, A_Fragment ("a"), Size => 1);
+      Items.Append (An_Experience ("a"));
+      Items.Append (An_Experience ("b"));
+      Set_Experiences (B, Items);
+      Assert (Is_Held ("e-a", "a") and then Is_Held ("e-b", "b"), "held");
+      Assert (Holders (B, "a").Contains ((Of_Fragment, +"f-a", 0)),
+              "beside the fact with the same word");
+      Compile (B);
+      Assert (Is_Held ("e-b", "b"), "held after compiling");
+
+      Assert (Has (B, Layers.Experience, "e-a"), "in its layer");
+      Assert (not Has (B, Layers.Facts, "e-a"), "not in that of the facts");
+      Assert (not Has (B, Layers.Experience, "f-a"), "nor the other way");
+      Assert (Get (B, Layers.Experience, "e-b").Id = "e-b", "is given");
+
+      Assert (B.Fragments.Length = 1, "no fact is added or pushed out");
+      Assert (Place_Of (B, "e-a") = 0, "in no list");
+      Assert (Lists.Places (B.List).Length = 1, "the list as before");
+
+      Items.Delete_First;
+      Set_Experiences (B, Items);
+      Assert (not Has (B, Layers.Experience, "e-a"), "one that is gone");
+      Assert (Has (B, Layers.Experience, "e-b"), "one that stayed");
+      Compile (B);
+      Assert (not Is_Held ("e-a", "a"), "its word is gone too");
+   end Experiences_In_The_Base;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -506,6 +580,11 @@ package body Synapse.Brain.Base.Tests is
       Register_Routine (T, A_Renamed_Note'Access, "A renamed note");
       Register_Routine (T, Gaps_And_Sleep'Access, "Gaps and sleep");
       Register_Routine (T, The_Table_Of_Words'Access, "The table of words");
+      Register_Routine
+        (T, Acts_Are_Counted'Access, "The uses of an experience are counted");
+      Register_Routine
+        (T, Experiences_In_The_Base'Access,
+         "Experiences take no place from the facts");
    end Register_Tests;
 
 end Synapse.Brain.Base.Tests;

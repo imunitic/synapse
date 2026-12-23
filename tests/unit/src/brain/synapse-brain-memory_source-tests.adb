@@ -21,7 +21,7 @@ package body Synapse.Brain.Memory_Source.Tests is
      (Id      => U ("id-" & Locator),
       Title   => U (Title),
       Link    => U ("link-" & Locator),
-      Project => U (General),
+      Topic   => U (General),
       Locator => U (Locator),
       Changed => U (Changed));
 
@@ -34,17 +34,6 @@ package body Synapse.Brain.Memory_Source.Tests is
       end loop;
       return To_String (Result);
    end Locators;
-
-   procedure A_Harness_Is_Its_Image_And_Back (T : in out Test_Cases_Class) is
-      pragma Unreferenced (T);
-   begin
-      for H in Harness_Kind loop
-         Assert (Harness_Of (Image (H)) = H, Image (H));
-      end loop;
-      Assert (Image (Claude) = "claude", "lower case");
-      Assert (Harness_Of ("vim") = Unknown, "another program");
-      Assert (Harness_Of ("") = Unknown, "no program");
-   end A_Harness_Is_Its_Image_And_Back;
 
    procedure Changed_Since_Gives_The_Later_Items
      (T : in out Test_Cases_Class)
@@ -135,9 +124,6 @@ package body Synapse.Brain.Memory_Source.Tests is
    procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
-      Register_Routine
-        (T, A_Harness_Is_Its_Image_And_Back'Access,
-         "A harness is its image and back");
       Register_Routine
         (T, Changed_Since_Gives_The_Later_Items'Access,
          "Changed_Since gives the later items");

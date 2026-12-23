@@ -38,11 +38,11 @@ package body Synapse.Hooks.Dispatch is
 
    function Harness_In
      (Args : Synapse.Commands.Lists.Vector)
-      return Synapse.Brain.Harness_Kind
+      return Synapse.Brain.Agents.Harness_Kind
    is
      (if Natural (Args.Length) >= 3 and then Args (2) = "--harness"
-      then Synapse.Brain.Harness_Of (To_String (Args (3)))
-      else Synapse.Brain.Unknown);
+      then Synapse.Brain.Agents.Harness_Of (To_String (Args (3)))
+      else Synapse.Brain.Agents.Unknown);
 
    function Run
      (Env : Environment; Args : Synapse.Commands.Lists.Vector)

@@ -46,7 +46,7 @@ package Synapse.Brain.Vault_Source is
      (S : in out Vault_Source; Query : String; Limit : Positive)
       return Port.Item_Vectors.Vector;
 
-   --  The project is the note's `project`, else the prefix of its id when
+   --  The topic is the note's `project`, else the prefix of its id when
    --  `synapse-projects.conf` has it, else General.
    overriding
    function Describe

@@ -155,18 +155,18 @@ package body Synapse.Brain.Vault_Source.Tests is
       F   : aliased Synapse.Test_Environment.Fixture;
       S   : Vault_Source;
 
-      function Project (Locator : String) return String is
-        (To_String (S.Describe (Locator).Value.Project));
+      function Topic (Locator : String) return String is
+        (To_String (S.Describe (Locator).Value.Topic));
    begin
       Open_Vault (F, Dir, S);
       Put (Dir, "field.md", Note ("project: ""gd""" & LF & "note_id: wd-1"));
       Put (Dir, "prefix.md", Note ("note_id: wd-2"));
       Put (Dir, "unknown.md", Note ("note_id: note-3"));
       Put (Dir, "none.md", "text");
-      Check (Project ("field.md"), "gd", "the field wins");
-      Check (Project ("prefix.md"), "wd", "a known prefix");
-      Check (Project ("unknown.md"), General, "an unknown prefix");
-      Check (Project ("none.md"), General, "nothing");
+      Check (Topic ("field.md"), "gd", "the field wins");
+      Check (Topic ("prefix.md"), "wd", "a known prefix");
+      Check (Topic ("unknown.md"), General, "an unknown prefix");
+      Check (Topic ("none.md"), General, "nothing");
       Remove (Dir);
    exception
       when others =>

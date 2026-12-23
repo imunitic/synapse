@@ -1,11 +1,11 @@
+with Synapse.Adapters.Projects;
 with Synapse.Adapters.System_Spawner;
 with Synapse.Adapters.Work_Dirs;
 with Synapse.Brain.Lookups;
-with Synapse.Brain.Projects;
 
 package body Synapse.Hooks.Brain_Support is
 
-   use type Synapse.Brain.Harness_Kind;
+   use type Synapse.Brain.Agents.Harness_Kind;
    use type Synapse.Brain.Store.State;
 
    package Store renames Synapse.Brain.Store;
@@ -13,11 +13,11 @@ package body Synapse.Hooks.Brain_Support is
    function Session_Of
      (Env     : Environment;
       P       : Common.Payload;
-      Harness : Synapse.Brain.Harness_Kind) return Maybe_Session
+      Harness : Synapse.Brain.Agents.Harness_Kind) return Maybe_Session
    is
       S : Session;
    begin
-      if Harness = Synapse.Brain.Unknown
+      if Harness = Synapse.Brain.Agents.Unknown
         or else Common.Str (P, "agent_id").Found
       then
          return (Found => False);
@@ -35,9 +35,9 @@ package body Synapse.Hooks.Brain_Support is
          if Id.Found then
             S.Id := Id.Value;
          end if;
-         S.Project :=
+         S.Topic :=
            To_Unbounded_String
-             (Synapse.Brain.Projects.Of_Checkout
+             (Synapse.Adapters.Projects.Project_At
                 (Env.Vars.all,
                  (if Cwd.Found then To_String (Cwd.Value) else ".")));
       end;
@@ -59,9 +59,9 @@ package body Synapse.Hooks.Brain_Support is
    begin
       for E of Whole loop
          E.At_Time := To_Unbounded_String (Env.Clock.Timestamp);
-         E.Harness := S.Harness;
+         E.Origin  := Synapse.Brain.Agents.Origin_Of (S.Harness);
          E.Session := S.Id;
-         E.Project := S.Project;
+         E.Topic   := S.Topic;
       end loop;
       return Store.Add (To_String (S.Root), Whole);
    exception
@@ -85,9 +85,9 @@ package body Synapse.Hooks.Brain_Support is
         Synapse.Brain.Lookups.Look_Up
           (Known.Base,
            (Text    => To_Unbounded_String (Text),
-            Project => S.Project,
+            Topic   => S.Topic,
             Session => S.Id,
-            Harness => S.Harness,
+            Origin  => Synapse.Brain.Agents.Origin_Of (S.Harness),
             State   => State),
            S.Settings.Shown);
       if Answer.Fired.Is_Empty or else not Add (Env, S, Answer.Fired) then

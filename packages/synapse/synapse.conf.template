@@ -61,12 +61,13 @@ SYNAPSE_GRAMMARS_DIR="$HOME/.cache/synapse/grammars"
 # find new fragments, and so uses tokens. "on" or "off". Default off if unset.
 #SYNAPSE_BRAIN_SLEEP=off
 
-# Which fragment leaves a full list: "oldest" or "random". Default oldest if
+# Which fragment leaves the full list: "oldest" or "random". Default oldest if
 # unset.
 #SYNAPSE_BRAIN_EVICT=oldest
 
-# How many fragments each list of the brain holds. Default 200 if unset.
-#SYNAPSE_BRAIN_SIZE=200
+# How many fragments the brain holds, the pinned ones not counted. Default 1000
+# if unset.
+#SYNAPSE_BRAIN_SIZE=1000
 
 # How many fragments one lookup shows at most. Default 2 if unset.
 #SYNAPSE_BRAIN_SHOWN=2
@@ -74,3 +75,22 @@ SYNAPSE_GRAMMARS_DIR="$HOME/.cache/synapse/grammars"
 # The most tokens the sleep runs of one day use, all harnesses together.
 # Default 300000 if unset.
 #SYNAPSE_BRAIN_SLEEP_TOKENS=300000
+
+# What happened in past sessions and where a topic stands. "on" or "off"; off neither brings it up nor writes it. Default on if unset.
+#SYNAPSE_BRAIN_EXPERIENCE=on
+
+# The most experiences one session writes, not counting the one on where the
+# work stands. Default 5 if unset.
+#SYNAPSE_BRAIN_EXPERIENCE_SESSION=5
+
+# The most experiences of all topics together, not counting those on where a
+# topic stands. Default 100 if unset.
+#SYNAPSE_BRAIN_EXPERIENCE_SIZE=100
+
+# Days until an experience is forgotten, also the one on where a topic stands
+# when nobody changed it. Default 30 if unset.
+#SYNAPSE_BRAIN_EXPERIENCE_DAYS=30
+
+# The same for small things and for open points that were closed. Default 7 if
+# unset.
+#SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS=7

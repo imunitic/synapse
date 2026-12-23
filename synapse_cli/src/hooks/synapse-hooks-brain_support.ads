@@ -1,6 +1,7 @@
 with Ada.Strings.Unbounded;
 
 with Synapse.Adapters.Brain_Settings;
+with Synapse.Brain.Agents;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Store;
 with Synapse.Core.Text_Lists;
@@ -20,13 +21,14 @@ package Synapse.Hooks.Brain_Support is
       --  The root of the work directories, never "".
       Root     : Unbounded_String;
 
-      Harness  : Synapse.Brain.Harness_Kind := Synapse.Brain.Unknown;
+      Harness  : Synapse.Brain.Agents.Harness_Kind :=
+        Synapse.Brain.Agents.Unknown;
 
       --  The id the harness gave the session, "" when the payload has none.
       Id       : Unbounded_String;
 
       --  The project of the payload's `cwd`.
-      Project  : Unbounded_String;
+      Topic    : Unbounded_String;
    end record;
 
    type Maybe_Session (Found : Boolean := False) is record
@@ -47,7 +49,16 @@ package Synapse.Hooks.Brain_Support is
    function Session_Of
      (Env     : Environment;
       P       : Common.Payload;
-      Harness : Synapse.Brain.Harness_Kind) return Maybe_Session;
+      Harness : Synapse.Brain.Agents.Harness_Kind) return Maybe_Session;
+
+   --  S as `synapse brain` takes it, as in `claude:<id>`.
+   function Name_Of (S : Session) return String is
+     (Synapse.Brain.Agents.Image (S.Harness) & ":" & To_String (S.Id))
+   with Pre => S.Id /= "";
+
+   --  Whether S can write experience and be asked for it.
+   function Has_Experience (S : Session) return Boolean is
+     (S.Settings.Experience and then S.Id /= "");
 
    --  What the brain knows now.
    function Open (S : Session) return Synapse.Brain.Store.Opened;

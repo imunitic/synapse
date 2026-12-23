@@ -1,7 +1,6 @@
-with Ada.Strings.Unbounded;
-
 with GNAT.OS_Lib;
 
+with Synapse.Adapters.Brain_Settings;
 with Synapse.Adapters.File_Bytes;
 with Synapse.Brain.Fragments;
 with Synapse.Brain.Record_File;
@@ -20,6 +19,7 @@ package body Synapse.Test_Brain is
    package Store renames Synapse.Brain.Store;
 
    use type Entries.Entry_Kind;
+   use type Synapse.Brain.Experiences.Experience_Kind;
 
    function "+" (S : String) return Unbounded_String
    renames To_Unbounded_String;
@@ -51,7 +51,7 @@ package body Synapse.Test_Brain is
       Any     : Boolean := True;
       State   : Synapse.Brain.Situation := Synapse.Brain.Neither;
       Foreign : Boolean := False;
-      Project : String  := "")
+      Topic   : String  := "")
    is
       T : Fragments.Trigger;
       F : Fragments.Fragment;
@@ -62,9 +62,9 @@ package body Synapse.Test_Brain is
       T.State := State;
       F.Id := +("f-" & Name);
       F.Text := +("Text of " & Name);
-      F.Source := +"session claude s0";
+      F.Source := +"session claude:s0";
       F.Foreign := Foreign;
-      F.Project := +Project;
+      F.Topic := +Topic;
       F.Triggers.Append (T);
       Add (Dir, (Kind => Entries.Fragment_Made, Made => F, others => <>));
    end Learn;
@@ -75,6 +75,46 @@ package body Synapse.Test_Brain is
         (Dir,
          (Kind => Entries.Pinned, Target => +("f-" & Name), others => <>));
    end Pin;
+
+   procedure Remember
+     (Dir     : Scratch;
+      Matter      : String;
+      Id          : out Unbounded_String;
+      Kind        : Synapse.Brain.Experiences.Experience_Kind :=
+        Synapse.Brain.Experiences.Happened;
+      Topic       : String := "";
+      Session     : String := "s0";
+      Changed     : String := "2026-12-22T10:00:00+01:00";
+      Marked      : String := "";
+      Private_One : Boolean := False)
+   is
+      Settings : constant Synapse.Adapters.Brain_Settings.Settings :=
+        (others => <>);
+      E        : Synapse.Brain.Experiences.Experience;
+      T        : Fragments.Trigger;
+      Why      : Unbounded_String;
+   begin
+      E.Kind := Kind;
+      E.What.Text := +("Memory of " & Matter);
+      E.What.Source :=
+        +Fragments.Session_Source ("claude", Session);
+      E.What.Topic := +Topic;
+      E.What.Is_Private := Private_One;
+      E.Made := +Changed;
+      E.Changed := +Changed;
+      if Kind /= Synapse.Brain.Experiences.Stand then
+         E.What.Title := +Matter;
+         T.Terms := Synapse.Core.Text_Lists.Vectors.To_Vector (+Matter, 1);
+         E.What.Triggers.Append (T);
+      end if;
+      Store.Remember (Root (Dir), E, "", Settings, Id, Why);
+      if Why = "" and then Marked /= "" then
+         Store.Mark (Root (Dir), To_String (Id), Marked, Why);
+      end if;
+      if Why /= "" then
+         raise Program_Error with To_String (Why);
+      end if;
+   end Remember;
 
    procedure Clear_Session (Dir : Scratch; Session : String) is
    begin

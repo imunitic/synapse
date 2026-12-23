@@ -2,14 +2,17 @@ with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Synapse.Adapters.File_Bytes;
-with Synapse.Test_Environment;
-with Synapse.Test_Scratch;
-with Synapse.Test_Repo;
-with Synapse.Test_Vault;
+with Synapse.Brain.Agents;
 with Synapse.Commands;
+with Synapse.Test_Environment;
+with Synapse.Test_Repo;
+with Synapse.Test_Scratch;
+with Synapse.Test_Vault;
 with AUnit.Assertions;
 
 package body Synapse.Hooks.Dispatch.Tests is
+
+   package Agents renames Synapse.Brain.Agents;
 
    use AUnit.Assertions;
 
@@ -123,24 +126,24 @@ package body Synapse.Hooks.Dispatch.Tests is
      (T : in out Test_Cases_Class)
    is
       pragma Unreferenced (T);
-      use type Synapse.Brain.Harness_Kind;
+      use type Agents.Harness_Kind;
       F : aliased Fixture;
    begin
-      for H in Synapse.Brain.Harness_Kind loop
+      for H in Agents.Harness_Kind loop
          Assert
            (Harness_In
-              (Args ("stop-nudge", "--harness", Synapse.Brain.Image (H))) = H,
+              (Args ("stop-nudge", "--harness", Agents.Image (H))) = H,
             H'Image);
       end loop;
       Assert
-        (Harness_In (Args) = Synapse.Brain.Unknown
-         and then Harness_In (Args ("stop-nudge")) = Synapse.Brain.Unknown
+        (Harness_In (Args) = Agents.Unknown
+         and then Harness_In (Args ("stop-nudge")) = Agents.Unknown
          and then Harness_In (Args ("stop-nudge", "--harness")) =
-           Synapse.Brain.Unknown
+           Agents.Unknown
          and then Harness_In (Args ("stop-nudge", "--harness", "wat")) =
-           Synapse.Brain.Unknown
+           Agents.Unknown
          and then Harness_In (Args ("stop-nudge", "claude", "codex")) =
-           Synapse.Brain.Unknown,
+           Agents.Unknown,
          "none, no value, another word, no option");
 
       --  Whatever follows the name, the hook runs.

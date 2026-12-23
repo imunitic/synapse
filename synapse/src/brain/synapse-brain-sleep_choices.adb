@@ -39,10 +39,10 @@ package body Synapse.Brain.Sleep_Choices is
          else 1);
 
       function May_Meet (Left, Right : String) return Boolean is
-         L : constant Unbounded_String := B.Fragments (Left).Project;
-         R : constant Unbounded_String := B.Fragments (Right).Project;
+         L : constant Unbounded_String := B.Fragments (Left).Topic;
+         R : constant Unbounded_String := B.Fragments (Right).Topic;
       begin
-         return Lookups.Belongs (L, R) or else Lookups.Belongs (R, L);
+         return Lookups.Is_Home (L, R) or else Lookups.Is_Home (R, L);
       end May_Meet;
 
       procedure Count (Left, Right : String) is
@@ -120,7 +120,7 @@ package body Synapse.Brain.Sleep_Choices is
                  (Locator, "/", Ada.Strings.Backward) - 1));
 
       function Place_Of (Id : Unbounded_String) return String is
-        (To_String (B.Fragments (To_String (Id)).Project) & LF
+        (To_String (B.Fragments (To_String (Id)).Topic) & LF
          & Folder_Of (To_String (B.Fragments (To_String (Id)).Source)));
 
       --  The first fragment of each note, by a hash of the note and Seed.

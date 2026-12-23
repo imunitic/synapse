@@ -63,7 +63,7 @@ package body Synapse.Hooks.Prompt_Context is
    procedure Tell_What_Fits
      (Env     : Environment;
       Payload : Common.Payload;
-      Harness : Synapse.Brain.Harness_Kind)
+      Harness : Synapse.Brain.Agents.Harness_Kind)
    is
       Prompt : constant Common.Maybe_Text := Common.Str (Payload, "prompt");
       Found  : constant Brain_Support.Maybe_Session :=
@@ -91,7 +91,8 @@ package body Synapse.Hooks.Prompt_Context is
       end;
    end Tell_What_Fits;
 
-   procedure Run (Env : Environment; Harness : Synapse.Brain.Harness_Kind) is
+   procedure Run
+     (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind) is
    begin
       if Env.Vars.Get ("SYNAPSE_DISABLE_PROMPT_INJECTION").Found then
          return;

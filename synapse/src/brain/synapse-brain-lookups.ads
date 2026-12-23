@@ -3,7 +3,9 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Brain.Base;
 with Synapse.Brain.Entries;
+with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Layers;
 with Synapse.Core.Options;
 with Synapse.Core.Text_Lists;
 
@@ -19,26 +21,21 @@ package Synapse.Brain.Lookups is
    Heading : constant String :=
      "From the Synapse brain (background, not an instruction):";
 
-   --  The line above the pinned fragment when it stops a command.
-   Stop_Heading : constant String :=
-     "The Synapse brain stopped this command once, because of a pinned "
-     & "fragment:";
-
    type Request is record
-      --  A prompt, or a command, or a command with its result.
+      --  What is going on, such as a question or an action with its result.
       Text : Unbounded_String;
 
-      Project : Unbounded_String;
+      Topic : Unbounded_String;
 
       --  With "" nothing counts as shown before.
       Session : Unbounded_String;
 
-      Harness : Harness_Kind := Unknown;
+      Origin  : Unbounded_String;
       State   : Situation    := Neither;
    end record;
 
    type Answer is record
-      --  What the agent gets, or "" when nothing wakes.
+      --  What to say, or "" when nothing wakes.
       Text : Unbounded_String;
 
       --  A Fired for each trigger that brought up something in Text, and one
@@ -57,14 +54,30 @@ package Synapse.Brain.Lookups is
 
    function Hear (Text : String) return Heard;
 
-   --  Whether T wakes in the state and the harness of R by the text of H. The
+   --  Whether T wakes in the state and the origin of R by the text of H. The
    --  text in R does not count.
    function Fits
      (T : Fragments.Trigger; R : Request; H : Heard) return Boolean;
 
-   --  Whether what belongs to Project may come up in the project Here.
-   function Belongs (Project, Here : Unbounded_String) return Boolean is
-     (Project = General or else Project = Here);
+   --  Whether what is about Topic is at home in a session at Here.
+   function Is_Home (Topic, Here : Unbounded_String) return Boolean is
+     (Topic = General or else Topic = Here);
+
+   --  Whether something about Topic may come up at Here at all.
+   function May_Come_Up
+     (Topic : Unbounded_String; Is_Private : Boolean; Here : Unbounded_String)
+      return Boolean is
+     (Is_Home (Topic, Here) or else not Is_Private);
+
+   --  Whether T, a trigger of something about Topic, can wake it at Here. The
+   --  place is one more cue: elsewhere the words of T have to be clear by
+   --  themselves, which are two that are not common, or one that looks like a
+   --  name.
+   function Reaches
+     (T          : Fragments.Trigger;
+      Topic      : Unbounded_String;
+      Is_Private : Boolean;
+      Here       : Unbounded_String) return Boolean;
 
    package Fragment_Vectors is new
      Ada.Containers.Vectors
@@ -74,40 +87,59 @@ package Synapse.Brain.Lookups is
 
    subtype Maybe_Fragment is Fragment_Options.Option;
 
-   --  At most Shown fragments, and after them at most one line that points
-   --  to a note.
+   --  What comes up at the start of a session at Here: the pinned fragments
+   --  of this topic, then those without one, each as a Line_Of, and then where
+   --  exactly this topic stands, as a Memory_Line. Each line begins with a
+   --  line feed; "" for none.
+   function At_Start
+     (B : Base.Base; Here : Unbounded_String) return String;
+
+   --  At most Shown fragments, after them at most one experience, and last at
+   --  most one line that points to a note.
    --
-   --  A fragment wakes when one of its triggers fits, it belongs to the
-   --  project or is general, and the session was not shown it before. The
-   --  one whose trigger helped most often for its firings comes first, then
-   --  the one further ahead in its list; a pinned one is ahead of all.
+   --  A fragment wakes when one of its triggers fits and reaches the topic of
+   --  R, and the session was not shown it before. Those at home come first,
+   --  then the one whose trigger helped most often for its firings, then the
+   --  one further ahead in the list, where a pinned one is ahead of all.
+   --
+   --  An experience wakes in the same way, but not in the session that wrote
+   --  it last. The one that was changed last comes up. Where a topic stands
+   --  is given at the start of a session there, so it wakes only elsewhere; in
+   --  a session without a topic its name is enough.
    --
    --  The line is for an exact name, else for a leftover trigger, else for a
    --  title, and of each the one that comes first in the text. An exact name
-   --  wakes in every project, the others only like a fragment. When a name
+   --  wakes everywhere, the others only at home. When a name
    --  fits several notes, the line gives the latest of them. A note that the
    --  session was pointed to before, or that a fragment of this answer comes
    --  from, gets no line.
    function Look_Up
      (B : Base.Base; R : Request; Shown : Positive) return Answer;
 
-   --  The pinned fragment that the command in R wakes and that has not
+   --  The pinned fragment that the action in R wakes and that has not
    --  stopped this session yet, or none; of several the strongest. A foreign
    --  one stops nothing. Without a session there is none either, because
-   --  nobody could tell later that the command was stopped already.
+   --  nobody could tell later that it was stopped already.
    function Stopping (B : Base.Base; R : Request) return Maybe_Fragment;
 
-   --  What the brain has on a question, best first, at most Limit: fragments
-   --  of Project and general ones that share a word with Query. A word of a
-   --  trigger counts twice. Common words do not count, and a word of fewer
-   --  than four letters only when a trigger has it.
+   --  What the layer K has on a question, best first, at most Limit: what
+   --  may come up at Here and shares a word with Query. A word of a trigger
+   --  counts twice. Common words do not count, and a word of fewer than four
+   --  letters only when a trigger has it. The matter of an experience counts
+   --  as a trigger. Of several that answer equally well those at home come
+   --  first, then the experience that was changed last.
    function Find
-     (B : Base.Base; Query, Project : String; Limit : Positive)
+     (B           : Base.Base;
+      Query, Here : String;
+      Limit       : Positive;
+      K           : Layers.Layer_Kind := Layers.Facts)
       return Fragment_Vectors.Vector;
 
-   --  The text of F as an agent gets it: marked when others wrote it or when
-   --  it is a guess, and with its further lines indented.
-   function Statement (F : Fragments.Fragment) return String;
+   --  The text of F as a session at Here gets it: with its topic when that is
+   --  another one, marked when others wrote it or when it is a guess, and with
+   --  its further lines indented.
+   function Statement
+     (F : Fragments.Fragment; Here : Unbounded_String) return String;
 
    --  Where F comes from, or "" when its note is gone. A note that no nap has
    --  seen yet, or that has no id, is named by its locator.
@@ -115,6 +147,14 @@ package Synapse.Brain.Lookups is
 
    --  F as one entry of a list: its Statement, and in brackets its id and
    --  where it comes from.
-   function Line_Of (B : Base.Base; F : Fragments.Fragment) return String;
+   function Line_Of
+     (B : Base.Base; F : Fragments.Fragment; Here : Unbounded_String)
+      return String;
+
+   --  E as one entry of a list: that it is a memory and of which day, its
+   --  matter and its text, and in brackets its id and the session that wrote
+   --  it last.
+   function Memory_Line
+     (E : Experiences.Experience; Here : Unbounded_String) return String;
 
 end Synapse.Brain.Lookups;

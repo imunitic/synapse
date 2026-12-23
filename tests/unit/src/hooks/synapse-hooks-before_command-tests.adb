@@ -5,12 +5,15 @@ with Ada.Strings.Unbounded;
 with AUnit.Assertions;
 
 with Synapse.Adapters.File_Bytes;
+with Synapse.Brain.Agents;
 with Synapse.Brain.Entries;
 with Synapse.Test_Brain;
 with Synapse.Test_Environment;
 with Synapse.Test_Scratch;
 
 package body Synapse.Hooks.Before_Command.Tests is
+
+   package Agents renames Synapse.Brain.Agents;
 
    use Ada.Strings.Unbounded;
    use AUnit.Assertions;
@@ -28,7 +31,7 @@ package body Synapse.Hooks.Before_Command.Tests is
    function Asked
      (F       : aliased in out Fixture;
       Command : String;
-      Harness : Synapse.Brain.Harness_Kind := Synapse.Brain.Claude;
+      Harness : Agents.Harness_Kind := Agents.Claude;
       Extra   : String := "") return String is
    begin
       F.Console.Clear;
@@ -61,7 +64,7 @@ package body Synapse.Hooks.Before_Command.Tests is
          = "{""hookSpecificOutput"":{""hookEventName"":""PreToolUse"""
            & ",""permissionDecision"":""deny"",""permissionDecisionReason"":"
            & """The Synapse brain stopped this command once, because of a "
-           & "pinned fragment:\n- Text of 1 [f-1; session claude s0]\n"
+           & "pinned fragment:\n- Text of 1 [f-1; session claude:s0]\n"
            & "Send the same command again to run it.""}}" & ASCII.LF,
          "the first time: " & F.Console.Out_Text);
       declare
@@ -91,22 +94,22 @@ package body Synapse.Hooks.Before_Command.Tests is
       Use_Brain (F, Dir);
       Learn (Dir, "1", "hello-ok");
       Pin (Dir, "1");
-      for H in Synapse.Brain.Claude .. Synapse.Brain.Codex loop
+      for H in Agents.Claude .. Agents.Codex loop
          --  Both samples have the same session id.
          F.Console.Clear;
          F.Console.Set_Stdin
            (Synapse.Adapters.File_Bytes.Read
-              ("fixtures/brain/hooks/" & Synapse.Brain.Image (H)
+              ("fixtures/brain/hooks/" & Agents.Image (H)
                & "-PreToolUse.json",
                100_000));
          Run (Env (F), H);
          Assert
            (Is_Denial (F.Console.Out_Text)
-            = Synapse.Brain."=" (H, Synapse.Brain.Claude),
+            = Agents."=" (H, Agents.Claude),
             "stopped in one, known in the other: " & H'Image);
       end loop;
       Assert
-        (Is_Denial (Asked (F, "echo hello-ok", Synapse.Brain.Opencode)),
+        (Is_Denial (Asked (F, "echo hello-ok", Agents.Opencode)),
          "another session, in OpenCode");
       Remove (Dir);
    exception
@@ -168,7 +171,7 @@ package body Synapse.Hooks.Before_Command.Tests is
       Learn (Dir, "1", "deploy");
       Pin (Dir, "1");
       Assert
-        (Asked (F, "make deploy", Synapse.Brain.Unknown) = "",
+        (Asked (F, "make deploy", Agents.Unknown) = "",
          "without a harness");
       Assert
         (Asked (F, "make deploy", Extra => """agent_id"": ""a1"", ") = "",
@@ -231,7 +234,7 @@ package body Synapse.Hooks.Before_Command.Tests is
       Break_Base (Dir);
       Assert (Asked (F, "make deploy") = "", "a broken base");
       F.Console.Set_Stdin ("no json");
-      Run (Env (F), Synapse.Brain.Claude);
+      Run (Env (F), Agents.Claude);
       Assert (F.Console.Out_Text = "", "a broken payload");
       Remove (Dir);
    exception

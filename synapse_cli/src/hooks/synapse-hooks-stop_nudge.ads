@@ -1,20 +1,23 @@
 with Ada.Strings.Unbounded;
 
-with Synapse.Brain;
+with Synapse.Brain.Agents;
 with Synapse.Hooks.Brain_Support;
 
 --  `stop-nudge`: Stop. Every 25 turns, a check-in on whether the session
 --  produced something worth keeping in the vault. It is context and not a
 --  block, which Claude Code labels as feedback and not as an error. With a
 --  brain it asks for the kind of knowledge, which decides between a note, a
---  lesson for the brain and nothing.
+--  lesson for the brain and nothing, and it asks for experience too. For that
+--  alone a session that has written none is asked at its 8th turn already,
+--  because where the work stands matters most after a short session.
 --
 --  Vault sync is not driven from here: a git-backed vault commits from
 --  inside its store's write and pushes on its own threshold. `Pull` runs once
 --  per session, started detached by `session-start`.
 package Synapse.Hooks.Stop_Nudge is
 
-   procedure Run (Env : Environment; Harness : Synapse.Brain.Harness_Kind);
+   procedure Run
+     (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind);
 
    type Tick_Result is record
       --  The nudge, when this call just re-armed it.

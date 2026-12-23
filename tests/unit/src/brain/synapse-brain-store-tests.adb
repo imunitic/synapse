@@ -1,8 +1,9 @@
 with AUnit.Assertions;
 
+with Ada.Calendar;
 with Ada.Directories;
 with Ada.Strings.Fixed;
-with Ada.Strings.Unbounded;
+with GNAT.OS_Lib;
 
 with Synapse.Adapters.File_Bytes;
 with Synapse.Brain.Fragments;
@@ -12,7 +13,6 @@ with Synapse.Test_Scratch;
 
 package body Synapse.Brain.Store.Tests is
 
-   use Ada.Strings.Unbounded;
    use AUnit.Assertions;
    use Synapse.Test_Scratch;
    use type Ada.Directories.File_Size;
@@ -41,7 +41,7 @@ package body Synapse.Brain.Store.Tests is
       T.Terms.Append (+Name);
       F.Id := +("f-" & Name);
       F.Text := +("text of " & Name);
-      F.Source := +"session claude s1";
+      F.Source := +"session claude:s1";
       F.Triggers.Append (T);
       return
         Entries.Entry_Vectors.To_Vector
@@ -460,6 +460,402 @@ package body Synapse.Brain.Store.Tests is
          raise;
    end A_Base_Replaced_While_It_Is_Read;
 
+   ---------------------------------------------------------------------------
+   --  Experiences
+   ---------------------------------------------------------------------------
+
+   No_Experience : constant Adapters.Brain_Settings.Settings :=
+     (Experience => False, others => <>);
+
+   function Holds (Text, Part : String) return Boolean is
+     (Ada.Strings.Fixed.Index (Text, Part) > 0);
+
+   --  An experience of Session as a command hands it to Remember.
+   function Lived
+     (Matter  : String;
+      At_Time : String := Monday;
+      Session : String := "s1") return Experiences.Experience
+   is
+      Cue    : Fragments.Trigger;
+      Result : Experiences.Experience;
+   begin
+      Cue.Terms.Append (+Matter);
+      Result.Made         := +At_Time;
+      Result.Changed      := +At_Time;
+      Result.What.Title   := +Matter;
+      Result.What.Text    := +("what happened to " & Matter);
+      Result.What.Topic   := +"demo";
+      Result.What.Source  := +("session claude:" & Session);
+      Result.What.Triggers.Append (Cue);
+      return Result;
+   end Lived;
+
+   --  Remembers E and returns its id.
+   function Kept (Root : String; E : Experiences.Experience) return String is
+      Id, Why : Unbounded_String;
+   begin
+      Remember (Root, E, "", Usual, Id, Why);
+      Assert (Why = "", "is remembered, but: " & To_String (Why));
+      return To_String (Id);
+   end Kept;
+
+   --  A use of the experience Id by Session.
+   function Use_Of
+     (Id, Session : String) return Entries.Entry_Vectors.Vector
+   is
+      E : Entries.Item (Entries.Used);
+   begin
+      E.At_Time := +Monday;
+      E.Origin  := +"claude";
+      E.Session := +Session;
+      E.Target  := +Id;
+      return Entries.Entry_Vectors.To_Vector (E, 1);
+   end Use_Of;
+
+   --  The experiences Open gives.
+   function Known (Root : String) return Base.Experience_Maps.Map is
+     (Open (Root, Usual).Base.Experiences);
+
+   function Text_Of (Path : String) return String is
+     (Adapters.File_Bytes.Read (Path, Natural'Last));
+
+   procedure Remember_And_Open (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      use type Entries.Entry_Kind;
+      Dir   : constant Scratch := Make;
+      Root  : constant String  := Path (Dir, "work");
+      Id    : constant String  := Kept (Root, Lived ("nap lock"));
+      Items : Entries.Entry_Vectors.Vector;
+      Next  : Natural;
+   begin
+      Assert_State (Root, Ready, "a record with an experience");
+      Assert (Known (Root).Contains (Id), "is opened");
+      Assert
+        (Known (Root) (Id).What.Text = "what happened to nap lock",
+         "with its text");
+      Assert
+        (not Base.Holders (Open (Root, Usual).Base, "nap").Is_Empty,
+         "its words are held");
+
+      Record_File.Read_From (Record_Path (Root), 0, Items, Next);
+      Assert (Natural (Items.Length) = 1, "one entry");
+      Assert (Items (1).Kind = Entries.Remembered, "that it was remembered");
+      Assert (Items (1).Target = Id, "its id");
+      Assert
+        (Items (1).Origin = "claude" and then Items (1).Session = "s1",
+         "the session");
+      Assert
+        (Items (1).Topic = "demo" and then Items (1).At_Time = Monday,
+         "the project and the time");
+      Assert
+        (not Holds (Text_Of (Record_Path (Root)), "happened"),
+         "the record has no text");
+      Assert
+        (not Ada.Directories.Exists (Experience_Lock (Root)),
+         "lock released");
+
+      --  A line that is none does not hide the others.
+      Adapters.File_Bytes.Write
+        (Experience_Path (Root),
+         "broken" & LF & LF & Text_Of (Experience_Path (Root)));
+      Assert (Known (Root).Contains (Id), "beside a broken line");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Remember_And_Open;
+
+   --  Every hook opens the brain, so a file that was never written must not
+   --  cost each of them a pause. The fastest of some counts, because a busy
+   --  machine makes single ones slow.
+   procedure No_Wait_Without_Experiences (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      use type Ada.Calendar.Time;
+      Dir     : constant Scratch := Make;
+      Root    : constant String  := Path (Dir, "work");
+      S       : Memory_Source.Memory_Source;
+      Fastest : Duration := Duration'Last;
+      Began   : Ada.Calendar.Time;
+   begin
+      Put_Note (S);
+      Assert (Add (Root, Made ("one")), "added");
+      Assert (Nap (Root, S) = Done, "a base");
+      Assert
+        (not Ada.Directories.Exists (Experience_Path (Root)),
+         "no experience was ever kept");
+      for I in 1 .. 20 loop
+         Began := Ada.Calendar.Clock;
+         Assert_State (Root, Ready, "without experiences");
+         Fastest := Duration'Min (Fastest, Ada.Calendar.Clock - Began);
+      end loop;
+      Assert
+        (GNAT.OS_Lib.Directory_Separator = '\' or else Fastest < 0.015,
+         "no pause, but the fastest took" & Fastest'Image);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end No_Wait_Without_Experiences;
+
+   procedure Two_Sessions_Remember_At_Once (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Each : constant := 5;
+      Dir  : constant Scratch := Make;
+      Root : constant String  := Path (Dir, "work");
+
+      task type Session (Letter : Character) is
+         entry Finish (Fine : out Boolean);
+      end Session;
+
+      task body Session is
+         All_Written : Boolean := True;
+         Id, Why     : Unbounded_String;
+      begin
+         for I in 1 .. Each loop
+            Remember
+              (Root,
+               Lived ("matter " & Letter & I'Image, Session => [Letter]),
+               "", Usual, Id, Why);
+            All_Written := All_Written and then Why = "";
+         end loop;
+         accept Finish (Fine : out Boolean) do
+            Fine := All_Written;
+         end Finish;
+      exception
+         when others =>
+            accept Finish (Fine : out Boolean) do
+               Fine := False;
+            end Finish;
+      end Session;
+
+      A, B : Boolean;
+   begin
+      declare
+         First  : Session ('a');
+         Second : Session ('b');
+      begin
+         First.Finish (A);
+         Second.Finish (B);
+      end;
+      Assert (A and then B, "every one was taken");
+      Assert
+        (Natural (Known (Root).Length) = 2 * Each,
+         "there:" & Known (Root).Length'Image);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Two_Sessions_Remember_At_Once;
+
+   procedure A_Forgotten_One_Is_Gone (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir   : constant Scratch := Make;
+      Root  : constant String  := Path (Dir, "work");
+      S     : Memory_Source.Memory_Source;
+      Id    : constant String  := Kept (Root, Lived ("walrus"));
+      Other : constant String  := Kept (Root, Lived ("nap lock"));
+      Why   : Unbounded_String;
+
+      procedure Check_File (File : Ada.Directories.Directory_Entry_Type) is
+      begin
+         Assert
+           (not Holds (Text_Of (Ada.Directories.Full_Name (File)), "walrus"),
+            "not in " & Ada.Directories.Simple_Name (File));
+      end Check_File;
+   begin
+      Assert (Add (Root, Use_Of (Id, "s2")), "used");
+      Assert (Nap (Root, S) = Done, "a nap that knows it");
+      Forget (Root, Id, Why);
+      Assert (Why = "", "forgotten, but: " & To_String (Why));
+      Assert (not Known (Root).Contains (Id), "not opened");
+      Assert (Known (Root).Contains (Other), "the other one stays");
+      Ada.Directories.Search
+        (Folder (Root), "",
+         [Ada.Directories.Ordinary_File => True, others => False],
+         Check_File'Access);
+      Assert (Nap (Root, S) = Done, "a nap after it");
+      Assert
+        (not Current_Base (Root).Value.Acts.Contains (Id),
+         "its uses are gone");
+
+      Forget (Root, Id, Why);
+      Assert (Why = "there is no experience " & Id, "got: " & To_String (Why));
+      Forget (Path (Dir, "none"), Id, Why);
+      Assert (Why /= "", "without a brain");
+      Assert
+        (not Ada.Directories.Exists (Path (Dir, "none")), "nothing was made");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Forgotten_One_Is_Gone;
+
+   procedure A_Nap_Forgets_And_Marks (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir     : constant Scratch := Make;
+      Root    : constant String  := Path (Dir, "work");
+      S       : Memory_Source.Memory_Source;
+      Expired : constant String  :=
+        Kept (Root, Lived ("old thing", "2025-11-01T10:00:00Z"));
+      Used    : constant String  := Kept (Root, Lived ("used thing"));
+      Plain   : constant String  := Kept (Root, Lived ("plain thing"));
+      Why     : Unbounded_String;
+   begin
+      Assert (Add (Root, Use_Of (Used, "s2")), "used");
+      Assert (Add (Root, Use_Of (Used, "s3")), "used again");
+      Assert (Add (Root, Use_Of (Expired, "s2")), "the old one too");
+      Assert (Known (Root).Contains (Expired), "there before the nap");
+
+      Assert (Nap (Root, S) = Done, "a nap");
+      Assert (not Known (Root).Contains (Expired), "its time is over");
+      Assert (Known (Root) (Used).Marked = Tuesday, "a candidate");
+      Assert (Known (Root) (Plain).Marked = "", "no candidate");
+      declare
+         Acts : constant Experiences.Act_Maps.Map :=
+           Current_Base (Root).Value.Acts;
+      begin
+         Assert (Acts.Contains (Used), "the uses are kept");
+         Assert (not Acts.Contains (Expired), "not those of the old one");
+      end;
+      Assert
+        (not Ada.Directories.Exists (Experience_Lock (Root)),
+         "lock released");
+
+      --  While another program writes them, they wait and all uses stay.
+      Assert (Add (Root, Use_Of (Expired, "s2")), "used after it was gone");
+      Ada.Directories.Create_Directory (Experience_Lock (Root));
+      Assert (Nap (Root, S) = Done, "a nap without the lock");
+      Assert
+        (Current_Base (Root).Value.Acts.Contains (Expired), "all uses");
+      Ada.Directories.Delete_Directory (Experience_Lock (Root));
+
+      Unmark (Root, Used, Tuesday, Why);
+      Assert (Why = "", "unmarked, but: " & To_String (Why));
+      Assert (Known (Root) (Used).Marked = "", "no mark");
+      Assert (Known (Root) (Used).Decided = Tuesday, "decided");
+      Assert (Nap (Root, S) = Done, "a nap after it");
+      Assert (Known (Root) (Used).Marked = "", "is not marked again");
+
+      Mark (Root, Plain, Tuesday, Why);
+      Assert (Why = "", "marked, but: " & To_String (Why));
+      Assert (Known (Root) (Plain).Marked = Tuesday, "marked by hand");
+      Mark (Root, Expired, Tuesday, Why);
+      Assert (Why /= "", "there is none to mark");
+      Unmark (Root, Expired, Tuesday, Why);
+      Assert (Why /= "", "there is none to unmark");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Nap_Forgets_And_Marks;
+
+   procedure A_Rebuild_Marks_The_Same (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir    : constant Scratch := Make;
+      Root   : constant String  := Path (Dir, "work");
+      S      : Memory_Source.Memory_Source;
+      Id     : constant String  := Kept (Root, Lived ("used thing"));
+      Before : constant String  := Text_Of (Experience_Path (Root));
+   begin
+      Assert (Add (Root, Use_Of (Id, "s2")), "used");
+      Assert (Nap (Root, S) = Done, "a nap after one use");
+      Assert (Known (Root) (Id).Marked = "", "one use is not enough");
+      Assert (Add (Root, Use_Of (Id, "s3")), "used again");
+      Assert (Nap (Root, S) = Done, "a nap after the second");
+      declare
+         In_Steps : constant Base.Base := Current_Base (Root).Value;
+         Marked   : constant String    := Text_Of (Experience_Path (Root));
+      begin
+         Assert (Known (Root) (Id).Marked = Tuesday, "a candidate");
+         Adapters.File_Bytes.Write (Experience_Path (Root), Before);
+         Assert (Nap (Root, S, Rebuild => True) = Done, "a rebuild");
+         Assert (Text_Of (Experience_Path (Root)) = Marked, "the same mark");
+         Assert (Current_Base (Root).Value = In_Steps, "the same base");
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Rebuild_Marks_The_Same;
+
+   procedure Experience_Switched_Off (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir    : constant Scratch := Make;
+      Root   : constant String  := Path (Dir, "work");
+      S      : Memory_Source.Memory_Source;
+      Id     : constant String  :=
+        Kept (Root, Lived ("old thing", "2025-11-01T10:00:00Z"));
+      Before : constant String  := Text_Of (Experience_Path (Root));
+   begin
+      Assert (Add (Root, Use_Of (Id, "s2")), "used");
+      Assert
+        (Open (Root, No_Experience).Base.Experiences.Is_Empty,
+         "nothing is opened");
+      Assert
+        (Run_Nap (Root, S, Tuesday, False, No_Words, No_Experience) = Done,
+         "a nap");
+      Assert
+        (Text_Of (Experience_Path (Root)) = Before, "the file is as it was");
+      Assert (Current_Base (Root).Value.Acts.Contains (Id), "its use is kept");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Experience_Switched_Off;
+
+   procedure Experience_Cannot_Be_Written (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir     : constant Scratch := Make;
+      Root    : constant String  := Path (Dir, "work");
+      Id, Why : Unbounded_String;
+   begin
+      Remember ("", Lived ("nap lock"), "", Usual, Id, Why);
+      Assert (Why /= "" and then Id = "", "no root");
+
+      --  A file where the folder should be: nothing can be made in it, on
+      --  every system and for every user.
+      Ada.Directories.Create_Path (Root);
+      Adapters.File_Bytes.Write (Folder (Root), "a file");
+      Remember (Root, Lived ("nap lock"), "", Usual, Id, Why);
+      Assert
+        (Holds (To_String (Why), "cannot be written") and then Id = "",
+         "no folder: " & To_String (Why));
+      Ada.Directories.Delete_File (Folder (Root));
+
+      --  What is there but cannot be read is not written over.
+      Ada.Directories.Create_Path (Experience_Path (Root));
+      Remember (Root, Lived ("nap lock"), "", Usual, Id, Why);
+      Assert (Why /= "" and then Id = "", "no file");
+      Assert
+        (not Ada.Directories.Exists (Record_Path (Root)),
+         "nothing in the record");
+      Ada.Directories.Delete_Directory (Experience_Path (Root));
+
+      Ada.Directories.Create_Directory (Experience_Lock (Root));
+      Remember (Root, Lived ("nap lock"), "", Usual, Id, Why);
+      Assert
+        (Holds (To_String (Why), "try again"), "locked: " & To_String (Why));
+      Ada.Directories.Delete_Directory (Experience_Lock (Root));
+
+      Ada.Directories.Create_Directory (Record_Path (Root));
+      Remember (Root, Lived ("nap lock"), "", Usual, Id, Why);
+      Assert
+        (Holds (To_String (Why), "it was written as e-") and then Id = "",
+         "no record: " & To_String (Why));
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Experience_Cannot_Be_Written;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -472,6 +868,9 @@ package body Synapse.Brain.Store.Tests is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine (T, No_Brain_Yet'Access, "No brain yet");
+      Register_Routine
+        (T, No_Wait_Without_Experiences'Access,
+         "No wait for experiences that were never written");
       Register_Routine
         (T, The_Record_Counts_Before_And_After_A_Nap'Access,
          "The record counts before and after a nap");
@@ -492,6 +891,22 @@ package body Synapse.Brain.Store.Tests is
       Register_Routine
         (T, A_Base_Replaced_While_It_Is_Read'Access,
          "A base replaced while it is read");
+      Register_Routine
+        (T, Remember_And_Open'Access, "Remember and open");
+      Register_Routine
+        (T, Two_Sessions_Remember_At_Once'Access,
+         "Two sessions remember at once");
+      Register_Routine
+        (T, A_Forgotten_One_Is_Gone'Access, "A forgotten one is gone");
+      Register_Routine
+        (T, A_Nap_Forgets_And_Marks'Access, "A nap forgets and marks");
+      Register_Routine
+        (T, A_Rebuild_Marks_The_Same'Access, "A rebuild marks the same");
+      Register_Routine
+        (T, Experience_Switched_Off'Access, "Experience switched off");
+      Register_Routine
+        (T, Experience_Cannot_Be_Written'Access,
+         "Experience cannot be written");
    end Register_Tests;
 
 end Synapse.Brain.Store.Tests;

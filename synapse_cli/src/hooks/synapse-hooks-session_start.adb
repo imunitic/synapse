@@ -312,35 +312,24 @@ package body Synapse.Hooks.Session_Start is
          return (Found => False);
    end Build;
 
-   --  The pinned fragments of the session's project, then the general ones,
-   --  and how to search the rest.
+   --  What the brain says at the start of the session, how to search the
+   --  rest, and the name of the session, because the person may ask to keep
+   --  something before the stop hook has given it.
    function Brain_Part
      (S : Brain_Support.Session; B : Synapse.Brain.Base.Base) return String
    is
-      Pinned : Unbounded_String;
-
-      procedure Add_Pins (Project : Unbounded_String) is
-      begin
-         for Id of B.Pins loop
-            if B.Fragments.Contains (Id)
-              and then B.Fragments (Id).Project = Project
-            then
-               Append
-                 (Pinned,
-                  LF & Synapse.Brain.Lookups.Line_Of (B, B.Fragments (Id)));
-            end if;
-         end loop;
-      end Add_Pins;
+      Lines : constant String :=
+        Synapse.Brain.Lookups.At_Start (B, S.Topic);
    begin
-      Add_Pins (S.Project);
-      if S.Project /= Synapse.Brain.General then
-         Add_Pins (To_Unbounded_String (Synapse.Brain.General));
-      end if;
       return
-        (if Pinned = "" then ""
-         else Synapse.Brain.Lookups.Heading & To_String (Pinned) & LF & LF) &
+        (if Lines = "" then ""
+         else Synapse.Brain.Lookups.Heading & Lines & LF & LF) &
         "There is a brain: `synapse brain ask ""<text>""` searches it and " &
-        "the vault. What it knows comes up by itself.";
+        "the vault. What it knows comes up by itself." &
+        (if Brain_Support.Has_Experience (S) then
+           " This is session `" & Brain_Support.Name_Of (S) &
+           "`; `synapse brain remember` takes it."
+         else "");
    end Brain_Part;
 
    --  Puts the start of S into the record.
@@ -381,21 +370,22 @@ package body Synapse.Hooks.Session_Start is
       --  The date is the first ten characters of the time.
       Today   : constant Unbounded_String :=
         Head (To_Unbounded_String (Env.Clock.Timestamp), 10);
+      Origin  : constant String := Synapse.Brain.Agents.Image (S.Harness);
       Args    : Core.Text_Lists.Vector;
       Ignored : Boolean;
    begin
       if not S.Settings.Sleep
         or else Opened.State = Synapse.Brain.Store.Unreadable
         or else
-          (Opened.Base.Last_Sleep.Contains (S.Harness)
-           and then Opened.Base.Last_Sleep (S.Harness) = Today)
+          (Opened.Base.Last_Sleep.Contains (Origin)
+           and then Opened.Base.Last_Sleep (Origin) = Today)
       then
          return;
       end if;
       Args.Append (To_Unbounded_String ("brain"));
       Args.Append (To_Unbounded_String ("sleep"));
       Args.Append (To_Unbounded_String ("--harness"));
-      Args.Append (To_Unbounded_String (Synapse.Brain.Image (S.Harness)));
+      Args.Append (To_Unbounded_String (Origin));
       Adapters.System_Spawner.Spawn_Detached
         (Common.Synapse_Program (Env), Args, Ignored);
    end Sleep_If_Due;
@@ -431,7 +421,8 @@ package body Synapse.Hooks.Session_Start is
          return (Found => False);
    end Begin_Session;
 
-   procedure Run (Env : Environment; Harness : Synapse.Brain.Harness_Kind) is
+   procedure Run
+     (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind) is
       Payload : constant Common.Payload              := Common.Read (Env);
       Cwd     : constant Common.Maybe_Text           :=
         Common.Str (Payload, "cwd");

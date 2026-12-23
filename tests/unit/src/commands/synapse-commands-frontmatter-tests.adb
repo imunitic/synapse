@@ -2,9 +2,9 @@ with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Synapse.Adapters.File_Bytes;
+with Synapse.Adapters.Projects;
 with Synapse.Adapters.Work_Dirs;
 with Synapse.Brain.Entries;
-with Synapse.Brain.Projects;
 with Synapse.Brain.Store;
 with Synapse.Commands.Vault_Usage;
 with Synapse.Test_Environment;
@@ -433,9 +433,9 @@ package body Synapse.Commands.Frontmatter.Tests is
         (Entries.Item'
            (Kind    => Entries.Note_Changed,
             At_Time => F.Clock.Now,
-            Project =>
+            Topic   =>
               To_Unbounded_String
-                (Synapse.Brain.Projects.Of_Checkout (F.Vars, ".")),
+                (Synapse.Adapters.Projects.Project_At (F.Vars, ".")),
             Target  => To_Unbounded_String (Target),
             Other   => Null_Unbounded_String,
             others  => <>)) &

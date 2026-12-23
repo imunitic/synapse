@@ -34,7 +34,7 @@ package body Synapse.Brain.Naps.Tests is
       Title   : String;
       Id      : String := "";
       Changed : String := Monday;
-      Project : String := "";
+      Topic   : String := "";
       Text    : String := "")
    is
       Names : Source.Name_Vectors.Vector;
@@ -47,7 +47,7 @@ package body Synapse.Brain.Naps.Tests is
         ((Id      => +Id,
           Title   => +Title,
           Link    => +("link-" & Locator),
-          Project => +Project,
+          Topic   => +Topic,
           Locator => +Locator,
           Changed => +Changed),
          Text, Names);
@@ -190,7 +190,7 @@ package body Synapse.Brain.Naps.Tests is
       Put (S, "b", "Gradle cache", "wd-2");
       Items.Append (A_Fragment ("old", "a"));
       Items.Append (A_Fragment ("x", "a"));
-      Items.Append (A_Fragment ("y", "session claude s1"));
+      Items.Append (A_Fragment ("y", "session claude:s1"));
       B := Nap (First_Nap (S), S, Tuesday, Items);
       Assert (B.Left.Length = 1, "one was pushed out");
       Assert (Items_Of (B, "cache+gradle") = "a b ", "both");
@@ -203,7 +203,7 @@ package body Synapse.Brain.Naps.Tests is
       Assert (B.Fragments ("f-x").Text = "text of x", "the text stays");
       Assert (B.Fragments ("f-x").Source = "", "the locator goes");
       Assert
-        (B.Fragments ("f-y").Source = "session claude s1", "a session stays");
+        (B.Fragments ("f-y").Source = "session claude:s1", "a session stays");
       Assert (B.Left.Is_Empty, "nothing to point to");
    end A_Deleted_Item;
 
@@ -212,17 +212,17 @@ package body Synapse.Brain.Naps.Tests is
       S : Memory_Source.Memory_Source;
       B : Base.Base;
    begin
-      Put (S, "a", "Plan", "TKT-73", Project => "wd");
-      Put (S, "b", "More", "TKT-73", Changed => Tuesday, Project => "syn");
+      Put (S, "a", "Plan", "TKT-73", Topic   => "wd");
+      Put (S, "b", "More", "TKT-73", Changed => Tuesday, Topic => "syn");
       --  A title that has the id as a word.
-      Put (S, "c", "After tkt-73", Changed => Monday, Project => "syn");
+      Put (S, "c", "After tkt-73", Changed => Monday, Topic => "syn");
       B := First_Nap (S);
       Assert (Items_Of (B, "TKT-73") = "b a c ", "the latest first");
       Assert (Items_Of (B, "tkt-73") = "", "one pointer for all three");
       for P of B.Pointers loop
          if P.Terms.First_Element = "TKT-73" then
             Assert (P.Exact, "exact");
-            Assert (P.Project = General, "for every project");
+            Assert (P.Topic = General, "for every project");
          end if;
       end loop;
 
@@ -233,7 +233,7 @@ package body Synapse.Brain.Naps.Tests is
       Assert (Items_Of (B, "TKT-73") = "", "no exact name any more");
       Assert (Items_Of (B, "tkt-73") = "c ", "the word of the title");
       Assert (not B.Pointers.First_Element.Exact, "descriptive");
-      Assert (B.Pointers.First_Element.Project = "syn", "its project");
+      Assert (B.Pointers.First_Element.Topic = "syn", "its project");
    end An_Exact_Name;
 
    procedure Rare_Words_Of_A_Title (T : in out Test_Cases_Class) is
@@ -293,7 +293,7 @@ package body Synapse.Brain.Naps.Tests is
       B, Again   : Base.Base;
    begin
       Put (S, "a", "Gradle cache on vault-read", "wd-1");
-      Put (S, "b", "Cache of Gradle", "wd-2", Project => "wd");
+      Put (S, "b", "Cache of Gradle", "wd-2", Topic => "wd");
       Head.Append (A_Fragment ("x", "a"));
       Head.Append (A_Fragment ("y", "b"));
       Tail.Append (A_Fragment ("z", "gone"));

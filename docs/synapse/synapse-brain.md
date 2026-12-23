@@ -1,6 +1,6 @@
 # Synapse Brain
 
-The **brain** is a small memory beside the vault that comes up by itself. The [vault](synapse-vault.md) keeps whole notes, and an agent has to search it. The brain keeps short pieces of knowledge, and the session hooks search it with every prompt and every shell command. When something fits, the agent gets it without asking.
+The **brain** is a small memory beside the vault that comes up by itself. The [vault](synapse-vault.md) keeps whole notes, and an agent has to search it. The brain keeps short pieces of knowledge, and the session hooks search it with every prompt and every shell command. When something fits, the agent gets it without asking. It also keeps [what happened](#experience) in the sessions of the last weeks, so that a new session knows where the work stands.
 
 There is one brain for each person and machine. Claude Code, Codex and OpenCode share it: what a session in one of them learned comes up in the other two.
 
@@ -22,9 +22,14 @@ A **trigger** says when a fragment comes up. It has two parts:
 - **The cue:** words that all have to occur in the text a hook sees, such as `deploy` and `script`.
 - **The state:** any situation, only after an error, or only before a command that is hard to undo, such as `git push` or `rm`.
 
-A fragment belongs to one project or is general. Knowledge of one project does not come up in another.
+Each fragment has a **topic**, or none. In a repository the topic is the project, outside of one there is none until a session names it. Any name can be a topic: a project, `tax return`, `holiday`. The topic does not wall anything off. It is one more cue:
 
-The names of notes work as triggers too. When a prompt names a ticket number or the id of a note, the agent gets one line that says there is a note about it, with the command that reads it. This works in every project. The words of a title bring up such a line only in the note's own project, or everywhere for a general note, and only when two of its rare words occur or one that looks like a name.
+- A session at the topic gets the fragment when a trigger fits. One without a topic comes up everywhere like this.
+- Elsewhere the cue has to be clear by itself: two words that are not common, or one that looks like a name, such as `vault-read`. The word `build` alone wakes nothing from another project. Such a fragment begins with "About" and its topic, and comes after those of the session's own topic.
+
+A **private** fragment never comes up outside its topic, neither by itself nor with `synapse brain ask`. Mark what must not turn up elsewhere, such as the internals of an employer while you work on a public repository. What the [sleep run](#the-sleep-run) finds is always private, because nobody has looked at it yet.
+
+The names of notes work as triggers too. When a prompt names a ticket number or the id of a note, the agent gets one line that says there is a note about it, with the command that reads it. This works everywhere. The words of a title bring up such a line only at the note's own topic, or everywhere for a note without one, and only when two of its rare words occur or one that looks like a name.
 
 A fragment from text that others wrote, such as a ticket or a web page, begins with "Others wrote:". One that the brain only guessed begins with "A guess, check before use:". Where a fragment and its note differ, the note is right.
 
@@ -32,14 +37,15 @@ A fragment from text that others wrote, such as a ticket or a web page, begins w
 
 | When | What the brain does |
 |---|---|
-| A session starts | Gives the pinned fragments of the project and the general ones, and one line that says how to search. The text of `Index.md` is left out. |
-| A prompt | Gives at most two fragments that fit, and at most one line that points to a note. |
+| A session starts | Gives the pinned fragments of the topic and those without one, [where the topic stands](#experience), and one line that says how to search and what the session is called. The text of `Index.md` is left out. |
+| A prompt | Gives at most two fragments that fit, then at most one experience, and at most one line that points to a note. |
 | Before a shell command | A pinned fragment that fits stops the command once, with its text as the reason. The same command runs when the agent sends it again. |
 | After a shell command | Looks up the command and its result together, and gives what fits, as with a prompt. |
-| Every 25 turns | The stop hook asks what is worth keeping, and where: a note, the brain, or nowhere. |
+| The 8th turn | The stop hook asks for experience, when the session has kept none yet. |
+| Every 25 turns | The stop hook asks what is worth keeping, and where: a note, the brain, or nowhere. It asks for experience too, and names at most one that may have become a fact. |
 | A session ends | Starts a [nap](#the-list-and-the-nap) in the background. |
 
-Each fragment and each note comes up once in a session, and again after the context was cleared or compacted.
+Each fragment, each experience and each note comes up once in a session, and again after the context was cleared or compacted.
 
 The very first session has no brain yet. It gets the instructions and the `Index.md` that a session without the brain gets. The same happens when the brain cannot be read.
 
@@ -69,6 +75,9 @@ Two things follow from this:
 ```
 synapse brain ask <text>        search the brain and then the vault
 synapse brain learn --cue ...   keep a small lesson, read from standard input
+synapse brain remember ...      keep what happened, or where the work stands, read from standard input
+synapse brain forget <id>       delete an experience
+synapse brain unmark <id>       say that an experience is no fact after all
 synapse brain list              what the brain holds, contradictions, and searches that found nothing
 synapse brain pin <id>          never forget a fragment, and let it stop a command
 synapse brain unpin <id>        take the pin away
@@ -94,27 +103,91 @@ The names of commands and options need no variants. The sleep run gives a fragme
 
 To correct a fragment, learn the right one with `--corrects <id>`. The wrong one is taken out.
 
+This keeps an open point. It comes up when a prompt or a command names its matter, here `invoice export`:
+
+```sh
+echo "The export still leaves out credit notes. It waits for the new number range." |
+  synapse brain remember --matter "invoice export" --open --session claude:<id>
+```
+
+The hooks tell the agent the name of its session, `claude:<id>` here. So it is enough to say "remember where we stopped", and the agent runs the command.
+
+The topic is that of the folder the session runs in. A session that was about something else names it with `--topic`, here in a session outside of every repository:
+
+```sh
+echo "The form is filled in. It waits for the receipt of the insurance." |
+  synapse brain remember --stand --topic "tax return" --session claude:<id>
+```
+
+A new name that is almost a known one, such as `tax retrun`, is refused, so that a typing error does not hide what you kept. `--new-topic` insists. `--private` marks what is kept as private. A private lesson stays private when another corrects it with `--corrects`, unless that one has `--general`, which takes the topic away.
+
+The same lesson learned at two topics is one fragment, and has no topic any more.
+
 What goes where:
 
 - **The vault, as a note:** what a person or a later session would want to read.
 - **The brain, with `learn`:** a small lesson on how to work.
+- **The brain, with `remember`:** what happened, and where things stand. It never goes into the vault, which holds facts only.
 - **Nowhere:** everything else.
 
 The brain forgets on purpose. Knowledge that has to last belongs in a note.
 
 ## The list and the nap
 
-Each project has a **list** of fragments, and general knowledge has one too. A list holds 200 fragments unless you change it. What is used moves to the front. When a list is full, a fragment at the rear goes. Only the order decides and never the time, so a holiday forgets nothing.
+The fragments of all topics are in one **list**. It holds 1,000 fragments unless you change it. What is used moves to the front. When the list is full, a fragment at the rear goes. Only the order decides and never the time, so a holiday forgets nothing.
 
-A list has two parts. A new fragment enters the rear part, and gets into the front part when a second session uses it. So one busy day does not push out what helped for months.
+The list has two parts. A new fragment enters the rear part, and gets into the front part when a second session uses it. So one busy day does not push out what helped for months.
 
 Being shown is not a use. A use is when the agent opens the source of a fragment, finds the fragment with `synapse brain ask`, or, as the sleep run finds later, acted on it.
 
 When a fragment goes, its triggers stay for a while and point to its note. The note itself is never touched.
 
-**Pinned fragments** are outside the lists and are never forgotten. Pin a rule that is needed rarely and then badly. A pinned fragment is also the only kind that stops a command. One from text that others wrote cannot be pinned.
+**Pinned fragments** are outside the list and are never forgotten. Pin a rule that is needed rarely and then badly. A pinned fragment is also the only kind that stops a command. One from text that others wrote cannot be pinned.
 
 A **nap** works what happened in the sessions, and what changed in the vault, into the brain. It needs no model and runs in the background. It starts when a session starts or ends, and during a long session when much is waiting. What was learned is known to every session at once and does not wait for the nap. A changed name of a note does.
+
+## Experience
+
+A fragment as described above is a **fact**: it says what is true, or how to work. An **experience** says what happened in a session: what was done and why it was done that way, or what is open and what it waits for.
+
+| | Facts | Experience |
+|---|---|---|
+| Example | The deploy script needs a clean checkout | The review of the export is half done, and waits for the new number range |
+| Kept in | The vault, and fragments of the brain | Only the brain |
+| Forgotten | By the order of use | By time |
+| Comes up | When a trigger fits | Where a topic stands: at the start of a session there, and elsewhere by its name. The others: when a trigger fits, after the facts. All of them: with `synapse brain ask` |
+| How far to trust it | It has a source that can be checked | It is the memory of a day |
+
+An agent sees an experience with its day, and is told to check it before it acts on it:
+
+```
+- A memory of 2026-12-23, check it before you act on it: invoice export: Credit notes have a file of their own, because the old format has no field for them. [e-1a2b3c4d; session claude:<id>]
+```
+
+Each experience has a **matter**, the few words that name what it is about. They are its first trigger. A later experience on the same matter of the same topic replaces the earlier one.
+
+**Where a topic stands.** Each topic has one experience that says where it stands and what comes next. Every session there gets it at its start, in all three harnesses, so "let's go on" is enough. In a session outside of every repository the name of the topic is enough: "how far are we with the tax return?". The sessions share it: each changes what is different now and leaves the rest. It is replaced only with `--replaces` and its id, so that no session overwrites what another one wrote in the meantime.
+
+**Who writes it.** The session itself, when the stop hook asks, or when you say so. When a session wrote none, the [sleep run](#the-sleep-run) does it later, if it is on.
+
+**How much, and for how long:**
+
+| | At most | Forgotten after |
+|---|---|---|
+| Where a topic stands | One for each topic, 1,200 bytes | 30 days without a change |
+| What was done, and open points | 5 for each session, 600 bytes each | 30 days |
+| Small things beside the work | One of the 5 | 7 days |
+| Open points that were closed | Among the 5 | 7 days |
+
+All topics together have at most 100 experiences, not counting those on where a topic stands. When there are more, the oldest goes. The nap does the forgetting. Being used does not make an experience last longer. The numbers of experiences and days are [settings](synapse-config.md).
+
+**How one becomes a fact.** An experience may turn out to be true in general. The nap marks it as a candidate when its matter was written about on three different days, or when later sessions used it twice. A candidate is not forgotten for up to 30 days. The stop hook names one to a session at the topic, or to one outside of every repository unless it is private. The session checks it against the repository or the vault and then does one of three things:
+
+- It writes a note, and deletes the experience with `synapse brain forget <id>`.
+- It keeps a lesson with `synapse brain learn ... --from <id>`, which deletes the experience too.
+- It takes the mark away with `synapse brain unmark <id>`, when it is neither. The time then runs on.
+
+To see all experiences, run `synapse brain list`. You can delete any of them with `synapse brain forget <id>`.
 
 ## The sleep run
 
@@ -126,14 +199,15 @@ synapse config set SYNAPSE_BRAIN_SLEEP on
 
 It then runs in the background when the first session of a day starts, once a day for each harness you use. It asks the default model of that harness, through the harness's own program. The model gets no tools that read or send anything; see [below](#what-the-model-can-do). The run does this:
 
-1. **Replay:** reads the transcripts of past sessions, at most 30 days old, and looks for knowledge that was missing, above all where you or a test corrected the agent.
+1. **Replay:** reads the transcripts of past sessions, at most 30 days old, and looks for knowledge that was missing, above all where you or a test corrected the agent. For a session that kept no [experience](#experience), it also writes what happened and where the work stood, with the day of that session.
 2. **Condense:** takes the main points out of notes that changed or were used, at most three fragments for each.
 3. **Test the triggers** against the newest 100 sessions, without a model. One that comes up mostly for nothing is made narrower or dropped.
 4. **Compare** fragments about the same subject. When two contradict each other and both were tested with the same version, the later test wins. Otherwise you decide.
-5. **Dream:** asks whether three distant fragments share a pattern. The answer is kept as a guess, and goes after three sleep runs if nothing used it.
-6. **Report:** writes what it did in plain sentences. `synapse brain report` prints it.
+5. **Look for facts among the experiences:** asks which experiences of a topic say the same in other words. When they are from three different days, the last one becomes a candidate for a fact. It asks only when a topic has enough of them and a new one.
+6. **Dream:** asks whether three distant fragments share a pattern. The answer is kept as a guess, and goes after three sleep runs if nothing used it.
+7. **Report:** writes what it did in plain sentences. `synapse brain report` prints it.
 
-**What the model sees:** the text of your prompts, the answers of the agent, the shell commands and their results, and the text of notes. The transcript of a session goes only to the harness it was made in, never to the model of another provider. The lessons are shared between the harnesses.
+**What the model sees:** the text of your prompts, the answers of the agent, the shell commands and their results, and the text of notes. The transcript of a session goes only to the harness it was made in, never to the model of another provider. The lessons, the experiences and where the work stands are shared between the harnesses, so the model of one gets to see what a session of another wrote there.
 
 **What it costs:** at most `SYNAPSE_BRAIN_SLEEP_TOKENS` a day, 300,000 unless you change it, for all harnesses together. The run estimates each question before it asks and leaves out one that would go over, so the limit can be missed by a little. What was not reached waits for the next run. Every question also carries the harness's own instructions: about 3,400 tokens with Claude Code and about 15,000 with Codex, measured with a question of one line.
 
@@ -154,25 +228,29 @@ Everything is in the folder `brain/` under the work directory, `~/.cache/synapse
 | File | What it is |
 |---|---|
 | `record.jsonl` | The record: what happened, one line of JSON for each entry. It is only added to. |
-| `base.bin` | The base: fragments, lists and triggers, compiled so that a lookup is fast. A nap writes it anew. |
+| `base.bin` | The base: fragments, the list and triggers, compiled so that a lookup is fast. A nap writes it anew. |
+| `experience.jsonl` | The experiences, one line of JSON for each. What is forgotten or deleted is taken out of it. |
 | `reports/` | The reports of the sleep runs, one file for each day. |
 | `sleep-work/` | An empty folder in which the sleep run starts the harness. |
 | `nap.lock`, `sleep.lock` | There while a nap or a sleep run is at work. |
+| `experience.lock` | There while the experiences are written. |
 
-If `base.bin` is damaged or missing, the next nap builds it again from the record and the vault. `synapse brain nap --rebuild` does the same at once.
+If `base.bin` is damaged or missing, the next nap builds it again from the record and the vault. `synapse brain nap --rebuild` does the same at once. The experiences cannot be built again: their text is only in `experience.jsonl`.
 
 ### What is recorded
 
-- The start of each session: the harness, the session id, the project and the path of the transcript.
+- The start of each session: the harness, the session id, the topic and the path of the transcript.
 - Which fragments and notes were shown, which stopped a command, and which were used.
 - The text of each `synapse brain ask`, and whether it found nothing.
 - Which notes were written, renamed or deleted through `synapse`.
 - Every fragment with its triggers, and what became of it: pinned, corrected, dropped.
+- That a session remembered something, with the id of the experience.
 - What the sleep runs did, and the tokens they used.
 
 ### What is not recorded
 
 - **Your prompts, the agent's answers, commands and their results.** A lookup reads them and keeps only which trigger fitted. A fragment can hold a few words of a session, because it is a lesson from it.
+- **The text of an experience.** It is only in `experience.jsonl`, so deleting it there really deletes it. The reports of the sleep runs name an experience only by its id, kind, day, topic and session.
 - **Secrets that Synapse recognises.** Passwords, tokens, keys and logins in a URL are replaced by `[secret]` before anything is recorded or sent to a model. This goes by known forms, so a secret in an unusual form can get through.
 - **Anything from the steps of a pipeline.**
 
@@ -185,13 +263,14 @@ The settings are in `synapse.conf`. `synapse config set <KEY> <value>` changes t
 | The brain as a whole | `SYNAPSE_BRAIN` to `off` |
 | Fragments and lines about notes with prompts and commands | `SYNAPSE_BRAIN_LOOKUP` to `off` |
 | Stopping a command | `SYNAPSE_BRAIN_STOP` to `off` |
+| Experience: it neither comes up nor is written | `SYNAPSE_BRAIN_EXPERIENCE` to `off` |
 | The sleep run (off by default) | `SYNAPSE_BRAIN_SLEEP` to `off` |
 
 With the brain off as a whole, the hooks behave as they did before there was one, and nothing is recorded. What the brain knows stays on disk and is there again when you switch it on. The other settings, such as the size of a list, are in the [configuration reference](synapse-config.md).
 
 ## Deleting the brain
 
-Delete the folder `brain/` in the work directory. The vault is not touched. What is lost is everything that is only in the brain: lessons without a note, pins, the order of the lists and the reports. If the brain is still switched on, the next session begins a new one, so switch it off first if it is to stay away.
+Delete the folder `brain/` in the work directory. The vault is not touched. What is lost is everything that is only in the brain: lessons without a note, all experiences, pins, the order of the lists and the reports. If the brain is still switched on, the next session begins a new one, so switch it off first if it is to stay away.
 
 ## Known limits
 
@@ -199,9 +278,10 @@ Delete the folder `brain/` in the work directory. The vault is not touched. What
 - `Bearer` and `Basic` count as the start of a secret in ordinary text too, so "Basic auth" is recorded as "Basic [secret]". A password given as a separate word, such as `--password x`, is not recognised.
 - A command inside quotes, such as `bash -c "rm x"`, is not seen as hard to undo.
 - The record only grows. Nothing shortens it.
-- The brain is not shared between machines. A second machine starts its own from the vault, without the lessons and pins of the first.
+- The brain is not shared between machines. A second machine starts its own from the vault, without the lessons, pins and experiences of the first.
 - A question to a model has no time limit. One that hangs keeps other sleep runs away for up to two hours, but no session waits for it.
 - With OpenCode on Windows, a long question of the sleep run fails, because the system limits the length of a command line.
-- An agent does not know the id of its own session. It learns it when the stop hook asks. Before that, it can give a note as the source of a lesson.
+- A session of fewer than 8 turns is not asked for experience. It leaves some only when you say so, or when the sleep run is on.
+- An agent learns the id of its session when the session starts. With experience switched off it learns it only when the stop hook asks; before that, it can give a note as the source of a lesson.
 - With several harnesses in daily use, an unused guess can be gone after a day, because the sleep runs of all of them count.
 - The sleep run has been tested only with a scripted model. How good its lessons are with a real one is not known yet.

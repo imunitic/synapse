@@ -20,7 +20,7 @@ package body Synapse.Brain.Entries.Tests is
         (Id      => +"t-00000001",
          Any     => False,
          State   => Before_Undoable,
-         Harness => Codex,
+         Origin  => +"codex",
          others  => <>);
    begin
       Result.Terms.Append (+"git push");
@@ -33,7 +33,7 @@ package body Synapse.Brain.Entries.Tests is
       Result   : Fragments.Fragment :=
         (Id      => +"f-00000001",
          Text    => +("Say ""no""." & Character'Val (10) & "Then ask."),
-         Project => +"wd",
+         Topic   => +"wd",
          Source  => +"notes/Basic auth.md",
          Title   => +"Pushing",
          Tested  => +"2026-12-23",
@@ -54,9 +54,9 @@ package body Synapse.Brain.Entries.Tests is
       Result : Item (Kind);
    begin
       Result.At_Time := +"2026-12-23T13:00:00+01:00";
-      Result.Harness := Claude;
+      Result.Origin  := +"claude";
       Result.Session := +"s-1";
-      Result.Project := +"wd";
+      Result.Topic   := +"wd";
       case Kind is
          when Session_Started =>
             Result.Cleared    := True;
@@ -68,6 +68,9 @@ package body Synapse.Brain.Entries.Tests is
 
          when Stopped | Used | Pinned | Unpinned | Condensed =>
             Result.Target := +"f-00000001";
+
+         when Remembered =>
+            Result.Target := +"e-00000001";
 
          when Searched | Gap =>
             Result.Query := +"how to push";
@@ -124,7 +127,7 @@ package body Synapse.Brain.Entries.Tests is
       Assert
         (Line
          = "{""kind"":""fired"",""at"":""2026-12-23T13:00:00+01:00"","
-           & """harness"":""claude"",""session"":""s-1"",""project"":""wd"","
+           & """origin"":""claude"",""session"":""s-1"",""topic"":""wd"","
            & """target"":""f-00000001"",""trigger_id"":""t-00000001""}",
          "got: " & Line);
       Assert

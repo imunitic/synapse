@@ -21,10 +21,10 @@ package Synapse.Brain.Source is
       Title : Unbounded_String;
       Link  : Unbounded_String;
 
-      --  General for an item that belongs to no project.
-      Project : Unbounded_String;
+      --  General for an item that has none.
+      Topic : Unbounded_String;
 
-      --  What Read takes, and what an agent opens.
+      --  What Read takes, and what is opened.
       Locator : Unbounded_String;
 
       --  When it was last changed, as RFC 3339.

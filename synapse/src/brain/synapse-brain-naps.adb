@@ -305,9 +305,9 @@ package body Synapse.Brain.Naps is
       B.Pointers.Clear;
       for P of Pointers loop
          Sort_Items (P, B.Items);
-         P.Project :=
+         P.Topic :=
            (if P.Exact then To_Unbounded_String (General)
-            else B.Items (To_String (P.Items.First_Element)).Project);
+            else B.Items (To_String (P.Items.First_Element)).Topic);
          B.Pointers.Append (P);
       end loop;
    end Update_Pointers;

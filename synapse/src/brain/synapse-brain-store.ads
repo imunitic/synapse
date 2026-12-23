@@ -1,17 +1,26 @@
+with Ada.Strings.Unbounded;
+
 with Synapse.Adapters.Brain_Settings;
 with Synapse.Brain.Base;
 with Synapse.Brain.Base_Format;
 with Synapse.Brain.Entries;
+with Synapse.Brain.Experiences;
 with Synapse.Brain.Source;
 with Synapse.Core.Text_Lists;
 
---  The brain on disk: the record, the base and what belongs to them, in one
---  folder. Every program reaches the two files through this unit.
+--  The brain on disk: the record, the base, the experiences and what belongs
+--  to them, in one folder. Every program reaches these files through this
+--  unit.
+--
+--  The experiences are in a file of their own, which is rewritten as a whole,
+--  and nowhere else. So one that is deleted is gone.
 --
 --  Root is always that of Adapters.Work_Dirs. With "", which is no root,
 --  there is no brain and nothing is written. Nothing here raises.
 
 package Synapse.Brain.Store is
+
+   use Ada.Strings.Unbounded;
 
    --  Where things are under Root.
    function Folder (Root : String) return String is (Root & "/brain");
@@ -23,6 +32,10 @@ package Synapse.Brain.Store is
      (Folder (Root) & "/nap.lock");
    function Sleep_Lock (Root : String) return String is
      (Folder (Root) & "/sleep.lock");
+   function Experience_Path (Root : String) return String is
+     (Folder (Root) & "/experience.jsonl");
+   function Experience_Lock (Root : String) return String is
+     (Folder (Root) & "/experience.lock");
    function Reports (Root : String) return String is
      (Folder (Root) & "/reports");
 
@@ -47,7 +60,8 @@ package Synapse.Brain.Store is
 
       --  Everything the record says, also what no nap has worked in yet.
       --  Empty unless Ready. Before the first nap its Built is "" and it
-      --  knows no names of the source.
+      --  knows no names of the source. The experiences are in it when
+      --  Settings.Experience is on.
       Base : Synapse.Brain.Base.Base;
 
       --  The offset in the record after what Base knows.
@@ -81,6 +95,10 @@ package Synapse.Brain.Store is
    --  Works what is new in the record and in From into a new base. Now and
    --  Stopwords are those of Naps.Napped. Without a base that can be read it
    --  is a rebuild in any case. When it fails, the old base stays.
+   --
+   --  With Settings.Experience on, the experiences grow old too, and the uses
+   --  of those that are gone are dropped. When another program is writing them
+   --  they are left to the next nap.
    function Run_Nap
      (Root      : String;
       From      : in out Source.Source'Class;
@@ -88,5 +106,26 @@ package Synapse.Brain.Store is
       Rebuild   : Boolean;
       Stopwords : Core.Text_Lists.Set;
       Settings  : Adapters.Brain_Settings.Settings) return Nap_Result;
+
+   --  The four below change the file of the experiences. Why is "" when it was
+   --  done, and else says what is against it, for a person.
+
+   --  Works New_One in as Experiences.Remember does, and adds a Remembered to
+   --  the record. Id is that of the experience, "" when Why is not.
+   procedure Remember
+     (Root     : String;
+      New_One  : Experiences.Experience;
+      Replaces : String;
+      Settings : Adapters.Brain_Settings.Settings;
+      Id, Why  : out Unbounded_String);
+
+   --  Deletes the experience Id.
+   procedure Forget (Root, Id : String; Why : out Unbounded_String);
+
+   --  Takes the mark of a candidate away, as Experiences.Unmark does.
+   procedure Unmark (Root, Id, Now : String; Why : out Unbounded_String);
+
+   --  Makes the experience Id a candidate since Now.
+   procedure Mark (Root, Id, Now : String; Why : out Unbounded_String);
 
 end Synapse.Brain.Store;

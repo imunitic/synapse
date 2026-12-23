@@ -115,12 +115,21 @@ package body Synapse.Commands.Config.Tests is
         (Run (Env (F), Args ("list", "--format", "json")) = 0, "success");
       declare
          Out_Text : constant String := F.Console.Out_Text;
+
+         procedure Assert_Number (Key : String) is
+         begin
+            Assert
+              (Has
+                 (Out_Text,
+                  """key"":""" & Key & """,""kind"":""number"""),
+               Key & " is a number");
+         end Assert_Number;
       begin
          Assert
-           (Ada.Strings.Fixed.Count (Out_Text, """key"":") = 16,
+           (Ada.Strings.Fixed.Count (Out_Text, """key"":") = 21,
             "every setting is listed");
          Assert
-           (Ada.Strings.Fixed.Count (Out_Text, """choices"":[]") = 15,
+           (Ada.Strings.Fixed.Count (Out_Text, """choices"":[]") = 20,
             "a setting that is not a choice has no words");
          Assert
            (Has (Out_Text, """choices"":[""oldest"",""random""]"),
@@ -134,6 +143,15 @@ package body Synapse.Commands.Config.Tests is
               (Out_Text,
                """key"":""SYNAPSE_BRAIN_EVICT"",""kind"":""choice"""),
             "a choice is named");
+         Assert
+           (Has
+              (Out_Text,
+               """key"":""SYNAPSE_BRAIN_EXPERIENCE"",""kind"":""switch"""),
+            "the switch of experience is named");
+         Assert_Number ("SYNAPSE_BRAIN_EXPERIENCE_SESSION");
+         Assert_Number ("SYNAPSE_BRAIN_EXPERIENCE_SIZE");
+         Assert_Number ("SYNAPSE_BRAIN_EXPERIENCE_DAYS");
+         Assert_Number ("SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS");
       end;
       Remove (Dir);
    exception

@@ -1,4 +1,4 @@
-with Synapse.Brain;
+with Synapse.Brain.Agents;
 with Synapse.Core.Text_Lists;
 with Synapse.Hooks.Common;
 
@@ -8,7 +8,8 @@ with Synapse.Hooks.Common;
 --  only the first of these off, and a call of `synapse brain` gets none.
 package Synapse.Hooks.After_Command is
 
-   procedure Run (Env : Environment; Harness : Synapse.Brain.Harness_Kind);
+   procedure Run
+     (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind);
 
    --  The fragment ids and locators that a command opened, each once: the
    --  note of `synapse vault-read <path>`, and what `synapse brain ask`

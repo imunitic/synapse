@@ -2,6 +2,7 @@ with Ada.Containers;
 with Ada.Strings.Unbounded;
 with GNAT.CRC32;
 
+with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
 with Synapse.Brain.Lists;
 with Synapse.Brain.Source;
@@ -14,6 +15,7 @@ package body Synapse.Brain.Base_Format is
    use Core.Little_Endian;
    use type U32;
    use type U64;
+   use type Base.Holder_Kind;
 
    --  The bytes are no base, although their checksum fits.
    Malformed : exception;
@@ -81,14 +83,15 @@ package body Synapse.Brain.Base_Format is
       Put (To, T.Terms);
       Put (To, T.Any);
       Put (To, Natural'(Situation'Pos (T.State)));
-      Put (To, Natural'(Harness_Kind'Pos (T.Harness)));
+      Put (To, T.Origin);
    end Put;
 
    procedure Put (To : in out Unbounded_String; F : Fragments.Fragment) is
    begin
       Put (To, F.Id);
       Put (To, F.Text);
-      Put (To, F.Project);
+      Put (To, F.Topic);
+      Put (To, F.Is_Private);
       Put (To, F.Source);
       Put (To, F.Title);
       Put (To, F.Triggers.Length);
@@ -117,7 +120,7 @@ package body Synapse.Brain.Base_Format is
       Put (To, It.Id);
       Put (To, It.Title);
       Put (To, It.Link);
-      Put (To, It.Project);
+      Put (To, It.Topic);
       Put (To, It.Locator);
       Put (To, It.Changed);
    end Put;
@@ -133,6 +136,42 @@ package body Synapse.Brain.Base_Format is
       for F of S.Firings loop
          Put (To, F.Trigger_Id);
          Put (To, F.Target);
+      end loop;
+   end Put;
+
+   --  Words without what the experiences hold.
+   function Without_Experiences
+     (Words : Base.Word_Maps.Map) return Base.Word_Maps.Map
+   is
+      Result : Base.Word_Maps.Map;
+   begin
+      for C in Words.Iterate loop
+         declare
+            Kept : Base.Holder_Sets.Set;
+         begin
+            for H of Words (C) loop
+               if H.Kind /= Base.Of_Experience then
+                  Kept.Include (H);
+               end if;
+            end loop;
+            if not Kept.Is_Empty then
+               Result.Insert (Base.Word_Maps.Key (C), Kept);
+            end if;
+         end;
+      end loop;
+      return Result;
+   end Without_Experiences;
+
+   procedure Put (To : in out Unbounded_String; Acts : Base.Act_Maps.Map) is
+   begin
+      Put (To, Acts.Length);
+      for C in Acts.Iterate loop
+         Put (To, Base.Act_Maps.Key (C));
+         Put (To, Acts (C).Length);
+         for A of Acts (C) loop
+            Put (To, A.Session);
+            Put (To, A.At_Time);
+         end loop;
       end loop;
    end Put;
 
@@ -159,8 +198,7 @@ package body Synapse.Brain.Base_Format is
       Put (Data, B.Built);
       Put (Data, B.Last_Sleep.Length);
       for C in B.Last_Sleep.Iterate loop
-         Put
-           (Data, Natural'(Harness_Kind'Pos (Base.Last_Sleep_Maps.Key (C))));
+         Put (Data, Base.Last_Sleep_Maps.Key (C));
          Put (Data, B.Last_Sleep (C));
       end loop;
       Put (Data, B.Fragments.Length);
@@ -168,11 +206,7 @@ package body Synapse.Brain.Base_Format is
          Put (Data, F);
       end loop;
       Put (Data, B.Pins);
-      Put (Data, B.Lists.Length);
-      for C in B.Lists.Iterate loop
-         Put (Data, Base.List_Maps.Key (C));
-         Put (Data, B.Lists (C));
-      end loop;
+      Put (Data, B.List);
       Put (Data, B.Counts.Length);
       for C in B.Counts.Iterate loop
          Put (Data, Base.Count_Maps.Key (C));
@@ -183,14 +217,14 @@ package body Synapse.Brain.Base_Format is
       for L of B.Left loop
          Put (Data, L.Trigger);
          Put (Data, L.Locator);
-         Put (Data, L.Project);
+         Put (Data, L.Topic);
       end loop;
       Put (Data, B.Pointers.Length);
       for P of B.Pointers loop
          Put (Data, P.Terms);
          Put (Data, P.Exact);
          Put (Data, P.Items);
-         Put (Data, P.Project);
+         Put (Data, P.Topic);
       end loop;
       Put (Data, B.Items.Length);
       for It of B.Items loop
@@ -207,13 +241,14 @@ package body Synapse.Brain.Base_Format is
          Put (Data, O.Other);
       end loop;
       Put (Data, B.Gaps);
+      Put (Data, B.Acts);
       Put (Data, B.Document_Counts.Length);
       for C in B.Document_Counts.Iterate loop
          Put (Data, Base.Word_Counts.Key (C));
          Put (Data, B.Document_Counts (C));
       end loop;
       Put (Data, B.Documents);
-      Put (Data, B.Words);
+      Put (Data, Without_Experiences (B.Words));
 
       declare
          Rest : constant String := To_String (Data);
@@ -285,13 +320,6 @@ package body Synapse.Brain.Base_Format is
       Flag := Boolean'Val (Place (From, 1));
    end Get;
 
-   procedure Get (From : in out Input; H : out Harness_Kind) is
-   begin
-      H :=
-        Harness_Kind'Val
-          (Place (From, Harness_Kind'Pos (Harness_Kind'Last)));
-   end Get;
-
    function Text (From : in out Input) return String is
       Size : constant Natural := Count (From);
    begin
@@ -326,14 +354,15 @@ package body Synapse.Brain.Base_Format is
       Get (From, T.Any);
       T.State :=
         Situation'Val (Place (From, Situation'Pos (Situation'Last)));
-      Get (From, T.Harness);
+      Get (From, T.Origin);
    end Get;
 
    procedure Get (From : in out Input; F : out Fragments.Fragment) is
    begin
       Get (From, F.Id);
       Get (From, F.Text);
-      Get (From, F.Project);
+      Get (From, F.Topic);
+      Get (From, F.Is_Private);
       Get (From, F.Source);
       Get (From, F.Title);
       F.Triggers.Clear;
@@ -372,7 +401,7 @@ package body Synapse.Brain.Base_Format is
       Get (From, It.Id);
       Get (From, It.Title);
       Get (From, It.Link);
-      Get (From, It.Project);
+      Get (From, It.Topic);
       Get (From, It.Locator);
       Get (From, It.Changed);
    end Get;
@@ -392,6 +421,28 @@ package body Synapse.Brain.Base_Format is
             Get (From, F.Trigger_Id);
             Get (From, F.Target);
             S.Firings.Append (F);
+         end;
+      end loop;
+   end Get;
+
+   procedure Get (From : in out Input; Acts : out Base.Act_Maps.Map) is
+   begin
+      Acts.Clear;
+      for I in 1 .. Count (From) loop
+         declare
+            Id    : constant String := Text (From);
+            Items : Experiences.Act_Vectors.Vector;
+         begin
+            for J in 1 .. Count (From) loop
+               declare
+                  A : Experiences.Act;
+               begin
+                  Get (From, A.Session);
+                  Get (From, A.At_Time);
+                  Items.Append (A);
+               end;
+            end loop;
+            Acts.Include (Id, Items);
          end;
       end loop;
    end Get;
@@ -432,12 +483,11 @@ package body Synapse.Brain.Base_Format is
       Get (From, B.Built);
       for I in 1 .. Count (From) loop
          declare
-            H    : Harness_Kind;
-            Date : Unbounded_String;
+            Origin : constant String := Text (From);
+            Date   : Unbounded_String;
          begin
-            Get (From, H);
             Get (From, Date);
-            B.Last_Sleep.Include (H, Date);
+            B.Last_Sleep.Include (Origin, Date);
          end;
       end loop;
       for I in 1 .. Count (From) loop
@@ -449,15 +499,7 @@ package body Synapse.Brain.Base_Format is
          end;
       end loop;
       Get (From, B.Pins);
-      for I in 1 .. Count (From) loop
-         declare
-            Project : constant String := Text (From);
-            L       : Lists.List;
-         begin
-            Get (From, L);
-            B.Lists.Include (Project, L);
-         end;
-      end loop;
+      Get (From, B.List);
       for I in 1 .. Count (From) loop
          declare
             Trigger : constant String := Text (From);
@@ -474,7 +516,7 @@ package body Synapse.Brain.Base_Format is
          begin
             Get (From, L.Trigger);
             Get (From, L.Locator);
-            Get (From, L.Project);
+            Get (From, L.Topic);
             B.Left.Append (L);
          end;
       end loop;
@@ -485,7 +527,7 @@ package body Synapse.Brain.Base_Format is
             Get (From, P.Terms);
             Get (From, P.Exact);
             Get (From, P.Items);
-            Get (From, P.Project);
+            Get (From, P.Topic);
             B.Pointers.Append (P);
          end;
       end loop;
@@ -516,6 +558,7 @@ package body Synapse.Brain.Base_Format is
          end;
       end loop;
       Get (From, B.Gaps);
+      Get (From, B.Acts);
       for I in 1 .. Count (From) loop
          declare
             Word : constant String := Text (From);

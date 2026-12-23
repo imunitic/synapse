@@ -8,6 +8,7 @@ with Synapse.Brain.Source;
 package body Synapse.Brain.Lookups is
 
    use type Base.Holder_Kind;
+   use type Experiences.Experience_Kind;
 
    LF : constant Character := Ada.Characters.Latin_1.LF;
 
@@ -49,8 +50,31 @@ package body Synapse.Brain.Lookups is
    function Fits
      (T : Fragments.Trigger; R : Request; H : Heard) return Boolean is
      ((T.Any or else T.State = R.State)
-      and then (T.Harness = Unknown or else T.Harness = R.Harness)
+      and then (T.Origin = "" or else T.Origin = R.Origin)
       and then Says_All (H, T.Terms));
+
+   function Is_Clear (T : Fragments.Trigger) return Boolean is
+      Common : constant Core.Text_Lists.Set := Naps.Common_Words;
+      Words  : Core.Text_Lists.Set;
+   begin
+      for Term of T.Terms loop
+         for Word of Cues.Words_Of (To_String (Term)) loop
+            if Cues.Is_Marked (To_String (Word)) then
+               return True;
+            elsif not Common.Contains (To_String (Word)) then
+               Words.Include (To_String (Word));
+            end if;
+         end loop;
+      end loop;
+      return Natural (Words.Length) >= 2;
+   end Is_Clear;
+
+   function Reaches
+     (T          : Fragments.Trigger;
+      Topic      : Unbounded_String;
+      Is_Private : Boolean;
+      Here       : Unbounded_String) return Boolean is
+     (Is_Home (Topic, Here) or else (not Is_Private and then Is_Clear (T)));
 
    package Holder_Vectors is new
      Ada.Containers.Vectors (Positive, Base.Holder, "=" => Base."=");
@@ -85,6 +109,11 @@ package body Synapse.Brain.Lookups is
       --  How well it answers a question; always 0 for a trigger.
       Score : Natural := 0;
 
+      Is_Home : Boolean := True;
+
+      --  When an experience was changed; the same for all facts.
+      Changed : Long_Long_Integer := Experiences.No_Time;
+
       --  Of its strongest trigger that fired.
       Best : Base.Count;
 
@@ -105,6 +134,8 @@ package body Synapse.Brain.Lookups is
 
    function Is_Before (Left, Right : Candidate) return Boolean is
      (if Left.Score /= Right.Score then Left.Score > Right.Score
+      elsif Left.Is_Home /= Right.Is_Home then Left.Is_Home
+      elsif Left.Changed /= Right.Changed then Left.Changed > Right.Changed
       elsif Is_Stronger (Left.Best, Right.Best) then True
       elsif Is_Stronger (Right.Best, Left.Best) then False
       elsif Left.Position /= Right.Position
@@ -115,11 +146,14 @@ package body Synapse.Brain.Lookups is
      Ada.Containers.Vectors (Positive, Candidate);
    package Sorting is new Candidate_Vectors.Generic_Sorting (Is_Before);
 
-   function Position_Of
-     (B : Base.Base; F : Fragments.Fragment) return Natural is
-     (if B.Lists.Contains (To_String (F.Project))
-      then Lists.Position (B.Lists (To_String (F.Project)), To_String (F.Id))
-      else 0);
+   --  The Changed of a candidate for what the layer K has with this id.
+   function Changed_Of
+     (B : Base.Base; K : Layers.Layer_Kind; Id : Unbounded_String)
+      return Long_Long_Integer is
+     (case K is
+         when Layers.Facts      => Experiences.No_Time,
+         when Layers.Experience =>
+           Experiences.Instant (B.Experiences (To_String (Id)).Changed));
 
    function Count_Of
      (B : Base.Base; Trigger_Id : Unbounded_String) return Base.Count is
@@ -127,9 +161,32 @@ package body Synapse.Brain.Lookups is
       then B.Counts (To_String (Trigger_Id))
       else (others => 0));
 
-   --  The fragments among Holders with a trigger that fits, best first.
+   --  Whether the trigger T of F, which is in the layer K, can wake it for R.
+   function Reaches
+     (B : Base.Base;
+      K : Layers.Layer_Kind;
+      F : Fragments.Fragment;
+      T : Fragments.Trigger;
+      R : Request) return Boolean
+   is
+      Is_Stand : constant Boolean :=
+        (case K is
+            when Layers.Facts      => False,
+            when Layers.Experience =>
+              B.Experiences (To_String (F.Id)).Kind = Experiences.Stand);
+   begin
+      return
+        (if not Is_Stand then Reaches (T, F.Topic, F.Is_Private, R.Topic)
+         elsif Is_Home (F.Topic, R.Topic) then False
+         else
+           Reaches (T, F.Topic, F.Is_Private, R.Topic)
+           or else (R.Topic = General and then not F.Is_Private));
+   end Reaches;
+
+   --  What Holders has of the layer K with a trigger that fits, best first.
    function Woken
      (B       : Base.Base;
+      K       : Layers.Layer_Kind;
       R       : Request;
       H       : Heard;
       Holders : Holder_Vectors.Vector) return Candidate_Vectors.Vector
@@ -137,18 +194,16 @@ package body Synapse.Brain.Lookups is
       Result : Candidate_Vectors.Vector;
    begin
       for By of Holders loop
-         if By.Kind = Base.Of_Fragment
-           and then B.Fragments.Contains (To_String (By.Id))
-           and then
-             Belongs (B.Fragments (To_String (By.Id)).Project, R.Project)
+         if By.Kind = Base.Holder_Of (K)
+           and then Base.Has (B, K, To_String (By.Id))
          then
             declare
                F : constant Fragments.Fragment :=
-                 B.Fragments (To_String (By.Id));
+                 Base.Get (B, K, To_String (By.Id));
                C : Candidate;
             begin
                for T of F.Triggers loop
-                  if Fits (T, R, H) then
+                  if Fits (T, R, H) and then Reaches (B, K, F, T, R) then
                      if C.Triggers.Is_Empty
                        or else Is_Stronger (Count_Of (B, T.Id), C.Best)
                      then
@@ -159,7 +214,9 @@ package body Synapse.Brain.Lookups is
                end loop;
                if not C.Triggers.Is_Empty then
                   C.Id := F.Id;
-                  C.Position := Position_Of (B, F);
+                  C.Is_Home := Is_Home (F.Topic, R.Topic);
+                  C.Changed := Changed_Of (B, K, F.Id);
+                  C.Position := Lists.Position (B.List, To_String (F.Id));
                   Result.Append (C);
                end if;
             end;
@@ -196,9 +253,14 @@ package body Synapse.Brain.Lookups is
       end;
    end Origin;
 
-   function Statement (F : Fragments.Fragment) return String is
+   function Statement
+     (F : Fragments.Fragment; Here : Unbounded_String) return String
+   is
       Result : Unbounded_String;
    begin
+      if not Is_Home (F.Topic, Here) then
+         Append (Result, "About " & F.Topic & ": ");
+      end if;
       if F.Guess then
          Append (Result, "A guess, check before use: ");
       end if;
@@ -216,13 +278,50 @@ package body Synapse.Brain.Lookups is
       return To_String (Result);
    end Statement;
 
-   function Line_Of (B : Base.Base; F : Fragments.Fragment) return String is
+   function Line_Of
+     (B : Base.Base; F : Fragments.Fragment; Here : Unbounded_String)
+      return String
+   is
       From : constant String := Origin (B, F);
    begin
       return
-        "- " & Statement (F) & " [" & To_String (F.Id)
+        "- " & Statement (F, Here) & " [" & To_String (F.Id)
         & (if From = "" then "" else "; " & From) & "]";
    end Line_Of;
+
+   function Memory_Line
+     (E : Experiences.Experience; Here : Unbounded_String) return String
+   is
+      Day    : constant String :=
+        To_String (Head (E.Changed, 10));
+      Matter : constant String := To_String (E.What.Title);
+   begin
+      return
+        "- "
+        & (case E.Kind is
+             when Experiences.Stand                        =>
+               "Where "
+               & (if E.What.Topic = "" then "things"
+                  else To_String (E.What.Topic))
+               & " stood on ",
+             when Experiences.Happened | Experiences.Small => "A memory of ",
+             when Experiences.Open_Point                   =>
+               "A memory of an open point of ",
+             when Experiences.Closed_Point                 =>
+               "A memory of a closed point of ")
+        & Day
+        & ", check it before you act on it: "
+        & (if Matter = "" then "" else Matter & ": ")
+        --  A stand has named its topic already.
+        & Statement
+            (E.What,
+             (if E.Kind = Experiences.Stand then E.What.Topic else Here))
+        & " ["
+        & To_String (E.What.Id)
+        & (if E.What.Source = "" then ""
+           else "; " & To_String (E.What.Source))
+        & "]";
+   end Memory_Line;
 
    --  A note to point to.
    type Pointed is record
@@ -260,6 +359,49 @@ package body Synapse.Brain.Lookups is
         & To_String (P.Locator)
         & '"';
    end Line_Of;
+
+   ---------------------------------------------------------------------------
+   --  The start of a session
+   ---------------------------------------------------------------------------
+
+   function At_Start
+     (B : Base.Base; Here : Unbounded_String) return String
+   is
+      Result : Unbounded_String;
+
+      procedure Add_Pins (Topic : Unbounded_String) is
+      begin
+         for Id of B.Pins loop
+            if B.Fragments.Contains (Id)
+              and then B.Fragments (Id).Topic = Topic
+            then
+               Append (Result, LF & Line_Of (B, B.Fragments (Id), Here));
+            end if;
+         end loop;
+      end Add_Pins;
+   begin
+      for K in Layers.Layer_Kind loop
+         if Layers.Described (K).Comes_Up (Layers.On_Waking) then
+            case K is
+               when Layers.Facts =>
+                  Add_Pins (Here);
+                  if Here /= General then
+                     Add_Pins (To_Unbounded_String (General));
+                  end if;
+
+               when Layers.Experience =>
+                  for E of B.Experiences loop
+                     if E.Kind = Experiences.Stand
+                       and then E.What.Topic = Here
+                     then
+                        Append (Result, LF & Memory_Line (E, Here));
+                     end if;
+                  end loop;
+            end case;
+         end if;
+      end loop;
+      return To_String (Result);
+   end At_Start;
 
    ---------------------------------------------------------------------------
    --  Lookup
@@ -300,7 +442,7 @@ package body Synapse.Brain.Lookups is
               and then
                 (P.Exact
                  or else
-                   Belongs (B.Items (To_String (Locator)).Project, R.Project))
+                   Is_Home (B.Items (To_String (Locator)).Topic, R.Topic))
             then
                if Result.Number = 0 then
                   Result.Locator := Locator;
@@ -318,7 +460,7 @@ package body Synapse.Brain.Lookups is
       begin
          for L of B.Left loop
             if L.Trigger.Id = Trigger_Id
-              and then Belongs (L.Project, R.Project)
+              and then Is_Home (L.Topic, R.Topic)
               and then Is_New (L.Locator)
               and then Fits (L.Trigger, R, H)
             then
@@ -332,7 +474,7 @@ package body Synapse.Brain.Lookups is
 
       function Try (By : Base.Holder; Kind : Origin_Kind) return Pointed is
         (case By.Kind is
-            when Base.Of_Fragment => None,
+            when Base.Of_Fragment | Base.Of_Experience => None,
             when Base.Of_Leftover =>
               (if Kind = By_Trigger then By_Leftover (By.Id) else None),
             when Base.Of_Pointer  =>
@@ -381,27 +523,68 @@ package body Synapse.Brain.Lookups is
            (Entries.Item'
               (Kind       => Entries.Fired,
                At_Time    => Null_Unbounded_String,
-               Harness    => R.Harness,
+               Origin     => R.Origin,
                Session    => R.Session,
-               Project    => R.Project,
+               Topic      => R.Topic,
                Target     => Target,
                Trigger_Id => Trigger_Id));
       end Add_Fired;
-   begin
-      for C of Woken (B, R, H, Holders) loop
-         exit when Count = Shown;
-         if not Was_Shown (B, R, C.Id) then
+
+      procedure Add_Fired (C : Candidate) is
+      begin
+         for Trigger_Id of C.Triggers loop
+            Add_Fired (C.Id, Trigger_Id);
+         end loop;
+      end Add_Fired;
+
+      procedure Add_Facts is
+      begin
+         for C of Woken (B, Layers.Facts, R, H, Holders) loop
+            exit when Count = Shown;
+            if not Was_Shown (B, R, C.Id) then
+               declare
+                  F : constant Fragments.Fragment :=
+                    B.Fragments (To_String (C.Id));
+               begin
+                  Add_Line (Line_Of (B, F, R.Topic));
+                  Sources.Include (To_String (F.Source));
+               end;
+               Add_Fired (C);
+               Count := Count + 1;
+            end if;
+         end loop;
+      end Add_Facts;
+
+      --  The session that wrote an experience last has it in its context.
+      procedure Add_Experience is
+         Here : constant String :=
+           Fragments.Session_Source
+             (To_String (R.Origin), To_String (R.Session));
+      begin
+         for C of Woken (B, Layers.Experience, R, H, Holders) loop
             declare
-               F : constant Fragments.Fragment :=
-                 B.Fragments (To_String (C.Id));
+               E : constant Experiences.Experience :=
+                 B.Experiences (To_String (C.Id));
             begin
-               Add_Line (Line_Of (B, F));
-               Sources.Include (To_String (F.Source));
+               if E.What.Source /= Here and then not Was_Shown (B, R, C.Id)
+               then
+                  Add_Line (Memory_Line (E, R.Topic));
+                  Add_Fired (C);
+                  return;
+               end if;
             end;
-            for Trigger_Id of C.Triggers loop
-               Add_Fired (C.Id, Trigger_Id);
-            end loop;
-            Count := Count + 1;
+         end loop;
+      end Add_Experience;
+   begin
+      for K in Layers.Layer_Kind loop
+         if Layers.Described (K).Comes_Up (Layers.By_Cue) then
+            case K is
+               when Layers.Facts =>
+                  Add_Facts;
+
+               when Layers.Experience =>
+                  Add_Experience;
+            end case;
          end if;
       end loop;
 
@@ -427,7 +610,8 @@ package body Synapse.Brain.Lookups is
       if R.Session = "" or else B.Pins.Is_Empty then
          return (Found => False);
       end if;
-      for C of Woken (B, R, H, Touched (B, H)) loop
+      --  Only a pinned fact stops anything.
+      for C of Woken (B, Layers.Facts, R, H, Touched (B, H)) loop
          declare
             Id : constant String := To_String (C.Id);
          begin
@@ -447,12 +631,15 @@ package body Synapse.Brain.Lookups is
    ---------------------------------------------------------------------------
 
    function Find
-     (B : Base.Base; Query, Project : String; Limit : Positive)
+     (B           : Base.Base;
+      Query, Here : String;
+      Limit       : Positive;
+      K           : Layers.Layer_Kind := Layers.Facts)
       return Fragment_Vectors.Vector
    is
       Asked  : constant Core.Text_Lists.Set :=
         Hear (Query).Known.Difference (Naps.Common_Words);
-      Here   : constant Unbounded_String := To_Unbounded_String (Project);
+      Place  : constant Unbounded_String := To_Unbounded_String (Here);
       Found  : Candidate_Vectors.Vector;
       Result : Fragment_Vectors.Vector;
 
@@ -460,7 +647,10 @@ package body Synapse.Brain.Lookups is
       function Rated (F : Fragments.Fragment) return Candidate is
          In_Text     : constant Core.Text_Lists.Set :=
            Hear (To_String (F.Text)).Known;
-         In_Triggers : Core.Text_Lists.Set;
+         In_Triggers : Core.Text_Lists.Set :=
+           (case K is
+               when Layers.Facts      => Core.Text_Lists.Sets.Empty_Set,
+               when Layers.Experience => Hear (To_String (F.Title)).Known);
          C           : Candidate;
       begin
          for T of F.Triggers loop
@@ -480,12 +670,15 @@ package body Synapse.Brain.Lookups is
             end if;
          end loop;
          C.Id := F.Id;
-         C.Position := Position_Of (B, F);
+         C.Is_Home := Is_Home (F.Topic, Place);
+         C.Changed := Changed_Of (B, K, F.Id);
+         C.Position := Lists.Position (B.List, To_String (F.Id));
          return C;
       end Rated;
-   begin
-      for F of B.Fragments loop
-         if Belongs (F.Project, Here) then
+
+      procedure Consider (F : Fragments.Fragment) is
+      begin
+         if May_Come_Up (F.Topic, F.Is_Private, Place) then
             declare
                C : constant Candidate := Rated (F);
             begin
@@ -494,11 +687,23 @@ package body Synapse.Brain.Lookups is
                end if;
             end;
          end if;
-      end loop;
+      end Consider;
+   begin
+      case K is
+         when Layers.Facts =>
+            for F of B.Fragments loop
+               Consider (F);
+            end loop;
+
+         when Layers.Experience =>
+            for E of B.Experiences loop
+               Consider (E.What);
+            end loop;
+      end case;
       Sorting.Sort (Found);
       for C of Found loop
          exit when Natural (Result.Length) = Limit;
-         Result.Append (B.Fragments (To_String (C.Id)));
+         Result.Append (Base.Get (B, K, To_String (C.Id)));
       end loop;
       return Result;
    end Find;

@@ -9,7 +9,7 @@ project Synapse is
       "src/core/json", "src/core/language", "src/core/notes", "src/core/text", "src/core/util",
       "src/ports", "src/adapters", "src/adapters/caches", "src/adapters/fakes",
       "src/adapters/git", "src/adapters/stores", "src/adapters/system",
-      "src/adapters/tree_sitter", "src/brain", Synapse_Platform.Platform_Dir, "config/");
+      "src/adapters/tree_sitter", "src/brain", "src/brain/agents", Synapse_Platform.Platform_Dir, "config/");
    for Object_Dir use "obj/" & Synapse_Config.Build_Profile;
    for Create_Missing_Dirs use "True";
 

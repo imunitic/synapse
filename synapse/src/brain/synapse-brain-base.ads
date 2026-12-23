@@ -7,13 +7,16 @@ with Interfaces;
 
 with Synapse.Adapters.Brain_Settings;
 with Synapse.Brain.Entries;
+with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Layers;
 with Synapse.Brain.Lists;
 with Synapse.Brain.Source;
 with Synapse.Core.Text_Lists;
 
 --  The base: what the brain knows at one point of the record. It holds
---  nothing that cannot be built again from the record and the source.
+--  nothing that cannot be built again from the record and the source, except
+--  the experiences, which are read from their own file.
 --
 --  Apply says what an entry of the record does to it, and is the only place
 --  that does. A nap calls it for good, a lookup for the entries that are
@@ -22,8 +25,8 @@ with Synapse.Core.Text_Lists;
 package Synapse.Brain.Base is
 
    use Ada.Strings.Unbounded;
+   use type Experiences.Experience;
    use type Fragments.Fragment;
-   use type Lists.List;
    use type Source.Item;
 
    --  Something the source has, and words that name it.
@@ -37,8 +40,8 @@ package Synapse.Brain.Base is
       Items : Core.Text_Lists.Vector;
 
       --  General when Exact, else that of the first of Items. The others can
-      --  belong to another project; only the base's Items tell.
-      Project : Unbounded_String;
+      --  have another topic; only the base's Items tell.
+      Topic : Unbounded_String;
    end record;
 
    package Pointer_Vectors is new Ada.Containers.Vectors (Positive, Pointer);
@@ -54,7 +57,7 @@ package Synapse.Brain.Base is
    type Leftover is record
       Trigger : Fragments.Trigger;
       Locator : Unbounded_String;
-      Project : Unbounded_String;
+      Topic   : Unbounded_String;
    end record;
 
    package Leftover_Vectors is new Ada.Containers.Vectors (Positive, Leftover);
@@ -79,7 +82,7 @@ package Synapse.Brain.Base is
       --  Fragment ids and locators its context holds.
       Shown : Core.Text_Lists.Set;
 
-      --  The pinned fragments that stopped a command.
+      --  The pinned fragments that held something back.
       Stopped : Core.Text_Lists.Set;
 
       --  Those that no use has followed yet.
@@ -96,8 +99,14 @@ package Synapse.Brain.Base is
      Ada.Containers.Vectors (Positive, Contradiction);
 
    --  What holds a word: a trigger of the fragment Id, the leftover trigger
-   --  Id, or the pointer at Place.
-   type Holder_Kind is (Of_Fragment, Of_Leftover, Of_Pointer);
+   --  Id, the pointer at Place, or a trigger of the experience Id.
+   type Holder_Kind is (Of_Fragment, Of_Leftover, Of_Pointer, Of_Experience);
+
+   --  The kind of holder for what is in the layer K.
+   function Holder_Of (K : Layers.Layer_Kind) return Holder_Kind is
+     (case K is
+         when Layers.Facts      => Of_Fragment,
+         when Layers.Experience => Of_Experience);
 
    type Holder is record
       Kind  : Holder_Kind := Of_Fragment;
@@ -126,11 +135,12 @@ package Synapse.Brain.Base is
          and then Left.Word < Right.Word));
 
    package Last_Sleep_Maps is new
-     Ada.Containers.Ordered_Maps (Harness_Kind, Unbounded_String);
+     Ada.Containers.Indefinite_Ordered_Maps (String, Unbounded_String);
    package Fragment_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Fragments.Fragment);
-   package List_Maps is new
-     Ada.Containers.Indefinite_Ordered_Maps (String, Lists.List);
+   package Experience_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps (String, Experiences.Experience);
+   package Act_Maps renames Experiences.Act_Maps;
    package Count_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Count);
    package Item_Maps is new
@@ -157,18 +167,16 @@ package Synapse.Brain.Base is
       --  When the source was last asked for changes, as RFC 3339.
       Built : Unbounded_String;
 
-      --  The date of the last sleep run of each harness.
+      --  The date of the last sleep run of each origin.
       Last_Sleep : Last_Sleep_Maps.Map;
 
       --  By id.
       Fragments : Fragment_Maps.Map;
 
-      --  The ids of the pinned ones. Every other fragment is in the list of
-      --  its project.
+      --  The ids of the pinned ones. Every other fragment is in List.
       Pins : Core.Text_Lists.Set;
 
-      --  By project.
-      Lists : List_Maps.Map;
+      List : Lists.List;
 
       --  By trigger id.
       Counts : Count_Maps.Map;
@@ -189,6 +197,13 @@ package Synapse.Brain.Base is
       --  What was searched for and not found, the newest first.
       Gaps : Core.Text_Lists.Vector;
 
+      --  By id. They come from their own file and are not in the bytes of the
+      --  base.
+      Experiences : Experience_Maps.Map;
+
+      --  The uses of experiences, by id.
+      Acts : Act_Maps.Map;
+
       --  How many items hold a word, for the words of titles, and how many
       --  items were counted.
       Document_Counts : Word_Counts.Map;
@@ -201,24 +216,44 @@ package Synapse.Brain.Base is
       Words : Word_Maps.Map;
    end record;
 
+   --  Whether the layer K has something with this id.
+   function Has
+     (B : Base; K : Layers.Layer_Kind; Id : String) return Boolean is
+     (case K is
+         when Layers.Facts      => B.Fragments.Contains (Id),
+         when Layers.Experience => B.Experiences.Contains (Id));
+
+   function Get
+     (B : Base; K : Layers.Layer_Kind; Id : String) return Fragments.Fragment
+   is
+     (case K is
+         when Layers.Facts      => B.Fragments (Id),
+         when Layers.Experience => B.Experiences (Id).What)
+   with Pre => Has (B, K, Id);
+
    --  Works E into B. Ordinal is the number of the entry in the record,
    --  counted from 1 over all that can be read. It is also the seed when a
    --  random fragment has to go, so the same record always gives the same
    --  base.
    --
-   --  An entry about a fragment that B does not have does nothing. Offset,
-   --  Built, Pointers and the counts of documents are left to the nap.
+   --  An entry about a fragment that B does not have does nothing, but the
+   --  use of an experience counts also when B does not have it. Offset, Built,
+   --  Pointers and the counts of documents are left to the nap.
    procedure Apply
      (B        : in out Base;
       E        : Entries.Item;
       Ordinal  : Natural;
       Settings : Adapters.Brain_Settings.Settings);
 
-   --  The id for a fragment with Text in Project. The same text in the same
-   --  project always has the same id, so a lesson that is learned twice is
-   --  one fragment. A fragment of B with another text keeps its id for
-   --  itself.
-   function Id_For (B : Base; Text, Project : String) return String;
+   --  Takes Items as the experiences of B, in place of those it has.
+   procedure Set_Experiences
+     (B : in out Base; Items : Experiences.Experience_Vectors.Vector);
+
+   --  The id for a fragment with the text and the topic of F. The same text
+   --  always has the same id, so a lesson that is learned twice is one
+   --  fragment; only a private one is another for each topic. A fragment of B
+   --  with another text keeps its id for itself.
+   function Id_For (B : Base; F : Fragments.Fragment) return String;
 
    --  Builds Words anew, without what is gone. Needed after a change of
    --  Pointers; Apply adds its own words.

@@ -1,3 +1,4 @@
+with Ada.Characters.Handling;
 with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Strings.Fixed;
@@ -7,19 +8,22 @@ with Synapse.Adapters.Brain_Settings;
 with Synapse.Adapters.Child_Environment;
 with Synapse.Adapters.Conf_Files;
 with Synapse.Adapters.File_Bytes;
+with Synapse.Adapters.Projects;
 with Synapse.Adapters.Work_Dirs;
+with Synapse.Brain.Agents.Models;
+with Synapse.Brain.Agents.Sleeps;
 with Synapse.Brain.Base;
 with Synapse.Brain.Cues;
 with Synapse.Brain.Entries;
+with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Layers;
 with Synapse.Brain.Lists;
 with Synapse.Brain.Lookups;
-with Synapse.Brain.Models;
 with Synapse.Brain.Naps;
-with Synapse.Brain.Projects;
-with Synapse.Brain.Sleeps;
 with Synapse.Brain.Source;
 with Synapse.Brain.Store;
+with Synapse.Brain.Topics;
 with Synapse.Brain.Vault_Source;
 with Synapse.Commands.Cli_Args;
 with Synapse.Core.JSON;
@@ -29,11 +33,14 @@ package body Synapse.Commands.Brain is
 
    use Ada.Strings.Unbounded;
    use type Ada.Directories.File_Kind;
-   use type Synapse.Brain.Harness_Kind;
+   use type Synapse.Brain.Experiences.Experience_Kind;
+   use type Synapse.Brain.Agents.Harness_Kind;
    use type Synapse.Brain.Store.State;
 
+   package Agents renames Synapse.Brain.Agents;
    package Base renames Synapse.Brain.Base;
    package Entries renames Synapse.Brain.Entries;
+   package Experiences renames Synapse.Brain.Experiences;
    package Fragments renames Synapse.Brain.Fragments;
    package JSON renames Synapse.Core.JSON;
    package Lookups renames Synapse.Brain.Lookups;
@@ -49,6 +56,10 @@ package body Synapse.Commands.Brain is
    --  The most that `ask` prints of each.
    Most_Fragments : constant := 5;
    Most_Notes     : constant := 10;
+   Most_Memories  : constant := 3;
+
+   --  The most triggers an experience has, that of its matter included.
+   Most_Triggers : constant := 6;
 
    Usage_Text : constant String :=
      "usage: synapse brain ask <text>" & LF &
@@ -56,8 +67,22 @@ package body Synapse.Commands.Brain is
      "                           [--state after-error|before-undoable]" & LF &
      "                           [--source <note path> | --session " &
      "<harness>:<id>]" & LF &
-     "                           [--general] [--corrects <id>]" & LF &
-     "       synapse brain list [--project <prefix>] [--format json|text]" &
+     "                           [--general | [--private] " &
+     "[--topic <name> [--new-topic]]]" & LF &
+     "                           [--corrects <id>] [--from <id>]" & LF &
+     "       synapse brain remember --matter <words> --session " &
+     "<harness>:<id>" & LF &
+     "                              [--cue <words>]... " &
+     "[--open | --closed | --small]" & LF &
+     "                              [--private] " &
+     "[--topic <name> [--new-topic]]" & LF &
+     "       synapse brain remember --stand --session <harness>:<id> " &
+     "[--replaces <id>]" & LF &
+     "                              [--private] " &
+     "[--topic <name> [--new-topic]]" & LF &
+     "       synapse brain forget <id>" & LF &
+     "       synapse brain unmark <id>" & LF &
+     "       synapse brain list [--topic <name>] [--format json|text]" &
      LF &
      "       synapse brain pin <id>" & LF &
      "       synapse brain unpin <id>" & LF &
@@ -67,24 +92,58 @@ package body Synapse.Commands.Brain is
      LF &
      "  ask    searches the brain and then the vault, and says for each " &
      "line where" & LF &
-     "         it comes from" & LF &
+     "         it comes from; last come memories of past sessions, each " &
+     "with its day" & LF &
      "  learn  keeps the lesson on standard input, at most 600 bytes, and " &
      "prints its" & LF &
      "         id. It comes up when all words of one --cue occur, with " &
      "--state only" & LF &
      "         in that situation. It needs a source: a note, or the " &
      "session with" & LF &
-     "         claude, codex or opencode as its harness. It belongs to the " &
-     "project of" & LF &
-     "         the note, or of this checkout for a session, or with " &
-     "--general to all." & LF &
+     "         claude, codex or opencode as its harness. Its topic is that " &
+     "of the note," & LF &
+     "         or of this checkout for a session; --general gives it none. " &
+     "Outside its" & LF &
+     "         topic it comes up only when its cue is clear by itself: two " &
+     "words, or" & LF &
+     "         one that looks like a name." & LF &
      "         --corrects takes out the fragment that is wrong; the new " &
      "one keeps" & LF &
-     "         its project" & LF &
-     "  list   the pinned fragments, each list in its order, open " &
-     "contradictions" & LF &
-     "         and what was searched for and not found" & LF &
-     "  pin    keeps a fragment outside the lists: it is never forgotten, " &
+     "         its topic and stays private. --from deletes the experience " &
+     "that the" & LF &
+     "         lesson was made from" & LF &
+     "  remember" & LF &
+     "         keeps the experience on standard input, at most 600 bytes, " &
+     "and prints" & LF &
+     "         its id: what was done and why, or with --open what is open " &
+     "and what it" & LF &
+     "         waits for, with --closed that it no longer is, with " &
+     "--small a small" & LF &
+     "         thing beside the work. It comes up by its matter or by a " &
+     "--cue. A later" & LF &
+     "         one on the same matter of the topic replaces it. " &
+     "--stand says where" & LF &
+     "         the topic stands, in at most 1200 bytes; each topic has one, " &
+     "and it is" & LF &
+     "         replaced only by its id. The topic is that of this checkout" &
+     LF &
+     "  --topic" & LF &
+     "         names another topic: a project prefix, or anything else such " &
+     "as ""tax" & LF &
+     "         return"". A new name that is almost a known one is refused " &
+     "unless" & LF &
+     "         --new-topic says that it is meant" & LF &
+     "  --private" & LF &
+     "         keeps it from coming up outside its topic, also with ask" & LF &
+     "  forget deletes an experience" & LF &
+     "  unmark says that an experience is no fact after all; its time runs " &
+     "on" & LF &
+     "  list   the pinned fragments, the others with the last used first, " &
+     "the" & LF &
+     "         experiences, open contradictions and what was searched for " &
+     "and not" & LF &
+     "         found" & LF &
+     "  pin    keeps a fragment outside the list: it is never forgotten, " &
      "and stops" & LF &
      "         a command that wakes it once" & LF &
      "  nap    works what is new in the record and the vault into the " &
@@ -114,8 +173,8 @@ package body Synapse.Commands.Brain is
    function Root_Of (Env : Environment) return String is
      (Synapse.Adapters.Work_Dirs.Root (Env.Vars.all));
 
-   function Project_Here (Env : Environment) return String is
-     (Synapse.Brain.Projects.Of_Checkout (Env.Vars.all, "."));
+   function Topic_Here (Env : Environment) return String is
+     (Synapse.Adapters.Projects.Project_At (Env.Vars.all, "."));
 
    --  Text with every line break and other control character as a space.
    function One_Line (Text : String) return String is
@@ -158,17 +217,21 @@ package body Synapse.Commands.Brain is
 
    Unwritten_Text : constant String := "the record cannot be written";
 
+   Private_Text : constant String :=
+     "nothing is private without a topic; name one with --topic";
+
    ---------------------------------------------------------------------------
    --  ask
    ---------------------------------------------------------------------------
 
    function Fragment_Line
-     (B : Base.Base; F : Fragments.Fragment) return String
+     (B : Base.Base; F : Fragments.Fragment; Here : Unbounded_String)
+      return String
    is
       From : constant String := One_Line (Lookups.Origin (B, F));
    begin
       return
-        "brain " & To_String (F.Id) & " " & Lookups.Statement (F)
+        "brain " & To_String (F.Id) & " " & Lookups.Statement (F, Here)
         & (if From = "" then "" else " [" & From & "]") & LF;
    end Fragment_Line;
 
@@ -176,6 +239,18 @@ package body Synapse.Commands.Brain is
      ("vault " & (if It.Id = "" then "-" else One_Line (To_String (It.Id)))
       & " " & To_String (It.Locator) & " """
       & One_Line (To_String (It.Title)) & """" & LF);
+
+   --  A memory says of which day it is, because it may no longer be true.
+   function Memory_Line
+     (E : Experiences.Experience; Here : Unbounded_String) return String is
+     ("memory " & To_String (E.What.Id) & " of "
+      & To_String (Head (E.Changed, 10)) & " "
+      & (if E.What.Title = "" then "where things stand"
+         else One_Line (To_String (E.What.Title)))
+      & ": " & Lookups.Statement (E.What, Here)
+      & (if E.What.Source = "" then ""
+         else " [" & One_Line (To_String (E.What.Source)) & "]")
+      & LF);
 
    --  Prints the notes that Query finds. Searched is False when there is no
    --  vault or it cannot be searched.
@@ -203,7 +278,7 @@ package body Synapse.Commands.Brain is
      (Env : Environment; Query : String; Set : Settings) return Exit_Code
    is
       Root     : constant String := Root_Of (Env);
-      Project  : constant String := Project_Here (Env);
+      Topic    : constant String := Topic_Here (Env);
       Opened   : constant Store.Opened := Store.Open (Root, Set);
       Readable : constant Boolean := Opened.State /= Store.Unreadable;
       Found    : Boolean := False;
@@ -213,10 +288,10 @@ package body Synapse.Commands.Brain is
    begin
       if Opened.State = Store.Ready then
          for F of
-           Lookups.Find (Opened.Base, Query, Project, Most_Fragments)
+           Lookups.Find (Opened.Base, Query, Topic, Most_Fragments)
          loop
             Found := True;
-            Say (Env, Fragment_Line (Opened.Base, F));
+            Say (Env, Fragment_Line (Opened.Base, F, +Topic));
          end loop;
       elsif not Readable then
          Complain (Env, Prog & ": " & Unreadable_Text & LF);
@@ -225,12 +300,23 @@ package body Synapse.Commands.Brain is
       if not Searched then
          Complain (Env, Prog & ": there is no vault to search" & LF);
       end if;
+      for F of
+        Lookups.Find
+          (Opened.Base, Query, Topic, Most_Memories,
+           Synapse.Brain.Layers.Experience)
+      loop
+         Found := True;
+         Say
+           (Env,
+            Memory_Line
+              (Opened.Base.Experiences (To_String (F.Id)), +Topic));
+      end loop;
 
       Items.Append
         (Entries.Item'
            (Kind    => Entries.Searched,
             At_Time => +Env.Clock.Timestamp,
-            Project => +Project,
+            Topic   => +Topic,
             Query   => +Query,
             others  => <>));
       if not Found then
@@ -246,7 +332,7 @@ package body Synapse.Commands.Brain is
               (Entries.Item'
                  (Kind    => Entries.Gap,
                   At_Time => +Env.Clock.Timestamp,
-                  Project => +Project,
+                  Topic   => +Topic,
                   Query   => +Query,
                   others  => <>));
          end if;
@@ -262,30 +348,47 @@ package body Synapse.Commands.Brain is
    --  learn
    ---------------------------------------------------------------------------
 
+   --  What the options about the topic say.
+   type Topic_Options is record
+      --  The name after --topic, or "".
+      Name       : Unbounded_String;
+      Is_New     : Boolean := False;
+      Is_Private : Boolean := False;
+   end record;
+
    type Lesson is record
       Cues       : Lists.Vector;
       Any        : Boolean := True;
       State      : Synapse.Brain.Situation := Synapse.Brain.Neither;
       Note       : Unbounded_String;
-      Harness    : Synapse.Brain.Harness_Kind := Synapse.Brain.Unknown;
+      Harness    : Agents.Harness_Kind := Agents.Unknown;
       Session    : Unbounded_String;
       Is_General : Boolean := False;
+      About      : Topic_Options;
       Corrects   : Unbounded_String;
+
+      --  The experience the lesson was made from, or "".
+      From : Unbounded_String;
    end record;
 
    --  Takes `<harness>:<id>` apart. Ok is False when it is not that.
-   procedure Take_Session (Text : String; L : in out Lesson; Ok : out Boolean)
+   procedure Take_Session
+     (Text    : String;
+      Harness : out Agents.Harness_Kind;
+      Session : out Unbounded_String;
+      Ok      : out Boolean)
    is
       Colon : constant Natural := Ada.Strings.Fixed.Index (Text, ":");
    begin
+      Harness := Agents.Unknown;
+      Session := Null_Unbounded_String;
       Ok := False;
       if Colon > 0 and then Colon < Text'Last then
-         L.Harness :=
-           Synapse.Brain.Harness_Of (Text (Text'First .. Colon - 1));
-         L.Session := +Text (Colon + 1 .. Text'Last);
+         Harness := Agents.Harness_Of (Text (Text'First .. Colon - 1));
+         Session := +Text (Colon + 1 .. Text'Last);
          Ok :=
-           L.Harness /= Synapse.Brain.Unknown
-           and then (for all C of To_String (L.Session) => C > ' ');
+           Harness /= Agents.Unknown
+           and then (for all C of To_String (Session) => C > ' ');
       end if;
    end Take_Session;
 
@@ -303,6 +406,10 @@ package body Synapse.Commands.Brain is
          begin
             if Flag = "--general" then
                L.Is_General := True;
+            elsif Flag = "--private" then
+               L.About.Is_Private := True;
+            elsif Flag = "--new-topic" then
+               L.About.Is_New := True;
             else
                Cli_Args.Take_Value (Args, I, Value, Ok);
                Ok := Ok and then Value /= "";
@@ -322,9 +429,13 @@ package body Synapse.Commands.Brain is
                elsif Flag = "--source" then
                   L.Note := Value;
                elsif Flag = "--session" then
-                  Take_Session (To_String (Value), L, Ok);
+                  Take_Session (To_String (Value), L.Harness, L.Session, Ok);
+               elsif Flag = "--topic" then
+                  L.About.Name := Value;
                elsif Flag = "--corrects" then
                   L.Corrects := Value;
+               elsif Flag = "--from" then
+                  L.From := Value;
                else
                   Ok := False;
                end if;
@@ -334,7 +445,11 @@ package body Synapse.Commands.Brain is
       end loop;
       Ok :=
         Ok and then not L.Cues.Is_Empty
-        and then (L.Note = "") /= (L.Session = "");
+        and then (L.Note = "") /= (L.Session = "")
+        and then
+          not (L.Is_General
+               and then (L.About.Name /= "" or else L.About.Is_Private))
+        and then not (L.About.Is_New and then L.About.Name = "");
    end Parse_Lesson;
 
    --  The words of Cue, each once.
@@ -349,31 +464,39 @@ package body Synapse.Commands.Brain is
       return Result;
    end Terms_Of;
 
-   --  Why Cue cannot wake a fragment, or "" when it can.
+   --  Why Cue cannot wake a fragment, or "" when it can. Name is what the
+   --  person knows it as.
    function Why_No_Cue
-     (Cue : String; Stopwords : Synapse.Core.Text_Lists.Set) return String
+     (Cue       : String;
+      Stopwords : Synapse.Core.Text_Lists.Set;
+      Name      : String := "cue") return String
    is
       Reason : constant String := Fragments.Why_Not (Cue);
       Common : constant Synapse.Core.Text_Lists.Set :=
         Synapse.Brain.Naps.Common_Words.Union (Stopwords);
    begin
       return
-        (if Reason /= "" then "a cue cannot be used: " & Reason
+        (if Reason /= "" then "a " & Name & " cannot be used: " & Reason
          elsif (for all Term of Terms_Of (Cue) =>
                   Common.Contains (To_String (Term)))
-         then "the cue """ & Cue & """ has only common words"
+         then "the " & Name & " """ & Cue & """ has only common words"
          else "");
    end Why_No_Cue;
 
-   --  Adds a trigger for each cue of L that F does not have yet.
-   procedure Add_Triggers (F : in out Fragments.Fragment; L : Lesson) is
+   --  Adds a trigger for each of Cues that F does not have yet.
+   procedure Add_Triggers
+     (F     : in out Fragments.Fragment;
+      Cues  : Lists.Vector;
+      Any   : Boolean := True;
+      State : Synapse.Brain.Situation := Synapse.Brain.Neither)
+   is
       T     : Fragments.Trigger;
       Known : Boolean;
    begin
-      for Cue of L.Cues loop
+      for Cue of Cues loop
          T.Terms := Terms_Of (To_String (Cue));
-         T.Any   := L.Any;
-         T.State := L.State;
+         T.Any   := Any;
+         T.State := State;
          T.Id := +Fragments.Id_For (T, To_String (F.Id));
          Known := (for some Old of F.Triggers => Old.Id = T.Id);
          if not Known then
@@ -396,43 +519,141 @@ package body Synapse.Commands.Brain is
       return Text (First .. Last);
    end Trimmed;
 
+   --  The most bytes the name of a topic has.
+   Longest_Topic : constant := 60;
+
+   --  The topics there are: the known projects, that of this checkout, and
+   --  what the brain has something about.
+   function Known_Topics
+     (Env : Environment; B : Base.Base) return Synapse.Core.Text_Lists.Set
+   is
+      Result : Synapse.Core.Text_Lists.Set;
+   begin
+      for P of Synapse.Adapters.Projects.Known (Env.Vars.all) loop
+         Result.Include (To_String (P.Prefix));
+      end loop;
+      Result.Include (Topic_Here (Env));
+      for F of B.Fragments loop
+         Result.Include (To_String (F.Topic));
+      end loop;
+      for E of B.Experiences loop
+         Result.Include (To_String (E.What.Topic));
+      end loop;
+      Result.Exclude (Synapse.Brain.General);
+      return Result;
+   end Known_Topics;
+
+   --  The topic that O names: a known one in its spelling, the prefix of a
+   --  project named in full, or a new one. Why says what is against it, else
+   --  it is "".
+   procedure Find_Topic
+     (Env       : Environment;
+      B         : Base.Base;
+      O         : Topic_Options;
+      Stopwords : Synapse.Core.Text_Lists.Set;
+      Topic     : out Unbounded_String;
+      Why       : out Unbounded_String)
+   is
+      use Ada.Characters.Handling;
+
+      Name  : constant String := Trimmed (To_String (O.Name));
+      Known : constant Synapse.Core.Text_Lists.Set := Known_Topics (Env, B);
+
+      function Almost (T : String) return String is
+        ("there is no topic " & Name & ", but there is " & T
+         & "; --new-topic makes a new one");
+   begin
+      Topic := +Name;
+      Why := Null_Unbounded_String;
+      for T of Known loop
+         if To_Lower (T) = To_Lower (Name) then
+            Topic := +T;
+            return;
+         end if;
+      end loop;
+      for P of Synapse.Adapters.Projects.Known (Env.Vars.all) loop
+         if To_Lower (To_String (P.Name)) = To_Lower (Name) then
+            Topic := P.Prefix;
+            return;
+         end if;
+      end loop;
+      Why := +Why_No_Cue (Name, Stopwords, "topic");
+      if Why = "" and then Name'Length > Longest_Topic then
+         Why :=
+           +("a topic has at most" & Integer'Image (Longest_Topic) & " bytes");
+      elsif Why = "" and then (for some C of Name => C < ' ') then
+         Why := +"a topic is one line";
+      elsif Why = "" and then not O.Is_New then
+         for T of Known loop
+            if Synapse.Brain.Topics.Is_Similar (T, Name) then
+               Why := +Almost (T);
+               return;
+            end if;
+         end loop;
+         for P of Synapse.Adapters.Projects.Known (Env.Vars.all) loop
+            if Synapse.Brain.Topics.Is_Similar (To_String (P.Name), Name) then
+               Why := +Almost (To_String (P.Prefix));
+               return;
+            end if;
+         end loop;
+      end if;
+   end Find_Topic;
+
    --  Records the lesson L. From is the note it comes from, or nothing for a
-   --  session.
+   --  session. Named is the topic it names, or "".
    function Keep
      (Env    : Environment;
       Text   : String;
       L      : Lesson;
+      Named  : Unbounded_String;
       From   : Synapse.Brain.Source.Maybe_Item;
       Opened : Store.Opened) return Exit_Code
    is
       B       : Base.Base renames Opened.Base;
       Old     : constant String := To_String (L.Corrects);
-      Project : constant String :=
+      Topic   : constant String :=
         (if L.Is_General then Synapse.Brain.General
-         elsif Old /= "" then To_String (B.Fragments (Old).Project)
-         elsif From.Found then To_String (From.Value.Project)
-         else Project_Here (Env));
-      Id      : constant String :=
-        Base.Id_For (B, Text, Project);
+         elsif Named /= "" then To_String (Named)
+         elsif Old /= "" then To_String (B.Fragments (Old).Topic)
+         elsif From.Found then To_String (From.Value.Topic)
+         else Topic_Here (Env));
       Now     : constant String := Env.Clock.Timestamp;
-      F       : Fragments.Fragment;
+
+      --  As far as its id needs it.
+      Begun   : constant Fragments.Fragment :=
+        (Text       => +Text,
+         Topic      => +Topic,
+         Is_Private =>
+           Topic /= Synapse.Brain.General
+           and then
+             (L.About.Is_Private
+              or else (Old /= "" and then B.Fragments (Old).Is_Private)),
+         others     => <>);
+      Id      : constant String := Base.Id_For (B, Begun);
+      F       : Fragments.Fragment := Begun;
       Items   : Entries.Entry_Vectors.Vector;
    begin
+      if L.About.Is_Private and then Topic = Synapse.Brain.General then
+         return Failure (Env, Private_Text);
+      end if;
       if B.Fragments.Contains (Id) then
          F.Triggers := B.Fragments (Id).Triggers;
          F.Foreign  := B.Fragments (Id).Foreign;
+         --  What was learned about two topics is about neither.
+         if B.Fragments (Id).Topic /= Topic then
+            F.Topic := +Synapse.Brain.General;
+         end if;
       end if;
-      F.Id      := +Id;
-      F.Text    := +Text;
-      F.Project := +Project;
+      F.Id := +Id;
       if From.Found then
          F.Source := From.Value.Locator;
          F.Title  := From.Value.Title;
       else
          F.Source :=
-           "session " & Synapse.Brain.Image (L.Harness) & " " & L.Session;
+           +Fragments.Session_Source
+                (Agents.Image (L.Harness), To_String (L.Session));
       end if;
-      Add_Triggers (F, L);
+      Add_Triggers (F, L.Cues, L.Any, L.State);
 
       --  The wrong one goes first, so that it does not push another out.
       if Old /= "" and then Old /= Id then
@@ -440,9 +661,9 @@ package body Synapse.Commands.Brain is
            (Entries.Item'
               (Kind    => Entries.Retired,
                At_Time => +Now,
-               Harness => L.Harness,
+               Origin  => Agents.Origin_Of (L.Harness),
                Session => L.Session,
-               Project => +Project,
+               Topic   => +Topic,
                Target  => +Old,
                Other   => +Id));
       end if;
@@ -450,20 +671,39 @@ package body Synapse.Commands.Brain is
         (Entries.Item'
            (Kind    => Entries.Fragment_Made,
             At_Time => +Now,
-            Harness => L.Harness,
+            Origin  => Agents.Origin_Of (L.Harness),
             Session => L.Session,
-            Project => +Project,
+            Topic   => +Topic,
             Made    => F));
       if not Store.Add (Root_Of (Env), Items) then
          return Failure (Env, Unwritten_Text);
       end if;
       Say (Env, Id & LF);
+      if L.From /= "" then
+         declare
+            Why : Unbounded_String;
+         begin
+            Store.Forget (Root_Of (Env), To_String (L.From), Why);
+            if Why /= "" then
+               return
+                 Failure
+                   (Env,
+                    "the lesson is kept, but " & To_String (L.From)
+                    & " is not deleted: " & To_String (Why));
+            end if;
+         end;
+      end if;
       return 0;
    end Keep;
 
    function Run_Learn
      (Env : Environment; Args : Lists.Vector; Set : Settings) return Exit_Code
    is
+      --  Set with experience switched on, because one can be deleted also when
+      --  it is off.
+      function With_Experience return Settings is
+        ((Set with delta Experience => True));
+
       L  : Lesson;
       Ok : Boolean;
    begin
@@ -476,9 +716,12 @@ package body Synapse.Commands.Brain is
          Reason    : constant String := Fragments.Why_Not (Text);
          Stopwords : constant Synapse.Core.Text_Lists.Set :=
            Synapse.Adapters.Conf_Files.Load_Stopwords (Env.Vars.all);
-         Opened    : constant Store.Opened := Store.Open (Root_Of (Env), Set);
+         Opened    : constant Store.Opened :=
+           Store.Open (Root_Of (Env), With_Experience);
          Vault     : Vault_Source.Vault_Source;
          From      : Synapse.Brain.Source.Maybe_Item;
+         Topic     : Unbounded_String;
+         Why_Not   : Unbounded_String;
       begin
          if Reason /= "" then
             return Failure (Env, "the lesson cannot be kept: " & Reason);
@@ -503,6 +746,23 @@ package body Synapse.Commands.Brain is
                    (Env, "there is no fragment " & To_String (L.Corrects));
             end if;
          end if;
+         if L.From /= "" then
+            if Opened.State = Store.Unreadable then
+               return Failure (Env, Unreadable_Text);
+            elsif not Opened.Base.Experiences.Contains (To_String (L.From))
+            then
+               return
+                 Failure
+                   (Env, "there is no experience " & To_String (L.From));
+            end if;
+         end if;
+         if L.About.Name /= "" then
+            Find_Topic
+              (Env, Opened.Base, L.About, Stopwords, Topic, Why_Not);
+            if Why_Not /= "" then
+               return Failure (Env, To_String (Why_Not));
+            end if;
+         end if;
          if L.Note /= "" then
             Open_Vault (Env, Vault, Ok);
             if not Ok then
@@ -514,9 +774,191 @@ package body Synapse.Commands.Brain is
                  Failure (Env, "there is no note " & To_String (L.Note));
             end if;
          end if;
-         return Keep (Env, Text, L, From, Opened);
+         return Keep (Env, Text, L, Topic, From, Opened);
       end;
    end Run_Learn;
+
+   ---------------------------------------------------------------------------
+   --  remember, forget and unmark
+   ---------------------------------------------------------------------------
+
+   type Memory is record
+      Kind     : Experiences.Experience_Kind := Experiences.Happened;
+      Matter   : Unbounded_String;
+      Cues     : Lists.Vector;
+      Harness  : Agents.Harness_Kind := Agents.Unknown;
+      Session  : Unbounded_String;
+      Replaces : Unbounded_String;
+      About    : Topic_Options;
+   end record;
+
+   procedure Parse_Memory
+     (Args : Lists.Vector; M : out Memory; Ok : out Boolean)
+   is
+      I     : Positive := 2;
+      Value : Unbounded_String;
+
+      --  At most one of the options that name a kind can be given.
+      procedure Take_Kind (K : Experiences.Experience_Kind) is
+      begin
+         Ok := M.Kind = Experiences.Happened;
+         M.Kind := K;
+      end Take_Kind;
+   begin
+      M := (others => <>);
+      Ok := True;
+      while Ok and then I <= Natural (Args.Length) loop
+         declare
+            Flag : constant String := To_String (Args (I));
+         begin
+            if Flag = "--stand" then
+               Take_Kind (Experiences.Stand);
+            elsif Flag = "--open" then
+               Take_Kind (Experiences.Open_Point);
+            elsif Flag = "--closed" then
+               Take_Kind (Experiences.Closed_Point);
+            elsif Flag = "--small" then
+               Take_Kind (Experiences.Small);
+            elsif Flag = "--private" then
+               M.About.Is_Private := True;
+            elsif Flag = "--new-topic" then
+               M.About.Is_New := True;
+            else
+               Cli_Args.Take_Value (Args, I, Value, Ok);
+               Ok := Ok and then Value /= "";
+               if not Ok then
+                  null;
+               elsif Flag = "--matter" then
+                  M.Matter := Value;
+               elsif Flag = "--cue" then
+                  M.Cues.Append (Value);
+               elsif Flag = "--session" then
+                  Take_Session (To_String (Value), M.Harness, M.Session, Ok);
+               elsif Flag = "--replaces" then
+                  M.Replaces := Value;
+               elsif Flag = "--topic" then
+                  M.About.Name := Value;
+               else
+                  Ok := False;
+               end if;
+            end if;
+         end;
+         I := I + 1;
+      end loop;
+      Ok :=
+        Ok and then M.Session /= ""
+        and then not (M.About.Is_New and then M.About.Name = "")
+        and then
+          (if M.Kind = Experiences.Stand
+           then M.Matter = "" and then M.Cues.Is_Empty
+           else M.Matter /= "" and then M.Replaces = "");
+   end Parse_Memory;
+
+   Experience_Off_Text : constant String :=
+     "switched off (SYNAPSE_BRAIN_EXPERIENCE)";
+
+   function Run_Remember
+     (Env : Environment; Args : Lists.Vector; Set : Settings) return Exit_Code
+   is
+      M  : Memory;
+      Ok : Boolean;
+   begin
+      Parse_Memory (Args, M, Ok);
+      if not Ok then
+         return Usage_Error (Env, Usage_Text);
+      elsif not Set.Experience then
+         return Failure (Env, Experience_Off_Text);
+      end if;
+      declare
+         Text      : constant String := Trimmed (Env.Console.Read_Stdin);
+         Reason    : constant String :=
+           Fragments.Why_Not (Text, Experiences.Largest_Text (M.Kind));
+         Stopwords : constant Synapse.Core.Text_Lists.Set :=
+           Synapse.Adapters.Conf_Files.Load_Stopwords (Env.Vars.all);
+         E         : Experiences.Experience;
+         Topic     : Unbounded_String := +Topic_Here (Env);
+         Id, Why   : Unbounded_String;
+      begin
+         if Reason /= "" then
+            return Failure (Env, "the experience cannot be kept: " & Reason);
+         end if;
+         if M.About.Name /= "" then
+            Find_Topic
+              (Env, Store.Open (Root_Of (Env), Set).Base, M.About, Stopwords,
+               Topic, Why);
+            if Why /= "" then
+               return Failure (Env, To_String (Why));
+            end if;
+         end if;
+         if M.About.Is_Private and then Topic = Synapse.Brain.General then
+            return Failure (Env, Private_Text);
+         end if;
+         if M.Kind /= Experiences.Stand then
+            Why := +Why_No_Cue (To_String (M.Matter), Stopwords, "matter");
+            for Cue of M.Cues loop
+               if Why = "" then
+                  Why := +Why_No_Cue (To_String (Cue), Stopwords);
+               end if;
+            end loop;
+            if Why /= "" then
+               return Failure (Env, To_String (Why));
+            end if;
+            E.What.Title := +One_Line (Trimmed (To_String (M.Matter)));
+            Add_Triggers (E.What, [M.Matter]);
+            Add_Triggers (E.What, M.Cues);
+            if Natural (E.What.Triggers.Length) > Most_Triggers then
+               return
+                 Failure
+                   (Env,
+                    "an experience has at most" & Integer'Image (Most_Triggers)
+                    & " triggers, its matter and"
+                    & Integer'Image (Most_Triggers - 1) & " cues");
+            end if;
+         end if;
+         E.Kind         := M.Kind;
+         E.What.Text    := +Text;
+         E.What.Topic   := Topic;
+         E.What.Is_Private := M.About.Is_Private;
+         E.What.Source  :=
+           +Fragments.Session_Source
+                (Agents.Image (M.Harness), To_String (M.Session));
+         E.Made         := +Env.Clock.Timestamp;
+         E.Changed      := E.Made;
+         Store.Remember
+           (Root_Of (Env), E, To_String (M.Replaces), Set, Id, Why);
+         if Why /= "" then
+            return Failure (Env, To_String (Why));
+         end if;
+         Say (Env, To_String (Id) & LF);
+         return 0;
+      end;
+   end Run_Remember;
+
+   function Run_Forget (Env : Environment; Id : String) return Exit_Code is
+      Why : Unbounded_String;
+   begin
+      if Ada.Strings.Fixed.Index (Id, "f-") = Id'First then
+         return
+           Failure
+             (Env,
+              Id & " is a fact; `synapse brain learn --corrects " & Id
+              & "` replaces it");
+      end if;
+      Store.Forget (Root_Of (Env), Id, Why);
+      return (if Why = "" then 0 else Failure (Env, To_String (Why)));
+   end Run_Forget;
+
+   function Run_Unmark
+     (Env : Environment; Id : String; Set : Settings) return Exit_Code
+   is
+      Why : Unbounded_String;
+   begin
+      if not Set.Experience then
+         return Failure (Env, Experience_Off_Text);
+      end if;
+      Store.Unmark (Root_Of (Env), Id, Env.Clock.Timestamp, Why);
+      return (if Why = "" then 0 else Failure (Env, To_String (Why)));
+   end Run_Unmark;
 
    ---------------------------------------------------------------------------
    --  list
@@ -536,37 +978,63 @@ package body Synapse.Commands.Brain is
      (if B.Counts.Contains (To_String (T.Id)) then B.Counts (To_String (T.Id))
       else (others => 0));
 
-   --  What `list` shows of the base: that of one project, or everything.
+   --  What `list` shows of the base: that of one topic, or everything.
    type View is record
-      All_Projects : Boolean := True;
-      Project      : Unbounded_String;
+      All_Topics : Boolean := True;
+      Topic        : Unbounded_String;
    end record;
 
-   function Shows (V : View; Project : Unbounded_String) return Boolean is
-     (V.All_Projects or else V.Project = Project);
+   function Shows (V : View; Topic : Unbounded_String) return Boolean is
+     (V.All_Topics or else V.Topic = Topic);
 
    --  Whether a contradiction is about something that V shows.
    function Shows
      (V : View; B : Base.Base; C : Base.Contradiction) return Boolean is
-     (V.All_Projects
+     (V.All_Topics
       or else
         (for some Id of Lists.Vector'[C.Target, C.Other] =>
            B.Fragments.Contains (To_String (Id))
-           and then Shows (V, B.Fragments (To_String (Id)).Project)));
+           and then Shows (V, B.Fragments (To_String (Id)).Topic)));
 
    function Image (N : Natural) return String is
      (Ada.Strings.Fixed.Trim (N'Image, Ada.Strings.Left));
 
-   function Fragment_Text
-     (B : Base.Base; F : Fragments.Fragment) return String
+   function Goes_Before
+     (Left, Right : Experiences.Experience) return Boolean is
+     (if (Left.Kind = Experiences.Stand) /= (Right.Kind = Experiences.Stand)
+      then Left.Kind = Experiences.Stand
+      else
+        Experiences.Instant (Left.Changed)
+        > Experiences.Instant (Right.Changed));
+
+   package Sorting is new
+     Experiences.Experience_Vectors.Generic_Sorting ("<" => Goes_Before);
+
+   --  The experiences that V shows: the stands first, then the one that was
+   --  changed last.
+   function Shown_Experiences
+     (B : Base.Base; V : View) return Experiences.Experience_Vectors.Vector
    is
-      From   : constant String := One_Line (Lookups.Origin (B, F));
+      Result : Experiences.Experience_Vectors.Vector;
+   begin
+      for E of B.Experiences loop
+         if Shows (V, E.What.Topic) then
+            Result.Append (E);
+         end if;
+      end loop;
+      Sorting.Sort (Result);
+      return Result;
+   end Shown_Experiences;
+
+   --  The triggers of F, each on a line of its own.
+   --  The counts are left out for an experience, because the base does not
+   --  count how often its triggers fired.
+   function Triggers_Text
+     (B : Base.Base; F : Fragments.Fragment; Counts : Boolean := True)
+      return String
+   is
       Result : Unbounded_String;
    begin
-      Append
-        (Result,
-         "  " & F.Id & " " & One_Line (To_String (F.Text))
-         & (if From = "" then "" else " [" & From & "]") & LF);
       for T of F.Triggers loop
          Append (Result, "    " & T.Id);
          for Term of T.Terms loop
@@ -575,13 +1043,47 @@ package body Synapse.Commands.Brain is
          Append
            (Result,
             (if T.Any then "" else " (" & State_Name (T) & ")")
-            & (if T.Harness = Synapse.Brain.Unknown then ""
-               else " (" & Synapse.Brain.Image (T.Harness) & ")")
-            & ": fired " & Image (Count_Of (B, T).Fired) & ", helped "
-            & Image (Count_Of (B, T).Helped) & LF);
+            & (if T.Origin = "" then ""
+               else " (" & To_String (T.Origin) & ")")
+            & (if Counts
+               then
+                 ": fired " & Image (Count_Of (B, T).Fired) & ", helped "
+                 & Image (Count_Of (B, T).Helped)
+               else "")
+            & LF);
       end loop;
       return To_String (Result);
+   end Triggers_Text;
+
+   --  The topic of F and whether it is private, for a line of its own.
+   function Topic_Text (F : Fragments.Fragment) return String is
+     ((if F.Topic = "" then "" else ", about " & To_String (F.Topic))
+      & (if F.Is_Private then ", private" else ""));
+
+   function Fragment_Text
+     (B : Base.Base; F : Fragments.Fragment) return String
+   is
+      From : constant String := One_Line (Lookups.Origin (B, F));
+   begin
+      return
+        "  " & To_String (F.Id) & Topic_Text (F) & ": "
+        & One_Line (To_String (F.Text))
+        & (if From = "" then "" else " [" & From & "]") & LF
+        & Triggers_Text (B, F);
    end Fragment_Text;
+
+   function Experience_Text
+     (B : Base.Base; E : Experiences.Experience) return String is
+     ("  " & To_String (E.What.Id) & " " & To_String (Head (E.Changed, 10))
+      & " " & Experiences.Image (E.Kind)
+      & Topic_Text (E.What)
+      & (if E.Marked = "" then "" else ", may be a fact") & ": "
+      & (if E.What.Title = "" then ""
+         else One_Line (To_String (E.What.Title)) & ": ")
+      & One_Line (To_String (E.What.Text))
+      & (if E.What.Source = "" then ""
+         else " [" & One_Line (To_String (E.What.Source)) & "]")
+      & LF & Triggers_Text (B, E.What, Counts => False));
 
    function List_Text (B : Base.Base; V : View) return String is
       Result : Unbounded_String;
@@ -597,23 +1099,21 @@ package body Synapse.Commands.Brain is
       end Close_Part;
    begin
       for Id of B.Pins loop
-         if Shows (V, B.Fragments (Id).Project) then
+         if Shows (V, B.Fragments (Id).Topic) then
             Append (Part, Fragment_Text (B, B.Fragments (Id)));
          end if;
       end loop;
       Close_Part ("pinned");
-      for C in B.Lists.Iterate loop
-         if Shows (V, +Base.List_Maps.Key (C)) then
-            for P of Synapse.Brain.Lists.Places (B.Lists (C)) loop
-               Append
-                 (Part, Fragment_Text (B, B.Fragments (To_String (P.Id))));
-            end loop;
-            Close_Part
-              (if Base.List_Maps.Key (C) = Synapse.Brain.General
-               then "general"
-               else "project " & Base.List_Maps.Key (C));
+      for P of Synapse.Brain.Lists.Places (B.List) loop
+         if Shows (V, B.Fragments (To_String (P.Id)).Topic) then
+            Append (Part, Fragment_Text (B, B.Fragments (To_String (P.Id))));
          end if;
       end loop;
+      Close_Part ("fragments");
+      for E of Shown_Experiences (B, V) loop
+         Append (Part, Experience_Text (B, E));
+      end loop;
+      Close_Part ("experience");
       for C of B.Open loop
          if Shows (V, B, C) then
             Append (Part, "  " & C.Target & " against " & C.Other & LF);
@@ -644,79 +1144,113 @@ package body Synapse.Commands.Brain is
    function Text_Json (Text : Unbounded_String) return JSON.Value is
      (JSON.Make_String (To_String (Text)));
 
+   --  Counts is that of Triggers_Text.
    function Trigger_Json
-     (B : Base.Base; T : Fragments.Trigger) return JSON.Value
+     (B : Base.Base; T : Fragments.Trigger; Counts : Boolean)
+      return JSON.Value
    is
+      use type JSON.Member_Array;
+
       Terms : Value_Vectors.Vector;
+      None  : constant JSON.Member_Array (1 .. 0) := [others => <>];
    begin
       for Term of T.Terms loop
          Terms.Append (Text_Json (Term));
       end loop;
       return
         JSON.Make_Object
-          ([(+"id", Text_Json (T.Id)),
-            (+"terms", To_Array (Terms)),
-            (+"state", JSON.Make_String (State_Name (T))),
-            (+"harness",
-             (if T.Harness = Synapse.Brain.Unknown then JSON.Null_Value
-              else JSON.Make_String (Synapse.Brain.Image (T.Harness)))),
-            (+"fired",
-             JSON.Make_Integer
-               (Long_Long_Integer (Count_Of (B, T).Fired))),
-            (+"helped",
-             JSON.Make_Integer
-               (Long_Long_Integer (Count_Of (B, T).Helped)))]);
+          (JSON.Member_Array'
+             [(+"id", Text_Json (T.Id)),
+              (+"terms", To_Array (Terms)),
+              (+"state", JSON.Make_String (State_Name (T))),
+              (+"origin",
+               (if T.Origin = "" then JSON.Null_Value
+                else JSON.Make_String (To_String (T.Origin))))]
+           & (if Counts
+              then
+                JSON.Member_Array'
+                  [(+"fired",
+                    JSON.Make_Integer
+                      (Long_Long_Integer (Count_Of (B, T).Fired))),
+                   (+"helped",
+                    JSON.Make_Integer
+                      (Long_Long_Integer (Count_Of (B, T).Helped)))]
+              else None));
    end Trigger_Json;
 
-   function Fragment_Json
-     (B : Base.Base; F : Fragments.Fragment) return JSON.Value
+   function Triggers_Json
+     (B : Base.Base; F : Fragments.Fragment; Counts : Boolean := True)
+      return JSON.Value
    is
       Triggers : Value_Vectors.Vector;
    begin
       for T of F.Triggers loop
-         Triggers.Append (Trigger_Json (B, T));
+         Triggers.Append (Trigger_Json (B, T, Counts));
       end loop;
+      return To_Array (Triggers);
+   end Triggers_Json;
+
+   function Experience_Json
+     (B : Base.Base; E : Experiences.Experience) return JSON.Value
+   is
+      Days : Value_Vectors.Vector;
+   begin
+      for Day of E.Days loop
+         Days.Append (JSON.Make_String (Day));
+      end loop;
+      return
+        JSON.Make_Object
+          ([(+"id", Text_Json (E.What.Id)),
+            (+"kind", JSON.Make_String (Experiences.Image (E.Kind))),
+            (+"matter", Text_Json (E.What.Title)),
+            (+"text", Text_Json (E.What.Text)),
+            (+"topic", Text_Json (E.What.Topic)),
+            (+"private", JSON.Make_Boolean (E.What.Is_Private)),
+            (+"source", Text_Json (E.What.Source)),
+            (+"made", Text_Json (E.Made)),
+            (+"changed", Text_Json (E.Changed)),
+            (+"days", To_Array (Days)),
+            (+"candidate", JSON.Make_Boolean (E.Marked /= "")),
+            (+"triggers", Triggers_Json (B, E.What, Counts => False))]);
+   end Experience_Json;
+
+   function Fragment_Json
+     (B : Base.Base; F : Fragments.Fragment) return JSON.Value is
+   begin
       return
         JSON.Make_Object
           ([(+"id", Text_Json (F.Id)),
             (+"text", Text_Json (F.Text)),
-            (+"project", Text_Json (F.Project)),
+            (+"topic", Text_Json (F.Topic)),
+            (+"private", JSON.Make_Boolean (F.Is_Private)),
             (+"source", Text_Json (F.Source)),
             (+"title", Text_Json (F.Title)),
             (+"tested", Text_Json (F.Tested)),
             (+"version", Text_Json (F.Version)),
             (+"foreign", JSON.Make_Boolean (F.Foreign)),
             (+"guess", JSON.Make_Boolean (F.Guess)),
-            (+"triggers", To_Array (Triggers))]);
+            (+"triggers", Triggers_Json (B, F))]);
    end Fragment_Json;
 
    function List_Json (B : Base.Base; V : View) return String is
       Pinned : Value_Vectors.Vector;
       Shown  : Value_Vectors.Vector;
+      Known  : Value_Vectors.Vector;
       Open   : Value_Vectors.Vector;
       Gaps   : Value_Vectors.Vector;
    begin
       for Id of B.Pins loop
-         if Shows (V, B.Fragments (Id).Project) then
+         if Shows (V, B.Fragments (Id).Topic) then
             Pinned.Append (Fragment_Json (B, B.Fragments (Id)));
          end if;
       end loop;
-      for C in B.Lists.Iterate loop
-         if Shows (V, +Base.List_Maps.Key (C)) then
-            declare
-               Members : Value_Vectors.Vector;
-            begin
-               for P of Synapse.Brain.Lists.Places (B.Lists (C)) loop
-                  Members.Append
-                    (Fragment_Json (B, B.Fragments (To_String (P.Id))));
-               end loop;
-               Shown.Append
-                 (JSON.Make_Object
-                    ([(+"project",
-                       JSON.Make_String (Base.List_Maps.Key (C))),
-                      (+"fragments", To_Array (Members))]));
-            end;
+      for P of Synapse.Brain.Lists.Places (B.List) loop
+         if Shows (V, B.Fragments (To_String (P.Id)).Topic) then
+            Shown.Append (Fragment_Json (B, B.Fragments (To_String (P.Id))));
          end if;
+      end loop;
+      for E of Shown_Experiences (B, V) loop
+         Known.Append (Experience_Json (B, E));
       end loop;
       for C of B.Open loop
          if Shows (V, B, C) then
@@ -734,7 +1268,8 @@ package body Synapse.Commands.Brain is
           (JSON.Make_Object
              ([(+"format", JSON.Make_String ("synapse-brain/v1")),
                (+"pinned", To_Array (Pinned)),
-               (+"lists", To_Array (Shown)),
+               (+"fragments", To_Array (Shown)),
+               (+"experiences", To_Array (Known)),
                (+"contradictions", To_Array (Open)),
                (+"gaps", To_Array (Gaps))])) & LF;
    end List_Json;
@@ -753,9 +1288,9 @@ package body Synapse.Commands.Brain is
          begin
             if Flag = "--format" then
                Cli_Args.Take_Value (Args, I, Format, Found);
-            elsif Flag = "--project" then
-               V.All_Projects := False;
-               Cli_Args.Take_Value (Args, I, V.Project, Found);
+            elsif Flag = "--topic" then
+               V.All_Topics := False;
+               Cli_Args.Take_Value (Args, I, V.Topic, Found);
             else
                Found := False;
             end if;
@@ -812,7 +1347,7 @@ package body Synapse.Commands.Brain is
            (if Pin then Entries.Pinned else Entries.Unpinned);
       begin
          E.At_Time := +Env.Clock.Timestamp;
-         E.Project := Opened.Base.Fragments (Id).Project;
+         E.Topic   := Opened.Base.Fragments (Id).Topic;
          E.Target  := +Id;
          Items.Append (E);
       end;
@@ -853,8 +1388,8 @@ package body Synapse.Commands.Brain is
    --  sleep
    ---------------------------------------------------------------------------
 
-   package Models renames Synapse.Brain.Models;
-   package Sleeps renames Synapse.Brain.Sleeps;
+   package Models renames Agents.Models;
+   package Sleeps renames Agents.Sleeps;
 
    --  The model of a harness.
    type Harness_Model
@@ -889,7 +1424,7 @@ package body Synapse.Commands.Brain is
 
       --  The session of the model gets no brain and no tools.
       Synapse.Adapters.Child_Environment.Set ("SYNAPSE_BRAIN", "off");
-      if Harness = Synapse.Brain.Opencode then
+      if Harness = Agents.Opencode then
          Synapse.Adapters.Child_Environment.Set
            ("OPENCODE_CONFIG_CONTENT", Models.Opencode_Settings);
       end if;
@@ -994,6 +1529,12 @@ package body Synapse.Commands.Brain is
             return Run_Ask (Env, To_String (Args (2)), Set);
          elsif Sub = "learn" then
             return Run_Learn (Env, Args, Set);
+         elsif Sub = "remember" then
+            return Run_Remember (Env, Args, Set);
+         elsif Sub = "forget" and then Count = 2 then
+            return Run_Forget (Env, To_String (Args (2)));
+         elsif Sub = "unmark" and then Count = 2 then
+            return Run_Unmark (Env, To_String (Args (2)), Set);
          elsif Sub = "list" then
             return Run_List (Env, Args, Set);
          elsif Sub in "pin" | "unpin" and then Count = 2 then
@@ -1013,7 +1554,7 @@ package body Synapse.Commands.Brain is
          elsif Sub = "sleep" and then Count = 3
            and then Args (2) = "--harness"
            and then
-             Synapse.Brain.Harness_Of (To_String (Args (3)))
+             Agents.Harness_Of (To_String (Args (3)))
              in Models.Asked_Harness
          then
             if not Set.Sleep then
@@ -1024,7 +1565,7 @@ package body Synapse.Commands.Brain is
             end if;
             return
               Run_Sleep
-                (Env, Synapse.Brain.Harness_Of (To_String (Args (3))), Set);
+                (Env, Agents.Harness_Of (To_String (Args (3))), Set);
          end if;
          return Usage_Error (Env, Usage_Text);
       end;

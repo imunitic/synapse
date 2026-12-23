@@ -1,8 +1,10 @@
 with Ada.Strings.Unbounded;
+with Ada.Strings.Fixed;
 with AUnit.Assertions;
 
 with Synapse.Adapters.Brain_Settings;
 with Synapse.Brain.Entries;
+with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
 
 package body Synapse.Brain.Base_Format.Tests is
@@ -33,7 +35,7 @@ package body Synapse.Brain.Base_Format.Tests is
            (Id      => +("t-" & Id),
             Any     => False,
             State   => Before_Undoable,
-            Harness => Opencode,
+            Origin  => +"opencode",
             others  => <>);
          F : Fragments.Fragment :=
            (Id      => +("f-" & Id),
@@ -91,6 +93,13 @@ package body Synapse.Brain.Base_Format.Tests is
           Target  => +"f-d",
           others  => <>));
       Next
+        ((Kind    => Used,
+          At_Time => +"2026-12-23T09:00:00+01:00",
+          Origin  => +"claude",
+          Session => +"s3",
+          Target  => +"e-a",
+          others  => <>));
+      Next
         ((Kind   => Entries.Contradiction,
           Target => +"f-d",
           Other  => +"f-e",
@@ -98,21 +107,21 @@ package body Synapse.Brain.Base_Format.Tests is
       Next ((Kind => Gap, Query => +"how", others => <>));
       Next
         ((Kind    => Slept,
-          Harness => Claude,
+          Origin  => +"claude",
           At_Time => +"2026-12-23T09:00:00+01:00",
           others  => <>));
 
       P.Terms.Append (+"TKT-73");
       P.Exact := True;
       P.Items.Append (+"notes/a.md");
-      P.Project := +"wd";
+      P.Topic := +"wd";
       B.Pointers.Append (P);
       B.Items.Insert
         ("notes/a.md",
          (Id      => +"wd-1",
           Title   => +"A",
           Link    => +"synapse://note/wd-1",
-          Project => +"wd",
+          Topic   => +"wd",
           Locator => +"notes/a.md",
           Changed => +"2026-12-23T08:00:00Z"));
       B.Document_Counts.Insert ("word", 4);
@@ -137,7 +146,8 @@ package body Synapse.Brain.Base_Format.Tests is
         (not B.Left.Is_Empty and then not B.Pins.Is_Empty
          and then not B.Counts.Is_Empty and then not B.Open.Is_Empty
          and then not B.Gaps.Is_Empty and then not B.Last_Sleep.Is_Empty
-         and then not B.Lists.Is_Empty and then not B.Words.Is_Empty
+         and then not B.Acts.Is_Empty
+         and then not B.Fragments.Is_Empty and then not B.Words.Is_Empty
          and then not B.Sessions ("s2").Firings.Is_Empty,
          "the sample has something everywhere");
       Assert (Back.Found, "is read");
@@ -145,6 +155,30 @@ package body Synapse.Brain.Base_Format.Tests is
       Assert (To_Bytes (Back.Value) = Bytes, "gives the same bytes");
       Assert (From_Bytes (To_Bytes (Empty)).Value = Empty, "an empty one");
    end There_And_Back;
+
+   procedure No_Experience_In_The_Bytes (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Without : constant Base.Base := Sample;
+      B       : Base.Base := Without;
+      E       : Experiences.Experience;
+      Cue     : Fragments.Trigger;
+      Items   : Experiences.Experience_Vectors.Vector;
+   begin
+      Cue.Id := +"t-memory";
+      Cue.Terms.Append (+"solin git");
+      E.What.Id   := +"e-memory";
+      E.What.Text := +"It was sunny.";
+      E.What.Triggers.Append (Cue);
+      Items.Append (E);
+      Base.Set_Experiences (B, Items);
+      Assert (not Base.Holders (B, "solin").Is_Empty, "the base holds it");
+      Assert
+        (To_Bytes (B) = To_Bytes (Without),
+         "neither its text, its id nor its words are written");
+      Assert
+        (Ada.Strings.Fixed.Index (To_Bytes (B), "e-a") > 0,
+         "the uses are");
+   end No_Experience_In_The_Bytes;
 
    procedure Another_Version (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -197,6 +231,9 @@ package body Synapse.Brain.Base_Format.Tests is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine (T, There_And_Back'Access, "There and back");
+      Register_Routine
+        (T, No_Experience_In_The_Bytes'Access,
+         "No experience is in the bytes");
       Register_Routine (T, Another_Version'Access, "Another version");
       Register_Routine (T, A_Wrong_Length'Access, "A wrong length");
       Register_Routine (T, One_Byte_Changed'Access, "One byte changed");

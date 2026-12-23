@@ -41,6 +41,8 @@ usage: synapse <subcommand> [args]
   projects add <name> <prefix>   one more project, checked first
   brain ask <text>           what the brain and the vault have on a question
   brain learn --cue <words> --session <harness>:<id> [...]   keep the lesson on stdin
+  brain remember --matter <words>|--stand --session <harness>:<id> [...]   keep what happened, on stdin
+  brain forget|unmark <id>   delete an experience, or say that it is no fact
   brain list [--project <prefix>] [--format json|text]   what the brain holds
   brain pin|unpin <id>       keep a fragment outside the list, or put it back
   brain nap [--rebuild]      work what is new into the brain
@@ -213,8 +215,16 @@ usage: synapse brain ask <text>
        synapse brain learn --cue <words> [--cue <words>]...
                            [--state after-error|before-undoable]
                            [--source <note path> | --session <harness>:<id>]
-                           [--general] [--corrects <id>]
-       synapse brain list [--project <prefix>] [--format json|text]
+                           [--general | [--private] [--topic <name> [--new-topic]]]
+                           [--corrects <id>] [--from <id>]
+       synapse brain remember --matter <words> --session <harness>:<id>
+                              [--cue <words>]... [--open | --closed | --small]
+                              [--private] [--topic <name> [--new-topic]]
+       synapse brain remember --stand --session <harness>:<id> [--replaces <id>]
+                              [--private] [--topic <name> [--new-topic]]
+       synapse brain forget <id>
+       synapse brain unmark <id>
+       synapse brain list [--topic <name>] [--format json|text]
        synapse brain pin <id>
        synapse brain unpin <id>
        synapse brain nap [--rebuild]
@@ -222,17 +232,37 @@ usage: synapse brain ask <text>
        synapse brain report [<date>]
 
   ask    searches the brain and then the vault, and says for each line where
-         it comes from
+         it comes from; last come memories of past sessions, each with its day
   learn  keeps the lesson on standard input, at most 600 bytes, and prints its
          id. It comes up when all words of one --cue occur, with --state only
          in that situation. It needs a source: a note, or the session with
-         claude, codex or opencode as its harness. It belongs to the project of
-         the note, or of this checkout for a session, or with --general to all.
+         claude, codex or opencode as its harness. Its topic is that of the note,
+         or of this checkout for a session; --general gives it none. Outside its
+         topic it comes up only when its cue is clear by itself: two words, or
+         one that looks like a name.
          --corrects takes out the fragment that is wrong; the new one keeps
-         its project
-  list   the pinned fragments, each list in its order, open contradictions
-         and what was searched for and not found
-  pin    keeps a fragment outside the lists: it is never forgotten, and stops
+         its topic and stays private. --from deletes the experience that the
+         lesson was made from
+  remember
+         keeps the experience on standard input, at most 600 bytes, and prints
+         its id: what was done and why, or with --open what is open and what it
+         waits for, with --closed that it no longer is, with --small a small
+         thing beside the work. It comes up by its matter or by a --cue. A later
+         one on the same matter of the topic replaces it. --stand says where
+         the topic stands, in at most 1200 bytes; each topic has one, and it is
+         replaced only by its id. The topic is that of this checkout
+  --topic
+         names another topic: a project prefix, or anything else such as "tax
+         return". A new name that is almost a known one is refused unless
+         --new-topic says that it is meant
+  --private
+         keeps it from coming up outside its topic, also with ask
+  forget deletes an experience
+  unmark says that an experience is no fact after all; its time runs on
+  list   the pinned fragments, the others with the last used first, the
+         experiences, open contradictions and what was searched for and not
+         found
+  pin    keeps a fragment outside the list: it is never forgotten, and stops
          a command that wakes it once
   nap    works what is new in the record and the vault into the brain;
          --rebuild does so from the beginning

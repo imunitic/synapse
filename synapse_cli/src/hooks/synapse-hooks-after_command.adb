@@ -1,8 +1,8 @@
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
+with Synapse.Brain.Agents.Situations;
 with Synapse.Brain.Entries;
-with Synapse.Brain.Situations;
 with Synapse.Core.String_Match;
 with Synapse.Hooks.Brain_Support;
 
@@ -13,21 +13,23 @@ package body Synapse.Hooks.After_Command is
    use Synapse.Core.String_Match;
 
    package Entries renames Synapse.Brain.Entries;
-   package Situations renames Synapse.Brain.Situations;
+   package Situations renames Synapse.Brain.Agents.Situations;
    package Text_Lists renames Synapse.Core.Text_Lists;
 
    LF : constant Character := Character'Val (10);
 
    --  What a line of `synapse brain ask` names, or "": the id in
-   --  `brain <id> <text>`, the path in `vault <id> <path> "<title>"`.
+   --  `brain <id> <text>` or `memory <id> of <day> <text>`, the path in
+   --  `vault <id> <path> "<title>"`.
    function Named_In (Line : String) return String is
-      Fragment_Mark : constant String := "brain ";
-      Note_Mark     : constant String := "vault ";
-      Path_End      : constant String := ".md """;
+      Note_Mark : constant String := "vault ";
+      Path_End  : constant String := ".md """;
    begin
-      if Starts_With (Line, Fragment_Mark & "f-") then
+      if Starts_With (Line, "brain f-")
+        or else Starts_With (Line, "memory e-")
+      then
          declare
-            Id    : constant Positive := Line'First + Fragment_Mark'Length;
+            Id    : constant Positive := Index (Line, " ") + 1;
             Space : constant Natural := Index (Line, " ", Id);
          begin
             return
@@ -130,7 +132,8 @@ package body Synapse.Hooks.After_Command is
             In_View => Opened));
    end Answer;
 
-   procedure Run (Env : Environment; Harness : Synapse.Brain.Harness_Kind) is
+   procedure Run
+     (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind) is
       Payload : constant Common.Payload := Common.Read (Env);
       Result  : constant Common.Tool_Result := Common.Shell_Result (Payload);
       Event   : constant Common.Maybe_Text :=

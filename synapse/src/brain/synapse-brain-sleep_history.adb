@@ -60,6 +60,11 @@ package body Synapse.Brain.Sleep_History is
             Add_Once (S.Kept, E.Made.Text);
          end Keep;
 
+         procedure Note_Experience (S : in out Session) is
+         begin
+            S.Remembers := True;
+         end Note_Experience;
+
          procedure Replay (S : in out Session) is
          begin
             S.Replayed := E.Count;
@@ -170,8 +175,8 @@ package body Synapse.Brain.Sleep_History is
                   With_Note (To_String (E.Made.Source), Note_Fragment'Access);
                end if;
                Remember (E.Made);
-               --  Only a sleep run has a harness and no session.
-               if E.Harness /= Unknown and then E.Session = "" then
+               --  Only a sleep run has an origin and no session.
+               if E.Origin /= "" and then E.Session = "" then
                   Result.From_Notes.Include (To_String (E.Made.Id));
                end if;
                for T of E.Made.Triggers loop
@@ -183,6 +188,9 @@ package body Synapse.Brain.Sleep_History is
 
             when Replayed =>
                With_Session (E, Replay'Access);
+
+            when Remembered =>
+               With_Session (E, Note_Experience'Access);
 
             when Slept =>
                Result.New_Triggers.Clear;
@@ -212,9 +220,9 @@ package body Synapse.Brain.Sleep_History is
                Add_Once (Result.Gaps, E.Query);
 
             when Retired =>
-               --  A sleep run has a harness and no session.
+               --  A sleep run has an origin and no session.
                if E.Other /= ""
-                 and then (E.Harness = Unknown or else E.Session /= "")
+                 and then (E.Origin = "" or else E.Session /= "")
                  and then Result.Known.Contains (To_String (E.Target))
                then
                   Result.Corrected.Append

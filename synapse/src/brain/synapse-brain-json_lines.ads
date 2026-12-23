@@ -1,6 +1,6 @@
 with Synapse.Core.JSON;
 
---  Reading what a harness wrote as one JSON object per line, and members of
+--  Reading what a program wrote as one JSON object per line, and members of
 --  a JSON value that may be missing.
 
 package Synapse.Brain.Json_Lines is

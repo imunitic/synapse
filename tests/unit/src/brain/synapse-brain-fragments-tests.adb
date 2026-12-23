@@ -34,11 +34,14 @@ package body Synapse.Brain.Fragments.Tests is
 
    procedure A_Session_As_Source (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
+      Origin, Id : Unbounded_String;
    begin
-      Assert (Is_Session ("session claude 0a-1"), "a session");
-      Assert (Is_Session ("session opencode ses_1"), "of OpenCode");
+      Assert (Is_Session (Session_Source ("claude", "0a-1")), "a session");
+      Assert (Is_Session (Session_Source ("mail", "7")), "of any origin");
+      Take_Session (Session_Source ("mail", "7:8"), Origin, Id);
+      Assert (Origin = "mail" and then Id = "7:8", "and back");
       Assert (not Is_Session (""), "nothing");
-      Assert (not Is_Session ("notes/session claude 1.md"), "a note");
+      Assert (not Is_Session ("notes/session claude:1.md"), "a note");
       Assert (not Is_Session ("session notes.md"), "a note about sessions");
    end A_Session_As_Source;
 

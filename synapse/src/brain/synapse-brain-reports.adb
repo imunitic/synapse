@@ -142,10 +142,52 @@ package body Synapse.Brain.Reports is
 
          when Session_Started | Fired | Stopped | Entries.Used | Searched
             | Gap | Note_Changed | Pinned | Unpinned | Replayed | Slept
-            | Asked | Condensed | Compared =>
+            | Asked | Condensed | Compared
+            | Entries.Remembered =>
             null;
       end case;
    end Note;
+
+   procedure Note_Memory (R : in out Report; E : Experiences.Experience) is
+      Day : constant String := To_String (Head (E.Changed, 10));
+   begin
+      Add
+        (R, Remembered,
+         (case E.Kind is
+             when Experiences.Stand                        =>
+               "Where the work stood on " & Day,
+             when Experiences.Happened | Experiences.Small =>
+               "A memory of " & Day,
+             when Experiences.Open_Point                   =>
+               "An open point of " & Day,
+             when Experiences.Closed_Point                 =>
+               "A closed point of " & Day)
+         & (if E.What.Topic = "" then ""
+            else ", about " & To_String (E.What.Topic))
+         & " (" & To_String (E.What.Id) & ", from "
+         & To_String (E.What.Source) & ").");
+   end Note_Memory;
+
+   procedure Note_Candidate
+     (R         : in out Report;
+      Group     : Experiences.Experience_Vectors.Vector;
+      Candidate : Experiences.Experience)
+   is
+      Told : Unbounded_String;
+   begin
+      for E of Group loop
+         Append
+           (Told,
+            (if Told = "" then "" else ", ") & To_String (E.What.Id)
+            & " of " & To_String (Head (E.Changed, 10)));
+      end loop;
+      Add
+        (R, Could_Be_Facts,
+         (if Candidate.What.Topic = "" then "These"
+          else "About " & To_String (Candidate.What.Topic) & " these")
+         & " say the same: " & To_String (Told) & ". A session will be asked "
+         & "whether " & To_String (Candidate.What.Id) & " is a fact by now.");
+   end Note_Candidate;
 
    procedure Note_Gap (R : in out Report; Query : String) is
    begin
@@ -223,17 +265,19 @@ package body Synapse.Brain.Reports is
 
    function Nothing (S : Section) return String is
      (case S is
-         when Added        => "Nothing was added.",
-         when Contradicted => "No two fragments contradicted each other.",
-         when Guessed      => "Nothing was guessed.",
-         when Dropped      => "Nothing was dropped.",
-         when Not_Found    => "Every search found something.",
-         when To_Correct   => "No note needs a correction.",
-         when Mistakes     => "No command failed often.",
-         when Used         => "Nothing was used.");
+         when Added          => "Nothing was added.",
+         when Remembered     => "Nothing was remembered.",
+         when Contradicted   => "No two fragments contradicted each other.",
+         when Guessed        => "Nothing was guessed.",
+         when Dropped        => "Nothing was dropped.",
+         when Not_Found      => "Every search found something.",
+         when To_Correct     => "No note needs a correction.",
+         when Mistakes       => "No command failed often.",
+         when Could_Be_Facts => "Nothing looks like a fact yet.",
+         when Used           => "Nothing was used.");
 
    function Text
-     (R : Report; Harness : Harness_Kind; At_Time : String) return String
+     (R : Report; Origin, At_Time : String) return String
    is
       Result : Unbounded_String;
    begin
@@ -244,7 +288,7 @@ package body Synapse.Brain.Reports is
             else
               At_Time (At_Time'First .. At_Time'First + 9) & ", "
               & At_Time (At_Time'First + 11 .. At_Time'First + 15))
-         & ", with " & Image (Harness) & LF);
+         & ", with " & Origin & LF);
       for S in Section loop
          Append (Result, LF & "## " & Heading (S) & LF & LF);
          if R.Lines (S).Is_Empty then
@@ -253,6 +297,12 @@ package body Synapse.Brain.Reports is
          for Line of R.Lines (S) loop
             Append (Result, "- " & Line & LF);
          end loop;
+         if S in Remembered | Could_Be_Facts
+           and then not R.Lines (S).Is_Empty
+         then
+            Append
+              (Result, LF & "`synapse brain list` shows what they say." & LF);
+         end if;
       end loop;
       return Secrets.Redacted (To_String (Result));
    end Text;

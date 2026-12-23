@@ -2,12 +2,17 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Brain.Base;
 with Synapse.Brain.Entries;
+with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
 with Synapse.Core.Text_Lists;
 
---  The report of a sleep run, for the person: what it added, contradicted,
---  guessed and dropped, and what is left to do. It is written without a
---  model, from what the run did.
+--  The report of a sleep run, for the person: what it added, remembered,
+--  contradicted, guessed and dropped, and what is left to do. It is written
+--  without a model, from what the run did.
+--
+--  Reports are kept, so they name an experience only by its id, kind, day,
+--  topic and session. Its matter and text would stay here after it was
+--  deleted.
 
 package Synapse.Brain.Reports is
 
@@ -15,25 +20,29 @@ package Synapse.Brain.Reports is
 
    type Section is
      (Added,
+      Remembered,
       Contradicted,
       Guessed,
       Dropped,
       Not_Found,
       To_Correct,
       Mistakes,
+      Could_Be_Facts,
       Used);
 
    --  The heading of S, without the `## ` before it.
    function Heading (S : Section) return String is
      (case S is
-         when Added        => "Added",
-         when Contradicted => "Contradicted",
-         when Guessed      => "Guessed",
-         when Dropped      => "Dropped",
-         when Not_Found    => "Searches that found nothing",
-         when To_Correct   => "Notes that need a correction",
-         when Mistakes     => "Frequent mistakes",
-         when Used         => "Used");
+         when Added          => "Added",
+         when Remembered     => "Remembered",
+         when Contradicted   => "Contradicted",
+         when Guessed        => "Guessed",
+         when Dropped        => "Dropped",
+         when Not_Found      => "Searches that found nothing",
+         when To_Correct     => "Notes that need a correction",
+         when Mistakes       => "Frequent mistakes",
+         when Could_Be_Facts => "What may have become a fact",
+         when Used           => "Used");
 
    type Sentences is array (Section) of Core.Text_Lists.Vector;
 
@@ -46,6 +55,16 @@ package Synapse.Brain.Reports is
    --  the base before E is worked in. Most kinds of entries add nothing.
    procedure Note
      (R : in out Report; E : Entries.Item; B : Base.Base);
+
+   --  E was written for a session that wrote no experience itself.
+   procedure Note_Memory (R : in out Report; E : Experiences.Experience);
+
+   --  The experiences Group say the same, and Candidate, one of them, was
+   --  marked for it.
+   procedure Note_Candidate
+     (R         : in out Report;
+      Group     : Experiences.Experience_Vectors.Vector;
+      Candidate : Experiences.Experience);
 
    --  Query was searched for since the last run and not found.
    procedure Note_Gap (R : in out Report; Query : String);
@@ -84,6 +103,6 @@ package Synapse.Brain.Reports is
    --  R as Markdown, with every heading and without secrets. At_Time is when
    --  the run began, as RFC 3339.
    function Text
-     (R : Report; Harness : Harness_Kind; At_Time : String) return String;
+     (R : Report; Origin, At_Time : String) return String;
 
 end Synapse.Brain.Reports;

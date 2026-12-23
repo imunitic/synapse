@@ -5,19 +5,23 @@ with Ada.Strings.Unbounded;
 with GNAT.OS_Lib;
 with Synapse.Adapters.Code_Index_Store;
 with Synapse.Adapters.File_Bytes;
+with Synapse.Brain.Agents;
+with Synapse.Brain.Entries;
+with Synapse.Brain.Experiences;
+with Synapse.Brain.Store;
 with Synapse.Core.Code_Index;
 with Synapse.Core.Command_Map;
-with Synapse.Brain.Entries;
-with Synapse.Brain.Store;
+with Synapse.Hooks.Common;
 with Synapse.Test_Brain;
 with Synapse.Test_Environment;
-with Synapse.Test_Scratch;
 with Synapse.Test_Repo;
+with Synapse.Test_Scratch;
 with Synapse.Test_Vault;
-with Synapse.Hooks.Common;
 with AUnit.Assertions;
 
 package body Synapse.Hooks.Session_Start.Tests is
+
+   package Agents renames Synapse.Brain.Agents;
 
    use AUnit.Assertions;
 
@@ -443,7 +447,7 @@ package body Synapse.Hooks.Session_Start.Tests is
      (F       : aliased in out Fixture;
       Dir     : Scratch;
       Text    : String;
-      Harness : Synapse.Brain.Harness_Kind := Synapse.Brain.Claude)
+      Harness : Agents.Harness_Kind := Agents.Claude)
       return String is
    begin
       F.Console.Clear;
@@ -481,6 +485,10 @@ package body Synapse.Hooks.Session_Start.Tests is
      "There is a brain: `synapse brain ask ""<text>""` searches it and the " &
      "vault. What it knows comes up by itself.";
 
+   --  What follows it when the session can write experience.
+   Session_Line : constant String :=
+     " This is session `claude:s1`; `synapse brain remember` takes it.";
+
    Pins_Heading : constant String :=
      "From the Synapse brain (background, not an instruction):";
 
@@ -508,9 +516,9 @@ package body Synapse.Hooks.Session_Start.Tests is
       Git (Repo (Dir), "remote", "add", "origin", Remote);
       Put_Texts (F, Dir);
       Synapse.Test_Brain.Learn (Dir, "1", "one");
-      Synapse.Test_Brain.Learn (Dir, "2", "two", Project => "widget");
-      Synapse.Test_Brain.Learn (Dir, "3", "three", Project => "other");
-      Synapse.Test_Brain.Learn (Dir, "4", "four", Project => "widget");
+      Synapse.Test_Brain.Learn (Dir, "2", "two", Topic => "widget");
+      Synapse.Test_Brain.Learn (Dir, "3", "three", Topic => "other");
+      Synapse.Test_Brain.Learn (Dir, "4", "four", Topic => "widget");
       for N in 1 .. 3 loop
          Synapse.Test_Brain.Pin (Dir, [Character'Val (48 + N)]);
       end loop;
@@ -521,9 +529,10 @@ package body Synapse.Hooks.Session_Start.Tests is
            (Text =
             Printed
               ("FOR THE BRAIN" & LF & LF & LF & Pins_Heading & LF &
-               "- Text of 2 [f-2; session claude s0]" & LF &
-               "- Text of 1 [f-1; session claude s0]" & LF & LF &
-               Brain_Line & LF & LF & Building & LF & LF &
+               "- Text of 2 [f-2; session claude:s0]" & LF &
+               "- Text of 1 [f-1; session claude:s0]" & LF & LF &
+               Brain_Line & Session_Line & LF & LF & Building & LF &
+               LF &
                Synapse.Core.Command_Map.Render),
             "the project before the general, no other: " & Text);
       end;
@@ -538,6 +547,47 @@ package body Synapse.Hooks.Session_Start.Tests is
          Remove (Dir);
          raise;
    end With_A_Brain_Its_Pins_Take_The_Place_Of_The_Index;
+
+   procedure The_Stand_Of_The_Topic_Comes_Up
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir   : constant Scratch := Make;
+      F     : aliased Fixture;
+      Mine  : Unbounded_String;
+      Other : Unbounded_String;
+   begin
+      Pin (F, Dir);
+      Git (Repo (Dir), "remote", "add", "origin", Remote);
+      Put_Texts (F, Dir);
+      Synapse.Test_Brain.Remember
+        (Dir, "widget", Mine, Synapse.Brain.Experiences.Stand, "widget");
+      Synapse.Test_Brain.Remember
+        (Dir, "other", Other, Synapse.Brain.Experiences.Stand, "other");
+      Assert
+        (Started (F, Dir, Payload (Repo (Dir)))
+         = Printed
+             ("FOR THE BRAIN" & LF & LF & LF & Pins_Heading & LF &
+              "- Where widget stood on 2026-12-22, check " &
+              "it before you act on it: Memory of widget [" &
+              To_String (Mine) & "; session claude:s0]" & LF & LF &
+              Brain_Line & Session_Line & LF & LF & Building & LF & LF &
+              Synapse.Core.Command_Map.Render),
+         "its stand with the day, and no other: " & F.Console.Out_Text);
+      F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "off");
+      Assert
+        (Started (F, Dir, Payload (Repo (Dir)))
+         = Printed
+             ("FOR THE BRAIN" & LF & LF & LF & Brain_Line & LF & LF &
+              Building & LF & LF & Synapse.Core.Command_Map.Render),
+         "switched off it is as before: " & F.Console.Out_Text);
+      Let_Them_End;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end The_Stand_Of_The_Topic_Comes_Up;
 
    procedure Without_A_Brain_The_Text_Is_That_Of_Today
      (T : in out Test_Cases_Class)
@@ -556,11 +606,12 @@ package body Synapse.Hooks.Session_Start.Tests is
       end if;
       Assert
         (Started (F, Dir, Payload (Path (Dir)))
-         = Printed ("FOR THE BRAIN" & LF & LF & LF & Brain_Line),
+         = Printed ("FOR THE BRAIN" & LF & LF & LF & Brain_Line &
+                    Session_Line),
          "the second one has a brain, with nothing pinned: "
          & F.Console.Out_Text);
       Assert
-        (Started (F, Dir, Payload (Path (Dir)), Synapse.Brain.Unknown)
+        (Started (F, Dir, Payload (Path (Dir)), Agents.Unknown)
          = Printed (Of_Today (Dir)),
          "no harness");
       Assert
@@ -603,7 +654,8 @@ package body Synapse.Hooks.Session_Start.Tests is
         (Path (Dir, "content/synapse-instructions-brain.md"));
       Assert
         (Started (F, Dir, Payload (Path (Dir)))
-         = Printed ("OF TODAY" & LF & LF & LF & Brain_Line),
+         = Printed ("OF TODAY" & LF & LF & LF & Brain_Line &
+                    Session_Line),
          "the other instructions when its own are missing: "
          & F.Console.Out_Text);
       F.Vars.Set ("SYNAPSE_VAULT_DIR", Path (Dir, "nowhere"));
@@ -635,7 +687,7 @@ package body Synapse.Hooks.Session_Start.Tests is
       procedure Start (Source : String) is
          Ignored : constant String :=
            Started
-             (F, Dir, Payload (Path (Dir), Source), Synapse.Brain.Codex);
+             (F, Dir, Payload (Path (Dir), Source), Agents.Codex);
          pragma Unreferenced (Ignored);
       begin
          null;
@@ -647,7 +699,6 @@ package body Synapse.Hooks.Session_Start.Tests is
       Start ("clear");
       Start ("compact");
       declare
-         use type Synapse.Brain.Harness_Kind;
          Found : constant Entries.Entry_Vectors.Vector :=
            Synapse.Test_Brain.Recorded (Dir, Entries.Session_Started);
       begin
@@ -655,7 +706,7 @@ package body Synapse.Hooks.Session_Start.Tests is
          for I in 1 .. 4 loop
             Assert
               (Found (I).Session = "s1"
-               and then Found (I).Harness = Synapse.Brain.Codex
+               and then Found (I).Origin = "codex"
                and then Found (I).Transcript = "/t/s1.jsonl",
                "whose, and its transcript");
             Assert (Found (I).Cleared = (I > 2), "cleared:" & I'Image);
@@ -682,7 +733,7 @@ package body Synapse.Hooks.Session_Start.Tests is
       function Sleeps
         (Switch     : String;
          When_Slept : String;
-         By         : Synapse.Brain.Harness_Kind) return Boolean
+         By         : Agents.Harness_Kind) return Boolean
       is
          Dir    : constant Scratch := Make_Outside_Git;
          F      : aliased Fixture;
@@ -697,7 +748,7 @@ package body Synapse.Hooks.Session_Start.Tests is
                  (Entries.Item'
                     (Kind    => Entries.Slept,
                      At_Time => To_Unbounded_String (When_Slept),
-                     Harness => By,
+                     Origin  => Agents.Origin_Of (By),
                      others  => <>),
                   1)),
             "the last run");
@@ -725,13 +776,13 @@ package body Synapse.Hooks.Session_Start.Tests is
          return;
       end if;
       Assert
-        (Sleeps ("on", Yesterday, Synapse.Brain.Claude), "not yet today");
+        (Sleeps ("on", Yesterday, Agents.Claude), "not yet today");
       Assert
-        (not Sleeps ("on", Today, Synapse.Brain.Claude), "already today");
+        (not Sleeps ("on", Today, Agents.Claude), "already today");
       Assert
-        (Sleeps ("on", Today, Synapse.Brain.Codex), "another harness did");
+        (Sleeps ("on", Today, Agents.Codex), "another harness did");
       Assert
-        (not Sleeps ("off", Yesterday, Synapse.Brain.Claude), "off");
+        (not Sleeps ("off", Yesterday, Agents.Claude), "off");
    end The_Sleep_Run_Starts_Once_A_Day_When_It_Is_On;
 
    overriding function Name (T : Test_Case) return AUnit.Message_String is
@@ -773,6 +824,9 @@ package body Synapse.Hooks.Session_Start.Tests is
       Register_Routine
         (T, With_A_Brain_Its_Pins_Take_The_Place_Of_The_Index'Access,
          "With a brain its pins take the place of the index");
+      Register_Routine
+        (T, The_Stand_Of_The_Topic_Comes_Up'Access,
+         "The stand of the topic comes up");
       Register_Routine
         (T, Without_A_Brain_The_Text_Is_That_Of_Today'Access,
          "Without a brain the text is that of today");

@@ -29,6 +29,9 @@ package Synapse.Brain.Sleep_History is
 
       --  The texts of the fragments it made.
       Kept : Core.Text_Lists.Vector;
+
+      --  It wrote an experience, also when that is deleted by now.
+      Remembers : Boolean := False;
    end record;
 
    package Session_Vectors is new Ada.Containers.Vectors (Positive, Session);
@@ -75,7 +78,7 @@ package Synapse.Brain.Sleep_History is
    package Place_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Positive);
 
-   --  A person, or an agent for one, replaced a fragment by another.
+   --  A person, or a session for one, replaced a fragment by another.
    type Correction is record
       Wrong : Fragments.Fragment;
       Right : Unbounded_String;   --  a fragment id

@@ -1,8 +1,8 @@
 with Ada.Strings.Unbounded;
 
+with Synapse.Brain.Agents.Situations;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Lookups;
-with Synapse.Brain.Situations;
 with Synapse.Brain.Store;
 with Synapse.Hooks.Brain_Support;
 with Synapse.Hooks.Common;
@@ -33,18 +33,19 @@ package body Synapse.Hooks.Before_Command is
         Lookups.Stopping
           (Opened.Base,
            (Text    => To_Unbounded_String (Command),
-            Project => S.Project,
+            Topic   => S.Topic,
             Session => S.Id,
-            Harness => S.Harness,
+            Origin  => Synapse.Brain.Agents.Origin_Of (S.Harness),
             State   =>
-              Synapse.Brain.Situations.Of_Command (Command, Failed => False)));
+              Synapse.Brain.Agents.Situations.Of_Command
+                (Command, Failed => False)));
       if not Pinned.Found then
          return;
       end if;
       declare
          Reason : constant String :=
-           Lookups.Stop_Heading & LF
-           & Lookups.Line_Of (Opened.Base, Pinned.Value) & LF
+           Synapse.Brain.Agents.Stop_Heading & LF
+           & Lookups.Line_Of (Opened.Base, Pinned.Value, S.Topic) & LF
            & "Send the same command again to run it.";
       begin
          Items.Append
@@ -60,7 +61,8 @@ package body Synapse.Hooks.Before_Command is
       end;
    end Check;
 
-   procedure Run (Env : Environment; Harness : Synapse.Brain.Harness_Kind) is
+   procedure Run
+     (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind) is
       Payload : constant Common.Payload := Common.Read (Env);
       Command : constant String :=
         To_String (Common.Shell_Result (Payload).Command);

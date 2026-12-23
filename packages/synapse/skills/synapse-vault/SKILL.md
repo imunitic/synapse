@@ -19,7 +19,7 @@ The SessionStart hook injects at most the vault's `Index.md` (the folder layout)
 - anything you would start with "I think it works like..."
 
 ```
-synapse brain ask <text>                   with a brain: it and the vault at once, each line with its origin
+synapse brain ask <text>                   with a brain: it, the vault and memories of past sessions, each line with its origin
 synapse vault-search-text <query>          full-text, best 10 notes: path, score, matching line ranges
 synapse vault-search --fields <f1,f2,...>  JsonLogic on stdin over frontmatter, tags, content and path
 synapse vault-list                         every note path

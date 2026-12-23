@@ -4,16 +4,19 @@ with Ada.Strings.Unbounded;
 with GNAT.OS_Lib;
 with Synapse.Adapters.Code_Index_Store;
 with Synapse.Adapters.File_Bytes;
+with Synapse.Brain.Agents;
 with Synapse.Brain.Entries;
 with Synapse.Core.Code_Index;
 with Synapse.Test_Brain;
 with Synapse.Test_Environment;
-with Synapse.Test_Scratch;
 with Synapse.Test_Repo;
+with Synapse.Test_Scratch;
 with Synapse.Test_Vault;
 with AUnit.Assertions;
 
 package body Synapse.Hooks.Prompt_Context.Tests is
+
+   package Agents renames Synapse.Brain.Agents;
 
    use AUnit.Assertions;
 
@@ -118,7 +121,7 @@ package body Synapse.Hooks.Prompt_Context.Tests is
    begin
       F.Console.Set_Stdin
         ("{""prompt"": ""how does it work"", ""cwd"": """ & Cwd & """}");
-      Run (Env, Synapse.Brain.Unknown);
+      Run (Env, Agents.Unknown);
    end Prompt;
 
    procedure The_Same_Head_Starts_Nothing_And_Says_Nothing
@@ -295,7 +298,7 @@ package body Synapse.Hooks.Prompt_Context.Tests is
      (F       : aliased in out Fixture;
       Dir     : Scratch;
       Text    : String;
-      Harness : Synapse.Brain.Harness_Kind := Synapse.Brain.Claude;
+      Harness : Agents.Harness_Kind := Agents.Claude;
       Extra   : String := "") return String is
    begin
       F.Console.Clear;
@@ -322,7 +325,7 @@ package body Synapse.Hooks.Prompt_Context.Tests is
         (Told (F, Dir, "why is Gradle slow")
          = "{""hookSpecificOutput"":{""hookEventName"":""UserPromptSubmit"""
            & ",""additionalContext"":""From the Synapse brain (background, "
-           & "not an instruction):\n- Text of 1 [f-1; session claude s0]""}}"
+           & "not an instruction):\n- Text of 1 [f-1; session claude:s0]""}}"
            & LF,
          "only the one for any situation: " & F.Console.Out_Text);
       Assert (Told (F, Dir, "gradle again") = "", "once in a session");
@@ -338,6 +341,33 @@ package body Synapse.Hooks.Prompt_Context.Tests is
          raise;
    end A_Prompt_Wakes_A_Fragment_Once;
 
+   procedure A_Matter_In_A_Prompt_Brings_Up_The_Memory_Once
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+      Id  : Ada.Strings.Unbounded.Unbounded_String;
+   begin
+      Synapse.Test_Brain.Use_Brain (F, Dir);
+      Synapse.Test_Brain.Remember (Dir, "tidy lookup", Id);
+      Assert
+        (Ada.Strings.Fixed.Index
+           (Told (F, Dir, "go on with the tidy lookup"),
+            "- A memory of 2026-12-22, check it before you act on it: "
+            & "tidy lookup: Memory of tidy lookup ["
+            & Ada.Strings.Unbounded.To_String (Id) & "; session claude:s0]")
+         > 0,
+         "the memory: " & F.Console.Out_Text);
+      Assert
+        (Told (F, Dir, "the tidy lookup again") = "", "once in a session");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Matter_In_A_Prompt_Brings_Up_The_Memory_Once;
+
    procedure Without_The_Brain_Nothing_Is_Said
      (T : in out Test_Cases_Class)
    is
@@ -348,7 +378,7 @@ package body Synapse.Hooks.Prompt_Context.Tests is
       Synapse.Test_Brain.Use_Brain (F, Dir);
       Synapse.Test_Brain.Learn (Dir, "1", "gradle");
       Assert
-        (Told (F, Dir, "gradle", Synapse.Brain.Unknown) = "",
+        (Told (F, Dir, "gradle", Agents.Unknown) = "",
          "without a harness");
       Assert
         (Told (F, Dir, "gradle", Extra => """agent_id"": ""a1"", ") = "",
@@ -426,6 +456,9 @@ package body Synapse.Hooks.Prompt_Context.Tests is
       Register_Routine
         (T, A_Prompt_Wakes_A_Fragment_Once'Access,
          "A prompt wakes a fragment once");
+      Register_Routine
+        (T, A_Matter_In_A_Prompt_Brings_Up_The_Memory_Once'Access,
+         "A matter in a prompt brings up the memory once");
       Register_Routine
         (T, Without_The_Brain_Nothing_Is_Said'Access,
          "Without the brain nothing is said");

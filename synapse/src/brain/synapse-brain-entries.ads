@@ -19,7 +19,7 @@ package Synapse.Brain.Entries is
       --  A fragment or a pointer to a note was shown because of a trigger.
       Fired,
 
-      --  A pinned fragment stopped a command.
+      --  A pinned fragment held something back once.
       Stopped,
 
       --  A fragment or a note was opened, asked for or acted on.
@@ -60,7 +60,11 @@ package Synapse.Brain.Entries is
       Condensed,
 
       --  A sleep run asked whether two fragments contradict each other.
-      Compared);
+      Compared,
+
+      --  A session wrote an experience. Its text is never in the record, so
+      --  that it is gone when the experience is deleted.
+      Remembered);
 
    package Turn_Numbers is new Ada.Containers.Vectors (Positive, Positive);
 
@@ -70,9 +74,9 @@ package Synapse.Brain.Entries is
       --  RFC 3339.
       At_Time : Unbounded_String;
 
-      Harness : Harness_Kind := Unknown;
+      Origin  : Unbounded_String;
       Session : Unbounded_String;
-      Project : Unbounded_String;
+      Topic   : Unbounded_String;
 
       --  Without `others`, so that a new kind does not compile until its
       --  members are decided.
@@ -91,8 +95,8 @@ package Synapse.Brain.Entries is
             --  How many turns were replayed, from the first one on.
             Count : Natural := 0;
 
-            --  Those since the last replay in which the person corrected the
-            --  agent, counted from 1 in the whole transcript.
+            --  Those since the last replay in which something was corrected,
+            --  counted from 1 in the whole transcript.
             Corrections : Turn_Numbers.Vector;
 
          when Slept =>
@@ -104,9 +108,10 @@ package Synapse.Brain.Entries is
 
          when Fired | Stopped | Used | Note_Changed | Trigger_Set
             | Trigger_Dropped | Pinned | Unpinned | Retired | Contradiction
-            | Condensed | Compared =>
+            | Condensed | Compared | Remembered =>
             --  A fragment id. For Fired and Used also a locator, and for
-            --  Note_Changed and Condensed always one.
+            --  Note_Changed and Condensed always one. For Remembered, and
+            --  also for Fired and Used, the id of an experience.
             Target : Unbounded_String;
 
             case Kind is

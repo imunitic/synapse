@@ -5,7 +5,7 @@ with Synapse.Brain.Source;
 with Synapse.Core.Text_Lists;
 
 --  The nap: works the newer part of the record into the base and brings the
---  names of the source up to date. It needs no model.
+--  names of the source up to date. It needs nothing but this machine.
 --
 --  A name becomes a pointer here. An exact name is one term. A descriptive
 --  one is a title, and most words of a title say nothing, so only its rare

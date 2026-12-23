@@ -5,7 +5,7 @@ with Ada.IO_Exceptions;
 with Ada.Strings.Fixed;
 
 with Synapse.Adapters.Conf_Files;
-with Synapse.Brain.Projects;
+with Synapse.Adapters.Projects;
 with Synapse.Core.Node_Path;
 with Synapse.Core.Note_Model;
 with Synapse.Core.Note_Text;
@@ -98,7 +98,7 @@ package body Synapse.Brain.Vault_Source is
       return To_String (Result);
    end Link_To;
 
-   function Project_Of
+   function Topic_Of
      (S : Vault_Source; Note, Id : String) return String
    is
       Named  : constant String  := Field (Note, "project");
@@ -116,7 +116,7 @@ package body Synapse.Brain.Vault_Source is
          end loop;
       end if;
       return General;
-   end Project_Of;
+   end Topic_Of;
 
    procedure Open
      (S    : in out Vault_Source;
@@ -129,7 +129,7 @@ package body Synapse.Brain.Vault_Source is
       Ok := False;
       if Dir.Found then
          S.Vault    := Dir.Value;
-         S.Projects := Brain.Projects.Known (Vars.all);
+         S.Projects := Adapters.Projects.Known (Vars.all);
          Adapters.Store_Resolve.Resolve
            (S.Stack, Vars, To_String (Dir.Value), Namespace => "", Prog => "",
             Spawner => null, Valid => Ok);
@@ -229,7 +229,7 @@ package body Synapse.Brain.Vault_Source is
                Link    =>
                  To_Unbounded_String
                    (Link_To (if Id /= "" then Id else Locator)),
-               Project => To_Unbounded_String (Project_Of (S, Note, Id)),
+               Topic   => To_Unbounded_String (Topic_Of (S, Note, Id)),
                Locator => To_Unbounded_String (Locator),
                Changed => To_Unbounded_String (Stamp)));
       end;

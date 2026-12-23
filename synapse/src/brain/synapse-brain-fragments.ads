@@ -24,8 +24,8 @@ package Synapse.Brain.Fragments is
       Any   : Boolean   := True;
       State : Situation := Neither;
 
-      --  Unknown is every harness.
-      Harness : Harness_Kind := Unknown;
+      --  Only in a session of this one; "" is every origin.
+      Origin : Unbounded_String;
    end record;
 
    --  Eight hex digits that stand for Text.
@@ -41,10 +41,15 @@ package Synapse.Brain.Fragments is
       --  "f-" and 8 hex digits.
       Id : Unbounded_String;
 
-      Text    : Unbounded_String;
-      Project : Unbounded_String;
+      Text : Unbounded_String;
 
-      --  A locator, or "session <harness> <id>".
+      --  What it was learned about, or General.
+      Topic : Unbounded_String;
+
+      --  It comes up nowhere but at its topic.
+      Is_Private : Boolean := False;
+
+      --  A locator, or "session <origin>:<id>".
       Source : Unbounded_String;
 
       --  Of the source.
@@ -65,16 +70,31 @@ package Synapse.Brain.Fragments is
       Guess : Boolean := False;
    end record;
 
-   --  Whether Source names a session and no item that can be opened.
+   --  Before the origin in the Source of what a session wrote.
+   Session_Word : constant String := "session ";
+
+   --  The Source of what the session Id of Origin wrote.
+   function Session_Source (Origin, Id : String) return String is
+     (Session_Word & Origin & ":" & Id);
+
+   --  Whether Source names a session and no item that can be opened. No
+   --  locator begins like this and holds a colon.
    function Is_Session (Source : String) return Boolean;
 
-   --  The most bytes the text of a fragment may have.
+   --  What Session_Source made Source of.
+   procedure Take_Session
+     (Source : String; Origin, Id : out Unbounded_String)
+   with Pre => Is_Session (Source);
+
+   --  The most bytes the text of a fragment has, unless its kind has a limit
+   --  of its own.
    Max_Text : constant := 600;
 
    --  Why Text cannot be the text of a fragment, or "" when it can. It has to
-   --  say something, in at most Max_Text bytes of plain text: UTF-8 without
+   --  say something, in at most Limit bytes of plain text: UTF-8 without
    --  control characters other than line feeds and tabs. It must not hold a
    --  secret.
-   function Why_Not (Text : String) return String;
+   function Why_Not
+     (Text : String; Limit : Positive := Max_Text) return String;
 
 end Synapse.Brain.Fragments;

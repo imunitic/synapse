@@ -12,23 +12,26 @@ with Synapse.Brain.Base.Tests;
 with Synapse.Brain.Base_Format.Tests;
 with Synapse.Brain.Cues.Tests;
 with Synapse.Brain.Entries.Tests;
+with Synapse.Brain.Experiences.Tests;
 with Synapse.Brain.Fragments.Tests;
+with Synapse.Brain.Layers.Tests;
 with Synapse.Brain.Lists.Tests;
 with Synapse.Brain.Lookups.Tests;
 with Synapse.Brain.Memory_Source.Tests;
-with Synapse.Brain.Models.Tests;
+with Synapse.Brain.Agents.Models.Tests;
 with Synapse.Brain.Naps.Tests;
-with Synapse.Brain.Projects.Tests;
+with Synapse.Adapters.Projects.Tests;
+with Synapse.Brain.Topics.Tests;
 with Synapse.Brain.Record_File.Tests;
 with Synapse.Brain.Reports.Tests;
 with Synapse.Brain.Secrets.Tests;
-with Synapse.Brain.Situations.Tests;
-with Synapse.Brain.Sleep_Prompts.Tests;
-with Synapse.Brain.Sleeps.Tests;
+with Synapse.Brain.Agents.Situations.Tests;
+with Synapse.Brain.Agents.Sleep_Prompts.Tests;
+with Synapse.Brain.Agents.Sleeps.Tests;
 with Synapse.Brain.Store.Tests;
-with Synapse.Brain.Transcript_Files.Tests;
-with Synapse.Brain.Transcripts.Tests;
-with Synapse.Brain.Trigger_Tests.Tests;
+with Synapse.Brain.Agents.Transcript_Files.Tests;
+with Synapse.Brain.Agents.Transcripts.Tests;
+with Synapse.Brain.Agents.Trigger_Tests.Tests;
 with Synapse.Brain.Vault_Source.Tests;
 with Synapse.Adapters.Work_Dirs.Tests;
 with Synapse.Commands.Work_Dir.Tests;
@@ -310,29 +313,37 @@ package body Test_Suites is
      aliased Synapse.Brain.Base_Format.Tests.Test_Case;
    Brain_Cues_Tests : aliased Synapse.Brain.Cues.Tests.Test_Case;
    Brain_Entries_Tests : aliased Synapse.Brain.Entries.Tests.Test_Case;
+   Brain_Experiences_Tests :
+     aliased Synapse.Brain.Experiences.Tests.Test_Case;
    Brain_Fragments_Tests : aliased Synapse.Brain.Fragments.Tests.Test_Case;
+   Brain_Layers_Tests : aliased Synapse.Brain.Layers.Tests.Test_Case;
    Brain_Lists_Tests : aliased Synapse.Brain.Lists.Tests.Test_Case;
    Brain_Lookups_Tests : aliased Synapse.Brain.Lookups.Tests.Test_Case;
    Brain_Memory_Source_Tests :
      aliased Synapse.Brain.Memory_Source.Tests.Test_Case;
-   Brain_Models_Tests : aliased Synapse.Brain.Models.Tests.Test_Case;
+   Brain_Agents_Models_Tests :
+     aliased Synapse.Brain.Agents.Models.Tests.Test_Case;
    Brain_Naps_Tests : aliased Synapse.Brain.Naps.Tests.Test_Case;
-   Brain_Projects_Tests : aliased Synapse.Brain.Projects.Tests.Test_Case;
+   Adapter_Projects_Tests :
+     aliased Synapse.Adapters.Projects.Tests.Test_Case;
+   Brain_Topics_Tests : aliased Synapse.Brain.Topics.Tests.Test_Case;
    Brain_Record_File_Tests :
      aliased Synapse.Brain.Record_File.Tests.Test_Case;
    Brain_Reports_Tests : aliased Synapse.Brain.Reports.Tests.Test_Case;
    Brain_Secrets_Tests : aliased Synapse.Brain.Secrets.Tests.Test_Case;
-   Brain_Situations_Tests : aliased Synapse.Brain.Situations.Tests.Test_Case;
-   Brain_Sleep_Prompts_Tests :
-     aliased Synapse.Brain.Sleep_Prompts.Tests.Test_Case;
-   Brain_Sleeps_Tests : aliased Synapse.Brain.Sleeps.Tests.Test_Case;
-   Brain_Trigger_Tests_Tests :
-     aliased Synapse.Brain.Trigger_Tests.Tests.Test_Case;
+   Brain_Agents_Situations_Tests :
+     aliased Synapse.Brain.Agents.Situations.Tests.Test_Case;
+   Brain_Agents_Sleep_Prompts_Tests :
+     aliased Synapse.Brain.Agents.Sleep_Prompts.Tests.Test_Case;
+   Brain_Agents_Sleeps_Tests :
+     aliased Synapse.Brain.Agents.Sleeps.Tests.Test_Case;
+   Brain_Agents_Trigger_Tests_Tests :
+     aliased Synapse.Brain.Agents.Trigger_Tests.Tests.Test_Case;
    Brain_Store_Tests : aliased Synapse.Brain.Store.Tests.Test_Case;
-   Brain_Transcript_Files_Tests :
-     aliased Synapse.Brain.Transcript_Files.Tests.Test_Case;
-   Brain_Transcripts_Tests :
-     aliased Synapse.Brain.Transcripts.Tests.Test_Case;
+   Brain_Agents_Transcript_Files_Tests :
+     aliased Synapse.Brain.Agents.Transcript_Files.Tests.Test_Case;
+   Brain_Agents_Transcripts_Tests :
+     aliased Synapse.Brain.Agents.Transcripts.Tests.Test_Case;
    Brain_Vault_Source_Tests :
      aliased Synapse.Brain.Vault_Source.Tests.Test_Case;
    Conf_Files_Tests : aliased Synapse.Adapters.Conf_Files.Tests.Test_Case;
@@ -906,23 +917,26 @@ package body Test_Suites is
       Result.Add_Test (Brain_Base_Format_Tests'Access);
       Result.Add_Test (Brain_Cues_Tests'Access);
       Result.Add_Test (Brain_Entries_Tests'Access);
+      Result.Add_Test (Brain_Experiences_Tests'Access);
       Result.Add_Test (Brain_Fragments_Tests'Access);
+      Result.Add_Test (Brain_Layers_Tests'Access);
       Result.Add_Test (Brain_Lists_Tests'Access);
       Result.Add_Test (Brain_Lookups_Tests'Access);
       Result.Add_Test (Brain_Memory_Source_Tests'Access);
-      Result.Add_Test (Brain_Models_Tests'Access);
+      Result.Add_Test (Brain_Agents_Models_Tests'Access);
       Result.Add_Test (Brain_Naps_Tests'Access);
-      Result.Add_Test (Brain_Projects_Tests'Access);
+      Result.Add_Test (Adapter_Projects_Tests'Access);
+      Result.Add_Test (Brain_Topics_Tests'Access);
       Result.Add_Test (Brain_Record_File_Tests'Access);
       Result.Add_Test (Brain_Reports_Tests'Access);
       Result.Add_Test (Brain_Secrets_Tests'Access);
-      Result.Add_Test (Brain_Situations_Tests'Access);
-      Result.Add_Test (Brain_Sleep_Prompts_Tests'Access);
-      Result.Add_Test (Brain_Sleeps_Tests'Access);
-      Result.Add_Test (Brain_Trigger_Tests_Tests'Access);
+      Result.Add_Test (Brain_Agents_Situations_Tests'Access);
+      Result.Add_Test (Brain_Agents_Sleep_Prompts_Tests'Access);
+      Result.Add_Test (Brain_Agents_Sleeps_Tests'Access);
+      Result.Add_Test (Brain_Agents_Trigger_Tests_Tests'Access);
       Result.Add_Test (Brain_Store_Tests'Access);
-      Result.Add_Test (Brain_Transcript_Files_Tests'Access);
-      Result.Add_Test (Brain_Transcripts_Tests'Access);
+      Result.Add_Test (Brain_Agents_Transcript_Files_Tests'Access);
+      Result.Add_Test (Brain_Agents_Transcripts_Tests'Access);
       Result.Add_Test (Brain_Vault_Source_Tests'Access);
       Result.Add_Test (Conf_Files_Tests'Access);
       Result.Add_Test (Work_Dirs_Tests'Access);

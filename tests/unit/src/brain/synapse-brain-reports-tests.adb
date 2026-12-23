@@ -69,21 +69,21 @@ package body Synapse.Brain.Reports.Tests is
       end Happens;
 
       procedure Check (S : Section; Expected : String) is
-         Found : constant String := Part (Text (R, Claude, At_Time), S);
+         Found : constant String := Part (Text (R, "claude", At_Time), S);
       begin
          Assert (Found = Expected & LF, Heading (S) & ": " & Found);
       end Check;
 
-      Changed : Fragments.Fragment := A_Fragment ("a", "session claude s1");
+      Changed : Fragments.Fragment := A_Fragment ("a", "session claude:s1");
    begin
-      Happens (Made (A_Fragment ("a", "session claude s1")));
+      Happens (Made (A_Fragment ("a", "session claude:s1")));
       Changed.Text := +"New text";
       Happens (Made (Changed));
       Happens (Made (Changed));
       Check
         (Added,
-         "- ""Text of a"" (f-a, from session claude s1)." & LF
-         & "- ""New text"" (f-a, from session claude s1). Before it said "
+         "- ""Text of a"" (f-a, from session claude:s1)." & LF
+         & "- ""New text"" (f-a, from session claude:s1). Before it said "
          & """Text of a"".");
 
       R := (others => <>);
@@ -109,7 +109,7 @@ package body Synapse.Brain.Reports.Tests is
           others => <>));
       Check
         (Contradicted,
-         "- ""New text"" (f-a, from session claude s1) and ""Text of new"" "
+         "- ""New text"" (f-a, from session claude:s1) and ""Text of new"" "
          & "(f-new, from new.md) cannot both be right. Please decide: "
          & "correct the note of the wrong one, or give the right text to "
          & "`synapse brain learn --corrects` with its id." & LF
@@ -138,6 +138,44 @@ package body Synapse.Brain.Reports.Tests is
          & "- The guess ""Text of dream"" (f-dream, from n.md), because "
          & "nobody used it.");
 
+      declare
+         E : Experiences.Experience :=
+           (Kind    => Experiences.Stand,
+            Changed => +"2026-01-31T09:30:00Z",
+            others  => <>);
+      begin
+         E.What :=
+           (Id      => +"e-1",
+            Text    => +("Half" & LF & "done."),
+            Topic   => +"wd",
+            Source  => +"session claude:s1",
+            others  => <>);
+         Note_Memory (R, E);
+         E.Kind := Experiences.Open_Point;
+         E.What.Topic := +"";
+         E.What.Title := +"parser tests";
+         Note_Memory (R, E);
+
+         E.What.Topic := +"wd";
+         Note_Candidate (R, [E, E], E);
+         E.What.Topic := +"";
+         Note_Candidate (R, [E], E);
+      end;
+      Check
+        (Could_Be_Facts,
+         "- About wd these say the same: e-1 of 2026-01-31, e-1 of "
+         & "2026-01-31. A session will be asked whether e-1 is a fact by "
+         & "now." & LF
+         & "- These say the same: e-1 of 2026-01-31. A session will be asked "
+         & "whether e-1 is a fact by now." & LF & LF
+         & "`synapse brain list` shows what they say.");
+      Check
+        (Remembered,
+         "- Where the work stood on 2026-01-31, about wd (e-1, from "
+         & "session claude:s1)." & LF
+         & "- An open point of 2026-01-31 (e-1, from session claude:s1)."
+         & LF & LF & "`synapse brain list` shows what they say.");
+
       Note_Gap (R, "how to" & LF & "## log in");
       Check (Not_Found, "- ""how to ## log in""");
 
@@ -152,7 +190,7 @@ package body Synapse.Brain.Reports.Tests is
       Check
         (Mistakes,
          "- Commands with ""git, a"" failed in 6 sessions. Look at session "
-         & "claude s1 first: ""New text""");
+         & "claude:s1 first: ""New text""");
 
       Note_Use
         (R, 1_200, 300_000, (Notes => 1, Pairs => 3, others => 0), "no");
@@ -169,14 +207,14 @@ package body Synapse.Brain.Reports.Tests is
    begin
       Note_Use (R, 0, 300_000, (others => 0), "");
       declare
-         Whole : constant String := Text (R, Codex, At_Time);
+         Whole : constant String := Text (R, "codex", At_Time);
       begin
          Assert
            (Ada.Strings.Fixed.Index
               (Whole, "# Sleep run of 2026-02-01, 10:05, with codex" & LF)
             = 1,
             "its day, time and harness: " & Whole);
-         for S in Added .. Mistakes loop
+         for S in Added .. Could_Be_Facts loop
             Assert
               (Part (Whole, S)'Length > 10
                and then Part (Whole, S) (Part (Whole, S)'First) /= '-',

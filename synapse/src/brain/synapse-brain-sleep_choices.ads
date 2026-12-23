@@ -22,7 +22,7 @@ package Synapse.Brain.Sleep_Choices is
    package Pair_Vectors is new Ada.Containers.Vectors (Positive, Pair);
 
    --  The pairs that nobody compared since one of the two got its text, the
-   --  newest first. Both belong to one project, or one of them to all, and
+   --  newest first. Both have one topic, or one of them has none, and
    --  they share two rare words: of four letters or more, not in Common, and
    --  in at most five fragments, or one in fifty when there are more than
    --  250. A guess is in no pair, because it claims nothing.
@@ -36,7 +36,7 @@ package Synapse.Brain.Sleep_Choices is
       Common : Core.Text_Lists.Set) return Pair_Vectors.Vector;
 
    --  The ids of three fragments from three notes, of which at least two are
-   --  in different projects or folders, or nothing when there are none. The
+   --  in different topics or folders, or nothing when there are none. The
    --  same Seed gives the same three.
    function Far_Apart
      (B : Base.Base; Seed : String) return Core.Text_Lists.Vector;

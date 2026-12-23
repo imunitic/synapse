@@ -59,7 +59,24 @@ package body Synapse.Adapters.Brain_Settings is
          Size         => Number (V, "SYNAPSE_BRAIN_SIZE", 1, Usual.Size),
          Shown        => Number (V, "SYNAPSE_BRAIN_SHOWN", 1, Usual.Shown),
          Sleep_Tokens =>
-           Number (V, "SYNAPSE_BRAIN_SLEEP_TOKENS", 0, Usual.Sleep_Tokens));
+           Number (V, "SYNAPSE_BRAIN_SLEEP_TOKENS", 0, Usual.Sleep_Tokens),
+         Experience            =>
+           Enabled
+           and then Switch (V, "SYNAPSE_BRAIN_EXPERIENCE", Usual.Experience),
+         Experience_Session    =>
+           Number
+             (V, "SYNAPSE_BRAIN_EXPERIENCE_SESSION", 1,
+              Usual.Experience_Session),
+         Experience_Size       =>
+           Number
+             (V, "SYNAPSE_BRAIN_EXPERIENCE_SIZE", 1, Usual.Experience_Size),
+         Experience_Days       =>
+           Number
+             (V, "SYNAPSE_BRAIN_EXPERIENCE_DAYS", 1, Usual.Experience_Days),
+         Experience_Small_Days =>
+           Number
+             (V, "SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS", 1,
+              Usual.Experience_Small_Days));
    end Load;
 
 end Synapse.Adapters.Brain_Settings;
