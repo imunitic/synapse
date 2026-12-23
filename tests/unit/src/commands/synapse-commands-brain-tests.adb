@@ -1358,26 +1358,45 @@ package body Synapse.Commands.Brain.Tests is
       pragma Unreferenced (T);
       Dir  : constant Scratch := Make;
       F    : aliased Fixture;
-      Deep : constant Lists.Vector := Args ("sleep", "--harness", "claude");
+
+      --  In place of the harness, so that no test asks a real one.
+      Runner : aliased Fake_Harness;
+
+      procedure Sleep_Deeply is
+         Env  : constant Environment :=
+           (Console    => F.Console'Access,
+            Vars       => F.Vars'Access,
+            Runner     => Runner'Access,
+            Clock      => F.Clock'Access,
+            Extractors => F.Extractors'Access,
+            Argv0      => <>);
+         Code : Exit_Code;
+      begin
+         F.Console.Clear;
+         Code := Run (Env, Args ("sleep", "--harness", "claude"));
+         Assert
+           (Code = 0,
+            "code" & Code'Image & ": " & F.Console.Err_Text);
+      end Sleep_Deeply;
    begin
       Set_Up (F, Dir);
       F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "deep");
-      Do_It (F, Deep, 1);
+      Do_It (F, Args ("sleep", "--harness", "claude"), 1);
       Assert
         (Has (F.Console.Err_Text, "the light sleep failed: ")
          and then Has (F.Console.Err_Text, "the sleep run failed: "),
          "the deep one still runs: " & F.Console.Err_Text);
 
-      --  No question is asked: there is no session and no used note.
       Do_It
         (F, Args ("learn", "--cue", "parser", "--general", "--session",
                   "claude:s1"),
          Input => "Run one test." & LF);
       Do_It (F, Args ("sleep"));
-      Do_It (F, Deep);
+      Sleep_Deeply;
+      Assert (Runner.Program = "claude", "the harness that was named");
       Assert (Sleeps_Of (F) = "- claude ", "not again: " & Sleeps_Of (F));
       F.Clock.Now := +"2026-01-06T10:00:00Z";
-      Do_It (F, Deep);
+      Sleep_Deeply;
       Assert
         (Sleeps_Of (F) = "- claude - claude ",
          "the next day: " & Sleeps_Of (F));
