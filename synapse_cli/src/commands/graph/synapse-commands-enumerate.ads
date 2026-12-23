@@ -1,5 +1,4 @@
---  `enumerate`: the tracked files worth graphing, written to the work
---  directory.
+--  `enumerate`: the files worth graphing, written to the work directory.
 package Synapse.Commands.Enumerate is
 
    --  `enumerate [--reenumerate]`.
@@ -13,12 +12,14 @@ package Synapse.Commands.Enumerate is
 
    type Listing_Failure is (None, Git_Failed, Grep_Failed);
 
-   --  The tracked files of the repository at Root that the user's own
-   --  exclusion patterns leave: `git ls-files`, then the patterns of
-   --  `SYNAPSE_EXTRA_EXCLUDE_RE` and `synapse-ignore-files.conf` as one
+   --  The files of the checkout at Root, each once and in byte order: those
+   --  git tracks and the new ones it does not know yet, without what
+   --  `.gitignore` names and without those that are not on the disk. The
+   --  user's own exclusion patterns are applied: those of
+   --  `SYNAPSE_EXTRA_EXCLUDE_RE` and `synapse-ignore-files.conf`, as one
    --  `grep -vE`. Not the shipped binary and noise filters, which
    --  `enumerate` applies on top.
-   procedure Tracked_Files
+   procedure Files_Of
      (Env     :     Environment; Root : String; Paths : out Lists.Vector;
       Failure : out Listing_Failure);
 

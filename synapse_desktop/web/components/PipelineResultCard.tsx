@@ -13,8 +13,8 @@ import {
 import { timeAgo } from '../domain/format.ts'
 import type { HomeCardView } from '../state/useHomeCards.ts'
 import type { Page } from '../state/state.ts'
-import { RefreshIcon } from './icons.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
+import { RefreshButton } from './RefreshButton.tsx'
 import { WebLink } from './WebLink.tsx'
 import { useState, type ReactNode } from 'react'
 import { transport } from '../transport/index.ts'
@@ -31,7 +31,7 @@ export function PipelineResultCard({
   view: HomeCardView
   refreshHours: number
   now: Date
-  onRefresh: () => void
+  onRefresh: () => Promise<unknown>
   onOpen: (page: Page) => void
   // The handle to move the card on Home, shown first in its header.
   handle?: ReactNode
@@ -55,15 +55,15 @@ export function PipelineResultCard({
         {handle}
         <h2 className="card-title">{card.title}</h2>
         {!missing && (
-          <button
-            className="icon-button"
-            aria-label={running ? 'Running' : 'Refresh'}
-            title={running ? 'Running' : 'Refresh'}
-            disabled={running}
-            onClick={onRefresh}
-          >
-            {running ? <span className="small muted">Running</span> : <RefreshIcon />}
-          </button>
+          <div className="row">
+            {running && <span className="small muted">Running</span>}
+            <RefreshButton
+              label={running ? 'Running' : 'Refresh'}
+              onRefresh={onRefresh}
+              busy={running}
+              disabled={running}
+            />
+          </div>
         )}
       </div>
       {missing && (

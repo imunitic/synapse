@@ -20,6 +20,7 @@ pub mod home_cards;
 pub mod host;
 pub mod inject;
 pub mod link;
+pub mod login_path;
 pub mod messages;
 pub mod models;
 pub mod note_runs;

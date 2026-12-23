@@ -29,7 +29,7 @@ package Synapse.Commands.Usage is
       "  index list [--json]        every code index on this machine" &
       LF &
 
-      "  enumerate [--reenumerate]  tracked files worth graphing," &
+      "  enumerate [--reenumerate]  files worth graphing," &
       " into the work dir" & LF &
       "  frontmatter get <path> <key>             read one frontm" &
       "atter field" & LF &

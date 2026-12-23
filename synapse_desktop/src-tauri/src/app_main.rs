@@ -15,8 +15,9 @@ use synapse_desktop_host::app_links::AppLinks;
 use synapse_desktop_host::environment::{join_paths, split_paths, Environment};
 use synapse_desktop_host::host::Host;
 use synapse_desktop_host::link::link_pair;
+use synapse_desktop_host::login_path::{starting_environment, BACKGROUND_LIMIT, LIMIT};
 use synapse_desktop_host::protocol::{ClientMessage, HostKind};
-use synapse_desktop_host::status::{read_login_path, user_shell, with_login_path};
+use synapse_desktop_host::status::LoginPath;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -155,17 +156,20 @@ fn bundled(resources: &Path, environment: Environment) -> (Environment, Vec<Path
     (environment, roots)
 }
 
-/// This process's environment with the PATH of the user's login shell, read once at start: an app
-/// opened from Finder or the Dock has only the system's short PATH, and the harnesses, shells and
-/// programs it starts need the user's. The shell is given its usual time; when it does not answer,
-/// the app goes on with the PATH it has.
+/// This process's environment with the PATH `login_path` decides on, so that the harnesses, shells and
+/// programs the app starts are found also when it was opened from Finder or the Dock.
 fn login_environment() -> Environment {
     let environment = Environment::from_process();
     if cfg!(windows) {
         return environment;
     }
-    let login = tauri::async_runtime::block_on(read_login_path(&user_shell(&environment)));
-    with_login_path(environment, login.as_deref())
+    let login = LoginPath::shell(&environment);
+    tauri::async_runtime::block_on(starting_environment(
+        environment,
+        login,
+        LIMIT,
+        BACKGROUND_LIMIT,
+    ))
 }
 
 fn main() {

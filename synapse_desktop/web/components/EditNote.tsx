@@ -3,7 +3,8 @@ import { useMemo, useState, type ReactNode } from 'react'
 import type { NoteEdit } from '../../shared/transport.ts'
 import { changeCount, diffLines, withContext } from '../domain/diff.ts'
 import { transport } from '../transport/index.ts'
-import { PencilIcon, RefreshIcon } from './icons.tsx'
+import { PencilIcon } from './icons.tsx'
+import { RefreshButton } from './RefreshButton.tsx'
 import { TERMINAL_LABELS } from '../state/state.ts'
 import { dismissNoteEdit, startNoteEdit, stopNoteEdit, useNoteEdit } from '../state/note-edits.ts'
 import { activityOfRun, latestAction } from '../domain/note-run.ts'
@@ -100,6 +101,7 @@ export function EditNote({
   title,
   onChanged,
   onRefresh,
+  reading,
   tools,
 }: {
   path: string
@@ -108,6 +110,8 @@ export function EditNote({
   onChanged: () => void
   // Reads the note and what surrounds it again, as it is on disk now.
   onRefresh: () => void
+  // Whether that reading goes on.
+  reading: boolean
   // Other tools of the page, put ahead of these.
   tools?: ReactNode
 }) {
@@ -158,14 +162,7 @@ export function EditNote({
         <h1 className="page-title">{title}</h1>
         <div className="note-tools">
           {tools}
-          <button
-            className="icon-button"
-            aria-label="Read the note again"
-            title="Read the note again"
-            onClick={onRefresh}
-          >
-            <RefreshIcon />
-          </button>
+          <RefreshButton label="Read the note again" onRefresh={onRefresh} busy={reading} />
           <button
             className="icon-button edit-note-button"
             aria-label="Edit with an agent"

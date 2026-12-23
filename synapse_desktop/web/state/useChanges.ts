@@ -114,7 +114,7 @@ export function useChanges(
   open: boolean,
   liveCalls = 0,
   going = false,
-): { state: ChangesState; refresh: () => void } {
+): { state: ChangesState; refresh: () => Promise<void> } {
   const [state, setState] = useState<ChangesState>({ status: 'none' })
   // Changes when the folders kept do, and asks for the changes again at once.
   const [tick, setTick] = useState(0)
@@ -218,9 +218,7 @@ export function useChanges(
     }
   }, [key, open, ask])
 
-  const refresh = useCallback(() => {
-    void ask(latest.current, false)
-  }, [ask])
+  const refresh = useCallback(() => ask(latest.current, false), [ask])
 
   return { state, refresh }
 }

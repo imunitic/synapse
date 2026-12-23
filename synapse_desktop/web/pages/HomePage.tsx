@@ -24,7 +24,7 @@ import { recentRuns, runCounts, sessionRows } from '../domain/home.ts'
 import { transport } from '../transport/index.ts'
 import { useConfig } from '../state/config.tsx'
 import { ItemRow } from '../components/AttentionRows.tsx'
-import { RefreshIcon } from '../components/icons.tsx'
+import { RefreshButton } from '../components/RefreshButton.tsx'
 import { SetupCheckCard } from '../components/SetupCheckCard.tsx'
 import { PipelineResultCard } from '../components/PipelineResultCard.tsx'
 import { VaultResultCard } from '../components/VaultResultCard.tsx'
@@ -54,11 +54,13 @@ function asSource<T>(state: LoadState<T>): Source<T> {
 function NeedsAttention({
   inputs,
   onRefresh,
+  reading,
   onOpen,
   handle,
 }: {
   inputs: AttentionInputs
   onRefresh: () => void
+  reading: boolean
   onOpen: (page: Page) => void
   handle?: ReactNode
 }) {
@@ -70,9 +72,7 @@ function NeedsAttention({
       <div className="card-head">
         {handle}
         <h2 className="card-title">Needs attention</h2>
-        <button className="icon-button" aria-label="Refresh" onClick={onRefresh}>
-          <RefreshIcon />
-        </button>
+        <RefreshButton label="Refresh" onRefresh={onRefresh} busy={reading} />
       </div>
       {!settled && groups.length === 0 && <p className="muted">Looking…</p>}
       {settled && groups.length === 0 && failures.length === 0 && (
@@ -441,6 +441,7 @@ export function HomePage({
           <NeedsAttention
             inputs={inputs}
             onRefresh={refresh}
+            reading={runs.reading || harnesses.reading || count.reading}
             onOpen={onOpen}
             handle={handleOf(id, 'Needs attention')}
           />
@@ -470,7 +471,7 @@ export function HomePage({
         view={view}
         refreshHours={refreshHours}
         now={now}
-        onRefresh={() => void homeCards.refresh(view.card).catch(() => undefined)}
+        onRefresh={() => homeCards.refresh(view.card).catch(() => undefined)}
         onOpen={onOpen}
         handle={handleOf(id, view.card.title)}
       />

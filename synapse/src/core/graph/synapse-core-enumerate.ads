@@ -1,4 +1,4 @@
---  Which of a repository's tracked files belong in the graph. A file the
+--  Which of a repository's files belong in the graph. A file the
 --  tool can tell is binary by its extension is dropped when the files are
 --  listed, so `_unassigned` means "text nobody placed" and not "an image".
 --  What is generated, and what a project does not want in its graph, is for

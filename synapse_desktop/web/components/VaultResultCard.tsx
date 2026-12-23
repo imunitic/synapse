@@ -17,8 +17,8 @@ import {
 import type { Page } from '../state/state.ts'
 import { useWatch } from '../state/useWatch.ts'
 import { transport } from '../transport/index.ts'
-import { RefreshIcon } from './icons.tsx'
 import { ResultBody } from './PipelineResultCard.tsx'
+import { RefreshButton } from './RefreshButton.tsx'
 
 type Read = Awaited<ReturnType<typeof readViewCard>> | { status: 'loading' }
 
@@ -34,6 +34,8 @@ export function VaultResultCard({
 }) {
   const [read, setRead] = useState<Read>({ status: 'loading' })
   const [version, setVersion] = useState(0)
+  // The version last answered.
+  const [answered, setAnswered] = useState(0)
   const reread = useCallback(() => setVersion((v) => v + 1), [])
   useWatch('vault', reread)
   useEffect(() => {
@@ -42,7 +44,9 @@ export function VaultResultCard({
       ? readReportCard(transport, card)
       : readViewCard(transport, card)
     void reading.then((next) => {
-      if (current) setRead(next)
+      if (!current) return
+      setRead(next)
+      setAnswered(version)
     })
     return () => {
       current = false
@@ -56,9 +60,7 @@ export function VaultResultCard({
       <div className="card-head">
         {handle}
         <h2 className="card-title">{card.title}</h2>
-        <button className="icon-button" aria-label="Refresh" title="Refresh" onClick={reread}>
-          <RefreshIcon />
-        </button>
+        <RefreshButton label="Refresh" onRefresh={reread} busy={answered !== version} />
       </div>
       {read.status === 'loading' && <p className="muted small">Reading the {kind}.</p>}
       {read.status === 'missing' && (

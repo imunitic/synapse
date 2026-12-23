@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
-import { RefreshIcon } from '../components/icons.tsx'
+import type { CodeIndexState } from '../../shared/transport.ts'
+import { RefreshButton } from '../components/RefreshButton.tsx'
 import {
   FileChanges,
   OpenedView,
@@ -96,7 +97,7 @@ export interface SessionGit {
   searchKey: string
   onSearch: (query: string) => void
   onLoadMore: () => void
-  onRefresh: () => void
+  onRefresh: () => Promise<void>
 }
 
 // The code indexes of the repositories in the folder bar: the Code tab.
@@ -104,8 +105,8 @@ export interface SessionCode {
   state: CodeIndexesState
   // The folder the session's program works in; null while it is not known.
   works: string | null
-  onReadAgain: () => void
-  onRefreshIndex: (folder: string) => void
+  onReadAgain: () => Promise<CodeIndexState[] | null>
+  onRefreshIndex: (folder: string) => Promise<void>
 }
 
 // How a file of a group that is new is read: its patch from the group's commit to the working tree
@@ -218,7 +219,7 @@ export function ChangesSidebar({
   chosen: chosenFiles,
 }: {
   state: ChangesState
-  onRefresh: () => void
+  onRefresh: () => Promise<void>
   // The file an activity asked for, by the whole path it names it with.
   focusFile: string | null
   // The tabs and the one shown; none when there is only the changes to show.
@@ -274,16 +275,22 @@ export function ChangesSidebar({
   const onGit = git !== null && tab === 'git'
   const onCode = code !== null && tab === 'code'
   const onActivity = hasActivity && tab === 'activity'
-  const areas = useAreaTree(code?.state.indexes ?? null, onCode ? (folders?.chosen ?? null) : null)
-  const again = onGit
+  const codeFolder = onCode ? (folders?.chosen ?? null) : null
+  const areas = useAreaTree(code?.state.indexes ?? null, codeFolder)
+  const again: { label: string; read: () => Promise<void>; busy?: boolean } = onGit
     ? { label: 'Read the commits again', read: git.onRefresh }
     : onCode
       ? {
-          label: 'Read the code index again',
-          read: () => {
-            code.onReadAgain()
+          label: 'Refresh the code index',
+          // The index of the repository chosen is built again only when it is not current.
+          read: async () => {
             areas.readAgain()
+            const indexes = await code.onReadAgain()
+            const state = indexes?.find((one) => one.folder === codeFolder)?.state
+            if (codeFolder !== null && (state === 'behind' || state === 'missing'))
+              await code.onRefreshIndex(codeFolder)
           },
+          busy: code.state.indexes?.find((one) => one.folder === codeFolder)?.state === 'running',
         }
       : { label: 'Read the changes again', read: onRefresh }
   const comments = useReview(reviewSession)
@@ -389,14 +396,13 @@ export function ChangesSidebar({
         )}
         {/* The activity follows as it goes: there is nothing to read again. */}
         {!onActivity && !saved && (
-          <button
-            className="icon-button"
-            aria-label={again.label}
-            title={again.label}
-            onClick={again.read}
-          >
-            <RefreshIcon />
-          </button>
+          // Each tab has a button of its own, so that one does not turn for the reading of another.
+          <RefreshButton
+            key={again.label}
+            label={again.label}
+            onRefresh={again.read}
+            busy={again.busy}
+          />
         )}
       </div>
       {folders !== null && !onActivity && (
@@ -468,7 +474,7 @@ export function ChangesSidebar({
               ? (text) => terminalInput(reviewSession)?.insert(text)
               : null
           }
-          onRefreshIndex={code.onRefreshIndex}
+          onRefreshIndex={(folder) => void code.onRefreshIndex(folder)}
         />
       )}
       {!onGit && !onCode && !onActivity && (

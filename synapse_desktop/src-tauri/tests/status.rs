@@ -20,7 +20,7 @@ use synapse_desktop_host::protocol::ErrorCode;
 use synapse_desktop_host::status::{
     combined_path, compare_versions, diagnose, harness_environment, hook_of, inspect_integrations,
     parse_login_environment, read_login_environment, read_login_path, run_environment, user_shell,
-    version_in, with_login_path, LoginPath, VersionOf,
+    version_in, LoginPath, VersionOf,
 };
 use tempfile::tempdir;
 
@@ -248,35 +248,6 @@ fn a_run_has_the_login_environment_with_this_hosts_own_path_first() {
 }
 
 #[test]
-fn the_app_takes_the_login_shell_path_first_and_keeps_its_own_directories_once() {
-    let separator = if cfg!(windows) { ";" } else { ":" };
-    let environment = Environment {
-        env: BTreeMap::from([
-            ("PATH".to_string(), ["/usr/bin", "/bin"].join(separator)),
-            ("HOME".to_string(), "/home/me".to_string()),
-        ]),
-        home: PathBuf::from("/home/me"),
-    };
-    let login = ["/opt/homebrew/bin", "/usr/bin"].join(separator);
-    let got = with_login_path(environment.clone(), Some(&login));
-    assert_eq!(
-        got.env.get("PATH").map(String::as_str),
-        Some(
-            ["/opt/homebrew/bin", "/usr/bin", "/bin"]
-                .join(separator)
-                .as_str()
-        )
-    );
-    assert_eq!(got.env.get("HOME"), environment.env.get("HOME"));
-    // Without an answer from the shell, the PATH it had.
-    let alone = with_login_path(environment, None);
-    assert_eq!(
-        alone.env.get("PATH").map(String::as_str),
-        Some(["/usr/bin", "/bin"].join(separator).as_str())
-    );
-}
-
-#[test]
 fn the_user_shell_is_shell_else_the_systems_default() {
     let with = |shell: Option<&str>| Environment {
         env: shell
@@ -356,7 +327,8 @@ fn login(path: Option<&'static str>) -> LoginPath {
 async fn the_doctor_is_asked_for_the_install_only_as_json_with_the_login_shell_path_added() {
     let counts = serde_json::json!({ "ok": 1, "warn": 0, "fail": 0 });
     let (runner, calls) = runner(said(&document(serde_json::json!([git()]), counts), "", 0));
-    let env = environment(Path::new("/h"), &[("PATH", "/process/bin")]);
+    let home = tempdir().unwrap();
+    let env = environment(home.path(), &[("PATH", "/process/bin")]);
     let diagnosis = diagnose(config(), &runner, &login(Some("/login/bin")), &env)
         .await
         .unwrap();

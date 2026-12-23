@@ -37,7 +37,7 @@ import { isWide, setWide } from '../domain/wide-notes.ts'
 import { isImageAddress } from '../domain/vault-image.ts'
 import { transport } from '../transport/index.ts'
 import type { VaultImage } from '../../shared/transport.ts'
-import { RefreshIcon } from '../components/icons.tsx'
+import { RefreshButton } from '../components/RefreshButton.tsx'
 import { CodeBlock } from '../components/CodeBlock.tsx'
 import { CopyNoteId } from '../components/CopyNoteId.tsx'
 import { EditNote } from '../components/EditNote.tsx'
@@ -312,6 +312,7 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
     all.reload()
   }
   useWatch('vault', readAgain)
+  const reading = [note, outline, links, backlinks, all].some((one) => one.reading)
 
   function readChanged() {
     note.reload()
@@ -439,14 +440,7 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
           <h1 className="page-title">{title}</h1>
           <div className="note-tools">
             {wideSwitch}
-            <button
-              className="icon-button"
-              aria-label="Read the note again"
-              title="Read the note again"
-              onClick={readAgain}
-            >
-              <RefreshIcon />
-            </button>
+            <RefreshButton label="Read the note again" onRefresh={readAgain} busy={reading} />
           </div>
         </div>
       ) : (
@@ -455,6 +449,7 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
           title={title}
           onChanged={readChanged}
           onRefresh={readAgain}
+          reading={reading}
           tools={
             <>
               {wideSwitch}

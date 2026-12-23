@@ -19,8 +19,8 @@ import {
   FolderIcon,
   NoteIcon,
   PlusIcon,
-  RefreshIcon,
 } from '../components/icons.tsx'
+import { RefreshButton } from '../components/RefreshButton.tsx'
 import type { Action, ShellState } from '../state/state.ts'
 import { useLoad } from '../state/useLoad.ts'
 import { useWatch } from '../state/useWatch.ts'
@@ -197,7 +197,7 @@ function TreeSortBar({ sort, onSort }: { sort: TreeSort; onSort: (sort: TreeSort
 export function VaultPanel({ state, dispatch }: { state: ShellState; dispatch: Dispatch<Action> }) {
   const loadAll = useCallback(() => listNoteDetails(transport), [])
   // Read again when a note has been written.
-  const { state: notes, reload } = useLoad(loadAll, undefined, state.reloadToken)
+  const { state: notes, reload, reading } = useLoad(loadAll, undefined, state.reloadToken)
   useWatch('vault', reload)
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const [sort, setSort] = useState<TreeSort>(() => readTreeSort(localStorage))
@@ -328,9 +328,7 @@ export function VaultPanel({ state, dispatch }: { state: ShellState; dispatch: D
       <div className="panel-header">
         <h2 className="panel-title">Vault</h2>
         <div className="row">
-          <button className="icon-button" aria-label="Refresh the notes" onClick={reload}>
-            <RefreshIcon />
-          </button>
+          <RefreshButton label="Refresh the notes" onRefresh={reload} busy={reading} />
           {showing === 'views' ? (
             <NewViewMenu dispatch={dispatch} />
           ) : showing === 'schemas' ? (

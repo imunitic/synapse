@@ -4,6 +4,7 @@
 use crate::cli::{CliRun, CliRunner};
 use crate::dispatch::HostError;
 use crate::environment::{join_paths, split_paths, Environment};
+use crate::login_path::{resolve_path, LIMIT};
 use crate::messages::{
     AppConfig, BundledSynapse, CliBinary, Counts, Diagnosis, DoctorFinding, Harness, Integration,
     IntegrationState, Integrations,
@@ -16,11 +17,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const MARK: &str = "__SYNAPSE_PATH__";
-const LOOK: Duration = Duration::from_secs(5);
+
+/// How long the login shell has to give its whole environment. Without an answer a run or a harness
+/// starts without the user's variables, so it is given longer than for its PATH alone.
+const ENVIRONMENT_LIMIT: Duration = Duration::from_secs(30);
 
 /// The PATH a login shell has, or none when it cannot be had. The shell is asked as an interactive
 /// login shell, the way a terminal is started, so that what its start-up files add is there; it is
-/// told to mark the answer, since those files may print.
+/// told to mark the answer, since those files may print. How long to wait is for the caller to say; the
+/// shell is ended when it no longer waits.
 pub async fn read_login_path(shell: &str) -> Option<String> {
     let mut command = tokio::process::Command::new(shell);
     command
@@ -29,10 +34,7 @@ pub async fn read_login_path(shell: &str) -> Option<String> {
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    let output = tokio::time::timeout(LOOK, command.output())
-        .await
-        .ok()?
-        .ok()?;
+    let output = command.output().await.ok()?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     if !output.status.success() && stdout.is_empty() {
         return None;
@@ -72,19 +74,6 @@ pub fn user_shell(environment: &Environment) -> String {
                 "/bin/sh".into()
             }
         })
-}
-
-/// The environment with the login shell's PATH: its directories first, then those this process had.
-/// An app opened from Finder or the Dock has only the short PATH the system gives it
-/// (`/usr/bin:/bin:/usr/sbin:/sbin`), so a harness it starts would not be found; one started from a
-/// terminal already has the login PATH, and is given the same directories once each.
-pub fn with_login_path(environment: Environment, login: Option<&str>) -> Environment {
-    let mut environment = environment;
-    let own = environment.env.get("PATH").cloned();
-    environment
-        .env
-        .insert("PATH".into(), combined_path(login, own.as_deref()));
-    environment
 }
 
 type Login = Pin<Box<dyn Future<Output = Option<String>> + Send>>;
@@ -153,7 +142,7 @@ pub async fn read_login_environment(shell: &str) -> Option<BTreeMap<String, Stri
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    let output = tokio::time::timeout(LOOK, command.output())
+    let output = tokio::time::timeout(ENVIRONMENT_LIMIT, command.output())
         .await
         .ok()?
         .ok()?;
@@ -268,7 +257,7 @@ pub async fn diagnose(
     // shell finds; the login shell's directories after it, for the harnesses only it can find.
     let path = combined_path(
         environment.env.get("PATH").map(String::as_str),
-        login.read().await.as_deref(),
+        Some(&resolve_path(environment, login, LIMIT).await.path),
     );
     let mut run = CliRun::new(
         CliBinary::Synapse,

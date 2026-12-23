@@ -181,6 +181,22 @@ describe('changesSince', () => {
     expect(one.added).toEqual([])
   })
 
+  it('gives the same patch of a new file from the root and from a folder below it', async () => {
+    const before = (await snapshotTree(dir))!
+    const names = ['new.txt', 'src/new.txt', 'src/[x]*.txt', 'src/x.txt']
+    for (const name of names) await put(name, `in ${name}\n`)
+    for (const name of names) {
+      const fromRoot = await changesSince(dir, before, name)
+      expect(fromRoot.patch).toContain(`+in ${name}`)
+      expect(fromRoot.patch.match(/^diff --git/gm)).toHaveLength(1)
+      expect(await changesSince(join(dir, 'src'), before, name)).toEqual(fromRoot)
+    }
+    const hash = await commitOf('add', {})
+    const fromRoot = await commitChanges(dir, hash, 'src/[x]*.txt')
+    expect(fromRoot.patch).toContain('+in src/[x]*.txt')
+    expect(await commitChanges(join(dir, 'src'), hash, 'src/[x]*.txt')).toEqual(fromRoot)
+  })
+
   it('has no number of lines for a new binary file', async () => {
     const before = (await snapshotTree(dir))!
     await writeFile(join(dir, 'blob.bin'), Buffer.from([0, 1, 2, 0, 255, 0]))

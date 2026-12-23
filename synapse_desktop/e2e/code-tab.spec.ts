@@ -39,6 +39,7 @@ async function startShellIn(page: Page, folder: string) {
 const toggle = (page: Page) => page.getByRole('button', { name: /^Show or hide the changes/ })
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Changes' })
 const indexes = (page: Page) => sidebar(page).getByRole('list', { name: 'Code indexes' })
+const arrow = (page: Page) => sidebar(page).getByRole('button', { name: 'Refresh the code index' })
 const tree = (page: Page) => sidebar(page).getByRole('tree')
 const row = (page: Page, name: string) =>
   tree(page)
@@ -96,7 +97,8 @@ test('a repository without an index is built, and one that is behind is refreshe
 
     writeFileSync(join(dir, 'docs', 'more.txt'), 'three\n')
     commitAll(dir, 'second')
-    await sidebar(page).getByRole('button', { name: 'Read the code index again' }).click()
+    // The states are read again when the window comes back into use.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await expect(indexes(page)).toContainText('The index is behind the checkout.')
     // It can still be read.
     await expect(item(page, 'guide.txt')).toBeVisible()
@@ -106,8 +108,76 @@ test('a repository without an index is built, and one that is behind is refreshe
     await expect(item(page, 'more.txt')).toBeVisible({ timeout: 15_000 })
     await expect(indexes(page)).toHaveCount(0, { timeout: 15_000 })
     await expect(sidebar(page).getByRole('alert')).toHaveCount(0)
+
+    writeFileSync(join(dir, 'docs', 'third.txt'), 'four\n')
+    commitAll(dir, 'third')
+    await arrow(page).click()
+    await expect(item(page, 'third.txt')).toBeVisible({ timeout: 15_000 })
+    await expect(indexes(page)).toHaveCount(0, { timeout: 15_000 })
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the arrow refreshes the chosen index when it is behind or missing, and only reads one that is current', async ({
+  page,
+}) => {
+  const dir = repository()
+  const other = repository()
+  let state: CodeIndexState['state'] = 'behind'
+  const refreshed: string[] = []
+  await overrideBus(
+    page,
+    {
+      'code.states': async (_real, params) => {
+        // Longer than the button turns at the least, so that only the index can keep it turning.
+        await new Promise((resolve) => setTimeout(resolve, 700))
+        const states = (params as { folders: string[] }).folders.map((folder) => ({
+          folder,
+          state: basename(folder) === basename(dir) ? state : 'behind',
+          namespace: null,
+          stamp: null,
+          root: folder,
+          error: null,
+        }))
+        return { result: { states } }
+      },
+    },
+    {
+      answers: {
+        'code.refresh': (params) => {
+          refreshed.push(basename((params as { folder: string }).folder))
+          state = 'running'
+          return { result: null }
+        },
+      },
+    },
+  )
+  try {
+    await openCodeTab(page, dir)
+    await addRepository(page, other)
+    await expect(indexes(page).getByRole('listitem')).toHaveCount(2)
+    for (const stale of ['behind', 'missing'] as const) {
+      state = stale
+      refreshed.length = 0
+      await arrow(page).click()
+      await expect(indexes(page)).toContainText('Building the index…')
+      expect(refreshed).toEqual([basename(dir)])
+      await page.waitForTimeout(1000)
+      await expect(arrow(page)).toHaveAttribute('aria-busy', 'true')
+      state = 'current'
+      await expect(arrow(page)).toHaveAttribute('aria-busy', 'false', { timeout: 10_000 })
+      await expect(indexes(page).getByRole('listitem')).toHaveCount(1)
+    }
+
+    refreshed.length = 0
+    await arrow(page).click()
+    await expect(arrow(page)).toHaveAttribute('aria-busy', 'true')
+    await expect(arrow(page)).toHaveAttribute('aria-busy', 'false')
+    expect(refreshed).toEqual([])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(other, { recursive: true, force: true })
   }
 })
 
@@ -159,6 +229,7 @@ test('a refresh that runs is followed until it ends, but not while the tab is hi
   let now: Partial<CodeIndexState> = { state: 'running', namespace: null }
   let reads = 0
   await overrideBus(page, {
+    // The real refresh of the repository changes nothing here: the states are the ones below.
     'code.states': (_real, params) => {
       reads += 1
       const states = (params as { folders: string[] }).folders.map((folder) => ({
@@ -193,11 +264,14 @@ test('a refresh that runs is followed until it ends, but not while the tab is hi
     await expect(indexes(page).getByRole('button', { name: 'Try again' })).toBeVisible()
 
     now = { state: 'behind', error: 'the disk is full' }
-    await sidebar(page).getByRole('button', { name: 'Read the code index again' }).click()
+    await arrow(page).click()
     await expect(indexes(page).getByRole('alert')).toContainText('the disk is full')
 
     now = {}
-    await sidebar(page).getByRole('button', { name: 'Read the code index again' }).click()
+    const again = arrow(page)
+    // A click while the button still turns does nothing.
+    await expect(again).toHaveAttribute('aria-busy', 'false')
+    await again.click()
     await expect(indexes(page)).toHaveCount(0)
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -510,7 +584,7 @@ test('the tree is read again when a refresh ends, and when asked', async ({ page
     await expect(item(page, 'server')).toBeVisible()
 
     areas = [...AREAS, area('scripts')]
-    await sidebar(page).getByRole('button', { name: 'Read the code index again' }).click()
+    await arrow(page).click()
     await expect(item(page, 'scripts')).toBeVisible()
     await expect(item(page, 'tools')).toHaveCount(0)
     await expect(item(page, 'server')).toBeVisible()

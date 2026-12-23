@@ -12,6 +12,7 @@ import {
 } from '../domain/changes.ts'
 import { imageVersions, type ImageFiles } from '../domain/change-image.ts'
 import type { FileTexts, TextFiles } from '../domain/file-texts.ts'
+import { openedNote, openedWith, type Opened, type OpenedNote } from '../domain/opened-file.ts'
 import { quoteOf, type ReviewComment } from '../domain/review.ts'
 import type { FileDiff, PatchLine } from '../domain/unified-diff.ts'
 import { useDiffColours } from '../state/useDiffColours.ts'
@@ -332,6 +333,8 @@ export function OpenedView({
 function DiffView({
   file,
   diff,
+  note,
+  onReadAgain,
   review,
   imageFiles,
   textFiles,
@@ -341,6 +344,10 @@ function DiffView({
 }: {
   file: ChangedFile
   diff: FileDiff | null
+  // What is said of a new file whose diff is not there; none for any other file.
+  note: OpenedNote | null
+  // Reads the new file once more.
+  onReadAgain: () => void
   review: DiffReview | null
   imageFiles: ImageFiles | null
   textFiles: TextFiles | null
@@ -414,8 +421,18 @@ function DiffView({
       {file.binary && images === null && (
         <p className="muted small">A binary file: there are no lines to show.</p>
       )}
-      {!file.binary && diff === null && file.deferred && (
-        <p className="muted small">Reading the file…</p>
+      {!file.binary && note !== null && (
+        <p className="muted small" role={note.failed ? 'alert' : undefined}>
+          {note.text}
+          {note.failed && (
+            <>
+              {' '}
+              <button className="secondary small" onClick={onReadAgain}>
+                Try again
+              </button>
+            </>
+          )}
+        </p>
       )}
       {diff?.notKept === true && (
         <p className="muted small">
@@ -548,7 +565,8 @@ export function FileChanges({
   onOpenTexts: (opened: OpenedTexts) => void
 }) {
   const selection = chosen.files[scope] ?? null
-  const [opened, setOpened] = useState<{ path: string; diff: FileDiff | null } | null>(null)
+  const [opened, setOpened] = useState<Opened | null>(null)
+  const [tries, setTries] = useState(0)
 
   const files = set.files
   // A file that is new is read when it is chosen; the first of the others is shown at once.
@@ -569,13 +587,17 @@ export function FileChanges({
     let live = true
     readFile(currentPath)
       .then((diff) => {
-        if (live) setOpened({ path: currentPath, diff })
+        if (live) setOpened(openedWith(currentPath, diff))
       })
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        if (!live) return
+        const message = error instanceof Error ? error.message : String(error)
+        setOpened({ path: currentPath, status: 'failed', message })
+      })
     return () => {
       live = false
     }
-  }, [set, readFile, currentPath, mustRead])
+  }, [set, readFile, currentPath, mustRead, tries])
 
   const added = files.reduce((sum, f) => sum + (f.added ?? 0), 0)
   const removed = files.reduce((sum, f) => sum + (f.removed ?? 0), 0)
@@ -583,7 +605,9 @@ export function FileChanges({
     current === null
       ? null
       : (set.diffs.get(current.path) ??
-        (mustRead && opened?.path === current.path ? opened.diff : null))
+        (mustRead && opened?.path === current.path && opened.status === 'read'
+          ? opened.diff
+          : null))
 
   return (
     <>
@@ -625,6 +649,11 @@ export function FileChanges({
           key={current.path}
           file={current}
           diff={diff}
+          note={mustRead ? openedNote(opened, current.path) : null}
+          onReadAgain={() => {
+            setOpened(null)
+            setTries((n) => n + 1)
+          }}
           review={review}
           imageFiles={imageFiles}
           textFiles={texts}

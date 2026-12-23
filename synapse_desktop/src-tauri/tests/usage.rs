@@ -13,6 +13,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use support::{same, usage_event};
 use synapse_desktop_host::messages::Harness;
 use synapse_desktop_host::protocol::Topic;
+#[cfg(unix)]
+use synapse_desktop_host::status::LoginPath;
 use synapse_desktop_host::usage::{
     Provider, Spend, SpendPeriod, Usage, UsageEvent, UsageKind, UsageOptions, UsageReading,
     UsageState, UsageWindow,
@@ -900,6 +902,50 @@ async fn until(done: impl Fn() -> bool) {
         pause(5).await;
     }
     panic!("timed out");
+}
+
+/// Reads all the providers at the same time, as `Usage` does, and gives the state of Claude's.
+#[cfg(unix)]
+async fn claude_state(options: &UsageOptions) -> UsageState {
+    let reads: Vec<_> = options
+        .providers
+        .iter()
+        .map(|provider| tokio::spawn(provider()))
+        .collect();
+    let mut states = vec![];
+    for read in reads {
+        states.push(read.await.unwrap().state);
+    }
+    states[0]
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn usage_finds_a_program_after_the_shell_was_silent_once_and_then_asks_no_more() {
+    let home = tempfile::tempdir().unwrap();
+    let tools = home.path().join("tools");
+    std::fs::create_dir(&tools).unwrap();
+    support::executable(&tools.join("claude"), "#!/bin/sh\necho no usage\n");
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (count, path) = (asked.clone(), tools.to_string_lossy().to_string());
+    let login = LoginPath::new(move || {
+        let answer = (count.fetch_add(1, Ordering::SeqCst) > 0).then(|| path.clone());
+        async move {
+            // The other providers wait for the answer meanwhile.
+            pause(100).await;
+            answer
+        }
+    });
+    let options = UsageOptions::system(
+        support::environment(home.path(), &[("PATH", "/nowhere")]),
+        home.path().join("config.json"),
+        login,
+    );
+    assert_eq!(claude_state(&options).await, UsageState::NotInstalled);
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    assert_eq!(claude_state(&options).await, UsageState::Unavailable);
+    assert_eq!(claude_state(&options).await, UsageState::Unavailable);
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test]

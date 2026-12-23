@@ -432,7 +432,15 @@ impl RunStarter {
         begun: impl Fn() -> bool,
     ) -> Result<(), LaunchError> {
         let captured = match &self.login_environment {
-            Some(login) => login.read().await,
+            Some(login) => {
+                let captured = login.read().await;
+                if captured.is_none() && !cfg!(windows) {
+                    eprintln!(
+                        "run {id}: the login shell did not answer, so the run starts without what your start-up files export"
+                    );
+                }
+                captured
+            }
             None => None,
         };
         let mut env = cli_environment(

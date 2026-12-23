@@ -222,7 +222,16 @@ async function diffTrees(
   path?: string,
 ): Promise<{ patch: string; added: { path: string; lines: number | null }[] }> {
   if (path !== undefined) {
-    const one = await git(folder, [...DIFF, before, after, '--', path])
+    // The list names a file from the root of the repository, which the folder may be below.
+    const pathspec = `:(top,literal)${path}`
+    const one = await git(folder, [
+      '--no-literal-pathspecs',
+      ...DIFF,
+      before,
+      after,
+      '--',
+      pathspec,
+    ])
     if (one.code !== 0) throw new HostError('unavailable', `git diff failed: ${one.stderr.trim()}`)
     return { patch: one.stdout, added: [] }
   }

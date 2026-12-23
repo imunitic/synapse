@@ -17,7 +17,8 @@ payload codec, and `Parse`'s validation order — see
 
 ## Build path
 
-`git ls-files` (so `.gitignore` exclusion is free) feeds `synapse tags`, a tree-sitter
+`git ls-files --cached --others --exclude-standard` (tracked and new files, without what `.gitignore`
+names) feeds `synapse tags`, a tree-sitter
 acceleration layer: given a file, it prints real definitions and name-based call references, extracted
 by parsing rather than text guessing. It fails soft — no C compiler, an unsupported
 language — and every caller falls back to reading the file directly, exactly as if `synapse tags` did not
@@ -170,12 +171,20 @@ one.
 - widget@main -- /Users/me/widget | built 2026-12-15 09:12 at 4d726c45 | 412 clusters, 27 areas | current
 ```
 
-It reads only the stamps and a few files under each checkout's `.git`, never an index and never a git
-process, so it stays fast with many large indexes. The state is one of three:
+It reads the stamps and a few files under each checkout's `.git`, and never an index. Only for a
+checkout that is still at the stamp's head does it run `git status`, to find changes without a commit,
+so it stays fast with many indexes. The state is one of three:
 
-- `current`: the checkout at `root` is on the stamp's branch at the stamp's head;
-- `behind`: it is on that branch, at another commit;
+- `current`: the checkout at `root` is on the stamp's branch at the stamp's head, and no file changed
+  since the index was written;
+- `behind`: it is on that branch, at another commit, or at the same one with a file that `git status`
+  names and that changed after the index was written, or was deleted and is still in the index. Files
+  the index leaves out, such as images and lockfiles, do not count. When `git status` fails, only the
+  commit decides;
 - `gone`: there is no checkout at `root`, it has a detached head, or it is on another branch.
+
+The prompt hook compares only the commit. A refresh of a large repository takes minutes, and with
+changes counted it would start one after nearly every prompt.
 
 A namespace with an older stamp shows as `unknown`, with a hint to refresh in its checkout; one with
 no index is not listed. `--json` prints the same fields as one array.

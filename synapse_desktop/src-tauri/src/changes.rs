@@ -332,9 +332,11 @@ async fn diff_trees(
     path: Option<&str>,
 ) -> Result<(String, Vec<AddedFile>), HostError> {
     if let Some(path) = path {
-        let mut args = diff_args(&[], before, after);
-        args.push("--");
-        args.push(path);
+        // The list names a file from the root of the repository, which the folder may be below.
+        let pathspec = format!(":(top,literal){path}");
+        let mut args = vec!["--no-literal-pathspecs"];
+        args.extend(diff_args(&[], before, after));
+        args.extend(["--", &pathspec]);
         let one = git(folder, &args, None).await?;
         if !one.ok {
             return Err(HostError::unavailable(format!(

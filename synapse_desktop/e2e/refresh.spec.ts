@@ -38,6 +38,15 @@ test('the refresh of the vault panel shows a note that was added after it was re
   await expect(tree.getByRole('button', { name: 'Added later' })).toBeVisible()
 })
 
+test('a refresh button shows that it reads, and stops when it is done', async ({ page }) => {
+  await openVault(page)
+  const refresh = sidePanel(page).getByRole('button', { name: 'Refresh the notes' })
+  await expect(refresh).toHaveAttribute('aria-busy', 'false')
+  await refresh.click()
+  await expect(refresh).toHaveAttribute('aria-busy', 'true')
+  await expect(refresh).toHaveAttribute('aria-busy', 'false')
+})
+
 test('the refresh of the definitions panel shows a definition that was added after it was read', async ({
   page,
 }) => {

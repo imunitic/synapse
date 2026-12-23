@@ -5,6 +5,7 @@
 
 use crate::config::is_model_name;
 use crate::environment::{program_path, Environment};
+use crate::login_path::{resolve_path, LIMIT};
 use crate::messages::{Harness, ModelCatalog, ModelOption};
 use crate::status::{combined_path, LoginPath};
 use crate::time::iso_millis;
@@ -353,15 +354,15 @@ async fn read_catalog(
 pub async fn read_models(
     harness: Harness,
     runner: &ProgramRunner,
-    env: &BTreeMap<String, String>,
+    environment: &Environment,
     login: &LoginPath,
 ) -> ModelCatalog {
     // This host's PATH first, then the login shell's, for a harness only it can find.
     let path = combined_path(
-        env.get("PATH").map(String::as_str),
-        login.read().await.as_deref(),
+        environment.env.get("PATH").map(String::as_str),
+        Some(&resolve_path(environment, login, LIMIT).await.path),
     );
-    let mut where_ = env.clone();
+    let mut where_ = environment.env.clone();
     where_.insert("PATH".into(), path);
     let catalog = read_catalog(harness, runner, &where_).await;
     if !catalog.models.is_empty() {
@@ -480,8 +481,8 @@ impl ModelStore {
         let now: Arc<dyn Fn() -> i64 + Send + Sync> =
             Arc::new(|| crate::time::millis(std::time::SystemTime::now()));
         ModelStore::new(file, now, move |harness| {
-            let (runner, env, login) = (runner.clone(), environment.env.clone(), login.clone());
-            async move { read_models(harness, &runner, &env, &login).await }
+            let (runner, environment, login) = (runner.clone(), environment.clone(), login.clone());
+            async move { read_models(harness, &runner, &environment, &login).await }
         })
     }
 

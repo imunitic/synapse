@@ -54,6 +54,8 @@ Click an item to open the usage panel. It lists every harness: each limit with i
 
 A harness that has never been read, is not installed or is not signed in has no item in the bar. When a later read fails, the item stays with its last figure and turns grey. The app reads the figures every 5 minutes while the window is open, and again soon after a terminal session ends.
 
+When no harness has an item, the bar shows "No usage" with a grey dot. Click it to see the reason for each harness.
+
 ## Choose the vault
 
 The vault is the folder of Markdown notes that Synapse reads and writes. Click "Choose one" on Home, or open Settings and then Vault.
