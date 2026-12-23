@@ -152,6 +152,14 @@ export const ArrowDownIcon = () => (
   </Icon>
 )
 
+// An arrow that turns back to where it came from.
+export const BackIcon = () => (
+  <Icon size={16}>
+    <path d="M9 6L4 11l5 5" />
+    <path d="M4 11h10.5a5 5 0 0 1 0 10H12" />
+  </Icon>
+)
+
 export const CheckIcon = () => (
   <Icon size={16}>
     <path d="M5 12.5l4.5 4.5L19 7.5" />

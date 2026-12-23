@@ -31,6 +31,7 @@ import { outsideUrl } from '../domain/web-links.ts'
 import { noteSummary, schemaId, sectionTextOf } from '../domain/note-summary.ts'
 import { schemaRoles } from '../domain/schemas.ts'
 import { duplicatePaths, noteOutline, pairHeadings } from '../domain/outline.ts'
+import { movedTo } from '../domain/opened.ts'
 import { recordOpened } from '../domain/recent.ts'
 import { isWide, setWide } from '../domain/wide-notes.ts'
 import { isImageAddress } from '../domain/vault-image.ts'
@@ -206,6 +207,32 @@ function samePaths(a: ReadonlyMap<number, string | null>, b: ReadonlyMap<number,
   return true
 }
 
+// In place of a note that cannot be read: where it is now when it was renamed, else what went wrong.
+// The new place is offered and not opened by itself, since the tab may hold a comment not yet sent.
+function UnreadNote({
+  find,
+  error,
+  onOpen,
+}: {
+  find: () => Promise<string | null>
+  error: string
+  onOpen: (page: Page) => void
+}) {
+  const { state, reload } = useLoad(find)
+  useWatch('vault', reload)
+  if (state.status === 'loading') return <p className="muted">Loading…</p>
+  const moved = state.status === 'ready' ? state.data : null
+  if (moved === null) return <p role="alert">Could not read the note: {error}</p>
+  return (
+    <div role="alert">
+      <p>This note was renamed.</p>
+      <button className="secondary" onClick={() => onOpen({ kind: 'note', path: moved })}>
+        Open {titleOf(moved)}
+      </button>
+    </div>
+  )
+}
+
 // A note of the vault: its properties, its text, and the notes it links to and
 // is linked from.
 export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) => void }) {
@@ -219,10 +246,19 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
   // Where each schema keeps a note's id and status; without them the usual fields are read.
   const roles = useLoad(readRoles)
   const outline = useLoad(readOutline)
-  // A note that was read is one that was opened, which the home page offers again.
+  const known = roles.state.status === 'ready' ? roles.state.data : undefined
+  const id = note.state.status === 'ready' ? schemaId(note.state.data.frontmatter, known) : null
+  // A note that was read is one that was opened, which the home page offers again. Its id is only
+  // sure once the roles are there, or are known not to come.
+  const opened = note.state.status === 'ready' && roles.state.status !== 'loading'
+  // The id outlives a rename here, where the notes opened lately get the new path.
+  const lastId = useRef<string | null>(null)
   useEffect(() => {
-    if (note.state.status === 'ready') recordOpened(path)
-  }, [note.state.status, path])
+    if (!opened) return
+    lastId.current = id
+    recordOpened({ path, id })
+  }, [opened, path, id])
+  const findMoved = useCallback(() => movedTo(transport, { path, id: lastId.current }), [path])
   const links = useLoad(readLinks)
   const backlinks = useLoad(readBacklinks)
   const all = useLoad(readAll)
@@ -377,13 +413,11 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
 
   if (note.state.status === 'loading') return <p className="muted">Loading…</p>
   if (note.state.status === 'failed') {
-    return <p role="alert">Could not read the note: {note.state.error}</p>
+    return <UnreadNote find={findMoved} error={note.state.error} onOpen={onOpen} />
   }
   const { title, frontmatter } = note.state.data
   const properties = Object.entries(frontmatter ?? {}).filter(([key]) => key !== 'title')
-  const known = roles.state.status === 'ready' ? roles.state.data : undefined
   const summary = noteSummary(frontmatter, new Date(), known, sectionTextOf(note.state.data.body))
-  const id = schemaId(frontmatter, known)
   // A task note has a task id and a status, which a person can set to DONE from here.
   const taskStatus =
     frontmatter !== null && 'task_id' in frontmatter && typeof frontmatter.status === 'string'

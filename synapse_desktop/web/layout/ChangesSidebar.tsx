@@ -13,7 +13,8 @@ import type { TextFiles } from '../domain/file-texts.ts'
 import { parseUnifiedDiff } from '../domain/unified-diff.ts'
 import type { ChangesTab } from '../state/state.ts'
 import type { CommitListState, CommitViewState } from '../state/useCommits.ts'
-import type { ChangeGroup, ChangesState } from '../state/useChanges.ts'
+import type { ChangeGroup } from '../state/folder-groups.ts'
+import type { ChangesState } from '../state/useChanges.ts'
 import { useAreaTree } from '../state/useAreaTree.ts'
 import type { CodeIndexesState } from '../state/useCodeIndexes.ts'
 import { CodeView } from '../components/CodeView.tsx'
@@ -485,6 +486,9 @@ export function ChangesSidebar({
             <p className="panel-empty" role="alert">
               {state.error}
             </p>
+          )}
+          {state.status === 'ready' && state.outside !== null && (
+            <p className="panel-empty">{state.outside} is not in a git repository.</p>
           )}
           {saved && files.length > 0 && (
             <p className="panel-empty" role="status">

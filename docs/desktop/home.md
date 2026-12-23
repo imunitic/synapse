@@ -39,6 +39,8 @@ Click an entry to open it: a run opens its page. The refresh button in the card'
 
 The Continue where you left off card lists the notes you opened in the app lately, and the notes in the vault that were updated last, as the shipped view `Recently_Updated` gives them. Click one to open it. The card is not shown while there is nothing to list.
 
+A note you opened that was renamed or moved since shows under its new name, and a deleted one is left out. The app finds a renamed note by its id, so a note without an id is left out after a rename too.
+
 ## Follow what is running
 
 The Running now card lists the pipeline runs that are going, with the step they are on, and the terminals whose program is running. A terminal that has ended is not listed, though its tab stays until you close it. Click a run to open its page, and a terminal to go to its tab. The card is not shown while nothing runs.

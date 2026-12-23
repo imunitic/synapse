@@ -359,6 +359,24 @@ test('a folder that is not in a repository has no diff to show, and the sidebar 
   }
 })
 
+test('a session in a folder that is not in a repository shows the changes of an added one', async ({
+  page,
+}) => {
+  const plain = mkdtempSync(join(tmpdir(), 'sd-plain-'))
+  const added = repository()
+  try {
+    writeFileSync(join(added, 'b.txt'), 'new\n')
+    await startShellIn(page, plain)
+    await toggle(page).click()
+    await addRepository(page, added)
+    await expect(sidebar(page)).toContainText('b.txt')
+    await expect(sidebar(page)).toContainText(`${basename(plain)} is not in a git repository.`)
+  } finally {
+    rmSync(plain, { recursive: true, force: true })
+    rmSync(added, { recursive: true, force: true })
+  }
+})
+
 test('a page with nothing for the sidebar has none, and each tab keeps its own open or shut', async ({
   page,
 }) => {
@@ -973,6 +991,38 @@ test('the folder of the Changes sidebar is moved by typing the path of another o
     rmSync(first, { recursive: true, force: true })
     rmSync(second, { recursive: true, force: true })
     rmSync(plain, { recursive: true, force: true })
+  }
+})
+
+test('the folder of the Changes sidebar goes back to the one the session works in with a button', async ({
+  page,
+}) => {
+  const plain = mkdtempSync(join(tmpdir(), 'sd-plain-'))
+  const other = repository()
+  try {
+    writeFileSync(join(other, 'other.txt'), 'here\n')
+    await startShellIn(page, plain)
+    await toggle(page).click()
+    const folder = sidebar(page).getByRole('button', { name: /^Folder: .* Change it$/ })
+    const back = sidebar(page).getByRole('button', { name: 'Back to the folder of the session' })
+    await expect(folder).toContainText(plain)
+    await expect(back).toHaveCount(0)
+
+    await folder.click()
+    const input = sidebar(page).getByLabel('Folder to look at')
+    await input.fill(other)
+    await input.press('Enter')
+    await expect(folder).toContainText(other)
+    await expect(sidebar(page)).toContainText('other.txt')
+
+    await back.click()
+    await expect(folder).toContainText(plain)
+    await expect(back).toHaveCount(0)
+    await expect(sidebar(page)).toContainText('not in a git repository')
+    await expect(sidebar(page)).not.toContainText('other.txt')
+  } finally {
+    rmSync(plain, { recursive: true, force: true })
+    rmSync(other, { recursive: true, force: true })
   }
 })
 

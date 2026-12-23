@@ -17,6 +17,7 @@ import {
 import { listDefinitions } from '../domain/definitions.ts'
 import { timeAgo } from '../domain/format.ts'
 import { recentlyUpdated, titleOf } from '../domain/notes.ts'
+import { openedNow } from '../domain/opened.ts'
 import { recentlyOpened } from '../domain/recent.ts'
 import { listExecutions, type ExecutionSummary } from '../domain/executions.ts'
 import { recentRuns, runCounts, sessionRows } from '../domain/home.ts'
@@ -104,6 +105,9 @@ function NeedsAttention({
 function Continue({ onOpen, handle }: { onOpen: (page: Page) => void; handle?: ReactNode }) {
   const loadUpdated = useCallback(() => recentlyUpdated(transport, 6), [])
   const updated = useLoad(loadUpdated, REFRESH_MS)
+  // The answer is kept in the browser, so what is kept is shown before it and after it.
+  const loadOpened = useCallback(() => openedNow(transport), [])
+  useLoad(loadOpened, REFRESH_MS)
   const opened = recentlyOpened(5)
   const now = new Date()
   if (opened.length === 0 && updated.state.status !== 'ready') return null
@@ -121,7 +125,7 @@ function Continue({ onOpen, handle }: { onOpen: (page: Page) => void; handle?: R
         <div className="attention-group">
           <h3 className="attention-title">Opened lately</h3>
           <ul className="attention-list">
-            {opened.map((path) => (
+            {opened.map(({ path }) => (
               <li key={path}>
                 <button className="attention-item attention-link" onClick={() => open(path)}>
                   <span className="attention-label">{titleOf(path)}</span>

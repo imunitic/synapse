@@ -4660,6 +4660,7 @@ a img.viewable {
 }
 
 .folder-bar > .folder-form,
+.folder-bar > .folder-error,
 .folder-added {
   flex: 1 0 100%;
   min-width: 0;
