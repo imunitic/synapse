@@ -2,13 +2,13 @@ package body Synapse.Brain.Sleep_History is
 
    use all type Entries.Entry_Kind;
 
-   package Session_Maps is new
-     Ada.Containers.Indefinite_Ordered_Maps (String, Session);
+   package Episode_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps (String, Episode);
 
-   function Is_Newer (Left, Right : Session) return Boolean is
+   function Is_Newer (Left, Right : Episode) return Boolean is
      (Left.Place > Right.Place);
 
-   package Sorting is new Session_Vectors.Generic_Sorting (Is_Newer);
+   package Sorting is new Episode_Vectors.Generic_Sorting (Is_Newer);
 
    procedure Add_Once
      (List : in out Core.Text_Lists.Vector; Text : Unbounded_String) is
@@ -22,19 +22,19 @@ package body Synapse.Brain.Sleep_History is
      (Items : Entries.Entry_Vectors.Vector; Today : String) return History
    is
       Result   : History;
-      Sessions : Session_Maps.Map;
+      Episodes : Episode_Maps.Map;
 
-      --  Calls Change with the session of E, when it has one that started.
-      procedure With_Session
+      --  Calls Change with the episode of E, when it has one that started.
+      procedure With_Episode
         (E      : Entries.Item;
-         Change : not null access procedure (S : in out Session))
+         Change : not null access procedure (S : in out Episode))
       is
-         Key : constant String := To_String (E.Session);
+         Key : constant String := To_String (E.Episode);
       begin
-         if Key /= "" and then Sessions.Contains (Key) then
-            Change (Sessions.Reference (Key));
+         if Key /= "" and then Episodes.Contains (Key) then
+            Change (Episodes.Reference (Key));
          end if;
-      end With_Session;
+      end With_Episode;
 
       procedure With_Note
         (Locator : String;
@@ -50,22 +50,22 @@ package body Synapse.Brain.Sleep_History is
 
       procedure Look_At (E : Entries.Item; Place : Positive) is
 
-         procedure See (S : in out Session) is
+         procedure See (S : in out Episode) is
          begin
             Add_Once (S.Seen, E.Target);
          end See;
 
-         procedure Keep (S : in out Session) is
+         procedure Keep (S : in out Episode) is
          begin
             Add_Once (S.Kept, E.Made.Text);
          end Keep;
 
-         procedure Note_Experience (S : in out Session) is
+         procedure Note_Experience (S : in out Episode) is
          begin
             S.Remembers := True;
          end Note_Experience;
 
-         procedure Replay (S : in out Session) is
+         procedure Replay (S : in out Episode) is
          begin
             S.Replayed := E.Count;
             S.Corrections.Append_Vector (E.Corrections);
@@ -107,7 +107,7 @@ package body Synapse.Brain.Sleep_History is
 
          procedure Use_Guesses is
             Target  : constant String := To_String (E.Target);
-            Session : constant String := To_String (E.Session);
+            Episode : constant String := To_String (E.Episode);
          begin
             for C in Result.Guesses.Iterate loop
                declare
@@ -116,9 +116,9 @@ package body Synapse.Brain.Sleep_History is
                   if Id = Target
                     or else
                       (Result.Known (Id).Last.Source = E.Target
-                       and then Sessions.Contains (Session)
+                       and then Episodes.Contains (Episode)
                        and then
-                         Sessions (Session).Seen.Contains
+                         Episodes (Episode).Seen.Contains
                            (To_Unbounded_String (Id)))
                   then
                      Result.Guesses (C).Was_Used := True;
@@ -128,26 +128,26 @@ package body Synapse.Brain.Sleep_History is
          end Use_Guesses;
       begin
          case E.Kind is
-            when Session_Started =>
-               if E.Session /= "" then
+            when Episode_Began =>
+               if E.Episode /= "" then
                   declare
-                     Key : constant String := To_String (E.Session);
-                     S   : Session;
+                     Key : constant String := To_String (E.Episode);
+                     S   : Episode;
                   begin
-                     if Sessions.Contains (Key) then
-                        S := Sessions (Key);
+                     if Episodes.Contains (Key) then
+                        S := Episodes (Key);
                      end if;
                      S.Started := E;
                      S.Place   := Place;
-                     Sessions.Include (Key, S);
+                     Episodes.Include (Key, S);
                   end;
                end if;
 
             when Fired | Stopped =>
-               With_Session (E, See'Access);
+               With_Episode (E, See'Access);
 
             when Used =>
-               With_Session (E, See'Access);
+               With_Episode (E, See'Access);
                With_Note (To_String (E.Target), Note_Use'Access);
                Use_Guesses;
 
@@ -169,14 +169,14 @@ package body Synapse.Brain.Sleep_History is
                end if;
 
             when Fragment_Made =>
-               With_Session (E, Keep'Access);
+               With_Episode (E, Keep'Access);
                --  A guess says nothing about what the note itself gives.
                if not E.Made.Guess then
                   With_Note (To_String (E.Made.Source), Note_Fragment'Access);
                end if;
                Remember (E.Made);
-               --  Only a sleep run has an origin and no session.
-               if E.Origin /= "" and then E.Session = "" then
+               --  Only a sleep run has an origin and no episode.
+               if E.Origin /= "" and then E.Episode = "" then
                   Result.From_Notes.Include (To_String (E.Made.Id));
                end if;
                for T of E.Made.Triggers loop
@@ -187,10 +187,10 @@ package body Synapse.Brain.Sleep_History is
                Result.New_Triggers.Include (To_String (E.New_Trigger.Id));
 
             when Replayed =>
-               With_Session (E, Replay'Access);
+               With_Episode (E, Replay'Access);
 
             when Remembered =>
-               With_Session (E, Note_Experience'Access);
+               With_Episode (E, Note_Experience'Access);
 
             when Slept =>
                Result.New_Triggers.Clear;
@@ -203,9 +203,9 @@ package body Synapse.Brain.Sleep_History is
             when Asked =>
                if Head (E.At_Time, 10) = Today then
                   Result.Spent :=
-                    (if E.Tokens > Natural'Last - Result.Spent
+                    (if E.Cost > Natural'Last - Result.Spent
                      then Natural'Last
-                     else Result.Spent + E.Tokens);
+                     else Result.Spent + E.Cost);
                end if;
 
             when Condensed =>
@@ -220,9 +220,9 @@ package body Synapse.Brain.Sleep_History is
                Add_Once (Result.Gaps, E.Query);
 
             when Retired =>
-               --  A sleep run has an origin and no session.
+               --  A sleep run has an origin and no episode.
                if E.Other /= ""
-                 and then (E.Origin = "" or else E.Session /= "")
+                 and then (E.Origin = "" or else E.Episode /= "")
                  and then Result.Known.Contains (To_String (E.Target))
                then
                   Result.Corrected.Append
@@ -242,10 +242,10 @@ package body Synapse.Brain.Sleep_History is
          end if;
          Look_At (Items (I), I);
       end loop;
-      for S of Sessions loop
-         Result.Sessions.Append (S);
+      for S of Episodes loop
+         Result.Episodes.Append (S);
       end loop;
-      Sorting.Sort (Result.Sessions);
+      Sorting.Sort (Result.Episodes);
       return Result;
    end Read;
 

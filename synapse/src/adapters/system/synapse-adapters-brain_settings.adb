@@ -63,10 +63,10 @@ package body Synapse.Adapters.Brain_Settings is
          Experience            =>
            Enabled
            and then Switch (V, "SYNAPSE_BRAIN_EXPERIENCE", Usual.Experience),
-         Experience_Session    =>
+         Experience_Episode    =>
            Number
              (V, "SYNAPSE_BRAIN_EXPERIENCE_SESSION", 1,
-              Usual.Experience_Session),
+              Usual.Experience_Episode),
          Experience_Size       =>
            Number
              (V, "SYNAPSE_BRAIN_EXPERIENCE_SIZE", 1, Usual.Experience_Size),
@@ -76,7 +76,13 @@ package body Synapse.Adapters.Brain_Settings is
          Experience_Small_Days =>
            Number
              (V, "SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS", 1,
-              Usual.Experience_Small_Days));
+              Usual.Experience_Small_Days),
+         Personality           =>
+           Enabled
+           and then Switch (V, "SYNAPSE_PERSONALITY", Usual.Personality),
+         Personality_Evict     =>
+           (if Text_Of (V, "SYNAPSE_PERSONALITY_EVICT") = "random" then Random
+            else Usual.Personality_Evict));
    end Load;
 
 end Synapse.Adapters.Brain_Settings;

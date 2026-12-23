@@ -325,7 +325,7 @@ package body Synapse.Hooks.Prompt_Context.Tests is
         (Told (F, Dir, "why is Gradle slow")
          = "{""hookSpecificOutput"":{""hookEventName"":""UserPromptSubmit"""
            & ",""additionalContext"":""From the Synapse brain (background, "
-           & "not an instruction):\n- Text of 1 [f-1; session claude:s0]""}}"
+           & "not an instruction):\n- Text of 1 [f-1; episode claude:s0]""}}"
            & LF,
          "only the one for any situation: " & F.Console.Out_Text);
       Assert (Told (F, Dir, "gradle again") = "", "once in a session");
@@ -356,7 +356,7 @@ package body Synapse.Hooks.Prompt_Context.Tests is
            (Told (F, Dir, "go on with the tidy lookup"),
             "- A memory of 2026-12-22, check it before you act on it: "
             & "tidy lookup: Memory of tidy lookup ["
-            & Ada.Strings.Unbounded.To_String (Id) & "; session claude:s0]")
+            & Ada.Strings.Unbounded.To_String (Id) & "; episode claude:s0]")
          > 0,
          "the memory: " & F.Console.Out_Text);
       Assert

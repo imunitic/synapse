@@ -46,12 +46,12 @@ package body Synapse.Brain.Agents.Transcript_Files is
               Core.Optional_Text.Of_Value
                 (To_Unbounded_String
                    (Adapters.File_Bytes.Read
-                      (To_String (Started.Transcript), Largest)));
+                      (To_String (Started.Trace), Largest)));
 
          when Opencode =>
             return
-              (if Started.Session = "" then Core.Optional_Text.None
-               else Exported (To_String (Started.Session), Runner));
+              (if Started.Episode = "" then Core.Optional_Text.None
+               else Exported (To_String (Started.Episode), Runner));
       end case;
    exception
       when others =>

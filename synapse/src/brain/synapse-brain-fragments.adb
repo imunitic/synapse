@@ -31,19 +31,19 @@ package body Synapse.Brain.Fragments is
       return "t-" & Short_Hash (To_String (Key));
    end Id_For;
 
-   function Is_Session (Source : String) return Boolean is
-     (Ada.Strings.Fixed.Index (Source, Session_Word) = Source'First
+   function Is_Episode (Source : String) return Boolean is
+     (Ada.Strings.Fixed.Index (Source, Episode_Word) = Source'First
       and then Ada.Strings.Fixed.Index (Source, ":") > 0);
 
-   procedure Take_Session
+   procedure Take_Episode
      (Source : String; Origin, Id : out Unbounded_String)
    is
-      First : constant Positive := Source'First + Session_Word'Length;
+      First : constant Positive := Source'First + Episode_Word'Length;
       Colon : constant Positive := Ada.Strings.Fixed.Index (Source, ":");
    begin
       Origin := To_Unbounded_String (Source (First .. Colon - 1));
       Id := To_Unbounded_String (Source (Colon + 1 .. Source'Last));
-   end Take_Session;
+   end Take_Episode;
 
    function Why_Not
      (Text : String; Limit : Positive := Max_Text) return String is

@@ -121,7 +121,7 @@ package body Synapse.Brain.Base is
       F      : constant Fragments.Fragment := B.Fragments (Id);
       Points : constant Boolean :=
         F.Source /= ""
-        and then not Fragments.Is_Session (To_String (F.Source));
+        and then not Fragments.Is_Episode (To_String (F.Source));
    begin
       Take_Out (B, Id);
       for T of reverse F.Triggers loop
@@ -174,7 +174,7 @@ package body Synapse.Brain.Base is
       Ordinal  : Natural;
       Settings : Brain_Settings) is
    begin
-      Lists.Add (B.List, Id, To_String (E.Session));
+      Lists.Add (B.List, Id, To_String (E.Episode));
       Fit (B, Ordinal, Settings);
    end Enlist;
 
@@ -279,27 +279,27 @@ package body Synapse.Brain.Base is
    end Set_Trigger;
 
    ---------------------------------------------------------------------------
-   --  Sessions
+   --  Episodes
    ---------------------------------------------------------------------------
 
-   --  The session Id is at work. The one that has been quiet the longest goes
+   --  The episode Id is at work. The one that has been quiet the longest goes
    --  when there are too many.
    procedure See (B : in out Base; Id : String; Ordinal : Natural) is
-      Unknown : Session;
-      Quiet   : Session_Maps.Cursor;
+      Unknown : Episode;
+      Quiet   : Episode_Maps.Cursor;
    begin
-      if not B.Sessions.Contains (Id) then
-         B.Sessions.Insert (Id, Unknown);
+      if not B.Episodes.Contains (Id) then
+         B.Episodes.Insert (Id, Unknown);
       end if;
-      B.Sessions (Id).Last := Ordinal;
-      if Natural (B.Sessions.Length) > Max_Sessions then
-         Quiet := B.Sessions.First;
-         for C in B.Sessions.Iterate loop
-            if B.Sessions (C).Last < B.Sessions (Quiet).Last then
+      B.Episodes (Id).Last := Ordinal;
+      if Natural (B.Episodes.Length) > Max_Episodes then
+         Quiet := B.Episodes.First;
+         for C in B.Episodes.Iterate loop
+            if B.Episodes (C).Last < B.Episodes (Quiet).Last then
                Quiet := C;
             end if;
          end loop;
-         B.Sessions.Delete (Quiet);
+         B.Episodes.Delete (Quiet);
       end if;
    end See;
 
@@ -318,27 +318,27 @@ package body Synapse.Brain.Base is
             B.Counts.Insert (Trigger, (others => 0));
          end if;
          B.Counts (Trigger).Fired := B.Counts (Trigger).Fired + 1;
-         if E.Session /= "" then
-            B.Sessions (To_String (E.Session)).Firings.Append
+         if E.Episode /= "" then
+            B.Episodes (To_String (E.Episode)).Firings.Append
               (Firing'(E.Trigger_Id, E.Target));
          end if;
       end if;
-      if E.Session /= "" then
-         B.Sessions (To_String (E.Session)).Shown.Include
+      if E.Episode /= "" then
+         B.Episodes (To_String (E.Episode)).Shown.Include
            (To_String (E.Target));
       end if;
    end Fire;
 
-   --  The session used Target: every trigger that showed it there has
+   --  The episode used Target: every trigger that showed it there has
    --  helped, once for each time it did.
-   procedure Credit (B : in out Base; Session_Id : String; Target : String) is
+   procedure Credit (B : in out Base; Episode_Id : String; Target : String) is
    begin
-      if not B.Sessions.Contains (Session_Id) then
+      if not B.Episodes.Contains (Episode_Id) then
          return;
       end if;
       declare
          Firings : Firing_Vectors.Vector renames
-           B.Sessions (Session_Id).Firings;
+           B.Episodes (Episode_Id).Firings;
       begin
          for I in reverse 1 .. Firings.Last_Index loop
             if Firings (I).Target = Target then
@@ -360,18 +360,18 @@ package body Synapse.Brain.Base is
    --  Counts E as an act when its target is an experience.
    procedure Add_Act (B : in out Base; E : Entries.Item) is
       Target  : constant String := To_String (E.Target);
-      Session : constant String := To_String (E.Session);
+      Episode : constant String := To_String (E.Episode);
    begin
-      if Session /= "" and then Head (E.Target, 2) = "e-" then
+      if Episode /= "" and then Head (E.Target, 2) = "e-" then
          if not B.Acts.Contains (Target) then
             B.Acts.Insert (Target, Experiences.Act_Vectors.Empty_Vector);
          end if;
          B.Acts (Target).Append
            (Experiences.Act'
-              (Session =>
+              (Episode =>
                  To_Unbounded_String
-                   (Fragments.Session_Source
-                      (To_String (E.Origin), Session)),
+                   (Fragments.Episode_Source
+                      (To_String (E.Origin), Episode)),
                At_Time => E.At_Time));
       end if;
    end Add_Act;
@@ -382,25 +382,25 @@ package body Synapse.Brain.Base is
       Ordinal  : Natural;
       Settings : Brain_Settings)
    is
-      Session_Id : constant String := To_String (E.Session);
+      Episode_Id : constant String := To_String (E.Episode);
       Target     : constant String := To_String (E.Target);
       From_It    : Core.Text_Lists.Set;
    begin
-      Credit (B, Session_Id, Target);
+      Credit (B, Episode_Id, Target);
       if B.Fragments.Contains (Target) then
          From_It.Include (Target);
       elsif Target /= "" then
          for F of B.Fragments loop
             if F.Source = Target then
                From_It.Include (To_String (F.Id));
-               Credit (B, Session_Id, To_String (F.Id));
+               Credit (B, Episode_Id, To_String (F.Id));
             end if;
          end loop;
       end if;
       for Id of From_It loop
          --  Making room for one can have pushed out the next.
          if B.Fragments.Contains (Id) and then not B.Pins.Contains (Id) then
-            Lists.Used (B.List, Id, Session_Id);
+            Lists.Used (B.List, Id, Episode_Id);
             Fit (B, Ordinal, Settings);
          end if;
       end loop;
@@ -499,24 +499,24 @@ package body Synapse.Brain.Base is
    is
       use all type Entries.Entry_Kind;
 
-      Session_Id : constant String := To_String (E.Session);
+      Episode_Id : constant String := To_String (E.Episode);
 
       --  A function, because not every kind has a target.
       function Target return String is (To_String (E.Target));
    begin
-      if E.Kind in Session_Started | Fired | Stopped and then Session_Id /= ""
+      if E.Kind in Episode_Began | Fired | Stopped and then Episode_Id /= ""
       then
-         See (B, Session_Id, Ordinal);
+         See (B, Episode_Id, Ordinal);
       end if;
 
       case E.Kind is
-         when Session_Started =>
-            if Session_Id /= "" then
-               if E.Transcript /= "" then
-                  B.Sessions (Session_Id).Transcript := E.Transcript;
+         when Episode_Began =>
+            if Episode_Id /= "" then
+               if E.Trace /= "" then
+                  B.Episodes (Episode_Id).Trace := E.Trace;
                end if;
                if E.Cleared then
-                  B.Sessions (Session_Id).Shown.Clear;
+                  B.Episodes (Episode_Id).Shown.Clear;
                end if;
             end if;
 
@@ -526,9 +526,9 @@ package body Synapse.Brain.Base is
          when Stopped =>
             --  The reason for the stop was the text of the fragment, so it
             --  was shown too.
-            if Session_Id /= "" then
-               B.Sessions (Session_Id).Stopped.Include (Target);
-               B.Sessions (Session_Id).Shown.Include (Target);
+            if Episode_Id /= "" then
+               B.Episodes (Episode_Id).Stopped.Include (Target);
+               B.Episodes (Episode_Id).Shown.Include (Target);
             end if;
 
          when Used =>
@@ -575,8 +575,8 @@ package body Synapse.Brain.Base is
             Oppose (B, E.Target, E.Other);
 
          when Replayed =>
-            if B.Sessions.Contains (Session_Id) then
-               B.Sessions (Session_Id).Replayed := E.Count;
+            if B.Episodes.Contains (Episode_Id) then
+               B.Episodes (Episode_Id).Replayed := E.Count;
             end if;
 
          when Slept =>

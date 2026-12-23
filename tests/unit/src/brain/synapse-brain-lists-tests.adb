@@ -58,19 +58,19 @@ package body Synapse.Brain.Lists.Tests is
       Add (L, "a", "s2");
       Check (L, "cba", "added again");
       Used (L, "a", "s1");
-      Check (L, "acb", "used in its own session");
+      Check (L, "acb", "used in its own episode");
 
       Used (L, "b", "s2");
-      Check (L, "bac", "used in another session");
+      Check (L, "bac", "used in another episode");
       Add (L, "d", "s2");
       Check (L, "bdac", "a new one stays behind the front part");
       Used (L, "a", "s1");
-      Check (L, "badc", "its own session does not bring it to the front");
+      Check (L, "badc", "its own episode does not bring it to the front");
 
       Used (L, "c", "s3");
       Check (L, "cbad", "the second one in the front part");
       Used (L, "b", "s1");
-      Check (L, "bcad", "its own session moves it inside the front part");
+      Check (L, "bcad", "its own episode moves it inside the front part");
 
       Remove (L, "c");
       Remove (L, "a");
@@ -78,7 +78,7 @@ package body Synapse.Brain.Lists.Tests is
       Assert (Position (L, "a") = 0 and then Position (L, "c") = 0, "gone");
    end Added_Used_And_Removed;
 
-   procedure One_Busy_Session (T : in out Test_Cases_Class) is
+   procedure One_Busy_Episode (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       L : List := Listed ("abcd");
    begin
@@ -104,7 +104,7 @@ package body Synapse.Brain.Lists.Tests is
       Assert (Position (L, "new 300") = 4, "the newest");
       Assert (Position (L, "new 104") = 200, "the last one left");
       Assert (Position (L, "new 103") = 0, "the last one pushed out");
-   end One_Busy_Session;
+   end One_Busy_Episode;
 
    procedure The_Rear_Part_Loses_One (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -175,7 +175,7 @@ package body Synapse.Brain.Lists.Tests is
       Used (L, "b", "s2");
       Check (L, "bdca", "before");
 
-      --  Sessions come and go without a use: nothing moves and nothing goes,
+      --  Episodes come and go without a use: nothing moves and nothing goes,
       --  whatever the seed.
       for Seed in 1 .. 1_000 loop
          Check_Evicted (L, 4, "", Random, Seed);
@@ -216,8 +216,8 @@ package body Synapse.Brain.Lists.Tests is
       Register_Routine
         (T, Added_Used_And_Removed'Access, "Added, used and removed");
       Register_Routine
-        (T, One_Busy_Session'Access,
-         "One busy session leaves the front part as it was");
+        (T, One_Busy_Episode'Access,
+         "One busy episode leaves the front part as it was");
       Register_Routine
         (T, The_Rear_Part_Loses_One'Access, "The rear part loses one");
       Register_Routine

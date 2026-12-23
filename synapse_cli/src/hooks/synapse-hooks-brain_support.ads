@@ -3,13 +3,14 @@ with Ada.Strings.Unbounded;
 with Synapse.Adapters.Brain_Settings;
 with Synapse.Brain.Agents;
 with Synapse.Brain.Entries;
+with Synapse.Brain.Personalities;
 with Synapse.Brain.Store;
 with Synapse.Core.Text_Lists;
 with Synapse.Hooks.Common;
 
 --  What the hooks that use the brain share: whether a session has one, its
---  fragments, its entries in the record, and the nap. Nothing here raises or
---  prints, so that no hook fails because of the brain.
+--  fragments, its entries in the record, the personality and the nap. Nothing
+--  here raises or prints, so that no hook fails because of the brain.
 package Synapse.Hooks.Brain_Support is
 
    use Ada.Strings.Unbounded;
@@ -62,6 +63,17 @@ package Synapse.Hooks.Brain_Support is
 
    --  What the brain knows now.
    function Open (S : Session) return Synapse.Brain.Store.Opened;
+
+   --  The personality, with an empty Seed when there is none, it is switched
+   --  off or it cannot be read. It does not need a brain that knows anything.
+   function Personality_Of
+     (S : Session) return Synapse.Brain.Personalities.Personality;
+
+   --  T as a line of a list, `- <text>`, with the seed named as such and its
+   --  further lines indented. With_Id puts the id before the text.
+   function Trait_Line
+     (T       : Synapse.Brain.Personalities.Trait;
+      With_Id : Boolean := False) return String;
 
    --  Adds Items to the record, each with the time and with the harness, id
    --  and project of S. Whether everything was written.

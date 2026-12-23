@@ -5,7 +5,7 @@ with Synapse.Brain.Secrets;
 
 package body Synapse.Brain.Reports is
 
-   LF : constant Character := Character'Val (10);
+   LF : constant Standard.Character := Standard.Character'Val (10);
 
    function Image (N : Natural) return String is
      (Ada.Strings.Fixed.Trim (N'Image, Ada.Strings.Left));
@@ -140,7 +140,7 @@ package body Synapse.Brain.Reports is
                   & "brain learn --corrects` with its id.");
             end if;
 
-         when Session_Started | Fired | Stopped | Entries.Used | Searched
+         when Episode_Began | Fired | Stopped | Entries.Used | Searched
             | Gap | Note_Changed | Pinned | Unpinned | Replayed | Slept
             | Asked | Condensed | Compared
             | Entries.Remembered =>
@@ -185,9 +185,85 @@ package body Synapse.Brain.Reports is
         (R, Could_Be_Facts,
          (if Candidate.What.Topic = "" then "These"
           else "About " & To_String (Candidate.What.Topic) & " these")
-         & " say the same: " & To_String (Told) & ". A session will be asked "
+         & " say the same: " & To_String (Told) & ". An episode will be asked "
          & "whether " & To_String (Candidate.What.Id) & " is a fact by now.");
    end Note_Candidate;
+
+   procedure Note_Character
+     (R              : in out Report;
+      Added          : Personalities.Change_Vectors.Vector;
+      Before, Now_Is : Personalities.Personality)
+   is
+      --  The trait Id as First has it, or else as Second does, with what
+      --  Added says of it. Without a text when neither knows it.
+      function Trait_Of
+        (Id : Unbounded_String; First, Second : Personalities.Personality)
+         return Personalities.Trait
+      is
+         use type Personalities.Trait_Vectors.Vector;
+         Known  : constant Personalities.Trait_Vectors.Vector :=
+           First.Traits & First.Candidates & Second.Traits
+           & Second.Candidates;
+         Result : Personalities.Trait;
+      begin
+         for T of Known loop
+            if T.Id = Id then
+               Result := T;
+               exit;
+            end if;
+         end loop;
+         for C of Added loop
+            if C.Kind in Personalities.Noticed and then C.Id = Id then
+               if not Result.Episodes.Contains (C.Episode) then
+                  Result.Episodes.Append (C.Episode);
+               end if;
+               if Experiences.Instant (C.Shown)
+                 > Experiences.Instant (Result.Last_Shown)
+               then
+                  Result.Last_Shown := C.Shown;
+               end if;
+            end if;
+         end loop;
+         return Result;
+      end Trait_Of;
+
+      procedure Note_Entered (T : Personalities.Trait) is
+         Told : Unbounded_String;
+      begin
+         for Episode of T.Episodes loop
+            Append (Told, (if Told = "" then "" else ", ") & Episode);
+         end loop;
+         Add
+           (R, Character,
+            Quoted (T.Text) & " is a part of it now. It showed in "
+            & To_String (Told) & ".");
+      end Note_Entered;
+
+      procedure Note_Left (T : Personalities.Trait) is
+      begin
+         Add
+           (R, Character,
+            Quoted (T.Text) & " is no longer a part of it. It last showed on "
+            & To_String (Head (T.Last_Shown, 10)) & "."
+            & (if T.Is_Seed
+               then " It was the seed, of which nothing is left."
+               else ""));
+      end Note_Left;
+   begin
+      for C of Added loop
+         case C.Kind is
+            when Personalities.Entered =>
+               Note_Entered (Trait_Of (C.Id, Now_Is, Before));
+
+            when Personalities.Left    =>
+               Note_Left (Trait_Of (C.Id, Before, Now_Is));
+
+            when Personalities.Seeded | Personalities.Noticed
+               | Personalities.Reset   =>
+               null;
+         end case;
+      end loop;
+   end Note_Character;
 
    procedure Note_Gap (R : in out Report; Query : String) is
    begin
@@ -203,7 +279,7 @@ package body Synapse.Brain.Reports is
       From : constant String := Lookups.Origin (B, Wrong);
    begin
       if From /= ""
-        and then not Fragments.Is_Session (To_String (Wrong.Source))
+        and then not Fragments.Is_Episode (To_String (Wrong.Source))
       then
          Add
            (R, To_Correct,
@@ -218,23 +294,24 @@ package body Synapse.Brain.Reports is
       B        : Base.Base;
       F        : Fragments.Fragment;
       T        : Fragments.Trigger;
-      Sessions : Positive)
+      Episodes : Positive)
    is
       From : constant String := Lookups.Origin (B, F);
    begin
       Add
         (R, Mistakes,
          "Commands with " & Cue_Of (T) & " failed in "
-         & Counted (Sessions, "session") & ". Look at "
+         & Counted (Episodes, "episode") & ". Look at "
          & (if From = "" then To_String (F.Id) else From)
          & " first: " & Quoted (F.Text));
    end Note_Mistake;
 
    procedure Note_Use
-     (R              : in out Report;
-      Tokens, Budget : Natural;
-      Left           : Left_Over;
-      Problem        : String)
+     (R            : in out Report;
+      Cost, Budget : Natural;
+      Unit         : String;
+      Left         : Left_Over;
+      Problem      : String)
    is
       Rest : Unbounded_String;
 
@@ -248,9 +325,9 @@ package body Synapse.Brain.Reports is
    begin
       Add
         (R, Used,
-         "The run used " & Counted (Tokens, "token") & " of the "
+         "The run cost " & Counted (Cost, Unit) & " of the "
          & Image (Budget) & " that were left for the day.");
-      Leave (Left.Sessions, "session");
+      Leave (Left.Episodes, "episode");
       Leave (Left.Notes, "note");
       Leave (Left.Cues, "cue");
       Leave (Left.Pairs, "pair");
@@ -274,6 +351,7 @@ package body Synapse.Brain.Reports is
          when To_Correct     => "No note needs a correction.",
          when Mistakes       => "No command failed often.",
          when Could_Be_Facts => "Nothing looks like a fact yet.",
+         when Character      => "The personality did not change.",
          when Used           => "Nothing was used.");
 
    function Text

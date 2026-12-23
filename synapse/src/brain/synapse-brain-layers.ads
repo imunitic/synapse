@@ -35,14 +35,14 @@ package Synapse.Brain.Layers is
      (case K is
          when Facts =>
            (Forgets  => By_Use,
-            --  At the start of a session only the pinned ones.
+            --  At the start of an episode only the pinned ones.
             Comes_Up =>
               [On_Waking | By_Cue | When_Asked => True,
                By_Event                        => False],
             Limit    => S.Size),
          when Experience =>
            (Forgets  => By_Time,
-            --  At the start of a session only where things stand.
+            --  At the start of an episode only where things stand.
             Comes_Up =>
               [On_Waking | By_Cue | When_Asked => True,
                By_Event                        => False],

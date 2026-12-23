@@ -33,11 +33,15 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       Assert (not Load (V).Sleep, "the sleep run is off by itself");
       Assert (Load (V).Experience, "experience is on by itself");
       Assert
-        (Load (V).Experience_Session = 5
+        (Load (V).Experience_Episode = 5
          and then Load (V).Experience_Size = 100
          and then Load (V).Experience_Days = 30
          and then Load (V).Experience_Small_Days = 7,
          "the numbers of experience");
+      Assert (Load (V).Personality, "the personality is on by itself");
+      Assert
+        (Load (V).Personality_Evict = Oldest,
+         "the oldest trait leaves by itself");
       Remove (Dir);
    exception
       when others =>
@@ -61,16 +65,20 @@ package body Synapse.Adapters.Brain_Settings.Tests is
          "SYNAPSE_BRAIN_EXPERIENCE_SESSION=4" & LF &
          "SYNAPSE_BRAIN_EXPERIENCE_SIZE=60" & LF &
          "SYNAPSE_BRAIN_EXPERIENCE_DAYS=20" & LF &
-         "SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS=3" & LF);
+         "SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS=3" & LF &
+         "SYNAPSE_PERSONALITY=off" & LF &
+         "SYNAPSE_PERSONALITY_EVICT=random" & LF);
       Assert
         (Load (V) =
          (Enabled => True, Lookup => False, Stop => False, Sleep => True,
           Evict   => Random, Size => 50, Shown => 3, Sleep_Tokens => 0,
           Experience            => False,
-          Experience_Session    => 4,
+          Experience_Episode    => 4,
           Experience_Size       => 60,
           Experience_Days       => 20,
-          Experience_Small_Days => 3),
+          Experience_Small_Days => 3,
+          Personality           => False,
+          Personality_Evict     => Random),
          "each value is the file's");
       Remove (Dir);
    exception
@@ -120,6 +128,8 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       V.Set ("SYNAPSE_BRAIN_EXPERIENCE_SIZE", "0");
       V.Set ("SYNAPSE_BRAIN_EXPERIENCE_DAYS", "0");
       V.Set ("SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS", "0");
+      V.Set ("SYNAPSE_PERSONALITY", "no");
+      V.Set ("SYNAPSE_PERSONALITY_EVICT", "newest");
       Assert (Load (V) = Settings'(others => <>), "all the defaults");
       Remove (Dir);
    exception
@@ -141,6 +151,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       V.Set ("SYNAPSE_BRAIN_STOP", "on");
       V.Set ("SYNAPSE_BRAIN_SLEEP", "on");
       V.Set ("SYNAPSE_BRAIN_EXPERIENCE", "on");
+      V.Set ("SYNAPSE_PERSONALITY", "on");
       declare
          Loaded : constant Settings := Load (V);
       begin
@@ -149,6 +160,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
          Assert (not Loaded.Stop, "the stop");
          Assert (not Loaded.Sleep, "the sleep run");
          Assert (not Loaded.Experience, "experience");
+         Assert (not Loaded.Personality, "the personality");
       end;
       Remove (Dir);
    exception

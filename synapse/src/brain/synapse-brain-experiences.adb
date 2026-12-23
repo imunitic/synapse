@@ -15,7 +15,7 @@ package body Synapse.Brain.Experiences is
 
    Seconds_Of_A_Day : constant := 86_400;
 
-   --  This many days on which it was written, or uses by other sessions, make
+   --  This many days on which it was written, or uses by other episodes, make
    --  an experience a candidate.
    Days_For_A_Mark : constant := 3;
    Acts_For_A_Mark : constant := 2;
@@ -29,7 +29,7 @@ package body Synapse.Brain.Experiences is
       Days    : Builders.Value_Lists.Vector;
    begin
       Builders.Add (Members, "kind", JSON.Make_String (Image (E.Kind)));
-      Fragment_Json.Add_Text (Members, "first_session", E.First_Session);
+      Fragment_Json.Add_Text (Members, "first_episode", E.First_Episode);
       Fragment_Json.Add_Text (Members, "made", E.Made);
       Fragment_Json.Add_Text (Members, "changed", E.Changed);
       for Day of E.Days loop
@@ -83,8 +83,8 @@ package body Synapse.Brain.Experiences is
               Fragment_Json.To_Fragment
                 (Fragment_Json.Needed
                    (Parsed.Item, "fragment", JSON.JSON_Object)),
-            First_Session =>
-              Fragment_Json.Text_Of (Parsed.Item, "first_session"),
+            First_Episode =>
+              Fragment_Json.Text_Of (Parsed.Item, "first_episode"),
             Made          => Fragment_Json.Text_Of (Parsed.Item, "made"),
             Changed       => Fragment_Json.Text_Of (Parsed.Item, "changed"),
             Days          => Days_In (Parsed.Item),
@@ -139,7 +139,7 @@ package body Synapse.Brain.Experiences is
       return 0;
    end Position_Of_Same;
 
-   --  Why the session of E cannot write it because of what it has written, or
+   --  Why the episode of E cannot write it because of what it has written, or
    --  "" when it can. The one at Same does not count, since E replaces it.
    function Why_Too_Many
      (Items : Experience_Vectors.Vector;
@@ -168,13 +168,13 @@ package body Synapse.Brain.Experiences is
       return
         (if Count >= Limit
          then
-           "the session has written" & Integer'Image (Count)
-           & " already, and can only replace one by writing on the same"
-           & " matter: " & To_String (Matters)
+           "there are" & Integer'Image (Count)
+           & " from this episode already, so another one can only replace one"
+           & " of them, by writing on the same matter: " & To_String (Matters)
          elsif E.Kind = Small and then Little /= ""
          then
-           "the session has written a small thing already, and can only"
-           & " replace it by writing on the same matter: "
+           "there is a small thing from this episode already, so another"
+           & " one can only replace it, by writing on the same matter: "
            & To_String (Little)
          else "");
    end Why_Too_Many;
@@ -262,7 +262,7 @@ package body Synapse.Brain.Experiences is
          Why :=
            To_Unbounded_String
              (Why_Too_Many
-                (Items, New_One, Same, Settings.Experience_Session));
+                (Items, New_One, Same, Settings.Experience_Episode));
          if Why /= "" then
             return;
          end if;
@@ -272,12 +272,12 @@ package body Synapse.Brain.Experiences is
          Result.What.Is_Private :=
            New_One.What.Is_Private or else Items (Same).What.Is_Private;
          Result.Made          := Items (Same).Made;
-         Result.First_Session := Items (Same).First_Session;
+         Result.First_Episode := Items (Same).First_Episode;
          Result.Days          := Items (Same).Days;
          Result.Marked        := Items (Same).Marked;
          Result.Decided       := Items (Same).Decided;
       else
-         Result.First_Session := New_One.What.Source;
+         Result.First_Episode := New_One.What.Source;
          Result.Days.Clear;
          Result.Marked  := Null_Unbounded_String;
          Result.Decided := Null_Unbounded_String;
@@ -332,7 +332,7 @@ package body Synapse.Brain.Experiences is
       end loop;
    end Unmark;
 
-   --  How many uses of E count: those of other sessions than its first one,
+   --  How many uses of E count: those of other episodes than its first one,
    --  since it was last decided.
    function Count_Of_Acts
      (E : Experience; Acts : Act_Maps.Map) return Natural
@@ -343,7 +343,7 @@ package body Synapse.Brain.Experiences is
    begin
       if Acts.Contains (Id) then
          for A of Acts (Id) loop
-            if A.Session /= E.First_Session
+            if A.Episode /= E.First_Episode
               and then Instant (A.At_Time) > Since
             then
                Result := Result + 1;

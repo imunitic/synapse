@@ -114,7 +114,7 @@ package body Synapse.Brain.Naps.Tests is
       F.Title := +"Title";
       F.Triggers.Append (T);
       return
-        (Kind => Fragment_Made, Session => +"s1", Made => F, others => <>);
+        (Kind => Fragment_Made, Episode => +"s1", Made => F, others => <>);
    end A_Fragment;
 
    procedure New_And_Changed_Items (T : in out Test_Cases_Class) is
@@ -190,7 +190,7 @@ package body Synapse.Brain.Naps.Tests is
       Put (S, "b", "Gradle cache", "wd-2");
       Items.Append (A_Fragment ("old", "a"));
       Items.Append (A_Fragment ("x", "a"));
-      Items.Append (A_Fragment ("y", "session claude:s1"));
+      Items.Append (A_Fragment ("y", "episode claude:s1"));
       B := Nap (First_Nap (S), S, Tuesday, Items);
       Assert (B.Left.Length = 1, "one was pushed out");
       Assert (Items_Of (B, "cache+gradle") = "a b ", "both");
@@ -203,7 +203,7 @@ package body Synapse.Brain.Naps.Tests is
       Assert (B.Fragments ("f-x").Text = "text of x", "the text stays");
       Assert (B.Fragments ("f-x").Source = "", "the locator goes");
       Assert
-        (B.Fragments ("f-y").Source = "session claude:s1", "a session stays");
+        (B.Fragments ("f-y").Source = "episode claude:s1", "an episode stays");
       Assert (B.Left.Is_Empty, "nothing to point to");
    end A_Deleted_Item;
 
@@ -300,13 +300,13 @@ package body Synapse.Brain.Naps.Tests is
       Tail.Append
         (Entries.Item'
            (Kind       => Fired,
-            Session    => +"s2",
+            Episode    => +"s2",
             Target     => +"f-y",
             Trigger_Id => +"t-y",
             others     => <>));
       Tail.Append
         (Entries.Item'
-           (Kind => Used, Session => +"s2", Target => +"f-y", others => <>));
+           (Kind => Used, Episode => +"s2", Target => +"f-y", others => <>));
       All_Of_It.Append (Head);
       All_Of_It.Append (Tail);
 

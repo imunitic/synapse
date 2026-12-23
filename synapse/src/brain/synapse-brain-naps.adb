@@ -321,7 +321,7 @@ package body Synapse.Brain.Naps is
    is
    begin
       for F of B.Fragments loop
-         if not Fragments.Is_Session (To_String (F.Source))
+         if not Fragments.Is_Episode (To_String (F.Source))
            and then not Present.Contains (To_String (F.Source))
          then
             F.Source := Null_Unbounded_String;

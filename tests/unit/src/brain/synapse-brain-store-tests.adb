@@ -41,11 +41,11 @@ package body Synapse.Brain.Store.Tests is
       T.Terms.Append (+Name);
       F.Id := +("f-" & Name);
       F.Text := +("text of " & Name);
-      F.Source := +"session claude:s1";
+      F.Source := +"episode claude:s1";
       F.Triggers.Append (T);
       return
         Entries.Entry_Vectors.To_Vector
-          ((Kind => Entries.Fragment_Made, Session => +"s1", Made => F,
+          ((Kind => Entries.Fragment_Made, Episode => +"s1", Made => F,
             others => <>),
            1);
    end Made;
@@ -266,24 +266,24 @@ package body Synapse.Brain.Store.Tests is
          raise;
    end A_New_Record_Beside_An_Old_Base;
 
-   procedure Two_Sessions_Append_At_Once (T : in out Test_Cases_Class) is
+   procedure Two_Episodes_Append_At_Once (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Each : constant := 500;
       Dir  : constant Scratch := Make;
       Root : constant String  := Path (Dir, "work");
 
-      task type Session (Letter : Character) is
+      task type Episode (Letter : Character) is
          entry Finish (Fine : out Boolean);
-      end Session;
+      end Episode;
 
-      task body Session is
+      task body Episode is
          All_Written : Boolean := True;
       begin
          for I in 1 .. Each loop
             declare
                E : Entries.Item (Entries.Searched);
             begin
-               E.Session := +[Letter];
+               E.Episode := +[Letter];
                E.Query :=
                  +(Ada.Strings.Fixed.Trim (I'Image, Ada.Strings.Left)
                    & Ada.Strings.Fixed."*" (200, Letter));
@@ -300,7 +300,7 @@ package body Synapse.Brain.Store.Tests is
             accept Finish (Fine : out Boolean) do
                Fine := False;
             end Finish;
-      end Session;
+      end Episode;
 
       A, B  : Boolean;
       Items : Entries.Entry_Vectors.Vector;
@@ -309,8 +309,8 @@ package body Synapse.Brain.Store.Tests is
         [others => 0];
    begin
       declare
-         First  : Session ('a');
-         Second : Session ('b');
+         First  : Episode ('a');
+         Second : Episode ('b');
       begin
          First.Finish (A);
          Second.Finish (B);
@@ -319,10 +319,10 @@ package body Synapse.Brain.Store.Tests is
       Record_File.Read_From (Record_Path (Root), 0, Items, Next);
       Assert
         (Natural (Items.Length) = 2 * Each, "read:" & Items.Length'Image);
-      --  In the order each session wrote them, and whole.
+      --  In the order each episode wrote them, and whole.
       for E of Items loop
          declare
-            Letter : constant Character := Element (E.Session, 1);
+            Letter : constant Character := Element (E.Episode, 1);
          begin
             Seen (Letter) := Seen (Letter) + 1;
             Assert
@@ -338,7 +338,7 @@ package body Synapse.Brain.Store.Tests is
       when others =>
          Remove (Dir);
          raise;
-   end Two_Sessions_Append_At_Once;
+   end Two_Episodes_Append_At_Once;
 
    procedure A_Crash_In_The_Middle_Of_A_Write
      (T : in out Test_Cases_Class)
@@ -360,7 +360,7 @@ package body Synapse.Brain.Store.Tests is
       Assert_State (Root, Ready, "after the crash");
       Assert
         (Knows (Root, "one") and then Knows (Root, "two"), "all is there");
-      Assert (Add (Root, Made ("three")), "a session goes on");
+      Assert (Add (Root, Made ("three")), "an episode goes on");
       Assert (Knows (Root, "three"), "its batch is read");
       Assert (Nap (Root, S) = Done, "a nap over the half file");
       Assert
@@ -470,11 +470,11 @@ package body Synapse.Brain.Store.Tests is
    function Holds (Text, Part : String) return Boolean is
      (Ada.Strings.Fixed.Index (Text, Part) > 0);
 
-   --  An experience of Session as a command hands it to Remember.
+   --  An experience of Episode as a command hands it to Remember.
    function Lived
      (Matter  : String;
       At_Time : String := Monday;
-      Session : String := "s1") return Experiences.Experience
+      Episode : String := "s1") return Experiences.Experience
    is
       Cue    : Fragments.Trigger;
       Result : Experiences.Experience;
@@ -485,7 +485,7 @@ package body Synapse.Brain.Store.Tests is
       Result.What.Title   := +Matter;
       Result.What.Text    := +("what happened to " & Matter);
       Result.What.Topic   := +"demo";
-      Result.What.Source  := +("session claude:" & Session);
+      Result.What.Source  := +("episode claude:" & Episode);
       Result.What.Triggers.Append (Cue);
       return Result;
    end Lived;
@@ -499,15 +499,15 @@ package body Synapse.Brain.Store.Tests is
       return To_String (Id);
    end Kept;
 
-   --  A use of the experience Id by Session.
+   --  A use of the experience Id by Episode.
    function Use_Of
-     (Id, Session : String) return Entries.Entry_Vectors.Vector
+     (Id, Episode : String) return Entries.Entry_Vectors.Vector
    is
       E : Entries.Item (Entries.Used);
    begin
       E.At_Time := +Monday;
       E.Origin  := +"claude";
-      E.Session := +Session;
+      E.Episode := +Episode;
       E.Target  := +Id;
       return Entries.Entry_Vectors.To_Vector (E, 1);
    end Use_Of;
@@ -542,8 +542,8 @@ package body Synapse.Brain.Store.Tests is
       Assert (Items (1).Kind = Entries.Remembered, "that it was remembered");
       Assert (Items (1).Target = Id, "its id");
       Assert
-        (Items (1).Origin = "claude" and then Items (1).Session = "s1",
-         "the session");
+        (Items (1).Origin = "claude" and then Items (1).Episode = "s1",
+         "the episode");
       Assert
         (Items (1).Topic = "demo" and then Items (1).At_Time = Monday,
          "the project and the time");
@@ -599,24 +599,24 @@ package body Synapse.Brain.Store.Tests is
          raise;
    end No_Wait_Without_Experiences;
 
-   procedure Two_Sessions_Remember_At_Once (T : in out Test_Cases_Class) is
+   procedure Two_Episodes_Remember_At_Once (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Each : constant := 5;
       Dir  : constant Scratch := Make;
       Root : constant String  := Path (Dir, "work");
 
-      task type Session (Letter : Character) is
+      task type Episode (Letter : Character) is
          entry Finish (Fine : out Boolean);
-      end Session;
+      end Episode;
 
-      task body Session is
+      task body Episode is
          All_Written : Boolean := True;
          Id, Why     : Unbounded_String;
       begin
          for I in 1 .. Each loop
             Remember
               (Root,
-               Lived ("matter " & Letter & I'Image, Session => [Letter]),
+               Lived ("matter " & Letter & I'Image, Episode => [Letter]),
                "", Usual, Id, Why);
             All_Written := All_Written and then Why = "";
          end loop;
@@ -628,13 +628,13 @@ package body Synapse.Brain.Store.Tests is
             accept Finish (Fine : out Boolean) do
                Fine := False;
             end Finish;
-      end Session;
+      end Episode;
 
       A, B : Boolean;
    begin
       declare
-         First  : Session ('a');
-         Second : Session ('b');
+         First  : Episode ('a');
+         Second : Episode ('b');
       begin
          First.Finish (A);
          Second.Finish (B);
@@ -648,7 +648,7 @@ package body Synapse.Brain.Store.Tests is
       when others =>
          Remove (Dir);
          raise;
-   end Two_Sessions_Remember_At_Once;
+   end Two_Episodes_Remember_At_Once;
 
    procedure A_Forgotten_One_Is_Gone (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -856,6 +856,287 @@ package body Synapse.Brain.Store.Tests is
          raise;
    end Experience_Cannot_Be_Written;
 
+   ---------------------------------------------------------------------------
+   --  The personality
+   ---------------------------------------------------------------------------
+
+   Seed_Text : constant String := "Dry, curious and fond of old maps.";
+
+   Wednesday : constant String := "2026-01-07T10:00:00Z";
+
+   function Character_Of (Root : String) return Personalities.Personality is
+     (Personalities.State_Of (Personality_Changes (Root)));
+
+   procedure Seed (Root : String) is
+      Why : Unbounded_String;
+   begin
+      Seed_Personality (Root, Seed_Text, Monday, Why);
+      Assert (Why = "", "is seeded, but: " & To_String (Why));
+   end Seed;
+
+   --  Notices Text in Episode at Now, and gives how many changes that made.
+   function Noticed
+     (Root, Text, Episode, Now : String; Why : out Unbounded_String)
+      return Natural
+   is
+      Added : Personalities.Change_Vectors.Vector;
+   begin
+      Notice_Traits
+        (Root,
+         [Personalities.Sighting'
+            (Text    => +Text,
+             Episode => +Fragments.Episode_Source ("one", Episode),
+             Shown   => +Now,
+             others  => <>)],
+         Now, Usual, Added, Why);
+      return Natural (Added.Length);
+   end Noticed;
+
+   procedure Notice_One (Root, Text, Episode, Now : String) is
+      Why   : Unbounded_String;
+      Count : constant Natural := Noticed (Root, Text, Episode, Now, Why);
+   begin
+      Assert (Why = "", "is noticed, but: " & To_String (Why));
+      Assert (Count > 0, "something was added for " & Text);
+   end Notice_One;
+
+   procedure No_Personality_Yet (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      Root : constant String  := Path (Dir, "work");
+      Why  : Unbounded_String;
+   begin
+      Assert (Personality_Changes ("").Is_Empty, "no root");
+      Assert (Personality_Changes (Root).Is_Empty, "no folder");
+      Assert (Noticed (Root, "Hums.", "s1", Monday, Why) = 0, "none added");
+      Assert (Why /= "", "nothing to notice a trait of");
+      Reset_Personality (Root, "", Monday, Why);
+      Assert (Why /= "", "nothing to reset");
+      Assert (not Ada.Directories.Exists (Root), "nothing was made");
+      Seed_Personality ("", Seed_Text, Monday, Why);
+      Assert (Why /= "", "no root to seed in");
+
+      Ada.Directories.Create_Path (Folder (Root));
+      Assert (Personality_Changes (Root).Is_Empty, "no file");
+      Assert (Noticed (Root, "Hums.", "s1", Monday, Why) = 0, "none here");
+      Assert (Why /= "", "a folder is no personality");
+      Seed_Personality (Root, "", Monday, Why);
+      Assert (Why /= "", "an empty seed");
+      Assert
+        (not Ada.Directories.Exists (Personality_Path (Root)),
+         "no file was made");
+
+      Seed (Root);
+      Assert_State (Root, No_Brain, "only a personality");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end No_Personality_Yet;
+
+   procedure A_Seed_Is_Kept (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      Root : constant String  := Path (Dir, "work");
+      Why  : Unbounded_String;
+   begin
+      Seed (Root);
+      Assert (Character_Of (Root).Seed = Seed_Text, "is there");
+      declare
+         Before : constant String := Text_Of (Personality_Path (Root));
+      begin
+         Seed_Personality (Root, "Another one.", Tuesday, Why);
+         Assert
+           (Holds (To_String (Why), "already"),
+            "a second one: " & To_String (Why));
+         Assert
+           (Text_Of (Personality_Path (Root)) = Before,
+            "the file is as it was");
+      end;
+      Assert
+        (not Ada.Directories.Exists (Personality_Lock (Root)),
+         "lock released");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Seed_Is_Kept;
+
+   procedure Traits_Are_Kept (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      Root : constant String  := Path (Dir, "work");
+      Why  : Unbounded_String;
+   begin
+      Seed (Root);
+      Notice_One (Root, "Hums.", "s1", Monday);
+      Assert
+        (Character_Of (Root).Candidates (1).Text = "Hums.", "is noted");
+      declare
+         Before : constant String := Text_Of (Personality_Path (Root));
+      begin
+         Assert
+           (Noticed (Root, "Hums.", "s1", Tuesday, Why) = 0
+            and then Why = "",
+            "the same episode again is no failure");
+         Assert
+           (Text_Of (Personality_Path (Root)) = Before,
+            "and writes nothing");
+      end;
+      Notice_One (Root, "Hums.", "s2", Tuesday);
+      Notice_One (Root, "Hums.", "s3", Wednesday);
+      Assert (Character_Of (Root).Candidates.Is_Empty, "is none any more");
+      Assert (Character_Of (Root).Traits (1).Text = "Hums.", "has entered");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Traits_Are_Kept;
+
+   procedure Two_Episodes_Notice_At_Once (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Each : constant := 5;
+      Dir  : constant Scratch := Make;
+      Root : constant String  := Path (Dir, "work");
+
+      task type Episode (Letter : Character) is
+         entry Finish (Fine : out Boolean);
+      end Episode;
+
+      task body Episode is
+         All_Written : Boolean := True;
+         Why         : Unbounded_String;
+      begin
+         for I in 1 .. Each loop
+            All_Written :=
+              Noticed
+                (Root, "Trait " & Letter & I'Image, [Letter], Monday, Why) = 1
+              and then Why = ""
+              and then All_Written;
+         end loop;
+         accept Finish (Fine : out Boolean) do
+            Fine := All_Written;
+         end Finish;
+      exception
+         when others =>
+            accept Finish (Fine : out Boolean) do
+               Fine := False;
+            end Finish;
+      end Episode;
+
+      A, B : Boolean;
+   begin
+      Seed (Root);
+      declare
+         First  : Episode ('a');
+         Second : Episode ('b');
+      begin
+         First.Finish (A);
+         Second.Finish (B);
+      end;
+      Assert (A and then B, "every one was taken");
+      Assert
+        (Natural (Character_Of (Root).Candidates.Length) = 2 * Each,
+         "there:" & Character_Of (Root).Candidates.Length'Image);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Two_Episodes_Notice_At_Once;
+
+   procedure A_Personality_Is_Reset (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      Root : constant String  := Path (Dir, "work");
+      Why  : Unbounded_String;
+   begin
+      Seed (Root);
+      Notice_One (Root, "Hums.", "s1", Tuesday);
+      Notice_One (Root, "Whistles.", "s2", Wednesday);
+      declare
+         Before : constant String := Text_Of (Personality_Path (Root));
+      begin
+         Reset_Personality (Root, "2026-01-04", Wednesday, Why);
+         Assert
+           (Holds (To_String (Why), "2026-01-04"),
+            "before the seed: " & To_String (Why));
+         Assert
+           (Text_Of (Personality_Path (Root)) = Before,
+            "the file is as it was");
+      end;
+
+      Reset_Personality (Root, "2026-01-06", Wednesday, Why);
+      Assert (Why = "", "to a date, but: " & To_String (Why));
+      declare
+         Now_Is : constant Personalities.Personality := Character_Of (Root);
+      begin
+         Assert (Natural (Now_Is.Candidates.Length) = 1, "one is left");
+         Assert
+           (Now_Is.Candidates (1).Text = "Hums.", "as it was on Tuesday");
+      end;
+
+      Reset_Personality (Root, "", Wednesday, Why);
+      Assert (Why = "", "to the seed, but: " & To_String (Why));
+      Assert (Character_Of (Root).Candidates.Is_Empty, "nothing but the seed");
+      Assert (Character_Of (Root).Seed = Seed_Text, "the seed");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Personality_Is_Reset;
+
+   procedure Lines_That_Are_No_Change (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      Root : constant String  := Path (Dir, "work");
+   begin
+      Seed (Root);
+      declare
+         Cut_Off : constant String :=
+           "from a later version" & LF & Text_Of (Personality_Path (Root))
+           & "{""kind"":""noti";
+      begin
+         Adapters.File_Bytes.Write (Personality_Path (Root), Cut_Off);
+         Notice_One (Root, "Hums.", "s1", Tuesday);
+         Assert
+           (Ada.Strings.Fixed.Index
+              (Text_Of (Personality_Path (Root)), Cut_Off & LF) = 1,
+            "what was there stays, with its line ended");
+      end;
+      Assert (Character_Of (Root).Candidates (1).Text = "Hums.", "is noted");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Lines_That_Are_No_Change;
+
+   procedure A_Personality_That_Cannot_Be_Read (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      Root : constant String  := Path (Dir, "work");
+      Why  : Unbounded_String;
+   begin
+      Ada.Directories.Create_Path (Personality_Path (Root));
+      Assert (Personality_Changes (Root).Is_Empty, "none");
+      Seed_Personality (Root, Seed_Text, Monday, Why);
+      Assert (Why /= "", "is not written over");
+      Assert
+        (not Ada.Directories.Exists (Personality_Lock (Root)),
+         "lock released");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Personality_That_Cannot_Be_Read;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -883,8 +1164,8 @@ package body Synapse.Brain.Store.Tests is
         (T, A_New_Record_Beside_An_Old_Base'Access,
          "A new record beside an old base");
       Register_Routine
-        (T, Two_Sessions_Append_At_Once'Access,
-         "Two sessions append at once");
+        (T, Two_Episodes_Append_At_Once'Access,
+         "Two episodes append at once");
       Register_Routine
         (T, A_Crash_In_The_Middle_Of_A_Write'Access,
          "A crash in the middle of a write");
@@ -894,8 +1175,8 @@ package body Synapse.Brain.Store.Tests is
       Register_Routine
         (T, Remember_And_Open'Access, "Remember and open");
       Register_Routine
-        (T, Two_Sessions_Remember_At_Once'Access,
-         "Two sessions remember at once");
+        (T, Two_Episodes_Remember_At_Once'Access,
+         "Two episodes remember at once");
       Register_Routine
         (T, A_Forgotten_One_Is_Gone'Access, "A forgotten one is gone");
       Register_Routine
@@ -907,6 +1188,20 @@ package body Synapse.Brain.Store.Tests is
       Register_Routine
         (T, Experience_Cannot_Be_Written'Access,
          "Experience cannot be written");
+      Register_Routine
+        (T, No_Personality_Yet'Access, "No personality yet");
+      Register_Routine (T, A_Seed_Is_Kept'Access, "A seed is kept");
+      Register_Routine (T, Traits_Are_Kept'Access, "Traits are kept");
+      Register_Routine
+        (T, Two_Episodes_Notice_At_Once'Access,
+         "Two episodes notice at once");
+      Register_Routine
+        (T, A_Personality_Is_Reset'Access, "A personality is reset");
+      Register_Routine
+        (T, Lines_That_Are_No_Change'Access, "Lines that are no change");
+      Register_Routine
+        (T, A_Personality_That_Cannot_Be_Read'Access,
+         "A personality that cannot be read");
    end Register_Tests;
 
 end Synapse.Brain.Store.Tests;

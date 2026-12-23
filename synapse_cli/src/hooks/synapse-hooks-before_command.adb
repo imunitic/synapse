@@ -34,7 +34,7 @@ package body Synapse.Hooks.Before_Command is
           (Opened.Base,
            (Text    => To_Unbounded_String (Command),
             Topic   => S.Topic,
-            Session => S.Id,
+            Episode => S.Id,
             Origin  => Synapse.Brain.Agents.Origin_Of (S.Harness),
             State   =>
               Synapse.Brain.Agents.Situations.Of_Command

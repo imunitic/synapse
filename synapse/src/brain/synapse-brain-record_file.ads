@@ -1,6 +1,6 @@
 with Synapse.Brain.Entries;
 
---  The record on disk: a file every session appends entries to, and that is
+--  The record on disk: a file every episode appends entries to, and that is
 --  never rewritten or shortened.
 
 package Synapse.Brain.Record_File is

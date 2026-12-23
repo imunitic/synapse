@@ -43,11 +43,13 @@ usage: synapse <subcommand> [args]
   brain learn --cue <words> --session <harness>:<id> [...]   keep the lesson on stdin
   brain remember --matter <words>|--stand --session <harness>:<id> [...]   keep what happened, on stdin
   brain forget|unmark <id>   delete an experience, or say that it is no fact
-  brain list [--project <prefix>] [--format json|text]   what the brain holds
+  brain list [--topic <name>] [--format json|text]   what the brain holds
   brain pin|unpin <id>       keep a fragment outside the list, or put it back
   brain nap [--rebuild]      work what is new into the brain
   brain sleep --harness <name>   learn from past sessions and notes, with a model
   brain report [<date>]      what the sleep runs of a day did
+  personality seed [<prompt>|--file <path>]   begin the character of the agents, or from stdin
+  personality notice|show|log|reset [...]   a trait that showed, what there is, what changed, and back
   vault-read <path>          a note's full body
   vault-write <path>         write a note's full body, from stdin
   vault-list                 every note in the vault, recursively
@@ -272,6 +274,30 @@ usage: synapse brain ask <text>
          SYNAPSE_BRAIN_SLEEP_TOKENS a day
   report what the sleep runs of a day did, such as 2026-01-31, or of the last
          day that has a report
+```
+
+### synapse personality
+
+```
+usage: synapse personality seed "<prompt>"
+       synapse personality seed --file <path>
+       synapse personality seed                 (the prompt on standard input)
+       synapse personality notice "<trait>" --session <harness>:<id>
+       synapse personality show
+       synapse personality log
+       synapse personality reset [--to <date>]
+
+  seed   begins the character that all agents share, from a text of at most
+         2000 bytes. It is a starting point and no rule: the character may move
+         away from it. There is only one at a time
+  notice says that a trait showed in this session, in one sentence of at most
+         200 bytes on how it shows, or with the id of a trait that is there or
+         noted, and prints its id. A trait enters when it has shown in three
+         sessions on three days. The harness is claude, codex or opencode
+  show   the seed and the traits, the newest first
+  log    what changed, when and from which sessions, the oldest first
+  reset  goes back to the seed, or to how it was at the end of a day, such as
+         2026-01-31. Nothing is deleted from the log
 ```
 
 ### synapse vault-read

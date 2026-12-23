@@ -195,7 +195,7 @@ package body Synapse.Hooks.Brain_Support.Tests is
       for E of Read loop
          Assert (E.At_Time = Now, "the time");
          Assert (E.Origin = "codex", "the origin");
-         Assert (E.Session = "s1", "the session");
+         Assert (E.Episode = "s1", "the session");
          Assert (E.Topic = "syn", "the project");
       end loop;
       Remove (Dir);

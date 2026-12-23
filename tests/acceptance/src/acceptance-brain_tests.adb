@@ -244,7 +244,7 @@ package body Acceptance.Brain_Tests is
             if H /= From then
                Assert_Contains
                  (Told (F, H, Image (H) & "-" & Moment_Name, Asked),
-                  "- " & Lesson & " [" & Id & "; session " & Image (From)
+                  "- " & Lesson & " [" & Id & "; episode " & Image (From)
                   & ":teacher]",
                   Image (From) & " to " & Image (H) & ", " & Moment_Name);
             end if;
@@ -412,14 +412,14 @@ package body Acceptance.Brain_Tests is
                  (First, " stood on ", Image (H));
                Assert_Contains
                  (First,
-                  Stands & " [" & Stand_Id & "; session claude:teacher]",
+                  Stands & " [" & Stand_Id & "; episode claude:teacher]",
                   Image (H) & ", the stand");
                Assert_Lacks
                  (First, Reason, Image (H) & ", the matter at the start");
                Assert_Contains
                  (Told (F, H, Session, Asked),
                   "kestrel export: " & Reason & " [" & Matter_Id
-                  & "; session claude:teacher]",
+                  & "; episode claude:teacher]",
                   Image (H) & ", the matter");
                Assert_Equal
                  (Told (F, H, Session, Asked), "",

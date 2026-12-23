@@ -28,7 +28,7 @@ package Synapse.Brain.Lookups is
       Topic : Unbounded_String;
 
       --  With "" nothing counts as shown before.
-      Session : Unbounded_String;
+      Episode : Unbounded_String;
 
       Origin  : Unbounded_String;
       State   : Situation    := Neither;
@@ -59,7 +59,7 @@ package Synapse.Brain.Lookups is
    function Fits
      (T : Fragments.Trigger; R : Request; H : Heard) return Boolean;
 
-   --  Whether what is about Topic is at home in a session at Here.
+   --  Whether what is about Topic is at home in an episode at Here.
    function Is_Home (Topic, Here : Unbounded_String) return Boolean is
      (Topic = General or else Topic = Here);
 
@@ -87,7 +87,7 @@ package Synapse.Brain.Lookups is
 
    subtype Maybe_Fragment is Fragment_Options.Option;
 
-   --  What comes up at the start of a session at Here: the pinned fragments
+   --  What comes up at the start of an episode at Here: the pinned fragments
    --  of this topic, then those without one, each as a Line_Of, and then where
    --  exactly this topic stands, as a Memory_Line. Each line begins with a
    --  line feed; "" for none.
@@ -98,27 +98,27 @@ package Synapse.Brain.Lookups is
    --  most one line that points to a note.
    --
    --  A fragment wakes when one of its triggers fits and reaches the topic of
-   --  R, and the session was not shown it before. Those at home come first,
+   --  R, and the episode was not shown it before. Those at home come first,
    --  then the one whose trigger helped most often for its firings, then the
    --  one further ahead in the list, where a pinned one is ahead of all.
    --
-   --  An experience wakes in the same way, but not in the session that wrote
+   --  An experience wakes in the same way, but not in the episode that wrote
    --  it last. The one that was changed last comes up. Where a topic stands
-   --  is given at the start of a session there, so it wakes only elsewhere; in
-   --  a session without a topic its name is enough.
+   --  is given at the start of an episode there, so it wakes only elsewhere;
+   --  in an episode without a topic its name is enough.
    --
    --  The line is for an exact name, else for a leftover trigger, else for a
    --  title, and of each the one that comes first in the text. An exact name
    --  wakes everywhere, the others only at home. When a name
    --  fits several notes, the line gives the latest of them. A note that the
-   --  session was pointed to before, or that a fragment of this answer comes
+   --  episode was pointed to before, or that a fragment of this answer comes
    --  from, gets no line.
    function Look_Up
      (B : Base.Base; R : Request; Shown : Positive) return Answer;
 
    --  The pinned fragment that the action in R wakes and that has not
-   --  stopped this session yet, or none; of several the strongest. A foreign
-   --  one stops nothing. Without a session there is none either, because
+   --  stopped this episode yet, or none; of several the strongest. A foreign
+   --  one stops nothing. Without an episode there is none either, because
    --  nobody could tell later that it was stopped already.
    function Stopping (B : Base.Base; R : Request) return Maybe_Fragment;
 
@@ -135,7 +135,7 @@ package Synapse.Brain.Lookups is
       K           : Layers.Layer_Kind := Layers.Facts)
       return Fragment_Vectors.Vector;
 
-   --  The text of F as a session at Here gets it: with its topic when that is
+   --  The text of F as an episode at Here gets it: with its topic when that is
    --  another one, marked when others wrote it or when it is a guess, and with
    --  its further lines indented.
    function Statement
@@ -152,7 +152,7 @@ package Synapse.Brain.Lookups is
       return String;
 
    --  E as one entry of a list: that it is a memory and of which day, its
-   --  matter and its text, and in brackets its id and the session that wrote
+   --  matter and its text, and in brackets its id and the episode that wrote
    --  it last.
    function Memory_Line
      (E : Experiences.Experience; Here : Unbounded_String) return String;

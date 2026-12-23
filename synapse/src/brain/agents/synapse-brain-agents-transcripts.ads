@@ -1,4 +1,4 @@
-with Synapse.Brain.Agents.Episodes;
+with Synapse.Brain.Agents.Conversations;
 
 --  Reading the transcript of a session, as each harness writes it, as the
 --  same list of turns.
@@ -25,6 +25,6 @@ package Synapse.Brain.Agents.Transcripts is
    --  taken out, and then a long text is cut at the end of a character.
    function Read
      (Harness : Harness_Kind; Text : String)
-      return Episodes.Turn_Vectors.Vector;
+      return Conversations.Turn_Vectors.Vector;
 
 end Synapse.Brain.Agents.Transcripts;

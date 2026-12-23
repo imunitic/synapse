@@ -9,7 +9,9 @@ with Synapse.Hooks.Brain_Support;
 --  brain it asks for the kind of knowledge, which decides between a note, a
 --  lesson for the brain and nothing, and it asks for experience too. For that
 --  alone a session that has written none is asked at its 8th turn already,
---  because where the work stands matters most after a short session.
+--  because where the work stands matters most after a short session. When a
+--  person seeded a personality, each of these check-ins also asks whether a
+--  trait of it showed.
 --
 --  Vault sync is not driven from here: a git-backed vault commits from
 --  inside its store's write and pushes on its own threshold. `Pull` runs once

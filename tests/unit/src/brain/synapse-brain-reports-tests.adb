@@ -10,7 +10,7 @@ package body Synapse.Brain.Reports.Tests is
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 
-   LF : constant Character := Character'Val (10);
+   LF : constant Standard.Character := Standard.Character'Val (10);
 
    At_Time : constant String := "2026-02-01T10:05:00+01:00";
 
@@ -74,16 +74,16 @@ package body Synapse.Brain.Reports.Tests is
          Assert (Found = Expected & LF, Heading (S) & ": " & Found);
       end Check;
 
-      Changed : Fragments.Fragment := A_Fragment ("a", "session claude:s1");
+      Changed : Fragments.Fragment := A_Fragment ("a", "episode claude:s1");
    begin
-      Happens (Made (A_Fragment ("a", "session claude:s1")));
+      Happens (Made (A_Fragment ("a", "episode claude:s1")));
       Changed.Text := +"New text";
       Happens (Made (Changed));
       Happens (Made (Changed));
       Check
         (Added,
-         "- ""Text of a"" (f-a, from session claude:s1)." & LF
-         & "- ""New text"" (f-a, from session claude:s1). Before it said "
+         "- ""Text of a"" (f-a, from episode claude:s1)." & LF
+         & "- ""New text"" (f-a, from episode claude:s1). Before it said "
          & """Text of a"".");
 
       R := (others => <>);
@@ -109,7 +109,7 @@ package body Synapse.Brain.Reports.Tests is
           others => <>));
       Check
         (Contradicted,
-         "- ""New text"" (f-a, from session claude:s1) and ""Text of new"" "
+         "- ""New text"" (f-a, from episode claude:s1) and ""Text of new"" "
          & "(f-new, from new.md) cannot both be right. Please decide: "
          & "correct the note of the wrong one, or give the right text to "
          & "`synapse brain learn --corrects` with its id." & LF
@@ -148,7 +148,7 @@ package body Synapse.Brain.Reports.Tests is
            (Id      => +"e-1",
             Text    => +("Half" & LF & "done."),
             Topic   => +"wd",
-            Source  => +"session claude:s1",
+            Source  => +"episode claude:s1",
             others  => <>);
          Note_Memory (R, E);
          E.Kind := Experiences.Open_Point;
@@ -164,16 +164,16 @@ package body Synapse.Brain.Reports.Tests is
       Check
         (Could_Be_Facts,
          "- About wd these say the same: e-1 of 2026-01-31, e-1 of "
-         & "2026-01-31. A session will be asked whether e-1 is a fact by "
+         & "2026-01-31. An episode will be asked whether e-1 is a fact by "
          & "now." & LF
-         & "- These say the same: e-1 of 2026-01-31. A session will be asked "
+         & "- These say the same: e-1 of 2026-01-31. An episode will be asked "
          & "whether e-1 is a fact by now." & LF & LF
          & "`synapse brain list` shows what they say.");
       Check
         (Remembered,
          "- Where the work stood on 2026-01-31, about wd (e-1, from "
-         & "session claude:s1)." & LF
-         & "- An open point of 2026-01-31 (e-1, from session claude:s1)."
+         & "episode claude:s1)." & LF
+         & "- An open point of 2026-01-31 (e-1, from episode claude:s1)."
          & LF & LF & "`synapse brain list` shows what they say.");
 
       Note_Gap (R, "how to" & LF & "## log in");
@@ -186,26 +186,103 @@ package body Synapse.Brain.Reports.Tests is
          & "new"". Please check the note.");
 
       Note_Mistake
-        (R, B, Changed, Changed.Triggers.First_Element, Sessions => 6);
+        (R, B, Changed, Changed.Triggers.First_Element, Episodes => 6);
       Check
         (Mistakes,
-         "- Commands with ""git, a"" failed in 6 sessions. Look at session "
+         "- Commands with ""git, a"" failed in 6 episodes. Look at episode "
          & "claude:s1 first: ""New text""");
 
       Note_Use
-        (R, 1_200, 300_000, (Notes => 1, Pairs => 3, others => 0), "no");
+        (R, 1_200, 300_000, "token",
+         (Notes => 1, Pairs => 3, others => 0), "no");
       Check
         (Used,
-         "- The run used 1200 tokens of the 300000 that were left for the "
+         "- The run cost 1200 tokens of the 300000 that were left for the "
          & "day." & LF & "- Left for next time: 1 note, 3 pairs." & LF
          & "- Something went wrong: no");
    end Every_Heading;
+
+   procedure The_Personality (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      use Personalities;
+
+      Changes : Change_Vectors.Vector :=
+        [Change'
+           (Kind    => Seeded,
+            At_Time => +"2026-01-01T10:00:00Z",
+            Id      => +Id_For ("Be" & LF & "curious."),
+            Text    => +("Be" & LF & "curious."),
+            others  => <>)];
+      R       : Report;
+
+      --  The trait Text, noticed in the episode Number on that day of
+      --  January, as one write.
+      procedure Show (Text : String; Number : Positive) is
+         Digit  : constant Standard.Character :=
+           Standard.Character'Val (48 + Number);
+         Day    : constant String := "2026-01-0" & Digit & "T12:00:00Z";
+         Before : constant Personality := State_Of (Changes);
+         Added  : Change_Vectors.Vector;
+      begin
+         Notice
+           (Changes,
+            [Sighting'
+               (Text    => +Text,
+                Episode => +("episode claude:s" & Digit),
+                Shown   => +Day,
+                others  => <>)],
+            Day, Adapters.Brain_Settings.Oldest, Added);
+         Note_Character (R, Added, Before, State_Of (Changes));
+      end Show;
+
+      function Found return String is
+        (Part (Text (R, "claude", At_Time), Reports.Character));
+   begin
+      Show ("Asks why.", 2);
+      Show ("Asks why.", 3);
+      Assert
+        (Found = "The personality did not change." & LF,
+         "noticed alone gives no line: " & Found);
+
+      Show ("Asks why.", 4);
+      Assert
+        (Found
+         = "- ""Asks why."" is a part of it now. It showed in episode "
+           & "claude:s2, episode claude:s3, episode claude:s4." & LF,
+         "one that entered: " & Found);
+
+      --  The seed is the one that has not shown for the longest time, and
+      --  after it the first trait.
+      for I in 1 .. Most_Traits loop
+         R := (others => <>);
+         for Number in 5 .. 7 loop
+            Show ("Trait" & I'Image, Number);
+         end loop;
+         if I = Most_Traits - 1 then
+            Assert
+              (Ada.Strings.Fixed.Index
+                 (Found,
+                  "- ""Be curious."" is no longer a part of it. It last "
+                  & "showed on 2026-01-01. It was the seed, of which nothing "
+                  & "is left." & LF)
+               > 0,
+               "the seed: " & Found);
+         end if;
+      end loop;
+      Assert
+        (Ada.Strings.Fixed.Index
+           (Found,
+            "- ""Asks why."" is no longer a part of it. It last showed on "
+            & "2026-01-04." & LF & "- ""Trait")
+         > 0,
+         "one that left: " & Found);
+   end The_Personality;
 
    procedure An_Empty_Run (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       R : Report;
    begin
-      Note_Use (R, 0, 300_000, (others => 0), "");
+      Note_Use (R, 0, 300_000, "token", (others => 0), "");
       declare
          Whole : constant String := Text (R, "codex", At_Time);
       begin
@@ -214,7 +291,7 @@ package body Synapse.Brain.Reports.Tests is
               (Whole, "# Sleep run of 2026-02-01, 10:05, with codex" & LF)
             = 1,
             "its day, time and harness: " & Whole);
-         for S in Added .. Could_Be_Facts loop
+         for S in Added .. Character loop
             Assert
               (Part (Whole, S)'Length > 10
                and then Part (Whole, S) (Part (Whole, S)'First) /= '-',
@@ -239,6 +316,8 @@ package body Synapse.Brain.Reports.Tests is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine (T, Every_Heading'Access, "Every heading");
+      Register_Routine
+        (T, The_Personality'Access, "What changed in the personality");
       Register_Routine (T, An_Empty_Run'Access, "A run without anything");
    end Register_Tests;
 

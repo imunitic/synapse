@@ -52,7 +52,7 @@ package body Synapse.Brain.Base_Format.Tests is
          F.Triggers.Append (T);
          Next
            ((Kind    => Fragment_Made,
-             Session => +"s1",
+             Episode => +"s1",
              Made    => F,
              others  => <>));
       end Make;
@@ -67,36 +67,36 @@ package body Synapse.Brain.Base_Format.Tests is
       Next ((Kind => Pinned, Target => +"f-c", others => <>));
       Make ("e");
       Next
-        ((Kind       => Session_Started,
-          Session    => +"s2",
-          Transcript => +"/tmp/s2.jsonl",
+        ((Kind       => Episode_Began,
+          Episode    => +"s2",
+          Trace => +"/tmp/s2.jsonl",
           others     => <>));
       Next
         ((Kind       => Fired,
-          Session    => +"s2",
+          Episode    => +"s2",
           Target     => +"f-d",
           Trigger_Id => +"t-d",
           others     => <>));
       Next
         ((Kind    => Stopped,
-          Session => +"s2",
+          Episode => +"s2",
           Target  => +"f-c",
           others  => <>));
       Next
         ((Kind    => Replayed,
-          Session => +"s2",
+          Episode => +"s2",
           Count   => 3,
           others  => <>));
       Next
         ((Kind    => Used,
-          Session => +"s3",
+          Episode => +"s3",
           Target  => +"f-d",
           others  => <>));
       Next
         ((Kind    => Used,
           At_Time => +"2026-12-23T09:00:00+01:00",
           Origin  => +"claude",
-          Session => +"s3",
+          Episode => +"s3",
           Target  => +"e-a",
           others  => <>));
       Next
@@ -148,7 +148,7 @@ package body Synapse.Brain.Base_Format.Tests is
          and then not B.Gaps.Is_Empty and then not B.Last_Sleep.Is_Empty
          and then not B.Acts.Is_Empty
          and then not B.Fragments.Is_Empty and then not B.Words.Is_Empty
-         and then not B.Sessions ("s2").Firings.Is_Empty,
+         and then not B.Episodes ("s2").Firings.Is_Empty,
          "the sample has something everywhere");
       Assert (Back.Found, "is read");
       Assert (Back.Value = B, "is the same");

@@ -32,6 +32,9 @@ package body Synapse.Core.Settings is
      "SYNAPSE_BRAIN_EXPERIENCE_DAYS";
    Small_Days_Name        : aliased constant String :=
      "SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS";
+   Personality_Name       : aliased constant String := "SYNAPSE_PERSONALITY";
+   Personality_Evict_Name : aliased constant String :=
+     "SYNAPSE_PERSONALITY_EVICT";
 
    Vault_Dir_Text         : aliased constant String :=
      "The vault: the folder of notes that Synapse reads and writes.";
@@ -95,6 +98,12 @@ package body Synapse.Core.Settings is
    Small_Days_Text        : aliased constant String :=
      "Days until a small thing or an open point that was closed is " &
      "forgotten.";
+   Personality_Text       : aliased constant String :=
+     "The character of the agent, which grows from a seed. off neither " &
+     "loads it nor lets it change.";
+   Personality_Evict_Text : aliased constant String :=
+     "Which trait leaves a full personality: the one that has not shown for " &
+     "the longest time (oldest), or a random one.";
 
    No_Default             : aliased constant String := "";
    Grammars_Default       : aliased constant String :=
@@ -167,7 +176,12 @@ package body Synapse.Core.Settings is
        Number_Kind, False, True, No_Choices'Access),
       (Small_Days_Name'Access, Small_Days_Text'Access,
        Small_Days_Default'Access, Number_Kind, False, True,
-       No_Choices'Access)];
+       No_Choices'Access),
+      (Personality_Name'Access, Personality_Text'Access, On_Default'Access,
+       Switch_Kind, False, True, No_Choices'Access),
+      (Personality_Evict_Name'Access, Personality_Evict_Text'Access,
+       Evict_Default'Access, Choice_Kind, False, True,
+       Evict_Choices'Access)];
 
    function Item (I : Index) return Setting is (All_Settings (I));
 

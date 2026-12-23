@@ -123,6 +123,8 @@ const GROUPS: Record<string, SettingsGroup> = {
   SYNAPSE_BRAIN_EXPERIENCE_SIZE: 'brain',
   SYNAPSE_BRAIN_EXPERIENCE_DAYS: 'brain',
   SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS: 'brain',
+  SYNAPSE_PERSONALITY: 'brain',
+  SYNAPSE_PERSONALITY_EVICT: 'brain',
 }
 
 export function groupOf(key: string): SettingsGroup {

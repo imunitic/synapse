@@ -3,7 +3,7 @@ with AUnit.Assertions;
 package body Synapse.Brain.Agents.Trigger_Tests.Tests is
 
    use AUnit.Assertions;
-   use type Episodes.Turn_Kind;
+   use type Conversations.Turn_Kind;
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 
@@ -11,14 +11,14 @@ package body Synapse.Brain.Agents.Trigger_Tests.Tests is
    renames To_Unbounded_String;
 
    procedure Say
-     (S : in out Session; Kind : Episodes.Turn_Kind; Text : String) is
+     (S : in out Session; Kind : Conversations.Turn_Kind; Text : String) is
    begin
       S.Turns.Append
-        (Episodes.Turn'(Kind => Kind, Text => +Text, others => <>));
-      if Kind = Episodes.Command then
+        (Conversations.Turn'(Kind => Kind, Text => +Text, others => <>));
+      if Kind = Conversations.Command then
          S.Turns.Append
-           (Episodes.Turn'
-              (Kind => Episodes.Result, Text => +"done", others => <>));
+           (Conversations.Turn'
+              (Kind => Conversations.Result, Text => +"done", others => <>));
       end if;
    end Say;
 
@@ -40,20 +40,20 @@ package body Synapse.Brain.Agents.Trigger_Tests.Tests is
       S      : Session := (Harness => Claude, others => <>);
       Probes : Probe_Vectors.Vector := Probe_For ("hurl", Source => "a.md");
    begin
-      Say (S, Episodes.Person, "call it with hurl");        --  1: needed, 9
-      Say (S, Episodes.Command, "hurl a.hurl");             --  2, 3: too
+      Say (S, Conversations.Person, "call it with hurl");  --  1: needed, 9
+      Say (S, Conversations.Command, "hurl a.hurl");             --  2, 3: too
       S.Turns.Append
-        (Episodes.Turn'
-           (Kind => Episodes.Command, Text => +"hurl b", others => <>));
+        (Conversations.Turn'
+           (Kind => Conversations.Command, Text => +"hurl b", others => <>));
       S.Turns.Append                                        --  4, 5: failed
-        (Episodes.Turn'
-           (Kind => Episodes.Error, Text => +"no file", others => <>));
-      Say (S, Episodes.Agent, "hurl says no");              --  6: no lookup
-      Say (S, Episodes.Command, "synapse vault-read a.md"); --  7, 8
-      Say (S, Episodes.Command, "hurl c");                  --  9, 10: vain
-      Say (S, Episodes.Person, "thanks");                   --  11
-      Say (S, Episodes.Command, "hurl d");                  --  12, 13: needed
-      Say (S, Episodes.Person, "no, not like that");        --  14
+        (Conversations.Turn'
+           (Kind => Conversations.Error, Text => +"no file", others => <>));
+      Say (S, Conversations.Agent, "hurl says no");  --  6: no lookup
+      Say (S, Conversations.Command, "synapse vault-read a.md"); --  7, 8
+      Say (S, Conversations.Command, "hurl c");  --  9, 10: vain
+      Say (S, Conversations.Person, "thanks");                   --  11
+      Say (S, Conversations.Command, "hurl d");  --  12, 13: needed
+      Say (S, Conversations.Person, "no, not like that");        --  14
       S.Corrections := [14];
       Try (Probes, S, Examples_From => Claude);
       Assert (Probes (1).Fired = 5, "fired" & Probes (1).Fired'Image);
@@ -77,7 +77,7 @@ package body Synapse.Brain.Agents.Trigger_Tests.Tests is
         (Harness => Claude, Topic => +"wd", others => <>);
       Probes : Probe_Vectors.Vector;
    begin
-      Say (S, Episodes.Command, "git push");
+      Say (S, Conversations.Command, "git push");
       Probes := Probe_For ("push", Topic => "other");
       Try (Probes, S, Claude);
       Assert (Probes (1).Fired = 0, "not in another project");
@@ -102,21 +102,21 @@ package body Synapse.Brain.Agents.Trigger_Tests.Tests is
       S      : Session := (Harness => Claude, others => <>);
       Probes : Probe_Vectors.Vector := Probe_For ("hurl", Source => "a.md");
    begin
-      Say (S, Episodes.Command, "synapse brain learn x --cue hurl");
+      Say (S, Conversations.Command, "synapse brain learn x --cue hurl");
       S.Turns.Append
-        (Episodes.Turn'
-           (Kind => Episodes.Command,
+        (Conversations.Turn'
+           (Kind => Conversations.Command,
             Text => +"cd x && synapse brain list hurl",
             others => <>));
       S.Turns.Append
-        (Episodes.Turn'
-           (Kind => Episodes.Error, Text => +"no list", others => <>));
+        (Conversations.Turn'
+           (Kind => Conversations.Error, Text => +"no list", others => <>));
       Try (Probes, S, Claude);
       Count_Failures (Probes, S);
       Assert (Probes (1).Fired = 0, "fired" & Probes (1).Fired'Image);
       Assert (Probes (1).Failed_In = 0, "nor a failure");
 
-      Say (S, Episodes.Command, "synapse vault-search hurl");
+      Say (S, Conversations.Command, "synapse vault-search hurl");
       Try (Probes, S, Claude);
       Assert (Probes (1).Fired = 1, "another command of Synapse counts");
    end Commands_Of_The_Brain_Are_Left_Out;
@@ -146,16 +146,18 @@ package body Synapse.Brain.Agents.Trigger_Tests.Tests is
       S      : Session := (Harness => Claude, others => <>);
       Probes : Probe_Vectors.Vector := Probe_For ("hurl");
    begin
-      Say (S, Episodes.Command, "hurl a");
+      Say (S, Conversations.Command, "hurl a");
       Count_Failures (Probes, S);
       Assert (Probes (1).Failed_In = 0, "one that worked");
       for I in 1 .. 2 loop
          S.Turns.Append
-           (Episodes.Turn'
-              (Kind => Episodes.Command, Text => +"hurl b", others => <>));
+           (Conversations.Turn'
+              (Kind   => Conversations.Command,
+               Text   => +"hurl b",
+               others => <>));
          S.Turns.Append
-           (Episodes.Turn'
-              (Kind => Episodes.Error, Text => +"no file", others => <>));
+           (Conversations.Turn'
+              (Kind => Conversations.Error, Text => +"no file", others => <>));
       end loop;
       Count_Failures (Probes, S);
       Assert (Probes (1).Failed_In = 1, "two failures in one session");

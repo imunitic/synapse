@@ -32,18 +32,18 @@ package body Synapse.Brain.Fragments.Tests is
       Check ("Log in with password=made-up.", "it holds a secret");
    end A_Text_That_Is_Refused;
 
-   procedure A_Session_As_Source (T : in out Test_Cases_Class) is
+   procedure A_Episode_As_Source (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Origin, Id : Unbounded_String;
    begin
-      Assert (Is_Session (Session_Source ("claude", "0a-1")), "a session");
-      Assert (Is_Session (Session_Source ("mail", "7")), "of any origin");
-      Take_Session (Session_Source ("mail", "7:8"), Origin, Id);
+      Assert (Is_Episode (Episode_Source ("claude", "0a-1")), "an episode");
+      Assert (Is_Episode (Episode_Source ("mail", "7")), "of any origin");
+      Take_Episode (Episode_Source ("mail", "7:8"), Origin, Id);
       Assert (Origin = "mail" and then Id = "7:8", "and back");
-      Assert (not Is_Session (""), "nothing");
-      Assert (not Is_Session ("notes/session claude:1.md"), "a note");
-      Assert (not Is_Session ("session notes.md"), "a note about sessions");
-   end A_Session_As_Source;
+      Assert (not Is_Episode (""), "nothing");
+      Assert (not Is_Episode ("notes/episode claude:1.md"), "a note");
+      Assert (not Is_Episode ("episode notes.md"), "a note about episodes");
+   end A_Episode_As_Source;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -61,7 +61,7 @@ package body Synapse.Brain.Fragments.Tests is
       Register_Routine
         (T, A_Text_That_Is_Refused'Access, "A text that is refused");
       Register_Routine
-        (T, A_Session_As_Source'Access, "A session as source");
+        (T, A_Episode_As_Source'Access, "An episode as source");
    end Register_Tests;
 
 end Synapse.Brain.Fragments.Tests;

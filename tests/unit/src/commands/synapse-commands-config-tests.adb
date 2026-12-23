@@ -126,10 +126,10 @@ package body Synapse.Commands.Config.Tests is
          end Assert_Number;
       begin
          Assert
-           (Ada.Strings.Fixed.Count (Out_Text, """key"":") = 21,
+           (Ada.Strings.Fixed.Count (Out_Text, """key"":") = 23,
             "every setting is listed");
          Assert
-           (Ada.Strings.Fixed.Count (Out_Text, """choices"":[]") = 20,
+           (Ada.Strings.Fixed.Count (Out_Text, """choices"":[]") = 21,
             "a setting that is not a choice has no words");
          Assert
            (Has (Out_Text, """choices"":[""oldest"",""random""]"),
@@ -152,6 +152,16 @@ package body Synapse.Commands.Config.Tests is
          Assert_Number ("SYNAPSE_BRAIN_EXPERIENCE_SIZE");
          Assert_Number ("SYNAPSE_BRAIN_EXPERIENCE_DAYS");
          Assert_Number ("SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS");
+         Assert
+           (Has
+              (Out_Text,
+               """key"":""SYNAPSE_PERSONALITY"",""kind"":""switch"""),
+            "the switch of the personality is named");
+         Assert
+           (Has
+              (Out_Text,
+               """key"":""SYNAPSE_PERSONALITY_EVICT"",""kind"":""choice"""),
+            "the choice of the personality is named");
       end;
       Remove (Dir);
    exception

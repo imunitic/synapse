@@ -11,6 +11,7 @@ with Synapse.Brain.Experiences;
 with Synapse.Brain.Store;
 with Synapse.Core.Code_Index;
 with Synapse.Core.Command_Map;
+with Synapse.Core.Text_Lists;
 with Synapse.Hooks.Common;
 with Synapse.Test_Brain;
 with Synapse.Test_Environment;
@@ -529,8 +530,8 @@ package body Synapse.Hooks.Session_Start.Tests is
            (Text =
             Printed
               ("FOR THE BRAIN" & LF & LF & LF & Pins_Heading & LF &
-               "- Text of 2 [f-2; session claude:s0]" & LF &
-               "- Text of 1 [f-1; session claude:s0]" & LF & LF &
+               "- Text of 2 [f-2; episode claude:s0]" & LF &
+               "- Text of 1 [f-1; episode claude:s0]" & LF & LF &
                Brain_Line & Session_Line & LF & LF & Building & LF &
                LF &
                Synapse.Core.Command_Map.Render),
@@ -570,7 +571,7 @@ package body Synapse.Hooks.Session_Start.Tests is
              ("FOR THE BRAIN" & LF & LF & LF & Pins_Heading & LF &
               "- Where widget stood on 2026-12-22, check " &
               "it before you act on it: Memory of widget [" &
-              To_String (Mine) & "; session claude:s0]" & LF & LF &
+              To_String (Mine) & "; episode claude:s0]" & LF & LF &
               Brain_Line & Session_Line & LF & LF & Building & LF & LF &
               Synapse.Core.Command_Map.Render),
          "its stand with the day, and no other: " & F.Console.Out_Text);
@@ -629,7 +630,7 @@ package body Synapse.Hooks.Session_Start.Tests is
         (Started (F, Dir, Payload (Path (Dir))) = Printed (Of_Today (Dir)),
          "a base that cannot be read");
       Assert
-        (Synapse.Test_Brain.Recorded (Dir, Entries.Session_Started).Length
+        (Synapse.Test_Brain.Recorded (Dir, Entries.Episode_Began).Length
          = 3,
          "only sessions with a brain are recorded");
       Let_Them_End;
@@ -700,14 +701,14 @@ package body Synapse.Hooks.Session_Start.Tests is
       Start ("compact");
       declare
          Found : constant Entries.Entry_Vectors.Vector :=
-           Synapse.Test_Brain.Recorded (Dir, Entries.Session_Started);
+           Synapse.Test_Brain.Recorded (Dir, Entries.Episode_Began);
       begin
          Assert (Found.Length = 4, "each of them");
          for I in 1 .. 4 loop
             Assert
-              (Found (I).Session = "s1"
+              (Found (I).Episode = "s1"
                and then Found (I).Origin = "codex"
-               and then Found (I).Transcript = "/t/s1.jsonl",
+               and then Found (I).Trace = "/t/s1.jsonl",
                "whose, and its transcript");
             Assert (Found (I).Cleared = (I > 2), "cleared:" & I'Image);
          end loop;
@@ -785,6 +786,133 @@ package body Synapse.Hooks.Session_Start.Tests is
         (not Sleeps ("off", Yesterday, Agents.Claude), "off");
    end The_Sleep_Run_Starts_Once_A_Day_When_It_Is_On;
 
+   ---------------------------------------------------------------------------
+   --  With a personality
+   ---------------------------------------------------------------------------
+
+   Heading : constant String := Agents.Personality_Heading;
+
+   procedure The_Personality_Comes_First (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      Seeded : constant String :=
+        Heading & LF & "- The seed: Curious." & LF & "  And dry." & LF & LF;
+
+      procedure Check (Harness : Agents.Harness_Kind) is
+         Dir   : constant Scratch := Make_Outside_Git;
+         F     : aliased Fixture;
+         Brain : constant String :=
+           "FOR THE BRAIN" & LF & LF & LF & Brain_Line &
+           " This is session `" & Agents.Image (Harness) &
+           ":s1`; `synapse brain remember` takes it.";
+      begin
+         Synapse.Test_Brain.Use_Brain (F, Dir);
+         Put_Texts (F, Dir);
+         Synapse.Test_Brain.Seed (Dir, "Curious." & LF & "And dry.");
+         Assert
+           (Started (F, Dir, Payload (Path (Dir)), Harness)
+            = Printed (Seeded & Of_Today (Dir)),
+            "without a brain, with the index: " & F.Console.Out_Text);
+         for Source of
+           Synapse.Core.Text_Lists.Vector'
+             [To_Unbounded_String ("startup"), To_Unbounded_String ("clear"),
+              To_Unbounded_String ("compact")]
+         loop
+            Assert
+              (Started
+                 (F, Dir, Payload (Path (Dir), To_String (Source)), Harness)
+               = Printed (Seeded & Brain),
+               "with a brain, after " & To_String (Source) & ": "
+               & F.Console.Out_Text);
+         end loop;
+         Synapse.Test_Brain.Break_Base (Dir);
+         Assert
+           (Started (F, Dir, Payload (Path (Dir)), Harness)
+            = Printed (Seeded & Of_Today (Dir)),
+            "with a base that cannot be read: " & F.Console.Out_Text);
+         Let_Them_End;
+         Remove (Dir);
+      exception
+         when others =>
+            Remove (Dir);
+            raise;
+      end Check;
+   begin
+      Check (Agents.Claude);
+      Check (Agents.Codex);
+      Check (Agents.Opencode);
+   end The_Personality_Comes_First;
+
+   procedure Its_Traits_Are_There_The_Newest_First
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make_Outside_Git;
+      F   : aliased Fixture;
+   begin
+      Synapse.Test_Brain.Use_Brain (F, Dir);
+      Put_Texts (F, Dir);
+      Synapse.Test_Brain.Seed (Dir, "Curious.");
+      Synapse.Test_Brain.Show_Trait (Dir, "Jokes about a.");
+      Synapse.Test_Brain.Show_Trait (Dir, "Jokes about b.");
+      Synapse.Test_Brain.Show_Trait (Dir, "Is only noted.", Sessions => 2);
+      Assert
+        (Started (F, Dir, Payload (Path (Dir)))
+         = Printed
+             (Heading & LF & "- Jokes about b." & LF & "- Jokes about a." &
+              LF & "- The seed: Curious." & LF & LF & Of_Today (Dir)),
+         "no candidate and no id: " & F.Console.Out_Text);
+      for C in Character range 'c' .. 'l' loop
+         Synapse.Test_Brain.Show_Trait (Dir, "Jokes about " & C & ".");
+      end loop;
+      declare
+         Text : constant String := Started (F, Dir, Payload (Path (Dir)));
+      begin
+         Assert
+           (Has (Text, "- Jokes about l.") and then Has (Text, "about a."),
+            "the twelve that are there: " & Text);
+         Assert (not Has (Text, "The seed: "), "the seed left: " & Text);
+      end;
+      Let_Them_End;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Its_Traits_Are_There_The_Newest_First;
+
+   procedure No_Personality_When_Off_Or_In_A_Subagent
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make_Outside_Git;
+      F   : aliased Fixture;
+   begin
+      Synapse.Test_Brain.Use_Brain (F, Dir);
+      Put_Texts (F, Dir);
+      Synapse.Test_Brain.Seed (Dir, "Curious.");
+      Assert
+        (Started
+           (F, Dir, Payload (Path (Dir), Extra => """agent_id"": ""a"", "))
+         = Printed (Of_Today (Dir)),
+         "a subagent: " & F.Console.Out_Text);
+      F.Vars.Set ("SYNAPSE_BRAIN", "off");
+      Assert
+        (Started (F, Dir, Payload (Path (Dir))) = Printed (Of_Today (Dir)),
+         "the brain is off: " & F.Console.Out_Text);
+      F.Vars.Set ("SYNAPSE_BRAIN", "on");
+      F.Vars.Set ("SYNAPSE_PERSONALITY", "off");
+      Assert
+        (Started (F, Dir, Payload (Path (Dir))) = Printed (Of_Today (Dir)),
+         "the personality is off: " & F.Console.Out_Text);
+      Let_Them_End;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end No_Personality_When_Off_Or_In_A_Subagent;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -839,6 +967,15 @@ package body Synapse.Hooks.Session_Start.Tests is
       Register_Routine
         (T, The_Sleep_Run_Starts_Once_A_Day_When_It_Is_On'Access,
          "The sleep run starts once a day when it is on");
+      Register_Routine
+        (T, The_Personality_Comes_First'Access,
+         "The personality comes first");
+      Register_Routine
+        (T, Its_Traits_Are_There_The_Newest_First'Access,
+         "Its traits are there, the newest first");
+      Register_Routine
+        (T, No_Personality_When_Off_Or_In_A_Subagent'Access,
+         "No personality when it is off or in a subagent");
    end Register_Tests;
 
 end Synapse.Hooks.Session_Start.Tests;

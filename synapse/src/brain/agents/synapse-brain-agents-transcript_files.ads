@@ -15,6 +15,6 @@ package Synapse.Brain.Agents.Transcript_Files is
    function Text_Of
      (Started : Entries.Item;
       Runner  : in out Ports.Process_Runner.Runner'Class) return Maybe_Text
-   with Pre => Started.Kind in Entries.Session_Started;
+   with Pre => Started.Kind in Entries.Episode_Began;
 
 end Synapse.Brain.Agents.Transcript_Files;

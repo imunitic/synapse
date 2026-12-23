@@ -7,22 +7,22 @@ with Synapse.Brain.Fragments;
 with Synapse.Core.Text_Lists;
 
 --  What a sleep run has to know of the record and what the base does not
---  keep: every session, what was done with each note, and what was spent.
+--  keep: every episode, what was done with each note, and what was spent.
 
 package Synapse.Brain.Sleep_History is
 
    use Ada.Strings.Unbounded;
 
-   type Session is record
-      --  Its last Session_Started, which tells where its transcript is.
-      Started : Entries.Item (Entries.Session_Started);
+   type Episode is record
+      --  Its last Episode_Began, which tells where its trace is.
+      Started : Entries.Item (Entries.Episode_Began);
 
       --  The number of that entry in the record.
       Place : Positive := 1;
 
-      --  How many of its turns were replayed.
+      --  How many of its steps were replayed.
       Replayed    : Natural := 0;
-      Corrections : Entries.Turn_Numbers.Vector;
+      Corrections : Entries.Step_Numbers.Vector;
 
       --  Fragment ids and locators, each once.
       Seen : Core.Text_Lists.Vector;
@@ -34,7 +34,7 @@ package Synapse.Brain.Sleep_History is
       Remembers : Boolean := False;
    end record;
 
-   package Session_Vectors is new Ada.Containers.Vectors (Positive, Session);
+   package Episode_Vectors is new Ada.Containers.Vectors (Positive, Episode);
 
    type Note is record
       --  The numbers of the last entries that used it and that condensed it,
@@ -68,7 +68,7 @@ package Synapse.Brain.Sleep_History is
       --  How many sleep runs began since.
       Runs : Natural := 0;
 
-      --  It was asked for or acted on, or its note was opened in a session
+      --  It was asked for or acted on, or its note was opened in an episode
       --  that was shown it.
       Was_Used : Boolean := False;
    end record;
@@ -78,7 +78,7 @@ package Synapse.Brain.Sleep_History is
    package Place_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Positive);
 
-   --  A person, or a session for one, replaced a fragment by another.
+   --  A person, or an episode for one, replaced a fragment by another.
    type Correction is record
       Wrong : Fragments.Fragment;
       Right : Unbounded_String;   --  a fragment id
@@ -95,8 +95,8 @@ package Synapse.Brain.Sleep_History is
       --  When the record began, or "" when it is empty.
       Began : Unbounded_String;
 
-      --  Those that have a Session_Started, the newest first.
-      Sessions : Session_Vectors.Vector;
+      --  Those that have a Episode_Began, the newest first.
+      Episodes : Episode_Vectors.Vector;
 
       --  By locator, under the name each has now. Also holds the fragment
       --  ids that were used.
@@ -121,7 +121,7 @@ package Synapse.Brain.Sleep_History is
       Gaps      : Core.Text_Lists.Vector;
       Corrected : Correction_Vectors.Vector;
 
-      --  The tokens that sleep runs used on Today.
+      --  What the sleep runs of Today cost.
       Spent : Natural := 0;
    end record;
 

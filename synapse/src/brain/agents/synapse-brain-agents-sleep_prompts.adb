@@ -10,7 +10,7 @@ with Synapse.Core.Note_Text;
 package body Synapse.Brain.Agents.Sleep_Prompts is
 
    use Json_Lines;
-   use type Episodes.Turn_Kind;
+   use type Conversations.Turn_Kind;
    use type Json_Lines.JSON.Kind;
 
    LF : constant Character := Character'Val (10);
@@ -208,17 +208,17 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
    --  Replay
    ---------------------------------------------------------------------------
 
-   function Name (Kind : Episodes.Turn_Kind) return String is
+   function Name (Kind : Conversations.Turn_Kind) return String is
      (case Kind is
-         when Episodes.Person  => "person",
-         when Episodes.Agent   => "agent",
-         when Episodes.Command => "command",
-         when Episodes.Result  => "result",
-         when Episodes.Error   => "error");
+         when Conversations.Person  => "person",
+         when Conversations.Agent   => "agent",
+         when Conversations.Command => "command",
+         when Conversations.Result  => "result",
+         when Conversations.Error   => "error");
 
    --  Further lines are indented, so that none can pass for another turn.
    function Turn_Text
-     (Number : Positive; Turn : Episodes.Turn) return String
+     (Number : Positive; Turn : Conversations.Turn) return String
    is
       Result : Unbounded_String :=
         +("[" & Image (Number) & "] " & Name (Turn.Kind) & ": ");
@@ -233,7 +233,8 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
    end Turn_Text;
 
    function Next_Part
-     (Turns : Episodes.Turn_Vectors.Vector; Replayed : Natural) return Part
+     (Turns : Conversations.Turn_Vectors.Vector; Replayed : Natural)
+      return Part
    is
       Result : Part :=
         (First    => Natural'Max (1, Replayed + 1 - Turns_Before),
@@ -277,12 +278,48 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
      & "a fragment hold for its text too, and no secrets are in the stand. "
      & "Of other people say only what belongs to the work." & LF;
 
+   --  The question for traits, as part Number of the replay question.
+   function Trait_Question (Number : Positive) return String is
+     (Image (Number) & ". ""traits"": the traits that visibly showed in the "
+      & "agent's own words or way of working in the new turns. Notice, do "
+      & "not invent. Often there is none; then give an empty list." & LF);
+
+   Rules_For_Traits : constant String :=
+     Trait_Rules & " When it is one of those known already, give its ""id"" "
+     & "and leave ""text"" empty, also when your words would differ; a new "
+     & "one has an empty ""id"" and its sentence as ""text"". ""turn"" is a "
+     & "turn of the agent in which it showed." & LF;
+
+   --  The traits and candidates of P with their ids, each whole and on one
+   --  line.
+   function Known_Traits (P : Personalities.Personality) return String is
+      Result : Unbounded_String;
+
+      procedure List (Traits : Personalities.Trait_Vectors.Vector) is
+      begin
+         for T of Traits loop
+            Append
+              (Result,
+               "- " & To_String (T.Id) & " "
+               & (if T.Is_Seed then "The seed: " else "")
+               & One_Line (To_String (T.Text)) & LF);
+         end loop;
+      end List;
+   begin
+      List (P.Traits);
+      List (P.Candidates);
+      return To_String (Result);
+   end Known_Traits;
+
    function Replay
-     (Turns         : Episodes.Turn_Vectors.Vector;
+     (Turns         : Conversations.Turn_Vectors.Vector;
       Shows         : Part;
       Shown, Stored : Core.Text_Lists.Vector;
       Asks_Memories : Boolean := False;
-      Stand         : String := "") return String
+      Stand         : String := "";
+      Asks_Traits   : Boolean := False;
+      Character     : Personalities.Personality := (others => <>))
+      return String
    is
       Told : Unbounded_String;
    begin
@@ -309,7 +346,11 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
         & "helps in other sessions too, and nothing that the session was "
         & "shown or kept already. Often there is none; then give an empty "
         & "list." & LF
-        & (if Asks_Memories then Memory_Questions (Stand /= "") else "") & LF
+        & (if Asks_Memories then Memory_Questions (Stand /= "") else "")
+        & (if Asks_Traits
+           then Trait_Question (if Asks_Memories then 6 else 4)
+           else "")
+        & LF
         & "For each lesson, ""turn"" is the last turn of the person, or the "
         & "last command, before the knowledge was needed. ""cue"" has one to "
         & "four words that stand in exactly that turn and would stand in the "
@@ -321,7 +362,8 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
         & Rules_For_State & Rules_For_Text
         & """one_harness"" is true when the lesson is about the program the "
         & "agent runs in and not about the work." & LF
-        & (if Asks_Memories then Rules_For_Memories else "") & LF
+        & (if Asks_Memories then Rules_For_Memories else "")
+        & (if Asks_Traits then Rules_For_Traits else "") & LF
         & Only_JSON
         & "{""used"":[""f-00000000""],""corrections"":[1],""lessons"":["
         & "{""text"":"""",""turn"":1,""cue"":[""""],""variants"":[[""""]],"
@@ -333,44 +375,52 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
              & """kind"":""happened|open|closed|small"","
              & """variants"":[[""""]]}],""stand"":"""""
            else "")
+        & (if Asks_Traits
+           then ",""traits"":[{""id"":"""",""text"":"""",""turn"":1}]"
+           else "")
         & "}" & LF & LF
         & Marked ("What the agent was shown or opened", List_Of (Shown))
         & Marked ("What the session kept already", List_Of (Stored))
         & (if Asks_Memories and then Stand /= ""
            then Marked ("Where the work stood before", Stand)
            else "")
+        & (if Asks_Traits
+           then Marked ("The list of known traits", Known_Traits (Character))
+           else "")
         & Marked ("The session", To_String (Told));
    end Replay;
 
    --  The text that a hook looks up at Turn, or "" where none does.
    function Looked_Up
-     (Turns : Episodes.Turn_Vectors.Vector; Turn : Positive) return String
+     (Turns : Conversations.Turn_Vectors.Vector; Turn : Positive) return String
    is
       function Both (Command : Positive) return String is
         (To_String (Turns (Command).Text) & LF
          & (if Command < Turns.Last_Index
               and then
-                Turns (Command + 1).Kind in Episodes.Result | Episodes.Error
+                Turns (Command + 1).Kind
+                in Conversations.Result | Conversations.Error
             then To_String (Turns (Command + 1).Text)
             else ""));
    begin
       return
         (case Turns (Turn).Kind is
-            when Episodes.Person                  =>
+            when Conversations.Person                  =>
               To_String (Turns (Turn).Text),
-            when Episodes.Command                 => Both (Turn),
-            when Episodes.Result | Episodes.Error =>
+            when Conversations.Command                 => Both (Turn),
+            when Conversations.Result | Conversations.Error =>
               (if Turn > 1 then Both (Turn - 1) else ""),
-            when Episodes.Agent                   => "");
+            when Conversations.Agent                   => "");
    end Looked_Up;
 
    function Read_Replay
      (Answer    : String;
-      Turns     : Episodes.Turn_Vectors.Vector;
+      Turns     : Conversations.Turn_Vectors.Vector;
       Shows     : Part;
       Shown_Ids : Core.Text_Lists.Set;
       Harness   : Harness_Kind;
-      Common    : Core.Text_Lists.Set) return Replay_Answer
+      Common    : Core.Text_Lists.Set;
+      Trait_Ids : Core.Text_Lists.Set := []) return Replay_Answer
    is
       Whole  : constant JSON.Value := Object_In (Answer);
       Result : Replay_Answer (Ok => True);
@@ -446,10 +496,42 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
          end if;
       end Take_Memory;
 
+      New_Traits : Natural := 0;
+
+      procedure Take_Trait (Item : JSON.Value) is
+         Id    : constant String := Trimmed (Text_Member (Item, "id"));
+         Text  : constant String := One_Line (Text_Member (Item, "text"));
+         Turn  : constant Natural :=
+           Turn_In (Member (Item, "turn"), Shows.New_From);
+         Known : constant Boolean := Id /= "";
+      begin
+         if Turn = 0 or else Turns (Turn).Kind /= Conversations.Agent
+           or else
+             (if Known then not Trait_Ids.Contains (Id)
+              else
+                New_Traits = Most_New_Traits
+                or else Personalities.Why_No_Trait (Text) /= "")
+           or else
+             (for some Other of Result.Traits =>
+                (if Known then Other.Id = Id else Other.Text = Text))
+         then
+            return;
+         end if;
+         Result.Traits.Append
+           (Seen_Trait'
+              (Id   => +Id,
+               Text => (if Known then Null_Unbounded_String else +Text),
+               Turn => Turn));
+         if not Known then
+            New_Traits := New_Traits + 1;
+         end if;
+      end Take_Trait;
+
       Used        : constant JSON.Value := Member (Whole, "used");
       Corrections : constant JSON.Value := Member (Whole, "corrections");
       Lessons     : constant JSON.Value := Member (Whole, "lessons");
       Memories    : constant JSON.Value := Member (Whole, "memories");
+      Traits      : constant JSON.Value := Member (Whole, "traits");
       Stand       : constant String := Trimmed (Text_Member (Whole, "stand"));
    begin
       if not Is_Object (Whole) then
@@ -471,7 +553,7 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
             Turn : constant Natural :=
               Turn_In (JSON.Element (Corrections, I), Shows.New_From);
          begin
-            if Turn > 0 and then Turns (Turn).Kind = Episodes.Person
+            if Turn > 0 and then Turns (Turn).Kind = Conversations.Person
               and then not Result.Corrections.Contains (Turn)
             then
                Result.Corrections.Append (Turn);
@@ -483,6 +565,9 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
       end loop;
       for I in 1 .. Count (Memories) loop
          Take_Memory (JSON.Element (Memories, I));
+      end loop;
+      for I in 1 .. Count (Traits) loop
+         Take_Trait (JSON.Element (Traits, I));
       end loop;
       if Fragments.Why_Not
            (Stand, Experiences.Largest_Text (Experiences.Stand))

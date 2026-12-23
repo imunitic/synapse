@@ -3,6 +3,7 @@ with GNAT.OS_Lib;
 with Synapse.Adapters.Brain_Settings;
 with Synapse.Adapters.File_Bytes;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Personalities;
 with Synapse.Brain.Record_File;
 with Synapse.Brain.Store;
 with Synapse.Core.Text_Lists;
@@ -62,7 +63,7 @@ package body Synapse.Test_Brain is
       T.State := State;
       F.Id := +("f-" & Name);
       F.Text := +("Text of " & Name);
-      F.Source := +"session claude:s0";
+      F.Source := +"episode claude:s0";
       F.Foreign := Foreign;
       F.Topic := +Topic;
       F.Triggers.Append (T);
@@ -97,7 +98,7 @@ package body Synapse.Test_Brain is
       E.Kind := Kind;
       E.What.Text := +("Memory of " & Matter);
       E.What.Source :=
-        +Fragments.Session_Source ("claude", Session);
+        +Fragments.Episode_Source ("claude", Session);
       E.What.Topic := +Topic;
       E.What.Is_Private := Private_One;
       E.Made := +Changed;
@@ -116,12 +117,53 @@ package body Synapse.Test_Brain is
       end if;
    end Remember;
 
+   procedure Seed (Dir : Scratch; Text : String) is
+      Why : Unbounded_String;
+   begin
+      Store.Seed_Personality
+        (Root (Dir), Text, "2026-12-19T10:00:00+01:00", Why);
+      if Why /= "" then
+         raise Program_Error with To_String (Why);
+      end if;
+   end Seed;
+
+   procedure Show_Trait
+     (Dir : Scratch; Text : String; Sessions : Positive := 3)
+   is
+      package Personalities renames Synapse.Brain.Personalities;
+
+      Settings : constant Synapse.Adapters.Brain_Settings.Settings :=
+        (others => <>);
+      Seen     : Personalities.Sighting_Vectors.Vector;
+      Added    : Personalities.Change_Vectors.Vector;
+      Why      : Unbounded_String;
+   begin
+      for I in 1 .. Sessions loop
+         declare
+            Digit : constant Character := Character'Val (47 + I);
+         begin
+            Seen.Append
+              (Personalities.Sighting'
+                 (Text    => +Text,
+                  Episode => +Fragments.Episode_Source ("claude", [Digit]),
+                  Shown   => +("2026-12-2" & Digit & "T10:00:00+01:00"),
+                  others  => <>));
+         end;
+      end loop;
+      Store.Notice_Traits
+        (Root (Dir), Seen, "2026-12-23T09:00:00+01:00", Settings, Added,
+         Why);
+      if Why /= "" then
+         raise Program_Error with To_String (Why);
+      end if;
+   end Show_Trait;
+
    procedure Clear_Session (Dir : Scratch; Session : String) is
    begin
       Add
         (Dir,
-         (Kind    => Entries.Session_Started,
-          Session => +Session,
+         (Kind    => Entries.Episode_Began,
+          Episode => +Session,
           Cleared => True,
           others  => <>));
    end Clear_Session;

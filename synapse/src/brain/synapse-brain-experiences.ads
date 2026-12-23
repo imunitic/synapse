@@ -7,7 +7,7 @@ with Synapse.Brain.Fragments;
 with Synapse.Core.Options;
 with Synapse.Core.Text_Lists;
 
---  Experience: what happened in the sessions of the last weeks. An experience
+--  Experience: what happened in the episodes of the last weeks. An experience
 --  is a fragment about one matter. It is forgotten by time, and a later one on
 --  the same matter of the same topic takes its place.
 
@@ -45,11 +45,11 @@ package Synapse.Brain.Experiences is
       Kind : Experience_Kind := Happened;
 
       --  Its Id is "e-" and 8 hex digits, its Title the matter ("" for a
-      --  stand), and its Source the session that wrote it last.
+      --  stand), and its Source the episode that wrote it last.
       What : Fragments.Fragment;
 
       --  The Source of the first one.
-      First_Session : Unbounded_String;
+      First_Episode : Unbounded_String;
 
       --  RFC 3339.
       Made, Changed : Unbounded_String;
@@ -60,7 +60,7 @@ package Synapse.Brain.Experiences is
       --  Since when it is a candidate, one that may have become a fact, or "".
       Marked : Unbounded_String;
 
-      --  When a session last decided that it is no fact, or "".
+      --  When an episode last decided that it is no fact, or "".
       Decided : Unbounded_String;
    end record;
 
@@ -74,7 +74,7 @@ package Synapse.Brain.Experiences is
    --  One use of an experience.
    type Act is record
       --  As in the Source of a fragment.
-      Session : Unbounded_String;
+      Episode : Unbounded_String;
       At_Time : Unbounded_String;
    end record;
 
@@ -113,12 +113,12 @@ package Synapse.Brain.Experiences is
    --  The experience on the same matter of the same topic is replaced and
    --  keeps its id. When it was private, the new one is too. When it was
    --  changed later than New_One, it only gets the day of New_One. A
-   --  stand is replaced only when Replaces is its id, so that no session
+   --  stand is replaced only when Replaces is its id, so that no episode
    --  overwrites what another one wrote in the meantime, and gets a new id.
    --  Its trigger is the name of its topic.
    --
-   --  A session writes as many as Settings say, stands not counted, and at
-   --  most one Small. When there are too many of all sessions, the oldest go,
+   --  An episode writes as many as Settings say, stands not counted, and at
+   --  most one Small. When there are too many of all episodes, the oldest go,
    --  candidates last.
    procedure Remember
      (Items    : in out Experience_Vectors.Vector;
@@ -136,7 +136,7 @@ package Synapse.Brain.Experiences is
 
    --  Items without what is forgotten at Now, and with the marks of today. An
    --  experience becomes a candidate when it was written on three days, or
-   --  when sessions other than its first one used it twice. A candidate is
+   --  when episodes other than its first one used it twice. A candidate is
    --  not forgotten, and loses the mark after Settings.Experience_Days.
    --
    --  Items as they are when Now is no time.

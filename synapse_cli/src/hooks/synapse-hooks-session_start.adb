@@ -7,6 +7,7 @@ with Synapse.Adapters.System_Spawner;
 with Synapse.Brain.Base;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Lookups;
+with Synapse.Brain.Personalities;
 with Synapse.Brain.Store;
 with Synapse.Core.Code_Index;
 with Synapse.Core.Command_Map;
@@ -195,9 +196,11 @@ package body Synapse.Hooks.Session_Start is
    end Code_Part;
 
    function Build
-     (Env   : Environment;
-      Cwd   : String;
-      Brain : Common.Maybe_Text := (Found => False)) return Common.Maybe_Text
+     (Env       : Environment;
+      Cwd       : String;
+      Brain     : Common.Maybe_Text := (Found => False);
+      Character : Common.Maybe_Text := (Found => False))
+      return Common.Maybe_Text
    is
       Vault_Dir : constant Common.Maybe_Text := Common.Vault (Env);
       Vault     : constant String            :=
@@ -299,6 +302,9 @@ package body Synapse.Hooks.Session_Start is
             end if;
          end Add;
       begin
+         if Character.Found then
+            Add (Character.Value);
+         end if;
          Add (Instructions);
          Add (Vault_Warning);
          Add (Base);
@@ -332,6 +338,27 @@ package body Synapse.Hooks.Session_Start is
          else "");
    end Brain_Part;
 
+   --  The personality as a session gets it, or none without one.
+   function Character_Part
+     (S : Brain_Support.Session) return Common.Maybe_Text
+   is
+      P    : constant Synapse.Brain.Personalities.Personality :=
+        Brain_Support.Personality_Of (S);
+      Text : Unbounded_String :=
+        To_Unbounded_String (Synapse.Brain.Agents.Personality_Heading);
+   begin
+      if P.Traits.Is_Empty then
+         return (Found => False);
+      end if;
+      for T of P.Traits loop
+         Append (Text, LF & Brain_Support.Trait_Line (T));
+      end loop;
+      return (Found => True, Value => Text);
+   exception
+      when others =>
+         return (Found => False);
+   end Character_Part;
+
    --  Puts the start of S into the record.
    function Record_Start
      (Env     : Environment;
@@ -348,11 +375,11 @@ package body Synapse.Hooks.Session_Start is
           (Env, S,
            Entries.Entry_Vectors.To_Vector
              (Entries.Item'
-                (Kind       => Entries.Session_Started,
+                (Kind       => Entries.Episode_Began,
                  Cleared    =>
                    Source.Found
                    and then To_String (Source.Value) in "clear" | "compact",
-                 Transcript =>
+                 Trace      =>
                    (if Transcript.Found then Transcript.Value
                     else Null_Unbounded_String),
                  others     => <>),
@@ -438,7 +465,9 @@ package body Synapse.Hooks.Session_Start is
             else (Found => False));
          Text  : constant Common.Maybe_Text :=
            Build
-             (Env, (if Cwd.Found then To_String (Cwd.Value) else "."), Brain);
+             (Env, (if Cwd.Found then To_String (Cwd.Value) else "."), Brain,
+              (if Session.Found then Character_Part (Session.Value)
+               else (Found => False)));
       begin
          if Text.Found then
             Common.Emit_Context (Env, "SessionStart", To_String (Text.Value));

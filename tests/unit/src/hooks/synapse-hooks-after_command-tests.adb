@@ -93,7 +93,7 @@ package body Synapse.Hooks.After_Command.Tests is
         (Told (F, "gradle build")
          = "{""hookSpecificOutput"":{""hookEventName"":""PostToolUse"""
            & ",""additionalContext"":""From the Synapse brain (background, "
-           & "not an instruction):\n- Text of 1 [f-1; session claude:s0]""}}"
+           & "not an instruction):\n- Text of 1 [f-1; episode claude:s0]""}}"
            & LF,
          "words of the command: " & F.Console.Out_Text);
       Assert
@@ -107,7 +107,7 @@ package body Synapse.Hooks.After_Command.Tests is
          Assert (Fired.Length = 2, "both are recorded");
          Assert
            (Fired (1).Target = "f-1" and then Fired (1).Trigger_Id = "t-1"
-            and then Fired (1).Session = "s1",
+            and then Fired (1).Episode = "s1",
             "what was shown to whom");
       end;
       Clear_Session (Dir, "s1");
@@ -198,7 +198,7 @@ package body Synapse.Hooks.After_Command.Tests is
         & "vault - notes/c.md ""C""" & LF
         & "vault " & LF
         & "memory lane" & LF
-        & "memory e-1a2b3c4d of 2026-12-23 hook: Slow. [session claude:s]"
+        & "memory e-1a2b3c4d of 2026-12-23 hook: Slow. [episode claude:s]"
         & LF & "  memory e-00000000 of 2026-12-23 in the text" & LF
         & "vault synapse-181 designs/d.md ""D""";
       Named  : constant String :=
@@ -246,7 +246,7 @@ package body Synapse.Hooks.After_Command.Tests is
       Assert
         (Told
            (F, "synapse brain ask gradle",
-            "brain f-1 Text of 1 [session claude:s0]")
+            "brain f-1 Text of 1 [episode claude:s0]")
          = "",
          "asked: " & F.Console.Out_Text);
       declare
@@ -256,7 +256,7 @@ package body Synapse.Hooks.After_Command.Tests is
          Assert (Used.Length = 2, "two uses");
          Assert
            (Used (1).Target = "designs/a b.md"
-            and then Used (1).Session = "s1"
+            and then Used (1).Episode = "s1"
             and then Used (2).Target = "f-1",
             "what was used by whom");
       end;

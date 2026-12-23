@@ -50,6 +50,41 @@ package body Synapse.Hooks.Brain_Support is
    function Open (S : Session) return Store.Opened is
      (Store.Open (To_String (S.Root), S.Settings));
 
+   function Personality_Of
+     (S : Session) return Synapse.Brain.Personalities.Personality is
+   begin
+      if not S.Settings.Personality then
+         return (others => <>);
+      end if;
+      return
+        Synapse.Brain.Personalities.State_Of
+          (Store.Personality_Changes (To_String (S.Root)));
+   exception
+      when others =>
+         return (others => <>);
+   end Personality_Of;
+
+   function Trait_Line
+     (T       : Synapse.Brain.Personalities.Trait;
+      With_Id : Boolean := False) return String
+   is
+      Line : Unbounded_String := To_Unbounded_String ("- ");
+   begin
+      if With_Id then
+         Append (Line, "[" & To_String (T.Id) & "] ");
+      end if;
+      if T.Is_Seed then
+         Append (Line, "The seed: ");
+      end if;
+      for C of To_String (T.Text) loop
+         Append (Line, C);
+         if C = ASCII.LF then
+            Append (Line, "  ");
+         end if;
+      end loop;
+      return To_String (Line);
+   end Trait_Line;
+
    function Add
      (Env   : Environment;
       S     : Session;
@@ -60,7 +95,7 @@ package body Synapse.Hooks.Brain_Support is
       for E of Whole loop
          E.At_Time := To_Unbounded_String (Env.Clock.Timestamp);
          E.Origin  := Synapse.Brain.Agents.Origin_Of (S.Harness);
-         E.Session := S.Id;
+         E.Episode := S.Id;
          E.Topic   := S.Topic;
       end loop;
       return Store.Add (To_String (S.Root), Whole);
@@ -86,7 +121,7 @@ package body Synapse.Hooks.Brain_Support is
           (Known.Base,
            (Text    => To_Unbounded_String (Text),
             Topic   => S.Topic,
-            Session => S.Id,
+            Episode => S.Id,
             Origin  => Synapse.Brain.Agents.Origin_Of (S.Harness),
             State   => State),
            S.Settings.Shown);
@@ -114,12 +149,12 @@ package body Synapse.Hooks.Brain_Support is
          return "";
       end if;
       Known := Open (S);
-      if not In_View.Is_Empty and then not Known.Base.Sessions.Contains (Id)
+      if not In_View.Is_Empty and then not Known.Base.Episodes.Contains (Id)
       then
-         Known.Base.Sessions.Insert (Id, (others => <>));
+         Known.Base.Episodes.Insert (Id, (others => <>));
       end if;
       for Target of In_View loop
-         Known.Base.Sessions (Id).Shown.Include (To_String (Target));
+         Known.Base.Episodes (Id).Shown.Include (To_String (Target));
       end loop;
       return Look_Up (Env, S, Known, Text, State);
    exception

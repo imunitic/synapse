@@ -38,13 +38,19 @@ package Synapse.Adapters.Brain_Settings is
 
       --  The most experiences one session writes, and the most of all topics
       --  together. Where a topic stands is not counted.
-      Experience_Session    : Positive := 5;
+      Experience_Episode    : Positive := 5;
       Experience_Size       : Positive := 100;
 
       --  Days until an experience is forgotten, and until a small thing or an
       --  open point that was closed is.
       Experience_Days       : Positive := 30;
       Experience_Small_Days : Positive := 7;
+
+      --  The character of the agent: off neither loads it nor lets it change.
+      Personality       : Boolean  := True;
+
+      --  Which trait leaves a full personality.
+      Personality_Evict : Eviction := Oldest;
    end record;
 
    --  The settings, each found through Conf_Files.Resolve. A value that does

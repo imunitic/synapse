@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Adapters.File_Bytes;
 with Synapse.Brain.Agents;
 with Synapse.Brain.Experiences;
+with Synapse.Brain.Personalities;
 with Synapse.Hooks.Common;
 with Synapse.Test_Brain;
 with Synapse.Test_Environment;
@@ -489,6 +490,107 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
          raise;
    end It_Names_The_Candidate_That_Waited_Longest;
 
+   procedure With_A_Personality_It_Asks_For_A_Trait
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      function Id (Text : String) return String is
+        ("[" & Synapse.Brain.Personalities.Id_For (Text) & "] ");
+
+      --  The end of the line the hook prints.
+      Rest : constant String := """}}" & LF;
+
+      --  What it adds in the session Sid, as the hook prints it.
+      function Question (Sid : String) return String is
+        ("\n\nDid a trait of your own character show in this session? Most "
+         & "sessions show nothing new, and then nothing is the right answer: "
+         & "notice, do not invent. Name at most one, with `synapse "
+         & "personality notice \""<trait>\"" --session claude:" & Sid
+         & "`. When it is one of those below, give its id in place of the "
+         & "text, also when your words would differ. " & Agents.Trait_Rules
+         & "\nPart of your character:"
+         & "\n- " & Id ("Jokes.") & "Jokes."
+         & "\n- " & Id ("Curious.") & "The seed: Curious."
+         & "\nNoted, but not a part of it yet:"
+         & "\n- " & Id ("Argues.") & "Argues." & Rest);
+
+      --  Whether Text is Before with the question at its end.
+      function Adds (Text, Before, Sid : String) return Boolean is
+        (Text
+         = Before (Before'First .. Before'Last - Rest'Length)
+           & Question (Sid));
+
+      --  What After_Turns gives with the switch Off off. The switch is on
+      --  again after it, and no turn is counted.
+      function Without
+        (Sid : String; Turns : Positive; Off : String) return String is
+      begin
+         F.Vars.Set (Off, "off");
+         return Text : constant String := After_Turns (F, Sid, Turns) do
+            F.Vars.Set (Off, "on");
+            Ada.Directories.Delete_Tree (Path (Dir, "home/.claude/state"));
+         end return;
+      end Without;
+
+      Off : constant String := "SYNAPSE_PERSONALITY";
+   begin
+      Synapse.Test_Brain.Use_Brain (F, Dir);
+      F.Vars.Set ("HOME", Path (Dir, "home"));
+      declare
+         Unseeded : constant String := After_Turns (F, "s0", 25);
+      begin
+         Assert
+           (not Has (Unseeded, "personality"), "no seed: " & Unseeded);
+         Ada.Directories.Delete_Tree (Path (Dir, "home/.claude/state"));
+         Synapse.Test_Brain.Seed (Dir, "Curious.");
+         Synapse.Test_Brain.Show_Trait (Dir, "Jokes.");
+         Synapse.Test_Brain.Show_Trait (Dir, "Argues.", Sessions => 1);
+         Assert
+           (Without ("s0", 25, Off) = Unseeded,
+            "switched off it is the text of before");
+         Assert
+           (Adds (After_Turns (F, "s0", 25), Unseeded, "s0"),
+            "also while the brain knows nothing: " & F.Console.Out_Text);
+      end;
+      Synapse.Test_Brain.Learn (Dir, "1", "deploy");
+      declare
+         Before : constant String := Without ("s1", 8, Off);
+      begin
+         Assert
+           (Has (Before, "no experience yet")
+            and then not Has (Before, "personality"),
+            "the 8th turn when it is off: " & Before);
+         Assert
+           (Adds (After_Turns (F, "s1", 8), Before, "s1"),
+            "the 8th turn: " & F.Console.Out_Text);
+      end;
+      F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "off");
+      declare
+         Before : constant String := Without ("s2", 25, Off);
+      begin
+         Assert
+           (Adds (After_Turns (F, "s2", 25), Before, "s2"),
+            "without experience, at the 25th only: " & F.Console.Out_Text);
+      end;
+      for I in 1 .. 25 loop
+         F.Console.Clear;
+         Feed (F, "{""session_id"": ""s3"", ""agent_id"": ""a""}");
+         Run (Env (F), Agents.Claude);
+      end loop;
+      Assert
+        (Has (F.Console.Out_Text, "(25 turns")
+         and then not Has (F.Console.Out_Text, "personality"),
+         "not in a subagent: " & F.Console.Out_Text);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end With_A_Personality_It_Asks_For_A_Trait;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -529,6 +631,9 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
       Register_Routine
         (T, It_Names_The_Candidate_That_Waited_Longest'Access,
          "It names the candidate that waited longest");
+      Register_Routine
+        (T, With_A_Personality_It_Asks_For_A_Trait'Access,
+         "With a personality it asks for a trait");
    end Register_Tests;
 
 end Synapse.Hooks.Stop_Nudge.Tests;

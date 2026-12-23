@@ -8,8 +8,8 @@ with Synapse.Adapters.Brain_Settings;
 --  nothing.
 --
 --  It has two parts. A new fragment enters the rear one and reaches the front
---  one when a session other than the one that brought it in uses it, so that
---  one busy session does not push out what helped for months. Fragments leave
+--  one when an episode other than the one that brought it in uses it, so that
+--  one busy episode does not push out what helped for months. Fragments leave
 --  only from the rear part.
 --
 --  Being shown is no use, and a pinned fragment belongs in no list; both are
@@ -24,14 +24,14 @@ package Synapse.Brain.Lists is
    --  Empty by default.
    type List is private;
 
-   --  Puts the new fragment Id, which Session brought in, at the head of the
+   --  Puts the new fragment Id, which Episode brought in, at the head of the
    --  rear part. One that is in the list already keeps its place.
-   procedure Add (L : in out List; Id, Session : String);
+   procedure Add (L : in out List; Id, Episode : String);
 
-   --  Session used the fragment Id: it moves to the head of its part when
-   --  Session brought it in, else to the head of the front part. Does nothing
+   --  Episode used the fragment Id: it moves to the head of its part when
+   --  Episode brought it in, else to the head of the front part. Does nothing
    --  when Id is not in the list.
-   procedure Used (L : in out List; Id, Session : String);
+   procedure Used (L : in out List; Id, Episode : String);
 
    --  Does nothing when Id is not in the list.
    procedure Remove (L : in out List; Id : String);
@@ -49,10 +49,10 @@ package Synapse.Brain.Lists is
    --  not in the list.
    function Position (L : List; Id : String) return Natural;
 
-   --  A fragment in the list, with the session that brought it in.
+   --  A fragment in the list, with the episode that brought it in.
    type Place is record
       Id       : Unbounded_String;
-      Session  : Unbounded_String;
+      Episode  : Unbounded_String;
       In_Front : Boolean := False;
    end record;
 
@@ -69,8 +69,8 @@ private
    type Member is record
       Id : Unbounded_String;
 
-      --  The session that brought it in.
-      Session : Unbounded_String;
+      --  The episode that brought it in.
+      Episode : Unbounded_String;
    end record;
 
    package Member_Vectors is new Ada.Containers.Vectors (Positive, Member);

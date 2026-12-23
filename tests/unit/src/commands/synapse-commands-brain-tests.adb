@@ -298,7 +298,7 @@ package body Synapse.Commands.Brain.Tests is
              (F, "Look in the threads" & LF & "vault too.", "Slack answer");
          Line : constant String :=
            "brain " & Id & " Look in the threads" & LF &
-           "  vault too. [session claude:s1]" & LF;
+           "  vault too. [episode claude:s1]" & LF;
       begin
          Do_It (F, Args ("ask", "slack"));
          Assert
@@ -510,7 +510,7 @@ package body Synapse.Commands.Brain.Tests is
          Items.Append
            (Entries.Item'
               (Kind       => Entries.Fired,
-               Session    => +"s2",
+               Episode    => +"s2",
                Target     => +First,
                Trigger_Id => Base_Of (F).Fragments (First).Triggers (1).Id,
                others     => <>));
@@ -636,7 +636,7 @@ package body Synapse.Commands.Brain.Tests is
            Base_Of (F).Experiences (Id);
          Line  : constant String :=
            "memory " & Id & " of 2026-01-05 Session hook: It gets a second,"
-           & LF & "  so the nap starts later. [session claude:s1]" & LF;
+           & LF & "  so the nap starts later. [episode claude:s1]" & LF;
       begin
          Assert
            (E.Kind = Synapse.Brain.Experiences.Happened
@@ -1054,7 +1054,7 @@ package body Synapse.Commands.Brain.Tests is
             Assert (Why = "", "a candidate");
             Fired.At_Time := +"2026-01-06T10:00:00Z";
             Fired.Origin  := +"claude";
-            Fired.Session := +"s2";
+            Fired.Episode := +"s2";
             Fired.Target  := +First;
             Fired.Trigger_Id :=
               Base_Of (F).Experiences (First).What.Triggers.First_Element.Id;
@@ -1075,7 +1075,7 @@ package body Synapse.Commands.Brain.Tests is
                  (Has
                     (Text,
                      Stand & " 2026-01-05 stand" & Of_It
-                     & ": Half done. [session claude:s1]" & LF),
+                     & ": Half done. [episode claude:s1]" & LF),
                   "a stand: " & Text);
                Assert
                  (Has

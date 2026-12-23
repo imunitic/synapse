@@ -70,13 +70,13 @@ package Synapse.Brain.Base is
 
    package Firing_Vectors is new Ada.Containers.Vectors (Positive, Firing);
 
-   type Session is record
-      --  The ordinal of the last entry that showed the session at work.
+   type Episode is record
+      --  The ordinal of the last entry that showed the episode at work.
       Last : Natural := 0;
 
-      Transcript : Unbounded_String;
+      Trace : Unbounded_String;
 
-      --  How many of its turns were replayed.
+      --  How many of its steps were replayed.
       Replayed : Natural := 0;
 
       --  Fragment ids and locators its context holds.
@@ -145,8 +145,8 @@ package Synapse.Brain.Base is
      Ada.Containers.Indefinite_Ordered_Maps (String, Count);
    package Item_Maps is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Source.Item);
-   package Session_Maps is new
-     Ada.Containers.Indefinite_Ordered_Maps (String, Session);
+   package Episode_Maps is new
+     Ada.Containers.Indefinite_Ordered_Maps (String, Episode);
    package Word_Counts is new
      Ada.Containers.Indefinite_Ordered_Maps (String, Natural);
    package Word_Maps is new
@@ -155,7 +155,7 @@ package Synapse.Brain.Base is
 
    --  The most a base keeps of each.
    Max_Leftovers : constant := 200;
-   Max_Sessions  : constant := 50;
+   Max_Episodes  : constant := 50;
    Max_Gaps      : constant := 100;
 
    type Base is record
@@ -189,8 +189,8 @@ package Synapse.Brain.Base is
       --  By locator.
       Items : Item_Maps.Map;
 
-      --  By session id, those last seen at work.
-      Sessions : Session_Maps.Map;
+      --  By episode id, those last seen at work.
+      Episodes : Episode_Maps.Map;
 
       Open : Contradiction_Vectors.Vector;
 

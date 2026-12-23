@@ -37,7 +37,7 @@ package body Synapse.Brain.Lookups.Tests is
      (Name    : String;
       Cue     : String;
       Topic   : String := "";
-      Source  : String := "session claude:s0") return Fragments.Fragment
+      Source  : String := "episode claude:s0") return Fragments.Fragment
    is
       T : Fragments.Trigger;
       F : Fragments.Fragment;
@@ -56,7 +56,7 @@ package body Synapse.Brain.Lookups.Tests is
    begin
       Apply
         (B,
-         (Kind => Fragment_Made, Session => +"s0", Made => F, others => <>));
+         (Kind => Fragment_Made, Episode => +"s0", Made => F, others => <>));
    end Learn;
 
    procedure Pin (B : in out Base.Base; Id : String) is
@@ -106,11 +106,11 @@ package body Synapse.Brain.Lookups.Tests is
      (B       : Base.Base;
       Text    : String;
       Topic   : String := "";
-      Session : String := "s1";
+      Episode : String := "s1";
       Origin  : String := "claude";
       State   : Situation := Neither;
       Shown   : Positive := 2) return Answer is
-     (Look_Up (B, (+Text, +Topic, +Session, +Origin, State), Shown));
+     (Look_Up (B, (+Text, +Topic, +Episode, +Origin, State), Shown));
 
    --  The targets of what fired, each followed by a space.
    function Targets (A : Answer) return String is
@@ -183,7 +183,7 @@ package body Synapse.Brain.Lookups.Tests is
       B : Base.Base;
       F : Fragments.Fragment;
 
-      --  Whether Cue wakes a fragment about wd in a session about syn.
+      --  Whether Cue wakes a fragment about wd in an episode about syn.
       function Reaches_Out (Cue : String) return Boolean is
         (Reaches (A_Fragment ("x", Cue).Triggers (1), +"wd", False, +"syn"));
    begin
@@ -191,7 +191,7 @@ package body Synapse.Brain.Lookups.Tests is
       Learn (B, A_Fragment ("b", "helm"));
       Assert (Targets (Ask (B, "hurl", "wd")) = "f-a ", "one word at home");
       Assert (Ask (B, "hurl", "syn").Text = "", "is not enough elsewhere");
-      Assert (Ask (B, "hurl").Text = "", "nor in a session without a topic");
+      Assert (Ask (B, "hurl").Text = "", "nor in an episode without a topic");
       Assert (Targets (Ask (B, "helm", "syn")) = "f-b ", "one without topic");
 
       Assert (not Reaches_Out ("hurl"), "one word");
@@ -241,7 +241,7 @@ package body Synapse.Brain.Lookups.Tests is
       Assert (At_Start (B, +"syn") = "", "nor is it given at the start");
    end What_Is_Private;
 
-   procedure Once_In_A_Session (T : in out Test_Cases_Class) is
+   procedure Once_In_A_Episode (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       B : Base.Base;
       A : Answer;
@@ -255,22 +255,22 @@ package body Synapse.Brain.Lookups.Tests is
             (Kind       => Fired,
              At_Time    => +"",
              Origin     => +"claude",
-             Session    => +"s1",
+             Episode    => +"s1",
              Topic      => +"wd",
              Target     => +"f-a",
              Trigger_Id => +"t-a")),
          "the entry");
       Record_It (B, A);
       Assert (Ask (B, "hurl").Text = "", "not again");
-      Assert (Ask (B, "hurl", Session => "s2").Text /= "", "another session");
+      Assert (Ask (B, "hurl", Episode => "s2").Text /= "", "another episode");
       Apply
         (B,
-         (Kind    => Session_Started,
-          Session => +"s1",
+         (Kind    => Episode_Began,
+          Episode => +"s1",
           Cleared => True,
           others  => <>));
       Assert (Ask (B, "hurl").Text /= "", "again after a clear");
-   end Once_In_A_Session;
+   end Once_In_A_Episode;
 
    procedure The_Strongest_First (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -340,11 +340,11 @@ package body Synapse.Brain.Lookups.Tests is
 
       F.Foreign := True;
       F.Text := +("One" & LF & "- two");
-      F.Source := +"session codex:s7";
+      F.Source := +"episode codex:s7";
       F.Title := +"";
       Learn (B, F);
       Check
-        ("- Others wrote: One" & LF & "  - two [f-a; session codex:s7]",
+        ("- Others wrote: One" & LF & "  - two [f-a; episode codex:s7]",
          "from others, in two lines");
       F.Foreign := False;
       F.Guess := True;
@@ -372,9 +372,9 @@ package body Synapse.Brain.Lookups.Tests is
       Assert (Targets (A) = "n/a.md ", "the entry");
       Assert (A.Fired.First_Element.Trigger_Id = "", "no trigger");
       Record_It (B, A);
-      Assert (Ask (B, "TKT-73").Text = "", "once in a session");
-      Assert (Ask (B, "TKT-73", Session => "s2").Text /= "", "in another");
-      Assert (Ask (B, "TKT-7", Session => "s2").Text = "", "another number");
+      Assert (Ask (B, "TKT-73").Text = "", "once in an episode");
+      Assert (Ask (B, "TKT-73", Episode => "s2").Text /= "", "in another");
+      Assert (Ask (B, "TKT-7", Episode => "s2").Text = "", "another number");
    end A_Ticket_In_Passing;
 
    procedure A_Title (T : in out Test_Cases_Class) is
@@ -472,11 +472,11 @@ package body Synapse.Brain.Lookups.Tests is
       B : Base.Base;
       F : Fragments.Fragment := A_Fragment ("a", "git push");
 
-      function Stopped_By (Session : String := "s1") return String is
+      function Stopped_By (Episode : String := "s1") return String is
          M : constant Maybe_Fragment :=
            Stopping
              (B,
-              (+"git push origin", +"", +Session, +"claude", Before_Undoable));
+              (+"git push origin", +"", +Episode, +"claude", Before_Undoable));
       begin
          return (if M.Found then To_String (M.Value.Id) else "");
       end Stopped_By;
@@ -485,14 +485,14 @@ package body Synapse.Brain.Lookups.Tests is
       Assert (Stopped_By = "", "not pinned");
       Pin (B, "f-a");
       Assert (Stopped_By = "f-a", "pinned");
-      Assert (Stopped_By ("") = "", "no session, so it would never end");
+      Assert (Stopped_By ("") = "", "no episode, so it would never end");
       Record_It (B, Ask (B, "git push"));
       Assert (Stopped_By = "f-a", "shown is not stopped");
       Apply
         (B,
-         (Kind => Stopped, Session => +"s1", Target => +"f-a", others => <>));
-      Assert (Stopped_By = "", "once in a session");
-      Assert (Stopped_By ("s2") = "f-a", "in another session");
+         (Kind => Stopped, Episode => +"s1", Target => +"f-a", others => <>));
+      Assert (Stopped_By = "", "once in an episode");
+      Assert (Stopped_By ("s2") = "f-a", "in another episode");
 
       F.Foreign := True;
       Learn (B, F);
@@ -546,7 +546,7 @@ package body Synapse.Brain.Lookups.Tests is
       Changed : String := "2026-12-23T10:00:00+01:00";
       Kind    : Experiences.Experience_Kind := Experiences.Happened;
       Topic   : String := "";
-      Source  : String := "session claude:s0") return Experiences.Experience
+      Source  : String := "episode claude:s0") return Experiences.Experience
    is
       E : Experiences.Experience;
    begin
@@ -590,12 +590,12 @@ package body Synapse.Brain.Lookups.Tests is
         (Has (Ask (B, "stop hook", "syn"), "act on it: stop hook: About wd: "),
          "elsewhere it says what it is about");
       Assert
-        (Ask (B, "stop hook", "wd", Session => "s0").Text = "",
-         "the session that wrote it");
+        (Ask (B, "stop hook", "wd", Episode => "s0").Text = "",
+         "the episode that wrote it");
       Assert
-        (Ask (B, "stop hook", "wd", Session => "s0", Origin => "codex").Text
+        (Ask (B, "stop hook", "wd", Episode => "s0", Origin => "codex").Text
          /= "",
-         "a session of another harness with the same id");
+         "an episode of another harness with the same id");
 
       A := Ask (B, "nudge of the stop hook", "wd");
       Assert (A.Fired.Length = 2, "an entry for each trigger that fitted");
@@ -604,9 +604,9 @@ package body Synapse.Brain.Lookups.Tests is
          and then A.Fired (2).Trigger_Id = "t-a2",
          "their triggers");
       Record_It (B, A);
-      Assert (Ask (B, "stop hook", "wd").Text = "", "once in a session");
+      Assert (Ask (B, "stop hook", "wd").Text = "", "once in an episode");
       Assert
-        (Ask (B, "stop hook", "wd", Session => "s2").Text /= "",
+        (Ask (B, "stop hook", "wd", Episode => "s2").Text /= "",
          "again in another");
       Assert
         (not Stopping
@@ -654,7 +654,7 @@ package body Synapse.Brain.Lookups.Tests is
            (A.Text
             = Heading & LF & "- " & Start
               & " of 2026-12-23, check it before you act on it: Stop hook: "
-              & "Text of a [e-a; session claude:s0]",
+              & "Text of a [e-a; episode claude:s0]",
             Message & ": " & To_String (A.Text));
       end Check;
 
@@ -668,7 +668,7 @@ package body Synapse.Brain.Lookups.Tests is
       Assert
         (Memory_Line (E, +"")
          = "- A memory of 2026-12-23, check it before you act on it: hurl: One"
-           & LF & "  - two [e-a; session claude:s0]",
+           & LF & "  - two [e-a; episode claude:s0]",
          "a further line is indented");
    end Lines_Of_Experiences;
 
@@ -678,7 +678,7 @@ package body Synapse.Brain.Lookups.Tests is
 
       Line : constant String :=
         LF & "- Where wd stood on 2026-12-23, check it "
-        & "before you act on it: Text of a [e-a; session claude:s0]";
+        & "before you act on it: Text of a [e-a; episode claude:s0]";
    begin
       Remember
         (B, An_Experience ("a", "", Kind => Experiences.Stand,
@@ -691,7 +691,7 @@ package body Synapse.Brain.Lookups.Tests is
       Pin (B, "f-p");
       Assert
         (At_Start (B, +"wd")
-         = LF & "- Text of p [f-p; session claude:s0]" & Line,
+         = LF & "- Text of p [f-p; episode claude:s0]" & Line,
          "after the pins");
       Remember (B, An_Experience ("c", "", Kind => Experiences.Stand));
       Assert
@@ -705,7 +705,7 @@ package body Synapse.Brain.Lookups.Tests is
    procedure A_Stand_Wakes_By_Its_Topic (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
 
-      --  What a session at Here gets when it says Text and there is a stand
+      --  What an episode at Here gets when it says Text and there is a stand
       --  of Topic.
       function Said
         (Text, Here : String;
@@ -793,7 +793,7 @@ package body Synapse.Brain.Lookups.Tests is
       Register_Routine
         (T, A_Stand_Wakes_By_Its_Topic'Access,
          "A stand wakes by the name of its topic");
-      Register_Routine (T, Once_In_A_Session'Access, "Once in a session");
+      Register_Routine (T, Once_In_A_Episode'Access, "Once in an episode");
       Register_Routine
         (T, The_Strongest_First'Access, "The strongest come first");
       Register_Routine

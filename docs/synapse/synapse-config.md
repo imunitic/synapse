@@ -79,6 +79,8 @@ configure it — the row below just documents the value, not which of the two yo
 | `SYNAPSE_BRAIN_EXPERIENCE_SIZE` | `100` | The most experiences of all topics together, at least 1. Those on where a topic stands are not counted. |
 | `SYNAPSE_BRAIN_EXPERIENCE_DAYS` | `30` | Days until an experience is forgotten, at least 1. The one on where a topic stands goes too when nobody changed it for so long. |
 | `SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS` | `7` | The same for small things and for open points that were closed, at least 1. |
+| `SYNAPSE_PERSONALITY` | `on` | The character of the agent, which grows from a seed. `on` or `off`; `off` neither loads it nor lets it change. |
+| `SYNAPSE_PERSONALITY_EVICT` | `oldest` | Which trait leaves a full personality: `oldest`, the one that has not shown for the longest time, or `random`. |
 
 ### Reading and changing these settings
 

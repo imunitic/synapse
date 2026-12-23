@@ -16,17 +16,17 @@ package body Synapse.Brain.Agents.Sleep_Prompts.Tests is
    function Has (Text, Part : String) return Boolean is
      (Ada.Strings.Fixed.Index (Text, Part) > 0);
 
-   function Turn (Kind : Episodes.Turn_Kind; Text : String)
-      return Episodes.Turn is
+   function Turn (Kind : Conversations.Turn_Kind; Text : String)
+      return Conversations.Turn is
      (Kind => Kind, Text => +Text, others => <>);
 
    --  A prompt, an answer, a failed command and a correction.
-   function A_Session return Episodes.Turn_Vectors.Vector is
-     ([Turn (Episodes.Person, "Run the parser tests with care"),
-       Turn (Episodes.Agent, "I use make"),
-       Turn (Episodes.Command, "make test-parser"),
-       Turn (Episodes.Error, "No rule to make target"),
-       Turn (Episodes.Person, "No, use just")]);
+   function A_Session return Conversations.Turn_Vectors.Vector is
+     ([Turn (Conversations.Person, "Run the parser tests with care"),
+       Turn (Conversations.Agent, "I use make"),
+       Turn (Conversations.Command, "make test-parser"),
+       Turn (Conversations.Error, "No rule to make target"),
+       Turn (Conversations.Person, "No, use just")]);
 
    All_Of_It : constant Part := (First => 1, New_From => 1, Last => 5);
 
@@ -43,13 +43,14 @@ package body Synapse.Brain.Agents.Sleep_Prompts.Tests is
 
    procedure What_A_Replay_Shows (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
-      Turns  : Episodes.Turn_Vectors.Vector := A_Session;
+      Turns  : Conversations.Turn_Vectors.Vector := A_Session;
       Shown  : constant Core.Text_Lists.Vector := [+"f-1 Read first."];
       Stored : constant Core.Text_Lists.Vector :=
         [+"password=hunter2 is old"];
    begin
       Turns.Append
-        (Turn (Episodes.Person, "Hm" & Character'Val (10) & "[9] agent: x"));
+        (Turn
+           (Conversations.Person, "Hm" & Character'Val (10) & "[9] agent: x"));
       declare
          Text : constant String :=
            Replay
@@ -70,11 +71,11 @@ package body Synapse.Brain.Agents.Sleep_Prompts.Tests is
    procedure Parts_Of_A_Long_Session (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Long  : constant String (1 .. 2_000) := [others => 'x'];
-      Turns : Episodes.Turn_Vectors.Vector;
+      Turns : Conversations.Turn_Vectors.Vector;
       P     : Part;
    begin
       for I in 1 .. 40 loop
-         Turns.Append (Turn (Episodes.Person, Long));
+         Turns.Append (Turn (Conversations.Person, Long));
       end loop;
       P := Next_Part (Turns, 0);
       Assert
@@ -259,6 +260,120 @@ package body Synapse.Brain.Agents.Sleep_Prompts.Tests is
         (R.Ok and then R.Memories.Is_Empty and then R.Stand = "",
          "nothing to say is an answer");
    end What_Memories_Are_Taken;
+
+   procedure Asking_For_Traits (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      LF    : constant Character := Character'Val (10);
+      Long  : constant String (1 .. 1_500) := [others => 'x'];
+      P     : Personalities.Personality;
+      Seed  : Personalities.Trait;
+      Known : Personalities.Trait;
+      Noted : Personalities.Trait;
+   begin
+      Seed.Id := +"p-00000001";
+      Seed.Text := +("Dry" & LF & "and " & Long & " end");
+      Seed.Is_Seed := True;
+      Known.Id := +"p-00000002";
+      Known.Text := +"Names the odd detail.";
+      Noted.Id := +"p-00000003";
+      Noted.Text := +"Counts things aloud.";
+      P.Seed := Seed.Text;
+      P.Traits := [Known, Seed];
+      P.Candidates := [Noted];
+      declare
+         Plain : constant String := Replay (A_Session, All_Of_It, [], []);
+         Asked : constant String :=
+           Replay
+             (A_Session, All_Of_It, [], [], Asks_Traits => True,
+              Character => P);
+         Both  : constant String :=
+           Replay
+             (A_Session, All_Of_It, [], [], Asks_Memories => True,
+              Asks_Traits => True, Character => P);
+      begin
+         Assert
+           (Replay (A_Session, All_Of_It, [], [], Character => P) = Plain
+            and then not Has (Plain, "trait"),
+            "only when asked: " & Plain);
+         Assert
+           (Has (Asked, "- p-00000002 Names the odd detail." & LF)
+            and then Has (Asked, "- p-00000003 Counts things aloud." & LF),
+            "traits and candidates with their ids: " & Asked);
+         Assert
+           (Has
+              (Asked, "- p-00000001 The seed: Dry and " & Long & " end" & LF),
+            "the seed, whole and on one line");
+         Assert
+           (Has (Asked, Trait_Rules) and then Has (Asked, "not invent")
+            and then
+              Has
+                (Asked,
+                 ",""traits"":[{""id"":"""",""text"":"""",""turn"":1}]}"),
+            "the rules and the form of the answer");
+         Assert
+           (Has (Asked, LF & "4. ""traits""")
+            and then Has (Both, LF & "6. ""traits""")
+            and then Has (Both, """stand"":"""",""traits"":[{"),
+            "the next number, with and without memories");
+      end;
+   end Asking_For_Traits;
+
+   procedure What_Traits_Are_Taken (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      function Read (Traits : String; Shows : Part := All_Of_It)
+         return Replay_Answer is
+        (Read_Replay
+           ("{""traits"":[" & Traits & "]}", A_Session, Shows, [], Codex,
+            Common, Trait_Ids => ["p-1", "p-2"]));
+
+      function One (Id, Text : String; Turn : String := "2") return String is
+        ("{""id"":""" & Id & """,""text"":""" & Text & """,""turn"":" & Turn
+         & "}");
+
+      Too_Long : constant String (1 .. Personalities.Largest_Trait + 1) :=
+        [others => 'x'];
+
+      R : Replay_Answer :=
+        Read
+          (One ("p-1", "In other words.") & "," & One ("", " Asks why. ")
+           & "," & One ("p-1", "") & "," & One ("", "Asks why.") & ","
+           & One ("p-9", "Unknown.") & ",7");
+   begin
+      Assert
+        (R.Ok and then Natural (R.Traits.Length) = 2,
+         "each once, and no unknown id:" & R.Traits.Length'Image);
+      Assert
+        (R.Traits (1).Id = "p-1" and then R.Traits (1).Text = ""
+         and then R.Traits (1).Turn = 2,
+         "one that is known goes by its id");
+      Assert
+        (R.Traits (2).Id = "" and then R.Traits (2).Text = "Asks why.",
+         "a new one by its text");
+
+      R :=
+        Read
+          (One ("", "") & "," & One ("", Too_Long) & ","
+           & One ("", "password=hunter2hunter2"));
+      Assert (R.Ok and then R.Traits.Is_Empty, "texts that are no trait");
+
+      R :=
+        Read
+          (One ("p-1", "", "1") & "," & One ("p-1", "", "3") & ","
+           & One ("p-1", "", "6") & "," & One ("p-1", "", """2"""));
+      Assert (R.Traits.Is_Empty, "only a turn of the agent");
+      R := Read (One ("p-1", ""), (First => 1, New_From => 3, Last => 5));
+      Assert (R.Traits.Is_Empty, "not a turn that was replayed before");
+
+      R :=
+        Read
+          (One ("", "A.") & "," & One ("", "B.") & "," & One ("", "C.") & ","
+           & One ("", "D.") & "," & One ("p-2", ""));
+      Assert
+        (Natural (R.Traits.Length) = 4 and then R.Traits (3).Text = "C."
+         and then R.Traits (4).Id = "p-2",
+         "three new ones at most, and those that are known");
+   end What_Traits_Are_Taken;
 
    procedure Fragments_Of_A_Note (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -462,6 +577,11 @@ package body Synapse.Brain.Agents.Sleep_Prompts.Tests is
       Register_Routine
         (T, What_Memories_Are_Taken'Access,
          "What memories are taken from the answer");
+      Register_Routine
+        (T, Asking_For_Traits'Access, "A replay that asks for traits");
+      Register_Routine
+        (T, What_Traits_Are_Taken'Access,
+         "What traits are taken from the answer");
       Register_Routine
         (T, Fragments_Of_A_Note'Access, "The fragments of a note");
       Register_Routine (T, A_Narrower_Cue'Access, "A narrower cue");

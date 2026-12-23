@@ -94,3 +94,11 @@ SYNAPSE_GRAMMARS_DIR="$HOME/.cache/synapse/grammars"
 # The same for small things and for open points that were closed. Default 7 if
 # unset.
 #SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS=7
+
+# The character of the agent, which grows from a seed: on or off. off neither
+# loads it nor lets it change. Default on if unset.
+#SYNAPSE_PERSONALITY=on
+
+# Which trait leaves a full personality: oldest (the one that has not shown for
+# the longest time) or random. Default oldest if unset.
+#SYNAPSE_PERSONALITY_EVICT=oldest

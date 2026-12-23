@@ -4,7 +4,7 @@ with Ada.Strings.Unbounded;
 with Synapse.Brain.Fragments;
 with Synapse.Core.Options;
 
---  The entries of the record: what happened in the sessions, each as one line
+--  The entries of the record: what happened in the episodes, each as one line
 --  of JSON.
 
 package Synapse.Brain.Entries is
@@ -13,8 +13,8 @@ package Synapse.Brain.Entries is
 
    type Entry_Kind is
      (
-      --  A session began, or went on with an empty context.
-      Session_Started,
+      --  An episode began, or went on with an empty context.
+      Episode_Began,
 
       --  A fragment or a pointer to a note was shown because of a trigger.
       Fired,
@@ -46,7 +46,7 @@ package Synapse.Brain.Entries is
       --  Two fragments contradict each other, for a person to decide.
       Contradiction,
 
-      --  The transcript of a session was replayed.
+      --  The trace of an episode was replayed.
       Replayed,
 
       --  A sleep run started.
@@ -62,28 +62,28 @@ package Synapse.Brain.Entries is
       --  A sleep run asked whether two fragments contradict each other.
       Compared,
 
-      --  A session wrote an experience. Its text is never in the record, so
+      --  An episode wrote an experience. Its text is never in the record, so
       --  that it is gone when the experience is deleted.
       Remembered);
 
-   package Turn_Numbers is new Ada.Containers.Vectors (Positive, Positive);
+   package Step_Numbers is new Ada.Containers.Vectors (Positive, Positive);
 
    --  One entry, with the members its kind uses. The default is there so that
    --  a vector can hold entries of every kind.
-   type Item (Kind : Entry_Kind := Session_Started) is record
+   type Item (Kind : Entry_Kind := Episode_Began) is record
       --  RFC 3339.
       At_Time : Unbounded_String;
 
       Origin  : Unbounded_String;
-      Session : Unbounded_String;
+      Episode : Unbounded_String;
       Topic   : Unbounded_String;
 
       --  Without `others`, so that a new kind does not compile until its
       --  members are decided.
       case Kind is
-         when Session_Started =>
+         when Episode_Began =>
             Cleared    : Boolean := False;
-            Transcript : Unbounded_String;
+            Trace : Unbounded_String;
 
          when Searched | Gap =>
             Query : Unbounded_String;
@@ -92,19 +92,19 @@ package Synapse.Brain.Entries is
             Made : Fragments.Fragment;
 
          when Replayed =>
-            --  How many turns were replayed, from the first one on.
+            --  How many steps were replayed, from the first one on.
             Count : Natural := 0;
 
             --  Those since the last replay in which something was corrected,
-            --  counted from 1 in the whole transcript.
-            Corrections : Turn_Numbers.Vector;
+            --  counted from 1 in the whole trace.
+            Corrections : Step_Numbers.Vector;
 
          when Slept =>
             --  The report file.
             Text : Unbounded_String;
 
          when Asked =>
-            Tokens : Natural := 0;
+            Cost : Natural := 0;
 
          when Fired | Stopped | Used | Note_Changed | Trigger_Set
             | Trigger_Dropped | Pinned | Unpinned | Retired | Contradiction

@@ -11,6 +11,7 @@ with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
 with Synapse.Brain.Lookups;
 with Synapse.Brain.Memory_Source;
+with Synapse.Brain.Personalities;
 with Synapse.Brain.Record_File;
 with Synapse.Brain.Store;
 with Synapse.Core.JSON;
@@ -168,12 +169,12 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
       Adapters.File_Bytes.Write (Path (W.Dir, Id & ".jsonl"), Text);
       Add
         (W,
-         (Kind       => Entries.Session_Started,
+         (Kind       => Entries.Episode_Began,
           At_Time    => +At_Time,
           Origin     => Origin_Of (Harness),
-          Session    => +Id,
+          Episode    => +Id,
           Topic      => +"wd",
-          Transcript => +Path (W.Dir, Id & ".jsonl"),
+          Trace      => +Path (W.Dir, Id & ".jsonl"),
           others     => <>));
    end Record_Session;
 
@@ -267,7 +268,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
              (B,
               (Text    => +"Run the parser tests",
                Topic   => +"wd",
-               Session => +"s2",
+               Episode => +"s2",
                Origin  => +"codex",
                others  => <>),
               2);
@@ -276,10 +277,10 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
            (Has (To_String (A.Text), "Run one test with just test-one."),
             "it wakes at the same prompt: " & To_String (A.Text));
          Assert
-           (B.Fragments.First_Element.Source = "session claude:s1",
+           (B.Fragments.First_Element.Source = "episode claude:s1",
             "its source");
          Assert
-           (B.Sessions ("s1").Replayed = 4, "how far it was replayed");
+           (B.Episodes ("s1").Replayed = 4, "how far it was replayed");
          Assert (B.Last_Sleep ("claude") = "2026-02-01", "the day");
          Assert (B.Built = "2026-02-01T10:00:00Z", "a nap at the end");
       end;
@@ -392,10 +393,10 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          "a second would go over half of it:"
          & Asked (W.Model, Replay)'Image);
       Assert
-        (Recorded (W, Entries.Replayed).First_Element.Session = "s3",
+        (Recorded (W, Entries.Replayed).First_Element.Episode = "s3",
          "the newest first");
       Assert
-        (Recorded (W, Entries.Asked).First_Element.Tokens = 3_000,
+        (Recorded (W, Entries.Asked).First_Element.Cost = 3_000,
          "what it used");
 
       Assert (Sleep (W, Codex).State = Done, "another run that day");
@@ -409,7 +410,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
       W.Set.Sleep_Tokens := 10_000;
       Sleep_Well (W);
       Assert
-        (Recorded (W, Entries.Replayed).Last_Element.Session = "s2",
+        (Recorded (W, Entries.Replayed).Last_Element.Episode = "s2",
          "the next day it goes on");
       Remove (W.Dir);
    exception
@@ -818,12 +819,12 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
                  & """Text of right"""),
             "a correction by hand: " & Text);
          Assert
-           (Has (Text, "Commands with ""hurl"" failed in 5 sessions"),
+           (Has (Text, "Commands with ""hurl"" failed in 5 episodes"),
             "a frequent mistake: " & Text);
          Assert
-           (Has (Text, "used 1900 tokens of the 4000"), "its use: " & Text);
+           (Has (Text, "cost 1900 tokens of the 4000"), "its use: " & Text);
          Assert
-           (Has (Text, "next time: 4 sessions"), "what is left: " & Text);
+           (Has (Text, "next time: 4 episodes"), "what is left: " & Text);
          Assert
            (Recorded (W, Entries.Slept).First_Element.Text
             = Store.Report_Path (Root (W), "2026-02-01"),
@@ -881,7 +882,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
       end if;
       E.What.Text := +Text;
       E.What.Topic := +Topic;
-      E.What.Source := +"session codex:other";
+      E.What.Source := +"episode codex:other";
       E.Made := +At_Time;
       E.Changed := +At_Time;
       Store.Remember (Root (W), E, "", W.Set, Id, Why);
@@ -913,7 +914,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
       W   : World;
       Why : Unbounded_String;
    begin
-      W.Set.Experience_Session := 2;
+      W.Set.Experience_Episode := 2;
       Record_Session (W, "s1", A_Session);
       W.Model.Says (Replay).Append
         (+Memories
@@ -932,7 +933,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
             and then E.Days.Contains ("2026-01-31"),
             "of the day of the session: " & To_String (E.Changed));
          Assert
-           (E.What.Source = "session claude:s1" and then E.What.Topic = "wd"
+           (E.What.Source = "episode claude:s1" and then E.What.Topic = "wd"
             and then E.What.Title = "Parser",
             "its source, project and matter");
          Assert
@@ -946,7 +947,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
            (Has
               (Report_Of (W, "2026-02-01"),
                "A memory of 2026-01-31, about wd (" & To_String (E.What.Id)
-               & ", from session claude:s1)."),
+               & ", from episode claude:s1)."),
             "the report: " & Report_Of (W, "2026-02-01"));
 
          --  What the person deletes is gone from the reports too.
@@ -988,7 +989,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
               (W,
                (Kind    => Entries.Remembered,
                 Origin  => +"claude",
-                Session => +"s1",
+                Episode => +"s1",
                 Target  => +"e-1",
                 others  => <>));
          end if;
@@ -1026,7 +1027,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
         (not Has (To_String (W.Model.Prompts (1)), "Newer stand."),
          "one from later is nothing to carry on");
       Assert
-        (Remembered (W, "Newer stand.").What.Source = "session codex:other"
+        (Remembered (W, "Newer stand.").What.Source = "episode codex:other"
          and then Number (W) = 2,
          "both stay");
       Assert
@@ -1055,7 +1056,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
         (Has (To_String (W.Model.Prompts (1)), "Older stand."),
          "the model sees it, also from another harness");
       Assert
-        (Remembered (W, "Newer stand.").What.Source = "session claude:s1"
+        (Remembered (W, "Newer stand.").What.Source = "episode claude:s1"
          and then Number (W) = 1,
          "and what it says takes its place");
       Remove (W.Dir);
@@ -1076,7 +1077,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
         (W,
          (Kind    => Entries.Fired,
           Origin  => +"claude",
-          Session => +"s1",
+          Episode => +"s1",
           Target  => Id,
           others  => <>));
       W.Model.Says (Replay).Append
@@ -1088,8 +1089,8 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
             "- " & To_String (Id) & " parser: It waits."),
          "it is among what the session was shown");
       Assert
-        (Base_Of (W).Acts (To_String (Id)).First_Element.Session
-         = "session claude:s1",
+        (Base_Of (W).Acts (To_String (Id)).First_Element.Episode
+         = "episode claude:s1",
          "a use by that session");
       Remove (W.Dir);
    exception
@@ -1184,7 +1185,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          Mine      : Ids (1 .. 3);
          Of_Others : Ids (1 .. 3);
       begin
-         W.Set.Experience_Session := 10;
+         W.Set.Experience_Episode := 10;
          Remember_Three (W, Mine);
          Remember_Three (W, Of_Others, First => 4, Topic => "other");
          W.Model.Says (Same).Append (+Answer);
@@ -1215,7 +1216,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
       Why    : Unbounded_String;
       Newest : Unbounded_String;
    begin
-      W.Set.Experience_Session := 10;
+      W.Set.Experience_Episode := 10;
       Remember (W, "one", "One.", "2026-01-30T12:00:00Z", Newest);
       Remember (W, "two", "Two.", "2026-01-31T12:00:00Z", Newest);
       Remember (W, "", "The stand.", "2026-01-29T12:00:00Z", Newest);
@@ -1255,6 +1256,291 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          Remove (W.Dir);
          raise;
    end When_It_Is_Asked;
+
+   ---------------------------------------------------------------------------
+   --  The personality
+   ---------------------------------------------------------------------------
+
+   A_Trait : constant String := "Names the odd case first.";
+
+   procedure Seed (W : World) is
+      Why : Unbounded_String;
+   begin
+      Store.Seed_Personality
+        (Root (W), "Be curious.", "2026-01-01T10:00:00Z", Why);
+      Assert (Why = "", "a seed: " & To_String (Why));
+   end Seed;
+
+   function Character_Of (W : World) return Personalities.Personality is
+     (Personalities.State_Of (Store.Personality_Changes (Root (W))));
+
+   function Newest_Trait (W : World) return Personalities.Trait is
+     (Character_Of (W).Traits.First_Element);
+
+   function Newest_Candidate (W : World) return Personalities.Trait is
+     (Character_Of (W).Candidates.First_Element);
+
+   --  A line of a transcript of Claude Code with words of the agent.
+   function Agent_Says (Text, At_Time : String) return String is
+     ("{""type"":""assistant"",""isSidechain"":false,""timestamp"":"""
+      & At_Time & """,""message"":{""role"":""assistant"",""content"":"
+      & "[{""type"":""text"",""text"":" & Quoted (Text) & "}]}}" & LF);
+
+   --  The same of Codex.
+   function Codex_Agent_Says (Text, At_Time : String) return String is
+     ("{""timestamp"":""" & At_Time & """,""type"":""event_msg"",""payload"":"
+      & "{""type"":""item_completed"",""item"":{""type"":""AgentMessage"","
+      & """content"":[{""type"":""text"",""text"":" & Quoted (Text)
+      & "}]}}}" & LF);
+
+   --  The session Id with one answer of the agent, on that day of January.
+   procedure Record_Answer
+     (W       : World;
+      Id, Day : String;
+      Harness : Harness_Kind := Claude)
+   is
+      At_Time : constant String := "2026-01-" & Day & "T09:30:00.000Z";
+   begin
+      Record_Session
+        (W, Id,
+         (if Harness = Codex then Codex_Agent_Says ("Look here.", At_Time)
+          else Agent_Says ("Look here.", At_Time)),
+         Harness, "2026-01-" & Day & "T09:00:00Z");
+   end Record_Answer;
+
+   --  An answer to the replay question with the trait Text, or that Id.
+   function Shows_Trait
+     (Text : String; Id : String := ""; Turn : String := "1") return String
+   is ("{""traits"":[{""id"":""" & Id & """,""text"":""" & Text
+       & """,""turn"":" & Turn & "}]}");
+
+   --  What a session says itself with the command.
+   procedure Notice (W : World; Text, Session, At_Time : String) is
+      Added : Personalities.Change_Vectors.Vector;
+      Why   : Unbounded_String;
+   begin
+      Store.Notice_Traits
+        (Root (W),
+         [Personalities.Sighting'
+            (Text    => +Text,
+             Episode => +Session,
+             Shown   => +At_Time,
+             others  => <>)],
+         At_Time, W.Set, Added, Why);
+      Assert (Why = "" and then not Added.Is_Empty, "noticed: " & Text);
+   end Notice;
+
+   procedure A_Trait_Enters (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      W  : World;
+      Id : constant String := Personalities.Id_For (A_Trait);
+   begin
+      --  The transcripts are there, but nothing of experience is wanted.
+      W.Set.Experience := False;
+      Record_Answer (W, "s1", "28");
+      Seed (W);
+      Record_Answer (W, "s2", "29");
+      W.Model.Says (Replay).Append (+Shows_Trait (A_Trait));
+      W.Model.Says (Replay).Append (+Shows_Trait ("", Id));
+      Sleep_Well (W);
+      Assert
+        (Has (To_String (W.Model.Prompts (1)), "The seed: Be curious.")
+         and then Has (To_String (W.Model.Prompts (2)), Id & " " & A_Trait),
+         "each question knows what the one before it noticed");
+      Assert
+        (Character_Of (W).Traits.Last_Index = 1
+         and then Newest_Candidate (W).Episodes.Last_Index = 2,
+         "two sessions are not enough");
+      Assert
+        (Has
+           (Report_Of (W, "2026-02-01"), "The personality did not change."),
+         "and give no line");
+
+      Record_Answer (W, "s3", "30");
+      W.Clock.Now := +"2026-02-02T10:00:00Z";
+      W.Model.Says (Replay).Append (+Shows_Trait ("", Id));
+      Sleep_Well (W);
+      Assert
+        (Character_Of (W).Traits.Last_Index = 2
+         and then Newest_Trait (W).Text = A_Trait
+         and then Newest_Trait (W).Last_Shown
+                  = "2026-01-30T09:30:00Z",
+         "the third lets it in, at the time of its turn");
+      Assert
+        (Has
+           (Report_Of (W, "2026-02-02"),
+            "- """ & A_Trait & """ is a part of it now. It showed in episode "
+            & "claude:s2, episode claude:s1, episode claude:s3."),
+         "the report: " & Report_Of (W, "2026-02-02"));
+      Remove (W.Dir);
+   exception
+      when others =>
+         Remove (W.Dir);
+         raise;
+   end A_Trait_Enters;
+
+   procedure Noticed_By_The_Session_Too (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      W : World;
+   begin
+      Record_Answer (W, "s1", "28");
+      Seed (W);
+      Notice (W, A_Trait, "episode claude:s1", "2026-01-28T09:40:00Z");
+      Notice (W, A_Trait, "episode claude:s2", "2026-01-29T09:40:00Z");
+      W.Model.Says (Replay).Append (+Shows_Trait (A_Trait));
+      Sleep_Well (W);
+      Assert
+        (Newest_Candidate (W).Episodes.Last_Index = 2,
+         "the same session counts once");
+
+      Record_Answer (W, "s3", "30");
+      W.Model.Says (Replay).Append (+Shows_Trait (A_Trait));
+      Sleep_Well (W);
+      Assert
+        (Newest_Trait (W).Text = A_Trait,
+         "and both ways count together");
+      Remove (W.Dir);
+   exception
+      when others =>
+         Remove (W.Dir);
+         raise;
+   end Noticed_By_The_Session_Too;
+
+   procedure A_Trait_In_Two_Parts (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      W    : World;
+      Text : Unbounded_String;
+   begin
+      for I in 1 .. 40 loop
+         Append
+           (Text,
+            Agent_Says ([1 .. 2_000 => 'x'], "2026-01-31T09:30:00.000Z"));
+      end loop;
+      Record_Session (W, "s1", To_String (Text));
+      Seed (W);
+      W.Model.Says (Replay).Append (+Shows_Trait (A_Trait));
+      W.Model.Says (Replay).Append (+Shows_Trait (A_Trait, Turn => "40"));
+      Sleep_Well (W);
+      Assert (Asked (W.Model, Replay) = 2, "two parts");
+      Assert
+        (Character_Of (W).Candidates.Last_Index = 1
+         and then Newest_Candidate (W).Episodes.Last_Index = 1,
+         "one session");
+      Assert
+        (Store.Personality_Changes (Root (W)).Last_Index = 2,
+         "noticed once");
+      Remove (W.Dir);
+   exception
+      when others =>
+         Remove (W.Dir);
+         raise;
+   end A_Trait_In_Two_Parts;
+
+   procedure Traits_Of_Two_Harnesses (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      W : World;
+   begin
+      Record_Answer (W, "s1", "28");
+      Record_Answer (W, "s2", "29");
+      Record_Answer (W, "s3", "30", Codex);
+      Seed (W);
+      for I in 1 .. 3 loop
+         W.Model.Says (Replay).Append (+Shows_Trait (A_Trait));
+      end loop;
+      Sleep_Well (W);
+      Assert
+        (Asked (W.Model, Replay) = 2
+         and then Character_Of (W).Traits.Last_Index = 1,
+         "those of Claude Code alone are two");
+      Assert (Sleep (W, Codex).State = Done, "the run of Codex");
+      Assert
+        (Asked (W.Model, Replay) = 3
+         and then Newest_Trait (W).Text = A_Trait
+         and then Newest_Trait (W).Episodes.Last_Element
+                  = "episode codex:s3",
+         "with the one of Codex it enters");
+      Remove (W.Dir);
+   exception
+      when others =>
+         Remove (W.Dir);
+         raise;
+   end Traits_Of_Two_Harnesses;
+
+   procedure No_Traits_Wanted (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      procedure Check (Seeded : Boolean) is
+         W : World;
+      begin
+         Record_Answer (W, "s1", "28");
+         if Seeded then
+            Seed (W);
+            W.Set.Personality := False;
+         end if;
+         W.Model.Says (Replay).Append (+Shows_Trait (A_Trait));
+         Sleep_Well (W);
+         Assert
+           (not Has (To_String (W.Model.Prompts (1)), """traits"""),
+            "it is not asked");
+         Assert
+           (Store.Personality_Changes (Root (W)).Last_Index
+            = (if Seeded then 1 else 0),
+            "and what comes anyway is not taken");
+         Assert
+           (Ada.Directories.Exists (Store.Personality_Path (Root (W)))
+            = Seeded,
+            "there is no file without a seed");
+         Remove (W.Dir);
+      exception
+         when others =>
+            Remove (W.Dir);
+            raise;
+      end Check;
+   begin
+      Check (Seeded => False);
+      Check (Seeded => True);
+   end No_Traits_Wanted;
+
+   procedure A_Full_Personality (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      W : World;
+
+      procedure Notice_On (Text : String; Day : Positive) is
+         Digit : constant Character := Character'Val (48 + Day);
+      begin
+         Notice
+           (W, Text, "episode claude:n" & Digit,
+            "2026-01-0" & Digit & "T12:00:00Z");
+      end Notice_On;
+   begin
+      Record_Answer (W, "s1", "28");
+      Seed (W);
+      for I in 1 .. Personalities.Most_Traits - 1 loop
+         for Day in 2 .. 4 loop
+            Notice_On ("Trait" & I'Image, Day);
+         end loop;
+      end loop;
+      Notice_On (A_Trait, 5);
+      Notice_On (A_Trait, 6);
+      W.Model.Says (Replay).Append (+Shows_Trait (A_Trait));
+      Sleep_Well (W);
+      Assert
+        (Character_Of (W).Traits.Last_Index = Personalities.Most_Traits
+         and then Newest_Trait (W).Text = A_Trait
+         and then not Character_Of (W).Traits.Last_Element.Is_Seed,
+         "the one that has not shown for the longest time goes");
+      Assert
+        (Has
+           (Report_Of (W, "2026-02-01"),
+            "- ""Be curious."" is no longer a part of it. It last showed on "
+            & "2026-01-01. It was the seed, of which nothing is left."),
+         "the report: " & Report_Of (W, "2026-02-01"));
+      Remove (W.Dir);
+   exception
+      when others =>
+         Remove (W.Dir);
+         raise;
+   end A_Full_Personality;
 
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
@@ -1329,6 +1615,24 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
       Register_Routine
         (T, When_It_Is_Asked'Access,
          "Whether some say the same is asked only with news");
+      Register_Routine
+        (T, A_Trait_Enters'Access,
+         "A trait of three sessions on three days enters the personality");
+      Register_Routine
+        (T, Noticed_By_The_Session_Too'Access,
+         "What a session noticed itself counts with the replay, once");
+      Register_Routine
+        (T, A_Trait_In_Two_Parts'Access,
+         "A session replayed in two parts counts once");
+      Register_Routine
+        (T, Traits_Of_Two_Harnesses'Access,
+         "Sessions of two harnesses count together");
+      Register_Routine
+        (T, No_Traits_Wanted'Access,
+         "Without a seed or with the setting off no trait is asked for");
+      Register_Routine
+        (T, A_Full_Personality'Access,
+         "A full personality gives up one for a new one");
    end Register_Tests;
 
 end Synapse.Brain.Agents.Sleeps.Tests;

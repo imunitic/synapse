@@ -59,7 +59,7 @@ package Synapse.Commands.Usage is
       "s>:<id> [...]   keep what happened, on stdin" & LF &
       "  brain forget|unmark <id>   delete an experience, or say " &
       "that it is no fact" & LF &
-      "  brain list [--project <prefix>] [--format json|text]   w" &
+      "  brain list [--topic <name>] [--format json|text]   w" &
       "hat the brain holds" & LF &
       "  brain pin|unpin <id>       keep a fragment outside the l" &
       "ist, or put it back" & LF &
@@ -69,6 +69,10 @@ package Synapse.Commands.Usage is
       "and notes, with a model" & LF &
       "  brain report [<date>]      what the sleep runs of a day " &
       "did" & LF &
+      "  personality seed [<prompt>|--file <path>]   begin the cha" &
+      "racter of the agents, or from stdin" & LF &
+      "  personality notice|show|log|reset [...]   a trait that sh" &
+      "owed, what there is, what changed, and back" & LF &
       "  vault-read <path>          a note's full body" & LF &
       "  vault-write <path>         write a note's full body, fro" &
       "m stdin" & LF &

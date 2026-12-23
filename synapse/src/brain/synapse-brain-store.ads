@@ -5,15 +5,19 @@ with Synapse.Brain.Base;
 with Synapse.Brain.Base_Format;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Experiences;
+with Synapse.Brain.Personalities;
 with Synapse.Brain.Source;
 with Synapse.Core.Text_Lists;
 
---  The brain on disk: the record, the base, the experiences and what belongs
---  to them, in one folder. Every program reaches these files through this
---  unit.
+--  The brain on disk: the record, the base, the experiences, the personality
+--  and what belongs to them, in one folder. Every program reaches these files
+--  through this unit.
 --
 --  The experiences are in a file of their own, which is rewritten as a whole,
 --  and nowhere else. So one that is deleted is gone.
+--
+--  The personality is a file of changes that only grows. It is no part of the
+--  base and of what Open gives.
 --
 --  Root is always that of Adapters.Work_Dirs. With "", which is no root,
 --  there is no brain and nothing is written. Nothing here raises.
@@ -36,6 +40,10 @@ package Synapse.Brain.Store is
      (Folder (Root) & "/experience.jsonl");
    function Experience_Lock (Root : String) return String is
      (Folder (Root) & "/experience.lock");
+   function Personality_Path (Root : String) return String is
+     (Folder (Root) & "/personality.jsonl");
+   function Personality_Lock (Root : String) return String is
+     (Folder (Root) & "/personality.lock");
    function Reports (Root : String) return String is
      (Folder (Root) & "/reports");
 
@@ -127,5 +135,32 @@ package Synapse.Brain.Store is
 
    --  Makes the experience Id a candidate since Now.
    procedure Mark (Root, Id, Now : String; Why : out Unbounded_String);
+
+   --  Every change of the personality, or none when there is no file.
+   function Personality_Changes
+     (Root : String) return Personalities.Change_Vectors.Vector;
+
+   --  The three below write one after the other: each waits for the one
+   --  before it, so none is lost and the last one wins. Why is "" when it was
+   --  done.
+
+   --  Refuses when there is a personality.
+   procedure Seed_Personality
+     (Root, Text, Now : String; Why : out Unbounded_String);
+
+   --  Works Seen in as Personalities.Notice does. Added is what came to the
+   --  file. Refuses when there is no personality.
+   procedure Notice_Traits
+     (Root     : String;
+      Seen     : Personalities.Sighting_Vectors.Vector;
+      Now      : String;
+      Settings : Adapters.Brain_Settings.Settings;
+      Added    : out Personalities.Change_Vectors.Vector;
+      Why      : out Unbounded_String);
+
+   --  To is a date, or "" for the seed. Refuses when there is no personality,
+   --  or none yet on that date.
+   procedure Reset_Personality
+     (Root, To, Now : String; Why : out Unbounded_String);
 
 end Synapse.Brain.Store;

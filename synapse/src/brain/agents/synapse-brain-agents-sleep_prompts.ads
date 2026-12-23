@@ -1,10 +1,11 @@
 with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
-with Synapse.Brain.Agents.Episodes;
+with Synapse.Brain.Agents.Conversations;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Personalities;
 with Synapse.Core.Text_Lists;
 
 --  What the sleep run asks the model, and what it takes from the answers.
@@ -52,7 +53,8 @@ package Synapse.Brain.Agents.Sleep_Prompts is
    --  The part after the first Replayed turns, with as many turns as
    --  Largest_Data allows, at least one new one.
    function Next_Part
-     (Turns : Episodes.Turn_Vectors.Vector; Replayed : Natural) return Part
+     (Turns : Conversations.Turn_Vectors.Vector; Replayed : Natural)
+      return Part
    with Pre => Replayed < Natural (Turns.Length);
 
    --  Shown has a line for everything the session was shown or opened, a
@@ -60,12 +62,18 @@ package Synapse.Brain.Agents.Sleep_Prompts is
    --
    --  With Asks_Memories it also asks what happened and where the work
    --  stands. Stand is what is known of that so far, or "".
+   --
+   --  With Asks_Traits it also asks which traits of the agent showed, and
+   --  gives those of Character, the candidates too, with their ids.
    function Replay
-     (Turns         : Episodes.Turn_Vectors.Vector;
+     (Turns         : Conversations.Turn_Vectors.Vector;
       Shows         : Part;
       Shown, Stored : Core.Text_Lists.Vector;
       Asks_Memories : Boolean := False;
-      Stand         : String := "") return String;
+      Stand         : String := "";
+      Asks_Traits   : Boolean := False;
+      Character     : Personalities.Personality := (others => <>))
+      return String;
 
    --  An experience as the model proposes it, never a stand.
    type Memory is record
@@ -79,17 +87,35 @@ package Synapse.Brain.Agents.Sleep_Prompts is
 
    package Memory_Vectors is new Ada.Containers.Vectors (Positive, Memory);
 
+   --  A trait that showed at a turn of the agent.
+   type Seen_Trait is record
+      --  Of a trait or candidate in the question, or "" for a new one.
+      Id   : Unbounded_String;
+
+      --  Of a new one, else "".
+      Text : Unbounded_String;
+      Turn : Positive := 1;
+   end record;
+
+   package Seen_Trait_Vectors is new
+     Ada.Containers.Vectors (Positive, Seen_Trait);
+
+   --  The most new traits that are taken from one answer.
+   Most_New_Traits : constant := 3;
+
    type Replay_Answer (Ok : Boolean := False) is record
       case Ok is
          when True =>
             --  The fragments the agent acted on.
             Used        : Core.Text_Lists.Vector;
-            Corrections : Entries.Turn_Numbers.Vector;
+            Corrections : Entries.Step_Numbers.Vector;
             Lessons     : Draft_Vectors.Vector;
             Memories    : Memory_Vectors.Vector;
 
             --  Where the work stands, or "".
             Stand       : Unbounded_String;
+
+            Traits      : Seen_Trait_Vectors.Vector;
 
          when False =>
             null;
@@ -106,17 +132,22 @@ package Synapse.Brain.Agents.Sleep_Prompts is
    --    count as one turn, as in a lookup,
    --  - a lesson that is left with nothing but Common words as its cue,
    --  - a memory or a stand whose text cannot be that of one, and a memory
-   --    whose matter has only Common words.
+   --    whose matter has only Common words,
+   --  - a trait with an id that is not in Trait_Ids, a new one whose text
+   --    cannot be that of one, one that showed at no new turn of the agent,
+   --    the second of the same id or text, and new ones after
+   --    Most_New_Traits.
    --
    --  The variants of a cue need not occur in the turn. They count only for a
    --  lesson whose cue does.
    function Read_Replay
      (Answer    : String;
-      Turns     : Episodes.Turn_Vectors.Vector;
+      Turns     : Conversations.Turn_Vectors.Vector;
       Shows     : Part;
       Shown_Ids : Core.Text_Lists.Set;
       Harness   : Harness_Kind;
-      Common    : Core.Text_Lists.Set) return Replay_Answer;
+      Common    : Core.Text_Lists.Set;
+      Trait_Ids : Core.Text_Lists.Set := []) return Replay_Answer;
 
    ---------------------------------------------------------------------------
    --  Condensing a note

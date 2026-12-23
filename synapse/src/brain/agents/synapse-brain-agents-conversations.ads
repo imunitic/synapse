@@ -3,7 +3,7 @@ with Ada.Strings.Unbounded;
 
 --  What happened in a session, in the same form whatever the harness.
 
-package Synapse.Brain.Agents.Episodes is
+package Synapse.Brain.Agents.Conversations is
 
    use Ada.Strings.Unbounded;
 
@@ -33,4 +33,4 @@ package Synapse.Brain.Agents.Episodes is
 
    package Turn_Vectors is new Ada.Containers.Vectors (Positive, Turn);
 
-end Synapse.Brain.Agents.Episodes;
+end Synapse.Brain.Agents.Conversations;

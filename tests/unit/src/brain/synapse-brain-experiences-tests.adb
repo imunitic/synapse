@@ -31,14 +31,14 @@ package body Synapse.Brain.Experiences.Tests is
    function Noon (Day : Positive) return String is
      ("2026-12-" & Two_Digits (Day) & "T12:00:00Z");
 
-   function Source_Of (Session : String) return Unbounded_String is
-     (+("session claude:" & Session));
+   function Source_Of (Episode : String) return Unbounded_String is
+     (+("episode claude:" & Episode));
 
    --  An experience as a command hands it to Remember.
    function Written
      (Matter  : String;
       At_Time : String          := Now;
-      Session : String          := "s-1";
+      Episode : String          := "s-1";
       Kind    : Experience_Kind := Happened;
       Text    : String          := "It was done, because it was needed.";
       Topic   : String          := "demo") return Experience
@@ -51,7 +51,7 @@ package body Synapse.Brain.Experiences.Tests is
       Result.Changed      := +At_Time;
       Result.What.Text    := +Text;
       Result.What.Topic   := +Topic;
-      Result.What.Source  := Source_Of (Session);
+      Result.What.Source  := Source_Of (Episode);
       if Kind /= Stand then
          Result.What.Title := +Matter;
          Cue.Terms.Append (+Matter);
@@ -70,7 +70,7 @@ package body Synapse.Brain.Experiences.Tests is
       Result : Experience := Written (Id, Changed, Kind => Kind);
    begin
       Result.What.Id       := +Id;
-      Result.First_Session := Result.What.Source;
+      Result.First_Episode := Result.What.Source;
       Result.Marked        := +Marked;
       return Result;
    end Kept;
@@ -181,7 +181,7 @@ package body Synapse.Brain.Experiences.Tests is
         (Id'Length = 10 and then Id (Id'First .. Id'First + 1) = "e-",
          "got: " & Id);
       Assert (E.What.Id = Id, "has the id");
-      Assert (E.First_Session = Source_Of ("s-1"), "its first session");
+      Assert (E.First_Episode = Source_Of ("s-1"), "its first episode");
       Assert (E.Days.Length in 1 and then E.Days.Contains ("2026-12-23"),
               "its day");
       Assert
@@ -208,8 +208,8 @@ package body Synapse.Brain.Experiences.Tests is
       Assert (Items.Last_Index = 1, "is replaced");
       Assert (Items (1).Kind = Closed_Point, "the new kind");
       Assert (Items (1).What.Text = "Now closed.", "the new text");
-      Assert (Items (1).What.Source = Source_Of ("s-2"), "the new session");
-      Assert (Items (1).First_Session = Source_Of ("s-1"), "the first one");
+      Assert (Items (1).What.Source = Source_Of ("s-2"), "the new episode");
+      Assert (Items (1).First_Episode = Source_Of ("s-1"), "the first one");
       Assert (Items (1).Made = Noon (20), "when it was made");
       Assert (Items (1).Changed = Noon (22), "when it was changed");
       Assert (Items (1).Marked = Noon (20), "the mark");
@@ -236,7 +236,7 @@ package body Synapse.Brain.Experiences.Tests is
       Assert (Items (1) = Before, "only its day is added");
    end An_Older_One;
 
-   procedure What_A_Session_Can_Write (T : in out Test_Cases_Class) is
+   procedure What_A_Episode_Can_Write (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Items  : Vectors.Vector;
       Unused : Unbounded_String;
@@ -250,12 +250,13 @@ package body Synapse.Brain.Experiences.Tests is
       end loop;
       Check_Refused
         (Items, Written ("one more"),
-         "written 5 already, and can only replace one by writing on the same"
-         & " matter: weather; matter 2; matter 3; matter 4; matter 5");
+         "there are 5 from this episode already, so another one can only"
+         & " replace one of them, by writing on the same matter: weather;"
+         & " matter 2; matter 3; matter 4; matter 5");
       Unused := +Taken (Items, Written ("matter 5"));
-      Unused := +Taken (Items, Written ("one more", Session => "s-2"));
+      Unused := +Taken (Items, Written ("one more", Episode => "s-2"));
       Assert (Items.Last_Index = 7, "the stand, five and one of another");
-   end What_A_Session_Can_Write;
+   end What_A_Episode_Can_Write;
 
    procedure The_Length_Of_A_Text (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -352,7 +353,7 @@ package body Synapse.Brain.Experiences.Tests is
       end loop;
       Items.Insert (50, Kept ("oldest", Noon (9)));
       Assert (Items.Last_Index = 101, "the stand and 100 others");
-      Unused := +Taken (Items, Written ("new", Session => "s-new"));
+      Unused := +Taken (Items, Written ("new", Episode => "s-new"));
       Assert (Items.Last_Index = 101, "as many as before");
       Assert (not Has (Items, "oldest"), "the oldest went");
       Assert (Has (Items, "stand"), "the stand is not counted");
@@ -414,21 +415,21 @@ package body Synapse.Brain.Experiences.Tests is
       Assert (Aged_Alone (E) (1).Marked = "", "a stand gets none");
    end Three_Days_Mark;
 
-   --  Two uses of the experience "e" by Session.
-   function Two_Acts (Session : String) return Act_Maps.Map is
+   --  Two uses of the experience "e" by Episode.
+   function Two_Acts (Episode : String) return Act_Maps.Map is
      (["e" =>
-         [(Source_Of (Session), +Noon (21)),
-          (Source_Of (Session), +Noon (22))]]);
+         [(Source_Of (Episode), +Noon (21)),
+          (Source_Of (Episode), +Noon (22))]]);
 
    procedure Two_Uses_Mark (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       E    : Experience             := Kept ("e");
       Acts : constant Act_Maps.Map := Two_Acts ("s-2");
    begin
-      Assert (Aged_Alone (E, Acts) (1).Marked = Now, "two of another session");
+      Assert (Aged_Alone (E, Acts) (1).Marked = Now, "two of another episode");
       Assert
         (Aged_Alone (E, Two_Acts ("s-1")) (1).Marked = "",
-         "those of the first session do not count");
+         "those of the first episode do not count");
       E.Decided := +Noon (21);
       Assert
         (Aged_Alone (E, Acts) (1).Marked = "",
@@ -497,8 +498,8 @@ package body Synapse.Brain.Experiences.Tests is
         (T, An_Older_One'Access,
          "An older one adds only its day");
       Register_Routine
-        (T, What_A_Session_Can_Write'Access,
-         "A session writes five and one small one");
+        (T, What_A_Episode_Can_Write'Access,
+         "An episode writes five and one small one");
       Register_Routine
         (T, The_Length_Of_A_Text'Access,
          "A stand may be longer than the others");
@@ -516,7 +517,7 @@ package body Synapse.Brain.Experiences.Tests is
          "Three days make a candidate");
       Register_Routine
         (T, Two_Uses_Mark'Access,
-         "Two uses by another session make a candidate");
+         "Two uses by another episode make a candidate");
       Register_Routine
         (T, A_Mark_Holds_For_A_Month'Access,
          "A mark holds for a month");

@@ -31,19 +31,19 @@ package body Synapse.Brain.Base.Tests is
      (B       : in out Base;
       Kind    : Entries.Entry_Kind;
       Target  : String := "";
-      Session : String := "s1";
+      Episode : String := "s1";
       Trigger : String := "";
       Other   : String := "")
    is
       E : Entries.Item (Kind);
    begin
-      E.Session := +Session;
+      E.Episode := +Episode;
       if Kind in Fired | Trigger_Dropped then
          E.Trigger_Id := +Trigger;
       elsif Kind in Note_Changed | Retired | Entries.Contradiction then
          E.Other := +Other;
       end if;
-      if Kind /= Session_Started then
+      if Kind /= Episode_Began then
          E.Target := +Target;
       end if;
       Next (B, E);
@@ -76,14 +76,14 @@ package body Synapse.Brain.Base.Tests is
    procedure Make
      (B       : in out Base;
       F       : Fragments.Fragment;
-      Session : String := "s1";
+      Episode : String := "s1";
       Size    : Positive := 200;
       How     : Adapters.Brain_Settings.Eviction := Oldest) is
    begin
       Next
         (B,
          (Kind    => Fragment_Made,
-          Session => +Session,
+          Episode => +Episode,
           Made    => F,
           others  => <>),
          Size, How);
@@ -101,18 +101,18 @@ package body Synapse.Brain.Base.Tests is
       Next (B, Fired, "f-a", "s2", "t-a");
       Next (B, Fired, "f-a", "s3", "t-a");
       Assert (B.Counts ("t-a") = (Fired => 2, Helped => 0), "two firings");
-      Assert (B.Sessions ("s2").Shown.Contains ("f-a"), "shown");
-      Assert (not B.Sessions.Contains ("s1"), "s1 was shown nothing");
+      Assert (B.Episodes ("s2").Shown.Contains ("f-a"), "shown");
+      Assert (not B.Episodes.Contains ("s1"), "s1 was shown nothing");
       Assert (Place_Of (B, "f-a") = 1, "still in the list");
 
       Next (B, Fired, "f-a", "s2", "t-gone");
       Assert (not B.Counts.Contains ("t-gone"), "an unknown trigger");
       Next (B, Fired, Note, "s2");
-      Assert (B.Sessions ("s2").Shown.Contains (Note), "a pointer");
+      Assert (B.Episodes ("s2").Shown.Contains (Note), "a pointer");
       Assert (B.Counts.Length = 1, "a pointer has no trigger");
       Next (B, Fired, "f-a", "", "t-a");
-      Assert (B.Counts ("t-a").Fired = 3, "without a session");
-      Assert (not B.Sessions.Contains (""), "no session");
+      Assert (B.Counts ("t-a").Fired = 3, "without an episode");
+      Assert (not B.Episodes.Contains (""), "no episode");
    end Fired_Counts_And_Shows;
 
    procedure Used_Moves_And_Helps (T : in out Test_Cases_Class) is
@@ -128,12 +128,12 @@ package body Synapse.Brain.Base.Tests is
 
       Next (B, Fired, "f-a", "s2", "t-a");
       Next (B, Used, "f-a", "s3");
-      Assert (B.Counts ("t-a").Helped = 0, "shown to another session");
+      Assert (B.Counts ("t-a").Helped = 0, "shown to another episode");
       Next (B, Used, "f-a", "s2");
       Assert (B.Counts ("t-a") = (1, 1), "helped");
       Next (B, Used, "f-a", "s2");
       Assert (B.Counts ("t-a") = (1, 1), "once for each firing");
-      Assert (not B.Sessions.Contains ("s3"), "a use alone keeps no session");
+      Assert (not B.Episodes.Contains ("s3"), "a use alone keeps no episode");
       Next (B, Used, "f-none", "s2");
    end Used_Moves_And_Helps;
 
@@ -154,51 +154,51 @@ package body Synapse.Brain.Base.Tests is
       Assert (B.Counts ("t-c").Helped = 0, "c has another source");
    end A_Used_Locator;
 
-   procedure Sessions_Start_And_Clear (T : in out Test_Cases_Class) is
+   procedure Episodes_Start_And_Clear (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       B       : Base;
       Started : Entries.Item :=
-        (Kind       => Session_Started,
-         Session    => +"s2",
-         Transcript => +"/tmp/s2.jsonl",
+        (Kind       => Episode_Began,
+         Episode    => +"s2",
+         Trace => +"/tmp/s2.jsonl",
          others     => <>);
    begin
       Make (B, A_Fragment ("a"));
       Next (B, Started);
       Next (B, Fired, "f-a", "s2", "t-a");
       Next (B, Stopped, "f-b", "s2");
-      Assert (B.Sessions ("s2").Shown.Contains ("f-b"), "shown by the stop");
-      Next (B, (Replayed, Session => +"s2", Count => 7, others => <>));
+      Assert (B.Episodes ("s2").Shown.Contains ("f-b"), "shown by the stop");
+      Next (B, (Replayed, Episode => +"s2", Count => 7, others => <>));
 
-      Started.Transcript := Null_Unbounded_String;
+      Started.Trace := Null_Unbounded_String;
       Next (B, Started);
-      Assert (B.Sessions ("s2").Shown.Length = 2, "resumed");
+      Assert (B.Episodes ("s2").Shown.Length = 2, "resumed");
       Started.Cleared := True;
       Next (B, Started);
-      Assert (B.Sessions ("s2").Shown.Is_Empty, "nothing is shown any more");
-      Assert (B.Sessions ("s2").Stopped.Contains ("f-b"), "still stopped");
-      Assert (B.Sessions ("s2").Transcript = "/tmp/s2.jsonl", "transcript");
-      Assert (B.Sessions ("s2").Replayed = 7, "replayed turns");
+      Assert (B.Episodes ("s2").Shown.Is_Empty, "nothing is shown any more");
+      Assert (B.Episodes ("s2").Stopped.Contains ("f-b"), "still stopped");
+      Assert (B.Episodes ("s2").Trace = "/tmp/s2.jsonl", "trace");
+      Assert (B.Episodes ("s2").Replayed = 7, "replayed turns");
       Next (B, Used, "f-a", "s2");
       Assert (B.Counts ("t-a").Helped = 1, "helped across the clear");
-   end Sessions_Start_And_Clear;
+   end Episodes_Start_And_Clear;
 
-   procedure The_Newest_Sessions_Stay (T : in out Test_Cases_Class) is
+   procedure The_Newest_Episodes_Stay (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       B : Base;
    begin
-      Next (B, Session_Started, Session => "long");
-      Next (B, Session_Started, Session => "quiet");
+      Next (B, Episode_Began, Episode => "long");
+      Next (B, Episode_Began, Episode => "quiet");
       Next (B, Fired, Note, "long");
-      for N in 1 .. Max_Sessions - 1 loop
-         Next (B, Session_Started, Session => "s" & N'Image);
+      for N in 1 .. Max_Episodes - 1 loop
+         Next (B, Episode_Began, Episode => "s" & N'Image);
       end loop;
-      Assert (Natural (B.Sessions.Length) = Max_Sessions, "full");
-      Assert (B.Sessions.Contains ("long"), "seen at work later");
-      Assert (not B.Sessions.Contains ("quiet"), "quiet the longest");
-      Next (B, (Replayed, Session => +"quiet", Count => 1, others => <>));
-      Assert (not B.Sessions.Contains ("quiet"), "a replay is no work");
-   end The_Newest_Sessions_Stay;
+      Assert (Natural (B.Episodes.Length) = Max_Episodes, "full");
+      Assert (B.Episodes.Contains ("long"), "seen at work later");
+      Assert (not B.Episodes.Contains ("quiet"), "quiet the longest");
+      Next (B, (Replayed, Episode => +"quiet", Count => 1, others => <>));
+      Assert (not B.Episodes.Contains ("quiet"), "a replay is no work");
+   end The_Newest_Episodes_Stay;
 
    procedure Pushed_Out (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -206,7 +206,7 @@ package body Synapse.Brain.Base.Tests is
    begin
       Make (B, A_Fragment ("a"));
       Next (B, Fired, "f-a", "s1", "t-a");
-      Make (B, A_Fragment ("b", Source => "session claude:s1"));
+      Make (B, A_Fragment ("b", Source => "episode claude:s1"));
       Make
         (B, A_Fragment ("d", Source => "notes/d.md", Topic => "wd"),
          Size => 2);
@@ -221,7 +221,7 @@ package body Synapse.Brain.Base.Tests is
 
       Make (B, A_Fragment ("e"), Size => 2);
       Assert (not B.Fragments.Contains ("f-b"), "b is gone");
-      Assert (B.Left.Length = 1, "a session is nothing to point to");
+      Assert (B.Left.Length = 1, "an episode is nothing to point to");
 
       Make (B, A_Fragment ("a"));
       Assert (B.Left.Is_Empty, "a is back");
@@ -470,7 +470,7 @@ package body Synapse.Brain.Base.Tests is
    function An_Experience (Name : String) return Experiences.Experience is
    begin
       return E : Experiences.Experience do
-         E.What    := A_Fragment (Name, Source => "session claude:s1");
+         E.What    := A_Fragment (Name, Source => "episode claude:s1");
          E.What.Id := +("e-" & Name);
       end return;
    end An_Experience;
@@ -479,14 +479,14 @@ package body Synapse.Brain.Base.Tests is
       pragma Unreferenced (T);
       B : Base;
 
-      procedure Use_It (Target, Session : String) is
+      procedure Use_It (Target, Episode : String) is
       begin
          Next
            (B,
             (Kind    => Used,
              At_Time => +"2026-12-23T09:00:00+01:00",
              Origin  => +"codex",
-             Session => +Session,
+             Episode => +Episode,
              Target  => +Target,
              others  => <>));
       end Use_It;
@@ -499,13 +499,13 @@ package body Synapse.Brain.Base.Tests is
       Use_It (Note, "s2");
       Next (B, Remembered, "e-b", "s2");
       Assert (B.Acts.Length = 1, "only of the experience that was used");
-      Assert (B.Acts ("e-a").Length = 2, "only with a session");
+      Assert (B.Acts ("e-a").Length = 2, "only with an episode");
       Assert
         (Experiences."="
            (B.Acts ("e-a") (1),
-            (Session => +"session codex:s2",
+            (Episode => +"episode codex:s2",
              At_Time => +"2026-12-23T09:00:00+01:00")),
-         "the session as in a source, and the time");
+         "the episode as in a source, and the time");
       Assert (B.Ordinal = 7, "every entry is counted");
    end Acts_Are_Counted;
 
@@ -563,9 +563,9 @@ package body Synapse.Brain.Base.Tests is
         (T, A_Used_Locator'Access,
          "A used locator counts for its fragments");
       Register_Routine
-        (T, Sessions_Start_And_Clear'Access, "Sessions start and clear");
+        (T, Episodes_Start_And_Clear'Access, "Episodes start and clear");
       Register_Routine
-        (T, The_Newest_Sessions_Stay'Access, "The newest sessions stay");
+        (T, The_Newest_Episodes_Stay'Access, "The newest episodes stay");
       Register_Routine
         (T, Pushed_Out'Access, "A fragment pushed out leaves its triggers");
       Register_Routine

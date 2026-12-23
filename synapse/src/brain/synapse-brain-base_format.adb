@@ -110,7 +110,7 @@ package body Synapse.Brain.Base_Format is
       Put (To, Places.Length);
       for P of Places loop
          Put (To, P.Id);
-         Put (To, P.Session);
+         Put (To, P.Episode);
          Put (To, P.In_Front);
       end loop;
    end Put;
@@ -125,10 +125,10 @@ package body Synapse.Brain.Base_Format is
       Put (To, It.Changed);
    end Put;
 
-   procedure Put (To : in out Unbounded_String; S : Base.Session) is
+   procedure Put (To : in out Unbounded_String; S : Base.Episode) is
    begin
       Put (To, S.Last);
-      Put (To, S.Transcript);
+      Put (To, S.Trace);
       Put (To, S.Replayed);
       Put (To, S.Shown);
       Put (To, S.Stopped);
@@ -169,7 +169,7 @@ package body Synapse.Brain.Base_Format is
          Put (To, Base.Act_Maps.Key (C));
          Put (To, Acts (C).Length);
          for A of Acts (C) loop
-            Put (To, A.Session);
+            Put (To, A.Episode);
             Put (To, A.At_Time);
          end loop;
       end loop;
@@ -230,10 +230,10 @@ package body Synapse.Brain.Base_Format is
       for It of B.Items loop
          Put (Data, It);
       end loop;
-      Put (Data, B.Sessions.Length);
-      for C in B.Sessions.Iterate loop
-         Put (Data, Base.Session_Maps.Key (C));
-         Put (Data, B.Sessions (C));
+      Put (Data, B.Episodes.Length);
+      for C in B.Episodes.Iterate loop
+         Put (Data, Base.Episode_Maps.Key (C));
+         Put (Data, B.Episodes (C));
       end loop;
       Put (Data, B.Open.Length);
       for O of B.Open loop
@@ -388,7 +388,7 @@ package body Synapse.Brain.Base_Format is
             P : Lists.Place;
          begin
             Get (From, P.Id);
-            Get (From, P.Session);
+            Get (From, P.Episode);
             Get (From, P.In_Front);
             Places.Append (P);
          end;
@@ -406,10 +406,10 @@ package body Synapse.Brain.Base_Format is
       Get (From, It.Changed);
    end Get;
 
-   procedure Get (From : in out Input; S : out Base.Session) is
+   procedure Get (From : in out Input; S : out Base.Episode) is
    begin
       Get (From, S.Last);
-      Get (From, S.Transcript);
+      Get (From, S.Trace);
       Get (From, S.Replayed);
       Get (From, S.Shown);
       Get (From, S.Stopped);
@@ -437,7 +437,7 @@ package body Synapse.Brain.Base_Format is
                declare
                   A : Experiences.Act;
                begin
-                  Get (From, A.Session);
+                  Get (From, A.Episode);
                   Get (From, A.At_Time);
                   Items.Append (A);
                end;
@@ -542,10 +542,10 @@ package body Synapse.Brain.Base_Format is
       for I in 1 .. Count (From) loop
          declare
             Id : constant String := Text (From);
-            S  : Base.Session;
+            S  : Base.Episode;
          begin
             Get (From, S);
-            B.Sessions.Include (Id, S);
+            B.Episodes.Include (Id, S);
          end;
       end loop;
       for I in 1 .. Count (From) loop

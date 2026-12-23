@@ -5,7 +5,7 @@ with Synapse.Brain.Texts;
 
 package body Synapse.Brain.Agents.Trigger_Tests is
 
-   use type Episodes.Turn_Kind;
+   use type Conversations.Turn_Kind;
 
    LF : constant Character := Character'Val (10);
 
@@ -14,13 +14,13 @@ package body Synapse.Brain.Agents.Trigger_Tests is
       Over          : Session;
       Examples_From : Harness_Kind)
    is
-      Turns : Episodes.Turn_Vectors.Vector renames Over.Turns;
+      Turns : Conversations.Turn_Vectors.Vector renames Over.Turns;
 
       --  Whether the first turn of the person after Turn is a correction.
       function Is_Corrected (Turn : Positive) return Boolean is
       begin
          for I in Turn + 1 .. Turns.Last_Index loop
-            if Turns (I).Kind = Episodes.Person then
+            if Turns (I).Kind = Conversations.Person then
                return Over.Corrections.Contains (I);
             end if;
          end loop;
@@ -64,18 +64,19 @@ package body Synapse.Brain.Agents.Trigger_Tests is
       --  From the end, so that Opened_Later only has to grow.
       for I in reverse 1 .. Turns.Last_Index loop
          case Turns (I).Kind is
-            when Episodes.Person =>
+            when Conversations.Person =>
                Look_At (I, To_String (Turns (I).Text), Neither, False);
 
-            when Episodes.Command =>
+            when Conversations.Command =>
                declare
                   Command : constant String := To_String (Turns (I).Text);
                   Has_End : constant Boolean :=
                     I < Turns.Last_Index
                     and then
-                      Turns (I + 1).Kind in Episodes.Result | Episodes.Error;
+                      Turns (I + 1).Kind
+                      in Conversations.Result | Conversations.Error;
                   Failed  : constant Boolean :=
-                    Has_End and then Turns (I + 1).Kind = Episodes.Error;
+                    Has_End and then Turns (I + 1).Kind = Conversations.Error;
                begin
                   if not Situations.Calls_Brain (Command) then
                      Look_At
@@ -96,7 +97,9 @@ package body Synapse.Brain.Agents.Trigger_Tests is
                   end loop;
                end;
 
-            when Episodes.Agent | Episodes.Result | Episodes.Error =>
+            when Conversations.Agent
+               | Conversations.Result
+               | Conversations.Error =>
                null;
          end case;
       end loop;
@@ -105,7 +108,7 @@ package body Synapse.Brain.Agents.Trigger_Tests is
    procedure Count_Failures
      (Probes : in out Probe_Vectors.Vector; Over : Session)
    is
-      Turns   : Episodes.Turn_Vectors.Vector renames Over.Turns;
+      Turns   : Conversations.Turn_Vectors.Vector renames Over.Turns;
       Request : constant Lookups.Request :=
         (Origin  => Origin_Of (Over.Harness),
          State   => After_Error,
@@ -115,8 +118,8 @@ package body Synapse.Brain.Agents.Trigger_Tests is
         [others => False];
    begin
       for I in 2 .. Turns.Last_Index loop
-         if Turns (I).Kind = Episodes.Error
-           and then Turns (I - 1).Kind = Episodes.Command
+         if Turns (I).Kind = Conversations.Error
+           and then Turns (I - 1).Kind = Conversations.Command
            and then
              not Situations.Calls_Brain (To_String (Turns (I - 1).Text))
          then

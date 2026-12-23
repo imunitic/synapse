@@ -6,7 +6,7 @@ with Ada.Exceptions;
 with Synapse.Adapters.Atomic_File;
 with Synapse.Adapters.Dir_Lock;
 with Synapse.Adapters.File_Bytes;
-with Synapse.Brain.Agents.Episodes;
+with Synapse.Brain.Agents.Conversations;
 with Synapse.Brain.Agents.Situations;
 with Synapse.Brain.Agents.Sleep_Prompts;
 with Synapse.Brain.Agents.Transcript_Files;
@@ -19,6 +19,7 @@ with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
 with Synapse.Brain.Lookups;
 with Synapse.Brain.Naps;
+with Synapse.Brain.Personalities;
 with Synapse.Brain.Record_File;
 with Synapse.Brain.Reports;
 with Synapse.Brain.Secrets;
@@ -274,7 +275,7 @@ package body Synapse.Brain.Agents.Sleeps is
                Write
                  (Entries.Item'
                     (Kind   => Entries.Asked,
-                     Tokens => Reply.Tokens,
+                     Cost   => Reply.Tokens,
                      others => <>));
             end if;
             if Reply.Succeeded then
@@ -293,11 +294,11 @@ package body Synapse.Brain.Agents.Sleeps is
       end Ask;
 
       function Turns_Of
-        (S : Sleep_History.Session) return Episodes.Turn_Vectors.Vector
+        (S : Sleep_History.Episode) return Conversations.Turn_Vectors.Vector
       is
          Text : constant Transcript_Files.Maybe_Text :=
            Transcript_Files.Text_Of (S.Started, Runner);
-         None : Episodes.Turn_Vectors.Vector;
+         None : Conversations.Turn_Vectors.Vector;
       begin
          return
            (if Text.Found
@@ -354,13 +355,13 @@ package body Synapse.Brain.Agents.Sleeps is
 
       --  What S wrote to the source itself, as titles.
       procedure Add_Written
-        (Turns : Episodes.Turn_Vectors.Vector;
+        (Turns : Conversations.Turn_Vectors.Vector;
          Lines : in out Core.Text_Lists.Vector)
       is
-         use type Episodes.Turn_Kind;
+         use type Conversations.Turn_Kind;
       begin
          for Turn of Turns loop
-            if Turn.Kind = Episodes.Command then
+            if Turn.Kind = Conversations.Command then
                for Call of
                  Situations.Synapse_Calls (To_String (Turn.Text))
                loop
@@ -385,12 +386,12 @@ package body Synapse.Brain.Agents.Sleeps is
 
       --  Works the answer for a part of S into the record.
       procedure Keep_Replay
-        (S      : Sleep_History.Session;
-         Turns  : Episodes.Turn_Vectors.Vector;
+        (S      : Sleep_History.Episode;
+         Turns  : Conversations.Turn_Vectors.Vector;
          Shows  : Prompts.Part;
          Answer : Prompts.Replay_Answer)
       is
-         Id      : constant Unbounded_String := S.Started.Session;
+         Id      : constant Unbounded_String := S.Started.Episode;
          Topic   : constant Unbounded_String := S.Started.Topic;
          Items   : Entries.Entry_Vectors.Vector;
          Made    : Core.Text_Lists.Set;
@@ -401,7 +402,7 @@ package body Synapse.Brain.Agents.Sleeps is
                Items.Append
                  (Entries.Item'
                     (Kind    => Entries.Used,
-                     Session => Id,
+                     Episode => Id,
                      Topic   => Topic,
                      Target  => Target,
                      others  => <>));
@@ -411,7 +412,7 @@ package body Synapse.Brain.Agents.Sleeps is
                   F : Fragments.Fragment := Fragment_Of (D, Topic);
                begin
                   F.Source :=
-                    +Fragments.Session_Source
+                    +Fragments.Episode_Source
                          (Image (Harness), To_String (Id));
                   if D.Version /= "" then
                      F.Tested :=
@@ -428,7 +429,7 @@ package body Synapse.Brain.Agents.Sleeps is
                      Items.Append
                        (Entries.Item'
                           (Kind    => Entries.Fragment_Made,
-                           Session => Id,
+                           Episode => Id,
                            Topic   => Topic,
                            Made    => F,
                            others  => <>));
@@ -437,7 +438,7 @@ package body Synapse.Brain.Agents.Sleeps is
             end loop;
             Marks.Corrections := Answer.Corrections;
          end if;
-         Marks.Session := Id;
+         Marks.Episode := Id;
          Marks.Topic   := Topic;
          Marks.Count := Shows.Last;
          Items.Append (Marks);
@@ -474,8 +475,8 @@ package body Synapse.Brain.Agents.Sleeps is
       --  does not tell. In whole seconds, as every other time in the brain; a
       --  turn has milliseconds.
       function Time_Of
-        (S     : Sleep_History.Session;
-         Turns : Episodes.Turn_Vectors.Vector;
+        (S     : Sleep_History.Episode;
+         Turns : Conversations.Turn_Vectors.Vector;
          Last  : Positive) return Unbounded_String
       is
          Turn_Time : constant Unbounded_String :=
@@ -508,14 +509,14 @@ package body Synapse.Brain.Agents.Sleeps is
       --  Writes the last of Memories, and Stand unless it is "", as what S
       --  remembers of Time. What is refused is left out.
       procedure Keep_Memories
-        (S        : Sleep_History.Session;
+        (S        : Sleep_History.Episode;
          Time     : Unbounded_String;
          Memories : Prompts.Memory_Vectors.Vector;
          Stand    : Unbounded_String)
       is
          Mine    : constant String :=
-           Fragments.Session_Source
-             (Image (Harness), To_String (S.Started.Session));
+           Fragments.Episode_Source
+             (Image (Harness), To_String (S.Started.Episode));
          Before  : constant Experiences.Maybe_Experience :=
            Stand_Before (S.Started.Topic, Time);
          Written : Core.Text_Lists.Vector;
@@ -561,7 +562,7 @@ package body Synapse.Brain.Agents.Sleeps is
          end if;
          for I in
            Integer'Max
-             (1, Memories.Last_Index - Settings.Experience_Session + 1)
+             (1, Memories.Last_Index - Settings.Experience_Episode + 1)
            .. Memories.Last_Index
          loop
             Keep
@@ -581,11 +582,50 @@ package body Synapse.Brain.Agents.Sleeps is
          end loop;
       end Keep_Memories;
 
+      function Personality_Now return Personalities.Personality is
+        (if Settings.Personality
+         then Personalities.State_Of (Store.Personality_Changes (Root))
+         else (others => <>));
+
+      --  Works the traits that showed in S into the personality.
+      procedure Keep_Traits
+        (S      : Sleep_History.Episode;
+         Turns  : Conversations.Turn_Vectors.Vector;
+         Traits : Prompts.Seen_Trait_Vectors.Vector)
+      is
+         Mine   : constant Unbounded_String :=
+           +Fragments.Episode_Source
+              (Image (Harness), To_String (S.Started.Episode));
+         --  Read again, since sessions may have noticed some while the model
+         --  was asked.
+         Before : constant Personalities.Personality := Personality_Now;
+         Seen   : Personalities.Sighting_Vectors.Vector;
+         Added  : Personalities.Change_Vectors.Vector;
+         Why    : Unbounded_String;
+      begin
+         for T of Traits loop
+            Seen.Append
+              (Personalities.Sighting'
+                 (Id      => T.Id,
+                  Text    => T.Text,
+                  Episode => Mine,
+                  Shown   => Time_Of (S, Turns, T.Turn)));
+         end loop;
+         Store.Notice_Traits
+           (Root, Seen, Clock.Timestamp, Settings, Added, Why);
+         if Why /= "" then
+            Result.Problem := Why;
+         else
+            Reports.Note_Character (Report, Added, Before, Personality_Now);
+         end if;
+      end Keep_Traits;
+
       --  Goes on is False when the budget for the replay is used up.
       procedure Replay
-        (S : in out Sleep_History.Session; Goes_On : out Boolean)
+        (S : in out Sleep_History.Episode; Goes_On : out Boolean)
       is
-         Turns     : constant Episodes.Turn_Vectors.Vector := Turns_Of (S);
+         Turns     : constant Conversations.Turn_Vectors.Vector :=
+           Turns_Of (S);
          Shown     : Core.Text_Lists.Vector;
          Shown_Ids : Core.Text_Lists.Set;
          Stored    : Core.Text_Lists.Vector := S.Kept;
@@ -638,13 +678,26 @@ package body Synapse.Brain.Agents.Sleeps is
          Add_Written (Turns, Stored);
          while S.Replayed < Natural (Turns.Length) loop
             declare
-               Shows : constant Prompts.Part :=
+               Shows       : constant Prompts.Part :=
                  Prompts.Next_Part (Turns, S.Replayed);
+
+               --  Read for each part, so that it knows what the one before
+               --  it noticed.
+               Character   : constant Personalities.Personality :=
+                 Personality_Now;
+               Asks_Traits : constant Boolean := Character.Seed /= "";
+               Trait_Ids   : Core.Text_Lists.Set;
             begin
+               for T of Character.Traits loop
+                  Trait_Ids.Include (To_String (T.Id));
+               end loop;
+               for T of Character.Candidates loop
+                  Trait_Ids.Include (To_String (T.Id));
+               end loop;
                Ask
                  (Prompts.Replay
                     (Turns, Shows, Shown, Stored, Remembers,
-                     To_String (Stand)),
+                     To_String (Stand), Asks_Traits, Character),
                   Replay_Share, Answer, Got);
                Goes_On := Got /= Not_Asked;
                exit when Got /= Answered;
@@ -652,7 +705,7 @@ package body Synapse.Brain.Agents.Sleeps is
                   Read : constant Prompts.Replay_Answer :=
                     Prompts.Read_Replay
                       (To_String (Answer), Turns, Shows, Shown_Ids, Harness,
-                       Common);
+                       Common, Trait_Ids);
                begin
                   Keep_Replay (S, Turns, Shows, Read);
                   if Read.Ok then
@@ -660,6 +713,9 @@ package body Synapse.Brain.Agents.Sleeps is
                         Stored.Append (D.Text);
                      end loop;
                      S.Corrections.Append_Vector (Read.Corrections);
+                     if Asks_Traits and then not Read.Traits.Is_Empty then
+                        Keep_Traits (S, Turns, Read.Traits);
+                     end if;
                      if Remembers then
                         Collect (Memories, Read.Memories);
                         for M of Read.Memories loop
@@ -683,7 +739,7 @@ package body Synapse.Brain.Agents.Sleeps is
                (if Is_New then Stand else Null_Unbounded_String));
          end if;
          if S.Replayed < Natural (Turns.Length) then
-            Left.Sessions := Left.Sessions + 1;
+            Left.Episodes := Left.Episodes + 1;
          end if;
       end Replay;
 
@@ -691,7 +747,7 @@ package body Synapse.Brain.Agents.Sleeps is
          Now     : constant Long_Long_Integer := Seconds (Clock.Timestamp);
          Goes_On : Boolean := True;
       begin
-         for S of History.Sessions loop
+         for S of History.Episodes loop
             if Harness_Of (S.Started.Origin) = Harness
               and then
                 Now - Seconds (To_String (S.Started.At_Time))
@@ -702,7 +758,7 @@ package body Synapse.Brain.Agents.Sleeps is
                elsif S.Replayed = 0 then
                   --  Whether one that was replayed has new turns would only
                   --  show in its transcript.
-                  Left.Sessions := Left.Sessions + 1;
+                  Left.Episodes := Left.Episodes + 1;
                end if;
             end if;
          end loop;
@@ -923,15 +979,15 @@ package body Synapse.Brain.Agents.Sleeps is
          if Probes.Is_Empty and then All_Cues.Is_Empty then
             return;
          end if;
-         for I in 1 .. Natural'Min (Most_Tested, History.Sessions.Last_Index)
+         for I in 1 .. Natural'Min (Most_Tested, History.Episodes.Last_Index)
          loop
             declare
                Over : constant Trigger_Tests.Session :=
                  (Harness     =>
-                    Harness_Of (History.Sessions (I).Started.Origin),
-                  Topic       => History.Sessions (I).Started.Topic,
-                  Turns       => Turns_Of (History.Sessions (I)),
-                  Corrections => History.Sessions (I).Corrections);
+                    Harness_Of (History.Episodes (I).Started.Origin),
+                  Topic       => History.Episodes (I).Started.Topic,
+                  Turns       => Turns_Of (History.Episodes (I)),
+                  Corrections => History.Episodes (I).Corrections);
             begin
                Trigger_Tests.Try (Probes, Over, Examples_From => Harness);
                Trigger_Tests.Count_Failures (All_Cues, Over);
@@ -1366,7 +1422,8 @@ package body Synapse.Brain.Agents.Sleeps is
          Before : Unbounded_String;
       begin
          Reports.Note_Use
-           (Report, Result.Tokens, Budget, Left, To_String (Result.Problem));
+           (Report, Result.Tokens, Budget, "token", Left,
+            To_String (Result.Problem));
          if Ada.Directories.Exists (Path) then
             Before :=
               +(Adapters.File_Bytes.Read (Path, Largest_Report)

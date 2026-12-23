@@ -21,6 +21,10 @@ package body Synapse.Brain.Store is
    Experience_Stale_After : constant Duration := 60.0;
    Experience_Tries       : constant := 10;
 
+   --  So a writer that waits outlasts one that died.
+   Personality_Stale_After : constant Duration := 60.0;
+   Personality_Tries       : constant := 301;
+
    LF : constant String := [1 => Character'Val (10)];
 
    --  On Windows a file cannot be opened at the moment it is replaced, and
@@ -188,7 +192,7 @@ package body Synapse.Brain.Store is
          return Nothing;
    end Open;
 
-   --  Creates the folder of the brain. Another session may do so at the same
+   --  Creates the folder of the brain. Another episode may do so at the same
    --  moment, so only what is there afterwards counts.
    function Has_Folder (Root : String) return Boolean is
    begin
@@ -383,8 +387,8 @@ package body Synapse.Brain.Store is
       Result.At_Time := E.Changed;
       Result.Topic   := E.What.Topic;
       Result.Target  := Id;
-      if Fragments.Is_Session (Source) then
-         Fragments.Take_Session (Source, Result.Origin, Result.Session);
+      if Fragments.Is_Episode (Source) then
+         Fragments.Take_Episode (Source, Result.Origin, Result.Episode);
       end if;
       return Result;
    end Remembered;
@@ -496,5 +500,221 @@ package body Synapse.Brain.Store is
    begin
       Change_One (Root, Id, Set_Mark'Access, Why);
    end Mark;
+
+   ---------------------------------------------------------------------------
+   --  The personality
+   ---------------------------------------------------------------------------
+
+   --  Reads the file of the personality: Text is all of it, and Changes what
+   --  its lines say. A line that is no change is skipped. Not Fine when there
+   --  is a file that cannot be read: it must not be written then.
+   procedure Read_Personality
+     (Root    : String;
+      Text    : out Unbounded_String;
+      Changes : out Personalities.Change_Vectors.Vector;
+      Fine    : out Boolean)
+   is
+      Path  : constant String := Personality_Path (Root);
+      Bytes : constant String := Bytes_Of (Path);
+      First : Positive        := Bytes'First;
+      Stop  : Natural;
+   begin
+      Text := To_Unbounded_String (Bytes);
+      Changes.Clear;
+      Fine :=
+        Bytes /= ""
+        or else not Ada.Directories.Exists (Path)
+        or else Ada.Directories.Size (Path) = 0;
+      while First <= Bytes'Last loop
+         Stop := Ada.Strings.Fixed.Index (Bytes, LF, First);
+         if Stop = 0 then
+            Stop := Bytes'Last + 1;
+         end if;
+         declare
+            C : constant Personalities.Maybe_Change :=
+              Personalities.From_Line (Bytes (First .. Stop - 1));
+         begin
+            if C.Found then
+               Changes.Append (C.Value);
+            end if;
+         end;
+         First := Stop + 1;
+      end loop;
+   exception
+      when others =>
+         Text := Null_Unbounded_String;
+         Changes.Clear;
+         Fine := False;
+   end Read_Personality;
+
+   function Personality_Changes
+     (Root : String) return Personalities.Change_Vectors.Vector
+   is
+      Text   : Unbounded_String;
+      Result : Personalities.Change_Vectors.Vector;
+      Fine   : Boolean;
+   begin
+      if Root /= "" and then Ada.Directories.Exists (Folder (Root)) then
+         Read_Personality (Root, Text, Result, Fine);
+      end if;
+      return Result;
+   end Personality_Changes;
+
+   --  Reads the changes, calls Change and adds what it gives to the file, all
+   --  under the lock. What is in the file stays as it is, byte for byte.
+   --  Nothing is written when Change gives a reason or nothing to add.
+   procedure Extend_Personality
+     (Root   : String;
+      Change : not null access procedure
+        (Changes : in out Personalities.Change_Vectors.Vector;
+         Added   : out Personalities.Change_Vectors.Vector;
+         Why     : out Unbounded_String);
+      Added  : out Personalities.Change_Vectors.Vector;
+      Why    : out Unbounded_String)
+   is
+      Lock    : Adapters.Dir_Lock.Lock;
+      Text    : Unbounded_String;
+      Changes : Personalities.Change_Vectors.Vector;
+      Fine    : Boolean;
+   begin
+      Added.Clear;
+      Adapters.Dir_Lock.Acquire_With_Retry
+        (Personality_Lock (Root), Personality_Stale_After, Personality_Tries,
+         Lock);
+      if not Adapters.Dir_Lock.Held (Lock) then
+         Why :=
+           To_Unbounded_String
+             (if Ada.Directories.Exists (Personality_Lock (Root))
+              then "another program is writing the personality, try again"
+              else "the folder " & Folder (Root) & " cannot be written");
+         return;
+      end if;
+      Read_Personality (Root, Text, Changes, Fine);
+      if not Fine then
+         Why :=
+           To_Unbounded_String
+             (Personality_Path (Root) & " cannot be read");
+         return;
+      end if;
+      Change (Changes, Added, Why);
+      if Why /= "" then
+         Added.Clear;
+      elsif not Added.Is_Empty then
+         --  A line that was cut off must not swallow the next one.
+         if Length (Text) > 0 and then Element (Text, Length (Text)) /= LF (1)
+         then
+            Append (Text, LF);
+         end if;
+         for C of Added loop
+            Append (Text, Personalities.To_Line (C) & LF);
+         end loop;
+         Adapters.Atomic_File.Write
+           (Personality_Path (Root), To_String (Text));
+      end if;
+   exception
+      when others =>
+         Added.Clear;
+         Why :=
+           To_Unbounded_String
+             (Personality_Path (Root) & " cannot be written");
+   end Extend_Personality;
+
+   No_Personality : constant String := "there is no personality";
+
+   procedure Seed_Personality
+     (Root, Text, Now : String; Why : out Unbounded_String)
+   is
+      procedure Seed
+        (Changes : in out Personalities.Change_Vectors.Vector;
+         Added   : out Personalities.Change_Vectors.Vector;
+         Reason  : out Unbounded_String) is
+      begin
+         Reason := To_Unbounded_String (Personalities.Why_No_Seed (Text));
+         if Personalities.State_Of (Changes).Seed /= "" then
+            Reason := To_Unbounded_String ("there is a personality already");
+         end if;
+         Added :=
+           [Personalities.Change'
+              (Kind    => Personalities.Seeded,
+               At_Time => To_Unbounded_String (Now),
+               Id      => To_Unbounded_String (Personalities.Id_For (Text)),
+               Text    => To_Unbounded_String (Text),
+               others  => <>)];
+      end Seed;
+
+      Added : Personalities.Change_Vectors.Vector;
+   begin
+      if Has_Folder (Root) then
+         Extend_Personality (Root, Seed'Access, Added, Why);
+      else
+         Why := To_Unbounded_String ("there is no folder for the brain");
+      end if;
+   end Seed_Personality;
+
+   procedure Notice_Traits
+     (Root     : String;
+      Seen     : Personalities.Sighting_Vectors.Vector;
+      Now      : String;
+      Settings : Adapters.Brain_Settings.Settings;
+      Added    : out Personalities.Change_Vectors.Vector;
+      Why      : out Unbounded_String)
+   is
+      procedure Work_In
+        (Changes  : in out Personalities.Change_Vectors.Vector;
+         New_Ones : out Personalities.Change_Vectors.Vector;
+         Reason   : out Unbounded_String) is
+      begin
+         Reason :=
+           To_Unbounded_String
+             (if Personalities.State_Of (Changes).Seed = ""
+              then No_Personality
+              else "");
+         Personalities.Notice
+           (Changes, Seen, Now, Settings.Personality_Evict, New_Ones);
+      end Work_In;
+   begin
+      if Root = "" or else not Ada.Directories.Exists (Folder (Root)) then
+         Added.Clear;
+         Why := To_Unbounded_String (No_Personality);
+      else
+         Extend_Personality (Root, Work_In'Access, Added, Why);
+      end if;
+   end Notice_Traits;
+
+   procedure Reset_Personality
+     (Root, To, Now : String; Why : out Unbounded_String)
+   is
+      procedure Go_Back
+        (Changes : in out Personalities.Change_Vectors.Vector;
+         Added   : out Personalities.Change_Vectors.Vector;
+         Reason  : out Unbounded_String)
+      is
+         Back : constant Personalities.Change :=
+           (Kind    => Personalities.Reset,
+            At_Time => To_Unbounded_String (Now),
+            To      => To_Unbounded_String (To),
+            others  => <>);
+      begin
+         Added := [Back];
+         if Personalities.State_Of (Changes).Seed = "" then
+            Reason := To_Unbounded_String (No_Personality);
+            return;
+         end if;
+         Changes.Append (Back);
+         Reason :=
+           To_Unbounded_String
+             (if Personalities.State_Of (Changes).Seed = ""
+              then "there was no personality yet on " & To
+              else "");
+      end Go_Back;
+
+      Added : Personalities.Change_Vectors.Vector;
+   begin
+      if Root = "" or else not Ada.Directories.Exists (Folder (Root)) then
+         Why := To_Unbounded_String (No_Personality);
+      else
+         Extend_Personality (Root, Go_Back'Access, Added, Why);
+      end if;
+   end Reset_Personality;
 
 end Synapse.Brain.Store;

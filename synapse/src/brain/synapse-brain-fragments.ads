@@ -10,7 +10,7 @@ package Synapse.Brain.Fragments is
 
    use Ada.Strings.Unbounded;
 
-   --  What makes a fragment come up by itself: words in what the session is
+   --  What makes a fragment come up by itself: words in what the episode is
    --  doing, and the situation it is in.
    type Trigger is record
       --  "t-" and 8 hex digits.
@@ -24,7 +24,7 @@ package Synapse.Brain.Fragments is
       Any   : Boolean   := True;
       State : Situation := Neither;
 
-      --  Only in a session of this one; "" is every origin.
+      --  Only in an episode of this one; "" is every origin.
       Origin : Unbounded_String;
    end record;
 
@@ -49,7 +49,7 @@ package Synapse.Brain.Fragments is
       --  It comes up nowhere but at its topic.
       Is_Private : Boolean := False;
 
-      --  A locator, or "session <origin>:<id>".
+      --  A locator, or "episode <origin>:<id>".
       Source : Unbounded_String;
 
       --  Of the source.
@@ -70,21 +70,21 @@ package Synapse.Brain.Fragments is
       Guess : Boolean := False;
    end record;
 
-   --  Before the origin in the Source of what a session wrote.
-   Session_Word : constant String := "session ";
+   --  Before the origin in the Source of what an episode wrote.
+   Episode_Word : constant String := "episode ";
 
-   --  The Source of what the session Id of Origin wrote.
-   function Session_Source (Origin, Id : String) return String is
-     (Session_Word & Origin & ":" & Id);
+   --  The Source of what the episode Id of Origin wrote.
+   function Episode_Source (Origin, Id : String) return String is
+     (Episode_Word & Origin & ":" & Id);
 
-   --  Whether Source names a session and no item that can be opened. No
+   --  Whether Source names an episode and no item that can be opened. No
    --  locator begins like this and holds a colon.
-   function Is_Session (Source : String) return Boolean;
+   function Is_Episode (Source : String) return Boolean;
 
-   --  What Session_Source made Source of.
-   procedure Take_Session
+   --  What Episode_Source made Source of.
+   procedure Take_Episode
      (Source : String; Origin, Id : out Unbounded_String)
-   with Pre => Is_Session (Source);
+   with Pre => Is_Episode (Source);
 
    --  The most bytes the text of a fragment has, unless its kind has a limit
    --  of its own.

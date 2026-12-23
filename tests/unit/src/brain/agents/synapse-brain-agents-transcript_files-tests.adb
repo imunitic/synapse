@@ -46,10 +46,10 @@ package body Synapse.Brain.Agents.Transcript_Files.Tests is
      (Harness : Harness_Kind; Session, Transcript : String := "")
       return Entries.Item
    is
-     (Kind       => Entries.Session_Started,
+     (Kind       => Entries.Episode_Began,
       Origin     => Origin_Of (Harness),
-      Session    => To_Unbounded_String (Session),
-      Transcript => To_Unbounded_String (Transcript),
+      Episode    => To_Unbounded_String (Session),
+      Trace      => To_Unbounded_String (Transcript),
       others     => <>);
 
    procedure A_File_Is_Read (T : in out Test_Cases_Class) is

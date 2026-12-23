@@ -4,7 +4,7 @@ with Ada.Strings.Unbounded;
 with AUnit.Assertions;
 
 with Synapse.Adapters.File_Bytes;
-with Synapse.Brain.Agents.Episodes;
+with Synapse.Brain.Agents.Conversations;
 with Synapse.Brain.Lookups;
 with Synapse.Core.UTF8;
 
@@ -13,7 +13,7 @@ package body Synapse.Brain.Agents.Transcripts.Tests is
    use Ada.Strings.Fixed;
    use Ada.Strings.Unbounded;
    use AUnit.Assertions;
-   use Episodes;
+   use Conversations;
 
    subtype Test_Cases_Class is AUnit.Test_Cases.Test_Case'Class;
 

@@ -551,7 +551,8 @@ package body Acceptance.Lint_Tests is
 
    --  What is special to AI agents is in `Synapse.Brain.Agents`. The rest of
    --  the brain could remember for anything, so it neither uses that package
-   --  nor knows a harness by name. It does not ask where it is either: a
+   --  nor has a word of it: what a harness calls a session is an episode
+   --  here, and its transcript a trace. It does not ask where it is either: a
    --  topic is given to it as a name, and git and the list of projects are
    --  for whoever finds that name. Only the vault as a source needs the list,
    --  to read what a note is about.
@@ -564,9 +565,10 @@ package body Acceptance.Lint_Tests is
 
       Agents_Dir : constant String := "/brain/agents/";
       Words      : constant Word_List :=
-        [To_Unbounded_String ("harness"), To_Unbounded_String ("claude"),
-         To_Unbounded_String ("codex"), To_Unbounded_String ("opencode"),
-         To_Unbounded_String ("brain.agents"),
+        [To_Unbounded_String ("agent"), To_Unbounded_String ("harness"),
+         To_Unbounded_String ("claude"), To_Unbounded_String ("codex"),
+         To_Unbounded_String ("opencode"), To_Unbounded_String ("session"),
+         To_Unbounded_String ("transcript"), To_Unbounded_String ("prompt"),
          To_Unbounded_String ("adapters.git"),
          To_Unbounded_String ("core.identity")];
       List_Words : constant Word_List :=

@@ -36,12 +36,12 @@ package body Synapse.Brain.Entries is
       Builders.Add (Members, "kind", JSON.Make_String (Image (E.Kind)));
       Add_Text (Members, "at", E.At_Time);
       Add_Text (Members, "origin", E.Origin);
-      Add_Text (Members, "session", E.Session);
+      Add_Text (Members, "episode", E.Episode);
       Add_Text (Members, "topic", E.Topic);
       case E.Kind is
-         when Session_Started =>
+         when Episode_Began =>
             Add_Flag (Members, "cleared", E.Cleared);
-            Add_Text (Members, "transcript", E.Transcript);
+            Add_Text (Members, "trace", E.Trace);
 
          when Fired | Trigger_Dropped =>
             Add_Text (Members, "target", E.Target);
@@ -69,14 +69,14 @@ package body Synapse.Brain.Entries is
             Add_Count (Members, "count", E.Count);
             if not E.Corrections.Is_Empty then
                declare
-                  Turns : Builders.Value_Lists.Vector;
+                  Steps : Builders.Value_Lists.Vector;
                begin
-                  for Turn of E.Corrections loop
-                     Turns.Append
-                       (JSON.Make_Integer (Long_Long_Integer (Turn)));
+                  for Step of E.Corrections loop
+                     Steps.Append
+                       (JSON.Make_Integer (Long_Long_Integer (Step)));
                   end loop;
                   Builders.Add
-                    (Members, "corrections", Builders.To_Array (Turns));
+                    (Members, "corrections", Builders.To_Array (Steps));
                end;
             end if;
 
@@ -84,7 +84,7 @@ package body Synapse.Brain.Entries is
             Add_Text (Members, "text", Clean (E.Text));
 
          when Asked =>
-            Add_Count (Members, "tokens", E.Tokens);
+            Add_Count (Members, "cost", E.Cost);
       end case;
       return JSON.To_String (Builders.To_Object (Members));
    end To_Line;
@@ -110,24 +110,24 @@ package body Synapse.Brain.Entries is
    end Count_Of;
 
    function Turns_Of
-     (V : JSON.Value; Key : String) return Turn_Numbers.Vector
+     (V : JSON.Value; Key : String) return Step_Numbers.Vector
    is
-      Result : Turn_Numbers.Vector;
+      Result : Step_Numbers.Vector;
    begin
       if JSON.Has_Member (V, Key) then
          declare
-            Turns : constant JSON.Value := Needed (V, Key, JSON.JSON_Array);
+            Steps : constant JSON.Value := Needed (V, Key, JSON.JSON_Array);
          begin
-            for I in 1 .. JSON.Length (Turns) loop
-               if JSON.Kind_Of (JSON.Element (Turns, I)) /= JSON.JSON_Integer
+            for I in 1 .. JSON.Length (Steps) loop
+               if JSON.Kind_Of (JSON.Element (Steps, I)) /= JSON.JSON_Integer
                  or else
-                   JSON.As_Integer (JSON.Element (Turns, I))
+                   JSON.As_Integer (JSON.Element (Steps, I))
                    not in 1 .. Long_Long_Integer (Positive'Last)
                then
                   raise Malformed with Key;
                end if;
                Result.Append
-                 (Positive (JSON.As_Integer (JSON.Element (Turns, I))));
+                 (Positive (JSON.As_Integer (JSON.Element (Steps, I))));
             end loop;
          end;
       end if;
@@ -152,12 +152,12 @@ package body Synapse.Brain.Entries is
    begin
       Result.At_Time := Text_Of (V, "at");
       Result.Origin  := Text_Of (V, "origin");
-      Result.Session := Text_Of (V, "session");
+      Result.Episode := Text_Of (V, "episode");
       Result.Topic   := Text_Of (V, "topic");
       case Result.Kind is
-         when Session_Started =>
+         when Episode_Began =>
             Result.Cleared    := Flag_Of (V, "cleared");
-            Result.Transcript := Text_Of (V, "transcript");
+            Result.Trace := Text_Of (V, "trace");
 
          when Fired | Trigger_Dropped =>
             Result.Target     := Text_Of (V, "target");
@@ -191,7 +191,7 @@ package body Synapse.Brain.Entries is
             Result.Text := Text_Of (V, "text");
 
          when Asked =>
-            Result.Tokens := Count_Of (V, "tokens");
+            Result.Cost := Count_Of (V, "cost");
       end case;
       return Result;
    end To_Item;

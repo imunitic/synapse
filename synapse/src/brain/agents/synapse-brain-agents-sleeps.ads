@@ -53,7 +53,9 @@ package Synapse.Brain.Agents.Sleeps is
    --     provider. A session that wrote no experience gets some from its
    --     replay, with its own day, and the stand of its topic when nobody
    --     changed that later. The stand and the experiences a session was
-   --     shown can come from any harness.
+   --     shown can come from any harness. When there is a personality, the
+   --     replay also notices which traits of the agent showed, and they are
+   --     worked into it.
    --  2. Condense: the notes that were used, the last used first, and then
    --     those that changed since the record began. A note is condensed again
    --     when it changed, or when it is used and its fragments are gone.

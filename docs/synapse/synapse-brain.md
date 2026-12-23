@@ -37,17 +37,17 @@ A fragment from text that others wrote, such as a ticket or a web page, begins w
 
 | When | What the brain does |
 |---|---|
-| A session starts | Gives the pinned fragments of the topic and those without one, [where the topic stands](#experience), and one line that says how to search and what the session is called. The text of `Index.md` is left out. |
+| A session starts | Gives the [personality](#personality) first, when there is one. Then gives the pinned fragments of the topic and those without one, [where the topic stands](#experience), and one line that says how to search and what the session is called. The text of `Index.md` is left out. |
 | A prompt | Gives at most two fragments that fit, then at most one experience, and at most one line that points to a note. |
 | Before a shell command | A pinned fragment that fits stops the command once, with its text as the reason. The same command runs when the agent sends it again. |
 | After a shell command | Looks up the command and its result together, and gives what fits, as with a prompt. |
-| The 8th turn | The stop hook asks for experience, when the session has kept none yet. |
-| Every 25 turns | The stop hook asks what is worth keeping, and where: a note, the brain, or nowhere. It asks for experience too, and names at most one that may have become a fact. |
+| The 8th turn | The stop hook asks for experience, when the session has kept none yet. With a personality it then also asks whether a trait showed. |
+| Every 25 turns | The stop hook asks what is worth keeping, and where: a note, the brain, or nowhere. It asks for experience too, and names at most one that may have become a fact. With a personality it also asks whether a trait showed. |
 | A session ends | Starts a [nap](#the-list-and-the-nap) in the background. |
 
 Each fragment, each experience and each note comes up once in a session, and again after the context was cleared or compacted.
 
-The very first session has no brain yet. It gets the instructions and the `Index.md` that a session without the brain gets. The same happens when the brain cannot be read.
+The very first session has no brain yet. It gets the instructions and the `Index.md` that a session without the brain gets. The same happens when the brain cannot be read. A personality is given in both cases.
 
 **A hook never breaks a session.** On any error it gives nothing and lets the agent go on. It never waits for a nap, a sleep run or a model.
 
@@ -158,10 +158,10 @@ A fragment as described above is a **fact**: it says what is true, or how to wor
 | Comes up | When a trigger fits | Where a topic stands: at the start of a session there, and elsewhere by its name. The others: when a trigger fits, after the facts. All of them: with `synapse brain ask` |
 | How far to trust it | It has a source that can be checked | It is the memory of a day |
 
-An agent sees an experience with its day, and is told to check it before it acts on it:
+An agent sees an experience with its day, and is told to check it before it acts on it. What the brain calls an *episode* is a session of an agent, here one of Claude Code:
 
 ```
-- A memory of 2026-12-23, check it before you act on it: invoice export: Credit notes have a file of their own, because the old format has no field for them. [e-1a2b3c4d; session claude:<id>]
+- A memory of 2026-12-23, check it before you act on it: invoice export: Credit notes have a file of their own, because the old format has no field for them. [e-1a2b3c4d; episode claude:<id>]
 ```
 
 Each experience has a **matter**, the few words that name what it is about. They are its first trigger. A later experience on the same matter of the same topic replaces the earlier one.
@@ -199,7 +199,7 @@ synapse config set SYNAPSE_BRAIN_SLEEP on
 
 It then runs in the background when the first session of a day starts, once a day for each harness you use. It asks the default model of that harness, through the harness's own program. The model gets no tools that read or send anything; see [below](#what-the-model-can-do). The run does this:
 
-1. **Replay:** reads the transcripts of past sessions, at most 30 days old, and looks for knowledge that was missing, above all where you or a test corrected the agent. For a session that kept no [experience](#experience), it also writes what happened and where the work stood, with the day of that session.
+1. **Replay:** reads the transcripts of past sessions, at most 30 days old, and looks for knowledge that was missing, above all where you or a test corrected the agent. For a session that kept no [experience](#experience), it also writes what happened and where the work stood, with the day of that session. When there is a [personality](#personality), it also looks for traits that showed in the agent.
 2. **Condense:** takes the main points out of notes that changed or were used, at most three fragments for each.
 3. **Test the triggers** against the newest 100 sessions, without a model. One that comes up mostly for nothing is made narrower or dropped.
 4. **Compare** fragments about the same subject. When two contradict each other and both were tested with the same version, the later test wins. Otherwise you decide.
@@ -207,7 +207,7 @@ It then runs in the background when the first session of a day starts, once a da
 6. **Dream:** asks whether three distant fragments share a pattern. The answer is kept as a guess, and goes after three sleep runs if nothing used it.
 7. **Report:** writes what it did in plain sentences. `synapse brain report` prints it.
 
-**What the model sees:** the text of your prompts, the answers of the agent, the shell commands and their results, and the text of notes. The transcript of a session goes only to the harness it was made in, never to the model of another provider. The lessons, the experiences and where the work stands are shared between the harnesses, so the model of one gets to see what a session of another wrote there.
+**What the model sees:** the text of your prompts, the answers of the agent, the shell commands and their results, and the text of notes. The transcript of a session goes only to the harness it was made in, never to the model of another provider. The lessons, the experiences and where the work stands are shared between the harnesses, so the model of one gets to see what a session of another wrote there. The same goes for the personality: its seed, its traits and those that are only noted go to the model of each harness.
 
 **What it costs:** at most `SYNAPSE_BRAIN_SLEEP_TOKENS` a day, 300,000 unless you change it, for all harnesses together. The run estimates each question before it asks and leaves out one that would go over, so the limit can be missed by a little. What was not reached waits for the next run. Every question also carries the harness's own instructions: about 3,400 tokens with Claude Code and about 15,000 with Codex, measured with a question of one line.
 
@@ -221,6 +221,44 @@ The questions hold text that others may have written, such as a web page an agen
 
 The sleep run only reads the vault. It writes nothing but the brain's own files.
 
+## Personality
+
+Every session starts as the same standard agent. With a **personality** it starts with a character of its own: how it talks, what it finds interesting, how it goes about its work. All sessions of Claude Code, Codex and OpenCode share one, and each gets it at its start.
+
+It is the character of the agent. It is not a copy of you and not a list of your preferences. It does not change what the agent may do, what you tell it, or its honesty, and the agent is told not to agree only because that is welcome.
+
+**The seed.** There is no personality until you begin one with a seed, a text of at most 2,000 bytes:
+
+```sh
+synapse personality seed "Curious and dry. Likes to know why something was built that way."
+```
+
+The seed is a starting point and no rule. The personality may move away from it, contradict it, and in the end keep nothing of it. The agents are told so.
+
+**How a trait enters.** A **trait** is one sentence that says how something shows, such as "Explains a hard problem with a comparison from the kitchen." The agents notice traits and are told not to invent any. There are two ways, and both count together:
+
+- **The session itself**, when the stop hook asks. It gets the traits that are known, so that it names the same one again and not a similar one. This works without the sleep run.
+- **The [sleep run](#the-sleep-run)**, when it is on. It looks for traits in the transcripts.
+
+A trait enters when it has shown in three sessions on three different days, so one silly afternoon does not become a character. Until then it is only noted. At most 24 are noted at a time; when there are more, the one that has not shown for the longest time goes.
+
+**How a trait leaves.** The personality has twelve traits at most, and the seed counts as one of them. When it is full and another trait enters, one has to go: the one that has not shown for the longest time, or a random one with `SYNAPSE_PERSONALITY_EVICT` set to `random`. The seed can go like any other.
+
+**When sessions differ**, the last one wins. All of them are written, one after the other, and none is refused. Where two traits contradict each other, the newer one counts.
+
+There are five commands:
+
+```
+synapse personality seed "<prompt>"     begin one, also with --file <path> or from standard input
+synapse personality notice "<trait>" --session <harness>:<id>
+                                        say that a trait showed in this session
+synapse personality show                the seed and the traits
+synapse personality log                 what changed, when and from which sessions
+synapse personality reset [--to <date>] go back to the seed, or to the end of a day
+```
+
+`notice` is for the agents; the stop hook gives them the whole command. The report of the sleep run says which traits entered and left in that run, and `synapse personality log` says it for all of them. A reset deletes nothing: the log keeps what was there before, and `--to` can bring it back.
+
 ## Where the files are
 
 Everything is in the folder `brain/` under the work directory, `~/.cache/synapse/work/brain` unless `SYNAPSE_WORK_DIR` says otherwise. `synapse work-dir --root` prints the work directory.
@@ -230,12 +268,14 @@ Everything is in the folder `brain/` under the work directory, `~/.cache/synapse
 | `record.jsonl` | The record: what happened, one line of JSON for each entry. It is only added to. |
 | `base.bin` | The base: fragments, the list and triggers, compiled so that a lookup is fast. A nap writes it anew. |
 | `experience.jsonl` | The experiences, one line of JSON for each. What is forgotten or deleted is taken out of it. |
+| `personality.jsonl` | The personality, one line of JSON for each change. It is only added to. |
 | `reports/` | The reports of the sleep runs, one file for each day. |
 | `sleep-work/` | An empty folder in which the sleep run starts the harness. |
 | `nap.lock`, `sleep.lock` | There while a nap or a sleep run is at work. |
 | `experience.lock` | There while the experiences are written. |
+| `personality.lock` | There while the personality is written. |
 
-If `base.bin` is damaged or missing, the next nap builds it again from the record and the vault. `synapse brain nap --rebuild` does the same at once. The experiences cannot be built again: their text is only in `experience.jsonl`.
+If `base.bin` is damaged or missing, the next nap builds it again from the record and the vault. `synapse brain nap --rebuild` does the same at once. The experiences and the personality cannot be built again: they are only in `experience.jsonl` and `personality.jsonl`.
 
 ### What is recorded
 
@@ -246,6 +286,7 @@ If `base.bin` is damaged or missing, the next nap builds it again from the recor
 - Every fragment with its triggers, and what became of it: pinned, corrected, dropped.
 - That a session remembered something, with the id of the experience.
 - What the sleep runs did, and the tokens they used.
+- In `personality.jsonl`: the seed, each trait that was noticed with its session and time, what entered and left, and each reset. The text of a trait that left stays there.
 
 ### What is not recorded
 
@@ -264,13 +305,16 @@ The settings are in `synapse.conf`. `synapse config set <KEY> <value>` changes t
 | Fragments and lines about notes with prompts and commands | `SYNAPSE_BRAIN_LOOKUP` to `off` |
 | Stopping a command | `SYNAPSE_BRAIN_STOP` to `off` |
 | Experience: it neither comes up nor is written | `SYNAPSE_BRAIN_EXPERIENCE` to `off` |
+| The personality: it is neither loaded nor changed | `SYNAPSE_PERSONALITY` to `off` |
 | The sleep run (off by default) | `SYNAPSE_BRAIN_SLEEP` to `off` |
 
 With the brain off as a whole, the hooks behave as they did before there was one, and nothing is recorded. What the brain knows stays on disk and is there again when you switch it on. The other settings, such as the size of a list, are in the [configuration reference](synapse-config.md).
 
 ## Deleting the brain
 
-Delete the folder `brain/` in the work directory. The vault is not touched. What is lost is everything that is only in the brain: lessons without a note, all experiences, pins, the order of the lists and the reports. If the brain is still switched on, the next session begins a new one, so switch it off first if it is to stay away.
+Delete the folder `brain/` in the work directory. The vault is not touched. What is lost is everything that is only in the brain: lessons without a note, all experiences, the personality with its seed, pins, the order of the lists and the reports. If the brain is still switched on, the next session begins a new one, so switch it off first if it is to stay away.
+
+To delete only the personality, delete `personality.jsonl`. The rest of the brain stays, and you can begin another personality with a new seed.
 
 ## Known limits
 
@@ -283,5 +327,8 @@ Delete the folder `brain/` in the work directory. The vault is not touched. What
 - With OpenCode on Windows, a long question of the sleep run fails, because the system limits the length of a command line.
 - A session of fewer than 8 turns is not asked for experience. It leaves some only when you say so, or when the sleep run is on.
 - An agent learns the id of its session when the session starts. With experience switched off it learns it only when the stop hook asks; before that, it can give a note as the source of a lesson.
+- A trait that the model words in a new way counts as a new one, unless it sees that it is one of those it was given.
+- The sleep run does not go back to what it has read. Sessions it read before there was a seed do not count for the personality.
+- The agents are told to keep private things and praise for agreeing out of the personality. Whether they do depends on the model. Synapse checks only the length of a trait and refuses one with a secret it recognises.
 - With several harnesses in daily use, an unused guess can be gone after a day, because the sleep runs of all of them count.
 - The sleep run has been tested only with a scripted model. How good its lessons are with a real one is not known yet.

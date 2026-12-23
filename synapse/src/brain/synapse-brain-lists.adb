@@ -12,15 +12,15 @@ package body Synapse.Brain.Lists is
       return 0;
    end Index_Of;
 
-   procedure Add (L : in out List; Id, Session : String) is
+   procedure Add (L : in out List; Id, Episode : String) is
    begin
       if Position (L, Id) = 0 then
          L.Rear.Prepend
-           (Member'(To_Unbounded_String (Id), To_Unbounded_String (Session)));
+           (Member'(To_Unbounded_String (Id), To_Unbounded_String (Episode)));
       end if;
    end Add;
 
-   procedure Used (L : in out List; Id, Session : String) is
+   procedure Used (L : in out List; Id, Episode : String) is
       In_Front : constant Natural := Index_Of (L.Front, Id);
       In_Rear  : constant Natural := Index_Of (L.Rear, Id);
       Moved    : Member;
@@ -32,7 +32,7 @@ package body Synapse.Brain.Lists is
       elsif In_Rear > 0 then
          Moved := L.Rear (In_Rear);
          L.Rear.Delete (In_Rear);
-         if Moved.Session = Session then
+         if Moved.Episode = Episode then
             L.Rear.Prepend (Moved);
          else
             L.Front.Prepend (Moved);
@@ -92,10 +92,10 @@ package body Synapse.Brain.Lists is
    begin
       return Result : Place_Vectors.Vector do
          for M of L.Front loop
-            Result.Append (Place'(M.Id, M.Session, In_Front => True));
+            Result.Append (Place'(M.Id, M.Episode, In_Front => True));
          end loop;
          for M of L.Rear loop
-            Result.Append (Place'(M.Id, M.Session, In_Front => False));
+            Result.Append (Place'(M.Id, M.Episode, In_Front => False));
          end loop;
       end return;
    end Places;
@@ -105,9 +105,9 @@ package body Synapse.Brain.Lists is
       return L : List do
          for P of Items loop
             if P.In_Front then
-               L.Front.Append (Member'(P.Id, P.Session));
+               L.Front.Append (Member'(P.Id, P.Episode));
             else
-               L.Rear.Append (Member'(P.Id, P.Session));
+               L.Rear.Append (Member'(P.Id, P.Episode));
             end if;
          end loop;
       end return;

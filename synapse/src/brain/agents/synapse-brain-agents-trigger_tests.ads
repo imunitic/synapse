@@ -1,7 +1,7 @@
 with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
-with Synapse.Brain.Agents.Episodes;
+with Synapse.Brain.Agents.Conversations;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Fragments;
 with Synapse.Core.Text_Lists;
@@ -17,10 +17,10 @@ package Synapse.Brain.Agents.Trigger_Tests is
    type Session is record
       Harness : Harness_Kind := Unknown;
       Topic   : Unbounded_String;
-      Turns   : Episodes.Turn_Vectors.Vector;
+      Turns   : Conversations.Turn_Vectors.Vector;
 
       --  The turns in which the person corrected the agent.
-      Corrections : Entries.Turn_Numbers.Vector;
+      Corrections : Entries.Step_Numbers.Vector;
    end record;
 
    --  The most examples a probe keeps, and the most bytes of each.

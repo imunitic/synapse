@@ -10,6 +10,7 @@ with Synapse.Brain.Base;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Lookups;
+with Synapse.Brain.Personalities;
 with Synapse.Brain.Record_File;
 with Synapse.Brain.Store;
 with Synapse.Core.Decimal_Image;
@@ -106,7 +107,7 @@ package body Synapse.Hooks.Stop_Nudge is
         (for some E of Items =>
            E.Kind = Synapse.Brain.Entries.Remembered
            and then E.Origin = Synapse.Brain.Agents.Origin_Of (S.Harness)
-           and then E.Session = S.Id);
+           and then E.Episode = S.Id);
    end Has_Remembered;
 
    --  Asks for the stand of the topic.
@@ -183,7 +184,7 @@ package body Synapse.Hooks.Stop_Nudge is
    is
      (On_Stand (S, B) &
       "Then keep what happened, at most " &
-      Image.Image (S.Settings.Experience_Session) &
+      Image.Image (S.Settings.Experience_Episode) &
       " more in the whole session, one for each matter: `synapse brain " &
       "remember --matter ""<words>"" --session " &
       Brain_Support.Name_Of (S) & "`. When it was about something else " &
@@ -226,8 +227,49 @@ package body Synapse.Hooks.Stop_Nudge is
          LF & LF & On_Experience (S, B)
        else ""));
 
-   --  What a session is asked at its first check-in, which is only about
-   --  experience; "" when it has written some or has no brain for it.
+   --  Asks whether a trait showed in S, as a paragraph of its own; "" without
+   --  a personality.
+   function On_Traits (S : Brain_Support.Session) return String is
+      P    : constant Synapse.Brain.Personalities.Personality :=
+        Brain_Support.Personality_Of (S);
+      Text : Unbounded_String;
+
+      procedure List
+        (Heading : String;
+         Traits  : Synapse.Brain.Personalities.Trait_Vectors.Vector) is
+      begin
+         if not Traits.Is_Empty then
+            Append (Text, Heading & LF);
+            for T of Traits loop
+               Append
+                 (Text, Brain_Support.Trait_Line (T, With_Id => True) & LF);
+            end loop;
+         end if;
+      end List;
+   begin
+      if P.Seed = "" or else S.Id = "" then
+         return "";
+      end if;
+      Append
+        (Text,
+         LF & LF & "Did a trait of your own character show in this " &
+         "session? Most sessions show nothing new, and then nothing is the " &
+         "right answer: notice, do not invent. Name at most one, with " &
+         "`synapse personality notice ""<trait>"" --session " &
+         Brain_Support.Name_Of (S) & "`. When it is one of those below, " &
+         "give its id in place of the text, also when your words would " &
+         "differ. " & Synapse.Brain.Agents.Trait_Rules & LF);
+      List ("Part of your character:", P.Traits);
+      List ("Noted, but not a part of it yet:", P.Candidates);
+      return To_String (Head (Text, Length (Text) - 1));
+   exception
+      when others =>
+         return "";
+   end On_Traits;
+
+   --  What a session is asked at its first check-in, which is about
+   --  experience and a trait; "" when it has written some or has no brain for
+   --  it.
    function First_Question (S : Brain_Support.Session) return String is
    begin
       if not Brain_Support.Has_Experience (S) then
@@ -245,7 +287,7 @@ package body Synapse.Hooks.Stop_Nudge is
            "This session has reached " & Image.Image (First_For_Experience) &
            " turns and has kept no experience yet. Before continuing, keep " &
            "what a later session needs to go on from here. " &
-           On_Experience (S, Known.Base);
+           On_Experience (S, Known.Base) & On_Traits (S);
       end;
    end First_Question;
 
@@ -296,7 +338,8 @@ package body Synapse.Hooks.Stop_Nudge is
                         Result.Nudge :=
                           To_Unbounded_String
                             (Turns &
-                             By_Kind (Session.Value, Known.Base, Location));
+                             By_Kind (Session.Value, Known.Base, Location) &
+                             On_Traits (Session.Value));
                         return Result;
                      end if;
                   end;
@@ -312,7 +355,9 @@ package body Synapse.Hooks.Stop_Nudge is
                     "while full context is still available -- do not wait " &
                     "for a wrap-up step. If you already wrote or updated a " &
                     "note earlier this session, check whether anything " &
-                    "since then is worth folding in too.");
+                    "since then is worth folding in too." &
+                    (if Session.Found then On_Traits (Session.Value)
+                     else ""));
             end;
          else
             Write_Count (Env, Since_Path, Since);

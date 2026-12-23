@@ -1,5 +1,5 @@
---  The names of topics. A topic is what knowledge is about and where a session
---  is, and any name can be one.
+--  The names of topics. A topic is what knowledge is about and where an
+--  episode is, and any name can be one.
 
 package Synapse.Brain.Topics with Pure is
 

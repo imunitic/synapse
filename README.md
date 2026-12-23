@@ -155,7 +155,9 @@ broken install; it's idempotent and safe to run repeatedly.
 A small memory beside the Vault, shared by all three harnesses. It holds short pieces of knowledge
 with their source, and the hooks search it with every prompt and shell command, so that knowledge
 reaches the agent without a search. A daily run that learns from past sessions with a model is off
-until you turn it on, because it sends transcripts to the model and uses tokens. See
+until you turn it on, because it sends transcripts to the model and uses tokens. With
+`synapse personality seed` you can also give the agents a character, which all sessions share and
+which changes with what shows in them. See
 [`docs/synapse/synapse-brain.md`](docs/synapse/synapse-brain.md) for what it does, what it records
 and how to switch it off.
 

@@ -25,6 +25,7 @@ with Synapse.Brain.Source;
 with Synapse.Brain.Store;
 with Synapse.Brain.Topics;
 with Synapse.Brain.Vault_Source;
+with Synapse.Commands.Brain_Support;
 with Synapse.Commands.Cli_Args;
 with Synapse.Core.JSON;
 with Synapse.Ports.Process_Runner;
@@ -32,6 +33,7 @@ with Synapse.Ports.Process_Runner;
 package body Synapse.Commands.Brain is
 
    use Ada.Strings.Unbounded;
+   use Synapse.Commands.Brain_Support;
    use type Ada.Directories.File_Kind;
    use type Synapse.Brain.Experiences.Experience_Kind;
    use type Synapse.Brain.Agents.Harness_Kind;
@@ -175,18 +177,6 @@ package body Synapse.Commands.Brain is
 
    function Topic_Here (Env : Environment) return String is
      (Synapse.Adapters.Projects.Project_At (Env.Vars.all, "."));
-
-   --  Text with every line break and other control character as a space.
-   function One_Line (Text : String) return String is
-      Result : String := Text;
-   begin
-      for C of Result loop
-         if C < ' ' then
-            C := ' ';
-         end if;
-      end loop;
-      return Result;
-   end One_Line;
 
    --  Opens the vault. Ok is False without one, also when its folder is not
    --  there: that would look like a vault whose notes were all deleted.
@@ -371,27 +361,6 @@ package body Synapse.Commands.Brain is
       From : Unbounded_String;
    end record;
 
-   --  Takes `<harness>:<id>` apart. Ok is False when it is not that.
-   procedure Take_Session
-     (Text    : String;
-      Harness : out Agents.Harness_Kind;
-      Session : out Unbounded_String;
-      Ok      : out Boolean)
-   is
-      Colon : constant Natural := Ada.Strings.Fixed.Index (Text, ":");
-   begin
-      Harness := Agents.Unknown;
-      Session := Null_Unbounded_String;
-      Ok := False;
-      if Colon > 0 and then Colon < Text'Last then
-         Harness := Agents.Harness_Of (Text (Text'First .. Colon - 1));
-         Session := +Text (Colon + 1 .. Text'Last);
-         Ok :=
-           Harness /= Agents.Unknown
-           and then (for all C of To_String (Session) => C > ' ');
-      end if;
-   end Take_Session;
-
    procedure Parse_Lesson
      (Args : Lists.Vector; L : out Lesson; Ok : out Boolean)
    is
@@ -504,20 +473,6 @@ package body Synapse.Commands.Brain is
          end if;
       end loop;
    end Add_Triggers;
-
-   --  Text without white space around it.
-   function Trimmed (Text : String) return String is
-      First : Positive := Text'First;
-      Last  : Natural  := Text'Last;
-   begin
-      while First <= Last and then Text (First) <= ' ' loop
-         First := First + 1;
-      end loop;
-      while Last >= First and then Text (Last) <= ' ' loop
-         Last := Last - 1;
-      end loop;
-      return Text (First .. Last);
-   end Trimmed;
 
    --  The most bytes the name of a topic has.
    Longest_Topic : constant := 60;
@@ -650,7 +605,7 @@ package body Synapse.Commands.Brain is
          F.Title  := From.Value.Title;
       else
          F.Source :=
-           +Fragments.Session_Source
+           +Fragments.Episode_Source
                 (Agents.Image (L.Harness), To_String (L.Session));
       end if;
       Add_Triggers (F, L.Cues, L.Any, L.State);
@@ -662,7 +617,7 @@ package body Synapse.Commands.Brain is
               (Kind    => Entries.Retired,
                At_Time => +Now,
                Origin  => Agents.Origin_Of (L.Harness),
-               Session => L.Session,
+               Episode => L.Session,
                Topic   => +Topic,
                Target  => +Old,
                Other   => +Id));
@@ -672,7 +627,7 @@ package body Synapse.Commands.Brain is
            (Kind    => Entries.Fragment_Made,
             At_Time => +Now,
             Origin  => Agents.Origin_Of (L.Harness),
-            Session => L.Session,
+            Episode => L.Session,
             Topic   => +Topic,
             Made    => F));
       if not Store.Add (Root_Of (Env), Items) then
@@ -920,7 +875,7 @@ package body Synapse.Commands.Brain is
          E.What.Topic   := Topic;
          E.What.Is_Private := M.About.Is_Private;
          E.What.Source  :=
-           +Fragments.Session_Source
+           +Fragments.Episode_Source
                 (Agents.Image (M.Harness), To_String (M.Session));
          E.Made         := +Env.Clock.Timestamp;
          E.Changed      := E.Made;
@@ -1450,15 +1405,6 @@ package body Synapse.Commands.Brain is
    ---------------------------------------------------------------------------
 
    Largest_Report : constant := 20 * 1_024 * 1_024;
-
-   --  Whether Text has the form of `2026-01-31`, so that it can be part of a
-   --  path.
-   function Is_Date (Text : String) return Boolean is
-     (Text'Length = 10
-      and then
-        (for all I in Text'Range =>
-           (if I - Text'First in 4 | 7 then Text (I) = '-'
-            else Text (I) in '0' .. '9')));
 
    --  The last day with a report, or "".
    function Last_Report (Folder : String) return String is

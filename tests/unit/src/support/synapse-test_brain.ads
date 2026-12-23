@@ -44,6 +44,16 @@ package Synapse.Test_Brain is
       Marked      : String := "";
       Private_One : Boolean := False);
 
+   --  Starts the personality with the seed Text.
+   procedure Seed (Dir : Synapse.Test_Scratch.Scratch; Text : String);
+
+   --  The trait Text shows in so many claude sessions, each on a day of its
+   --  own from 2026-12-20 on. With three it enters the personality.
+   procedure Show_Trait
+     (Dir      : Synapse.Test_Scratch.Scratch;
+      Text     : String;
+      Sessions : Positive := 3);
+
    --  The session goes on with an empty context.
    procedure Clear_Session
      (Dir : Synapse.Test_Scratch.Scratch; Session : String);

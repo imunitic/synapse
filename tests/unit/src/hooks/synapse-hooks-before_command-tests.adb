@@ -64,7 +64,7 @@ package body Synapse.Hooks.Before_Command.Tests is
          = "{""hookSpecificOutput"":{""hookEventName"":""PreToolUse"""
            & ",""permissionDecision"":""deny"",""permissionDecisionReason"":"
            & """The Synapse brain stopped this command once, because of a "
-           & "pinned fragment:\n- Text of 1 [f-1; session claude:s0]\n"
+           & "pinned fragment:\n- Text of 1 [f-1; episode claude:s0]\n"
            & "Send the same command again to run it.""}}" & ASCII.LF,
          "the first time: " & F.Console.Out_Text);
       declare
@@ -73,7 +73,7 @@ package body Synapse.Hooks.Before_Command.Tests is
       begin
          Assert (Stops.Length = 1, "one entry");
          Assert
-           (Stops (1).Target = "f-1" and then Stops (1).Session = "s1",
+           (Stops (1).Target = "f-1" and then Stops (1).Episode = "s1",
             "what stopped whom");
       end;
       Assert (Asked (F, "make deploy") = "", "the second time it runs");

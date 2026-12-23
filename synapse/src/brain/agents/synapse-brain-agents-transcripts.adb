@@ -16,7 +16,7 @@ with Synapse.Core.JSON;
 package body Synapse.Brain.Agents.Transcripts is
 
    use Ada.Strings.Unbounded;
-   use Episodes;
+   use Conversations;
    use Json_Lines;
 
    package Fixed renames Ada.Strings.Fixed;
@@ -162,7 +162,7 @@ package body Synapse.Brain.Agents.Transcripts is
       then
          return;
       end if;
-      Add (Turns, Episodes.Command, Command, At_Time);
+      Add (Turns, Conversations.Command, Command, At_Time);
       Add
         (Turns, (if Failed then Error else Result), Without_Added (Output),
          At_Time);

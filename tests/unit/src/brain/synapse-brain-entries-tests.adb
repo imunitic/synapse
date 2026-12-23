@@ -55,12 +55,12 @@ package body Synapse.Brain.Entries.Tests is
    begin
       Result.At_Time := +"2026-12-23T13:00:00+01:00";
       Result.Origin  := +"claude";
-      Result.Session := +"s-1";
+      Result.Episode := +"s-1";
       Result.Topic   := +"wd";
       case Kind is
-         when Session_Started =>
+         when Episode_Began =>
             Result.Cleared    := True;
-            Result.Transcript := +"/tmp/s-1.jsonl";
+            Result.Trace := +"/tmp/s-1.jsonl";
 
          when Fired =>
             Result.Target     := +"f-00000001";
@@ -98,7 +98,7 @@ package body Synapse.Brain.Entries.Tests is
             Result.Text := +"reports/2026-12-23.md";
 
          when Asked =>
-            Result.Tokens := 1_200;
+            Result.Cost := 1_200;
       end case;
       return Result;
    end Sample;
@@ -127,7 +127,7 @@ package body Synapse.Brain.Entries.Tests is
       Assert
         (Line
          = "{""kind"":""fired"",""at"":""2026-12-23T13:00:00+01:00"","
-           & """origin"":""claude"",""session"":""s-1"",""topic"":""wd"","
+           & """origin"":""claude"",""episode"":""s-1"",""topic"":""wd"","
            & """target"":""f-00000001"",""trigger_id"":""t-00000001""}",
          "got: " & Line);
       Assert
@@ -169,7 +169,7 @@ package body Synapse.Brain.Entries.Tests is
       Check ("{""kind"":""dreamt""}");
       Check ("{""kind"":7}");
       Check ("{""kind"":""used"",""target"":7}");
-      Check ("{""kind"":""session_started"",""cleared"":""yes""}");
+      Check ("{""kind"":""episode_began"",""cleared"":""yes""}");
       Check ("{""kind"":""replayed"",""count"":-1}");
       Check ("{""kind"":""replayed"",""count"":99999999999}");
       Check ("{""kind"":""fragment_made""}");

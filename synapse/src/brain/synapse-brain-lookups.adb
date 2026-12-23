@@ -361,7 +361,7 @@ package body Synapse.Brain.Lookups is
    end Line_Of;
 
    ---------------------------------------------------------------------------
-   --  The start of a session
+   --  The start of an episode
    ---------------------------------------------------------------------------
 
    function At_Start
@@ -409,9 +409,9 @@ package body Synapse.Brain.Lookups is
 
    function Was_Shown
      (B : Base.Base; R : Request; Target : Unbounded_String) return Boolean is
-     (B.Sessions.Contains (To_String (R.Session))
+     (B.Episodes.Contains (To_String (R.Episode))
       and then
-        B.Sessions (To_String (R.Session)).Shown.Contains
+        B.Episodes (To_String (R.Episode)).Shown.Contains
           (To_String (Target)));
 
    --  The note to point to, with Number 0 when there is none. Not_From holds
@@ -524,7 +524,7 @@ package body Synapse.Brain.Lookups is
               (Kind       => Entries.Fired,
                At_Time    => Null_Unbounded_String,
                Origin     => R.Origin,
-               Session    => R.Session,
+               Episode    => R.Episode,
                Topic      => R.Topic,
                Target     => Target,
                Trigger_Id => Trigger_Id));
@@ -555,11 +555,11 @@ package body Synapse.Brain.Lookups is
          end loop;
       end Add_Facts;
 
-      --  The session that wrote an experience last has it in its context.
+      --  The episode that wrote an experience last has it in its context.
       procedure Add_Experience is
          Here : constant String :=
-           Fragments.Session_Source
-             (To_String (R.Origin), To_String (R.Session));
+           Fragments.Episode_Source
+             (To_String (R.Origin), To_String (R.Episode));
       begin
          for C of Woken (B, Layers.Experience, R, H, Holders) loop
             declare
@@ -603,11 +603,11 @@ package body Synapse.Brain.Lookups is
       H : constant Heard := Hear (To_String (R.Text));
 
       function Has_Stopped (Id : String) return Boolean is
-        (B.Sessions.Contains (To_String (R.Session))
+        (B.Episodes.Contains (To_String (R.Episode))
          and then
-           B.Sessions (To_String (R.Session)).Stopped.Contains (Id));
+           B.Episodes (To_String (R.Episode)).Stopped.Contains (Id));
    begin
-      if R.Session = "" or else B.Pins.Is_Empty then
+      if R.Episode = "" or else B.Pins.Is_Empty then
          return (Found => False);
       end if;
       --  Only a pinned fact stops anything.
