@@ -202,6 +202,8 @@ export function Shell() {
       ? null
       : {
           folder: kept.folder,
+          works: worksIn(kept),
+          worker: session === null ? 'run' : 'session',
           head: kept.head,
           heads: kept.heads ?? {},
           known: kept.known ?? [],

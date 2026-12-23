@@ -132,14 +132,16 @@ function messageOf(error: unknown): string {
 }
 
 // Changes a session's folders with a folder a person typed, once the host says it is in a git
-// repository. check says why the folder cannot be taken, and change gives the folders with it. Null
-// when it is done, and otherwise why it is not.
+// repository. check says why the folder cannot be taken, and change gives the folders with it. plain
+// says whether a folder outside a repository is taken too. Null when it is done, and otherwise why it
+// is not.
 async function takeTyped(
   transport: Pick<Transport, 'snapshotChanges'>,
   session: string,
   typed: string,
   check: (start: SessionFolders, folder: string) => string | null | 'done',
   change: (now: SessionFolders, folder: string, head: string | null) => SessionFolders,
+  plain: (now: SessionFolders, folder: string) => boolean = () => false,
 ): Promise<string | null> {
   const folder = typed.trim()
   if (folder === '') return 'Type the path of a folder.'
@@ -152,10 +154,10 @@ async function takeTyped(
   changing.add(session)
   try {
     const { tree, head } = await transport.snapshotChanges(folder)
-    if (tree === null) return 'That folder is not in a git repository.'
     // Let go when the folder was changed meanwhile.
     const now = sessionFoldersOf(session)
     if (now?.folder !== start.folder) return 'The folder was changed meanwhile.'
+    if (tree === null && !plain(now, folder)) return 'That folder is not in a git repository.'
     // A folder may have been removed meanwhile.
     const since = check(now, folder)
     if (since !== null) return since === 'done' ? null : since
@@ -174,7 +176,7 @@ export function worksIn(folders: SessionFolders): string {
 }
 
 // Moves a session to the folder a person typed. The folder it leaves stays known. Its program goes
-// on where it is.
+// on where it is, and that folder is taken also when it is not in a git repository.
 export async function followFolder(
   transport: Pick<Transport, 'snapshotChanges'>,
   session: string,
@@ -201,6 +203,7 @@ export async function followFolder(
         ...(now.heads === undefined ? {} : { heads: now.heads }),
       })
     },
+    (now, folder) => worksIn(now) === folder,
   )
 }
 

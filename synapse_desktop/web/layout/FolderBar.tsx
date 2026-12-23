@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { PathInput } from '../components/PathInput.tsx'
-import { CheckIcon, CloseIcon, PlusIcon } from '../components/icons.tsx'
+import { BackIcon, CheckIcon, CloseIcon, PlusIcon } from '../components/icons.tsx'
 
 // What the folder bar shows and does. Each of the callbacks that take a typed path answers what is
 // wrong with it, or null when it was done.
 export interface FolderBarProps {
-  // The folder the changes are of, and where its HEAD is when that is known.
+  // The folder the changes are of.
   folder: string
+  // The folder the session or the run works in, whatever folder is shown, and which of the two it is.
+  works: string
+  worker: 'session' | 'run'
+  // Where HEAD is in the folder shown, when that is known.
   head: string | null
   // Where HEAD is in each added repository, by its folder, when that is known.
   heads: Record<string, string>
@@ -144,10 +148,13 @@ function SelectButton({
 
 // The folder a terminal session's or a run's changes are of, and the other repositories shown next
 // to it, a row each. Clicking a row's path changes it: work done in a worktree of its own is looked
-// at by typing that folder's path. The + adds a repository, typed the same way. When selecting, each
-// of several rows can be chosen as the one the tab below shows.
+// at by typing that folder's path, and a button goes back to the folder worked in. The + adds a
+// repository, typed the same way. When selecting, each of several rows can be chosen as the one the
+// tab below shows.
 export function FolderBar({
   folder,
+  works,
+  worker,
   head,
   heads,
   known,
@@ -161,7 +168,16 @@ export function FolderBar({
   onChoose,
 }: FolderBarProps & { selecting: Selecting | null }) {
   const [typing, setTyping] = useState<Typing | null>(null)
+  // Why the way back to the folder worked in did not go, and from which folder.
+  const [backError, setBackError] = useState<{ from: string; text: string } | null>(null)
   const close = () => setTyping(null)
+  const backLabel = `Back to the folder of the ${worker}`
+  const goBack = () => {
+    setBackError(null)
+    void onChange(works).then((problem) => {
+      if (problem !== null) setBackError({ from: folder, text: problem })
+    })
+  }
   const offered = known.filter((one) => one !== folder && !added.includes(one))
   const choosing = added.length > 0 ? selecting : null
 
@@ -190,6 +206,16 @@ export function FolderBar({
               </span>
             )}
           </button>
+          {works !== folder && (
+            <button
+              className="icon-button"
+              aria-label={backLabel}
+              title={`${backLabel}: ${works}`}
+              onClick={goBack}
+            >
+              <BackIcon />
+            </button>
+          )}
           {choosing !== null && (
             <SelectButton
               folder={folder}
@@ -206,6 +232,11 @@ export function FolderBar({
           >
             <PlusIcon />
           </button>
+          {backError?.from === folder && works !== folder && (
+            <p className="folder-error" role="alert">
+              {backError.text}
+            </p>
+          )}
         </>
       )}
       {(added.length > 0 || typing?.row === 'new') && (

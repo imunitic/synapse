@@ -5,9 +5,10 @@
 // repository asked, until the run is continued.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { changeSet, type ChangeSet } from '../domain/changes.ts'
+import { changeSet } from '../domain/changes.ts'
 import { readRunPatch, readSummary } from '../domain/executions.ts'
 import { transport } from '../transport/index.ts'
+import { folderGroups, type ChangeGroup } from './folder-groups.ts'
 import {
   followHead,
   followShownHead,
@@ -21,30 +22,19 @@ import {
 export type ChangesSource =
   { kind: 'session'; session: string } | { kind: 'run'; executionId: string; records?: string }
 
-// The changes of one repository of what is looked at.
-export interface ChangeGroup {
-  // The folder, which tells the group from the others; the run's id for its saved changes.
-  id: string
-  folder: string
-  set: ChangeSet
-  // The commit's tree the changes are from, for reading a file's content: from it to the working
-  // tree now.
-  // Null for saved changes, which hold every file's content and have no repository behind them.
-  origin: { folder: string; before: string } | null
-}
-
 export type ChangesState =
   // Nothing is being looked at: the page is not a terminal session or a run.
   | { status: 'none' }
   // The folder is not known yet.
   | { status: 'waiting' }
   | { status: 'loading' }
-  // The folder is not in a git repository, so there is no diff to show.
+  // No folder shown is in a git repository, so there is no diff to show.
   | { status: 'no-repository' }
   | { status: 'failed'; error: string }
   // `saved` is the id of the run whose saved patch the one group is; null for changes read from
-  // repositories.
-  | { status: 'ready'; groups: ChangeGroup[]; saved: string | null }
+  // repositories. `outside` is the folder of the session or the run when it is in no repository and
+  // only added ones are shown.
+  | { status: 'ready'; groups: ChangeGroup[]; saved: string | null; outside: string | null }
 
 type ReadyState = Extract<ChangesState, { status: 'ready' }>
 
@@ -73,25 +63,6 @@ function keyOf(source: ChangesSource | null): string | null {
   return source === null ? null : `${source.kind}:${ownerOf(source)}`
 }
 
-// One folder against its last commit, which is read each time since the agent may commit; null when
-// the folder is not in a repository. The position HEAD is at is passed to follow.
-async function folderGroup(
-  folder: string,
-  follow: (head: string | null) => void = () => undefined,
-): Promise<ChangeGroup | null> {
-  const last = (await transport.snapshotChanges(folder)).tree
-  if (last === null) return null
-  const answer = await transport.diffChanges(folder, last)
-  if (!answer.repository) return null
-  follow(answer.head)
-  return {
-    id: folder,
-    folder,
-    set: changeSet(answer.patch, answer.added),
-    origin: { folder, before: last },
-  }
-}
-
 // The folders of what is looked at; null while there are none. A run's start with the folder its
 // record says it works in.
 async function foldersOf(source: ChangesSource): Promise<SessionFolders | null> {
@@ -106,22 +77,18 @@ async function foldersOf(source: ChangesSource): Promise<SessionFolders | null> 
 
 async function readFolders(
   owner: string,
-  { folder, shown }: SessionFolders,
+  folders: SessionFolders,
   current: () => boolean,
 ): Promise<ChangesState> {
   // A branch switch changes the folders kept, which asks for the changes again.
-  const own = await folderGroup(folder, (head) => {
-    if (current()) followHead(owner, head)
+  const groups = await folderGroups(transport, folders, (folder, head) => {
+    if (!current()) return
+    if (folder === folders.folder) followHead(owner, head)
+    else followShownHead(owner, folder, head)
   })
-  if (own === null) return { status: 'no-repository' }
-  const groups = [own]
-  for (const other of shown ?? []) {
-    const group = await folderGroup(other, (head) => {
-      if (current()) followShownHead(owner, other, head)
-    })
-    if (group !== null) groups.push(group)
-  }
-  return { status: 'ready', groups, saved: null }
+  if (groups.length === 0) return { status: 'no-repository' }
+  const outside = groups.some((g) => g.folder === folders.folder) ? null : folders.folder
+  return { status: 'ready', groups, saved: null, outside }
 }
 
 // The saved changes of a run, or null while it has saved none.
@@ -131,7 +98,7 @@ async function readSaved(run: string, records?: string): Promise<ReadyState | nu
     if (patch === null) return null
     const set = changeSet(patch, [])
     const group = { id: run, folder: '', set, origin: null }
-    return { status: 'ready', groups: [group], saved: run }
+    return { status: 'ready', groups: [group], saved: run, outside: null }
   } catch (error) {
     if ((error as { code?: unknown }).code === 'too_large')
       throw new Error('The saved changes of this run are too large to show.', { cause: error })

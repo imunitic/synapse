@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixtures.ts'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openSection, resetWorldSettings, sidePanel, world, showingPage } from './helpers.ts'
 
@@ -216,6 +216,49 @@ test('the home page offers the notes updated lately, newest first, and the notes
   await expect(opened).toContainText('tasks/p/Work.md')
   await opened.getByRole('button', { name: /Work/ }).click()
   await expect(page.getByRole('tab', { name: 'Work' })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('a note opened lately and renamed since is on the home page under its new name', async ({
+  page,
+}) => {
+  // Only a note that names its schema has an id to be found by.
+  const work = join(vault, 'tasks', 'p', 'Work.md')
+  const text = readFileSync(work, 'utf8')
+  writeFileSync(work, text.replace('---\n', '---\nschema: vault-task-note/v1\n'))
+  await page.goto('/')
+  const next = page.getByLabel('Continue', { exact: true })
+  await next.getByRole('button', { name: /Work/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Work' })).toBeVisible()
+  await page.getByRole('button', { name: 'Home', exact: true }).click()
+  const opened = next.locator('.attention-group').filter({ hasText: 'Opened lately' })
+  await expect(opened).toContainText('tasks/p/Work.md')
+
+  renameSync(work, join(vault, 'tasks', 'p', 'Chores.md'))
+  await page.reload()
+  await expect(opened).toContainText('tasks/p/Chores.md')
+  await expect(opened.getByRole('button')).toHaveCount(1)
+  await opened.getByRole('button', { name: /Chores/ }).click()
+  await expect(page.getByRole('tab', { name: 'Chores' })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('a tab whose note was renamed offers the note at its new place', async ({ page }) => {
+  const work = join(vault, 'tasks', 'p', 'Work.md')
+  const text = readFileSync(work, 'utf8')
+  writeFileSync(work, text.replace('---\n', '---\nschema: vault-task-note/v1\n'))
+  await page.goto('/')
+  const next = page.getByLabel('Continue', { exact: true })
+  await next.getByRole('button', { name: /Work/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Work' })).toBeVisible()
+
+  renameSync(work, join(vault, 'tasks', 'p', 'Chores.md'))
+  // The home page keeps the note under its new name, and the tab still finds it.
+  await page.getByRole('button', { name: 'Home', exact: true }).click()
+  await expect(next).toContainText('tasks/p/Chores.md')
+  await page.getByRole('tab', { name: 'Work' }).click()
+  await expect(page.getByText('This note was renamed.')).toBeVisible()
+  await page.getByRole('button', { name: 'Open Chores' }).click()
+  await expect(page.getByRole('tab', { name: 'Chores' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('checkbox').filter({ visible: true })).toHaveCount(1)
 })
 
 test('with no vault there is nothing to continue from', async ({ page }) => {
