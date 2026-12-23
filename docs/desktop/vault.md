@@ -114,6 +114,7 @@ Click a schema to open its page. It shows:
 - The schema's text.
 - What it says in words: its properties and their rules, its sections, its checks and lints by name, and which property holds a note's id and its status.
 - Its health: how many of the notes that declare it pass, and each note that fails, with its first problem. Click a failing note to open it.
+- "Language reference", folded, below the text: the shape of a schema, its parts with their attributes, and how the rule of a check or a lint is written, with examples. It is under the editor too, and there also for an override.
 
 "New note of this kind" has an agent write a note of that kind. Describe the note, choose the harness and the model, and start it. The agent starts from the schema's outline of a note, fills it from your description and writes it through Synapse, so the schema checks it.
 

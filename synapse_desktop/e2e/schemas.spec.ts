@@ -90,3 +90,36 @@ test('a shipped schema is changed with an override from its page, and the overri
     rmSync(vault, { recursive: true, force: true })
   }
 })
+
+test('the language reference stands below the text of a schema and in the editor of an override', async ({
+  page,
+}) => {
+  const vault = useVault('reference-vault', { 'Index.md': '# Index\n' })
+  try {
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Vault', exact: true }).first().click()
+    await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Schemas' }).click()
+    await page
+      .locator('.list[aria-label="Schemas"]')
+      .getByRole('button', { name: /^vault-note v1/ })
+      .click()
+    const reference = showingPage(page).locator('details.dsl-reference')
+    await expect(reference).toHaveCount(1)
+    await expect(reference).not.toHaveAttribute('open', '')
+
+    await reference.locator('summary').click()
+    await expect(reference.getByLabel('A schema')).toContainText('Schema Name [Version => 1')
+    const lint = reference.getByRole('table', { name: 'Attributes of Lint' })
+    await expect(lint.getByRole('row', { name: /^Severity/ })).toContainText('Warn')
+    await expect(reference.getByRole('table', { name: 'What a rule can read' })).toContainText(
+      'body.blocks',
+    )
+
+    await showingPage(page).getByRole('button', { name: 'Change with an override' }).click()
+    await expect(reference).toHaveCount(1)
+    await reference.locator('summary').click()
+    await expect(reference.getByLabel('An override')).toContainText('Override Vault_Note')
+  } finally {
+    rmSync(vault, { recursive: true, force: true })
+  }
+})
