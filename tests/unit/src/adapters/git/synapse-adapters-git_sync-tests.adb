@@ -270,11 +270,13 @@ package body Synapse.Adapters.Git_Sync.Tests is
    --  A bare remote and a clone of it with one commit pushed.
    procedure Clone_With_Remote (Dir : Scratch; Name : String) is
    begin
-      Git (Path (Dir), "clone", "-q", Path (Dir, "remote.git"), Name);
+      --  Files keep the line endings the tests write, also those the clone
+      --  itself writes: a note with others would count as changed.
+      Git
+        (Path (Dir), "clone", "-q", "-c", "core.autocrlf=false",
+         Path (Dir, "remote.git"), Name);
       Git (Path (Dir, Name), "config", "user.email", "test@example.com");
       Git (Path (Dir, Name), "config", "user.name", "Test");
-      --  Files keep the line endings the tests write.
-      Git (Path (Dir, Name), "config", "core.autocrlf", "false");
    end Clone_With_Remote;
 
    procedure Pushing_Needs_Commits_Ahead (T : in out Test_Cases_Class) is
