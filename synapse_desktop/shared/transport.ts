@@ -68,8 +68,10 @@ export interface AppConfig {
   terminalFolder: string | null
   // The Home cards, in the order they show.
   homeCards: HomeCard[]
-  // Where the arranged Home cards show, per column.
+  // Where the Home cards show, in the wide section and in each column.
   homeLayout: HomeLayout
+  // How the width of Home is shared between its two columns.
+  homeColumns: HomeColumns
   // How often every Home card is refreshed while the app runs, in hours.
   homeRefreshHours: number
   // CSS font-family lists put before the built-in stack; null uses the built-in stack alone.
@@ -115,11 +117,15 @@ export interface HomeTextView {
 }
 export type HomeView = HomeListView | HomeTilesView | HomeTextView
 
-// Where the arranged Home cards show: ids top to bottom, per column.
+// Where the Home cards show: ids top to bottom, in the wide section and in each column.
 export interface HomeLayout {
+  wide: string[]
   left: string[]
   right: string[]
 }
+
+// How the width of Home is shared between the two columns.
+export type HomeColumns = 'equal' | 'left-wider' | 'right-wider'
 
 // A Home card: the result of a pipeline's last run, the rows of a vault view, or the rows of a
 // vault report.

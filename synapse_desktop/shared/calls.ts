@@ -3,7 +3,7 @@
 import { z } from 'zod'
 import { effortSchema, isEffortFor } from './efforts.ts'
 import { MODEL_NAME } from './models.ts'
-import type { HomeCard, HomeLayout, RunRequest, ViewHomeCard } from './transport.ts'
+import type { HomeCard, HomeLayout, ReportHomeCard, RunRequest, ViewHomeCard } from './transport.ts'
 
 export const harnessSchema = z.enum(['Claude', 'Codex', 'Opencode'])
 
@@ -87,7 +87,13 @@ const homeViewSchema = z.discriminatedUnion('layout', [
   z.object({ layout: z.literal('text') }),
 ])
 
-export const builtInHomeCardIds = ['needs-attention', 'continue', 'pipelines'] as const
+// The cards the app once drew itself: a stored layout that still names one loses it.
+export const removedHomeCardIds = [
+  'needs-attention',
+  'continue',
+  'pipelines',
+  'code-graph',
+] as const
 
 // The built-in Vault card, which is gone: a stored layout that still names it gets the cards over
 // the shipped views in its place, once (see `withVaultViewCards`).
@@ -156,35 +162,50 @@ export const vaultViewCards: ViewHomeCard[] = [
 
 // The layout of a config written before cards could be arranged, which still has the Vault card.
 const storedDefaultHomeLayout: HomeLayout = {
+  wide: [],
   left: ['needs-attention', 'continue'],
   right: [removedVaultCardId, 'pipelines'],
 }
 
-// The layout of a new config.
-export const defaultHomeLayout: HomeLayout = {
-  left: ['needs-attention', 'continue'],
-  right: [...vaultViewCards.map((card) => card.id), 'pipelines'],
+// The one card of a new config.
+export const statusCard: ReportHomeCard = {
+  id: 'status',
+  vaultReport: 'Status',
+  title: 'Status',
+  view: {
+    layout: 'list',
+    items: 'rows',
+    title: 'frontmatter.title',
+    subtitle: 'frontmatter.note_id',
+    badge: 'frontmatter.status',
+    group: 'section',
+  },
 }
+
+// The layout of a new config.
+export const defaultHomeLayout: HomeLayout = { wide: ['status'], left: [], right: [] }
 
 // Ids the app does not know are kept, so a layout written by a newer version still loads.
 const homeLayoutSchema = z
-  .object({ left: z.array(homeCardIdSchema), right: z.array(homeCardIdSchema) })
+  .object({
+    // A layout written before the wide section existed has no card in it.
+    wide: z.array(homeCardIdSchema).default([]),
+    left: z.array(homeCardIdSchema),
+    right: z.array(homeCardIdSchema),
+  })
   .refine(
-    (layout) => layout.left.length + layout.right.length <= 64,
+    ({ wide, left, right }) => wide.length + left.length + right.length <= 64,
     'homeLayout holds at most 64 cards',
   )
   .refine(
-    (layout) =>
-      new Set([...layout.left, ...layout.right]).size === layout.left.length + layout.right.length,
+    ({ wide, left, right }) =>
+      new Set([...wide, ...left, ...right]).size === wide.length + left.length + right.length,
     'a card shows once in homeLayout',
   )
 
 const homeCardSchema = z
   .object({
-    id: homeCardIdSchema.refine(
-      (id) => !(builtInHomeCardIds as readonly string[]).includes(id),
-      'a pipeline card id must not be the id of a built-in card',
-    ),
+    id: homeCardIdSchema,
     // Exactly one of the three is the card's source.
     pipeline: z.string().min(1, 'a card names its pipeline').optional(),
     vaultView: z
@@ -268,6 +289,7 @@ const configFields = {
   terminalFolder: z.string().min(1).max(4096).nullable(),
   homeCards: z.array(homeCardSchema).max(MAX_HOME_CARDS, 'at most 32 cards'),
   homeLayout: homeLayoutSchema,
+  homeColumns: z.enum(['equal', 'left-wider', 'right-wider']),
   homeRefreshHours: z
     .number()
     .int('homeRefreshHours is a whole number from 1 to 168')
@@ -294,6 +316,7 @@ export const storedConfigSchema = z.object({
   defaultEfforts: configFields.defaultEfforts.default({}),
   homeCards: configFields.homeCards.default([]),
   homeLayout: configFields.homeLayout.default(storedDefaultHomeLayout),
+  homeColumns: configFields.homeColumns.default('left-wider'),
   homeRefreshHours: configFields.homeRefreshHours.default(2),
   appFont: configFields.appFont.default(null),
   terminalFont: configFields.terminalFont.default(null),
@@ -313,8 +336,9 @@ export const defaultConfig: z.infer<typeof appConfigSchema> = {
   env: {},
   recentVaults: [],
   terminalFolder: null,
-  homeCards: vaultViewCards,
+  homeCards: [statusCard],
   homeLayout: defaultHomeLayout,
+  homeColumns: 'left-wider',
   homeRefreshHours: 2,
   appFont: null,
   terminalFont: null,

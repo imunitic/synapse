@@ -6,6 +6,7 @@
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { statusCard, vaultViewCards } from '../shared/calls.ts'
 import { expect, test, type Locator, type Page } from './fixtures.ts'
 import {
   brain,
@@ -209,9 +210,26 @@ test('getting started: installing Synapse into the harnesses', async ({ page }) 
 })
 
 test('the home page', async ({ page }) => {
+  // One card over the full width and two in the columns.
+  const config = join(world().xdg, 'synapse-desktop', 'config.json')
+  const inColumns = vaultViewCards.filter((card) =>
+    ['designs-discussing', 'tasks-open'].includes(card.id),
+  )
+  writeFileSync(
+    config,
+    JSON.stringify({
+      ...(JSON.parse(readFileSync(config, 'utf8')) as Record<string, unknown>),
+      homeCards: [statusCard, ...inColumns],
+      homeLayout: { wide: ['status'], left: ['designs-discussing'], right: ['tasks-open'] },
+      homeColumns: 'equal',
+    }),
+  )
+  await page.setViewportSize({ width: 1280, height: 1100 })
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
-  await expect(page.getByLabel('Setup check')).toBeVisible()
+  await expect(page.getByLabel('Setup check').locator('.setup-finding').first()).toBeVisible()
+  await expect(page.locator('.home-slot').getByText('Checkout redesign')).toHaveCount(2)
+  await expect(page.locator('.home-slot').getByText('Payment retries')).toHaveCount(2)
   await shot(page, 'home')
 })
 

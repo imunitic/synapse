@@ -64,12 +64,12 @@ test('a run whose program was killed is listed on the Home page and continued fr
       }),
     )
 
-    await page.getByRole('button', { name: 'Home', exact: true }).click()
     const attention = page.getByLabel('Needs attention', { exact: true })
     const interrupted = attention.locator('[data-group="interrupted"]')
     const item = interrupted.getByRole('button', { name: /Continued_Run was interrupted/ })
     await expect(async () => {
-      await attention.getByRole('button', { name: 'Refresh' }).click()
+      // The notice is not there before it has something to show.
+      await page.goto('/')
       await expect(item).toBeVisible({ timeout: 2_000 })
     }).toPass({ timeout: 30_000 })
     await expect(interrupted).toContainText('Interrupted runs')

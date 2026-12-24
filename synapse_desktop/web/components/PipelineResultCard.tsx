@@ -160,14 +160,14 @@ export function ResultBody({
     case 'list':
       if (laidOut.groups.length === 0) return <p className="muted small">Nothing to show.</p>
       return (
-        <>
+        <div className="home-result-groups">
           {laidOut.groups.map((group, index) => (
             <div key={group.heading ?? `none-${index}`} className="attention-group">
               {group.heading !== null && <h3 className="attention-title">{group.heading}</h3>}
               <ul className="attention-list">
                 {group.rows.map((row, rowIndex) =>
-                  // A row that only opens a note or a web page is one link over the whole row, as
-                  // the rows of Continue are. A row with a second link or details keeps its parts.
+                  // A row that only opens a note or a web page is one link over the whole row.
+                  // A row with a second link or details keeps its parts.
                   row.link2 === undefined &&
                   row.details === undefined &&
                   ((row.note !== undefined && onOpenNote !== undefined) ||
@@ -239,7 +239,7 @@ export function ResultBody({
               </ul>
             </div>
           ))}
-        </>
+        </div>
       )
   }
 }

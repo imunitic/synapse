@@ -3,7 +3,9 @@
 use crate::dispatch::HostError;
 use crate::efforts::is_effort_for;
 use crate::environment::{expand_home, Environment};
-use crate::messages::{AppConfig, AppConfigPatch, Harness, HomeCard, HomeLayout, HomeView};
+use crate::messages::{
+    AppConfig, AppConfigPatch, Harness, HomeCard, HomeColumns, HomeLayout, HomeView,
+};
 use regex::Regex;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -28,8 +30,9 @@ fn default_config() -> AppConfig {
         env: BTreeMap::new(),
         recent_vaults: vec![],
         terminal_folder: None,
-        home_cards: vault_view_cards(),
+        home_cards: vec![status_card()],
         home_layout: default_home_layout(),
+        home_columns: HomeColumns::LeftWider,
         home_refresh_hours: DEFAULT_REFRESH_HOURS,
         app_font: None,
         terminal_font: None,
@@ -41,11 +44,8 @@ fn default_config() -> AppConfig {
     }
 }
 
-/// The ids of the Home cards the app draws itself, in the order of the Node host.
-const BUILT_IN_HOME_CARDS: [&str; 3] = ["needs-attention", "continue", "pipelines"];
-
-/// The Home card of the code graph, which is gone: a stored layout that still names it loses it.
-const REMOVED_HOME_CARD: &str = "code-graph";
+/// The cards the app once drew itself: a stored layout that still names one loses it.
+const REMOVED_HOME_CARDS: [&str; 4] = ["needs-attention", "continue", "pipelines", "code-graph"];
 
 /// The built-in Vault card, which is gone: a stored layout that still names it gets the cards over
 /// the shipped views in its place, once (see `with_vault_view_cards`).
@@ -124,18 +124,43 @@ fn vault_view_cards() -> Vec<HomeCard> {
 /// The layout of a config written before cards could be arranged, which still has the Vault card.
 fn stored_default_home_layout() -> HomeLayout {
     HomeLayout {
+        wide: vec![],
         left: vec!["needs-attention".into(), "continue".into()],
         right: vec![REMOVED_VAULT_CARD.into(), "pipelines".into()],
     }
 }
 
+/// The one card of a new config: the same as the Node host's `statusCard`.
+fn status_card() -> HomeCard {
+    HomeCard {
+        id: "status".into(),
+        pipeline: None,
+        vault_view: None,
+        vault_report: Some("Status".into()),
+        title: "Status".into(),
+        input: serde_json::Value::Null,
+        view: HomeView::List {
+            items: "rows".into(),
+            title: "frontmatter.title".into(),
+            subtitle: Some("frontmatter.note_id".into()),
+            link: None,
+            badge: Some("frontmatter.status".into()),
+            tone: None,
+            link2: None,
+            link2_label: None,
+            details: None,
+            details_label: None,
+            group: Some("section".into()),
+        },
+    }
+}
+
 /// The layout of a new config.
 fn default_home_layout() -> HomeLayout {
-    let mut right: Vec<String> = vault_view_cards().into_iter().map(|card| card.id).collect();
-    right.push("pipelines".into());
     HomeLayout {
-        left: vec!["needs-attention".into(), "continue".into()],
-        right,
+        wide: vec!["status".into()],
+        left: vec![],
+        right: vec![],
     }
 }
 
@@ -191,6 +216,8 @@ struct Stored {
     home_cards: Vec<HomeCard>,
     #[serde(default = "stored_default_home_layout")]
     home_layout: HomeLayout,
+    #[serde(default)]
+    home_columns: HomeColumns,
     #[serde(default = "default_refresh_hours")]
     home_refresh_hours: u32,
     #[serde(default)]
@@ -209,17 +236,31 @@ struct Stored {
     brain_glow: bool,
 }
 
-/// A stored layout without the card that is gone.
-fn without_removed_card(layout: HomeLayout) -> HomeLayout {
-    let keep = |ids: Vec<String>| {
-        ids.into_iter()
-            .filter(|id| id != REMOVED_HOME_CARD)
-            .collect()
-    };
-    HomeLayout {
-        left: keep(layout.left),
-        right: keep(layout.right),
+/// A stored config whose layout no longer names the cards the app once drew itself. A card of a
+/// person's own with such an id keeps its place. When this empties a column, the cards left in the
+/// columns are shared between both, in their order; once saved, the layout names no removed card, so
+/// this happens once. The same as the Node host's `withoutRemovedCards`.
+fn without_removed_cards(mut config: AppConfig) -> AppConfig {
+    let cards = &config.home_cards;
+    let layout = &mut config.home_layout;
+    let (had_left, had_right) = (!layout.left.is_empty(), !layout.right.is_empty());
+    for list in [&mut layout.wide, &mut layout.left, &mut layout.right] {
+        list.retain(|id| {
+            !REMOVED_HOME_CARDS.contains(&id.as_str()) || cards.iter().any(|card| card.id == *id)
+        });
     }
+    if (had_left && layout.left.is_empty()) || (had_right && layout.right.is_empty()) {
+        let mut cards = std::mem::take(&mut layout.left);
+        cards.append(&mut layout.right);
+        layout.right = cards.split_off(cards.len().div_ceil(2));
+        layout.left = cards;
+    }
+    config
+}
+
+/// Every id a layout places, list by list.
+fn placed_ids(layout: &HomeLayout) -> impl Iterator<Item = &String> {
+    layout.wide.iter().chain(&layout.left).chain(&layout.right)
 }
 
 /// A stored config whose layout still names the Vault card, with the cards over the shipped views in
@@ -228,7 +269,7 @@ fn without_removed_card(layout: HomeLayout) -> HomeLayout {
 /// with the id `vault` keeps its place. The same as the Node host's `withVaultViewCards`.
 fn with_vault_view_cards(mut config: AppConfig) -> AppConfig {
     let layout = &config.home_layout;
-    let placed: Vec<&String> = layout.left.iter().chain(&layout.right).collect();
+    let placed: Vec<&String> = placed_ids(layout).collect();
     if !placed.iter().any(|id| *id == REMOVED_VAULT_CARD)
         || config
             .home_cards
@@ -243,9 +284,8 @@ fn with_vault_view_cards(mut config: AppConfig) -> AppConfig {
         .map(|card| card.id.clone())
         .filter(|id| !placed.contains(&id))
         .collect();
-    let replace = |column: &[String]| -> Vec<String> {
-        column
-            .iter()
+    let replace = |list: &[String]| -> Vec<String> {
+        list.iter()
             .flat_map(|id| {
                 if id == REMOVED_VAULT_CARD {
                     ids.clone()
@@ -256,6 +296,7 @@ fn with_vault_view_cards(mut config: AppConfig) -> AppConfig {
             .collect()
     };
     config.home_layout = HomeLayout {
+        wide: replace(&config.home_layout.wide),
         left: replace(&config.home_layout.left),
         right: replace(&config.home_layout.right),
     };
@@ -280,7 +321,7 @@ pub fn load_stored(file: &Path) -> Result<AppConfig, HostError> {
     };
     let stored: Stored =
         serde_json::from_str(&text).map_err(|e| HostError::internal(e.to_string()))?;
-    Ok(with_vault_view_cards(AppConfig {
+    let config = AppConfig {
         work_dir: stored.work_dir,
         definition_paths: stored.definition_paths,
         default_harness: stored.default_harness,
@@ -290,7 +331,8 @@ pub fn load_stored(file: &Path) -> Result<AppConfig, HostError> {
         recent_vaults: stored.recent_vaults,
         terminal_folder: stored.terminal_folder,
         home_cards: stored.home_cards,
-        home_layout: without_removed_card(stored.home_layout),
+        home_layout: stored.home_layout,
+        home_columns: stored.home_columns,
         home_refresh_hours: stored.home_refresh_hours,
         app_font: stored.app_font,
         terminal_font: stored.terminal_font,
@@ -299,7 +341,8 @@ pub fn load_stored(file: &Path) -> Result<AppConfig, HostError> {
         font_scale: stored.font_scale,
         notify_when_waiting: stored.notify_when_waiting,
         brain_glow: stored.brain_glow,
-    }))
+    };
+    Ok(without_removed_cards(with_vault_view_cards(config)))
 }
 
 /// Where Synapse keeps its working files when nothing names a place: the same `.cache/synapse/work`
@@ -475,7 +518,7 @@ fn is_font(font: &str) -> bool {
 /// What is wrong with the Home layout, or none: the same rules and messages as the Node host. Ids
 /// it does not know are accepted, so a layout written by a newer version still loads.
 fn problem_with_layout(layout: &HomeLayout) -> Option<&'static str> {
-    let ids: Vec<&String> = layout.left.iter().chain(&layout.right).collect();
+    let ids: Vec<&String> = placed_ids(layout).collect();
     if ids.iter().any(|id| !is_execution_id(id)) {
         return Some("a card id is 1 to 64 letters, digits, - or _");
     }
@@ -493,9 +536,6 @@ fn problem_with_layout(layout: &HomeLayout) -> Option<&'static str> {
 fn problem_with_card(card: &HomeCard) -> Option<&'static str> {
     if !is_execution_id(&card.id) {
         return Some("a card id is 1 to 64 letters, digits, - or _");
-    }
-    if BUILT_IN_HOME_CARDS.contains(&card.id.as_str()) {
-        return Some("a pipeline card id must not be the id of a built-in card");
     }
     if card.pipeline.as_ref().is_some_and(String::is_empty) {
         return Some("a card names its pipeline");
@@ -612,6 +652,7 @@ pub fn merged(
         terminal_folder: patch.terminal_folder.unwrap_or(stored.terminal_folder),
         home_cards: patch.home_cards.unwrap_or(stored.home_cards),
         home_layout: patch.home_layout.unwrap_or(stored.home_layout),
+        home_columns: patch.home_columns.unwrap_or(stored.home_columns),
         home_refresh_hours: patch
             .home_refresh_hours
             .unwrap_or(stored.home_refresh_hours),

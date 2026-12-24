@@ -25,8 +25,8 @@ use synapse_desktop_host::families::{agent_families, first_families, next_famili
 use synapse_desktop_host::inject::SessionPlan;
 use synapse_desktop_host::link::{link_pair, ClientLink};
 use synapse_desktop_host::messages::{
-    AgentRunParams, AppConfig, CliResult, DefinitionKind, DefinitionName, Harness, HomeLayout,
-    NoteKind, Project,
+    AgentRunParams, AppConfig, CliResult, DefinitionKind, DefinitionName, Harness, HomeColumns,
+    HomeLayout, NoteKind, Project,
 };
 use synapse_desktop_host::models::ModelStore;
 use synapse_desktop_host::note_runs::NoteRuns;
@@ -2359,9 +2359,11 @@ async fn a_note_is_put_back_with_the_program_told_where_the_schemas_are() {
         terminal_folder: None,
         home_cards: vec![],
         home_layout: HomeLayout {
+            wide: vec![],
             left: vec![],
             right: vec![],
         },
+        home_columns: HomeColumns::LeftWider,
         home_refresh_hours: 2,
         app_font: None,
         terminal_font: None,
@@ -2638,9 +2640,11 @@ fn plain_config() -> AppConfig {
         terminal_folder: None,
         home_cards: vec![],
         home_layout: HomeLayout {
+            wide: vec![],
             left: vec![],
             right: vec![],
         },
+        home_columns: HomeColumns::LeftWider,
         home_refresh_hours: 2,
         app_font: None,
         terminal_font: None,

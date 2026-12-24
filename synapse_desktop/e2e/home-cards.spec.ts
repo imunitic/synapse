@@ -179,8 +179,7 @@ test('a running card shows one line of what its run does, and the run is not amo
   await expect(line).toContainText('refreshing', { timeout: 30_000 })
   await expect(line).toContainText('Hold')
 
-  // The run is recorded under the card, so the Pipelines card does not count it and Running now
-  // does not list it.
+  // The run is recorded under the card, so neither Running now nor the Executions panel lists it.
   await expect(page.getByRole('region', { name: 'Running now' })).toHaveCount(0)
   await openSection(page, 'Executions')
   await expect(sidePanel(page).getByText('Home: Held card')).toHaveCount(0)

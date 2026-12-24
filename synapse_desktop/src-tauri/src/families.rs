@@ -513,9 +513,11 @@ pub fn next_families(handlers: &mut Handlers, context: Arc<Context>) {
                 terminal_folder: None,
                 home_cards: vec![],
                 home_layout: HomeLayout {
+                    wide: vec![],
                     left: vec![],
                     right: vec![],
                 },
+                home_columns: HomeColumns::LeftWider,
                 home_refresh_hours: 2,
                 app_font: None,
                 terminal_font: None,

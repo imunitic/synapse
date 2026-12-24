@@ -189,83 +189,23 @@ test('the vault items on the home page open their notes', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Talk' })).toBeVisible()
 })
 
-test('the home page offers the notes updated lately, newest first, and the notes opened', async ({
-  page,
-}) => {
-  await page.goto('/')
-  const next = page.getByLabel('Continue', { exact: true })
-  const updated = next.locator('.attention-group').filter({ hasText: 'Updated lately' })
-  const rows = updated.getByRole('button')
-  await expect(rows).toHaveCount(2)
-  await expect(rows.nth(0)).toContainText('Talk')
-  await expect(rows.nth(0)).toContainText('just now')
-  await expect(rows.nth(1)).toContainText('Work')
-  await expect(rows.nth(1)).toContainText('2 hours ago')
-  // Nothing has been opened yet.
-  await expect(next).not.toContainText('Opened lately')
-
-  await rows.nth(1).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Work' })).toBeVisible()
-  await page.getByRole('button', { name: 'Home', exact: true }).click()
-  const opened = page
-    .getByLabel('Continue', { exact: true })
-    .locator('.attention-group')
-    .filter({ hasText: 'Opened lately' })
-  await expect(opened.getByRole('button')).toHaveCount(1)
-  await expect(opened).toContainText('Work')
-  await expect(opened).toContainText('tasks/p/Work.md')
-  await opened.getByRole('button', { name: /Work/ }).click()
-  await expect(page.getByRole('tab', { name: 'Work' })).toHaveAttribute('aria-selected', 'true')
-})
-
-test('a note opened lately and renamed since is on the home page under its new name', async ({
-  page,
-}) => {
-  // Only a note that names its schema has an id to be found by.
-  const work = join(vault, 'tasks', 'p', 'Work.md')
-  const text = readFileSync(work, 'utf8')
-  writeFileSync(work, text.replace('---\n', '---\nschema: vault-task-note/v1\n'))
-  await page.goto('/')
-  const next = page.getByLabel('Continue', { exact: true })
-  await next.getByRole('button', { name: /Work/ }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Work' })).toBeVisible()
-  await page.getByRole('button', { name: 'Home', exact: true }).click()
-  const opened = next.locator('.attention-group').filter({ hasText: 'Opened lately' })
-  await expect(opened).toContainText('tasks/p/Work.md')
-
-  renameSync(work, join(vault, 'tasks', 'p', 'Chores.md'))
-  await page.reload()
-  await expect(opened).toContainText('tasks/p/Chores.md')
-  await expect(opened.getByRole('button')).toHaveCount(1)
-  await opened.getByRole('button', { name: /Chores/ }).click()
-  await expect(page.getByRole('tab', { name: 'Chores' })).toHaveAttribute('aria-selected', 'true')
-})
-
 test('a tab whose note was renamed offers the note at its new place', async ({ page }) => {
   const work = join(vault, 'tasks', 'p', 'Work.md')
   const text = readFileSync(work, 'utf8')
   writeFileSync(work, text.replace('---\n', '---\nschema: vault-task-note/v1\n'))
   await page.goto('/')
-  const next = page.getByLabel('Continue', { exact: true })
-  await next.getByRole('button', { name: /Work/ }).click()
+  const inProgress = page.getByRole('region', { name: 'In progress', exact: true })
+  await inProgress.getByRole('button', { name: /^Work / }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Work' })).toBeVisible()
 
   renameSync(work, join(vault, 'tasks', 'p', 'Chores.md'))
-  // The home page keeps the note under its new name, and the tab still finds it.
+  // The tab still finds the note under its new name.
   await page.getByRole('button', { name: 'Home', exact: true }).click()
-  await expect(next).toContainText('tasks/p/Chores.md')
   await page.getByRole('tab', { name: 'Work' }).click()
   await expect(page.getByText('This note was renamed.')).toBeVisible()
   await page.getByRole('button', { name: 'Open Chores' }).click()
   await expect(page.getByRole('tab', { name: 'Chores' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('checkbox').filter({ visible: true })).toHaveCount(1)
-})
-
-test('with no vault there is nothing to continue from', async ({ page }) => {
-  resetWorldSettings()
-  await page.goto('/')
-  await expect(page.getByLabel('Needs attention', { exact: true })).toBeVisible()
-  await expect(page.getByLabel('Continue', { exact: true })).toHaveCount(0)
 })
 
 test('the side panel is on the vault again when a note is the page that shows', async ({

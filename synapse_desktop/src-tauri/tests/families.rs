@@ -96,6 +96,24 @@ fn vault_view_cards() -> Value {
     ])
 }
 
+/// The one card of a new config, as both hosts write it.
+fn status_card() -> Value {
+    json!({
+        "id": "status",
+        "vaultReport": "Status",
+        "title": "Status",
+        "input": null,
+        "view": {
+            "layout": "list",
+            "items": "rows",
+            "title": "frontmatter.title",
+            "subtitle": "frontmatter.note_id",
+            "badge": "frontmatter.status",
+            "group": "section",
+        },
+    })
+}
+
 /// Their ids, in their order.
 const VAULT_VIEW_IDS: [&str; 5] = [
     "designs-discussing",
@@ -122,11 +140,9 @@ async fn config_get_answers_the_default_configuration_and_the_paths() {
             "env": {},
             "recentVaults": [],
             "terminalFolder": null,
-            "homeCards": vault_view_cards(),
-            "homeLayout": {
-                "left": ["needs-attention", "continue"],
-                "right": ["designs-discussing", "ready-without-task", "open-questions", "tasks-open", "tasks-in-review", "pipelines"],
-            },
+            "homeCards": [status_card()],
+            "homeLayout": { "wide": ["status"], "left": [], "right": [] },
+            "homeColumns": "left-wider",
             "homeRefreshHours": 2,
             "appFont": null,
             "terminalFont": null,
@@ -167,11 +183,9 @@ async fn config_set_keeps_what_it_stores_and_what_another_setting_changes_leaves
             "env": { "SYNAPSE_X": "1" },
             "recentVaults": [],
             "terminalFolder": null,
-            "homeCards": vault_view_cards(),
-            "homeLayout": {
-                "left": ["needs-attention", "continue"],
-                "right": ["designs-discussing", "ready-without-task", "open-questions", "tasks-open", "tasks-in-review", "pipelines"],
-            },
+            "homeCards": [status_card()],
+            "homeLayout": { "wide": ["status"], "left": [], "right": [] },
+            "homeColumns": "left-wider",
             "homeRefreshHours": 2,
             "appFont": null,
             "terminalFont": null,
@@ -217,10 +231,7 @@ async fn a_stored_config_with_the_old_code_graph_settings_loads_without_them() {
     // The Vault card it had gave its place to the cards over the shipped views.
     assert_eq!(
         config["homeLayout"],
-        json!({
-            "left": ["needs-attention", "continue"],
-            "right": ["designs-discussing", "ready-without-task", "open-questions", "tasks-open", "tasks-in-review", "pipelines"],
-        })
+        json!({ "wide": [], "left": VAULT_VIEW_IDS[..3], "right": VAULT_VIEW_IDS[3..] })
     );
 }
 
@@ -287,8 +298,9 @@ async fn config_set_keeps_a_home_layout_with_ids_it_does_not_know() {
     let mut host = world.host(&[]).await;
     // An id no card has, as a newer version may write, is kept.
     let layout = json!({
-        "left": ["tasks-open", "needs-attention", "from-a-newer-version"],
-        "right": ["continue", "pipelines"],
+        "wide": ["status"],
+        "left": ["tasks-open", "from-a-newer-version"],
+        "right": ["an-old-card"],
     });
     host.ask("config.set", json!({ "patch": { "homeLayout": layout } }))
         .await
@@ -298,7 +310,7 @@ async fn config_set_keeps_a_home_layout_with_ids_it_does_not_know() {
 }
 
 #[tokio::test]
-async fn config_set_refuses_a_bad_home_layout_and_a_card_with_a_built_in_id() {
+async fn config_set_refuses_a_bad_home_layout() {
     let world = World::new();
     let mut host = world.host(&[]).await;
     let many: Vec<String> = (0..65).map(|n| format!("card-{n}")).collect();
@@ -308,22 +320,20 @@ async fn config_set_refuses_a_bad_home_layout_and_a_card_with_a_built_in_id() {
             "a card shows once in homeLayout",
         ),
         (
+            json!({ "homeLayout": { "wide": ["other"], "left": ["other"], "right": [] } }),
+            "a card shows once in homeLayout",
+        ),
+        (
             json!({ "homeLayout": { "left": many, "right": [] } }),
+            "homeLayout holds at most 64 cards",
+        ),
+        (
+            json!({ "homeLayout": { "wide": many[..22], "left": many[22..44], "right": many[44..] } }),
             "homeLayout holds at most 64 cards",
         ),
         (
             json!({ "homeLayout": { "left": ["no/slash"], "right": [] } }),
             "a card id is 1 to 64 letters, digits, - or _",
-        ),
-        (
-            json!({ "homeCards": [{
-                "id": "pipelines",
-                "pipeline": "Vault_Counts",
-                "title": "Vault",
-                "input": null,
-                "view": { "layout": "text" },
-            }] }),
-            "a pipeline card id must not be the id of a built-in card",
         ),
     ];
     for (patch, message) in cases {
@@ -335,11 +345,110 @@ async fn config_set_refuses_a_bad_home_layout_and_a_card_with_a_built_in_id() {
         assert!(error.1.contains(message), "{} lacks {message}", error.1);
     }
     let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
-    assert_eq!(config["homeCards"], vault_view_cards());
     assert_eq!(
-        config["homeLayout"]["left"],
-        json!(["needs-attention", "continue"])
+        config["homeLayout"],
+        json!({ "wide": ["status"], "left": [], "right": [] })
     );
+}
+
+/// The layout a host reads from a file with these cards and this layout.
+async fn stored_layout(cards: Value, layout: Value) -> Value {
+    let world = World::new();
+    fs::write(
+        world.path("config.json"),
+        json!({
+            "workDir": "/w",
+            "definitionPaths": [],
+            "defaultHarness": null,
+            "homeCards": cards,
+            "homeLayout": layout,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut host = world.host(&[]).await;
+    host.ask("config.get", json!({})).await.unwrap()["config"]["homeLayout"].clone()
+}
+
+#[tokio::test]
+async fn config_get_reads_a_layout_without_a_wide_section() {
+    let layout = json!({ "left": ["status"], "right": ["other"] });
+    assert_eq!(
+        stored_layout(json!([status_card()]), layout).await,
+        json!({ "wide": [], "left": ["status"], "right": ["other"] })
+    );
+}
+
+#[tokio::test]
+async fn config_get_leaves_out_the_cards_that_are_gone() {
+    let layout = json!({
+        "wide": ["a", "needs-attention", "b"],
+        "left": ["continue", "c", "pipelines"],
+        "right": ["d", "code-graph", "e"],
+    });
+    assert_eq!(
+        stored_layout(json!([status_card()]), layout.clone()).await,
+        json!({ "wide": ["a", "b"], "left": ["c"], "right": ["d", "e"] })
+    );
+
+    // A card of the person's own with such an id keeps its place.
+    let mut own = status_card();
+    own["id"] = json!("pipelines");
+    assert_eq!(
+        stored_layout(json!([own]), layout).await,
+        json!({ "wide": ["a", "b"], "left": ["c", "pipelines"], "right": ["d", "e"] })
+    );
+}
+
+#[tokio::test]
+async fn config_get_shares_the_cards_when_a_column_only_had_cards_that_are_gone() {
+    for (stored, read) in [
+        (
+            json!({ "left": ["needs-attention", "continue"], "right": ["a", "b", "c", "pipelines"] }),
+            json!({ "wide": [], "left": ["a", "b"], "right": ["c"] }),
+        ),
+        (
+            json!({ "left": ["a", "b"], "right": ["pipelines"] }),
+            json!({ "wide": [], "left": ["a"], "right": ["b"] }),
+        ),
+        // A column the person emptied stays empty.
+        (
+            json!({ "left": [], "right": ["a", "pipelines", "b"] }),
+            json!({ "wide": [], "left": [], "right": ["a", "b"] }),
+        ),
+    ] {
+        assert_eq!(stored_layout(json!([status_card()]), stored).await, read);
+    }
+}
+
+#[tokio::test]
+async fn config_get_replaces_the_vault_card_in_the_wide_section_too() {
+    let layout = json!({ "wide": ["status", "vault"], "left": [], "right": [] });
+    let mut wide = vec!["status"];
+    wide.extend(VAULT_VIEW_IDS);
+    assert_eq!(
+        stored_layout(json!([status_card()]), layout).await,
+        json!({ "wide": wide, "left": [], "right": [] })
+    );
+}
+
+#[tokio::test]
+async fn config_set_keeps_the_width_of_the_columns_and_refuses_another_word() {
+    let world = World::new();
+    let mut host = world.host(&[]).await;
+    for columns in ["equal", "left-wider", "right-wider"] {
+        host.ask("config.set", json!({ "patch": { "homeColumns": columns } }))
+            .await
+            .unwrap();
+        let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+        assert_eq!(config["homeColumns"], columns);
+    }
+    let error = host
+        .ask("config.set", json!({ "patch": { "homeColumns": "wider" } }))
+        .await;
+    assert_eq!(code(error.unwrap_err()), ErrorCode::BadRequest);
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["homeColumns"], "right-wider");
 }
 
 #[tokio::test]
@@ -359,7 +468,7 @@ async fn a_stored_layout_with_the_vault_card_gets_the_view_cards_in_its_place_on
             "definitionPaths": [],
             "defaultHarness": null,
             "homeCards": [mine],
-            "homeLayout": { "left": ["vault", "needs-attention"], "right": ["continue", "open-prs"] },
+            "homeLayout": { "left": ["vault", "other"], "right": ["open-prs"] },
         })
         .to_string(),
     )
@@ -367,10 +476,10 @@ async fn a_stored_layout_with_the_vault_card_gets_the_view_cards_in_its_place_on
     let mut host = world.host(&[]).await;
     let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
     let mut left: Vec<&str> = VAULT_VIEW_IDS.to_vec();
-    left.push("needs-attention");
+    left.push("other");
     assert_eq!(
         config["homeLayout"],
-        json!({ "left": left, "right": ["continue", "open-prs"] })
+        json!({ "wide": [], "left": left, "right": ["open-prs"] })
     );
     let mut cards = vec![mine.clone()];
     cards.extend(vault_view_cards().as_array().unwrap().iter().cloned());
@@ -382,8 +491,9 @@ async fn a_stored_layout_with_the_vault_card_gets_the_view_cards_in_its_place_on
         .filter(|card| card["id"] != "tasks-open")
         .collect();
     let layout = json!({
-        "left": ["ready-without-task", "open-questions", "tasks-in-review", "needs-attention"],
-        "right": ["continue", "open-prs"],
+        "wide": [],
+        "left": ["ready-without-task", "open-questions", "tasks-in-review", "other"],
+        "right": ["open-prs"],
     });
     host.ask(
         "config.set",
@@ -432,7 +542,7 @@ async fn a_card_of_its_own_with_the_id_vault_keeps_its_place_and_no_card_is_adde
     assert_eq!(config["homeCards"], json!([own]));
     assert_eq!(
         config["homeLayout"],
-        json!({ "left": ["vault"], "right": [] })
+        json!({ "wide": [], "left": ["vault"], "right": [] })
     );
 
     let mut kept = vault_view_cards()[3].clone();
@@ -451,6 +561,7 @@ async fn a_card_of_its_own_with_the_id_vault_keeps_its_place_and_no_card_is_adde
     assert_eq!(
         config["homeLayout"],
         json!({
+            "wide": [],
             "left": ["tasks-open"],
             "right": ["designs-discussing", "ready-without-task", "open-questions", "tasks-in-review"],
         })
@@ -643,7 +754,7 @@ async fn config_set_refuses_a_bad_card_id_and_an_interval_of_zero() {
         .1
         .contains("homeRefreshHours is a whole number from 1 to 168"));
     let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
-    assert_eq!(config["homeCards"], vault_view_cards());
+    assert_eq!(config["homeCards"], json!([status_card()]));
     assert_eq!(config["homeRefreshHours"], 2);
 }
 

@@ -13,6 +13,7 @@ import {
   viewRowsField,
   type ViewFields,
 } from '../domain/home-cards.ts'
+import type { HomeSection } from '../domain/home-layout.ts'
 import { listReports, listViews } from '../domain/views.ts'
 import { describePipeline, type InputDeclaration } from '../domain/pipelines.ts'
 import type { RunInput } from '../domain/run-input.ts'
@@ -21,10 +22,10 @@ import { useLoad } from '../state/useLoad.ts'
 import { RunInputEditor } from './RunInputEditor.tsx'
 
 // A new Home card or the change of one: its source, a pipeline or a view or report of the vault;
-// its title; the run's input when the pipeline declares one; and how the result is shown. Field
-// names are chosen from what the pipeline's final steps declare, or from the Fields of the view or
-// of the report's views, never typed. A view card's list is always its rows; a report card is
-// always a list of its rows grouped by their section.
+// its title; the run's input when the pipeline declares one; the section of Home it shows in; and
+// how the result is shown. Field names are chosen from what the pipeline's final steps declare, or
+// from the Fields of the view or of the report's views, never typed. A view card's list is always
+// its rows; a report card is always a list of its rows grouped by their section.
 
 type Layout = HomeView['layout']
 type Source = 'pipeline' | 'view' | 'report'
@@ -137,12 +138,16 @@ function FieldChoice({
 
 export function HomeCardForm({
   card,
+  section,
   onSave,
   onCancel,
 }: {
   // The card to change, or null for a new one.
   card: HomeCard | null
-  onSave: (card: HomeCard) => Promise<void>
+  // The section of Home the card is in now; 'columns' for a new one.
+  section: HomeSection
+  // `section` is the one the person chose, or null when they left it alone.
+  onSave: (card: HomeCard, section: HomeSection | null) => Promise<void>
   onCancel: () => void
 }) {
   const loadPipelines = useCallback(
@@ -169,6 +174,8 @@ export function HomeCardForm({
     card !== null && isReportCard(card) ? card.vaultReport : '',
   )
   const [title, setTitle] = useState(card?.title ?? '')
+  // Only a choice made here, so that the form follows a card dragged while it is open.
+  const [chosenSection, setChosenSection] = useState<HomeSection | null>(null)
   const [chosenLayout, setLayout] = useState<Layout>(card?.view.layout ?? 'list')
   // A report card is always a list.
   const layout = source === 'report' ? 'list' : chosenLayout
@@ -322,7 +329,7 @@ export function HomeCardForm({
   async function save(toSave: HomeCard) {
     setSaving(true)
     try {
-      await onSave(toSave)
+      await onSave(toSave, chosenSection)
     } catch (error) {
       setFailure(`Not saved: ${String(error)}`)
       setSaving(false)
@@ -483,6 +490,20 @@ export function HomeCardForm({
         />
       )}
       <h3 className="form-section">How it shows it</h3>
+      <label className="field">
+        <span className="muted small">Section</span>
+        <select
+          aria-label="Section"
+          value={chosenSection ?? section}
+          onChange={(event) => {
+            setChosenSection(event.target.value as HomeSection)
+            setFailure(null)
+          }}
+        >
+          <option value="columns">Two columns</option>
+          <option value="wide">Full width</option>
+        </select>
+      </label>
       {source !== 'report' && (
         <label className="field">
           <span className="muted small">Show the result as</span>

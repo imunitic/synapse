@@ -7,7 +7,7 @@ import type { Transport } from '../../shared/transport.ts'
 import { timeAgo } from './format.ts'
 import { idAndStatus } from './note-summary.ts'
 import { schemaRoles, type SchemaRoles } from './schemas.ts'
-import { runView, searchRule, type SearchSection } from './views.ts'
+import { searchRule } from './views.ts'
 
 async function vault(transport: Transport, args: string[], stdin?: string): Promise<string> {
   const result = await transport.cli('synapse', args, stdin === undefined ? undefined : { stdin })
@@ -445,41 +445,6 @@ export function withoutTitleHeading(body: string, titles: readonly string[]): st
   const match = /^\s*#[ \t]+(.+?)[ \t]*#*[ \t]*(?:\r?\n|$)/.exec(body)
   if (match === null || !titles.includes((match[1] ?? '').trim())) return body
   return body.slice(match[0].length).replace(/^\s*\n/, '')
-}
-
-export interface UpdatedNote {
-  path: string
-  title: string
-  updated: string
-}
-
-// The shipped view of the notes updated last, newest first. A vault may write its own in its place.
-export const RECENTLY_UPDATED_VIEW = 'Recently_Updated'
-
-// The rows of the view `Recently_Updated`, in its order: each note with its title and the date it
-// was updated. A note with no title is titled by its file, and one with no date that reads as one
-// is left out.
-export function updatedNotes(sections: readonly SearchSection[], limit: number): UpdatedNote[] {
-  return sections
-    .flatMap((section) => section.rows)
-    .flatMap((row) => {
-      const title = row.fields['frontmatter.title']
-      const updated = row.fields['frontmatter.updated']
-      if (typeof updated !== 'string' || Number.isNaN(Date.parse(updated))) return []
-      return [
-        {
-          path: row.path,
-          title: typeof title === 'string' && title !== '' ? title : titleOf(row.path),
-          updated,
-        },
-      ]
-    })
-    .slice(0, limit)
-}
-
-// The notes that were updated last, as the view `Recently_Updated` gives them.
-export async function recentlyUpdated(transport: Transport, limit: number): Promise<UpdatedNote[]> {
-  return updatedNotes(await runView(transport, RECENTLY_UPDATED_VIEW), limit)
 }
 
 // The nodes of a code graph, `synapse/<repo>@<branch>/<node>.md`, are written by the

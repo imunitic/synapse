@@ -2,10 +2,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { defaultConfig, defaultHomeLayout, vaultViewCards } from '../shared/calls.ts'
+import { defaultConfig, defaultHomeLayout, statusCard, vaultViewCards } from '../shared/calls.ts'
 import { handleMessage, type Context } from './calls.ts'
 import { loadConfig, loadStoredConfig } from './config-store.ts'
 import { createNoteRuns } from './note-runs.ts'
+
+const viewCardIds = vaultViewCards.map((card) => card.id)
 
 let dir: string
 let file: string
@@ -54,7 +56,12 @@ describe('the configuration file', () => {
       defaultEfforts: {},
       // Its layout had the Vault card, whose place the cards over the shipped views took.
       homeCards: vaultViewCards,
-      homeLayout: defaultHomeLayout,
+      homeLayout: {
+        wide: [],
+        left: viewCardIds.slice(0, 3),
+        right: viewCardIds.slice(3),
+      },
+      homeColumns: 'left-wider',
       homeRefreshHours: 2,
       appFont: null,
       terminalFont: null,
@@ -78,12 +85,82 @@ describe('the configuration file', () => {
     )
     const stored = await loadStoredConfig(file)
     expect(stored.homeCards).toEqual(vaultViewCards)
-    expect(stored.homeLayout).toEqual(defaultHomeLayout)
+    expect(stored.homeLayout).toEqual({
+      wide: [],
+      left: viewCardIds.slice(0, 3),
+      right: viewCardIds.slice(3),
+    })
     expect(stored.homeRefreshHours).toBe(2)
   })
 
   it('is the default when there is no file', async () => {
     expect(await loadStoredConfig(file)).toEqual(defaultConfig)
+  })
+
+  it('a new config has one wide card over the report Status', async () => {
+    const stored = await loadStoredConfig(file)
+    expect(stored.homeCards).toEqual([statusCard])
+    expect(stored.homeCards[0]).toMatchObject({ id: 'status', vaultReport: 'Status' })
+    expect(stored.homeLayout).toEqual({ wide: ['status'], left: [], right: [] })
+    expect(stored.homeColumns).toBe('left-wider')
+  })
+
+  it('a layout without a wide section reads as one with no wide card', async () => {
+    await writeFile(
+      file,
+      JSON.stringify({ ...defaultConfig, homeLayout: { left: ['status'], right: ['other'] } }),
+    )
+    expect((await loadStoredConfig(file)).homeLayout).toEqual({
+      wide: [],
+      left: ['status'],
+      right: ['other'],
+    })
+  })
+
+  it('a stored layout loses the cards that are gone and keeps the rest in place', async () => {
+    const homeLayout = {
+      wide: ['a', 'needs-attention', 'b'],
+      left: ['continue', 'c', 'pipelines'],
+      right: ['d', 'code-graph', 'e'],
+    }
+    await writeFile(file, JSON.stringify({ ...defaultConfig, homeLayout }))
+    expect((await loadStoredConfig(file)).homeLayout).toEqual({
+      wide: ['a', 'b'],
+      left: ['c'],
+      right: ['d', 'e'],
+    })
+
+    const own = { ...statusCard, id: 'pipelines' }
+    await writeFile(file, JSON.stringify({ ...defaultConfig, homeCards: [own], homeLayout }))
+    expect((await loadStoredConfig(file)).homeLayout).toEqual({
+      wide: ['a', 'b'],
+      left: ['c', 'pipelines'],
+      right: ['d', 'e'],
+    })
+  })
+
+  it('a column that only had cards that are gone gets half of the others', async () => {
+    const read = async (homeLayout: { left: string[]; right: string[] }) => {
+      await writeFile(file, JSON.stringify({ ...defaultConfig, homeLayout }))
+      return (await loadStoredConfig(file)).homeLayout
+    }
+    const gone = ['needs-attention', 'continue']
+    expect(await read({ left: gone, right: ['a', 'b', 'c', 'pipelines'] })).toEqual({
+      wide: [],
+      left: ['a', 'b'],
+      right: ['c'],
+    })
+    expect(await read({ left: ['a', 'b'], right: ['pipelines'] })).toEqual({
+      wide: [],
+      left: ['a'],
+      right: ['b'],
+    })
+    // A column the person emptied stays empty.
+    expect(await read({ left: [], right: ['a', 'pipelines', 'b'] })).toEqual({
+      wide: [],
+      left: [],
+      right: ['a', 'b'],
+    })
   })
 })
 
@@ -218,18 +295,31 @@ describe('setConfig', () => {
       ).rejects.toMatchObject({ code: 'bad_request' })
     }
     const stored = await loadStoredConfig(file)
-    expect(stored.homeCards).toEqual(vaultViewCards)
+    expect(stored.homeCards).toEqual([statusCard])
     expect(stored.homeRefreshHours).toBe(2)
   })
 
   it('a home layout is saved and read back, and keeps ids it does not know', async () => {
     const context = contextFor()
     const homeLayout = {
-      left: ['tasks-open', 'needs-attention', 'from-a-newer-version'],
-      right: ['continue', 'pipelines', 'an-old-card'],
+      wide: ['status'],
+      left: ['tasks-open', 'from-a-newer-version'],
+      right: ['an-old-card'],
     }
     await handleMessage('config.set', { patch: { homeLayout } }, context)
     expect((await loadStoredConfig(file)).homeLayout).toEqual(homeLayout)
+  })
+
+  it('the width of the columns is kept, and another word is refused', async () => {
+    const context = contextFor()
+    for (const homeColumns of ['equal', 'left-wider', 'right-wider']) {
+      await handleMessage('config.set', { patch: { homeColumns } }, context)
+      expect((await loadStoredConfig(file)).homeColumns).toBe(homeColumns)
+    }
+    await expect(
+      handleMessage('config.set', { patch: { homeColumns: 'wider' } }, context),
+    ).rejects.toMatchObject({ code: 'bad_request' })
+    expect((await loadStoredConfig(file)).homeColumns).toBe('right-wider')
   })
 
   it('a file from before the code graph went reads, without its repositories', async () => {
@@ -244,12 +334,11 @@ describe('setConfig', () => {
     await writeFile(file, JSON.stringify(old))
     const stored = await loadStoredConfig(file)
     expect(stored).not.toHaveProperty('graphRepos')
-    // The layout keeps the id as one it does not know; the page does not draw it.
-    expect(stored.homeLayout.right).toEqual([
-      ...vaultViewCards.map((card) => card.id),
-      'pipelines',
-      'code-graph',
-    ])
+    expect(stored.homeLayout).toEqual({
+      wide: [],
+      left: viewCardIds.slice(0, 3),
+      right: viewCardIds.slice(3),
+    })
   })
 
   it('a stored layout with the Vault card gets the cards over the shipped views in its place, once', async () => {
@@ -265,14 +354,14 @@ describe('setConfig', () => {
       JSON.stringify({
         ...defaultConfig,
         homeCards: [mine],
-        homeLayout: { left: ['vault', 'needs-attention'], right: ['continue', 'open-prs'] },
+        homeLayout: { left: ['vault', 'other'], right: ['open-prs'] },
       }),
     )
-    const ids = vaultViewCards.map((card) => card.id)
     const migrated = await loadStoredConfig(file)
     expect(migrated.homeLayout).toEqual({
-      left: [...ids, 'needs-attention'],
-      right: ['continue', 'open-prs'],
+      wide: [],
+      left: [...viewCardIds, 'other'],
+      right: ['open-prs'],
     })
     expect(migrated.homeCards).toEqual([mine, ...vaultViewCards])
 
@@ -280,6 +369,7 @@ describe('setConfig', () => {
     const context = contextFor()
     const fewer = migrated.homeCards.filter((card) => card.id !== 'tasks-open')
     const layout = {
+      wide: [],
       left: migrated.homeLayout.left.filter((id) => id !== 'tasks-open'),
       right: migrated.homeLayout.right,
     }
@@ -287,6 +377,21 @@ describe('setConfig', () => {
     const again = await loadStoredConfig(file)
     expect(again.homeCards).toEqual(fewer)
     expect(again.homeLayout).toEqual(layout)
+  })
+
+  it('the Vault card is replaced in the wide section too', async () => {
+    await writeFile(
+      file,
+      JSON.stringify({
+        ...defaultConfig,
+        homeLayout: { wide: ['status', 'vault'], left: [], right: [] },
+      }),
+    )
+    expect((await loadStoredConfig(file)).homeLayout).toEqual({
+      wide: ['status', ...viewCardIds],
+      left: [],
+      right: [],
+    })
   })
 
   it('a card of its own with the id vault keeps its place, and a card already there is not added twice', async () => {
@@ -321,6 +426,7 @@ describe('setConfig', () => {
     )
     const stored = await loadStoredConfig(file)
     expect(stored.homeLayout).toEqual({
+      wide: [],
       left: ['tasks-open'],
       right: ['designs-discussing', 'ready-without-task', 'open-questions', 'tasks-in-review'],
     })
@@ -333,14 +439,16 @@ describe('setConfig', () => {
     ])
   })
 
-  it('a home layout with an id twice, more than 64 ids or a bad id, and a card with a built-in id, are refused', async () => {
+  it('a home layout with an id twice, more than 64 ids or a bad id is refused', async () => {
     const context = contextFor()
     const many = Array.from({ length: 65 }, (_, i) => `card-${i}`)
     const layouts = [
-      { left: ['vault', 'continue'], right: ['vault'] },
-      { left: ['continue', 'continue'], right: [] },
+      { left: ['vault', 'other'], right: ['vault'] },
+      { left: ['other', 'other'], right: [] },
+      { wide: ['other'], left: ['other'], right: [] },
       { left: many, right: [] },
       { left: many.slice(0, 33), right: many.slice(33) },
+      { wide: many.slice(0, 22), left: many.slice(22, 44), right: many.slice(44) },
       { left: ['a/b'], right: [] },
       { left: [''], right: [] },
     ]
@@ -349,19 +457,7 @@ describe('setConfig', () => {
         handleMessage('config.set', { patch: { homeLayout } }, context),
       ).rejects.toMatchObject({ code: 'bad_request' })
     }
-    const card = {
-      id: 'pipelines',
-      pipeline: 'Open_Prs',
-      title: 'Open PRs',
-      input: null,
-      view: { layout: 'text' },
-    }
-    await expect(
-      handleMessage('config.set', { patch: { homeCards: [card] } }, context),
-    ).rejects.toMatchObject({ code: 'bad_request' })
-    const stored = await loadStoredConfig(file)
-    expect(stored.homeLayout).toEqual(defaultHomeLayout)
-    expect(stored.homeCards).toEqual(vaultViewCards)
+    expect((await loadStoredConfig(file)).homeLayout).toEqual(defaultHomeLayout)
   })
 
   it('view and report cards are kept, and a card with two sources or none is refused', async () => {

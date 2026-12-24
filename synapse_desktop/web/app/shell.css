@@ -2245,11 +2245,52 @@ button.activity-file:hover {
   gap: 12px 24px;
 }
 
+/* The cards the person arranges: a full-width section above two columns. */
+.home-sections,
+.home-wide {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.home-sections:not([data-dragging]) .home-wide:empty {
+  display: none;
+}
+
+/* While a card is dragged every list shows where it can be dropped, an empty one too. The
+   outline takes no room. */
+.home-sections[data-dragging] .home-list {
+  min-height: 64px;
+  outline: 1px dashed var(--border-strong);
+  outline-offset: 6px;
+}
+
+.home-sections[data-dragging] .home-list[data-over] {
+  outline-color: var(--accent);
+}
+
+/* The link stands in a sentence. */
+.home-empty .link {
+  margin-right: 0;
+}
+
 .home-grid {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(18.75rem, 2fr);
   gap: 20px;
   align-items: start;
+}
+
+.home-grid[data-columns='left-wider'] {
+  grid-template-columns: minmax(0, 3fr) minmax(18.75rem, 2fr);
+}
+
+.home-grid[data-columns='right-wider'] {
+  grid-template-columns: minmax(18.75rem, 2fr) minmax(0, 3fr);
+}
+
+.home-grid[data-columns='equal'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .home-column {
@@ -2260,7 +2301,7 @@ button.activity-file:hover {
 }
 
 @media (max-width: 1100px) {
-  .home-grid {
+  .home-grid[data-columns] {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -2503,6 +2544,36 @@ button.activity-file:hover {
   text-transform: none;
   letter-spacing: 0;
   font-size: 0.8125rem;
+}
+
+/* The groups of a list: under one another, and side by side in the full-width section. There they
+   fill columns from top to bottom, so a long group leaves no gap below a short one. One group alone
+   keeps the full width. */
+.home-result-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-wide .home-result-groups > .attention-group:first-child {
+  margin-top: 0;
+}
+
+@media (min-width: 1101px) {
+  .home-wide .home-result-groups:has(> .attention-group + .attention-group) {
+    display: block;
+    columns: 16rem;
+    column-gap: 24px;
+    margin-bottom: -16px;
+  }
+
+  /* Padding and not a margin: a margin at the top of a column is not the same in every engine. */
+  .home-wide .home-result-groups > .attention-group + .attention-group,
+  .home-wide .home-result-groups > .attention-group:has(+ .attention-group) {
+    break-inside: avoid;
+    margin-top: 0;
+    padding-bottom: 16px;
+  }
 }
 
 .home-result .markdown ul,

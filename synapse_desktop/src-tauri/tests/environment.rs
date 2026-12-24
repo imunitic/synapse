@@ -14,7 +14,7 @@ use synapse_desktop_host::config::expand_config_paths;
 use synapse_desktop_host::environment::{
     allowed_roots, conf_file, definition_dirs, expand_home, resolve_inside,
 };
-use synapse_desktop_host::messages::{AppConfig, HomeLayout};
+use synapse_desktop_host::messages::{AppConfig, HomeColumns, HomeLayout};
 use synapse_desktop_host::protocol::ErrorCode;
 use tempfile::tempdir;
 
@@ -123,9 +123,11 @@ fn the_settings_that_hold_a_folder_have_the_tilde_expanded_and_the_others_stay()
         terminal_folder: Some("~".into()),
         home_cards: vec![],
         home_layout: HomeLayout {
+            wide: vec![],
             left: vec![],
             right: vec![],
         },
+        home_columns: HomeColumns::LeftWider,
         home_refresh_hours: 2,
         app_font: None,
         terminal_font: None,

@@ -10,7 +10,7 @@ mod support;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use synapse_desktop_host::messages::{AppConfig, HomeLayout, RunRequest};
+use synapse_desktop_host::messages::{AppConfig, HomeColumns, HomeLayout, RunRequest};
 #[cfg(unix)]
 use synapse_desktop_host::runs::is_private_folder;
 use synapse_desktop_host::runs::{
@@ -32,9 +32,11 @@ fn config(work: Option<&Path>) -> AppConfig {
         terminal_folder: None,
         home_cards: vec![],
         home_layout: HomeLayout {
+            wide: vec![],
             left: vec![],
             right: vec![],
         },
+        home_columns: HomeColumns::LeftWider,
         home_refresh_hours: 2,
         app_font: None,
         terminal_font: None,

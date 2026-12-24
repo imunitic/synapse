@@ -3,6 +3,7 @@ import { PlusIcon } from '../components/icons.tsx'
 import {
   listReports,
   listViews,
+  vaultErrorText,
   type ReportDefinition,
   type ViewDefinition,
   type ViewKind,
@@ -60,7 +61,7 @@ export function ViewsList({ state, dispatch }: { state: ShellState; dispatch: Di
   if (lists.status === 'failed') {
     return (
       <p className="panel-empty" role="alert">
-        {lists.error.includes('no vault') ? 'No vault is chosen.' : lists.error}
+        {vaultErrorText(lists.error)}
       </p>
     )
   }

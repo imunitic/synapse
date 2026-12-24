@@ -301,8 +301,10 @@ pub struct AppConfig {
     pub terminal_folder: Option<String>,
     /// The Home cards, in the order they show.
     pub home_cards: Vec<HomeCard>,
-    /// Where the arranged Home cards show.
+    /// Where the Home cards show, in the wide section and in each column.
     pub home_layout: HomeLayout,
+    /// How the width of Home is shared between its two columns.
+    pub home_columns: HomeColumns,
     /// How often every Home card is refreshed while the app runs, in hours.
     pub home_refresh_hours: u32,
     /// A CSS font list for the app's text, or none for the built-in one.
@@ -321,11 +323,23 @@ pub struct AppConfig {
     pub brain_glow: bool,
 }
 
-/// Where the arranged Home cards show: ids top to bottom, per column.
+/// Where the Home cards show: ids top to bottom, in the wide section and in each column.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct HomeLayout {
+    #[serde(default)]
+    pub wide: Vec<String>,
     pub left: Vec<String>,
     pub right: Vec<String>,
+}
+
+/// How the width of Home is shared between the two columns.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeColumns {
+    Equal,
+    #[default]
+    LeftWider,
+    RightWider,
 }
 
 /// A Home card: a pipeline whose last result shows on Home, or a view or report of the vault whose
@@ -443,6 +457,8 @@ pub struct AppConfigPatch {
     pub home_cards: Option<Vec<HomeCard>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_layout: Option<HomeLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_columns: Option<HomeColumns>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_refresh_hours: Option<u32>,
     #[serde(
