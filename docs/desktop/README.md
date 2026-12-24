@@ -9,7 +9,7 @@ These pages are for a person who uses the app. They say what each area of the ap
 ## Pages
 
 - [Getting started](getting-started.md): install the app, choose a vault, install Synapse into your harnesses, write a first note and run a first pipeline.
-- [Home page](home.md): what needs your attention, what is running, and where to pick up.
+- [Home page](home.md): what needs your attention, what is running, and the cards you choose.
 - [Terminals](terminals.md): start Claude Code, Codex, OpenCode or a shell inside the app.
 - [Definitions](definitions.md): find, open, edit and run pipeline definitions.
 - [Executions](executions.md): follow a run, answer it when it needs you and review what it changed.

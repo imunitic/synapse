@@ -42,9 +42,11 @@
         }
       ],
       "homeLayout": {
-        "left": ["needs-attention", "open-prs", "continue"],
-        "right": ["vault", "pipelines"]
+        "wide": ["open-prs"],
+        "left": [],
+        "right": ["tasks-open"]
       },
+      "homeColumns": "right-wider",
       "homeRefreshHours": 2,
       "appFont": null,
       "terminalFont": "\"Fira Code\", Menlo",

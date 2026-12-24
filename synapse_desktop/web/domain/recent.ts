@@ -1,5 +1,5 @@
-// The notes opened in the app lately, kept in the browser so that the home page
-// can offer them again after a restart. What the browser keeps is only a
+// The notes opened in the app lately with their ids, kept in the browser so that a tab whose note
+// was renamed still finds it after a restart. What the browser keeps is only a
 // convenience: when it cannot be read or written there is simply nothing.
 
 const KEY = 'synapse-desktop.recent-notes'

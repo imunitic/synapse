@@ -20,12 +20,13 @@ The settings and what each one means are described in [synapse-config](../synaps
 
 ## Home
 
-The pipeline, view and report cards of the [Home page](home.md#read-the-pipeline-view-and-report-cards) and how often the pipeline cards refresh. These settings are kept in this app only and are not written to `synapse.conf`.
+The pipeline, view and report cards of the [Home page](home.md#read-the-pipeline-view-and-report-cards), how often the pipeline cards refresh, and how the two columns share the width. These settings are kept in this app only and are not written to `synapse.conf`.
 
 They are in the app's own settings file, `~/.config/synapse-desktop/config.json`, or under `$XDG_CONFIG_HOME` when that is set. The app reads the file again when it changes, so a card an agent adds there shows on Home without a restart. When the file cannot be read, the app keeps the last good settings and says so in the status bar.
 
 - Refresh Home pipelines every: how many hours pass between two runs of each card's pipeline while the app runs, a whole number from 1 to 168. The default is 2. A result older than this is marked "Stale". Click "Save" to keep a new value.
-- Home cards: the cards on Home, pipeline, view and report cards alike. Each shows its title, what it shows (such as `view Tasks_Open`), and buttons to edit and remove it. The five vault cards are listed here too. "Add a card" opens the card form. Cards you have not placed yet show on Home at the end of the right column, in the order of this list. To place them, [arrange them on Home](home.md#arrange-the-cards) by dragging a card's header.
+- Columns: how the two columns of Home share the width: "Equal", "Left wider" (the default) or "Right wider". It is saved as soon as you change it. On a narrow window the columns stand one under the other.
+- Home cards: the cards on Home, pipeline, view and report cards alike. Each shows its title, what it shows (such as `view Tasks_Open`), and buttons to edit and remove it. The Status card of a new install is listed here too. "Add a card" opens the card form. Cards you have not placed yet show on Home at the end of the right column, in the order of this list. To place them, [arrange them on Home](home.md#arrange-the-cards) by dragging a card's header, also into the full-width section.
 
 The card form asks for:
 
@@ -34,6 +35,7 @@ The card form asks for:
 - View, for a view card: one of the vault's [views](vault.md#use-views-and-reports). The app offers the fields the view shows, with the note's `path`. A view card has no input and starts no run.
 - Report, for a report card: one of the vault's [reports](vault.md#use-views-and-reports). The app offers the fields of the views its sections name, with the note's `path`. A report card is always a list of its rows, grouped under one heading per section, so the form does not ask how to show the result or how to group the rows. It has no input and starts no run.
 - Title: the card's title on Home. Its runs are named `Home: ` and the title.
+- Section: "Two columns" or "Full width", the part of Home the card shows in. A card you move to the other part goes to its end; for the two columns that is the end of the right one.
 - Show the result as: "A list", "Counts" or "The summary, as text". For a list, choose the list field (a view card always lists its rows) and which of its fields give a row's title, the line under it, its link, its badge and its group. "Badge colour from" picks the field that colours the badge. "Second link" picks a field with a second link for each row; it then needs a "Label of the second link" of 1 to 40 characters. "Details, folded" picks a field with a longer text for each row, shown folded under it; it then needs a "Label of the details" of 1 to 40 characters, such as "Last comment". For counts, choose the whole-number fields to show and a label for each; a view card has one, `count`, the number of its rows. "Colour from" under each count picks a text field of the result that colours its tile, or "None". The colour fields hold `good`, `bad`, `warn` or `neutral`.
 - The input, when the pipeline declares one, in the same editor as the run dialog.
 

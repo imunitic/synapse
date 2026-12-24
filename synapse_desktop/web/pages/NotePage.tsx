@@ -248,10 +248,10 @@ export function NotePage({ path, onOpen }: { path: string; onOpen: (page: Page) 
   const outline = useLoad(readOutline)
   const known = roles.state.status === 'ready' ? roles.state.data : undefined
   const id = note.state.status === 'ready' ? schemaId(note.state.data.frontmatter, known) : null
-  // A note that was read is one that was opened, which the home page offers again. Its id is only
-  // sure once the roles are there, or are known not to come.
+  // A note that was read is one that was opened, and is kept so that it is found again after a
+  // rename. Its id is only sure once the roles are there, or are known not to come.
   const opened = note.state.status === 'ready' && roles.state.status !== 'loading'
-  // The id outlives a rename here, where the notes opened lately get the new path.
+  // The id the note had when it was last read, for when its path is gone.
   const lastId = useRef<string | null>(null)
   useEffect(() => {
     if (!opened) return

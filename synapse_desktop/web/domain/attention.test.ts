@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { defaultHomeLayout } from '../../shared/calls.ts'
 import type { AppConfig, Integration } from '../../shared/transport.ts'
-import { attentionFailures, attentionGroups, isSettled, type AttentionInputs } from './attention.ts'
+import {
+  attentionFailures,
+  attentionGroups,
+  isSettled,
+  showsAttention,
+  type AttentionInputs,
+} from './attention.ts'
 import type { ExecutionSummary } from './executions.ts'
 
 const NOW = new Date('2026-11-08T12:00:00Z')
@@ -17,6 +23,7 @@ const config = (workDir: string | null): AppConfig => ({
   terminalFolder: null,
   homeCards: [],
   homeLayout: defaultHomeLayout,
+  homeColumns: 'left-wider',
   homeRefreshHours: 2,
   appFont: null,
   terminalFont: null,
@@ -224,5 +231,15 @@ describe('what needs attention', () => {
     expect(attentionGroups(inputs)).toEqual([])
     expect(isSettled(inputs)).toBe(false)
     expect(attentionFailures(inputs)).toEqual([{ source: 'the runs', error: 'no work directory' }])
+  })
+  it('the notice shows once every source has answered and there is something to say', () => {
+    const waiting = run('exec-w', 'running', '2026-11-08T10:00:00Z', {
+      attention: { state: 'waiting', reason: 'Which?', since: '', kind: null },
+    })
+    const withGroup: AttentionInputs = { ...quiet, runs: { status: 'ready', data: [waiting] } }
+    expect(showsAttention({ ...withGroup, integrations: { status: 'loading' } })).toBe(false)
+    expect(showsAttention(quiet)).toBe(false)
+    expect(showsAttention(withGroup)).toBe(true)
+    expect(showsAttention({ ...quiet, runs: { status: 'failed', error: 'no folder' } })).toBe(true)
   })
 })

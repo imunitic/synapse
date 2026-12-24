@@ -1,6 +1,6 @@
 # Home page
 
-Home is where the app opens. It shows what needs you, what is running now, what in the vault waits for a decision, and how the pipelines went. Open it any time with the house icon at the top of the rail.
+Home is where the app opens. It shows what needs you and what is running now, and under that the cards you choose: notes of the vault and results of pipelines. On a new install that is one card with the notes that wait for a decision. Open it any time with the house icon at the top of the rail.
 
 ![The Home page, with the setup check, what needs attention and the vault cards](img/home.png)
 
@@ -8,13 +8,17 @@ The page reads its sources again every 30 seconds, so it stays current while it 
 
 ## Arrange the cards
 
-The cards under Setup check and Running now sit in two columns, and you can put them in any order, in either column. Drag a card by its header to another place: a line shows where it will land, and it stays there when you let go. Press Escape while dragging to leave the card where it was. A click on a button or a link in the header stays a click.
+Home has a section over the full width and two columns under it. Every card in them is one you can move, change or remove. Drag a card by its header to another place, in the full-width section or in either column. While you drag, a dashed outline shows each of the three places, also an empty one, and a line shows where the card will land. It stays there when you let go. Press Escape while dragging to leave the card where it was. A click on a button or a link in the header stays a click. While the full-width section holds no card, it takes no room and shows only during a drag.
 
-From the keyboard, each card has a small handle at the start of its header. It shows when you point at the card or move to it with Tab. With the handle focused, the up and down arrow keys move the card within its column, and the left and right arrow keys move it to the other column.
+From the keyboard, each card has a small handle at the start of its header. It shows when you point at the card or move to it with Tab. With the handle focused, the up and down arrow keys move the card within its section or column. Up from the top of a column moves it to the end of the full-width section, and down from the end of the full-width section moves it to the top of the left column. The left and right arrow keys move a card to the other column; they do nothing in the full-width section.
 
-Setup check and Running now always stay at the top and cannot be moved. On a narrow window the two columns show as one list, left column first; there the up and down arrow keys move a card through that list, and the left and right arrow keys do nothing.
+You can also choose the section in the card's form, and how the two columns share the width, on the [Home settings page](settings.md#home).
 
-The app keeps the arrangement in its settings, so it stays after a restart.
+On a narrow window the two columns show as one list under the full-width section, left column first. There the up and down arrow keys move a card through that list too, and the left and right arrow keys do nothing.
+
+Setup check, Needs attention and Running now always stay at the top and cannot be moved. Each shows only when it has something to say.
+
+The app keeps the arrangement in its settings, so it stays after a restart. When you remove every card, Home says so, with a link to the settings page where you add one.
 
 ## Fix what is not set up
 
@@ -26,20 +30,14 @@ For the same checks on the command line, see [`synapse doctor`](../synapse/cli.m
 
 ## See what needs attention
 
-The Needs attention card lists, in groups:
+Needs attention is a notice at the top of the page. It shows only when there is something to look at, or when the app could not read the runs, the harnesses or its settings. It lists, in groups:
 
 - Waiting for you: an interactive pipeline run that waits for your answer, to [an agent in a step or to an edge that asks to be taken once more](executions.md#answer-an-interactive-step).
 - Interrupted runs: runs of the last 30 days whose program is gone, for example after a restart of the machine, with the step each was in. Open one and click "Continue" to [go on with it](executions.md#continue-a-run). A run that another run started is not listed here: it goes on with that run.
 - Harnesses: a harness that is broken.
 - Runs that went wrong: runs of the last 7 days that failed, with why, and interrupted ones that another run started.
 
-Click an entry to open it: a run opens its page. The refresh button in the card's corner reads everything again now.
-
-## Pick up where you left off
-
-The Continue where you left off card lists the notes you opened in the app lately, and the notes in the vault that were updated last, as the shipped view `Recently_Updated` gives them. Click one to open it. The card is not shown while there is nothing to list.
-
-A note you opened that was renamed or moved since shows under its new name, and a deleted one is left out. The app finds a renamed note by its id, so a note without an id is left out after a rename too.
+Click an entry to open it: a run opens its page. The refresh button in the notice's corner reads the runs and the harnesses again now.
 
 ## Follow what is running
 
@@ -47,26 +45,29 @@ The Running now card lists the pipeline runs that are going, with the step they 
 
 ## Read the vault cards
 
-Four cards show what in the vault waits for a decision. Each lists the notes of one shipped [view](vault.md#use-views-and-reports), the same as a section of the report Status:
+A new install starts with one card, Status, in the full-width section. It shows the shipped [report](vault.md#use-views-and-reports) Status: the notes in the vault that wait for a decision, under up to five headings.
 
+- Discussing: design notes still being discussed.
 - Ready, not yet compiled: design notes that are ready but have no task note yet.
 - Open questions: ready design notes that still have open questions.
 - In progress: tasks in progress, with their status.
 - Awaiting review: tasks waiting for review.
 
-Click a note to open it. A card reads its view again when Home opens and when a note changes; the refresh button reads it now. They are [view cards](#read-the-pipeline-view-and-report-cards) like any other: you can move, change or remove them on the [Home settings page](settings.md#home).
+Click a note to open it. The card reads the report again when Home opens and when a note changes; the refresh button reads it now. It is a [report card](#read-the-pipeline-view-and-report-cards) like any other: you can move, change or remove it. While no vault is chosen, it says "No vault is chosen."
 
-An app that had the earlier Vault card gets these four cards in its place, once. The earlier vault group of Needs attention is gone too: these cards show the same notes.
+An app that was set up earlier keeps the cards it has, for example one card for each of these five lists. To get the Status card there, add a card over the report `Status` on the [Home settings page](settings.md#home).
 
-## Read the pipelines card
-
-The Pipelines card shows how many pipelines are defined, how the runs of the last 7 days went (completed, failed, interrupted, running), and the latest runs. Click a run to open it. See [Executions](executions.md).
+To see the notes that were updated last, add a card over the shipped view `Recently_Updated`. The pipeline runs are listed in the [Executions](executions.md) panel.
 
 ## Read the pipeline, view and report cards
 
-The pipeline, view and report cards are the cards you added on the [Home settings page](settings.md#home). A new one shows at the end of the right column, and you can [move it](#arrange-the-cards) like any other card. A view card shows the rows of one view of the vault, read again each time Home opens and when a note changes; its refresh button reads it now. It starts no run, and a click on a row opens its note. A view card whose view is no longer defined says so, with a button that opens the Home settings page.
+You add pipeline, view and report cards on the [Home settings page](settings.md#home). A new one shows at the end of the right column unless you choose the full width in its form, and you can [move it](#arrange-the-cards) like any other card. A view card shows the rows of one view of the vault, read again each time Home opens and when a note changes; its refresh button reads it now. It starts no run, and a click on a row opens its note. A view card whose view is no longer defined says so, with a button that opens the Home settings page.
 
-A report card shows the rows of one report of the vault in a list. Each section of the report has a heading with its rows under it. A section without rows has no heading. Otherwise a report card works as a view card does: it is read again when Home opens and when a note changes, it starts no run, and a click on a row opens its note. The rest of this section is about pipeline cards.
+A report card shows the rows of one report of the vault in a list. Each section of the report has a heading with its rows under it. A section without rows has no heading. Otherwise a report card works as a view card does: it is read again when Home opens and when a note changes, it starts no run, and a click on a row opens its note.
+
+In the full-width section a card shows the sections of a report, or the groups of a list, side by side in as many columns as fit. A short section can stand below another one, so that a long section leaves no gap. In a column, and on a narrow window, they stand one under another.
+
+The rest of this section is about pipeline cards.
 
 A pipeline card shows the result of the last completed run of one pipeline, laid out as you chose: a list of rows, counts as tiles, or the run's summary as text. A row can have a link, a badge and a line under its title, and rows can be grouped under headings. A row can also have a second, smaller link with a label of its own, for example a link to the build of a pull request. A row can also have details, a longer text such as the last comment on a ticket: they show folded under the row, and a click on their label opens them. The badge of a row and a count tile can take a colour that the pipeline gives in its result: `good` shows green, `bad` red and `warn` amber. `neutral`, any other word or no value leaves the default colour. The card never shows raw JSON. When part of the result does not fit the view, for example a field the pipeline no longer writes, a line under the card names those fields.
 

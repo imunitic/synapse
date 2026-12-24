@@ -40,7 +40,7 @@ export interface AttentionInputs {
 }
 
 // A run older than this is not news.
-export const RUN_AGE_DAYS = 7
+const RUN_AGE_DAYS = 7
 // An interrupted run can be continued, so it is listed for as long as a cleanup of every finished
 // run keeps it.
 const INTERRUPTED_AGE_DAYS = 30
@@ -170,4 +170,13 @@ export function attentionFailures(inputs: AttentionInputs): { source: string; er
 // Whether every source has answered.
 export function isSettled(inputs: AttentionInputs): boolean {
   return [inputs.config, inputs.runs, inputs.integrations].every((s) => s.status !== 'loading')
+}
+
+// Whether the notice shows: every source has answered, and there is something to look at or a
+// source that could not be read.
+export function showsAttention(inputs: AttentionInputs): boolean {
+  return (
+    isSettled(inputs) &&
+    (attentionGroups(inputs).length > 0 || attentionFailures(inputs).length > 0)
+  )
 }

@@ -14,6 +14,7 @@ import {
   readViewCard,
   viewPathField,
 } from '../domain/home-cards.ts'
+import { vaultErrorText } from '../domain/views.ts'
 import type { Page } from '../state/state.ts'
 import { useWatch } from '../state/useWatch.ts'
 import { transport } from '../transport/index.ts'
@@ -54,6 +55,8 @@ export function VaultResultCard({
   }, [card, version])
   const kind = isReportCard(card) ? 'report' : 'view'
   const shown = read.status === 'ready' ? layOut(card.view, read.result, viewPathField) : null
+  // The app has its own words for a missing vault: a state to set up, not an error.
+  const noVault = read.status === 'failed' && vaultErrorText(read.error) !== read.error
   const settings: Page = { kind: 'settings', section: 'home' }
   return (
     <section className="card home-result" aria-label={card.title}>
@@ -75,7 +78,8 @@ export function VaultResultCard({
           </div>
         </>
       )}
-      {read.status === 'failed' && (
+      {noVault && <p className="muted small">{vaultErrorText(read.error)}</p>}
+      {read.status === 'failed' && !noVault && (
         <p className="small home-result-failed" role="alert">
           The {kind} could not be read: {read.error}
         </p>

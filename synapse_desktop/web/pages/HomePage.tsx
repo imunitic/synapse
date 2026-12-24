@@ -10,17 +10,12 @@ import {
 import {
   attentionFailures,
   attentionGroups,
-  isSettled,
+  showsAttention,
   type AttentionInputs,
   type Source,
 } from '../domain/attention.ts'
-import { listDefinitions } from '../domain/definitions.ts'
-import { timeAgo } from '../domain/format.ts'
-import { recentlyUpdated, titleOf } from '../domain/notes.ts'
-import { openedNow } from '../domain/opened.ts'
-import { recentlyOpened } from '../domain/recent.ts'
 import { listExecutions, type ExecutionSummary } from '../domain/executions.ts'
-import { recentRuns, runCounts, sessionRows } from '../domain/home.ts'
+import { sessionRows } from '../domain/home.ts'
 import { transport } from '../transport/index.ts'
 import { useConfig } from '../state/config.tsx'
 import { ItemRow } from '../components/AttentionRows.tsx'
@@ -39,8 +34,9 @@ import {
   moveCard,
   shownLayout,
   type ArrowKey,
+  type HomeList,
 } from '../domain/home-layout.ts'
-import { useColumnDrag } from '../layout/use-column-drag.ts'
+import { useListDrag } from '../layout/use-list-drag.ts'
 import type { HomeLayout } from '../../shared/transport.ts'
 
 const REFRESH_MS = 30_000
@@ -51,33 +47,27 @@ function asSource<T>(state: LoadState<T>): Source<T> {
 
 // The things worth looking at: a run that waits, a harness that is broken and
 // runs that went wrong. A source that failed is said so, and the rest still show.
+// With nothing to say there is no notice.
 function NeedsAttention({
   inputs,
   onRefresh,
   reading,
   onOpen,
-  handle,
 }: {
   inputs: AttentionInputs
   onRefresh: () => void
   reading: boolean
   onOpen: (page: Page) => void
-  handle?: ReactNode
 }) {
+  if (!showsAttention(inputs)) return null
   const groups = attentionGroups(inputs)
   const failures = attentionFailures(inputs)
-  const settled = isSettled(inputs)
   return (
     <section className="card" aria-label="Needs attention">
       <div className="card-head">
-        {handle}
         <h2 className="card-title">Needs attention</h2>
         <RefreshButton label="Refresh" onRefresh={onRefresh} busy={reading} />
       </div>
-      {!settled && groups.length === 0 && <p className="muted">Looking…</p>}
-      {settled && groups.length === 0 && failures.length === 0 && (
-        <p className="muted">Nothing needs attention.</p>
-      )}
       {groups.map((group) => (
         <div key={group.key} className="attention-group" data-group={group.key}>
           <h3 className="attention-title">
@@ -96,135 +86,6 @@ function NeedsAttention({
           Could not read {failure.source}: {failure.error}
         </p>
       ))}
-    </section>
-  )
-}
-
-// Where to pick up: the notes opened in the app lately, and the notes updated last
-// as the view `Recently_Updated` gives them.
-function Continue({ onOpen, handle }: { onOpen: (page: Page) => void; handle?: ReactNode }) {
-  const loadUpdated = useCallback(() => recentlyUpdated(transport, 6), [])
-  const updated = useLoad(loadUpdated, REFRESH_MS)
-  // The answer is kept in the browser, so what is kept is shown before it and after it.
-  const loadOpened = useCallback(() => openedNow(transport), [])
-  useLoad(loadOpened, REFRESH_MS)
-  const opened = recentlyOpened(5)
-  const now = new Date()
-  if (opened.length === 0 && updated.state.status !== 'ready') return null
-  if (opened.length === 0 && updated.state.status === 'ready' && updated.state.data.length === 0) {
-    return null
-  }
-  const open = (path: string) => onOpen({ kind: 'note', path })
-  return (
-    <section className="card" aria-label="Continue">
-      <div className="card-head">
-        {handle}
-        <h2 className="card-title">Continue where you left off</h2>
-      </div>
-      {opened.length > 0 && (
-        <div className="attention-group">
-          <h3 className="attention-title">Opened lately</h3>
-          <ul className="attention-list">
-            {opened.map(({ path }) => (
-              <li key={path}>
-                <button className="attention-item attention-link" onClick={() => open(path)}>
-                  <span className="attention-label">{titleOf(path)}</span>
-                  <span className="muted small attention-detail">{path}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {updated.state.status === 'ready' && updated.state.data.length > 0 && (
-        <div className="attention-group">
-          <h3 className="attention-title">Updated lately</h3>
-          <ul className="attention-list">
-            {updated.state.data.map((note) => (
-              <li key={note.path}>
-                <button
-                  className="attention-item attention-link run-row"
-                  onClick={() => open(note.path)}
-                >
-                  <span className="attention-label">{note.title}</span>
-                  <span className="muted small">{timeAgo(note.updated, now)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </section>
-  )
-}
-
-// The pipelines: how many there are, how the runs of the week went, and the
-// latest ones.
-function PipelinesSummary({
-  runs,
-  count,
-  now,
-  onOpen,
-  handle,
-}: {
-  runs: LoadState<ExecutionSummary[]>
-  count: LoadState<number>
-  now: Date
-  onOpen: (page: Page) => void
-  handle?: ReactNode
-}) {
-  return (
-    <section className="card" aria-label="Pipelines">
-      <div className="card-head">
-        {handle}
-        <h2 className="card-title">Pipelines</h2>
-      </div>
-      {count.status === 'ready' && (
-        <p className="muted small">
-          {count.data} {count.data === 1 ? 'pipeline' : 'pipelines'} defined · runs of the last 7
-          days
-        </p>
-      )}
-      {runs.status === 'loading' && <p className="muted">Looking…</p>}
-      {runs.status === 'failed' && <p className="muted">The runs could not be read.</p>}
-      {runs.status === 'ready' && (
-        <>
-          <div className="tiles" aria-label="The last 7 days">
-            {(() => {
-              const c = runCounts(runs.data, now)
-              return (
-                [
-                  ['completed', c.completed, 'good'],
-                  ['failed', c.failed, 'bad'],
-                  ['interrupted', c.interrupted, 'bad'],
-                  ['running', c.running, 'plain'],
-                ] as const
-              ).map(([label, value, tone]) => (
-                <div key={label} className="tile" data-tone={value > 0 ? tone : 'plain'}>
-                  <span className="tile-value">{value}</span>
-                  <span className="tile-label">{label}</span>
-                </div>
-              ))
-            })()}
-          </div>
-          {recentRuns(runs.data, 5).length > 0 && (
-            <ul className="attention-list">
-              {recentRuns(runs.data, 5).map((run) => (
-                <li key={run.id}>
-                  <button
-                    className="attention-item attention-link run-row"
-                    onClick={() => onOpen({ kind: 'execution', id: run.id })}
-                  >
-                    <span className="attention-label">{run.pipeline ?? 'unknown pipeline'}</span>
-                    <StatusBadge status={run.status} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {runs.data.length === 0 && <p className="muted small">No runs yet.</p>}
-        </>
-      )}
     </section>
   )
 }
@@ -357,16 +218,14 @@ export function HomePage({
   const { state: config, save } = useConfig()
   const loadRuns = useCallback(() => listExecutions(transport), [])
   const loadHarnesses = useCallback(async () => (await transport.getIntegrations()).harnesses, [])
-  const loadCount = useCallback(
-    async () => (await listDefinitions(transport)).filter((d) => d.kind === 'pipeline').length,
-    [],
-  )
   const runs = useLoad(loadRuns, REFRESH_MS)
   const harnesses = useLoad(loadHarnesses, REFRESH_MS)
-  const count = useLoad(loadCount, REFRESH_MS)
 
   const homeCards = useHomeCards()
   const refreshHours = config.status === 'ready' ? config.config.homeRefreshHours : 2
+  const homeColumns = config.status === 'ready' ? config.config.homeColumns : 'left-wider'
+  // Decided on the config: the cards of `useHomeCards` are empty while they are read.
+  const noCards = config.status === 'ready' && config.config.homeCards.length === 0
   // A move is shown at once and saved as a whole layout. Until the save answers, the moved layout is
   // kept here, so the next move starts from it; a save that fails leaves the layout as the config
   // has it, unless a later move is still waiting for its own answer.
@@ -382,26 +241,26 @@ export function HomePage({
     const settled = () => setPending((current) => (current === homeLayout ? null : current))
     saving.current = saving.current.then(() => save({ homeLayout }).then(settled, settled))
   }
-  const grid = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLDivElement>(null)
   // The card moved with the keys, whose handle gets focus back once the move is drawn: a move to
-  // the other column draws a new handle, and the old one is gone.
+  // another list draws a new handle, and the old one is gone.
   const focusAfterMove = useRef<string | null>(null)
   useLayoutEffect(() => {
     const id = focusAfterMove.current
     if (id === null) return
     focusAfterMove.current = null
-    grid.current
+    root.current
       ?.querySelector<HTMLButtonElement>(
         `.home-slot[data-card="${CSS.escape(id)}"] .home-card-handle`,
       )
       ?.focus()
   })
-  const drag = useColumnDrag({
-    grid,
-    columnSelector: '.home-column',
+  const drag = useListDrag({
+    root,
+    listSelector: '.home-list',
     itemSelector: '.home-slot',
-    columns: layout,
-    onMove: (id, column, index) => saveLayout(moveCard(layout, id, column, index)),
+    lists: layout,
+    onMove: (id, list, index) => saveLayout(moveCard(layout, id, list, index)),
   })
 
   const now = new Date()
@@ -420,7 +279,6 @@ export function HomePage({
   function refresh() {
     runs.reload()
     harnesses.reload()
-    count.reload()
   }
 
   function handleOf(id: string, title: string): ReactNode {
@@ -435,30 +293,6 @@ export function HomePage({
 
   // The card drawn for an id of the layout, or null for one the layout keeps but nothing draws.
   function cardOf(id: string): ReactNode {
-    switch (id) {
-      case 'needs-attention':
-        return (
-          <NeedsAttention
-            inputs={inputs}
-            onRefresh={refresh}
-            reading={runs.reading || harnesses.reading || count.reading}
-            onOpen={onOpen}
-            handle={handleOf(id, 'Needs attention')}
-          />
-        )
-      case 'continue':
-        return <Continue onOpen={onOpen} handle={handleOf(id, 'Continue where you left off')} />
-      case 'pipelines':
-        return (
-          <PipelinesSummary
-            runs={runs.state}
-            count={count.state}
-            now={now}
-            onOpen={onOpen}
-            handle={handleOf(id, 'Pipelines')}
-          />
-        )
-    }
     const view = homeCards.cards.find((candidate) => candidate.card.id === id)
     if (view === undefined) return null
     if (!isPipelineCard(view.card)) {
@@ -478,6 +312,40 @@ export function HomePage({
     )
   }
 
+  // One of the three lists, with its cards.
+  function listOf(list: HomeList, className: string): ReactNode {
+    return (
+      <div className={`home-list ${className}`} data-over={drag.over === list ? '' : undefined}>
+        {layout[list].map((id, index) => {
+          const card = cardOf(id)
+          if (card === null) return null
+          const dragged = drag.dragging === id
+          return (
+            <div
+              key={id}
+              className="home-slot"
+              data-card={id}
+              data-dragging={dragged ? '' : undefined}
+              data-drop={drag.markOf(list, index)}
+              style={
+                dragged
+                  ? { transform: `translate(${drag.offset.x}px, ${drag.offset.y}px)` }
+                  : undefined
+              }
+              onPointerDown={(event) => {
+                if ((event.target as Element).closest('.card-head') !== null) {
+                  drag.press(event, id)
+                }
+              }}
+            >
+              {card}
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
   return (
     <div className="page full home">
       <header className="home-head">
@@ -485,44 +353,43 @@ export function HomePage({
         <QuickActions onOpen={onOpen} onStartTerminal={onStartTerminal} />
       </header>
       <SetupCheckCard onOpen={onOpen} onStartTerminal={onStartTerminal} />
+      <NeedsAttention
+        inputs={inputs}
+        onRefresh={refresh}
+        reading={runs.reading || harnesses.reading}
+        onOpen={onOpen}
+      />
       <RunningNow
         runs={runs.state}
         terminals={terminals}
         onOpen={onOpen}
         onSelectTerminal={onSelectTerminal}
       />
-      <div className="home-grid" ref={grid}>
-        {(['left', 'right'] as const).map((column) => (
-          <div key={column} className="home-column">
-            {layout[column].map((id, index) => {
-              const card = cardOf(id)
-              if (card === null) return null
-              const dragged = drag.dragging === id
-              return (
-                <div
-                  key={id}
-                  className="home-slot"
-                  data-card={id}
-                  data-dragging={dragged ? '' : undefined}
-                  data-drop={drag.markOf(column, index)}
-                  style={
-                    dragged
-                      ? { transform: `translate(${drag.offset.x}px, ${drag.offset.y}px)` }
-                      : undefined
-                  }
-                  onPointerDown={(event) => {
-                    if ((event.target as Element).closest('.card-head') !== null) {
-                      drag.press(event, id)
-                    }
-                  }}
-                >
-                  {card}
-                </div>
-              )
-            })}
+      {noCards ? (
+        <p className="muted home-empty">
+          Home has no cards. Add them in the{' '}
+          <button
+            type="button"
+            className="link"
+            onClick={() => onOpen({ kind: 'settings', section: 'home' })}
+          >
+            settings of Home
+          </button>
+          .
+        </p>
+      ) : (
+        <div
+          className="home-sections"
+          ref={root}
+          data-dragging={drag.dragging === null ? undefined : ''}
+        >
+          {listOf('wide', 'home-wide')}
+          <div className="home-grid" data-columns={homeColumns}>
+            {listOf('left', 'home-column')}
+            {listOf('right', 'home-column')}
           </div>
-        ))}
-      </div>
+        </div>
+      )}
     </div>
   )
 }

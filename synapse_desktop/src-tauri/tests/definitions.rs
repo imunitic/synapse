@@ -13,7 +13,7 @@ use support::{environment, Host};
 use synapse_desktop_host::cli::{CliRun, CliRunner};
 use synapse_desktop_host::definitions::{build_sandbox, preview_draft, SandboxInput};
 use synapse_desktop_host::messages::{
-    AppConfig, CliResult, DefinitionDraftKind, DraftDefinition, HomeLayout,
+    AppConfig, CliResult, DefinitionDraftKind, DraftDefinition, HomeColumns, HomeLayout,
 };
 use synapse_desktop_host::protocol::ErrorCode;
 use tempfile::tempdir;
@@ -30,9 +30,11 @@ fn config() -> AppConfig {
         terminal_folder: None,
         home_cards: vec![],
         home_layout: HomeLayout {
+            wide: vec![],
             left: vec![],
             right: vec![],
         },
+        home_columns: HomeColumns::LeftWider,
         home_refresh_hours: 2,
         app_font: None,
         terminal_font: None,

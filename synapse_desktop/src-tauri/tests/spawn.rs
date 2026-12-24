@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use synapse_desktop_host::agents::{AgentRun, AgentRunner};
 use synapse_desktop_host::cli::{CliRun, CliRunner};
-use synapse_desktop_host::messages::{AppConfig, CliBinary, Harness, HomeLayout};
+use synapse_desktop_host::messages::{AppConfig, CliBinary, Harness, HomeColumns, HomeLayout};
 use synapse_desktop_host::models::ProgramRunner;
 use synapse_desktop_host::runs::RunStarter;
 
@@ -44,9 +44,11 @@ async fn a_program_named_without_a_folder_is_started_without_forking_the_host() 
         terminal_folder: None,
         home_cards: vec![],
         home_layout: HomeLayout {
+            wide: vec![],
             left: vec![],
             right: vec![],
         },
+        home_columns: HomeColumns::LeftWider,
         home_refresh_hours: 2,
         app_font: None,
         terminal_font: None,

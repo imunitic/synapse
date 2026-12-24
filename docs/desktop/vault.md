@@ -8,7 +8,7 @@ The side panel has three lists, chosen at its top: Notes, the notes of the vault
 
 ## See what needs a decision
 
-The report Status lists the notes that wait for a person, in five sections: design notes still being discussed, design notes that are ready but not yet turned into a task, ready designs with open questions, tasks in progress and tasks waiting for review. Open it from Views in the side panel. Each section shows how many notes it holds, and a click on its title folds it. Click a note to open it. The [Home page](home.md#read-the-vault-cards) shows four of these sections as cards.
+The report Status lists the notes that wait for a person, in five sections: design notes still being discussed, design notes that are ready but not yet turned into a task, ready designs with open questions, tasks in progress and tasks waiting for review. Open it from Views in the side panel. Each section shows how many notes it holds, and a click on its title folds it. Click a note to open it. The [Home page](home.md#read-the-vault-cards) shows the report as a card.
 
 Status is shipped with Synapse. To change it, copy it to the vault; see [Use views and reports](#use-views-and-reports).
 

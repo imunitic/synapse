@@ -14,6 +14,7 @@ import {
   runView,
   searchRule,
   templateFor,
+  vaultErrorText,
   type ReportDefinition,
 } from './views.ts'
 
@@ -357,6 +358,15 @@ describe('idTakenInVault', () => {
     const vaultStatus = { ...list[1]!, id: 'Status' }
     expect(idTakenInVault('report', 'Status', [vaultStatus], [status])).toContain(
       'A view named Status is already in the vault.',
+    )
+  })
+})
+
+describe('vaultErrorText', () => {
+  it('a failure for want of a vault is said in plain words, and another stays as it is', () => {
+    expect(vaultErrorText('synapse-vault: no vault')).toBe('No vault is chosen.')
+    expect(vaultErrorText('synapse-vault: the view is broken')).toBe(
+      'synapse-vault: the view is broken',
     )
   })
 })

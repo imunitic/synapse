@@ -87,6 +87,11 @@ function failure(args: readonly string[], stderr: string): Error {
   return new Error(stderr.trim() === '' ? `${args.join(' ')} failed` : stderr.trim())
 }
 
+// Why something of the vault could not be read, in the words the app shows.
+export function vaultErrorText(error: string): string {
+  return error.includes('no vault') ? 'No vault is chosen.' : error
+}
+
 // The answer of a call as the schema reads it. Throws with the CLI's own words when the call
 // failed, and when it answers in a format this app does not know.
 async function ask<T>(

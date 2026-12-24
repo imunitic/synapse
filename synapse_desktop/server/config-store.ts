@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import {
   MAX_HOME_CARDS,
   defaultConfig,
+  removedHomeCardIds,
   removedVaultCardId,
   storedConfigSchema,
   vaultViewCards,
@@ -29,7 +30,7 @@ export async function loadStoredConfig(file: string): Promise<AppConfig> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { ...defaultConfig }
     throw error
   }
-  return withVaultViewCards(storedConfigSchema.parse(JSON.parse(text)))
+  return withoutRemovedCards(withVaultViewCards(storedConfigSchema.parse(JSON.parse(text))))
 }
 
 // A stored config whose layout still names the Vault card, with the cards over the shipped views in
@@ -38,12 +39,11 @@ export async function loadStoredConfig(file: string): Promise<AppConfig> {
 // with the id `vault` keeps its place.
 export function withVaultViewCards(config: AppConfig): AppConfig {
   const { homeLayout, homeCards } = config
-  const placed = [...homeLayout.left, ...homeLayout.right]
+  const placed = [...homeLayout.wide, ...homeLayout.left, ...homeLayout.right]
   if (!placed.includes(removedVaultCardId)) return config
   if (homeCards.some((card) => card.id === removedVaultCardId)) return config
   const ids = vaultViewCards.map((card) => card.id).filter((id) => !placed.includes(id))
-  const replace = (column: string[]) =>
-    column.flatMap((id) => (id === removedVaultCardId ? ids : [id]))
+  const replace = (list: string[]) => list.flatMap((id) => (id === removedVaultCardId ? ids : [id]))
   const cards = [...homeCards]
   for (const card of vaultViewCards) {
     if (cards.length >= MAX_HOME_CARDS) break
@@ -52,7 +52,28 @@ export function withVaultViewCards(config: AppConfig): AppConfig {
   return {
     ...config,
     homeCards: cards,
-    homeLayout: { left: replace(homeLayout.left), right: replace(homeLayout.right) },
+    homeLayout: {
+      wide: replace(homeLayout.wide),
+      left: replace(homeLayout.left),
+      right: replace(homeLayout.right),
+    },
+  }
+}
+
+// A stored config whose layout no longer names the cards the app once drew itself. A card of a
+// person's own with such an id keeps its place.
+export function withoutRemovedCards(config: AppConfig): AppConfig {
+  const { homeLayout, homeCards } = config
+  const own = new Set(homeCards.map((card) => card.id))
+  const removed = new Set<string>(removedHomeCardIds.filter((id) => !own.has(id)))
+  const keep = (list: string[]) => list.filter((id) => !removed.has(id))
+  return {
+    ...config,
+    homeLayout: {
+      wide: keep(homeLayout.wide),
+      left: keep(homeLayout.left),
+      right: keep(homeLayout.right),
+    },
   }
 }
 

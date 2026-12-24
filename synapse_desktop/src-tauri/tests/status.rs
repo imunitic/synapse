@@ -14,7 +14,8 @@ use support::environment;
 use synapse_desktop_host::cli::{CliRun, CliRunner};
 use synapse_desktop_host::environment::Environment;
 use synapse_desktop_host::messages::{
-    AppConfig, CliResult, FindingStatus, Harness, HomeLayout, IntegrationState, Integrations,
+    AppConfig, CliResult, FindingStatus, Harness, HomeColumns, HomeLayout, IntegrationState,
+    Integrations,
 };
 use synapse_desktop_host::protocol::ErrorCode;
 use synapse_desktop_host::status::{
@@ -36,9 +37,11 @@ fn config() -> AppConfig {
         terminal_folder: None,
         home_cards: vec![],
         home_layout: HomeLayout {
+            wide: vec![],
             left: vec![],
             right: vec![],
         },
+        home_columns: HomeColumns::LeftWider,
         home_refresh_hours: 2,
         app_font: None,
         terminal_font: None,

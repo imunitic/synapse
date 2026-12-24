@@ -11,6 +11,7 @@ import {
   type TreeSort,
 } from '../domain/notes.ts'
 import { readTreeSort, writeTreeSort } from '../domain/tree-sort.ts'
+import { vaultErrorText } from '../domain/views.ts'
 import { transport } from '../transport/index.ts'
 import {
   ArrowDownIcon,
@@ -399,7 +400,7 @@ export function VaultPanel({ state, dispatch }: { state: ShellState; dispatch: D
                 {notes.status === 'loading' && <p className="panel-empty">Loading…</p>}
                 {notes.status === 'failed' && (
                   <p className="panel-empty" role="alert">
-                    {notes.error.includes('no vault') ? 'No vault is chosen.' : notes.error}
+                    {vaultErrorText(notes.error)}
                   </p>
                 )}
                 {tree !== null && notes.status === 'ready' && notes.data.length === 0 && (
