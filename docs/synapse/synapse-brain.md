@@ -327,7 +327,7 @@ It then runs in the background when the first session of a day starts, once a da
 
 1. **Replay:** reads the transcripts of past sessions, at most 30 days old, and looks for knowledge that was missing, above all where you or a test corrected the agent. For a session that kept no [experience](#experience), it also writes what happened and where the work stood, with the day of that session. When there is a [personality](#personality), it also looks for traits that showed in the agent.
 2. **Condense:** takes the main points out of notes that changed or were used, at most three fragments for each.
-3. **Test the new triggers** against the newest 100 sessions, without a model. One that comes up mostly for nothing is made narrower or dropped.
+3. **Test the new triggers** against the newest 100 sessions in which something happened, without a model. One that comes up mostly for nothing is made narrower or dropped.
 4. **Compare** fragments about the same subject. When two contradict each other and both were tested with the same version, the later test wins. Otherwise you decide.
 5. **Look for facts among the experiences:** asks which experiences of a topic say the same in other words. When they are from three different days, the last one becomes a candidate for a fact. It asks only when a topic has enough of them and a new one.
 6. **Dream:** asks whether three distant fragments share a pattern. The answer is kept as a guess, and goes after three deep sleeps if nothing used it.

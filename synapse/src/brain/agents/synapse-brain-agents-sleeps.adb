@@ -983,28 +983,33 @@ package body Synapse.Brain.Agents.Sleeps is
 
       --  Tries Probes, and counts for All_Cues in how many sessions their
       --  commands failed. Both in one go, because reading the transcripts is
-      --  what takes the time.
+      --  what takes the time. A session that left nothing takes no place among
+      --  the newest: a program may start one every few minutes.
       procedure Try_All
         (Probes   : in out Trigger_Tests.Probe_Vectors.Vector;
-         All_Cues : in out Trigger_Tests.Probe_Vectors.Vector) is
+         All_Cues : in out Trigger_Tests.Probe_Vectors.Vector)
+      is
+         Tested : Natural := 0;
       begin
          if Probes.Is_Empty and then All_Cues.Is_Empty then
             return;
          end if;
-         for I in 1 .. Natural'Min (Most_Tested, History.Episodes.Last_Index)
-         loop
+         for S of History.Episodes loop
+            exit when Tested = Most_Tested;
             declare
                Over : constant Trigger_Tests.Session :=
-                 (Harness     =>
-                    Harness_Of (History.Episodes (I).Started.Origin),
-                  Topic       => History.Episodes (I).Started.Topic,
-                  Turns       => Turns_Of (History.Episodes (I)),
-                  Corrections => History.Episodes (I).Corrections);
+                 (Harness     => Harness_Of (S.Started.Origin),
+                  Topic       => S.Started.Topic,
+                  Turns       => Turns_Of (S),
+                  Corrections => S.Corrections);
             begin
-               Trigger_Tests.Try
-                 (Probes, Over, Examples_From => Harness,
-                  Own => Settings.Irreversible);
-               Trigger_Tests.Count_Failures (All_Cues, Over);
+               if not Over.Turns.Is_Empty then
+                  Tested := Tested + 1;
+                  Trigger_Tests.Try
+                    (Probes, Over, Examples_From => Harness,
+                     Own => Settings.Irreversible);
+                  Trigger_Tests.Count_Failures (All_Cues, Over);
+               end if;
             end;
          end loop;
       end Try_All;

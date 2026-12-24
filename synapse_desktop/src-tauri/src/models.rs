@@ -4,7 +4,7 @@
 //! between runs, since reading one takes seconds for some.
 
 use crate::config::is_model_name;
-use crate::environment::{program_path, Environment};
+use crate::environment::{program_path, Environment, NO_BRAIN};
 use crate::login_path::{resolve_path, LIMIT};
 use crate::messages::{Harness, ModelCatalog, ModelOption};
 use crate::status::{combined_path, LoginPath};
@@ -364,6 +364,7 @@ pub async fn read_models(
     );
     let mut where_ = environment.env.clone();
     where_.insert("PATH".into(), path);
+    where_.insert(NO_BRAIN.0.into(), NO_BRAIN.1.into());
     let catalog = read_catalog(harness, runner, &where_).await;
     if !catalog.models.is_empty() {
         return catalog;

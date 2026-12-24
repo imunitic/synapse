@@ -90,8 +90,10 @@ describe('listing the models of a harness', () => {
   it('asks OpenCode for its models and its providers, by the PATH of the login shell', async () => {
     const calls: string[] = []
     const seen: (string | undefined)[] = []
+    const brain: (string | undefined)[] = []
     const run: RunProgram = async (program, args, env) => {
       seen.push(env.PATH)
+      brain.push(env.SYNAPSE_BRAIN)
       return answering(MODELS, AUTH, calls)(program, args, env)
     }
     const catalog = await readModels('Opencode', {
@@ -102,6 +104,8 @@ describe('listing the models of a harness', () => {
     expect(catalog.models).toHaveLength(4)
     expect(calls.sort()).toEqual(['opencode auth list', 'opencode models'])
     expect(seen).toEqual(['/own:/login', '/own:/login'])
+    // Reading the models is no session the brain should know of.
+    expect(brain).toEqual(['off', 'off'])
   })
 
   it('has none, and says so, when OpenCode cannot list them', async () => {
