@@ -4,6 +4,7 @@ import { transport } from '../transport/index.ts'
 import { useLoad } from '../state/useLoad.ts'
 import { useWatch } from '../state/useWatch.ts'
 import { BrainEntryPage } from '../pages/BrainEntryPage.tsx'
+import { BrainMapPage } from '../pages/BrainMapPage.tsx'
 import { DefinitionEditorPage } from '../pages/DefinitionEditorPage.tsx'
 import { DefinitionPage } from '../pages/DefinitionPage.tsx'
 import { ExecutionPage } from '../pages/ExecutionPage.tsx'
@@ -111,6 +112,8 @@ export function PageView({
   onExecutionsRemoved,
   restarts,
   onRestartChange,
+  brainMarked,
+  onMarkBrainEntry,
 }: {
   page: Page
   onOpen: (page: Page) => void
@@ -147,6 +150,9 @@ export function PageView({
   // Where the restart of each run that was asked for has got to, by the id of the run.
   restarts: Readonly<Record<string, Restart>>
   onRestartChange: (id: string, restart: Restart | null) => void
+  // The entry marked on the map of the brain, by its address.
+  brainMarked: string | null
+  onMarkBrainEntry: (address: string | null) => void
   // A definition was made; this is its page.
   onCreated: (page: Page) => void
   // A definition was changed.
@@ -246,6 +252,8 @@ export function PageView({
       )
     case 'brain-entry':
       return <BrainEntryPage key={page.id} id={page.id} onOpen={onOpen} />
+    case 'brain-map':
+      return <BrainMapPage marked={brainMarked} onMark={onMarkBrainEntry} onOpen={onOpen} />
     // The terminals are kept by the shell, which does not unmount them.
     case 'terminals':
       return null

@@ -388,12 +388,24 @@ fn is_brain_id(text: &str, letter: char) -> bool {
         })
 }
 
-/// `brain list --format json`, `brain pin <fragment>`, `brain unpin <fragment>` and
-/// `brain forget <fragment or experience>`, and nothing else of `synapse brain`.
+/// A time in UTC, such as `2026-01-31T09:00:00Z`.
+fn is_utc_time(text: &str) -> bool {
+    let shape = b"0000-00-00T00:00:00Z";
+    text.len() == shape.len()
+        && text.bytes().zip(shape).all(|(b, s)| match s {
+            b'0' => b.is_ascii_digit(),
+            _ => b == *s,
+        })
+}
+
+/// Five forms and nothing else of `synapse brain`: `brain list --format json`,
+/// `brain log --since <time> --format json`, `brain pin <fragment>`, `brain unpin <fragment>`
+/// and `brain forget <fragment or experience>`.
 fn refuse_brain(args: &[String]) -> Option<String> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let fits = match words.as_slice() {
         ["brain", "list", "--format", "json"] => true,
+        ["brain", "log", "--since", time, "--format", "json"] => is_utc_time(time),
         ["brain", "pin" | "unpin", id] => is_brain_id(id, 'f'),
         ["brain", "forget", id] => is_brain_id(id, 'f') || is_brain_id(id, 'e'),
         _ => false,
@@ -401,7 +413,11 @@ fn refuse_brain(args: &[String]) -> Option<String> {
     if fits {
         None
     } else {
-        Some("brain takes only list with --format json, or pin, unpin or forget with an id".into())
+        Some(
+            "brain takes only list with --format json, log with --since <time> and --format json, \
+             or pin, unpin or forget with an id"
+                .into(),
+        )
     }
 }
 

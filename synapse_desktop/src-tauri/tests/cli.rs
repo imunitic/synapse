@@ -429,9 +429,17 @@ fn projects_may_be_listed_and_one_added_and_nothing_else_of_it() {
 }
 
 #[test]
-fn the_four_forms_of_brain_the_page_needs_are_allowed_and_nothing_else_of_it() {
-    let forms: [&[&str]; 5] = [
+fn the_five_forms_of_brain_the_page_needs_are_allowed_and_nothing_else_of_it() {
+    let forms: [&[&str]; 6] = [
         &["brain", "list", "--format", "json"],
+        &[
+            "brain",
+            "log",
+            "--since",
+            "2026-01-31T09:00:00Z",
+            "--format",
+            "json",
+        ],
         &["brain", "pin", "f-0a1b2c3d"],
         &["brain", "unpin", "f-0a1b2c3d"],
         &["brain", "forget", "f-0a1b2c3d"],
@@ -440,7 +448,7 @@ fn the_four_forms_of_brain_the_page_needs_are_allowed_and_nothing_else_of_it() {
     for form in forms {
         allowed(Synapse, form);
     }
-    let others: [&[&str]; 22] = [
+    let others: [&[&str]; 28] = [
         &["brain"],
         &["brain", "list"],
         &["brain", "list", "--format", "text"],
@@ -460,6 +468,49 @@ fn the_four_forms_of_brain_the_page_needs_are_allowed_and_nothing_else_of_it() {
         &["brain", "forget", "e-0a1b2c3d", "f-0a1b2c3d"],
         &["brain", "log"],
         &["brain", "log", "--follow", "--format", "json"],
+        &[
+            "brain",
+            "log",
+            "--since",
+            "2026-01-31T09:00:00Z",
+            "--format",
+            "json",
+            "--follow",
+        ],
+        &[
+            "brain",
+            "log",
+            "--since",
+            "2026-01-31T09:00:00Z",
+            "--format",
+            "text",
+        ],
+        &["brain", "log", "--since", "2026-01-31", "--format", "json"],
+        &[
+            "brain",
+            "log",
+            "--since",
+            "2026-01-31T09:00:00+01:00",
+            "--format",
+            "json",
+        ],
+        &[
+            "brain",
+            "log",
+            "--since",
+            "2026-01-31T09:00:00Z\n",
+            "--format",
+            "json",
+        ],
+        &[
+            "brain",
+            "log",
+            "--since",
+            "2026-01-31T09:00:00Z",
+            "--format",
+            "json",
+            "x",
+        ],
         &["brain", "learn", "x"],
         &["brain", "sleep"],
         &["brain", "ask", "x"],

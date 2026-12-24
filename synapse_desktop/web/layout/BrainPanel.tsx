@@ -1,7 +1,9 @@
-import { useState, type Dispatch } from 'react'
-import { ChevronIcon, SettingsIcon } from '../components/icons.tsx'
+import { useEffect, useRef, useState, type Dispatch, type Ref } from 'react'
+import { BrainOff } from '../components/BrainOff.tsx'
+import { ChevronIcon, MapIcon, SettingsIcon } from '../components/icons.tsx'
 import {
   addressOf,
+  entryAt,
   lineOf,
   readOpenTopics,
   tabTitleOf,
@@ -55,15 +57,18 @@ function EntryLine({
   glow,
   active,
   onOpen,
+  ref,
 }: {
   entry: BrainEntry
   glow: GlowKind | undefined
   active: boolean
   onOpen: () => void
+  ref: Ref<HTMLButtonElement> | undefined
 }) {
   const line = lineOf(entry)
   return (
     <button
+      ref={ref}
       className="tree-item brain-item brain-entry"
       data-glow={glow}
       title={line}
@@ -97,18 +102,54 @@ export function BrainPanel({ state, dispatch }: { state: ShellState; dispatch: D
   const entries = list.status === 'ready' && list.data.state === 'ready' ? list.data.entries : []
   const topics = topicsOf(entries, query)
 
+  const mapShows = state.activeId === pageId({ kind: 'brain-map' })
+  const marked = state.brainMarked
+  const markedEntry = marked === null ? undefined : entryAt(entries, marked)
+  const markedLine = useRef<HTMLButtonElement>(null)
+  // The mark whose line was brought into view, so that a topic shut after that stays shut.
+  const revealed = useRef<string | null>(null)
+
+  // Brings the line of a newly marked entry into view. What hides the line is put away first, and
+  // the render after that comes back here to scroll.
+  useEffect(() => {
+    if (marked === null) revealed.current = null
+    if (!mapShows || markedEntry === undefined || marked === revealed.current) return
+    const { topic } = markedEntry
+    const hidden = topicsOf([markedEntry], query).length === 0
+    if (hidden) setQuery('')
+    if (!open.has(topic)) {
+      const next = new Set([...open, topic])
+      setOpen(next)
+      writeOpenTopics(localStorage, next)
+      return
+    }
+    if (hidden) return
+    revealed.current = marked
+    markedLine.current?.scrollIntoView({ block: 'nearest' })
+  }, [mapShows, marked, markedEntry, open, query])
+
   return (
     <>
       <div className="panel-header">
         <h2 className="panel-title">Brain</h2>
-        <button
-          className="icon-button"
-          aria-label="Settings of the brain"
-          title="Settings of the brain"
-          onClick={openSettings}
-        >
-          <SettingsIcon />
-        </button>
+        <div className="row panel-header-actions">
+          <button
+            className="icon-button"
+            aria-label="Open the map"
+            title="Open the map"
+            onClick={() => dispatch({ type: 'openPage', page: { kind: 'brain-map' } })}
+          >
+            <MapIcon />
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Settings of the brain"
+            title="Settings of the brain"
+            onClick={openSettings}
+          >
+            <SettingsIcon />
+          </button>
+        </div>
       </div>
       {list.status === 'loading' && <p className="panel-empty">Loading…</p>}
       {list.status === 'failed' && (
@@ -118,9 +159,7 @@ export function BrainPanel({ state, dispatch }: { state: ShellState; dispatch: D
       )}
       {list.status === 'ready' && list.data.state === 'off' && (
         <div className="panel-empty">
-          <p>
-            The brain is switched off by the setting <span className="mono">SYNAPSE_BRAIN</span>.
-          </p>
+          <BrainOff />
           <button className="secondary" onClick={openSettings}>
             Open the settings
           </button>
@@ -162,9 +201,11 @@ export function BrainPanel({ state, dispatch }: { state: ShellState; dispatch: D
                   </button>
                   {unfolded &&
                     topic.entries.map((entry) => {
+                      const address = addressOf(entry)
+                      const isMarked = mapShows && marked === address
                       const page: Page = {
                         kind: 'brain-entry',
-                        id: addressOf(entry),
+                        id: address,
                         title: tabTitleOf(entry),
                       }
                       return (
@@ -172,8 +213,15 @@ export function BrainPanel({ state, dispatch }: { state: ShellState; dispatch: D
                           key={page.id}
                           entry={entry}
                           glow={glowOf(entry, glows)}
-                          active={state.activeId === pageId(page)}
-                          onOpen={() => dispatch({ type: 'openPage', page })}
+                          active={isMarked || state.activeId === pageId(page)}
+                          ref={isMarked ? markedLine : undefined}
+                          onOpen={() =>
+                            dispatch(
+                              mapShows
+                                ? { type: 'markBrainEntry', address: isMarked ? null : address }
+                                : { type: 'openPage', page },
+                            )
+                          }
                         />
                       )
                     })}

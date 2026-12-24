@@ -381,6 +381,29 @@ test('the brain', async ({ page }) => {
   }
 })
 
+test('the map of the brain', async ({ page }) => {
+  emptyBrain()
+  try {
+    fillBrain()
+    // Wide enough for the card beside the map, and high enough for the day below it.
+    await page.setViewportSize({ width: 1600, height: 1000 })
+    await page.goto('/')
+    await openSection(page, 'Brain')
+    await sidePanel(page).getByRole('button', { name: 'Open the map' }).click()
+    const lit = page.getByRole('region', { name: 'Lit last' })
+    await expect(async () => {
+      sendPrompt('Run the deploy script')
+      await expect(lit).toContainText('The deploy script', { timeout: 2_000 })
+    }).toPass()
+    // The list is read again after that, and then says what woke it, at the real time.
+    const woken = lit.locator('dd').first()
+    await expect(woken).toContainText('“deploy script”')
+    await shot(page, 'brain-map', [woken])
+  } finally {
+    emptyBrain()
+  }
+})
+
 test('the settings', async ({ page }) => {
   await openSettings(page, 'General')
   await expect(page.getByRole('heading', { name: 'Fonts' })).toBeVisible()

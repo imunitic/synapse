@@ -2,6 +2,7 @@
 // through BrainContext. It follows only while the window shows and something needs it.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { BrainMessage } from '../../shared/brain.ts'
 import { readBrain, type BrainList } from '../domain/brain.ts'
 import { changesList, glowsAfter, withoutOld, type Glows } from '../domain/brain-glow.ts'
 import { transport } from '../transport/index.ts'
@@ -31,7 +32,7 @@ export function BrainProvider({
   listShown,
   children,
 }: {
-  // Whether the panel of the brain or the tab of an entry shows.
+  // Whether the panel of the brain or the tab of an entry or of the map shows.
   listShown: boolean
   children: ReactNode
 }) {
@@ -56,6 +57,15 @@ export function BrainProvider({
       .catch((error: unknown) => take({ status: 'failed', error: String(error) }))
   }, [])
 
+  const listeners = useRef(new Set<(message: BrainMessage) => void>())
+  const listen = useCallback((onMessage: (message: BrainMessage) => void) => {
+    const { current } = listeners
+    current.add(onMessage)
+    return () => {
+      current.delete(onMessage)
+    }
+  }, [])
+
   // Read by the subscription, which goes on when the list comes and goes.
   const readingNow = useRef(reading)
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -69,6 +79,7 @@ export function BrainProvider({
   useEffect(() => {
     if (!following) return
     return transport.watchBrain((message) => {
+      for (const listener of listeners.current) listener(message)
       if ('began' in message) {
         if (readingNow.current) reload()
         return
@@ -92,6 +103,9 @@ export function BrainProvider({
     return () => clearTimeout(timer)
   }, [glows])
 
-  const api = useMemo<BrainApi>(() => ({ list, reload, glows }), [list, reload, glows])
+  const api = useMemo<BrainApi>(
+    () => ({ list, reload, glows, listen }),
+    [list, reload, glows, listen],
+  )
   return <BrainContext value={api}>{children}</BrainContext>
 }

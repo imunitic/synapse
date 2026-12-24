@@ -1,18 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { BrainEvent } from '../../shared/brain.ts'
 import { changesList, GLOW_MS, glowsAfter, withoutOld, type Glows } from './brain-glow.ts'
+import { fakeEvent } from './fake-brain.ts'
 
-const happened = (event: string, id = 'f-1'): BrainEvent => ({
-  at: '2026-01-31T15:09:26+01:00',
-  topic: 'orchard',
-  harness: 'claude',
-  session: 'session-1',
-  event,
-  id,
-  other: '',
-  cue: '',
-  query: '',
-})
+const happened = (event: string, id = 'f-1') => fakeEvent(event, { id })
 
 const NONE: Glows = new Map()
 

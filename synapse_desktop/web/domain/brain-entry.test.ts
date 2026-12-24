@@ -1,31 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { certaintyText, factsOf, whyNoForget, whyNoPin, wokenText } from './brain-entry.ts'
 import type { BrainEntry } from './brain.ts'
+import { fakeEntry } from './fake-brain.ts'
 
-const entry = (more: Partial<BrainEntry> = {}): BrainEntry => ({
-  id: 'f-00000001',
-  type: 'fragment',
-  text: 'Never prune the plums in winter.',
-  topic: 'orchard',
-  matter: '',
-  kind: '',
-  private: false,
-  pinned: false,
-  severity: null,
-  guess: false,
-  foreign: false,
-  source: '',
-  title: '',
-  made: '',
-  changed: '',
-  cues: [],
-  links: [],
-  uses: 0,
-  lastUsed: '',
-  lastWoken: null,
-  certainty: { level: 'sure', why: '' },
-  ...more,
-})
+const entry = (more: Partial<BrainEntry> = {}) => fakeEntry('f-00000001', more)
 
 describe('certaintyText', () => {
   it.each([

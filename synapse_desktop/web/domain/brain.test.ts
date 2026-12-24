@@ -14,6 +14,7 @@ import {
   writeOpenTopics,
   type BrainEntry,
 } from './brain.ts'
+import { fakeEntry as entry } from './fake-brain.ts'
 import { fakeTransport } from './fake-transport.ts'
 
 function answering(result: Partial<CliResult>) {
@@ -28,31 +29,6 @@ function answering(result: Partial<CliResult>) {
   })
   return { transport, calls }
 }
-
-const entry = (id: string, more: Partial<BrainEntry> = {}): BrainEntry => ({
-  id,
-  type: 'fragment',
-  text: `The text of ${id}`,
-  topic: 'orchard',
-  matter: '',
-  kind: '',
-  private: false,
-  pinned: false,
-  severity: null,
-  guess: false,
-  foreign: false,
-  source: '',
-  title: '',
-  made: '',
-  changed: '',
-  cues: [],
-  links: [],
-  uses: 0,
-  lastUsed: '',
-  lastWoken: null,
-  certainty: { level: 'sure', why: '' },
-  ...more,
-})
 
 const experience = (id: string, more: Partial<BrainEntry> = {}) =>
   entry(id, { type: 'experience', kind: 'happened', matter: `The matter of ${id}`, ...more })

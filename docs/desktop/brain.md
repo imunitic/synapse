@@ -25,9 +25,37 @@ Type into "Search the brain" to find entries by their text and by the words that
 
 The list follows the brain: what an agent learns or forgets shows by itself. A new brain is empty and fills as agents work.
 
+## See the map
+
+Click the map button at the top of the panel to open the map in a tab. It shows the whole brain at once, and what is in use lights up.
+
+![The map of the brain with a lit fragment, the card "Lit last" beside it and the day below](img/brain-map.png)
+
+- Each region is a topic, and a larger one holds more. What has no topic is in "everywhere", in the middle. With more than seven topics, the smallest share the region "others".
+- Each point is an entry: round for a fragment, a diamond for an experience, and a ring around a pinned one. One that was used more often is bigger. The diamond in the centre of a region is "Where it stands".
+- A line joins two fragments that are mostly used together.
+
+Regions and points keep their places, so you can learn where things are. Move the mouse over a point to read its line. While the map shows, a click on a point or on a line of the list marks that entry in both, and no other tab opens. To take the mark away, click beside the points, or choose the marked line in the list again.
+
+### What the light means
+
+An entry that comes up glows, and what it is linked to glows faintly. One that is used or new also flashes, and one that stopped a command glows red. The glow fades within an hour, so the map also shows what was in use lately.
+
+A search in the brain sends a wave over the map. A region pulses when "Where it stands" is written. While the brain sleeps, the map is dim for a few seconds. If your system asks for less motion, there are no waves, pulses or flashes.
+
+### What was lit last
+
+The card beside the map, or below it in a narrow window, shows the entry that was lit last, or the one you marked: its text, what woke it, its topic, its source and its cues. You can [pin or forget](#pin-or-forget-an-entry) it there. "What happened" lists the last events in words.
+
+### Go back in the day
+
+The bars below the map show how much happened in each quarter of an hour. Move the slider over them to see the map as it was lit at that time, or choose an earlier day. "Play the day" runs through the day in 30 seconds, and "Now" goes back to the present.
+
+The map always shows what the brain holds today. What was in use then and is forgotten by now shows as an empty point, and the card says that the brain no longer holds it.
+
 ## Look at an entry
 
-Click a line to open the entry in a tab. It shows:
+Click a line to open the entry in a tab, while the map does not show. It shows:
 
 - The whole text.
 - About: its topic, its day, [how sure the brain is](../synapse/synapse-brain.md#how-sure-the-brain-is) and why, and where it comes from. Click the name of a note to open the note.
@@ -45,4 +73,4 @@ The text of an entry cannot be changed here. To correct one, ask an agent to lea
 
 ## When the brain is switched off
 
-The panel then says so, with a button to the settings. Set `SYNAPSE_BRAIN` to `on` there to switch it on.
+The panel and the map then say so, with a button to the settings. Set `SYNAPSE_BRAIN` to `on` there to switch it on.
