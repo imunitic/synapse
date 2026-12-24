@@ -12,16 +12,17 @@ import {
   checkSchema,
   deleteOverride,
   deleteSchema,
+  failingNotes,
   isShipped,
   listSchemas,
   newOverride,
   newSchema,
+  openSchema,
   overrideStart,
   rolesOf,
   saveOverride,
   saveSchema,
   schemaRoles,
-  schemaHealth,
   showSchema,
 } from './schemas.ts'
 
@@ -361,7 +362,67 @@ describe('saveSchema and deleteSchema', () => {
   })
 })
 
-describe('schemaHealth', () => {
+describe('openSchema', () => {
+  const shown = (id: string, source: 'vault' | 'package') => ({
+    id,
+    source,
+    path: `/p/${id}.synapse`,
+    text: 'Schema X [Version => 1] { }',
+    override: null,
+    summary: null,
+    skeleton: null,
+    problem: 'not usable',
+  })
+  const opening = (answers: { list: CliResult; show: CliResult }) => {
+    const calls: string[] = []
+    const transport = fakeTransport({
+      paths,
+      files: {},
+      cli: (_binary, args) => {
+        calls.push(args.join(' '))
+        return args[1] === 'list' ? answers.list : answers.show
+      },
+    })
+    return { transport, calls }
+  }
+  const refused: CliResult = { code: 1, stdout: '', stderr: 'synapse schema: no schema x/v1\n' }
+
+  it('asks for the list and the schema at once, and not for the health of the notes', async () => {
+    const id = 'meeting-note/v1'
+    const { transport, calls } = opening({ list: ok(listed), show: ok(shown(id, 'vault')) })
+    const opened = openSchema(transport, id)
+    expect(calls).toEqual(['schema list --json', `schema show ${id} --json`])
+    expect((await opened)?.listed.notes).toBe(3)
+    expect((await opened)?.shown.path).toBe(`/p/${id}.synapse`)
+    expect(calls).toHaveLength(2)
+  })
+
+  it('takes the row of the schema that was shown when two share an id', async () => {
+    const id = 'vault-design-note/v1'
+    const [, shipped] = listed.schemas
+    const both = { schemas: [{ ...shipped, source: 'vault', reserved: true }, shipped] }
+    const { transport } = opening({ list: ok(both), show: ok(shown(id, 'package')) })
+    expect((await openSchema(transport, id))?.listed.source).toBe('package')
+  })
+
+  it('is null for a schema that is not in the list', async () => {
+    const { transport } = opening({ list: ok(listed), show: refused })
+    expect(await openSchema(transport, 'x/v1')).toBeNull()
+  })
+
+  it('fails with the words of the call that failed', async () => {
+    const id = 'meeting-note/v1'
+    const noShow = opening({ list: ok(listed), show: refused })
+    await expect(openSchema(noShow.transport, id)).rejects.toThrow('no schema x/v1')
+    const noList = opening({
+      list: { code: 1, stdout: '', stderr: 'no vault' },
+      show: ok(shown(id, 'vault')),
+    })
+    await expect(openSchema(noList.transport, id)).rejects.toThrow('no vault')
+  })
+})
+
+describe('failingNotes', () => {
   const report = {
     format: 'synapse-vault-check/v1',
     notes: { checked: 20, conformant: 15, violations: 3, legacy: 2 },
@@ -391,21 +452,17 @@ describe('schemaHealth', () => {
     lint: [],
   }
 
-  it('counts the failing notes of the schema, each with its first problem', async () => {
+  it('gives the failing notes of the schema, each with its first problem', async () => {
     const { transport, calls } = answering({ code: 1, stdout: JSON.stringify(report), stderr: '' })
-    expect(await schemaHealth(transport, 'meeting-note/v1', 3)).toEqual({
-      passing: 2,
-      failing: [{ path: 'meetings/a.md', message: 'frontmatter.meeting_id: required' }],
-    })
+    expect(await failingNotes(transport, 'meeting-note/v1')).toEqual([
+      { path: 'meetings/a.md', message: 'frontmatter.meeting_id: required' },
+    ])
     expect(calls[0]?.args).toEqual(['vault-check', '--format', 'json'])
   })
 
-  it('gives every note as passing when none fails', async () => {
+  it('gives none when every note passes', async () => {
     const { transport } = answering(ok({ ...report, violations: [] }))
-    expect(await schemaHealth(transport, 'meeting-note/v1', 3)).toEqual({
-      passing: 3,
-      failing: [],
-    })
+    expect(await failingNotes(transport, 'meeting-note/v1')).toEqual([])
   })
 })
 

@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures.ts'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { overrideBus } from './bus.ts'
 import { resetWorldSettings, setEditorText, showingPage, world } from './helpers.ts'
 
 test.beforeEach(() => {
@@ -87,6 +88,43 @@ test('a shipped schema is changed with an override from its page, and the overri
     expect(existsSync(file)).toBe(false)
     await expect(row).not.toContainText('overridden')
   } finally {
+    rmSync(vault, { recursive: true, force: true })
+  }
+})
+
+test('the page of a schema is there before its notes are checked', async ({ page }) => {
+  const vault = useVault('health-vault', {
+    'notes/p/Plain.md': '---\nschema: vault-note/v1\ntitle: Plain\n---\n# Plain\n\n## Summary\n',
+  })
+  let letCheckAnswer = () => {}
+  const held = new Promise<void>((resolve) => {
+    letCheckAnswer = resolve
+  })
+  await overrideBus(page, {
+    cli: async (result, params) => {
+      if ((params as { args: string[] }).args[0] === 'vault-check') await held
+      return { result }
+    },
+  })
+  try {
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Vault', exact: true }).first().click()
+    await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Schemas' }).click()
+    await page
+      .locator('.list[aria-label="Schemas"]')
+      .getByRole('button', { name: /^vault-note v1/ })
+      .click()
+    const shown = showingPage(page)
+    const health = shown.getByRole('region', { name: 'Health' })
+    await expect(health).toContainText('Checking the notes…')
+    await expect(shown.getByRole('region', { name: 'Source' })).toContainText('Schema Vault_Note')
+    await expect(shown.getByRole('button', { name: 'Change with an override' })).toBeEnabled()
+
+    letCheckAnswer()
+    await expect(health).toContainText('0 notes pass, one note fails.')
+    await expect(health.getByRole('list', { name: 'Failing notes' })).toContainText('Plain.md')
+  } finally {
+    letCheckAnswer()
     rmSync(vault, { recursive: true, force: true })
   }
 })

@@ -119,11 +119,16 @@ export type ShownSchema = z.infer<typeof shownSchema>
 export type SchemaOverride = z.infer<typeof overrideSchema>
 export type MadeSchema = z.infer<typeof madeSchema>
 
-export interface SchemaHealth {
-  // The notes that declare the schema and pass it.
-  passing: number
-  // The notes that declare it and fail it, each with its first problem.
-  failing: { path: string; message: string }[]
+// A note that declares a schema and fails it, with its first problem.
+export interface FailingNote {
+  path: string
+  message: string
+}
+
+// A schema as its page shows it: its row of the list, and its text and words.
+export interface OpenedSchema {
+  listed: ListedSchema
+  shown: ShownSchema
 }
 
 function failure(args: readonly string[], stderr: string): Error {
@@ -171,6 +176,20 @@ export async function listSchemas(transport: Transport): Promise<ListedSchema[]>
 // A schema that cannot be used still gives its text, with `problem` saying why.
 export async function showSchema(transport: Transport, id: string): Promise<ShownSchema> {
   return ask(transport, ['schema', 'show', id, '--json'], shownSchema, { answersOnOne: true })
+}
+
+// The schema `id` with its row of the list, both asked for at the same time; null when there is no
+// schema with that id.
+export async function openSchema(transport: Transport, id: string): Promise<OpenedSchema | null> {
+  const [all, shown] = await Promise.allSettled([listSchemas(transport), showSchema(transport, id)])
+  if (all.status === 'rejected') throw all.reason
+  const rows = all.value.filter((s) => s.id === id)
+  const [first] = rows
+  if (first === undefined) return null
+  if (shown.status === 'rejected') throw shown.reason
+  // The vault file and the shipped schema may share an id; the page is the one `show` found.
+  const listed = rows.find((s) => s.source === shown.value.source) ?? first
+  return { listed, shown: shown.value }
 }
 
 // What is wrong with a schema's text; none when it is fine. Throws when the check cannot run.
@@ -292,21 +311,17 @@ export function overrideStart(shown: Pick<ShownSchema, 'id' | 'summary'>): strin
 
 // How the notes that declare the schema fare: `notes` is their number, as `listSchemas` counts
 // them, and the failing ones are those whose violations `vault-check` checked against it.
-export async function schemaHealth(
-  transport: Transport,
-  id: string,
-  notes: number,
-): Promise<SchemaHealth> {
+export async function failingNotes(transport: Transport, id: string): Promise<FailingNote[]> {
   const args = ['vault-check', '--format', 'json']
   const check = await ask(transport, args, vaultCheckSchema, { answersOnOne: true })
-  const failing: SchemaHealth['failing'] = []
+  const failing: FailingNote[] = []
   const seen = new Set<string>()
   for (const violation of check.violations) {
     if (violation.schema !== id || seen.has(violation.name)) continue
     seen.add(violation.name)
     failing.push({ path: violation.name, message: violation.message })
   }
-  return { passing: Math.max(notes - failing.length, 0), failing }
+  return failing
 }
 
 // Whether the schema ships with Synapse, which makes it read-only.
