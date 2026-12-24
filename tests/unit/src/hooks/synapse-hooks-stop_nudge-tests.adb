@@ -287,6 +287,10 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
          Assert
            (Has (Text, "a `--cue` for each way the person may say it"),
             "variants: " & Text);
+         Assert
+           (Has (Text, "takes `--topic <name>`")
+            and then not Has (Text, "--project"),
+            "the option for another topic: " & Text);
          Assert (Has (Text, "Everything else goes nowhere."), "nowhere");
          Assert (not Has (Text, Old), "and not the old question");
          Assert

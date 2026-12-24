@@ -171,8 +171,8 @@ package body Synapse.Hooks.Stop_Nudge is
       "`. It comes up only when the words of a cue occur exactly, so give a " &
       "`--cue` for each way the person may say it: synonyms, plurals and " &
       "other forms, also in another language they write in. A lesson " &
-      "about another project than that of this folder takes " &
-      "`--project <prefix>`. " &
+      "about something else than the repository of this folder takes " &
+      "`--topic <name>`, such as another project. " &
       "The brain forgets on purpose, so knowledge that has to last goes " &
       "into a note. Everything else goes nowhere. If you already stored " &
       "something earlier this session, check only what came since then." &
