@@ -56,7 +56,11 @@ describe('the configuration file', () => {
       defaultEfforts: {},
       // Its layout had the Vault card, whose place the cards over the shipped views took.
       homeCards: vaultViewCards,
-      homeLayout: { wide: [], left: [], right: viewCardIds },
+      homeLayout: {
+        wide: [],
+        left: viewCardIds.slice(0, 3),
+        right: viewCardIds.slice(3),
+      },
       homeColumns: 'left-wider',
       homeRefreshHours: 2,
       appFont: null,
@@ -81,7 +85,11 @@ describe('the configuration file', () => {
     )
     const stored = await loadStoredConfig(file)
     expect(stored.homeCards).toEqual(vaultViewCards)
-    expect(stored.homeLayout).toEqual({ wide: [], left: [], right: viewCardIds })
+    expect(stored.homeLayout).toEqual({
+      wide: [],
+      left: viewCardIds.slice(0, 3),
+      right: viewCardIds.slice(3),
+    })
     expect(stored.homeRefreshHours).toBe(2)
   })
 
@@ -128,6 +136,30 @@ describe('the configuration file', () => {
       wide: ['a', 'b'],
       left: ['c', 'pipelines'],
       right: ['d', 'e'],
+    })
+  })
+
+  it('a column that only had cards that are gone gets half of the others', async () => {
+    const read = async (homeLayout: { left: string[]; right: string[] }) => {
+      await writeFile(file, JSON.stringify({ ...defaultConfig, homeLayout }))
+      return (await loadStoredConfig(file)).homeLayout
+    }
+    const gone = ['needs-attention', 'continue']
+    expect(await read({ left: gone, right: ['a', 'b', 'c', 'pipelines'] })).toEqual({
+      wide: [],
+      left: ['a', 'b'],
+      right: ['c'],
+    })
+    expect(await read({ left: ['a', 'b'], right: ['pipelines'] })).toEqual({
+      wide: [],
+      left: ['a'],
+      right: ['b'],
+    })
+    // A column the person emptied stays empty.
+    expect(await read({ left: [], right: ['a', 'pipelines', 'b'] })).toEqual({
+      wide: [],
+      left: [],
+      right: ['a', 'b'],
     })
   })
 })
@@ -302,7 +334,11 @@ describe('setConfig', () => {
     await writeFile(file, JSON.stringify(old))
     const stored = await loadStoredConfig(file)
     expect(stored).not.toHaveProperty('graphRepos')
-    expect(stored.homeLayout).toEqual({ wide: [], left: [], right: viewCardIds })
+    expect(stored.homeLayout).toEqual({
+      wide: [],
+      left: viewCardIds.slice(0, 3),
+      right: viewCardIds.slice(3),
+    })
   })
 
   it('a stored layout with the Vault card gets the cards over the shipped views in its place, once', async () => {

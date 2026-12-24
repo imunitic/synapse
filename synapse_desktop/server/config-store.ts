@@ -61,19 +61,26 @@ export function withVaultViewCards(config: AppConfig): AppConfig {
 }
 
 // A stored config whose layout no longer names the cards the app once drew itself. A card of a
-// person's own with such an id keeps its place.
+// person's own with such an id keeps its place. When this empties a column, the cards left in the
+// columns are shared between both, in their order; once saved, the layout names no removed card, so
+// this happens once.
 export function withoutRemovedCards(config: AppConfig): AppConfig {
   const { homeLayout, homeCards } = config
   const own = new Set(homeCards.map((card) => card.id))
   const removed = new Set<string>(removedHomeCardIds.filter((id) => !own.has(id)))
   const keep = (list: string[]) => list.filter((id) => !removed.has(id))
+  const wide = keep(homeLayout.wide)
+  const left = keep(homeLayout.left)
+  const right = keep(homeLayout.right)
+  const emptied =
+    (left.length === 0 && homeLayout.left.length > 0) ||
+    (right.length === 0 && homeLayout.right.length > 0)
+  if (!emptied) return { ...config, homeLayout: { wide, left, right } }
+  const cards = [...left, ...right]
+  const half = Math.ceil(cards.length / 2)
   return {
     ...config,
-    homeLayout: {
-      wide: keep(homeLayout.wide),
-      left: keep(homeLayout.left),
-      right: keep(homeLayout.right),
-    },
+    homeLayout: { wide, left: cards.slice(0, half), right: cards.slice(half) },
   }
 }
 

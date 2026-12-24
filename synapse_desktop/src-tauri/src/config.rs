@@ -125,8 +125,8 @@ fn vault_view_cards() -> Vec<HomeCard> {
 fn stored_default_home_layout() -> HomeLayout {
     HomeLayout {
         wide: vec![],
-        left: vec![],
-        right: vec![REMOVED_VAULT_CARD.into()],
+        left: vec!["needs-attention".into(), "continue".into()],
+        right: vec![REMOVED_VAULT_CARD.into(), "pipelines".into()],
     }
 }
 
@@ -237,14 +237,23 @@ struct Stored {
 }
 
 /// A stored config whose layout no longer names the cards the app once drew itself. A card of a
-/// person's own with such an id keeps its place. The same as the Node host's `withoutRemovedCards`.
+/// person's own with such an id keeps its place. When this empties a column, the cards left in the
+/// columns are shared between both, in their order; once saved, the layout names no removed card, so
+/// this happens once. The same as the Node host's `withoutRemovedCards`.
 fn without_removed_cards(mut config: AppConfig) -> AppConfig {
     let cards = &config.home_cards;
     let layout = &mut config.home_layout;
+    let (had_left, had_right) = (!layout.left.is_empty(), !layout.right.is_empty());
     for list in [&mut layout.wide, &mut layout.left, &mut layout.right] {
         list.retain(|id| {
             !REMOVED_HOME_CARDS.contains(&id.as_str()) || cards.iter().any(|card| card.id == *id)
         });
+    }
+    if (had_left && layout.left.is_empty()) || (had_right && layout.right.is_empty()) {
+        let mut cards = std::mem::take(&mut layout.left);
+        cards.append(&mut layout.right);
+        layout.right = cards.split_off(cards.len().div_ceil(2));
+        layout.left = cards;
     }
     config
 }

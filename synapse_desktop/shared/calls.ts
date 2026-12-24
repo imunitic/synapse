@@ -161,7 +161,11 @@ export const vaultViewCards: ViewHomeCard[] = [
 ]
 
 // The layout of a config written before cards could be arranged, which still has the Vault card.
-const storedDefaultHomeLayout: HomeLayout = { wide: [], left: [], right: [removedVaultCardId] }
+const storedDefaultHomeLayout: HomeLayout = {
+  wide: [],
+  left: ['needs-attention', 'continue'],
+  right: [removedVaultCardId, 'pipelines'],
+}
 
 // The one card of a new config.
 export const statusCard: ReportHomeCard = {

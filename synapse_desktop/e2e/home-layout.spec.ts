@@ -6,8 +6,8 @@ import { openSection, resetWorldSettings, world } from './helpers.ts'
 
 // Home cards are arranged in a full-width section and two columns under it: by dragging a card's
 // header, with the arrow keys on its handle, or in the card's form. The arrangement is kept in the
-// config. The world's config has none, so its Home has the cards over the shipped views in the
-// right column.
+// config. Each test starts with the cards over the shipped views in the right column and an empty
+// left one.
 
 // Tall enough for all the cards to be on screen under Setup check, and wide enough for two columns.
 test.use({ viewport: { width: 1280, height: 1600 } })
@@ -16,6 +16,10 @@ const vault = () => join(world().root, 'layout-vault')
 
 test.beforeEach(() => {
   resetWorldSettings()
+  storeConfig({
+    homeCards: vaultViewCards,
+    homeLayout: { wide: [], left: [], right: vaultViewCards.map((card) => card.id) },
+  })
 })
 
 test.afterEach(() => {

@@ -231,7 +231,7 @@ async fn a_stored_config_with_the_old_code_graph_settings_loads_without_them() {
     // The Vault card it had gave its place to the cards over the shipped views.
     assert_eq!(
         config["homeLayout"],
-        json!({ "wide": [], "left": [], "right": VAULT_VIEW_IDS })
+        json!({ "wide": [], "left": VAULT_VIEW_IDS[..3], "right": VAULT_VIEW_IDS[3..] })
     );
 }
 
@@ -398,6 +398,27 @@ async fn config_get_leaves_out_the_cards_that_are_gone() {
         stored_layout(json!([own]), layout).await,
         json!({ "wide": ["a", "b"], "left": ["c", "pipelines"], "right": ["d", "e"] })
     );
+}
+
+#[tokio::test]
+async fn config_get_shares_the_cards_when_a_column_only_had_cards_that_are_gone() {
+    for (stored, read) in [
+        (
+            json!({ "left": ["needs-attention", "continue"], "right": ["a", "b", "c", "pipelines"] }),
+            json!({ "wide": [], "left": ["a", "b"], "right": ["c"] }),
+        ),
+        (
+            json!({ "left": ["a", "b"], "right": ["pipelines"] }),
+            json!({ "wide": [], "left": ["a"], "right": ["b"] }),
+        ),
+        // A column the person emptied stays empty.
+        (
+            json!({ "left": [], "right": ["a", "pipelines", "b"] }),
+            json!({ "wide": [], "left": [], "right": ["a", "b"] }),
+        ),
+    ] {
+        assert_eq!(stored_layout(json!([status_card()]), stored).await, read);
+    }
 }
 
 #[tokio::test]

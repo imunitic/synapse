@@ -2,7 +2,7 @@
 
 Home is where the app opens. It shows what needs you and what is running now, and under that the cards you choose: notes of the vault and results of pipelines. On a new install that is one card with the notes that wait for a decision. Open it any time with the house icon at the top of the rail.
 
-![The Home page, with the setup check, what needs attention and the vault cards](img/home.png)
+![The Home page, with the setup check, a card over the full width and two columns under it](img/home.png)
 
 The page reads its sources again every 30 seconds, so it stays current while it is open.
 
