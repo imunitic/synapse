@@ -12,6 +12,7 @@ with Synapse.Adapters.Projects;
 with Synapse.Adapters.Work_Dirs;
 with Synapse.Brain.Agents.Models;
 with Synapse.Brain.Agents.Sleeps;
+with Synapse.Brain.Agents.Stand_Runs;
 with Synapse.Brain.Base;
 with Synapse.Brain.Cues;
 with Synapse.Brain.Entries;
@@ -28,6 +29,7 @@ with Synapse.Brain.Topics;
 with Synapse.Brain.Vault_Source;
 with Synapse.Commands.Brain_Support;
 with Synapse.Commands.Cli_Args;
+with Synapse.Commands.Turn_Counts;
 with Synapse.Core.JSON;
 with Synapse.Ports.Process_Runner;
 
@@ -94,6 +96,7 @@ package body Synapse.Commands.Brain is
      "       synapse brain unpin <id>" & LF &
      "       synapse brain nap [--rebuild]" & LF &
      "       synapse brain sleep [--harness claude|codex|opencode]" & LF &
+     "       synapse brain stand --session <harness>:<id>" & LF &
      "       synapse brain report [<date>]" & LF &
      LF &
      "  ask    searches the brain and then the vault, and says for each " &
@@ -171,6 +174,11 @@ package body Synapse.Commands.Brain is
      "only when" & LF &
      "         SYNAPSE_BRAIN_SLEEP is deep, and uses at most" & LF &
      "         SYNAPSE_BRAIN_SLEEP_TOKENS a day" & LF &
+     "  stand  brings where the topic of a session stands up to date, with " &
+     "the model" & LF &
+     "         of its harness, which gets the text of the session. The " &
+     "hooks run it" & LF &
+     "         by themselves when SYNAPSE_BRAIN_SLEEP is deep" & LF &
      "  report what the sleep runs of a day did, such as 2026-01-31, or of " &
      "the last" & LF &
      "         day that has a report" & LF;
@@ -911,6 +919,9 @@ package body Synapse.Commands.Brain is
          if Why /= "" then
             return Failure (Env, To_String (Why));
          end if;
+         if M.Kind = Experiences.Stand and then Topic = Topic_Here (Env) then
+            Turn_Counts.Restart_Stand (Env, To_String (M.Session));
+         end if;
          Say (Env, To_String (Id) & LF);
          return 0;
       end;
@@ -1413,6 +1424,14 @@ package body Synapse.Commands.Brain is
    Sleep_Off_Text : constant String :=
      "the sleep run is switched off (SYNAPSE_BRAIN_SLEEP)";
 
+   --  Why the model of a harness may not be asked, or "" when it may.
+   function Why_Not_Deep (Set : Settings) return String is
+     (case Set.Sleep is
+         when Synapse.Adapters.Brain_Settings.Off   => Sleep_Off_Text,
+         when Synapse.Adapters.Brain_Settings.Light =>
+           "the deep sleep is switched off (SYNAPSE_BRAIN_SLEEP is light)",
+         when Synapse.Adapters.Brain_Settings.Deep  => "");
+
    --  Runs the light sleep and says what went wrong.
    function Sleep_Lightly
      (Env : Environment; Set : Settings) return Light_Sleeps.State
@@ -1480,6 +1499,18 @@ package body Synapse.Commands.Brain is
      (M : in out Harness_Model; Prompt : String) return Models.Reply is
      (Models.Ask (M.Runner.all, To_String (M.Root), M.Harness, Prompt));
 
+   --  Sees to it that the session of the model gets no brain and no tools,
+   --  so that no run starts another one. It holds for every program that is
+   --  started from here on.
+   procedure Keep_The_Brain_Out (Harness : Models.Asked_Harness) is
+   begin
+      Synapse.Adapters.Child_Environment.Set ("SYNAPSE_BRAIN", "off");
+      if Harness = Agents.Opencode then
+         Synapse.Adapters.Child_Environment.Set
+           ("OPENCODE_CONFIG_CONTENT", Models.Opencode_Settings);
+      end if;
+   end Keep_The_Brain_Out;
+
    function Run_Deep_Sleep
      (Env : Environment; Harness : Models.Asked_Harness; Set : Settings)
       return Exit_Code
@@ -1497,13 +1528,7 @@ package body Synapse.Commands.Brain is
          return Failure (Env, "there is no vault");
       end if;
       Model.Root := +Root_Of (Env);
-
-      --  The session of the model gets no brain and no tools.
-      Synapse.Adapters.Child_Environment.Set ("SYNAPSE_BRAIN", "off");
-      if Harness = Agents.Opencode then
-         Synapse.Adapters.Child_Environment.Set
-           ("OPENCODE_CONFIG_CONTENT", Models.Opencode_Settings);
-      end if;
+      Keep_The_Brain_Out (Harness);
       Ended :=
         Sleeps.Run
           (Root_Of (Env), Harness, Vault, Model, Env.Runner.all,
@@ -1520,6 +1545,62 @@ package body Synapse.Commands.Brain is
       end if;
       return 0;
    end Run_Deep_Sleep;
+
+   ---------------------------------------------------------------------------
+   --  stand
+   ---------------------------------------------------------------------------
+
+   function Run_Stand
+     (Env : Environment; Args : Lists.Vector; Set : Settings) return Exit_Code
+   is
+      package Stand_Runs renames Agents.Stand_Runs;
+
+      Harness : Agents.Harness_Kind := Agents.Unknown;
+      Session : Unbounded_String;
+      Ok      : Boolean := False;
+   begin
+      if Natural (Args.Length) = 3 and then Args (2) = "--session" then
+         Take_Session (To_String (Args (3)), Harness, Session, Ok);
+      end if;
+      if not Ok then
+         return Usage_Error (Env, Usage_Text);
+      elsif not Set.Experience then
+         return Failure (Env, Experience_Off_Text);
+      elsif Why_Not_Deep (Set) /= "" then
+         return Failure (Env, Why_Not_Deep (Set));
+      elsif Set.Stand_Turns = 0 then
+         return
+           Failure (Env, "switched off (SYNAPSE_BRAIN_STAND_TURNS is 0)");
+      end if;
+      declare
+         Model : Harness_Model (Env.Runner, Harness);
+         Ended : Stand_Runs.Outcome;
+      begin
+         Model.Root := +Root_Of (Env);
+         Keep_The_Brain_Out (Harness);
+         Ended :=
+           Stand_Runs.Run
+             (Root_Of (Env), Harness, To_String (Session), Model,
+              Env.Runner.all, Env.Clock.all, Set);
+         case Ended.State is
+            when Stand_Runs.Written | Stand_Runs.Unchanged
+               | Stand_Runs.Nothing_New =>
+               return 0;
+
+            when Stand_Runs.Held        =>
+               Complain
+                 (Env,
+                  Prog & ": another run is at work on the topic" & LF);
+               return 0;
+
+            when Stand_Runs.Failed      =>
+               return
+                 Failure
+                   (Env,
+                    "the stand is as it was: " & To_String (Ended.Problem));
+         end case;
+      end;
+   end Run_Stand;
 
    ---------------------------------------------------------------------------
    --  report
@@ -1638,22 +1719,14 @@ package body Synapse.Commands.Brain is
              Agents.Harness_Of (To_String (Args (3)))
              in Models.Asked_Harness
          then
-            case Set.Sleep is
-               when Synapse.Adapters.Brain_Settings.Off   =>
-                  return Failure (Env, Sleep_Off_Text);
-
-               when Synapse.Adapters.Brain_Settings.Light =>
-                  return
-                    Failure
-                      (Env,
-                       "the deep sleep is switched off (SYNAPSE_BRAIN_SLEEP " &
-                       "is light)");
-
-               when Synapse.Adapters.Brain_Settings.Deep  =>
-                  return
-                    Run_Deep_Sleep
-                      (Env, Agents.Harness_Of (To_String (Args (3))), Set);
-            end case;
+            return
+              (if Why_Not_Deep (Set) /= ""
+               then Failure (Env, Why_Not_Deep (Set))
+               else
+                 Run_Deep_Sleep
+                   (Env, Agents.Harness_Of (To_String (Args (3))), Set));
+         elsif Sub = "stand" then
+            return Run_Stand (Env, Args, Set);
          end if;
          return Usage_Error (Env, Usage_Text);
       end;

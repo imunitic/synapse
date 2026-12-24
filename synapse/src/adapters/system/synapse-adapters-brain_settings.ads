@@ -41,6 +41,10 @@ package Synapse.Adapters.Brain_Settings is
       --  together.
       Sleep_Tokens : Natural  := 300_000;
 
+      --  After how many turns of a session the stand of its topic is written
+      --  anew in the background. 0 never does. Only with a deep Sleep.
+      Stand_Turns  : Natural  := 5;
+
       --  What happened in past sessions: off neither brings it up nor writes
       --  it.
       Experience            : Boolean  := True;
@@ -61,6 +65,11 @@ package Synapse.Adapters.Brain_Settings is
       --  Which trait leaves a full personality.
       Personality_Evict : Eviction := Oldest;
    end record;
+
+   --  Whether the brain writes the stand of a topic itself. Without it the
+   --  stop hook asks the agent.
+   function Writes_Stand (S : Settings) return Boolean is
+     (S.Experience and then S.Sleep = Deep and then S.Stand_Turns > 0);
 
    --  The settings, each found through Conf_Files.Resolve. A value that does
    --  not fit its setting counts as the default. With Enabled False the

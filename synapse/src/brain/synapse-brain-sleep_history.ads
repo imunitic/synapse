@@ -33,6 +33,10 @@ package Synapse.Brain.Sleep_History is
 
       --  It wrote an experience, also when that is deleted by now.
       Remembers : Boolean := False;
+
+      --  Up to which of its steps the stand of the topic was brought by a run
+      --  in the background, or 0.
+      Stand_Steps : Natural := 0;
    end record;
 
    package Episode_Vectors is new Ada.Containers.Vectors (Positive, Episode);

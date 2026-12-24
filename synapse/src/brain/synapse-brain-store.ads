@@ -5,6 +5,7 @@ with Synapse.Brain.Base;
 with Synapse.Brain.Base_Format;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Experiences;
+with Synapse.Brain.Fragments;
 with Synapse.Brain.Personalities;
 with Synapse.Brain.Source;
 with Synapse.Core.Text_Lists;
@@ -40,6 +41,14 @@ package Synapse.Brain.Store is
    --  When a sleep that holds the lock and has not renewed it counts as dead.
    --  All kinds of sleep share the lock, so they need the same time.
    Sleep_Stale_After : constant Duration := 2.0 * 3_600.0;
+
+   --  There while a run writes the stand of Topic.
+   function Stand_Lock (Root, Topic : String) return String is
+     (Folder (Root) & "/stand-" & Fragments.Short_Hash (Topic) & ".lock");
+
+   --  A run that takes longer may be overtaken. Its stand is then refused,
+   --  because it has the id of the old one.
+   Stand_Stale_After : constant Duration := 600.0;
 
    function Experience_Path (Root : String) return String is
      (Folder (Root) & "/experience.jsonl");
@@ -131,14 +140,16 @@ package Synapse.Brain.Store is
    --  The four below change the file of the experiences. Why is "" when it was
    --  done, and else says what is against it, for a person.
 
-   --  Works New_One in as Experiences.Remember does, and adds a Remembered to
-   --  the record. Id is that of the experience, "" when Why is not.
+   --  Works New_One in as Experiences.Remember does. With By_Episode it adds a
+   --  Remembered to the record, which says that the episode kept experience
+   --  itself. Id is that of the experience, "" when Why is not.
    procedure Remember
-     (Root     : String;
-      New_One  : Experiences.Experience;
-      Replaces : String;
-      Settings : Adapters.Brain_Settings.Settings;
-      Id, Why  : out Unbounded_String);
+     (Root       : String;
+      New_One    : Experiences.Experience;
+      Replaces   : String;
+      Settings   : Adapters.Brain_Settings.Settings;
+      Id, Why    : out Unbounded_String;
+      By_Episode : Boolean := True);
 
    --  Deletes the experience Id.
    procedure Forget (Root, Id : String; Why : out Unbounded_String);

@@ -70,11 +70,12 @@ configure it — the row below just documents the value, not which of the two yo
 | `SYNAPSE_BRAIN_LOOKUP` | `on` | Fragments and pointers to notes with a prompt and with the result of a command. `on` or `off`. |
 | `SYNAPSE_BRAIN_STOP` | `on` | A pinned fragment stops a command once, with its text as the reason, and any other one that fits stops a command that can't be taken back. `on` or `off`. |
 | `SYNAPSE_BRAIN_IRREVERSIBLE` | — (nothing more) | Commands that can't be taken back, beside those Synapse knows, with commas between them, such as `docker push, terraform apply`. Each is a program and the words that follow it; options may stand between them. See [Which commands can't be taken back](synapse-brain.md#which-commands-cant-be-taken-back). |
-| `SYNAPSE_BRAIN_SLEEP` | `light` | What runs once a day: `off`, `light` or `deep`. `light` puts in order what the brain holds, without a model. `deep` does that too, and then sends transcripts and changed notes to a model to find new fragments, and so uses tokens. Any other value counts as `light`. See [Sleep](synapse-brain.md#sleep). |
+| `SYNAPSE_BRAIN_SLEEP` | `light` | What runs once a day: `off`, `light` or `deep`. `light` puts in order what the brain holds, without a model. `deep` does that too, and then sends transcripts and changed notes to a model to find new fragments, keeps where a topic stands up to date during a session, and so uses tokens. Any other value counts as `light`. See [Sleep](synapse-brain.md#sleep). |
 | `SYNAPSE_BRAIN_EVICT` | `oldest` | Which fragment leaves the full list: `oldest` or `random`. |
 | `SYNAPSE_BRAIN_SIZE` | `1000` | How many fragments the brain holds, at least 1. The pinned ones are not counted. |
 | `SYNAPSE_BRAIN_SHOWN` | `2` | How many fragments one lookup shows at most, at least 1. |
 | `SYNAPSE_BRAIN_SLEEP_TOKENS` | `300000` | The most tokens the sleep runs of one day use, all harnesses together. |
+| `SYNAPSE_BRAIN_STAND_TURNS` | `5` | After how many turns of a session the brain writes anew where its topic stands, in the background. `0` never does. Only with `SYNAPSE_BRAIN_SLEEP` set to `deep`. |
 | `SYNAPSE_BRAIN_EXPERIENCE` | `on` | What happened in past sessions and where a topic stands. `on` or `off`; `off` neither brings it up nor writes it. |
 | `SYNAPSE_BRAIN_EXPERIENCE_SESSION` | `5` | The most experiences one session writes, at least 1. The one on where a topic stands is not counted. |
 | `SYNAPSE_BRAIN_EXPERIENCE_SIZE` | `100` | The most experiences of all topics together, at least 1. Those on where a topic stands are not counted. |

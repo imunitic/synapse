@@ -9,8 +9,9 @@ with Synapse.Core.Text_Lists;
 with Synapse.Hooks.Common;
 
 --  What the hooks that use the brain share: whether a session has one, its
---  fragments, its entries in the record, the personality and the nap. Nothing
---  here raises or prints, so that no hook fails because of the brain.
+--  fragments, its entries in the record, the personality, the nap and the
+--  run that writes where its topic stands. Nothing here raises or prints, so
+--  that no hook fails because of the brain.
 package Synapse.Hooks.Brain_Support is
 
    use Ada.Strings.Unbounded;
@@ -61,6 +62,11 @@ package Synapse.Hooks.Brain_Support is
    function Has_Experience (S : Session) return Boolean is
      (S.Settings.Experience and then S.Id /= "");
 
+   --  Whether the brain writes the stand of the topic of S by itself.
+   function Writes_Stand (S : Session) return Boolean is
+     (Has_Experience (S)
+      and then Adapters.Brain_Settings.Writes_Stand (S.Settings));
+
    --  What the brain knows now.
    function Open (S : Session) return Synapse.Brain.Store.Opened;
 
@@ -104,5 +110,9 @@ package Synapse.Hooks.Brain_Support is
    --  gave for S.
    procedure Nap_If_Due
      (Env : Environment; S : Session; Known : Synapse.Brain.Store.Opened);
+
+   --  Starts `synapse brain stand --session <name of S>` detached.
+   procedure Start_Stand (Env : Environment; S : Session)
+   with Pre => S.Id /= "";
 
 end Synapse.Hooks.Brain_Support;

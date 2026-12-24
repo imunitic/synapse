@@ -3,7 +3,6 @@ with Ada.Directories;
 with Synapse.Adapters.Dir_Lock;
 with Synapse.Adapters.File_Bytes;
 with Synapse.Adapters.Git_Sync;
-with Synapse.Adapters.Replace_File;
 with Synapse.Adapters.Store_Resolve;
 with Synapse.Adapters.System_Spawner;
 with Synapse.Brain.Base;
@@ -13,6 +12,7 @@ with Synapse.Brain.Lookups;
 with Synapse.Brain.Personalities;
 with Synapse.Brain.Record_File;
 with Synapse.Brain.Store;
+with Synapse.Commands.Turn_Counts;
 with Synapse.Core.Decimal_Image;
 with Synapse.Core.Timestamps;
 with Synapse.Hooks.Common;
@@ -30,6 +30,8 @@ package body Synapse.Hooks.Stop_Nudge is
 
    package Image renames Synapse.Core.Decimal_Image;
 
+   package Turn_Counts renames Synapse.Commands.Turn_Counts;
+
    LF : constant Character := Character'Val (10);
 
    --  Turns between check-ins.
@@ -42,59 +44,6 @@ package body Synapse.Hooks.Stop_Nudge is
    --  The heading of `synapse-instructions.md` the nudge points at, named
    --  once.
    Vault_Note_Heading : constant String := "Synapse Vault as permanent memory";
-
-   function Read_Count (Env : Environment; Path : String) return Natural is
-   begin
-      if not Ada.Directories.Exists (Path) then
-         return 0;
-      end if;
-      declare
-         Text  : constant String := Adapters.File_Bytes.Read (Path, 64);
-         First : Natural         := Text'First;
-         Last  : Natural         := Text'Last;
-      begin
-         while First <= Last
-           and then Text (First) in ' ' | ASCII.HT | ASCII.CR | LF
-         loop
-            First := First + 1;
-         end loop;
-         while Last >= First
-           and then Text (Last) in ' ' | ASCII.HT | ASCII.CR | LF
-         loop
-            Last := Last - 1;
-         end loop;
-         return Natural'Value (Text (First .. Last));
-      exception
-         when Constraint_Error =>
-            Complain
-              (Env,
-               "synapse-hook: corrupt stop-nudge counter, restarting from 0 (" &
-               Path & ")" & LF);
-            return 0;
-      end;
-   exception
-      when others =>
-         Complain
-           (Env,
-            "synapse-hook: unreadable stop-nudge counter, restarting from 0 (" &
-            Path & ")" & LF);
-         return 0;
-   end Read_Count;
-
-   --  Through a temporary file and a rename: a process killed mid-write
-   --  leaves the old count and not a truncated one.
-   procedure Write_Count (Env : Environment; Path : String; Value : Natural) is
-      Tmp : constant String := Path & ".tmp";
-   begin
-      Adapters.File_Bytes.Write (Tmp, Image.Image (Value) & LF);
-      Adapters.Replace_File.Replace (Tmp, Path);
-   exception
-      when others =>
-         Complain
-           (Env,
-            "synapse-hook: could not write the stop-nudge counter, it may " &
-            "not fire on schedule (" & Path & ")" & LF);
-   end Write_Count;
 
    --  Whether S has written an experience, also one that is deleted by now.
    function Has_Remembered (S : Brain_Support.Session) return Boolean is
@@ -178,17 +127,21 @@ package body Synapse.Hooks.Stop_Nudge is
       end;
    end On_Candidate;
 
-   --  What the check-in asks about experience.
+   --  What the check-in asks about experience. It asks for the stand only
+   --  when the brain does not write it by itself.
    function On_Experience
      (S : Brain_Support.Session; B : Synapse.Brain.Base.Base) return String
    is
-     (On_Stand (S, B) &
-      "Then keep what happened, at most " &
+     ((if Brain_Support.Writes_Stand (S) then "Keep"
+       else On_Stand (S, B) & "Then keep") &
+      " what happened, at most " &
       Image.Image (S.Settings.Experience_Episode) &
       " more in the whole session, one for each matter: `synapse brain " &
       "remember --matter ""<words>"" --session " &
       Brain_Support.Name_Of (S) & "`. When it was about something else " &
-      "than the repository of this folder, name it in both commands with " &
+      "than the repository of this folder, name it in " &
+      (if Brain_Support.Writes_Stand (S) then "the command"
+       else "both commands") & " with " &
       "`--topic <name>`, such as another project or ""tax return"". Add " &
       "`--private` to what must not come up in sessions about anything " &
       "else, such as the internals of an employer. " &
@@ -268,11 +221,13 @@ package body Synapse.Hooks.Stop_Nudge is
    end On_Traits;
 
    --  What a session is asked at its first check-in, which is about
-   --  experience and a trait; "" when it has written some or has no brain for
-   --  it.
+   --  experience and a trait; "" when it has written some, has no brain for
+   --  it, or has one that writes the stand by itself.
    function First_Question (S : Brain_Support.Session) return String is
    begin
-      if not Brain_Support.Has_Experience (S) then
+      if not Brain_Support.Has_Experience (S)
+        or else Brain_Support.Writes_Stand (S)
+      then
          return "";
       end if;
       declare
@@ -297,27 +252,38 @@ package body Synapse.Hooks.Stop_Nudge is
       Session   : Brain_Support.Maybe_Session := (Found => False))
       return Tick_Result
    is
-      State_Dir  : constant String := Home & "/.claude/state";
       Total_Path : constant String :=
-        State_Dir & "/synapse-stop-nudge-total-" & Sid;
+        Turn_Counts.Path (Home, Sid, Turn_Counts.Total);
       Since_Path : constant String :=
-        State_Dir & "/synapse-stop-nudge-since-" & Sid;
+        Turn_Counts.Path (Home, Sid, Turn_Counts.Since);
       Result     : Tick_Result;
    begin
       begin
-         Ada.Directories.Create_Path (State_Dir);
+         Ada.Directories.Create_Path (Turn_Counts.State_Dir (Home));
       exception
          when others =>
             null;
       end;
+      if Session.Found and then Brain_Support.Writes_Stand (Session.Value)
+      then
+         declare
+            Path  : constant String  :=
+              Turn_Counts.Path (Home, Sid, Turn_Counts.Stand);
+            Count : constant Natural := Turn_Counts.Read (Env, Path) + 1;
+         begin
+            Result.Stand_Due := Count >= Session.Value.Settings.Stand_Turns;
+            Turn_Counts.Write
+              (Env, Path, (if Result.Stand_Due then 0 else Count));
+         end;
+      end if;
       declare
-         Total : constant Natural := Read_Count (Env, Total_Path) + 1;
-         Since : constant Natural := Read_Count (Env, Since_Path) + 1;
+         Total : constant Natural := Turn_Counts.Read (Env, Total_Path) + 1;
+         Since : constant Natural := Turn_Counts.Read (Env, Since_Path) + 1;
       begin
-         Write_Count (Env, Total_Path, Total);
+         Turn_Counts.Write (Env, Total_Path, Total);
          Result.Total := Total;
          if Since >= N then
-            Write_Count (Env, Since_Path, 0);
+            Turn_Counts.Write (Env, Since_Path, 0);
             declare
                Vault    : constant Common.Maybe_Text := Common.Vault (Env);
                Location : constant String            :=
@@ -360,7 +326,7 @@ package body Synapse.Hooks.Stop_Nudge is
                      else ""));
             end;
          else
-            Write_Count (Env, Since_Path, Since);
+            Turn_Counts.Write (Env, Since_Path, Since);
             if Session.Found and then Total = First_For_Experience then
                Result.Nudge :=
                  To_Unbounded_String (First_Question (Session.Value));
@@ -382,12 +348,17 @@ package body Synapse.Hooks.Stop_Nudge is
          Payload : constant Common.Payload    := Common.Read (Env);
          Sid     : constant Common.Maybe_Text :=
            Common.Str (Payload, "session_id");
+         Session : constant Brain_Support.Maybe_Session :=
+           Brain_Support.Session_Of (Env, Payload, Harness);
          Done    : constant Tick_Result       :=
            Tick
              (Env, To_String (Home.Value),
               (if Sid.Found then To_String (Sid.Value) else "default"),
-              Brain_Support.Session_Of (Env, Payload, Harness));
+              Session);
       begin
+         if Done.Stand_Due then
+            Brain_Support.Start_Stand (Env, Session.Value);
+         end if;
          if Done.Due then
             Common.Emit_Context (Env, "Stop", To_String (Done.Nudge));
          end if;

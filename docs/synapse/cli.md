@@ -48,6 +48,7 @@ usage: synapse <subcommand> [args]
   brain unpin <id>           put it back into the list
   brain nap [--rebuild]      work what is new into the brain
   brain sleep [--harness <name>]   put the brain in order, and with a harness learn from past sessions and notes, with its model
+  brain stand --session <harness>:<id>   bring where the topic of a session stands up to date, with the model of its harness, which gets the text of the session; the hooks run it when the deep sleep is on
   brain report [<date>]      what the sleep runs of a day did
   personality seed [<prompt>|--file <path>]   begin the character of the agents, or from stdin
   personality notice|show|log|reset [...]   a trait that showed, what there is, what changed, and back
@@ -232,6 +233,7 @@ usage: synapse brain ask <text>
        synapse brain unpin <id>
        synapse brain nap [--rebuild]
        synapse brain sleep [--harness claude|codex|opencode]
+       synapse brain stand --session <harness>:<id>
        synapse brain report [<date>]
 
   ask    searches the brain and then the vault, and says for each line where
@@ -278,6 +280,9 @@ usage: synapse brain ask <text>
          gets the text of its own sessions and of notes. That runs only when
          SYNAPSE_BRAIN_SLEEP is deep, and uses at most
          SYNAPSE_BRAIN_SLEEP_TOKENS a day
+  stand  brings where the topic of a session stands up to date, with the model
+         of its harness, which gets the text of the session. The hooks run it
+         by themselves when SYNAPSE_BRAIN_SLEEP is deep
   report what the sleep runs of a day did, such as 2026-01-31, or of the last
          day that has a report
 ```
@@ -598,7 +603,8 @@ usage: synapse-hook <hook> [--harness <claude|codex|opencode>]
   session-start    SessionStart: refresh the code index, inject the vault
                    index and the code index map; with a brain, its pinned
                    fragments in place of the vault index
-  session-end      SessionEnd: start a nap of the brain
+  session-end      SessionEnd: start a nap of the brain and, with the deep
+                   sleep on, bring where the topic stands up to date
   stop-nudge       Stop: the periodic capture check-in
 ```
 

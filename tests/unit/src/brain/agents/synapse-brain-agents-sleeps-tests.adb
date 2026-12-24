@@ -1309,6 +1309,49 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          raise;
    end An_Older_Stand_Is_Carried_On;
 
+   procedure A_Stand_A_Run_Wrote (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      use type Experiences.Experience_Kind;
+
+      --  After a run in the background that read the first Steps of the four.
+      procedure Check (Steps : Positive; Stand : String) is
+         W      : World;
+         Ignore : Unbounded_String;
+      begin
+         Record_Session (W, "s1", A_Session);
+         Remember (W, "", "Of the run.", "2026-01-31T09:29:00Z", Ignore);
+         Add
+           (W,
+            (Kind    => Entries.Stand_Read,
+             Origin  => +"claude",
+             Episode => +"s1",
+             Topic   => +"wd",
+             Count   => Steps,
+             others  => <>));
+         W.Model.Says (Replay).Append
+           (+Memories (Memory ("parser", "New."), "Of the sleep."));
+         Sleep_Well (W);
+         Assert
+           (Has (To_String (W.Model.Prompts (1)), "Of the run."),
+            "the model sees the stand");
+         Assert
+           (Remembered (W, "New.").What.Source = "episode claude:s1",
+            "the session gets its other experience");
+         Assert
+           (Remembered (W, Stand).Kind = Experiences.Stand
+            and then Number (W) = 2,
+            "the stand after" & Steps'Image & " steps");
+         Remove (W.Dir);
+      exception
+         when others =>
+            Remove (W.Dir);
+            raise;
+      end Check;
+   begin
+      Check (4, "Of the run.");
+      Check (2, "Of the sleep.");
+   end A_Stand_A_Run_Wrote;
+
    procedure An_Experience_Acted_On (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       W  : World;
@@ -1967,6 +2010,9 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
       Register_Routine
         (T, An_Older_Stand_Is_Carried_On'Access,
          "An older stand is carried on");
+      Register_Routine
+        (T, A_Stand_A_Run_Wrote'Access,
+         "A stand that a run brought up to date stays");
       Register_Routine
         (T, An_Experience_Acted_On'Access,
          "An experience that was acted on is used");

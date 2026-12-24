@@ -33,6 +33,7 @@ with Synapse.Brain.Secrets.Tests;
 with Synapse.Brain.Agents.Situations.Tests;
 with Synapse.Brain.Agents.Sleep_Prompts.Tests;
 with Synapse.Brain.Agents.Sleeps.Tests;
+with Synapse.Brain.Agents.Stand_Runs.Tests;
 with Synapse.Brain.Store.Tests;
 with Synapse.Brain.Agents.Transcript_Files.Tests;
 with Synapse.Brain.Agents.Transcripts.Tests;
@@ -355,6 +356,8 @@ package body Test_Suites is
      aliased Synapse.Brain.Agents.Sleep_Prompts.Tests.Test_Case;
    Brain_Agents_Sleeps_Tests :
      aliased Synapse.Brain.Agents.Sleeps.Tests.Test_Case;
+   Brain_Agents_Stand_Runs_Tests :
+     aliased Synapse.Brain.Agents.Stand_Runs.Tests.Test_Case;
    Brain_Agents_Trigger_Tests_Tests :
      aliased Synapse.Brain.Agents.Trigger_Tests.Tests.Test_Case;
    Brain_Store_Tests : aliased Synapse.Brain.Store.Tests.Test_Case;
@@ -967,6 +970,7 @@ package body Test_Suites is
       Result.Add_Test (Brain_Agents_Situations_Tests'Access);
       Result.Add_Test (Brain_Agents_Sleep_Prompts_Tests'Access);
       Result.Add_Test (Brain_Agents_Sleeps_Tests'Access);
+      Result.Add_Test (Brain_Agents_Stand_Runs_Tests'Access);
       Result.Add_Test (Brain_Agents_Trigger_Tests_Tests'Access);
       Result.Add_Test (Brain_Store_Tests'Access);
       Result.Add_Test (Brain_Agents_Transcript_Files_Tests'Access);

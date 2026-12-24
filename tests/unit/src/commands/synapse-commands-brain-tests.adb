@@ -175,6 +175,12 @@ package body Synapse.Commands.Brain.Tests is
       Do_It (F, Args ("nap", "--now"), 2);
       Do_It (F, Args ("sleep", "--harness"), 2);
       Do_It (F, Args ("sleep", "--harness", "vim"), 2);
+      Do_It (F, Args ("stand"), 2);
+      Do_It (F, Args ("stand", "--session"), 2);
+      Do_It (F, Args ("stand", "--session", "vim:s1"), 2);
+      Do_It (F, Args ("stand", "--session", "claude:"), 2);
+      Do_It (F, Args ("stand", "--harness", "claude:s1"), 2);
+      Do_It (F, Args ("stand", "--session", "claude:s1", "--now"), 2);
       Do_It (F, Args ("list", "--format", "yaml"), 2);
       Do_It (F, Args ("list", "--topic"), 2);
       Do_It (F, With_More (A_Stand, "--new-topic"), 2);
@@ -218,7 +224,8 @@ package body Synapse.Commands.Brain.Tests is
       F.Vars.Set ("SYNAPSE_BRAIN", "off");
       for Form of
         Lists.Vector'[+"ask", +"learn", +"list", +"pin", +"unpin", +"nap",
-                      +"sleep", +"remember", +"forget", +"unmark"]
+                      +"sleep", +"stand", +"remember", +"forget",
+                      +"unmark"]
       loop
          Do_It (F, Args (To_String (Form), "f-1"), 1);
          Assert
@@ -932,6 +939,52 @@ package body Synapse.Commands.Brain.Tests is
          raise;
    end Another_Topic;
 
+   procedure A_Stand_Restarts_The_Count (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      Count : constant String :=
+        Path (Dir, "home/.claude/state/synapse-stop-nudge-stand-s1");
+
+      procedure Leaves (List : Lists.Vector; Input, Expected : String) is
+         Id : constant String := Remember (F, Input, List);
+         Is_Now : constant String :=
+           Synapse.Adapters.File_Bytes.Read (Count, 64);
+      begin
+         Assert
+           (Is_Now = Expected & LF, Id & " leaves the count at " & Is_Now);
+      end Leaves;
+   begin
+      Set_Up (F, Dir);
+      F.Vars.Set ("HOME", Path (Dir, "home"));
+      Ada.Directories.Create_Path (Path (Dir, "home/.claude/state"));
+      declare
+         Id : constant String := Remember (F, "The lookup is done.", A_Stand);
+      begin
+         Assert
+           (not Ada.Directories.Exists (Count),
+            "a count that has not begun is not made");
+         Synapse.Adapters.File_Bytes.Write (Count, "4" & LF);
+         Leaves (On ("hook"), "It waits.", "4");
+         Leaves
+           (About (A_Stand, "Holiday in Solin"), "The flight is booked.",
+            "4");
+         Do_It (F, A_Stand, 1, "Refused without the id.");
+         Assert
+           (Synapse.Adapters.File_Bytes.Read (Count, 64) = "4" & LF,
+            "a refused stand leaves the count");
+         Leaves
+           (With_More (A_Stand, "--replaces", Id), "The commands come next.",
+            "0");
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Stand_Restarts_The_Count;
+
    procedure Private_And_Twice (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F   : aliased Fixture;
@@ -1208,9 +1261,14 @@ package body Synapse.Commands.Brain.Tests is
          raise;
    end List_The_Experiences;
 
-   --  Answers every question with one fragment, and notes what it was asked
-   --  and whether the brain was off for it.
+   --  Answers every question with Answer, one fragment unless a test says
+   --  something else, and notes what it was asked and whether the brain was
+   --  off for it.
    type Fake_Harness is limited new Process_Runner.Runner with record
+      --  Inside a JSON text, so each quote has a backslash.
+      Answer  : Unbounded_String :=
+        +("{\""fragments\"":[{\""text\"":\""Keep the daemon.\"","
+          & "\""cues\"":[[\""daemon\""]]}]}");
       Program : Unbounded_String;
       Asked   : Unbounded_String;
       Brain   : Unbounded_String;
@@ -1225,9 +1283,6 @@ package body Synapse.Commands.Brain.Tests is
       Opts    : Process_Runner.Options) return Process_Runner.Result
    is
       pragma Unreferenced (Args);
-      Answer : constant String :=
-        "{\""fragments\"":[{\""text\"":\""Keep the daemon.\"","
-        & "\""cues\"":[[\""daemon\""]]}]}";
    begin
       R.Program := +Program;
       R.Asked := Opts.Stdin;
@@ -1235,7 +1290,8 @@ package body Synapse.Commands.Brain.Tests is
       R.Calls := R.Calls + 1;
       return
         (Output =>
-           +("{""type"":""result"",""result"":""" & Answer
+           +("{""type"":""result"",""result"":"""
+             & To_String (R.Answer)
              & """,""usage"":{""input_tokens"":10,""output_tokens"":5}}"),
          others => <>);
    end Run;
@@ -1489,6 +1545,119 @@ package body Synapse.Commands.Brain.Tests is
          raise;
    end Sleep_Only_Reads_The_Vault;
 
+   procedure A_Stand_Run_Needs_Its_Switches (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      procedure Refused (Why : String) is
+      begin
+         Do_It (F, Args ("stand", "--session", "claude:s1"), 1);
+         Assert
+           (F.Console.Err_Text = "synapse brain: " & Why & LF,
+            F.Console.Err_Text);
+      end Refused;
+   begin
+      Set_Up (F, Dir);
+      F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "off");
+      Refused ("the sleep run is switched off (SYNAPSE_BRAIN_SLEEP)");
+      F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "light");
+      Refused
+        ("the deep sleep is switched off (SYNAPSE_BRAIN_SLEEP is light)");
+      F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "deep");
+      F.Vars.Set ("SYNAPSE_BRAIN_STAND_TURNS", "0");
+      Refused ("switched off (SYNAPSE_BRAIN_STAND_TURNS is 0)");
+      F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "off");
+      Refused ("switched off (SYNAPSE_BRAIN_EXPERIENCE)");
+      Assert
+        (not Ada.Directories.Exists (Store.Folder (Root (F))),
+         "nothing is written");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Stand_Run_Needs_Its_Switches;
+
+   procedure A_Stand_Run_Asks_The_Harness (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir    : constant Scratch := Make;
+      F      : aliased Fixture;
+      Runner : aliased Fake_Harness;
+
+      --  One run for the session Id, which says nothing on standard output.
+      procedure Bring_Up_To_Date
+        (Id : String; Expected : Exit_Code; Problem : String := "")
+      is
+         Env  : constant Environment :=
+           (Console    => F.Console'Access,
+            Vars       => F.Vars'Access,
+            Runner     => Runner'Access,
+            Clock      => F.Clock'Access,
+            Extractors => F.Extractors'Access,
+            Argv0      => <>);
+         Code : Exit_Code;
+      begin
+         F.Console.Clear;
+         Code := Run (Env, Args ("stand", "--session", "claude:" & Id));
+         Assert
+           (Code = Expected and then F.Console.Out_Text = ""
+            and then F.Console.Err_Text = Problem,
+            Id & " gives" & Code'Image & ": " & F.Console.Out_Text
+            & F.Console.Err_Text);
+      end Bring_Up_To_Date;
+   begin
+      Set_Up (F, Dir);
+      F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "deep");
+      --  The run needs no vault.
+      F.Vars.Set ("SYNAPSE_VAULT_DIR", Path (Dir, "gone"));
+      Synapse.Adapters.File_Bytes.Write
+        (Path (Dir, "s1.jsonl"),
+         "{""type"":""user"",""isSidechain"":false,"
+         & """timestamp"":""2026-01-05T09:10:00.000Z"","
+         & """message"":{""role"":""user"",""content"":""Fix the parser""},"
+         & """origin"":{""kind"":""human""},""promptSource"":""typed""}"
+         & LF);
+      Assert
+        (Store.Add
+           (Root (F),
+            [Entries.Item'
+               (Kind    => Entries.Episode_Began,
+                At_Time => +"2026-01-05T09:00:00Z",
+                Origin  => +"claude",
+                Episode => +"s1",
+                Topic   => +"wd",
+                Trace   => +Path (Dir, "s1.jsonl"),
+                others  => <>)]),
+         "the session");
+      Runner.Answer := +"{\""stand\"":\""The parser is being fixed.\""}";
+
+      Bring_Up_To_Date ("s1", 0);
+      Assert
+        (Runner.Program = "claude" and then Runner.Calls = 1
+         and then Has (To_String (Runner.Asked), "Fix the parser"),
+         "asked once, with the session:" & Runner.Calls'Image);
+      Assert (Runner.Brain = "off", "its session has no brain");
+      Do_It (F, Args ("list", "--topic", "wd"));
+      Assert
+        (Has (F.Console.Out_Text, "The parser is being fixed."),
+         "the stand: " & F.Console.Out_Text);
+
+      Bring_Up_To_Date ("s1", 0);
+      Assert (Runner.Calls = 1, "nothing new asks nobody");
+      Bring_Up_To_Date
+        ("s2", 1,
+         "synapse brain: the stand is as it was: the session is not known"
+         & LF);
+      Restore;
+      Remove (Dir);
+   exception
+      when others =>
+         Restore;
+         Remove (Dir);
+         raise;
+   end A_Stand_Run_Asks_The_Harness;
+
    procedure Reports_Of_Sleep_Runs (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Dir : constant Scratch := Make;
@@ -1568,6 +1737,9 @@ package body Synapse.Commands.Brain.Tests is
       Register_Routine
         (T, A_Stand_Is_Replaced_By_Its_Id'Access,
          "A stand is replaced only by its id");
+      Register_Routine
+        (T, A_Stand_Restarts_The_Count'Access,
+         "A stand about the topic of the folder restarts the count");
       Register_Routine (T, Forget_And_Unmark'Access, "Forget and unmark");
       Register_Routine
         (T, A_Lesson_From_An_Experience'Access,
@@ -1586,6 +1758,12 @@ package body Synapse.Commands.Brain.Tests is
       Register_Routine
         (T, Sleep_Only_Reads_The_Vault'Access,
          "Sleep only reads the vault");
+      Register_Routine
+        (T, A_Stand_Run_Needs_Its_Switches'Access,
+         "A stand run needs its switches");
+      Register_Routine
+        (T, A_Stand_Run_Asks_The_Harness'Access,
+         "A stand run asks the harness of the session");
       Register_Routine
         (T, Reports_Of_Sleep_Runs'Access,
          "Report prints the last day or the named one");

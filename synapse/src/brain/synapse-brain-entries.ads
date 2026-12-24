@@ -77,7 +77,11 @@ package Synapse.Brain.Entries is
 
       --  An episode wrote an experience. Its text is never in the record, so
       --  that it is gone when the experience is deleted.
-      Remembered);
+      Remembered,
+
+      --  A run in the background brought the stand of the topic up to the
+      --  step Count of the trace, or found that it was still right.
+      Stand_Read);
 
    package Step_Numbers is new Ada.Containers.Vectors (Positive, Positive);
 
@@ -104,13 +108,19 @@ package Synapse.Brain.Entries is
          when Fragment_Made | Taken_In =>
             Made : Fragments.Fragment;
 
-         when Replayed =>
-            --  How many steps were replayed, from the first one on.
+         when Replayed | Stand_Read =>
+            --  How many steps were read, from the first one on.
             Count : Natural := 0;
 
-            --  Those since the last replay in which something was corrected,
-            --  counted from 1 in the whole trace.
-            Corrections : Step_Numbers.Vector;
+            case Kind is
+               when Replayed =>
+                  --  Those since the last replay in which something was
+                  --  corrected, counted from 1 in the whole trace.
+                  Corrections : Step_Numbers.Vector;
+
+               when others =>
+                  null;
+            end case;
 
          when Slept =>
             --  The report file.

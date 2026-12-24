@@ -33,6 +33,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       V.Set ("HOME", Path (Dir));
       Assert (Load (V) = Settings'(others => <>), "the defaults");
       Assert (Load (V).Sleep = Light, "the light sleep runs by itself");
+      Assert (Load (V).Stand_Turns = 5, "a stand every 5 turns");
       Assert (Load (V).Experience, "experience is on by itself");
       Assert
         (Load (V).Experience_Episode = 5
@@ -66,6 +67,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
          "SYNAPSE_BRAIN_SLEEP=deep" & LF & "SYNAPSE_BRAIN_EVICT=random" & LF &
          "SYNAPSE_BRAIN_SIZE=50" & LF & "SYNAPSE_BRAIN_SHOWN=3" & LF &
          "SYNAPSE_BRAIN_SLEEP_TOKENS=0" & LF &
+         "SYNAPSE_BRAIN_STAND_TURNS=8" & LF &
          "SYNAPSE_BRAIN_EXPERIENCE=off" & LF &
          "SYNAPSE_BRAIN_EXPERIENCE_SESSION=4" & LF &
          "SYNAPSE_BRAIN_EXPERIENCE_SIZE=60" & LF &
@@ -81,6 +83,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
              To_Unbounded_String ("deploy")],
           Sleep                 => Deep,
           Evict   => Random, Size => 50, Shown => 3, Sleep_Tokens => 0,
+          Stand_Turns           => 8,
           Experience            => False,
           Experience_Episode    => 4,
           Experience_Size       => 60,
@@ -132,6 +135,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       V.Set ("SYNAPSE_BRAIN_SIZE", "0");
       V.Set ("SYNAPSE_BRAIN_SHOWN", "two");
       V.Set ("SYNAPSE_BRAIN_SLEEP_TOKENS", "9999999999");
+      V.Set ("SYNAPSE_BRAIN_STAND_TURNS", "five");
       V.Set ("SYNAPSE_BRAIN_EXPERIENCE", "yes");
       V.Set ("SYNAPSE_BRAIN_EXPERIENCE_SESSION", "0");
       V.Set ("SYNAPSE_BRAIN_EXPERIENCE_SIZE", "0");
@@ -182,6 +186,36 @@ package body Synapse.Adapters.Brain_Settings.Tests is
          raise;
    end Everything_Is_Off_When_The_Brain_Is_Off;
 
+   procedure The_Brain_Writes_A_Stand_Only_With_The_Deep_Sleep
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      V   : Fake_Variables.Fake_Variables;
+   begin
+      V.Set ("HOME", Path (Dir));
+      Assert (not Writes_Stand (Load (V)), "not with the light sleep");
+      V.Set ("SYNAPSE_BRAIN_SLEEP", "off");
+      Assert (not Writes_Stand (Load (V)), "not without a sleep");
+      V.Set ("SYNAPSE_BRAIN_SLEEP", "deep");
+      Assert (Writes_Stand (Load (V)), "with the deep sleep");
+      V.Set ("SYNAPSE_BRAIN_STAND_TURNS", "0");
+      Assert (Load (V).Stand_Turns = 0, "0 is kept");
+      Assert (not Writes_Stand (Load (V)), "not with 0 turns");
+      V.Set ("SYNAPSE_BRAIN_STAND_TURNS", "1");
+      Assert (Writes_Stand (Load (V)), "with 1 turn");
+      V.Set ("SYNAPSE_BRAIN_EXPERIENCE", "off");
+      Assert (not Writes_Stand (Load (V)), "not without experience");
+      V.Set ("SYNAPSE_BRAIN_EXPERIENCE", "on");
+      V.Set ("SYNAPSE_BRAIN", "off");
+      Assert (not Writes_Stand (Load (V)), "not with the brain off");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end The_Brain_Writes_A_Stand_Only_With_The_Deep_Sleep;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -208,6 +242,9 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       Register_Routine
         (T, Everything_Is_Off_When_The_Brain_Is_Off'Access,
          "Everything is off when the brain is off");
+      Register_Routine
+        (T, The_Brain_Writes_A_Stand_Only_With_The_Deep_Sleep'Access,
+         "The brain writes a stand only with the deep sleep");
    end Register_Tests;
 
 end Synapse.Adapters.Brain_Settings.Tests;

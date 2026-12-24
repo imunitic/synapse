@@ -188,7 +188,8 @@ package body Synapse.Brain.Reports is
 
          when Episode_Began | Fired | Stopped | Entries.Used | Searched
             | Gap | Note_Changed | Taken_In | Pinned | Unpinned | Replayed
-            | Slept | Asked | Condensed | Compared | Entries.Remembered =>
+            | Slept | Asked | Condensed | Compared | Entries.Remembered
+            | Stand_Read =>
             null;
       end case;
    end Note;

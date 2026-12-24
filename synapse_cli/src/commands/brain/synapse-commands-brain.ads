@@ -14,6 +14,9 @@
 --    brain sleep --harness <name>
 --                          the deep one: that first, and then learning from
 --                          past sessions and notes, with a model
+--    brain stand --session <harness>:<id>
+--                          where the topic of a session stands brought up to
+--                          date, with a model; the hooks run it
 --
 --  A line of `ask` is `brain <id> <text> [<source>]`,
 --  `vault <note id> <path> "<title>"`, with `-` for a note without an id, or

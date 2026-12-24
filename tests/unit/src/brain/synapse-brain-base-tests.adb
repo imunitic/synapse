@@ -185,6 +185,20 @@ package body Synapse.Brain.Base.Tests is
       Assert (B.Counts ("t-a").Helped = 1, "helped across the clear");
    end Episodes_Start_And_Clear;
 
+   procedure A_Stand_That_Was_Read (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      B : Base;
+   begin
+      Make (B, A_Fragment ("a"));
+      Next (B, Episode_Began, Episode => "s2");
+      Next (B, (Replayed, Episode => +"s2", Count => 7, others => <>));
+      Next (B, (Stand_Read, Episode => +"s2", Count => 9, others => <>));
+      Assert (B.Episodes ("s2").Replayed = 7, "it is no replay");
+      Assert (B.Fragments.Length = 1, "no fragment comes or goes");
+      Assert (Place_Of (B, "f-a") = 1, "a keeps its place");
+      Assert (B.Ordinal = 4, "the entry is counted");
+   end A_Stand_That_Was_Read;
+
    --  The words that wait with the fragment Id in s2, each followed by a
    --  space, or "none" when it does not wait.
    function Waiting (B : Base; Id : String) return String is
@@ -1253,6 +1267,9 @@ package body Synapse.Brain.Base.Tests is
          "A used locator counts for its fragments");
       Register_Routine
         (T, Episodes_Start_And_Clear'Access, "Episodes start and clear");
+      Register_Routine
+        (T, A_Stand_That_Was_Read'Access,
+         "How far a session was read for the stand");
       Register_Routine
         (T, What_Waits_For_A_Use'Access, "What waits for a use");
       Register_Routine
