@@ -6,20 +6,19 @@ import {
   checkSchema,
   deleteOverride,
   deleteSchema,
+  failingNotes,
   isShipped,
-  listSchemas,
   newOverride,
   newSchema,
+  openSchema,
   overrideStart,
   saveOverride,
   saveSchema,
-  schemaHealth,
   showSchema,
+  type FailingNote,
   type ListedSchema,
-  type SchemaHealth,
   type SchemaOverride,
   type SchemaSummary,
-  type ShownSchema,
 } from '../domain/schemas.ts'
 import { transport } from '../transport/index.ts'
 import { AgentCard } from '../components/AgentCard.tsx'
@@ -27,7 +26,7 @@ import { CodeEditor } from '../components/CodeEditor.tsx'
 import { SchemaReference } from '../components/SchemaReference.tsx'
 import { pageId, type Page } from '../state/state.ts'
 import { setUnsaved } from '../state/unsaved-pages.ts'
-import { useLoad } from '../state/useLoad.ts'
+import { useLoad, type LoadState } from '../state/useLoad.ts'
 import { useWatch } from '../state/useWatch.ts'
 import { HowToWrite, ProblemList } from './ViewPage.tsx'
 
@@ -35,36 +34,6 @@ const DEBOUNCE_MS = 300
 
 // A kind as `synapse schema new` takes it: lower case words joined by `-`, such as meeting-note.
 const KIND = /^[a-z][a-z0-9-]*$/
-
-interface Loaded {
-  // The schema as the list has it; null when there is no schema with the id.
-  listed: ListedSchema | null
-  shown: ShownSchema | null
-  // How its notes fare, or why that could not be found out.
-  health: { status: 'ready'; data: SchemaHealth } | { status: 'failed'; error: string }
-}
-
-async function load(id: string): Promise<Loaded> {
-  const all = await listSchemas(transport)
-  const rows = all.filter((s) => s.id === id)
-  const [first] = rows
-  if (first === undefined) {
-    return {
-      listed: null,
-      shown: null,
-      health: { status: 'ready', data: { passing: 0, failing: [] } },
-    }
-  }
-  const shown = await showSchema(transport, id)
-  // The vault file and the shipped schema may share an id; the page is the one `show` found.
-  const listed = rows.find((s) => s.source === shown.source) ?? first
-  try {
-    const data = await schemaHealth(transport, id, listed.notes)
-    return { listed, shown, health: { status: 'ready', data } }
-  } catch (error) {
-    return { listed, shown, health: { status: 'failed', error: String(error) } }
-  }
-}
 
 function notesCount(count: number): string {
   return count === 1 ? 'one note' : `${count} notes`
@@ -172,22 +141,38 @@ function Summary({ summary }: { summary: SchemaSummary }) {
   )
 }
 
-// How the notes that declare the schema fare, each failing one with its first problem.
-function Health({ health, onOpen }: { health: Loaded['health']; onOpen: (page: Page) => void }) {
+// How the notes that declare the schema fare, each failing one with its first problem. Finding that
+// out checks every note of the vault, so it is asked for apart and the page does not wait for it.
+function Health({
+  notes,
+  failing,
+  checking,
+  onOpen,
+}: {
+  // How many notes declare the schema.
+  notes: number
+  failing: LoadState<FailingNote[]>
+  // The notes are checked again, and what is shown is from before.
+  checking: boolean
+  onOpen: (page: Page) => void
+}) {
   return (
     <section className="card" aria-label="Health">
       <h2 className="card-title">Health</h2>
-      {health.status === 'failed' ? (
-        <p role="alert">Could not check the notes: {health.error}</p>
-      ) : (
+      {failing.status === 'loading' && <p className="muted small">Checking the notes…</p>}
+      {failing.status === 'failed' && (
+        <p role="alert">Could not check the notes: {failing.error}</p>
+      )}
+      {failing.status === 'ready' && (
         <>
           <p className="small">
-            {notesDoing(health.data.passing, 'passes', 'pass')},{' '}
-            {notesDoing(health.data.failing.length, 'fails', 'fail')}.
+            {notesDoing(Math.max(notes - failing.data.length, 0), 'passes', 'pass')},{' '}
+            {notesDoing(failing.data.length, 'fails', 'fail')}.
+            {checking && <span className="muted"> Checking again…</span>}
           </p>
-          {health.data.failing.length > 0 && (
+          {failing.data.length > 0 && (
             <ul aria-label="Failing notes">
-              {health.data.failing.map((note) => (
+              {failing.data.map((note) => (
                 <li key={note.path}>
                   <button
                     className="link mono"
@@ -438,8 +423,14 @@ export function SchemaPage({
   const [editing, setEditing] = useState<'schema' | 'override' | null>(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
-  const read = useCallback(() => load(id), [id])
-  const { state, reload } = useLoad(read)
+  const read = useCallback(() => openSchema(transport, id), [id])
+  const check = useCallback(() => failingNotes(transport, id), [id])
+  const { state, reload: readAgain } = useLoad(read)
+  const { state: failing, reload: checkAgain, reading: checking } = useLoad(check)
+  const reload = () => {
+    readAgain()
+    checkAgain()
+  }
   // The vault changed elsewhere: read again, unless it is being edited.
   useWatch('vault', () => {
     if (editing === null) reload()
@@ -474,8 +465,7 @@ export function SchemaPage({
       </div>
     )
   }
-  const { listed, shown, health } = state.data
-  if (listed === null || shown === null) {
+  if (state.data === null) {
     return (
       <div className="page full">
         {head(null)}
@@ -483,6 +473,7 @@ export function SchemaPage({
       </div>
     )
   }
+  const { listed, shown } = state.data
   const shipped = isShipped(listed)
 
   const saved = () => {
@@ -628,7 +619,7 @@ export function SchemaPage({
         </p>
       )}
       {shown.summary !== null && <Summary summary={shown.summary} />}
-      <Health health={health} onOpen={onOpen} />
+      <Health notes={listed.notes} failing={failing} checking={checking} onOpen={onOpen} />
       {shipped && shown.override !== null && (
         <OverrideSection
           override={shown.override}
