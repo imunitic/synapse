@@ -11,12 +11,13 @@ with Synapse.Ports.Store;
 --  The vault language: views and reports, written in the language of
 --  `.synapse` files.
 --
---  A view is a saved question about the vault: a JsonLogic rule over the
---  members `vault-search` reads, the fields each row shows, and how the rows
---  are sorted and cut:
+--  A view is a saved question about the vault: a rule over the members
+--  `vault-search` reads, the fields each row shows, and how the rows are
+--  sorted and cut. The rule is a list of patterns, or a JSON object, a
+--  JsonLogic rule:
 --
 --    View Ready_Without_Task [Description => "...",
---       Where  => {"glob": ["designs/*", {"var": "path"}]},
+--       Where  => [ [:note, folder, "designs"], [:note, "status", "Ready"] ],
 --       Sort   => "frontmatter.updated", Order => Descending, Limit => 20,
 --       Fields => ["frontmatter.title"]];
 --
@@ -25,7 +26,7 @@ with Synapse.Ports.Store;
 --
 --    Report Status [Description => "..."] {
 --       Not_Compiled [View => Ready_Without_Task, Title => "Not compiled"];
---       Questions    [Where => {...}, Fields => ["frontmatter.title"]];
+--       Questions    [Where => [...], Fields => ["frontmatter.title"]];
 --    }
 --
 --  Read parses one text and checks every attribute; Resolve binds the
@@ -44,6 +45,8 @@ package Synapse.Core.Vault_Views is
       Id, Description, File : Ada.Strings.Unbounded.Unbounded_String;
       --  Whether it comes with Synapse rather than from the vault.
       Shipped : Boolean := False;
+      --  The rule as Vault_Query.Query takes it: patterns as the array
+      --  Patterns.To_JSON writes, or a JsonLogic object.
       Where   : Synapse.Core.JSON.Value;
       Fields  : Text_Vectors.Vector;
       --  A field path such as `frontmatter.updated`; empty: the store's
@@ -131,13 +134,17 @@ package Synapse.Core.Vault_Views is
    --  either order, and rows that tie keep the store's order. Then they are
    --  cut to Limit. The result's id is the view's, its title the id with `_`
    --  read as a space.
+   --
+   --  Patterns.Too_Long is raised with the message "the view 'X' takes too
+   --  long" when the rule's patterns take too long on a note.
    function Run
      (Source : in out Synapse.Ports.Store.Store'Class; Item : View)
       return Section_Result;
 
    --  One result for each section of Item, in order, each with the
    --  section's id and title. Item must be resolved: a section that names a
-   --  view runs the view Resolve copied into it.
+   --  view runs the view Resolve copied into it. Patterns.Too_Long names that
+   --  view, or the section when the rule is its own.
    function Run
      (Source : in out Synapse.Ports.Store.Store'Class; Item : Report)
       return Section_Result_Vectors.Vector;

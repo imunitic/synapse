@@ -21,7 +21,7 @@ The SessionStart hook injects at most the vault's `Index.md` (the folder layout)
 ```
 synapse brain ask <text>                   with a brain: it, the vault and memories of past sessions, each line with its origin
 synapse vault-search-text <query>          full-text, best 10 notes: path, score, matching line ranges
-synapse vault-search --fields <f1,f2,...>  JsonLogic on stdin over frontmatter, tags, content and path
+synapse vault-search --fields <f1,f2,...>  patterns or JsonLogic on stdin
 synapse vault-list                         every note path
 synapse vault-read <path>                  the whole note (there is no partial read)
 synapse vault-doc-map <path>               a note's heading paths, block ids and frontmatter keys
@@ -50,7 +50,7 @@ The first time a reply names a note, give its id and its link side by side: `syn
 
 ## Views and reports
 
-A view is a saved `vault-search`: a JsonLogic rule and the fields each row shows. A report is a named set of views. Use them when the question is already saved, instead of writing the rule again:
+A view is a saved `vault-search`: a list of patterns that picks notes and the fields each row shows. A report is a named set of views. Use them when the question is already saved, instead of writing the rule again:
 
 ```
 synapse vault-search --views              the views: id, shipped or vault, description
@@ -65,20 +65,23 @@ To write a view or a report, put one definition in one `.synapse` file named aft
 
 ```
 View Tasks_Open [Description => "Task notes that are to do or in progress.",
-   Where  => {"and": [{"glob": ["tasks/*", {"var": "path"}]},
-                      {"in": [{"var": "frontmatter.status"}, ["TODO", "IN-PROGRESS"]]}]},
+   Where  => [
+      [:note, folder, "tasks"],
+      [:note, "status", ["TODO", "IN-PROGRESS"]]],
    Sort   => "frontmatter.updated", Order => Descending, Limit => 20,
    Fields => ["frontmatter.title", "frontmatter.status"]];
 
 Report Work [Description => "Open and reviewable tasks."] {
    Open   [View => Tasks_Open];
    Review [Title => "Awaiting review",
-           Where => {"==": [{"var": "frontmatter.status"}, "REVIEW"]},
+           Where => [[:note, folder, "tasks"], [:note, "status", "REVIEW"]],
            Fields => ["frontmatter.title"]];
 }
 ```
 
-- A view needs `Where` (a JSON object) and `Fields` (a JSON array of field paths). `Description`, `Sort`, `Order` (`Ascending` or `Descending`) and `Limit` are optional.
+- A pattern is `[thing, name, value]` or `[operator, value, value]`, and all of them have to fit. `:note` is the note; any other `:name` is a variable that gets its value in the last place of a pattern above. A name without quotes is one Synapse knows (`folder`, `path`, `content`, `sections`, `blocks` and others); one in quotes is a property. A list as the value means one of these. Operators: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `contains`, `starts_with`, `matches`, `glob` and `not`. The same list on stdin is a one-off search: `echo '[[:note, "status", "REVIEW"]]' | synapse vault-search --fields frontmatter.title`.
+- A JSON object is a JsonLogic rule, the older form. Use it only for an `or` across different things.
+- A view needs `Where` and `Fields` (a JSON array of field paths). `Description`, `Sort`, `Order` (`Ascending` or `Descending`) and `Limit` are optional.
 - A report section gives either `View => <id>` or its own `Where` and `Fields`, never both. `Title` is optional.
 - Check a draft before anyone saves it: `synapse vault-check --source - < Draft.synapse` prints each problem as `line:column: message`. Try its rows with `synapse vault-search --view <id> --source - < Draft.synapse`.
 

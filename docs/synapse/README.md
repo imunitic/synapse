@@ -12,7 +12,7 @@ matches what you're trying to understand.
   and the two kinds of sleep with the cost of the deep one in tokens, what is recorded, and how to
   switch it off or delete it.
 - **[synapse-vault-views.md](synapse-vault-views.md)** — **views and reports of the vault**: saved
-  JsonLogic questions about the notes and named sets of them, written in the language of `.synapse`
+  questions about the notes, written as patterns, and named sets of them, in the language of `.synapse`
   files. Their attributes, where the files live and how a vault file replaces a shipped one,
   `vault-search --view`/`--report`, the JSON formats and `vault-check`.
 - **[synapse-extended-store.md](synapse-extended-store.md)** — the optional decorator layer over

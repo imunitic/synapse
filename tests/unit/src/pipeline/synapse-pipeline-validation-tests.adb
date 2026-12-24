@@ -771,6 +771,49 @@ package body Synapse.Pipeline.Validation.Tests is
       end;
    end A_Guard_Reading_An_Undeclared_Data_Field_Is_An_Error;
 
+   procedure A_Guard_In_Patterns_Is_Held_To_The_Step
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      --  The problems of an edge from A with Guard, on line 2 from column 1.
+      function Guarded_By (Guard : String) return Problem_List is
+         F : Fake_Files.Fake_Files;
+      begin
+         Add_Sound_Files (F);
+         F.Add_File
+           ("/defs/P.synapse",
+            "Pipeline P { A [Prompt => ""x"", Data => {""fields"": {"
+            & Field ("item") & "}}, Outcomes => {""Done"": ""Done.""}];"
+            & " A -> End [When =>" & Character'Val (10) & Guard & "]; }");
+         return Problems_Of (F, "P");
+      end Guarded_By;
+
+      --  The one problem of Guard is Message, on line 2 at Column.
+      procedure Refused (Guard, Message : String; Column : Positive) is
+         P : constant Problem_List := Guarded_By (Guard);
+      begin
+         Assert_Count (P, 1, Guard);
+         Assert_Has (P, "/defs/P.synapse", Message, Guard);
+         Assert
+           (P.First_Element.Line = 2
+            and then P.First_Element.Column = Column,
+            Guard & ": its place, is "
+            & Source_Errors.Image (P.First_Element));
+      end Refused;
+   begin
+      Assert_Count
+        (Guarded_By ("[[:result, outcome, ""Done""], [:result, ""item"", 1]]"),
+         0, "a declared outcome and a declared field");
+      Refused
+        ("[[:result, ""reason"", :why]]",
+         "step 'A' does not declare the data field 'reason'", 1);
+      Refused
+        ("[[:result, outcome, ""Dnoe""]]",
+         "step 'A' does not declare the outcome 'Dnoe'", 1);
+      Refused ("[[:note, path, :path]]", "':note'", 3);
+   end A_Guard_In_Patterns_Is_Held_To_The_Step;
+
    procedure A_Guard_Reading_An_Outcomes_Data_Field_Is_Accepted
      (T : in out Test_Cases_Class)
    is
@@ -2087,6 +2130,9 @@ package body Synapse.Pipeline.Validation.Tests is
       Register_Routine
         (T, A_Choosing_Step_Is_Given_What_Its_Edges_Bring'Access,
          "A choosing step is given what its edges bring");
+      Register_Routine
+        (T, A_Guard_In_Patterns_Is_Held_To_The_Step'Access,
+         "A guard in patterns is held to the step it leaves");
    end Register_Tests;
 
 end Synapse.Pipeline.Validation.Tests;

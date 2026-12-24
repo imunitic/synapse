@@ -85,8 +85,8 @@ package Synapse.Commands.Usage is
       "  schema list|show <id>|check <file>|-|new <kind> [--json]" & LF &
       "                             the note schemas of the vault a" &
       "nd the package" & LF &
-      "  vault-search [--fields <f1,f2,...>]   JsonLogic filter f" &
-      "rom stdin, TSV rows out" & LF &
+      "  vault-search [--fields <f1,f2,...>]   a list of patterns, " &
+      "or a JsonLogic rule, from stdin, TSV rows out" & LF &
       "  vault-search-text <query> [--namespace <repo>@<branch>] " &
       "[--path-filter]   full-text search: node, score, matching " &
       "line ranges" & LF &

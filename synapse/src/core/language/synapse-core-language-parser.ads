@@ -19,11 +19,17 @@ with Synapse.Core.Language.Source_Errors;
 --               | Name { "->" Name } [ attributes ] ";"
 --                     (only when chains are allowed; one "->" or more)
 --    attributes = "[" [ attribute { "," attribute } ] "]"
---    attribute  = Name "=>" ( Name | String | Integer | JSON value )
+--    attribute  = Name "=>" ( Name | String | Integer | JSON value
+--                           | patterns )
+--    patterns   = list      (only where Lexer reads a "[" after "=>" as one)
+--    list       = "[" [ term { "," term } ] "]"
+--    term       = Variable | Name | String | Integer | list
 --
 --  The parser reads what is written and no more: whether an attribute is a
 --  real one, or an item is declared once, is for the checks that follow. A
---  reserved name may name an attribute but not a definition or an item.
+--  reserved name may name an attribute but not a definition or an item. What
+--  the terms of a list of patterns mean is for those checks too; here lists
+--  nest at most Max_List_Depth deep and that is all.
 
 package Synapse.Core.Language.Parser is
 
@@ -84,6 +90,13 @@ package Synapse.Core.Language.Parser is
    --  The definition in a text: Tokenize, then Parse.
    function Parse_Source
      (Source : String; Rules : Grammar) return Parse_Results.Result
+   with Pre => Source'Last < Positive'Last;
+
+   package Term_Results is new Synapse.Core.Results
+     (Term_Vectors.Vector, Source_Errors.Source_Error);
+
+   --  The one list of patterns in a text that holds nothing else.
+   function Parse_Patterns (Source : String) return Term_Results.Result
    with Pre => Source'Last < Positive'Last;
 
 end Synapse.Core.Language.Parser;

@@ -60,7 +60,11 @@ package Synapse.Core.Schema_Checks is
    --  no stray null, no unknown operator, and a severity With_Severity.
    --  Per_Item allows `when` and `where` (rules held to the same tests,
    --  `where` only with `for_each`) and `for_each` (a non-empty string);
-   --  without it each of the three is an unsupported key.
+   --  without it each of the three is an unsupported key. Per_Item also
+   --  allows a `fails_when`, a list of patterns over a note, in place of the
+   --  rule: none of the three can stand beside it, and `on` with the value
+   --  `create` can stand only there. Without Per_Item `fails_when` is an
+   --  unknown operator and `on` an unsupported key.
    --  Problems are reported under "schema.<Section>[<Index>]".
    function Entry_Rule
      (Item     : JSON.Value; Section : String; Index : Natural;

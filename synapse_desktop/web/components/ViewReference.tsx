@@ -7,6 +7,7 @@ import {
 } from '../domain/view-reference.ts'
 import type { ViewKind } from '../domain/views.ts'
 import { AttributeTable, LanguageReference, RuleList } from './LanguageReference.tsx'
+import { PatternReference } from './PatternReference.tsx'
 
 // What to know to write a view or a report by hand: its shape and the attributes it takes. A report
 // also shows those of its sections, and a view's, which a section may write inline.
@@ -28,6 +29,10 @@ export function ViewReference({ kind }: { kind: ViewKind }) {
       )}
       <h3 className="card-title">View</h3>
       <AttributeTable label="Attributes of a view" attributes={VIEW_ATTRIBUTES} />
+      <PatternReference
+        kind="note"
+        use="The rule after `Where =>`. A note is a row, once, when the patterns fit it."
+      />
     </LanguageReference>
   )
 }

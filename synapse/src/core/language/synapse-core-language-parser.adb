@@ -14,6 +14,7 @@ package body Synapse.Core.Language.Parser is
         when Lexer.Identifier      => "'" & To_String (T.Name) & "'",
         when Lexer.String_Literal  => "a string",
         when Lexer.Integer_Literal => "the number " & To_String (T.Numeral),
+        when Lexer.Variable        => "':" & To_String (T.Name) & "'",
         when Lexer.JSON_Literal    => "a JSON value",
         when Lexer.Arrow           => "'->'",
         when Lexer.Fat_Arrow       => "'=>'",
@@ -47,6 +48,102 @@ package body Synapse.Core.Language.Parser is
      Pre =>
        T.Kind in Lexer.Identifier | Lexer.String_Literal
                  | Lexer.Integer_Literal | Lexer.JSON_Literal;
+
+   --  Reads the list whose `[` is at Pos to the end of Terms, and moves Pos
+   --  behind its `]`. Depth is how deep the list is nested, 1 for the outer
+   --  one. Problem is the first thing wrong, or none; Pos and Terms mean
+   --  nothing then.
+   procedure Read_List
+     (Tokens  : Lexer.Token_Vectors.Vector;
+      Depth   : Positive;
+      Pos     : in out Positive;
+      Terms   : in out Term_Vectors.Vector;
+      Problem : out Source_Errors.Error_Options.Option)
+   with Pre => Tokens (Pos).Kind = Lexer.Left_Bracket
+   is
+      Opening : constant Lexer.Token := Tokens (Pos);
+      Own     : constant Positive := Terms.Last_Index + 1;
+
+      function Problem_At
+        (T : Lexer.Token; Message : String)
+         return Source_Errors.Error_Options.Option
+      is (Source_Errors.Error_Options.Of_Value
+            (Source_Errors.Make (Message, T.Line, T.Column)));
+
+      procedure Add
+        (T : Lexer.Token; Kind : Term_Kind; Text : Unbounded_String;
+         Number : Long_Long_Integer := 0) is
+      begin
+         Terms.Append
+           (Term'(Kind   => Kind,
+                  Line   => T.Line,
+                  Column => T.Column,
+                  Text   => Text,
+                  Number => Number,
+                  Last   => Terms.Last_Index + 1));
+      end Add;
+   begin
+      Problem := Source_Errors.Error_Options.None;
+      if Depth > Max_List_Depth then
+         Problem := Problem_At (Opening, "nested too deeply");
+         return;
+      end if;
+      Add (Opening, List_Term, Null_Unbounded_String);
+      Pos := Pos + 1;
+      if Tokens (Pos).Kind = Lexer.Right_Bracket then
+         Pos := Pos + 1;
+         return;
+      end if;
+      loop
+         declare
+            T : constant Lexer.Token := Tokens (Pos);
+         begin
+            case T.Kind is
+               when Lexer.Left_Bracket =>
+                  Read_List (Tokens, Depth + 1, Pos, Terms, Problem);
+                  if Problem.Found then
+                     return;
+                  end if;
+
+               when Lexer.Variable =>
+                  Add (T, Variable_Term, T.Name);
+                  Pos := Pos + 1;
+
+               when Lexer.Identifier =>
+                  Add (T, Word_Term, T.Name);
+                  Pos := Pos + 1;
+
+               when Lexer.String_Literal =>
+                  Add (T, Text_Term, T.Text);
+                  Pos := Pos + 1;
+
+               when Lexer.Integer_Literal =>
+                  Add (T, Number_Term, Null_Unbounded_String, T.Number);
+                  Pos := Pos + 1;
+
+               when others =>
+                  Problem :=
+                    Problem_At
+                      (T,
+                       "expected a variable, a name, a string, a number or "
+                       & "a list, found " & Describe (T));
+                  return;
+            end case;
+         end;
+         if Tokens (Pos).Kind = Lexer.Right_Bracket then
+            Terms (Own).Last := Terms.Last_Index;
+            Pos := Pos + 1;
+            return;
+         elsif Tokens (Pos).Kind /= Lexer.Comma then
+            Problem :=
+              Problem_At
+                (Tokens (Pos),
+                 "expected ',' or ']', found " & Describe (Tokens (Pos)));
+            return;
+         end if;
+         Pos := Pos + 1;
+      end loop;
+   end Read_List;
 
    --  Word with "a" or "an" before it: "a step", "an Agent".
    function With_Article (Word : String) return String is
@@ -192,7 +289,25 @@ package body Synapse.Core.Language.Parser is
                declare
                   Value_Token : constant Lexer.Token := Here;
                begin
-                  if Value_Token.Kind
+                  if Value_Token.Kind = Lexer.Left_Bracket then
+                     declare
+                        Made  : Value (Pattern_Value);
+                        Wrong : Source_Errors.Error_Options.Option;
+                     begin
+                        Made.Line := Value_Token.Line;
+                        Made.Column := Value_Token.Column;
+                        Read_List (Tokens, 1, Pos, Made.Terms, Wrong);
+                        if Wrong.Found then
+                           Failed := True;
+                           Problem := Wrong.Value;
+                           return;
+                        end if;
+                        Into.Append
+                          (Attribute'
+                             (Name => Reference_Of (Name_Token),
+                              Item => Made));
+                     end;
+                  elsif Value_Token.Kind
                      not in Lexer.Identifier | Lexer.String_Literal
                             | Lexer.Integer_Literal | Lexer.JSON_Literal
                   then
@@ -201,12 +316,13 @@ package body Synapse.Core.Language.Parser is
                         "expected a value after '=>', found "
                         & Describe (Value_Token));
                      return;
+                  else
+                     Advance;
+                     Into.Append
+                       (Attribute'
+                          (Name => Reference_Of (Name_Token),
+                           Item => Value_Of (Value_Token)));
                   end if;
-                  Advance;
-                  Into.Append
-                    (Attribute'
-                       (Name => Reference_Of (Name_Token),
-                        Item => Value_Of (Value_Token)));
                end;
             end;
             if Here.Kind = Lexer.Comma then
@@ -411,5 +527,37 @@ package body Synapse.Core.Language.Parser is
       end if;
       return Parse (Lexer.Lex_Results.Value (Lexed), Rules);
    end Parse_Source;
+
+   function Parse_Patterns (Source : String) return Term_Results.Result is
+      Lexed : constant Lexer.Lex_Results.Result := Lexer.Tokenize (Source);
+   begin
+      if not Lexer.Lex_Results.Is_Success (Lexed) then
+         return Term_Results.Failure (Lexer.Lex_Results.Error (Lexed));
+      end if;
+      declare
+         Tokens  : constant Lexer.Token_Vectors.Vector :=
+           Lexer.Lex_Results.Value (Lexed);
+         Pos     : Positive := Tokens.First_Index;
+         Terms   : Term_Vectors.Vector;
+         Problem : Source_Errors.Error_Options.Option;
+
+         function Expected (What : String) return Term_Results.Result is
+           (Term_Results.Failure
+              (Source_Errors.Make
+                 ("expected " & What & ", found " & Describe (Tokens (Pos)),
+                  Tokens (Pos).Line, Tokens (Pos).Column)));
+      begin
+         if Tokens (Pos).Kind /= Lexer.Left_Bracket then
+            return Expected ("'['");
+         end if;
+         Read_List (Tokens, 1, Pos, Terms, Problem);
+         if Problem.Found then
+            return Term_Results.Failure (Problem.Value);
+         elsif Tokens (Pos).Kind /= Lexer.End_Of_Input then
+            return Expected ("nothing after the list of patterns");
+         end if;
+         return Term_Results.Success (Terms);
+      end;
+   end Parse_Patterns;
 
 end Synapse.Core.Language.Parser;

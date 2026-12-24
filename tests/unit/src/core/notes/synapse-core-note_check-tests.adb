@@ -1053,6 +1053,134 @@ package body Synapse.Core.Note_Check.Tests is
               "no References section, no check");
    end Links_Must_Be_Listed_Under_References;
 
+   ---------------------------------------------------------------------------
+   --  Checks and lints written as patterns
+   ---------------------------------------------------------------------------
+
+   procedure Every_Missing_Link_Is_Named (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Schema : constant JSON.Value :=
+        Language_Schema
+          ("   Check Links_Listed [Fails_When => [" & LF
+           & "      [:note, sections, ""References""]," & LF
+           & "      [:note, blocks, :block]," & LF
+           & "      [:block, section, :section]," & LF
+           & "      [ne, :section, ["""", ""References""]]," & LF
+           & "      [:block, links, :link]," & LF
+           & "      [not, [""References"", links, :link]]]," & LF
+           & "      Message => "":link is missing from References""];" & LF
+           & "   Check Later [Fails_When => [[:note, path, :path]]," & LF
+           & "      Message => ""later""];");
+
+      function Design (Problem : String) return String
+      is (Example ("# Example" & LF & LF & "## Problem" & LF & Problem & LF
+                   & LF & "## References" & LF & "- [[Listed]]" & LF));
+   begin
+      --  Line 7 is the first Problem paragraph.
+      declare
+         Got : constant String :=
+           Checked (Schema,
+                    Design ("See [[One]] and [[Listed]]." & LF & LF
+                            & "And [[Two]]."));
+      begin
+         Assert (Got = "x.md:7: One is missing from References" & LF
+                 & "x.md:9: Two is missing from References",
+                 "both links, and not the check after it: " & Got);
+      end;
+      Assert (Checked (Schema, Design ("See [[Listed]].")) = "later",
+              "nothing missing, so the next check runs and has no line: "
+              & Checked (Schema, Design ("See [[Listed]].")));
+   end Every_Missing_Link_Is_Named;
+
+   procedure Patterns_On_Create_Skip_Updates (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Schema : constant JSON.Value :=
+        Language_Schema
+          ("   Check New_Title [On => Create, Fails_When => ["
+           & "[:note, ""title"", ""Example""]], Message => ""taken""];");
+
+      function Result_On (Ctx : Context) return Boolean
+      is (Note_Schema.Check_Results.Is_Success
+            (Validate_Note (Schema, Example, "x.md", Ctx)));
+   begin
+      Assert (Checked (Schema, Example) = "taken",
+              "on create: " & Checked (Schema, Example));
+      Assert (not Result_On ((Mode => Migration, others => <>)),
+              "on migration");
+      Assert (Result_On ((Mode => Note_Model.Update, Has_Existing => True,
+                          Existing => To_Unbounded_String (Example),
+                          others => <>)),
+              "on update");
+   end Patterns_On_Create_Skip_Updates;
+
+   procedure A_Pattern_Lint_Gives_A_Finding_For_Each_Message
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Text  : constant String :=
+        Example ("# Example" & LF & LF & "One," & LF & "wrapped." & LF & LF
+                 & "Two," & LF & "wrapped." & LF);
+      Rule  : constant String :=
+        "[[:note, blocks, :b], [:b, lines, :lines], [gt, :lines, 1]]";
+      Named : constant Finding_Vectors.Vector :=
+        Lint_Note
+          (Language_Schema
+             ("   Lint Wrapped [Fails_When => " & Rule
+              & ", Message => "":lines lines"", Severity => Error];"),
+           Text, "x.md");
+      Plain : constant Finding_Vectors.Vector :=
+        Lint_Note
+          (Language_Schema ("   Lint Wrapped [Fails_When => " & Rule & "];"),
+           Text, "x.md");
+      --  A rule whose text is longer than what is shown of it.
+      Long  : constant Finding_Vectors.Vector :=
+        Lint_Note
+          (Language_Schema
+             ("   Lint Long [Fails_When => [[:note, ""title"", [""Example"", """
+              & [1 .. 600 => 'x'] & """]]]];"),
+           Text, "x.md");
+   begin
+      Assert (Named.Length = 2, "two findings:" & Named.Length'Image);
+      Assert (To_String (Named (1).Message) = "x.md:6: 2 lines",
+              "first: " & To_String (Named (1).Message));
+      Assert (To_String (Named (2).Message) = "x.md:9: 2 lines",
+              "second: " & To_String (Named (2).Message));
+      Assert (Named (1).Level = Note_Schema.Error_Level, "its severity");
+      Assert (Plain.Length = 2, "without a message:" & Plain.Length'Image);
+      Assert (To_String (Plain (1).Message) = "x.md:6: rule failed: " & Rule,
+              "its patterns: " & To_String (Plain (1).Message));
+      Assert (Long.Length = 1 and then Length (Long (1).Message) = 13 + 512,
+              "a long rule is cut");
+   end A_Pattern_Lint_Gives_A_Finding_For_Each_Message;
+
+   procedure Patterns_That_Take_Too_Long_Are_Named
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Rule  : constant String :=
+        " Slow [Fails_When => [[:note, blocks, :a], [:note, blocks, :b],"
+        & " [:a, text, :text], [:b, text, :other], [eq, :text, :other],"
+        & " [eq, :text, ""none""]], Message => ""slow""];";
+      Blocks : Unbounded_String := To_Unbounded_String ("# Example" & LF);
+   begin
+      for I in 1 .. 1_100 loop
+         Append (Blocks, LF & "text" & LF);
+      end loop;
+      declare
+         Text  : constant String := Example (To_String (Blocks));
+         Got   : constant String :=
+           Checked (Language_Schema ("   Check" & Rule), Text);
+         Found : constant Finding_Vectors.Vector :=
+           Lint_Note (Language_Schema ("   Lint" & Rule), Text, "x.md");
+      begin
+         Assert (Got = "the check 'Slow' takes too long", "check: " & Got);
+         Assert (Found.Length = 1
+                 and then To_String (Found (1).Message)
+                          = "the lint 'Slow' takes too long",
+                 "lint:" & Found.Length'Image);
+      end;
+   end Patterns_That_Take_Too_Long_Are_Named;
+
    procedure A_Title_Starting_With_Its_Id_Fires
      (T : in out Test_Cases_Class)
    is
@@ -1336,8 +1464,7 @@ package body Synapse.Core.Note_Check.Tests is
 
       --  Links_Listed.
       Assert (Validated ("vault-design-note", Unlisted)
-              = "x/Example.md:16: a link used here is missing from "
-                & "References",
+              = "x/Example.md:16: Other is missing from References",
               "unlisted: " & Validated ("vault-design-note", Unlisted));
       Assert (Validated ("vault-design-note", Listed) = "<valid>",
               "listed: " & Validated ("vault-design-note", Listed));
@@ -1532,6 +1659,18 @@ package body Synapse.Core.Note_Check.Tests is
       Register_Routine
         (T, Links_Must_Be_Listed_Under_References'Access,
          "Links must be listed under References");
+      Register_Routine
+        (T, Every_Missing_Link_Is_Named'Access,
+         "Every missing link is named");
+      Register_Routine
+        (T, Patterns_On_Create_Skip_Updates'Access,
+         "Patterns on create skip updates");
+      Register_Routine
+        (T, A_Pattern_Lint_Gives_A_Finding_For_Each_Message'Access,
+         "A pattern lint gives a finding for each message");
+      Register_Routine
+        (T, Patterns_That_Take_Too_Long_Are_Named'Access,
+         "Patterns that take too long are named");
       Register_Routine
         (T, A_Title_Starting_With_Its_Id_Fires'Access,
          "A title starting with its id fires");

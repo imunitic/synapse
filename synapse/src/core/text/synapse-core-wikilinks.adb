@@ -1,6 +1,7 @@
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.Frontmatter.Edit;
+with Synapse.Core.Note_Text;
 with Synapse.Core.Unicode.Transforms;
 
 package body Synapse.Core.Wikilinks is
@@ -25,19 +26,104 @@ package body Synapse.Core.Wikilinks is
       return S (First .. Last);
    end Trimmed;
 
-   --  The position of Pattern in S at or after From, or 0.
-   function Find (S, Pattern : String; From : Positive) return Natural is
+   --  The last position of the line of S that starts at First, without its
+   --  line break.
+   function Line_End (S : String; First : Positive) return Natural is
    begin
-      if S'Length < Pattern'Length then
-         return 0;
-      end if;
-      for I in From .. S'Last - Pattern'Length + 1 loop
-         if S (I .. I + Pattern'Length - 1) = Pattern then
-            return I;
+      for I in First .. S'Last loop
+         if S (I) = LF then
+            return I - 1;
+         end if;
+      end loop;
+      return S'Last;
+   end Line_End;
+
+   --  The first position after the fenced code whose opening fence is the
+   --  line of S that starts at First: after its closing fence line, or after
+   --  the end of S when there is none.
+   function After_Fence (S : String; First : Positive) return Positive is
+      Pos : Positive := Line_End (S, First) + 2;
+   begin
+      while Pos <= S'Last loop
+         declare
+            Last : constant Natural := Line_End (S, Pos);
+         begin
+            if Note_Text.Is_Fence_Line (S (Pos .. Last)) then
+               return Last + 2;
+            end if;
+            Pos := Last + 2;
+         end;
+      end loop;
+      return S'Last + 1;
+   end After_Fence;
+
+   --  The first position after the run of backticks of S that starts at First.
+   function After_Run (S : String; First : Positive) return Positive is
+      Pos : Positive := First;
+   begin
+      while Pos <= S'Last and then S (Pos) = '`' loop
+         Pos := Pos + 1;
+      end loop;
+      return Pos;
+   end After_Run;
+
+   --  The first position after the inline code that the run of backticks at
+   --  First opens. A run that no equally long one closes before a blank line,
+   --  a fence or the end of S is plain text, and only the run is passed.
+   function After_Inline (S : String; First : Positive) return Positive is
+      Opened : constant Positive := After_Run (S, First);
+      Pos    : Positive := Opened;
+   begin
+      while Pos <= S'Last loop
+         if S (Pos) = '`' then
+            declare
+               Stop : constant Positive := After_Run (S, Pos);
+            begin
+               if Stop - Pos = Opened - First then
+                  return Stop;
+               end if;
+               Pos := Stop;
+            end;
+         else
+            if S (Pos) = LF then
+               declare
+                  Line : constant String :=
+                    S (Pos + 1 .. Line_End (S, Pos + 1));
+               begin
+                  exit when Trimmed (Line) = ""
+                    or else Note_Text.Is_Fence_Line (Line);
+               end;
+            end if;
+            Pos := Pos + 1;
+         end if;
+      end loop;
+      return Opened;
+   end After_Inline;
+
+   --  The position of Pattern in S at or after From and outside code, or 0.
+   --  From is outside code itself. Pattern has no backtick or line break.
+   function Find_Outside_Code
+     (S, Pattern : String; From : Positive) return Natural
+   is
+      Pos : Positive := From;
+   begin
+      while Pos <= S'Last loop
+         if (Pos = S'First or else S (Pos - 1) = LF)
+           and then Note_Text.Is_Fence_Line (S (Pos .. Line_End (S, Pos)))
+         then
+            Pos := After_Fence (S, Pos);
+         elsif S (Pos) = '`' then
+            Pos := After_Inline (S, Pos);
+         elsif S'Last - Pos + 1 >= Pattern'Length
+           and then S (Pos .. Pos + Pattern'Length - 1) = Pattern
+         then
+            return Pos;
+         else
+            Pos := Pos + 1;
          end if;
       end loop;
       return 0;
-   end Find;
+   end Find_Outside_Code;
 
    function Bar_In (Inner : String) return Natural is
    begin
@@ -64,13 +150,14 @@ package body Synapse.Core.Wikilinks is
       loop
          exit when Body_Text'Length = 0;
          declare
-            Start : constant Natural := Find (Body_Text, "[[", Pos);
+            Start : constant Natural :=
+             Find_Outside_Code (Body_Text, "[[", Pos);
          begin
             exit when Start = 0;
             declare
                Close : constant Natural :=
                  (if Start + 2 > Body_Text'Last then 0
-                  else Find (Body_Text, "]]", Start + 2));
+                  else Find_Outside_Code (Body_Text, "]]", Start + 2));
             begin
                exit when Close = 0;
                declare
@@ -150,7 +237,8 @@ package body Synapse.Core.Wikilinks is
    begin
       while Pos <= Body_Text'Last loop
          declare
-            Start : constant Natural := Find (Body_Text, "[[", Pos);
+            Start : constant Natural :=
+             Find_Outside_Code (Body_Text, "[[", Pos);
          begin
             if Start = 0 then
                exit;
@@ -159,7 +247,7 @@ package body Synapse.Core.Wikilinks is
             declare
                Close : constant Natural :=
                  (if Start + 2 > Body_Text'Last then 0
-                  else Find (Body_Text, "]]", Start + 2));
+                  else Find_Outside_Code (Body_Text, "]]", Start + 2));
             begin
                if Close = 0 then
                   Append (Result, Body_Text (Start .. Body_Text'Last));

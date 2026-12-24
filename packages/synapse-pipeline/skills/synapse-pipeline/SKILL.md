@@ -105,7 +105,7 @@ Pipeline Review_Change {
 | `Outcomes` | step, system | JSON object from each outcome word to a one-line meaning, or to `{"description": <meaning>, "data": <fields>}` for an outcome that hands on data of its own |
 | `Data` | pipeline, step, system | on a pipeline, `{"fields": {...}}` declaring once the fields its steps hand on; on a step or system, the fields the step puts in `data` whatever its outcome, inline or as a list of names the pipeline declares (see "Declaring data") |
 | `Max_Steps` | pipeline | integer, 1 to 10000: the most steps a run may take before it asks for more; without it `SYNAPSE_PIPELINE_MAX_STEPS`, else no limit |
-| `When` | edge | outcome name, or a JsonLogic rule |
+| `When` | edge | outcome name, a list of patterns, or a JsonLogic rule (the older form) |
 | `Max_Iterations` | edge | integer, at least 1 |
 | `While_Decreasing` | edge from a step to itself | name of a required `integer` data field of the step (or of the tested outcome's `data`) |
 | `Max_Extensions` | edge with `Max_Iterations` or `While_Decreasing` | integer, 1 to 100: how many more times the edge may fire past its limit, each time on a person's yes |
@@ -147,8 +147,9 @@ The program ends every step's prompt with the result format and the instruction 
 
 **The agent never picks the next step; the guards on its outcome do.** Give every step whose outcome an edge tests `Outcomes`: a JSON object from each word to a line saying when to choose it. The program then puts the words and meanings into the step's prompt, `check` rejects a guard that tests an undeclared word, and an answer with another word is a contract failure, tried again as `Retries` says. Never write the outcome words into a `Prompt`; the program adds them, and a second copy can drift. Write each meaning as the condition for choosing the word (not `Done: It is done.`). A word is a letter, then letters, digits and underscores. A step takes its own `Outcomes`, else its system's; an agent has none. A step without `Outcomes` may report any word, and its prompt must then name the exact words, spelled as in the `When` guards.
 
-- `When => Changes_Requested` is shorthand for `{"==": [{"var": "outcome"}, "Changes_Requested"]}`.
-- `When => {">": [{"var": "data.failing"}, 0]}` is a JsonLogic rule over `outcome`, `summary` and `data` only. A missing field reads as `null`. A `var` path follows object members, not list positions. The rule must give true or false.
+- `When => Changes_Requested` is shorthand for `[[:result, outcome, "Changes_Requested"]]`.
+- `When => [[:result, "failing", :count], [gt, :count, 0]]` is a list of patterns over the step's result; the guard holds when all of them fit. A pattern is `[thing, name, value]` or `[operator, value, value]`. The names without quotes are `outcome` and `summary`; a name in quotes is a field of `data`. `:count` is a variable: it gets its value in the last place of one pattern and is used in those below. A list as the value means one of these. The operators are `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `contains`, `starts_with`, `matches`, `glob` and `not` (`[not, [:result, "failing", 0]]`). A field the result does not have fits nothing.
+- `When => {">": [{"var": "data.failing"}, 0]}` is a JsonLogic rule, the older form, over `outcome`, `summary` and `data` only. Use it only for an `or` across different things or a field inside a field. A missing field reads as `null`. A `var` path follows object members, not list positions. The rule must give true or false.
 - After a step, the edges leaving it are tried in written order and the first whose guard holds is taken. An edge with no `When` is always taken when reached. An edge that has fired `Max_Iterations` times is skipped, unless it has extensions left. When no edge is taken, the next declared step runs; after the last step, the run is complete.
 - **To stop a run early, route to `End`**: `Check -> End [When => Discussing]` completes the run at once, successfully (exit code 0), and the run's result is the result of the step the edge leaves. `End` is not a step and nothing can leave it.
 - **Every back-edge** (to an earlier step or to itself) **must have `Max_Iterations`.** The number of steps in the whole run has no limit unless the pipeline declares `Max_Steps` or `SYNAPSE_PIPELINE_MAX_STEPS` is set.
@@ -192,7 +193,7 @@ Pipeline Build_Task [Data => {"fields": {
       Data => ["task_note", "remaining"]];
    Review [Harness => Claude, Prompt => "Review the change against the task note named by task_note.",
       Data => ["task_note"]];
-   Implement -> Implement [When => {">": [{"var": "data.remaining"}, 0]}, Max_Iterations => 100];
+   Implement -> Implement [When => [[:result, "remaining", :left], [gt, :left, 0]], Max_Iterations => 100];
 }
 ```
 
@@ -215,7 +216,7 @@ Pipeline Build_Task [Data => {"fields": {
 - When part of a workflow is already a pipeline, run it from a step with `Pipeline => Name` instead of copying its steps. The named pipeline runs as a child run with its own record and execution id. Its input is taken from the `data` the step is given (or the run's input for a first step). It can still be run on its own.
 - The step keeps its own contract: give it a harness, a short prompt and `Outcomes` (and `Data` when it hands data on) that map the child's result to what this pipeline routes on. Its session starts once the child has ended, with the child's result and execution id in place of the previous step's result. The edges test the step's outcomes, never the child's words.
 - A failed child fails the step by default. To route a failed child instead, add `On_Fail => Continue` and an outcome for it, such as `Child_Failed` (the step then needs at least two outcomes). Route that outcome back to the step with `Max_Iterations` to try again, or to `End` with `Ask => True` so a person decides.
-- To choose the child by a condition, give cases in place of the name: `Pipeline => {"cases": [{"when": {"==": [{"var": "data.kind"}, "docs"]}, "pipeline": "Docs_Change"}], "else": "Full_Feature"}`. The run tries the cases in order, without a session, and runs the pipeline of the first whose `when` is true, else the one under `else`, which is required. A `when` is a JsonLogic rule over the `outcome`, `summary` and `data` the step is given (for a first step, `data` is the run's input) and must give true or false. Declare the fields the rules read, and the input the pipelines require, on every step that leads here.
+- To choose the child by a condition, give cases in place of the name: `Pipeline => {"cases": [{"when": {"==": [{"var": "data.kind"}, "docs"]}, "pipeline": "Docs_Change"}], "else": "Full_Feature"}`. The run tries the cases in order, without a session, and runs the pipeline of the first whose `when` is true, else the one under `else`, which is required. A `when` is a JsonLogic rule, not patterns, over the `outcome`, `summary` and `data` the step is given (for a first step, `data` is the run's input) and must give true or false. Declare the fields the rules read, and the input the pipelines require, on every step that leads here.
   - Use a choice when the cases share one prompt and one set of outcomes. Use several steps joined by edges when they do not.
   - When the choice needs judgement, let the step before decide and hand on the field the cases test.
 

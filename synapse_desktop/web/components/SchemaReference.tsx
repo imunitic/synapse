@@ -1,5 +1,4 @@
 import {
-  RULE_EXAMPLES,
   RULE_PATHS,
   RULE_WORDS,
   SCHEMA_PARTS,
@@ -8,6 +7,7 @@ import {
   type SchemaKind,
 } from '../domain/schema-reference.ts'
 import { AttributeTable, LanguageReference, RuleList, withCode } from './LanguageReference.tsx'
+import { PatternReference } from './PatternReference.tsx'
 
 // What to know to read or write a note schema, or an override of one: its shape, the attributes of
 // each part, and how the rule of a check or a lint is written.
@@ -32,14 +32,12 @@ export function SchemaReference({ kind }: { kind: SchemaKind }) {
           <AttributeTable label={`Attributes of ${part.kind}`} attributes={part.attributes} />
         </section>
       ))}
-      <h3 className="card-title">The rule of a check or a lint</h3>
+      <PatternReference
+        kind="note"
+        use="The rule of a check or a lint, after `Fails_When =>`. It fails when the patterns fit. A property has to be a `Field` of the schema."
+      />
+      <h3 className="card-title">JsonLogic</h3>
       <p className="small">{withCode(RULE_WORDS)}</p>
-      {RULE_EXAMPLES.map(({ says, rule }) => (
-        <div key={says}>
-          <p className="small">{withCode(says)}</p>
-          <pre className="mono small dsl-shape">{rule}</pre>
-        </div>
-      ))}
       <AttributeTable label="What a rule can read" first="Path" attributes={RULE_PATHS} />
     </LanguageReference>
   )

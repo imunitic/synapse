@@ -614,6 +614,82 @@ package body Synapse.Core.Note_Schema.Tests is
          "schema.checks[0].where: unknown operator 'frob'");
    end Per_Item_Keys_Are_Checked;
 
+   procedure Patterns_Are_Checked (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      --  The YAML of the tests has no list inside a list, so the schema is
+      --  JSON here. Entries are the members of its checks and of its lints.
+      function Message_For (Checks, Lints : String := "") return String is
+         Doc    : constant JSON.Parse_Result :=
+           JSON.Parse
+             ("{""schema"": ""synapse-note-schema/v1"", ""id"": ""t/v1"","
+              & " ""frontmatter"": {""fields"": {""title"": {""type"":"
+              & " ""string""}}}, ""body"": {""h1"": {""required"": false}},"
+              & " ""checks"": [" & Checks & "], ""lints"": [" & Lints & "]}");
+         Result : Check_Result;
+      begin
+         Assert (Doc.Ok, "the schema parses: " & Checks & Lints);
+         Result := Validate_Schema (Doc.Item, "t/v1", Operators);
+         return
+           (if Check_Results.Is_Success (Result) then "<valid>"
+            else Ada.Strings.Unbounded.To_String
+                (Check_Results.Error (Result)));
+      end Message_For;
+
+      procedure Gives (Got, Want : String) is
+      begin
+         Assert (Got = Want, "got '" & Got & "', wanted '" & Want & "'");
+      end Gives;
+
+      --  An entry whose one pattern asks for the name Name of the note, with
+      --  More members.
+      function Rule (More : String := ""; Name : String := "blocks")
+         return String is
+        ("{""name"": ""X"", ""fails_when"": [[{""variable"": ""note""},"
+         & " {""name"": """ & Name & """}, {""variable"": ""b""}]]" & More
+         & "}");
+   begin
+      Gives (Message_For (Rule (", ""message"": ""m""")), "<valid>");
+      Gives (Message_For (Rule (", ""on"": ""create""")), "<valid>");
+      Gives
+        (Message_For (Lints => Rule (", ""severity"": ""warn""")), "<valid>");
+      Gives
+        (Message_For (Lints => Rule),
+         "schema.lints[0].severity: required string is missing");
+      Gives
+        (Message_For (Rule (", ""when"": {""var"": ""path""}")),
+         "schema.checks[0].when: cannot stand beside fails_when");
+      Gives
+        (Message_For (Rule (", ""for_each"": ""body.blocks""")),
+         "schema.checks[0].for_each: cannot stand beside fails_when");
+      Gives
+        (Message_For (Rule (", ""where"": {""var"": ""path""}")),
+         "schema.checks[0].where: cannot stand beside fails_when");
+      Gives
+        (Message_For (Rule (", ""on"": ""update""")),
+         "schema.checks[0].on: must be 'create'");
+      Gives
+        (Message_For ("{""eq"": [1, 1], ""on"": ""create""}"),
+         "schema.checks[0].on: needs fails_when");
+      Gives
+        (Message_For (Rule (", ""eq"": [1, 1]")),
+         "schema.checks[0]: exactly one rule operator is required");
+      Gives
+        (Message_For ("{""eq"": [1, 1]}, {""fails_when"": 3}"),
+         "schema.checks[1].fails_when: a rule needs at least one pattern");
+      declare
+         Got  : constant String := Message_For (Rule (Name => "blcoks"));
+         Want : constant String :=
+           "schema.checks[0].fails_when: a note has no name 'blcoks'; its"
+           & " names are ";
+      begin
+         Assert
+           (Got'Length > Want'Length
+            and then Got (Got'First .. Got'First + Want'Length - 1) = Want,
+            "a wrong name: " & Got);
+      end;
+   end Patterns_Are_Checked;
+
    procedure Severities_Parse (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
    begin
@@ -783,6 +859,8 @@ package body Synapse.Core.Note_Schema.Tests is
       Register_Routine
         (T, Per_Item_Keys_Are_Checked'Access,
          "When, for_each and where are checked");
+      Register_Routine
+        (T, Patterns_Are_Checked'Access, "Patterns are checked");
       Register_Routine (T, Severities_Parse'Access, "Severities parse");
       Register_Routine
         (T, The_Operators_Come_From_The_Set'Access,

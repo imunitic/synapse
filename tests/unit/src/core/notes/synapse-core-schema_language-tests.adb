@@ -644,6 +644,202 @@ package body Synapse.Core.Schema_Language.Tests is
    end Where_Needs_For_Each;
 
    ---------------------------------------------------------------------------
+   --  Fails_When
+   ---------------------------------------------------------------------------
+
+   --  The two parts of the design that are written as patterns.
+   Pattern_Parts : constant String :=
+     "   Check Links_Listed [" & LF
+     & "      Fails_When => [" & LF
+     & "         [:note, sections, ""References""]," & LF
+     & "         [:note, blocks, :block]," & LF
+     & "         [:block, section, :section]," & LF
+     & "         [ne, :section, ["""", ""References""]]," & LF
+     & "         [:block, links, :link]," & LF
+     & "         [not, [""References"", links, :link]]]," & LF
+     & "      Message => "":link is missing from References""];" & LF
+     & "   Lint No_Hard_Wrap [" & LF
+     & "      Fails_When => [" & LF
+     & "         [:note, blocks, :block]," & LF
+     & "         [:block, kind, ""paragraph""]," & LF
+     & "         [:block, lines, :lines]," & LF
+     & "         [gt, :lines, 1]]," & LF
+     & "      Message => ""a paragraph is wrapped by hand""," & LF
+     & "      Severity => Warn];";
+
+   Links_Listed_JSON : constant String :=
+     "{""name"": ""Links_Listed"", ""fails_when"": ["
+     & "[{""variable"": ""note""}, {""name"": ""sections""},"
+     & " ""References""],"
+     & " [{""variable"": ""note""}, {""name"": ""blocks""},"
+     & " {""variable"": ""block""}],"
+     & " [{""variable"": ""block""}, {""name"": ""section""},"
+     & " {""variable"": ""section""}],"
+     & " [{""name"": ""ne""}, {""variable"": ""section""},"
+     & " ["""", ""References""]],"
+     & " [{""variable"": ""block""}, {""name"": ""links""},"
+     & " {""variable"": ""link""}],"
+     & " [{""name"": ""not""}, [""References"", {""name"": ""links""},"
+     & " {""variable"": ""link""}]]],"
+     & " ""message"": "":link is missing from References""}";
+
+   procedure Fails_When_Is_Carried (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Doc : constant JSON.Value :=
+        Document
+          (Schema_With
+             (Pattern_Parts & LF & "   Field status [Type => String];" & LF
+              & "   Check Todo [On => Create, Message => ""is :s"","
+              & " Fails_When => [" & LF
+              & "      [:note, ""status"", :s], [ne, :s, ""TODO""]]];" & LF
+              & "   Lint Bare [Fails_When => [" & LF
+              & "      [:note, ""status"", ""x""]]];"));
+   begin
+      Assert_JSON
+        (JSON.Member_Value (Doc, "checks"),
+         "[" & Links_Listed_JSON & ", {""name"": ""Todo"", ""fails_when"": ["
+         & "[{""variable"": ""note""}, ""status"", {""variable"": ""s""}],"
+         & " [{""name"": ""ne""}, {""variable"": ""s""}, ""TODO""]],"
+         & " ""on"": ""create"", ""message"": ""is :s""}]",
+         "the checks");
+      Assert_JSON
+        (JSON.Member_Value (Doc, "lints"),
+         "[{""name"": ""No_Hard_Wrap"", ""fails_when"": ["
+         & "[{""variable"": ""note""}, {""name"": ""blocks""},"
+         & " {""variable"": ""block""}],"
+         & " [{""variable"": ""block""}, {""name"": ""kind""},"
+         & " ""paragraph""],"
+         & " [{""variable"": ""block""}, {""name"": ""lines""},"
+         & " {""variable"": ""lines""}],"
+         & " [{""name"": ""gt""}, {""variable"": ""lines""}, 1]],"
+         & " ""message"": ""a paragraph is wrapped by hand"","
+         & " ""severity"": ""warn""},"
+         & " {""name"": ""Bare"", ""fails_when"": ["
+         & "[{""variable"": ""note""}, ""status"", ""x""]],"
+         & " ""severity"": ""warn""}]",
+         "the lints");
+   end Fails_When_Is_Carried;
+
+   --  A check C with the attributes Attributes, from line 3 of its schema.
+   function Check_With (Attributes : String) return String is
+     (Schema_With ("   Check C [" & LF & Attributes & "];"));
+
+   Any_Block : constant String := "Fails_When => [" & LF
+     & "[:note, blocks, :b]]";
+
+   procedure Wrong_Patterns_Fail_At_Their_Place
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert_Fails
+        (Check_With
+           ("Message => ""m"", Fails_When => [" & LF
+            & "   [:note, blocks, :b]," & LF & "   [:b, knd, ""code""]]"),
+         5, 9,
+         "a block has no name 'knd'; its names are kind, text, words, line, "
+         & "lines, section, links, depth, checked");
+      Assert_Fails
+        (Check_With ("Fails_When => {""eq"": [1, 1]}, Message => ""m"""),
+         3, 15, "'Fails_When' takes a list of patterns, not a JSON object");
+      Assert_Fails
+        (Check_With
+           ("Rule => {}, Message => ""m"", When => [" & LF
+            & "[:note, blocks, :b]]"),
+         3, 37, "'When' takes a JSON object, not a list of patterns");
+      Assert_Fails
+        ("Override X [Version => 1] {" & LF & "   Lint L [Fails_When => ["
+         & LF & "[:x, text, :t]]];" & LF & "}" & LF,
+         3, 2,
+         "':x' has no value yet; it has to stand in the last place of a "
+         & "pattern above");
+   end Wrong_Patterns_Fail_At_Their_Place;
+
+   procedure Nothing_Of_JsonLogic_Stands_Beside_Fails_When
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Refused (Name, Item : String) is
+      begin
+         Assert_Fails
+           (Check_With
+              (Any_Block & "," & LF & Name & " => " & Item
+               & ", Message => ""m"""),
+            5, 1, "'" & Name & "' cannot stand beside 'Fails_When'");
+         Assert_Fails
+           ("Override X [Version => 1] {" & LF & "Check C [" & Name & " => "
+            & Item & ", " & Any_Block & "];" & LF & "}" & LF,
+            2, 10, "'" & Name & "' cannot stand beside 'Fails_When'");
+      end Refused;
+   begin
+      Refused ("Rule", "{""=="": [1, 1]}");
+      Refused ("When", "{""=="": [1, 1]}");
+      Refused ("For_Each", """body.blocks""");
+      Refused ("Where", "{""=="": [1, 1]}");
+   end Nothing_Of_JsonLogic_Stands_Beside_Fails_When;
+
+   procedure A_Check_Needs_A_Rule_In_One_Form
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert_Fails
+        (Schema_With ("   Check C [Message => ""m""];"), 2, 10,
+         "the check 'C' needs 'Fails_When' or 'Rule'");
+      Assert_Fails
+        (Schema_With ("   Lint L [Severity => Warn];"), 2, 9,
+         "the lint 'L' needs 'Fails_When' or 'Rule'");
+      Assert_Fails
+        (Check_With (Any_Block), 2, 10, "the check 'C' needs 'Message'");
+   end A_Check_Needs_A_Rule_In_One_Form;
+
+   procedure Properties_Are_Fields_Of_The_Schema
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Lint     : constant String :=
+        "   Lint L [Fails_When => [" & LF & "[:note, ""status"", ""x""]]];";
+      Declared : constant Language.Definition :=
+        Read_OK
+          (Schema_With (Lint & LF & "   Field status [Type => String];"));
+   begin
+      Assert (Natural (Declared.Items.Length) = 2, "declared further down");
+      Assert_Fails
+        (Schema_With (Lint & LF & "   Section status;"), 3, 9,
+         "the schema has no field 'status'");
+      Assert
+        (Kind_Of
+           (Read_OK
+              ("Override X [Version => 1] {" & LF & Lint & LF & "}" & LF))
+         = Override_Kind,
+         "an override on its own does not check properties");
+   end Properties_Are_Fields_Of_The_Schema;
+
+   procedure A_Message_Names_Variables_Of_The_Patterns
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Plain : constant JSON.Value :=
+        Document
+          (Check_With ("Rule => {""=="": [1, 1]}, Message => ""a :b c"""));
+   begin
+      Assert_Fails
+        (Check_With (Any_Block & "," & LF & "Message => "":x is wrong"""),
+         5, 12, "':x' in the message is no variable of the rule");
+      Assert_Fails
+        (Check_With
+           ("Fails_When => [" & LF
+            & "[not, [:note, blocks, :b]]], Message => ""no :b"""),
+         4, 41, "':b' in the message has a value only inside a not");
+      Assert_JSON
+        (JSON.Member_Value
+           (JSON.Element (JSON.Member_Value (Plain, "checks"), 1),
+            "message"),
+         """a :b c""", "without Fails_When a colon is plain text");
+   end A_Message_Names_Variables_Of_The_Patterns;
+
+   ---------------------------------------------------------------------------
    --  Apply
    ---------------------------------------------------------------------------
 
@@ -753,7 +949,7 @@ package body Synapse.Core.Schema_Language.Tests is
         (Override_With ("   Lint No_Hard_Wrapp [Severity => Error];"),
          2, 9,
          "vault-design-note/v1 has no Lint 'No_Hard_Wrapp', and a new "
-         & "Lint needs 'Rule'");
+         & "Lint needs 'Fails_When' or 'Rule'");
    end A_Mistyped_Name_Needs_The_Attributes_Of_A_New_Part;
 
    procedure A_Part_Of_Another_Kind_Fails (T : in out Test_Cases_Class) is
@@ -843,6 +1039,122 @@ package body Synapse.Core.Schema_Language.Tests is
            ("   Check Updated_After [Where => {""=="": [1, 1]}];"),
          2, 25, "'Where' needs 'For_Each'");
    end An_Override_Sets_Per_Item_Attributes;
+
+   --  A schema X with the design's two pattern parts and a check in
+   --  JsonLogic, with the override parts Parts applied.
+   function Applied_To_Patterns (Parts : String) return Read_Results.Result
+   is (Apply
+         (Read_OK
+            (Schema_With
+               (Pattern_Parts & LF
+                & "   Check Old [On => Create, Rule => {""=="": [1, 1]},"
+                & " When => {""=="": [2, 2]}, For_Each => ""body.blocks"","
+                & " Where => {""=="": [3, 3]}, Message => ""old""];")),
+          Read_OK (Override_With (Parts, "X [Version => 1]"))));
+
+   --  Its check at Index.
+   function Check_After (Parts : String; Index : Positive) return JSON.Value
+   is
+      R : constant Read_Results.Result := Applied_To_Patterns (Parts);
+   begin
+      Assert
+        (Read_Results.Is_Success (R),
+         "applies: " & (if Read_Results.Is_Success (R) then ""
+                        else Source_Errors.Image (Read_Results.Error (R))));
+      return JSON.Element
+        (JSON.Member_Value (To_JSON (Read_Results.Value (R)), "checks"),
+         Index);
+   end Check_After;
+
+   procedure Assert_Patterns_Fail
+     (Parts : String; Line, Column : Positive; Message : String)
+   is
+      R    : constant Read_Results.Result := Applied_To_Patterns (Parts);
+      Want : constant String :=
+        Source_Errors.Image (Source_Errors.Make (Message, Line, Column));
+   begin
+      Assert (not Read_Results.Is_Success (R), "fails: " & Parts);
+      if not Read_Results.Is_Success (R) then
+         Assert
+           (Source_Errors.Image (Read_Results.Error (R)) = Want,
+            "want " & Want & ", got "
+            & Source_Errors.Image (Read_Results.Error (R)));
+      end if;
+   end Assert_Patterns_Fail;
+
+   procedure A_Rule_In_One_Form_Replaces_The_Other
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert_JSON
+        (Check_After ("   Check Links_Listed [Rule => {""=="": [4, 4]}];", 1),
+         "{""name"": ""Links_Listed"", ""=="": [4, 4],"
+         & " ""message"": "":link is missing from References""}",
+         "Rule replaces Fails_When");
+      Assert_JSON
+        (Check_After
+           ("   Check Links_Listed [For_Each => ""body.blocks"","
+            & " Rule => {""=="": [4, 4]}, Where => {""=="": [5, 5]}];", 1),
+         "{""name"": ""Links_Listed"", ""=="": [4, 4],"
+         & " ""for_each"": ""body.blocks"", ""where"": {""=="": [5, 5]},"
+         & " ""message"": "":link is missing from References""}",
+         "a whole Rule replaces Fails_When");
+      Assert_JSON
+        (Check_After
+           ("   Check Old [Fails_When => [" & LF
+            & "[:note, folder, ""x""]]];", 2),
+         "{""name"": ""Old"", ""fails_when"": ["
+         & "[{""variable"": ""note""}, {""name"": ""folder""}, ""x""]],"
+         & " ""on"": ""create"", ""message"": ""old""}",
+         "Fails_When replaces Rule, When, For_Each and Where");
+      Assert_JSON
+        (JSON.Member_Value
+           (Check_After
+              ("   Check Links_Listed [Message => ""list :link""];", 1),
+            "message"),
+         """list :link""", "a message of its own");
+   end A_Rule_In_One_Form_Replaces_The_Other;
+
+   procedure An_Override_Is_Checked_With_The_Patterns
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      procedure Without_A_Rule (Name, Item : String) is
+      begin
+         Assert_Patterns_Fail
+           ("   Check Links_Listed [" & Name & " => " & Item & "];", 2, 24,
+            "the check 'Links_Listed' of x/v1 is written with 'Fails_When', "
+            & "so '" & Name & "' has no rule to go with; give 'Fails_When', "
+            & "or a whole 'Rule'");
+      end Without_A_Rule;
+
+      New_Patterns : constant String :=
+        "   Check Links_Listed [Fails_When => [" & LF
+        & "[:note, ""status"", :s]]";
+   begin
+      Without_A_Rule ("Where", "{""=="": [1, 1]}");
+      Without_A_Rule ("When", "{""=="": [1, 1]}");
+      Without_A_Rule ("For_Each", """body.blocks""");
+
+      Assert_Patterns_Fail
+        ("   Check Links_Listed [Message => ""no :lnk""];", 2, 35,
+         "':lnk' in the message is no variable of the rule");
+      Assert_Patterns_Fail
+        (New_Patterns & ", Message => ""m""];", 3, 9,
+         "the schema has no field 'status'");
+      --  The base's message has a variable the new patterns lack.
+      Assert_Patterns_Fail
+        (New_Patterns & "];" & LF & "   Field status [Type => String];",
+         2, 10, "':link' in the message is no variable of the rule");
+      Assert
+        (Read_Results.Is_Success
+           (Applied_To_Patterns
+              (New_Patterns & ", Message => "":s""];" & LF
+               & "   Field status [Type => String];")),
+         "a field the same override adds, further down");
+   end An_Override_Is_Checked_With_The_Patterns;
 
    procedure An_Override_Gives_The_Types (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -998,6 +1310,30 @@ package body Synapse.Core.Schema_Language.Tests is
       Register_Routine
         (T, An_Override_For_Another_Schema_Fails'Access,
          "An override of another name or version fails");
+      Register_Routine
+        (T, Fails_When_Is_Carried'Access,
+         "Fails_When is carried as patterns, with on and the message");
+      Register_Routine
+        (T, Wrong_Patterns_Fail_At_Their_Place'Access,
+         "A wrong pattern fails at its line and column");
+      Register_Routine
+        (T, Nothing_Of_JsonLogic_Stands_Beside_Fails_When'Access,
+         "Rule, When, For_Each and Where cannot stand beside Fails_When");
+      Register_Routine
+        (T, A_Check_Needs_A_Rule_In_One_Form'Access,
+         "A check and a lint need Fails_When or Rule");
+      Register_Routine
+        (T, Properties_Are_Fields_Of_The_Schema'Access,
+         "A property in a pattern is a field of the schema");
+      Register_Routine
+        (T, A_Message_Names_Variables_Of_The_Patterns'Access,
+         "A message names variables of the patterns");
+      Register_Routine
+        (T, A_Rule_In_One_Form_Replaces_The_Other'Access,
+         "An override's rule replaces one in the other form");
+      Register_Routine
+        (T, An_Override_Is_Checked_With_The_Patterns'Access,
+         "An override of a part with patterns is checked with them");
    end Register_Tests;
 
 end Synapse.Core.Schema_Language.Tests;

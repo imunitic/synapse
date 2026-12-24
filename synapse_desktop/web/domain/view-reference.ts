@@ -12,11 +12,12 @@ export interface ViewAttribute {
 
 export const VIEW_SHAPES: Record<ViewKind, string> = {
   view: `View Name [Description => "...",
-   Where  => {JsonLogic rule},
+   Where  => [[:note, folder, "tasks"], [:note, "status", "TODO"]],
    Fields => ["frontmatter.title"]];`,
   report: `Report Name [Description => "..."] {
    Section_Id [View => Name_Of_A_View, Title => "..."];
-   Other_Id   [Where => {JsonLogic rule}, Fields => ["..."]];
+   Other_Id   [Where  => [[:note, folder, "designs"]],
+               Fields => ["frontmatter.title"]];
 }`,
 }
 
@@ -28,9 +29,9 @@ export const VIEW_ATTRIBUTES: readonly ViewAttribute[] = [
   },
   {
     name: 'Where',
-    value: 'JSON object, required',
+    value: 'a list of patterns or a JSON object, required',
     meaning:
-      'A JsonLogic rule over `path`, `frontmatter`, `tags` and `content`. A note is a row when the rule is true for it. `glob` and `regexp` match a pattern against a string.',
+      'Which notes are rows: those the patterns fit. See Patterns below. A JSON object is the older form, a JsonLogic rule over `path`, `frontmatter`, `tags` and `content`.',
   },
   {
     name: 'Fields',

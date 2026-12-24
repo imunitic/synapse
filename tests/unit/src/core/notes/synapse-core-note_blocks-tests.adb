@@ -182,6 +182,17 @@ package body Synapse.Core.Note_Blocks.Tests is
       Assert (JSON.Length (Sections) = 2, "two paths");
    end A_Design_Notes_Status_Is_Its_Text;
 
+   procedure A_Code_Block_Has_No_Links (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Blocks : constant JSON.Value :=
+        Blocks_JSON
+          ("```" & LF & "[[X]]" & LF & "```" & LF & "a `[[Y]]` [[Z]]" & LF, 1);
+   begin
+      Expect (Blocks, 1, "code", "[[X]]", 1, 3, "", 1);
+      Expect (Blocks, 2, "paragraph", "a `[[Y]]` [[Z]]", 4, 1, "", 3,
+              "[""Z""]");
+   end A_Code_Block_Has_No_Links;
+
    --  Texts of paragraphs, fences and the lines that end a paragraph.
    type Text_Access is access constant String;
    type Text_List is array (Positive range <>) of Text_Access;
@@ -311,6 +322,8 @@ package body Synapse.Core.Note_Blocks.Tests is
       Register_Routine
         (T, A_Design_Notes_Status_Is_Its_Text'Access,
          "A design note's Status is its text");
+      Register_Routine
+        (T, A_Code_Block_Has_No_Links'Access, "A code block has no links");
       Register_Routine
         (T, Paragraphs_Are_The_Runs_Of_Paragraph_Lines'Access,
          "Paragraphs are the runs of paragraph lines");

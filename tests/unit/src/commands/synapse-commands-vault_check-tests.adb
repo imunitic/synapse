@@ -290,7 +290,8 @@ package body Synapse.Commands.Vault_Check.Tests is
       Assert
         (F.Console.Out_Text =
          Path (Dir, "vault/.synapse/views/Broken.synapse") &
-         ":1:23: 'Where' takes a JSON value, not an integer" & LF &
+         ":1:23: 'Where' takes a list of patterns or a JSON object, " &
+         "a JsonLogic rule" & LF &
          "1 notes: 1 schema-declaring (1 conformant, 0 violations), " &
          "0 legacy, 2 view and report files (1 problems)" & LF,
          "the problem with file, line and column, then the summary: " &
@@ -331,7 +332,7 @@ package body Synapse.Commands.Vault_Check.Tests is
          Out_Text : constant String := F.Console.Out_Text;
          Want     : constant String :=
            File & ":2:9: vault-note/v1 has no Lint 'No_Hard_Wrapp', and a "
-           & "new Lint needs 'Rule'" & LF;
+           & "new Lint needs 'Fails_When' or 'Rule'" & LF;
       begin
          Assert
            (Ada.Strings.Fixed.Index (Out_Text, Want) > 0,
@@ -397,6 +398,17 @@ package body Synapse.Commands.Vault_Check.Tests is
       Assert
         (Run (Env (F), Args ("--source", "-")) = 0,
          "a report naming the vault's view");
+      F.Console.Clear;
+      F.Console.Set_Stdin
+        ("View V [Fields => []," & LF &
+         "   Where => [ [:note, colour, ""red""] ]];" & LF);
+      Assert
+        (Run (Env (F), Args ("--source", "-")) = 1, "a pattern's wrong name");
+      Assert
+        (Ada.Strings.Fixed.Index
+           (F.Console.Out_Text, "2:23: a note has no name 'colour'; ") =
+         1,
+         "at the name in the pattern: " & F.Console.Out_Text);
       Remove (Dir);
    exception
       when others =>

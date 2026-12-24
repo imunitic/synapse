@@ -1,5 +1,6 @@
 with Ada.Strings.Fixed;
 
+with Synapse.Core.Patterns;
 with Synapse.Core.Schema_Pattern;
 with Synapse.Core.Schema_Rules;
 with Synapse.Core.Decimal_Image;
@@ -144,9 +145,40 @@ package body Synapse.Core.Schema_Checks is
       return Fine;
    end Condition_Rule;
 
+   --  An entry with `fails_when`: its patterns are read, `when`, `for_each`
+   --  and `where` cannot stand beside it, and `on` is `create`.
+   function Patterns_Rule
+     (Item : Value; Prefix : String; Rule : Value) return Check_Result
+   is
+      Read : constant Patterns.Rule_Results.Result :=
+        Patterns.From_JSON (Rule, Patterns.Note_Rule);
+   begin
+      for Key of Per_Item_Key_Names loop
+         if Has (Item, To_String (Key)) then
+            return
+              Bad
+                (Prefix & "." & To_String (Key) &
+                 ": cannot stand beside fails_when");
+         end if;
+      end loop;
+      if Has (Item, "on")
+        and then
+        (not String_At (Item, "on") or else Text_At (Item, "on") /= "create")
+      then
+         return Bad (Prefix & ".on: must be 'create'");
+      end if;
+      if not Patterns.Rule_Results.Is_Success (Read) then
+         return
+           Bad
+             (Prefix & "." & Schema_Rules.Patterns_Key & ": " &
+              To_String (Patterns.Rule_Results.Error (Read).Message));
+      end if;
+      return Fine;
+   end Patterns_Rule;
+
    --  `when`, `for_each` and `where`: allowed only Per_Item; then `when` and
    --  `where` are rules, `for_each` a non-empty string, and `where` needs
-   --  `for_each`.
+   --  `for_each`. `on` stands only beside `fails_when`.
    function Per_Item_Keys
      (Item     : Value; Prefix : String; Ops : JSON_Logic.Operator_Set'Class;
       Per_Item : Boolean) return Check_Result
@@ -158,9 +190,15 @@ package body Synapse.Core.Schema_Checks is
                return Bad (Prefix & "." & To_String (Key) & ": unsupported key");
             end if;
          end loop;
+         if Has (Item, "on") then
+            return Bad (Prefix & ".on: unsupported key");
+         end if;
          return Fine;
       end if;
 
+      if Has (Item, "on") then
+         return Bad (Prefix & ".on: needs fails_when");
+      end if;
       if Has (Item, "for_each")
         and then
         (not String_At (Item, "for_each")
@@ -200,7 +238,9 @@ package body Synapse.Core.Schema_Checks is
       end if;
       declare
          Keys_Result : constant Check_Result :=
-           Per_Item_Keys (Item, Prefix, Ops, Per_Item);
+           (if Per_Item and then Schema_Rules.Has_Patterns (Shape)
+            then Patterns_Rule (Item, Prefix, Shape.Rule)
+            else Per_Item_Keys (Item, Prefix, Ops, Per_Item));
       begin
          if not Note_Schema.Check_Results.Is_Success (Keys_Result) then
             return Keys_Result;
@@ -220,6 +260,9 @@ package body Synapse.Core.Schema_Checks is
          end if;
       end if;
 
+      if Per_Item and then Schema_Rules.Has_Patterns (Shape) then
+         return Fine;
+      end if;
       declare
          Converted : constant Schema_Rules.Rule_Result :=
            Schema_Rules.To_Rule (Schema_Rules.Rule_Object (Shape));

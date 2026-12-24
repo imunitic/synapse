@@ -257,7 +257,7 @@ export function templateFor(kind: ViewKind, id: string): string {
         '-- Say what this view shows.',
         `View ${id} [`,
         '   Description => "Say what this view shows.",',
-        '   Where       => {"==": [{"var": "frontmatter.status"}, "TODO"]},',
+        '   Where       => [[:note, "status", "TODO"]],',
         '   Fields      => ["frontmatter.title"]',
         '];',
         '',

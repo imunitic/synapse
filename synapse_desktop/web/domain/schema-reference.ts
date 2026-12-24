@@ -20,11 +20,13 @@ Schema Name [Version => 1, Description => "What the note is for."] {
    Section Summary;
    Section Details [Required => False];
 
-   Check Filename_Is_Title [Rule => {"eq": [{"var": "filename.stem"},
-                                            {"var": "frontmatter.title"}]},
+   Check Filename_Is_Title [Fails_When => [[:note, file_name, :file],
+                                           [:note, "title", :title],
+                                           [ne, :file, :title]],
                             Message => "the file name must be the title"];
-   Lint  Short_Summary     [Rule => {"<=": [{"var": "body.sections.Summary.words"}, 200]},
-                            Message => "the Summary is long", Severity => Warn];
+   Lint  Short_Summary     [Fails_When => [["Summary", words, :words],
+                                           [gt, :words, 200]],
+                            Message => "the Summary has :words words", Severity => Warn];
 }`,
   override: `-- Changes to a shipped schema; only the parts named here change.
 Override Vault_Note [Version => 1] {
@@ -55,15 +57,27 @@ export interface SchemaPart {
   attributes: readonly ViewAttribute[]
 }
 
+const FAILS_WHEN: ViewAttribute = {
+  name: 'Fails_When',
+  value: 'a list of patterns',
+  meaning: 'What is wrong: it fails when the patterns fit. See Patterns below.',
+}
+
+// The older form of a rule, in JsonLogic.
 const RULE_ATTRIBUTES: readonly ViewAttribute[] = [
   {
-    name: 'When',
+    name: 'Rule',
     value: 'JSON object',
+    meaning: 'The older form, in place of `Fails_When`: a JsonLogic rule that has to be true.',
+  },
+  {
+    name: 'When',
+    value: 'JSON object, with `Rule`',
     meaning: 'A rule over the note. It runs only when this is true.',
   },
   {
     name: 'For_Each',
-    value: 'string',
+    value: 'string, with `Rule`',
     meaning: 'The path of a list, such as `body.blocks`. The rule runs once for each item.',
   },
   {
@@ -226,13 +240,15 @@ export const SCHEMA_PARTS: readonly SchemaPart[] = [
   },
   {
     kind: 'Check',
-    about: 'A rule every write must satisfy. A note that fails it is not written.',
+    about:
+      'A rule every write must satisfy. A note that fails it is not written. It has either `Fails_When` or `Rule`.',
     attributes: [
-      { name: 'Rule', value: 'JSON object, required', meaning: 'What has to be true.' },
+      FAILS_WHEN,
       {
         name: 'Message',
         value: 'string, required',
-        meaning: 'What the writer is told when it is not.',
+        meaning:
+          'What the writer is told when it fails. A variable of the patterns, such as `:link`, is replaced by its value.',
       },
       { name: 'On', value: '`Create`', meaning: 'It runs only when the note is created.' },
       ...RULE_ATTRIBUTES,
@@ -240,10 +256,14 @@ export const SCHEMA_PARTS: readonly SchemaPart[] = [
   },
   {
     kind: 'Lint',
-    about: 'A rule that gives advice.',
+    about: 'A rule that gives advice. It has either `Fails_When` or `Rule`.',
     attributes: [
-      { name: 'Rule', value: 'JSON object, required', meaning: 'What should be true.' },
-      { name: 'Message', value: 'string', meaning: 'What the writer is told when it is not.' },
+      FAILS_WHEN,
+      {
+        name: 'Message',
+        value: 'string',
+        meaning: 'As for a check. Default: `rule failed: ` and the rule.',
+      },
       {
         name: 'Severity',
         value: '`Ignore`, `Warn` or `Error`',
@@ -254,7 +274,7 @@ export const SCHEMA_PARTS: readonly SchemaPart[] = [
   },
 ]
 
-// What a rule can read, by the path after `var`.
+// What a JsonLogic rule can read, by the path after `var`.
 export const RULE_PATHS: readonly ViewAttribute[] = [
   {
     name: 'frontmatter.title',
@@ -285,30 +305,5 @@ export const RULE_PATHS: readonly ViewAttribute[] = [
   },
 ]
 
-export interface RuleExample {
-  says: string
-  rule: string
-}
-
-// Rules as they are often needed. A test runs each through the check of the language.
-export const RULE_EXAMPLES: readonly RuleExample[] = [
-  {
-    says: 'The Summary has at least one word.',
-    rule: '{">": [{"var": "body.sections.Summary.words"}, 0]}',
-  },
-  {
-    says: 'The note has a References section.',
-    rule: '{"in": ["References", {"var": "body.section_names"}]}',
-  },
-  {
-    says: 'A closed note has an Outcome.',
-    rule: '{"or": [{"!=": [{"var": "frontmatter.status"}, "CLOSED"]},\n        {">": [{"var": "body.sections.Outcome.words"}, 0]}]}',
-  },
-  {
-    says: 'No paragraph is wrapped by hand, with `For_Each => "body.blocks"`.',
-    rule: '{"or": [{"!=": [{"var": "kind"}, "paragraph"]}, {"==": [{"var": "lines"}, 1]}]}',
-  },
-]
-
 export const RULE_WORDS =
-  'A rule is a JSON object with one operator and its arguments: `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `and`, `or`, `xor`, `in`, `all`, `glob`, `regexp`, `starts_with` and `var`, which reads a value of the note. `eq`, `ne`, `lt`, `lte`, `gt`, `gte` and `not` are other names for the first seven.'
+  'The older form, `Rule => {...}`, says what has to be true instead. It is a JSON object with one operator and its arguments: `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `and`, `or`, `xor`, `in`, `all`, `glob`, `regexp`, `starts_with` and `var`, which reads a value of the note. `eq`, `ne`, `lt`, `lte`, `gt`, `gte` and `not` are other names for the first seven.'

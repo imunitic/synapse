@@ -223,9 +223,9 @@ The counting is easy because the tooling is one binary whose vault access is a s
 `Disk_Store` has real `Search`/`Link_Graph`/`Renamer` of its own (rarity-weighted ranking, wikilink
 resolution, rename-with-referrer-rewrite), not stubs, and it is the only backend the `vault-*`
 commands ever reach -- `git`, the one optional integration, layers a commit lifecycle over `write`/
-`renamer` without touching how any of this resolves. `vault-search`'s structured JsonLogic filtering
-(`Core.Vault_Query`) is built the same way: `Store.List` + `Store.Read` per candidate + pure JsonLogic
-evaluation, one code path under every backend.
+`renamer` without touching how any of this resolves. `vault-search`'s structured filtering
+(`Core.Vault_Query`) is built the same way: `Store.List` + `Store.Read` per candidate + pure evaluation
+of the rule, patterns or JsonLogic, one code path under every backend.
 
 Not yet decided: whether the Code Cache ships as a separate repo, given it needs only `git` and
 a C compiler to stand alone as `git ls-files → tags-cache → build-refs → callers`. libtree-sitter is

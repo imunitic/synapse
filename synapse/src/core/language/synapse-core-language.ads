@@ -23,9 +23,31 @@ package Synapse.Core.Language is
       Column : Positive := 1;
    end record;
 
+   type Term_Kind is
+     (Variable_Term, Word_Term, Text_Term, Number_Term, List_Term);
+
+   --  One term of a list of patterns. Text is a variable's name without the
+   --  colon, a word, or a text. A list's items follow it directly; Last is the
+   --  index of the last term inside the list, and the term's own index for any
+   --  other kind and for an empty list.
+   type Term is record
+      Kind   : Term_Kind := Word_Term;
+      Line   : Positive := 1;
+      Column : Positive := 1;
+      Text   : Ada.Strings.Unbounded.Unbounded_String;
+      Number : Long_Long_Integer := 0;
+      Last   : Positive := 1;
+   end record;
+
+   package Term_Vectors is new Ada.Containers.Vectors (Positive, Term);
+
+   --  How deep the lists of a list of patterns may nest, the outer one
+   --  counted.
+   Max_List_Depth : constant := 32;
+
    --  The right-hand side of `=>`.
    type Value_Kind is
-     (Name_Value, String_Value, Integer_Value, JSON_Value);
+     (Name_Value, String_Value, Integer_Value, JSON_Value, Pattern_Value);
 
    type Value (Kind : Value_Kind := Name_Value) is record
       Line   : Positive := 1;
@@ -44,6 +66,10 @@ package Synapse.Core.Language is
          when JSON_Value =>
             Source : Ada.Strings.Unbounded.Unbounded_String;
             Json   : Synapse.Core.JSON.Value;
+
+         when Pattern_Value =>
+            --  A list of patterns, the outer list first.
+            Terms : Term_Vectors.Vector;
       end case;
    end record;
 
