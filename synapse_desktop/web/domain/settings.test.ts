@@ -3,6 +3,7 @@ import type { CliResult, Transport } from '../../shared/transport.ts'
 import { fakeTransport } from './fake-transport.ts'
 import {
   clearSetting,
+  defaultChoice,
   groupOf,
   isWholeNumber,
   joinItems,
@@ -213,5 +214,12 @@ describe('groups', () => {
     ]
     expect(shown).toHaveLength(keys.length - 1)
     expect(groupOf('A_SETTING_THAT_IS_NEW')).toBe('graph')
+  })
+})
+
+describe('defaultChoice', () => {
+  it('says what the default is, when there is one', () => {
+    expect(defaultChoice({ default: 'light' })).toBe('default (light)')
+    expect(defaultChoice({ default: null })).toBe('default')
   })
 })

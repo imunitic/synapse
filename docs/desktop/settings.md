@@ -56,7 +56,7 @@ The settings of the code index and the code cache under it: where grammars are k
 
 ## Brain
 
-What Synapse remembers by itself, and which parts of it run. [Synapse Brain](../synapse/synapse-brain.md) explains what the parts do, and what the [deep sleep](../synapse/synapse-brain.md#deep-sleep) costs. A part is switched `on` or `off`, except for the daily sleep, where you choose `off`, `light` or `deep`; only `deep` uses a model. `default` leaves the setting out of `synapse.conf`. [synapse-config](../synapse/synapse-config.md) says what each setting does.
+What Synapse remembers by itself, and which parts of it run. [Synapse Brain](../synapse/synapse-brain.md) explains what the parts do, and what the [deep sleep](../synapse/synapse-brain.md#deep-sleep) costs. A part is switched `on` or `off`, except for the daily sleep, where you choose `off`, `light` or `deep`; only `deep` uses a model. The first choice, such as `default (light)`, leaves the setting out of `synapse.conf` and says what applies then. [synapse-config](../synapse/synapse-config.md) says what each setting does.
 
 ## Environment
 
