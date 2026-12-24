@@ -1,5 +1,7 @@
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { layoutOf, MAP } from '../web/domain/brain-layout.ts'
+import { fakeEntry } from '../web/domain/fake-brain.ts'
 import { expect, test, type Locator, type Page } from './fixtures.ts'
 import {
   brain,
@@ -26,10 +28,21 @@ const LABELS = 'The label printer jams on thin paper.'
 const STAND = 'It opens in May.'
 const GONE = 'The brain no longer holds this entry.'
 
-// The map is 1000 by 720 units, in the middle of its canvas. The first topic has the first place,
-// and where it stands is in the centre of that.
-const MAP = { width: 1000, height: 720 }
-const FIRST_PLACE = { x: 222, y: 315 }
+// Where a stand of the topic "shop" and the session it comes from are, when the brain holds nothing
+// else.
+const ALONE = layoutOf(
+  [
+    fakeEntry('e-1', {
+      type: 'experience',
+      kind: 'stand',
+      topic: 'shop',
+      source: 'episode claude:s1',
+    }),
+  ],
+  { 'topic:shop': 0 },
+)
+const STAND_PLACE = ALONE.points[0]!
+const SESSION_PLACE = ALONE.roots[0]!
 
 function learn(text: string, cue: string, topic = 'shop'): string {
   return brain(
@@ -105,7 +118,9 @@ test('the button in the panel opens one tab with the map', async ({ page }) => {
   learn('Book the train early.', 'train ticket', 'travel')
   await openMap(page)
   await expect(showingPage(page)).toContainText('2 fragments, 1 experience, 2 topics')
-  await expect(canvas(page)).toHaveAccessibleName(/Regions: shop with 2, travel with 1\./)
+  await expect(canvas(page)).toHaveAccessibleName(
+    /Topics: shop with 2, travel with 1\. Layers: Lessons with 2, Experiences with 1, Sessions with 1\./,
+  )
 
   await sidePanel(page).getByRole('button', { name: 'Open the map' }).click()
   await expect(page.getByRole('tab', { name: 'Brain', exact: true })).toHaveCount(1)
@@ -129,7 +144,7 @@ test('a click on a point marks its line, in a closed topic too', async ({ page }
   await openMap(page)
   await expect(topicButton(page, 'shop')).toHaveAttribute('aria-expanded', 'false')
 
-  await clickMap(page, FIRST_PLACE)
+  await clickMap(page, STAND_PLACE)
   await expect(topicButton(page, 'shop')).toHaveAttribute('aria-expanded', 'true')
   await expect(line(page, 'Where it stands')).toHaveAttribute('aria-current', 'true')
   await expect(card(page, 'Marked')).toContainText(STAND)
@@ -138,6 +153,41 @@ test('a click on a point marks its line, in a closed topic too', async ({ page }
   await clickMap(page, { x: 5, y: 5 })
   await expect(card(page, 'Lit last')).toBeVisible()
   await expect(line(page, 'Where it stands')).not.toHaveAttribute('aria-current', /.*/)
+})
+
+test('a click on a session shows what comes from it, and leads to each entry', async ({ page }) => {
+  writeStand(STAND)
+  await openMap(page)
+  await clickMap(page, SESSION_PLACE)
+  const session = card(page, 'Marked')
+  await expect(session.getByRole('heading', { name: 'Session' })).toBeVisible()
+  await expect(session).toContainText('A session of claude')
+
+  await session.getByRole('button', { name: 'Where shop stands' }).click()
+  await expect(session.getByRole('heading', { name: 'Session' })).toHaveCount(0)
+  await expect(session).toContainText(STAND)
+  await expect(line(page, 'Where it stands')).toHaveAttribute('aria-current', 'true')
+})
+
+test('a click on a note shows what comes from it and opens it', async ({ page }) => {
+  const vault = join(world().root, 'map-vault')
+  mkdirSync(join(vault, 'research'), { recursive: true })
+  writeFileSync(join(vault, 'research', 'Paper.md'), '# Paper\n\nThin paper jams.\n')
+  writeFileSync(world().conf, `${readFileSync(world().conf, 'utf8')}SYNAPSE_VAULT_DIR=${vault}\n`)
+  try {
+    const id = brain(
+      ['learn', '--cue', 'label printer', '--source', 'research/Paper.md'],
+      LABELS,
+    ).trim()
+    const [note] = layoutOf([fakeEntry(id, { topic: '', source: 'research/Paper.md' })], {}).roots
+    await openMap(page)
+    await clickMap(page, note!)
+    await expect(card(page, 'Marked')).toContainText(LABELS)
+    await card(page, 'Marked').getByRole('button', { name: 'Open the note' }).click()
+    await expect(showingPage(page).getByRole('heading', { level: 1, name: 'Paper' })).toBeVisible()
+  } finally {
+    rmSync(vault, { recursive: true, force: true })
+  }
 })
 
 test('a prompt lights the entry it woke', async ({ page }) => {
@@ -318,7 +368,7 @@ test('looking at the map writes nothing to the brain', async ({ page }) => {
   const record = join(world().work, 'brain', 'record.jsonl')
   const before = readFileSync(record, 'utf8')
   await openMap(page)
-  await clickMap(page, FIRST_PLACE)
+  await clickMap(page, STAND_PLACE)
   await expect(card(page, 'Marked')).toContainText(STAND)
   await slider(page).focus()
   await page.keyboard.press('Home')

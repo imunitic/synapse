@@ -5263,6 +5263,7 @@ a.attention-link:hover {
 }
 
 .brain-events,
+.brain-from,
 .brain-legend {
   display: flex;
   flex-direction: column;
@@ -5270,6 +5271,14 @@ a.attention-link:hover {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* Two lines of each entry, since a lesson can be long. */
+.brain-from .link {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .brain-events li {
@@ -5308,6 +5317,10 @@ a.attention-link:hover {
 
 .brain-legend-mark[data-kind='stopped'] .brain-legend-glow {
   fill: var(--glow-stopped);
+}
+
+.brain-legend-mark[data-kind='root'] {
+  fill: var(--text);
 }
 
 .brain-legend-ring {

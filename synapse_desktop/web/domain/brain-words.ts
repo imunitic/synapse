@@ -91,15 +91,16 @@ export function happeningText(
   return `${topicLabel(event.topic)}: ${phrase()}`
 }
 
-// What the picture is called for somebody who does not see it. A region that holds nothing is left
-// out: everywhere is always on the map.
+// What the picture is called for somebody who does not see it.
 export function mapLabel(layout: BrainLayout, scene: Scene): string {
-  const regions = layout.regions
+  const topics = layout.regions.map(({ label, count }) => `${label} with ${count}`)
+  const layers = layout.layers
     .filter(({ count }) => count > 0)
     .map(({ label, count }) => `${label} with ${count}`)
   return [
     'Map of the brain.',
-    ...(regions.length === 0 ? [] : [`Regions: ${regions.join(', ')}.`]),
+    ...(topics.length === 0 ? [] : [`Topics: ${topics.join(', ')}.`]),
+    ...(layers.length === 0 ? [] : [`Layers: ${layers.join(', ')}.`]),
     `Lit: ${scene.points.size}.`,
   ].join(' ')
 }

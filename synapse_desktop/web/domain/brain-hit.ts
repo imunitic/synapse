@@ -1,15 +1,15 @@
-// Which point of the map of the brain is under the pointer.
+// What on the map of the brain is under the pointer: an entry, a session or a note.
 
 import { quadtree } from 'd3-quadtree'
-import type { MapPoint } from './brain-layout.ts'
+import type { Spot } from './brain-layout.ts'
 
 // How far beside a point the pointer still hits it, in units of the map.
 const REACH = 4
 
 // Answers the address of the point at a place of the map, null when none is there. Of several the
 // one whose centre is nearest wins.
-export function hitTester(points: readonly MapPoint[]): (x: number, y: number) => string | null {
-  const tree = quadtree<MapPoint>(
+export function hitTester(points: readonly Spot[]): (x: number, y: number) => string | null {
+  const tree = quadtree<Spot>(
     [...points],
     (point) => point.x,
     (point) => point.y,
