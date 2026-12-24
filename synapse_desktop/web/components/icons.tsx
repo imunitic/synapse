@@ -92,6 +92,12 @@ export const BrainIcon = () => (
   </Icon>
 )
 
+export const MapIcon = () => (
+  <Icon>
+    <path d="M9 5l-5 2v12l5-2 6 2 5-2V5l-5 2zM9 5v12M15 7v12" />
+  </Icon>
+)
+
 export const HomeIcon = () => (
   <Icon>
     <path d="M4 11l8-7 8 7M6 10v9h12v-9M10 19v-5h4v5" />

@@ -181,6 +181,46 @@ describe('the pages of the brain', () => {
   })
 })
 
+describe('the map of the brain', () => {
+  const map = { kind: 'brain-map' } as const
+  const mark = (address: string | null): Action => ({ type: 'markBrainEntry', address })
+
+  it('is one page of the section Brain, opened once', () => {
+    expect(pageId(map)).toBe('brain-map')
+    expect(pageTitle(map)).toBe('Brain')
+    expect(sectionOf(map)).toEqual({ section: 'brain' })
+    expect(sidebarOf(map)).toBeNull()
+    const opened = run([
+      { type: 'openPage', page: map },
+      { type: 'openPage', page: settings },
+      { type: 'openPage', page: map },
+    ])
+    expect(opened.tabs.map((t) => t.id)).toEqual(['brain-map', 'settings:general'])
+    expect(opened).toMatchObject({ activeId: 'brain-map', section: 'brain' })
+  })
+
+  it('has one marked entry at most, and marking opens no tab', () => {
+    const opened = run([{ type: 'openPage', page: map }])
+    expect(opened.brainMarked).toBeNull()
+    const marked = run([mark('f-1a2b3c4d'), mark('stand:shop')], opened)
+    expect(marked).toEqual({ ...opened, brainMarked: 'stand:shop' })
+    expect(run([mark(null)], marked).brainMarked).toBeNull()
+  })
+
+  it('takes its mark with it when its tab is closed, and only then', () => {
+    const marked = run([
+      { type: 'openPage', page: settings },
+      { type: 'openPage', page: map },
+      mark('f-1a2b3c4d'),
+    ])
+    const other = run([{ type: 'closeTab', id: 'settings:general' }], marked)
+    expect(other.brainMarked).toBe('f-1a2b3c4d')
+    const closed = run([{ type: 'closeTab', id: 'brain-map' }], marked)
+    expect(closed.brainMarked).toBeNull()
+    expect(closed.tabs.map((t) => t.id)).toEqual(['settings:general'])
+  })
+})
+
 describe('the new note page', () => {
   it('is one tab, with its own id and title, that opening again does not repeat', () => {
     const page = { kind: 'new-note' } as const

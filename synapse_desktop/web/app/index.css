@@ -57,6 +57,17 @@
   --glow-bg: #2f2a4d;
   --glow-stopped: #f87171;
   --glow-stopped-bg: #3a2020;
+  /* The map of the brain: its regions by their places, the last is everywhere, and its light. */
+  --brain-0: #60a5fa;
+  --brain-1: #4ade80;
+  --brain-2: #c084fc;
+  --brain-3: #facc15;
+  --brain-4: #fb923c;
+  --brain-5: #2dd4bf;
+  --brain-6: #f472b6;
+  --brain-7: #a1a1aa;
+  --brain-light: #fde68a;
+  --brain-flash: #fffbeb;
   --font: system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   color-scheme: dark;
@@ -116,6 +127,16 @@
   --glow-bg: #ede9fe;
   --glow-stopped: #dc2626;
   --glow-stopped-bg: #fee2e2;
+  --brain-0: #2563eb;
+  --brain-1: #15803d;
+  --brain-2: #9333ea;
+  --brain-3: #a16207;
+  --brain-4: #c2410c;
+  --brain-5: #0f766e;
+  --brain-6: #be185d;
+  --brain-7: #52525b;
+  --brain-light: #d97706;
+  --brain-flash: #f59e0b;
   color-scheme: light;
 }
 

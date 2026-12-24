@@ -156,6 +156,8 @@ export type Page =
   | { kind: 'new-schema' }
   // An entry of the brain, by its id; the title is its line in the list when it was opened.
   | { kind: 'brain-entry'; id: string; title: string }
+  // The map of the brain.
+  | { kind: 'brain-map' }
   // The terminals: one page with a tab for each session.
   | { kind: 'terminals' }
   // Where a shell, or a harness in a folder it works in, is started.
@@ -213,6 +215,8 @@ export interface ShellState {
   // The restarts asked for, by the id of the run. They are kept here, so that a start under way and
   // why one failed outlive the page and the panel that asked.
   restarts: Record<string, Restart>
+  // The entry of the brain that is marked on the map and in the panel, by its address.
+  brainMarked: string | null
 }
 
 // The run dialog of a pipeline, by the pipeline's name. `opening` tells one opening from the next,
@@ -252,6 +256,7 @@ export const initialState: ShellState = {
   runDialog: null,
   runDialogsOpened: 0,
   restarts: {},
+  brainMarked: null,
 }
 
 // The state the app starts in: the home page open.
@@ -332,6 +337,8 @@ export type Action =
   | { type: 'closeRunDialog' }
   // How far the restart of a run has got; with none, there is no restart of it.
   | { type: 'setRestart'; id: string; restart: Restart | null }
+  // An entry of the brain is marked, by its address; with none, the mark is taken away.
+  | { type: 'markBrainEntry'; address: string | null }
 
 // Opens the terminal of an interactive run of a pipeline, in `folder`.
 export function openRunTerminal(
@@ -385,6 +392,8 @@ export function pageId(page: Page): string {
       return 'new-schema'
     case 'brain-entry':
       return `brain-entry:${page.id}`
+    case 'brain-map':
+      return 'brain-map'
     case 'terminals':
       return 'terminals'
     case 'launch':
@@ -422,6 +431,8 @@ export function pageTitle(page: Page): string {
       return 'New schema'
     case 'brain-entry':
       return page.title
+    case 'brain-map':
+      return 'Brain'
     case 'terminals':
       return 'Terminals'
     case 'launch':
@@ -443,8 +454,9 @@ export function tabTitle(
 }
 
 // The section of the rail a page belongs to, when it belongs to one: the notes are in the vault,
-// an entry of the brain is in the brain, the runs are executions, a definition is a definition of
-// its kind. The pages of the rail's own buttons, above its divider, belong to no section.
+// the map of the brain and an entry of it are in the brain, the runs are executions, a definition is
+// a definition of its kind. The pages of the rail's own buttons, above its divider, belong to no
+// section.
 export function sectionOf(page: Page): { section: RailSection; kind?: DefinitionKind } | null {
   switch (page.kind) {
     case 'note':
@@ -456,6 +468,7 @@ export function sectionOf(page: Page): { section: RailSection; kind?: Definition
     case 'new-schema':
       return { section: 'vault' }
     case 'brain-entry':
+    case 'brain-map':
       return { section: 'brain' }
     case 'execution':
       return { section: 'executions' }
@@ -839,6 +852,9 @@ function step(state: ShellState, action: Action): ShellState {
             : { ...state.restarts, [action.id]: action.restart },
       }
 
+    case 'markBrainEntry':
+      return { ...state, brainMarked: action.address }
+
     case 'definitionCreated': {
       const opened = reduce(reduce(state, { type: 'closeTab', id: action.closeId }), {
         type: 'openPage',
@@ -889,6 +905,10 @@ function step(state: ShellState, action: Action): ShellState {
           changesShut: without(state.changesShut, closing.id),
           changesChosen: without(state.changesChosen, closing.id),
         }
+      // The mark is the map's, and goes with it.
+      if (action.id === 'brain-map') {
+        return { ...state, tabs, activeId, sidebarsOpen, brainMarked: null }
+      }
       // Closing the terminals page ends the sessions in it, except an interactive run that is going
       // on: closing the tab is not stopping the run, which stays where it can be shown again.
       if (action.id !== 'terminals') return { ...state, tabs, activeId, sidebarsOpen }

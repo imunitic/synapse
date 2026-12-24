@@ -215,9 +215,10 @@ describe('refuseCli', () => {
     expect(refuseCli('synapse-pipeline', ['projects'])).toMatch(/not allowed/)
   })
 
-  it('allows the four forms of brain the page needs, and nothing else of it', () => {
+  it('allows the five forms of brain the page needs, and nothing else of it', () => {
     for (const rest of [
       ['list', '--format', 'json'],
+      ['log', '--since', '2026-01-31T09:00:00Z', '--format', 'json'],
       ['pin', 'f-0a1b2c3d'],
       ['unpin', 'f-0a1b2c3d'],
       ['forget', 'f-0a1b2c3d'],
@@ -245,6 +246,12 @@ describe('refuseCli', () => {
       ['forget', 'e-0a1b2c3d', 'f-0a1b2c3d'],
       ['log'],
       ['log', '--follow', '--format', 'json'],
+      ['log', '--since', '2026-01-31T09:00:00Z', '--format', 'json', '--follow'],
+      ['log', '--since', '2026-01-31T09:00:00Z', '--format', 'text'],
+      ['log', '--since', '2026-01-31', '--format', 'json'],
+      ['log', '--since', '2026-01-31T09:00:00+01:00', '--format', 'json'],
+      ['log', '--since', '2026-01-31T09:00:00Z\n', '--format', 'json'],
+      ['log', '--since', '2026-01-31T09:00:00Z', '--format', 'json', 'x'],
       ['learn', 'x'],
       ['sleep'],
       ['ask', 'x'],

@@ -5081,6 +5081,170 @@ a.attention-link:hover {
   display: flex;
 }
 
+/* The map: as wide as there is room, with the sides of `MAP`, and low enough that the day below it is
+   seen too. Its text is drawn in this size. */
+.brain-canvas {
+  display: block;
+  width: 100%;
+  max-height: 65vh;
+  aspect-ratio: 1000 / 720;
+  font-size: 0.8125rem;
+}
+
+.brain-canvas[data-over-point] {
+  cursor: pointer;
+}
+
+/* The page of the map: what is beside it goes below it when the page is narrow, which also depends on
+   the panels, so not on the window. */
+.page.brain-map {
+  max-width: none;
+  container-type: inline-size;
+}
+
+.brain-map p {
+  margin: 0;
+}
+
+.brain-map .facts {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.brain-map-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: 16px;
+  align-items: start;
+}
+
+.brain-map-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+@container (max-width: 48rem) {
+  .brain-map-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.brain-day-head {
+  flex-wrap: wrap;
+}
+
+/* The slider lies over the bars. Its thumb is not seen, since the line in the bars shows the time. */
+.brain-bars {
+  position: relative;
+  height: 4rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.brain-bars svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--glow);
+}
+
+.brain-bars line {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+.brain-bars input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.brain-bars input:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.brain-bars input::-webkit-slider-runnable-track {
+  height: 100%;
+}
+
+.brain-bars input::-webkit-slider-thumb {
+  appearance: none;
+  width: 2px;
+  height: 100%;
+  background: transparent;
+}
+
+.brain-hours {
+  display: block;
+  width: 100%;
+  height: 1.125rem;
+  overflow: visible;
+  fill: var(--muted);
+  font-size: 0.75rem;
+}
+
+.brain-events,
+.brain-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.brain-events li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.brain-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brain-legend-mark {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: var(--brain-0);
+}
+
+.brain-legend-glow {
+  fill: var(--brain-light);
+  opacity: 0.35;
+}
+
+.brain-legend-mark[data-kind='used'] .brain-legend-glow {
+  opacity: 0.8;
+}
+
+.brain-legend-mark[data-kind='stopped'] {
+  fill: var(--glow-stopped);
+}
+
+.brain-legend-mark[data-kind='stopped'] .brain-legend-glow {
+  fill: var(--glow-stopped);
+}
+
+.brain-legend-ring {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+
 /* The tab of an entry: its text with the lines it has, and one long word does not widen it. */
 .brain-text {
   margin: 0;

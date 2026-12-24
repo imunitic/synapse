@@ -159,7 +159,7 @@ function experienceEntry(item: Experience): BrainEntry {
   }
 }
 
-function failure(action: string, stderr: string): Error {
+export function failure(action: string, stderr: string): Error {
   const said = stderr.trim()
   return new Error(said === '' ? `brain ${action} failed` : said)
 }
@@ -191,7 +191,7 @@ export async function readBrain(transport: Transport): Promise<BrainList> {
   }
 }
 
-function isStand(entry: BrainEntry): boolean {
+export function isStand(entry: BrainEntry): boolean {
   return entry.type === 'experience' && entry.kind === 'stand'
 }
 
@@ -216,10 +216,15 @@ export function topicsOf(entries: readonly BrainEntry[], query: string): BrainTo
   return [...byTopic]
     .map(([topic, held]) => ({
       topic,
-      label: topic === '' ? 'everywhere' : topic,
+      label: topicLabel(topic),
       entries: held.sort((a, b) => rankOf(a) - rankOf(b)),
     }))
     .sort((a, b) => b.entries.length - a.entries.length || a.label.localeCompare(b.label))
+}
+
+// What a topic is called. What has none is everywhere.
+export function topicLabel(topic: string): string {
+  return topic === '' ? 'everywhere' : topic
 }
 
 // How a tab names the entry it shows. Where a topic stands gets a new id each time it is written, every

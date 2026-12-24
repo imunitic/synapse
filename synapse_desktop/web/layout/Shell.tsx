@@ -371,6 +371,10 @@ export function Shell() {
                         onRestartChange={(id, restart) =>
                           dispatch({ type: 'setRestart', id, restart })
                         }
+                        brainMarked={state.brainMarked}
+                        onMarkBrainEntry={(address) =>
+                          dispatch({ type: 'markBrainEntry', address })
+                        }
                         onDismissRun={(session) => {
                           clearReview(session)
                           dispatch({ type: 'closeTerminal', id: session })
@@ -537,6 +541,8 @@ export function Shell() {
     </HomeCardsProvider>
   )
   const brainShown =
-    (state.panelOpen && state.section === 'brain') || active?.page.kind === 'brain-entry'
+    (state.panelOpen && state.section === 'brain') ||
+    active?.page.kind === 'brain-entry' ||
+    active?.page.kind === 'brain-map'
   return <BrainProvider listShown={brainShown}>{shell}</BrainProvider>
 }

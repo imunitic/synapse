@@ -15,7 +15,7 @@ These pages are for a person who uses the app. They say what each area of the ap
 - [Executions](executions.md): follow a run, answer it when it needs you and review what it changed.
 - [Links into the app](links.md): open a note, a run, a pipeline or a filled-in run dialog from a link or a terminal.
 - [Vault and notes](vault.md): browse the vault, read and edit notes, and make new ones.
-- [Brain](brain.md): see what Synapse remembers by itself and what of it is in use, and pin or forget an entry.
+- [Brain](brain.md): see what Synapse remembers by itself and what of it is in use, in a list and on a map, and pin or forget an entry.
 - [Settings](settings.md): the work directory, the vault, projects and conventions, the code index, the environment, terminals, and the Integrations page.
 
 ## Other readers

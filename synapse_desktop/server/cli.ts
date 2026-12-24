@@ -258,19 +258,28 @@ function refuseSchema(args: readonly string[]): string | null {
 // The id of a fragment, and that of a fragment or an experience.
 const FRAGMENT_ID = /^f-[0-9a-f]{8}$/
 const BRAIN_ID = /^[ef]-[0-9a-f]{8}$/
+// A time in UTC, such as 2026-01-31T09:00:00Z.
+const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
 
-// `brain list --format json`, `brain pin <fragment>`, `brain unpin <fragment>` and
-// `brain forget <fragment or experience>`, and nothing else of `synapse brain`.
+// Five forms and nothing else of `synapse brain`: `brain list --format json`,
+// `brain log --since <time> --format json`, `brain pin <fragment>`, `brain unpin <fragment>`
+// and `brain forget <fragment or experience>`.
 function refuseBrain(args: readonly string[]): string | null {
   const [, action, ...rest] = args
   const [first = '', second] = rest
   const fits =
     (action === 'list' && rest.length === 2 && first === '--format' && second === 'json') ||
+    (action === 'log' &&
+      rest.length === 4 &&
+      first === '--since' &&
+      UTC_TIME.test(second ?? '') &&
+      rest[2] === '--format' &&
+      rest[3] === 'json') ||
     ((action === 'pin' || action === 'unpin') && rest.length === 1 && FRAGMENT_ID.test(first)) ||
     (action === 'forget' && rest.length === 1 && BRAIN_ID.test(first))
   return fits
     ? null
-    : 'brain takes only list with --format json, or pin, unpin or forget with an id'
+    : 'brain takes only list with --format json, log with --since <time> and --format json, or pin, unpin or forget with an id'
 }
 
 // The reason the call is refused, or null when it may run.

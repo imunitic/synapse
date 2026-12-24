@@ -2,6 +2,7 @@
 // context, and the hook that reads it.
 
 import { createContext, useContext } from 'react'
+import type { BrainMessage } from '../../shared/brain.ts'
 import type { BrainList } from '../domain/brain.ts'
 import type { Glows } from '../domain/brain-glow.ts'
 import type { LoadState } from './useLoad.ts'
@@ -11,6 +12,8 @@ export interface BrainApi {
   list: LoadState<BrainList>
   reload: () => void
   glows: Glows
+  // Hands on each message of the one subscription, also `began`, until the answer is called.
+  listen: (onMessage: (message: BrainMessage) => void) => () => void
 }
 
 // What BrainProvider (its own file, so that a hot update cannot make a second context) supplies.
