@@ -985,6 +985,60 @@ package body Synapse.Commands.Brain.Tests is
          raise;
    end A_Stand_Restarts_The_Count;
 
+   procedure Corrects_With_The_Same_Text (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F     : aliased Fixture;
+      Dir   : constant Scratch := Make;
+      Text  : constant String := "Turn it off first.";
+      First : Unbounded_String;
+
+      --  The cues of the only fragment, each in brackets.
+      function Cues return String is
+         B      : constant Synapse.Brain.Base.Base := Base_Of (F);
+         Result : Unbounded_String;
+      begin
+         for T of B.Fragments (To_String (First)).Triggers loop
+            Append (Result, "[");
+            for Word of T.Terms loop
+               Append (Result, Word & " ");
+            end loop;
+            Append (Result, "]");
+         end loop;
+         return To_String (Result);
+      end Cues;
+
+      function With_Cues (A, B : String) return Lists.Vector is
+        (Args ("learn", "--cue", A, "--cue", B, "--session", "claude:s1"));
+   begin
+      Set_Up (F, Dir);
+      Do_It (F, With_Cues ("gadget off", "gadget"), 0, Text);
+      First := +F.Console.Out_Text (1 .. 10);
+
+      Do_It
+        (F,
+         With_More
+           (With_Cues ("gadget off", "switch"), "--corrects",
+            To_String (First)),
+         0, Text);
+      Assert
+        (F.Console.Out_Text (1 .. 10) = To_String (First),
+         "it is the same fragment");
+      Assert
+        (Has (Cues, "off") and then Has (Cues, "switch")
+         and then not Has (Cues, "[gadget ]"),
+         "its cues are the new ones: " & Cues);
+
+      Do_It (F, A_Lesson, 0, Text);
+      Assert
+        (Has (Cues, "switch"),
+         "without a correction the cues are added: " & Cues);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Corrects_With_The_Same_Text;
+
    procedure Private_And_Twice (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       F   : aliased Fixture;
@@ -1718,6 +1772,9 @@ package body Synapse.Commands.Brain.Tests is
       Register_Routine
         (T, Corrects_Takes_The_Old_One_Out'Access,
          "Corrects takes the old one out");
+      Register_Routine
+        (T, Corrects_With_The_Same_Text'Access,
+         "Corrects with the same text replaces the cues");
       Register_Routine (T, Pin_And_Unpin'Access, "Pin and unpin");
       Register_Routine
         (T, List_In_Its_Order'Access, "List in its order, as text and JSON");
