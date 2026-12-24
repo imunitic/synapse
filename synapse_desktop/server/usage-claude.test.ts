@@ -5,6 +5,7 @@ import {
   parseClaudeUsage,
   readClaudeUsage,
   resetTime,
+  runProgram,
 } from './usage-claude.ts'
 
 // The fixtures as raw text, the way the host gets them on stdout.
@@ -233,5 +234,15 @@ describe('reading claude /usage', () => {
       state: 'unavailable',
       reason: 'claude /usage exited with code 2: boom',
     })
+  })
+})
+
+describe('runProgram', () => {
+  it('keeps the brain out of the program', async () => {
+    const output = await runProgram(process.execPath, ['-p', 'process.env.SYNAPSE_BRAIN'], {
+      cwd: process.cwd(),
+      timeoutMs: 10_000,
+    })
+    expect(output.stdout.trim()).toBe('off')
   })
 })

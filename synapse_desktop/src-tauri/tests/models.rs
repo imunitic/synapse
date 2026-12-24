@@ -142,6 +142,8 @@ async fn opencode_is_asked_for_its_models_and_its_providers_by_the_path_of_the_l
     assert!(calls
         .iter()
         .all(|(_, _, e)| e["PATH"] == format!("/own{separator}/login")));
+    // Reading the models is no session the brain should know of.
+    assert!(calls.iter().all(|(_, _, e)| e["SYNAPSE_BRAIN"] == "off"));
 }
 
 #[tokio::test]

@@ -5,6 +5,10 @@ use crate::dispatch::HostError;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Keeps the Synapse brain out of a harness that is only asked about itself, such as for its usage:
+/// to the brain it would be one more session, and the usage is read every few minutes.
+pub const NO_BRAIN: (&str, &str) = ("SYNAPSE_BRAIN", "off");
+
 /// The variables and the home folder the host and its programs run in.
 #[derive(Clone, Debug, Default)]
 pub struct Environment {

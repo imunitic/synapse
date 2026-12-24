@@ -1,7 +1,11 @@
 // The arguments that ask a harness for a model and an effort, for every headless session the
-// server starts.
+// server starts, and the variable that keeps the brain out of one.
 
 import type { Harness } from '../shared/transport.ts'
+
+// Keeps the Synapse brain out of a harness that is only asked about itself, such as for its usage:
+// to the brain it would be one more session, and the usage is read every few minutes.
+export const NO_BRAIN = { SYNAPSE_BRAIN: 'off' }
 
 // The arguments that ask a harness for a model and an effort: Claude `--model M --effort E`,
 // Codex `-m M -c model_reasoning_effort="E"`, OpenCode `-m M#E`. Nothing for what is absent.

@@ -16,6 +16,7 @@ with Synapse.Brain.Memory_Source;
 with Synapse.Brain.Personalities;
 with Synapse.Brain.Record_File;
 with Synapse.Brain.Store;
+with Synapse.Core.Decimal_Image;
 with Synapse.Core.JSON;
 with Synapse.Test_Scratch;
 
@@ -763,6 +764,40 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          Remove (W.Dir);
          raise;
    end Triggers_Are_Tested;
+
+   procedure Empty_Sessions_Take_No_Place (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      W    : World;
+      Many : Unbounded_String;
+   begin
+      for I in 1 .. 6 loop
+         Append (Many, Says ("git status please"));
+      end loop;
+      Record_Session (W, "s1", To_String (Many));
+      --  Newer ones than that, as many as are tested, that left nothing: a
+      --  program asked the harness only about itself.
+      for I in 1 .. 100 loop
+         Add
+           (W,
+            (Kind    => Entries.Episode_Began,
+             At_Time => +"2026-01-31T09:45:00Z",
+             Origin  => Origin_Of (Claude),
+             Episode => +("e" & Core.Decimal_Image.Image (I)),
+             Trace   => +Path (W.Dir, "gone.jsonl"),
+             others  => <>));
+      end loop;
+      Learn (W, "broad", "git");
+      W.Model.Says (Narrow).Append (+"no idea");
+      Sleep_Well (W);
+      Assert
+        (Base_Of (W).Fragments ("f-broad").Triggers.Is_Empty,
+         "the cue was tried on the session behind the empty ones");
+      Remove (W.Dir);
+   exception
+      when others =>
+         Remove (W.Dir);
+         raise;
+   end Empty_Sessions_Take_No_Place;
 
    procedure Triggers_Of_A_Joined_One (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -1985,6 +2020,9 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
       Register_Routine
         (T, Triggers_Are_Tested'Access,
          "Triggers that fire for nothing are narrowed or dropped");
+      Register_Routine
+        (T, Empty_Sessions_Take_No_Place'Access,
+         "Triggers are not tested on sessions that left nothing");
       Register_Routine
         (T, Triggers_Of_A_Joined_One'Access,
          "New triggers are tested also after a join");

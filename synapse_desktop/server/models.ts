@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { MODEL_NAME } from '../shared/models.ts'
 import type { Harness, ModelCatalog, ModelOption } from '../shared/transport.ts'
 import { combinedPath, loginShellPath } from './doctor.ts'
+import { NO_BRAIN } from './harness-args.ts'
 
 const LOOK_MS = 20_000
 const MAX_BYTES = 4 * 1024 * 1024
@@ -219,7 +220,7 @@ export async function readModels(harness: Harness, deps: ModelDeps = {}): Promis
     deps.loginPath ?? (() => loginShellPath(env, deps.platform ?? process.platform))
   )()
   // This host's PATH first, then the login shell's, for a harness only it can find.
-  const where = { ...env, PATH: combinedPath(env.PATH, login) }
+  const where = { ...env, PATH: combinedPath(env.PATH, login), ...NO_BRAIN }
   const catalog = await readCatalog(harness, deps.run ?? defaultRun, where)
   return catalog.models.length > 0
     ? catalog

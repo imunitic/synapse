@@ -19,6 +19,8 @@ use synapse_desktop_host::usage::{
     Provider, Spend, SpendPeriod, Usage, UsageEvent, UsageKind, UsageOptions, UsageReading,
     UsageState, UsageWindow,
 };
+#[cfg(unix)]
+use synapse_desktop_host::usage_claude::run_program;
 use synapse_desktop_host::usage_claude::{
     parse_claude_usage, read_claude_usage, reset_time, ClaudeUsageDeps, Pending, RunOutput,
 };
@@ -1091,4 +1093,19 @@ async fn usage_does_not_read_on_a_nudge_within_the_quiet_time_after_a_read() {
     pause(30).await;
     assert_eq!(reads.load(Ordering::SeqCst), 1);
     stop();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_that_reads_usage_runs_without_the_brain() {
+    let output = run_program(
+        "/bin/sh".into(),
+        vec!["-c".into(), "printf %s \"$SYNAPSE_BRAIN\"".into()],
+        std::env::temp_dir(),
+        "/usr/bin:/bin".into(),
+        Duration::from_secs(10),
+    )
+    .await
+    .unwrap();
+    assert_eq!(output.stdout, "off");
 }
