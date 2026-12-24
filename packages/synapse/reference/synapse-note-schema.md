@@ -169,6 +169,8 @@ Two field attributes add a check of their own. Derived checks run before the wri
 | `In_Vocabulary => "V"` on a `String` field F | the value is in `V.conf` | `frontmatter.F: not in V.conf` |
 | `In_Vocabulary => "V"` on a `List` field F | every value is in `V.conf` | `frontmatter.F: every value must be in V.conf` |
 
+Rules about a value, such as `Pattern`, `Enum` and `In_Vocabulary`, hold only when the note has the field. Whether it may be missing is for `Required` to say: a field with `Required => False` and `In_Vocabulary` may be left out, but a value it has must be in the vocabulary.
+
 How a vocabulary file is found is described in [Schema rule language](synapse-schema-rules.md#vocabularies-resolved-by-reference-not-declared).
 
 ### Checks

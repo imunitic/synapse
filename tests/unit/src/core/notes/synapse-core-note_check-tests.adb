@@ -956,9 +956,12 @@ package body Synapse.Core.Note_Check.Tests is
       end;
    end Language_Schema;
 
-   function Checked (Schema : JSON.Value; Text : String) return String is
+   function Checked
+     (Schema : JSON.Value; Text : String; Ctx : Context := Create_Ctx)
+      return String
+   is
       Result : constant Note_Schema.Check_Result :=
-        Validate_Note (Schema, Text, "x.md", Create_Ctx);
+        Validate_Note (Schema, Text, "x.md", Ctx);
    begin
       return
         (if Note_Schema.Check_Results.Is_Success (Result) then "<valid>"
@@ -981,6 +984,43 @@ package body Synapse.Core.Note_Check.Tests is
       Assert (Checked (Run, Example) = "never",
               "run: " & Checked (Run, Example));
    end A_False_When_Skips_The_Check;
+
+   procedure A_Vocabulary_Lets_An_Optional_Field_Be_Missing
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Ctx : constant Context := Vocab ("v", "one" & LF & "two" & LF);
+
+      --  What a note with Line in its frontmatter gives under a schema whose
+      --  field `f` has the attributes Rules.
+      function Result_Of (Rules, Line : String) return String is
+        (Checked
+           (Language_Schema
+              ("   Field f [" & Rules & ", In_Vocabulary => ""v""];"),
+            Note ("title: Example" & LF & Line), Ctx));
+
+      procedure Gives (Rules, Line, Want : String) is
+         Got : constant String := Result_Of (Rules, Line);
+      begin
+         Assert (Got = Want, Rules & " with '" & Line & "' gives " & Got);
+      end Gives;
+
+      Text : constant String := "Type => String";
+      List : constant String := "Type => List, Items => String";
+   begin
+      Gives (Text, "", "<valid>");
+      Gives (Text, "f: one" & LF, "<valid>");
+      Gives (Text, "f: nope" & LF, "frontmatter.f: not in v.conf");
+      Gives (Text, "f: """"" & LF, "frontmatter.f: not in v.conf");
+      Gives (List, "", "<valid>");
+      Gives (List, "f: [one, two]" & LF, "<valid>");
+      Gives (List, "f: [one, nope]" & LF,
+             "frontmatter.f: every value must be in v.conf");
+      Assert (Result_Of (Text & ", Required => True", "") /= "<valid>",
+              "a required text cannot be missing");
+      Assert (Result_Of (List & ", Required => True", "") /= "<valid>",
+              "a required list cannot be missing");
+   end A_Vocabulary_Lets_An_Optional_Field_Be_Missing;
 
    No_Hard_Wrap_Lint : constant String :=
      "   Lint No_Hard_Wrap [For_Each => ""body.blocks""," & LF
@@ -1653,6 +1693,9 @@ package body Synapse.Core.Note_Check.Tests is
       Register_Routine
         (T, A_False_When_Skips_The_Check'Access,
          "A false When skips the check");
+      Register_Routine
+        (T, A_Vocabulary_Lets_An_Optional_Field_Be_Missing'Access,
+         "In_Vocabulary lets an optional field be missing");
       Register_Routine
         (T, Each_Wrapped_Paragraph_Is_A_Finding_With_Its_Line'Access,
          "Each wrapped paragraph is a finding with its line");
