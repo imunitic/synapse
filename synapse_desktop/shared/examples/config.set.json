@@ -51,7 +51,8 @@
       "appFontSize": 18,
       "terminalFontSize": 15,
       "fontScale": 100,
-      "notifyWhenWaiting": true
+      "notifyWhenWaiting": true,
+      "brainGlow": true
     },
     "paths": {
       "definitionDirs": ["/defs"],

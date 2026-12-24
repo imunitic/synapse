@@ -42,6 +42,7 @@ fn config(work: Option<&Path>) -> AppConfig {
         terminal_font_size: 15,
         font_scale: 100,
         notify_when_waiting: true,
+        brain_glow: true,
     }
 }
 

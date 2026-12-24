@@ -14,8 +14,10 @@ with Synapse.Brain.Agents.Models;
 with Synapse.Brain.Agents.Sleeps;
 with Synapse.Brain.Agents.Stand_Runs;
 with Synapse.Brain.Base;
+with Synapse.Brain.Certainties;
 with Synapse.Brain.Cues;
 with Synapse.Brain.Entries;
+with Synapse.Brain.Events;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
 with Synapse.Brain.Layers;
@@ -23,10 +25,12 @@ with Synapse.Brain.Light_Sleeps;
 with Synapse.Brain.Lists;
 with Synapse.Brain.Lookups;
 with Synapse.Brain.Naps;
+with Synapse.Brain.Record_File;
 with Synapse.Brain.Source;
 with Synapse.Brain.Store;
 with Synapse.Brain.Topics;
 with Synapse.Brain.Vault_Source;
+with Synapse.Commands.Brain_Log;
 with Synapse.Commands.Brain_Support;
 with Synapse.Commands.Cli_Args;
 with Synapse.Commands.Turn_Counts;
@@ -46,7 +50,9 @@ package body Synapse.Commands.Brain is
 
    package Agents renames Synapse.Brain.Agents;
    package Base renames Synapse.Brain.Base;
+   package Certainties renames Synapse.Brain.Certainties;
    package Entries renames Synapse.Brain.Entries;
+   package Events renames Synapse.Brain.Events;
    package Experiences renames Synapse.Brain.Experiences;
    package Fragments renames Synapse.Brain.Fragments;
    package JSON renames Synapse.Core.JSON;
@@ -92,6 +98,9 @@ package body Synapse.Commands.Brain is
      "       synapse brain unmark <id>" & LF &
      "       synapse brain list [--topic <name>] [--format json|text]" &
      LF &
+     "       synapse brain log [--since <time>] [--topic <name>] " &
+     "[--format json|text]" & LF &
+     "                         [--follow]" & LF &
      "       synapse brain pin [--severity warn|ask] <id>" & LF &
      "       synapse brain unpin <id>" & LF &
      "       synapse brain nap [--rebuild]" & LF &
@@ -146,7 +155,9 @@ package body Synapse.Commands.Brain is
      "         --new-topic says that it is meant" & LF &
      "  --private" & LF &
      "         keeps it from coming up outside its topic, also with ask" & LF &
-     "  forget deletes an experience" & LF &
+     "  forget deletes a fragment or an experience. A pinned fragment " &
+     "stays until" & LF &
+     "         its pin is taken away" & LF &
      "  unmark says that an experience is no fact after all; its time runs " &
      "on" & LF &
      "  list   the pinned fragments, the others with the last used first, " &
@@ -154,6 +165,13 @@ package body Synapse.Commands.Brain is
      "         experiences, open contradictions and what was searched for " &
      "and not" & LF &
      "         found" & LF &
+     "  log    what happened, such as what came up, was used or learned, " &
+     "the oldest" & LF &
+     "         first. --since takes a day, such as 2026-01-31, or a time, " &
+     "such as" & LF &
+     "         2026-01-31T15:00:00+01:00; without it, today. --follow goes " &
+     "on with" & LF &
+     "         what happens from then on, until it is stopped" & LF &
      "  pin    keeps a fragment outside the list: it is never forgotten, " &
      "and stops" & LF &
      "         a command that wakes it once. With --severity warn, the " &
@@ -679,13 +697,13 @@ package body Synapse.Commands.Brain is
          declare
             Why : Unbounded_String;
          begin
-            Store.Forget (Root_Of (Env), To_String (L.From), Why);
+            Store.Forget (Root_Of (Env), To_String (L.From), Now, Why);
             if Why /= "" then
                return
                  Failure
                    (Env,
-                    "the lesson is kept, but " & To_String (L.From)
-                    & " is not deleted: " & To_String (Why));
+                    "the lesson is kept, but deleting " & To_String (L.From)
+                    & " went wrong: " & To_String (Why));
             end if;
          end;
       end if;
@@ -933,17 +951,48 @@ package body Synapse.Commands.Brain is
       end;
    end Run_Remember;
 
-   function Run_Forget (Env : Environment; Id : String) return Exit_Code is
-      Why : Unbounded_String;
+   function Forget_Fragment
+     (Env : Environment; Id : String; Set : Settings) return Exit_Code
+   is
+      Root   : constant String := Root_Of (Env);
+      Opened : constant Store.Opened := Store.Open (Root, Set);
+      Gone   : Entries.Item (Entries.Forgotten);
    begin
-      if Ada.Strings.Fixed.Index (Id, "f-") = Id'First then
+      if Opened.State = Store.Unreadable then
+         return Failure (Env, Unreadable_Text);
+      elsif not Opened.Base.Fragments.Contains (Id) then
+         return Failure (Env, "there is no fragment " & Id);
+      elsif Opened.Base.Pins.Contains (Id) then
          return
            Failure
              (Env,
-              Id & " is a fact; `synapse brain learn --corrects " & Id
-              & "` replaces it");
+              Id & " is pinned; take the pin away first with ""synapse brain "
+              & "unpin " & Id & """");
       end if;
-      Store.Forget (Root_Of (Env), Id, Why);
+      declare
+         F : Fragments.Fragment renames Opened.Base.Fragments (Id);
+      begin
+         Gone.At_Time := +Env.Clock.Timestamp;
+         Gone.Topic   := F.Topic;
+         Gone.Target  := +Id;
+         if not Fragments.Is_Episode (To_String (F.Source)) then
+            Gone.Other := F.Source;
+         end if;
+      end;
+      return
+        (if Store.Add (Root, Entries.Entry_Vectors.To_Vector (Gone, 1)) then 0
+         else Failure (Env, Unwritten_Text));
+   end Forget_Fragment;
+
+   function Run_Forget
+     (Env : Environment; Id : String; Set : Settings) return Exit_Code
+   is
+      Why : Unbounded_String;
+   begin
+      if Ada.Strings.Fixed.Index (Id, "f-") = Id'First then
+         return Forget_Fragment (Env, Id, Set);
+      end if;
+      Store.Forget (Root_Of (Env), Id, Env.Clock.Timestamp, Why);
       return (if Why = "" then 0 else Failure (Env, To_String (Why)));
    end Run_Forget;
 
@@ -1151,55 +1200,97 @@ package body Synapse.Commands.Brain is
    function Text_Json (Text : Unbounded_String) return JSON.Value is
      (JSON.Make_String (To_String (Text)));
 
-   --  Counts is that of Triggers_Text.
-   function Trigger_Json
-     (B : Base.Base; T : Fragments.Trigger; Counts : Boolean)
-      return JSON.Value
-   is
-      use type JSON.Member_Array;
+   function Number_Json (N : Natural) return JSON.Value is
+     (JSON.Make_Integer (Long_Long_Integer (N)));
 
+   function Trigger_Json
+     (T : Fragments.Trigger; Counted : Base.Count) return JSON.Value
+   is
       Terms : Value_Vectors.Vector;
-      None  : constant JSON.Member_Array (1 .. 0) := [others => <>];
    begin
       for Term of T.Terms loop
          Terms.Append (Text_Json (Term));
       end loop;
       return
         JSON.Make_Object
-          (JSON.Member_Array'
-             [(+"id", Text_Json (T.Id)),
-              (+"terms", To_Array (Terms)),
-              (+"state", JSON.Make_String (State_Name (T))),
-              (+"origin",
-               (if T.Origin = "" then JSON.Null_Value
-                else JSON.Make_String (To_String (T.Origin))))]
-           & (if Counts
-              then
-                JSON.Member_Array'
-                  [(+"fired",
-                    JSON.Make_Integer
-                      (Long_Long_Integer (Count_Of (B, T).Fired))),
-                   (+"helped",
-                    JSON.Make_Integer
-                      (Long_Long_Integer (Count_Of (B, T).Helped)))]
-              else None));
+          ([(+"id", Text_Json (T.Id)),
+            (+"terms", To_Array (Terms)),
+            (+"state", JSON.Make_String (State_Name (T))),
+            (+"origin",
+             (if T.Origin = "" then JSON.Null_Value
+              else JSON.Make_String (To_String (T.Origin)))),
+            (+"fired", Number_Json (Counted.Fired)),
+            (+"helped", Number_Json (Counted.Helped))]);
    end Trigger_Json;
 
+   --  The triggers of F, which is in the layer K. The base counts those of
+   --  fragments, and only Past those of experiences.
    function Triggers_Json
-     (B : Base.Base; F : Fragments.Fragment; Counts : Boolean := True)
-      return JSON.Value
+     (B    : Base.Base;
+      Past : Events.Reader;
+      K    : Synapse.Brain.Layers.Layer_Kind;
+      F    : Fragments.Fragment) return JSON.Value
    is
       Triggers : Value_Vectors.Vector;
    begin
       for T of F.Triggers loop
-         Triggers.Append (Trigger_Json (B, T, Counts));
+         Triggers.Append
+           (Trigger_Json
+              (T,
+               (case K is
+                  when Synapse.Brain.Layers.Facts      => Count_Of (B, T),
+                  when Synapse.Brain.Layers.Experience =>
+                    Events.Count_Of (Past, To_String (T.Id)))));
       end loop;
       return To_Array (Triggers);
    end Triggers_Json;
 
+   function Certainty_Json (C : Certainties.Certainty) return JSON.Value is
+     (JSON.Make_Object
+        ([(+"level",
+           JSON.Make_String
+             (if C.Is_Rule then "rule"
+              else Ada.Characters.Handling.To_Lower (C.Level'Image))),
+          (+"why", Text_Json (C.Why))]));
+
+   --  What happened to a fragment or an experience, and how sure it is.
+   function Story_Members
+     (S : Events.Story; C : Certainties.Certainty) return JSON.Member_Array is
+     ([(+"uses", Number_Json (S.Uses)),
+       (+"last_used", Text_Json (S.Last_Used)),
+       (+"last_woken",
+        (if S.Last_Woken = "" then JSON.Null_Value
+         else
+           JSON.Make_Object
+             ([(+"at", Text_Json (S.Last_Woken)),
+               (+"cue", Text_Json (S.Last_Cue))]))),
+       (+"certainty", Certainty_Json (C))]);
+
+   --  The fragments that bring Id up or that it brings up, in order.
+   function Links_Json (B : Base.Base; Id : String) return JSON.Value is
+      Ids    : Synapse.Core.Text_Lists.Set;
+      Result : Value_Vectors.Vector;
+   begin
+      if B.Links.Contains (Id) then
+         Ids := B.Links (Id);
+      end if;
+      for C in B.Links.Iterate loop
+         if B.Links (C).Contains (Id) then
+            Ids.Include (Base.Link_Maps.Key (C));
+         end if;
+      end loop;
+      for Other of Ids loop
+         Result.Append (JSON.Make_String (Other));
+      end loop;
+      return To_Array (Result);
+   end Links_Json;
+
    function Experience_Json
-     (B : Base.Base; E : Experiences.Experience) return JSON.Value
+     (B : Base.Base; Past : Events.Reader; E : Experiences.Experience)
+      return JSON.Value
    is
+      use type JSON.Member_Array;
+
       Days : Value_Vectors.Vector;
    begin
       for Day of E.Days loop
@@ -1207,23 +1298,30 @@ package body Synapse.Commands.Brain is
       end loop;
       return
         JSON.Make_Object
-          ([(+"id", Text_Json (E.What.Id)),
-            (+"kind", JSON.Make_String (Experiences.Image (E.Kind))),
-            (+"matter", Text_Json (E.What.Title)),
-            (+"text", Text_Json (E.What.Text)),
-            (+"topic", Text_Json (E.What.Topic)),
-            (+"private", JSON.Make_Boolean (E.What.Is_Private)),
-            (+"source", Text_Json (E.What.Source)),
-            (+"made", Text_Json (E.Made)),
-            (+"changed", Text_Json (E.Changed)),
-            (+"days", To_Array (Days)),
-            (+"candidate", JSON.Make_Boolean (E.Marked /= "")),
-            (+"triggers", Triggers_Json (B, E.What, Counts => False))]);
+          (JSON.Member_Array'
+             [(+"id", Text_Json (E.What.Id)),
+              (+"kind", JSON.Make_String (Experiences.Image (E.Kind))),
+              (+"matter", Text_Json (E.What.Title)),
+              (+"text", Text_Json (E.What.Text)),
+              (+"topic", Text_Json (E.What.Topic)),
+              (+"private", JSON.Make_Boolean (E.What.Is_Private)),
+              (+"source", Text_Json (E.What.Source)),
+              (+"made", Text_Json (E.Made)),
+              (+"changed", Text_Json (E.Changed)),
+              (+"days", To_Array (Days)),
+              (+"candidate", JSON.Make_Boolean (E.Marked /= "")),
+              (+"triggers",
+               Triggers_Json
+                 (B, Past, Synapse.Brain.Layers.Experience, E.What))]
+           & Story_Members
+               (Events.Story_Of (Past, To_String (E.What.Id)),
+                Certainties.Of_Experience (E, Synapse.Brain.Neither)));
    end Experience_Json;
 
    --  Only a pinned one has a severity.
    function Fragment_Json
-     (B : Base.Base; F : Fragments.Fragment) return JSON.Value
+     (B : Base.Base; Past : Events.Reader; F : Fragments.Fragment)
+      return JSON.Value
    is
       use type JSON.Member_Array;
 
@@ -1243,7 +1341,19 @@ package body Synapse.Commands.Brain is
               (+"version", Text_Json (F.Version)),
               (+"foreign", JSON.Make_Boolean (F.Foreign)),
               (+"guess", JSON.Make_Boolean (F.Guess)),
-              (+"triggers", Triggers_Json (B, F))]
+              (+"triggers",
+               Triggers_Json (B, Past, Synapse.Brain.Layers.Facts, F)),
+              (+"made",
+               (if B.Pasts.Contains (Id) then Text_Json (B.Pasts (Id).Made)
+                else JSON.Make_String (""))),
+              (+"links", Links_Json (B, Id))]
+           & Story_Members
+               (Events.Story_Of (Past, Id),
+                Certainties.Of_Fragment
+                  (B, F,
+                   Text  => "",
+                   Here  => F.Topic,
+                   State => Synapse.Brain.Neither))
            & (if B.Pins.Contains (Id)
               then
                 JSON.Member_Array'
@@ -1253,7 +1363,10 @@ package body Synapse.Commands.Brain is
               else None));
    end Fragment_Json;
 
-   function List_Json (B : Base.Base; V : View) return String is
+   --  Past has read the whole record.
+   function List_Json
+     (B : Base.Base; Past : Events.Reader; V : View) return String
+   is
       Pinned : Value_Vectors.Vector;
       Shown  : Value_Vectors.Vector;
       Known  : Value_Vectors.Vector;
@@ -1265,17 +1378,18 @@ package body Synapse.Commands.Brain is
             Id : constant String := Base.Pin_Maps.Key (C);
          begin
             if Shows (V, B.Fragments (Id).Topic) then
-               Pinned.Append (Fragment_Json (B, B.Fragments (Id)));
+               Pinned.Append (Fragment_Json (B, Past, B.Fragments (Id)));
             end if;
          end;
       end loop;
       for P of Synapse.Brain.Lists.Places (B.List) loop
          if Shows (V, B.Fragments (To_String (P.Id)).Topic) then
-            Shown.Append (Fragment_Json (B, B.Fragments (To_String (P.Id))));
+            Shown.Append
+              (Fragment_Json (B, Past, B.Fragments (To_String (P.Id))));
          end if;
       end loop;
       for E of Shown_Experiences (B, V) loop
-         Known.Append (Experience_Json (B, E));
+         Known.Append (Experience_Json (B, Past, E));
       end loop;
       for C of B.Open loop
          if Shows (V, B, C) then
@@ -1298,6 +1412,25 @@ package body Synapse.Commands.Brain is
                (+"contradictions", To_Array (Open)),
                (+"gaps", To_Array (Gaps))])) & LF;
    end List_Json;
+
+   --  What the whole record under Root says. Known are the experiences there
+   --  are now.
+   function Past_Of
+     (Root : String; Known : Base.Experience_Maps.Map; Set : Settings)
+      return Events.Reader
+   is
+      Items  : Entries.Entry_Vectors.Vector;
+      Next   : Natural;
+      Unused : Events.Event_Vectors.Vector;
+   begin
+      return Result : Events.Reader do
+         if Root /= "" then
+            Synapse.Brain.Record_File.Read_From
+              (Store.Record_Path (Root), 0, Items, Next);
+            Events.Take (Result, Items, Known, Set, Unused);
+         end if;
+      end return;
+   end Past_Of;
 
    function Run_List
      (Env : Environment; Args : Lists.Vector; Set : Settings) return Exit_Code
@@ -1329,18 +1462,35 @@ package body Synapse.Commands.Brain is
          return Usage_Error (Env, Usage_Text);
       end if;
       declare
-         Opened : constant Store.Opened := Store.Open (Root_Of (Env), Set);
+         Root   : constant String := Root_Of (Env);
+         Opened : constant Store.Opened := Store.Open (Root, Set);
       begin
          if Opened.State = Store.Unreadable then
             return Failure (Env, Unreadable_Text);
          end if;
          Say
            (Env,
-            (if Format = "json" then List_Json (Opened.Base, V)
+            (if Format = "json"
+             then
+               List_Json
+                 (Opened.Base,
+                  Past_Of (Root, Opened.Base.Experiences, Set), V)
              else List_Text (Opened.Base, V)));
          return 0;
       end;
    end Run_List;
+
+   function Run_Log
+     (Env : Environment; Args : Lists.Vector; Set : Settings) return Exit_Code
+   is
+      Given : Brain_Log.Options;
+      Ok    : Boolean;
+   begin
+      Brain_Log.Read_Options (Env, Args, Given, Ok);
+      return
+        (if Ok then Brain_Log.Run (Env, Given, Set)
+         else Usage_Error (Env, Usage_Text));
+   end Run_Log;
 
    ---------------------------------------------------------------------------
    --  pin, unpin and nap
@@ -1686,11 +1836,13 @@ package body Synapse.Commands.Brain is
          elsif Sub = "remember" then
             return Run_Remember (Env, Args, Set);
          elsif Sub = "forget" and then Count = 2 then
-            return Run_Forget (Env, To_String (Args (2)));
+            return Run_Forget (Env, To_String (Args (2)), Set);
          elsif Sub = "unmark" and then Count = 2 then
             return Run_Unmark (Env, To_String (Args (2)), Set);
          elsif Sub = "list" then
             return Run_List (Env, Args, Set);
+         elsif Sub = "log" then
+            return Run_Log (Env, Args, Set);
          elsif Sub in "pin" | "unpin" and then Count = 2 then
             return Run_Pin (Env, To_String (Args (2)), Sub = "pin", Set);
          elsif Sub = "pin" and then Count = 4

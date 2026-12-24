@@ -20,6 +20,7 @@ const ALLOWED_SUBCOMMANDS: Record<CliBinary, readonly string[]> = {
     'import',
   ],
   synapse: [
+    'brain',
     'callers',
     'config',
     'index',
@@ -254,6 +255,24 @@ function refuseSchema(args: readonly string[]): string | null {
   return fits ? null : 'schema takes list, show <id>, check - or new <kind>, each with --json'
 }
 
+// The id of a fragment, and that of a fragment or an experience.
+const FRAGMENT_ID = /^f-[0-9a-f]{8}$/
+const BRAIN_ID = /^[ef]-[0-9a-f]{8}$/
+
+// `brain list --format json`, `brain pin <fragment>`, `brain unpin <fragment>` and
+// `brain forget <fragment or experience>`, and nothing else of `synapse brain`.
+function refuseBrain(args: readonly string[]): string | null {
+  const [, action, ...rest] = args
+  const [first = '', second] = rest
+  const fits =
+    (action === 'list' && rest.length === 2 && first === '--format' && second === 'json') ||
+    ((action === 'pin' || action === 'unpin') && rest.length === 1 && FRAGMENT_ID.test(first)) ||
+    (action === 'forget' && rest.length === 1 && BRAIN_ID.test(first))
+  return fits
+    ? null
+    : 'brain takes only list with --format json, or pin, unpin or forget with an id'
+}
+
 // The reason the call is refused, or null when it may run.
 export function refuseCli(binary: CliBinary, args: readonly string[]): string | null {
   const [subcommand] = args
@@ -270,6 +289,7 @@ export function refuseCli(binary: CliBinary, args: readonly string[]): string | 
     if (subcommand === 'export') return refuseExport(args)
     return importing ? refuseImport(args) : null
   }
+  if (subcommand === 'brain') return refuseBrain(args)
   if (subcommand === 'projects') return refuseProjects(args)
   if (subcommand === 'schema') return refuseSchema(args)
   if (subcommand === 'index' || subcommand === 'callers') return refuseIndex(args)

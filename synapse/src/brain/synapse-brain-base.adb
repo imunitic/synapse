@@ -321,6 +321,21 @@ package body Synapse.Brain.Base is
       end if;
    end Retire;
 
+   --  The fragment Id was deleted. Nothing is taken in from the item at
+   --  Locator, where it came from, until that changes.
+   procedure Forget
+     (B       : in out Base;
+      Id      : String;
+      Locator : String;
+      At_Time : Unbounded_String) is
+   begin
+      Retire (B, Id, At_Time);
+      if Locator /= "" then
+         B.Taken.Include (Locator, (Null_Unbounded_String, At_Time));
+         B.Openers.Exclude (Locator);
+      end if;
+   end Forget;
+
    procedure Drop_Trigger (B : in out Base; Id : String; T : Unbounded_String)
    is
    begin
@@ -950,9 +965,10 @@ package body Synapse.Brain.Base is
             Add_Opener (B, E);
             Use_Target (B, E, Ordinal, Settings);
 
-         --  Only the runs in the background read the last five.
+         --  Only the runs in the background read these, and nothing here the
+         --  last one.
          when Searched | Asked | Condensed | Compared | Remembered
-            | Stand_Read =>
+            | Stand_Read | Stand_Written =>
             null;
 
          when Gap =>
@@ -995,6 +1011,9 @@ package body Synapse.Brain.Base is
 
          when Retired =>
             Retire (B, Target, E.At_Time);
+
+         when Forgotten =>
+            Forget (B, Target, To_String (E.Other), E.At_Time);
 
          when Entries.Contradiction =>
             Oppose (B, E.Target, E.Other);

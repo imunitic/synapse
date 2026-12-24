@@ -223,3 +223,26 @@ describe('the topic of usage', () => {
     expect(stopped).toBe(1)
   })
 })
+
+describe('the topic of the brain', () => {
+  it('reaches the follower of the brain, and its stop ends the subscription', () => {
+    let left = 0
+    context.brain = {
+      subscribe(push) {
+        push({ began: true })
+        return () => {
+          left += 1
+        }
+      },
+      stop: () => undefined,
+    }
+    const seen = subscribed('brain')
+    expect(seen).toEqual([{ data: { began: true }, cursor: undefined }])
+    for (const stop of stops.splice(0)) stop()
+    expect(left).toBe(1)
+  })
+
+  it('says nothing when the host does not follow the brain', () => {
+    expect(subscribed('brain')).toEqual([])
+  })
+})

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use support::environment;
 use synapse_desktop_host::agents::{AgentRunner, NoteSession};
+use synapse_desktop_host::brain::{BrainFollower, BrainOptions};
 use synapse_desktop_host::cli::CliRunner;
 use synapse_desktop_host::dispatch::{Push, Stop};
 use synapse_desktop_host::families::Context;
@@ -75,6 +76,11 @@ fn world_in(dir: TempDir) -> World {
         // One provider that says Codex is not installed, so that a subscription to `usage` shows
         // that it reached the usage.
         links: Default::default(),
+        // One whose command cannot be started: a subscriber is told at once all the same.
+        brain: BrainFollower::new(BrainOptions::new(
+            |_| Err("not used".to_string()),
+            || Ok(String::new()),
+        )),
         usage: Usage::new(UsageOptions::new(vec![Arc::new(|| {
             Box::pin(async {
                 UsageReading {
@@ -413,6 +419,18 @@ async fn a_usage_subscription_reaches_the_usage_and_is_given_its_event() {
             }] }),
             None
         )
+    );
+    stop_all(stops);
+}
+
+#[tokio::test]
+async fn a_brain_subscription_reaches_the_follower_of_the_brain() {
+    let w = world();
+    let mut stops = vec![];
+    let seen = subscribed(&w, "brain", None, &mut stops).await;
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![(json!({ "began": true }), None)]
     );
     stop_all(stops);
 }

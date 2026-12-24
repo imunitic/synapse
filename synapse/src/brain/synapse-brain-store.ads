@@ -142,7 +142,8 @@ package Synapse.Brain.Store is
 
    --  Works New_One in as Experiences.Remember does. With By_Episode it adds a
    --  Remembered to the record, which says that the episode kept experience
-   --  itself. Id is that of the experience, "" when Why is not.
+   --  itself, and else a Stand_Written. Id is that of the experience, "" when
+   --  Why is not.
    procedure Remember
      (Root       : String;
       New_One    : Experiences.Experience;
@@ -151,8 +152,8 @@ package Synapse.Brain.Store is
       Id, Why    : out Unbounded_String;
       By_Episode : Boolean := True);
 
-   --  Deletes the experience Id.
-   procedure Forget (Root, Id : String; Why : out Unbounded_String);
+   --  Deletes the experience Id, and adds a Forgotten to the record.
+   procedure Forget (Root, Id, Now : String; Why : out Unbounded_String);
 
    --  Takes the mark of a candidate away, as Experiences.Unmark does.
    procedure Unmark (Root, Id, Now : String; Why : out Unbounded_String);

@@ -62,6 +62,7 @@ describe('the configuration file', () => {
       terminalFontSize: 15,
       fontScale: 100,
       notifyWhenWaiting: true,
+      brainGlow: true,
     })
   })
 
@@ -449,6 +450,19 @@ describe('setConfig', () => {
     expect(await loadStoredConfig(file)).toMatchObject({ notifyWhenWaiting: false })
     await handleMessage('config.set', { patch: { appFontSize: 20 } }, context)
     expect(await loadStoredConfig(file)).toMatchObject({ notifyWhenWaiting: false })
+  })
+
+  it('lets the icon of the brain glow unless the setting is turned off, and keeps it off', async () => {
+    const old = { ...defaultConfig } as Record<string, unknown>
+    delete old.brainGlow
+    await writeFile(file, JSON.stringify(old))
+    expect(await loadStoredConfig(file)).toMatchObject({ brainGlow: true })
+
+    const context = contextFor()
+    await handleMessage('config.set', { patch: { brainGlow: false } }, context)
+    expect(await loadStoredConfig(file)).toMatchObject({ brainGlow: false })
+    await handleMessage('config.set', { patch: { appFontSize: 20 } }, context)
+    expect(await loadStoredConfig(file)).toMatchObject({ brainGlow: false })
   })
 
   it('an invalid font setting is refused and the file is left as it was', async () => {

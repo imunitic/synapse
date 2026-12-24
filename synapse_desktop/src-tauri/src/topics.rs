@@ -302,6 +302,11 @@ pub fn subscriber(
                     push(serde_json::to_value(event).unwrap_or(Value::Null), None)
                 }));
             }
+            if name == "brain" {
+                return context
+                    .brain
+                    .subscribe(Arc::new(move |message| push(message, None)));
+            }
             if name == "links" {
                 return context
                     .links

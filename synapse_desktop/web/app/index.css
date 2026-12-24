@@ -52,6 +52,11 @@
   --info-line: #60a5fa;
   --info-bg: #1f2733;
   --command-bg: #1f2d33;
+  /* What the brain just used, and what just stopped a command. */
+  --glow: #c4b5fd;
+  --glow-bg: #2f2a4d;
+  --glow-stopped: #f87171;
+  --glow-stopped-bg: #3a2020;
   --font: system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   color-scheme: dark;
@@ -107,6 +112,10 @@
   --info-line: #2563eb;
   --info-bg: #dbeafe;
   --command-bg: #e0f2fe;
+  --glow: #6d28d9;
+  --glow-bg: #ede9fe;
+  --glow-stopped: #dc2626;
+  --glow-stopped-bg: #fee2e2;
   color-scheme: light;
 }
 

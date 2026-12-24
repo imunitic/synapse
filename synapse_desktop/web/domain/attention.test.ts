@@ -24,6 +24,7 @@ const config = (workDir: string | null): AppConfig => ({
   terminalFontSize: 15,
   fontScale: 100,
   notifyWhenWaiting: true,
+  brainGlow: true,
 })
 
 function run(

@@ -1,5 +1,8 @@
+with Ada.Calendar;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
+
+with GNAT.OS_Lib;
 
 with AUnit.Assertions;
 
@@ -559,6 +562,67 @@ package body Acceptance.Brain_Tests is
          "switched on again");
    end Switched_Off_It_Is_As_Before;
 
+   procedure The_Log_Is_Followed (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      F : Fixture;
+   begin
+      Set_Up (F);
+      declare
+         use type Ada.Calendar.Time;
+         use type GNAT.OS_Lib.Process_Id;
+
+         Id     : constant String :=
+           Learn (F, Claude, "teacher", "kestrel manual", "In the archive.");
+         Output : constant String := Root (F) & "/log.txt";
+         Argv   : GNAT.OS_Lib.Argument_List :=
+           [new String'("brain"), new String'("log"),
+            new String'("--follow"), new String'("--format"),
+            new String'("json")];
+         Child  : constant GNAT.OS_Lib.Process_Id :=
+           GNAT.OS_Lib.Non_Blocking_Spawn (Synapse_Bin, Argv, Output);
+
+         --  Waits until the log has a line with Event about Id.
+         procedure Await_Event (Event : String) is
+            Limit : constant Ada.Calendar.Time := Ada.Calendar.Clock + 10.0;
+
+            function Is_There return Boolean is
+              (Exists (Output)
+               and then
+                 (for some Line of Lines (Read_File (Output)) =>
+                    Contains
+                      (To_String (Line), """event"":""" & Event & """")
+                    and then
+                      Contains (To_String (Line), """id"":""" & Id & """")));
+         begin
+            while not Is_There loop
+               Assert
+                 (Ada.Calendar.Clock < Limit,
+                  "no " & Event & " in the log: "
+                  & (if Exists (Output) then Read_File (Output) else ""));
+               delay 0.1;
+            end loop;
+         end Await_Event;
+      begin
+         for A of Argv loop
+            GNAT.OS_Lib.Free (A);
+         end loop;
+         Assert (Child /= GNAT.OS_Lib.Invalid_Pid, "the log was started");
+         begin
+            --  Then it has read the record, and what comes next is new.
+            Await_Event ("learned");
+            Assert_Contains
+              (Told (F, Codex, "codex-1", "Where is the kestrel manual?"),
+               Id, "the hook brings it up");
+            Await_Event ("came_up");
+         exception
+            when others =>
+               GNAT.OS_Lib.Kill (Child);
+               raise;
+         end;
+         GNAT.OS_Lib.Kill (Child);
+      end;
+   end The_Log_Is_Followed;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -595,6 +659,9 @@ package body Acceptance.Brain_Tests is
       Register_Routine
         (T, Switched_Off_It_Is_As_Before'Access,
          "SYNAPSE_BRAIN=off leaves the hooks as they were and writes nothing");
+      Register_Routine
+        (T, The_Log_Is_Followed'Access,
+         "a log that is followed prints what a hook brings up");
    end Register_Tests;
 
 end Acceptance.Brain_Tests;

@@ -42,8 +42,9 @@ usage: synapse <subcommand> [args]
   brain ask <text>           what the brain and the vault have on a question
   brain learn --cue <words> --session <harness>:<id> [...]   keep the lesson on stdin
   brain remember --matter <words>|--stand --session <harness>:<id> [...]   keep what happened, on stdin
-  brain forget|unmark <id>   delete an experience, or say that it is no fact
+  brain forget|unmark <id>   delete a fragment or an experience, or say that an experience is no fact
   brain list [--topic <name>] [--format json|text]   what the brain holds
+  brain log [--since <time>] [--topic <name>] [--format json|text] [--follow]   what happened in the brain, today or since then
   brain pin [--severity warn|ask] <id>   keep a fragment outside the list, as a rule
   brain unpin <id>           put it back into the list
   brain nap [--rebuild]      work what is new into the brain
@@ -229,6 +230,8 @@ usage: synapse brain ask <text>
        synapse brain forget <id>
        synapse brain unmark <id>
        synapse brain list [--topic <name>] [--format json|text]
+       synapse brain log [--since <time>] [--topic <name>] [--format json|text]
+                         [--follow]
        synapse brain pin [--severity warn|ask] <id>
        synapse brain unpin <id>
        synapse brain nap [--rebuild]
@@ -263,11 +266,16 @@ usage: synapse brain ask <text>
          --new-topic says that it is meant
   --private
          keeps it from coming up outside its topic, also with ask
-  forget deletes an experience
+  forget deletes a fragment or an experience. A pinned fragment stays until
+         its pin is taken away
   unmark says that an experience is no fact after all; its time runs on
   list   the pinned fragments, the others with the last used first, the
          experiences, open contradictions and what was searched for and not
          found
+  log    what happened, such as what came up, was used or learned, the oldest
+         first. --since takes a day, such as 2026-01-31, or a time, such as
+         2026-01-31T15:00:00+01:00; without it, today. --follow goes on with
+         what happens from then on, until it is stopped
   pin    keeps a fragment outside the list: it is never forgotten, and stops
          a command that wakes it once. With --severity warn, the default, the
          agent has to take care, with ask it has to ask you first. Pinning

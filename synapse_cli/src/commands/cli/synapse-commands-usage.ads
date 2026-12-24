@@ -57,10 +57,13 @@ package Synapse.Commands.Usage is
       "   keep the lesson on stdin" & LF &
       "  brain remember --matter <words>|--stand --session <harnes" &
       "s>:<id> [...]   keep what happened, on stdin" & LF &
-      "  brain forget|unmark <id>   delete an experience, or say " &
-      "that it is no fact" & LF &
+      "  brain forget|unmark <id>   delete a fragment or an " &
+      "experience, or say that an experience is no fact" & LF &
       "  brain list [--topic <name>] [--format json|text]   w" &
       "hat the brain holds" & LF &
+      "  brain log [--since <time>] [--topic <name>] [--format jso" &
+      "n|text] [--follow]   what happened in the brain, today or" &
+      " since then" & LF &
       "  brain pin [--severity warn|ask] <id>   keep a fragment ou" &
       "tside the list, as a rule" & LF &
       "  brain unpin <id>           put it back into the list" & LF &

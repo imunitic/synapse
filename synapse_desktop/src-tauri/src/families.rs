@@ -6,6 +6,7 @@ use crate::agents::{
     reason_of, restore_note, set_note_status, vault_dir_of, Access, AgentChoice, AgentRunner,
     GenerateRequest, NoteSession, NoteSessionRun, OnLine,
 };
+use crate::brain::BrainFollower;
 use crate::cli::{cli_environment, refuse_cli, CliBytesRunner, CliRun, CliRunner};
 use crate::code_index::CodeIndexes;
 use crate::config::{config_file, default_work_dir, load_config, load_stored, merged, save_config};
@@ -76,6 +77,8 @@ pub struct Context {
     pub usage: Usage,
     /// The app links from the host's terminals, for the page that subscribed to them last.
     pub links: crate::terminal_links::LinkHub,
+    /// What happens in the brain, published on the `brain` topic.
+    pub brain: BrainFollower,
 }
 
 impl Context {
@@ -99,6 +102,7 @@ impl Context {
                 login_path.clone(),
             ),
             links: crate::terminal_links::LinkHub::default(),
+            brain: BrainFollower::system(environment.clone(), config_file(&environment)),
             login_path,
             runs: RunStarter::new("synapse-pipeline", environment.env.clone())
                 .with_login_environment(LoginEnvironment::shell(&environment)),
@@ -519,6 +523,7 @@ pub fn next_families(handlers: &mut Handlers, context: Arc<Context>) {
                 terminal_font_size: 15,
                 font_scale: 100,
                 notify_when_waiting: true,
+                brain_glow: true,
             };
             preview_draft(&params.draft, &config, &c.environment, &c.cli, nothing).await
         }

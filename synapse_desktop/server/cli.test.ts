@@ -215,6 +215,47 @@ describe('refuseCli', () => {
     expect(refuseCli('synapse-pipeline', ['projects'])).toMatch(/not allowed/)
   })
 
+  it('allows the four forms of brain the page needs, and nothing else of it', () => {
+    for (const rest of [
+      ['list', '--format', 'json'],
+      ['pin', 'f-0a1b2c3d'],
+      ['unpin', 'f-0a1b2c3d'],
+      ['forget', 'f-0a1b2c3d'],
+      ['forget', 'e-0a1b2c3d'],
+    ]) {
+      expect(refuseCli('synapse', ['brain', ...rest]), rest.join(' ')).toBeNull()
+    }
+    for (const rest of [
+      [],
+      ['list'],
+      ['list', '--format', 'text'],
+      ['list', '--format', 'json', 'x'],
+      ['pin'],
+      ['pin', 'e-0a1b2c3d'],
+      ['unpin', 'e-0a1b2c3d'],
+      ['pin', 'f-0a1b2c3d', 'x'],
+      ['pin', 'f-0A1B2C3D'],
+      ['pin', 'f-0a1b2c3'],
+      ['forget'],
+      ['forget', '--help'],
+      ['forget', 'f-0a1b2c3d4'],
+      ['forget', 'f-0a1b2c3g'],
+      ['forget', 'x-0a1b2c3d'],
+      ['forget', 'f-0a1b2c3d\n'],
+      ['forget', 'e-0a1b2c3d', 'f-0a1b2c3d'],
+      ['log'],
+      ['log', '--follow', '--format', 'json'],
+      ['learn', 'x'],
+      ['sleep'],
+      ['ask', 'x'],
+    ]) {
+      expect(refuseCli('synapse', ['brain', ...rest]), rest.join(' ')).toMatch(/brain takes only/)
+    }
+    expect(refuseCli('synapse-pipeline', ['brain', 'list', '--format', 'json'])).toMatch(
+      /not allowed/,
+    )
+  })
+
   it('allows the four schema forms the app needs, each with --json, and nothing else', () => {
     const refusal = 'schema takes list, show <id>, check - or new <kind>, each with --json'
     for (const args of [

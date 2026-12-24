@@ -7,7 +7,7 @@ import type { RunPrefill } from '../domain/app-link.ts'
 import { titleOf } from '../domain/notes.ts'
 import { clampIndex } from '../domain/tabs.ts'
 
-export type RailSection = 'definitions' | 'executions' | 'vault' | 'settings'
+export type RailSection = 'definitions' | 'executions' | 'vault' | 'brain' | 'settings'
 
 export type DefinitionKind = 'pipeline' | 'system' | 'agent' | 'prompt'
 
@@ -154,6 +154,8 @@ export type Page =
   | { kind: 'schema'; id: string }
   // Writing a new note schema into the vault.
   | { kind: 'new-schema' }
+  // An entry of the brain, by its id; the title is its line in the list when it was opened.
+  | { kind: 'brain-entry'; id: string; title: string }
   // The terminals: one page with a tab for each session.
   | { kind: 'terminals' }
   // Where a shell, or a harness in a folder it works in, is started.
@@ -381,6 +383,8 @@ export function pageId(page: Page): string {
       return `schema:${page.id}`
     case 'new-schema':
       return 'new-schema'
+    case 'brain-entry':
+      return `brain-entry:${page.id}`
     case 'terminals':
       return 'terminals'
     case 'launch':
@@ -416,6 +420,8 @@ export function pageTitle(page: Page): string {
       return page.id
     case 'new-schema':
       return 'New schema'
+    case 'brain-entry':
+      return page.title
     case 'terminals':
       return 'Terminals'
     case 'launch':
@@ -437,8 +443,8 @@ export function tabTitle(
 }
 
 // The section of the rail a page belongs to, when it belongs to one: the notes are in the vault,
-// the runs are executions, a definition is a definition of its kind. The pages of the rail's own
-// buttons, above its divider, belong to no section.
+// an entry of the brain is in the brain, the runs are executions, a definition is a definition of
+// its kind. The pages of the rail's own buttons, above its divider, belong to no section.
 export function sectionOf(page: Page): { section: RailSection; kind?: DefinitionKind } | null {
   switch (page.kind) {
     case 'note':
@@ -449,6 +455,8 @@ export function sectionOf(page: Page): { section: RailSection; kind?: Definition
     case 'schema':
     case 'new-schema':
       return { section: 'vault' }
+    case 'brain-entry':
+      return { section: 'brain' }
     case 'execution':
       return { section: 'executions' }
     case 'definition':

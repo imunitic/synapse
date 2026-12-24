@@ -5008,3 +5008,88 @@ a.attention-link:hover {
   position: relative;
   z-index: 1;
 }
+
+/* The brain: its icon in the rail and its list. What glows is there at once and fades out. A glow is
+   a filled shape in the rail and a bar at the start of a line, so that it is not told by colour
+   alone. A line is coloured by a shadow, so that only the glow fades and not what the pointer does. */
+.rail-brain svg {
+  fill: transparent;
+  transition: fill 0.8s;
+}
+
+.rail-brain[data-glow] svg {
+  fill: var(--glow);
+  /* The line between the halves stays to be seen. */
+  stroke: var(--rail);
+  stroke-width: 1;
+  transition: none;
+}
+
+.brain-item {
+  transition: box-shadow 0.8s;
+}
+
+.brain-item:disabled {
+  cursor: default;
+}
+
+.brain-item[data-glow] {
+  box-shadow:
+    inset 3px 0 var(--glow),
+    inset 0 0 0 100vmax var(--glow-bg);
+  transition: none;
+}
+
+.brain-item[data-glow='stopped'] {
+  box-shadow:
+    inset 3px 0 var(--glow-stopped),
+    inset 0 0 0 100vmax var(--glow-stopped-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-brain svg,
+  .brain-item {
+    transition: none;
+  }
+}
+
+.brain-entry {
+  padding-left: 22px;
+}
+
+.brain-item .tree-name {
+  flex: 1;
+}
+
+.brain-count,
+.brain-stopped {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.brain-count {
+  color: var(--muted);
+}
+
+.brain-stopped {
+  color: var(--glow-stopped);
+}
+
+.brain-mark {
+  flex: none;
+  display: flex;
+}
+
+/* The tab of an entry: its text with the lines it has, and one long word does not widen it. */
+.brain-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.brain-line {
+  margin: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}

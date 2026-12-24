@@ -8,9 +8,12 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test, type Locator, type Page } from './fixtures.ts'
 import {
+  brain,
+  emptyBrain,
   openLaunch,
   openSection,
   resetWorldSettings,
+  sendPrompt,
   setEditorText,
   sidePanel,
   world,
@@ -308,6 +311,74 @@ test('what a run changed, in the Changes sidebar', async ({ page }) => {
   await expect(sidebar).toContainText('3 files changed')
   await expect(sidebar.getByRole('region', { name: 'Changes in src/render.adb' })).toBeVisible()
   await shot(page, 'changes-sidebar')
+})
+
+// What the brain holds in the screenshot, learned on the day before the one it shows.
+function fillBrain(): string {
+  const learn = (text: string, cue: string, from: string[]) =>
+    brain(['learn', '--cue', cue, ...from], text)
+  const session = ['--session', 'claude:4f1c', '--new-topic', '--topic']
+  learn('The deploy script needs a clean checkout, or it packs old files.', 'deploy script', [
+    ...session,
+    'demo',
+  ])
+  learn('The test cards of the payment provider expire each January.', 'test cards', [
+    ...session,
+    'demo',
+  ])
+  const rule = learn('Never send a real card number to the test system.', 'card number', [
+    ...session,
+    'demo',
+  ])
+  brain(['pin', rule])
+  const text = 'A payment that failed may be retried once with the same key.'
+  learn(text, 'payment retry', ['--source', 'research/Payment provider limits.md'])
+  brain(
+    ['remember', '--stand', ...session, 'demo'],
+    'The retry of card payments is built. The message to the customer is open.',
+  )
+  brain(
+    ['remember', '--matter', 'guest checkout', '--open', ...session, 'demo'],
+    'Whether the guest checkout stays waits for an answer from the shop.',
+  )
+  learn('Order the seeds for spring before February.', 'order seeds', [...session, 'garden'])
+  brain(
+    ['learn', '--cue', 'zsh star', '--general', '--session', 'claude:4f1c'],
+    'Quote a pattern with a star, because zsh expands it.',
+  )
+  const record = join(world().work, 'brain', 'record.jsonl')
+  writeFileSync(
+    record,
+    readFileSync(record, 'utf8').replace(/"at":"[^"]*"/g, '"at":"2026-01-14T15:20:00+00:00"'),
+  )
+  return text
+}
+
+test('the brain', async ({ page }) => {
+  emptyBrain()
+  try {
+    const text = fillBrain()
+    await page.goto('/')
+    await openSection(page, 'Brain')
+    const held = sidePanel(page).getByRole('group', { name: 'What the brain holds' })
+    await held.getByRole('button', { name: /^demo/ }).click()
+    await held.getByRole('button', { name: text }).click()
+    await expect(page.getByRole('region', { name: 'About' })).toContainText(
+      'Payment provider limits',
+    )
+    // The picture is taken while the icon and a line glow.
+    await expect(async () => {
+      sendPrompt('Run the deploy script')
+      await expect(held.getByRole('button', { name: /The deploy script/ })).toHaveAttribute(
+        'data-glow',
+        'used',
+        { timeout: 2_000 },
+      )
+    }).toPass()
+    await shot(page, 'brain')
+  } finally {
+    emptyBrain()
+  }
 })
 
 test('the settings', async ({ page }) => {

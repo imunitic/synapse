@@ -52,6 +52,9 @@ package Synapse.Brain.Sleep_History is
 
       --  A fragment was made from it at some time, other than by a nap.
       Gave_Fragments : Boolean := False;
+
+      --  When a fragment of it was last forgotten, or "".
+      Forgotten_At : Unbounded_String;
    end record;
 
    package Note_Maps is new

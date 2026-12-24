@@ -243,6 +243,16 @@ package body Synapse.Brain.Agents.Stand_Runs.Tests is
         (Count (W, Entries.Remembered) = 0
          and then Count (W, Entries.Asked) = 0,
          "neither the session's own nor paid by the sleep");
+      Assert (Count (W, Entries.Stand_Written) = 1, "it was written once");
+      declare
+         E : constant Entries.Item :=
+           Recorded (W, Entries.Stand_Written).First_Element;
+      begin
+         Assert
+           (E.Target = Stand_Of (W).What.Id and then E.Topic = "wd"
+            and then E.Origin = "claude" and then E.Episode = "s1",
+            "what was written, and from which session");
+      end;
       Assert (Count (W, Entries.Stand_Read) = 1, "one entry");
       declare
          E : constant Entries.Item :=
@@ -285,6 +295,8 @@ package body Synapse.Brain.Agents.Stand_Runs.Tests is
       Say (W, "Thanks", "30");
       Check (Ended (W, ""), Unchanged, "still right");
       Assert (Text_Of (W) = "The lexer is next.", "it stays");
+      Assert
+        (Count (W, Entries.Stand_Written) = 2, "and was not written again");
       Assert
         (Recorded (W, Entries.Stand_Read).Last_Element.Count = 3,
          "the steps count as read");

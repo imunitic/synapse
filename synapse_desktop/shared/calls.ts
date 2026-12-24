@@ -279,6 +279,7 @@ const configFields = {
   terminalFontSize: wholeNumber('terminalFontSize', 8, 40),
   fontScale: wholeNumber('fontScale', 50, 300),
   notifyWhenWaiting: z.boolean(),
+  brainGlow: z.boolean(),
 }
 
 export const appConfigSchema = z.object(configFields)
@@ -300,6 +301,7 @@ export const storedConfigSchema = z.object({
   terminalFontSize: configFields.terminalFontSize.default(15),
   fontScale: configFields.fontScale.default(100),
   notifyWhenWaiting: configFields.notifyWhenWaiting.default(true),
+  brainGlow: configFields.brainGlow.default(true),
 })
 
 export const defaultConfig: z.infer<typeof appConfigSchema> = {
@@ -320,6 +322,7 @@ export const defaultConfig: z.infer<typeof appConfigSchema> = {
   terminalFontSize: 15,
   fontScale: 100,
   notifyWhenWaiting: true,
+  brainGlow: true,
 }
 
 // A run's id names a directory, so it may not hold a separator or a dot.

@@ -230,6 +230,40 @@ describe('the Transport over a bus', () => {
     stop()
   })
 
+  it('watches the brain on its topic and drops a message that does not parse', async () => {
+    const { client, host: end } = linkPair()
+    const topics: string[] = []
+    const event = {
+      at: '2026-01-31T15:00:00Z',
+      topic: 'garden',
+      harness: 'claude',
+      session: 'session-1',
+      event: 'used',
+      id: 'f-1a2b3c4d',
+      other: '',
+      cue: 'water roses',
+      query: '',
+    }
+    serve(end, {
+      handlers: {},
+      capabilities: { host: 'fake', shell: true, installActions: false },
+      subscribe: (topic, _after, push) => {
+        topics.push(topic)
+        push({ began: true })
+        push({ event: 'used' })
+        push(event)
+        return () => undefined
+      },
+    })
+    const transport = new BusTransport(new Bus(client))
+    const received: unknown[] = []
+    const stop = transport.watchBrain((message) => received.push(message))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(topics).toEqual(['brain'])
+    expect(received).toEqual([{ began: true }, event])
+    stop()
+  })
+
   describe('a terminal', () => {
     const info = {
       session: 't1',
