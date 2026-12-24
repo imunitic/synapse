@@ -58,8 +58,8 @@ package body Synapse.Core.Identity.Tests is
       pragma Unreferenced (T);
    begin
       Assert
-        (Sanitize_Branch ("feature/CORE-101490-deployment-mode") =
-         "feature-CORE-101490-deployment-mode",
+        (Sanitize_Branch ("feature/ABC-1234-new-reader") =
+         "feature-ABC-1234-new-reader",
          "a slash");
       Assert
         (Sanitize_Branch ("a:b*c?d""e<f>g|h") = "a-b-c-d-e-f-g-h",
