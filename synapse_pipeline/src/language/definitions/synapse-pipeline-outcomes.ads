@@ -55,7 +55,8 @@ package Synapse.Pipeline.Outcomes is
    function Test_For (Word : String) return JSON.Value;
 
    --  The word a guard tests the outcome against and nothing else, or nothing
-   --  when the guard is any other rule. Exactly the guards Test_For makes.
+   --  when the guard is any other rule: the guards Test_For makes, and the
+   --  one pattern `[:result, outcome, "Word"]`.
    function Tested_Word (Guard : JSON.Value)
       return Synapse.Core.Optional_Text.Option;
 

@@ -1,13 +1,14 @@
 // How a step's result routes the run: the outcomes its edges listen for.
 
-import { outcomeOf, type PipelineDescription } from './pipelines.ts'
+import { outcomeOf, ruleText, type PipelineDescription } from './pipelines.ts'
 
 export interface Route {
   edgeIndex: number
   to: string
   // The outcome the edge waits for; null when its guard is another rule, or none.
   outcome: string | null
-  // The rule, as compact JSON, when it is not a test of the outcome.
+  // The rule as text, patterns as they are written and JsonLogic as compact JSON, when
+  // it is not a test of the outcome.
   rule: string | null
   maxIterations: number | null
   // The data field that has to be lower each time the edge is taken.
@@ -29,7 +30,7 @@ export function routesFrom(description: PipelineDescription, step: string): Rout
         edgeIndex: edge.index,
         to: edge.to,
         outcome,
-        rule: hasGuard && outcome === null ? JSON.stringify(edge.guard) : null,
+        rule: hasGuard && outcome === null ? ruleText(edge.guard) : null,
         maxIterations: edge.max_iterations,
         whileDecreasing: edge.while_decreasing ?? null,
         maxExtensions: edge.max_extensions ?? null,

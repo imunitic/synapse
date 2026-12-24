@@ -1,8 +1,8 @@
 View Ready_With_Hedges [Description => "Ready design notes that still hedge (No_Hedges).",
-   Where  => {"and": [{"glob": ["designs/*", {"var": "path"}]},
-                      {"==": [{"var": "body.sections.Status.text"}, "Ready"]},
-                      {"!": {"all": [{"var": "body.blocks"},
-                                     {"!": {"or": [{"in": ["TBD", {"var": "text"}]},
-                                                   {"in": ["leaning toward", {"var": "text"}]},
-                                                   {"in": ["something like", {"var": "text"}]}]}}]}}]},
+   Where  => [
+      [:note, folder, "designs"],
+      ["Status", text, "Ready"],
+      [:note, blocks, :block],
+      [:block, text, :text],
+      [contains, :text, ["TBD", "leaning toward", "something like"]]],
    Fields => ["frontmatter.title", "path"]];

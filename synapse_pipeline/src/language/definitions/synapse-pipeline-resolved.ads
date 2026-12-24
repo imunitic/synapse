@@ -126,7 +126,8 @@ package Synapse.Pipeline.Resolved is
       --  Whether the edge has a guard; without one it is unconditional.
       Has_Guard      : Boolean := False;
 
-      --  The guard as a JsonLogic expression over the finished step's result.
+      --  The guard over the finished step's result: an array is patterns, an
+      --  object is JsonLogic. See Guards.
       Guard          : Synapse.Core.JSON.Value;
 
       --  How many times the edge may fire; zero when no number bounds it.

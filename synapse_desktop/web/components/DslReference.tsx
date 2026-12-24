@@ -6,6 +6,7 @@ import {
   type DslWhere,
 } from '../domain/dsl-reference.ts'
 import { LanguageReference, RuleList } from './LanguageReference.tsx'
+import { PatternReference } from './PatternReference.tsx'
 
 const ON: Record<DslWhere, string> = {
   pipeline: 'pipeline',
@@ -54,6 +55,12 @@ export function DslReference({ kind }: { kind: DslKind }) {
       </table>
       <h3 className="card-title">Rules</h3>
       <RuleList rules={DSL_RULES[kind]} />
+      {kind === 'pipeline' && (
+        <PatternReference
+          kind="result"
+          use="A guard after `When =>` that says more than one outcome. The edge may be taken when the patterns fit."
+        />
+      )}
     </LanguageReference>
   )
 }

@@ -291,7 +291,7 @@ package body Synapse.Adapters.Schema_Loader.Tests is
       Assert
         (Fault (Load_Schema (V, Vault, "a/v1")) =
          File & ":2:9: a/v1 has no Lint 'No_Hard_Wrapp', and a new Lint "
-         & "needs 'Rule'",
+         & "needs 'Fails_When' or 'Rule'",
          "a missing part: " & Fault (Load_Schema (V, Vault, "a/v1")));
 
       Put
@@ -437,7 +437,7 @@ package body Synapse.Adapters.Schema_Loader.Tests is
         ("Override A [Version => 1] {" & LF &
          "   Lint No_Hard_Wrapp [Severity => Error];" & LF & "}" & LF,
          File & ":2:9: a/v1 has no Lint 'No_Hard_Wrapp', and a new Lint "
-         & "needs 'Rule'" & LF,
+         & "needs 'Fails_When' or 'Rule'" & LF,
          "a missing part");
 
       declare

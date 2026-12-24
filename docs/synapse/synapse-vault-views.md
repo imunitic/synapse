@@ -1,6 +1,6 @@
 # Views and reports of the vault
 
-A **view** is a saved question about the vault: a JsonLogic rule that picks notes, and the fields
+A **view** is a saved question about the vault: a list of patterns that picks notes, and the fields
 each row shows. A **report** is a set of views under one name, as a pipeline is a set of steps.
 `synapse vault-search` runs both, and `synapse vault-check` checks them. For the vault itself and
 the other `vault-*` commands, see [synapse-vault.md](synapse-vault.md).
@@ -16,9 +16,11 @@ covers what is the same and what is only for views and reports.
 ```
 -- Designs that are ready to build and have no task note yet.
 View Ready_Without_Task [Description => "Designs that are ready and have no task yet.",
-   Where  => {"and": [{"glob": ["designs/*", {"var": "path"}]},
-                      {"regexp": ["## Status\n+Ready", {"var": "content"}]},
-                      {"!": {"regexp": ["\n> -? ?Compiled task:", {"var": "content"}]}}]},
+   Where  => [
+      [:note, folder, "designs"],
+      ["Status", text, "Ready"],
+      [:note, content, :text],
+      [not, [matches, :text, "\n> -? ?Compiled task:"]]],
    Sort   => "frontmatter.updated", Order => Descending,
    Fields => ["frontmatter.title", "frontmatter.project"]];
 ```
@@ -30,12 +32,15 @@ Report Status [Description => "What in the vault needs a decision."] {
    Discussing     [View => Designs_Discussing];
    Not_Compiled   [View => Ready_Without_Task, Title => "Ready, not yet compiled"];
    Open_Questions [Title => "Ready, with open questions",
-                   Where => {"regexp": ["## Open Questions\n+- ", {"var": "content"}]},
+                   Where => [
+                      [:note, blocks, :block],
+                      [:block, section, "Open Questions"],
+                      [:block, kind, "list_item"]],
                    Fields => ["frontmatter.title"]];
 }
 ```
 
-The first two sections of the report name a view. The third writes its rule inline, with the
+The first two sections of the report name a view. The third writes its patterns inline, with the
 attributes of a view, because no other report asks that question.
 
 Run them with:
@@ -55,7 +60,8 @@ way:
 - Names are a letter followed by letters, digits and underscores, and are case-sensitive.
 - Strings are double-quoted with JSON escapes. A `"""..."""` block takes its text as it is.
 - Integers are plain decimals.
-- After `=>`, a `{` or `[` starts a JSON value that runs to its matching close.
+- After `=>`, a `{` or `[` starts a JSON value that runs to its matching close. After `Where =>`, a
+  `[` starts a list of patterns.
 - A definition is `Kind Name [attributes];`, or `Kind Name [attributes] { Item [attributes]; ... }`
   for a kind with a body. A definition may leave out its attribute list; an item may not.
 - Every error gives its file, line and column.
@@ -65,7 +71,8 @@ What is different from pipelines:
 - There are two kinds: `View`, which has no body, and `Report`, whose body is a list of sections.
 - `View` and `Report` are reserved words.
 - A report has no edges: `A -> B` is not allowed in its body.
-- Durations do not exist here. Every attribute takes a name, a string, an integer or a JSON value.
+- Durations do not exist here. Every attribute takes a name, a string, an integer, a JSON value or,
+  for `Where`, a list of patterns.
 
 ## Views
 
@@ -74,45 +81,13 @@ A view takes these attributes:
 | Attribute | Value | Required | Meaning |
 |---|---|---|---|
 | `Description` | string | no | One line on what the view shows. `--views` lists it. |
-| `Where` | JSON object | yes | A JsonLogic rule over `path`, `frontmatter`, `tags` and `content`, the members `vault-search` reads, and `body.blocks` and `body.sections` (see below). A note is a row when the rule is true for it. |
+| `Where` | a list of patterns, or a JSON object | yes | Which notes are rows: those the patterns fit (see [Patterns in `Where`](#patterns-in-where)). A JSON object is a [JsonLogic rule](#jsonlogic-in-where), the older form. |
 | `Fields` | JSON array of strings | yes | The values each row shows, as field paths such as `frontmatter.title`. Each must be a non-empty string. `[]` shows the path alone. |
 | `Sort` | string | no | A field path to sort the rows by. Without it, rows come in the store's order. |
 | `Order` | `Ascending` or `Descending` | no | The sort order. Default `Ascending`. |
 | `Limit` | integer, 1 or more | no | Keep only the first rows, after sorting. Without it, there is no limit. |
 
 Each attribute may be given once. An attribute a view does not take is an error.
-
-The JsonLogic operators are those of `vault-search`. `glob` and `regexp` match a pattern against a
-string value; [synapse-schema-rules.md](synapse-schema-rules.md) lists the operators.
-
-`regexp` is a small matcher, not a full regular expression engine: it knows literals, `.` (any
-character, a line break included) and `*`, `+` or `?` after one character. `^` and `$` hold only at
-the start and the end of the whole pattern, and then anchor the start and end of the whole text, not
-of a line. There are no character classes and no groups: `[a-z]` and `(a|b)` are read as their own
-characters. To match a line, put the line break before it, as `"\n> -? ?Compiled task:"` above
-matches the line `> Compiled task:` (or `> - Compiled task:`) and not the same words inside a
-paragraph.
-
-A rule or a field may read `body.blocks`, the note's paragraphs, list items and other blocks, and
-`body.sections`, its sections by heading path. Their members are those a schema rule reads, listed in
-[synapse-schema-rules.md](synapse-schema-rules.md#blocks-and-sections). They are built only for a
-view whose `Where` or one of whose `Fields` names `body.blocks` or `body.sections`, so a view over
-frontmatter alone reads no more than before. A field such as `body.sections.Status.text` shows a
-section's text; a rule over one section reads it directly:
-
-```
-View Empty_Summary [Where  => {"and": [{"==": [{"var": "frontmatter.schema"}, "vault-note/v1"]},
-                                       {"!": {">": [{"var": "body.sections.Summary.words"}, 0]}}]},
-                    Fields => ["frontmatter.title", "path"]];
-```
-
-There is no `some`, so "some block fails" is written as "not every block passes", with `all` and
-`!`. Inside `all` over blocks, a path such as `text` or `kind` reads the block, and a path the block
-lacks, such as `frontmatter.status`, reads the note:
-
-```
-{"!": {"all": [{"var": "body.blocks"}, {"!": {"in": ["TBD", {"var": "text"}]}}]}}
-```
 
 How `Sort` orders the rows:
 
@@ -122,6 +97,70 @@ How `Sort` orders the rows:
 
 A view only reads notes. It reads nothing else: not the records of runs, not another program's
 data. It runs no command and never changes a note.
+
+### Patterns in `Where`
+
+A pattern is `[thing, name, value]` or `[operator, value, value]`, and all patterns of the list have
+to fit. `:note` is the note, and any other `:name` is a variable that gets its value in the last
+place of a pattern. A name without quotes is one Synapse knows, such as `folder` or `blocks`; one in
+quotes is a property of the note. This view finds the open tasks:
+
+```
+View Tasks_Open [Description => "Task notes that are to do or in progress.",
+   Where  => [
+      [:note, folder, "tasks"],
+      [:note, "status", ["TODO", "IN-PROGRESS"]]],
+   Fields => ["frontmatter.title", "frontmatter.task_id", "frontmatter.status"]];
+```
+
+[Patterns](synapse-schema-rules.md#patterns) describes them in full: the operators, the names, `not`
+and what is an error. What is particular to a view:
+
+- A note is one row, however many ways the patterns fit it.
+- A property no note has is no error, since a view reads notes of every schema. The pattern then fits
+  nothing.
+- Patterns can go through the note's blocks and sections. A text in the first place is the heading
+  path of a section. This view finds plain notes whose Summary is empty or missing:
+
+  ```
+  View Empty_Summary [Where  => [
+                         [:note, "schema", "vault-note/v1"],
+                         [not, ["Summary", words, :words], [gt, :words, 0]]],
+                      Fields => ["frontmatter.title", "path"]];
+  ```
+
+- Patterns about `path`, `folder` and `file_name` are tried before a note is read. A view that names
+  its folder does not read the notes of the others.
+- Blocks and sections are built only for a view whose patterns or fields read them. A field such as
+  `body.sections.Status.text` shows a section's text.
+- A rule that goes through too many combinations is stopped with `the view 'X' takes too long`.
+
+A view of every note needs a pattern that fits every note: `[:note, path, :path]`.
+
+### Regular expressions
+
+The operator `matches`, and `regexp` in JsonLogic, use a small matcher, not a full regular expression
+engine: it knows literals, `.` (any character, a line break included) and `*`, `+` or `?` after one
+character. `^` and `$` hold only at the start and the end of the whole pattern, and then anchor the
+start and end of the whole text, not of a line. There are no character classes and no groups: `[a-z]`
+and `(a|b)` are read as their own characters. To match a line, put the line break before it, as
+`"\n> -? ?Compiled task:"` above matches the line `> Compiled task:` (or `> - Compiled task:`) and not
+the same words inside a paragraph.
+
+### JsonLogic in `Where`
+
+A JSON object after `Where =>` is a JsonLogic rule, the older form. It stays valid, and it is needed
+for an `or` across different things. It reads `path`, `frontmatter`, `tags`, `content`, `body.blocks`
+and `body.sections`, and a note is a row when the rule is true for it:
+
+```
+View Tasks_Or_Drafts [Where  => {"or": [{"glob": ["tasks/*", {"var": "path"}]},
+                                        {"==": [{"var": "frontmatter.status"}, "DRAFT"]}]},
+                      Fields => ["frontmatter.title"]];
+```
+
+[JsonLogic, the older form](synapse-schema-rules.md#jsonlogic-the-older-form) lists the operators.
+There is no `some`, so "some block fails" is written as "not every block passes", with `all` and `!`.
 
 ## Reports
 

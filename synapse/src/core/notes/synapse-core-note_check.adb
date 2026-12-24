@@ -3,6 +3,7 @@ with Synapse.Core.Frontmatter;
 with Synapse.Core.JSON_Logic;
 with Synapse.Core.Note_Operators;
 with Synapse.Core.Note_Text;
+with Synapse.Core.Patterns;
 with Synapse.Core.Regex_Lite;
 with Synapse.Core.Schema_Pattern;
 with Synapse.Core.Schema_Rules;
@@ -693,24 +694,19 @@ package body Synapse.Core.Note_Check is
       end if;
    end Rule_Of;
 
+   --  What a failing rule without a message says: Text is the rule.
+   function Rule_Failed (Text : String) return String is
+     ("rule failed: " &
+      Text
+        (Text'First ..
+             Text'First + Natural'Min (Text'Length, Max_Rule_Text) - 1));
+
    function Failure_Message
      (Entry_Value : Value; Shape : Schema_Rules.Entry_Shape; Rule : Value)
-      return String
-   is
-   begin
-      if Shape.Message_Present and then not Shape.Message_Invalid then
-         return As_String (Member_Value (Entry_Value, "message"));
-      end if;
-      declare
-         Text : constant String := To_String (Rule);
-      begin
-         return
-           "rule failed: " &
-           Text
-             (Text'First ..
-                  Text'First + Natural'Min (Text'Length, Max_Rule_Text) - 1);
-      end;
-   end Failure_Message;
+      return String is
+     (if Shape.Message_Present and then not Shape.Message_Invalid then
+        As_String (Member_Value (Entry_Value, "message"))
+      else Rule_Failed (To_String (Rule)));
 
    function Holds (Rule : Value; Data : Value) return Boolean is
      (JSON_Logic.Truthy
@@ -765,14 +761,71 @@ package body Synapse.Core.Note_Check is
    package Message_Vectors is new Ada.Containers.Vectors
      (Positive, Unbounded_String);
 
+   type Entry_Kind is (A_Check, A_Lint);
+
+   --  The failures of an entry with `fails_when`: one for each different
+   --  message and line of the ways its patterns fit Data, or one that names
+   --  the entry when they take too long.
+   function Pattern_Failures
+     (Entry_Value, Data : Value; Path : String; Kind : Entry_Kind;
+      Shape             : Schema_Rules.Entry_Shape)
+      return Message_Vectors.Vector
+   is
+      Result : Message_Vectors.Vector;
+      Read   : constant Patterns.Rule_Results.Result :=
+        Patterns.From_JSON (Shape.Rule, Patterns.Note_Rule);
+   begin
+      if not Patterns.Rule_Results.Is_Success (Read)
+        or else
+        (Has (Entry_Value, "on")
+         and then not Bool_At (Data, "is_create", False))
+      then
+         return Result;
+      end if;
+      declare
+         Rule        : constant Patterns.Rule :=
+           Patterns.Rule_Results.Value (Read);
+         Has_Message : constant Boolean := Has_String (Entry_Value, "message");
+      begin
+         for Fit of Patterns.Every_Fit
+           (Rule, Data, String_At (Entry_Value, "message"))
+         loop
+            declare
+               --  The text of the rule has variables that stay as they are,
+               --  so it does not go through Every_Fit.
+               Message : constant String :=
+                 (if Has_Message then To_String (Fit.Message)
+                  else Rule_Failed (Patterns.Image (Rule)));
+            begin
+               Result.Append
+                 (To_Unbounded_String
+                    (if Fit.Line = 0 then Message
+                     else Path & ":" & Decimal_Image.Image (Fit.Line) & ": " &
+                       Message));
+            end;
+         end loop;
+      end;
+      return Result;
+   exception
+      when Patterns.Too_Long =>
+         Result.Clear;
+         Result.Append
+           (To_Unbounded_String
+              ((case Kind is when A_Check => "the check '",
+                  when A_Lint => "the lint '") &
+               String_At (Entry_Value, "name") & "' takes too long"));
+         return Result;
+   end Pattern_Failures;
+
    --  The failures of one `checks:` or `lints:` entry over Data. None when
    --  the entry has no rule or its `when` does not hold. Without
    --  `for_each`, one when the rule does not hold. With it, the value at
    --  that path is the list (anything but an array has no items), and each
    --  item whose `where` holds and whose rule does not is one failure,
-   --  named by Item_Message. First_Only stops at the first failing item.
+   --  named by Item_Message; a check stops at the first failing item. An
+   --  entry with `fails_when` has the failures of Pattern_Failures.
    function Failures
-     (Entry_Value, Data : Value; Path : String; First_Only : Boolean)
+     (Entry_Value, Data : Value; Path : String; Kind : Entry_Kind)
       return Message_Vectors.Vector
    is
       Result : Message_Vectors.Vector;
@@ -781,6 +834,9 @@ package body Synapse.Core.Note_Check is
       Shape  : Schema_Rules.Entry_Shape;
    begin
       Rule_Of (Entry_Value, Found, Rule, Shape);
+      if Schema_Rules.Has_Patterns (Shape) then
+         return Pattern_Failures (Entry_Value, Data, Path, Kind, Shape);
+      end if;
       if not Found or else not Condition_Holds (Entry_Value, "when", Data)
       then
          return Result;
@@ -820,13 +876,26 @@ package body Synapse.Core.Note_Check is
                then
                   Result.Append
                     (To_Unbounded_String (Item_Message (Item, Path, Message)));
-                  exit when First_Only;
+                  exit when Kind = A_Check;
                end if;
             end;
          end loop;
       end;
       return Result;
    end Failures;
+
+   --  The messages, one to a line.
+   function Joined (Messages : Message_Vectors.Vector) return String is
+      Result : Unbounded_String;
+   begin
+      for Message of Messages loop
+         if Length (Result) > 0 then
+            Append (Result, LF);
+         end if;
+         Append (Result, Message);
+      end loop;
+      return To_String (Result);
+   end Joined;
 
    function Check_Rules
      (Schema : Value; Note, Path : String; Ctx : Context)
@@ -846,10 +915,10 @@ package body Synapse.Core.Note_Check is
          for I in 1 .. Length (Checks) loop
             declare
                Failed : constant Message_Vectors.Vector :=
-                 Failures (Element (Checks, I), Data, Path, First_Only => True);
+                 Failures (Element (Checks, I), Data, Path, A_Check);
             begin
                if not Failed.Is_Empty then
-                  return Bad (To_String (Failed.First_Element));
+                  return Bad (Joined (Failed));
                end if;
             end;
          end loop;
@@ -908,7 +977,7 @@ package body Synapse.Core.Note_Check is
             begin
                if Level.Found and then Level.Value /= Note_Schema.Ignore then
                   for Message of Failures
-                    (Entry_Value, Data, Path, First_Only => False)
+                    (Entry_Value, Data, Path, A_Lint)
                   loop
                      Result.Append
                        (Finding'(Message => Message, Level => Level.Value));

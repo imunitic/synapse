@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with AUnit.Assertions;
 
 with Synapse.Core.JSON;
+with Synapse.Core.Language.Parser;
 
 package body Synapse.Pipeline.Attributes.Tests is
 
@@ -38,6 +39,12 @@ package body Synapse.Pipeline.Attributes.Tests is
       return (Kind => Syntax.JSON_Value, Line => 1, Column => 9,
               Source => To_Unbounded_String (Text), Json => Parsed.Item);
    end A_JSON;
+
+   --  The patterns Text holds, with the places of Text.
+   function Some_Patterns (Text : String) return Syntax.Value is
+     (Kind => Syntax.Pattern_Value, Line => 1, Column => 9,
+      Terms => Synapse.Core.Language.Parser.Term_Results.Value
+                 (Synapse.Core.Language.Parser.Parse_Patterns (Text)));
 
    type Context_List is array (Positive range <>) of Context;
 
@@ -105,6 +112,13 @@ package body Synapse.Pipeline.Attributes.Tests is
       Assert_Fine (Edge_Context, Named ("When", A_Name ("Done")), "When");
       Assert_Fine
         (Edge_Context, Named ("When", A_JSON ("{""=="": [1, 1]}")), "When");
+      Assert_Fine
+        (Edge_Context,
+         Named
+           ("When",
+            Some_Patterns
+              ("[[:result, ""failing"", :count], [gt, :count, 0]]")),
+         "When with patterns");
       Assert_Fine
         (Edge_Context, Named ("Max_Iterations", An_Integer (3)), "Max");
       Assert_Fine
@@ -179,7 +193,8 @@ package body Synapse.Pipeline.Attributes.Tests is
          "'Model' takes a name or a string", "an integer for a model");
       Assert_Wrong
         (Edge_Context, Named ("When", A_String ("x")), 9,
-         "'When' takes a name or a JSON value", "a string guard");
+         "'When' takes a name or a JSON value or a list of patterns, not a "
+         & "string", "a string guard");
       Assert_Wrong
         (Edge_Context, Named ("Max_Extensions", A_String ("2")), 9,
          "'Max_Extensions' takes an integer, not a string",
@@ -265,6 +280,14 @@ package body Synapse.Pipeline.Attributes.Tests is
       Assert_Wrong
         (Edge_Context, Named ("When", A_JSON ("[1, 2]")), 9,
          "a guard is a single JsonLogic rule", "a list for a guard");
+      Assert_Wrong
+        (Edge_Context,
+         Named ("When", Some_Patterns ("[[:result, outcoem, ""Done""]]")),
+         12, "a result has no name 'outcoem'", "a wrong name, at its place");
+      Assert_Wrong
+        (Edge_Context,
+         Named ("When", Some_Patterns ("[[:note, path, :path]]")), 3,
+         "':note'", "the note, which a result is not");
    end Some_Values_Are_Checked_Further;
 
    procedure Is_Known_Knows_The_Attributes (T : in out Test_Cases_Class) is

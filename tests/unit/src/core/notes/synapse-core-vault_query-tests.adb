@@ -2,6 +2,9 @@ with Ada.Containers;
 
 with AUnit.Assertions;
 
+with Synapse.Core.Language.Parser;
+with Synapse.Core.Patterns;
+
 package body Synapse.Core.Vault_Query.Tests is
 
    use AUnit.Assertions;
@@ -407,6 +410,36 @@ package body Synapse.Core.Vault_Query.Tests is
          "tags are an empty list when the note has none");
    end Note_Data_Has_The_Four_Fields;
 
+   procedure Note_Data_Has_The_Two_Epochs (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      use type JSON.Kind;
+
+      With_Times : constant JSON.Value :=
+        Note_Data
+          ("a.md",
+           "---" & LF & "created: 1970-01-01T01:00:10+01:00" & LF
+           & "updated: ""1970-01-01T00:01:00Z""" & LF & "---" & LF);
+      Without    : constant JSON.Value :=
+        Note_Data
+          ("b.md", "---" & LF & "created: yesterday" & LF & "---" & LF);
+
+      function Is_Null (Name : String) return Boolean is
+        (JSON.Has_Member (Without, Name)
+         and then JSON.Kind_Of (JSON.Member_Value (Without, Name))
+                  = JSON.JSON_Null);
+   begin
+      Assert
+        (JSON.As_Integer (JSON.Member_Value (With_Times, "created_epoch"))
+         = 10,
+         "created in seconds");
+      Assert
+        (JSON.As_Integer (JSON.Member_Value (With_Times, "updated_epoch"))
+         = 60,
+         "updated in seconds");
+      Assert (Is_Null ("created_epoch"), "null for a text that is no time");
+      Assert (Is_Null ("updated_epoch"), "null for a missing property");
+   end Note_Data_Has_The_Two_Epochs;
+
    --  A design note with a Status of Ready and an empty Summary, and a plain
    --  note whose Summary has words.
    procedure Put_Block_Notes (S : in out Recording_Store) is
@@ -487,6 +520,111 @@ package body Synapse.Core.Vault_Query.Tests is
          "Note_Data has body.blocks when asked");
    end A_Frontmatter_Only_Query_Builds_No_Body;
 
+   --  The filter for the patterns Text, as a view holds it.
+   function Patterns_Of (Text : String) return JSON.Value is
+      Terms : constant Language.Parser.Term_Results.Result :=
+        Language.Parser.Parse_Patterns (Text);
+   begin
+      Assert
+        (Language.Parser.Term_Results.Is_Success (Terms), "parses: " & Text);
+      declare
+         Rule : constant Patterns.Rule_Results.Result :=
+           Patterns.Read
+             (Language.Parser.Term_Results.Value (Terms), Patterns.Note_Rule);
+      begin
+         Assert (Patterns.Rule_Results.Is_Success (Rule), "reads: " & Text);
+         return Patterns.To_JSON (Patterns.Rule_Results.Value (Rule));
+      end;
+   end Patterns_Of;
+
+   procedure Patterns_On_The_Folder_Read_No_Other_Note
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      S    : Recording_Store;
+      Rows : Row_Vectors.Vector;
+   begin
+      Put_Block_Notes (S);
+      Put (S, "top.md", "---" & LF & "title: Empty" & LF & "---" & LF);
+      Rows :=
+        Query
+          (S,
+           Patterns_Of
+             ("[[:note, ""title"", ""Empty""], [:note, folder, ""designs""]]"),
+           Fields_Of ("frontmatter.title", "body.sections.Status.text"));
+      Assert
+        (Rows.Length = 1
+         and then To_String (Rows (1).Path) = "designs/empty.md",
+         "the design");
+      Assert
+        (JSON.As_String (Rows (1).Values (1)) = "Empty"
+         and then JSON.As_String (Rows (1).Values (2)) = "Ready",
+         "its fields, one of them of the body");
+      Assert
+        (S.Reads.Length = 1
+         and then To_String (S.Reads (1)) = "designs/empty.md",
+         "no note of another folder is read");
+   end Patterns_On_The_Folder_Read_No_Other_Note;
+
+   procedure Patterns_That_Fit_Twice_Give_One_Row
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      S    : Recording_Store;
+      Rows : Row_Vectors.Vector;
+   begin
+      Put (S, "a.md", "# A" & LF & LF & "One." & LF & LF & "Two." & LF);
+      Put (S, "b.md", "# B" & LF);
+      Rows :=
+        Query
+          (S,
+           Patterns_Of
+             ("[[:note, blocks, :b], [:b, kind, ""paragraph""]]"),
+           Fields_Of);
+      Assert
+        (Rows.Length = 1 and then To_String (Rows (1).Path) = "a.md",
+         "one row for two paragraphs, and the blocks are built");
+   end Patterns_That_Fit_Twice_Give_One_Row;
+
+   procedure An_Array_That_Is_No_Rule_Matches_Nothing
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      S : Recording_Store;
+   begin
+      Put (S, "a.md", "# A" & LF);
+      Assert (Query (S, Parsed ("[1]"), Fields_Of).Is_Empty, "a number");
+      Assert (Query (S, Parsed ("[]"), Fields_Of).Is_Empty, "no patterns");
+      Assert (S.Reads.Is_Empty, "nothing is read");
+   end An_Array_That_Is_No_Rule_Matches_Nothing;
+
+   procedure Patterns_That_Take_Too_Long_Leave_Query
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      S    : Recording_Store;
+      Text : Unbounded_String;
+   begin
+      for I in 1 .. 2000 loop
+         Append (Text, "- item" & I'Image & LF);
+      end loop;
+      Put (S, "a.md", To_String (Text));
+      declare
+         Rows : constant Row_Vectors.Vector :=
+           Query
+             (S,
+              Patterns_Of
+                ("[[:note, blocks, :a], [:note, blocks, :b], "
+                 & "[:b, kind, ""none""]]"),
+              Fields_Of);
+      begin
+         Assert (False, "is not stopped, rows:" & Rows.Length'Image);
+      end;
+   exception
+      when Patterns.Too_Long =>
+         null;
+   end Patterns_That_Take_Too_Long_Leave_Query;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -545,11 +683,26 @@ package body Synapse.Core.Vault_Query.Tests is
         (T, Note_Data_Has_The_Four_Fields'Access,
          "Note data has the four fields");
       Register_Routine
+        (T, Note_Data_Has_The_Two_Epochs'Access,
+         "Note data has the two epochs");
+      Register_Routine
         (T, Views_Read_Blocks_And_Sections_When_Asked'Access,
          "Views read blocks and sections when asked");
       Register_Routine
         (T, A_Frontmatter_Only_Query_Builds_No_Body'Access,
          "A frontmatter-only query builds no body");
+      Register_Routine
+        (T, Patterns_On_The_Folder_Read_No_Other_Note'Access,
+         "Patterns on the folder read no other note");
+      Register_Routine
+        (T, Patterns_That_Fit_Twice_Give_One_Row'Access,
+         "Patterns that fit twice give one row");
+      Register_Routine
+        (T, An_Array_That_Is_No_Rule_Matches_Nothing'Access,
+         "An array that is no rule matches nothing");
+      Register_Routine
+        (T, Patterns_That_Take_Too_Long_Leave_Query'Access,
+         "Patterns that take too long leave Query");
    end Register_Tests;
 
 end Synapse.Core.Vault_Query.Tests;

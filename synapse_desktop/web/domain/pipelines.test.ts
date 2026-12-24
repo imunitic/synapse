@@ -183,6 +183,21 @@ describe('guardLabel', () => {
     expect(guardLabel({ '>': [{ var: 'x' }, 1] })).toBe('{">":[{"var":"x"},1]}')
     expect(guardLabel(null)).toBeNull()
   })
+
+  it('writes patterns as they stand in the file', () => {
+    const result = { variable: 'result' }
+    const count = { variable: 'count' }
+    expect(
+      guardLabel([
+        [result, 'failing', count],
+        [{ name: 'gt' }, count, 0],
+      ]),
+    ).toBe('[[:result, "failing", :count], [gt, :count, 0]]')
+    expect(guardLabel([[result, 'say "x"', ['a', true, false]]])).toBe(
+      '[[:result, "say \\"x\\"", ["a", True, False]]]',
+    )
+    expect(guardLabel([[result, { name: 'outcome' }, 'Done']])).toBe('Done')
+  })
 })
 
 describe('the outcomes of a step', () => {

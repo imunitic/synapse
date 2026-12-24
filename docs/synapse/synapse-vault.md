@@ -132,8 +132,15 @@ See [synapse-vault-views.md](synapse-vault-views.md#checking-them) for both form
 
 ## Searching with views and reports
 
-`synapse vault-search` takes a JsonLogic rule on standard input and prints a row per matching
-note. A rule worth keeping can be saved as a **view**, and a set of views as a **report**, in the
+`synapse vault-search` takes a rule on standard input and prints a row per matching note. A rule
+that begins with `[` is a list of [patterns](synapse-schema-rules.md#patterns):
+
+```sh
+echo '[[:note, folder, "tasks"], [:note, "status", "REVIEW"]]' |
+  synapse vault-search --fields frontmatter.title
+```
+
+Any other rule is JsonLogic, the older form. A rule worth keeping can be saved as a **view**, and a set of views as a **report**, in the
 vault's `.synapse/views/` and `.synapse/reports/`. Synapse ships the report `Status`, what in the
 vault needs a decision, and its views. The language, the files and the formats are in
 [synapse-vault-views.md](synapse-vault-views.md).

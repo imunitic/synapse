@@ -98,7 +98,7 @@ A shipped view or report can only be read. "Copy to the vault" writes it into th
 
 A view or report in the vault has Edit and Delete:
 
-- Edit opens its text in an editor, with the language reference beside it: the shape and the attributes a view or a report takes. As you type, the text is checked, and each problem is listed under the editor and marked where it is. Under them, Preview shows the rows the text gives now. "Save" is ready once the text has no problems; "Cancel" leaves the file as it was.
+- Edit opens its text in an editor, with the language reference beside it: the shape and the attributes a view or a report takes, and how the patterns of a rule are written. As you type, the text is checked, and each problem is listed under the editor and marked where it is. Under them, Preview shows the rows the text gives now. "Save" is ready once the text has no problems; "Cancel" leaves the file as it was.
 - Delete asks first. When reports use the view, the question names them.
 
 "New view" and "New report" at the top of the list open an empty one in the same editor. Write it there, or describe it under "Describe what it should do", choose the harness and the model, and click "Build": the text the agent writes replaces what is in the editor, and undo brings back what was there. The name is in the text, and the page says the file it is saved as. A new one with the name of a shipped one takes its place; one with the name of a view or report already in the vault is refused.
@@ -114,7 +114,7 @@ Click a schema to open its page. It shows:
 - The schema's text.
 - What it says in words: its properties and their rules, its sections, its checks and lints by name, and which property holds a note's id and its status.
 - Its health: how many of the notes that declare it pass, and each note that fails, with its first problem. Click a failing note to open it.
-- "Language reference", folded, below the text: the shape of a schema, its parts with their attributes, and how the rule of a check or a lint is written, with examples. It is under the editor too, and there also for an override.
+- "Language reference", folded, below the text: the shape of a schema, its parts with their attributes, and how the patterns of a check or a lint are written: each form with an example, the operators and the names. It is under the editor too, and there also for an override.
 
 "New note of this kind" has an agent write a note of that kind. Describe the note, choose the harness and the model, and start it. The agent starts from the schema's outline of a note, fills it from your description and writes it through Synapse, so the schema checks it.
 

@@ -81,6 +81,32 @@ package body Synapse.Pipeline.Outcomes.Tests is
         (Tested_Word
            (Parsed ("{""=="": [{""var"": ""outcome""}, ""Fixed""]}")).Found,
          "written out in full");
+      declare
+         Head : constant String :=
+           "[[{""variable"": ""result""}, {""name"": ";
+         Done : constant String := Head & """outcome""}, ""Done""]";
+      begin
+         Assert
+           (Tested_Word (Parsed (Done & "]")).Found
+            and then To_String (Tested_Word (Parsed (Done & "]")).Value)
+                     = "Done",
+            "one pattern on the outcome");
+         Assert
+           (not Tested_Word
+                  (Parsed (Head & """summary""}, ""Done""]]")).Found
+            and then not Tested_Word
+                           (Parsed (Head & """outcome""}, [""Done""]]]")).Found
+            and then not Tested_Word
+                           (Parsed
+                              (Head & """outcome""}, "
+                               & "{""variable"": ""o""}]]")).Found
+            and then not Tested_Word
+                           (Parsed
+                              (Done & ", [{""variable"": ""result""}, "
+                               & """n"", 1]]")).Found
+            and then not Tested_Word (Parsed ("[1]")).Found,
+            "any other patterns are not a test of the outcome");
+      end;
       Assert
         (not Tested_Word
                (Parsed ("{"">"": [{""var"": ""data.n""}, 0]}")).Found

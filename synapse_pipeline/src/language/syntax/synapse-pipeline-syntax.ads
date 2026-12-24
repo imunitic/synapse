@@ -27,6 +27,8 @@ package Synapse.Pipeline.Syntax is
      renames Synapse.Core.Language.Integer_Value;
    function JSON_Value return Value_Kind
      renames Synapse.Core.Language.JSON_Value;
+   function Pattern_Value return Value_Kind
+     renames Synapse.Core.Language.Pattern_Value;
 
    subtype Value is Synapse.Core.Language.Value;
 

@@ -1,4 +1,5 @@
 with Ada.Directories;
+with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Maps;
 with Ada.Strings.Unbounded;
@@ -11,7 +12,9 @@ with Synapse.Commands.Vault_Support;
 with Synapse.Commands.Vault_Usage;
 with Synapse.Core.Float_Image;
 with Synapse.Core.JSON;
+with Synapse.Core.Language.Parser;
 with Synapse.Core.Node_Query;
+with Synapse.Core.Patterns;
 with Synapse.Core.Text_Search;
 with Synapse.Core.Vault_Query;
 with Synapse.Core.Vault_Views;
@@ -26,6 +29,8 @@ package body Synapse.Commands.Vault_Search is
    use type Synapse.Core.JSON.Member_Array;
 
    package JSON renames Synapse.Core.JSON;
+   package Parser renames Synapse.Core.Language.Parser;
+   package Patterns renames Synapse.Core.Patterns;
    package Port renames Synapse.Ports.Store;
    package Support renames Synapse.Commands.Vault_Support;
    package View_Loader renames Synapse.Adapters.View_Loader;
@@ -33,6 +38,9 @@ package body Synapse.Commands.Vault_Search is
 
    Prog : constant String    := "synapse-vault";
    LF   : constant Character := Character'Val (10);
+
+   --  What messages about a rule begin with.
+   Command : constant String := "vault-search: ";
 
    function Trimmed (Text : String) return String is
      (Ada.Strings.Fixed.Trim
@@ -231,6 +239,68 @@ package body Synapse.Commands.Vault_Search is
       end;
    end Take_Draft;
 
+   --  Whether the first character of Text that is no blank or line break is
+   --  `[`, which begins a list of patterns.
+   function Begins_Patterns (Text : String) return Boolean is
+      First : constant Natural :=
+        Ada.Strings.Fixed.Index
+          (Text,
+           Ada.Strings.Maps.To_Set (" " & ASCII.HT & ASCII.CR & LF),
+           Ada.Strings.Outside);
+   begin
+      return First > 0 and then Text (First) = '[';
+   end Begins_Patterns;
+
+   --  The rule Text, as Vault_Query.Query takes it. Ok is False when it does
+   --  not read; the reason is on standard error.
+   procedure Read_Rule
+     (Env : Environment; Text : String; Rule : out JSON.Value;
+      Ok  : out Boolean)
+   is
+      procedure Refuse (Error : Patterns.Source_Errors.Source_Error) is
+      begin
+         Complain
+           (Env, Command & Patterns.Source_Errors.Image (Error) & LF);
+      end Refuse;
+   begin
+      Rule := JSON.Null_Value;
+      Ok   := False;
+      if not Begins_Patterns (Text) then
+         declare
+            Parsed : constant JSON.Parse_Result := JSON.Parse (Text);
+         begin
+            if Parsed.Ok then
+               Rule := Parsed.Item;
+               Ok   := True;
+            else
+               Complain (Env, Prog & ": stdin is not valid JSON" & LF);
+            end if;
+            return;
+         end;
+      end if;
+      declare
+         Terms : constant Parser.Term_Results.Result :=
+           Parser.Parse_Patterns (Text);
+      begin
+         if not Parser.Term_Results.Is_Success (Terms) then
+            Refuse (Parser.Term_Results.Error (Terms));
+            return;
+         end if;
+         declare
+            Read : constant Patterns.Rule_Results.Result :=
+              Patterns.Read
+                (Parser.Term_Results.Value (Terms), Patterns.Note_Rule);
+         begin
+            if not Patterns.Rule_Results.Is_Success (Read) then
+               Refuse (Patterns.Rule_Results.Error (Read));
+               return;
+            end if;
+            Rule := Patterns.To_JSON (Patterns.Rule_Results.Value (Read));
+            Ok   := True;
+         end;
+      end;
+   end Read_Rule;
+
    function Run_Search
      (Env : Environment; Args : Lists.Vector) return Exit_Code
    is
@@ -324,13 +394,12 @@ package body Synapse.Commands.Vault_Search is
 
          if Mode = Rule_Mode then
             declare
-               Rule   : constant String            := Env.Console.Read_Stdin;
-               Parsed : constant JSON.Parse_Result := JSON.Parse (Rule);
-               Stack  : Support.Store_Resolve.Stack;
-               Ok     : Boolean;
+               Rule  : JSON.Value;
+               Stack : Support.Store_Resolve.Stack;
+               Ok    : Boolean;
             begin
-               if not Parsed.Ok then
-                  Complain (Env, Prog & ": stdin is not valid JSON" & LF);
+               Read_Rule (Env, Env.Console.Read_Stdin, Rule, Ok);
+               if not Ok then
                   return 1;
                end if;
                Support.Open (Env, Prog, To_String (Vault), Stack, Ok);
@@ -351,7 +420,7 @@ package body Synapse.Commands.Vault_Search is
                         Rows   =>
                           Core.Vault_Query.Query
                             (Support.Store_Resolve.Store (Stack).all,
-                             Parsed.Item, Fields)));
+                             Rule, Fields)));
                   Say
                     (Env,
                      (if As_JSON then Vault_Views.To_JSON (Result) & LF
@@ -362,6 +431,9 @@ package body Synapse.Commands.Vault_Search is
                when Port.Store_Failure | Port.Unsafe_Node
                  | Port.Node_Not_Found =>
                   Complain (Env, Prog & ": query failed" & LF);
+                  return 1;
+               when Patterns.Too_Long =>
+                  Complain (Env, Command & "the rule takes too long" & LF);
                   return 1;
             end;
          end if;
@@ -446,6 +518,11 @@ package body Synapse.Commands.Vault_Search is
                when Port.Store_Failure | Port.Unsafe_Node
                  | Port.Node_Not_Found =>
                   Complain (Env, Prog & ": query failed" & LF);
+                  return 1;
+               when Error : Patterns.Too_Long =>
+                  Complain
+                    (Env,
+                     Command & Ada.Exceptions.Exception_Message (Error) & LF);
                   return 1;
             end;
          end;

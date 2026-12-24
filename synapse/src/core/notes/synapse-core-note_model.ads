@@ -154,9 +154,14 @@ package Synapse.Core.Note_Model is
    --  lines and comments are skipped.
    function Vocabulary_Items (Content : String) return JSON.Value;
 
+   --  The time in the frontmatter field Field of Note in seconds, or null.
+   function Epoch_Of (Note, Field : String) return JSON.Value;
+
    --  The value a schema's `checks:` and `lints:` rules read:
-   --    path, filename.stem, frontmatter, body.prose, body.section_names,
-   --    is_create, id_is_unique, created_epoch, updated_epoch, vocabularies.
+   --    path, content, filename.stem, frontmatter, body.prose,
+   --    body.section_names, is_create, id_is_unique, created_epoch,
+   --    updated_epoch, vocabularies.
+   --  `content` is the whole note text, frontmatter included.
    --  `id_is_unique` is null unless the write creates or migrates the note.
    --  With With_Blocks, `body` also has `blocks` and `sections` from
    --  `Note_Blocks`, their `line` counted in the whole note file.

@@ -159,6 +159,41 @@ package body Synapse.Pipeline.Routing.Tests is
       end;
    end A_Guard_That_Fails_Fails_The_Routing;
 
+   procedure A_Guard_In_Patterns_Routes_By_The_Data
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Guarded : Resolved.Edge_Vectors.Vector;
+
+      --  The edge that fires from A for a result whose data is Data, or 0.
+      function Taken (Data : String) return Natural is
+         R : constant Route_Results.Result :=
+           Route_After
+             (Guarded, Count_Vectors.Empty_Vector,
+              Compared_Vectors.Empty_Vector, Count_Vectors.Empty_Vector, "A",
+              Result ("Tested", Data));
+      begin
+         Assert (Route_Results.Is_Success (R), "routes " & Data);
+         return (if Route_Results.Value (R).Kind = Fires
+                 then Route_Results.Value (R).Edge else 0);
+      end Taken;
+   begin
+      --  When => [[:result, "failing", :count], [gt, :count, 0]]
+      Guarded.Append
+        (Resolved.Edge'
+           (From => To_Unbounded_String ("A"),
+            To => To_Unbounded_String ("B"), Has_Guard => True,
+            Guard =>
+              Rule
+                ("[[{""variable"": ""result""}, ""failing"", "
+                 & "{""variable"": ""count""}], "
+                 & "[{""name"": ""gt""}, {""variable"": ""count""}, 0]]"),
+            others => <>));
+      Assert (Taken ("{""failing"": 2}") = 1, "two failing");
+      Assert (Taken ("{""failing"": 0}") = 0, "none failing");
+      Assert (Taken ("{}") = 0, "no such field");
+   end A_Guard_In_Patterns_Routes_By_The_Data;
+
    procedure A_Decreasing_Edge_Fires_Only_On_A_Lower_Value
      (T : in out Test_Cases_Class)
    is
@@ -463,6 +498,9 @@ package body Synapse.Pipeline.Routing.Tests is
       Register_Routine
         (T, An_Ask_Edge_Asks_Before_It_Fires'Access,
          "An Ask edge asks before it fires");
+      Register_Routine
+        (T, A_Guard_In_Patterns_Routes_By_The_Data'Access,
+         "A guard in patterns routes by the data");
    end Register_Tests;
 
 end Synapse.Pipeline.Routing.Tests;

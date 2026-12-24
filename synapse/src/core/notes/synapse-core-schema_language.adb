@@ -4,6 +4,10 @@ with Ada.Strings.Maps;
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.JSON.Builders;
+with Synapse.Core.Language.Terms;
+with Synapse.Core.Optional_Text;
+with Synapse.Core.Patterns;
+with Synapse.Core.Text_Lists;
 
 package body Synapse.Core.Schema_Language is
 
@@ -89,7 +93,7 @@ package body Synapse.Core.Schema_Language is
    type Shape is
      (No_Shape, Boolean_Shape, Integer_Shape, String_Shape, Name_Shape,
       Type_Shape, Create_Shape, Severity_Shape, Array_Shape,
-      String_Array_Shape, Object_Shape);
+      String_Array_Shape, Object_Shape, Patterns_Shape);
 
    --  What the attribute Name of a part of Kind takes; No_Shape when a part
    --  of Kind has no such attribute.
@@ -137,38 +141,20 @@ package body Synapse.Core.Schema_Language is
                else No_Shape);
          when Check_Part =>
             return
-              (if Name in "Rule" | "When" | "Where" then Object_Shape
+              (if Name = "Fails_When" then Patterns_Shape
+               elsif Name in "Rule" | "When" | "Where" then Object_Shape
                elsif Name in "Message" | "For_Each" then String_Shape
                elsif Name = "On" then Create_Shape
                else No_Shape);
          when Lint_Part =>
             return
-              (if Name in "Rule" | "When" | "Where" then Object_Shape
+              (if Name = "Fails_When" then Patterns_Shape
+               elsif Name in "Rule" | "When" | "Where" then Object_Shape
                elsif Name in "Message" | "For_Each" then String_Shape
                elsif Name = "Severity" then Severity_Shape
                else No_Shape);
       end case;
    end Shape_Of;
-
-   --  The attributes a part of Kind needs in a schema.
-   function Needs (Kind : Part_Kind) return Parser.Text_Vectors.Vector is
-      Result : Parser.Text_Vectors.Vector;
-   begin
-      case Kind is
-         when Field_Part =>
-            Result.Append (To_Unbounded_String ("Type"));
-         when Preamble_Part =>
-            Result.Append (To_Unbounded_String ("Marker"));
-         when Check_Part =>
-            Result.Append (To_Unbounded_String ("Rule"));
-            Result.Append (To_Unbounded_String ("Message"));
-         when Lint_Part =>
-            Result.Append (To_Unbounded_String ("Rule"));
-         when Heading_Part | Lead_Part | Checklist_Part | Section_Part =>
-            null;
-      end case;
-      return Result;
-   end Needs;
 
    --  What Shape is called after "takes".
    function Wanted (What : Shape) return String is
@@ -184,7 +170,8 @@ package body Synapse.Core.Schema_Language is
         when Severity_Shape     => "Ignore, Warn or Error",
         when Array_Shape        => "a JSON array",
         when String_Array_Shape => "a JSON array of strings",
-        when Object_Shape       => "a JSON object");
+        when Object_Shape       => "a JSON object",
+        when Patterns_Shape     => "a list of patterns");
 
    --  What a value is, after "not".
    function Given (Item : Language.Value) return String is
@@ -196,7 +183,8 @@ package body Synapse.Core.Schema_Language is
           (case JSON.Kind_Of (Item.Json) is
              when JSON.JSON_Array  => "a JSON array",
              when JSON.JSON_Object => "a JSON object",
-             when others           => "a JSON value"));
+             when others           => "a JSON value"),
+        when Language.Pattern_Value => "a list of patterns");
 
    --  Whether Item is what What says.
    function Fits (Item : Language.Value; What : Shape) return Boolean is
@@ -234,6 +222,8 @@ package body Synapse.Core.Schema_Language is
          when Object_Shape =>
             return Item.Kind = Language.JSON_Value
               and then JSON.Kind_Of (Item.Json) = JSON.JSON_Object;
+         when Patterns_Shape =>
+            return Item.Kind = Language.Pattern_Value;
       end case;
    end Fits;
 
@@ -261,6 +251,29 @@ package body Synapse.Core.Schema_Language is
       end loop;
       return 0;
    end Find;
+
+   --  What Part lacks of the attributes its kind needs in a schema, the
+   --  first one, as it stands after "needs", or "".
+   function Missing (Part : Language.Item) return String is
+      function Lacks (Name : String) return Boolean is
+        (Find (Part.Attributes, Name) = 0);
+   begin
+      case Part_Of (Part) is
+         when Field_Part =>
+            return (if Lacks ("Type") then "'Type'" else "");
+         when Preamble_Part =>
+            return (if Lacks ("Marker") then "'Marker'" else "");
+         when Check_Part | Lint_Part =>
+            return
+              (if Lacks ("Fails_When") and then Lacks ("Rule")
+               then "'Fails_When' or 'Rule'"
+               elsif Part_Of (Part) = Check_Part and then Lacks ("Message")
+               then "'Message'"
+               else "");
+         when Heading_Part | Lead_Part | Checklist_Part | Section_Part =>
+            return "";
+      end case;
+   end Missing;
 
    --  The first problem with the attribute list Items of what Owner_Noun
    --  names, or none: each attribute must be one Shape_For knows, given once
@@ -325,6 +338,96 @@ package body Synapse.Core.Schema_Language is
       end if;
       return Error_Options.None;
    end Check_Where;
+
+   --  Whether Name is one of the attributes that say a rule in JsonLogic,
+   --  whose place `Fails_When` takes.
+   function Is_Logic_Attribute (Name : String) return Boolean is
+     (Name in "Rule" | "When" | "For_Each" | "Where");
+
+   --  The patterns of Part's `Fails_When`, which it must have.
+   function Patterns_Of
+     (Part : Language.Item) return Patterns.Rule_Results.Result
+   is (Patterns.Read
+         (Part.Attributes (Find (Part.Attributes, "Fails_When")).Item.Terms,
+          Patterns.Note_Rule));
+
+   --  What is wrong with the variables in Part's `Message`, or none. Only a
+   --  part with `Fails_When` has variables.
+   function Message_Problem
+     (Part : Language.Item) return Optional_Text.Option
+   is
+      At_Message : constant Natural := Find (Part.Attributes, "Message");
+   begin
+      if At_Message = 0 or else Find (Part.Attributes, "Fails_When") = 0 then
+         return Optional_Text.None;
+      end if;
+      return Patterns.Message_Problem
+        (Patterns.Rule_Results.Value (Patterns_Of (Part)),
+         To_String (Part.Attributes (At_Message).Item.Text));
+   end Message_Problem;
+
+   --  The first problem with Part's `Fails_When`, or none: an attribute of a
+   --  JsonLogic rule beside it, a pattern that is wrong, or a `Message` with
+   --  a variable the patterns do not have.
+   function Check_Patterns
+     (Part : Language.Item) return Error_Options.Option is
+   begin
+      if Find (Part.Attributes, "Fails_When") = 0 then
+         return Error_Options.None;
+      end if;
+      for Attribute of Part.Attributes loop
+         declare
+            Name : constant String := To_String (Attribute.Name.Name);
+         begin
+            if Is_Logic_Attribute (Name) then
+               return At_Reference
+                 (Attribute.Name,
+                  "'" & Name & "' cannot stand beside 'Fails_When'");
+            end if;
+         end;
+      end loop;
+      declare
+         Rule : constant Patterns.Rule_Results.Result := Patterns_Of (Part);
+      begin
+         if not Patterns.Rule_Results.Is_Success (Rule) then
+            return Error_Options.Of_Value
+              (Patterns.Rule_Results.Error (Rule));
+         end if;
+      end;
+      declare
+         Problem : constant Optional_Text.Option := Message_Problem (Part);
+      begin
+         if Problem.Found then
+            return At_Value
+              (Part.Attributes (Find (Part.Attributes, "Message")),
+               To_String (Problem.Value));
+         end if;
+      end;
+      return Error_Options.None;
+   end Check_Patterns;
+
+   --  The names of the fields among Parts.
+   function Field_Names
+     (Parts : Language.Item_Vectors.Vector) return Text_Lists.Vector
+   is
+      Result : Text_Lists.Vector;
+   begin
+      for Part of Parts loop
+         if Part_Of (Part) = Field_Part then
+            Result.Append (Part.Name.Name);
+         end if;
+      end loop;
+      return Result;
+   end Field_Names;
+
+   --  The error at the first property in Part's `Fails_When` that is not in
+   --  Fields, or none.
+   function Check_Properties
+     (Part : Language.Item; Fields : Text_Lists.Vector)
+      return Error_Options.Option
+   is (if Find (Part.Attributes, "Fails_When") = 0 then Error_Options.None
+       else Patterns.Undeclared
+         (Patterns.Rule_Results.Value (Patterns_Of (Part)), Fields));
 
    --  "Id" or "Status" when Part is a Field or Section of that type, else "".
    --  Only for a part whose attributes Check_Attributes accepted.
@@ -469,6 +572,7 @@ package body Synapse.Core.Schema_Language is
    --    the right kind of value
    --  * no part above has the same name
    --  * there is only one Heading, one Lead and one Checklist
+   --  * its `Fails_When` is right on its own and with its `Message`
    --
    --  In a schema it also checks that `Under` names a section above that is
    --  not itself under another, that the part has the attributes it must
@@ -515,6 +619,15 @@ package body Synapse.Core.Schema_Language is
             end if;
          end;
       end loop;
+
+      declare
+         Pattern_Problem : constant Error_Options.Option :=
+           Check_Patterns (Item);
+      begin
+         if Pattern_Problem.Found then
+            return Pattern_Problem;
+         end if;
+      end;
 
       if not Is_Schema then
          --  What an override's part names may be in its schema: Apply checks
@@ -577,20 +690,18 @@ package body Synapse.Core.Schema_Language is
          end if;
       end;
 
-      for Needed of Needs (Kind) loop
-         if Find (Item.Attributes, To_String (Needed)) = 0 then
-            return At_Reference
-              (Item.Name,
-               Noun (Kind) & " '" & Name & "' needs '" & To_String (Needed)
-               & "'");
-         end if;
-      end loop;
+      if Missing (Item) /= "" then
+         return At_Reference
+           (Item.Name,
+            Noun (Kind) & " '" & Name & "' needs " & Missing (Item));
+      end if;
       return Check_Where (Item);
    end Check_Part;
 
    --  The first problem with a parsed Schema or Override, or none: its own
    --  attributes (Check_Definition), then each part in written order
-   --  (Check_Part).
+   --  (Check_Part), then the properties the patterns of a schema name, which
+   --  may be fields declared further down.
    function Checked
      (Parsed : Language.Definition) return Error_Options.Option
    is
@@ -605,6 +716,18 @@ package body Synapse.Core.Schema_Language is
             return Problem;
          end if;
       end loop;
+      if Kind_Of (Parsed) = Schema_Kind then
+         declare
+            Fields : constant Text_Lists.Vector := Field_Names (Parsed.Items);
+         begin
+            for Part of Parsed.Items loop
+               Problem := Check_Properties (Part, Fields);
+               if Problem.Found then
+                  return Problem;
+               end if;
+            end loop;
+         end;
+      end if;
       return Error_Options.None;
    end Checked;
 
@@ -680,7 +803,8 @@ package body Synapse.Core.Schema_Language is
         when Language.String_Value  =>
           JSON.Make_String (To_String (Item.Text)),
         when Language.Integer_Value => JSON.Make_Integer (Item.Number),
-        when Language.JSON_Value    => Item.Json);
+        when Language.JSON_Value    => Item.Json,
+        when Language.Pattern_Value => Language.Terms.To_JSON (Item.Terms));
 
    function Has (Part : Language.Item; Name : String) return Boolean is
      (Find (Part.Attributes, Name) > 0);
@@ -939,29 +1063,44 @@ package body Synapse.Core.Schema_Language is
       Add_If_Given (Members, Part, "Where", "where");
    end Add_Per_Item;
 
-   --  `name`, the rule, wrapped in `on_create` with `On => Create`, then
-   --  `when`, `for_each`, `where` and `message`.
+   --  The rule of a Check or Lint: `fails_when` and, with `On => Create`,
+   --  `on`; or the members of `Rule`, wrapped in `on_create` with
+   --  `On => Create`, then `when`, `for_each` and `where`.
+   procedure Add_Rule
+     (Members : in out Member_Lists.Vector; Part : Language.Item) is
+   begin
+      if Has (Part, "Fails_When") then
+         Add_If_Given (Members, Part, "Fails_When", "fails_when");
+         Add_If_Given (Members, Part, "On", "on");
+         return;
+      end if;
+      declare
+         Rule : constant JSON.Value := To_Value (Attribute_Of (Part, "Rule"));
+      begin
+         Add_Members
+           (Members,
+            (if Has (Part, "On") then One_Member ("on_create", Rule)
+             else Rule));
+      end;
+      Add_Per_Item (Members, Part);
+   end Add_Rule;
+
+   --  `name`, the rule, then `message`.
    function Check_Value (Part : Language.Item) return JSON.Value is
-      Rule    : constant JSON.Value := To_Value (Attribute_Of (Part, "Rule"));
       Members : Member_Lists.Vector;
    begin
       Add (Members, "name", JSON.Make_String (To_String (Part.Name.Name)));
-      Add_Members
-        (Members,
-         (if Has (Part, "On") then One_Member ("on_create", Rule) else Rule));
-      Add_Per_Item (Members, Part);
+      Add_Rule (Members, Part);
       Add_If_Given (Members, Part, "Message", "message");
       return To_Object (Members);
    end Check_Value;
 
-   --  `name`, the rule, then `when`, `for_each`, `where`, `message` and
-   --  `severity` (Warn when not given).
+   --  `name`, the rule, then `message` and `severity` (Warn when not given).
    function Lint_Value (Part : Language.Item) return JSON.Value is
       Members : Member_Lists.Vector;
    begin
       Add (Members, "name", JSON.Make_String (To_String (Part.Name.Name)));
-      Add_Members (Members, To_Value (Attribute_Of (Part, "Rule")));
-      Add_Per_Item (Members, Part);
+      Add_Rule (Members, Part);
       Add_If_Given (Members, Part, "Message", "message");
       Add (Members, "severity",
            JSON.Make_String
@@ -1082,10 +1221,52 @@ package body Synapse.Core.Schema_Language is
       return Error_Options.None;
    end Check_Under;
 
-   --  Base's part with Change's attributes laid over its own.
+   --  The error at the first of `When`, `For_Each` and `Where` that Change
+   --  gives without a `Rule` to the part Base, which has `Fails_When`, or
+   --  none.
+   function Check_Rule_Change
+     (Base, Change : Language.Item; Id : String) return Error_Options.Option
+   is
+   begin
+      if not Has (Base, "Fails_When")
+        or else Has (Change, "Fails_When")
+        or else Has (Change, "Rule")
+      then
+         return Error_Options.None;
+      end if;
+      for Given of Change.Attributes loop
+         declare
+            Name : constant String := To_String (Given.Name.Name);
+         begin
+            if Is_Logic_Attribute (Name) then
+               return At_Reference
+                 (Given.Name,
+                  Noun (Part_Of (Base)) & " '" & To_String (Base.Name.Name)
+                  & "' of " & Id & " is written with 'Fails_When', so '"
+                  & Name & "' has no rule to go with; give 'Fails_When', or "
+                  & "a whole 'Rule'");
+            end if;
+         end;
+      end loop;
+      return Error_Options.None;
+   end Check_Rule_Change;
+
+   --  Base's part with Change's attributes laid over its own. A rule in one
+   --  form takes the place of a rule in the other.
    function Merged (Base, Change : Language.Item) return Language.Item is
+      function Is_Replaced (Name : String) return Boolean is
+        ((Name = "Fails_When" and then Has (Change, "Rule"))
+         or else (Is_Logic_Attribute (Name)
+                  and then Has (Change, "Fails_When")));
+
       Result : Language.Item := Base;
    begin
+      Result.Attributes.Clear;
+      for Kept of Base.Attributes loop
+         if not Is_Replaced (To_String (Kept.Name.Name)) then
+            Result.Attributes.Append (Kept);
+         end if;
+      end loop;
       for Given of Change.Attributes loop
          declare
             At_Base : constant Natural :=
@@ -1134,14 +1315,12 @@ package body Synapse.Core.Schema_Language is
       Kind : constant Part_Kind := Part_Of (Part);
       Name : constant String := To_String (Part.Name.Name);
    begin
-      for Needed of Needs (Kind) loop
-         if Find (Part.Attributes, To_String (Needed)) = 0 then
-            return At_Reference
-              (Part.Name,
-               Id & " has no " & Word (Kind) & " '" & Name & "', and a new "
-               & Word (Kind) & " needs '" & To_String (Needed) & "'");
-         end if;
-      end loop;
+      if Missing (Part) /= "" then
+         return At_Reference
+           (Part.Name,
+            Id & " has no " & Word (Kind) & " '" & Name & "', and a new "
+            & Word (Kind) & " needs " & Missing (Part));
+      end if;
       if Kind in Heading_Part | Lead_Part | Checklist_Part then
          for Other of Def.Items loop
             if Part_Of (Other) = Kind then
@@ -1155,6 +1334,29 @@ package body Synapse.Core.Schema_Language is
       end if;
       return Error_Options.None;
    end Check_New_Part;
+
+   --  The first problem with the patterns of Part, the part that Change
+   --  gave in a schema with Fields, or none: a property that is no field, or
+   --  a variable in the message that the patterns do not have. The message
+   --  may be the base's; the error is then at the name in Change.
+   function Check_Applied_Patterns
+     (Part, Change : Language.Item; Fields : Text_Lists.Vector)
+      return Error_Options.Option
+   is
+      Undeclared : constant Error_Options.Option :=
+        Check_Properties (Part, Fields);
+      Problem    : constant Optional_Text.Option := Message_Problem (Part);
+   begin
+      if Undeclared.Found or else not Problem.Found then
+         return Undeclared;
+      end if;
+      return
+        (if Has (Change, "Message")
+         then At_Value
+           (Change.Attributes (Find (Change.Attributes, "Message")),
+            To_String (Problem.Value))
+         else At_Reference (Change.Name, To_String (Problem.Value)));
+   end Check_Applied_Patterns;
 
    function Apply
      (Base, Override : Language.Definition) return Read_Results.Result
@@ -1190,8 +1392,12 @@ package body Synapse.Core.Schema_Language is
                     & Word (Part_Of (Result.Items (At_Base))) & " in " & Id
                     & ", not a " & Word (Part_Of (Change)));
             else
-               Result.Items.Replace_Element
-                 (At_Base, Merged (Result.Items (At_Base), Change));
+               Problem :=
+                 Check_Rule_Change (Result.Items (At_Base), Change, Id);
+               if not Problem.Found then
+                  Result.Items.Replace_Element
+                    (At_Base, Merged (Result.Items (At_Base), Change));
+               end if;
             end if;
 
             if not Problem.Found and then Has (Change, "Under") then
@@ -1222,6 +1428,25 @@ package body Synapse.Core.Schema_Language is
             end if;
          end;
       end loop;
+
+      --  Only now are all fields known that the override adds.
+      declare
+         Fields : constant Text_Lists.Vector := Field_Names (Result.Items);
+      begin
+         for Change of Override.Items loop
+            declare
+               Problem : constant Error_Options.Option :=
+                 Check_Applied_Patterns
+                   (Result.Items
+                      (Part_Index (Result, To_String (Change.Name.Name))),
+                    Change, Fields);
+            begin
+               if Problem.Found then
+                  return Read_Results.Failure (Problem.Value);
+               end if;
+            end;
+         end loop;
+      end;
       return Read_Results.Success (Result);
    end Apply;
 

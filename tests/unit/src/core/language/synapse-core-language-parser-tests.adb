@@ -288,6 +288,132 @@ package body Synapse.Core.Language.Parser.Tests is
       Assert (Length (D.Items (1).Kind.Name) = 0, "the item has no kind");
    end A_Kind_Without_Item_Kinds_Reads_As_Before;
 
+   --  Terms as `kind line:column last`, one after another.
+   function Laid_Out (Terms : Term_Vectors.Vector) return String is
+      Result : Unbounded_String;
+   begin
+      for T of Terms loop
+         Append
+           (Result,
+            Term_Kind'Image (T.Kind) & T.Line'Image & T.Column'Image
+            & T.Last'Image & ";");
+      end loop;
+      return To_String (Result);
+   end Laid_Out;
+
+   procedure Patterns_Keep_Their_Places (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      D : constant Definition :=
+        Parsed
+          ("Thing Box [Where => [" & LF
+           & "  [:note, blocks, :b], -- every block, [even this]" & LF
+           & "  [gt, 12, [""a"", True]], []], Size => 3];");
+   begin
+      Assert (Natural (D.Attributes.Length) = 2, "two attributes");
+      Assert (D.Attributes (1).Item.Kind = Pattern_Value, "patterns");
+      Assert
+        (D.Attributes (1).Item.Line = 1
+         and then D.Attributes (1).Item.Column = 21,
+         "the value is at its bracket");
+      declare
+         Terms : constant Term_Vectors.Vector := D.Attributes (1).Item.Terms;
+      begin
+         Assert
+           (Laid_Out (Terms)
+            = "LIST_TERM 1 21 12;"
+              & "LIST_TERM 2 3 5;VARIABLE_TERM 2 4 3;WORD_TERM 2 11 4;"
+              & "VARIABLE_TERM 2 19 5;"
+              & "LIST_TERM 3 3 11;WORD_TERM 3 4 7;NUMBER_TERM 3 8 8;"
+              & "LIST_TERM 3 12 11;TEXT_TERM 3 13 10;WORD_TERM 3 18 11;"
+              & "LIST_TERM 3 26 12;",
+            "the terms: " & Laid_Out (Terms));
+         Assert (To_String (Terms (3).Text) = "note", "a variable's name");
+         Assert (To_String (Terms (4).Text) = "blocks", "a word");
+         Assert (Terms (8).Number = 12, "a number");
+         Assert (To_String (Terms (10).Text) = "a", "a text");
+      end;
+      Assert (D.Attributes (2).Item.Number = 3, "the attribute after them");
+   end Patterns_Keep_Their_Places;
+
+   procedure A_Triple_Quoted_String_Stands_In_A_Pattern
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      D : constant Definition :=
+        Parsed
+          ("Thing Box [When => [[matches, :t, """"""a\d"" ]"""""", 1]]];");
+   begin
+      Assert
+        (To_String (D.Attributes (1).Item.Terms (5).Text) = "a\d"" ]",
+         "verbatim");
+   end A_Triple_Quoted_String_Stands_In_A_Pattern;
+
+   --  Depth lists, each inside the one before.
+   function Nested (Depth : Positive) return String is
+     ([1 .. Depth => '['] & [1 .. Depth => ']']);
+
+   procedure Wrong_Patterns_Fail_At_Their_Place
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      Assert_Fails
+        ("Thing Box [Where => [" & LF & "  [:note blocks]]];", 2, 10,
+         "expected ',' or ']', found 'blocks'");
+      Assert_Fails
+        ("Thing Box [Where => [[:note, blocks], Size => 3];", 1, 44,
+         "expected ',' or ']', found '=>'");
+      Assert_Fails
+        ("Thing Box [Where => [[:note, : b]]];", 1, 30,
+         "unexpected character ':'");
+      Assert_Fails
+        ("Thing Box [Where => [[:note,]]];", 1, 29,
+         "expected a variable, a name, a string, a number or a list, "
+         & "found ']'");
+      Assert_Fails
+        ("Thing Box [Where => " & Nested (Max_List_Depth + 1) & "];", 1, 53,
+         "nested too deeply");
+      Assert_Fails
+        ("Thing Box [Size => :b];", 1, 20,
+         "expected a value after '=>', found ':b'");
+      Assert
+        (Natural
+           (Parsed ("Thing Box [Where => " & Nested (Max_List_Depth) & "];")
+              .Attributes (1).Item.Terms.Length)
+         = Max_List_Depth,
+         "the deepest list that parses");
+   end Wrong_Patterns_Fail_At_Their_Place;
+
+   procedure Parse_Patterns_Reads_One_List (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      procedure Fails (Source, Message : String) is
+         R : constant Term_Results.Result := Parse_Patterns (Source);
+      begin
+         Assert (not Term_Results.Is_Success (R), "fails: " & Source);
+         Assert
+           (Errors.Image (Term_Results.Error (R)) = Message,
+            "says " & Errors.Image (Term_Results.Error (R)));
+      end Fails;
+
+      R : constant Term_Results.Result :=
+        Parse_Patterns (LF & " [[:note, ""status"", ""TODO""]] -- open" & LF);
+   begin
+      Assert (Term_Results.Is_Success (R), "a list and a comment");
+      Assert
+        (Laid_Out (Term_Results.Value (R))
+         = "LIST_TERM 2 2 5;LIST_TERM 2 3 5;VARIABLE_TERM 2 4 3;"
+           & "TEXT_TERM 2 11 4;TEXT_TERM 2 21 5;",
+         "its terms: " & Laid_Out (Term_Results.Value (R)));
+      Fails
+        ("[[:a, b, 1]] c",
+         "1:14: expected nothing after the list of patterns, found 'c'");
+      Fails ("", "1:1: expected '[', found the end of the file");
+      Fails ("[[:a, b, 1]",
+             "1:12: expected ',' or ']', found the end of the file");
+      Fails ("[@]", "1:2: unexpected character '@'");
+   end Parse_Patterns_Reads_One_List;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -335,6 +461,18 @@ package body Synapse.Core.Language.Parser.Tests is
       Register_Routine
         (T, A_Kind_Without_Item_Kinds_Reads_As_Before'Access,
          "A kind without item kinds reads items and chains as before");
+      Register_Routine
+        (T, Patterns_Keep_Their_Places'Access,
+         "Patterns keep their places over lines and comments");
+      Register_Routine
+        (T, A_Triple_Quoted_String_Stands_In_A_Pattern'Access,
+         "A triple-quoted string stands in a pattern");
+      Register_Routine
+        (T, Wrong_Patterns_Fail_At_Their_Place'Access,
+         "Wrong patterns fail at their place");
+      Register_Routine
+        (T, Parse_Patterns_Reads_One_List'Access,
+         "Parse_Patterns reads one list and nothing else");
    end Register_Tests;
 
 end Synapse.Core.Language.Parser.Tests;

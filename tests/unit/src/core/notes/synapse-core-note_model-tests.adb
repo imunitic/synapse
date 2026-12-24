@@ -506,6 +506,8 @@ package body Synapse.Core.Note_Model.Tests is
    begin
       Assert (As_String (Member_Value (Data, "path")) = "tasks/synapse/X.md",
               "path");
+      Assert (As_String (Member_Value (Data, "content")) = Note,
+              "content is the whole note, frontmatter included");
       Assert (As_String (Member_Value (Member_Value (Data, "filename"),
                                        "stem")) = "X", "stem");
       Assert (As_String (Member_Value (Member_Value (Data, "frontmatter"),
@@ -694,6 +696,9 @@ package body Synapse.Core.Note_Model.Tests is
                 & Character'Val (16#BD#), "replaced by U+FFFD");
       Assert (Length (Member_Value (Member_Value (Data, "body"),
                                     "section_names")) = 1, "heading found");
+      Assert (As_String (Member_Value (Data, "content"))
+              = Lossy (Fm ("title: " & Bad & LF) & "# " & Bad & LF),
+              "content is replaced the same way");
    end Text_That_Is_Not_UTF8_Still_Makes_A_Tree;
 
    procedure Blocks_Come_Only_When_Asked_For (T : in out Test_Cases_Class) is

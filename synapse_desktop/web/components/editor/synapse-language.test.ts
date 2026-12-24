@@ -44,4 +44,51 @@ describe('the .synapse colours', () => {
     expect(found).not.toContainEqual(['Check', 'tok-keyword'])
     expect(found).not.toContainEqual(['Status', 'tok-keyword'])
   })
+
+  it('colour the variables, operators and names of patterns', () => {
+    const found = coloured(
+      [
+        '   Check Links_Listed [Fails_When => [ -- every link',
+        '      [:note, blocks, :block],',
+        '      [:block, -- a comment',
+        '         section, :section],',
+        '      [ne, :section, ["", "References"]],',
+        '      [not, ["References", links, :link], [gt, :lines, 12]]],',
+        '   Message => ":link is missing"];',
+      ].join('\n'),
+    )
+    for (const variable of [':note', ':block', ':section', ':link', ':lines']) {
+      expect(found).toContainEqual([variable, 'tok-variableName2'])
+    }
+    for (const name of ['blocks', 'section', 'links', 'Message']) {
+      expect(found).toContainEqual([name, 'tok-propertyName'])
+    }
+    for (const operator of ['ne', 'not', 'gt']) {
+      expect(found).toContainEqual([operator, 'tok-operator'])
+    }
+    expect(found).toContainEqual(['"References"', 'tok-string'])
+    expect(found).toContainEqual(['12', 'tok-number'])
+    expect(found).toContainEqual(['":link is missing"', 'tok-string'])
+  })
+
+  it('colour patterns after Where and When, and an operator only first in its list', () => {
+    expect(coloured('Where => [[:note, folder, "tasks"]]')).toContainEqual([
+      'folder',
+      'tok-propertyName',
+    ])
+    const found = coloured('A -> B [When =>\n[[:result, matches, True], [eq, :x, [1, True, 2]]]];')
+    expect(found).toContainEqual(['matches', 'tok-propertyName'])
+    expect(found).toContainEqual(['eq', 'tok-operator'])
+    expect(found).not.toContainEqual(['True', 'tok-propertyName'])
+  })
+
+  it('find no variable in JSON, nor after patterns that end', () => {
+    const json = coloured('Rule => {"a":true, "b":[1,null,2]}, Where => {"a":true}, Fields => [:x]')
+    expect(json.map(([, colour]) => colour)).not.toContain('tok-variableName2')
+    expect(json).not.toContainEqual(['null', 'tok-propertyName'])
+    for (const text of ['When => [[:result, outcome, "A"]], X => {"a":true}', 'When => [[;\n:x']) {
+      expect(coloured(text)).not.toContainEqual([':true', 'tok-variableName2'])
+      expect(coloured(text)).not.toContainEqual([':x', 'tok-variableName2'])
+    }
+  })
 })

@@ -6,6 +6,14 @@ package body Synapse.Core.Language.Lexer is
 
    LF : constant Character := Character'Val (10);
 
+   type Name_List is array (Positive range <>) of Unbounded_String;
+
+   --  The attributes after whose `=>` a `[` begins patterns and no JSON.
+   Pattern_Attributes : constant Name_List :=
+     [To_Unbounded_String ("Fails_When"),
+      To_Unbounded_String ("Where"),
+      To_Unbounded_String ("When")];
+
    function Is_Letter (C : Character) return Boolean is
      (C in 'A' .. 'Z' or else C in 'a' .. 'z');
 
@@ -98,7 +106,7 @@ package body Synapse.Core.Language.Lexer is
          Made.Line := Where_Line;
          Made.Column := Where_Column;
          case Kind is
-            when Identifier =>
+            when Identifier | Variable =>
                Made.Name := To_Unbounded_String (Text);
 
             when String_Literal =>
@@ -140,8 +148,9 @@ package body Synapse.Core.Language.Lexer is
          end loop;
       end Skip_Blank;
 
-      procedure Lex_Identifier is
-         Stop : Positive := Pos;
+      --  The last character of the name whose first one is at First.
+      function Name_End (First : Positive) return Positive is
+         Stop : Positive := First;
       begin
          while Stop < Source'Last
            and then (Is_Letter (Source (Stop + 1))
@@ -150,9 +159,23 @@ package body Synapse.Core.Language.Lexer is
          loop
             Stop := Stop + 1;
          end loop;
+         return Stop;
+      end Name_End;
+
+      procedure Lex_Identifier is
+         Stop : constant Positive := Name_End (Pos);
+      begin
          Emit
            (Identifier, Stop - Pos + 1, Text => Source (Pos .. Stop));
       end Lex_Identifier;
+
+      --  A colon at Pos with the name directly after it.
+      procedure Lex_Variable is
+         Stop : constant Positive := Name_End (Pos + 1);
+      begin
+         Emit
+           (Variable, Stop - Pos + 1, Text => Source (Pos + 1 .. Stop));
+      end Lex_Variable;
 
       procedure Lex_Integer is
          Stop  : Positive := Pos;
@@ -287,6 +310,14 @@ package body Synapse.Core.Language.Lexer is
       function After_Fat_Arrow return Boolean is
         (not Tokens.Is_Empty and then Tokens.Last_Element.Kind = Fat_Arrow);
 
+      --  Whether the last two tokens are a pattern attribute and its `=>`.
+      function After_Pattern_Attribute return Boolean is
+        (After_Fat_Arrow
+         and then Natural (Tokens.Length) > 1
+         and then Tokens (Tokens.Last_Index - 1).Kind = Identifier
+         and then (for some Name of Pattern_Attributes =>
+                     Tokens (Tokens.Last_Index - 1).Name = Name));
+
       procedure Lex_Punctuation (C : Character) is
       begin
          case C is
@@ -353,7 +384,13 @@ package body Synapse.Core.Language.Lexer is
                else
                   Lex_String;
                end if;
-            elsif C in '{' | '[' and then After_Fat_Arrow then
+            elsif C = ':' and then Has (1)
+              and then (Is_Letter (At_Offset (1)) or else At_Offset (1) = '_')
+            then
+               Lex_Variable;
+            elsif C in '{' | '[' and then After_Fat_Arrow
+              and then not (C = '[' and then After_Pattern_Attribute)
+            then
                Lex_JSON;
             else
                Lex_Punctuation (C);

@@ -1,6 +1,7 @@
 with Ada.Strings.Unbounded;
 
 with Synapse.Core.Object_Schema;
+with Synapse.Core.Patterns;
 with Synapse.Core.Text_Lists;
 with Synapse.Pipeline.Data_Shapes;
 with Synapse.Pipeline.Syntax;
@@ -202,10 +203,44 @@ package body Synapse.Pipeline.Outcomes is
                           ([1 => Variable, 2 => JSON.Make_String (Word)]))]);
    end Test_For;
 
+   --  The word of a rule that is the one pattern
+   --  `[:result, outcome, "Word"]`, or nothing.
+   function Word_In_Pattern (Guard : JSON.Value)
+      return Synapse.Core.Optional_Text.Option
+   is
+      package Patterns renames Synapse.Core.Patterns;
+      use type Patterns.Pattern_Kind;
+      Read : constant Patterns.Rule_Results.Result :=
+        Patterns.From_JSON (Guard, Patterns.Result_Rule);
+   begin
+      if Patterns.Rule_Results.Is_Success (Read) then
+         declare
+            Rule  : constant Patterns.Rule :=
+              Patterns.Rule_Results.Value (Read);
+            First : constant Patterns.Pattern :=
+              Rule.Patterns.First_Element;
+         begin
+            if Natural (Rule.Patterns.Length) = 1
+              and then First.Kind = Patterns.Name_Pattern
+              and then To_String (First.Name) = "outcome"
+              and then not First.Second.Is_Variable
+              and then JSON.Kind_Of (First.Second.Fixed) = JSON.JSON_String
+            then
+               return Synapse.Core.Optional_Text.Of_Value
+                 (To_Unbounded_String (JSON.As_String (First.Second.Fixed)));
+            end if;
+         end;
+      end if;
+      return Synapse.Core.Optional_Text.None;
+   end Word_In_Pattern;
+
    function Tested_Word (Guard : JSON.Value)
       return Synapse.Core.Optional_Text.Option
    is
    begin
+      if JSON.Kind_Of (Guard) = JSON.JSON_Array then
+         return Word_In_Pattern (Guard);
+      end if;
       if JSON.Kind_Of (Guard) = JSON.JSON_Object
         and then JSON.Length (Guard) = 1
         and then JSON.Member_Key (Guard, 1) = "=="

@@ -1,9 +1,11 @@
 with Ada.Directories;
+with Ada.Exceptions;
 with Ada.Streams.Stream_IO;
 
 with AUnit.Assertions;
 
 with Synapse.Adapters.Fake_Store;
+with Synapse.Core.Patterns;
 with Synapse.Core.Text_Lists;
 
 package body Synapse.Core.Vault_Views.Tests is
@@ -154,10 +156,26 @@ package body Synapse.Core.Vault_Views.Tests is
          "'Colour' is not an attribute of a view");
       Assert_Fails
         ("View V [Where => ""x"", Fields => []];", 1, 18,
-         "'Where' takes a JSON value, not a string");
+         "'Where' takes a list of patterns or a JSON object, a JsonLogic "
+         & "rule");
       Assert_Fails
-        ("View V [Where => [1], Fields => []];", 1, 18,
-         "'Where' takes a JSON object, a JsonLogic rule");
+        ("View V [Where => 1, Fields => []];", 1, 18,
+         "'Where' takes a list of patterns or a JSON object, a JsonLogic "
+         & "rule");
+      Assert_Fails
+        ("View V [Where => [1], Fields => []];", 1, 19,
+         "a pattern is [thing, name, value] or [operator, value, value]");
+      Assert_Fails
+        ("View V [Where => [" & LF & "   [:note, blocks, :b]," & LF
+         & "   [:b, colour, ""red""]], Fields => []];", 3, 9,
+         "a block has no name 'colour'; its names are kind, text, words, "
+         & "line, lines, section, links, depth, checked");
+      Assert_Fails
+        ("Report R {" & LF
+         & "  A [Where => [ [:result, outcome, ""x""] ], Fields => []];" & LF
+         & "}", 2, 18,
+         "':result' has no value yet; it has to stand in the last place of "
+         & "a pattern above");
       Assert_Fails
         ("View V [Where => {}, Fields => [""a"", """"]];", 1, 32,
          "'Fields' takes a JSON array of field paths, each a non-empty "
@@ -310,6 +328,83 @@ package body Synapse.Core.Vault_Views.Tests is
    begin
       Assert (Got = Want, What & ": want " & Want & "got " & Got);
    end Assert_Paths;
+
+   procedure Patterns_Choose_The_Rows (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      S : Synapse.Adapters.Fake_Store.Fake_Store;
+
+      function Task_Note (Status : String) return String is
+        ("---" & LF & "title: ""T""" & LF & "task_id: ""x-1""" & LF
+         & "status: " & Status & LF & "---" & LF & "# T" & LF);
+
+      --  The view of the design note.
+      Tasks_Open : constant View :=
+        Read_OK
+          ("View Tasks_Open [Description => ""Task notes that are to do or "
+           & "in progress.""," & LF
+           & "   Where  => [" & LF
+           & "      [:note, folder, ""tasks""]," & LF
+           & "      [:note, ""status"", [""TODO"", ""IN-PROGRESS""]]]," & LF
+           & "   Fields => [""frontmatter.title"", ""frontmatter.task_id"", "
+           & """frontmatter.status""]];").The_View;
+      Sections   : constant Report :=
+        Read_OK
+          ("Report R {" & LF
+           & "  Done [Where => [ [:note, ""status"", ""DONE""] ], "
+           & "Fields => []];" & LF & "}").The_Report;
+   begin
+      S.Nodes.Include ("tasks/a.md", Task_Note ("TODO"));
+      S.Nodes.Include ("tasks/b.md", Task_Note ("DONE"));
+      S.Nodes.Include ("tasks/sub/c.md", Task_Note ("IN-PROGRESS"));
+      S.Nodes.Include ("notes/d.md", Task_Note ("TODO"));
+      Assert_Paths
+        (Run (S, Tasks_Open), "tasks/a.md" & LF & "tasks/sub/c.md" & LF,
+         "the open tasks");
+      Assert_Paths
+        (Run (S, Sections) (1), "tasks/b.md" & LF, "a section's own rule");
+   end Patterns_Choose_The_Rows;
+
+   procedure A_Rule_That_Takes_Too_Long_Is_Named
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Slow : constant String :=
+        "[Where => [ [:note, blocks, :a], [:note, blocks, :b], "
+        & "[:b, kind, ""none""] ], Fields => []];";
+      S    : Synapse.Adapters.Fake_Store.Fake_Store;
+      Text : Unbounded_String;
+
+      procedure Stopped (Item : Report; Want : String) is
+      begin
+         declare
+            Got : constant Section_Result_Vectors.Vector := Run (S, Item);
+         begin
+            Assert (False, "is not stopped:" & Got.Length'Image);
+         end;
+      exception
+         when Error : Synapse.Core.Patterns.Too_Long =>
+            Assert
+              (Ada.Exceptions.Exception_Message (Error) = Want,
+               "says " & Ada.Exceptions.Exception_Message (Error));
+      end Stopped;
+
+      Own     : constant Report :=
+        Read_OK ("Report R { Mine " & Slow & " }").The_Report;
+      Named   : Report :=
+        Read_OK ("Report R { Mine [View => Slow_One]; }").The_Report;
+      Views   : View_Vectors.Vector;
+      Problem : Error_Options.Option;
+   begin
+      for I in 1 .. 2000 loop
+         Append (Text, "- item" & I'Image & LF);
+      end loop;
+      S.Nodes.Include ("a.md", To_String (Text));
+      Views.Append (Read_OK ("View Slow_One " & Slow).The_View);
+      Problem := Resolve (Named, Views);
+      Assert (not Problem.Found, "the view is there");
+      Stopped (Own, "the section 'Mine' takes too long");
+      Stopped (Named, "the view 'Slow_One' takes too long");
+   end A_Rule_That_Takes_Too_Long_Is_Named;
 
    procedure Sorts_Descending (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -645,6 +740,11 @@ package body Synapse.Core.Vault_Views.Tests is
       Register_Routine
         (T, A_Missing_Value_Comes_Last'Access,
          "Run puts a missing sort value last");
+      Register_Routine
+        (T, Patterns_Choose_The_Rows'Access, "Patterns choose the rows");
+      Register_Routine
+        (T, A_Rule_That_Takes_Too_Long_Is_Named'Access,
+         "A rule that takes too long is named");
       Register_Routine
         (T, Limit_Cuts_After_Sorting'Access, "Limit cuts after sorting");
       Register_Routine

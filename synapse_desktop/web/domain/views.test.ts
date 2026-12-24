@@ -365,6 +365,7 @@ describe('templateFor', () => {
   it('declares the id in a new view and a new report', () => {
     expect(templateFor('view', 'Open_Tasks')).toContain('View Open_Tasks [')
     expect(templateFor('view', 'Open_Tasks')).toContain('Fields      => ["frontmatter.title"]')
+    expect(templateFor('view', 'Open_Tasks')).toContain('=> [[:note, "status", "TODO"]],')
     expect(templateFor('report', 'Weekly')).toContain('Report Weekly [')
     expect(templateFor('report', 'Weekly')).toContain('[View => Recently_Updated')
   })

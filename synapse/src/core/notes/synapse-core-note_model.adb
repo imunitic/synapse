@@ -637,6 +637,20 @@ package body Synapse.Core.Note_Model is
       return To_Array (Items);
    end Vocabulary_Items;
 
+   function Epoch_Of (Note, Field : String) return JSON.Value is
+      Field_Value : constant Lookup := Lookup_Field (Note, Field);
+      Valid       : Boolean := False;
+      Seconds     : Long_Long_Integer := 0;
+   begin
+      if Field_Value.Found and then Field_Value.Value.Kind = String_Field
+      then
+         Note_Text.Parse_Instant_Seconds
+           (To_String (Field_Value.Value.Text), Valid, Seconds);
+      end if;
+      return
+        (if Valid then JSON.Make_Integer (Seconds) else JSON.Null_Value);
+   end Epoch_Of;
+
    function Data_Tree
      (Path        : String;
       Note        : String;
@@ -650,20 +664,6 @@ package body Synapse.Core.Note_Model is
       Stem      : constant Note_Text.Span := Note_Text.Filename_Stem (Path);
       Creating  : constant Boolean := Ctx.Mode in Create | Migration;
       Vocabs    : Member_Vectors.Vector;
-
-      function Epoch (Field : String) return JSON.Value is
-         Field_Value : constant Lookup := Lookup_Field (Note, Field);
-         Valid       : Boolean := False;
-         Seconds     : Long_Long_Integer := 0;
-      begin
-         if Field_Value.Found and then Field_Value.Value.Kind = String_Field
-         then
-            Note_Text.Parse_Instant_Seconds
-              (To_String (Field_Value.Value.Text), Valid, Seconds);
-         end if;
-         return
-           (if Valid then JSON.Make_Integer (Seconds) else JSON.Null_Value);
-      end Epoch;
 
       --  The line of the note file the body starts on: 1 plus the line
       --  feeds before it.
@@ -709,6 +709,7 @@ package body Synapse.Core.Note_Model is
       return
         JSON.Make_Object
           ([Member ("path", JSON_String (Path)),
+            Member ("content", JSON_String (Note)),
             Member ("filename",
                     JSON.Make_Object
                       ([Member ("stem", JSON_String (Slice (Path, Stem)))])),
@@ -719,8 +720,8 @@ package body Synapse.Core.Note_Model is
                     (if Creating
                      then JSON.Make_Boolean (not Ctx.Has_Duplicate)
                      else JSON.Null_Value)),
-            Member ("created_epoch", Epoch ("created")),
-            Member ("updated_epoch", Epoch ("updated")),
+            Member ("created_epoch", Epoch_Of (Note, "created")),
+            Member ("updated_epoch", Epoch_Of (Note, "updated")),
             Member ("vocabularies", To_Object (Vocabs))]);
    end Data_Tree;
 

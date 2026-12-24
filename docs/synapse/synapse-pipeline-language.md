@@ -5,8 +5,9 @@ prompts it refers to, and the rules that decide what runs when. For running a pi
 environment, see [synapse-pipeline.md](synapse-pipeline.md).
 
 A definition is a small declarative text, limited to declarations and references. There is no
-expression language, no variable and no inline definition: a pipeline says which steps there are,
-what each one is, and how control moves between them.
+expression language and no inline definition: a pipeline says which steps there are, what each one
+is, and how control moves between them. Variables exist only inside the patterns of a
+[guard](#results-and-guards).
 
 ## An example
 
@@ -69,6 +70,8 @@ Agent Reviewer [Prompt => "You are a reviewer. Find what is wrong with the chang
 | Integer | Plain decimal. |
 | Duration | A quoted string with a number and a unit of `s`, `m` or `h`: `"90s"`, `"30m"`, `"2h"`. |
 | JSON value | After `=>`, a `{` or `[` begins a JSON value that runs to its matching close. |
+| Patterns | After `When =>`, a `[` begins a list of [patterns](synapse-schema-rules.md#patterns) instead: lists in brackets of variables, names, strings, integers, `True` and `False`. It may span lines and hold comments. |
+| Variable | A colon and a name, such as `:count`: a letter or underscore, then letters, digits and underscores. Only inside patterns. |
 | Reserved | `Pipeline`, `System`, `Agent`, `Prompt`, `End` and `Continue`. Attribute names have a namespace of their own, so a step may be called `Test`. |
 
 ## The four kinds
@@ -134,7 +137,7 @@ Pipeline Name [Description => "..."] {
 | `Pipeline` | step | name of a pipeline, or a JSON object of cases | The step first runs this pipeline as a child run of its own and waits for it; its session then gets the child's result and ends with one of the step's own outcomes. With cases, a condition picks the pipeline; see [Choosing the pipeline by a condition](#choosing-the-pipeline-by-a-condition). |
 | `On_Fail` | step, pipeline | name of a step, or `Continue` on a step with `Pipeline` | A step name: a failure of the step, or on the pipeline of any step without its own, goes to that handler step instead of failing the run. `Continue`: with `Pipeline`, a failed child run goes to the step's session to report, instead of failing the step; needs two or more declared outcomes. |
 | `Max_Steps` | pipeline | integer, 1 to 10000 | The most steps a run may take before it [asks for more](synapse-pipeline.md#more-steps); an unattended run fails then. Without it, `SYNAPSE_PIPELINE_MAX_STEPS`, else no limit. |
-| `When` | edge | outcome name or JSON | The guard. |
+| `When` | edge | outcome name, a list of patterns or a JSON object | The guard. See [Results and guards](#results-and-guards). |
 | `Max_Iterations` | edge | integer, at least 1 | How many times the edge may fire. |
 | `While_Decreasing` | edge | name of a data field | On an edge from a step to itself, the field that has to be lower each time. See [Loops bounded by progress](#loops-bounded-by-progress). |
 | `Max_Extensions` | edge | integer, 1 to 100 | How many more times the edge may fire on a person's yes, past its own limit. Only on an edge with `Max_Iterations` or `While_Decreasing`. |
@@ -259,13 +262,25 @@ result is the result of the run.
 A guard is the `When` of an edge:
 
 - A bare name is a test of the outcome: `When => Changes_Requested` means the same as
-  `When => {"==": [{"var": "outcome"}, "Changes_Requested"]}`.
-- A JSON value is a [JsonLogic](https://jsonlogic.com) rule over the result that has just been
-  produced: `When => {">": [{"var": "data.failing"}, 0]}`. It sees `outcome`, `summary` and `data`
-  and nothing else; a missing field reads as `null`. A `var` path follows object members only, not
-  positions in a list.
-- It has to give true or false. A rule that gives anything else fails the step as an execution error.
-  A rule that names an operator the evaluator does not have is an error in the definition.
+  `When => [[:result, outcome, "Changes_Requested"]]`.
+- A list of patterns is about the result that has just been produced, `:result`. The guard holds when
+  all of them fit. Here the edge is taken when the field `failing` of the result's `data` is more than
+  zero:
+
+  ```
+  Test -> Develop [When => [[:result, "failing", :count], [gt, :count, 0]], Max_Iterations => 3];
+  ```
+
+  The names without quotes are `outcome` and `summary`; a name in quotes is a field of `data`. A field
+  the result does not have fits nothing, so the guard does not hold.
+  [Patterns](synapse-schema-rules.md#patterns) describes the operators and the rest.
+- A JSON object is a [JsonLogic](https://jsonlogic.com) rule, the older form:
+  `When => {">": [{"var": "data.failing"}, 0]}`. It sees `outcome`, `summary` and `data` and nothing
+  else; a missing field reads as `null`. A `var` path follows object members only, not positions in a
+  list. It is needed for an `or` across different things and for a field inside a field of `data`.
+  It has to give true or false: a rule that gives anything else fails the step as an execution error.
+- A wrong name, operator or variable in patterns, and an operator the JsonLogic evaluator does not
+  have, are errors in the definition.
 - An edge with no `When` is taken whenever it is reached.
 
 After a step finishes, the edges that leave it are tried in the order they were written and the first
@@ -374,7 +389,8 @@ meaning is one line of text, and it is all the guidance the session gets on when
 it should state the condition for choosing it. What `data` holds with the word is declared, not
 described; see the object form below and [Declaring data](#declaring-data). A step takes its own `Outcomes`, else its system's; an agent has none, so a
 role can be used in pipelines that choose different words. Only a guard that tests nothing but the
-outcome counts: a bare name or `{"==": [{"var": "outcome"}, "Word"]}`. A rule over `data` is not checked
+outcome counts: a bare name, the one pattern `[[:result, outcome, "Word"]]` or
+`{"==": [{"var": "outcome"}, "Word"]}`. A rule over `data` is not checked
 against the words.
 
 `check` warns, and still succeeds, when a step has edges that test its outcome and declares no
@@ -431,8 +447,9 @@ Implement [Harness => Claude, Prompt => Implement_Task_Item, Data => {"fields": 
   such as `- data.remaining: required field is missing`.
 - A step with neither `Data` nor an outcome with `data` has its `data` unchecked, as before.
 - A guard of an edge that leaves a step that declares data may read only fields that step declares,
-  in its `Data` or in one of its outcomes' `data`. `{"var": "data.blocker"}` on an edge from a step
-  that declares no `blocker` is an error in the definition. A step that declares no data is not
+  in its `Data` or in one of its outcomes' `data`. `[:result, "blocker", :blocker]` or
+  `{"var": "data.blocker"}` on an edge from a step that declares no `blocker` is an error in the
+  definition. A step that declares no data is not
   checked, and the prose of a prompt is never read for fields.
 
 `show` reports a step's `Data` as `data`, and each outcome's fields with the outcome.
@@ -637,7 +654,8 @@ Build [Pipeline => {
 
 - **Order.** The cases are tried in the order they are written. The first whose `when` is true names
   the pipeline to run. When none is true, the pipeline under `else` runs.
-- **What `when` reads.** It is a JsonLogic rule, as the `When` of an edge can be. It reads the
+- **What `when` reads.** It is a JsonLogic rule, as the `When` of an edge can be; it is inside a JSON
+  value, so it cannot be patterns. It reads the
   `outcome`, `summary` and `data` of the result the step is given, and has to give true or false. For
   a first step there is no such result: `data` is the run's input, and `outcome` and `summary` read as
   empty text (`""`), not as `null`.

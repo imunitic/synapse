@@ -208,7 +208,21 @@ package body Synapse.Core.Object_Schema.Tests is
       Expect
         (Declaration_Problems (Head & """where"": true}]}"),
          "input.checks[1].where: unsupported key", "where");
+      Expect
+        (Declaration_Problems (Head & """on"": ""create""}]}"),
+         "input.checks[1].on: unsupported key", "on");
    end Per_Item_Keys_Are_Refused;
+
+   procedure Patterns_Are_Refused (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Expect
+        (Declaration_Problems
+           ("{""fields"": {""x"": {""type"": ""string""," &
+            " ""description"": ""d""}}, ""checks"": [{""fails_when"":" &
+            " [[{""variable"": ""note""}, ""x"", 1]]}]}"),
+         "input.checks[1]: unknown operator 'fails_when'", "patterns");
+   end Patterns_Are_Refused;
 
    procedure Every_Declaration_Problem (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -450,6 +464,8 @@ package body Synapse.Core.Object_Schema.Tests is
       Register_Routine
         (T, Every_Declaration_Problem'Access,
          "Every problem is reported, not only the first");
+      Register_Routine
+        (T, Patterns_Are_Refused'Access, "Patterns are refused");
       Register_Routine (T, Not_An_Object'Access, "Not an object");
       Register_Routine (T, Unknown_Field'Access, "Unknown field");
       Register_Routine (T, Missing_Required'Access, "Missing required");

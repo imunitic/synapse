@@ -128,7 +128,13 @@ export const DSL_ATTRIBUTES: readonly DslAttribute[] = [
     meaning:
       "A step name: a failure of the step, or on the pipeline of any step without its own, goes to that handler step instead of failing the run. Continue: with Pipeline, a failed child run goes to the step's session to report; needs two or more declared outcomes.",
   },
-  { name: 'When', on: ['edge'], value: 'outcome name or JSON', meaning: 'The guard of the edge.' },
+  {
+    name: 'When',
+    on: ['edge'],
+    value: 'outcome name, a list of patterns or a JSON object',
+    meaning:
+      'The guard of the edge: the outcome it is for, or patterns that have to fit the result. See Patterns below. A JSON object is the older form, a JsonLogic rule.',
+  },
   {
     name: 'Max_Iterations',
     on: ['edge'],

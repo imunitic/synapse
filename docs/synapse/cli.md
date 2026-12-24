@@ -57,7 +57,7 @@ usage: synapse <subcommand> [args]
   vault-check                read-only conformance audit over schema-declaring notes
   schema list|show <id>|check <file>|-|new <kind> [--json]
                              the note schemas of the vault and the package
-  vault-search [--fields <f1,f2,...>]   JsonLogic filter from stdin, TSV rows out
+  vault-search [--fields <f1,f2,...>]   a list of patterns, or a JsonLogic rule, from stdin, TSV rows out
   vault-search-text <query> [--namespace <repo>@<branch>] [--path-filter]   full-text search: node, score, matching line ranges
   vault-doc-map <path>       headings/block ids/frontmatter keys, for a vault-patch target
   vault-patch <path> --heading|--block|--frontmatter <target>
@@ -364,7 +364,7 @@ usage: synapse vault-search [--fields <f1,f2,...>] [--format json|text]
        synapse vault-search --views|--reports [--format json|text]
 
   --fields   frontmatter keys to print after the path, comma-separated
-  stdin      a JsonLogic rule over frontmatter/content/tags
+  stdin      a list of patterns, or a JsonLogic rule, over frontmatter/content/tags
   --view     run the view <id> instead of a rule
   --report   run the report <id>: each section under its title
   --views    list the views: id<TAB>shipped|vault<TAB>description
