@@ -91,7 +91,9 @@ is
    --  `section_order: relative` when there are sections), `checks` and
    --  `lints`. The checks start with the ones a Field's `Unique` and
    --  `In_Vocabulary` give, in field order, each named "from field
-   --  {name}", then each Check as written.
+   --  {name}", then each Check as written. The check of `In_Vocabulary` on
+   --  a field that is not `Required` has a `when` that skips it for a note
+   --  without the field.
    --  A field of type Id is a string with the id pattern, `mutable: false`,
    --  `role: "id"` and the check of `Unique`; a field of type Status is a
    --  string with its `enum` and `role: "status"`; a section of type Status
