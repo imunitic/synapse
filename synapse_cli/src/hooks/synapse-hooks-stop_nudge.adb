@@ -142,9 +142,7 @@ package body Synapse.Hooks.Stop_Nudge is
       "than the repository of this folder, name it in " &
       (if Brain_Support.Writes_Stand (S) then "the command"
        else "both commands") & " with " &
-      "`--topic <name>`, such as another project or ""tax return"". Add " &
-      "`--private` to what must not come up in sessions about anything " &
-      "else, such as the internals of an employer. " &
+      "`--topic <name>`, such as another project or ""tax return"". " &
       "Each says what was done and why it " &
       "was done that way, or with `--open` what is open and what it waits " &
       "for, and later with `--closed` that it is closed. At most one of " &

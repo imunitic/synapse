@@ -309,8 +309,8 @@ package body Synapse.Brain.Agents.Sleeps is
              = Cues.Words_Of (To_String (Text)));
 
       --  D as the fragment Id, or as a new one when that is "". Its triggers
-      --  are tested in this run. It is private, because nobody has looked at
-      --  it and said that it may come up elsewhere.
+      --  are tested in this run. It is private only when it takes the place
+      --  of a private one.
       function Fragment_Of
         (D : Prompts.Draft; Topic : Unbounded_String; Id : String := "")
          return Fragments.Fragment
@@ -319,7 +319,8 @@ package body Synapse.Brain.Agents.Sleeps is
            (Id         => +Id,
             Text       => D.Text,
             Topic      => Topic,
-            Is_Private => Topic /= General,
+            Is_Private =>
+              B.Fragments.Contains (Id) and then B.Fragments (Id).Is_Private,
             Triggers   => D.Triggers,
             Foreign    => D.Foreign,
             Version    => D.Version,
@@ -524,11 +525,6 @@ package body Synapse.Brain.Agents.Sleeps is
             E.What.Text := Text;
             E.What.Triggers := Triggers;
             E.What.Topic := S.Started.Topic;
-            --  As Fragment_Of, but a session may have made the stand open.
-            E.What.Is_Private :=
-              S.Started.Topic /= General
-              and then
-                (Kind /= Experiences.Stand or else not Before.Found);
             E.What.Source := +Mine;
             E.Made := Time;
             E.Changed := Time;

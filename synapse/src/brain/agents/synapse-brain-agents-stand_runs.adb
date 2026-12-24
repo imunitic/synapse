@@ -159,9 +159,7 @@ package body Synapse.Brain.Agents.Stand_Runs is
                E.Kind := Experiences.Stand;
                E.What.Text := Answer.Text;
                E.What.Topic := Topic;
-               --  Nobody has looked at a first one and said that it may come
-               --  up elsewhere. A later one is as private as the one before.
-               E.What.Is_Private := Topic /= General and then not Before.Found;
+               --  Store.Remember keeps it private when the one before was.
                E.What.Source := Mine;
                E.Made :=
                  (if Last_Time = "" then +Clock.Timestamp else Last_Time);

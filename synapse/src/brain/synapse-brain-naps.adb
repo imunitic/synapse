@@ -483,7 +483,6 @@ package body Synapse.Brain.Naps is
          F.Text := Text;
          F.Title := It.Title;
          F.Topic := It.Topic;
-         F.Is_Private := It.Topic /= General;
       end Take;
 
       procedure Add (F : Fragments.Fragment) is

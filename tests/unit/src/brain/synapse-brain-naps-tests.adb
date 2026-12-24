@@ -402,7 +402,7 @@ package body Synapse.Brain.Naps.Tests is
          Assert
            (F.Text = "The cache is warm. It stays so.", "its first sentences");
          Assert (F.Source = "a" and then F.Title = "Gradle cache", "from it");
-         Assert (F.Topic = "wd" and then F.Is_Private, "only at its topic");
+         Assert (F.Topic = "wd" and then not F.Is_Private, "open");
          Assert
            (Cues_In (F) = "wd-1 ",
             "the name of two is no cue: " & Cues_In (F));
@@ -482,7 +482,7 @@ package body Synapse.Brain.Naps.Tests is
       begin
          Assert (F.Text = "It is cold.", "its new text");
          Assert (F.Title = "Podman image", "its new title");
-         Assert (F.Topic = "wd" and then F.Is_Private, "its new topic");
+         Assert (F.Topic = "wd" and then not F.Is_Private, "its new topic");
          Assert
            ((for some C of F.Triggers => C.Id = "t-learned"),
             "a learned cue stays");

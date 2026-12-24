@@ -234,7 +234,7 @@ package body Synapse.Brain.Agents.Stand_Runs.Tests is
             and then E.What.Topic = "wd"
             and then E.What.Source = "episode claude:s1",
             "what it is");
-         Assert (E.What.Is_Private, "private");
+         Assert (not E.What.Is_Private, "open");
          Assert
            (E.Made = "2026-01-31T09:20:00Z" and then E.Changed = E.Made,
             "of the last step: " & To_String (E.Changed));
@@ -526,7 +526,7 @@ package body Synapse.Brain.Agents.Stand_Runs.Tests is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine
-        (T, A_First_Stand'Access, "A first stand is private");
+        (T, A_First_Stand'Access, "A first stand is open");
       Register_Routine
         (T, The_Next_Run'Access, "The next run reads only what is new");
       Register_Routine
