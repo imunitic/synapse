@@ -246,8 +246,9 @@ test('the run dialog', async ({ page }) => {
   const dialog = page.getByRole('dialog')
   // A pipeline that declares its input, so the shot shows the editor and the fields under it.
   await dialog.getByRole('tab', { name: 'JSON' }).click()
-  await setEditorText(page, '{"task_id": "synapse-70"}', dialog.locator('.cm-content'))
+  // The editor is made anew with a sample once the fields are known, and loses the cursor.
   await expect(dialog.getByLabel('Fields of the input')).toContainText('instructions')
+  await setEditorText(page, '{"task_id": "synapse-70"}', dialog.locator('.cm-content'))
   await expect(dialog.getByRole('button', { name: 'Start run' })).toBeEnabled()
   await shot(page, 'run-dialog')
 })
