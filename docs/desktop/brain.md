@@ -31,17 +31,32 @@ Click the map button at the top of the panel to open the map in a tab. It shows 
 
 ![The map of the brain with a lit fragment, the card "Lit last" beside it and the day below](img/brain-map.png)
 
-- Each region is a topic, and a larger one holds more. What has no topic is in "everywhere", in the middle. With more than seven topics, the smallest share the region "others".
-- Each point is an entry: round for a fragment, a diamond for an experience, and a ring around a pinned one. One that was used more often is bigger. The diamond in the centre of a region is "Where it stands".
-- A line joins two fragments that are mostly used together.
+The map is a stack of layers:
 
-Regions and points keep their places, so you can learn where things are. Move the mouse over a point to read its line. While the map shows, a click on a point or on a line of the list marks that entry in both, and no other tab opens. To take the mark away, click beside the points, or choose the marked line in the list again.
+| Layer        | What lies on it                                                             |
+| ------------ | --------------------------------------------------------------------------- |
+| Always there | Pinned fragments, with a ring                                               |
+| Lessons      | The other fragments, round                                                  |
+| Experiences  | What happened, as diamonds. The largest one in a topic is "Where it stands" |
+| Sessions     | The sessions that the entries come from                                     |
+| Vault        | The notes that the entries come from                                        |
+
+- Each topic is a column through all layers, and a wider one holds more. What has no topic is in "everywhere", at the right. With more than seven topics, the smallest share the column "others".
+- A thread leads from each entry down to the session or note it comes from.
+- An entry that was used more often is bigger. A line joins two fragments that are mostly used together.
+- A layer that holds nothing is thin and says so.
+
+A session is called by its title, or by its harness and day when it has none. With more than ten sessions or notes, move the mouse over one to see its name.
+
+Entries keep their places as far as they can, so you can learn where things are. Move the mouse over an entry to read its line. While the map shows, a click on an entry or on its line in the list marks it in both, and no other tab opens. To take the mark away, click beside the entries, or choose the marked line in the list again.
+
+Click a session or a note to see everything that was learned there: the map marks its entries, and the card beside the map lists them. Choose one in the card to mark it. For a note, "Open the note" opens it.
 
 ### What the light means
 
-An entry that comes up glows, and what it is linked to glows faintly. One that is used or new also flashes, and one that stopped a command glows red. The glow fades within an hour, so the map also shows what was in use lately.
+An entry that comes up glows with its thread, and what it is linked to glows faintly. One that is used or new also flashes, and one that stopped a command glows red. The glow fades within an hour, so the map also shows what was in use lately.
 
-A search in the brain sends a wave over the map. A region pulses when "Where it stands" is written. While the brain sleeps, the map is dim for a few seconds. If your system asks for less motion, there are no waves, pulses or flashes.
+A search in the brain sends a light down through the layers. The column of a topic lights up among the experiences when "Where it stands" is written. While the brain sleeps, the map is dim for a few seconds and the light rises, because sleep makes lessons out of what happened. If your system asks for less motion, no light moves, pulses or flashes.
 
 ### What was lit last
 

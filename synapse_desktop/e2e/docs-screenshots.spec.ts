@@ -364,11 +364,16 @@ function fillBrain(): string {
     ['learn', '--cue', 'zsh star', '--general', '--session', 'claude:4f1c'],
     'Quote a pattern with a star, because zsh expands it.',
   )
-  const record = join(world().work, 'brain', 'record.jsonl')
-  writeFileSync(
-    record,
-    readFileSync(record, 'utf8').replace(/"at":"[^"]*"/g, '"at":"2026-01-14T15:20:00+00:00"'),
-  )
+  for (const file of ['record.jsonl', 'experience.jsonl']) {
+    const path = join(world().work, 'brain', file)
+    writeFileSync(
+      path,
+      readFileSync(path, 'utf8').replace(
+        /"(at|made|changed)":"[^"]*"/g,
+        '"$1":"2026-01-14T15:20:00+00:00"',
+      ),
+    )
+  }
   return text
 }
 

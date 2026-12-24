@@ -121,17 +121,17 @@ describe('mapLabel', () => {
     )
   }
 
-  it('says the regions that hold something and how many points are lit', () => {
+  it('says the topics and the layers that hold something, and how many points are lit', () => {
     const garden = entry('f-3', { topic: 'garden', made: '2026-01-31T11:00:00Z' })
     const lit = [happened('used'), happened('came_up', { id: 'f-2' })]
     expect(labelOf([...KNOWN.entries, garden], lit)).toBe(
-      'Map of the brain. Regions: shop with 4, garden with 1. Lit: 2.',
+      'Map of the brain. Topics: shop with 4, garden with 1. Layers: Lessons with 3, Experiences with 2. Lit: 2.',
     )
   })
 
-  it('names everywhere when it holds something, and no region of an empty brain', () => {
+  it('names everywhere when it holds something, and nothing of an empty brain', () => {
     expect(labelOf([entry('f-4', { topic: '' })], [])).toBe(
-      'Map of the brain. Regions: everywhere with 1. Lit: 0.',
+      'Map of the brain. Topics: everywhere with 1. Layers: Lessons with 1. Lit: 0.',
     )
     expect(labelOf([], [])).toBe('Map of the brain. Lit: 0.')
   })

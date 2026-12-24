@@ -13,7 +13,13 @@ import {
 } from 'react'
 import type { Happening } from '../domain/brain-day.ts'
 import { hitTester } from '../domain/brain-hit.ts'
-import { placeOfGone, viewOf, type BrainLayout } from '../domain/brain-layout.ts'
+import {
+  placeOfGone,
+  regionNamedAt,
+  viewOf,
+  type BrainLayout,
+  type Region,
+} from '../domain/brain-layout.ts'
 import { nextDrawIn, sceneAt, type Known, type Look, type Subject } from '../domain/brain-light.ts'
 import type { Places } from '../domain/brain-regions.ts'
 import { mapLabel } from '../domain/brain-words.ts'
@@ -112,11 +118,12 @@ export function BrainCanvas({
   const drawnAt = useRef(new Map<string, { x: number; y: number }>())
   const [size, setSize] = useState<Size>({ width: 0, height: 0 })
   const [hovered, setHovered] = useState<string | null>(null)
+  const [named, setNamed] = useState<Region | null>(null)
   const theme = useSyncExternalStore(onThemeChange, currentTheme)
   const calm = useMatches('(prefers-reduced-motion: reduce)')
   const ratio = usePixelRatio()
   const seen = useSeen()
-  const hitAt = useMemo(() => hitTester(layout.points), [layout])
+  const hitAt = useMemo(() => hitTester([...layout.points, ...layout.roots]), [layout])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -151,7 +158,7 @@ export function BrainCanvas({
       ctx.drawImage(drawn.canvas, 0, 0)
       ctx.scale(ratio, ratio)
       const view = viewOf(size.width, size.height)
-      drawLight(ctx, layout, scene, colours, view, { marked, hovered, placeOf })
+      drawLight(ctx, layout, scene, colours, view, { marked, hovered, named, placeOf })
       const label = mapLabel(layout, scene)
       if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label)
 
@@ -173,6 +180,7 @@ export function BrainCanvas({
     playing,
     marked,
     hovered,
+    named,
     size,
     // Which `coloursOf` reads from the page.
     theme,
@@ -181,10 +189,16 @@ export function BrainCanvas({
     seen,
   ])
 
-  const pointAt = ({ nativeEvent }: MouseEvent): string | null => {
+  const placeAt = ({ nativeEvent }: MouseEvent): [number, number] | null => {
     const { scale, left, top } = viewOf(size.width, size.height)
     if (scale === 0) return null
-    return hitAt((nativeEvent.offsetX - left) / scale, (nativeEvent.offsetY - top) / scale)
+    return [(nativeEvent.offsetX - left) / scale, (nativeEvent.offsetY - top) / scale]
+  }
+  const point = (event: MouseEvent) => {
+    const place = placeAt(event)
+    const hit = place && hitAt(...place)
+    setHovered(hit)
+    setNamed(place === null || hit !== null ? null : regionNamedAt(layout, ...place))
   }
 
   return (
@@ -193,9 +207,15 @@ export function BrainCanvas({
       className="brain-canvas"
       role="img"
       data-over-point={hovered === null ? undefined : ''}
-      onMouseMove={(event) => setHovered(pointAt(event))}
-      onMouseLeave={() => setHovered(null)}
-      onClick={(event) => onMark(pointAt(event))}
+      onMouseMove={point}
+      onMouseLeave={() => {
+        setHovered(null)
+        setNamed(null)
+      }}
+      onClick={(event) => {
+        const place = placeAt(event)
+        onMark(place && hitAt(...place))
+      }}
     />
   )
 }

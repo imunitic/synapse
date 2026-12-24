@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import type { BrainEntry } from './brain.ts'
 import {
-  EVERYWHERE,
   layoutOf,
-  OUTLINE,
+  MAP,
+  onPlate,
   placeOfGone,
-  PLACES,
+  PLATE,
+  regionNamedAt,
+  THIN,
   viewOf,
+  withTitles,
   type BrainLayout,
+  type Layer,
+  type MapPoint,
 } from './brain-layout.ts'
 import { assignPlaces } from './brain-regions.ts'
 import { fakeEntry } from './fake-brain.ts'
@@ -29,79 +34,73 @@ const pointAt = ({ points }: BrainLayout, address: string) => {
   return point
 }
 
-type Spot = readonly [number, number]
-type Curve = [number, number, number, number, number, number]
-
-// The spots along the outline, whose curves are all absolute cubic ones.
-function outlineSpots(): Spot[] {
-  const [first = '', ...curves] = OUTLINE.replace('Z', '').split('C')
-  let from = first.slice(1).split(' ').map(Number) as [number, number]
-  return curves.flatMap((curve) => {
-    const [x1, y1, x2, y2, x, y] = curve.split(' ').map(Number) as Curve
-    const [x0, y0] = from
-    from = [x, y]
-    return Array.from({ length: 50 }, (_, i): Spot => {
-      const t = i / 50
-      const u = 1 - t
-      const along = (a: number, b: number, c: number, d: number) =>
-        u ** 3 * a + 3 * u * u * t * b + 3 * u * t * t * c + t ** 3 * d
-      return [along(x0, x1, x2, x), along(y0, y1, y2, y)]
-    })
-  })
+const layerAt = ({ layers }: BrainLayout, key: string) => {
+  const layer = layers.find((held) => held.key === key)
+  if (layer === undefined) throw new Error(`no layer ${key}`)
+  return layer
 }
 
-function isInside([x, y]: Spot, spots: readonly Spot[]): boolean {
-  let inside = false
-  spots.forEach(([ax, ay], i) => {
-    const [bx, by] = spots[(i + 1) % spots.length]!
-    if (ay > y !== by > y && x < ax + ((y - ay) / (by - ay)) * (bx - ax)) inside = !inside
-  })
-  return inside
+// How far across its plate a point is, from the left side.
+const acrossOf = ({ top, depth }: Layer, { x, y }: { x: number; y: number }) =>
+  x - PLATE.left - (depth - (y - top))
+
+function layerOf({ entry: { pinned, type } }: MapPoint) {
+  return pinned ? 'pinned' : type === 'fragment' ? 'lessons' : 'experiences'
 }
 
-const edgeOf = ([cx, cy, rx, ry]: (typeof PLACES)[number]) =>
-  Array.from({ length: 360 }, (_, i): Spot => {
-    const angle = (i * Math.PI) / 180
-    return [cx + rx * Math.cos(angle), cy + ry * Math.sin(angle)]
-  })
-
-function expectInRegions({ points, regions }: BrainLayout) {
-  const outside = points.filter(({ x, y, region }) => {
-    const held = regions.find(({ key }) => key === region)
-    if (held === undefined) return true
-    return Math.hypot((x - held.cx) / held.rx, (y - held.cy) / held.ry) > 1 + 1e-9
+function expectInColumns(held: BrainLayout) {
+  const outside = held.points.filter((point) => {
+    const layer = layerAt(held, layerOf(point))
+    const column = held.regions.find(({ key }) => key === point.region)
+    if (column === undefined) return true
+    const across = acrossOf(layer, point)
+    return (
+      across < column.from ||
+      across > column.to ||
+      point.y < layer.top ||
+      point.y > layer.top + layer.depth
+    )
   })
   expect(outside).toEqual([])
 }
 
-describe('the places', () => {
-  const all = [...PLACES, EVERYWHERE]
-
-  it('are inside the outline at their full size', () => {
-    const outline = outlineSpots()
-    const outside = all.flatMap((place, i) =>
-      edgeOf(place).some((spot) => !isInside(spot, outline)) ? [i] : [],
-    )
-    expect(outside).toEqual([])
-  })
-
-  it('do not touch each other', () => {
-    const touching = all.flatMap((place, i) =>
-      all.flatMap(([cx, cy, rx, ry], j) =>
-        i !== j && edgeOf(place).some(([x, y]) => Math.hypot((x - cx) / rx, (y - cy) / ry) <= 1)
-          ? [`${i} and ${j}`]
-          : [],
-      ),
-    )
-    expect(touching).toEqual([])
-  })
-})
-
 describe('layoutOf', () => {
-  it('has only everywhere for an empty brain', () => {
-    const { regions, points, links } = layout([])
-    expect(regions).toMatchObject([{ key: 'everywhere', label: 'everywhere', colour: 7, count: 0 }])
-    expect({ points, links }).toEqual({ points: [], links: [] })
+  it('has thin plates and nothing on them for an empty brain', () => {
+    const { layers, regions, points, roots, links } = layout([])
+    expect(layers.map(({ depth, count }) => [depth, count])).toEqual(Array(5).fill([THIN, 0]))
+    expect({ regions, points, roots, links }).toEqual({
+      regions: [],
+      points: [],
+      roots: [],
+      links: [],
+    })
+  })
+
+  it('puts the layers one under another inside the map, those that hold nothing thin', () => {
+    const held = layout([
+      entry('f-1', { source: 'episode claude:s1' }),
+      entry('f-2', { source: 'research/Plums.md' }),
+      entry('f-3', { pinned: true }),
+      stand('e-1'),
+    ])
+    for (const one of [held, layout([entry('f-1')]), layout([])]) {
+      let bottom = 0
+      for (const { top, depth, count } of one.layers) {
+        expect(top).toBeGreaterThan(bottom)
+        if (count === 0) expect(depth).toBe(THIN)
+        else expect(depth).toBeGreaterThan(50)
+        bottom = top + depth + PLATE.thickness
+        expect(onPlate({ top, depth }, PLATE.width, 0).x).toBeLessThanOrEqual(MAP.width)
+      }
+      expect(bottom).toBeLessThanOrEqual(MAP.height)
+    }
+    expect(held.layers.map(({ key, count }) => [key, count])).toEqual([
+      ['pinned', 1],
+      ['lessons', 2],
+      ['experiences', 1],
+      ['sessions', 1],
+      ['vault', 1],
+    ])
   })
 
   it('names and counts the regions in the order of their places', () => {
@@ -118,19 +117,22 @@ describe('layoutOf', () => {
     ])
   })
 
-  it('lets a region grow in steps up to its full size', () => {
-    const [, , fullWidth, fullHeight] = PLACES[0]!
-    const sizeOf = (count: number) => {
-      const { rx, ry } = layout(many(count)).regions[0]!
-      return [rx / fullWidth, ry / fullHeight].map((share) => Number(share.toFixed(4)))
-    }
-    expect(sizeOf(1)).toEqual([0.53, 0.53])
-    expect(sizeOf(4)).toEqual(sizeOf(7))
-    expect(sizeOf(8)).toEqual([0.77, 0.77])
-    expect(sizeOf(200)).toEqual([1, 1])
+  it('fills the width of the plates, wider for a topic that holds more', () => {
+    const { regions } = layout([
+      ...many(40),
+      entry('f-a', { topic: 'a', made: '2026-02-01T10:00:00Z' }),
+      entry('f-b', { topic: '' }),
+    ])
+    expect(regions.map(({ label }) => label)).toEqual(['orchard', 'a', 'everywhere'])
+    expect(regions[0]!.from).toBe(0)
+    expect(regions[1]!.from).toBe(regions[0]!.to)
+    expect(regions[2]!.to).toBeCloseTo(PLATE.width)
+    const widths = regions.map(({ from, to }) => to - from)
+    expect(widths[0]).toBeGreaterThan(2 * widths[1]!)
+    expect(widths[1]).toBeCloseTo(widths[2]!)
   })
 
-  it('makes a point larger with its uses, and a stand at least 7', () => {
+  it('makes a point larger with its uses, and a stand the largest', () => {
     const held = layout([
       entry('f-0'),
       entry('f-3', { uses: 3 }),
@@ -138,7 +140,7 @@ describe('layoutOf', () => {
       stand('e-1'),
     ])
     const radii = ['f-0', 'f-3', 'f-many', 'stand:orchard'].map((id) => pointAt(held, id).r)
-    expect(radii).toEqual([4, 6, 8, 7])
+    expect(radii).toEqual([5, 7, 9, 10])
   })
 
   it('is the same for the same entries in another order', () => {
@@ -149,7 +151,7 @@ describe('layoutOf', () => {
     expect(layout(entries.toReversed())).toEqual(layout(entries))
   })
 
-  it('moves only what is near when one comes to a region of 40', () => {
+  it('moves only what is near when one comes to a column of 40', () => {
     const before = layout(many(40))
     const after = layout([...many(40), entry('f-new')])
     const added = pointAt(after, 'f-new')
@@ -173,22 +175,68 @@ describe('layoutOf', () => {
     expect(overlapping).toEqual([])
   })
 
-  it('keeps a stand with a new id in the centre of its region', () => {
-    const [cx, cy] = PLACES[0]!
+  const middleOf = (held: BrainLayout, region: number) => {
+    const { from, to } = held.regions[region]!
+    const layer = layerAt(held, 'experiences')
+    return onPlate(layer, (from + to) / 2, layer.depth / 2)
+  }
+
+  it('keeps a stand with a new id in the middle of its column', () => {
     for (const id of ['e-1', 'e-2']) {
-      expect(pointAt(layout([...many(20), stand(id)]), 'stand:orchard')).toMatchObject({
-        x: cx,
-        y: cy,
-      })
+      const held = layout([...many(20), stand(id)])
+      const { x, y } = pointAt(held, 'stand:orchard')
+      expect(x).toBeCloseTo(middleOf(held, 0).x)
+      expect(y).toBeCloseTo(middleOf(held, 0).y)
     }
   })
 
-  it('puts the first by address of several stands in the centre', () => {
-    const entries = [stand('e-1', 'b'), stand('e-2', 'a')]
-    const held = layoutOf(entries, { others: 0 })
-    const [cx, cy] = PLACES[0]!
-    expect(pointAt(held, 'stand:a')).toMatchObject({ x: cx, y: cy })
-    expect(pointAt(held, 'stand:b')).not.toMatchObject({ x: cx, y: cy })
+  it('puts the first by address of several stands in the middle', () => {
+    const held = layoutOf([stand('e-1', 'b'), stand('e-2', 'a')], { others: 0 })
+    expect(pointAt(held, 'stand:a').x).toBeCloseTo(middleOf(held, 0).x)
+    expect(pointAt(held, 'stand:b').x).not.toBeCloseTo(middleOf(held, 0).x)
+  })
+
+  it('has each session and note once, with threads from what comes from it', () => {
+    const session = 'episode claude:s1'
+    const held = layout([
+      entry('f-2', { source: session }),
+      entry('f-1', { source: session, made: '2026-02-03T10:00:00Z' }),
+      entry('f-3', { source: 'research/Plums and pears.md' }),
+      entry('f-4'),
+    ])
+    expect(held.roots.map(({ label, entries }) => [label, entries])).toEqual([
+      ['claude, 2026-02-03', ['f-1', 'f-2']],
+      ['Plums and pears', ['f-3']],
+    ])
+    expect([...held.threads]).toEqual([
+      ['f-1', `source:${session}`],
+      ['f-2', `source:${session}`],
+      ['f-3', 'source:research/Plums and pears.md'],
+    ])
+    for (const [i, key] of ['sessions', 'vault'].entries()) {
+      const { top, depth } = layerAt(held, key)
+      expect(held.roots[i]!.y).toBeGreaterThan(top)
+      expect(held.roots[i]!.y).toBeLessThan(top + depth)
+    }
+  })
+
+  it('puts a session below the topic it has most of', () => {
+    const source = 'episode claude:s1'
+    const held = layout([
+      ...many(3, () => ({ source })),
+      entry('f-a', { source, topic: 'a', made: '2026-02-01T10:00:00Z' }),
+    ])
+    const { from, to } = held.regions[0]!
+    const across = acrossOf(layerAt(held, 'sessions'), held.roots[0]!)
+    expect(across).toBeGreaterThan(from)
+    expect(across).toBeLessThan(to)
+  })
+
+  it('puts sessions side by side in different rows while all say their names', () => {
+    const { roots } = layout(many(4, (i) => ({ source: `episode claude:s${i}` })))
+    const rows = roots.map(({ y }) => y).sort((a, b) => a - b)
+    expect(rows).toHaveLength(4)
+    for (const i of [1, 2, 3]) expect(rows[i]! - rows[i - 1]!).toBeGreaterThan(15)
   })
 
   it('gives a link once, and only between two that are held', () => {
@@ -203,41 +251,92 @@ describe('layoutOf', () => {
     ])
   })
 
-  it('keeps 1,100 entries in their regions', () => {
+  it('keeps 1,100 entries from 200 sessions in their columns, and is quick', () => {
     const topics = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', '']
-    const held = layout(many(1100, (i) => ({ topic: topics[i % topics.length], uses: i % 20 })))
+    const entries = many(1100, (i) => ({
+      topic: topics[i % topics.length],
+      uses: i % 20,
+      type: i % 11 === 0 ? 'experience' : 'fragment',
+      source: `episode claude:s${i % 200}`,
+    }))
+    const started = performance.now()
+    const held = layout(entries)
+    expect(performance.now() - started).toBeLessThan(2000)
     expect(held.points).toHaveLength(1100)
-    expectInRegions(held)
+    expect(held.roots).toHaveLength(200)
+    expectInColumns(held)
   })
 
-  it('finds an end for more points than the smallest place can hold', () => {
+  it('finds an end for more points than a column can hold', () => {
     const held = layoutOf(many(2000), { 'topic:orchard': 6 })
     expect(held.points).toHaveLength(2000)
-    expectInRegions(held)
+    expectInColumns(held)
+  })
+})
+
+describe('withTitles', () => {
+  const held = layout([
+    entry('f-1', { source: 'episode claude:s1' }),
+    entry('f-2', { source: 'episode codex:s2', made: '2026-02-03T10:00:00Z' }),
+    entry('f-3', { source: 's1' }),
+  ])
+
+  it('calls a session by its title, and leaves the others and the notes', () => {
+    const titled = withTitles(held, new Map([['s1', 'Pruning the plums']]))
+    expect(titled.roots.map(({ label }) => label)).toEqual([
+      'Pruning the plums',
+      'codex, 2026-02-03',
+      's1',
+    ])
+    expect(titled.points).toBe(held.points)
+  })
+})
+
+describe('regionNamedAt', () => {
+  const held = layout([entry('f-1'), entry('f-2', { topic: '' })])
+  const [first] = held.layers
+  const { x } = onPlate(first!, held.regions[1]!.from + 5, 0)
+
+  it('is the topic whose name is there', () => {
+    expect(regionNamedAt(held, x, first!.top - 10)?.label).toBe('everywhere')
+  })
+
+  it('is none on the plates or beside the names', () => {
+    expect(regionNamedAt(held, x, first!.top + 5)).toBeNull()
+    expect(regionNamedAt(held, 5, first!.top - 10)).toBeNull()
   })
 })
 
 describe('placeOfGone', () => {
-  const entries = many(5)
+  const entries = [...many(5), stand('e-1'), entry('f-none', { topic: '' })]
   const places = assignPlaces({}, entries)
   const held = layoutOf(entries, places)
-  const [cx, cy] = PLACES[0]!
 
-  it('is in the region of the topic and always the same', () => {
-    const { x, y } = placeOfGone(held, places, 'orchard', 'f-gone')
-    const { rx, ry } = held.regions[0]!
-    expect(Math.hypot((x - cx) / rx, (y - cy) / ry)).toBeLessThan(1)
-    expect(placeOfGone(held, places, 'orchard', 'f-gone')).toEqual({ x, y })
+  const expectIn = (spot: { x: number; y: number }, key: string, region: number) => {
+    const layer = layerAt(held, key)
+    const { from, to } = held.regions[region]!
+    expect(spot.y).toBeGreaterThan(layer.top)
+    expect(spot.y).toBeLessThan(layer.top + layer.depth)
+    expect(acrossOf(layer, spot)).toBeGreaterThan(from)
+    expect(acrossOf(layer, spot)).toBeLessThan(to)
+  }
+
+  it('is on its layer in the column of its topic, and always the same', () => {
+    const spot = placeOfGone(held, places, 'orchard', 'f-gone')
+    expectIn(spot, 'lessons', 0)
+    expect(placeOfGone(held, places, 'orchard', 'f-gone')).toEqual(spot)
+    expectIn(placeOfGone(held, places, 'orchard', 'e-gone'), 'experiences', 0)
   })
 
-  it('is the centre for a stand', () => {
-    expect(placeOfGone(held, places, 'orchard', 'stand:orchard')).toEqual({ x: cx, y: cy })
+  it('is the place of the stand for a stand', () => {
+    const { x, y } = pointAt(held, 'stand:orchard')
+    const spot = placeOfGone(held, places, 'orchard', 'stand:orchard')
+    expect(spot.x).toBeCloseTo(x)
+    expect(spot.y).toBeCloseTo(y)
   })
 
-  it('is in everywhere for a topic that has no region', () => {
-    const { x, y } = placeOfGone(held, places, 'gone', 'f-gone')
-    const [ex, ey, rx, ry] = EVERYWHERE
-    expect(Math.hypot((x - ex) / rx, (y - ey) / ry)).toBeLessThan(1)
+  it('is in the last column for a topic that has none', () => {
+    expectIn(placeOfGone(held, places, 'gone', 'f-gone'), 'lessons', 1)
   })
 })
 

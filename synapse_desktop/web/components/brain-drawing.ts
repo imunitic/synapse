@@ -3,13 +3,16 @@
 
 import { isStand, lineOf, tabTitleOf } from '../domain/brain.ts'
 import {
-  EVERYWHERE,
   MAP,
-  OUTLINE,
-  STEM,
+  MAX_NAMED_ROOTS,
+  onPlate,
+  PLATE,
+  THIN,
   type BrainLayout,
+  type Layer,
   type MapPoint,
   type Region,
+  type Root,
   type View,
 } from '../domain/brain-layout.ts'
 import type { PointLight, Scene, Subject } from '../domain/brain-light.ts'
@@ -30,21 +33,14 @@ export interface MapColours {
   font: { family: string; size: number }
 }
 
-interface Spot {
+interface Place {
   x: number
   y: number
 }
 
 const FULL_TURN = 2 * Math.PI
 const GONE_RADIUS = 5
-const RINGS = 3
-// From the middle of the map to its farthest corner of the outline.
-const FARTHEST = 470
 const MAX_LABEL = 80
-// In pixels of the page, for the label of a small region.
-const MIN_LABEL_ROOM = 120
-const LABEL_GAP = 3
-
 export function coloursOf(element: Element): MapColours {
   const style = getComputedStyle(element)
   const colour = (name: string) => style.getPropertyValue(name).trim()
@@ -70,12 +66,12 @@ function onMap(ctx: CanvasRenderingContext2D, view: View, draw: () => void): voi
   ctx.restore()
 }
 
-function circle(ctx: CanvasRenderingContext2D, { x, y }: Spot, r: number): void {
+function circle(ctx: CanvasRenderingContext2D, { x, y }: Place, r: number): void {
   ctx.beginPath()
   ctx.arc(x, y, r, 0, FULL_TURN)
 }
 
-function shape(ctx: CanvasRenderingContext2D, spot: Spot, r: number, isExperience: boolean): void {
+function shape(ctx: CanvasRenderingContext2D, spot: Place, r: number, isExperience: boolean): void {
   if (!isExperience) {
     circle(ctx, spot, r)
     return
@@ -89,12 +85,40 @@ function shape(ctx: CanvasRenderingContext2D, spot: Spot, r: number, isExperienc
   ctx.closePath()
 }
 
-function ellipse(ctx: CanvasRenderingContext2D, { cx, cy, rx, ry }: Region): void {
+// The part of a plate between two places across it.
+function plate(
+  ctx: CanvasRenderingContext2D,
+  layer: Layer,
+  { from, to }: Pick<Region, 'from' | 'to'>,
+) {
+  const corners = [
+    onPlate(layer, from, 0),
+    onPlate(layer, to, 0),
+    onPlate(layer, to, layer.depth),
+    onPlate(layer, from, layer.depth),
+  ]
   ctx.beginPath()
-  ctx.ellipse(cx, cy, rx, ry, 0, 0, FULL_TURN)
+  for (const { x, y } of corners) ctx.lineTo(x, y)
+  ctx.closePath()
 }
 
-function line(ctx: CanvasRenderingContext2D, a: Spot, b: Spot): void {
+const WHOLE = { from: 0, to: PLATE.width }
+
+function rootShape(ctx: CanvasRenderingContext2D, { x, y, r }: Pick<Root, 'x' | 'y' | 'r'>): void {
+  ctx.beginPath()
+  ctx.roundRect(x - r, y - 0.7 * r, 2 * r, 1.4 * r, 0.35 * r)
+}
+
+// From an entry down to where it comes from.
+function thread(ctx: CanvasRenderingContext2D, from: Place, to: Place): void {
+  const bend = (to.y - from.y) / 2
+  ctx.beginPath()
+  ctx.moveTo(from.x, from.y)
+  ctx.bezierCurveTo(from.x, from.y + bend, to.x, to.y - bend, to.x, to.y)
+  ctx.stroke()
+}
+
+function line(ctx: CanvasRenderingContext2D, a: Place, b: Place): void {
   ctx.beginPath()
   ctx.moveTo(a.x, a.y)
   ctx.lineTo(b.x, b.y)
@@ -105,8 +129,8 @@ function colourOf({ colour }: Region, colours: MapColours): string {
   return colours.regions[colour] ?? colours.text
 }
 
-function pointsByAddress(layout: BrainLayout): Map<string, MapPoint> {
-  return new Map(layout.points.map((point) => [point.address, point]))
+function byAddress<T extends { address: string }>(held: readonly T[]): Map<string, T> {
+  return new Map(held.map((one) => [one.address, one]))
 }
 
 function coloursByRegion(layout: BrainLayout, colours: MapColours): Map<string, string> {
@@ -126,56 +150,117 @@ function fitted(ctx: CanvasRenderingContext2D, text: string, room: number): stri
   return cut()
 }
 
-// Above its region, where no point of it can be.
-function drawLabel(
+function setFont(
   ctx: CanvasRenderingContext2D,
-  region: Region,
+  { font: { family, size } }: MapColours,
+  view: View,
+  share = 1,
+  weight = 400,
+): number {
+  const units = (share * size) / view.scale
+  ctx.font = `${weight} ${units}px ${family}`
+  return units
+}
+
+// The plate of a layer with the columns on it, and its name at the left.
+function drawLayer(
+  ctx: CanvasRenderingContext2D,
+  layout: BrainLayout,
+  layer: Layer,
   colours: MapColours,
   view: View,
 ): void {
-  const { family, size } = colours.font
-  ctx.font = `600 ${size / view.scale}px ${family}`
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'bottom'
-  ctx.lineJoin = 'round'
-  ctx.lineWidth = 5 / view.scale
-  ctx.strokeStyle = colours.ground
-  ctx.fillStyle = colourOf(region, colours)
-  const text = fitted(ctx, region.label, Math.max(2 * region.rx, MIN_LABEL_ROOM / view.scale))
-  const bottom = region.cy - region.ry - LABEL_GAP / view.scale
-  ctx.strokeText(text, region.cx, bottom)
-  ctx.fillText(text, region.cx, bottom)
+  const isEmpty = layer.count === 0
+  const near = onPlate(layer, 0, layer.depth)
+  // Its front side gives the plate a body.
+  ctx.globalAlpha = isEmpty ? 0.35 : 0.7
+  ctx.fillStyle = colours.outline
+  ctx.fillRect(near.x, near.y, PLATE.width, PLATE.thickness)
+
+  plate(ctx, layer, WHOLE)
+  ctx.globalAlpha = 0.75
+  ctx.fillStyle = colours.ground
+  ctx.fill()
+  for (const region of layout.regions) {
+    plate(ctx, layer, region)
+    ctx.globalAlpha = isEmpty ? 0.06 : 0.13
+    ctx.fillStyle = colourOf(region, colours)
+    ctx.fill()
+    ctx.globalAlpha = isEmpty ? 0.15 : 0.35
+    ctx.strokeStyle = colourOf(region, colours)
+    ctx.lineWidth = 1
+    ctx.stroke()
+  }
+
+  const room = PLATE.left - 14
+  const middle = layer.top + layer.depth / 2
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = colours.text
+  const size = setFont(ctx, colours, view, 1, 600)
+  ctx.globalAlpha = isEmpty ? 0.6 : 0.95
+  ctx.fillText(fitted(ctx, layer.label, room), 4, isEmpty ? middle : middle - 0.65 * size)
+  setFont(ctx, colours, view, 0.85)
+  ctx.globalAlpha = 0.7
+  if (isEmpty) {
+    const left = PLATE.left + THIN + 10
+    ctx.fillText(fitted(ctx, layer.empty, PLATE.width - 20), left, middle)
+  } else ctx.fillText(fitted(ctx, layer.about, room), 4, middle + 0.65 * size)
 }
 
-// The outline, the regions with their labels, the links, and the points without light.
+// At its right, up to the next one that is as high.
+function drawRootName(
+  ctx: CanvasRenderingContext2D,
+  root: Root,
+  roots: readonly Root[],
+  colours: MapColours,
+  view: View,
+): void {
+  const size = setFont(ctx, colours, view, 0.85)
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  const left = root.x + root.r + 5 / view.scale
+  const end = roots.reduce(
+    (nearest, { x, y, r }) =>
+      x > root.x && Math.abs(y - root.y) < size ? Math.min(nearest, x - r) : nearest,
+    MAP.width,
+  )
+  const room = Math.min(260, end - left - 6)
+  if (room < 3 * size) return
+  const text = fitted(ctx, root.label, room)
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = 4 / view.scale
+  ctx.strokeStyle = colours.ground
+  ctx.globalAlpha = 0.7
+  ctx.strokeText(text, left, root.y)
+  ctx.globalAlpha = 0.9
+  ctx.fillStyle = colours.text
+  ctx.fillText(text, left, root.y)
+}
+
+// The threads with the plates over them, the links, and what lies on the plates without light.
 export function drawStill(
   ctx: CanvasRenderingContext2D,
   layout: BrainLayout,
   colours: MapColours,
   view: View,
 ): void {
-  const points = pointsByAddress(layout)
+  const points = byAddress(layout.points)
+  const roots = byAddress(layout.roots)
   const regionColours = coloursByRegion(layout, colours)
   onMap(ctx, view, () => {
-    ctx.strokeStyle = colours.outline
-    ctx.lineWidth = 2
     ctx.lineCap = 'round'
-    ctx.stroke(new Path2D(OUTLINE))
-    ctx.stroke(new Path2D(STEM))
-
-    for (const region of layout.regions) {
-      const colour = colourOf(region, colours)
-      ellipse(ctx, region)
-      ctx.fillStyle = colour
-      ctx.globalAlpha = 0.14
-      ctx.fill()
-      ctx.strokeStyle = colour
-      ctx.globalAlpha = 0.7
-      ctx.lineWidth = 1.2
-      ctx.setLineDash([6, 5])
-      ctx.stroke()
-      ctx.setLineDash([])
+    ctx.lineWidth = 1.2
+    // Many threads together are not one bright area.
+    ctx.globalAlpha = Math.max(0.08, Math.min(0.4, 24 / Math.max(1, layout.threads.size)))
+    for (const [address, root] of layout.threads) {
+      const [from, to] = [points.get(address), roots.get(root)]
+      if (from === undefined || to === undefined) continue
+      ctx.strokeStyle = regionColours.get(from.region) ?? colours.outline
+      thread(ctx, from, to)
     }
+
+    for (const layer of layout.layers.toReversed()) drawLayer(ctx, layout, layer, colours, view)
 
     ctx.globalAlpha = 0.45
     ctx.lineWidth = 1
@@ -193,8 +278,36 @@ export function drawStill(
       ctx.fill()
       if (point.entry.pinned) drawPin(ctx, point, colours)
     }
+    for (const root of layout.roots) {
+      ctx.globalAlpha = 0.85
+      rootShape(ctx, root)
+      ctx.fillStyle = colours.text
+      ctx.fill()
+    }
+    for (const kind of ['session', 'note'] as const) {
+      const held = layout.roots.filter(({ source }) => source.kind === kind)
+      if (held.length > MAX_NAMED_ROOTS) continue
+      for (const root of held) drawRootName(ctx, root, held, colours, view)
+    }
 
-    for (const region of layout.regions) drawLabel(ctx, region, colours, view)
+    const [first] = layout.layers
+    if (first === undefined) return
+    ctx.globalAlpha = 1
+    const size = setFont(ctx, colours, view, 0.95, 600)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'bottom'
+    // When one does not fit, every other name goes a row up, where it has the room of two.
+    const isTight = layout.regions.some(
+      ({ from, to, label }) => ctx.measureText(label).width > to - from - 4,
+    )
+    for (const [i, region] of layout.regions.entries()) {
+      const { from, to } = region
+      ctx.fillStyle = colourOf(region, colours)
+      const { x, y } = onPlate(first, (from + to) / 2, 0)
+      const room = (isTight ? 1.9 : 1) * (to - from) - 4
+      const up = isTight && i % 2 === 1 ? 1.35 * size : 0
+      ctx.fillText(fitted(ctx, region.label, room), x, y - 5 - up)
+    }
   })
 }
 
@@ -221,7 +334,7 @@ function gradientOf(ctx: CanvasRenderingContext2D, colour: string): CanvasGradie
 
 function drawGlow(
   ctx: CanvasRenderingContext2D,
-  { x, y }: Spot,
+  { x, y }: Place,
   radius: number,
   colour: string,
   strength: number,
@@ -236,47 +349,111 @@ function drawGlow(
   ctx.restore()
 }
 
-// Rings around the middle of the brain, each as far out as its number from 0 to 1 says, and weaker
-// the farther out it is.
-function drawRings(
+// A light that goes over the layers, `down` from 0 at the top one to 1 at the last.
+function drawSweep(
   ctx: CanvasRenderingContext2D,
+  layers: readonly Layer[],
   colour: string,
-  width: number,
-  strength: number,
-  rings: readonly number[],
+  down: number,
 ): void {
-  const [x, y] = EVERYWHERE
-  ctx.save()
-  ctx.clip(new Path2D(OUTLINE))
-  ctx.strokeStyle = colour
-  ctx.lineWidth = width
-  for (const out of rings) {
-    ctx.globalAlpha = strength * (1 - out)
-    circle(ctx, { x, y }, FARTHEST * out)
+  for (const [i, layer] of layers.entries()) {
+    const strength = 1 - Math.abs(down * (layers.length - 1) - i)
+    if (strength <= 0) continue
+    plate(ctx, layer, WHOLE)
+    ctx.fillStyle = colour
+    ctx.globalAlpha = 0.25 * strength
+    ctx.fill()
+    ctx.strokeStyle = colour
+    ctx.globalAlpha = 0.8 * strength
+    ctx.lineWidth = 2
     ctx.stroke()
   }
-  ctx.restore()
 }
 
-function drawHovered(
+// The threads of what has light, down to where it comes from.
+function drawLitThreads(
   ctx: CanvasRenderingContext2D,
-  point: MapPoint,
+  layout: BrainLayout,
+  points: ReadonlyMap<string, MapPoint>,
+  roots: ReadonlyMap<string, Root>,
+  scene: Scene,
   colours: MapColours,
   view: View,
 ): void {
-  const { family, size } = colours.font
+  const strongest = new Map<Root, number>()
+  for (const [address, { glow, flash, stopped }] of scene.points) {
+    const from = points.get(address)
+    const to = roots.get(layout.threads.get(address) ?? '')
+    if (from === undefined || to === undefined) continue
+    ctx.strokeStyle = stopped ? colours.stopped : colours.glow
+    ctx.globalAlpha = 0.8 * glow
+    ctx.lineWidth = 1.5 + 1.5 * flash
+    thread(ctx, from, to)
+    strongest.set(to, Math.max(strongest.get(to) ?? 0, glow))
+  }
+  for (const [root, glow] of strongest) {
+    drawGlow(ctx, root, root.r + 14, colours.glow, 0.7 * glow)
+    rootShape(ctx, root)
+    ctx.globalAlpha = 1
+    ctx.fillStyle = colours.text
+    ctx.fill()
+    const alike = layout.roots.filter(({ source }) => source.kind === root.source.kind)
+    if (alike.length > MAX_NAMED_ROOTS && glow > 0.3) {
+      drawRootName(ctx, root, [...strongest.keys()], colours, view)
+    }
+  }
+}
+
+// The mark on an entry with its thread, or on a session or note with all that comes from it.
+function drawMark(
+  ctx: CanvasRenderingContext2D,
+  layout: BrainLayout,
+  points: ReadonlyMap<string, MapPoint>,
+  roots: ReadonlyMap<string, Root>,
+  marked: string,
+  colours: MapColours,
+): void {
+  const root = roots.get(marked) ?? roots.get(layout.threads.get(marked) ?? '')
+  const from = roots.get(marked)?.entries ?? [marked]
+  ctx.strokeStyle = colours.mark
+  ctx.globalAlpha = 1
+  for (const address of from) {
+    const point = points.get(address)
+    if (point === undefined) continue
+    if (root !== undefined) {
+      ctx.lineWidth = 1.5
+      thread(ctx, point, root)
+    }
+    ctx.lineWidth = address === marked ? 3 : 1.5
+    circle(ctx, point, point.r + (address === marked ? 6 : 3))
+    ctx.stroke()
+  }
+  if (root === undefined) return
+  ctx.lineWidth = root.address === marked ? 3 : 1.5
+  rootShape(ctx, { ...root, r: root.r + 5 })
+  ctx.stroke()
+}
+
+// Its line, above it or below it when there is no room.
+function drawHovered(
+  ctx: CanvasRenderingContext2D,
+  { x, y, r }: { x: number; y: number; r: number },
+  said: string,
+  colours: MapColours,
+  view: View,
+): void {
   const unit = 1 / view.scale
-  ctx.font = `${size * unit}px ${family}`
+  const size = setFont(ctx, colours, view)
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
   const padding = 8 * unit
-  const said = isStand(point.entry) ? tabTitleOf(point.entry) : lineOf(point.entry)
   const text = fitted(ctx, said, MAP.width - 2 * padding)
   const width = ctx.measureText(text).width + 2 * padding
-  const height = size * unit + 1.5 * padding
-  const left = Math.min(Math.max(0, point.x - width / 2), MAP.width - width)
-  const above = point.y - point.r - padding - height
-  const top = above >= 0 ? above : point.y + point.r + padding
+  const height = size + 1.5 * padding
+  const left = Math.min(Math.max(0, x - width / 2), MAP.width - width)
+  const above = y - r - padding - height
+  const top = above >= 0 ? above : y + r + padding
+  ctx.globalAlpha = 1
   ctx.beginPath()
   ctx.roundRect(left, top, width, height, 4 * unit)
   ctx.fillStyle = colours.ground
@@ -295,13 +472,21 @@ export function drawLight(
   scene: Scene,
   colours: MapColours,
   view: View,
-  extra: { marked: string | null; hovered: string | null; placeOf: (subject: Subject) => Spot },
+  extra: {
+    marked: string | null
+    hovered: string | null
+    // The topic whose name is under the pointer.
+    named: Region | null
+    placeOf: (subject: Subject) => Place
+  },
 ): void {
-  const points = pointsByAddress(layout)
+  const points = byAddress(layout.points)
+  const roots = byAddress(layout.roots)
   const regionColours = coloursByRegion(layout, colours)
   const places: Places = Object.fromEntries(layout.regions.map(({ key, colour }) => [key, colour]))
   const colourOfTopic = (topic: string) =>
     regionColours.get(regionOfTopic(places, topic)) ?? colours.outline
+  const experiences = layout.layers.find(({ key }) => key === 'experiences')
   const isExperience = ({ address }: Subject) => /^(e-|stand:)/.test(address)
 
   const drawLinks = () => {
@@ -317,7 +502,7 @@ export function drawLight(
     }
   }
 
-  const drawLit = (spot: Spot, r: number, { glow, flash, stopped }: PointLight) => {
+  const drawLit = (spot: Place, r: number, { glow, flash, stopped }: PointLight) => {
     const colour = stopped ? colours.stopped : colours.glow
     drawGlow(ctx, spot, r + 6 + 14 * glow, colour, 0.8 * glow)
     if (flash > 0) drawGlow(ctx, spot, r + 20 + 30 * (1 - flash), colours.flash, flash)
@@ -329,15 +514,15 @@ export function drawLight(
       ctx.fillStyle = colours.ground
       ctx.fillRect(0, 0, MAP.width, MAP.height)
       const { sleep } = scene
-      const rings = Array.from({ length: RINGS }, (_, i) => (sleep * 2 + i / RINGS) % 1)
-      drawRings(ctx, colours.regions[0] ?? colours.text, 10, 0.5, rings)
+      // Asleep, what happened rises to be a lesson.
+      drawSweep(ctx, layout.layers, colours.regions[0] ?? colours.text, 1 - ((sleep * 2) % 1))
     }
 
     for (const [topic, strength] of scene.pulses) {
       const key = regionOfTopic(places, topic)
       const region = layout.regions.find((held) => held.key === key)
-      if (region === undefined) continue
-      ellipse(ctx, region)
+      if (region === undefined || experiences === undefined) continue
+      plate(ctx, experiences, region)
       ctx.fillStyle = colours.glow
       ctx.globalAlpha = 0.3 * strength
       ctx.fill()
@@ -347,7 +532,9 @@ export function drawLight(
       ctx.stroke()
     }
 
-    if (scene.wave !== null) drawRings(ctx, colours.glow, 14, 0.7, [scene.wave])
+    if (scene.wave !== null) drawSweep(ctx, layout.layers, colours.glow, scene.wave)
+
+    drawLitThreads(ctx, layout, points, roots, scene, colours, view)
 
     drawLinks()
 
@@ -397,15 +584,17 @@ export function drawLight(
       ctx.stroke()
     }
 
-    ctx.globalAlpha = 1
-    const marked = extra.marked === null ? undefined : points.get(extra.marked)
-    if (marked !== undefined) {
-      circle(ctx, marked, marked.r + 6)
-      ctx.strokeStyle = colours.mark
-      ctx.lineWidth = 3
-      ctx.stroke()
+    if (extra.marked !== null) drawMark(ctx, layout, points, roots, extra.marked, colours)
+    const point = points.get(extra.hovered ?? '')
+    const root = roots.get(extra.hovered ?? '')
+    const [first] = layout.layers
+    if (point !== undefined) {
+      const { entry } = point
+      drawHovered(ctx, point, isStand(entry) ? tabTitleOf(entry) : lineOf(entry), colours, view)
+    } else if (root !== undefined) drawHovered(ctx, root, root.label, colours, view)
+    else if (extra.named !== null && first !== undefined) {
+      const { from, to, label } = extra.named
+      drawHovered(ctx, { ...onPlate(first, (from + to) / 2, 0), r: 0 }, label, colours, view)
     }
-    const hovered = extra.hovered === null ? undefined : points.get(extra.hovered)
-    if (hovered !== undefined) drawHovered(ctx, hovered, colours, view)
   })
 }

@@ -53,7 +53,7 @@ export interface BrainTopic {
 
 export type BrainSource =
   | { kind: 'note'; path: string }
-  | { kind: 'session'; harness: string; day: string }
+  | { kind: 'session'; harness: string; id: string; day: string }
   | { kind: 'none' }
 
 // What a fragment and an experience both have.
@@ -256,9 +256,9 @@ export function dayOf(entry: BrainEntry): string {
 
 export function sourceOf(entry: BrainEntry): BrainSource {
   if (entry.source === '') return { kind: 'none' }
-  const harness = /^episode ([^:]*):/.exec(entry.source)?.[1]
-  if (harness === undefined) return { kind: 'note', path: entry.source }
-  return { kind: 'session', harness, day: dayOf(entry) }
+  const [, harness, id] = /^episode ([^:]*):(.*)$/.exec(entry.source) ?? []
+  if (harness === undefined || id === undefined) return { kind: 'note', path: entry.source }
+  return { kind: 'session', harness, id, day: dayOf(entry) }
 }
 
 async function change(

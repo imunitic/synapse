@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { BrainEntry } from './brain.ts'
 import { hitTester } from './brain-hit.ts'
-import type { MapPoint } from './brain-layout.ts'
+import type { Spot } from './brain-layout.ts'
 
-const point = (address: string, x: number, y: number, r = 5): MapPoint => ({
+const point = (address: string, x: number, y: number, r = 5): Spot => ({
   address,
-  entry: { id: address } as BrainEntry,
-  region: 'everywhere',
   x,
   y,
   r,

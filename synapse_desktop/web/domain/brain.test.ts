@@ -253,11 +253,13 @@ describe('an entry', () => {
     expect(sourceOf(entry('f-2', { source, ...times }))).toEqual({
       kind: 'session',
       harness: 'claude',
+      id: 'session-1',
       day: '2026-01-05',
     })
     expect(sourceOf(experience('e-1', { source, ...times }))).toEqual({
       kind: 'session',
       harness: 'claude',
+      id: 'session-1',
       day: '2026-01-07',
     })
     expect(sourceOf(entry('f-3'))).toEqual({ kind: 'none' })

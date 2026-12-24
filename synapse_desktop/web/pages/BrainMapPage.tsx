@@ -3,19 +3,21 @@ import { BrainCanvas } from '../components/BrainCanvas.tsx'
 import { BrainDay } from '../components/BrainDay.tsx'
 import { BrainLitCard } from '../components/BrainLitCard.tsx'
 import { BrainOff } from '../components/BrainOff.tsx'
+import { BrainSourceCard } from '../components/BrainSourceCard.tsx'
 import { pause, play, settle, speedOf, stillAt, timeOf, type Clock } from '../domain/brain-clock.ts'
 import { boundsOf, dayOfTime, MINUTE_MS, rangeOf, type Happening } from '../domain/brain-day.ts'
-import { layoutOf, type BrainLayout } from '../domain/brain-layout.ts'
+import { isRootAddress, layoutOf, withTitles, type BrainLayout } from '../domain/brain-layout.ts'
 import { finderOf, lastLit, type Known } from '../domain/brain-light.ts'
 import { assignPlaces, readPlaces, writePlaces, type Places } from '../domain/brain-regions.ts'
 import { countsText, happeningText } from '../domain/brain-words.ts'
-import { addressOf, entryAt, type BrainEntry, type BrainList } from '../domain/brain.ts'
+import { addressOf, dayOf, entryAt, type BrainEntry, type BrainList } from '../domain/brain.ts'
 import { formatTimeOfDay, timeAgo } from '../domain/format.ts'
 import { useBrain } from '../state/brain.ts'
 import { usePageVisible } from '../state/page-visible.tsx'
 import type { Page } from '../state/state.ts'
 import { useBrainDay } from '../state/useBrainDay.ts'
-import type { LoadState } from '../state/useLoad.ts'
+import { useLoad, type LoadState } from '../state/useLoad.ts'
+import { transport } from '../transport/index.ts'
 
 // How often what is beside the map follows the day while it plays. The map itself does in each frame.
 const PLAYING_MS = 100
@@ -39,7 +41,15 @@ function mapOf(entries: readonly BrainEntry[], before: Mapped | null): Mapped {
   const listed = { entries, seen }
   const key = JSON.stringify([
     places,
-    entries.map((entry) => [addressOf(entry), entry.topic, entry.uses, entry.pinned, entry.links]),
+    entries.map((entry) => [
+      addressOf(entry),
+      entry.topic,
+      entry.uses,
+      entry.pinned,
+      entry.links,
+      entry.source,
+      dayOf(entry),
+    ]),
   ])
   if (before !== null && before.key === key) return { ...before, listed }
   return { listed, places, key, layout: layoutOf(entries, places) }
@@ -56,6 +66,19 @@ function useMapped(entries: readonly BrainEntry[]): Mapped {
   useEffect(() => writePlaces(localStorage, places), [places])
   return current
 }
+
+// The titles of the past sessions by their ids. The map shows without them until they are read, and
+// also when they cannot be.
+async function readTitles(): Promise<ReadonlyMap<string, string>> {
+  const { Claude, Codex, Opencode } = await transport.listSessions()
+  return new Map(
+    [...Claude, ...Codex, ...Opencode].flatMap(({ id, title }) =>
+      title === null || title.trim() === '' ? [] : [[id, title]],
+    ),
+  )
+}
+
+const NO_TITLES: ReadonlyMap<string, string> = new Map()
 
 // The time, looked at every so often while the page shows.
 function useNow(everyMs: number): number {
@@ -105,14 +128,16 @@ function Events({ events }: { events: readonly { at: number; text: string }[] })
 function LegendMark({
   kind,
 }: {
-  kind: 'came-up' | 'used' | 'stopped' | 'pinned' | 'round' | 'diamond'
+  kind: 'came-up' | 'used' | 'stopped' | 'pinned' | 'round' | 'diamond' | 'root'
 }) {
   return (
     <svg className="brain-legend-mark" data-kind={kind} viewBox="0 0 24 24" aria-hidden="true">
       {(kind === 'came-up' || kind === 'used' || kind === 'stopped') && (
         <circle className="brain-legend-glow" cx="12" cy="12" r={kind === 'came-up' ? 9 : 11} />
       )}
-      {kind === 'diamond' ? <path d="M12 7l5 5-5 5-5-5z" /> : <circle cx="12" cy="12" r="4.5" />}
+      {kind === 'diamond' && <path d="M12 7l5 5-5 5-5-5z" />}
+      {kind === 'root' && <rect x="6" y="8" width="12" height="8" rx="2" />}
+      {kind !== 'diamond' && kind !== 'root' && <circle cx="12" cy="12" r="4.5" />}
       {kind === 'pinned' && <circle className="brain-legend-ring" cx="12" cy="12" r="8" />}
     </svg>
   )
@@ -136,10 +161,13 @@ function Legend() {
           <LegendMark kind="pinned" /> Pinned
         </li>
         <li>
-          <LegendMark kind="round" /> Fragment
+          <LegendMark kind="round" /> Lesson
         </li>
         <li>
           <LegendMark kind="diamond" /> Experience
+        </li>
+        <li>
+          <LegendMark kind="root" /> Session or note
         </li>
       </ul>
     </section>
@@ -159,7 +187,13 @@ function BrainMap({
 }) {
   const { reload } = useBrain()
   const visible = usePageVisible()
-  const { listed, places, layout } = useMapped(entries)
+  const { listed, places, layout: untitled } = useMapped(entries)
+  const sessions = useLoad(readTitles)
+  const titles = sessions.state.status === 'ready' ? sessions.state.data : NO_TITLES
+  const layout = useMemo(() => withTitles(untitled, titles), [untitled, titles])
+  const root = layout.roots.find(({ address }) => address === marked)
+  // The mark on a session or a note is not one on an entry.
+  const markedEntry = marked !== null && isRootAddress(marked) ? null : marked
 
   // The day is null while the map is live, so that it goes on with the new day after midnight.
   const [chosen, setChosen] = useState<{ day: string | null; clock: Clock }>({
@@ -209,7 +243,7 @@ function BrainMap({
   // The entry on the card while the person is asked about it or a command for it runs. What lights
   // up meanwhile does not take its place.
   const [held, setHeld] = useState<string | null>(null)
-  const kept = marked ?? held
+  const kept = markedEntry ?? held
   const ofKept = useMemo(
     () =>
       kept === null
@@ -262,7 +296,7 @@ function BrainMap({
             known={known}
             clock={look}
             playing={clock.mode === 'playing'}
-            marked={marked}
+            marked={root === undefined ? markedEntry : marked}
             onMark={onMark}
           />
           <BrainDay
@@ -290,8 +324,16 @@ function BrainMap({
           />
         </div>
         <div className="brain-map-column">
+          {root !== undefined && (
+            <BrainSourceCard
+              root={root}
+              entries={root.entries.flatMap((one) => entryAt(entries, one) ?? [])}
+              onMark={onMark}
+              onOpen={onOpen}
+            />
+          )}
           <BrainLitCard
-            marked={marked !== null}
+            marked={markedEntry !== null}
             loading={state.status === 'loading'}
             entry={entry}
             topic={litSubject?.topic ?? ofKept.at(-1)?.event.topic ?? null}
