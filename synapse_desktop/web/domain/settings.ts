@@ -84,6 +84,11 @@ export function listItems(value: string | null): string[] {
     .filter((item) => item !== '')
 }
 
+// The words of the choice that leaves a setting out of the file: they say what applies then.
+export function defaultChoice(setting: Pick<SynapseSetting, 'default'>): string {
+  return setting.default === null ? 'default' : `default (${setting.default})`
+}
+
 // The words a setting is chosen from, or null for a setting that is typed or ticked.
 export function wordsOf(setting: Pick<SynapseSetting, 'kind' | 'choices'>): string[] | null {
   if (setting.kind === 'switch') return ['on', 'off']

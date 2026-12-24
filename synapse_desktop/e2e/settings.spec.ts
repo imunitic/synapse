@@ -261,3 +261,10 @@ test('an open terminal follows the terminal font, size and scale', async ({ page
   await expect.poll(() => rows('fontSize')).toBe('30px')
   await expect.poll(async () => (await rows('fontFamily')) ?? '').toMatch(/^"?Courier New"?,/)
 })
+
+test('a dropdown of the brain says what its default is', async ({ page }) => {
+  await openSettings(page, 'Brain')
+  const sleep = page.getByRole('combobox', { name: 'SYNAPSE_BRAIN_SLEEP', exact: true })
+  await expect(sleep.getByRole('option')).toHaveText(['default (light)', 'off', 'light', 'deep'])
+  await expect(sleep.locator('option:checked')).toHaveText('default (light)')
+})
