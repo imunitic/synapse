@@ -1,0 +1,33 @@
+{
+  "id": "id_1",
+  "created": 0,
+  "type": "session.compaction.ended",
+  "durable": {
+    "aggregateID": "ses_1",
+    "seq": 22,
+    "version": 1
+  },
+  "location": {
+    "directory": "/home/user/project"
+  },
+  "data": {
+    "sessionID": "ses_1",
+    "reason": "manual",
+    "model": {
+      "id": "id_1",
+      "providerID": "opencode",
+      "variant": "default"
+    },
+    "text": "A summary of the session.",
+    "cost": 0,
+    "tokens": {
+      "input": 765,
+      "output": 119,
+      "reasoning": 0,
+      "cache": {
+        "read": 14336,
+        "write": 0
+      }
+    }
+  }
+}

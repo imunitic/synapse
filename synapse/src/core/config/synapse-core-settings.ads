@@ -5,8 +5,11 @@
 package Synapse.Core.Settings is
 
    --  What a value is: a path, a comma-separated list of names, a whole
-   --  number, or a switch that any non-empty value turns on.
-   type Kind is (Path_Kind, List_Kind, Number_Kind, Toggle_Kind);
+   --  number, a toggle that any non-empty value turns on, a switch that is
+   --  `on` or `off`, or one word of a fixed list.
+   type Kind is
+     (Path_Kind, List_Kind, Number_Kind, Toggle_Kind, Switch_Kind,
+      Choice_Kind);
 
    type Text_Access is access constant String;
 
@@ -25,9 +28,13 @@ package Synapse.Core.Settings is
       --  A variable of the same name sets it too. Not so for a setting that
       --  only the text of the file carries.
       Environment : Boolean;
+
+      --  The words a Choice_Kind takes, comma-separated; empty for every
+      --  other kind.
+      Choices     : Text_Access;
    end record;
 
-   Count : constant := 8;
+   Count : constant := 24;
 
    subtype Index is Positive range 1 .. Count;
 

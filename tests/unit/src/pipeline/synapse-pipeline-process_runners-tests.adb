@@ -124,6 +124,7 @@ package body Synapse.Pipeline.Process_Runners.Tests is
    begin
       Settings.Working_Directory := To_Unbounded_String ("/work/tree");
       Settings.Environment.Insert ("SYNAPSE_WORK_DIR", "/work");
+      Settings.Environment.Insert ("SYNAPSE_BRAIN", "on");
       Process.Outcomes.Append (Fake_Process.Exited (Claude_Said ("Done")));
       declare
          Got : constant Sessions.Session_Result :=
@@ -156,6 +157,9 @@ package body Synapse.Pipeline.Process_Runners.Tests is
            (Ran.Environment.Contains
               (To_Unbounded_String ("SYNAPSE_WORK_DIR=/work")),
             "given the configuration's environment");
+         Assert
+           (To_String (Ran.Environment.Last_Element) = "SYNAPSE_BRAIN=off",
+            "and last the brain switched off, over the configured value");
          Assert
            (Length (Ran.Output_Path) = 0,
             "no output path without an execution to keep a transcript in");
@@ -812,6 +816,11 @@ package body Synapse.Pipeline.Process_Runners.Tests is
            (Second.Append_Output
             and then Second.Output_Path = First.Output_Path,
             "and adds to the same transcript");
+         Assert
+           (To_String (First.Environment.Last_Element) = "SYNAPSE_BRAIN=off"
+            and then To_String (Second.Environment.Last_Element) =
+                     "SYNAPSE_BRAIN=off",
+            "both run with the brain switched off");
       end;
       Assert (Natural (Person.Asked.Length) = 1, "the person was asked once");
       declare

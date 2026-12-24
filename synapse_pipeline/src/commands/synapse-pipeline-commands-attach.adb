@@ -12,6 +12,7 @@ with Synapse.Pipeline.Process_Ids;
 with Synapse.Pipeline.Registry_Store;
 with Synapse.Pipeline.Resolved;
 with Synapse.Pipeline.Session_Process;
+with Synapse.Pipeline.Session_Support;
 with Synapse.Pipeline.Terminal_Process;
 with Synapse.Pipeline.Waits;
 
@@ -203,6 +204,8 @@ package body Synapse.Pipeline.Commands.Attach is
                Asked.Program := Command.Program;
                Asked.Arguments := Command.Arguments;
                Asked.Environment := Command.Environment;
+               Asked.Environment.Append
+                 (To_Unbounded_String (Session_Support.No_Brain));
                Asked.Directory := Wait.Directory;
                declare
                   Launched : constant Terminal_Process.Launch :=

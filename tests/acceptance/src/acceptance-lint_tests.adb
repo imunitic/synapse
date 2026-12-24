@@ -1,9 +1,12 @@
+with Ada.Characters.Handling;
 with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
 with AUnit.Assertions;
+
+with Synapse.Core.Text_Lists;
 
 with Acceptance.Fixtures;
 
@@ -548,6 +551,106 @@ package body Acceptance.Lint_Tests is
       Assert_Equal (To_String (Bad), "", "a lower layer names a higher one");
    end No_Lower_Layer_Names_A_Higher_One;
 
+   --  What is special to AI agents is in `Synapse.Brain.Agents`. The rest of
+   --  the brain could remember for anything, so it neither uses that package
+   --  nor has a word of it: what a harness calls a session is an episode
+   --  here, and its transcript a trace. It does not ask where it is either: a
+   --  topic is given to it as a name, and git and the list of projects are
+   --  for whoever finds that name. Only the vault as a source needs the list,
+   --  to read what a note is about.
+   procedure The_Brain_Knows_No_Agent_And_No_Project
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+
+      type Word_List is array (Positive range <>) of Unbounded_String;
+
+      Agents_Dir : constant String := "/brain/agents/";
+      Words      : constant Word_List :=
+        [To_Unbounded_String ("agent"), To_Unbounded_String ("harness"),
+         To_Unbounded_String ("claude"), To_Unbounded_String ("codex"),
+         To_Unbounded_String ("opencode"), To_Unbounded_String ("session"),
+         To_Unbounded_String ("transcript"), To_Unbounded_String ("prompt"),
+         To_Unbounded_String ("adapters.git"),
+         To_Unbounded_String ("core.identity")];
+      List_Words : constant Word_List :=
+        [To_Unbounded_String ("adapters.projects"),
+         To_Unbounded_String ("core.projects")];
+      Bad        : Unbounded_String;
+      Files      : Path_Vectors.Vector;
+      Checked    : Natural := 0;
+
+      procedure Check
+        (Path : Unbounded_String; Text : String; Not_Said : Word_List) is
+      begin
+         for Word of Not_Said loop
+            if Ada.Strings.Fixed.Index (Text, To_String (Word)) > 0 then
+               Append
+                 (Bad,
+                  "  "
+                  & To_String (Path) (Checkout'Length + 2 .. Length (Path))
+                  & " says " & Word & LF);
+            end if;
+         end loop;
+      end Check;
+   begin
+      Collect (Checkout & "/synapse/src/brain", ".ads", Files);
+      Collect (Checkout & "/synapse/src/brain", ".adb", Files);
+      for Path of Files loop
+         if Index (Path, Agents_Dir) = 0 then
+            Checked := Checked + 1;
+            declare
+               Text : constant String :=
+                 Ada.Characters.Handling.To_Lower
+                   (Read_File (To_String (Path)));
+            begin
+               Check (Path, Text, Words);
+               if Index (Path, "-vault_source.ad") = 0 then
+                  Check (Path, Text, List_Words);
+               end if;
+            end;
+         end if;
+      end loop;
+      Assert (Checked in 1 .. Files.Last_Index - 1, "both parts are there");
+      Assert_Equal (To_String (Bad), "", "the brain knows too much");
+   end The_Brain_Knows_No_Agent_And_No_Project;
+
+   --  The light sleep needs neither a vault nor a model. It works with what
+   --  the brain holds, so it uses no source and nothing of the agents.
+   procedure The_Light_Sleep_Uses_No_Source_And_No_Agents
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Bad   : Unbounded_String;
+      Files : Path_Vectors.Vector;
+   begin
+      for Unit of Synapse.Core.Text_Lists.Vector'
+        (Args ("light_sleeps", "sameness", "uses"))
+      loop
+         for Suffix of Synapse.Core.Text_Lists.Vector'(Args (".ads", ".adb"))
+         loop
+            Files.Append
+              (Checkout & "/synapse/src/brain/synapse-brain-" & Unit
+               & Suffix);
+         end loop;
+      end loop;
+      for Path of Files loop
+         declare
+            Text : constant String :=
+              Ada.Characters.Handling.To_Lower (Read_File (To_String (Path)));
+         begin
+            for Name of Synapse.Core.Text_Lists.Vector'
+              (Args ("synapse.brain.source", "synapse.brain.agents"))
+            loop
+               if Contains (Text, To_String (Name)) then
+                  Append (Bad, "  " & Path & " names " & Name & LF);
+               end if;
+            end loop;
+         end;
+      end loop;
+      Assert_Equal (To_String (Bad), "", "the light sleep uses too much");
+   end The_Light_Sleep_Uses_No_Source_And_No_Agents;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -569,6 +672,12 @@ package body Acceptance.Lint_Tests is
       Register_Routine
         (T, No_Lower_Layer_Names_A_Higher_One'Access,
          "core, ports and adapters never name commands, hooks or apps");
+      Register_Routine
+        (T, The_Brain_Knows_No_Agent_And_No_Project'Access,
+         "the brain outside of its agents knows no harness and no project");
+      Register_Routine
+        (T, The_Light_Sleep_Uses_No_Source_And_No_Agents'Access,
+         "the light sleep uses neither the source nor the agents");
       Register_Routine
         (T, Every_Codex_Mirror_Keeps_The_Template_Of_Its_Command'Access,
          "every command's note template is in its Codex mirror");

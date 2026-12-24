@@ -127,6 +127,38 @@ package body Synapse.Hooks.Common is
       end;
    end Tool_File;
 
+   --  Both, each on lines of its own.
+   function Joined (Output, Errors : Unbounded_String) return Unbounded_String
+   is
+     (if Length (Output) = 0 then Errors
+      elsif Length (Errors) = 0 then Output
+      elsif Element (Output, Length (Output)) = LF then Output & Errors
+      else Output & LF & Errors);
+
+   --  The text of an optional field, "" when there is none.
+   function Text_Of (M : Maybe_Text) return Unbounded_String is
+     (if M.Found then M.Value else Null_Unbounded_String);
+
+   function Shell_Result (P : Payload) return Tool_Result is
+      Command  : constant Unbounded_String :=
+        Text_Of (Nested (P, "tool_input", "command"));
+      Error    : constant Maybe_Text := Str (P, "error");
+      Response : constant Maybe_Text := Str (P, "tool_response");
+   begin
+      if Error.Found then
+         return (Command => Command, Text => Error.Value, Failed => True);
+      elsif Response.Found then
+         return (Command => Command, Text => Response.Value, Failed => False);
+      end if;
+      return
+        (Command => Command,
+         Text    =>
+           Joined
+             (Text_Of (Nested (P, "tool_response", "stdout")),
+              Text_Of (Nested (P, "tool_response", "stderr"))),
+         Failed  => False);
+   end Shell_Result;
+
    function Vault (Env : Environment) return Maybe_Text is
       Dir : constant Maybe_Text :=
         Adapters.Conf_Files.Vault_Dir (Env.Vars.all);
@@ -273,5 +305,34 @@ package body Synapse.Hooks.Common is
          "{""hookSpecificOutput"":{""hookEventName"":" & Json_String (Event) &
          ",""additionalContext"":" & Json_String (Text) & "}}" & LF);
    end Emit_Context;
+
+   procedure Emit_Denial (Env : Environment; Reason : String) is
+   begin
+      Say
+        (Env,
+         "{""hookSpecificOutput"":{""hookEventName"":""PreToolUse""" &
+         ",""permissionDecision"":""deny"",""permissionDecisionReason"":" &
+         Json_String (Reason) & "}}" & LF);
+   end Emit_Denial;
+
+   function Synapse_Program (Env : Environment) return String is
+      Argv0 : constant String := To_String (Env.Argv0);
+   begin
+      for I in reverse Argv0'Range loop
+         if Argv0 (I) = '/' then
+            declare
+               Beside : constant String :=
+                 (if I = Argv0'First then "" else Argv0 (Argv0'First .. I - 1))
+                 & "/synapse";
+            begin
+               if Ada.Directories.Exists (Beside) then
+                  return Beside;
+               end if;
+            end;
+            exit;
+         end if;
+      end loop;
+      return "synapse";
+   end Synapse_Program;
 
 end Synapse.Hooks.Common;

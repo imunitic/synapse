@@ -1,0 +1,20 @@
+with Synapse.Brain.Entries;
+with Synapse.Core.Optional_Text;
+with Synapse.Ports.Process_Runner;
+
+--  Where the transcript of a session in the record comes from.
+
+package Synapse.Brain.Agents.Transcript_Files is
+
+   subtype Maybe_Text is Core.Optional_Text.Option;
+
+   --  The transcript of the session that Started began, for
+   --  Transcripts.Read: the file at the path in Started, or for OpenCode what
+   --  `opencode session export` prints. Nothing when there is none any more,
+   --  it cannot be read or the harness is Unknown. It never raises.
+   function Text_Of
+     (Started : Entries.Item;
+      Runner  : in out Ports.Process_Runner.Runner'Class) return Maybe_Text
+   with Pre => Started.Kind in Entries.Episode_Began;
+
+end Synapse.Brain.Agents.Transcript_Files;

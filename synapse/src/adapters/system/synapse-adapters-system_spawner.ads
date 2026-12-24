@@ -1,6 +1,7 @@
 with Ada.Strings.Unbounded;
 
 with Synapse.Adapters.Git_Store;
+with Synapse.Core.Text_Lists;
 
 --  Starts the background push as a detached process of this same program:
 --  `Program vault-git-pusher Vault`, with no input and no output, which
@@ -21,5 +22,11 @@ package Synapse.Adapters.System_Spawner is
    --  it outlives the caller. False when it could not be started.
    procedure Spawn_Detached
      (Program, Command, Argument : String; Success : out Boolean);
+
+   --  The same with any number of arguments, each passed on as it is.
+   procedure Spawn_Detached
+     (Program : String;
+      Args    : Core.Text_Lists.Vector;
+      Success : out Boolean);
 
 end Synapse.Adapters.System_Spawner;

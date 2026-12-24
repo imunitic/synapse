@@ -10,6 +10,7 @@ import {
   loadSettings,
   settingsOf,
   saveSetting,
+  wordsOf,
 } from './settings.ts'
 
 function withCli(answer: (args: string[]) => CliResult, seen: string[][] = []): Transport {
@@ -75,6 +76,25 @@ describe('loadSettings', () => {
     expect(loaded.settings[0]).toMatchObject({ file_value: '7', value: '2', default: '5' })
   })
 
+  it('takes the words of a choice, and none from a program that does not send them', async () => {
+    const [first] = (JSON.parse(LISTED) as { settings: object[] }).settings
+    const answer = JSON.stringify({
+      format: 'synapse-config/v1',
+      conf: { read: null, write: null },
+      settings: [
+        first,
+        { ...first, key: 'SYNAPSE_BRAIN', kind: 'switch', choices: [] },
+        { ...first, key: 'SYNAPSE_BRAIN_EVICT', kind: 'choice', choices: ['oldest', 'random'] },
+      ],
+    })
+    const loaded = await loadSettings(withCli(() => ({ code: 0, stdout: answer, stderr: '' })))
+    expect(loaded.settings.map((s) => [s.kind, s.choices, wordsOf(s)])).toEqual([
+      ['number', [], null],
+      ['switch', [], ['on', 'off']],
+      ['choice', ['oldest', 'random'], ['oldest', 'random']],
+    ])
+  })
+
   it('fails with the program own reason, and on a form it does not know', async () => {
     await expect(
       loadSettings(withCli(() => ({ code: 1, stdout: '', stderr: 'synapse-config: boom\n' }))),
@@ -133,6 +153,24 @@ describe('helpers', () => {
 })
 
 describe('groups', () => {
+  const BRAIN = [
+    'SYNAPSE_BRAIN',
+    'SYNAPSE_BRAIN_LOOKUP',
+    'SYNAPSE_BRAIN_STOP',
+    'SYNAPSE_BRAIN_IRREVERSIBLE',
+    'SYNAPSE_BRAIN_SLEEP',
+    'SYNAPSE_BRAIN_EVICT',
+    'SYNAPSE_BRAIN_SIZE',
+    'SYNAPSE_BRAIN_SHOWN',
+    'SYNAPSE_BRAIN_SLEEP_TOKENS',
+    'SYNAPSE_BRAIN_EXPERIENCE',
+    'SYNAPSE_BRAIN_EXPERIENCE_SESSION',
+    'SYNAPSE_BRAIN_EXPERIENCE_SIZE',
+    'SYNAPSE_BRAIN_EXPERIENCE_DAYS',
+    'SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS',
+    'SYNAPSE_PERSONALITY',
+    'SYNAPSE_PERSONALITY_EVICT',
+  ]
   const keys = [
     'SYNAPSE_VAULT_DIR',
     'SYNAPSE_VAULT_INTEGRATIONS',
@@ -142,6 +180,7 @@ describe('groups', () => {
     'SYNAPSE_VAULT_PUSH_EVERY',
     'SYNAPSE_AUTHOR_POOL',
     'SYNAPSE_DOCSTRING_STALENESS_DETECTION',
+    ...BRAIN,
   ]
   const settings = keys.map((key) => ({ key }) as never)
 
@@ -159,11 +198,19 @@ describe('groups', () => {
     ])
   })
 
+  it('put the settings of the brain on its page', () => {
+    expect(settingsOf(settings, 'brain').map((s) => s.key)).toEqual(BRAIN)
+  })
+
   it('leave the vault itself to its card, and give every setting a page', () => {
-    for (const group of ['vault', 'graph'] as const) {
+    for (const group of ['vault', 'graph', 'brain'] as const) {
       expect(settingsOf(settings, group).map((s) => s.key)).not.toContain('SYNAPSE_VAULT_DIR')
     }
-    const shown = [...settingsOf(settings, 'vault'), ...settingsOf(settings, 'graph')]
+    const shown = [
+      ...settingsOf(settings, 'vault'),
+      ...settingsOf(settings, 'graph'),
+      ...settingsOf(settings, 'brain'),
+    ]
     expect(shown).toHaveLength(keys.length - 1)
     expect(groupOf('A_SETTING_THAT_IS_NEW')).toBe('graph')
   })

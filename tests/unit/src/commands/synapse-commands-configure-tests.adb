@@ -202,6 +202,91 @@ package body Synapse.Commands.Configure.Tests is
          raise;
    end Hooks_Are_Merged_Into_What_Is_There_And_A_Rerun_Adds_Nothing;
 
+   --  How often Part is in Text.
+   function Times (Text, Part : String) return Natural is
+     (Ada.Strings.Fixed.Count (Text, Part));
+
+   --  The hooks files that ship, over a setup of an earlier version whose
+   --  hooks had no arguments.
+   procedure The_Shipped_Hooks_Replace_Older_Ones_And_Keep_Their_Arguments
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      W       : constant World := Make_World;
+      Shipped : constant String := "../../packages/synapse/harness/";
+
+      function Group (Command : String) return String is
+        ("{""hooks"":[{""type"":""command"",""command"":""" & Command
+         & """}]}");
+
+      Older : constant String :=
+        "{""hooks"":{""SessionStart"":["
+        & Group ("/old/place/synapse-hook session-start") & "],"
+        & """UserPromptSubmit"":["
+        & Group ("/old/place/synapse-hook prompt-context") & "],"
+        & """PostToolUse"":["
+        & Group ("/old/place/synapse-hook staleness") & "],"
+        & """Stop"":[" & Group ("/old/place/synapse-hook stop-nudge") & ","
+        & Group ("other-tool stop") & "]}}";
+
+      --  The file a harness reads, after Older was in it and `configure` ran.
+      function Configured (Harness, File : String) return String is
+      begin
+         Put
+           (Content (W) & "/harness/" & Harness & "/hooks.json",
+            Read (Shipped & Harness & "/hooks.json"));
+         Put (Home (W) & File, Older);
+         Assert (Configure (W, Harness) = 0, Harness & " is configured");
+         return Read (Home (W) & File);
+      end Configured;
+
+      --  Asserts that Text has Hook with its harness, Count times.
+      procedure Has_Hook
+        (Text, Harness, Name : String; Count : Positive := 1) is
+      begin
+         Assert
+           (Times
+              (Text,
+               """command"": """ & Hook (W) & " " & Name & " --harness "
+               & Harness & """") = Count
+            and then Times (Text, " " & Name) = Count,
+            Harness & " has " & Name & ": " & Text);
+      end Has_Hook;
+
+      procedure Check
+        (Harness, File : String; After_Command : Positive) is
+         Text : constant String := Configured (Harness, File);
+      begin
+         Assert
+           (not Has (Text, "/old/place/") and then Has (Text, "other-tool stop"),
+            "the old hooks are gone and another tool's stays: " & Text);
+         Has_Hook (Text, Harness, "session-start");
+         Has_Hook (Text, Harness, "prompt-context");
+         Has_Hook (Text, Harness, "before-command");
+         Has_Hook (Text, Harness, "after-command", After_Command);
+         Has_Hook (Text, Harness, "stop-nudge");
+         Has_Hook (Text, Harness, "session-end");
+         Assert
+           (Times (Text, Hook (W) & " staleness""") = 1,
+            "staleness stays as it was");
+         Assert
+           (Has (Text, """PostToolUseFailure""") = (Harness = "claude"),
+            "only Claude Code has an event for a failed command");
+         Assert
+           (Configure (W, Harness) = 0
+            and then Read (Home (W) & File) = Text,
+            "a second run changes nothing");
+      end Check;
+   begin
+      Check ("claude", "/.claude/settings.json", After_Command => 2);
+      Check ("codex", "/.codex/hooks.json", After_Command => 1);
+      Remove (W);
+   exception
+      when others =>
+         Remove (W);
+         raise;
+   end The_Shipped_Hooks_Replace_Older_Ones_And_Keep_Their_Arguments;
+
    --  A hook program kept in a folder whose name has a space is quoted, so that
    --  the shell reads the path as one word; a rerun still knows the hooks as its
    --  own, and so does a run from a folder with no space.
@@ -484,6 +569,10 @@ package body Synapse.Commands.Configure.Tests is
         (T,
          Hooks_Are_Merged_Into_What_Is_There_And_A_Rerun_Adds_Nothing'Access,
          "Hooks are merged into what is there and a rerun adds nothing");
+      Register_Routine
+        (T,
+         The_Shipped_Hooks_Replace_Older_Ones_And_Keep_Their_Arguments'Access,
+         "The shipped hooks replace older ones and keep their arguments");
       Register_Routine
         (T, A_Hook_Path_With_A_Space_Is_Quoted_And_Still_Recognised'Access,
          "A hook path with a space is quoted and still recognised");

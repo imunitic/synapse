@@ -51,6 +51,30 @@ package Synapse.Commands.Usage is
       "ynapse-projects.conf" & LF &
       "  projects add <name> <prefix>   one more project, checked" &
       " first" & LF &
+      "  brain ask <text>           what the brain and the vault " &
+      "have on a question" & LF &
+      "  brain learn --cue <words> --session <harness>:<id> [...]" &
+      "   keep the lesson on stdin" & LF &
+      "  brain remember --matter <words>|--stand --session <harnes" &
+      "s>:<id> [...]   keep what happened, on stdin" & LF &
+      "  brain forget|unmark <id>   delete an experience, or say " &
+      "that it is no fact" & LF &
+      "  brain list [--topic <name>] [--format json|text]   w" &
+      "hat the brain holds" & LF &
+      "  brain pin [--severity warn|ask] <id>   keep a fragment ou" &
+      "tside the list, as a rule" & LF &
+      "  brain unpin <id>           put it back into the list" & LF &
+      "  brain nap [--rebuild]      work what is new into the bra" &
+      "in" & LF &
+      "  brain sleep [--harness <name>]   put the brain in order, " &
+      "and with a harness learn from past sessions and notes, wi" &
+      "th its model" & LF &
+      "  brain report [<date>]      what the sleep runs of a day " &
+      "did" & LF &
+      "  personality seed [<prompt>|--file <path>]   begin the cha" &
+      "racter of the agents, or from stdin" & LF &
+      "  personality notice|show|log|reset [...]   a trait that sh" &
+      "owed, what there is, what changed, and back" & LF &
       "  vault-read <path>          a note's full body" & LF &
       "  vault-write <path>         write a note's full body, fro" &
       "m stdin" & LF &

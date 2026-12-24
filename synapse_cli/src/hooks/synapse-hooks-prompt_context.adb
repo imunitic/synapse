@@ -4,7 +4,9 @@ with Ada.Strings.Unbounded;
 with Synapse.Adapters.Code_Index_Store;
 with Synapse.Adapters.Git_Identity;
 with Synapse.Adapters.System_Spawner;
+with Synapse.Brain.Store;
 with Synapse.Core.Identity;
+with Synapse.Hooks.Brain_Support;
 with Synapse.Hooks.Common;
 
 package body Synapse.Hooks.Prompt_Context is
@@ -12,27 +14,6 @@ package body Synapse.Hooks.Prompt_Context is
    use Ada.Strings.Unbounded;
 
    package Store renames Synapse.Adapters.Code_Index_Store;
-
-   --  The `synapse` beside this program, else the one on `PATH`.
-   function Synapse_Program (Env : Environment) return String is
-      Argv0 : constant String := To_String (Env.Argv0);
-   begin
-      for I in reverse Argv0'Range loop
-         if Argv0 (I) = '/' then
-            declare
-               Beside : constant String :=
-                 (if I = Argv0'First then "" else Argv0 (Argv0'First .. I - 1))
-                 & "/synapse";
-            begin
-               if Ada.Directories.Exists (Beside) then
-                  return Beside;
-               end if;
-            end;
-            exit;
-         end if;
-      end loop;
-      return "synapse";
-   end Synapse_Program;
 
    function Needs_Refresh (Env : Environment; Cwd : String) return Boolean is
       Found : constant Common.Maybe_Namespace :=
@@ -79,7 +60,39 @@ package body Synapse.Hooks.Prompt_Context is
          return False;
    end Needs_Refresh;
 
-   procedure Run (Env : Environment) is
+   procedure Tell_What_Fits
+     (Env     : Environment;
+      Payload : Common.Payload;
+      Harness : Synapse.Brain.Agents.Harness_Kind)
+   is
+      Prompt : constant Common.Maybe_Text := Common.Str (Payload, "prompt");
+      Found  : constant Brain_Support.Maybe_Session :=
+        Brain_Support.Session_Of (Env, Payload, Harness);
+   begin
+      if not Found.Found then
+         return;
+      end if;
+      declare
+         Known : constant Synapse.Brain.Store.Opened :=
+           Brain_Support.Open (Found.Value);
+      begin
+         if Prompt.Found then
+            Common.Emit_Context
+              (Env,
+               "UserPromptSubmit",
+               Brain_Support.Look_Up
+                 (Env,
+                  Found.Value,
+                  Known,
+                  To_String (Prompt.Value),
+                  Synapse.Brain.Neither));
+         end if;
+         Brain_Support.Nap_If_Due (Env, Found.Value, Known);
+      end;
+   end Tell_What_Fits;
+
+   procedure Run
+     (Env : Environment; Harness : Synapse.Brain.Agents.Harness_Kind) is
    begin
       if Env.Vars.Get ("SYNAPSE_DISABLE_PROMPT_INJECTION").Found then
          return;
@@ -95,9 +108,10 @@ package body Synapse.Hooks.Prompt_Context is
                Started : Boolean;
             begin
                Adapters.System_Spawner.Spawn_Detached
-                 (Synapse_Program (Env), "index", "refresh", Started);
+                 (Common.Synapse_Program (Env), "index", "refresh", Started);
             end;
          end if;
+         Tell_What_Fits (Env, Payload, Harness);
       end;
    exception
       when others =>

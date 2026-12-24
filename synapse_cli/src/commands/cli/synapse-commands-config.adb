@@ -51,7 +51,38 @@ package body Synapse.Commands.Config is
         when Settings.Path_Kind   => "path",
         when Settings.List_Kind   => "list",
         when Settings.Number_Kind => "number",
-        when Settings.Toggle_Kind => "toggle");
+        when Settings.Toggle_Kind => "toggle",
+        when Settings.Switch_Kind => "switch",
+        when Settings.Choice_Kind => "choice");
+
+   --  The words a setting takes; none unless it is a choice.
+   function Choices_Of (Item : Settings.Setting) return Lists.Vector is
+      Text   : constant String := Item.Choices.all;
+      Start  : Positive := Text'First;
+      Result : Lists.Vector;
+   begin
+      if Text = "" then
+         return Result;
+      end if;
+      for I in Text'Range loop
+         if Text (I) = ',' then
+            Result.Append (To_Unbounded_String (Text (Start .. I - 1)));
+            Start := I + 1;
+         end if;
+      end loop;
+      Result.Append (To_Unbounded_String (Text (Start .. Text'Last)));
+      return Result;
+   end Choices_Of;
+
+   function Choices_Json (Item : Settings.Setting) return JSON.Value is
+      Words : constant Lists.Vector := Choices_Of (Item);
+      Items : JSON.Value_Array (1 .. Natural (Words.Length));
+   begin
+      for I in Items'Range loop
+         Items (I) := JSON.Make_String (To_String (Words (I)));
+      end loop;
+      return JSON.Make_Array (Items);
+   end Choices_Json;
 
    function Is_Template (Path : String) return Boolean is
      (Path'Length > 9
@@ -116,6 +147,7 @@ package body Synapse.Commands.Config is
             (Key ("default"), Maybe_String (Item.Default.all)),
             (Key ("required"), JSON.Make_Boolean (Item.Required)),
             (Key ("environment"), JSON.Make_Boolean (Item.Environment)),
+            (Key ("choices"), Choices_Json (Item)),
             (Key ("value"), Maybe_String (To_String (Entry_Shown.Value))),
             (Key ("source"),
              JSON.Make_String (To_String (Entry_Shown.Source))),
@@ -234,6 +266,15 @@ package body Synapse.Commands.Config is
                return
                  Item.Name.all &
                  " takes a path; remove the setting to clear it";
+            end if;
+         when Settings.Switch_Kind =>
+            if Value not in "on" | "off" then
+               return Item.Name.all & " takes on or off";
+            end if;
+         when Settings.Choice_Kind =>
+            if not Choices_Of (Item).Contains (To_Unbounded_String (Value))
+            then
+               return Item.Name.all & " takes one of " & Item.Choices.all;
             end if;
       end case;
       return "";

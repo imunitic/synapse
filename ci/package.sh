@@ -108,8 +108,8 @@ first_word() {
         *) printf '%s' "${1%% *}" ;;
     esac
 }
-for hook in session-start prompt-context staleness stop-nudge; do
-    cmd="$(jq -r --arg h "$hook" '[.hooks[][].hooks[].command | select(endswith(" " + $h))] | first // empty' "$settings")"
+for hook in session-start prompt-context before-command after-command staleness stop-nudge session-end; do
+    cmd="$(jq -r --arg h "$hook" '[.hooks[][].hooks[].command | select(test(" " + $h + "( |$)"))] | first // empty' "$settings")"
     [ -n "$cmd" ] || fail "settings.json registers no '$hook' hook"
     prog="$(first_word "$cmd")"
     [ "$(canon "$prog")" = "$pkgbin/synapse-hook$exe" ] || fail "'$hook' runs $prog, not the installed hook binary"

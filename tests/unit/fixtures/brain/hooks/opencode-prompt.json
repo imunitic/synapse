@@ -1,0 +1,9 @@
+{
+  "sessionID": "ses_1",
+  "messageID": "msg_1",
+  "prompt": {
+    "text": "Reply with the word ok.",
+    "files": []
+  },
+  "delivery": "steer"
+}

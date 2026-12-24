@@ -1,0 +1,15 @@
+--  `synapse personality`: the one character that all agents share.
+--
+--    personality seed ...       begins one from the text of a person
+--    personality notice ...     a trait showed in a session
+--    personality show           what there is, in plain language
+--    personality log            what changed, when and from which sessions
+--    personality reset ...      back to the seed or to an earlier state
+--
+--  With SYNAPSE_BRAIN or SYNAPSE_PERSONALITY off only `--help` answers.
+
+package Synapse.Commands.Personality is
+
+   function Run (Env : Environment; Args : Lists.Vector) return Exit_Code;
+
+end Synapse.Commands.Personality;

@@ -271,6 +271,9 @@ Everything is read from the environment when a run starts.
 the three `SYNAPSE_*` settings given to sessions is the variable of that name, else the setting
 Synapse's own configuration files give (see [synapse-config.md](synapse-config.md)).
 
+Every session of a step also gets `SYNAPSE_BRAIN=off`, whatever is configured, so its hooks bring up
+nothing from the brain and record nothing in it. A note a step writes still reaches the brain later.
+
 ## Harnesses
 
 A session is the harness's own program, run headless in the working directory the run was started in,

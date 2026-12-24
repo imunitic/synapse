@@ -23,18 +23,30 @@
 // own short-lived process with an empty in-memory Set, so the gate re-checks
 // real session history (`ctx.session.context`), not just memory.
 //
+// v1 `tool.execute.before` -> v2 `ctx.tool.hook("execute.before", ...)`. An
+// error thrown there stops the command, and the agent reads its message as
+// the reason. `before-command` stops a command once; the same command sent
+// again runs.
+//
 // v1 `tool.execute.after` -> v2 `ctx.tool.hook("execute.after", ...)`, same
 // event fields under different names (`event.tool`, `event.input` instead of
-// `input.tool`, `input.args`).
+// `input.tool`, `input.args`). Text put at the end of the result there
+// reaches the agent in the same turn, so what `after-command` and `staleness`
+// say goes into the result, or into the message of the error when the tool
+// itself failed. A result with no place for text queues it for the next
+// prompt.
 //
-// v1 `event` -> v2 `ctx.event.subscribe()`, filtered to `session.idle` --
-// live-verified in v1 as firing exactly once, after every tool call and the
-// final response for a turn. `stop-nudge`'s `additionalContext` (the periodic
-// "worth capturing" nudge) still has nowhere to land at that moment -- idle
-// is a pure notification -- so it stays queued and delivered as a block on
-// the *next* admitted prompt instead of dropped. Same for `staleness`
-// warnings: `tool.execute.after` is a post-hoc notification with no way to
-// reach the current turn, so its output queues the same way.
+// v1 `event` -> v2 `ctx.event.subscribe()`. The end of a turn is
+// `session.idle` in v1 and `session.execution.succeeded` in v2 (measured with
+// 2.5.1, where `session.idle` never came). Both only notify, so the text of
+// `stop-nudge` (the periodic "worth capturing" nudge) is queued and goes with
+// the session's *next* admitted prompt. A v2 `session.compaction.ended` runs
+// `session-start` again, whose text goes with the next prompt too.
+//
+// Every call names the harness, and every payload has the session and the
+// directory, because the brain works by session and project. A subagent is a
+// session of its own in OpenCode, told by its `parentID`; its payloads carry
+// an `agent_id`, as those of Claude Code do, and the brain stays out of it.
 //
 // `synapse-hook`'s own binary path isn't resolved here the usual way --
 // OpenCode plugins get no `${CLAUDE_PLUGIN_ROOT}`-equivalent "where am I
@@ -48,22 +60,48 @@
 // actually runs. `SYNAPSE_HOOK_BIN` overrides it if ever needed.
 
 import { spawnSync } from "child_process"
+import { resolve } from "path"
 
 const HOOK_BIN = process.env.SYNAPSE_HOOK_BIN || "__SYNAPSE_HOOK_BIN__"
 const SESSION_START_MARKER = "[SYNAPSE-SESSION-START]"
 
+// The whole parsed answer, or null when the hook failed or said nothing.
 function runHook(subcommand, payload) {
-  const res = spawnSync(HOOK_BIN, [subcommand], {
+  const res = spawnSync(HOOK_BIN, [subcommand, "--harness", "opencode"], {
     input: JSON.stringify(payload),
     encoding: "utf8",
   })
   if (res.status !== 0 || !res.stdout) return null
   try {
-    const parsed = JSON.parse(res.stdout)
-    return parsed?.hookSpecificOutput?.additionalContext ?? null
+    return JSON.parse(res.stdout)
   } catch {
     return null
   }
+}
+
+function contextOf(answer) {
+  return answer?.hookSpecificOutput?.additionalContext || null
+}
+
+// Why the command must not run, or null when it may.
+function denialOf(answer) {
+  const output = answer?.hookSpecificOutput
+  if (output?.permissionDecision !== "deny") return null
+  return output.permissionDecisionReason || "Stopped by Synapse."
+}
+
+// What every payload has. `getSession` answers with the session's own record;
+// a session it cannot tell counts as a subagent, which only keeps the brain
+// out of it.
+async function payloadBase(getSession, sessionID, directory) {
+  const base = { session_id: sessionID, cwd: directory }
+  try {
+    const session = await getSession(sessionID)
+    if (session && !session.parentID) return base
+  } catch {
+    // Not known, as below.
+  }
+  return { ...base, agent_id: sessionID }
 }
 
 function partID() {
@@ -114,24 +152,75 @@ function messageHasMarker(m) {
 
 const EDIT_TOOLS = new Set(["write", "edit"])
 
+// `shell` in v2, `bash` in v1.
+const SHELL_TOOLS = new Set(["shell", "bash"])
+
 // sessionID -> nudge text from a `stop-nudge` call that had nowhere to land
 // yet -- delivered on that session's next admitted prompt.
 const pendingNudge = new Map()
 
-// sessionID -> queued `staleness` output, same reason and same delivery as
-// `pendingNudge` above: `tool.execute.after` has no channel into the turn
-// that just ran, so a docstring warning from it would otherwise be
-// silently discarded instead of just reaching the next turn late.
-const pendingStaleness = new Map()
+// sessionID -> blocks of a finished tool whose result had no place for them,
+// delivered the same way.
+const pendingResults = new Map()
+
+// sessionID -> what `session-start` said after the session was compacted,
+// delivered the same way.
+const pendingStart = new Map()
+
+function stopReason(base, command) {
+  if (!command) return null
+  return denialOf(runHook("before-command", { ...base, tool_input: { command } }))
+}
+
+// The blocks for a finished tool: `outcome` has the `text` of its result, the
+// `exit` status when there is one, and `failed` when the tool itself failed.
+// A command's result goes to the hook in the shape of Claude Code.
+function resultBlocks(base, tool, input, outcome) {
+  const blocks = []
+  if (SHELL_TOOLS.has(tool) && input?.command) {
+    const exit = outcome.exit ?? 0
+    const failed = outcome.failed || exit !== 0
+    const text = contextOf(
+      runHook("after-command", {
+        ...base,
+        hook_event_name: failed ? "PostToolUseFailure" : "PostToolUse",
+        tool_input: { command: input.command },
+        ...(failed
+          ? { error: outcome.failed ? outcome.text || "failed" : `Exit code ${exit}\n${outcome.text}` }
+          : { tool_response: { stdout: outcome.text } }),
+      }),
+    )
+    if (text) blocks.push(`[SYNAPSE-AFTER-COMMAND]\n${text}`)
+  }
+
+  // `path` in v2, `filePath` in v1; either may be relative.
+  const filePath = input?.path ?? input?.filePath
+  if (EDIT_TOOLS.has(tool) && filePath && !outcome.failed) {
+    const text = contextOf(
+      runHook("staleness", { ...base, tool_input: { file_path: resolve(base.cwd, filePath) } }),
+    )
+    if (text) blocks.push(`[SYNAPSE-STALENESS]\n${text}`)
+  }
+  return blocks
+}
+
+function queueResults(sessionID, blocks) {
+  pendingResults.set(sessionID, [...(pendingResults.get(sessionID) ?? []), ...blocks])
+}
 
 // Blocks delivered alongside a prompt, in v1's part order: session-start,
-// queued nudge, queued staleness, prompt-context.
-async function collectBlocks(sessionID, opts) {
+// queued nudge, queued results, prompt-context.
+async function collectBlocks(base, promptText, isInjected) {
+  const sessionID = base.session_id
   const blocks = []
 
-  if (!(await opts.injected())) {
-    const ctx = runHook("session-start", { cwd: opts.directory })
-    if (ctx) blocks.push(`${SESSION_START_MARKER}\n${ctx}`)
+  const queuedStart = pendingStart.get(sessionID)
+  if (queuedStart) {
+    pendingStart.delete(sessionID)
+    blocks.push(`${SESSION_START_MARKER}\n${queuedStart}`)
+  } else if (!(await isInjected())) {
+    const text = contextOf(runHook("session-start", { ...base, source: "startup" }))
+    if (text) blocks.push(`${SESSION_START_MARKER}\n${text}`)
   }
 
   const queuedNudge = pendingNudge.get(sessionID)
@@ -140,13 +229,21 @@ async function collectBlocks(sessionID, opts) {
     blocks.push(`[SYNAPSE-STOP-NUDGE]\n${queuedNudge}`)
   }
 
-  const queuedStaleness = pendingStaleness.get(sessionID)
-  if (queuedStaleness) {
-    pendingStaleness.delete(sessionID)
-    blocks.push(`[SYNAPSE-STALENESS]\n${queuedStaleness}`)
+  const queuedResults = pendingResults.get(sessionID)
+  if (queuedResults) {
+    pendingResults.delete(sessionID)
+    blocks.push(...queuedResults)
   }
 
+  const known = contextOf(runHook("prompt-context", { ...base, prompt: promptText || "x" }))
+  if (known) blocks.push(`[SYNAPSE-PROMPT-CONTEXT]\n${known}`)
+
   return blocks
+}
+
+function nudge(base) {
+  const text = contextOf(runHook("stop-nudge", base))
+  if (text) pendingNudge.set(base.session_id, text)
 }
 
 // ---------------------------------------------------------------------------
@@ -155,47 +252,48 @@ async function collectBlocks(sessionID, opts) {
 // ---------------------------------------------------------------------------
 
 export const Synapse = async ({ directory, client }) => {
+  const getSession = async (id) => (await client.session.get({ path: { id } }))?.data
+  const history = async (id) => {
+    const res = await client.session.messages({ path: { id } })
+    return res?.data ?? []
+  }
+
   return {
     "chat.message": async (input, output) => {
       const sessionID = input.sessionID
-      const newParts = []
-
-      const history = async (id) => {
-        const res = await client.session.messages({ path: { id } })
-        return res?.data ?? []
-      }
-      const blocks = await collectBlocks(sessionID, {
-        directory,
-        injected: () => alreadyInjected(history, sessionID),
-      })
-      for (const block of blocks) newParts.push(textPart(sessionID, output, block))
-
       const promptText = (output.parts || [])
         .filter((p) => p.type === "text")
         .map((p) => p.text)
         .join("\n")
-      const nudge = runHook("prompt-context", { cwd: directory, prompt: promptText || "x" })
-      if (nudge) newParts.push(textPart(sessionID, output, `[SYNAPSE-PROMPT-CONTEXT]\n${nudge}`))
-
-      if (newParts.length) output.parts.push(...newParts)
+      const base = await payloadBase(getSession, sessionID, directory)
+      const blocks = await collectBlocks(base, promptText, () => alreadyInjected(history, sessionID))
+      if (blocks.length) output.parts.push(...blocks.map((block) => textPart(sessionID, output, block)))
     },
 
-    "tool.execute.after": async (input) => {
-      const filePath = input.args?.filePath
-      if (EDIT_TOOLS.has(input.tool) && filePath) {
-        const text = runHook("staleness", {
-          session_id: input.sessionID,
-          tool_input: { file_path: filePath },
-        })
-        if (text) pendingStaleness.set(input.sessionID, text)
-      }
+    "tool.execute.before": async (input, output) => {
+      if (!SHELL_TOOLS.has(input.tool)) return
+      const base = await payloadBase(getSession, input.sessionID, directory)
+      const reason = stopReason(base, output?.args?.command)
+      if (reason) throw new Error(reason)
+    },
+
+    "tool.execute.after": async (input, output) => {
+      if (!SHELL_TOOLS.has(input.tool) && !EDIT_TOOLS.has(input.tool)) return
+      const base = await payloadBase(getSession, input.sessionID, directory)
+      const hasText = typeof output?.output === "string"
+      const blocks = resultBlocks(base, input.tool, input.args, {
+        text: hasText ? output.output : "",
+        exit: output?.metadata?.exit,
+      })
+      if (!blocks.length) return
+      if (hasText) output.output = [output.output, ...blocks].join("\n\n")
+      else queueResults(input.sessionID, blocks)
     },
 
     event: async ({ event }) => {
       if (event.type !== "session.idle") return
       const sessionID = event.properties?.sessionID ?? event.data?.sessionID
-      const text = runHook("stop-nudge", { session_id: sessionID })
-      if (text && sessionID) pendingNudge.set(sessionID, text)
+      if (sessionID) nudge(await payloadBase(getSession, sessionID, directory))
     },
   }
 }
@@ -204,50 +302,106 @@ export const Synapse = async ({ directory, client }) => {
 // v2 wiring (OpenCode 2.x): registrations through the plugin context.
 // ---------------------------------------------------------------------------
 
+// What a finished tool of v2 gave: its error, or its result.
+function outcomeOf(event) {
+  if (event.status === "error") return { text: event.error?.message ?? "", failed: true }
+  const { output, content, metadata } = event.result ?? {}
+  const text =
+    typeof output?.output === "string"
+      ? output.output
+      : (Array.isArray(content) ? content : [])
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("\n")
+  return { text, exit: output?.exitCode ?? metadata?.exit }
+}
+
+// Whether the blocks found a place in what the agent gets from the tool.
+function addToOutcome(event, blocks) {
+  if (event.status === "error") {
+    if (typeof event.error?.message !== "string") return false
+    try {
+      event.error.message = [event.error.message, ...blocks].join("\n\n")
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (!Array.isArray(event.result?.content)) return false
+  event.result = {
+    ...event.result,
+    content: [...event.result.content, { type: "text", text: blocks.join("\n\n") }],
+  }
+  return true
+}
+
 async function setup(ctx) {
   const directory = ctx.location.directory
+  const getSession = async (id) => {
+    const res = await ctx.session.get({ sessionID: id })
+    return res?.data ?? res
+  }
+  const history = async (id) => {
+    const res = await ctx.session.context({ sessionID: id })
+    return Array.isArray(res) ? res : res?.data ?? []
+  }
 
   await ctx.session.hook("prompt", async (event) => {
     const sessionID = event.sessionID
-
-    const history = async (id) => {
-      const res = await ctx.session.context({ sessionID: id })
-      return Array.isArray(res) ? res : res?.data ?? []
-    }
-    const blocks = await collectBlocks(sessionID, {
-      directory,
-      injected: () => alreadyInjected(history, sessionID),
-    })
-
     const promptText = event.prompt?.text ?? ""
-    const nudge = runHook("prompt-context", { cwd: directory, prompt: promptText || "x" })
-    if (nudge) blocks.push(`[SYNAPSE-PROMPT-CONTEXT]\n${nudge}`)
-
+    const base = await payloadBase(getSession, sessionID, directory)
+    const blocks = await collectBlocks(base, promptText, () => alreadyInjected(history, sessionID))
     if (blocks.length) {
       event.prompt.text = promptText ? `${promptText}\n\n${blocks.join("\n\n")}` : blocks.join("\n\n")
     }
   })
 
-  await ctx.tool.hook("execute.after", async (event) => {
-    const filePath = event.input?.filePath
-    if (EDIT_TOOLS.has(event.tool) && filePath) {
-      const text = runHook("staleness", {
-        session_id: event.sessionID,
-        tool_input: { file_path: filePath },
-      })
-      if (text) pendingStaleness.set(event.sessionID, text)
-    }
+  await ctx.tool.hook("execute.before", async (event) => {
+    if (!SHELL_TOOLS.has(event.tool)) return
+    const base = await payloadBase(getSession, event.sessionID, directory)
+    const reason = stopReason(base, event.input?.command)
+    if (reason) throw new Error(reason)
   })
+
+  await ctx.tool.hook("execute.after", async (event) => {
+    if (!SHELL_TOOLS.has(event.tool) && !EDIT_TOOLS.has(event.tool)) return
+    const base = await payloadBase(getSession, event.sessionID, directory)
+    const blocks = resultBlocks(base, event.tool, event.input, outcomeOf(event))
+    if (blocks.length && !addToOutcome(event, blocks)) queueResults(event.sessionID, blocks)
+  })
+
+  // A server loads this plugin once for each directory, and the subscription
+  // is not limited to one of them: only the plugin of the session's own
+  // directory answers, or a turn could count several times.
+  async function isElsewhere(sessionID) {
+    try {
+      const home = (await getSession(sessionID))?.location?.directory
+      return Boolean(home) && home !== directory
+    } catch {
+      return false
+    }
+  }
+
+  async function onEvent(event) {
+    const ended = event?.type === "session.execution.succeeded"
+    if (!ended && event?.type !== "session.compaction.ended") return
+    const sessionID = event.data?.sessionID
+    if (!sessionID || (await isElsewhere(sessionID))) return
+    const base = await payloadBase(getSession, sessionID, directory)
+    if (ended) {
+      nudge(base)
+      return
+    }
+    const text = contextOf(runHook("session-start", { ...base, source: "compact" }))
+    if (text) {
+      injected.add(sessionID)
+      pendingStart.set(sessionID, text)
+    }
+  }
 
   const controller = new AbortController()
   void (async () => {
-    for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
-      if (event?.type !== "session.idle") continue
-      const sessionID = event.data?.sessionID ?? event.properties?.sessionID
-      if (!sessionID) continue
-      const text = runHook("stop-nudge", { session_id: sessionID })
-      if (text) pendingNudge.set(sessionID, text)
-    }
+    for await (const event of ctx.event.subscribe({ signal: controller.signal })) await onEvent(event)
   })().catch(() => {})
 
   return () => controller.abort()

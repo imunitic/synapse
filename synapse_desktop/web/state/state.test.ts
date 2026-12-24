@@ -345,6 +345,7 @@ describe('settings pages', () => {
       'vault',
       'conventions',
       'graph',
+      'brain',
       'environment',
       'integrations',
       'terminals',

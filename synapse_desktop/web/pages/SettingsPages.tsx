@@ -778,6 +778,21 @@ function Graph() {
   )
 }
 
+function Brain() {
+  return (
+    <WithSynapseSettings>
+      {(loaded, changed) => (
+        <SettingsForm
+          title="Brain"
+          settings={settingsOf(loaded.settings, 'brain')}
+          write={loaded.write}
+          onChanged={changed}
+        />
+      )}
+    </WithSynapseSettings>
+  )
+}
+
 // The variables Synapse reads, with what each is when nothing sets it and what is
 // in force now. "Use" begins the form above with the variable and its default.
 function Known({
@@ -1023,6 +1038,7 @@ const TITLES: Record<SettingsSection, string> = {
   vault: 'Vault',
   conventions: 'Conventions',
   graph: 'Code graph',
+  brain: 'Brain',
   environment: 'Environment',
   integrations: 'Integrations',
   terminals: 'Terminals',
@@ -1054,6 +1070,7 @@ export function SettingsPage({
       {section === 'vault' && <Vault />}
       {section === 'conventions' && <Conventions />}
       {section === 'graph' && <Graph />}
+      {section === 'brain' && <Brain />}
       {section === 'environment' && <Environment />}
       {section === 'integrations' && <IntegrationsPage onRunCommand={onRunCommand} />}
       {section === 'terminals' && <Terminals />}

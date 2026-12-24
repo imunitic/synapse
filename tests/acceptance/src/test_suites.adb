@@ -10,6 +10,7 @@ with Acceptance.Index_Refresh_Tests;
 with Acceptance.Git_Store_Tests;
 with Acceptance.Agent_Pipeline_Tests;
 with Acceptance.Prompt_Context_Tests;
+with Acceptance.Brain_Tests;
 
 package body Test_Suites is
 
@@ -25,6 +26,7 @@ package body Test_Suites is
    Cli_Usage      : aliased Acceptance.Cli_Usage_Tests.Test_Case;
    Agent_Pipeline : aliased Acceptance.Agent_Pipeline_Tests.Test_Case;
    Prompt_Context : aliased Acceptance.Prompt_Context_Tests.Test_Case;
+   Brain          : aliased Acceptance.Brain_Tests.Test_Case;
 
    function Suite return AUnit.Test_Suites.Access_Test_Suite is
       Result : constant AUnit.Test_Suites.Access_Test_Suite :=
@@ -33,6 +35,7 @@ package body Test_Suites is
       Result.Add_Test (Cli_Usage'Access);
       Result.Add_Test (Agent_Pipeline'Access);
       Result.Add_Test (Prompt_Context'Access);
+      Result.Add_Test (Brain'Access);
       Result.Add_Test (Callers'Access);
       Result.Add_Test (Lint'Access);
       Result.Add_Test (DiagramsRef'Access);

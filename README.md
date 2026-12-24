@@ -111,10 +111,10 @@ code index, adapted per harness rather than reimplemented, and the same `synapse
 synapse-setup configure codex       # or: opencode
 ```
 
-- **Hooks** — `SessionStart`/`UserPromptSubmit`/`PostToolUse`/`Stop` equivalents, registered in each
-  harness's own hook mechanism (Codex: the global `~/.codex/hooks.json`; OpenCode: a plugin file
-  copied to `~/.config/opencode/plugin/`). Merges into anything already there rather than
-  overwriting it.
+- **Hooks** — equivalents of `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`
+  and `SessionEnd`, as far as the harness has them, registered in each harness's own hook
+  mechanism (Codex: the global `~/.codex/hooks.json`; OpenCode: a plugin file copied to
+  `~/.config/opencode/plugin/`). Merges into anything already there rather than overwriting it.
 - **Skills and commands** — the shared `packages/synapse/skills/` copied into each harness's own skill
   directory (`~/.codex/skills/`, `~/.config/opencode/skill/`), plus, for OpenCode only, the shared
   `packages/synapse/commands/` copied into `~/.config/opencode/command/` (its command format already matches
@@ -138,8 +138,8 @@ broken install; it's idempotent and safe to run repeatedly.
   Vault's own git lifecycle: commits every write, and pushes/pulls in the background once enough
   local commits pile up (`SYNAPSE_VAULT_PUSH_EVERY`, default 5). Choosing it is the opt-in; a Vault
   with no `.git` yet gets one initialized on first write.
-- `synapse-hook session-start` — `SessionStart`: injects the Vault's index and, in a repository,
-  refreshes the code index and injects its cluster map.
+- `synapse-hook session-start` — `SessionStart`: injects the Vault's index, or with a brain its
+  pinned fragments instead, and, in a repository, refreshes the code index and injects its cluster map.
 - `synapse-hook stop-nudge` — a turn-count-based `Stop` hook that nudges a "worth
   capturing?" check-in every 25 turns.
 - `packages/synapse/commands/synapse-note.md` — note creation (bare / `--task` / `--list` / `--search`).
@@ -149,6 +149,17 @@ broken install; it's idempotent and safe to run repeatedly.
 - `packages/synapse/skills/synapse-task/` — proactive task-status tracking.
 - `packages/synapse/skills/synapse-vault/` — loadable knowledge rather than procedure: the
   vault-editing rules (pull-only apart from `Index.md`).
+
+## Synapse Brain — what comes up by itself
+
+A small memory beside the Vault, shared by all three harnesses. It holds short pieces of knowledge
+with their source, and the hooks search it with every prompt and shell command, so that knowledge
+reaches the agent without a search. A daily run that learns from past sessions with a model is off
+until you turn it on, because it sends transcripts to the model and uses tokens. With
+`synapse personality seed` you can also give the agents a character, which all sessions share and
+which changes with what shows in them. See
+[`docs/synapse/synapse-brain.md`](docs/synapse/synapse-brain.md) for what it does, what it records
+and how to switch it off.
 
 ## Extended store
 
@@ -172,7 +183,7 @@ symbols and its related clusters, all computed from the code with no model. See
   uses, the files to read first, and its files.
 - `synapse-hook session-start` — runs the refresh and injects the cluster map.
 - `synapse-hook prompt-context` — starts a refresh in the background when the branch or `HEAD`
-  moved; it injects nothing.
+  moved; it injects nothing about the code.
 - `synapse index lookup <path>`, `synapse index map`, `synapse callers <name>` — for when the map is
   not enough.
 - `packages/synapse/skills/synapse-grammar/` — adds a tree-sitter grammar, namespace rule or
