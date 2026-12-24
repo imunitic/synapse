@@ -175,7 +175,7 @@ synapse brain learn --cue "deploy script" --cue "release script" --cue "deploy s
 
 The names of commands and options need no variants. The deep sleep gives a fragment up to six cues in this way.
 
-To correct a fragment, learn the right one with `--corrects <id>`. The wrong one is taken out.
+To correct a fragment, learn the right one with `--corrects <id>`. The wrong one is taken out. When only its cues are wrong, give the same text with the right cues: they take the place of the old ones, and a cue that stays keeps its counts.
 
 This keeps an open point. It comes up when a prompt or a command names its matter, here `invoice export`:
 

@@ -246,8 +246,9 @@ usage: synapse brain ask <text>
          topic it comes up only when its cue is clear by itself: two words, or
          one that looks like a name.
          --corrects takes out the fragment that is wrong; the new one keeps
-         its topic and stays private. --from deletes the experience that the
-         lesson was made from
+         its topic and stays private. With the same text only its cues change:
+         those given take the place of the old ones. --from deletes the
+         experience that the lesson was made from
   remember
          keeps the experience on standard input, at most 600 bytes, and prints
          its id: what was done and why, or with --open what is open and what it

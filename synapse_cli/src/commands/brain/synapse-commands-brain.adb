@@ -118,9 +118,11 @@ package body Synapse.Commands.Brain is
      "         one that looks like a name." & LF &
      "         --corrects takes out the fragment that is wrong; the new " &
      "one keeps" & LF &
-     "         its topic and stays private. --from deletes the experience " &
-     "that the" & LF &
-     "         lesson was made from" & LF &
+     "         its topic and stays private. With the same text only its cues " &
+     "change:" & LF &
+     "         those given take the place of the old ones. --from deletes " &
+     "the" & LF &
+     "         experience that the lesson was made from" & LF &
      "  remember" & LF &
      "         keeps the experience on standard input, at most 600 bytes, " &
      "and prints" & LF &
@@ -627,7 +629,11 @@ package body Synapse.Commands.Brain is
          return Failure (Env, Private_Text);
       end if;
       if B.Fragments.Contains (Id) then
-         F.Triggers := B.Fragments (Id).Triggers;
+         --  A correction with the same text is about the cues, so the new ones
+         --  take the place of the old ones.
+         if Old /= Id then
+            F.Triggers := B.Fragments (Id).Triggers;
+         end if;
          F.Foreign  := B.Fragments (Id).Foreign;
          --  What was learned about two topics is about neither.
          if B.Fragments (Id).Topic /= Topic then
