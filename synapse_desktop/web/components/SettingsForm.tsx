@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import {
   clearSetting,
+  defaultChoice,
   isWholeNumber,
   saveSetting,
   type SynapseSetting,
@@ -95,7 +96,7 @@ function SettingRow({ setting, onChanged }: { setting: SynapseSetting; onChanged
           disabled={saving}
           onChange={(event) => void commit(event.target.value)}
         >
-          <option value="">default</option>
+          <option value="">{defaultChoice(setting)}</option>
           {/* A word the file has that does not fit is shown as it is, not as the default. */}
           {inFile !== '' && !words.includes(inFile) && <option value={inFile}>{inFile}</option>}
           {words.map((word) => (
