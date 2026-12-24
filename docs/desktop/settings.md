@@ -58,6 +58,8 @@ The settings of the code index and the code cache under it: where grammars are k
 
 What Synapse remembers by itself, and which parts of it run. [Synapse Brain](../synapse/synapse-brain.md) explains what the parts do, and what the [deep sleep](../synapse/synapse-brain.md#deep-sleep) costs. A part is switched `on` or `off`, except for the daily sleep, where you choose `off`, `light` or `deep`; only `deep` uses a model, and it also keeps where a topic stands up to date [during a session](../synapse/synapse-brain.md#where-a-topic-stands-every-5-turns). The first choice, such as `default (light)`, leaves the setting out of `synapse.conf` and says what applies then. [synapse-config](../synapse/synapse-config.md) says what each setting does.
 
+"Let the icon glow when the brain is used" is about the icon of the [Brain](brain.md) area on the rail. It is on by default, saved as soon as you change it, and kept in this app only. The lines in the list of the brain glow also when it is off.
+
 ## Environment
 
 - Environment: variables the app sets for every program it starts, over the ones it was started with. They belong to the app and are not written to `synapse.conf`.

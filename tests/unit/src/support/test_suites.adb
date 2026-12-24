@@ -13,6 +13,7 @@ with Synapse.Brain.Base_Format.Tests;
 with Synapse.Brain.Certainties.Tests;
 with Synapse.Brain.Cues.Tests;
 with Synapse.Brain.Entries.Tests;
+with Synapse.Brain.Events.Tests;
 with Synapse.Brain.Experiences.Tests;
 with Synapse.Brain.Fragments.Tests;
 with Synapse.Brain.Layers.Tests;
@@ -128,6 +129,7 @@ with Synapse.Adapters.Fake_Console.Tests;
 with Synapse.Commands.Cli_Args.Tests;
 with Synapse.Commands.Context.Tests;
 with Synapse.Commands.Brain.Tests;
+with Synapse.Commands.Brain_Log.Tests;
 with Synapse.Commands.Personality.Tests;
 with Synapse.Commands.Config.Tests;
 with Synapse.Commands.Projects.Tests;
@@ -326,6 +328,7 @@ package body Test_Suites is
      aliased Synapse.Brain.Certainties.Tests.Test_Case;
    Brain_Cues_Tests : aliased Synapse.Brain.Cues.Tests.Test_Case;
    Brain_Entries_Tests : aliased Synapse.Brain.Entries.Tests.Test_Case;
+   Brain_Events_Tests : aliased Synapse.Brain.Events.Tests.Test_Case;
    Brain_Experiences_Tests :
      aliased Synapse.Brain.Experiences.Tests.Test_Case;
    Brain_Fragments_Tests : aliased Synapse.Brain.Fragments.Tests.Test_Case;
@@ -471,6 +474,8 @@ package body Test_Suites is
    Cli_Args_Tests : aliased Synapse.Commands.Cli_Args.Tests.Test_Case;
    Commands_Context_Tests : aliased Synapse.Commands.Context.Tests.Test_Case;
    Brain_Command_Tests : aliased Synapse.Commands.Brain.Tests.Test_Case;
+   Brain_Log_Command_Tests :
+     aliased Synapse.Commands.Brain_Log.Tests.Test_Case;
    Personality_Command_Tests :
      aliased Synapse.Commands.Personality.Tests.Test_Case;
    Config_Tests : aliased Synapse.Commands.Config.Tests.Test_Case;
@@ -740,6 +745,7 @@ package body Test_Suites is
       Result.Add_Test (Commands_Context_Tests'Access);
       Result.Add_Test (Now_Tests'Access);
       Result.Add_Test (Brain_Command_Tests'Access);
+      Result.Add_Test (Brain_Log_Command_Tests'Access);
       Result.Add_Test (Personality_Command_Tests'Access);
       Result.Add_Test (Config_Tests'Access);
       Result.Add_Test (Configure_Tests'Access);
@@ -950,6 +956,7 @@ package body Test_Suites is
       Result.Add_Test (Brain_Certainties_Tests'Access);
       Result.Add_Test (Brain_Cues_Tests'Access);
       Result.Add_Test (Brain_Entries_Tests'Access);
+      Result.Add_Test (Brain_Events_Tests'Access);
       Result.Add_Test (Brain_Experiences_Tests'Access);
       Result.Add_Test (Brain_Fragments_Tests'Access);
       Result.Add_Test (Brain_Layers_Tests'Access);

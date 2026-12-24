@@ -5,6 +5,7 @@
 
 pub mod agents;
 pub mod app_links;
+pub mod brain;
 pub mod changes;
 pub mod cli;
 pub mod code_index;

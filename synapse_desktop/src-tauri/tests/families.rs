@@ -134,6 +134,7 @@ async fn config_get_answers_the_default_configuration_and_the_paths() {
             "terminalFontSize": 15,
             "fontScale": 100,
             "notifyWhenWaiting": true,
+            "brainGlow": true,
         })
     );
 }
@@ -178,6 +179,7 @@ async fn config_set_keeps_what_it_stores_and_what_another_setting_changes_leaves
             "terminalFontSize": 15,
             "fontScale": 100,
             "notifyWhenWaiting": true,
+            "brainGlow": true,
         })
     );
     // A setting set to null is set, and one left out is left.
@@ -724,6 +726,28 @@ async fn config_notifies_when_a_run_waits_unless_turned_off_and_keeps_it_off() {
         .unwrap();
     let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
     assert_eq!(config["notifyWhenWaiting"], false);
+}
+
+#[tokio::test]
+async fn config_lets_the_brain_glow_unless_turned_off_and_keeps_it_off() {
+    let world = World::new();
+    std::fs::write(
+        world.path("config.json"),
+        json!({ "workDir": "/w", "definitionPaths": [], "defaultHarness": null }).to_string(),
+    )
+    .unwrap();
+    let mut host = world.host(&[]).await;
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["brainGlow"], true);
+
+    host.ask("config.set", json!({ "patch": { "brainGlow": false } }))
+        .await
+        .unwrap();
+    host.ask("config.set", json!({ "patch": { "appFontSize": 20 } }))
+        .await
+        .unwrap();
+    let config = host.ask("config.get", json!({})).await.unwrap()["config"].clone();
+    assert_eq!(config["brainGlow"], false);
 }
 
 #[tokio::test]

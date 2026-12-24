@@ -83,6 +83,7 @@ describe('the messages of the host', () => {
       terminalFontSize: 15,
       fontScale: 100,
       notifyWhenWaiting: true,
+      brainGlow: true,
     })
   })
 
@@ -127,6 +128,7 @@ describe('the messages of the host', () => {
       terminalFontSize: 15,
       fontScale: 100,
       notifyWhenWaiting: true,
+      brainGlow: true,
     })
   })
 
@@ -180,6 +182,7 @@ describe('the messages of the host', () => {
       terminalFontSize: 15,
       fontScale: 100,
       notifyWhenWaiting: true,
+      brainGlow: true,
     })
   })
 

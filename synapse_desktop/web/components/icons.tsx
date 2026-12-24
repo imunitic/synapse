@@ -84,6 +84,14 @@ export const VaultIcon = () => (
   </Icon>
 )
 
+// The two halves are closed shapes, which the rail fills while the brain is used.
+export const BrainIcon = () => (
+  <Icon>
+    <path d="M12 6a2.7 2.7 0 0 0-5.2-.9 3.2 3.2 0 0 0-2.3 4.6 3.6 3.6 0 0 0 .3 5.6 3.3 3.3 0 0 0 3.6 4A2.4 2.4 0 0 0 12 18z" />
+    <path d="M12 6a2.7 2.7 0 0 1 5.2-.9 3.2 3.2 0 0 1 2.3 4.6 3.6 3.6 0 0 1-.3 5.6 3.3 3.3 0 0 1-3.6 4A2.4 2.4 0 0 1 12 18z" />
+  </Icon>
+)
+
 export const HomeIcon = () => (
   <Icon>
     <path d="M4 11l8-7 8 7M6 10v9h12v-9M10 19v-5h4v5" />

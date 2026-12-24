@@ -81,7 +81,14 @@ package Synapse.Brain.Entries is
 
       --  A run in the background brought the stand of the topic up to the
       --  step Count of the trace, or found that it was still right.
-      Stand_Read);
+      Stand_Read,
+
+      --  A person or an episode deleted the fragment or the experience Target.
+      --  Other is the locator of the note a fragment came from, or "".
+      Forgotten,
+
+      --  A run in the background wrote the stand Target.
+      Stand_Written);
 
    package Step_Numbers is new Ada.Containers.Vectors (Positive, Positive);
 
@@ -132,17 +139,19 @@ package Synapse.Brain.Entries is
          when Fired | Stopped | Used | Note_Changed | Trigger_Set
             | Trigger_Dropped | Pinned | Unpinned | Retired | Contradiction
             | Joined | Linked | Unlinked | Condensed | Compared
-            | Remembered =>
+            | Remembered | Forgotten | Stand_Written =>
             --  A fragment id. For Fired and Used also a locator, and for
-            --  Note_Changed and Condensed always one. For Remembered, and
-            --  also for Fired and Used, the id of an experience.
+            --  Note_Changed and Condensed always one. For Remembered and
+            --  Stand_Written, and also for Fired, Used and Forgotten, the id
+            --  of an experience.
             Target : Unbounded_String;
 
             case Kind is
                when Note_Changed | Retired | Contradiction | Joined | Linked
-                  | Unlinked | Compared =>
-                  --  The new locator of a renamed note, or the other fragment.
-                  --  "" for a Retired one that nothing replaced.
+                  | Unlinked | Compared | Forgotten =>
+                  --  The new locator of a renamed note, the note of a
+                  --  Forgotten fragment, or the other fragment. "" for a
+                  --  Retired one that nothing replaced.
                   Other : Unbounded_String;
 
                when Fired | Stopped | Trigger_Dropped =>

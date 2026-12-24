@@ -1,4 +1,5 @@
 import { useEffect, useState, type Dispatch } from 'react'
+import { BrainPanel } from './BrainPanel.tsx'
 import { DefinitionsPanel } from './DefinitionsPanel.tsx'
 import { ExecutionsPanel } from './ExecutionsPanel.tsx'
 import { ResizeHandle } from './ResizeHandle.tsx'
@@ -62,6 +63,7 @@ export function SidePanel({ state, dispatch }: { state: ShellState; dispatch: Di
         {state.section === 'definitions' && <DefinitionsPanel state={state} dispatch={dispatch} />}
         {state.section === 'executions' && <ExecutionsPanel state={state} dispatch={dispatch} />}
         {state.section === 'vault' && <VaultPanel state={state} dispatch={dispatch} />}
+        {state.section === 'brain' && <BrainPanel state={state} dispatch={dispatch} />}
         {state.section === 'settings' && <SettingsPanel dispatch={dispatch} />}
       </div>
       <ResizeHandle

@@ -168,6 +168,8 @@ export function createTopics(options: TopicOptions) {
     if (topic === 'usage') return context.usage?.subscribe(push) ?? (() => undefined)
     if (topic === 'links')
       return context.links?.subscribe((link) => push(link)) ?? (() => undefined)
+    if (topic === 'brain')
+      return context.brain?.subscribe((message) => push(message)) ?? (() => undefined)
     if (topic.startsWith('note-run.')) {
       return context.noteRuns.subscribe(topic.slice('note-run.'.length), after, push)
     }

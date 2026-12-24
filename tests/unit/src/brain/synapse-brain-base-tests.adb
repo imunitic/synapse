@@ -1,5 +1,8 @@
 with AUnit.Assertions;
 
+with Synapse.Brain.Memory_Source;
+with Synapse.Brain.Naps;
+
 package body Synapse.Brain.Base.Tests is
 
    use AUnit.Assertions;
@@ -41,7 +44,7 @@ package body Synapse.Brain.Base.Tests is
       if Kind in Fired | Trigger_Dropped then
          E.Trigger_Id := +Trigger;
       elsif Kind in Note_Changed | Retired | Entries.Contradiction | Joined
-        | Linked | Unlinked
+        | Linked | Unlinked | Forgotten
       then
          E.Other := +Other;
       end if;
@@ -773,6 +776,70 @@ package body Synapse.Brain.Base.Tests is
       Assert (not B.Fragments.Contains ("f-d"), "from nowhere");
    end A_Note_Is_Taken_In;
 
+   procedure A_Forgotten_Fragment (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Later : constant String := "2026-01-06T10:00:00Z";
+      Last  : constant String := "2026-01-07T10:00:00Z";
+      B     : Base;
+      S     : Memory_Source.Memory_Source;
+
+      --  The note says Text since Changed.
+      procedure Put (Text, Changed : String) is
+         It : constant Source.Item :=
+           (Locator => +Note, Changed => +Changed, others => <>);
+      begin
+         S.Put (It, Text);
+         B.Items.Include (Note, It);
+      end Put;
+
+      procedure Open_Twice is
+      begin
+         Next (B, Used, Note, "s1");
+         Next (B, Used, Note, "s2");
+      end Open_Twice;
+
+      function Intakes return Entries.Entry_Vectors.Vector is
+        (Naps.Intakes (B, S, Last));
+   begin
+      Put ("It is warm.", "2026-01-05T09:00:00Z");
+      Make (B, A_Fragment ("a"));
+      Make (B, A_Fragment ("s", Source => "episode claude:s1"));
+      Next (B, Used, Note, "s1");
+      Next (B, Fired, "f-a", "s1", "t-a");
+      Next
+        (B,
+         (Kind    => Forgotten,
+          At_Time => +Later,
+          Target  => +"f-a",
+          Other   => +Note,
+          others  => <>));
+      Assert
+        (not B.Fragments.Contains ("f-a") and then Place_Of (B, "f-a") = 0
+         and then B.Counts.Is_Empty and then B.Left.Is_Empty,
+         "gone with its triggers");
+      Assert
+        (B.Taken (Note) = (+"", +Later),
+         "kept away, though no nap took it in");
+      Assert (Openers (B, Note) = "", "earlier openings do not count");
+
+      Open_Twice;
+      Assert (Intakes.Is_Empty, "not taken in while the note is the same");
+      Put ("It is cold.", Last);
+      Assert
+        (Intakes.Length = 1
+         and then Intakes.First_Element.Made.Text = "It is cold.",
+         "taken in again once it changed");
+
+      Next (B, Forgotten, "f-s");
+      Assert (B.Fragments.Is_Empty, "one of a session is gone");
+      Assert (B.Taken.Length = 1, "and nothing else is noted");
+      Next (B, Forgotten, "e-a");
+      Next (B, Stand_Written, "e-b");
+      Assert
+        (B.Taken.Length = 1 and then B.Acts.Is_Empty,
+         "nothing for an experience");
+   end A_Forgotten_Fragment;
+
    procedure What_May_Be_Joined (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       Plain : Base;
@@ -1299,6 +1366,9 @@ package body Synapse.Brain.Base.Tests is
       Register_Routine (T, Who_Opened_A_Note'Access, "Who opened a note");
       Register_Routine
         (T, A_Note_Is_Taken_In'Access, "A note is taken in");
+      Register_Routine
+        (T, A_Forgotten_Fragment'Access,
+         "A forgotten fragment stays away until its note changes");
       Register_Routine
         (T, What_May_Be_Joined'Access, "What may be joined");
       Register_Routine

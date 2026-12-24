@@ -142,6 +142,7 @@ $here/desktop/definitions.md|definitions.html|Definitions
 $here/desktop/executions.md|executions.html|Executions
 $here/desktop/links.md|links.html|Links into the app
 $here/desktop/vault.md|vault.html|Vault and notes
+$here/desktop/brain.md|brain.html|Brain
 $here/desktop/settings.md|settings.html|Settings"
 render_project desktop "Synapse Desktop" "$desktop_pages"
 

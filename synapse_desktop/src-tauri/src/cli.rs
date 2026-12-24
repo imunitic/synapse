@@ -33,6 +33,7 @@ fn allowed_subcommands(binary: CliBinary) -> &'static [&'static str] {
             "import",
         ],
         CliBinary::Synapse => &[
+            "brain",
             "callers",
             "config",
             "index",
@@ -375,6 +376,35 @@ fn refuse_schema(args: &[String]) -> Option<String> {
     }
 }
 
+/// The id of an entry of the brain: its letter, a hyphen and 8 lower-case hex digits.
+fn is_brain_id(text: &str, letter: char) -> bool {
+    text.strip_prefix(letter)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|digits| {
+            digits.len() == 8
+                && digits
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
+}
+
+/// `brain list --format json`, `brain pin <fragment>`, `brain unpin <fragment>` and
+/// `brain forget <fragment or experience>`, and nothing else of `synapse brain`.
+fn refuse_brain(args: &[String]) -> Option<String> {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let fits = match words.as_slice() {
+        ["brain", "list", "--format", "json"] => true,
+        ["brain", "pin" | "unpin", id] => is_brain_id(id, 'f'),
+        ["brain", "forget", id] => is_brain_id(id, 'f') || is_brain_id(id, 'e'),
+        _ => false,
+    };
+    if fits {
+        None
+    } else {
+        Some("brain takes only list with --format json, or pin, unpin or forget with an id".into())
+    }
+}
+
 /// The reason the call is refused, or none when it may run.
 pub fn refuse_cli(binary: CliBinary, args: &[String]) -> Option<String> {
     let Some(subcommand) = args.first() else {
@@ -402,6 +432,7 @@ pub fn refuse_cli(binary: CliBinary, args: &[String]) -> Option<String> {
         };
     }
     match subcommand.as_str() {
+        "brain" => refuse_brain(args),
         "projects" => refuse_projects(args),
         "schema" => refuse_schema(args),
         "index" | "callers" => refuse_index(args),

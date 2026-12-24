@@ -113,10 +113,11 @@ package Synapse.Brain.Base is
    --  What a nap took in from an item.
    type Intake is record
       --  The fragment, or "" when that was retired: it was not true, or the
-      --  item no longer begins with a sentence.
+      --  item no longer begins with a sentence. Also "" when a fragment of
+      --  the item was forgotten.
       Id      : Unbounded_String;
 
-      --  When it was taken in, or retired.
+      --  When it was taken in, retired or forgotten.
       At_Time : Unbounded_String;
    end record;
 

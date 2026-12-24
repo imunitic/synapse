@@ -712,6 +712,59 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          raise;
    end A_Note_A_Nap_Took_In;
 
+   procedure A_Note_With_A_Forgotten_One (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      --  Changed is when the note changed before its fragment was made.
+      procedure Check (Changed : String) is
+         W : World;
+
+         procedure Use_Note is
+         begin
+            Add
+              (W, (Kind => Entries.Used, Target => +"new.md", others => <>));
+         end Use_Note;
+      begin
+         Record_Session (W, "s1", "");
+         Put_Note (W, "new.md", "Old.", Changed);
+         Use_Note;
+         W.Model.Says (Condense).Append
+           (+("{""fragments"":["
+              & Of_Note ("Delete locks after a crash.", "locks") & "]}"));
+         Sleep_Well (W);
+         Assert (Asked (W.Model, Condense) = 1, "condensed: " & Changed);
+         Add
+           (W,
+            (Kind    => Entries.Forgotten,
+             At_Time => +"2026-02-01T11:00:00Z",
+             Target  => Base_Of (W).Fragments.First_Element.Id,
+             Other   => +"new.md",
+             others  => <>));
+         Use_Note;
+         W.Clock.Now := +"2026-02-02T10:00:00Z";
+         Sleep_Well (W);
+         Assert (Base_Of (W).Fragments.Is_Empty, "forgotten: " & Changed);
+         Assert
+           (Asked (W.Model, Condense) = 1, "not condensed again: " & Changed);
+
+         Put_Note (W, "new.md", "New.", "2026-02-02T12:00:00Z");
+         W.Clock.Now := +"2026-02-03T10:00:00Z";
+         Sleep_Well (W);
+         Assert
+           (Asked (W.Model, Condense) = 2, "once it changed: " & Changed);
+         Remove (W.Dir);
+      exception
+         when others =>
+            Remove (W.Dir);
+            raise;
+      end Check;
+   begin
+      Check ("2025-01-01T00:00:00Z");
+      --  After the run read it, so that the change alone would have it read
+      --  again.
+      Check ("2026-02-01T10:30:00Z");
+   end A_Note_With_A_Forgotten_One;
+
    procedure Triggers_Are_Tested (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       W    : World;
@@ -1242,7 +1295,8 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
             "the report: " & Report_Of (W, "2026-02-01"));
 
          --  What the person deletes is gone from the reports too.
-         Store.Forget (Root (W), To_String (E.What.Id), Why);
+         Store.Forget
+           (Root (W), To_String (E.What.Id), "2026-02-01T10:00:00Z", Why);
          Assert (Why = "", "forgotten: " & To_String (Why));
          Assert
            (not Has (Report_Of (W, "2026-02-01"), "New.")
@@ -2030,6 +2084,9 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
       Register_Routine
         (T, A_Note_A_Nap_Took_In'Access,
          "What a nap took in from a note does not stand in for the run");
+      Register_Routine
+        (T, A_Note_With_A_Forgotten_One'Access,
+         "A note with a forgotten fragment is left alone until it changes");
       Register_Routine
         (T, Triggers_Are_Tested'Access,
          "Triggers that fire for nothing are narrowed or dropped");

@@ -55,6 +55,7 @@ fn empty_config() -> AppConfig {
         terminal_font_size: 15,
         font_scale: 100,
         notify_when_waiting: true,
+        brain_glow: true,
     }
 }
 
@@ -425,6 +426,52 @@ fn projects_may_be_listed_and_one_added_and_nothing_else_of_it() {
         "name and a prefix",
     );
     refuses(SynapsePipeline, &["projects"], "not allowed");
+}
+
+#[test]
+fn the_four_forms_of_brain_the_page_needs_are_allowed_and_nothing_else_of_it() {
+    let forms: [&[&str]; 5] = [
+        &["brain", "list", "--format", "json"],
+        &["brain", "pin", "f-0a1b2c3d"],
+        &["brain", "unpin", "f-0a1b2c3d"],
+        &["brain", "forget", "f-0a1b2c3d"],
+        &["brain", "forget", "e-0a1b2c3d"],
+    ];
+    for form in forms {
+        allowed(Synapse, form);
+    }
+    let others: [&[&str]; 22] = [
+        &["brain"],
+        &["brain", "list"],
+        &["brain", "list", "--format", "text"],
+        &["brain", "list", "--format", "json", "x"],
+        &["brain", "pin"],
+        &["brain", "pin", "e-0a1b2c3d"],
+        &["brain", "unpin", "e-0a1b2c3d"],
+        &["brain", "pin", "f-0a1b2c3d", "x"],
+        &["brain", "pin", "f-0A1B2C3D"],
+        &["brain", "pin", "f-0a1b2c3"],
+        &["brain", "forget"],
+        &["brain", "forget", "--help"],
+        &["brain", "forget", "f-0a1b2c3d4"],
+        &["brain", "forget", "f-0a1b2c3g"],
+        &["brain", "forget", "x-0a1b2c3d"],
+        &["brain", "forget", "f-0a1b2c3d\n"],
+        &["brain", "forget", "e-0a1b2c3d", "f-0a1b2c3d"],
+        &["brain", "log"],
+        &["brain", "log", "--follow", "--format", "json"],
+        &["brain", "learn", "x"],
+        &["brain", "sleep"],
+        &["brain", "ask", "x"],
+    ];
+    for other in others {
+        refuses(Synapse, other, "brain takes only");
+    }
+    refuses(
+        SynapsePipeline,
+        &["brain", "list", "--format", "json"],
+        "not allowed",
+    );
 }
 
 #[test]

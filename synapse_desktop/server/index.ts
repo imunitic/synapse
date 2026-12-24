@@ -8,6 +8,7 @@ import { ports } from '../shared/ports.ts'
 import { runCli, runCliBytes } from './cli.ts'
 import { contentRootToSet } from './inject.ts'
 import { configFile } from './config-store.ts'
+import { systemBrainFollower } from './brain.ts'
 import { attachBus } from './bus.ts'
 import { dropUnclaimedUpgrades } from './upgrade.ts'
 import { runAgent } from './generate.ts'
@@ -58,6 +59,7 @@ const context = {
   noteSession: createNoteSession((harness) => defaultPlan(environment)(harness)),
   usage,
   links,
+  brain: systemBrainFollower(environment, configFile(environment)),
 }
 
 // Everything but the bus, the terminals and the links of the terminals is refused.
@@ -91,10 +93,12 @@ server.listen(SERVER_PORT, '127.0.0.1', () => {
 const SESSION_GRACE_MS = 2000
 const SHUTDOWN_LIMIT_MS = 3000
 
-// Stopping the host ends everything it started: the runs it started and every terminal session.
+// Stopping the host ends everything it started: the runs it started, every terminal session and
+// the command that follows the brain.
 async function shutdown(): Promise<void> {
   setTimeout(() => process.exit(0), SHUTDOWN_LIMIT_MS).unref()
   context.runs.stopAll()
+  context.brain.stop()
   await sessions.shutdown(SESSION_GRACE_MS)
   server.close()
   process.exit(0)

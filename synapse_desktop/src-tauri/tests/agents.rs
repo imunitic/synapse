@@ -1662,6 +1662,7 @@ impl Rig {
             bundled_roots: vec![],
             usage: synapse_desktop_host::usage::Usage::none(),
             links: Default::default(),
+            brain: synapse_desktop_host::brain::BrainFollower::none(),
             environment: env,
         };
         let context = Arc::new(context);
@@ -2368,6 +2369,7 @@ async fn a_note_is_put_back_with_the_program_told_where_the_schemas_are() {
         terminal_font_size: 15,
         font_scale: 100,
         notify_when_waiting: true,
+        brain_glow: true,
     };
     let (before, after) = (note("1", "old"), note("2", "new"));
     restore_note(
@@ -2646,6 +2648,7 @@ fn plain_config() -> AppConfig {
         terminal_font_size: 15,
         font_scale: 100,
         notify_when_waiting: true,
+        brain_glow: true,
     }
 }
 

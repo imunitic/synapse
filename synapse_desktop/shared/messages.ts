@@ -597,6 +597,7 @@ export const methodHomes = {
   readDir: 'fs.list',
   watch: 'subscribe',
   watchUsage: 'subscribe',
+  watchBrain: 'subscribe',
   runRequest: 'run.ask',
   cli: 'cli',
   previewDraft: 'definition.preview',

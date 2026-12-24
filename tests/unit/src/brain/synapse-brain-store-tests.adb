@@ -718,9 +718,16 @@ package body Synapse.Brain.Store.Tests is
 
       Record_File.Read_From (Record_Path (Root), 0, Items, Next);
       Assert
-        (Natural (Items.Length) = 1
-         and then Items (1).Kind = Entries.Fragment_Made,
-         "nothing came to the record");
+        (Natural (Items.Length) = 3
+         and then Items (1).Kind = Entries.Fragment_Made
+         and then Items (2).Kind = Entries.Stand_Written
+         and then Items (2).Target = First
+         and then Items (3).Kind = Entries.Stand_Written
+         and then Items (3).Target = Second,
+         "one entry for each that was written, and none is a Remembered");
+      Assert
+        (Items (3).Topic = "demo" and then Items (3).At_Time = Monday,
+         "its topic and time");
       Remove (Dir);
    exception
       when others =>
@@ -814,6 +821,7 @@ package body Synapse.Brain.Store.Tests is
 
    procedure A_Forgotten_One_Is_Gone (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
+      use type Entries.Entry_Kind;
       Dir   : constant Scratch := Make;
       Root  : constant String  := Path (Dir, "work");
       S     : Memory_Source.Memory_Source;
@@ -827,11 +835,31 @@ package body Synapse.Brain.Store.Tests is
            (not Holds (Text_Of (Ada.Directories.Full_Name (File)), "walrus"),
             "not in " & Ada.Directories.Simple_Name (File));
       end Check_File;
+
+      --  The one Forgotten in the record.
+      procedure Check_Record (What : String) is
+         Items : Entries.Entry_Vectors.Vector;
+         Next  : Natural;
+         Found : Natural := 0;
+      begin
+         Record_File.Read_From (Record_Path (Root), 0, Items, Next);
+         for E of Items loop
+            if E.Kind = Entries.Forgotten then
+               Found := Found + 1;
+               Assert
+                 (E.Target = Id and then E.Topic = "demo"
+                  and then E.At_Time = Tuesday and then E.Other = "",
+                  What & ": its id, topic and time");
+            end if;
+         end loop;
+         Assert (Found = 1, What & ":" & Found'Image);
+      end Check_Record;
    begin
       Assert (Add (Root, Use_Of (Id, "s2")), "used");
       Assert (Nap (Root, S) = Done, "a nap that knows it");
-      Forget (Root, Id, Why);
+      Forget (Root, Id, Tuesday, Why);
       Assert (Why = "", "forgotten, but: " & To_String (Why));
+      Check_Record ("one entry");
       Assert (not Known (Root).Contains (Id), "not opened");
       Assert (Known (Root).Contains (Other), "the other one stays");
       Ada.Directories.Search
@@ -843,12 +871,25 @@ package body Synapse.Brain.Store.Tests is
         (not Current_Base (Root).Value.Acts.Contains (Id),
          "its uses are gone");
 
-      Forget (Root, Id, Why);
+      Forget (Root, Id, Tuesday, Why);
       Assert (Why = "there is no experience " & Id, "got: " & To_String (Why));
-      Forget (Path (Dir, "none"), Id, Why);
+      Check_Record ("none for one that is not there");
+      Forget (Path (Dir, "none"), Id, Tuesday, Why);
       Assert (Why /= "", "without a brain");
       Assert
         (not Ada.Directories.Exists (Path (Dir, "none")), "nothing was made");
+
+      --  A folder in its place is a record that cannot be written.
+      Ada.Directories.Delete_File (Record_Path (Root));
+      Ada.Directories.Create_Directory (Record_Path (Root));
+      Forget (Root, Other, Tuesday, Why);
+      Assert
+        (Why
+         = "it was deleted, but " & Record_Path (Root) & " cannot be written",
+         "got: " & To_String (Why));
+      Assert
+        (not Holds (Text_Of (Experience_Path (Root)), "nap lock"),
+         "it is gone all the same");
       Remove (Dir);
    exception
       when others =>

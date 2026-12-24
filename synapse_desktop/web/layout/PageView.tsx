@@ -3,6 +3,7 @@ import type { RunSelection } from '../../shared/transport.ts'
 import { transport } from '../transport/index.ts'
 import { useLoad } from '../state/useLoad.ts'
 import { useWatch } from '../state/useWatch.ts'
+import { BrainEntryPage } from '../pages/BrainEntryPage.tsx'
 import { DefinitionEditorPage } from '../pages/DefinitionEditorPage.tsx'
 import { DefinitionPage } from '../pages/DefinitionPage.tsx'
 import { ExecutionPage } from '../pages/ExecutionPage.tsx'
@@ -243,6 +244,8 @@ export function PageView({
           onDismiss={() => onDismissRun(page.session)}
         />
       )
+    case 'brain-entry':
+      return <BrainEntryPage key={page.id} id={page.id} onOpen={onOpen} />
     // The terminals are kept by the shell, which does not unmount them.
     case 'terminals':
       return null

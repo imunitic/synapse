@@ -141,8 +141,9 @@ A topic is what a client subscribes to to be told of a change.
 | `files.definitions` | Something in the definition folders changed.                            |
 | `files.vault`       | Something in the vault changed. `.git` and `.obsidian` are not watched. |
 | `run.<id>`          | An event of the run with that id.                                       |
+| `brain`             | An event of the brain, or that the host began to follow it.             |
 
-The `files.*` events have no cursor and no data: a client that is told reads again what it shows. A `run.<id>` event has the index of the run's event as its cursor. `subscribe` takes `after`, the cursor of the last event the client has, and the host sends what follows it. When a Link closes and another is given, the frontend subscribes again to every topic from the last cursor of each. Changes are gathered for 250 ms before a client is told.
+The `files.*` events have no cursor and no data: a client that is told reads again what it shows. A `run.<id>` event has the index of the run's event as its cursor. `subscribe` takes `after`, the cursor of the last event the client has, and the host sends what follows it. When a Link closes and another is given, the frontend subscribes again to every topic from the last cursor of each. Changes are gathered for 250 ms before a client is told. A `brain` event has no cursor: its data is a line of `synapse brain log --format json`, or `{"began": true}`, which a client gets when it subscribes and each time the host starts to follow the brain again, and after which it reads again what it shows.
 
 ## Terminals
 

@@ -82,14 +82,14 @@ package body Synapse.Brain.Entries.Tests is
             Result.Target   := +"f-00000001";
             Result.Severity := Ask;
 
-         when Remembered =>
+         when Remembered | Stand_Written =>
             Result.Target := +"e-00000001";
 
          when Searched | Gap =>
             Result.Query := +"how to push";
 
          when Note_Changed | Retired | Contradiction | Joined | Linked
-            | Unlinked | Compared =>
+            | Unlinked | Compared | Forgotten =>
             Result.Target := +"notes/Basic a.md";
             Result.Other  := +"notes/b.md";
 

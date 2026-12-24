@@ -5,9 +5,10 @@
 --    brain learn ...       a lesson from standard input, as a new fragment
 --    brain remember ...    an experience from standard input, or where the
 --                          work stands
---    brain forget <id>     an experience deleted
+--    brain forget <id>     a fragment or an experience deleted
 --    brain unmark <id>     an experience that may be a fact is none
 --    brain list ...        what the brain holds
+--    brain log ...         what happened in it
 --    brain pin|unpin <id>  a fragment into or out of the pinned ones
 --    brain nap             the record worked into a new base
 --    brain sleep           the light sleep: what the brain holds put in order

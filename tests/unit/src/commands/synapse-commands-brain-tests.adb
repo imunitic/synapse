@@ -1130,10 +1130,6 @@ package body Synapse.Commands.Brain.Tests is
       Do_It (F, Args ("forget", "e-00000000"), 1);
       Assert
         (Has (F.Console.Err_Text, "no experience e-00000000"), "no brain");
-      Do_It (F, Args ("forget", "f-00000001"), 1);
-      Assert
-        (Has (F.Console.Err_Text, "learn --corrects f-00000001"),
-         "a fact: " & F.Console.Err_Text);
       declare
          Id : constant String := Remember (F, "It waits.", On ("hook"));
       begin
@@ -1168,6 +1164,96 @@ package body Synapse.Commands.Brain.Tests is
          Remove (Dir);
          raise;
    end Forget_And_Unmark;
+
+   procedure Forget_A_Fragment (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      --  The last entry of the record.
+      function Last_Entry return Entries.Item is
+         Text  : constant String := Record_Text (F);
+         Lines : constant String := Text (Text'First .. Text'Last - 1);
+         Break : constant Natural :=
+           Ada.Strings.Fixed.Index (Lines, "" & LF, Ada.Strings.Backward);
+      begin
+         return
+           Entries.From_Line
+             ((if Break = 0 then Lines
+               else Lines (Break + 1 .. Lines'Last))).Value;
+      end Last_Entry;
+   begin
+      Set_Up (F, Dir);
+      Do_It (F, Args ("forget", "f-00000001"), 1);
+      Assert
+        (Has (F.Console.Err_Text, "there is no fragment f-00000001"),
+         "no brain: " & F.Console.Err_Text);
+      declare
+         Id    : constant String :=
+           Learn (F, "Read first.", "push", "--topic", "alpha");
+         Items : Entries.Entry_Vectors.Vector;
+         Noted : Synapse.Brain.Fragments.Fragment;
+      begin
+         Do_It (F, Args ("forget", "f-00000001"), 1);
+         Assert
+           (Has (F.Console.Err_Text, "there is no fragment f-00000001"),
+            "unknown: " & F.Console.Err_Text);
+
+         Do_It (F, Args ("pin", Id));
+         declare
+            Before : constant String := Record_Text (F);
+         begin
+            Do_It (F, Args ("forget", Id), 1);
+            Assert
+              (F.Console.Err_Text =
+               "synapse brain: " & Id & " is pinned; take the pin away first "
+               & "with ""synapse brain unpin " & Id & """" & LF,
+               "pinned: " & F.Console.Err_Text);
+            Assert (Record_Text (F) = Before, "and nothing is written");
+         end;
+         Assert (Base_Of (F).Fragments.Contains (Id), "it stays");
+
+         Do_It (F, Args ("unpin", Id));
+         Do_It (F, Args ("forget", Id));
+         Assert (not Base_Of (F).Fragments.Contains (Id), "it is gone");
+         declare
+            E : constant Entries.Item := Last_Entry;
+         begin
+            Assert
+              (E.Kind = Entries.Forgotten
+               and then E.Target = Id
+               and then E.Topic = "alpha"
+               and then E.At_Time = "2026-01-05T10:00:00Z"
+               and then E.Other = "",
+               "with its topic, and no note: " & Record_Text (F));
+         end;
+
+         Noted.Id     := +"f-0000000a";
+         Noted.Text   := +"The daemon keeps it warm.";
+         Noted.Topic  := +"wd";
+         Noted.Source := +"designs/wd/Gradle cache.md";
+         Items.Append
+           (Entries.Item'
+              (Kind => Entries.Fragment_Made, Made => Noted, others => <>));
+         Assert (Store.Add (Root (F), Items), "a fragment of a note");
+         Do_It (F, Args ("forget", "f-0000000a"));
+         Assert
+           (Last_Entry.Other = "designs/wd/Gradle cache.md",
+            "with its note: " & Record_Text (F));
+
+         Synapse.Adapters.File_Bytes.Write
+           (Store.Base_Path (Root (F)), "broken");
+         Do_It (F, Args ("forget", Id), 1);
+         Assert
+           (Has (F.Console.Err_Text, "the brain cannot be read"),
+            "unreadable: " & F.Console.Err_Text);
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Forget_A_Fragment;
 
    procedure A_Lesson_From_An_Experience (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
@@ -1296,9 +1382,9 @@ package body Synapse.Commands.Brain.Tests is
                      & """candidate"":true,""triggers"":[{"),
                   "a candidate: " & Text);
                Assert
-                 (not Has (Text, """fired""")
-                  and then not Has (Text, """helped"""),
-                  "no counts: " & Text);
+                 (Ada.Strings.Fixed.Count
+                    (Text, """fired"":1,""helped"":0") = 1,
+                  "the counts of the cue that woke it: " & Text);
             end;
          end;
          Do_It (F, Args ("list", "--topic", "elsewhere"));
@@ -1314,6 +1400,147 @@ package body Synapse.Commands.Brain.Tests is
          Remove (Dir);
          raise;
    end List_The_Experiences;
+
+   --  The object about Id in Text, the JSON of `list`.
+   function Object_Of (Text, Id : String) return String is
+      First : constant Natural := Place (Text, "{""id"":""" & Id & """,");
+      Depth : Natural := 0;
+   begin
+      Assert (First > 0, Id & " is listed: " & Text);
+      for I in First .. Text'Last loop
+         if Text (I) = '{' then
+            Depth := Depth + 1;
+         elsif Text (I) = '}' then
+            Depth := Depth - 1;
+            if Depth = 0 then
+               return Text (First .. I);
+            end if;
+         end if;
+      end loop;
+      return "";
+   end Object_Of;
+
+   procedure List_The_Stories (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Set_Up (F, Dir);
+      declare
+         First  : constant String := Learn (F, "One.", "alpha", "--general");
+         Second : constant String := Learn (F, "Two.", "beta", "--general");
+         Pinned : constant String := Learn (F, "Three.", "gamma", "--general");
+         Memory : constant String := Remember (F, "A second.", On ("hook"));
+         B      : constant Synapse.Brain.Base.Base := Base_Of (F);
+         Items  : Entries.Entry_Vectors.Vector;
+
+         --  Id came up by its first cue, and was used a minute later.
+         procedure Wake_And_Use (Id : String; Trigger_Id : Unbounded_String)
+         is
+         begin
+            Items.Append
+              (Entries.Item'
+                 (Kind       => Entries.Fired,
+                  At_Time    => +"2026-01-06T08:59:00Z",
+                  Episode    => +"s2",
+                  Target     => +Id,
+                  Trigger_Id => Trigger_Id,
+                  others     => <>));
+            Items.Append
+              (Entries.Item'
+                 (Kind    => Entries.Used,
+                  At_Time => +"2026-01-06T09:00:00Z",
+                  Episode => +"s2",
+                  Target  => +Id,
+                  others  => <>));
+         end Wake_And_Use;
+
+         function Woken (Cue : String) return String is
+           ("""uses"":1,""last_used"":""2026-01-06T09:00:00Z"","
+            & """last_woken"":{""at"":""2026-01-06T08:59:00Z"",""cue"":"""
+            & Cue & """},");
+
+         Never : constant String :=
+           """uses"":0,""last_used"":"""",""last_woken"":null,";
+         Counts : constant String := """fired"":1,""helped"":1";
+      begin
+         Do_It (F, Args ("pin", Pinned));
+         Do_It (F, Args ("list", "--format", "json"));
+         Assert
+           (Has
+              (Object_Of (F.Console.Out_Text, Memory),
+               """fired"":0,""helped"":0}")
+            and then Has (Object_Of (F.Console.Out_Text, Memory), Never),
+            "an experience to which nothing happened: "
+            & F.Console.Out_Text);
+
+         Wake_And_Use (First, B.Fragments (First).Triggers (1).Id);
+         Wake_And_Use
+           (Memory, B.Experiences (Memory).What.Triggers.First_Element.Id);
+         Items.Append
+           (Entries.Item'
+              (Kind   => Entries.Linked,
+               Target => +First,
+               Other  => +Second,
+               others => <>));
+         Assert (Store.Add (Root (F), Items), "used, and linked");
+
+         Do_It (F, Args ("list", "--format", "json"));
+         declare
+            Text  : constant String := F.Console.Out_Text;
+            One   : constant String := Object_Of (Text, First);
+            Two   : constant String := Object_Of (Text, Second);
+            Three : constant String := Object_Of (Text, Pinned);
+            Past  : constant String := Object_Of (Text, Memory);
+         begin
+            Assert (Synapse.Core.JSON.Parse (Text).Ok, "JSON: " & Text);
+            Assert
+              (Has
+                 (One,
+                  """made"":""2026-01-05T10:00:00Z"",""links"":["""
+                  & Second & """]," & Woken ("alpha")
+                  & """certainty"":{""level"":""check_first"",""why"":"""),
+               "a fragment: " & One);
+            Assert (Has (One, Counts), "its counts: " & One);
+            Assert
+              (Has (Two, """links"":[""" & First & """]," & Never),
+               "the other side of the link: " & Two);
+            Assert
+              (Has (Three, """links"":[]," & Never)
+               and then
+                 Has
+                   (Three,
+                    """certainty"":{""level"":""rule"",""why"":""""}"),
+               "a pinned one is a rule: " & Three);
+            Assert
+              (Has
+                 (Past,
+                  Woken ("hook")
+                  & """certainty"":{""level"":""check_first"","
+                  & """why"":""a memory of 2026-01-05""}"),
+               "an experience: " & Past);
+            Assert (Has (Past, Counts), "its counts: " & Past);
+            Assert (not Has (Past, """links"""), "and no links: " & Past);
+         end;
+
+         Do_It (F, Args ("list"));
+         declare
+            Text : constant String := F.Console.Out_Text;
+         begin
+            Assert
+              (Has (Text, " alpha: fired 1, helped 1" & LF)
+               and then Has (Text, " hook" & LF)
+               and then not Has (Text, "check_first")
+               and then not Has (Text, "2026-01-06"),
+               "the text says none of it: " & Text);
+         end;
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end List_The_Stories;
 
    --  Answers every question with Answer, one fragment unless a test says
    --  something else, and notes what it was asked and whether the brain was
@@ -1798,12 +2025,16 @@ package body Synapse.Commands.Brain.Tests is
         (T, A_Stand_Restarts_The_Count'Access,
          "A stand about the topic of the folder restarts the count");
       Register_Routine (T, Forget_And_Unmark'Access, "Forget and unmark");
+      Register_Routine (T, Forget_A_Fragment'Access, "Forget a fragment");
       Register_Routine
         (T, A_Lesson_From_An_Experience'Access,
          "A lesson takes the place of the experience it is made from");
       Register_Routine
         (T, List_The_Experiences'Access,
          "List the experiences, as text and JSON");
+      Register_Routine
+        (T, List_The_Stories'Access,
+         "The JSON of list says what happened and how sure it is");
       Register_Routine
         (T, Sleep_Needs_Its_Switch'Access, "Sleep runs only when it is on");
       Register_Routine

@@ -403,12 +403,18 @@ package body Synapse.Brain.Store is
              (Experience_Path (Root) & " cannot be written");
    end Change_Experiences;
 
-   --  The entry that says E was written as Id.
-   function Remembered
-     (E : Experiences.Experience; Id : Unbounded_String) return Entries.Item
+   --  The entry that says E was written as Id, by its episode or by a run in
+   --  the background.
+   function Written
+     (E          : Experiences.Experience;
+      Id         : Unbounded_String;
+      By_Episode : Boolean) return Entries.Item
    is
       Source : constant String := To_String (E.What.Source);
-      Result : Entries.Item (Entries.Remembered);
+      Result : Entries.Item :=
+        (if By_Episode
+         then (Kind => Entries.Remembered, others => <>)
+         else (Kind => Entries.Stand_Written, others => <>));
    begin
       Result.At_Time := E.Changed;
       Result.Topic   := E.What.Topic;
@@ -417,7 +423,7 @@ package body Synapse.Brain.Store is
          Fragments.Take_Episode (Source, Result.Origin, Result.Episode);
       end if;
       return Result;
-   end Remembered;
+   end Written;
 
    procedure Remember
      (Root       : String;
@@ -446,11 +452,10 @@ package body Synapse.Brain.Store is
       if Why /= "" then
          return;
       end if;
-      if not By_Episode
-        or else Add
-                  (Root,
-                   Entries.Entry_Vectors.To_Vector
-                     (Remembered (New_One, New_Id), 1))
+      if Add
+           (Root,
+            Entries.Entry_Vectors.To_Vector
+              (Written (New_One, New_Id, By_Episode), 1))
       then
          Id := New_Id;
       else
@@ -493,15 +498,29 @@ package body Synapse.Brain.Store is
       end if;
    end Change_One;
 
-   procedure Forget (Root, Id : String; Why : out Unbounded_String) is
+   procedure Forget (Root, Id, Now : String; Why : out Unbounded_String) is
+      Gone : Entries.Item (Entries.Forgotten);
+
       procedure Delete
         (Items : in out Experiences.Experience_Vectors.Vector;
          Place : Positive) is
       begin
+         Gone.Topic := Items (Place).What.Topic;
          Items.Delete (Place);
       end Delete;
    begin
       Change_One (Root, Id, Delete'Access, Why);
+      if Why /= "" then
+         return;
+      end if;
+      Gone.At_Time := To_Unbounded_String (Now);
+      Gone.Target  := To_Unbounded_String (Id);
+      if not Add (Root, Entries.Entry_Vectors.To_Vector (Gone, 1)) then
+         Why :=
+           To_Unbounded_String
+             ("it was deleted, but " & Record_Path (Root)
+              & " cannot be written");
+      end if;
    end Forget;
 
    procedure Unmark (Root, Id, Now : String; Why : out Unbounded_String) is

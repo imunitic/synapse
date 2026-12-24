@@ -1,6 +1,6 @@
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { resetSettings, worldAt, type World } from './world.ts'
@@ -42,7 +42,7 @@ export function launchCard(page: Page, name: 'Shell' | 'Claude Code' | 'Codex' |
 // Opens a section of the rail and its panel, whatever it showed before.
 export async function openSection(
   page: Page,
-  section: 'Definitions' | 'Executions' | 'Vault' | 'Settings',
+  section: 'Definitions' | 'Executions' | 'Vault' | 'Brain' | 'Settings',
 ) {
   const button = page.getByRole('button', { name: section, exact: true })
   if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click()
@@ -63,6 +63,41 @@ export function editor(page: Page) {
 // Puts synapse.conf and the app's settings back as the world began.
 export function resetWorldSettings(): void {
   resetSettings(world())
+}
+
+// Takes away all that the brain of the world holds.
+export function emptyBrain(): void {
+  rmSync(join(world().work, 'brain'), { recursive: true, force: true })
+}
+
+function runOnBrain(program: 'synapse' | 'synapse-hook', args: string[], input: string): string {
+  const result = spawnSync(program, args, { cwd: world().root, input, encoding: 'utf8' })
+  if (result.status !== 0) {
+    throw new Error(`${program} ${args.join(' ')} failed: ${result.stderr}${result.error ?? ''}`)
+  }
+  return result.stdout.trim()
+}
+
+// Runs `synapse brain` with the text on its standard input, and gives what it prints: for `learn`
+// and `remember` the id of the new entry.
+export function brain(args: string[], text = ''): string {
+  return runOnBrain('synapse', ['brain', ...args], text)
+}
+
+// Sends a prompt to the hook as a new session of Claude Code does. A session is shown a fragment
+// only once, so each prompt has a session of its own.
+export function sendPrompt(prompt: string): void {
+  const session = `e2e-${randomBytes(4).toString('hex')}`
+  runOnBrain(
+    'synapse-hook',
+    ['prompt-context', '--harness', 'claude'],
+    JSON.stringify({
+      session_id: session,
+      cwd: world().root,
+      hook_event_name: 'UserPromptSubmit',
+      prompt,
+    }),
+  )
 }
 
 // Starts a run without a terminal from the command line, as the run dialog does not, and opens its

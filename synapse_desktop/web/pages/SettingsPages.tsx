@@ -778,18 +778,61 @@ function Graph() {
   )
 }
 
-function Brain() {
+// Whether the icon in the rail glows when the brain is used. Saved as soon as it is changed.
+function BrainGlowCard({ on }: { on: boolean }) {
+  const { save } = useConfig()
+  const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  async function change(next: boolean) {
+    setSaving(true)
+    try {
+      await save({ brainGlow: next })
+      setFailure(null)
+    } catch (error) {
+      setFailure(`Not saved: ${String(error)}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
-    <WithSynapseSettings>
-      {(loaded, changed) => (
-        <SettingsForm
-          title="Brain"
-          settings={settingsOf(loaded.settings, 'brain')}
-          write={loaded.write}
-          onChanged={changed}
+    <section className="card" aria-label="The icon of the brain">
+      <h2 className="card-title">The icon of the brain</h2>
+      <p className="muted">
+        The icon in the rail glows for about three seconds when something the brain holds comes up,
+        is used or stops a command, whatever page shows.
+      </p>
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={on}
+          disabled={saving}
+          onChange={(event) => void change(event.target.checked)}
         />
-      )}
-    </WithSynapseSettings>
+        <span>Let the icon glow when the brain is used</span>
+      </label>
+      {failure !== null && <p role="alert">{failure}</p>}
+    </section>
+  )
+}
+
+function Brain() {
+  const { state } = useConfig()
+  return (
+    <>
+      <WithSynapseSettings>
+        {(loaded, changed) => (
+          <SettingsForm
+            title="Brain"
+            settings={settingsOf(loaded.settings, 'brain')}
+            write={loaded.write}
+            onChanged={changed}
+          />
+        )}
+      </WithSynapseSettings>
+      {state.status === 'ready' && <BrainGlowCard on={state.config.brainGlow} />}
+    </>
   )
 }
 

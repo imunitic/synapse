@@ -78,7 +78,7 @@ package body Synapse.Brain.Entries is
             Add_Text (Members, "target", E.Target);
             Add_Text (Members, "found_by", Clean (E.Found_By));
 
-         when Unpinned | Condensed | Remembered =>
+         when Unpinned | Condensed | Remembered | Stand_Written =>
             Add_Text (Members, "target", E.Target);
 
          when Pinned =>
@@ -89,7 +89,7 @@ package body Synapse.Brain.Entries is
             end if;
 
          when Note_Changed | Retired | Contradiction | Joined | Linked
-            | Unlinked | Compared =>
+            | Unlinked | Compared | Forgotten =>
             Add_Text (Members, "target", E.Target);
             Add_Text (Members, "other", E.Other);
 
@@ -255,7 +255,7 @@ package body Synapse.Brain.Entries is
             Result.Target   := Text_Of (V, "target");
             Result.Found_By := Text_Of (V, "found_by");
 
-         when Unpinned | Condensed | Remembered =>
+         when Unpinned | Condensed | Remembered | Stand_Written =>
             Result.Target := Text_Of (V, "target");
 
          when Pinned =>
@@ -263,7 +263,7 @@ package body Synapse.Brain.Entries is
             Result.Severity := Severity_In (V);
 
          when Note_Changed | Retired | Contradiction | Joined | Linked
-            | Unlinked | Compared =>
+            | Unlinked | Compared | Forgotten =>
             Result.Target := Text_Of (V, "target");
             Result.Other  := Text_Of (V, "other");
 

@@ -2,6 +2,7 @@
 // local Node server in the web phase, Tauri commands later. The UI and the
 // domain layer depend on this interface only.
 
+import type { BrainMessage } from './brain.ts'
 import type {
   ChangedFileBytes,
   CommitLog,
@@ -81,6 +82,8 @@ export interface AppConfig {
   fontScale: number
   // Whether the app shows a system notification when a run starts waiting for a person.
   notifyWhenWaiting: boolean
+  // Whether the icon of the brain glows in the rail when the brain is used.
+  brainGlow: boolean
 }
 
 // How a Home card shows its pipeline's result: rows of a list, counts, or the summary.
@@ -530,6 +533,8 @@ export interface Transport {
   watch(place: WatchPlace, onChange: () => void): Unsubscribe
   // How much of each harness's limit is used: the last reading at once, then each new one.
   watchUsage(onEvent: (event: UsageEvent) => void): Unsubscribe
+  // What happens in the brain: `began` at once and whenever the host follows it anew, and each event.
+  watchBrain(onMessage: (message: BrainMessage) => void): Unsubscribe
   // The app links a program in one of the host's terminals sent to the page; only a host that
   // serves the page in a browser has them.
   watchLinks?(onLink: (link: string) => void): Unsubscribe

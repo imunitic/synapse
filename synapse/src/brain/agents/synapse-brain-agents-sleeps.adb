@@ -775,6 +775,9 @@ package body Synapse.Brain.Agents.Sleeps is
             else (others => <>));
 
          Changed : Core.Text_Lists.Set;
+
+         --  Those of which a fragment was forgotten, and that changed since.
+         Renewed : Core.Text_Lists.Set;
       begin
          for It of Changes.Changed loop
             declare
@@ -783,8 +786,15 @@ package body Synapse.Brain.Agents.Sleeps is
                At_Time : constant Long_Long_Integer :=
                  Seconds (To_String (It.Changed));
             begin
-               if N.Condensed = 0
-                 or else At_Time >= Seconds (To_String (N.Read_At))
+               if N.Forgotten_At /= ""
+                 and then At_Time > Seconds (To_String (N.Forgotten_At))
+               then
+                  Renewed.Include (Locator);
+               end if;
+               if (N.Forgotten_At = "" or else Renewed.Contains (Locator))
+                 and then
+                   (N.Condensed = 0
+                    or else At_Time >= Seconds (To_String (N.Read_At)))
                then
                   Changed.Include (Locator);
                   Found.Append (Candidate'(It.Locator, N.Used, At_Time));
@@ -799,6 +809,8 @@ package body Synapse.Brain.Agents.Sleeps is
                if N.Used > N.Condensed
                  and then Changes.Present.Contains (Locator)
                  and then not Changed.Contains (Locator)
+                 and then
+                   (N.Forgotten_At = "" or else Renewed.Contains (Locator))
                  and then
                    (N.Condensed = 0
                     or else

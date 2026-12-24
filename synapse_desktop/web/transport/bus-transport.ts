@@ -1,6 +1,7 @@
 // The Transport the pages use, over a Bus: each method is one message, or a choice inside one.
 // The pages keep the interface they had; what changed is what is behind it.
 
+import { brainMessageSchema, type BrainMessage } from '../../shared/brain.ts'
 import type { Bus } from '../../shared/bus.ts'
 import type {
   ChangedFileBytes,
@@ -342,6 +343,14 @@ export class BusTransport implements Transport {
     return this.bus.subscribe('usage', (data) => {
       const parsed = usageEventSchema.safeParse(data)
       if (parsed.success) onEvent(parsed.data)
+    })
+  }
+
+  // A message that does not parse is dropped.
+  watchBrain(onMessage: (message: BrainMessage) => void): Unsubscribe {
+    return this.bus.subscribe('brain', (data) => {
+      const parsed = brainMessageSchema.safeParse(data)
+      if (parsed.success) onMessage(parsed.data)
     })
   }
 

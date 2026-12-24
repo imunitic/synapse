@@ -149,6 +149,38 @@ describe('schema pages', () => {
   })
 })
 
+describe('the pages of the brain', () => {
+  const lesson = { kind: 'brain-entry', id: 'f-1a2b3c4d', title: 'Water the ferns' } as const
+  const stand = { kind: 'brain-entry', id: 'e-5e6f7a8b', title: 'Where it stands' } as const
+
+  it('are a page for each entry, named by its line in the list, opened once', () => {
+    expect(pageId(lesson)).toBe('brain-entry:f-1a2b3c4d')
+    expect(pageTitle(lesson)).toBe('Water the ferns')
+    expect(sidebarOf(lesson)).toBeNull()
+    const opened = run([
+      { type: 'openPage', page: lesson },
+      { type: 'openPage', page: stand },
+      { type: 'openPage', page: { ...lesson, title: 'Water the ferns twice' } },
+    ])
+    expect(opened.tabs.map((t) => t.id)).toEqual([
+      'brain-entry:f-1a2b3c4d',
+      'brain-entry:e-5e6f7a8b',
+    ])
+    expect(opened.activeId).toBe('brain-entry:f-1a2b3c4d')
+  })
+
+  it('belong to the section Brain, which the panel shows when one is opened', () => {
+    expect(sectionOf(lesson)).toEqual({ section: 'brain' })
+    expect(run([{ type: 'openPage', page: lesson }]).section).toBe('brain')
+  })
+
+  it('have a section in the rail that shows its panel, and hides it when chosen again', () => {
+    const shown = run([{ type: 'selectSection', section: 'brain' }])
+    expect(shown).toMatchObject({ section: 'brain', panelOpen: true })
+    expect(run([{ type: 'selectSection', section: 'brain' }], shown).panelOpen).toBe(false)
+  })
+})
+
 describe('the new note page', () => {
   it('is one tab, with its own id and title, that opening again does not repeat', () => {
     const page = { kind: 'new-note' } as const

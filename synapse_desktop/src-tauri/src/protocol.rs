@@ -40,8 +40,8 @@ pub fn code_of_status(status: u16) -> ErrorCode {
     }
 }
 
-/// What a client subscribes to: the files of a place, the events of a run, or the usage of the
-/// harnesses.
+/// What a client subscribes to: the files of a place, the events of a run, the usage of the
+/// harnesses, or what happens in the brain.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[serde(try_from = "String", into = "String")]
 pub struct Topic(String);
@@ -60,6 +60,7 @@ impl Topic {
             _ => matches!(
                 text,
                 "usage"
+                    | "brain"
                     | "links"
                     | "files.work"
                     | "files.definitions"

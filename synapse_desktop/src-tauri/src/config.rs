@@ -37,6 +37,7 @@ fn default_config() -> AppConfig {
         terminal_font_size: DEFAULT_TERMINAL_FONT_SIZE,
         font_scale: DEFAULT_FONT_SCALE,
         notify_when_waiting: true,
+        brain_glow: true,
     }
 }
 
@@ -165,6 +166,10 @@ fn default_notify_when_waiting() -> bool {
     true
 }
 
+fn default_brain_glow() -> bool {
+    true
+}
+
 /// The file as it is read: one written before a setting existed has its default.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -200,6 +205,8 @@ struct Stored {
     font_scale: u32,
     #[serde(default = "default_notify_when_waiting")]
     notify_when_waiting: bool,
+    #[serde(default = "default_brain_glow")]
+    brain_glow: bool,
 }
 
 /// A stored layout without the card that is gone.
@@ -291,6 +298,7 @@ pub fn load_stored(file: &Path) -> Result<AppConfig, HostError> {
         terminal_font_size: stored.terminal_font_size,
         font_scale: stored.font_scale,
         notify_when_waiting: stored.notify_when_waiting,
+        brain_glow: stored.brain_glow,
     }))
 }
 
@@ -617,6 +625,7 @@ pub fn merged(
         notify_when_waiting: patch
             .notify_when_waiting
             .unwrap_or(stored.notify_when_waiting),
+        brain_glow: patch.brain_glow.unwrap_or(stored.brain_glow),
     };
     if let Some(problem) = problem_with(&config) {
         return Err(HostError::bad_request(format!(

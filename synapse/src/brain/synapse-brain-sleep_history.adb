@@ -96,6 +96,11 @@ package body Synapse.Brain.Sleep_History is
             N.Gave_Fragments := True;
          end Note_Fragment;
 
+         procedure Note_Forgetting (N : in out Note) is
+         begin
+            N.Forgotten_At := E.At_Time;
+         end Note_Forgetting;
+
          procedure Remember (F : Fragments.Fragment) is
             Id    : constant String := To_String (F.Id);
             State : Fragment_State := (Last => F, Since => Place);
@@ -314,6 +319,12 @@ package body Synapse.Brain.Sleep_History is
                        (Result.Known (To_String (E.Target)).Last, E.Other));
                end if;
 
+            when Forgotten =>
+               By_Others.Exclude (To_String (E.Target));
+               if E.Other /= "" then
+                  With_Note (To_String (E.Other), Note_Forgetting'Access);
+               end if;
+
             when Joined =>
                --  It now also stands for what a person or an episode said.
                if By_Others.Contains (To_String (E.Other)) then
@@ -326,7 +337,7 @@ package body Synapse.Brain.Sleep_History is
                end if;
 
             when Searched | Pinned | Unpinned | Contradiction | Linked
-               | Unlinked =>
+               | Unlinked | Stand_Written =>
                null;
          end case;
       end Look_At;

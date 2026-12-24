@@ -142,9 +142,10 @@ Two things follow from this:
 synapse brain ask <text>        search the brain and then the vault
 synapse brain learn --cue ...   keep a small lesson, read from standard input
 synapse brain remember ...      keep what happened, or where the work stands, read from standard input
-synapse brain forget <id>       delete an experience
+synapse brain forget <id>       delete a fragment or an experience
 synapse brain unmark <id>       say that an experience is no fact after all
 synapse brain list              what the brain holds, contradictions, and searches that found nothing
+synapse brain log               what happened, the oldest first
 synapse brain pin <id>          never forget a fragment, and let it stop a command
 synapse brain unpin <id>        take the pin away
 synapse brain nap               work what is new into the brain now
@@ -177,6 +178,8 @@ The names of commands and options need no variants. The deep sleep gives a fragm
 
 To correct a fragment, learn the right one with `--corrects <id>`. The wrong one is taken out. When only its cues are wrong, give the same text with the right cues: they take the place of the old ones, and a cue that stays keeps its counts.
 
+To delete a fragment without a new one in its place, run `synapse brain forget <id>`. A pinned one is refused until you take its pin away with `synapse brain unpin <id>`. A fragment that came from a note stays away while the note is as it is. The brain can take the note in again only after the note has changed.
+
 This keeps an open point. It comes up when a prompt or a command names its matter, here `invoice export`:
 
 ```sh
@@ -205,6 +208,41 @@ What goes where:
 - **Nowhere:** everything else.
 
 The brain forgets on purpose. Knowledge that has to last belongs in a note.
+
+### What happened
+
+`synapse brain log` prints what happened in the brain, the oldest first. Without options it prints what happened today:
+
+```
+09:14 shop: f-1a2b3c4d came up, woken by 'deploy script' [claude:4f1c]
+09:15 shop: used f-1a2b3c4d, woken by 'deploy script' [claude:4f1c]
+09:40 everywhere: asked for 'invoice number'
+10:02 shop: forgot f-5e6f7a8b
+```
+
+Each line has the time, the topic, what happened, and the session when it is known. `everywhere` means that there is no topic. The date stands before the time when it is not today.
+
+These count as events:
+
+- A fragment or an experience came up, was used, or stopped a command.
+- Someone asked with `synapse brain ask`, or asked and nothing was found.
+- A fragment was learned or corrected, an experience was remembered, or one of either was forgotten.
+- A fragment was pinned or unpinned, got a cue or lost one, was joined with another, or was linked with another or no longer is.
+- The brain slept.
+
+What the nap lets go is no event: a fragment that no longer fits in the list, or an experience whose time is over. Neither is a use that the [deep sleep](#deep-sleep) finds later in a transcript, because it happened long before. It still counts as a use.
+
+`--since` takes a day, such as `2026-01-31`, or a time, such as `2026-01-31T15:00:00+01:00`. `--topic` prints only the events of one topic.
+
+`--format json` prints one object in each line. The second line above is then:
+
+```json
+{"at":"2026-01-31T09:15:20+01:00","topic":"shop","harness":"claude","session":"4f1c","event":"used","id":"f-1a2b3c4d","other":"","cue":"deploy script","query":""}
+```
+
+All members are always there, and `""` when there is nothing to say. `event` is one of `came_up`, `used`, `stopped`, `asked`, `found_nothing`, `learned`, `corrected`, `remembered`, `forgotten`, `pinned`, `unpinned`, `cue_added`, `cue_dropped`, `joined`, `linked`, `unlinked` and `slept`. `other` is the second fragment: the new one of a correction, the one that is gone after a join, or the other end of a link. `query` is the text of a search.
+
+With `--follow` the command does not end. It prints the events so far and then each new one as it happens, until you stop it with Ctrl+C. It only reads, so it changes nothing in the brain.
 
 ## The list and the nap
 
@@ -430,6 +468,8 @@ If `base.bin` is damaged or missing, the next nap builds it again from the recor
 - Which notes were written, renamed or deleted through `synapse`.
 - Every fragment with its triggers, and what became of it: pinned, corrected, joined, linked, no longer linked, dropped.
 - That a session remembered something, with the id of the experience.
+- That a fragment or an experience was forgotten with a command, by its id, and for a fragment of a note also which note.
+- That a run in the background wrote where a topic stands, with the id of the experience.
 - What the sleeps did, and the tokens the deep one used.
 - How far a session was read to bring where its topic stands up to date.
 - In `personality.jsonl`: the seed, each trait that was noticed with its session and time, what entered and left, and each reset. The text of a trait that left stays there.

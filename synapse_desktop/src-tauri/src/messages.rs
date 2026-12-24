@@ -317,6 +317,8 @@ pub struct AppConfig {
     pub font_scale: u32,
     /// Whether the app shows a system notification when a run starts waiting for a person.
     pub notify_when_waiting: bool,
+    /// Whether the icon of the brain glows in the rail when the brain is used.
+    pub brain_glow: bool,
 }
 
 /// Where the arranged Home cards show: ids top to bottom, per column.
@@ -463,6 +465,8 @@ pub struct AppConfigPatch {
     pub font_scale: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify_when_waiting: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brain_glow: Option<bool>,
 }
 
 /// A member that may be set to `null`, told apart from one that is absent.

@@ -54,6 +54,7 @@ async fn a_program_named_without_a_folder_is_started_without_forking_the_host() 
         terminal_font_size: 15,
         font_scale: 100,
         notify_when_waiting: true,
+        brain_glow: true,
     };
     // SAFETY: the handler only adds to an atomic.
     assert_eq!(

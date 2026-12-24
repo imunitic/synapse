@@ -30,6 +30,7 @@ import {
   worksIn,
 } from '../state/session-folders.ts'
 import { isLiveRun, openRunTerminal, reduce, startState, sidebarOf } from '../state/state.ts'
+import { BrainProvider } from '../state/BrainProvider.tsx'
 import { useAppLinks } from '../state/useAppLinks.ts'
 import { fileCount, ownerOf, useChanges, type ChangesSource } from '../state/useChanges.ts'
 import { useCodeIndexes } from '../state/useCodeIndexes.ts'
@@ -241,7 +242,7 @@ export function Shell() {
     dispatch(openRunTerminal(id, pipeline, input, folder, runName, selection))
   }
 
-  return (
+  const shell = (
     // The Home cards' state, and the timer that refreshes them whatever page shows.
     <HomeCardsProvider>
       <div className="shell">
@@ -535,4 +536,7 @@ export function Shell() {
       </div>
     </HomeCardsProvider>
   )
+  const brainShown =
+    (state.panelOpen && state.section === 'brain') || active?.page.kind === 'brain-entry'
+  return <BrainProvider listShown={brainShown}>{shell}</BrainProvider>
 }

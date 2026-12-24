@@ -230,7 +230,8 @@ package body Synapse.Brain.Light_Sleeps is
             when Episode_Began | Fired | Stopped | Searched | Gap
                | Trigger_Set | Pinned | Unpinned | Retired | Contradiction
                | Linked | Unlinked | Replayed | Slept | Asked | Condensed
-               | Compared | Remembered | Stand_Read =>
+               | Compared | Remembered | Stand_Read | Forgotten
+               | Stand_Written =>
                null;
          end case;
          Place := Place + 1;
