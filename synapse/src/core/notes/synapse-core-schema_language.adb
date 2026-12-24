@@ -1009,8 +1009,30 @@ package body Synapse.Core.Schema_Language is
      (JSON.Make_Object
         ([1 => (Key => To_Unbounded_String (Key), Item => Item)]));
 
+   --  Rule's members, then a `when` that skips the rule for a note without
+   --  the value Path. A rule cannot hold a null, so "is given" is "is true,
+   --  or is the empty text".
+   function Only_When_Given
+     (Rule : JSON.Value; Path : String) return JSON.Value
+   is
+      Members : Member_Lists.Vector;
+   begin
+      Add_Members (Members, Rule);
+      Add (Members, "when",
+           One_Member
+             ("or",
+              JSON.Make_Array
+                ([One_Member ("!", One_Member ("!", Var (Path))),
+                  One_Member
+                    ("==",
+                     JSON.Make_Array
+                       ([Var (Path), JSON.Make_String ("")]))])));
+      return To_Object (Members);
+   end Only_When_Given;
+
    --  The checks a Field's Unique (or `Type => Id`) and In_Vocabulary give,
-   --  in that order, each named "from field {name}".
+   --  in that order, each named "from field {name}". That of In_Vocabulary
+   --  skips a note without the field, unless the field is Required.
    procedure Add_Derived_Checks
      (Checks : in out Value_Lists.Vector; Part : Language.Item)
    is
@@ -1029,25 +1051,32 @@ package body Synapse.Core.Schema_Language is
               To_String (Attribute_Of (Part, "In_Vocabulary").Text);
             Listed     : constant JSON.Value :=
               Var ("vocabularies." & Vocabulary);
+
+            function If_Given (Rule : JSON.Value) return JSON.Value is
+              (if Flag (Part, "Required", False) then Rule
+               else Only_When_Given (Rule, Field));
          begin
             if Name_Of (Part, "Type") = "List" then
                Checks.Append
                  (With_Message
                     (Name,
-                     One_Member
-                       ("all",
-                        JSON.Make_Array
-                          ([Var (Field),
-                            One_Member
-                              ("in", JSON.Make_Array ([Var (""), Listed]))])),
+                     If_Given
+                       (One_Member
+                          ("all",
+                           JSON.Make_Array
+                             ([Var (Field),
+                               One_Member
+                                 ("in",
+                                  JSON.Make_Array ([Var (""), Listed]))]))),
                      Field & ": every value must be in " & Vocabulary
                      & ".conf"));
             else
                Checks.Append
                  (With_Message
                     (Name,
-                     One_Member
-                       ("in", JSON.Make_Array ([Var (Field), Listed])),
+                     If_Given
+                       (One_Member
+                          ("in", JSON.Make_Array ([Var (Field), Listed]))),
                      Field & ": not in " & Vocabulary & ".conf"));
             end if;
          end;

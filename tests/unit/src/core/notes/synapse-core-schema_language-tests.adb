@@ -521,8 +521,9 @@ package body Synapse.Core.Schema_Language.Tests is
       Doc : constant JSON.Value :=
         Document
           (Schema_With
-             ("Field project [Type => String, In_Vocabulary => ""p""];"
-              & LF
+             ("Field project [Type => String, Required => True,"
+              & " In_Vocabulary => ""p""];" & LF
+              & "Field area [Type => String, In_Vocabulary => ""a""];" & LF
               & "Field note_id [Type => String, Fixed => True,"
               & " Unique => True];" & LF
               & "Field tags [Type => List, Items => String,"
@@ -538,19 +539,30 @@ package body Synapse.Core.Schema_Language.Tests is
          & " ""in"": [{""var"": ""frontmatter.project""},"
          & " {""var"": ""vocabularies.p""}],"
          & " ""message"": ""frontmatter.project: not in p.conf""},"
+         & " {""name"": ""from field area"","
+         & " ""in"": [{""var"": ""frontmatter.area""},"
+         & " {""var"": ""vocabularies.a""}],"
+         & " ""when"": {""or"": [{""!"": {""!"":"
+         & " {""var"": ""frontmatter.area""}}},"
+         & " {""=="": [{""var"": ""frontmatter.area""}, """"]}]},"
+         & " ""message"": ""frontmatter.area: not in a.conf""},"
          & " {""name"": ""from field note_id"","
          & " ""on_create"": {""var"": ""id_is_unique""},"
          & " ""message"": ""frontmatter.note_id: identity already exists""},"
          & " {""name"": ""from field tags"","
          & " ""all"": [{""var"": ""frontmatter.tags""},"
          & " {""in"": [{""var"": """"}, {""var"": ""vocabularies.t""}]}],"
+         & " ""when"": {""or"": [{""!"": {""!"":"
+         & " {""var"": ""frontmatter.tags""}}},"
+         & " {""=="": [{""var"": ""frontmatter.tags""}, """"]}]},"
          & " ""message"": ""frontmatter.tags: every value must be in"
          & " t.conf""},"
          & " {""name"": ""Same"", ""eq"": [1, 1], ""message"": ""same""}]",
          "the derived checks, then the written one");
       Assert_JSON
         (JSON.Member_Value (JSON.Member_Value (Doc, "frontmatter"), "fields"),
-         "{""project"": {""type"": ""string"", ""required"": false},"
+         "{""project"": {""type"": ""string"", ""required"": true},"
+         & " ""area"": {""type"": ""string"", ""required"": false},"
          & " ""note_id"": {""type"": ""string"", ""required"": false,"
          & " ""mutable"": false},"
          & " ""tags"": {""type"": ""list"", ""required"": false,"
