@@ -75,6 +75,11 @@ package body Synapse.Brain.Sleep_History is
             S.Corrections.Append_Vector (E.Corrections);
          end Replay;
 
+         procedure Read_For_Stand (S : in out Episode) is
+         begin
+            S.Stand_Steps := E.Count;
+         end Read_For_Stand;
+
          procedure Note_Use (N : in out Note) is
          begin
             N.Used := Place;
@@ -263,6 +268,9 @@ package body Synapse.Brain.Sleep_History is
 
             when Remembered =>
                With_Episode (E, Note_Experience'Access);
+
+            when Stand_Read =>
+               With_Episode (E, Read_For_Stand'Access);
 
             when Slept =>
                --  A light sleep has no origin. It looks at none of this.

@@ -663,6 +663,71 @@ package body Synapse.Brain.Store.Tests is
          raise;
    end Remember_And_Open;
 
+   procedure A_Stand_That_Is_Not_The_Episodes_Own
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      use type Entries.Entry_Kind;
+      Dir  : constant Scratch := Make;
+      Root : constant String  := Path (Dir, "work");
+
+      Items         : Entries.Entry_Vectors.Vector;
+      Next          : Natural;
+      First, Second : Unbounded_String;
+      Refused, Why  : Unbounded_String;
+
+      function Stand
+        (Text : String; Is_Private : Boolean := False)
+         return Experiences.Experience
+      is
+         Result : Experiences.Experience := Lived ("");
+      begin
+         Result.Kind            := Experiences.Stand;
+         Result.What.Text       := +Text;
+         Result.What.Is_Private := Is_Private;
+         return Result;
+      end Stand;
+   begin
+      Assert (Add (Root, Made ("one")), "a record");
+      Remember
+        (Root, Stand ("The parser is next.", Is_Private => True), "", Usual,
+         First, Why, By_Episode => False);
+      Assert (Why = "", "is written, but: " & To_String (Why));
+      Assert
+        (Holds (Text_Of (Experience_Path (Root)), "The parser is next."),
+         "is in the file");
+
+      Remember
+        (Root, Stand ("The parser is done."), To_String (First), Usual,
+         Second, Why, By_Episode => False);
+      Assert (Why = "", "is replaced, but: " & To_String (Why));
+      Assert (Second /= First, "with a new id");
+      Assert
+        (Known (Root) (To_String (Second)).What.Is_Private,
+         "a private stand stays private");
+
+      Remember
+        (Root, Stand ("The parser is late."), To_String (First), Usual,
+         Refused, Why, By_Episode => False);
+      Assert (Why /= "", "the stand was replaced in the meantime");
+      Assert (Refused = "", "so there is no id");
+      Assert (Natural (Known (Root).Length) = 1, "one stand");
+      Assert
+        (Known (Root) (To_String (Second)).What.Text = "The parser is done.",
+         "and it stays as it was");
+
+      Record_File.Read_From (Record_Path (Root), 0, Items, Next);
+      Assert
+        (Natural (Items.Length) = 1
+         and then Items (1).Kind = Entries.Fragment_Made,
+         "nothing came to the record");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Stand_That_Is_Not_The_Episodes_Own;
+
    --  Every hook opens the brain, so a file that was never written must not
    --  cost each of them a pause. The fastest of some counts, because a busy
    --  machine makes single ones slow.
@@ -1275,6 +1340,9 @@ package body Synapse.Brain.Store.Tests is
          "A base replaced while it is read");
       Register_Routine
         (T, Remember_And_Open'Access, "Remember and open");
+      Register_Routine
+        (T, A_Stand_That_Is_Not_The_Episodes_Own'Access,
+         "A stand that is not the episode's own");
       Register_Routine
         (T, Two_Episodes_Remember_At_Once'Access,
          "Two episodes remember at once");

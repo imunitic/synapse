@@ -15,7 +15,7 @@ The boxes name the vault-relevant hooks; what each one does is here rather than 
 | Hook | Fires | What it does |
 |---|---|---|
 | `synapse-hook session-start` | `SessionStart` | Injects `Index.md`, or with a [brain](synapse-brain.md) its pinned fragments and where the work on the project stands instead. In a repository it also refreshes the code index and injects its area map, which needs no vault (see [synapse-graph.md](synapse-graph.md#how-agents-use-it)). Also spawns a detached vault pull, a no-op unless the resolved backend is `git`. |
-| `synapse-hook stop-nudge` | `Stop`, every 25 turns | Forces a real "did anything here belong in the vault?" check-in rather than relying on the agent to remember unprompted. With a brain it also asks for small lessons and for what happened, the latter already at the 8th turn when the session has kept none. |
+| `synapse-hook stop-nudge` | `Stop`, every 25 turns | Forces a real "did anything here belong in the vault?" check-in rather than relying on the agent to remember unprompted. With a brain it also asks for small lessons and for what happened, the latter already at the 8th turn when the session has kept none. With the deep sleep on it asks nothing at the 8th turn, and every 5 turns it starts a run in the background that [keeps where the topic stands up to date](synapse-brain.md#where-a-topic-stands-every-5-turns). |
 
 ## The vault
 
@@ -176,7 +176,10 @@ the Vault and not get written down?* This exists because "remember to write note
 exactly the shape of standing instruction that's easy to silently forget under task pressure — a
 periodic, mechanical prompt is more reliable than trusting recall alone. With a brain it asks what
 belongs in a note, what in the brain and what nowhere. A session with a brain that has kept no
-experience is asked for that alone at its 8th turn.
+experience is asked for that alone at its 8th turn. With the deep sleep on, and
+`SYNAPSE_BRAIN_STAND_TURNS` above 0, the 8th turn asks nothing. Every 5 turns the hook then starts a
+run in the background that writes where the topic stands; see
+[synapse-brain.md](synapse-brain.md#where-a-topic-stands-every-5-turns).
 
 The hooks around prompts and shell commands bring up what the brain knows, a line that names a note
 included; see [synapse-brain.md](synapse-brain.md#what-the-hooks-do).

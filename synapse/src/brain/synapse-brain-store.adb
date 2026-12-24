@@ -5,7 +5,6 @@ with GNAT.OS_Lib;
 with Synapse.Adapters.Atomic_File;
 with Synapse.Adapters.Dir_Lock;
 with Synapse.Adapters.File_Bytes;
-with Synapse.Brain.Fragments;
 with Synapse.Brain.Naps;
 with Synapse.Brain.Record_File;
 
@@ -421,11 +420,12 @@ package body Synapse.Brain.Store is
    end Remembered;
 
    procedure Remember
-     (Root     : String;
-      New_One  : Experiences.Experience;
-      Replaces : String;
-      Settings : Adapters.Brain_Settings.Settings;
-      Id, Why  : out Unbounded_String)
+     (Root       : String;
+      New_One    : Experiences.Experience;
+      Replaces   : String;
+      Settings   : Adapters.Brain_Settings.Settings;
+      Id, Why    : out Unbounded_String;
+      By_Episode : Boolean := True)
    is
       New_Id : Unbounded_String;
 
@@ -446,9 +446,11 @@ package body Synapse.Brain.Store is
       if Why /= "" then
          return;
       end if;
-      if Add
-          (Root,
-           Entries.Entry_Vectors.To_Vector (Remembered (New_One, New_Id), 1))
+      if not By_Episode
+        or else Add
+                  (Root,
+                   Entries.Entry_Vectors.To_Vector
+                     (Remembered (New_One, New_Id), 1))
       then
          Id := New_Id;
       else

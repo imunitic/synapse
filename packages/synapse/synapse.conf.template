@@ -65,7 +65,8 @@ SYNAPSE_GRAMMARS_DIR="$HOME/.cache/synapse/grammars"
 
 # What runs once a day: "off", "light" or "deep". "light" puts in order what the
 # brain holds, without a model. "deep" also sends transcripts and changed notes
-# to a model to find new fragments, and so uses tokens. Default light if unset.
+# to a model to find new fragments, keeps where a topic stands up to date during
+# a session, and so uses tokens. Default light if unset.
 #SYNAPSE_BRAIN_SLEEP=light
 
 # Which fragment leaves the full list: "oldest" or "random". Default oldest if
@@ -82,6 +83,11 @@ SYNAPSE_GRAMMARS_DIR="$HOME/.cache/synapse/grammars"
 # The most tokens the sleep runs of one day use, all harnesses together.
 # Default 300000 if unset.
 #SYNAPSE_BRAIN_SLEEP_TOKENS=300000
+
+# After how many turns of a session the brain writes anew where its topic stands,
+# in the background. Only with SYNAPSE_BRAIN_SLEEP=deep. 0 never does. Default 5
+# if unset.
+#SYNAPSE_BRAIN_STAND_TURNS=5
 
 # What happened in past sessions and where a topic stands. "on" or "off"; off neither brings it up nor writes it. Default on if unset.
 #SYNAPSE_BRAIN_EXPERIENCE=on

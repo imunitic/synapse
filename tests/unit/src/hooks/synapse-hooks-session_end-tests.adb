@@ -104,6 +104,49 @@ package body Synapse.Hooks.Session_End.Tests is
       end loop;
    end It_Starts_A_Nap_And_Nothing_Else;
 
+   procedure With_The_Deep_Sleep_It_Also_Starts_The_Stand
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+   begin
+      if On_Windows then
+         return;
+      end if;
+      for H in Agents.Claude .. Agents.Codex loop
+         declare
+            Dir : constant Scratch := Make;
+            F   : aliased Fixture;
+
+            Nap   : constant String := "brain nap" & LF;
+            Stand : constant String :=
+              "brain stand --session " & Agents.Image (H) & ":s1" & LF;
+
+            --  What the fake `synapse` was started with so far.
+            function Started return String is
+              (if Ada.Directories.Exists (Ran (Dir))
+               then Synapse.Adapters.File_Bytes.Read (Ran (Dir), 1_000)
+               else "");
+         begin
+            Use_Brain (F, Dir);
+            F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "deep");
+            End_Session
+              (F, Dir, H, Text => "{""session_id"": ""s1""}");
+            for Attempt in 1 .. 50 loop
+               exit when Started'Length >= Nap'Length + Stand'Length;
+               delay 0.1;
+            end loop;
+            Assert
+              (Started = Nap & Stand or else Started = Stand & Nap,
+               "a nap and the stand, in any order: " & Started);
+            Remove (Dir);
+         exception
+            when others =>
+               Remove (Dir);
+               raise;
+         end;
+      end loop;
+   end With_The_Deep_Sleep_It_Also_Starts_The_Stand;
+
    procedure Without_A_Brain_It_Does_Nothing
      (T : in out Test_Cases_Class)
    is
@@ -141,6 +184,9 @@ package body Synapse.Hooks.Session_End.Tests is
       Register_Routine
         (T, It_Starts_A_Nap_And_Nothing_Else'Access,
          "It starts a nap and nothing else");
+      Register_Routine
+        (T, With_The_Deep_Sleep_It_Also_Starts_The_Stand'Access,
+         "With the deep sleep it also starts the stand");
       Register_Routine
         (T, Without_A_Brain_It_Does_Nothing'Access,
          "Without a brain it does nothing");

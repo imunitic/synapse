@@ -35,7 +35,10 @@ package body Synapse.Hooks.Dispatch is
      "                   index and the code index map; with a brain, its" &
      " pinned" & LF &
      "                   fragments in place of the vault index" & LF &
-     "  session-end      SessionEnd: start a nap of the brain" & LF &
+     "  session-end      SessionEnd: start a nap of the brain and, with the" &
+     " deep" & LF &
+     "                   sleep on, bring where the topic stands up to date" &
+     LF &
      "  stop-nudge       Stop: the periodic capture check-in" & LF;
 
    function Harness_In

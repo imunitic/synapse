@@ -4,7 +4,7 @@ The **brain** is a small memory beside the vault that comes up by itself. The [v
 
 There is one brain for each person and machine. Claude Code, Codex and OpenCode share it: what a session in one of them learned comes up in the other two.
 
-The brain is on by default. Once a day it [sleeps](#sleep). The light sleep is on by default too, and puts in order what the brain holds. Only the deep sleep uses a model, and it is off until you turn it on. Everything else works without a model and uses no tokens except for the lines it gives the agent.
+The brain is on by default. Once a day it [sleeps](#sleep). The light sleep is on by default too, and puts in order what the brain holds. Only the deep sleep, and what comes with it, uses a model: once a day, and during a session to keep [where the topic stands](#where-a-topic-stands-every-5-turns) up to date. It is off until you turn it on. Everything else works without a model and uses no tokens except for the lines it gives the agent.
 
 After an update from a version without the brain, run `synapse configure <harness>` again for each harness. Until then the hooks do not name their harness, and the brain stays out.
 
@@ -106,9 +106,10 @@ They count beside the list. Options may stand between the words, so `docker --co
 | A prompt | Gives at most two fragments that fit, then at most one experience, and at most one line that points to a note. |
 | Before a shell command | A pinned fragment that fits stops the command once, with its text as the reason. Before a command that can't be taken back, any other fragment that fits does so too, unless the session was shown it already, it is a guess, or others wrote it. The same command runs when the agent sends it again. |
 | After a shell command | Notices when the command [acted on](#the-list-and-the-nap) a fragment the session was shown. Then looks up the command and its result together, and gives what fits, as with a prompt. |
-| The 8th turn | The stop hook asks for experience, when the session has kept none yet. With a personality it then also asks whether a trait showed. |
-| Every 25 turns | The stop hook asks what is worth keeping, and where: a note, the brain, or nowhere. It asks for experience too, and names at most one that may have become a fact. With a personality it also asks whether a trait showed. |
-| A session ends | Starts a [nap](#the-list-and-the-nap) in the background. |
+| Every 5 turns | With the deep sleep on, starts a run in the background that brings [where the topic stands](#where-a-topic-stands-every-5-turns) up to date. The session is told nothing. Without the deep sleep nothing happens. |
+| The 8th turn | The stop hook asks for experience, when the session has kept none yet. With a personality it then also asks whether a trait showed. With the deep sleep on it asks nothing at this turn. |
+| Every 25 turns | The stop hook asks what is worth keeping, and where: a note, the brain, or nowhere. It asks for experience too, and names at most one that may have become a fact. With a personality it also asks whether a trait showed. With the deep sleep on it does not ask where the topic stands, and asks the rest. |
+| A session ends | Starts a [nap](#the-list-and-the-nap) in the background. With the deep sleep on, also starts the run that brings where the topic stands up to date. |
 
 Each fragment, each experience and each note comes up once in a session, and again after the context was cleared or compacted.
 
@@ -133,7 +134,7 @@ This was measured with Claude Code 2.1.357, Codex 0.177.1 and OpenCode 2.5.1. In
 Two things follow from this:
 
 - In Codex a fragment for the state "after an error" does not come up, because the hook cannot tell that the command failed.
-- In OpenCode no nap starts at the end of a session. The next session starts it.
+- In OpenCode nothing starts at the end of a session. The next session starts the nap. Where the topic stands is brought up to date only during the session.
 
 ## The commands
 
@@ -150,10 +151,12 @@ synapse brain nap               work what is new into the brain now
 synapse brain sleep             put the brain in order, without a model
 synapse brain sleep --harness <name>
                                 the same, and then learn from past sessions with a model
+synapse brain stand --session <harness>:<id>
+                                bring where the topic of a session stands up to date, with a model
 synapse brain report            what the last sleep did
 ```
 
-The [CLI reference](cli.md) has every option.
+The [CLI reference](cli.md) has every option. The hooks run `stand` by themselves, and it works only with the deep sleep on.
 
 When `ask` finds nothing in the brain and the vault, it says that nothing is known about this here, and that the agent should look it up and not answer from memory. When only one of the two could be searched, it says that instead, because the other may still know it.
 
@@ -245,7 +248,7 @@ Each experience has a **matter**, the few words that name what it is about. They
 
 **Where a topic stands.** Each topic has one experience that says where it stands and what comes next. Every session there gets it at its start, in all three harnesses, so "let's go on" is enough. In a session outside of every repository the name of the topic is enough: "how far are we with the tax return?". The sessions share it: each changes what is different now and leaves the rest. It is replaced only with `--replaces` and its id, so that no session overwrites what another one wrote in the meantime.
 
-**Who writes it.** The session itself, when the stop hook asks, or when you say so. When a session wrote none, the [deep sleep](#deep-sleep) does it later, if it is on.
+**Who writes it.** The session itself, when the stop hook asks, or when you say so. With the [deep sleep](#deep-sleep) on, the brain writes where the topic stands by itself, [every 5 turns](#where-a-topic-stands-every-5-turns) and at the end of a session, and the stop hook asks only for the other experiences. When a session wrote none of those, the deep sleep does it later.
 
 **How much, and for how long:**
 
@@ -344,6 +347,24 @@ The questions hold text that others may have written, such as a web page an agen
 
 The deep sleep only reads the vault. It writes nothing but the brain's own files.
 
+### Where a topic stands, every 5 turns
+
+[Where a topic stands](#experience) helps the next session only when it is right, and an agent at work forgets to write it down. So with `SYNAPSE_BRAIN_SLEEP` set to `deep`, the brain writes it itself while you work. Every 5 turns, and when a session ends, a hook starts a run in the background. The session does not wait for it and is told nothing. The run does this:
+
+1. It reads what is new in the transcript of the session since the last time.
+2. It asks the default model of the harness the session runs in what is different now. The model carries on what is there, changes what is no longer true and leaves the rest. It is asked for what a repository cannot tell: what is being done, why, what was decided and what comes next. When another session wrote it after some of the new steps, the model only adds what is missing from those, and carries it on with the later ones.
+3. It writes the answer. When what is there is still right, or the new part is about something other than the topic, it stays as it is.
+
+When nothing new happened, nobody is asked. When another session wrote where the topic stands while the model was asked, that text stays, and the next run starts from it. Only one run at a time works on a topic; another one waits for it, up to 5 minutes. When a run fails, everything stays as it was, and the next one makes up for it.
+
+You or the agent can still write it with `synapse brain remember --stand`. When that is about the topic of the folder, the 5 turns begin again. The first text a run writes for a topic is private, because nobody has looked at it. Later ones are private when the one before was.
+
+**What the model sees:** the new part of the transcript, a few steps before it and where the topic stood. As in the deep sleep, the transcript goes only to the harness it was made in, secrets that Synapse recognises are taken out, and the model [cannot act](#what-the-model-can-do) on what it reads. Where the topic stood may have been written by a session of another harness.
+
+**What it costs:** an estimated 5,000 to 10,000 tokens for each run with Claude Code, and 20,000 or more with Codex, because its own instructions are longer. There is no limit for a day, and these tokens do not count against `SYNAPSE_BRAIN_SLEEP_TOKENS`. To have fewer runs, set `SYNAPSE_BRAIN_STAND_TURNS` to a higher number. With 0 there are none, and the stop hook asks the agent again.
+
+**Check before acting on it.** The text may name the state of a branch or a pull request, but git and the host know it better. A session looks it up there before it acts on it.
+
 ## Personality
 
 Every session starts as the same standard agent. With a **personality** it starts with a character of its own: how it talks, what it finds interesting, how it goes about its work. All sessions of Claude Code, Codex and OpenCode share one, and each gets it at its start.
@@ -393,8 +414,9 @@ Everything is in the folder `brain/` under the work directory, `~/.cache/synapse
 | `experience.jsonl` | The experiences, one line of JSON for each. What is forgotten or deleted is taken out of it. |
 | `personality.jsonl` | The personality, one line of JSON for each change. It is only added to. |
 | `reports/` | The reports of both sleeps, one file for each day. |
-| `sleep-work/` | An empty folder in which the deep sleep starts the harness. |
+| `sleep-work/` | An empty folder in which the harness is started when its model is asked, by the deep sleep and by the run that writes where a topic stands. |
 | `nap.lock`, `sleep.lock` | There while a nap or a sleep is at work. |
+| `stand-<hash>.lock` | There while a run brings where a topic stands up to date, one for each topic. |
 | `experience.lock` | There while the experiences are written. |
 | `personality.lock` | There while the personality is written. |
 
@@ -409,6 +431,7 @@ If `base.bin` is damaged or missing, the next nap builds it again from the recor
 - Every fragment with its triggers, and what became of it: pinned, corrected, joined, linked, no longer linked, dropped.
 - That a session remembered something, with the id of the experience.
 - What the sleeps did, and the tokens the deep one used.
+- How far a session was read to bring where its topic stands up to date.
 - In `personality.jsonl`: the seed, each trait that was noticed with its session and time, what entered and left, and each reset. The text of a trait that left stays there.
 
 ### What is not recorded
@@ -430,9 +453,10 @@ The settings are in `synapse.conf`. `synapse config set <KEY> <value>` changes t
 | Experience: it neither comes up nor is written | `SYNAPSE_BRAIN_EXPERIENCE` to `off` |
 | The personality: it is neither loaded nor changed | `SYNAPSE_PERSONALITY` to `off` |
 | Both sleeps | `SYNAPSE_BRAIN_SLEEP` to `off` |
-| Only the deep sleep, the one with a model (off by default) | `SYNAPSE_BRAIN_SLEEP` to `light` |
+| Everything that asks a model: the deep sleep and the runs every 5 turns (off by default) | `SYNAPSE_BRAIN_SLEEP` to `light` |
+| Only the runs every 5 turns and at the end of a session | `SYNAPSE_BRAIN_STAND_TURNS` to `0` |
 
-With `SYNAPSE_BRAIN_SLEEP` set to `deep`, both sleeps run. Any other value counts as `light`.
+With `SYNAPSE_BRAIN_SLEEP` set to `deep`, both sleeps run, and the brain writes where a topic stands. Any other value counts as `light`.
 
 With the brain off as a whole, the hooks behave as they did before there was one, and nothing is recorded. What the brain knows stays on disk and is there again when you switch it on. The other settings, such as the size of a list, are in the [configuration reference](synapse-config.md).
 
@@ -454,7 +478,9 @@ To delete only the personality, delete `personality.jsonl`. The rest of the brai
 - The brain is not shared between machines. A second machine starts its own from the vault, without the lessons, pins and experiences of the first.
 - A question to a model has no time limit. One that hangs keeps other sleeps away for up to two hours, but no session waits for it.
 - With OpenCode on Windows, a long question of the deep sleep fails, because the system limits the length of a command line.
-- A session of fewer than 8 turns is not asked for experience. It leaves some only when you say so, or when the deep sleep is on.
+- A session of fewer than 8 turns is not asked for experience, and with the deep sleep on none is asked before the 25th turn. A short session leaves some only when you say so, or when the deep sleep is on.
+- OpenCode does not tell when a session ends. What happened after the last run is missing from where the topic stands until the session goes on. The deep sleep makes up for it only when the session kept no experience itself.
+- A run that brings where a topic stands up to date reads at most 60 KB of new steps. When there are more, it reads only the newest.
 - An agent learns the id of its session when the session starts. With experience switched off it learns it only when the stop hook asks; before that, it can give a note as the source of a lesson.
 - A trait that the model words in a new way counts as a new one, unless it sees that it is one of those it was given.
 - The deep sleep does not go back to what it has read. Sessions it read before there was a seed do not count for the personality.

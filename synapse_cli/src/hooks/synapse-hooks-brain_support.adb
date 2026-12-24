@@ -177,4 +177,19 @@ package body Synapse.Hooks.Brain_Support is
          null;
    end Nap_If_Due;
 
+   procedure Start_Stand (Env : Environment; S : Session) is
+      Args    : Synapse.Core.Text_Lists.Vector;
+      Ignored : Boolean;
+   begin
+      Args.Append (To_Unbounded_String ("brain"));
+      Args.Append (To_Unbounded_String ("stand"));
+      Args.Append (To_Unbounded_String ("--session"));
+      Args.Append (To_Unbounded_String (Name_Of (S)));
+      Adapters.System_Spawner.Spawn_Detached
+        (Common.Synapse_Program (Env), Args, Ignored);
+   exception
+      when others =>
+         null;
+   end Start_Stand;
+
 end Synapse.Hooks.Brain_Support;

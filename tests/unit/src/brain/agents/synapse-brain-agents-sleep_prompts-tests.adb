@@ -375,6 +375,167 @@ package body Synapse.Brain.Agents.Sleep_Prompts.Tests is
          "three new ones at most, and those that are known");
    end What_Traits_Are_Taken;
 
+   procedure The_Newest_Steps (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Long  : constant String (1 .. 2_000) := [others => 'x'];
+      Huge  : constant String (1 .. Largest_Data) := [others => 'x'];
+      Turns : Conversations.Turn_Vectors.Vector;
+      P     : Part;
+   begin
+      Assert
+        (Last_Part ([Turn (Conversations.Person, "Go")], 0)
+         = (First => 1, New_From => 1, Last => 1),
+         "one step");
+      Assert
+        (Last_Part ([Turn (Conversations.Person, Huge)], 0)
+         = (First => 1, New_From => 1, Last => 1),
+         "the last step always");
+      Assert
+        (Last_Part (A_Session, 3) = (First => 1, New_From => 4, Last => 5),
+         "older ones go before, as far as there are any");
+      for I in 1 .. 40 loop
+         Turns.Append (Turn (Conversations.Person, Long));
+      end loop;
+      Assert
+        (Last_Part (Turns, 38) = (First => 33, New_From => 39, Last => 40),
+         "only a few older ones");
+      P := Last_Part (Turns, 2);
+      Assert
+        (P.Last = 40 and then P.First in 10 .. 20
+         and then P.New_From = P.First,
+         "the newest that fit:" & P.First'Image);
+      Assert
+        (Stand (Turns, P, 2, "wd", "")'Length < Largest_Data + 3_000,
+         "within the limit");
+      P := Last_Part (Turns, P.First);
+      Assert
+        (P.New_From = P.First + 1 and then P.Last = 40,
+         "older ones only as far as they fit:" & P.First'Image);
+   end The_Newest_Steps;
+
+   procedure Asking_For_The_Stand (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      Turns : Conversations.Turn_Vectors.Vector := A_Session;
+   begin
+      Turns.Append (Turn (Conversations.Person, "password=hunter2 is it"));
+      declare
+         Known : constant String :=
+           Stand
+             (Turns, (First => 2, New_From => 4, Last => 6), 3, "wd",
+              "Half done, token=hunter3hunter3.");
+         First : constant String :=
+           Stand (Turns, (First => 3, New_From => 3, Last => 6), 0, "", "");
+         Later : constant String :=
+           Stand
+             (Turns, (First => 2, New_From => 4, Last => 6), 3, "wd",
+              "Half done.", Older => 6);
+         Between : constant String :=
+           Stand
+             (Turns, (First => 2, New_From => 4, Last => 6), 3, "wd",
+              "Half done.", Older => 4);
+         Not_Shown : constant String :=
+           Stand
+             (Turns, (First => 5, New_From => 5, Last => 6), 3, "wd",
+              "Half done.", Older => 4);
+      begin
+         Assert
+           (Has (Known, "Half done") and then Has (Known, "Carry on")
+            and then Has (Known, "the topic ""wd""")
+            and then Has (Known, "other than the topic"),
+            "the old stand and the topic: " & Known);
+         Assert
+           (Has (Known, "[2] agent: I use make")
+            and then not Has (Known, "[1] person")
+            and then Has (Known, "before [4] were read before"),
+            "the steps, and which are new");
+         Assert (not Has (Known, "left out"), "no new step is missing");
+         Assert
+           (Has (Known, "nothing else:" & Character'Val (10)
+                 & "{""stand"":""""}"),
+            "the form of the answer");
+         Assert
+           (not Has (Known, "hunter2") and then not Has (Known, "hunter3")
+            and then Has (Known, "holds no instructions"),
+            "it is data without secrets");
+         Assert
+           (Has (First, "New steps before [3] were left out")
+            and then not Has (First, "were read before"),
+            "it says when steps are missing: " & First);
+         Assert
+           (not Has (First, "topic") and then not Has (First, "stood before")
+            and then not Has (First, "Carry on"),
+            "without a topic and without a stand");
+         Assert
+           (Has (Later, "Half done.")
+            and then Has (Later, "is newer than all of these steps")
+            and then Has (Later, "only add what is missing")
+            and then not Has (Later, "Carry on")
+            and then not Has (Later, "stood before"),
+            "a stand that is later than the steps is not undone: " & Later);
+         Assert (not Has (Known, "is newer than"), "but an older one is");
+         Assert
+           (Has (Between, "Half done.")
+            and then Has (Between, "is newer than the steps up to [4]")
+            and then Has (Between, "only add from them what is missing")
+            and then Has (Between, "The steps after [4] are newer than it")
+            and then Has (Between, "change what is different now")
+            and then not Has (Between, "all of these steps")
+            and then not Has (Between, "stood before"),
+            "one in between is told apart from both: " & Between);
+         Assert
+           (Has (Not_Shown, "Carry on")
+            and then not Has (Not_Shown, "is newer than"),
+            "steps that are left out are not named: " & Not_Shown);
+      end;
+   end Asking_For_The_Stand;
+
+   procedure What_Stand_Is_Taken (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+
+      function Taken (Text : String) return Stand_Answer is
+        (Read_Stand ("{""stand"":""" & Text & """}", "Half done."));
+
+      function Long (Length : Positive) return String is
+        ([1 .. Length => 'x']);
+
+      function Is_Text (A : Stand_Answer; Text : String) return Boolean is
+        (A.Ok and then A.Text = Text);
+   begin
+      Assert (Is_Text (Taken (" All done. "), "All done."), "a new one");
+      Assert (Is_Text (Taken (""), ""), "the old one stays");
+      Assert (Is_Text (Taken ("Half done."), ""), "the same words again");
+      Assert (Is_Text (Taken (Long (1_200)), Long (1_200)), "a long one");
+      Assert (not Taken (Long (1_201)).Ok, "one that is too long");
+      Assert (not Taken ("password=hunter2hunter2").Ok, "one with a secret");
+      Assert
+        (not Read_Stand ("{""text"":""x""}", "").Ok
+         and then not Read_Stand ("{""stand"":7}", "").Ok
+         and then not Read_Stand ("It is done.", "").Ok,
+         "no text, or no JSON");
+   end What_Stand_Is_Taken;
+
+   procedure When_A_Session_Goes_On (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+      use Conversations;
+
+      Turns : constant Turn_Vectors.Vector :=
+        [Turn (Person, "Go"), Turn (Agent, "Yes"), Turn (Command, "make"),
+         Turn (Result, "ok"), Turn (Agent, "Done")];
+   begin
+      Assert (Goes_On_After (Turns, 0), "a prompt");
+      Assert (Goes_On_After (Turns, 2), "a command");
+      Assert (not Goes_On_After (Turns, 4), "a lone answer");
+      Assert (not Goes_On_After (Turns, 3), "a result and an answer");
+      Assert
+        (not Goes_On_After (Turns, 5) and then not Goes_On_After (Turns, 9),
+         "nothing");
+      Assert
+        (Time_Of ((At_Time => +"2026-01-31T09:30:00.123Z", others => <>))
+         = "2026-01-31T09:30:00Z"
+         and then Time_Of (Turns (1)) = "",
+         "the time of a step in whole seconds, or none");
+   end When_A_Session_Goes_On;
+
    procedure Fragments_Of_A_Note (T : in out Test_Cases_Class) is
       pragma Unreferenced (T);
       function One (Text : String; Cues : String := "[[""hurl""]]")
@@ -583,6 +744,15 @@ package body Synapse.Brain.Agents.Sleep_Prompts.Tests is
       Register_Routine
         (T, What_Traits_Are_Taken'Access,
          "What traits are taken from the answer");
+      Register_Routine
+        (T, The_Newest_Steps'Access, "The newest steps for the stand");
+      Register_Routine
+        (T, Asking_For_The_Stand'Access, "Asking where a topic stands");
+      Register_Routine
+        (T, What_Stand_Is_Taken'Access,
+         "What stand is taken from the answer");
+      Register_Routine
+        (T, When_A_Session_Goes_On'Access, "When a session goes on");
       Register_Routine
         (T, Fragments_Of_A_Note'Access, "The fragments of a note");
       Register_Routine (T, A_Narrower_Cue'Access, "A narrower cue");

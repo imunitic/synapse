@@ -108,6 +108,9 @@ package body Synapse.Brain.Entries.Tests is
             Result.Count := 12;
             Result.Corrections := [3, 9];
 
+         when Stand_Read =>
+            Result.Count := 12;
+
          when Slept =>
             Result.Text := +"reports/2026-12-23.md";
 

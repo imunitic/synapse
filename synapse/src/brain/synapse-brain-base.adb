@@ -950,8 +950,9 @@ package body Synapse.Brain.Base is
             Add_Opener (B, E);
             Use_Target (B, E, Ordinal, Settings);
 
-         --  Only the sleep run reads the last four.
-         when Searched | Asked | Condensed | Compared | Remembered =>
+         --  Only the runs in the background read the last five.
+         when Searched | Asked | Condensed | Compared | Remembered
+            | Stand_Read =>
             null;
 
          when Gap =>

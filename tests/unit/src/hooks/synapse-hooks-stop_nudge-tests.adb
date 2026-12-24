@@ -1,10 +1,12 @@
 with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
+with GNAT.OS_Lib;
 with Synapse.Adapters.File_Bytes;
 with Synapse.Brain.Agents;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Personalities;
+with Synapse.Commands.Turn_Counts;
 with Synapse.Hooks.Common;
 with Synapse.Test_Brain;
 with Synapse.Test_Environment;
@@ -595,6 +597,228 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
          raise;
    end With_A_Personality_It_Asks_For_A_Trait;
 
+   --  Turns on the brain that writes the stand by itself.
+   procedure Use_Deep_Brain (F : aliased in out Fixture; Dir : Scratch) is
+   begin
+      Synapse.Test_Brain.Use_Brain (F, Dir);
+      F.Vars.Set ("HOME", Path (Dir, "home"));
+      F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "deep");
+   end Use_Deep_Brain;
+
+   --  Counts a turn of the Claude session Sid, or of a subagent of it, and
+   --  says whether the stand is due.
+   function Stand_Due
+     (F        : aliased in out Fixture;
+      Dir      : Scratch;
+      Sid      : String;
+      Subagent : Boolean := False) return Boolean is
+   begin
+      Feed
+        (F,
+         "{""session_id"": """ & Sid & """"
+         & (if Subagent then ", ""agent_id"": ""a""" else "") & "}");
+      return
+        Tick
+          (Env (F), Path (Dir, "home"), Sid,
+           Brain_Support.Session_Of
+             (Env (F), Common.Read (Env (F)), Agents.Claude)).Stand_Due;
+   end Stand_Due;
+
+   procedure The_Stand_Is_Due_Every_Fifth_Turn
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Use_Deep_Brain (F, Dir);
+      for I in 1 .. 25 loop
+         Assert
+           (Stand_Due (F, Dir, "s1") = (I mod 5 = 0),
+            "every 5th turn, also with a check-in:" & I'Image);
+      end loop;
+      for I in 1 .. 3 loop
+         Assert (not Stand_Due (F, Dir, "s1"), "not yet");
+      end loop;
+      Synapse.Commands.Turn_Counts.Restart_Stand (Env (F), "s1");
+      for I in 1 .. 5 loop
+         Assert
+           (Stand_Due (F, Dir, "s1") = (I = 5),
+            "5 more turns after a stand was written:" & I'Image);
+      end loop;
+      F.Vars.Set ("SYNAPSE_BRAIN_STAND_TURNS", "3");
+      for I in 1 .. 6 loop
+         Assert
+           (Stand_Due (F, Dir, "s2") = (I mod 3 = 0),
+            "the number comes from the setting:" & I'Image);
+      end loop;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end The_Stand_Is_Due_Every_Fifth_Turn;
+
+   procedure The_Stand_Is_Never_Due_Without_The_Deep_Sleep
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+
+      procedure Never
+        (Sid, Name, Value : String; Subagent : Boolean := False) is
+      begin
+         Use_Deep_Brain (F, Dir);
+         if Name /= "" then
+            F.Vars.Set (Name, Value);
+         end if;
+         for I in 1 .. 10 loop
+            Assert
+              (not Stand_Due (F, Dir, Sid, Subagent),
+               Sid & " at turn" & I'Image);
+         end loop;
+         Assert
+           (not Ada.Directories.Exists
+              (Synapse.Commands.Turn_Counts.Path
+                 (Path (Dir, "home"), Sid,
+                  Synapse.Commands.Turn_Counts.Stand)),
+            "and no count is made: " & Sid);
+      end Never;
+   begin
+      Never ("subagent", "", "", Subagent => True);
+      Never ("light", "SYNAPSE_BRAIN_SLEEP", "light");
+      Never ("zero", "SYNAPSE_BRAIN_STAND_TURNS", "0");
+      F.Vars.Set ("SYNAPSE_BRAIN_STAND_TURNS", "5");
+      Never ("experience", "SYNAPSE_BRAIN_EXPERIENCE", "off");
+      F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "on");
+      Never ("brain", "SYNAPSE_BRAIN", "off");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end The_Stand_Is_Never_Due_Without_The_Deep_Sleep;
+
+   procedure It_Starts_The_Run_For_The_Stand_And_Says_Nothing
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir  : constant Scratch := Make;
+      F    : aliased Fixture;
+      Hook : Environment := Env (F);
+      Ran  : constant String := Path (Dir, "ran.txt");
+
+      --  What the fake `synapse` beside the hook was started with so far.
+      function Started return String is
+        (if Ada.Directories.Exists (Ran)
+         then Synapse.Adapters.File_Bytes.Read (Ran, 1_000)
+         else "");
+   begin
+      if GNAT.OS_Lib.Directory_Separator = '\' then
+         Remove (Dir);
+         return;
+      end if;
+      Use_Deep_Brain (F, Dir);
+      Ada.Directories.Create_Path (Path (Dir, "bin"));
+      Synapse.Adapters.File_Bytes.Write
+        (Path (Dir, "bin/synapse"),
+         "#!/bin/sh" & LF & "echo ""$*"" >> '" & Ran & "'" & LF);
+      GNAT.OS_Lib.Set_Executable (Path (Dir, "bin/synapse"));
+      Hook.Argv0 := To_Unbounded_String (Path (Dir, "bin/synapse-hook"));
+      for I in 1 .. 5 loop
+         Assert (Started = "", "nothing before the 5th turn");
+         Feed (F, "{""session_id"": ""s1""}");
+         Run (Hook, Agents.Claude);
+      end loop;
+      Assert
+        (F.Console.Out_Text = "" and then F.Console.Err_Text = "",
+         "nothing is said");
+      for Attempt in 1 .. 50 loop
+         exit when Started /= "";
+         delay 0.1;
+      end loop;
+      Assert
+        (Started = "brain stand --session claude:s1" & LF,
+         "the run: " & Started);
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end It_Starts_The_Run_For_The_Stand_And_Says_Nothing;
+
+   procedure It_Does_Not_Ask_For_A_Stand_The_Brain_Writes
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+      Id  : Unbounded_String;
+
+      --  The question at the 8th turn with the setting Name at Value, from a
+      --  count that begins.
+      function At_The_Eighth (Name, Value : String) return String is
+      begin
+         F.Vars.Set (Name, Value);
+         if Ada.Directories.Exists (Path (Dir, "home/.claude/state")) then
+            Ada.Directories.Delete_Tree (Path (Dir, "home/.claude/state"));
+         end if;
+         return After_Turns (F, "s1", 8);
+      end At_The_Eighth;
+   begin
+      Use_Deep_Brain (F, Dir);
+      Synapse.Test_Brain.Seed (Dir, "Curious.");
+      Synapse.Test_Brain.Remember
+        (Dir, "here", Id, Synapse.Brain.Experiences.Stand);
+      declare
+         --  Quiet up to the 24th turn, so also at the 8th.
+         Text : constant String := After_Turns (F, "s1", 25);
+      begin
+         Assert
+           (not Has (Text, "--stand")
+            and then not Has (Text, "Memory of here"),
+            "not the stand: " & Text);
+         Assert
+           (Has (Text, "\n\nKeep what happened, at most 5 more")
+            and then Has (Text, "synapse brain remember --matter")
+            and then
+              Has (Text, "name it in the command with `--topic <name>`"),
+            "what happened, in one command: " & Text);
+         Assert
+           (Has (Text, "synapse brain learn")
+            and then Has (Text, "a note in Synapse Vault")
+            and then Has (Text, "Did a trait of your own character show"),
+            "and everything else: " & Text);
+      end;
+      declare
+         Light : constant String :=
+           At_The_Eighth ("SYNAPSE_BRAIN_SLEEP", "light");
+      begin
+         Assert
+           (Has (Light, "has reached 8 turns")
+            and then Has (Light, "synapse brain remember --stand")
+            and then Has (Light, "Then keep what happened, at most")
+            and then Has (Light, "name it in both commands with `--topic"),
+            "light asks at the 8th turn as before: " & Light);
+         Assert
+           (Has (After_Turns (F, "s1", 17), "synapse brain remember --stand"),
+            "and at the 25th");
+         F.Vars.Set ("SYNAPSE_BRAIN_SLEEP", "deep");
+         Assert
+           (At_The_Eighth ("SYNAPSE_BRAIN_STAND_TURNS", "0") = Light,
+            "and so does deep with 0 turns");
+         Assert
+           (Has (After_Turns (F, "s1", 17), "synapse brain remember --stand"),
+            "also at the 25th");
+      end;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end It_Does_Not_Ask_For_A_Stand_The_Brain_Writes;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
@@ -638,6 +862,18 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
       Register_Routine
         (T, With_A_Personality_It_Asks_For_A_Trait'Access,
          "With a personality it asks for a trait");
+      Register_Routine
+        (T, The_Stand_Is_Due_Every_Fifth_Turn'Access,
+         "The stand is due every fifth turn");
+      Register_Routine
+        (T, The_Stand_Is_Never_Due_Without_The_Deep_Sleep'Access,
+         "The stand is never due without the deep sleep");
+      Register_Routine
+        (T, It_Starts_The_Run_For_The_Stand_And_Says_Nothing'Access,
+         "It starts the run for the stand and says nothing");
+      Register_Routine
+        (T, It_Does_Not_Ask_For_A_Stand_The_Brain_Writes'Access,
+         "It does not ask for a stand the brain writes");
    end Register_Tests;
 
 end Synapse.Hooks.Stop_Nudge.Tests;

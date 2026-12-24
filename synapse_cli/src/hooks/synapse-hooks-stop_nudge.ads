@@ -13,6 +13,11 @@ with Synapse.Hooks.Brain_Support;
 --  person seeded a personality, each of these check-ins also asks whether a
 --  trait of it showed.
 --
+--  With the deep sleep on, the brain writes by itself where the topic of the
+--  session stands: every few turns this hook starts a run for it, detached,
+--  and says nothing about it. The check-ins then do not ask for the stand,
+--  and the 8th turn asks nothing.
+--
 --  Vault sync is not driven from here: a git-backed vault commits from
 --  inside its store's write and pushes on its own threshold. `Pull` runs once
 --  per session, started detached by `session-start`.
@@ -27,6 +32,8 @@ package Synapse.Hooks.Stop_Nudge is
       Due   : Boolean := False;
       --  The turns counted so far in this session.
       Total : Natural := 0;
+      --  The stand of the topic is to be written now, in the background.
+      Stand_Due : Boolean := False;
    end record;
 
    --  Counts a turn of the session Sid in the home's state directory and says

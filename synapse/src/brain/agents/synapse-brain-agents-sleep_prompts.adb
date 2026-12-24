@@ -15,8 +15,12 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
 
    LF : constant Character := Character'Val (10);
 
-   --  How many replayed turns a part begins with.
+   --  How many turns that were read before a part begins with.
    Turns_Before : constant := 6;
+
+   --  How many bytes a stand is asked to have. A model does not count them and
+   --  goes over by a tenth, and what is longer than Largest_Text is refused.
+   Stand_Size : constant := 900;
 
    --  The most cues of one fragment, variants included.
    Most_Cues : constant := 6;
@@ -261,7 +265,8 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
       & "open and what it waits for. Often there is none; then give an empty "
       & "list." & LF
       & "5. ""stand"": where the work stands at the end and what comes next, "
-      & "in at most 1100 bytes, or """" when there is nothing to say."
+      & "in at most " & Image (Stand_Size)
+      & " bytes, or """" when there is nothing to say."
       & (if Has_Stand
          then
            " Carry on where the work stood before: change what is different "
@@ -577,6 +582,155 @@ package body Synapse.Brain.Agents.Sleep_Prompts is
       end if;
       return Result;
    end Read_Replay;
+
+   ---------------------------------------------------------------------------
+   --  Where a topic stands
+   ---------------------------------------------------------------------------
+
+   function Last_Part
+     (Turns : Conversations.Turn_Vectors.Vector; Seen : Natural) return Part
+   is
+      Last   : constant Positive := Turns.Last_Index;
+      Result : Part := (First => Last, New_From => Last, Last => Last);
+      Bytes  : Natural := Turn_Text (Last, Turns (Last))'Length;
+
+      --  Moves the first turn back to Least, or as far as the turns fit.
+      procedure Go_Back (Least : Positive) is
+      begin
+         while Result.First > Least loop
+            Bytes :=
+              Bytes
+              + Turn_Text (Result.First - 1, Turns (Result.First - 1))'Length;
+            exit when Bytes > Largest_Data;
+            Result.First := Result.First - 1;
+         end loop;
+      end Go_Back;
+   begin
+      Go_Back (Seen + 1);
+      Result.New_From := Result.First;
+      if Result.First = Seen + 1 then
+         Go_Back (Natural'Max (1, Seen + 1 - Turns_Before));
+      end if;
+      return Result;
+   end Last_Part;
+
+   function Stand
+     (Turns  : Conversations.Turn_Vectors.Vector;
+      Shows  : Part;
+      Seen   : Natural;
+      Topic  : String;
+      Before : String;
+      Older  : Natural := 0) return String
+   is
+      --  Where Before belongs among the new turns that are shown.
+      type Place is (Before_Them, Between_Them, After_Them);
+
+      Stood : constant Place :=
+        (if Older < Shows.New_From then Before_Them
+         elsif Older < Shows.Last then Between_Them
+         else After_Them);
+      Told  : Unbounded_String;
+   begin
+      for I in Shows.First .. Shows.Last loop
+         Append (Told, Turn_Text (I, Turns (I)));
+      end loop;
+      return
+        "Below are the newest steps of a work session of a person with a "
+        & "coding agent, numbered"
+        & (if Before = "" then ""
+           else
+             (case Stood is
+                when Before_Them  => ", and where the work stood before them",
+                when Between_Them =>
+                  ", and where the work stood in between, after another "
+                  & "session",
+                when After_Them   =>
+                  ", and where the work stood later, after another session"))
+        & ". Say where the work stands now, for a later session that carries "
+        & "it on." & LF
+        & (if Topic = "" then ""
+           else
+             "The work is about the topic """ & One_Line (Topic) & """." & LF)
+        & (if Shows.New_From > Shows.First
+           then
+             "The steps before [" & Image (Shows.New_From)
+             & "] were read before and are only there to understand the "
+             & "others." & LF
+           else "")
+        & (if Shows.First > Seen + 1
+           then
+             "New steps before [" & Image (Shows.First)
+             & "] were left out, because there were too many." & LF
+           else "")
+        & LF
+        & (if Before = "" then ""
+           else
+             (case Stood is
+                when Before_Them  =>
+                  "Carry on where the work stood before: change what is "
+                  & "different now and leave the rest.",
+                when Between_Them =>
+                  "Where the work stood in between is newer than the steps up "
+                  & "to [" & Image (Older) & "]. Keep what it says, also "
+                  & "where those steps say something else, and only add from "
+                  & "them what is missing in it and still matters. The steps "
+                  & "after [" & Image (Older) & "] are newer than it. Carry "
+                  & "it on with them: change what is different now and leave "
+                  & "the rest.",
+                when After_Them   =>
+                  "Where the work stood later is newer than all of these "
+                  & "steps. Keep what it says, also where the steps say "
+                  & "something else, and only add what is missing in it and "
+                  & "still matters.")
+             & LF)
+        & "Say what a repository cannot tell: what is being done, why, what "
+        & "was decided and what comes next. You may name the state of a "
+        & "branch or a pull request, in few words, because git and its host "
+        & "know it better." & LF
+        & "Write at most " & Image (Stand_Size)
+        & " bytes of plain English that make sense to "
+        & "somebody who did not see the session. Never write a password, a "
+        & "token or another secret. Of other people say only what belongs to "
+        & "the work." & LF
+        & "When "
+        & (if Topic = "" then ""
+           else "the steps are about something other than the topic, or ")
+        & (if Before = "" then "there is nothing to say"
+           else
+             (case Stood is
+                when Before_Them  => "what is said there is still right",
+                when Between_Them =>
+                  "what is said there is still right and nothing is missing",
+                when After_Them   => "nothing is missing there"))
+        & ", answer {""stand"":""""}." & LF & LF
+        & Only_JSON & "{""stand"":""""}" & LF & LF
+        & (if Before = "" then ""
+           else
+             Marked
+               ((case Stood is
+                   when Before_Them  => "Where the work stood before",
+                   when Between_Them => "Where the work stood in between",
+                   when After_Them   => "Where the work stood later"),
+                Before))
+        & Marked ("The session", To_String (Told));
+   end Stand;
+
+   function Read_Stand (Answer, Before : String) return Stand_Answer is
+      Item : constant JSON.Value := Member (Object_In (Answer), "stand");
+      Text : constant String := Trimmed (Text_Of (Item));
+   begin
+      if JSON.Kind_Of (Item) /= JSON.JSON_String then
+         return (Ok => False);
+      elsif Text = "" or else Text = Trimmed (Before) then
+         return (Ok => True, Text => Null_Unbounded_String);
+      elsif Fragments.Why_Not
+              (Text, Experiences.Largest_Text (Experiences.Stand))
+        /= ""
+      then
+         return (Ok => False);
+      end if;
+      return (Ok => True, Text => +Text);
+   end Read_Stand;
 
    ---------------------------------------------------------------------------
    --  Condensing a note

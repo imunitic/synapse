@@ -100,6 +100,8 @@ package body Synapse.Adapters.Brain_Settings is
          Shown        => Number (V, "SYNAPSE_BRAIN_SHOWN", 1, Usual.Shown),
          Sleep_Tokens =>
            Number (V, "SYNAPSE_BRAIN_SLEEP_TOKENS", 0, Usual.Sleep_Tokens),
+         Stand_Turns  =>
+           Number (V, "SYNAPSE_BRAIN_STAND_TURNS", 0, Usual.Stand_Turns),
          Experience            =>
            Enabled
            and then Switch (V, "SYNAPSE_BRAIN_EXPERIENCE", Usual.Experience),

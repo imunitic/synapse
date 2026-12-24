@@ -33,4 +33,14 @@ package Synapse.Brain.Agents.Conversations is
 
    package Turn_Vectors is new Ada.Containers.Vectors (Positive, Turn);
 
+   --  When T was, in whole seconds as every other time in the brain, or ""
+   --  when the transcript does not tell.
+   function Time_Of (T : Turn) return Unbounded_String;
+
+   --  Whether something happened after the first Count of Turns: a prompt of
+   --  the person or a command. An answer alone is only the end of what was
+   --  read already.
+   function Goes_On_After
+     (Turns : Turn_Vectors.Vector; Count : Natural) return Boolean;
+
 end Synapse.Brain.Agents.Conversations;

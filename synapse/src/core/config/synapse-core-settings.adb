@@ -24,6 +24,8 @@ package body Synapse.Core.Settings is
    Brain_Shown_Name       : aliased constant String := "SYNAPSE_BRAIN_SHOWN";
    Brain_Tokens_Name      : aliased constant String :=
      "SYNAPSE_BRAIN_SLEEP_TOKENS";
+   Stand_Turns_Name       : aliased constant String :=
+     "SYNAPSE_BRAIN_STAND_TURNS";
    Experience_Name        : aliased constant String :=
      "SYNAPSE_BRAIN_EXPERIENCE";
    Session_Name           : aliased constant String :=
@@ -79,7 +81,8 @@ package body Synapse.Core.Settings is
    Brain_Sleep_Text       : aliased constant String :=
      "What runs once a day. light puts in order what the brain holds, " &
      "without a model. deep also sends transcripts and changed notes to a " &
-     "model to find new fragments, and uses tokens.";
+     "model to find new fragments, keeps where a topic stands up to date " &
+     "during a session, and uses tokens.";
    Brain_Evict_Text       : aliased constant String :=
      "Which fragment leaves the full list: the oldest, or a random one.";
    Brain_Size_Text        : aliased constant String :=
@@ -89,6 +92,10 @@ package body Synapse.Core.Settings is
    Brain_Tokens_Text      : aliased constant String :=
      "The most tokens the sleep runs of one day use, all harnesses " &
      "together.";
+   Stand_Turns_Text       : aliased constant String :=
+     "After how many turns of a session the brain writes anew where its " &
+     "topic stands, in the background and only with a deep sleep. 0 never " &
+     "does.";
    Experience_Text        : aliased constant String :=
      "What happened in past sessions and where a topic stands. off neither " &
      "brings it up nor writes it.";
@@ -123,6 +130,7 @@ package body Synapse.Core.Settings is
    Size_Default           : aliased constant String := "1000";
    Shown_Default          : aliased constant String := "2";
    Tokens_Default         : aliased constant String := "300000";
+   Stand_Turns_Default    : aliased constant String := "5";
    Session_Default        : aliased constant String := "5";
    Experiences_Default    : aliased constant String := "100";
    Days_Default           : aliased constant String := "30";
@@ -174,6 +182,9 @@ package body Synapse.Core.Settings is
        Number_Kind, False, True, No_Choices'Access),
       (Brain_Tokens_Name'Access, Brain_Tokens_Text'Access,
        Tokens_Default'Access, Number_Kind, False, True, No_Choices'Access),
+      (Stand_Turns_Name'Access, Stand_Turns_Text'Access,
+       Stand_Turns_Default'Access, Number_Kind, False, True,
+       No_Choices'Access),
       (Experience_Name'Access, Experience_Text'Access, On_Default'Access,
        Switch_Kind, False, True, No_Choices'Access),
       (Session_Name'Access, Session_Text'Access, Session_Default'Access,

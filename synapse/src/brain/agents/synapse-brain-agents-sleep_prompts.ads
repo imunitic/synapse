@@ -150,6 +150,44 @@ package Synapse.Brain.Agents.Sleep_Prompts is
       Trait_Ids : Core.Text_Lists.Set := []) return Replay_Answer;
 
    ---------------------------------------------------------------------------
+   --  Where a topic stands
+   ---------------------------------------------------------------------------
+
+   --  The newest turns after the first Seen, as many as Largest_Data allows,
+   --  at least the last one. When all of them fit, some older ones go before
+   --  them.
+   function Last_Part
+     (Turns : Conversations.Turn_Vectors.Vector; Seen : Natural) return Part
+   with Pre => Seen < Natural (Turns.Length);
+
+   --  Asks where Topic stands after the turns of Shows. Seen turns were read
+   --  before. Before is the stand as it is, or "". When another session wrote
+   --  it, Older is the last turn that is not later than it, or 0: the new
+   --  turns up to that one may only add to the stand.
+   function Stand
+     (Turns  : Conversations.Turn_Vectors.Vector;
+      Shows  : Part;
+      Seen   : Natural;
+      Topic  : String;
+      Before : String;
+      Older  : Natural := 0) return String;
+
+   type Stand_Answer (Ok : Boolean := False) is record
+      case Ok is
+         when True =>
+            --  The new stand, or "" when the old one stays.
+            Text : Unbounded_String;
+
+         when False =>
+            null;
+      end case;
+   end record;
+
+   --  Not Ok when Answer is no JSON object with a text "stand", or when that
+   --  text cannot be the one of a stand. Text is "" too when it is Before.
+   function Read_Stand (Answer, Before : String) return Stand_Answer;
+
+   ---------------------------------------------------------------------------
    --  Condensing a note
    ---------------------------------------------------------------------------
 

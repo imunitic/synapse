@@ -118,6 +118,9 @@ package body Synapse.Brain.Entries is
                end;
             end if;
 
+         when Stand_Read =>
+            Add_Count (Members, "count", E.Count);
+
          when Slept =>
             Add_Text (Members, "text", Clean (E.Text));
 
@@ -279,6 +282,9 @@ package body Synapse.Brain.Entries is
          when Replayed =>
             Result.Count       := Count_Of (V, "count");
             Result.Corrections := Turns_Of (V, "corrections");
+
+         when Stand_Read =>
+            Result.Count := Count_Of (V, "count");
 
          when Slept =>
             Result.Text := Text_Of (V, "text");

@@ -69,6 +69,10 @@ package Synapse.Commands.Usage is
       "  brain sleep [--harness <name>]   put the brain in order, " &
       "and with a harness learn from past sessions and notes, wi" &
       "th its model" & LF &
+      "  brain stand --session <harness>:<id>   bring where the to" &
+      "pic of a session stands up to date, with the model of its" &
+      " harness, which gets the text of the session; the hooks r" &
+      "un it when the deep sleep is on" & LF &
       "  brain report [<date>]      what the sleep runs of a day " &
       "did" & LF &
       "  personality seed [<prompt>|--file <path>]   begin the cha" &

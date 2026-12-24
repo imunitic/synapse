@@ -464,20 +464,16 @@ package body Synapse.Brain.Agents.Sleeps is
       end Stand_Before;
 
       --  When S was at the turn Last, or when it started if the transcript
-      --  does not tell. In whole seconds, as every other time in the brain; a
-      --  turn has milliseconds.
+      --  does not tell.
       function Time_Of
         (S     : Sleep_History.Episode;
          Turns : Conversations.Turn_Vectors.Vector;
          Last  : Positive) return Unbounded_String
       is
          Turn_Time : constant Unbounded_String :=
-           Head (Turns (Last).At_Time, 19) & "Z";
+           Conversations.Time_Of (Turns (Last));
       begin
-         return
-           (if Experiences.Instant (Turn_Time) = Experiences.No_Time
-            then S.Started.At_Time
-            else Turn_Time);
+         return (if Turn_Time = "" then S.Started.At_Time else Turn_Time);
       end Time_Of;
 
       --  Adds New_Ones to Memories. A later one takes the place of one on the
@@ -629,6 +625,10 @@ package body Synapse.Brain.Agents.Sleeps is
            Settings.Experience and then not S.Remembers;
          Memories  : Prompts.Memory_Vectors.Vector;
 
+         --  A run in the background that read to the end knows better too.
+         Takes_Stand : constant Boolean :=
+           Conversations.Goes_On_After (Turns, S.Stand_Steps);
+
          --  Where the work stands, as far as the replay has come, and whether
          --  that came from S.
          Stand     : Unbounded_String;
@@ -715,7 +715,7 @@ package body Synapse.Brain.Agents.Sleeps is
                              (+("a memory, " & To_String (M.Matter) & ": "
                                 & To_String (M.Text)));
                         end loop;
-                        if Read.Stand /= "" then
+                        if Takes_Stand and then Read.Stand /= "" then
                            Stand := Read.Stand;
                            Is_New := True;
                         end if;
