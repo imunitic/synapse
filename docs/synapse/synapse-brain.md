@@ -27,13 +27,13 @@ Each fragment has a **topic**, or none. In a repository the topic is the project
 - A session at the topic gets the fragment when a trigger fits. One without a topic comes up everywhere like this.
 - Elsewhere the cue has to be clear by itself: two words that are not common, or one that looks like a name, such as `vault-read`. The word `build` alone wakes nothing from another project. Such a fragment begins with "About" and its topic, and comes after those of the session's own topic.
 
-A **private** fragment never comes up outside its topic, neither by itself nor with `synapse brain ask`. Mark what must not turn up elsewhere, such as the internals of an employer while you work on a public repository. What the [deep sleep](#deep-sleep) finds is always private, because nobody has looked at it yet.
+The brain is one for everything on this machine, so what it keeps may come up in every session. A **private** fragment never comes up outside its topic, neither by itself nor with `synapse brain ask`; `synapse brain list` shows it everywhere. Nothing is private by itself. When you need it, for one topic or a whole environment, tell your agents to save with `--private`, in a skill, a hook or their instructions. What the brain writes by itself, in the [deep sleep](#deep-sleep) or [during a session](#where-a-topic-stands-every-5-turns), is private only when it takes the place of something private. Private is no protection for a public repository: check what goes into it.
 
 The names of notes work as triggers too. When a prompt names a ticket number or the id of a note, the agent gets one line that says there is a note about it, with the command that reads it. This works everywhere. The words of a title bring up such a line only at the note's own topic, or everywhere for a note without one, and only when two of its rare words occur or one that looks like a name.
 
 One fragment can be **linked** to another, when it is mostly used together with it. The [light sleep](#light-sleep) makes the links. When a session was shown the first, a single word of a cue is enough to bring up the second, also away from its topic. A link goes one way; the other way there is one only when that holds there too. The word must not be a common one, the state still has to fit, and a private fragment still stays at its topic. A link alone never stops a command.
 
-**A note that two sessions opened leaves a fragment**: its first sentences, word for word, at most 600 bytes. They come from the section `## Summary`, or from the text before the first section when there is none. A note that has no whole sentence there leaves none. The fragment has the topic of the note and is private, because nobody has looked at it yet; for a note without a topic it comes up everywhere. It comes up by the names that only this note has, in place of the line about the note. When the note changes, the fragment is made again. A pinned one stays as it is.
+**A note that two sessions opened leaves a fragment**: its first sentences, word for word, at most 600 bytes. They come from the section `## Summary`, or from the text before the first section when there is none. A note that has no whole sentence there leaves none. The fragment has the topic of the note; for a note without a topic it comes up everywhere. It comes up by the names that only this note has, in place of the line about the note. When the note changes, the fragment is made again. A pinned one stays as it is.
 
 What stands before a fragment says [how sure the brain is](#how-sure-the-brain-is). Where a fragment and its note differ, the note is right.
 
@@ -357,7 +357,7 @@ The deep sleep only reads the vault. It writes nothing but the brain's own files
 
 When nothing new happened, nobody is asked. When another session wrote where the topic stands while the model was asked, that text stays, and the next run starts from it. Only one run at a time works on a topic; another one waits for it, up to 5 minutes. When a run fails, everything stays as it was, and the next one makes up for it.
 
-You or the agent can still write it with `synapse brain remember --stand`. When that is about the topic of the folder, the 5 turns begin again. The first text a run writes for a topic is private, because nobody has looked at it. Later ones are private when the one before was.
+You or the agent can still write it with `synapse brain remember --stand`. When that is about the topic of the folder, the 5 turns begin again. It is private only when the one before was.
 
 **What the model sees:** the new part of the transcript, a few steps before it and where the topic stood. As in the deep sleep, the transcript goes only to the harness it was made in, secrets that Synapse recognises are taken out, and the model [cannot act](#what-the-model-can-do) on what it reads. Where the topic stood may have been written by a session of another harness.
 

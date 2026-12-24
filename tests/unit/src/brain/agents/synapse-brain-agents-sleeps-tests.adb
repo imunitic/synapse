@@ -282,6 +282,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          Assert
            (B.Fragments.First_Element.Source = "episode claude:s1",
             "its source");
+         Assert (not B.Fragments.First_Element.Is_Private, "it is open");
          Assert
            (B.Episodes ("s1").Replayed = 4, "how far it was replayed");
          Assert (B.Last_Sleep ("claude") = "2026-02-01", "the day");
@@ -585,7 +586,14 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          Own     : constant String := Id_Of ("daemon");
          Version : constant String := Id_Of ("locks");
          Before  : Base.Base;
+         Hidden  : Fragments.Fragment;
       begin
+         Before := Base_Of (W);
+         Hidden := Before.Fragments (Version);
+         Hidden.Is_Private := True;
+         Add
+           (W,
+            (Kind => Entries.Fragment_Made, Made => Hidden, others => <>));
          Add
            (W,
             (Kind       => Entries.Fired,
@@ -597,6 +605,10 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
          Read_Again ("2026-02-02", Of_All (Daemon & "," & Locks));
          Assert (Id_Of ("reboot") = Version, "a new version keeps the id");
          Before := Base_Of (W);
+         Assert
+           (Before.Fragments (Version).Is_Private
+            and then not Before.Fragments (Own).Is_Private,
+            "a new version of a private one is private, the others are open");
          Assert (not Before.Counts.Is_Empty, "a trigger that counted");
 
          Read_Again
@@ -1212,6 +1224,7 @@ package body Synapse.Brain.Agents.Sleeps.Tests is
             "of the day of the session: " & To_String (E.Changed));
          Assert
            (E.What.Source = "episode claude:s1" and then E.What.Topic = "wd"
+            and then not E.What.Is_Private
             and then E.What.Title = "Parser",
             "its source, project and matter");
          Assert

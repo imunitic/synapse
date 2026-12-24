@@ -345,6 +345,9 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
          Text : constant String := After_Turns (F, "s2", 8);
       begin
          Assert
+           (not Has (Text, "--private"),
+            "what a session keeps is open: " & Text);
+         Assert
            (Has (Text, "has reached 8 turns and has kept no experience yet"),
             "it says when: " & Text);
          Assert
