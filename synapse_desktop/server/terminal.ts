@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { delimiter, isAbsolute, join } from 'node:path'
 import * as nodePty from '@lydell/node-pty'
 import { HostError } from '../shared/dispatch.ts'
 import type { TerminalStartParams } from '../shared/terminal.ts'
@@ -15,7 +15,7 @@ import { selectionArgs } from '../shared/selection.ts'
 import { askLoginShell, harnessEnvironment } from './doctor.ts'
 import { expandHome } from './home.ts'
 import { loadConfig } from './config-store.ts'
-import { planSession, planShell, type SessionPlan } from './inject.ts'
+import { planHarnessTab, planShell, type InjectDeps, type SessionPlan } from './inject.ts'
 import type { Environment } from './roots.ts'
 import type { Watcher, watchTranscripts } from './transcripts.ts'
 import { isDirectory } from './fs-checks.ts'
@@ -99,6 +99,8 @@ export interface TerminalDeps {
   loginEnvironment?: () => Promise<Record<string, string> | null>
   // What every terminal gets on top, such as where `synapse-open` sends a link to the page.
   terminalEnvironment?: Record<string, string>
+  // What only shell and harness tabs get on top, such as where an agent's run is handed to.
+  tabEnvironment?: Record<string, string>
 }
 
 // Where the app keeps what it makes for the harnesses it injects Synapse into.
@@ -119,15 +121,20 @@ function planPipeline(): SessionPlan {
   return { command: 'synapse-pipeline', args: [], env: {}, loaded: false, note: '' }
 }
 
+// What the plans of the harnesses are made from.
+export function injectDeps(environment: Environment): InjectDeps {
+  return {
+    env: environment.env,
+    home: environment.home || homedir(),
+    dataDir: injectedDir(environment),
+  }
+}
+
 export function defaultPlan(environment: Environment): TerminalDeps['plan'] {
   return (kind) => {
-    const deps = {
-      env: environment.env,
-      home: environment.home || homedir(),
-      dataDir: injectedDir(environment),
-    }
+    const deps = injectDeps(environment)
     if (kind === 'Pipeline') return Promise.resolve(planPipeline())
-    return kind === 'Shell' ? planShell(deps) : planSession(kind, deps)
+    return kind === 'Shell' ? planShell(deps) : planHarnessTab(kind, deps)
   }
 }
 
@@ -148,6 +155,11 @@ const OF_ANOTHER_SESSION = [
   'CLAUDE_CODE_ENTRYPOINT',
   'CLAUDE_CODE_EXECPATH',
   'CLAUDE_PID',
+  // Set by the app for its harness tabs only; a host started by an agent has it too.
+  'SYNAPSE_DESKTOP_AGENT',
+  // Given by the host to its own tabs; a host started in one of another app has them too.
+  'SYNAPSE_DESKTOP_RUNS',
+  'SYNAPSE_DESKTOP_RUNS_TOKEN',
 ]
 
 // Only strings: the environment of a process has nothing else.
@@ -158,8 +170,16 @@ function strings(env: Record<string, string | undefined>): Record<string, string
 }
 
 // The id of an interactive run, in the form `synapse-pipeline` draws its own.
-function drawRunId(): string {
+export function drawRunId(): string {
   return `exec-${randomBytes(4).toString('hex')}`
+}
+
+// An interactive run an agent asked for: the arguments of `synapse-pipeline` as it gave them, and
+// what it gave on standard input.
+export interface GivenRun {
+  args: string[]
+  input?: string | undefined
+  executionId: string
 }
 
 // A refusal, with the code it is answered with.
@@ -180,6 +200,7 @@ export async function prepare(
   message: TerminalStartParams,
   deps: TerminalDeps,
   sessionsDir: string,
+  given?: GivenRun,
 ): Promise<Prepared> {
   const refuse = (text: string) => new HostError('bad_request', text)
   const cwd = expandHome(message.cwd ?? deps.environment.home, deps.environment.home)
@@ -197,7 +218,8 @@ export async function prepare(
     throw refuse('only an attach terminal takes a run')
   }
   if (message.kind === 'Pipeline') {
-    if (message.pipeline === undefined) throw refuse('an interactive run needs a pipeline')
+    if (message.pipeline === undefined && given === undefined)
+      throw refuse('an interactive run needs a pipeline')
     if (message.resume !== undefined) {
       throw refuse('a pipeline has no session to resume')
     }
@@ -239,7 +261,21 @@ export async function prepare(
     executionId = message.executionId
     args = [...args, 'attach', executionId]
   }
-  if (message.kind === 'Pipeline' && message.pipeline !== undefined) {
+  if (given !== undefined) {
+    if (config.workDir === null) throw new HostError('conflict', 'no work directory is set')
+    executionId = given.executionId
+    let runArgs = given.args
+    // Standard input is the terminal's, so what the agent gave on it goes in a file.
+    const fromStdin = (arg: string, at: number) =>
+      arg === '-' && (given.args[at - 1] === '--input' || given.args[at - 1] === '--data')
+    if (given.args.some(fromStdin)) {
+      const file = join(sessionsDir, 'input.json')
+      await mkdir(sessionsDir, { recursive: true })
+      await writeFile(file, given.input ?? '')
+      runArgs = given.args.map((arg, at) => (fromStdin(arg, at) ? file : arg))
+    }
+    args = [...args, ...runArgs]
+  } else if (message.kind === 'Pipeline' && message.pipeline !== undefined) {
     if (config.workDir === null) throw new HostError('conflict', 'no work directory is set')
     executionId = drawRunId()
     args = [...args, 'run', message.pipeline, '--interactive', '--id', executionId]
@@ -271,7 +307,23 @@ export async function prepare(
     ...plan.env,
     ...extra,
     ...deps.terminalEnvironment,
+    ...(message.kind === 'Pipeline' || message.kind === 'Attach' ? {} : deps.tabEnvironment),
+    // As a run of the dialog has it: its record is in the work directory, whatever is exported.
+    ...(given === undefined || config.workDir === null
+      ? {}
+      : { SYNAPSE_PIPELINE_WORK_DIR: config.workDir }),
     TERM: 'xterm-256color',
+  }
+  // A harness is given the `PATH` of the login shell, so the folder of its wrapper is put first on
+  // that one. A shell's plan has its own `PATH`.
+  const wrappers = plan.env.SYNAPSE_SHIM_DIR
+  if (message.kind !== 'Shell' && wrappers !== undefined) {
+    // Windows takes the name in any case, and spells it `Path`.
+    const name =
+      (process.platform === 'win32'
+        ? Object.keys(env).find((key) => key.toUpperCase() === 'PATH')
+        : undefined) ?? 'PATH'
+    env[name] = [wrappers, env[name]].filter(Boolean).join(delimiter)
   }
   if (message.kind === 'Codex') {
     const sessionId = message.resume

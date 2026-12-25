@@ -41,7 +41,7 @@ pub fn code_of_status(status: u16) -> ErrorCode {
 }
 
 /// What a client subscribes to: the files of a place, the events of a run, the usage of the
-/// harnesses, or what happens in the brain.
+/// harnesses, what happens in the brain, or the terminal sessions the host starts by itself.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[serde(try_from = "String", into = "String")]
 pub struct Topic(String);
@@ -62,6 +62,7 @@ impl Topic {
                 "usage"
                     | "brain"
                     | "links"
+                    | "terminals"
                     | "files.work"
                     | "files.definitions"
                     | "files.vault"

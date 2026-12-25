@@ -511,7 +511,18 @@ const stubScript = (claudeUsage: string): string =>
     `  printf '%s\\n' '{"type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"hello-codex"}}' >> "$f"`,
     `  printf '%s\\n' '{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Added it."}]}}' >> "$f"`,
     'fi',
+    // Typed `agent <pipeline>`, it runs that pipeline interactively as an agent's shell command
+    // does, with no terminal on its input or output.
     'while IFS= read -r line; do',
+    '  case "$line" in "agent "*)',
+    '    out=$(synapse-pipeline run "${line#agent }" --interactive </dev/null 2>&1)',
+    '    echo "agent got $? $out"; continue ;;',
+    '  esac',
+    // Typed `finish` in a step's session, it ends the turn with a result, in the file the run reads.
+    '  if [ "$line" = finish ] && [ -n "$sid" ]; then',
+    '    d="$HOME/.claude/projects/$(pwd -P | sed "s/[^A-Za-z0-9]/-/g")"; mkdir -p "$d"',
+    String.raw`    printf '%s\n' '{"type":"assistant","message":{"id":"end","stop_reason":"end_turn","content":[{"type":"text","text":"{\"outcome\":\"Done\",\"summary\":\"answered\",\"data\":{}}"}]}}' >> "$d/$sid.jsonl"`,
+    '  fi',
     '  echo "typed: $line"',
     '  [ "$line" = quit ] && exit 7',
     'done',
@@ -573,7 +584,8 @@ whole=$PATH
 rest=""
 IFS=:
 for d in $PATH; do
-  [ "$d" = "$self" ] && continue
+  # Nor the app's wrapper in its terminals, which would lead back here.
+  { [ "$d" = "$self" ] || [ -e "$d/synapse-pipeline.json" ]; } && continue
   if [ -n "$rest" ]; then rest="$rest:$d"; else rest="$d"; fi
 done
 unset IFS

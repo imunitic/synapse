@@ -6,11 +6,12 @@
 //! page on a channel of its own, which the page gives with `links_listen`.
 
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use synapse_desktop_host::agent_runs::{self, Listening};
 use synapse_desktop_host::app_links::AppLinks;
 use synapse_desktop_host::environment::{join_paths, split_paths, Environment};
 use synapse_desktop_host::host::Host;
@@ -197,7 +198,25 @@ fn main() {
             receive_links(app.handle())?;
             let resources = app.path().resource_dir()?;
             let (environment, roots) = bundled(&resources, login_environment());
-            let host = Arc::new(Host::system(environment, HostKind::Tauri, roots));
+            // Where an agent's interactive run in a tab is handed to. Without it, tabs are not
+            // told of one, and such a run stays in the agent's own shell.
+            let runs = agent_runs::listen()
+                .map_err(|error| eprintln!("agent runs: {error}"))
+                .ok();
+            let tabs = runs
+                .as_ref()
+                .map(Listening::environment)
+                .unwrap_or_default();
+            let host = Arc::new(Host::system_with_terminals(
+                environment,
+                HostKind::Tauri,
+                roots,
+                BTreeMap::new(),
+                tabs,
+            ));
+            if let Some(runs) = runs {
+                tauri::async_runtime::spawn(host.serve_agent_runs(runs));
+            }
             let refreshing = host.clone();
             tauri::async_runtime::spawn(async move { refreshing.refresh_models().await });
             app.manage(App {

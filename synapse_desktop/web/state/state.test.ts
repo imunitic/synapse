@@ -1311,3 +1311,76 @@ describe('removed executions', () => {
     expect(reduce(opened, { type: 'executionsRemoved', ids: ['gone', 'other'] })).toEqual(opened)
   })
 })
+
+describe('a session the host announces', () => {
+  const session = (id: string, executionId: string) => ({
+    session: id,
+    title: 'Develop',
+    kind: 'Pipeline' as const,
+    cwd: '/repo',
+    pipeline: 'Develop',
+    executionId,
+    loaded: false,
+    note: '',
+    exited: null,
+  })
+
+  it('is attached to on a tab of its run, and the page that shows stays', () => {
+    const shell = reduce(initialState, { type: 'openTerminal', kind: 'Shell', cwd: '', id: 's' })
+    const next = reduce(shell, { type: 'announcedTerminal', session: session('a', 'exec-1') })
+    expect(next.tabs.map((t) => t.id)).toEqual(['terminals', 'execution:exec-1'])
+    expect(next.activeId).toBe('terminals')
+    expect(next.activeTerminal).toBe('s')
+    expect(next.terminals[1]).toMatchObject({ id: 'a', executionId: 'exec-1', attach: true })
+  })
+
+  it('is not added twice, nor its tab', () => {
+    const action = { type: 'announcedTerminal' as const, session: session('a', 'exec-1') }
+    const once = reduce(initialState, action)
+    expect(reduce(once, action)).toBe(once)
+    const open = reduce(initialState, {
+      type: 'openPage',
+      page: { kind: 'execution', id: 'exec-1' },
+    })
+    const next = reduce(open, action)
+    expect(next.tabs).toEqual(open.tabs)
+    expect(next.activeId).toBe('execution:exec-1')
+  })
+
+  it.each([
+    ['ended first', ['a', 'b']],
+    ['live first', ['b', 'a']],
+  ])('shows the live terminal of a run adopted with its ended one, %s', (_, order) => {
+    const next = reduce(initialState, {
+      type: 'adoptTerminals',
+      sessions: order.map((id) => ({
+        ...session(id, 'exec-1'),
+        exited: id === 'a' ? 1 : null,
+      })),
+    })
+    expect(next.terminals.map((t) => t.id)).toEqual(['b'])
+  })
+
+  it('keeps the ended terminal of a run that has no live one', () => {
+    const next = reduce(initialState, {
+      type: 'adoptTerminals',
+      sessions: [
+        { ...session('a', 'exec-1'), exited: 1 },
+        session('b', 'exec-2'),
+        { ...session('s', 'exec-2'), kind: 'Shell' as const, exited: 0 },
+      ],
+    })
+    expect(next.terminals.map((t) => t.id)).toEqual(['a', 'b', 's'])
+  })
+
+  it('takes the place of the ended terminal of its run', () => {
+    const first = reduce(initialState, {
+      type: 'announcedTerminal',
+      session: session('a', 'exec-1'),
+    })
+    const ended = reduce(first, { type: 'terminalEnded', id: 'a' })
+    const next = reduce(ended, { type: 'announcedTerminal', session: session('b', 'exec-1') })
+    expect(next.terminals.map((t) => t.id)).toEqual(['b'])
+    expect(next.tabs.filter((t) => t.id === 'execution:exec-1')).toHaveLength(1)
+  })
+})

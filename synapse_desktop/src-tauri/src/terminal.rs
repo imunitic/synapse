@@ -6,8 +6,8 @@
 use crate::cli::cli_environment;
 use crate::config::load_config;
 use crate::dispatch::HostError;
-use crate::environment::{expand_home, Environment};
-use crate::inject::{plan_session, plan_shell, InjectDeps, SessionPlan};
+use crate::environment::{expand_home, join_paths, Environment};
+use crate::inject::{plan_harness_tab, plan_shell, InjectDeps, SessionPlan};
 use crate::messages::{Harness, TerminalInfo, TerminalKind, TerminalStartParams};
 use crate::pty::{EndSignal, OnEvent, Pty, PtyEvent, SpawnOptions, SpawnPty};
 use crate::screen::Screen;
@@ -21,12 +21,17 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::oneshot;
 
 /// A session with no client attached for this long is ended. A fixed value.
 pub const DETACHED_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+
+/// The size of a terminal no page has shown yet.
+const UNSHOWN_COLS: u16 = 120;
+const UNSHOWN_ROWS: u16 = 32;
 
 /// What of a conversation is kept to give a client that attaches again.
 const MAX_TRANSCRIPT_LINES: usize = 5000;
@@ -94,7 +99,7 @@ const OF_THE_PAGE: [&str; 1] = ["SYNAPSE_DESKTOP_TOKEN"];
 /// What a harness sets for the programs it starts, which tells one of them that it is inside another
 /// session, and how to reach that session. A terminal of the app is a session of its own, so it does not
 /// have them.
-const OF_ANOTHER_SESSION: [&str; 9] = [
+const OF_ANOTHER_SESSION: [&str; 12] = [
     "CLAUDECODE",
     "CLAUDE_CODE_CHILD_SESSION",
     "CLAUDE_CODE_SESSION_ID",
@@ -104,6 +109,11 @@ const OF_ANOTHER_SESSION: [&str; 9] = [
     "CLAUDE_CODE_ENTRYPOINT",
     "CLAUDE_CODE_EXECPATH",
     "CLAUDE_PID",
+    // Set by the app for its harness tabs only; a host started by an agent has it too.
+    "SYNAPSE_DESKTOP_AGENT",
+    // Given by the host to its own tabs; a host started in one of another app has them too.
+    "SYNAPSE_DESKTOP_RUNS",
+    "SYNAPSE_DESKTOP_RUNS_TOKEN",
 ];
 
 type Planning = Pin<Box<dyn Future<Output = Result<SessionPlan, String>> + Send>>;
@@ -132,9 +142,9 @@ pub fn default_plan(deps: InjectDeps) -> PlanFn {
             }
             tokio::task::spawn_blocking(move || match kind {
                 TerminalKind::Shell => plan_shell(&deps).map(|shell| shell.plan),
-                TerminalKind::Claude => plan_session(Harness::Claude, &deps),
-                TerminalKind::Codex => plan_session(Harness::Codex, &deps),
-                _ => plan_session(Harness::Opencode, &deps),
+                TerminalKind::Claude => plan_harness_tab(Harness::Claude, &deps),
+                TerminalKind::Codex => plan_harness_tab(Harness::Codex, &deps),
+                _ => plan_harness_tab(Harness::Opencode, &deps),
             })
             .await
             .map_err(|e| e.to_string())?
@@ -178,6 +188,8 @@ pub struct TerminalDeps {
     pub on_exit: Option<Arc<dyn Fn() + Send + Sync>>,
     /// What every terminal gets on top, such as where `synapse-open` sends a link to the page.
     pub terminal_environment: BTreeMap<String, String>,
+    /// What only shell and harness tabs get on top, such as where an agent's run is handed to.
+    pub tab_environment: BTreeMap<String, String>,
 }
 
 impl TerminalDeps {
@@ -204,14 +216,20 @@ impl TerminalDeps {
             login_environment,
             on_exit: None,
             terminal_environment: BTreeMap::new(),
+            tab_environment: BTreeMap::new(),
         }
     }
 }
 
-fn random_hex(bytes: usize) -> String {
+pub(crate) fn random_hex(bytes: usize) -> String {
     let mut buffer = vec![0u8; bytes];
     getrandom::fill(&mut buffer).expect("the system gives random bytes");
     buffer.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The id of an interactive run, in the form `synapse-pipeline` draws its own.
+pub(crate) fn draw_run_id() -> String {
+    format!("exec-{}", random_hex(4))
 }
 
 /// A version 4 UUID, in lower case.
@@ -292,6 +310,36 @@ fn registration(
     }
 }
 
+/// An interactive run an agent asked for: the arguments of `synapse-pipeline` as it gave them, and
+/// what it gave on standard input.
+struct GivenRun {
+    args: Vec<String>,
+    input: Option<String>,
+    execution_id: String,
+}
+
+/// How the program of a run ended, and what its terminal showed then; empty when the session was
+/// closed before.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ending {
+    pub code: i32,
+    pub screen: String,
+}
+
+/// An interactive run the host starts by itself.
+pub struct StartedRun {
+    pub session: String,
+    pub title: String,
+    pub cwd: String,
+    pub pipeline: Option<String>,
+    pub args: Vec<String>,
+    pub input: Option<String>,
+    pub execution_id: String,
+}
+
+/// Shows a session the host started by itself.
+pub type ShowStarted = Arc<dyn Fn(TerminalInfo) + Send + Sync>;
+
 /// Checks what a session is asked to be, and starts its program. `sessions_dir` is the folder the runs
 /// started in the terminal are noted in.
 async fn prepare(
@@ -299,6 +347,7 @@ async fn prepare(
     deps: &TerminalDeps,
     sessions_dir: &Path,
     on_event: OnEvent,
+    given: Option<&GivenRun>,
 ) -> Result<Prepared, HostError> {
     let refuse = |text: &str| HostError::bad_request(text);
     let cwd = expand_home(
@@ -323,7 +372,7 @@ async fn prepare(
         return Err(refuse("only an attach terminal takes a run"));
     }
     if kind == TerminalKind::Pipeline {
-        if params.pipeline.is_none() {
+        if params.pipeline.is_none() && given.is_none() {
             return Err(refuse("an interactive run needs a pipeline"));
         }
         if params.resume.is_some() {
@@ -399,11 +448,36 @@ async fn prepare(
         args.extend(["attach".to_string(), id.clone()]);
         execution_id = Some(id.clone());
     }
-    if let (TerminalKind::Pipeline, Some(pipeline)) = (kind, &params.pipeline) {
+    if let Some(given) = given {
         if config.work_dir.is_none() {
             return Err(HostError::conflict("no work directory is set"));
         }
-        let id = format!("exec-{}", random_hex(4));
+        // Standard input is the terminal's, so what the agent gave on it goes in a file.
+        let from_stdin = |at: usize| {
+            given.args[at] == "-"
+                && at > 0
+                && matches!(given.args[at - 1].as_str(), "--input" | "--data")
+        };
+        let mut run_args = given.args.clone();
+        if (0..run_args.len()).any(from_stdin) {
+            let file = sessions_dir.join("input.json");
+            std::fs::create_dir_all(sessions_dir)
+                .map_err(|e| HostError::internal(e.to_string()))?;
+            std::fs::write(&file, given.input.as_deref().unwrap_or(""))
+                .map_err(|e| HostError::internal(e.to_string()))?;
+            for (at, arg) in run_args.iter_mut().enumerate() {
+                if from_stdin(at) {
+                    *arg = file.to_string_lossy().to_string();
+                }
+            }
+        }
+        args.extend(run_args);
+        execution_id = Some(given.execution_id.clone());
+    } else if let (TerminalKind::Pipeline, Some(pipeline)) = (kind, &params.pipeline) {
+        if config.work_dir.is_none() {
+            return Err(HostError::conflict("no work directory is set"));
+        }
+        let id = draw_run_id();
         args.extend([
             "run".into(),
             pipeline.clone(),
@@ -441,6 +515,28 @@ async fn prepare(
     env.extend(plan.env.clone());
     env.extend(extra);
     env.extend(deps.terminal_environment.clone());
+    if !matches!(kind, TerminalKind::Pipeline | TerminalKind::Attach) {
+        env.extend(deps.tab_environment.clone());
+    }
+    // As a run of the dialog has it: its record is in the work directory, whatever is exported.
+    if let (Some(_), Some(work_dir)) = (given, &config.work_dir) {
+        env.insert("SYNAPSE_PIPELINE_WORK_DIR".into(), work_dir.clone());
+    }
+    // A harness is given the `PATH` of the login shell, so the folder of its wrapper is put first
+    // on that one. A shell's plan has its own `PATH`.
+    if matches!(
+        kind,
+        TerminalKind::Claude | TerminalKind::Codex | TerminalKind::Opencode
+    ) {
+        if let Some(folder) = plan.env.get("SYNAPSE_SHIM_DIR") {
+            let path = env.get("PATH").cloned().unwrap_or_default();
+            let folders: Vec<&String> = [folder, &path]
+                .into_iter()
+                .filter(|p| !p.is_empty())
+                .collect();
+            env.insert("PATH".into(), join_paths(&folders));
+        }
+    }
     env.insert("TERM".into(), "xterm-256color".into());
     env.insert("COLORTERM".into(), "truecolor".into());
     ensure_utf8_locale(&mut env);
@@ -510,6 +606,9 @@ struct Inner {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     /// The sessions being started, so that two starts of one id do not both go on.
     starting: Mutex<HashSet<String>>,
+    /// Who is told of the sessions the host starts by itself.
+    started: Mutex<Vec<(u64, ShowStarted)>>,
+    next_subscriber: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -550,7 +649,14 @@ impl Sessions {
             deps,
             sessions: Mutex::new(HashMap::new()),
             starting: Mutex::new(HashSet::new()),
+            started: Mutex::new(Vec::new()),
+            next_subscriber: AtomicU64::new(0),
         }))
+    }
+
+    /// What the sessions are made with.
+    pub(crate) fn deps(&self) -> &TerminalDeps {
+        &self.0.deps
     }
 
     fn owned(&self, id: &str, owner: &str) -> Result<Arc<Session>, HostError> {
@@ -615,6 +721,73 @@ impl Sessions {
         owner: &str,
         sink: Arc<dyn Sink>,
     ) -> Result<TerminalInfo, HostError> {
+        Ok(self
+            .open(&params, owner, Some(sink), None, None)
+            .await?
+            .info())
+    }
+
+    /// Starts a run no page asked for, in a session no page is attached to, and announces it. What
+    /// it answers is told how the run's program ended.
+    pub async fn start_run(
+        &self,
+        run: StartedRun,
+        owner: &str,
+    ) -> Result<oneshot::Receiver<Ending>, HostError> {
+        let (end, ended) = oneshot::channel();
+        let params = TerminalStartParams {
+            session: run.session,
+            title: run.title,
+            kind: TerminalKind::Pipeline,
+            cwd: Some(run.cwd),
+            pipeline: run.pipeline,
+            input: None,
+            resume: None,
+            run_name: None,
+            execution_id: None,
+            cols: UNSHOWN_COLS,
+            rows: UNSHOWN_ROWS,
+        };
+        let given = GivenRun {
+            args: run.args,
+            input: run.input,
+            execution_id: run.execution_id,
+        };
+        let session = self
+            .open(&params, owner, None, Some(&given), Some(end))
+            .await?;
+        self.expire_when_unattended(&session);
+        let subscribers: Vec<ShowStarted> = self
+            .0
+            .started
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, show)| show.clone())
+            .collect();
+        for show in subscribers {
+            show(session.info());
+        }
+        Ok(ended)
+    }
+
+    /// Calls `show` with each session the host starts by itself. Returns what ends the subscription.
+    pub fn subscribe_started(&self, show: ShowStarted) -> Box<dyn FnOnce() + Send> {
+        let id = self.0.next_subscriber.fetch_add(1, Ordering::Relaxed);
+        self.0.started.lock().unwrap().push((id, show));
+        let inner = self.0.clone();
+        Box::new(move || inner.started.lock().unwrap().retain(|(at, _)| *at != id))
+    }
+
+    /// Starts a session, attached to `sink` when there is one.
+    async fn open(
+        &self,
+        params: &TerminalStartParams,
+        owner: &str,
+        sink: Option<Arc<dyn Sink>>,
+        given: Option<&GivenRun>,
+        on_end: Option<oneshot::Sender<Ending>>,
+    ) -> Result<Arc<Session>, HostError> {
         let inner = &self.0;
         if inner.sessions.lock().unwrap().contains_key(&params.session)
             || !inner
@@ -625,17 +798,19 @@ impl Sessions {
         {
             return Err(HostError::conflict("the session has started already"));
         }
-        let outcome = self.start_inner(&params, owner, sink).await;
+        let outcome = self.open_inner(params, owner, sink, given, on_end).await;
         inner.starting.lock().unwrap().remove(&params.session);
         outcome
     }
 
-    async fn start_inner(
+    async fn open_inner(
         &self,
         params: &TerminalStartParams,
         owner: &str,
-        sink: Arc<dyn Sink>,
-    ) -> Result<TerminalInfo, HostError> {
+        sink: Option<Arc<dyn Sink>>,
+        given: Option<&GivenRun>,
+        mut on_end: Option<oneshot::Sender<Ending>>,
+    ) -> Result<Arc<Session>, HostError> {
         let inner = &self.0;
         let live = inner
             .sessions
@@ -655,7 +830,7 @@ impl Sessions {
         let on_event: OnEvent = Arc::new(move |event| {
             let _ = events.send(event);
         });
-        let prepared = prepare(params, &inner.deps, &sessions_dir, on_event).await?;
+        let prepared = prepare(params, &inner.deps, &sessions_dir, on_event, given).await?;
         let session = Arc::new(Session {
             info: TerminalInfo {
                 session: params.session.clone(),
@@ -677,7 +852,7 @@ impl Sessions {
             pty: Mutex::new(Some(prepared.pty)),
             state: Mutex::new(State {
                 screen: Screen::new(params.cols, params.rows),
-                sinks: vec![sink],
+                sinks: sink.into_iter().collect(),
                 exited: None,
                 sources: BTreeMap::new(),
                 lines: BTreeMap::new(),
@@ -705,6 +880,16 @@ impl Sessions {
                         }
                         PtyEvent::Exit(code) => {
                             state.exited = Some(code);
+                            let held = sessions.holds(&session);
+                            // Told before a page hears of the end, and can close the session.
+                            if let Some(on_end) = on_end.take() {
+                                let screen = if held {
+                                    state.screen.text()
+                                } else {
+                                    String::new()
+                                };
+                                let _ = on_end.send(Ending { code, screen });
+                            }
                             let watcher = session.watcher.lock().unwrap().clone();
                             if let Some(watcher) = watcher {
                                 watcher.stop();
@@ -714,7 +899,7 @@ impl Sessions {
                             drop(state);
                             let ended = session.pty.lock().unwrap().take();
                             drop(ended);
-                            if unattended {
+                            if held && unattended {
                                 sessions.expire_when_unattended(&session);
                             }
                             if let Some(on_exit) = &sessions.0.deps.on_exit {
@@ -762,7 +947,17 @@ impl Sessions {
         if let Some(follow) = prepared.follow {
             follow(watcher.as_ref());
         }
-        Ok(session.info())
+        Ok(session)
+    }
+
+    /// Whether the session is still one of these, and not closed.
+    fn holds(&self, session: &Arc<Session>) -> bool {
+        self.0
+            .sessions
+            .lock()
+            .unwrap()
+            .get(&session.info.session)
+            .is_some_and(|held| Arc::ptr_eq(held, session))
     }
 
     /// Attaches `sink` to a session: it is sent the screen as the program drew it, and then what the

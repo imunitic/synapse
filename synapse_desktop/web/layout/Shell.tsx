@@ -127,6 +127,11 @@ export function Shell() {
       current = false
     }
   }, [])
+  // The sessions the host starts by itself are adopted as they are announced.
+  useEffect(
+    () => transport.watchTerminals?.((session) => dispatch({ type: 'announcedTerminal', session })),
+    [],
+  )
   // A session that leaves the state was closed, by its tab or with the page of the terminals:
   // the host ends it. Its view going away does not, since a view also goes away when its code is
   // swapped in development, and the session has to outlive that.

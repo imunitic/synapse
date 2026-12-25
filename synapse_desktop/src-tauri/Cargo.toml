@@ -25,6 +25,17 @@ name = "synapse-open"
 path = "src/open_main.rs"
 required-features = ["open"]
 
+# The program the app puts in place of a harness in its terminals, bundled as `synapse-open` is.
+[[bin]]
+name = "synapse-wrap"
+path = "src/wrap_main.rs"
+required-features = ["wrap"]
+
+# These run the program above.
+[[test]]
+name = "wrap"
+required-features = ["wrap"]
+
 [features]
 app = [
     "dep:tauri",
@@ -37,10 +48,11 @@ app = [
 ]
 custom-protocol = ["tauri/custom-protocol"]
 open = []
+wrap = []
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 dunce = "1"
 getrandom = "0.3"
 jiff = "0.2"

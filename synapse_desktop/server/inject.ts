@@ -9,13 +9,16 @@ import {
   mkdir,
   readdir,
   readFile,
+  readlink,
   realpath,
+  rename,
   rm,
   stat,
   symlink,
   writeFile,
 } from 'node:fs/promises'
-import { basename, delimiter, dirname, join, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { Harness } from '../shared/transport.ts'
 import { isDirectory } from './fs-checks.ts'
 
@@ -35,6 +38,12 @@ export interface InjectDeps {
   home: string
   // Where the app keeps what it makes for a harness; one folder for each.
   dataDir: string
+  // The platform the sessions are for; this one's when it is not given.
+  platform?: NodeJS.Platform
+}
+
+function isWindows(deps: InjectDeps): boolean {
+  return (deps.platform ?? process.platform) === 'win32'
 }
 
 const HOOK_NAME = 'synapse-hook'
@@ -157,7 +166,8 @@ function slashed(path: string): string {
 
 // Empties a folder of the app's own, which must be inside its data directory.
 async function resetDir(dataDir: string, dir: string): Promise<void> {
-  if (!dir.startsWith(join(dataDir, '') + (dataDir.endsWith('/') ? '' : '/'))) {
+  const inside = relative(dataDir, dir)
+  if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) {
     throw new Error(`${dir} is not inside ${dataDir}`)
   }
   await rm(dir, { recursive: true, force: true })
@@ -225,7 +235,9 @@ async function codexSession(
   // The login of the user's own Codex.
   const auth = join(dir, 'auth.json')
   await rm(auth, { force: true })
-  if (await isFile(join(real, 'auth.json'))) await symlink(join(real, 'auth.json'), auth)
+  // A link takes privileges on Windows, so it is a copy there.
+  const link = isWindows(deps) ? copyFile : symlink
+  if (await isFile(join(real, 'auth.json'))) await link(join(real, 'auth.json'), auth)
 
   // The user's settings, with the trust given to this home's hooks as it was.
   const hooksFile = join(dir, 'hooks.json')
@@ -283,8 +295,21 @@ async function opencodeSession(
   return { args: [], env: { OPENCODE_CONFIG_DIR: dir, SYNAPSE_CONTENT_ROOT: root } }
 }
 
+// Plans are made one at a time: each empties and writes again folders that the others write too.
+let planning: Promise<unknown> = Promise.resolve()
+
+function oneAtATime<T>(make: () => Promise<T>): Promise<T> {
+  const made = planning.then(make)
+  planning = made.catch(() => {})
+  return made
+}
+
 // How to start the harness for one session.
-export async function planSession(harness: Harness, deps: InjectDeps): Promise<SessionPlan> {
+export function planSession(harness: Harness, deps: InjectDeps): Promise<SessionPlan> {
+  return oneAtATime(() => makeSession(harness, deps))
+}
+
+async function makeSession(harness: Harness, deps: InjectDeps): Promise<SessionPlan> {
   const command = COMMANDS[harness]
   const label = LABELS[harness]
   if (await isInstalled(harness, deps.home)) {
@@ -328,169 +353,24 @@ export async function planSession(harness: Harness, deps: InjectDeps): Promise<S
   }
 }
 
-function quoted(text: string): string {
-  return `'${text.replaceAll("'", "'\\''")}'`
+// The program that stands for a harness in a shell of the app: under the harness's
+// name it reads `<name>.json` beside itself and starts the next one on PATH.
+const WRAP_NAME = 'synapse-wrap'
+
+// What `<name>.json` holds; `tracking` is the harness whose sessions are followed.
+interface WrapPlan {
+  env: Record<string, string>
+  args: string[]
+  tracking: 'claude' | 'codex' | 'opencode' | null
 }
 
-// Escapes backslashes and quotes for a JSON string written by a shell script.
-const JSON_ESCAPE = `sed 's/\\\\/\\\\\\\\/g; s/"/\\\\"/g'`
+// The command whose calls the app takes over for an agent, and the plan of its wrapper, which adds
+// nothing to a call.
+const PIPELINE_NAME = 'synapse-pipeline'
+const PIPELINE_PLAN: WrapPlan = { env: {}, args: [], tracking: null }
 
-// What a wrapper writes when it starts a session whose conversation is followed:
-// one file in the folder SYNAPSE_SESSIONS_DIR names, which the app reads. A new
-// session is given an id of the wrapper's choosing, so that the file is known
-// before it exists; so is a resumed one that is forked, which Claude allows. A
-// session resumed by its id keeps that id, and its file is the one followed. A
-// session resumed without one (`--continue`, the picker, a name) is written down
-// with no id, and the app finds its file by where and when it was written. The
-// effort it is started with, `--effort` or else CLAUDE_CODE_EFFORT_LEVEL, and its
-// model, `--model` or else ANTHROPIC_MODEL, are written down too.
-const CLAUDE_TRACKING = `track=""
-if [ -n "$SYNAPSE_SESSIONS_DIR" ]; then
-  skip=""
-  case "$1" in
-    mcp|plugin|plugins|config|doctor|update|install|setup-token|migrate-installer|auth|agents|api-key|help) skip=1 ;;
-  esac
-  case " $* " in
-    *" -p "*|*" --print"*|*" --version"*|*" -v "*|*" --help"*|*" -h "*) skip=1 ;;
-  esac
-  resumed=""
-  named=""
-  given=""
-  fork=""
-  effort=""
-  model=""
-  after=""
-  for arg in "$@"; do
-    case "$after" in
-      resume) case "$arg" in -*) ;; *) named=$arg ;; esac ;;
-      id) given=$arg ;;
-      effort) effort=$arg ;;
-      model) model=$arg ;;
-    esac
-    after=""
-    case "$arg" in
-      -r|--resume) resumed=1; after=resume ;;
-      --resume=*) resumed=1; named=\${arg#--resume=} ;;
-      -c|--continue|--from-pr|--from-pr=*) resumed=1 ;;
-      --fork-session) fork=1 ;;
-      --session-id) after=id ;;
-      --session-id=*) given=\${arg#--session-id=} ;;
-      --effort) after=effort ;;
-      --effort=*) effort=\${arg#--effort=} ;;
-      --model) after=model ;;
-      --model=*) model=\${arg#--model=} ;;
-    esac
-  done
-  [ -z "$effort" ] && effort=$CLAUDE_CODE_EFFORT_LEVEL
-  [ -z "$model" ] && model=$ANTHROPIC_MODEL
-  if [ -z "$skip" ]; then
-    id=""
-    name=""
-    if [ -n "$given" ]; then
-      id=$given
-    elif [ -n "$resumed" ] && [ -z "$fork" ]; then
-      id=$(printf %s "$named" | tr 'A-Z' 'a-z' | grep -Ex '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}')
-      name=$$
-    else
-      id=$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null)
-      id=$(printf %s "$id" | tr 'A-Z' 'a-z')
-      [ -n "$id" ] && track="--session-id $id"
-    fi
-    if [ -n "$id" ] || [ -n "$name" ]; then
-      field=""
-      if [ -n "$id" ]; then
-        name=$(printf %s "$id" | tr -c 'A-Za-z0-9-' '_')
-        field=$(printf '"sessionId":"%s",' "$(printf %s "$id" | ${JSON_ESCAPE})")
-      fi
-      if [ -n "$effort" ]; then
-        field=$(printf '%s"effort":"%s",' "$field" "$(printf %s "$effort" | ${JSON_ESCAPE})")
-      fi
-      if [ -n "$model" ]; then
-        field=$(printf '%s"model":"%s",' "$field" "$(printf %s "$model" | ${JSON_ESCAPE})")
-      fi
-      cwd=$(pwd | ${JSON_ESCAPE})
-      cfg=$(printf %s "\${CLAUDE_CONFIG_DIR:-$HOME/.claude}" | ${JSON_ESCAPE})
-      mkdir -p "$SYNAPSE_SESSIONS_DIR" 2>/dev/null
-      printf '{"harness":"claude",%s"cwd":"%s","configDir":"%s","startedAt":%s000}\\n' "$field" "$cwd" "$cfg" "$(date +%s)" > "$SYNAPSE_SESSIONS_DIR/.claude-$name.tmp" && mv "$SYNAPSE_SESSIONS_DIR/.claude-$name.tmp" "$SYNAPSE_SESSIONS_DIR/claude-$name.json"
-    fi
-  fi
-fi
-`
-
-// Codex has no way to be given a session id, so it is found by where and when it
-// started. A run that is a command and not a session is not followed.
-const CODEX_TRACKING = `if [ -n "$SYNAPSE_SESSIONS_DIR" ]; then
-  case "$1" in
-    exec|e|review|login|logout|mcp|plugin|app-server|completion|update|doctor|sandbox|debug|apply|features|help|cloud) ;;
-    *)
-      cwd=$(pwd | ${JSON_ESCAPE})
-      home=$(printf %s "\${CODEX_HOME:-$HOME/.codex}" | ${JSON_ESCAPE})
-      mkdir -p "$SYNAPSE_SESSIONS_DIR" 2>/dev/null
-      printf '{"harness":"codex","cwd":"%s","home":"%s","startedAt":%s000}\\n' "$cwd" "$home" "$(date +%s)" > "$SYNAPSE_SESSIONS_DIR/.codex-$$.tmp" && mv "$SYNAPSE_SESSIONS_DIR/.codex-$$.tmp" "$SYNAPSE_SESSIONS_DIR/codex-$$.json"
-      ;;
-  esac
-fi
-`
-
-// OpenCode creates the session it is given with `--session` when there is none of that id, so the
-// wrapper chooses the id, as it does for Claude, and the conversation is found by it. A first
-// argument that is not a flag is a command or a folder, and a run that names or continues a
-// session of its own is not followed.
-const OPENCODE_TRACKING = `track=""
-if [ -n "$SYNAPSE_SESSIONS_DIR" ]; then
-  skip=""
-  case "$1" in
-    -*|"") ;;
-    *) skip=1 ;;
-  esac
-  case " $* " in
-    *" -s "*|*" --session"*|*" -c "*|*" --continue"*|*" --server"*|*" --version"*|*" -v "*|*" --help"*|*" -h "*|*" --completions"*|*" --wizard"*) skip=1 ;;
-  esac
-  if [ -z "$skip" ]; then
-    id=ses_$(od -An -N10 -tx1 /dev/urandom 2>/dev/null | tr -d ' \\n')
-    if [ "$id" != "ses_" ]; then
-      track="--session $id"
-      cwd=$(pwd | ${JSON_ESCAPE})
-      mkdir -p "$SYNAPSE_SESSIONS_DIR" 2>/dev/null
-      printf '{"harness":"opencode","sessionId":"%s","cwd":"%s","startedAt":%s000}\\n' "$id" "$cwd" "$(date +%s)" > "$SYNAPSE_SESSIONS_DIR/.opencode-$id.tmp" && mv "$SYNAPSE_SESSIONS_DIR/.opencode-$id.tmp" "$SYNAPSE_SESSIONS_DIR/opencode-$id.json"
-    fi
-  fi
-fi
-`
-
-export type Tracking = 'claude' | 'codex' | 'opencode' | null
-
-// A command that starts the next program of that name on PATH, after its own
-// folder, with the arguments and variables of a session plan added, and, for a
-// harness whose conversation is followed, a note of the run. PATH is the one of
-// the shell it is started from, which is not known until then.
-export function shimScript(name: string, plan: SessionPlan, tracking: Tracking = null): string {
-  const exports = Object.entries(plan.env).map(
-    ([key, value]) => `    export ${key}=${quoted(value)}\n`,
-  )
-  const args = plan.args.map(quoted).join(' ')
-  const before =
-    tracking === 'claude' ? CLAUDE_TRACKING : tracking === 'opencode' ? OPENCODE_TRACKING : ''
-  // Codex notes where it will keep its sessions, which the variables decide.
-  const after = tracking === 'codex' ? CODEX_TRACKING.replace(/^/gm, '    ') : ''
-  const typed = tracking === 'claude' || tracking === 'opencode' ? '$track "$@"' : '"$@"'
-  return `#!/bin/sh
-# Starts the next ${name} on PATH with the bundled Synapse loaded for this session.
-${before}self=$(cd "$(dirname "$0")" && pwd)
-old=$IFS
-IFS=:
-for dir in $PATH; do
-  [ "$dir" = "$self" ] && continue
-  if [ -f "$dir/${name}" ] && [ -x "$dir/${name}" ]; then
-    IFS=$old
-${exports.join('')}${after}    exec "$dir/${name}" ${args}${args === '' ? '' : ' '}${typed}
-  fi
-done
-IFS=$old
-echo "${name}: command not found" >&2
-exit 127
-`
-}
+// Says that a program was started by an agent.
+const AGENT_MARK = 'SYNAPSE_DESKTOP_AGENT'
 
 // zsh reads its files from ZDOTDIR. These read the user's own, and then put the
 // folder of the commands first on PATH again, whatever the user's files did to it.
@@ -500,11 +380,13 @@ const ZSH_FILES = ['.zshenv', '.zprofile', '.zshrc', '.zlogin'] as const
 
 function zshFile(name: (typeof ZSH_FILES)[number]): string {
   const user = `[ -f "$SYNAPSE_USER_ZDOTDIR/${name}" ] && . "$SYNAPSE_USER_ZDOTDIR/${name}"`
-  if (name !== '.zshrc') return `${user}\n`
-  return `${user}
-if [ -n "$SYNAPSE_SHIM_DIR" ]; then
+  // In every file, as a shell that is not interactive does not read .zshrc.
+  const first = `if [ -n "$SYNAPSE_SHIM_DIR" ]; then
   path=("$SYNAPSE_SHIM_DIR" \${path:#"$SYNAPSE_SHIM_DIR"})
-fi
+fi`
+  if (name !== '.zshrc') return `${user}\n${first}\n`
+  return `${user}
+${first}
 autoload -Uz add-zsh-hook
 _synapse_osc7() { printf '\\033]7;file://%s%s\\033\\\\' "\${HOST}" "\${PWD}" }
 add-zsh-hook precmd _synapse_osc7
@@ -516,53 +398,170 @@ export interface ShellPlan extends SessionPlan {
   wrapped: string[]
 }
 
-// How to start the user's login shell. `claude`, `codex` and `opencode` typed
-// in it load the bundled Synapse for that run, unless it is installed.
-export async function planShell(deps: InjectDeps): Promise<ShellPlan> {
-  const shell = deps.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh')
+// Makes the wrappers folder ready to be written. On Windows it is not emptied, as a wrapper may be
+// running; the copies moved aside earlier go when they can.
+async function readyShims(deps: InjectDeps, shims: string): Promise<void> {
+  if (!isWindows(deps)) return resetDir(deps.dataDir, shims)
+  await mkdir(shims, { recursive: true })
+  for (const file of await readdir(shims)) {
+    if (file.endsWith('.old')) await rm(join(shims, file), { force: true }).catch(() => {})
+  }
+}
+
+// Puts the wrapper program in its folder under the name of a harness: a link to it, and on Windows,
+// where a link takes privileges, a copy. Windows lets a program that is running be renamed, and not
+// removed or written over, so a copy that cannot be removed is moved out of the way.
+async function placeProgram(
+  deps: InjectDeps,
+  program: string,
+  shims: string,
+  name: string,
+): Promise<void> {
+  if (!isWindows(deps)) return symlink(program, join(shims, name))
+  const file = join(shims, `${name}.exe`)
+  await rm(file, { force: true }).catch(() =>
+    rename(file, join(shims, `${name}.${randomUUID()}.old`)),
+  )
+  await copyFile(program, file)
+}
+
+// The variable that holds the folders of the programs. Windows takes it in any case and spells it
+// `Path`, and an environment that was copied keeps the spelling, so what is set must have it too.
+function pathName(deps: InjectDeps): string {
+  if (!isWindows(deps)) return 'PATH'
+  return Object.keys(deps.env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH'
+}
+
+// The shell of a shell tab. On Windows one with no `SHELL` set is `COMSPEC`, which takes no `-l`.
+function userShell(deps: InjectDeps): { command: string; args: string[] } {
+  if (deps.env.SHELL) return { command: deps.env.SHELL, args: ['-l'] }
+  if (isWindows(deps)) return { command: deps.env.COMSPEC || 'cmd.exe', args: [] }
+  const platform = deps.platform ?? process.platform
+  return { command: platform === 'darwin' ? '/bin/zsh' : '/bin/sh', args: ['-l'] }
+}
+
+// Writes a file of the app's own unless it holds that already, so that a shell or a wrapper that is
+// reading it does not find it half written.
+async function writeChanged(file: string, contents: string): Promise<void> {
+  if ((await readFile(file, 'utf8').catch(() => null)) === contents) return
+  await writeFile(file, contents)
+}
+
+// For zsh, the files that keep the wrappers folder first on `PATH` whatever the user's files do.
+async function zshEnvironment(deps: InjectDeps, shell: string): Promise<Record<string, string>> {
+  if (basename(shell) !== 'zsh') return {}
+  const zdotdir = join(deps.dataDir, 'zdotdir')
+  await mkdir(zdotdir, { recursive: true })
+  for (const name of ZSH_FILES) await writeChanged(join(zdotdir, name), zshFile(name))
+  // A shell of the app started from one of its own shells has the app's ZDOTDIR, whose
+  // files would read themselves; the user's own folder is the one that shell was given.
+  return {
+    SYNAPSE_USER_ZDOTDIR: deps.env.SYNAPSE_USER_ZDOTDIR || deps.env.ZDOTDIR || deps.home,
+    ZDOTDIR: zdotdir,
+  }
+}
+
+// The wrapper program on PATH, by its full path: a link to a relative one would be read from the
+// folder the link is in.
+async function findWrapper(deps: InjectDeps): Promise<string | null> {
+  const found = await findExecutable(WRAP_NAME, deps.env[pathName(deps)] ?? '')
+  return found === null ? null : resolve(found)
+}
+
+// Puts the wrapper in a folder that running harnesses use: what is there stays until it is replaced
+// in one step, and several sessions can be starting at once.
+async function keepProgram(
+  deps: InjectDeps,
+  program: string,
+  folder: string,
+  name: string,
+): Promise<void> {
+  if (isWindows(deps)) {
+    const held = await readFile(join(folder, `${name}.exe`)).catch(() => null)
+    if (held?.equals(await readFile(program))) return
+    return placeProgram(deps, program, folder, name)
+  }
+  const file = join(folder, name)
+  if ((await readlink(file).catch(() => null)) === program) return
+  const next = join(folder, `.${name}.${randomUUID()}`)
+  await symlink(program, next)
+  await rename(next, file)
+}
+
+// How to start a harness in a tab of its own: as `planSession`, marked as an agent's, with a folder
+// that has only the wrapper of `synapse-pipeline`, named by `SYNAPSE_SHIM_DIR`, for the caller to put
+// first on the `PATH` the harness is given.
+export function planHarnessTab(harness: Harness, deps: InjectDeps): Promise<SessionPlan> {
+  return oneAtATime(() => makeHarnessTab(harness, deps))
+}
+
+async function makeHarnessTab(harness: Harness, deps: InjectDeps): Promise<SessionPlan> {
+  const plan = await makeSession(harness, deps)
+  const env: Record<string, string> = { ...plan.env, [AGENT_MARK]: '1' }
+  const program = await findWrapper(deps)
+  if (program === null) return { ...plan, env }
+  const folder = join(deps.dataDir, 'pipeline-shim')
+  await mkdir(folder, { recursive: true })
+  await writeChanged(join(folder, `${PIPELINE_NAME}.json`), JSON.stringify(PIPELINE_PLAN))
+  await keepProgram(deps, program, folder, PIPELINE_NAME)
+  env.SYNAPSE_SHIM_DIR = folder
+  return { ...plan, env: { ...env, ...(await zshEnvironment(deps, userShell(deps).command)) } }
+}
+
+// How to start the user's login shell. `claude`, `codex` and `opencode` typed in it load the bundled
+// Synapse for that run, unless it is installed: the folder first on its `PATH` has `synapse-wrap`
+// under each name, with its plan, and under `synapse-pipeline`.
+export function planShell(deps: InjectDeps): Promise<ShellPlan> {
+  return oneAtATime(() => makeShell(deps))
+}
+
+async function makeShell(deps: InjectDeps): Promise<ShellPlan> {
+  const { command: shell, args } = userShell(deps)
   const plain = (note: string): ShellPlan => ({
     command: shell,
-    args: ['-l'],
+    args,
     env: {},
     loaded: false,
     note,
     wrapped: [],
   })
-  if (process.platform === 'win32') return plain('Your shell.')
+  const variable = pathName(deps)
+  const path = deps.env[variable] ?? ''
+  const program = await findWrapper(deps)
+  if (program === null) {
+    return plain(`Your shell. The harnesses are not wrapped in it: ${WRAP_NAME} was not found.`)
+  }
 
-  const wrapped: { name: string; plan: SessionPlan; tracking: Tracking }[] = []
+  const wrapped: { name: string; plan: SessionPlan; tracking: WrapPlan['tracking'] }[] = []
   for (const harness of ['Claude', 'Codex', 'Opencode'] as const) {
-    const plan = await planSession(harness, deps)
+    const plan = await makeSession(harness, deps)
     // Every harness is wrapped to follow its conversation, whether or not Synapse is loaded
     // into it.
-    const tracking: Tracking =
+    const tracking: WrapPlan['tracking'] =
       harness === 'Claude' ? 'claude' : harness === 'Codex' ? 'codex' : 'opencode'
     wrapped.push({ name: plan.command, plan, tracking })
   }
   if (wrapped.length === 0) return plain('')
 
   const shims = join(deps.dataDir, 'shims')
-  await resetDir(deps.dataDir, shims)
+  await readyShims(deps, shims)
   for (const { name, plan, tracking } of wrapped) {
-    await writeFile(join(shims, name), shimScript(name, plan, tracking), { mode: 0o755 })
+    const file: WrapPlan = { env: plan.env, args: plan.args, tracking }
+    // The plan first, so that a name that is there has its plan.
+    await writeFile(join(shims, `${name}.json`), JSON.stringify(file))
+    await placeProgram(deps, program, shims, name)
   }
+  await writeFile(join(shims, `${PIPELINE_NAME}.json`), JSON.stringify(PIPELINE_PLAN))
+  await placeProgram(deps, program, shims, PIPELINE_NAME)
   const env: Record<string, string> = {
-    PATH: [shims, deps.env.PATH ?? ''].filter(Boolean).join(delimiter),
+    [variable]: [shims, path].filter(Boolean).join(isWindows(deps) ? ';' : delimiter),
     SYNAPSE_SHIM_DIR: shims,
   }
-  if (basename(shell) === 'zsh') {
-    const zdotdir = join(deps.dataDir, 'zdotdir')
-    await resetDir(deps.dataDir, zdotdir)
-    for (const name of ZSH_FILES) await writeFile(join(zdotdir, name), zshFile(name))
-    // A shell of the app started from one of its own shells has the app's ZDOTDIR, whose
-    // files would read themselves; the user's own folder is the one that shell was given.
-    env.SYNAPSE_USER_ZDOTDIR = deps.env.SYNAPSE_USER_ZDOTDIR || deps.env.ZDOTDIR || deps.home
-    env.ZDOTDIR = zdotdir
-  }
+  Object.assign(env, await zshEnvironment(deps, shell))
   const names = wrapped.filter((w) => w.plan.loaded).map((w) => w.name)
   return {
     command: shell,
-    args: ['-l'],
+    args,
     env,
     loaded: names.length > 0,
     note: '',

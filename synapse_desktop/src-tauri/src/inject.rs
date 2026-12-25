@@ -6,10 +6,12 @@
 use crate::environment::{join_paths, Environment};
 use crate::messages::Harness;
 use crate::status::{find_content_root, find_executable};
+use crate::wrap::{Tracking, WrapPlan, AGENT_MARK, PIPELINE};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// How to start something for one session: what to run, and what it is given besides the user's own
 /// environment.
@@ -44,6 +46,8 @@ pub fn injected_dir(environment: &Environment) -> PathBuf {
 }
 
 const HOOK_NAME: &str = "synapse-hook";
+/// The program that stands in for each harness in the app's shells.
+const WRAP_NAME: &str = "synapse-wrap";
 
 fn command_of(harness: Harness) -> &'static str {
     match harness {
@@ -378,8 +382,19 @@ fn opencode_session(
     })
 }
 
+/// Plans are made one at a time: each empties and writes again folders that the others write too.
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static PLANNING: Mutex<()> = Mutex::new(());
+    PLANNING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// How to start the harness for one session.
 pub fn plan_session(harness: Harness, deps: &InjectDeps) -> std::io::Result<SessionPlan> {
+    let _turn = one_at_a_time();
+    make_session(harness, deps)
+}
+
+fn make_session(harness: Harness, deps: &InjectDeps) -> std::io::Result<SessionPlan> {
     let command = command_of(harness).to_string();
     let label = label_of(harness);
     if is_installed(harness, &deps.environment.home) {
@@ -431,192 +446,6 @@ pub fn plan_session(harness: Harness, deps: &InjectDeps) -> std::io::Result<Sess
 // The login shell, with the harnesses wrapped
 // ---------------------------------------------------------------------------------------------
 
-fn quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
-}
-
-/// Escapes backslashes and quotes for a JSON string written by a shell script.
-const JSON_ESCAPE: &str = r#"sed 's/\\/\\\\/g; s/"/\\"/g'"#;
-
-/// What a wrapper writes when it starts a session whose conversation is followed: one file in the
-/// folder SYNAPSE_SESSIONS_DIR names, which the app reads. A new session is given an id of the
-/// wrapper's choosing, so that the file is known before it exists; so is a resumed one that is forked,
-/// which Claude allows. A session resumed by its id keeps that id, and its file is the one followed. A
-/// session resumed without one (`--continue`, the picker, a name) is written down with no id, and the
-/// app finds its file by where and when it was written. The effort it is started with, `--effort` or
-/// else CLAUDE_CODE_EFFORT_LEVEL, and its model, `--model` or else ANTHROPIC_MODEL, are written down
-/// too.
-fn claude_tracking() -> String {
-    r#"track=""
-if [ -n "$SYNAPSE_SESSIONS_DIR" ]; then
-  skip=""
-  case "$1" in
-    mcp|plugin|plugins|config|doctor|update|install|setup-token|migrate-installer|auth|agents|api-key|help) skip=1 ;;
-  esac
-  case " $* " in
-    *" -p "*|*" --print"*|*" --version"*|*" -v "*|*" --help"*|*" -h "*) skip=1 ;;
-  esac
-  resumed=""
-  named=""
-  given=""
-  fork=""
-  effort=""
-  model=""
-  after=""
-  for arg in "$@"; do
-    case "$after" in
-      resume) case "$arg" in -*) ;; *) named=$arg ;; esac ;;
-      id) given=$arg ;;
-      effort) effort=$arg ;;
-      model) model=$arg ;;
-    esac
-    after=""
-    case "$arg" in
-      -r|--resume) resumed=1; after=resume ;;
-      --resume=*) resumed=1; named=${arg#--resume=} ;;
-      -c|--continue|--from-pr|--from-pr=*) resumed=1 ;;
-      --fork-session) fork=1 ;;
-      --session-id) after=id ;;
-      --session-id=*) given=${arg#--session-id=} ;;
-      --effort) after=effort ;;
-      --effort=*) effort=${arg#--effort=} ;;
-      --model) after=model ;;
-      --model=*) model=${arg#--model=} ;;
-    esac
-  done
-  [ -z "$effort" ] && effort=$CLAUDE_CODE_EFFORT_LEVEL
-  [ -z "$model" ] && model=$ANTHROPIC_MODEL
-  if [ -z "$skip" ]; then
-    id=""
-    name=""
-    if [ -n "$given" ]; then
-      id=$given
-    elif [ -n "$resumed" ] && [ -z "$fork" ]; then
-      id=$(printf %s "$named" | tr 'A-Z' 'a-z' | grep -Ex '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}')
-      name=$$
-    else
-      id=$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null)
-      id=$(printf %s "$id" | tr 'A-Z' 'a-z')
-      [ -n "$id" ] && track="--session-id $id"
-    fi
-    if [ -n "$id" ] || [ -n "$name" ]; then
-      field=""
-      if [ -n "$id" ]; then
-        name=$(printf %s "$id" | tr -c 'A-Za-z0-9-' '_')
-        field=$(printf '"sessionId":"%s",' "$(printf %s "$id" | @JSON_ESCAPE@)")
-      fi
-      if [ -n "$effort" ]; then
-        field=$(printf '%s"effort":"%s",' "$field" "$(printf %s "$effort" | @JSON_ESCAPE@)")
-      fi
-      if [ -n "$model" ]; then
-        field=$(printf '%s"model":"%s",' "$field" "$(printf %s "$model" | @JSON_ESCAPE@)")
-      fi
-      cwd=$(pwd | @JSON_ESCAPE@)
-      cfg=$(printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" | @JSON_ESCAPE@)
-      mkdir -p "$SYNAPSE_SESSIONS_DIR" 2>/dev/null
-      printf '{"harness":"claude",%s"cwd":"%s","configDir":"%s","startedAt":%s000}\n' "$field" "$cwd" "$cfg" "$(date +%s)" > "$SYNAPSE_SESSIONS_DIR/.claude-$name.tmp" && mv "$SYNAPSE_SESSIONS_DIR/.claude-$name.tmp" "$SYNAPSE_SESSIONS_DIR/claude-$name.json"
-    fi
-  fi
-fi
-"#
-    .replace("@JSON_ESCAPE@", JSON_ESCAPE)
-}
-
-/// Codex has no way to be given a session id, so it is found by where and when it started. A run that
-/// is a command and not a session is not followed.
-fn codex_tracking() -> String {
-    r#"if [ -n "$SYNAPSE_SESSIONS_DIR" ]; then
-  case "$1" in
-    exec|e|review|login|logout|mcp|plugin|app-server|completion|update|doctor|sandbox|debug|apply|features|help|cloud) ;;
-    *)
-      cwd=$(pwd | @JSON_ESCAPE@)
-      home=$(printf %s "${CODEX_HOME:-$HOME/.codex}" | @JSON_ESCAPE@)
-      mkdir -p "$SYNAPSE_SESSIONS_DIR" 2>/dev/null
-      printf '{"harness":"codex","cwd":"%s","home":"%s","startedAt":%s000}\n' "$cwd" "$home" "$(date +%s)" > "$SYNAPSE_SESSIONS_DIR/.codex-$$.tmp" && mv "$SYNAPSE_SESSIONS_DIR/.codex-$$.tmp" "$SYNAPSE_SESSIONS_DIR/codex-$$.json"
-      ;;
-  esac
-fi
-"#
-    .replace("@JSON_ESCAPE@", JSON_ESCAPE)
-}
-
-/// OpenCode creates the session it is given with `--session` when there is none of that id, so the
-/// wrapper chooses the id, as it does for Claude, and the conversation is found by it. A first
-/// argument that is not a flag is a command or a folder, and a run that names or continues a session
-/// of its own is not followed.
-fn opencode_tracking() -> String {
-    r#"track=""
-if [ -n "$SYNAPSE_SESSIONS_DIR" ]; then
-  skip=""
-  case "$1" in
-    -*|"") ;;
-    *) skip=1 ;;
-  esac
-  case " $* " in
-    *" -s "*|*" --session"*|*" -c "*|*" --continue"*|*" --server"*|*" --version"*|*" -v "*|*" --help"*|*" -h "*|*" --completions"*|*" --wizard"*) skip=1 ;;
-  esac
-  if [ -z "$skip" ]; then
-    id=ses_$(od -An -N10 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
-    if [ "$id" != "ses_" ]; then
-      track="--session $id"
-      cwd=$(pwd | @JSON_ESCAPE@)
-      mkdir -p "$SYNAPSE_SESSIONS_DIR" 2>/dev/null
-      printf '{"harness":"opencode","sessionId":"%s","cwd":"%s","startedAt":%s000}\n' "$id" "$cwd" "$(date +%s)" > "$SYNAPSE_SESSIONS_DIR/.opencode-$id.tmp" && mv "$SYNAPSE_SESSIONS_DIR/.opencode-$id.tmp" "$SYNAPSE_SESSIONS_DIR/opencode-$id.json"
-    fi
-  fi
-fi
-"#
-    .replace("@JSON_ESCAPE@", JSON_ESCAPE)
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Tracking {
-    Claude,
-    Codex,
-    Opencode,
-}
-
-/// A command that starts the next program of that name on PATH, after its own folder, with the
-/// arguments and variables of a session plan added, and, for a harness whose conversation is followed,
-/// a note of the run. PATH is the one of the shell it is started from, which is not known until then.
-pub fn shim_script(name: &str, plan: &SessionPlan, tracking: Option<Tracking>) -> String {
-    let exports: String = plan
-        .env
-        .iter()
-        .map(|(key, value)| format!("    export {key}={}\n", quoted(value)))
-        .collect();
-    let args = plan
-        .args
-        .iter()
-        .map(|a| quoted(a))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let before = match tracking {
-        Some(Tracking::Claude) => claude_tracking(),
-        Some(Tracking::Opencode) => opencode_tracking(),
-        _ => String::new(),
-    };
-    // Codex notes where it will keep its sessions, which the variables decide.
-    let after = if tracking == Some(Tracking::Codex) {
-        codex_tracking()
-            .split('\n')
-            .map(|line| format!("    {line}"))
-            .collect::<Vec<_>>()
-            .join("\n")
-    } else {
-        String::new()
-    };
-    let typed = if matches!(tracking, Some(Tracking::Claude | Tracking::Opencode)) {
-        "$track \"$@\""
-    } else {
-        "\"$@\""
-    };
-    let space = if args.is_empty() { "" } else { " " };
-    format!(
-        "#!/bin/sh\n# Starts the next {name} on PATH with the bundled Synapse loaded for this session.\n{before}self=$(cd \"$(dirname \"$0\")\" && pwd)\nold=$IFS\nIFS=:\nfor dir in $PATH; do\n  [ \"$dir\" = \"$self\" ] && continue\n  if [ -f \"$dir/{name}\" ] && [ -x \"$dir/{name}\" ]; then\n    IFS=$old\n{exports}{after}    exec \"$dir/{name}\" {args}{space}{typed}\n  fi\ndone\nIFS=$old\necho \"{name}: command not found\" >&2\nexit 127\n"
-    )
-}
-
 /// zsh reads its files from ZDOTDIR. These read the user's own, and then put the folder of the
 /// commands first on PATH again, whatever the user's files did to it. The .zshrc also reports the
 /// shell's folder as OSC 7 before each prompt, so a `cd` reaches the bar under the terminal.
@@ -625,11 +454,13 @@ const ZSH_FILES: [&str; 4] = [".zshenv", ".zprofile", ".zshrc", ".zlogin"];
 fn zsh_file(name: &str) -> String {
     let user =
         format!("[ -f \"$SYNAPSE_USER_ZDOTDIR/{name}\" ] && . \"$SYNAPSE_USER_ZDOTDIR/{name}\"");
+    // In every file, as a shell that is not interactive does not read .zshrc.
+    let first = "if [ -n \"$SYNAPSE_SHIM_DIR\" ]; then\n  path=(\"$SYNAPSE_SHIM_DIR\" ${path:#\"$SYNAPSE_SHIM_DIR\"})\nfi";
     if name != ".zshrc" {
-        return format!("{user}\n");
+        return format!("{user}\n{first}\n");
     }
     format!(
-        "{user}\nif [ -n \"$SYNAPSE_SHIM_DIR\" ]; then\n  path=(\"$SYNAPSE_SHIM_DIR\" ${{path:#\"$SYNAPSE_SHIM_DIR\"}})\nfi\nautoload -Uz add-zsh-hook\n_synapse_osc7() {{ printf '\\033]7;file://%s%s\\033\\\\' \"${{HOST}}\" \"${{PWD}}\" }}\nadd-zsh-hook precmd _synapse_osc7\n"
+        "{user}\n{first}\nautoload -Uz add-zsh-hook\n_synapse_osc7() {{ printf '\\033]7;file://%s%s\\033\\\\' \"${{HOST}}\" \"${{PWD}}\" }}\nadd-zsh-hook precmd _synapse_osc7\n"
     )
 }
 
@@ -640,34 +471,177 @@ pub struct ShellPlan {
     pub wrapped: Vec<String>,
 }
 
-/// How to start the user's login shell. `claude`, `codex` and `opencode` typed in it load the bundled
-/// Synapse for that run, unless it is installed.
-pub fn plan_shell(deps: &InjectDeps) -> std::io::Result<ShellPlan> {
-    let env = &deps.environment;
-    let shell = env.var("SHELL").map(String::from).unwrap_or_else(|| {
-        if cfg!(target_os = "macos") {
-            "/bin/zsh".into()
-        } else {
-            "/bin/sh".into()
+/// Puts the wrapper program in its folder under the name of a harness: a link to it.
+#[cfg(unix)]
+fn place_program(program: &Path, shims: &Path, name: &str) -> std::io::Result<()> {
+    link_file(program, &shims.join(name))
+}
+
+/// Puts the wrapper program in its folder under the name of a harness: a copy of it, as a link
+/// takes privileges. Windows lets a program that is running be renamed, and not removed or written
+/// over, so such a copy is moved out of the way.
+#[cfg(windows)]
+fn place_program(program: &Path, shims: &Path, name: &str) -> std::io::Result<()> {
+    let file = shims.join(format!("{name}.exe"));
+    if fs::remove_file(&file).is_err() && file.exists() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos());
+        fs::rename(&file, shims.join(format!("{name}.{stamp}.old")))?;
+    }
+    fs::copy(program, &file).map(|_| ())
+}
+
+/// Makes the wrappers folder ready to be written. On Windows it is not emptied, as a wrapper may be
+/// running; the copies moved aside earlier go when they can.
+fn ready_shims(data_dir: &Path, shims: &Path) -> std::io::Result<()> {
+    if !cfg!(windows) {
+        return reset_dir(data_dir, shims);
+    }
+    fs::create_dir_all(shims)?;
+    for entry in fs::read_dir(shims)?.flatten() {
+        if entry.path().extension().is_some_and(|e| e == "old") {
+            let _ = fs::remove_file(entry.path());
         }
-    });
+    }
+    Ok(())
+}
+
+/// The shell of the user, and what it is started with. On Windows a shell with no `SHELL` set is
+/// `COMSPEC`, which takes no `-l`.
+fn user_shell(env: &Environment) -> (String, Vec<String>) {
+    match env.var("SHELL") {
+        Some(shell) => (shell.to_string(), strings(&["-l"])),
+        None if cfg!(windows) => (env.var("COMSPEC").unwrap_or("cmd.exe").to_string(), vec![]),
+        None if cfg!(target_os = "macos") => ("/bin/zsh".into(), strings(&["-l"])),
+        None => ("/bin/sh".into(), strings(&["-l"])),
+    }
+}
+
+/// Writes a file of the app's own unless it holds that already, so that a shell or a wrapper that is
+/// reading it does not find it half written.
+fn write_changed(file: &Path, contents: &str) -> std::io::Result<()> {
+    if fs::read_to_string(file).is_ok_and(|held| held == contents) {
+        return Ok(());
+    }
+    fs::write(file, contents)
+}
+
+/// For zsh, the files that keep the wrappers folder first on `PATH` whatever the user's files do.
+fn zsh_environment(
+    deps: &InjectDeps,
+    shell: &str,
+    vars: &mut BTreeMap<String, String>,
+) -> std::io::Result<()> {
+    if Path::new(shell).file_name().is_none_or(|n| n != "zsh") {
+        return Ok(());
+    }
+    let env = &deps.environment;
+    let zdotdir = deps.data_dir.join("zdotdir");
+    fs::create_dir_all(&zdotdir)?;
+    for name in ZSH_FILES {
+        write_changed(&zdotdir.join(name), &zsh_file(name))?;
+    }
+    // A shell of the app started from one of its own shells has the app's ZDOTDIR, whose files
+    // would read themselves; the user's own folder is the one that shell was given.
+    let user = env
+        .var("SYNAPSE_USER_ZDOTDIR")
+        .or_else(|| env.var("ZDOTDIR"))
+        .map(String::from)
+        .unwrap_or_else(|| text(&env.home));
+    vars.insert("SYNAPSE_USER_ZDOTDIR".into(), user);
+    vars.insert("ZDOTDIR".into(), text(&zdotdir));
+    Ok(())
+}
+
+fn write_plan(folder: &Path, name: &str, plan: &WrapPlan) -> std::io::Result<()> {
+    write_changed(
+        &folder.join(format!("{name}.json")),
+        &serde_json::to_string(plan)?,
+    )
+}
+
+/// The plan of `synapse-pipeline`'s wrapper, which adds nothing to a call.
+fn pipeline_plan() -> WrapPlan {
+    WrapPlan {
+        env: BTreeMap::new(),
+        args: vec![],
+        tracking: None,
+    }
+}
+
+/// Puts the wrapper in a folder that running harnesses use: what is there stays until it is
+/// replaced in one step, and several sessions can be starting at once.
+#[cfg(unix)]
+fn keep_program(program: &Path, folder: &Path, name: &str) -> std::io::Result<()> {
+    let file = folder.join(name);
+    if fs::read_link(&file).is_ok_and(|target| target == program) {
+        return Ok(());
+    }
+    let mut suffix = [0u8; 8];
+    getrandom::fill(&mut suffix).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let next = folder.join(format!(".{name}.{}", u64::from_le_bytes(suffix)));
+    link_file(program, &next)?;
+    fs::rename(next, file)
+}
+
+#[cfg(windows)]
+fn keep_program(program: &Path, folder: &Path, name: &str) -> std::io::Result<()> {
+    let file = folder.join(format!("{name}.exe"));
+    if fs::read(&file).ok() == Some(fs::read(program)?) {
+        return Ok(());
+    }
+    place_program(program, folder, name)
+}
+
+/// How to start a harness in a tab of its own: as `plan_session`, marked as an agent's, with a
+/// folder that has only the wrapper of `synapse-pipeline`, named by `SYNAPSE_SHIM_DIR`, for the
+/// caller to put first on the `PATH` the harness is given.
+pub fn plan_harness_tab(harness: Harness, deps: &InjectDeps) -> std::io::Result<SessionPlan> {
+    let _turn = one_at_a_time();
+    let mut plan = make_session(harness, deps)?;
+    plan.env.insert(AGENT_MARK.into(), "1".into());
+    let Some(program) = find_executable(WRAP_NAME, path_variable(&deps.environment)) else {
+        return Ok(plan);
+    };
+    let program = std::path::absolute(program)?;
+    let folder = deps.data_dir.join("pipeline-shim");
+    fs::create_dir_all(&folder)?;
+    write_plan(&folder, PIPELINE, &pipeline_plan())?;
+    keep_program(&program, &folder, PIPELINE)?;
+    plan.env.insert("SYNAPSE_SHIM_DIR".into(), text(&folder));
+    zsh_environment(deps, &user_shell(&deps.environment).0, &mut plan.env)?;
+    Ok(plan)
+}
+
+/// How to start the user's login shell. `claude`, `codex` and `opencode` typed in it load the bundled
+/// Synapse for that run, unless it is installed: the folder first on its `PATH` has `synapse-wrap`
+/// under each name, with its plan file, and under `synapse-pipeline`.
+pub fn plan_shell(deps: &InjectDeps) -> std::io::Result<ShellPlan> {
+    let _turn = one_at_a_time();
+    let env = &deps.environment;
+    let (shell, shell_args) = user_shell(env);
     let plain = |note: &str| ShellPlan {
         plan: SessionPlan {
             command: shell.clone(),
-            args: strings(&["-l"]),
+            args: shell_args.clone(),
             env: BTreeMap::new(),
             loaded: false,
             note: note.into(),
         },
         wrapped: vec![],
     };
-    if cfg!(windows) {
-        return Ok(plain("Your shell."));
-    }
+    let Some(program) = find_executable(WRAP_NAME, path_variable(env)) else {
+        return Ok(plain(&format!(
+            "Your shell. The harnesses are not wrapped in it: {WRAP_NAME} was not found."
+        )));
+    };
+    // A link to a relative path would be read from the folder the link is in.
+    let program = std::path::absolute(program)?;
 
     let mut wrapped: Vec<(String, SessionPlan, Option<Tracking>)> = Vec::new();
     for harness in [Harness::Claude, Harness::Codex, Harness::Opencode] {
-        let plan = plan_session(harness, deps)?;
+        let plan = make_session(harness, deps)?;
         // Every harness is wrapped to follow its conversation, whether or not Synapse is loaded into it.
         let tracking = match harness {
             Harness::Claude => Tracking::Claude,
@@ -681,16 +655,19 @@ pub fn plan_shell(deps: &InjectDeps) -> std::io::Result<ShellPlan> {
     }
 
     let shims = deps.data_dir.join("shims");
-    reset_dir(&deps.data_dir, &shims)?;
+    ready_shims(&deps.data_dir, &shims)?;
     for (name, plan, tracking) in &wrapped {
-        let file = shims.join(name);
-        fs::write(&file, shim_script(name, plan, *tracking))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&file, fs::Permissions::from_mode(0o755))?;
-        }
+        let file = WrapPlan {
+            env: plan.env.clone(),
+            args: plan.args.clone(),
+            tracking: *tracking,
+        };
+        // The plan first, so that a name that is there has its plan.
+        write_plan(&shims, name, &file)?;
+        place_program(&program, &shims, name)?;
     }
+    write_plan(&shims, PIPELINE, &pipeline_plan())?;
+    place_program(&program, &shims, PIPELINE)?;
     let mut vars: BTreeMap<String, String> = BTreeMap::from([
         (
             "PATH".into(),
@@ -703,22 +680,7 @@ pub fn plan_shell(deps: &InjectDeps) -> std::io::Result<ShellPlan> {
         ),
         ("SYNAPSE_SHIM_DIR".into(), text(&shims)),
     ]);
-    if Path::new(&shell).file_name().is_some_and(|n| n == "zsh") {
-        let zdotdir = deps.data_dir.join("zdotdir");
-        reset_dir(&deps.data_dir, &zdotdir)?;
-        for name in ZSH_FILES {
-            fs::write(zdotdir.join(name), zsh_file(name))?;
-        }
-        // A shell of the app started from one of its own shells has the app's ZDOTDIR, whose files
-        // would read themselves; the user's own folder is the one that shell was given.
-        let user = env
-            .var("SYNAPSE_USER_ZDOTDIR")
-            .or_else(|| env.var("ZDOTDIR"))
-            .map(String::from)
-            .unwrap_or_else(|| text(&env.home));
-        vars.insert("SYNAPSE_USER_ZDOTDIR".into(), user);
-        vars.insert("ZDOTDIR".into(), text(&zdotdir));
-    }
+    zsh_environment(deps, &shell, &mut vars)?;
     let names: Vec<String> = wrapped
         .iter()
         .filter(|(_, p, _)| p.loaded)
@@ -727,7 +689,7 @@ pub fn plan_shell(deps: &InjectDeps) -> std::io::Result<ShellPlan> {
     Ok(ShellPlan {
         plan: SessionPlan {
             command: shell,
-            args: strings(&["-l"]),
+            args: shell_args,
             env: vars,
             loaded: !names.is_empty(),
             note: String::new(),

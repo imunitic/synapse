@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -9,7 +9,13 @@ import type { Params } from '../shared/messages.ts'
 import type { TerminalHostStream } from '../shared/terminal.ts'
 import { terminalHandlers, terminalStream } from './terminal-bus.ts'
 import { createSessions, DETACHED_TTL_MS, type Sessions, type Sink } from './terminal-sessions.ts'
-import type { EndSignal, Pty, SpawnPty } from './terminal.ts'
+import {
+  defaultPlan,
+  type EndSignal,
+  type Pty,
+  type SpawnPty,
+  type TerminalDeps,
+} from './terminal.ts'
 import type { Registration, TranscriptEvents, Watcher } from './transcripts.ts'
 
 class FakeWatcher implements Watcher {
@@ -86,6 +92,8 @@ let counter: number
 // What the login shell is said to export; null, as when it cannot be read, until a test sets it.
 let login: Record<string, string> | null
 let loginReads: number
+// Plans the sessions in place of the stand-in, until a test sets it.
+let realPlan: TerminalDeps['plan'] | null
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'synapse-desktop-terminal-'))
@@ -101,6 +109,7 @@ beforeEach(async () => {
   counter = 0
   login = null
   loginReads = 0
+  realPlan = null
   await writeFile(
     join(dir, 'config.json'),
     JSON.stringify({
@@ -125,6 +134,7 @@ beforeEach(async () => {
         INHERITED: 'i',
         CLAUDE_EFFORT: 'high',
         CLAUDECODE: '1',
+        SYNAPSE_DESKTOP_AGENT: '1',
         CLAUDE_CODE_CHILD_SESSION: '1',
         CLAUDE_CODE_MESSAGING_TOKEN: 'secret',
         SYNAPSE_DESKTOP_TOKEN: 'the page',
@@ -135,6 +145,7 @@ beforeEach(async () => {
     spawn,
     terminalEnvironment: { SYNAPSE_DESKTOP_LINKS: 'http://127.0.0.1:1/links' },
     plan: (kind) =>
+      realPlan?.(kind) ??
       Promise.resolve({
         command: kind.toLowerCase(),
         args: ['--injected'],
@@ -847,5 +858,74 @@ describe('shutting down', () => {
     expect(ptys[0]?.signals).toEqual([])
     expect(ptys[0]?.killed).toBe(false)
     expect(sessions.list('local')).toEqual([])
+  })
+})
+
+describe('the wrapper of synapse-pipeline', () => {
+  // The plans of the programs themselves, with a stand-in for `synapse-wrap` on the `PATH` they look
+  // in.
+  beforeEach(async () => {
+    const bin = join(dir, 'bin')
+    await mkdir(bin, { recursive: true })
+    const program = join(bin, process.platform === 'win32' ? 'synapse-wrap.exe' : 'synapse-wrap')
+    await writeFile(program, '')
+    await chmod(program, 0o755)
+    realPlan = defaultPlan({
+      env: { PATH: bin, SHELL: '/bin/bash', XDG_DATA_HOME: join(dir, 'data') },
+      home: dir,
+    })
+  })
+
+  const injected = () => join(dir, 'data', 'synapse-desktop', 'injected')
+  const name = process.platform === 'win32' ? 'synapse-pipeline.exe' : 'synapse-pipeline'
+
+  // The folders of a session's `PATH` that have a `synapse-pipeline` of the app, with their places.
+  async function wrappersOnPath(env: Record<string, string>): Promise<[string, number][]> {
+    const found: [string, number][] = []
+    for (const [at, folder] of (env.PATH ?? '').split(delimiter).entries()) {
+      if (await lstat(join(folder, name)).catch(() => null)) found.push([folder, at])
+    }
+    return found
+  }
+
+  it('is first on the PATH of shell and harness tabs, and the harness is not wrapped', async () => {
+    const client = connect()
+    const folder = join(injected(), 'pipeline-shim')
+    const starts: Partial<Start>[] = [
+      { kind: 'Claude' },
+      { kind: 'Codex' },
+      { kind: 'Opencode' },
+      { kind: 'Claude', resume: 'abc' },
+    ]
+    for (const [index, start] of starts.entries()) {
+      await begin(client, start)
+      const session = spawned[index]
+      if (session === undefined) throw new Error('not started')
+      const command = String(start.kind).toLowerCase()
+      // By its plain name, found on a `PATH` that has no wrapper of it.
+      expect(session.file).toBe(command)
+      expect(await wrappersOnPath(session.env)).toEqual([[folder, 0]])
+      await expect(lstat(join(folder, command))).rejects.toThrow()
+      expect(session.env.SYNAPSE_SHIM_DIR).toBe(folder)
+      expect(session.env.SYNAPSE_DESKTOP_AGENT).toBe('1')
+      // The rest of the `PATH` is still there.
+      expect(session.env.PATH?.split(delimiter)).toContain('/usr/bin')
+    }
+    await begin(client, { kind: 'Shell' })
+    const shell = spawned[4]?.env ?? {}
+    expect(await wrappersOnPath(shell)).toEqual([[join(injected(), 'shims'), 0]])
+    expect(shell.SYNAPSE_DESKTOP_AGENT).toBeUndefined()
+  })
+
+  it('is not given to interactive-run and attach terminals, nor is the agent mark', async () => {
+    const client = connect()
+    await begin(client, { kind: 'Pipeline', pipeline: 'Dev' } as Partial<Start>)
+    await begin(client, { kind: 'Attach', executionId: 'exec-1' } as Partial<Start>)
+    expect(spawned).toHaveLength(2)
+    for (const { env } of spawned) {
+      expect(await wrappersOnPath(env)).toEqual([])
+      expect(env.SYNAPSE_DESKTOP_AGENT).toBeUndefined()
+      expect(env.SYNAPSE_SHIM_DIR).toBeUndefined()
+    }
   })
 })

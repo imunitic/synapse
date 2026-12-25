@@ -73,7 +73,7 @@ When a run starts to wait and the app's window is not in front, the app shows a 
 
 ## Answer an interactive step
 
-An interactive run runs in a terminal on its page, under the diagram. It has no tab on the Terminals page. Click in the terminal to type to the agent. "Hide terminal" folds it away, and "Show terminal" brings it back; the session goes on while it is hidden.
+An interactive run runs in a terminal on its page, under the diagram. It has no tab on the Terminals page. A run that [an agent started](terminals.md#an-interactive-run-an-agent-starts) has its terminal here too. Click in the terminal to type to the agent. "Hide terminal" folds it away, and "Show terminal" brings it back; the session goes on while it is hidden.
 
 When an agent in an interactive step gets stuck, for example on a command it was not allowed to run, it asks in the terminal and waits instead of ending the run. The page then says "Waiting for you.", with what the agent asked, and the run says "needs you" in the panel and on the [Home page](home.md). Answer in the terminal, and the step carries on.
 

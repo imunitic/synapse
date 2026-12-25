@@ -10,7 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { chmod } from 'node:fs/promises'
@@ -20,11 +20,11 @@ import {
   findContentRoot,
   findExecutable,
   isInstalled,
+  planHarnessTab,
   planSession,
   planShell,
   renderHooks,
   shellWord,
-  shimScript,
   type InjectDeps,
 } from './inject.ts'
 
@@ -267,64 +267,36 @@ describe('OpenCode', () => {
 
 const zshAvailable = spawnSync('zsh', ['--version']).status === 0
 
+// Stands in for `synapse-wrap`, says what it was started as and with.
+async function standInWrapper(folder = join(dir, 'bin')): Promise<string> {
+  const file = join(folder, 'synapse-wrap')
+  await put(file, '#!/bin/sh\necho "WRAP $0 $*"\n')
+  await chmod(file, 0o755)
+  return file
+}
+
+async function wrapPlan(name: string): Promise<unknown> {
+  return JSON.parse(await readFile(join(deps.dataDir, 'shims', `${name}.json`), 'utf8'))
+}
+
+const SHIM_FILES = [
+  'claude',
+  'claude.json',
+  'codex',
+  'codex.json',
+  'opencode',
+  'opencode.json',
+  'synapse-pipeline',
+  'synapse-pipeline.json',
+]
+
+const PIPELINE_PLAN = { env: {}, args: [], tracking: null }
+
 describe('wrapper commands', () => {
-  async function realProgram(folder: string, name: string): Promise<void> {
-    const file = join(folder, name)
-    await put(file, `#!/bin/sh\necho "REAL ${name} args=$* env=$SYNAPSE_X"\n`)
-    await chmod(file, 0o755)
-  }
+  let program: string
 
-  function run(script: string, path: string, ...args: string[]) {
-    // The system folders are on every shell's PATH, after the others.
-    return spawnSync('/bin/sh', [script, ...args], {
-      env: { PATH: `${path}${delimiter}/usr/bin${delimiter}/bin` },
-      encoding: 'utf8',
-    })
-  }
-
-  it('quotes what it is given, so that a value with a quote or a blank survives', () => {
-    const text = shimScript('claude', {
-      command: 'claude',
-      args: ['--add-dir', "/a b/it's"],
-      env: { SYNAPSE_X: "v'1" },
-      loaded: true,
-      note: '',
-    })
-    expect(text).toContain("export SYNAPSE_X='v'\\''1'")
-    expect(text).toContain(`'--add-dir' '/a b/it'\\''s' "$@"`)
-  })
-
-  it('starts the next program of the name on PATH, after its own folder, with the plan first and the typed arguments after', async () => {
-    const shims = join(dir, 'shims')
-    const real = join(dir, 'real')
-    await mkdir(shims, { recursive: true })
-    await realProgram(real, 'claude')
-    await realProgram(shims, 'claude')
-    // The shim stands where the real one would be found first.
-    const shim = shimScript('claude', {
-      command: 'claude',
-      args: ['--injected'],
-      env: { SYNAPSE_X: 'one' },
-      loaded: true,
-      note: '',
-    })
-    await writeFile(join(shims, 'claude'), shim, { mode: 0o755 })
-    const out = run(join(shims, 'claude'), [shims, real].join(delimiter), 'typed', 'args')
-    expect(out.status).toBe(0)
-    expect(out.stdout).toBe('REAL claude args=--injected typed args env=one\n')
-  })
-
-  it('says so, and does not start itself again, when there is no other program of the name', async () => {
-    const shims = join(dir, 'shims')
-    await mkdir(shims, { recursive: true })
-    await writeFile(
-      join(shims, 'codex'),
-      shimScript('codex', { command: 'codex', args: [], env: {}, loaded: true, note: '' }),
-      { mode: 0o755 },
-    )
-    const out = run(join(shims, 'codex'), shims)
-    expect(out.status).toBe(127)
-    expect(out.stderr).toContain('codex: command not found')
+  beforeEach(async () => {
+    program = await standInWrapper()
   })
 
   it('are made for the harnesses that do not have Synapse installed, and put first on the PATH of a login shell', async () => {
@@ -336,11 +308,29 @@ describe('wrapper commands', () => {
     expect(plan.loaded).toBe(true)
     // The ones that load Synapse; Claude is wrapped as well, to be followed.
     expect(plan.wrapped).toEqual(['codex', 'opencode'])
-    expect((await readdir(shims)).sort()).toEqual(['claude', 'codex', 'opencode'])
-    expect(await readFile(join(shims, 'claude'), 'utf8')).not.toContain('--add-dir')
+    expect((await readdir(shims)).sort()).toEqual(SHIM_FILES)
+    for (const name of ['claude', 'codex', 'opencode', 'synapse-pipeline']) {
+      expect(await readlink(join(shims, name))).toBe(program)
+    }
+    expect(await wrapPlan('synapse-pipeline')).toEqual(PIPELINE_PLAN)
+    expect(plan.env.SYNAPSE_DESKTOP_AGENT).toBeUndefined()
+    expect(await wrapPlan('claude')).toEqual({ env: {}, args: [], tracking: 'claude' })
+    expect(await wrapPlan('codex')).toMatchObject({
+      tracking: 'codex',
+      env: { CODEX_HOME: join(deps.dataDir, 'codex') },
+    })
+    expect(await wrapPlan('opencode')).toMatchObject({ tracking: 'opencode' })
     expect(plan.env.PATH).toBe(`${shims}${delimiter}${deps.env.PATH}`)
+    expect(plan.env.SYNAPSE_SHIM_DIR).toBe(shims)
     expect(plan.env.ZDOTDIR).toBeUndefined()
     expect(plan.note).toBe('')
+  })
+
+  it('have the arguments that load Synapse in the plan of a harness without it', async () => {
+    await planShell({ ...deps, env: { ...deps.env, SHELL: '/bin/bash' } })
+    expect(await wrapPlan('claude')).toMatchObject({
+      args: expect.arrayContaining(['--add-dir']) as string[],
+    })
   })
 
   it('load nothing when every harness has Synapse installed, but still follow all three', async () => {
@@ -349,12 +339,30 @@ describe('wrapper commands', () => {
     await put(join(deps.home, '.config', 'opencode', 'plugin', 'synapse.js'), '')
     const plan = await planShell(deps)
     expect(plan).toMatchObject({ loaded: false, wrapped: [] })
-    expect((await readdir(join(deps.dataDir, 'shims'))).sort()).toEqual([
-      'claude',
-      'codex',
-      'opencode',
-    ])
+    expect((await readdir(join(deps.dataDir, 'shims'))).sort()).toEqual(SHIM_FILES)
     expect(plan.note).toBe('')
+  })
+
+  it('are made for several shells starting at once', async () => {
+    const plans = await Promise.all([
+      ...Array.from({ length: 5 }, () => planShell(deps)),
+      planSession('Codex', deps),
+      planSession('Opencode', deps),
+    ])
+    expect(plans).toHaveLength(7)
+    expect((await readdir(join(deps.dataDir, 'shims'))).sort()).toEqual(SHIM_FILES)
+  })
+
+  it('are written again over the ones of an earlier shell', async () => {
+    await planShell(deps)
+    await planShell(deps)
+    expect((await readdir(join(deps.dataDir, 'shims'))).sort()).toEqual(SHIM_FILES)
+  })
+
+  it('link to the program by its full path when PATH names its folder relatively', async () => {
+    const folder = relative(process.cwd(), join(dir, 'bin'))
+    await planShell({ ...deps, env: { ...deps.env, PATH: folder } })
+    expect(await readlink(join(deps.dataDir, 'shims', 'claude'))).toBe(program)
   })
 
   it.skipIf(!zshAvailable)(
@@ -362,31 +370,114 @@ describe('wrapper commands', () => {
     async () => {
       // A user's .zshrc that puts a program of its own ahead of everything.
       const mine = join(dir, 'mine')
-      await realProgram(mine, 'claude')
+      await put(join(mine, 'claude'), '#!/bin/sh\necho MINE\n')
+      await chmod(join(mine, 'claude'), 0o755)
       await put(join(deps.home, '.zshrc'), `export PATH="${mine}:$PATH"\n`)
-      const real = join(dir, 'real')
-      await realProgram(real, 'claude')
       const plan = await planShell({
         ...deps,
-        env: {
-          ...deps.env,
-          SHELL: '/bin/zsh',
-          PATH: `${deps.env.PATH}${delimiter}${real}:/usr/bin:/bin`,
-        },
+        env: { ...deps.env, SHELL: '/bin/zsh', PATH: `${deps.env.PATH}:/usr/bin:/bin` },
       })
       expect(plan.env.ZDOTDIR).toBe(join(deps.dataDir, 'zdotdir'))
       const out = spawnSync('zsh', ['-l', '-i', '-c', 'command -v claude; claude one'], {
         env: { ...plan.env, HOME: deps.home },
         encoding: 'utf8',
       })
-      expect(out.stdout.split('\n')[0]).toBe(join(deps.dataDir, 'shims', 'claude'))
-      expect(out.stdout).toContain('REAL claude args=--add-dir')
-      expect(out.stdout).toContain(' one env=')
+      const shim = join(deps.dataDir, 'shims', 'claude')
+      expect(out.stdout.split('\n')[0]).toBe(shim)
+      expect(out.stdout).toContain(`WRAP ${shim} one`)
     },
   )
 })
 
+describe('a harness tab', () => {
+  let program: string
+  let folder: string
+
+  beforeEach(async () => {
+    program = await standInWrapper()
+    folder = join(deps.dataDir, 'pipeline-shim')
+  })
+
+  const bash = () => ({ ...deps, env: { ...deps.env, SHELL: '/bin/bash' } })
+
+  it("is marked as an agent's and gets a folder with only the pipeline wrapper", async () => {
+    const session = await planSession('Claude', bash())
+    // Several tabs can be starting at once, and each writes the folder.
+    await Promise.all([planHarnessTab('Claude', bash()), planHarnessTab('Claude', bash())])
+    const plan = await planHarnessTab('Claude', bash())
+    expect((await readdir(folder)).sort()).toEqual(['synapse-pipeline', 'synapse-pipeline.json'])
+    expect(await readlink(join(folder, 'synapse-pipeline'))).toBe(program)
+    expect(JSON.parse(await readFile(join(folder, 'synapse-pipeline.json'), 'utf8'))).toEqual(
+      PIPELINE_PLAN,
+    )
+    // The harness itself is started unwrapped.
+    expect(plan).toEqual({
+      ...session,
+      env: { ...session.env, SYNAPSE_DESKTOP_AGENT: '1', SYNAPSE_SHIM_DIR: folder },
+    })
+  })
+
+  it('has the wrapper with Synapse installed too, and only the mark without the program', async () => {
+    await put(join(deps.home, '.codex', 'hooks.json'), 'synapse-hook')
+    const wrapped = await planHarnessTab('Codex', bash())
+    expect(wrapped).toMatchObject({ loaded: false, env: { SYNAPSE_SHIM_DIR: folder } })
+    await rm(program)
+    const bare = await planHarnessTab('Codex', bash())
+    expect(bare.env).toEqual({ SYNAPSE_DESKTOP_AGENT: '1' })
+  })
+
+  it('gets a copy of the wrapper on Windows', async () => {
+    const windows: InjectDeps = { ...bash(), platform: 'win32' }
+    await planHarnessTab('Claude', windows)
+    await planHarnessTab('Claude', windows)
+    expect((await readdir(folder)).sort()).toEqual([
+      'synapse-pipeline.exe',
+      'synapse-pipeline.json',
+    ])
+  })
+
+  it.skipIf(!zshAvailable)(
+    'keeps the wrapper first in a shell it runs, whether or not that is interactive',
+    async () => {
+      const mine = join(dir, 'mine')
+      await put(join(mine, 'synapse-pipeline'), '#!/bin/sh\n')
+      await chmod(join(mine, 'synapse-pipeline'), 0o755)
+      await put(join(deps.home, '.zshenv'), `export PATH="${mine}:$PATH"\n`)
+      const plan = await planHarnessTab('Claude', {
+        ...deps,
+        env: { ...deps.env, SHELL: '/bin/zsh' },
+      })
+      for (const flags of [['-c'], ['-l', '-c']]) {
+        const out = spawnSync('zsh', [...flags, 'command -v synapse-pipeline'], {
+          env: { ...plan.env, HOME: deps.home, PATH: `${folder}:/usr/bin:/bin` },
+          encoding: 'utf8',
+        })
+        expect(out.stdout.trim()).toBe(join(folder, 'synapse-pipeline'))
+      }
+    },
+  )
+})
+
+describe('a shell without the wrapper program', () => {
+  it('starts unwrapped, says so and writes nothing', async () => {
+    const plan = await planShell({ ...deps, env: { ...deps.env, SHELL: '/bin/zsh' } })
+    expect(plan).toMatchObject({
+      command: '/bin/zsh',
+      args: ['-l'],
+      env: {},
+      loaded: false,
+      wrapped: [],
+    })
+    expect(plan.note).toContain('synapse-wrap was not found')
+    await expect(stat(deps.dataDir)).rejects.toThrow()
+  })
+})
+
 describe('the zsh files of a shell', () => {
+  beforeEach(async () => {
+    await standInWrapper()
+  })
+
   it('are read from the user’s ZDOTDIR, else the home folder', async () => {
     const mine = await planShell({
       ...deps,
@@ -447,229 +538,62 @@ describe('the zsh files of a shell', () => {
   })
 })
 
-describe('following a conversation', () => {
-  let sessions: string
+// Windows is named to the host, so that its shell is planned on every platform.
+describe('a shell on Windows', () => {
   let shims: string
-  let real: string
+  let windows: InjectDeps
 
   beforeEach(async () => {
-    sessions = join(dir, 'sessions')
-    shims = join(dir, 'shims')
-    real = join(dir, 'real')
-    await mkdir(shims, { recursive: true })
-    for (const name of ['claude', 'codex', 'opencode']) {
-      await put(join(real, name), `#!/bin/sh\necho "REAL ${name} $*"\n`)
-      await chmod(join(real, name), 0o755)
-    }
-  })
-
-  async function install(
-    name: 'claude' | 'codex' | 'opencode',
-    plan = { args: [] as string[], env: {} as Record<string, string> },
-  ) {
-    await writeFile(
-      join(shims, name),
-      shimScript(name, { command: name, ...plan, loaded: false, note: '' }, name),
-      { mode: 0o755 },
-    )
-  }
-
-  function start(name: string, args: string[], cwd = dir, extra: Record<string, string> = {}) {
-    return spawnSync('/bin/sh', [join(shims, name), ...args], {
-      cwd,
+    await standInWrapper()
+    shims = join(deps.dataDir, 'shims')
+    windows = {
+      ...deps,
+      platform: 'win32',
       env: {
-        PATH: `${shims}${delimiter}${real}${delimiter}/usr/bin${delimiter}/bin`,
-        HOME: deps.home,
-        SYNAPSE_SESSIONS_DIR: sessions,
-        ...extra,
+        SYNAPSE_CONTENT_ROOT: pkg,
+        Path: join(dir, 'bin'),
+        COMSPEC: 'C:\\Windows\\system32\\cmd.exe',
       },
-      encoding: 'utf8',
-    })
-  }
-
-  async function registrations(): Promise<Record<string, unknown>[]> {
-    const names = (await readdir(sessions).catch(() => [])).filter((n) => n.endsWith('.json'))
-    return Promise.all(
-      names.map(
-        async (n) =>
-          JSON.parse(await readFile(join(sessions, n), 'utf8')) as Record<string, unknown>,
-      ),
-    )
-  }
-
-  it('gives a new Claude session an id and says where and when it started', async () => {
-    await install('claude')
-    const out = start('claude', ['fix it'])
-    const id = /--session-id ([0-9a-f-]{36})/.exec(out.stdout)?.[1]
-    expect(id).toBeDefined()
-    expect(out.stdout).toContain('REAL claude --session-id')
-    expect(out.stdout.trim().endsWith('fix it')).toBe(true)
-    const [registration] = await registrations()
-    expect(registration).toMatchObject({
-      harness: 'claude',
-      sessionId: id,
-      cwd: dir,
-      configDir: join(deps.home, '.claude'),
-    })
-    expect(Math.abs((registration?.startedAt as number) - Date.now())).toBeLessThan(10_000)
-  })
-
-  it('writes a folder with a quote or a backslash in its name as valid JSON', async () => {
-    await install('claude')
-    const odd = join(dir, 'a"b\\c d')
-    await mkdir(odd)
-    start('claude', [], odd)
-    const [registration] = await registrations()
-    expect(registration?.cwd).toBe(odd)
-  })
-
-  it('notes the effort a Claude session is started with, from its flag or else the variable', async () => {
-    await install('claude')
-    for (const [args, extra, effort] of [
-      [['--effort', 'high'], {}, 'high'],
-      [['--effort=max'], { CLAUDE_CODE_EFFORT_LEVEL: 'low' }, 'max'],
-      [[], { CLAUDE_CODE_EFFORT_LEVEL: 'low' }, 'low'],
-      [[], {}, undefined],
-    ] as const) {
-      await rm(sessions, { recursive: true, force: true })
-      const out = start('claude', [...args], dir, extra)
-      expect(out.stdout).toContain(`REAL claude --session-id`)
-      const [registration, ...more] = await registrations()
-      expect(more).toEqual([])
-      expect(registration).toMatchObject({ harness: 'claude', cwd: dir })
-      expect(registration?.effort).toBe(effort)
     }
   })
 
-  it('notes the model a Claude session is started with, from its flag or else the variable', async () => {
-    await install('claude')
-    for (const [args, extra, model] of [
-      [['--model', 'opus'], {}, 'opus'],
-      [['--model=claude-opus-5-5[1m]'], { ANTHROPIC_MODEL: 'sonnet' }, 'claude-opus-5-5[1m]'],
-      [[], { ANTHROPIC_MODEL: 'sonnet' }, 'sonnet'],
-      [[], {}, undefined],
-    ] as const) {
-      await rm(sessions, { recursive: true, force: true })
-      const out = start('claude', [...args], dir, extra)
-      expect(out.stdout).toContain(`REAL claude --session-id`)
-      const [registration, ...more] = await registrations()
-      expect(more).toEqual([])
-      expect(registration).toMatchObject({ harness: 'claude', cwd: dir })
-      expect(registration?.model).toBe(model)
-    }
+  const FILES = SHIM_FILES.map((file) => (file.endsWith('.json') ? file : `${file}.exe`))
+
+  it('is COMSPEC without -l, with copies of the wrapper first on the Path', async () => {
+    const plan = await planShell(windows)
+    expect(plan.command).toBe('C:\\Windows\\system32\\cmd.exe')
+    expect(plan.args).toEqual([])
+    // Spelled as the environment spells it, so that there is one such variable.
+    expect(plan.env).toEqual({ Path: `${shims};${join(dir, 'bin')}`, SYNAPSE_SHIM_DIR: shims })
+    expect((await readdir(shims)).sort()).toEqual(FILES)
+    expect(await readFile(join(shims, 'claude.exe'), 'utf8')).toContain('WRAP')
+    expect((await stat(join(shims, 'claude.exe'))).isFile()).toBe(true)
+    expect(await wrapPlan('claude')).toMatchObject({ tracking: 'claude' })
   })
 
-  it('does not follow a run that is not a session, and leaves the arguments as they were', async () => {
-    await install('claude')
-    for (const args of [['-p', 'hi'], ['mcp', 'list'], ['doctor'], ['--version'], ['-h']]) {
-      const out = start('claude', args)
-      expect(out.stdout.trim()).toBe(`REAL claude ${args.join(' ')}`)
-    }
-    expect(await registrations()).toEqual([])
+  it('is cmd.exe with no COMSPEC, and the shell SHELL names when it is set', async () => {
+    const bare = await planShell({ ...windows, env: { ...windows.env, COMSPEC: undefined } })
+    expect(bare).toMatchObject({ command: 'cmd.exe', args: [] })
+    const named = await planShell({ ...windows, env: { ...windows.env, SHELL: 'C:\\bash.exe' } })
+    expect(named).toMatchObject({ command: 'C:\\bash.exe', args: ['-l'] })
   })
 
-  const RESUMED = '0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0'
-
-  it('follows a session resumed by its id, or given one, by that id and leaves the arguments as they were', async () => {
-    await install('claude')
-    for (const [args, id] of [
-      [['--resume', RESUMED, '--add-dir', '/x'], RESUMED.toLowerCase()],
-      [['-r', RESUMED], RESUMED.toLowerCase()],
-      [[`--resume=${RESUMED}`], RESUMED.toLowerCase()],
-      [['--session-id', 'abc'], 'abc'],
-    ] as const) {
-      await rm(sessions, { recursive: true, force: true })
-      const out = start('claude', [...args])
-      expect(out.stdout.trim()).toBe(`REAL claude ${args.join(' ')}`)
-      const [registration, ...more] = await registrations()
-      expect(more).toEqual([])
-      expect(registration).toMatchObject({ harness: 'claude', sessionId: id, cwd: dir })
-    }
+  it('moves a copy that cannot be removed aside, and removes such a copy later', async () => {
+    // A folder cannot be removed as a file is, as a running program cannot on Windows.
+    await mkdir(join(shims, 'claude.exe'), { recursive: true })
+    await put(join(shims, 'codex.earlier.old'), 'moved aside')
+    await planShell(windows)
+    expect((await stat(join(shims, 'claude.exe'))).isFile()).toBe(true)
+    const left = (await readdir(shims)).filter((file) => file.endsWith('.old'))
+    expect(left).toHaveLength(1)
+    expect(left[0]).toMatch(/^claude\..*\.old$/)
   })
 
-  it('notes a session resumed without its id with no id, and leaves the arguments as they were', async () => {
-    await install('claude')
-    for (const args of [
-      ['--resume'],
-      ['-r', 'my session'],
-      ['-c'],
-      ['--continue', '--add-dir', '/x'],
-    ]) {
-      await rm(sessions, { recursive: true, force: true })
-      const out = start('claude', args)
-      expect(out.stdout.trim()).toBe(`REAL claude ${args.join(' ')}`)
-      const [registration, ...more] = await registrations()
-      expect(more).toEqual([])
-      expect(registration).toMatchObject({ harness: 'claude', cwd: dir })
-      expect(registration).not.toHaveProperty('sessionId')
-    }
-  })
-
-  it('gives a resumed session that is forked an id of its own', async () => {
-    await install('claude')
-    const out = start('claude', ['--resume', RESUMED, '--fork-session'])
-    const id = /--session-id ([0-9a-f-]{36})/.exec(out.stdout)?.[1]
-    expect(id).toBeDefined()
-    expect(id).not.toBe(RESUMED.toLowerCase())
-    expect(out.stdout.trim().endsWith(`--resume ${RESUMED} --fork-session`)).toBe(true)
-    expect(await registrations()).toMatchObject([{ sessionId: id }])
-  })
-
-  it('follows nothing when it is not asked to, and still starts the program', async () => {
-    await install('claude')
-    const out = spawnSync('/bin/sh', [join(shims, 'claude'), 'x'], {
-      env: { PATH: `${shims}${delimiter}${real}${delimiter}/usr/bin${delimiter}/bin` },
-      encoding: 'utf8',
-    })
-    expect(out.stdout.trim()).toBe('REAL claude x')
-  })
-
-  it('notes where and when a Codex session started and where it keeps its sessions', async () => {
-    await install('codex', { args: [], env: { CODEX_HOME: '/the/home' } })
-    start('codex', ['fix it'])
-    const [registration] = await registrations()
-    expect(registration).toMatchObject({ harness: 'codex', cwd: dir, home: '/the/home' })
-    expect(typeof registration?.startedAt).toBe('number')
-  })
-
-  it('does not note a Codex run that is a command and not a session', async () => {
-    await install('codex')
-    for (const args of [['exec', 'x'], ['login'], ['mcp', 'list'], ['review']]) {
-      expect(start('codex', args).status).toBe(0)
-    }
-    expect(await registrations()).toEqual([])
-  })
-
-  it('gives a new OpenCode session an id of our own and says where and when it started', async () => {
-    await install('opencode')
-    const out = start('opencode', ['--prompt', 'fix it'])
-    const id = /--session (ses_[0-9a-f]{20})/.exec(out.stdout)?.[1]
-    expect(id).toBeDefined()
-    expect(out.stdout).toContain('REAL opencode --session')
-    expect(out.stdout.trim().endsWith('--prompt fix it')).toBe(true)
-    const [registration] = await registrations()
-    expect(registration).toMatchObject({ harness: 'opencode', sessionId: id, cwd: dir })
-    expect(Math.abs((registration?.startedAt as number) - Date.now())).toBeLessThan(10_000)
-  })
-
-  it('does not follow an OpenCode run that is a command, a folder or a session of its own', async () => {
-    await install('opencode')
-    for (const args of [
-      ['run', 'hi'],
-      ['session', 'list'],
-      ['upgrade'],
-      ['some/folder'],
-      ['--continue'],
-      ['-c'],
-      ['--session', 'ses_abc'],
-      ['-s', 'ses_abc'],
-      ['--session=ses_abc'],
-      ['--version'],
-      ['--server', 'http://localhost:1'],
-    ]) {
-      const out = start('opencode', args)
-      expect(out.stdout.trim()).toBe(`REAL opencode ${args.join(' ')}`)
-    }
-    expect(await registrations()).toEqual([])
+  it('gives Codex a copy of the login, as a link takes privileges', async () => {
+    await put(join(deps.home, '.codex', 'auth.json'), '{}')
+    await planShell(windows)
+    const auth = join(deps.dataDir, 'codex', 'auth.json')
+    await expect(readlink(auth)).rejects.toThrow()
+    expect(await readFile(auth, 'utf8')).toBe('{}')
   })
 })

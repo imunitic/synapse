@@ -22,6 +22,12 @@ The Sessions tab of a harness card lists its past sessions, the newest first, wi
 
 A harness started from the app has Synapse, even one where it is not installed. When you type `claude`, `codex` or `opencode` in a shell of the app, or start a harness from its card, the app loads its own Synapse into that session only. Nothing is installed in your home folder. A harness that has Synapse installed, for example from [Integrations](settings.md), is started as it is. To install Synapse for every session, see [Getting started](getting-started.md#install-synapse-into-your-harnesses). It also has `synapse-open`, which shows a note, a run, a pipeline, a view, a report or a schema in the app; see [Links into the app](links.md#open-a-link-from-a-terminal).
 
+This works on macOS, Linux and Windows. On Windows the shell of the app is the one `SHELL` names, else the one `COMSPEC` names, which is `cmd`; typing the harness works in `cmd` and in PowerShell.
+
+## An interactive run an agent starts
+
+When an agent in a terminal of the app, a harness tab or a harness you typed in a shell, runs `synapse-pipeline run <pipeline> --interactive`, the app runs it in a terminal of its own, as the run dialog does. The run gets a tab, without taking you from the page you are on, and its terminal is [on its execution page](executions.md#answer-an-interactive-step), where you answer it. The agent's command waits for the run and gets the run's result and exit code, or the failure line of a failed run; it gets no progress lines. A command you type inside a harness, such as with `!`, counts as the agent's. The same command typed into a shell runs in that shell tab, as does every other `synapse-pipeline` command. If the app cannot be reached, the agent's command runs without it.
+
 ## Open a link
 
 Cmd-click on macOS, Ctrl-click elsewhere, opens a web address printed in a terminal, or a link shown as other text, in your browser. The same click on a `synapse://` link printed in a terminal shows what it names in the app; see [Links into the app](links.md#click-a-link-in-a-terminal). A plain click opens nothing: it selects and focuses as in any terminal. Only `http`, `https` and printed `synapse://` addresses open. The terminal of a pipeline run on its [execution page](executions.md) works the same way.

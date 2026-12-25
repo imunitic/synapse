@@ -10,6 +10,7 @@ use crate::families::Context;
 use crate::messages::{CliBinary, RunRequest};
 use crate::protocol::{Cursor, Topic};
 use crate::runs::{ask_run, socket_path};
+use crate::terminal::Sessions;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::{json, Value};
 use std::future::Future;
@@ -288,11 +289,26 @@ fn events_of(result: Value) -> Vec<Value> {
 
 type Starting = Pin<Box<dyn Future<Output = Stop> + Send>>;
 
+/// Starts what a subscription to a topic needs.
+pub type Subscriber = Arc<dyn Fn(Topic, Option<Cursor>, Push) -> Starting + Send + Sync>;
+
+/// As `rest`, and with the `terminals` topic: each session of `sessions` the host starts by itself.
+pub fn with_terminals(sessions: Sessions, rest: Subscriber) -> Subscriber {
+    Arc::new(move |topic, after, push| {
+        if topic.as_str() != "terminals" {
+            return rest(topic, after, push);
+        }
+        let sessions = sessions.clone();
+        Box::pin(async move {
+            sessions.subscribe_started(Arc::new(move |info| {
+                push(serde_json::to_value(info).unwrap_or(Value::Null), None)
+            }))
+        })
+    })
+}
+
 /// What the host starts for a subscription to a topic.
-pub fn subscriber(
-    context: Arc<Context>,
-    timing: TopicTiming,
-) -> Arc<dyn Fn(Topic, Option<Cursor>, Push) -> Starting + Send + Sync> {
+pub fn subscriber(context: Arc<Context>, timing: TopicTiming) -> Subscriber {
     Arc::new(move |topic, after, push| {
         let context = context.clone();
         Box::pin(async move {
