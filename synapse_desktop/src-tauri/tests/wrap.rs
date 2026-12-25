@@ -763,6 +763,27 @@ mod unix {
     }
 
     #[test]
+    fn a_codex_sandbox_without_network_is_said_and_the_cli_is_not_started() {
+        let w = pipeline_world();
+        let gone = TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed = format!("http://{}/agent-runs", gone.local_addr().unwrap());
+        drop(gone);
+        let o = call(
+            &w,
+            &["run", "p", "--interactive"],
+            &closed,
+            &[("CODEX_SANDBOX_NETWORK_DISABLED", "1")],
+        );
+        assert_eq!(out(&o), "", "{o:?}");
+        assert!(
+            err(&o).starts_with("synapse-pipeline: Codex's sandbox"),
+            "{o:?}"
+        );
+        assert!(err(&o).contains("network_access = true"), "{o:?}");
+        assert_eq!(o.status.code(), Some(1));
+    }
+
+    #[test]
     fn a_refusal_or_a_lost_answer_is_said_and_no_second_run_is_started() {
         let w = pipeline_world();
         for (reply, said) in [

@@ -13,6 +13,35 @@ use std::time::Duration;
 /// How long the app has to take a connection before the CLI runs the command itself.
 const REACH_WAIT: Duration = Duration::from_secs(3);
 
+/// Set by Codex in a sandbox that has no network.
+const CODEX_NO_NETWORK: &str = "CODEX_SANDBOX_NETWORK_DISABLED";
+
+const CODEX_BLOCKED: &str = "\
+Codex's sandbox blocks the network, so this run cannot reach Synapse Desktop, and its agents
+could not reach their models. No run was started.
+
+Run the command outside the sandbox (approve it when Codex asks), or allow network access in
+Codex's config.toml (~/.codex/config.toml) and start Codex again:
+
+  [sandbox_workspace_write]
+  network_access = true";
+
+const BLOCKED: &str = "\
+not allowed to connect to Synapse Desktop, most likely because a sandbox blocks the network.
+No run was started. Run the command outside the sandbox, or allow the sandbox network access.";
+
+/// What to say when the app cannot be reached because a sandbox is in the way. None when it is
+/// not there for another reason, such as not running.
+fn blocked(why: &std::io::Error) -> Option<&'static str> {
+    if std::env::var_os(CODEX_NO_NETWORK).is_some_and(|v| v == "1") {
+        Some(CODEX_BLOCKED)
+    } else if why.kind() == std::io::ErrorKind::PermissionDenied {
+        Some(BLOCKED)
+    } else {
+        None
+    }
+}
+
 /// Where the app takes runs, from `SYNAPSE_DESKTOP_RUNS` and `SYNAPSE_DESKTOP_RUNS_TOKEN`.
 pub struct App<'a> {
     pub address: &'a str,
@@ -47,13 +76,21 @@ fn reads_input(args: &[String]) -> bool {
 
 /// Hands the command to the app and gives the exit code. None when the command is no interactive
 /// run or the app cannot be reached: the CLI then runs it, and standard input has not been read.
-/// Once the app is reached, a failure is said on standard error and is the command's own.
+/// A sandbox that keeps the app out of reach, and any failure once the app is reached, is said on
+/// standard error and is the command's own.
 pub fn hand_over(args: &[String], cwd: &str, app: &App) -> Option<i32> {
     read_args(args)?;
     let (authority, path, socket) = endpoint(app.address).ok()?;
     let reach = || TcpStream::connect_timeout(&socket, REACH_WAIT);
     // Reading the input can take longer than the app waits for a request on an open connection.
-    drop(reach().ok()?);
+    match reach() {
+        Ok(connection) => drop(connection),
+        Err(why) => {
+            let message = blocked(&why)?;
+            eprintln!("synapse-pipeline: {message}");
+            return Some(1);
+        }
+    }
     Some(
         match ask(args, cwd, app.token, &authority, &path, &socket) {
             Ok(outcome) => {

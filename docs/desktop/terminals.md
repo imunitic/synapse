@@ -28,6 +28,13 @@ This works on macOS, Linux and Windows. On Windows the shell of the app is the o
 
 When an agent in a terminal of the app, a harness tab or a harness you typed in a shell, runs `synapse-pipeline run <pipeline> --interactive`, the app runs it in a terminal of its own, as the run dialog does. The run gets a tab, without taking you from the page you are on, and its terminal is [on its execution page](executions.md#answer-an-interactive-step), where you answer it. The agent's command waits for the run and gets the run's result and exit code, or the failure line of a failed run; it gets no progress lines. A command you type inside a harness, such as with `!`, counts as the agent's. The same command typed into a shell runs in that shell tab, as does every other `synapse-pipeline` command. If the app cannot be reached, the agent's command runs without it.
 
+A sandbox without network access cannot reach the app. The command then stops and says so, and no run starts. In Codex, approve running the command outside the sandbox, or add this to `~/.codex/config.toml` and start Codex again:
+
+```toml
+[sandbox_workspace_write]
+network_access = true
+```
+
 ## Open a link
 
 Cmd-click on macOS, Ctrl-click elsewhere, opens a web address printed in a terminal, or a link shown as other text, in your browser. The same click on a `synapse://` link printed in a terminal shows what it names in the app; see [Links into the app](links.md#click-a-link-in-a-terminal). A plain click opens nothing: it selects and focuses as in any terminal. Only `http`, `https` and printed `synapse://` addresses open. The terminal of a pipeline run on its [execution page](executions.md) works the same way.
