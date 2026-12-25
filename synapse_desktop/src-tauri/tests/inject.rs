@@ -836,13 +836,15 @@ mod wrappers {
 mod windows_wrappers {
     use super::*;
 
-    const FILES: [&str; 6] = [
+    const FILES: [&str; 8] = [
         "claude.exe",
         "claude.json",
         "codex.exe",
         "codex.json",
         "opencode.exe",
         "opencode.json",
+        "synapse-pipeline.exe",
+        "synapse-pipeline.json",
     ];
 
     fn world() -> World {
