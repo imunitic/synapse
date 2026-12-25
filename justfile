@@ -219,7 +219,7 @@ desktop-check:
 
 # Format-check, lint and test the Rust host of the desktop app; needs a Rust toolchain.
 desktop-host-check:
-    cd synapse_desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --no-fail-fast
+    cd synapse_desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets --features wrap -- -D warnings && cargo test --no-fail-fast --features wrap
 
 # Run the desktop app's end-to-end tests in a browser, on the programs `just build` made, against the host `node` or `rust`.
 desktop-e2e host="node":

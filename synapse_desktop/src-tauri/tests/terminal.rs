@@ -3,7 +3,7 @@
 
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -139,6 +139,11 @@ struct Rig {
 }
 
 fn rig() -> Rig {
+    rig_with(|_| None)
+}
+
+/// A rig whose sessions are planned by what `planner` makes for its folder, when it makes one.
+fn rig_with(planner: impl FnOnce(&Path) -> Option<PlanFn>) -> Rig {
     let dir = tempdir().unwrap();
     std::fs::write(
         dir.path().join("config.json"),
@@ -214,6 +219,7 @@ fn rig() -> Rig {
         ("INHERITED", "i"),
         ("CLAUDE_EFFORT", "high"),
         ("CLAUDECODE", "1"),
+        ("SYNAPSE_DESKTOP_AGENT", "1"),
         ("CLAUDE_CODE_CHILD_SESSION", "1"),
         ("CLAUDE_CODE_MESSAGING_TOKEN", "secret"),
         ("SYNAPSE_DESKTOP_TOKEN", "the page"),
@@ -221,6 +227,7 @@ fn rig() -> Rig {
     .iter()
     .map(|(k, v)| (k.to_string(), v.to_string()))
     .collect();
+    let plan = planner(dir.path()).unwrap_or(plan);
     let sessions = Sessions::new(TerminalDeps {
         environment: Environment {
             env,
@@ -236,6 +243,7 @@ fn rig() -> Rig {
         login_environment,
         on_exit: None,
         terminal_environment: variables(&[("SYNAPSE_DESKTOP_LINKS", "http://127.0.0.1:1/links")]),
+        tab_environment: BTreeMap::new(),
     });
     Rig {
         dir,
@@ -1454,4 +1462,100 @@ async fn shutdown_sends_nothing_to_a_session_whose_program_has_ended() {
     assert!(rig.pty(0).signals().is_empty());
     assert!(!rig.pty(0).killed());
     assert!(rig.sessions.list("local").is_empty());
+}
+
+// ---- The wrapper of synapse-pipeline ----------------------------------------------------------------
+
+/// The plans of the programs themselves, with a stand-in for `synapse-wrap` on the `PATH` they look
+/// in.
+fn planned_for_real(dir: &Path) -> Option<PlanFn> {
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let program = bin.join(format!("synapse-wrap{}", std::env::consts::EXE_SUFFIX));
+    std::fs::write(&program, "").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    Some(synapse_desktop_host::terminal::default_plan(
+        synapse_desktop_host::inject::InjectDeps {
+            environment: Environment {
+                env: variables(&[("PATH", &bin.to_string_lossy()), ("SHELL", "/bin/bash")]),
+                home: dir.to_path_buf(),
+            },
+            data_dir: dir.join("data"),
+            bundled_roots: vec![],
+        },
+    ))
+}
+
+/// The folders of the `PATH` a session was started with that have a `synapse-pipeline` of the app,
+/// each with whether it is the first one.
+fn wrappers_on_path(env: &BTreeMap<String, String>) -> Vec<(PathBuf, bool)> {
+    let name = format!("synapse-pipeline{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(&env["PATH"])
+        .enumerate()
+        .filter(|(_, folder)| folder.join(&name).symlink_metadata().is_ok())
+        .map(|(at, folder)| (folder, at == 0))
+        .collect()
+}
+
+#[tokio::test]
+async fn shell_and_harness_tabs_have_the_pipeline_wrapper_first_on_path_and_the_harness_is_not_wrapped(
+) {
+    let rig = rig_with(planned_for_real);
+    let client = connect(&rig, "o");
+    let data = rig.dir.path().join("data");
+    let starts = [
+        json!({ "kind": "Claude" }),
+        json!({ "kind": "Codex" }),
+        json!({ "kind": "Opencode" }),
+        json!({ "kind": "Claude", "resume": "abc" }),
+    ];
+    for (index, start) in starts.into_iter().enumerate() {
+        let command = start["kind"].as_str().unwrap().to_lowercase();
+        rig.begin(&client, start).await.unwrap();
+        let spawned = rig.spawned.lock().unwrap();
+        let env = &spawned[index].options.env;
+        let folder = data.join("pipeline-shim");
+        // By its plain name, found on a `PATH` that has no wrapper of it.
+        assert_eq!(spawned[index].file, command);
+        assert_eq!(wrappers_on_path(env), [(folder.clone(), true)], "{command}");
+        assert!(!folder
+            .join(format!("{command}{}", std::env::consts::EXE_SUFFIX))
+            .exists());
+        assert_eq!(env["SYNAPSE_SHIM_DIR"], folder.to_string_lossy());
+        assert_eq!(env["SYNAPSE_DESKTOP_AGENT"], "1");
+        // The rest of the `PATH` is still there.
+        assert!(std::env::split_paths(&env["PATH"]).any(|p| p == Path::new("/usr/bin")));
+    }
+    rig.begin(&client, json!({ "kind": "Shell" }))
+        .await
+        .unwrap();
+    let spawned = rig.spawned.lock().unwrap();
+    let env = &spawned[4].options.env;
+    assert_eq!(wrappers_on_path(env), [(data.join("shims"), true)]);
+    assert!(!env.contains_key("SYNAPSE_DESKTOP_AGENT"));
+}
+
+#[tokio::test]
+async fn interactive_run_and_attach_terminals_have_no_wrapper_and_no_agent_mark() {
+    let rig = rig_with(planned_for_real);
+    let client = connect(&rig, "o");
+    rig.begin(&client, json!({ "kind": "Pipeline", "pipeline": "Dev" }))
+        .await
+        .unwrap();
+    rig.begin(
+        &client,
+        json!({ "kind": "Attach", "executionId": "exec-1" }),
+    )
+    .await
+    .unwrap();
+    for spawned in rig.spawned.lock().unwrap().iter() {
+        let env = &spawned.options.env;
+        assert_eq!(wrappers_on_path(env), []);
+        assert!(!env.contains_key("SYNAPSE_DESKTOP_AGENT"));
+        assert!(!env.contains_key("SYNAPSE_SHIM_DIR"));
+    }
 }

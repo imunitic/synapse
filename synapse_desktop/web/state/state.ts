@@ -11,6 +11,22 @@ export type RailSection = 'definitions' | 'executions' | 'vault' | 'brain' | 'se
 
 export type DefinitionKind = 'pipeline' | 'system' | 'agent' | 'prompt'
 
+// The terminals, without the ended ones of a run that has a live one: its page shows that one.
+function withoutReplaced(terminals: TerminalSession[]): TerminalSession[] {
+  const live = new Set(
+    terminals.filter((t) => t.kind === 'Pipeline' && t.ended !== true).map((t) => t.executionId),
+  )
+  return terminals.filter(
+    (t) =>
+      !(
+        t.kind === 'Pipeline' &&
+        t.ended === true &&
+        t.executionId !== undefined &&
+        live.has(t.executionId)
+      ),
+  )
+}
+
 // The record without the entry of `key`.
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
@@ -308,6 +324,8 @@ export type Action =
     }
   // Sessions the host held when the page began, which are attached to.
   | { type: 'adoptTerminals'; sessions: TerminalInfo[] }
+  // A session the host started by itself, such as an agent's interactive run.
+  | { type: 'announcedTerminal'; session: TerminalInfo }
   | { type: 'selectTerminal'; id: string }
   // The run a pipeline terminal started has this id.
   | { type: 'terminalRun'; id: string; executionId: string }
@@ -674,10 +692,31 @@ function step(state: ShellState, action: Action): ShellState {
           shells.length === 0 || state.tabs.some((t) => t.id === id)
             ? state.tabs
             : [...state.tabs, { id, page: { kind: 'terminals' } }],
-        terminals: [...state.terminals, ...adopted],
+        terminals: withoutReplaced([...state.terminals, ...adopted]),
         activeTerminal: state.activeTerminal ?? shells[0]?.id ?? null,
         terminalsOpened: state.terminalsOpened + adopted.length,
       }
+    }
+
+    case 'announcedTerminal': {
+      const { session } = action
+      if (state.terminals.some((t) => t.id === session.session)) return state
+      const run = session.executionId
+      // A run that goes on again may still have the terminal it ended in, which this one replaces.
+      const terminals = state.terminals.filter(
+        (t) => !(run !== undefined && t.executionId === run && t.ended === true),
+      )
+      const adopted = reduce(
+        { ...state, terminals },
+        { type: 'adoptTerminals', sessions: [session] },
+      )
+      if (run === undefined) return adopted
+      // The run gets a tab, and the page that shows stays what it is.
+      const page: Page = { kind: 'execution', id: run }
+      const id = pageId(page)
+      return adopted.tabs.some((t) => t.id === id)
+        ? adopted
+        : { ...adopted, tabs: [...adopted.tabs, { id, page }] }
     }
 
     case 'terminalRun': {

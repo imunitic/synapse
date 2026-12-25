@@ -2,7 +2,8 @@
 // the native programs, which the harnesses and the app run by their plain names, and the folders with
 // the skills, commands and harness files of the two packages. The programs are the ones built in
 // this checkout (`just build`); a release builds them for the target and stages them the same way.
-// `synapse-open` belongs to the app, so it is built here, with `--release` as a release build.
+// `synapse-open` and `synapse-wrap` belong to the app, so they are built here, with `--release` as a
+// release build.
 
 import { spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
@@ -33,16 +34,20 @@ const build = spawnSync(
     '--manifest-path',
     join(host, 'Cargo.toml'),
     '--features',
-    'open',
+    'open,wrap',
     '--bin',
     'synapse-open',
+    '--bin',
+    'synapse-wrap',
     ...(release ? ['--release'] : []),
   ],
   { stdio: 'inherit' },
 )
 if (build.error) console.error(`cargo could not be run: ${build.error.message}`)
 if (build.status !== 0) process.exit(build.status ?? 1)
-programs.push(join(host, 'target', release ? 'release' : 'debug', `synapse-open${exe}`))
+for (const name of ['synapse-open', 'synapse-wrap']) {
+  programs.push(join(host, 'target', release ? 'release' : 'debug', `${name}${exe}`))
+}
 
 rmSync(out, { recursive: true, force: true })
 mkdirSync(join(out, 'bin'), { recursive: true })

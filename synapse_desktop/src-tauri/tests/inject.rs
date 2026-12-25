@@ -10,12 +10,13 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use support::environment;
+use synapse_desktop_host::environment::spell_variables;
 use synapse_desktop_host::inject::{
-    is_installed, plan_session, plan_shell, render_hooks, shell_word, shim_script, InjectDeps,
-    SessionPlan, Tracking,
+    is_installed, plan_harness_tab, plan_session, plan_shell, render_hooks, shell_word, InjectDeps,
 };
 use synapse_desktop_host::messages::Harness;
 use synapse_desktop_host::status::{find_content_root, find_executable, with_content_root};
+use synapse_desktop_host::wrap::{Tracking, WrapPlan};
 use tempfile::{tempdir, TempDir};
 
 fn put(path: &Path, text: &str) {
@@ -264,6 +265,19 @@ fn the_content_not_being_found_is_said_and_the_harness_is_started_as_it_is() {
         .contains("The Synapse content was not found, so this is Codex as it is."));
 }
 
+#[test]
+fn the_variables_the_host_reads_are_spelled_one_way_however_windows_spells_them() {
+    let mut env = BTreeMap::from([
+        ("Path".to_string(), "a".to_string()),
+        ("ComSpec".to_string(), "cmd".to_string()),
+        ("Other".to_string(), "kept".to_string()),
+    ]);
+    spell_variables(&mut env);
+    let names: Vec<&str> = env.keys().map(String::as_str).collect();
+    assert_eq!(names, ["COMSPEC", "Other", "PATH"]);
+    assert_eq!(env["PATH"], "a");
+}
+
 // ---------------------------------------------------------------------------------------------
 // Claude Code, Codex, OpenCode
 // ---------------------------------------------------------------------------------------------
@@ -435,7 +449,7 @@ fn opencode_has_no_plugin_without_the_hook_program() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The wrapper commands, run by a real shell
+// The login shell, with the harnesses wrapped. `wrap.rs` runs the wrapper program itself.
 // ---------------------------------------------------------------------------------------------
 
 #[cfg(unix)]
@@ -444,94 +458,55 @@ mod wrappers {
     use std::process::Command;
     use support::executable;
 
+    /// A world whose `PATH` folder has a stand-in for `synapse-wrap`, which says what it was
+    /// started as.
+    fn world() -> World {
+        let w = World::new();
+        executable(
+            &w.base.join("bin/synapse-wrap"),
+            "#!/bin/sh\necho \"WRAPPED $(basename \"$0\") $*\"\n",
+        );
+        w
+    }
+
     fn real_program(folder: &Path, name: &str) {
         executable(
             &folder.join(name),
-            &format!("#!/bin/sh\necho \"REAL {name} args=$* env=$SYNAPSE_X\"\n"),
+            &format!("#!/bin/sh\necho \"REAL {name} $*\"\n"),
         );
-    }
-
-    fn plan(args: &[&str], env: &[(&str, &str)]) -> SessionPlan {
-        SessionPlan {
-            command: "x".into(),
-            args: args.iter().map(|a| a.to_string()).collect(),
-            env: env
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
-            loaded: true,
-            note: String::new(),
-        }
-    }
-
-    /// The system folders are on every shell's PATH, after the others.
-    fn run(script: &Path, path: &str, args: &[&str]) -> std::process::Output {
-        Command::new("/bin/sh")
-            .arg(script)
-            .args(args)
-            .env_clear()
-            .env("PATH", format!("{path}:/usr/bin:/bin"))
-            .output()
-            .unwrap()
     }
 
     fn out(o: &std::process::Output) -> String {
         String::from_utf8_lossy(&o.stdout).to_string()
     }
 
-    #[test]
-    fn what_it_is_given_is_quoted_so_that_a_value_with_a_quote_or_a_blank_survives() {
-        let text = shim_script(
-            "claude",
-            &plan(&["--add-dir", "/a b/it's"], &[("SYNAPSE_X", "v'1")]),
-            None,
-        );
-        assert!(text.contains("export SYNAPSE_X='v'\\''1'"));
-        assert!(text.contains("'--add-dir' '/a b/it'\\''s' \"$@\""));
+    fn plan_of(shims: &Path, name: &str) -> WrapPlan {
+        let file = shims.join(format!("{name}.json"));
+        serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+    }
+
+    const FILES: [&str; 8] = [
+        "claude",
+        "claude.json",
+        "codex",
+        "codex.json",
+        "opencode",
+        "opencode.json",
+        "synapse-pipeline",
+        "synapse-pipeline.json",
+    ];
+
+    fn pipeline_plan() -> WrapPlan {
+        WrapPlan {
+            env: BTreeMap::new(),
+            args: vec![],
+            tracking: None,
+        }
     }
 
     #[test]
-    fn it_starts_the_next_program_of_the_name_on_path_with_the_plan_first_and_the_typed_arguments_after(
-    ) {
-        let w = World::new();
-        let (shims, real) = (w.base.join("shims"), w.base.join("real"));
-        real_program(&real, "claude");
-        real_program(&shims, "claude");
-        // The shim stands where the real one would be found first.
-        executable(
-            &shims.join("claude"),
-            &shim_script(
-                "claude",
-                &plan(&["--injected"], &[("SYNAPSE_X", "one")]),
-                None,
-            ),
-        );
-        let o = run(
-            &shims.join("claude"),
-            &format!("{}:{}", shims.display(), real.display()),
-            &["typed", "args"],
-        );
-        assert!(o.status.success());
-        assert_eq!(out(&o), "REAL claude args=--injected typed args env=one\n");
-    }
-
-    #[test]
-    fn it_says_so_and_does_not_start_itself_again_when_there_is_no_other_program_of_the_name() {
-        let w = World::new();
-        let shims = w.base.join("shims");
-        executable(
-            &shims.join("codex"),
-            &shim_script("codex", &plan(&[], &[]), None),
-        );
-        let o = run(&shims.join("codex"), &s(&shims), &[]);
-        assert_eq!(o.status.code(), Some(127));
-        assert!(String::from_utf8_lossy(&o.stderr).contains("codex: command not found"));
-    }
-
-    #[test]
-    fn they_are_made_for_the_harnesses_without_synapse_and_put_first_on_the_path_of_a_login_shell()
-    {
-        let w = World::new();
+    fn they_are_made_for_the_harnesses_and_put_first_on_the_path_of_a_login_shell() {
+        let w = world();
         put(
             &w.home.join(".claude/settings.json"),
             r#"{"hooks":{"x":"synapse-hook start"}}"#,
@@ -543,32 +518,188 @@ mod wrappers {
         assert!(plan.plan.loaded);
         // The ones that load Synapse; Claude is wrapped as well, to be followed.
         assert_eq!(plan.wrapped, ["codex", "opencode"]);
-        assert_eq!(names(&shims), ["claude", "codex", "opencode"]);
-        assert!(!fs::read_to_string(shims.join("claude"))
-            .unwrap()
-            .contains("--add-dir"));
+        assert_eq!(names(&shims), FILES);
+        assert_eq!(plan_of(&shims, "synapse-pipeline"), pipeline_plan());
+        assert!(!plan.plan.env.contains_key("SYNAPSE_DESKTOP_AGENT"));
+        for name in ["claude", "codex", "opencode", "synapse-pipeline"] {
+            assert_eq!(
+                fs::read_link(shims.join(name)).unwrap(),
+                w.base.join("bin/synapse-wrap")
+            );
+        }
+        assert_eq!(
+            plan_of(&shims, "claude"),
+            WrapPlan {
+                env: BTreeMap::new(),
+                args: vec![],
+                tracking: Some(Tracking::Claude),
+            }
+        );
+        let codex = plan_of(&shims, "codex");
+        assert_eq!(codex.tracking, Some(Tracking::Codex));
+        assert_eq!(codex.env["CODEX_HOME"], s(&w.data.join("codex")));
+        assert_eq!(
+            plan_of(&shims, "opencode").tracking,
+            Some(Tracking::Opencode)
+        );
         assert_eq!(
             plan.plan.env["PATH"],
             format!("{}:{}", shims.display(), w.bin())
         );
+        assert_eq!(plan.plan.env["SYNAPSE_SHIM_DIR"], s(&shims));
         assert!(!plan.plan.env.contains_key("ZDOTDIR"));
         assert_eq!(plan.plan.note, "");
     }
 
     #[test]
+    fn the_plan_of_a_harness_without_synapse_has_the_arguments_that_load_it() {
+        let w = world();
+        let session = plan_session(Harness::Claude, &w.deps(&w.bin(), &[])).unwrap();
+        plan_shell(&w.deps(&w.bin(), &[])).unwrap();
+        let written = plan_of(&w.data.join("shims"), "claude");
+        assert_eq!(written.args, session.args);
+        assert_eq!(written.env, session.env);
+    }
+
+    #[test]
     fn nothing_is_loaded_when_every_harness_has_synapse_installed_but_every_conversation_is_still_followed(
     ) {
-        let w = World::new();
+        let w = world();
         put(&w.home.join(".claude/settings.json"), "synapse-hook");
         put(&w.home.join(".codex/hooks.json"), "synapse-hook");
         put(&w.home.join(".config/opencode/plugin/synapse.js"), "");
         let plan = plan_shell(&w.deps(&w.bin(), &[])).unwrap();
         assert!(!plan.plan.loaded && plan.wrapped.is_empty());
-        assert_eq!(
-            names(&w.data.join("shims")),
-            ["claude", "codex", "opencode"]
-        );
+        assert_eq!(names(&w.data.join("shims")), FILES);
         assert_eq!(plan.plan.note, "");
+    }
+
+    #[test]
+    fn the_folder_is_written_again_over_what_was_there_and_the_program_is_left_as_it_was() {
+        let w = world();
+        let program = w.base.join("bin/synapse-wrap");
+        let before = fs::read_to_string(&program).unwrap();
+        plan_shell(&w.deps(&w.bin(), &[])).unwrap();
+        plan_shell(&w.deps(&w.bin(), &[])).unwrap();
+        assert_eq!(names(&w.data.join("shims")), FILES);
+        assert_eq!(fs::read_to_string(&program).unwrap(), before);
+    }
+
+    #[test]
+    fn they_are_made_for_several_shells_starting_at_once() {
+        let w = world();
+        let deps = w.deps(&w.bin(), &[]);
+        std::thread::scope(|scope| {
+            let shells: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| plan_shell(&deps).map(|_| ())))
+                .collect();
+            let tabs: Vec<_> = [Harness::Codex, Harness::Opencode]
+                .into_iter()
+                .map(|h| {
+                    let deps = &deps;
+                    scope.spawn(move || plan_session(h, deps).map(|_| ()))
+                })
+                .collect();
+            for started in shells.into_iter().chain(tabs) {
+                started.join().unwrap().unwrap();
+            }
+        });
+        assert_eq!(names(&w.data.join("shims")), FILES);
+    }
+
+    #[test]
+    fn without_the_wrapper_program_the_shell_starts_unwrapped_and_says_so() {
+        let w = World::new();
+        let plan = plan_shell(&w.deps(&w.bin(), &[("SHELL", "/bin/zsh")])).unwrap();
+        assert_eq!(plan.plan.command, "/bin/zsh");
+        assert_eq!(plan.plan.args, ["-l"]);
+        assert!(plan.plan.env.is_empty() && plan.wrapped.is_empty());
+        assert!(!plan.plan.loaded);
+        assert!(plan.plan.note.contains("synapse-wrap was not found"));
+        assert!(!w.data.exists());
+    }
+
+    #[test]
+    fn a_harness_tab_is_marked_as_an_agents_and_gets_a_folder_with_only_the_pipeline_wrapper() {
+        let w = world();
+        let deps = w.deps(&w.bin(), &[("SHELL", "/bin/bash")]);
+        let session = plan_session(Harness::Claude, &deps).unwrap();
+        // Written again over what is there, as for a second tab.
+        plan_harness_tab(Harness::Claude, &deps).unwrap();
+        let plan = plan_harness_tab(Harness::Claude, &deps).unwrap();
+        let folder = w.data.join("pipeline-shim");
+        assert_eq!(
+            names(&folder),
+            ["synapse-pipeline", "synapse-pipeline.json"]
+        );
+        assert_eq!(
+            fs::read_link(folder.join("synapse-pipeline")).unwrap(),
+            w.base.join("bin/synapse-wrap")
+        );
+        assert_eq!(plan_of(&folder, "synapse-pipeline"), pipeline_plan());
+        assert_eq!(
+            (plan.command, plan.args),
+            (session.command, session.args),
+            "the harness itself is started as before"
+        );
+        let mut expected = session.env;
+        expected.insert("SYNAPSE_DESKTOP_AGENT".into(), "1".into());
+        expected.insert("SYNAPSE_SHIM_DIR".into(), s(&folder));
+        assert_eq!(plan.env, expected);
+    }
+
+    #[test]
+    fn a_harness_tab_with_synapse_installed_has_the_wrapper_too_and_without_the_program_only_the_mark(
+    ) {
+        let w = world();
+        put(&w.home.join(".codex/hooks.json"), "synapse-hook");
+        let plan = plan_harness_tab(Harness::Codex, &w.deps(&w.bin(), &[])).unwrap();
+        assert!(!plan.loaded);
+        assert_eq!(
+            plan.env["SYNAPSE_SHIM_DIR"],
+            s(&w.data.join("pipeline-shim"))
+        );
+
+        let w = World::new();
+        put(&w.home.join(".codex/hooks.json"), "synapse-hook");
+        let plan = plan_harness_tab(Harness::Codex, &w.deps(&w.bin(), &[])).unwrap();
+        assert_eq!(
+            plan.env,
+            BTreeMap::from([("SYNAPSE_DESKTOP_AGENT".to_string(), "1".to_string())])
+        );
+    }
+
+    #[test]
+    fn a_shell_that_a_harness_runs_keeps_the_wrapper_first_whether_or_not_it_is_interactive() {
+        if !zsh_available() {
+            return;
+        }
+        let w = world();
+        let mine = w.base.join("mine");
+        put(
+            &w.home.join(".zshenv"),
+            &format!("export PATH=\"{}:$PATH\"\n", mine.display()),
+        );
+        real_program(&mine, "synapse-pipeline");
+        let plan =
+            plan_harness_tab(Harness::Claude, &w.deps(&w.bin(), &[("SHELL", "/bin/zsh")])).unwrap();
+        let folder = w.data.join("pipeline-shim");
+        for flags in [&["-c"][..], &["-l", "-c"][..]] {
+            let o = Command::new("zsh")
+                .args(flags)
+                .arg("command -v synapse-pipeline")
+                .env_clear()
+                .envs(&plan.env)
+                .env("HOME", &w.home)
+                .env("PATH", format!("{}:/usr/bin:/bin", folder.display()))
+                .output()
+                .unwrap();
+            assert_eq!(
+                out(&o).trim(),
+                s(&folder.join("synapse-pipeline")),
+                "{flags:?}"
+            );
+        }
     }
 
     fn zsh_available() -> bool {
@@ -583,7 +714,7 @@ mod wrappers {
         if !zsh_available() {
             return;
         }
-        let w = World::new();
+        let w = world();
         // A user's .zshrc that puts a program of its own ahead of everything.
         let mine = w.base.join("mine");
         real_program(&mine, "claude");
@@ -591,9 +722,7 @@ mod wrappers {
             &w.home.join(".zshrc"),
             &format!("export PATH=\"{}:$PATH\"\n", mine.display()),
         );
-        let real = w.base.join("real");
-        real_program(&real, "claude");
-        let path = format!("{}:{}:/usr/bin:/bin", w.bin(), real.display());
+        let path = format!("{}:/usr/bin:/bin", w.bin());
         let plan = plan_shell(&w.deps(&path, &[("SHELL", "/bin/zsh")])).unwrap();
         assert_eq!(plan.plan.env["ZDOTDIR"], s(&w.data.join("zdotdir")));
         let mut command = Command::new("zsh");
@@ -610,8 +739,7 @@ mod wrappers {
             text.lines().next().unwrap(),
             s(&w.data.join("shims").join("claude"))
         );
-        assert!(text.contains("REAL claude args=--add-dir"), "{text}");
-        assert!(text.contains(" one env="));
+        assert_eq!(text.lines().nth(1), Some("WRAPPED claude one"), "{text}");
     }
 
     #[test]
@@ -619,7 +747,7 @@ mod wrappers {
         if !zsh_available() {
             return;
         }
-        let w = World::new();
+        let w = world();
         put(&w.home.join(".zshrc"), "export FROM_USER_ZSHRC=yes\n");
         let path = format!("{}:/usr/bin:/bin", w.bin());
         let outer = plan_shell(&w.deps(&path, &[("SHELL", "/bin/zsh")])).unwrap();
@@ -653,7 +781,7 @@ mod wrappers {
 
     #[test]
     fn the_zshrc_reports_the_folder_as_osc_7_after_reading_the_users_own() {
-        let w = World::new();
+        let w = world();
         let path = format!("{}:/usr/bin:/bin", w.bin());
         let plan = plan_shell(&w.deps(&path, &[("SHELL", "/bin/zsh")])).unwrap();
         let zshrc =
@@ -668,7 +796,7 @@ mod wrappers {
         if !zsh_available() {
             return;
         }
-        let w = World::new();
+        let w = world();
         let path = format!("{}:/usr/bin:/bin", w.bin());
         let plan = plan_shell(&w.deps(&path, &[("SHELL", "/bin/zsh")])).unwrap();
         let folder = w.base.join("a folder");
@@ -694,7 +822,7 @@ mod wrappers {
 
     #[test]
     fn a_shell_reads_the_users_zsh_files_from_their_zdotdir_else_the_home_folder() {
-        let w = World::new();
+        let w = world();
         let path = format!("{}:/usr/bin:/bin", w.bin());
         let mine =
             plan_shell(&w.deps(&path, &[("SHELL", "/bin/zsh"), ("ZDOTDIR", "/mine")])).unwrap();
@@ -702,363 +830,95 @@ mod wrappers {
         let home = plan_shell(&w.deps(&path, &[("SHELL", "/bin/zsh")])).unwrap();
         assert_eq!(home.plan.env["SYNAPSE_USER_ZDOTDIR"], s(&w.home));
     }
+}
 
-    // Following a conversation ---------------------------------------------------------------
+#[cfg(windows)]
+mod windows_wrappers {
+    use super::*;
 
-    struct Follow {
-        w: World,
-        sessions: PathBuf,
-        shims: PathBuf,
-        real: PathBuf,
-    }
+    const FILES: [&str; 8] = [
+        "claude.exe",
+        "claude.json",
+        "codex.exe",
+        "codex.json",
+        "opencode.exe",
+        "opencode.json",
+        "synapse-pipeline.exe",
+        "synapse-pipeline.json",
+    ];
 
-    fn follow() -> Follow {
+    fn world() -> World {
         let w = World::new();
-        let (sessions, shims, real) = (
-            w.base.join("sessions"),
-            w.base.join("shims"),
-            w.base.join("real"),
-        );
-        fs::create_dir_all(&shims).unwrap();
-        for name in ["claude", "codex", "opencode"] {
-            executable(
-                &real.join(name),
-                &format!("#!/bin/sh\necho \"REAL {name} $*\"\n"),
-            );
-        }
-        Follow {
-            w,
-            sessions,
-            shims,
-            real,
-        }
-    }
-
-    impl Follow {
-        fn install(&self, name: &str, tracking: Tracking, plan: SessionPlan) {
-            executable(
-                &self.shims.join(name),
-                &shim_script(name, &plan, Some(tracking)),
-            );
-        }
-
-        fn start(
-            &self,
-            name: &str,
-            args: &[&str],
-            cwd: &Path,
-            tracked: bool,
-        ) -> std::process::Output {
-            self.start_with(name, args, cwd, tracked, &[])
-        }
-
-        fn start_with(
-            &self,
-            name: &str,
-            args: &[&str],
-            cwd: &Path,
-            tracked: bool,
-            env: &[(&str, &str)],
-        ) -> std::process::Output {
-            let mut command = Command::new("/bin/sh");
-            command
-                .arg(self.shims.join(name))
-                .args(args)
-                .current_dir(cwd)
-                .env_clear()
-                .env(
-                    "PATH",
-                    format!(
-                        "{}:{}:/usr/bin:/bin",
-                        self.shims.display(),
-                        self.real.display()
-                    ),
-                )
-                .env("HOME", &self.w.home);
-            if tracked {
-                command.env("SYNAPSE_SESSIONS_DIR", &self.sessions);
-            }
-            command.envs(env.iter().copied());
-            command.output().unwrap()
-        }
-
-        fn registrations(&self) -> Vec<serde_json::Value> {
-            let Ok(read) = fs::read_dir(&self.sessions) else {
-                return vec![];
-            };
-            read.flatten()
-                .filter(|e| e.file_name().to_string_lossy().ends_with(".json"))
-                .map(|e| serde_json::from_str(&fs::read_to_string(e.path()).unwrap()).unwrap())
-                .collect()
-        }
-    }
-
-    fn empty_plan() -> SessionPlan {
-        plan(&[], &[])
+        put(&w.base.join("bin/synapse-wrap.exe"), "stands in");
+        w
     }
 
     #[test]
-    fn a_new_claude_session_is_given_an_id_and_says_where_and_when_it_started() {
-        let f = follow();
-        f.install("claude", Tracking::Claude, empty_plan());
-        let o = f.start("claude", &["fix it"], &f.w.base, true);
-        let text = out(&o);
-        let id = regex::Regex::new(r"--session-id ([0-9a-f-]{36})")
-            .unwrap()
-            .captures(&text)
-            .map(|c| c[1].to_string());
-        assert!(id.is_some(), "{text}");
-        assert!(text.contains("REAL claude --session-id"));
-        assert!(text.trim().ends_with("fix it"));
-        let registrations = f.registrations();
-        assert_eq!(registrations[0]["harness"], "claude");
-        assert_eq!(registrations[0]["sessionId"], id.unwrap());
+    fn a_harness_tab_gets_a_copy_of_the_pipeline_wrapper_alone() {
+        let w = world();
+        let deps = w.deps(&w.bin(), &[]);
+        plan_harness_tab(Harness::Claude, &deps).unwrap();
+        let plan = plan_harness_tab(Harness::Claude, &deps).unwrap();
+        let folder = w.data.join("pipeline-shim");
+        assert_eq!(plan.env["SYNAPSE_SHIM_DIR"], s(&folder));
         assert_eq!(
-            registrations[0]["cwd"],
-            dunce::canonicalize(&f.w.base)
-                .unwrap()
-                .to_string_lossy()
-                .to_string()
+            names(&folder),
+            ["synapse-pipeline.exe", "synapse-pipeline.json"]
         );
-        assert_eq!(registrations[0]["configDir"], s(&f.w.home.join(".claude")));
-        let started = registrations[0]["startedAt"].as_i64().unwrap();
-        let now = synapse_desktop_host::time::millis(std::time::SystemTime::now());
-        assert!((started - now).abs() < 10_000);
     }
 
     #[test]
-    fn a_folder_with_a_quote_or_a_backslash_in_its_name_is_written_as_valid_json() {
-        let f = follow();
-        f.install("claude", Tracking::Claude, empty_plan());
-        let odd = f.w.base.join("a\"b\\c d");
-        fs::create_dir(&odd).unwrap();
-        f.start("claude", &[], &odd, true);
-        let cwd = f.registrations()[0]["cwd"].as_str().unwrap().to_string();
-        assert_eq!(cwd, dunce::canonicalize(&odd).unwrap().to_string_lossy());
-    }
-
-    #[test]
-    fn the_effort_a_claude_session_is_started_with_is_noted_from_its_flag_or_else_the_variable() {
-        let f = follow();
-        f.install("claude", Tracking::Claude, empty_plan());
-        let low = [("CLAUDE_CODE_EFFORT_LEVEL", "low")];
-        for (args, env, effort) in [
-            (vec!["--effort", "high"], &[][..], Some("high")),
-            (vec!["--effort=max"], &low[..], Some("max")),
-            (vec![], &low[..], Some("low")),
-            (vec![], &[][..], None),
-        ] {
-            let _ = fs::remove_dir_all(&f.sessions);
-            let o = f.start_with("claude", &args, &f.w.base, true, env);
-            assert!(out(&o).contains("REAL claude --session-id"), "{args:?}");
-            let registrations = f.registrations();
-            assert_eq!(registrations.len(), 1, "{args:?}");
-            assert_eq!(registrations[0]["harness"], "claude");
-            assert_eq!(
-                registrations[0].get("effort").and_then(|e| e.as_str()),
-                effort,
-                "{args:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_model_a_claude_session_is_started_with_is_noted_from_its_flag_or_else_the_variable() {
-        let f = follow();
-        f.install("claude", Tracking::Claude, empty_plan());
-        let sonnet = [("ANTHROPIC_MODEL", "sonnet")];
-        for (args, env, model) in [
-            (vec!["--model", "opus"], &[][..], Some("opus")),
-            (
-                vec!["--model=claude-opus-5-5[1m]"],
-                &sonnet[..],
-                Some("claude-opus-5-5[1m]"),
-            ),
-            (vec![], &sonnet[..], Some("sonnet")),
-            (vec![], &[][..], None),
-        ] {
-            let _ = fs::remove_dir_all(&f.sessions);
-            let o = f.start_with("claude", &args, &f.w.base, true, env);
-            assert!(out(&o).contains("REAL claude --session-id"), "{args:?}");
-            let registrations = f.registrations();
-            assert_eq!(registrations.len(), 1, "{args:?}");
-            assert_eq!(registrations[0]["harness"], "claude");
-            assert_eq!(
-                registrations[0].get("model").and_then(|m| m.as_str()),
-                model,
-                "{args:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_run_that_is_not_a_session_is_not_followed_and_its_arguments_are_as_they_were() {
-        let f = follow();
-        f.install("claude", Tracking::Claude, empty_plan());
-        for args in [
-            vec!["-p", "hi"],
-            vec!["mcp", "list"],
-            vec!["doctor"],
-            vec!["--version"],
-            vec!["-h"],
-        ] {
-            let o = f.start("claude", &args, &f.w.base, true);
-            assert_eq!(out(&o).trim(), format!("REAL claude {}", args.join(" ")));
-        }
-        assert!(f.registrations().is_empty());
-    }
-
-    const RESUMED: &str = "0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0";
-
-    #[test]
-    fn a_session_resumed_by_its_id_or_given_one_is_followed_by_that_id_and_its_arguments_are_as_they_were(
-    ) {
-        let f = follow();
-        f.install("claude", Tracking::Claude, empty_plan());
-        let lower = RESUMED.to_lowercase();
-        let resume_eq = format!("--resume={RESUMED}");
-        for (args, id) in [
-            (vec!["--resume", RESUMED, "--add-dir", "/x"], lower.as_str()),
-            (vec!["-r", RESUMED], lower.as_str()),
-            (vec![resume_eq.as_str()], lower.as_str()),
-            (vec!["--session-id", "abc"], "abc"),
-        ] {
-            let _ = fs::remove_dir_all(&f.sessions);
-            let o = f.start("claude", &args, &f.w.base, true);
-            assert_eq!(out(&o).trim(), format!("REAL claude {}", args.join(" ")));
-            let registrations = f.registrations();
-            assert_eq!(registrations.len(), 1, "{args:?}");
-            assert_eq!(registrations[0]["harness"], "claude");
-            assert_eq!(registrations[0]["sessionId"], id);
-        }
-    }
-
-    #[test]
-    fn a_session_resumed_without_its_id_is_noted_with_no_id_and_its_arguments_are_as_they_were() {
-        let f = follow();
-        f.install("claude", Tracking::Claude, empty_plan());
-        for args in [
-            vec!["--resume"],
-            vec!["-r", "my session"],
-            vec!["-c"],
-            vec!["--continue", "--add-dir", "/x"],
-        ] {
-            let _ = fs::remove_dir_all(&f.sessions);
-            let o = f.start("claude", &args, &f.w.base, true);
-            assert_eq!(out(&o).trim(), format!("REAL claude {}", args.join(" ")));
-            let registrations = f.registrations();
-            assert_eq!(registrations.len(), 1, "{args:?}");
-            assert_eq!(registrations[0]["harness"], "claude");
-            assert!(registrations[0].get("sessionId").is_none(), "{args:?}");
-        }
-    }
-
-    #[test]
-    fn a_resumed_session_that_is_forked_is_given_an_id_of_its_own() {
-        let f = follow();
-        f.install("claude", Tracking::Claude, empty_plan());
-        let o = f.start(
-            "claude",
-            &["--resume", RESUMED, "--fork-session"],
-            &f.w.base,
-            true,
+    fn a_shell_gets_copies_of_the_wrapper_with_their_plans_first_on_its_path() {
+        let w = world();
+        let comspec = "C:\\Windows\\system32\\cmd.exe";
+        let plan = plan_shell(&w.deps(&w.bin(), &[("COMSPEC", comspec)])).unwrap();
+        let shims = w.data.join("shims");
+        assert_eq!(plan.plan.command, comspec);
+        assert!(plan.plan.args.is_empty());
+        assert_eq!(
+            plan.plan.env["PATH"],
+            format!("{};{}", shims.display(), w.bin())
         );
-        let text = out(&o);
-        let id = regex::Regex::new(r"--session-id ([0-9a-f-]{36})")
-            .unwrap()
-            .captures(&text)
-            .map(|c| c[1].to_string())
+        assert_eq!(plan.plan.env["SYNAPSE_SHIM_DIR"], s(&shims));
+        assert!(!plan.plan.env.contains_key("ZDOTDIR"));
+        assert_eq!(names(&shims), FILES);
+        assert_eq!(
+            fs::read_to_string(shims.join("claude.exe")).unwrap(),
+            "stands in"
+        );
+        let claude: WrapPlan =
+            serde_json::from_str(&fs::read_to_string(shims.join("claude.json")).unwrap()).unwrap();
+        assert_eq!(claude.tracking, Some(Tracking::Claude));
+    }
+
+    #[test]
+    fn a_shell_without_shell_or_comspec_is_cmd_and_one_with_shell_is_that_shell() {
+        let w = world();
+        let plan = plan_shell(&w.deps(&w.bin(), &[])).unwrap();
+        assert_eq!(plan.plan.command, "cmd.exe");
+        assert!(plan.plan.args.is_empty());
+        let plan = plan_shell(&w.deps(&w.bin(), &[("SHELL", "C:\\bash.exe")])).unwrap();
+        assert_eq!(plan.plan.command, "C:\\bash.exe");
+        assert_eq!(plan.plan.args, ["-l"]);
+    }
+
+    #[test]
+    fn the_folder_is_written_again_while_a_wrapper_runs() {
+        let w = world();
+        // A program that waits, so that its copy is running while the folder is written again.
+        let ping = Path::new(&std::env::var("SystemRoot").unwrap()).join("System32/PING.EXE");
+        fs::copy(ping, w.base.join("bin/synapse-wrap.exe")).unwrap();
+        plan_shell(&w.deps(&w.bin(), &[])).unwrap();
+        let shims = w.data.join("shims");
+        let mut running = std::process::Command::new(shims.join("claude.exe"))
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
             .unwrap();
-        assert_ne!(id, RESUMED.to_lowercase());
-        assert!(text
-            .trim()
-            .ends_with(&format!("--resume {RESUMED} --fork-session")));
-        assert_eq!(f.registrations()[0]["sessionId"], id);
-    }
-
-    #[test]
-    fn nothing_is_followed_when_it_is_not_asked_to_and_the_program_still_starts() {
-        let f = follow();
-        f.install("claude", Tracking::Claude, empty_plan());
-        let o = f.start("claude", &["x"], &f.w.base, false);
-        assert_eq!(out(&o).trim(), "REAL claude x");
-    }
-
-    #[test]
-    fn a_codex_session_notes_where_and_when_it_started_and_where_it_keeps_its_sessions() {
-        let f = follow();
-        f.install(
-            "codex",
-            Tracking::Codex,
-            plan(&[], &[("CODEX_HOME", "/the/home")]),
-        );
-        f.start("codex", &["fix it"], &f.w.base, true);
-        let registration = &f.registrations()[0];
-        assert_eq!(registration["harness"], "codex");
-        assert_eq!(registration["home"], "/the/home");
-        assert!(registration["startedAt"].is_number());
-    }
-
-    #[test]
-    fn a_codex_run_that_is_a_command_and_not_a_session_is_not_noted() {
-        let f = follow();
-        f.install("codex", Tracking::Codex, empty_plan());
-        for args in [
-            vec!["exec", "x"],
-            vec!["login"],
-            vec!["mcp", "list"],
-            vec!["review"],
-        ] {
-            assert!(f.start("codex", &args, &f.w.base, true).status.success());
-        }
-        assert!(f.registrations().is_empty());
-    }
-
-    #[test]
-    fn a_new_opencode_session_is_given_an_id_of_our_own_and_says_where_and_when_it_started() {
-        let f = follow();
-        f.install("opencode", Tracking::Opencode, empty_plan());
-        let text = out(&f.start("opencode", &["--prompt", "fix it"], &f.w.base, true));
-        let id = regex::Regex::new(r"--session (ses_[0-9a-f]{20})")
-            .unwrap()
-            .captures(&text)
-            .map(|c| c[1].to_string());
-        assert!(id.is_some(), "{text}");
-        assert!(text.contains("REAL opencode --session"));
-        assert!(text.trim().ends_with("--prompt fix it"));
-        let registration = &f.registrations()[0];
-        assert_eq!(registration["harness"], "opencode");
-        assert_eq!(registration["sessionId"], id.unwrap());
-        assert_eq!(
-            registration["cwd"],
-            dunce::canonicalize(&f.w.base)
-                .unwrap()
-                .to_string_lossy()
-                .to_string()
-        );
-        assert!(registration["startedAt"].is_number());
-    }
-
-    #[test]
-    fn an_opencode_run_that_is_a_command_a_folder_or_a_session_of_its_own_is_not_followed() {
-        let f = follow();
-        f.install("opencode", Tracking::Opencode, empty_plan());
-        for args in [
-            vec!["run", "hi"],
-            vec!["session", "list"],
-            vec!["upgrade"],
-            vec!["some/folder"],
-            vec!["--continue"],
-            vec!["-c"],
-            vec!["--session", "ses_abc"],
-            vec!["-s", "ses_abc"],
-            vec!["--session=ses_abc"],
-            vec!["--version"],
-            vec!["--server", "http://localhost:1"],
-        ] {
-            let o = f.start("opencode", &args, &f.w.base, true);
-            assert_eq!(out(&o).trim(), format!("REAL opencode {}", args.join(" ")));
-        }
-        assert!(f.registrations().is_empty());
+        let again = plan_shell(&w.deps(&w.bin(), &[]));
+        running.kill().unwrap();
+        running.wait().unwrap();
+        again.unwrap();
+        assert!(shims.join("claude.exe").is_file());
     }
 }

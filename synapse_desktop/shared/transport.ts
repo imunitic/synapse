@@ -544,6 +544,9 @@ export interface Transport {
   // The app links a program in one of the host's terminals sent to the page; only a host that
   // serves the page in a browser has them.
   watchLinks?(onLink: (link: string) => void): Unsubscribe
+  // Each session the host starts by itself, such as an agent's interactive run. After a lost
+  // connection the runs the host holds are told again, so a session can come more than once.
+  watchTerminals?(onStarted: (session: TerminalInfo) => void): Unsubscribe
 
   // `records` is the card's records folder when the run is a Home card's.
   runRequest(executionId: string, request: RunRequest, records?: string): Promise<RunAnswer>

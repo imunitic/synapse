@@ -49,7 +49,7 @@ import type {
   WatchPlace,
   Workspaces,
 } from '../../shared/transport.ts'
-import { terminalHostStreamSchema } from '../../shared/terminal.ts'
+import { terminalHostStreamSchema, terminalInfoSchema } from '../../shared/terminal.ts'
 import { usageEventSchema, type UsageEvent } from '../../shared/usage.ts'
 
 // How many commits the Git tab asks for at a time.
@@ -359,6 +359,31 @@ export class BusTransport implements Transport {
     return this.bus.subscribe('links', (data) => {
       if (typeof data === 'string') onLink(data)
     })
+  }
+
+  // A message that does not parse is dropped.
+  watchTerminals(onStarted: (session: TerminalInfo) => void): Unsubscribe {
+    const stop = this.bus.subscribe('terminals', (data) => {
+      const parsed = terminalInfoSchema.safeParse(data)
+      if (parsed.success) onStarted(parsed.data)
+    })
+    // A run announced while there was no connection is in the list of the next one.
+    let connected = false
+    const stopHello = this.bus.onHello(() => {
+      if (!connected) {
+        connected = true
+        return
+      }
+      this.listTerminals()
+        .then((sessions) => {
+          for (const session of sessions) if (session.kind === 'Pipeline') onStarted(session)
+        })
+        .catch(() => undefined)
+    })
+    return () => {
+      stop()
+      stopHello()
+    }
   }
 
   async listTerminals(): Promise<TerminalInfo[]> {

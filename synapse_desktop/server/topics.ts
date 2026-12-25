@@ -10,11 +10,14 @@ import { loadConfig } from './config-store.ts'
 import { existingDirs, definitionDirs } from './roots.ts'
 import { vaultDirOf } from './note-agent.ts'
 import type { Context } from './calls.ts'
+import type { Sessions } from './terminal-sessions.ts'
 
 type Push = (data: unknown, cursor?: Cursor) => void
 
 export interface TopicOptions {
   context: Context
+  // The terminals, for the ones the host starts by itself.
+  sessions?: Pick<Sessions, 'subscribeStarted'>
   // How long changes are gathered before the client is told.
   debounceMs?: number
   // How often the places are looked up again, since a work directory can be set or a vault chosen
@@ -168,6 +171,8 @@ export function createTopics(options: TopicOptions) {
     if (topic === 'usage') return context.usage?.subscribe(push) ?? (() => undefined)
     if (topic === 'links')
       return context.links?.subscribe((link) => push(link)) ?? (() => undefined)
+    if (topic === 'terminals')
+      return options.sessions?.subscribeStarted((info) => push(info)) ?? (() => undefined)
     if (topic === 'brain')
       return context.brain?.subscribe((message) => push(message)) ?? (() => undefined)
     if (topic.startsWith('note-run.')) {

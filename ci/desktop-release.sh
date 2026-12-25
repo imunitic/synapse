@@ -10,9 +10,9 @@
 #   ci/desktop-release.sh check <app> <programs-version> <app-version>
 #       Checks a built "Synapse Desktop.app": the bundle's signature verifies,
 #       the bundled synapse and synapse-pipeline run and report
-#       <programs-version>, the bundled synapse-open prints a link, and the
-#       app's Info.plist says <app-version> and names the synapse:// scheme. A
-#       release passes its tag's version for both; a build of a commit that is
+#       <programs-version>, synapse-hook and synapse-wrap are there, the bundled
+#       synapse-open prints a link, and the app's Info.plist says <app-version>
+#       and names the synapse:// scheme. A release passes its tag's version for both; a build of a commit that is
 #       not a tag passes 0.0.0-dev and 0.0.0.
 #
 #   ci/desktop-release.sh check-tarball <tar.gz> <programs-version> <app-version>
@@ -113,7 +113,9 @@ check_programs() {
       die "$name reports '$said', not '$name $programs_version'"
     echo "$said"
   done
-  [ -x "$bin/synapse-hook$suffix" ] || die "$bin/synapse-hook$suffix is missing or not executable"
+  for name in synapse-hook synapse-wrap; do
+    [ -x "$bin/$name$suffix" ] || die "$bin/$name$suffix is missing or not executable"
+  done
 
   local open="$bin/synapse-open$suffix" link="synapse://note/synapse-001"
   [ -x "$open" ] || die "$open is missing or not executable"

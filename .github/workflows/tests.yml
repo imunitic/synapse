@@ -252,13 +252,11 @@ jobs:
         run: chmod +x synapse_cli/bin/synapse synapse_cli/bin/synapse-hook synapse_pipeline/bin/synapse-pipeline
 
       - name: Toolchain
-        if: matrix.host == 'rust'
         # The version is in synapse_desktop/rust-toolchain.toml.
         working-directory: synapse_desktop
         run: rustup toolchain install --no-self-update
 
       - uses: actions/cache@v4
-        if: matrix.host == 'rust'
         with:
           path: |
             ~/.cargo/registry

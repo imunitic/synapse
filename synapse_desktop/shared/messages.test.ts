@@ -106,6 +106,7 @@ describe('the envelope', () => {
 
   it('names the topics there are, files of a place and the events of a run', () => {
     for (const topic of [
+      'terminals',
       'files.work',
       'files.definitions',
       'files.vault',

@@ -5,7 +5,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { buildWorld, environmentFor } from '../e2e/world.ts'
 
@@ -33,26 +33,35 @@ for (const program of [
   }
 }
 
-const env: Record<string, string> = {}
+// The wrapper of the harnesses is the app's own, which both hosts find on PATH.
+const tauri = join(import.meta.dirname, '..', 'src-tauri')
+const build = spawnSync(
+  'cargo',
+  [
+    'build',
+    '--manifest-path',
+    join(tauri, 'Cargo.toml'),
+    '--features',
+    'wrap',
+    '--bin',
+    'synapse-wrap',
+    ...(host === 'rust' ? ['--example', 'serve-bus'] : []),
+  ],
+  { stdio: 'inherit' },
+)
+if (build.error) console.error(`cargo could not be run: ${build.error.message}`)
+if (build.status !== 0) process.exit(build.status ?? 1)
+const target = join(tauri, 'target', 'debug')
+binDirs.push(target)
+
+// The app is started with the world's home, and builds with `cargo` again: without these it would
+// fetch and compile every crate anew.
+const env: Record<string, string> = {
+  CARGO_HOME: process.env.CARGO_HOME ?? join(homedir(), '.cargo'),
+  RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(homedir(), '.rustup'),
+}
 if (host === 'rust') {
-  const manifest = join(import.meta.dirname, '..', 'src-tauri', 'Cargo.toml')
-  const build = spawnSync(
-    'cargo',
-    ['build', '--manifest-path', manifest, '--example', 'serve-bus'],
-    {
-      stdio: 'inherit',
-    },
-  )
-  if (build.status !== 0) process.exit(build.status ?? 1)
-  env.SYNAPSE_DESKTOP_HOST_BIN = join(
-    import.meta.dirname,
-    '..',
-    'src-tauri',
-    'target',
-    'debug',
-    'examples',
-    `serve-bus${exe}`,
-  )
+  env.SYNAPSE_DESKTOP_HOST_BIN = join(target, 'examples', `serve-bus${exe}`)
 }
 
 // A run's socket path may not pass 100 bytes, so the root is short.

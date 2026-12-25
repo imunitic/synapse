@@ -34,7 +34,7 @@ Installing runs `npm install -g` and each package's `configure` in a terminal ta
 
 ## Run it
 
-Needs Node 24 or later and the `synapse-pipeline` binary on `PATH`.
+Needs Node 24 or later, a Rust toolchain and the `synapse-pipeline` binary on `PATH`. `npm run dev` builds `synapse-wrap` with `cargo` and puts it on the host's `PATH`.
 
 ```sh
 npm install
@@ -52,7 +52,7 @@ npm run app:dev     # the window on the dev server, with hot reload
 npm run app:build   # Synapse Desktop.app in src-tauri/target/release/bundle/macos
 ```
 
-`npm run stage` (part of both) copies what the app brings with it into `src-tauri/resources`, from where Tauri bundles it into the app's resource folder: `bin/` with the native `synapse`, `synapse-hook`, `synapse-pipeline` and `synapse-open`, and `packages/` with the skills, commands and harness files of the two packages. The host puts `bin/` first on the `PATH` of everything it starts and reads the packages from there. The native programs are used, not the Node launchers of the npm packages. `synapse-open` belongs to the app and not to the packages: `npm run stage` builds it with `cargo` from `src-tauri/src/open_main.rs`, in release mode when it is given `--release`, as `app:build` does.
+`npm run stage` (part of both) copies what the app brings with it into `src-tauri/resources`, from where Tauri bundles it into the app's resource folder: `bin/` with the native `synapse`, `synapse-hook`, `synapse-pipeline`, `synapse-open` and `synapse-wrap`, and `packages/` with the skills, commands and harness files of the two packages. The host puts `bin/` first on the `PATH` of everything it starts and reads the packages from there. The native programs are used, not the Node launchers of the npm packages. `synapse-open` and `synapse-wrap` belong to the app and not to the packages: `npm run stage` builds them with `cargo` from `src-tauri/src/open_main.rs` and `src-tauri/src/wrap_main.rs`, in release mode when it is given `--release`, as `app:build` does.
 
 The app opens `synapse://` links; what they show is in [Links into the app](../docs/desktop/links.md). `npm run app:dev` on macOS cannot receive them from the system, because macOS knows only the schemes of a built app. In the web build, `#open=<link>` on the page's address does the same, for example <http://127.0.0.1:5173/#open=synapse://pipeline/Develop_Feature>.
 
@@ -60,7 +60,7 @@ The page and the host talk by the same messages as in the served build, over Tau
 
 ## End-to-end tests
 
-`npm run e2e` runs the app in a browser (Playwright, Chromium) against the Node host, and `npm run e2e -- --host rust` against the Rust host (`src-tauri/`), which it builds first with `cargo`. It runs on a world made for the run: a temporary configuration directory with a few definitions, a `synapse.conf`, a finished run with a transcript and a folder that looks like a vault. Runs are scripted, so no agent is started and nothing costs anything. It needs the programs built in this checkout (`just build`) and the ports of `npm run dev` free, and `npx playwright install chromium` once. `just desktop-e2e` does all of it.
+`npm run e2e` runs the app in a browser (Playwright, Chromium) against the Node host, and `npm run e2e -- --host rust` against the Rust host (`src-tauri/`). It builds `synapse-wrap`, and the Rust host when that is chosen, first with `cargo`. It runs on a world made for the run: a temporary configuration directory with a few definitions, a `synapse.conf`, a finished run with a transcript and a folder that looks like a vault. Runs are scripted, so no agent is started and nothing costs anything. It needs the programs built in this checkout (`just build`) and the ports of `npm run dev` free, and `npx playwright install chromium` once. `just desktop-e2e` does all of it.
 
 `e2e/docs-screenshots.spec.ts` takes the screenshots of the docs site. A normal run takes them into a temporary folder, so it fails when a screen or control the docs show is gone. `just docs-screenshots` writes them to `docs/desktop/img/`. Run it before tagging each release, so the docs show the app as it ships.
 
