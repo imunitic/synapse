@@ -5,6 +5,9 @@ with GNAT.OS_Lib;
 with Synapse.Adapters.Code_Index_Store;
 with Synapse.Adapters.File_Bytes;
 with Synapse.Brain.Agents;
+with Synapse.Brain.Fragments;
+with Synapse.Brain.Intentions;
+with Synapse.Brain.Store;
 with Synapse.Brain.Entries;
 with Synapse.Core.Code_Index;
 with Synapse.Test_Brain;
@@ -369,6 +372,53 @@ package body Synapse.Hooks.Prompt_Context.Tests is
          raise;
    end A_Matter_In_A_Prompt_Brings_Up_The_Memory_Once;
 
+   --  Keeps the intention "Text of <Matter>", cued by its matter, that is
+   --  not due after Last_Day.
+   procedure Intend (Dir : Scratch; Matter, Last_Day : String) is
+      N       : Synapse.Brain.Intentions.Intention;
+      Cue     : Synapse.Brain.Fragments.Trigger;
+      Id, Why : Ada.Strings.Unbounded.Unbounded_String;
+   begin
+      Cue.Terms.Append (To_Unbounded_String (Matter));
+      N.What.Title := To_Unbounded_String (Matter);
+      N.What.Text := To_Unbounded_String ("Text of " & Matter);
+      N.What.Triggers.Append (Cue);
+      N.Made := To_Unbounded_String ("2026-12-22T10:00:00+01:00");
+      N.When_Due.Last_Day := To_Unbounded_String (Last_Day);
+      Synapse.Brain.Store.Remember_Intention
+        (Path (Dir, "wroot"), N, (others => <>), Id, Why);
+      Assert (Ada.Strings.Unbounded.Length (Why) = 0, "the intention");
+   end Intend;
+
+   --  Today is 2026-12-23 by the clock of the hook.
+   procedure A_Prompt_Brings_Up_An_Intention_Until_It_Is_Missed
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make;
+      F   : aliased Fixture;
+   begin
+      Synapse.Test_Brain.Use_Brain (F, Dir);
+      Intend (Dir, "release wrappers", Last_Day => "2026-12-23");
+      Intend (Dir, "gadget report", Last_Day => "2026-12-22");
+      Assert
+        (Ada.Strings.Fixed.Index
+           (Told (F, Dir, "the release wrappers"),
+            "- Check first (an intention of 2026-12-22): release wrappers: "
+            & "Text of release wrappers (until 2026-12-23) [i-") > 0,
+         "on its last day: " & F.Console.Out_Text);
+      Assert
+        (Told (F, Dir, "the gadget report") = "",
+         "a missed one: " & F.Console.Out_Text);
+      Assert
+        (Told (F, Dir, "release wrappers again") = "", "once in a session");
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end A_Prompt_Brings_Up_An_Intention_Until_It_Is_Missed;
+
    procedure Without_The_Brain_Nothing_Is_Said
      (T : in out Test_Cases_Class)
    is
@@ -460,6 +510,9 @@ package body Synapse.Hooks.Prompt_Context.Tests is
       Register_Routine
         (T, A_Matter_In_A_Prompt_Brings_Up_The_Memory_Once'Access,
          "A matter in a prompt brings up the memory once");
+      Register_Routine
+        (T, A_Prompt_Brings_Up_An_Intention_Until_It_Is_Missed'Access,
+         "A prompt brings up an intention until it is missed");
       Register_Routine
         (T, Without_The_Brain_Nothing_Is_Said'Access,
          "Without the brain nothing is said");

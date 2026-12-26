@@ -90,6 +90,19 @@ const printed = {
       last_woken: { at: '2026-01-06T08:59:00Z', cue: 'plum water' },
     },
   ],
+  intentions: [
+    {
+      ...shared,
+      id: 'i-00000001',
+      matter: 'Order netting',
+      text: 'Order bird netting.',
+      source: 'episode claude:session-3',
+      first_day: '2026-03-01',
+      last_day: '2026-04-30',
+      command: 'order send',
+      triggers: [],
+    },
+  ],
   experiences: [
     {
       ...shared,
@@ -136,6 +149,17 @@ describe('reading the brain', () => {
           uses: 2,
           lastUsed: '2026-01-06T09:00:00Z',
           lastWoken: { at: '2026-01-06T08:59:00Z', cue: 'plum water' },
+          certainty,
+        }),
+        entry('i-00000001', {
+          type: 'intention',
+          matter: 'Order netting',
+          text: 'Order bird netting.',
+          source: 'episode claude:session-3',
+          made: '2026-01-05T10:00:00Z',
+          firstDay: '2026-03-01',
+          lastDay: '2026-04-30',
+          command: 'order send',
           certainty,
         }),
         experience('e-00000001', {

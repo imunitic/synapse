@@ -6,16 +6,17 @@ with Synapse.Brain.Base_Format;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Intentions;
 with Synapse.Brain.Personalities;
 with Synapse.Brain.Source;
 with Synapse.Core.Text_Lists;
 
---  The brain on disk: the record, the base, the experiences, the personality
---  and what belongs to them, in one folder. Every program reaches these files
---  through this unit.
+--  The brain on disk: the record, the base, the experiences, the intentions,
+--  the personality and what belongs to them, in one folder. Every program
+--  reaches these files through this unit.
 --
---  The experiences are in a file of their own, which is rewritten as a whole,
---  and nowhere else. So one that is deleted is gone.
+--  The experiences and the intentions are each in a file of their own, which
+--  is rewritten as a whole, and nowhere else. So one that is deleted is gone.
 --
 --  The personality is a file of changes that only grows. It is no part of the
 --  base and of what Open gives.
@@ -54,6 +55,10 @@ package Synapse.Brain.Store is
      (Folder (Root) & "/experience.jsonl");
    function Experience_Lock (Root : String) return String is
      (Folder (Root) & "/experience.lock");
+   function Intention_Path (Root : String) return String is
+     (Folder (Root) & "/intention.jsonl");
+   function Intention_Lock (Root : String) return String is
+     (Folder (Root) & "/intention.lock");
    function Personality_Path (Root : String) return String is
      (Folder (Root) & "/personality.jsonl");
    function Personality_Lock (Root : String) return String is
@@ -67,10 +72,10 @@ package Synapse.Brain.Store is
 
    type State is
      (
-      --  There is a base, a record or both.
+      --  There is a base, a record or intentions.
       Ready,
 
-      --  There is neither.
+      --  There is none of them.
       No_Brain,
 
       --  There is a base, but of another version or damaged. The next nap
@@ -83,7 +88,7 @@ package Synapse.Brain.Store is
       --  Everything the record says, also what no nap has worked in yet.
       --  Empty unless Ready. Before the first nap its Built is "" and it
       --  knows no names of the source. The experiences are in it when
-      --  Settings.Experience is on.
+      --  Settings.Experience is on, the intentions in any case.
       Base : Synapse.Brain.Base.Base;
 
       --  The offset in the record after what Base knows.
@@ -160,6 +165,41 @@ package Synapse.Brain.Store is
 
    --  Makes the experience Id a candidate since Now.
    procedure Mark (Root, Id, Now : String; Why : out Unbounded_String);
+
+   --  The intentions there are, whatever the state of the base. Fine is False
+   --  when their file is there and cannot be read.
+   procedure Read_Intentions
+     (Root  : String;
+      Items : out Intentions.Intention_Vectors.Vector;
+      Fine  : out Boolean);
+
+   --  The two below change the file of the intentions. Why is "" when it was
+   --  done, and else says what is against it, for a person.
+
+   --  Works New_One in as Intentions.Remember does, and adds an
+   --  Intention_Made to the record. Id is that of the intention, "" when Why
+   --  is not.
+   procedure Remember_Intention
+     (Root     : String;
+      New_One  : Intentions.Intention;
+      Settings : Adapters.Brain_Settings.Settings;
+      Id, Why  : out Unbounded_String);
+
+   --  Deletes the intention Id, and adds to the record that it ended as How.
+   --  Experience is the one a done intention left, or "".
+   procedure Forget_Intention
+     (Root, Id, Now : String;
+      How           : Entries.Intention_End;
+      Why           : out Unbounded_String;
+      Experience    : String := "");
+
+   --  Deletes every intention of exactly Topic that is missed on Today, a date
+   --  as in `2026-01-31`, and adds an Intention_Missed to the record for each.
+   --  Taken are those, so each is given to one caller only. It is empty when
+   --  the file cannot be changed.
+   procedure Take_Missed
+     (Root, Topic, Today, Now : String;
+      Taken                   : out Intentions.Intention_Vectors.Vector);
 
    --  Every change of the personality, or none when there is no file.
    function Personality_Changes

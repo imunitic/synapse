@@ -65,6 +65,15 @@ describe('the days', () => {
 describe('readDay', () => {
   const NOTHING = { happenings: [], forgotten: new Set() }
 
+  it('keeps a done intention with its experience, and does not take it for forgotten', async () => {
+    const done = fakeEvent('done', { at: new Date(at(10)).toISOString(), id: 'i-1', other: 'e-1' })
+    const { transport } = answering({ stdout: `${JSON.stringify(done)}\n` })
+    expect(await readDay(transport, DAY)).toEqual({
+      happenings: [{ event: done, at: at(10) }],
+      forgotten: new Set(),
+    })
+  })
+
   it('asks from one hour before the day, in UTC without fractions', async () => {
     vi.stubEnv('TZ', 'Europe/Zurich')
     const { transport, calls } = answering({})

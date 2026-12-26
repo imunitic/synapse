@@ -137,6 +137,21 @@ package body Synapse.Brain.Agents.Situations.Tests is
       Assert (Of_Command ("rm x", True) = After_Error, "a failure wins");
    end The_Situation_Of_A_Command;
 
+   procedure A_Named_Command (T : in out Test_Cases_Class) is
+      pragma Unreferenced (T);
+   begin
+      Assert (Runs ("git merge x", "git merge"), "as it is written");
+      Assert
+        (Runs ("cd a && git -C b merge x", "git merge"),
+         "anywhere, with options between");
+      Assert (not Runs ("git log merge", "git merge"), "not in this place");
+      Assert (not Runs ("echo 'git merge'", "git merge"), "in quotes");
+      Assert (not Runs ("rm x", "git merge"), "irreversible by itself");
+      Assert (not Runs ("git push", "git merge"), "another known one");
+      Assert (not Runs ("ls", ""), "no name");
+      Assert (not Is_Irreversible ("git merge x"), "naming changes nothing");
+   end A_Named_Command;
+
    overriding
    function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
@@ -151,6 +166,7 @@ package body Synapse.Brain.Agents.Situations.Tests is
       Register_Routine
         (T, Each_Command'Access, "Each command that is irreversible");
       Register_Routine (T, Harmless_Commands'Access, "Harmless commands");
+      Register_Routine (T, A_Named_Command'Access, "A command that is named");
       Register_Routine
         (T, Commands_Of_One_S_Own'Access, "Commands of one's own");
       Register_Routine

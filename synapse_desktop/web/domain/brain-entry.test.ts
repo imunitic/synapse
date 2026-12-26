@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { certaintyText, factsOf, whyNoForget, whyNoPin, wokenText } from './brain-entry.ts'
+import { certaintyText, dueText, factsOf, whyNoForget, whyNoPin, wokenText } from './brain-entry.ts'
 import type { BrainEntry } from './brain.ts'
 import { fakeEntry } from './fake-brain.ts'
 
@@ -53,6 +53,22 @@ describe('wokenText', () => {
   })
 })
 
+describe('dueText', () => {
+  const intention = (more: Partial<BrainEntry> = {}) => entry({ type: 'intention', ...more })
+
+  it('names the conditions an intention has', () => {
+    const all = { firstDay: '2026-02-01', lastDay: '2026-02-28', command: 'git merge' }
+    expect(dueText(intention(all))).toBe('from 2026-02-01, until 2026-02-28, before git merge')
+    expect(dueText(intention({ command: 'git merge' }))).toBe('before git merge')
+    expect(dueText(intention())).toBe('Any day')
+  })
+
+  it('has nothing for what is no intention', () => {
+    expect(dueText(entry())).toBeNull()
+    expect(dueText(entry({ type: 'experience' }))).toBeNull()
+  })
+})
+
 describe('whyNoPin', () => {
   it('lets a fragment be pinned', () => {
     expect(whyNoPin(entry())).toBeNull()
@@ -66,6 +82,10 @@ describe('whyNoPin', () => {
     expect(whyNoPin(entry({ foreign: true, pinned: true }))).toBeNull()
   })
 
+  it('refuses an intention', () => {
+    expect(whyNoPin(entry({ type: 'intention' }))).toContain('Only a fragment')
+  })
+
   it('refuses an experience', () => {
     expect(whyNoPin(entry({ type: 'experience' }))).toContain('Only a fragment')
   })
@@ -76,5 +96,6 @@ describe('whyNoForget', () => {
     expect(whyNoForget(entry({ pinned: true }))).toContain('Unpin it')
     expect(whyNoForget(entry())).toBeNull()
     expect(whyNoForget(entry({ type: 'experience' }))).toBeNull()
+    expect(whyNoForget(entry({ type: 'intention' }))).toBeNull()
   })
 })

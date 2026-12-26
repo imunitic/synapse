@@ -119,6 +119,9 @@ package body Synapse.Adapters.Brain_Settings is
            Number
              (V, "SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS", 1,
               Usual.Experience_Small_Days),
+         Intention_Size        =>
+           Number
+             (V, "SYNAPSE_BRAIN_INTENTION_SIZE", 1, Usual.Intention_Size),
          Personality           =>
            Enabled
            and then Switch (V, "SYNAPSE_PERSONALITY", Usual.Personality),

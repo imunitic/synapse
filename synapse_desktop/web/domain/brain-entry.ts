@@ -42,9 +42,20 @@ export function wokenText(entry: BrainEntry, now: Date): string {
   return cue === '' ? time : `“${cue}”, ${time}`
 }
 
+// When an intention is due, or null for what is no intention.
+export function dueText(entry: BrainEntry): string | null {
+  if (entry.type !== 'intention') return null
+  const conditions = [
+    entry.firstDay === '' ? '' : `from ${entry.firstDay}`,
+    entry.lastDay === '' ? '' : `until ${entry.lastDay}`,
+    entry.command === '' ? '' : `before ${entry.command}`,
+  ].filter(Boolean)
+  return conditions.length === 0 ? 'Any day' : conditions.join(', ')
+}
+
 // Why the button is off, or null when it can be pressed. A pin can always be taken away.
 export function whyNoPin(entry: BrainEntry): string | null {
-  if (entry.type === 'experience') return 'Only a fragment can be pinned.'
+  if (entry.type !== 'fragment') return 'Only a fragment can be pinned.'
   if (entry.foreign && !entry.pinned) return 'It is from text others wrote and cannot be pinned.'
   return null
 }

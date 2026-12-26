@@ -67,6 +67,9 @@ package Synapse.Hooks.Brain_Support is
      (Has_Experience (S)
       and then Adapters.Brain_Settings.Writes_Stand (S.Settings));
 
+   --  The date of the clock of Env, as in `2026-01-31`.
+   function Today (Env : Environment) return String;
+
    --  What the brain knows now.
    function Open (S : Session) return Synapse.Brain.Store.Opened;
 

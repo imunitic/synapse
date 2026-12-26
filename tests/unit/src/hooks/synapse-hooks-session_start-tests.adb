@@ -8,6 +8,7 @@ with Synapse.Adapters.File_Bytes;
 with Synapse.Brain.Agents;
 with Synapse.Brain.Entries;
 with Synapse.Brain.Experiences;
+with Synapse.Brain.Intentions;
 with Synapse.Brain.Store;
 with Synapse.Core.Code_Index;
 with Synapse.Core.Command_Map;
@@ -579,9 +580,11 @@ package body Synapse.Hooks.Session_Start.Tests is
       Assert
         (Started (F, Dir, Payload (Repo (Dir)))
          = Printed
-             ("FOR THE BRAIN" & LF & LF & LF & Brain_Line & LF & LF &
-              Building & LF & LF & Synapse.Core.Command_Map.Render),
-         "switched off it is as before: " & F.Console.Out_Text);
+             ("FOR THE BRAIN" & LF & LF & LF & Brain_Line & Session_Line &
+              LF & LF & Building & LF & LF &
+              Synapse.Core.Command_Map.Render),
+         "switched off the stand is gone, the session still named: "
+         & F.Console.Out_Text);
       Let_Them_End;
       Remove (Dir);
    exception
@@ -589,6 +592,99 @@ package body Synapse.Hooks.Session_Start.Tests is
          Remove (Dir);
          raise;
    end The_Stand_Of_The_Topic_Comes_Up;
+
+   --  Keeps the intention "Text of <Matter>" of Topic, made on 2026-09-01.
+   procedure Intend
+     (Dir : Scratch; Matter, Topic : String;
+      First_Day, Last_Day : String := "")
+   is
+      N       : Synapse.Brain.Intentions.Intention;
+      Id, Why : Unbounded_String;
+   begin
+      N.What.Title := To_Unbounded_String (Matter);
+      N.What.Text := To_Unbounded_String ("Text of " & Matter);
+      N.What.Topic := To_Unbounded_String (Topic);
+      N.Made := To_Unbounded_String ("2026-09-01T10:00:00+02:00");
+      N.When_Due.First_Day := To_Unbounded_String (First_Day);
+      N.When_Due.Last_Day := To_Unbounded_String (Last_Day);
+      Synapse.Brain.Store.Remember_Intention
+        (Path (Dir, "wroot"), N, (others => <>), Id, Why);
+      Assert (Length (Why) = 0, "the intention: " & To_String (Why));
+   end Intend;
+
+   --  Today is 2026-09-07 by the clock of the hook.
+   procedure Intentions_Show_And_A_Missed_One_Is_Named_Once
+     (T : in out Test_Cases_Class)
+   is
+      pragma Unreferenced (T);
+      Dir : constant Scratch := Make_Outside_Git;
+      F   : aliased Fixture;
+
+      Missed : constant String :=
+        "- Missed and now forgotten, an intention of 2026-09-01: gone: " &
+        "Text of gone (until 2026-09-06)";
+
+      function Start return String is
+        (Started (F, Dir, Payload (Path (Dir))));
+   begin
+      Synapse.Test_Brain.Use_Brain (F, Dir);
+      Put_Texts (F, Dir);
+      F.Clock.Now := To_Unbounded_String ("2026-09-07T14:32:05+02:00");
+      F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "off");
+      Intend (Dir, "due", "", Last_Day => "2026-09-07");
+      Intend (Dir, "later", "", First_Day => "2026-09-08");
+      Intend (Dir, "elsewhere", "other");
+      Intend (Dir, "gone", "", Last_Day => "2026-09-06");
+      Intend (Dir, "gone elsewhere", "other", Last_Day => "2026-09-06");
+      declare
+         Text : constant String := Start;
+      begin
+         Assert
+           (Has
+              (Text,
+               "an intention of 2026-09-01): due: Text of due " &
+               "(until 2026-09-07) [i-"),
+            "the due one: " & Text);
+         Assert (Has (Text, Missed), "the missed one: " & Text);
+         Assert (not Has (Text, "Text of later"), "not yet due: " & Text);
+         Assert (not Has (Text, "elsewhere"), "another topic: " & Text);
+         Assert (Has (Text, Session_Line), "the session: " & Text);
+      end;
+      Assert
+        (Synapse.Test_Brain.Recorded (Dir, Entries.Intention_Missed).Length
+         = 1,
+         "recorded as missed");
+      Assert
+        (Synapse.Test_Brain.Recorded (Dir, Entries.Fired).Length = 1,
+         "the due one is recorded as shown");
+      declare
+         Items : Synapse.Brain.Intentions.Intention_Vectors.Vector;
+         Fine  : Boolean;
+      begin
+         Synapse.Brain.Store.Read_Intentions
+           (Path (Dir, "wroot"), Items, Fine);
+         Assert
+           (Fine and then Items.Length = 4
+            and then
+              (for all I of Items => To_String (I.What.Title) /= "gone"),
+            "only the named one is deleted");
+      end;
+      Assert
+        (Synapse.Test_Brain.Recorded (Dir, Entries.Remembered).Is_Empty,
+         "it leaves no experience");
+      declare
+         Text : constant String := Start;
+      begin
+         Assert (Has (Text, "Text of due"), "at every start: " & Text);
+         Assert (not Has (Text, "Missed"), "named once: " & Text);
+      end;
+      Let_Them_End;
+      Remove (Dir);
+   exception
+      when others =>
+         Remove (Dir);
+         raise;
+   end Intentions_Show_And_A_Missed_One_Is_Named_Once;
 
    procedure Without_A_Brain_The_Text_Is_That_Of_Today
      (T : in out Test_Cases_Class)
@@ -987,6 +1083,9 @@ package body Synapse.Hooks.Session_Start.Tests is
       Register_Routine
         (T, The_Stand_Of_The_Topic_Comes_Up'Access,
          "The stand of the topic comes up");
+      Register_Routine
+        (T, Intentions_Show_And_A_Missed_One_Is_Named_Once'Access,
+         "Intentions show and a missed one is named once");
       Register_Routine
         (T, Without_A_Brain_The_Text_Is_That_Of_Today'Access,
          "Without a brain the text is that of today");

@@ -59,6 +59,10 @@ package Synapse.Adapters.Brain_Settings is
       Experience_Days       : Positive := 30;
       Experience_Small_Days : Positive := 7;
 
+      --  The most open intentions of one topic, those without a topic counting
+      --  together.
+      Intention_Size : Positive := 10;
+
       --  The character of the agent: off neither loads it nor lets it change.
       Personality       : Boolean  := True;
 

@@ -296,6 +296,46 @@ test('looking at an entry writes nothing to the brain', async ({ page }) => {
   expect(readFileSync(record, 'utf8')).toBe(before)
 })
 
+test('an intention is listed, found, shown with its conditions and forgotten', async ({ page }) => {
+  learn(DEPLOY, 'deploy script')
+  remember('Counted twice.', 'stock count')
+  brain(
+    [
+      ...['remember', '--open', '--matter', 'order netting', '--until', '2999-04-30'],
+      ...['--before', 'git merge', '--session', 'claude:s1', '--topic', 'shop'],
+    ],
+    'Order bird netting.',
+  )
+  await openTopic(page, 'shop')
+  await expect(topicButton(page, 'shop')).toHaveText('shop3')
+  await expect(held(page).locator('.brain-entry')).toHaveText([
+    DEPLOY,
+    'order netting',
+    'stock count',
+  ])
+  await expect(line(page, 'Intention order netting')).toBeVisible()
+
+  const search = sidePanel(page).getByRole('searchbox', { name: 'Search the brain' })
+  await search.fill('bird netting')
+  await expect(held(page).locator('.brain-entry')).toHaveText(['order netting'])
+
+  await line(page, 'order netting').click()
+  const shown = showingPage(page)
+  await expect(page.getByRole('tab', { name: 'order netting' })).toBeVisible()
+  await expect(shown.getByRole('heading', { level: 1, name: 'order netting' })).toBeVisible()
+  await expect(shown.getByRole('region', { name: 'Text' })).toHaveText('Order bird netting.')
+  await expect(shown.getByRole('region', { name: 'About' })).toContainText(
+    'until 2999-04-30, before git merge',
+  )
+  await expect(shown.getByRole('button', { name: 'Pin', exact: true })).toHaveCount(0)
+
+  await shown.getByRole('button', { name: 'Forget…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Forget this intention?' })
+  await dialog.getByRole('button', { name: 'Forget', exact: true }).click()
+  await expect(shown.getByRole('status')).toHaveText('The brain no longer holds this entry.')
+  expect(brain(['list'])).not.toContain('Order bird netting.')
+})
+
 test('the list and an entry work with the keyboard alone', async ({ page }) => {
   learn(DEPLOY, 'deploy script')
   await page.goto('/')

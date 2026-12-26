@@ -13,6 +13,7 @@ import {
   type BrainLayout,
   type Layer,
   type MapPoint,
+  typeOfAddress,
 } from './brain-layout.ts'
 import { assignPlaces } from './brain-regions.ts'
 import { fakeEntry } from './fake-brain.ts'
@@ -67,7 +68,7 @@ function expectInColumns(held: BrainLayout) {
 describe('layoutOf', () => {
   it('has thin plates and nothing on them for an empty brain', () => {
     const { layers, regions, points, roots, links } = layout([])
-    expect(layers.map(({ depth, count }) => [depth, count])).toEqual(Array(5).fill([THIN, 0]))
+    expect(layers.map(({ depth, count }) => [depth, count])).toEqual(Array(6).fill([THIN, 0]))
     expect({ regions, points, roots, links }).toEqual({
       regions: [],
       points: [],
@@ -81,6 +82,7 @@ describe('layoutOf', () => {
       entry('f-1', { source: 'episode claude:s1' }),
       entry('f-2', { source: 'research/Plums.md' }),
       entry('f-3', { pinned: true }),
+      entry('i-1', { type: 'intention' }),
       stand('e-1'),
     ])
     for (const one of [held, layout([entry('f-1')]), layout([])]) {
@@ -97,6 +99,7 @@ describe('layoutOf', () => {
     expect(held.layers.map(({ key, count }) => [key, count])).toEqual([
       ['pinned', 1],
       ['lessons', 2],
+      ['intentions', 1],
       ['experiences', 1],
       ['sessions', 1],
       ['vault', 1],
@@ -337,6 +340,38 @@ describe('placeOfGone', () => {
 
   it('is in the last column for a topic that has none', () => {
     expectIn(placeOfGone(held, places, 'gone', 'f-gone'), 'lessons', 1)
+  })
+})
+
+describe('intentions', () => {
+  const entries = [entry('i-1', { type: 'intention' }), stand('e-1'), entry('f-1')]
+  const places = assignPlaces({}, entries)
+  const held = layoutOf(entries, places)
+
+  const isOn = ({ y }: { y: number }, key: string) => {
+    const { top, depth } = layerAt(held, key)
+    return y > top && y < top + depth
+  }
+
+  it('have a layer with its words between the lessons and the experiences', () => {
+    expect(held.layers.map(({ key }) => key).slice(1, 4)).toEqual([
+      'lessons',
+      'intentions',
+      'experiences',
+    ])
+    expect(layerAt(held, 'intentions')).toMatchObject({
+      label: 'Intentions',
+      empty: 'Nothing to be done.',
+    })
+    expect(isOn(pointAt(held, 'i-1'), 'intentions')).toBe(true)
+  })
+
+  it('are placed on their layer by the id when they are not held', () => {
+    expect(isOn(placeOfGone(held, places, 'orchard', 'i-gone'), 'intentions')).toBe(true)
+    expect(typeOfAddress('i-gone')).toBe('intention')
+    expect(typeOfAddress('f-gone')).toBe('fragment')
+    expect(typeOfAddress('e-gone')).toBe('experience')
+    expect(typeOfAddress('stand:orchard')).toBe('experience')
   })
 })
 

@@ -195,7 +195,7 @@ package body Synapse.Brain.Base_Format is
       end loop;
    end Put;
 
-   --  Words without what the experiences hold.
+   --  Words without what the experiences and the intentions hold.
    function Without_Experiences
      (Words : Base.Word_Maps.Map) return Base.Word_Maps.Map
    is
@@ -206,7 +206,7 @@ package body Synapse.Brain.Base_Format is
             Kept : Base.Holder_Sets.Set;
          begin
             for H of Words (C) loop
-               if H.Kind /= Base.Of_Experience then
+               if H.Kind not in Base.Of_Experience | Base.Of_Intention then
                   Kept.Include (H);
                end if;
             end loop;

@@ -7,6 +7,7 @@ with Synapse.Adapters.File_Bytes;
 with Synapse.Adapters.System_Spawner;
 with Synapse.Brain.Base;
 with Synapse.Brain.Entries;
+with Synapse.Brain.Intentions;
 with Synapse.Brain.Lookups;
 with Synapse.Brain.Personalities;
 with Synapse.Brain.Store;
@@ -324,17 +325,22 @@ package body Synapse.Hooks.Session_Start is
    --  rest, and the name of the session, because the person may ask to keep
    --  something before the stop hook has given it.
    function Brain_Part
-     (S : Brain_Support.Session; B : Synapse.Brain.Base.Base) return String
+     (S      : Brain_Support.Session;
+      B      : Synapse.Brain.Base.Base;
+      Today  : String;
+      Missed : Synapse.Brain.Intentions.Intention_Vectors.Vector)
+      return String
    is
       Lines : constant String :=
-        Synapse.Brain.Lookups.At_Start (B, S.Topic);
+        Synapse.Brain.Lookups.At_Start (B, S.Topic, Today, Missed);
    begin
       return
         (if Lines = "" then ""
          else Synapse.Brain.Lookups.Heading & Lines & LF & LF) &
         "There is a brain: `synapse brain ask ""<text>""` searches it and " &
         "the vault. What it knows comes up by itself." &
-        (if Brain_Support.Has_Experience (S) then
+        --  An intention can be kept with experiences off too.
+        (if S.Id /= "" then
            " This is session `" & Brain_Support.Name_Of (S) &
            "`; `synapse brain remember` takes it."
          else "");
@@ -429,6 +435,41 @@ package body Synapse.Hooks.Session_Start is
         (Common.Synapse_Program (Env), Args, Ignored);
    end Sleep_If_Due;
 
+   --  What the brain says to S, which is in the record as shown when this
+   --  returns. The missed intentions of its topic are deleted.
+   function Spoken
+     (Env : Environment;
+      S   : Brain_Support.Session;
+      B   : Synapse.Brain.Base.Base) return String
+   is
+      Now    : constant String := Env.Clock.Timestamp;
+      --  The date is the first ten characters of the time.
+      Today  : constant String :=
+        To_String (Head (To_Unbounded_String (Now), 10));
+      Missed : Synapse.Brain.Intentions.Intention_Vectors.Vector;
+      Shown  : Entries.Entry_Vectors.Vector;
+   begin
+      Synapse.Brain.Store.Take_Missed
+        (To_String (S.Root), To_String (S.Topic), Today, Now, Missed);
+      for I of Synapse.Brain.Lookups.Due_At_Start (B, S.Topic, Today) loop
+         declare
+            Fired : Entries.Item (Entries.Fired);
+         begin
+            Fired.Target := I.What.Id;
+            Shown.Append (Fired);
+         end;
+      end loop;
+      --  It is said at every start, recorded or not.
+      if not Shown.Is_Empty then
+         declare
+            Ignored : constant Boolean := Brain_Support.Add (Env, S, Shown);
+         begin
+            null;
+         end;
+      end if;
+      return Brain_Part (S, B, Today, Missed);
+   end Spoken;
+
    --  Tells the brain that S begins, and returns what it has to say; none
    --  when it knows nothing yet or cannot be read.
    function Begin_Session
@@ -454,7 +495,7 @@ package body Synapse.Hooks.Session_Start is
       end if;
       return
         (Found => True,
-         Value => To_Unbounded_String (Brain_Part (S, Opened.Base)));
+         Value => To_Unbounded_String (Spoken (Env, S, Opened.Base)));
    exception
       when others =>
          return (Found => False);

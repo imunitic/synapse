@@ -41,8 +41,8 @@ usage: synapse <subcommand> [args]
   projects add <name> <prefix>   one more project, checked first
   brain ask <text>           what the brain and the vault have on a question
   brain learn --cue <words> --session <harness>:<id> [...]   keep the lesson on stdin
-  brain remember --matter <words>|--stand --session <harness>:<id> [...]   keep what happened, on stdin
-  brain forget|unmark <id>   delete a fragment or an experience, or say that an experience is no fact
+  brain remember --matter <words>|--stand --session <harness>:<id> [...]   keep what happened or is to do, on stdin
+  brain forget|unmark <id>   delete a fragment, an experience or an intention, or say that an experience is no fact
   brain list [--topic <name>] [--format json|text]   what the brain holds
   brain log [--since <time>] [--topic <name>] [--format json|text] [--follow]   what happened in the brain, today or since then
   brain pin [--severity warn|ask] <id>   keep a fragment outside the list, as a rule
@@ -223,8 +223,14 @@ usage: synapse brain ask <text>
                            [--general | [--private] [--topic <name> [--new-topic]]]
                            [--corrects <id>] [--from <id>]
        synapse brain remember --matter <words> --session <harness>:<id>
-                              [--cue <words>]... [--open | --closed | --small]
+                              [--cue <words>]... [--closed | --small]
                               [--private] [--topic <name> [--new-topic]]
+       synapse brain remember --open --matter <words> --session <harness>:<id>
+                              [--before <command>] [--from <date>] [--until <date>]
+                              [--cue <words>]... [--private]
+                              [--topic <name> [--new-topic]]
+       synapse brain remember --dropped --matter <words> --session <harness>:<id>
+                              [--topic <name>]
        synapse brain remember --stand --session <harness>:<id> [--replaces <id>]
                               [--private] [--topic <name> [--new-topic]]
        synapse brain forget <id>
@@ -240,7 +246,8 @@ usage: synapse brain ask <text>
        synapse brain report [<date>]
 
   ask    searches the brain and then the vault, and says for each line where
-         it comes from; last come memories of past sessions, each with its day
+         it comes from; last come open intentions and memories of past
+         sessions, each with its day
   learn  keeps the lesson on standard input, at most 600 bytes, and prints its
          id. It comes up when all words of one --cue occur, with --state only
          in that situation. It needs a source: a note, or the session with
@@ -254,24 +261,31 @@ usage: synapse brain ask <text>
          experience that the lesson was made from
   remember
          keeps the experience on standard input, at most 600 bytes, and prints
-         its id: what was done and why, or with --open what is open and what it
-         waits for, with --closed that it no longer is, with --small a small
-         thing beside the work. It comes up by its matter or by a --cue. A later
-         one on the same matter of the topic replaces it. --stand says where
-         the topic stands, in at most 1200 bytes; each topic has one, and it is
-         replaced only by its id. The topic is that of this checkout
+         its id: what was done and why, with --closed that something is no longer
+         open, with --small a small thing beside the work. It comes up by its
+         matter or by a --cue. A later one on the same matter of the topic
+         replaces it. --stand says where the topic stands, in at most 1200 bytes;
+         each topic has one, and it is replaced only by its id. The topic is that
+         of this checkout.
+         --open keeps what is to be done as an intention and prints its id. It
+         is open until it is done, dropped or missed. --from and --until are the
+         first and last day it is due, such as 2026-01-31, and --before the
+         command it is to be done before. --closed on the matter and topic of an
+         open intention says that it is done: it is removed, and the text is kept
+         as a closed experience, or not at all with SYNAPSE_BRAIN_EXPERIENCE off.
+         --dropped removes it and reads no standard input
   --topic
          names another topic: a project prefix, or anything else such as "tax
          return". A new name that is almost a known one is refused unless
          --new-topic says that it is meant
   --private
          keeps it from coming up outside its topic, also with ask
-  forget deletes a fragment or an experience. A pinned fragment stays until
-         its pin is taken away
+  forget deletes a fragment or an experience, and drops an intention. A
+         pinned fragment stays until its pin is taken away
   unmark says that an experience is no fact after all; its time runs on
   list   the pinned fragments, the others with the last used first, the
-         experiences, open contradictions and what was searched for and not
-         found
+         open intentions, the experiences, open contradictions and what was
+         searched for and not found
   log    what happened, such as what came up, was used or learned, the oldest
          first. --since takes a day, such as 2026-01-31, or a time, such as
          2026-01-31T15:00:00+01:00; without it, today. --follow goes on with

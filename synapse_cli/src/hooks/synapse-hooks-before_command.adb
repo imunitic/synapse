@@ -2,9 +2,11 @@ with Ada.Strings.Unbounded;
 
 with Synapse.Brain.Agents.Situations;
 with Synapse.Brain.Entries;
+with Synapse.Brain.Intentions;
 with Synapse.Brain.Lookups;
 with Synapse.Brain.Store;
 with Synapse.Brain.Uses;
+with Synapse.Core.Text_Lists;
 with Synapse.Hooks.Brain_Support;
 with Synapse.Hooks.Common;
 
@@ -37,8 +39,14 @@ package body Synapse.Hooks.Before_Command is
      & "send the command, changed or as it is. Only when you cannot check it, "
      & "ask the person.";
 
-   --  Stops Command when a pinned fragment is about it, or when it is
-   --  irreversible and any fragment is.
+   --  What to do about a command that only intentions stopped.
+   Do_It : constant String :=
+     "This is to be done at this command, and no refusal. Do what still "
+     & "applies, then send the command, changed or as it is.";
+
+   --  Stops Command when a pinned fragment is about it, when it is
+   --  irreversible and any fragment is, or when a due intention names it. All
+   --  that holds it is in one reason, so that it runs when it is sent again.
    procedure Check
      (Env : Environment; S : Brain_Support.Session; Command : String)
    is
@@ -52,36 +60,53 @@ package body Synapse.Hooks.Before_Command is
            Synapse.Brain.Agents.Situations.Of_Command
              (Command, Failed => False, Own => S.Settings.Irreversible));
       Holds : Lookups.Maybe_Fragment;
-      Items  : Entries.Entry_Vectors.Vector;
+      Due   : Synapse.Brain.Intentions.Intention_Vectors.Vector;
+      Lines : Unbounded_String;
+      Items : Entries.Entry_Vectors.Vector;
+
+      procedure Record_Stop
+        (Target : Unbounded_String;
+         There  : Synapse.Core.Text_Lists.Set :=
+           Synapse.Core.Text_Lists.Sets.Empty_Set) is
+      begin
+         Items.Append
+           (Entries.Item'
+              (Kind   => Entries.Stopped,
+               Target => Target,
+               There  => There,
+               others => <>));
+      end Record_Stop;
    begin
       if Opened.State /= Synapse.Brain.Store.Ready then
          return;
       end if;
       Holds := Lookups.Stopping (Opened.Base, R);
-      if not Holds.Found then
+      Due :=
+        Lookups.Stopping_Intentions
+          (Opened.Base, R, Brain_Support.Today (Env),
+           Synapse.Brain.Agents.Situations.Runs'Access);
+      if Holds.Found then
+         Append (Lines, LF & Lookups.Line_Of (Opened.Base, Holds.Value, R));
+         Record_Stop
+           (Holds.Value.Id,
+            Synapse.Brain.Uses.Already_In (Holds.Value, Command));
+      end if;
+      for I of Due loop
+         Append (Lines, LF & Lookups.Intention_Line (I, R.Topic, R.State));
+         Record_Stop (I.What.Id);
+      end loop;
+      --  A stop that is not in the record would come again each time, and
+      --  the command could never run.
+      if Items.Is_Empty or else not Brain_Support.Add (Env, S, Items) then
          return;
       end if;
-      declare
-         Reason : constant String :=
-           Synapse.Brain.Agents.Stop_Heading & LF
-           & Lookups.Line_Of (Opened.Base, Holds.Value, R) & LF
-           & (if Opened.Base.Pins.Contains (To_String (Holds.Value.Id))
-              then Next_Step (Opened.Base.Pins (To_String (Holds.Value.Id)))
-              else Look_First);
-      begin
-         Items.Append
-           (Entries.Item'
-              (Kind   => Entries.Stopped,
-               Target => Holds.Value.Id,
-               There  =>
-                 Synapse.Brain.Uses.Already_In (Holds.Value, Command),
-               others => <>));
-         --  A stop that is not in the record would come again each time, and
-         --  the command could never run.
-         if Brain_Support.Add (Env, S, Items) then
-            Common.Emit_Denial (Env, Reason);
-         end if;
-      end;
+      Common.Emit_Denial
+        (Env,
+         Synapse.Brain.Agents.Stop_Heading & To_String (Lines) & LF
+         & (if not Holds.Found then Do_It
+            elsif Opened.Base.Pins.Contains (To_String (Holds.Value.Id))
+            then Next_Step (Opened.Base.Pins (To_String (Holds.Value.Id)))
+            else Look_First));
    end Check;
 
    procedure Run

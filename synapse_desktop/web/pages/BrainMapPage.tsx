@@ -128,16 +128,19 @@ function Events({ events }: { events: readonly { at: number; text: string }[] })
 function LegendMark({
   kind,
 }: {
-  kind: 'came-up' | 'used' | 'stopped' | 'pinned' | 'round' | 'diamond' | 'root'
+  kind: 'came-up' | 'used' | 'stopped' | 'pinned' | 'round' | 'triangle' | 'diamond' | 'root'
 }) {
   return (
     <svg className="brain-legend-mark" data-kind={kind} viewBox="0 0 24 24" aria-hidden="true">
       {(kind === 'came-up' || kind === 'used' || kind === 'stopped') && (
         <circle className="brain-legend-glow" cx="12" cy="12" r={kind === 'came-up' ? 9 : 11} />
       )}
+      {kind === 'triangle' && <path d="M12 7l5 9H7z" />}
       {kind === 'diamond' && <path d="M12 7l5 5-5 5-5-5z" />}
       {kind === 'root' && <rect x="6" y="8" width="12" height="8" rx="2" />}
-      {kind !== 'diamond' && kind !== 'root' && <circle cx="12" cy="12" r="4.5" />}
+      {kind !== 'triangle' && kind !== 'diamond' && kind !== 'root' && (
+        <circle cx="12" cy="12" r="4.5" />
+      )}
       {kind === 'pinned' && <circle className="brain-legend-ring" cx="12" cy="12" r="8" />}
     </svg>
   )
@@ -162,6 +165,9 @@ function Legend() {
         </li>
         <li>
           <LegendMark kind="round" /> Lesson
+        </li>
+        <li>
+          <LegendMark kind="triangle" /> Intention
         </li>
         <li>
           <LegendMark kind="diamond" /> Experience

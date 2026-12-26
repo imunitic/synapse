@@ -48,6 +48,10 @@ package body Synapse.Hooks.Brain_Support is
          return (Found => False);
    end Session_Of;
 
+   --  The date is the first ten characters of the time stamp.
+   function Today (Env : Environment) return String is
+     (To_String (Head (To_Unbounded_String (Env.Clock.Timestamp), 10)));
+
    function Open (S : Session) return Store.Opened is
      (Store.Open (To_String (S.Root), S.Settings));
 
@@ -123,7 +127,8 @@ package body Synapse.Hooks.Brain_Support is
               Episode => S.Id,
               Origin  => Synapse.Brain.Agents.Origin_Of (S.Harness),
               State   => State),
-             S.Settings.Shown));
+             S.Settings.Shown,
+             Today => Today (Env)));
 
       --  Known.Base with In_View as shown.
       function With_View return Synapse.Brain.Base.Base is

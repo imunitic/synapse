@@ -5,7 +5,10 @@
 --    brain learn ...       a lesson from standard input, as a new fragment
 --    brain remember ...    an experience from standard input, or where the
 --                          work stands
---    brain forget <id>     a fragment or an experience deleted
+--    brain remember --open, --closed, --dropped
+--                          an intention made, done or dropped
+--    brain forget <id>     a fragment or an experience deleted, or an
+--                          intention dropped
 --    brain unmark <id>     an experience that may be a fact is none
 --    brain list ...        what the brain holds
 --    brain log ...         what happened in it

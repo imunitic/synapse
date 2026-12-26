@@ -41,6 +41,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
          and then Load (V).Experience_Days = 30
          and then Load (V).Experience_Small_Days = 7,
          "the numbers of experience");
+      Assert (Load (V).Intention_Size = 10, "10 intentions of a topic");
       Assert (Load (V).Personality, "the personality is on by itself");
       Assert
         (Load (V).Personality_Evict = Oldest,
@@ -73,6 +74,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
          "SYNAPSE_BRAIN_EXPERIENCE_SIZE=60" & LF &
          "SYNAPSE_BRAIN_EXPERIENCE_DAYS=20" & LF &
          "SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS=3" & LF &
+         "SYNAPSE_BRAIN_INTENTION_SIZE=4" & LF &
          "SYNAPSE_PERSONALITY=off" & LF &
          "SYNAPSE_PERSONALITY_EVICT=random" & LF);
       Assert
@@ -89,6 +91,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
           Experience_Size       => 60,
           Experience_Days       => 20,
           Experience_Small_Days => 3,
+          Intention_Size        => 4,
           Personality           => False,
           Personality_Evict     => Random),
          "each value is the file's");
@@ -141,6 +144,7 @@ package body Synapse.Adapters.Brain_Settings.Tests is
       V.Set ("SYNAPSE_BRAIN_EXPERIENCE_SIZE", "0");
       V.Set ("SYNAPSE_BRAIN_EXPERIENCE_DAYS", "0");
       V.Set ("SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS", "0");
+      V.Set ("SYNAPSE_BRAIN_INTENTION_SIZE", "0");
       V.Set ("SYNAPSE_PERSONALITY", "no");
       V.Set ("SYNAPSE_PERSONALITY_EVICT", "newest");
       Assert (Load (V) = Settings'(others => <>), "all the defaults");

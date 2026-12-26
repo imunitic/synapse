@@ -56,11 +56,11 @@ function Held({
   onChanged: () => void
   onForgotten: () => void
 }) {
-  // The text of an experience does not say what it is about.
+  // Only a fragment's text says what it is about.
   const heading = isStand(entry) ? tabTitleOf(entry) : lineOf(entry)
   return (
     <>
-      {entry.type === 'experience' && <p className="brain-line muted">{heading}</p>}
+      {entry.type !== 'fragment' && <p className="brain-line muted">{heading}</p>}
       <p className="brain-text">{entry.text}</p>
       <dl className="facts">
         <dt>Woken last by</dt>

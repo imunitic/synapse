@@ -20,6 +20,7 @@ with Synapse.Brain.Entries;
 with Synapse.Brain.Events;
 with Synapse.Brain.Experiences;
 with Synapse.Brain.Fragments;
+with Synapse.Brain.Intentions;
 with Synapse.Brain.Layers;
 with Synapse.Brain.Light_Sleeps;
 with Synapse.Brain.Lists;
@@ -55,6 +56,7 @@ package body Synapse.Commands.Brain is
    package Events renames Synapse.Brain.Events;
    package Experiences renames Synapse.Brain.Experiences;
    package Fragments renames Synapse.Brain.Fragments;
+   package Intentions renames Synapse.Brain.Intentions;
    package JSON renames Synapse.Core.JSON;
    package Lookups renames Synapse.Brain.Lookups;
    package Store renames Synapse.Brain.Store;
@@ -87,9 +89,18 @@ package body Synapse.Commands.Brain is
      "       synapse brain remember --matter <words> --session " &
      "<harness>:<id>" & LF &
      "                              [--cue <words>]... " &
-     "[--open | --closed | --small]" & LF &
+     "[--closed | --small]" & LF &
      "                              [--private] " &
      "[--topic <name> [--new-topic]]" & LF &
+     "       synapse brain remember --open --matter <words> --session " &
+     "<harness>:<id>" & LF &
+     "                              [--before <command>] " &
+     "[--from <date>] [--until <date>]" & LF &
+     "                              [--cue <words>]... [--private]" & LF &
+     "                              [--topic <name> [--new-topic]]" & LF &
+     "       synapse brain remember --dropped --matter <words> --session " &
+     "<harness>:<id>" & LF &
+     "                              [--topic <name>]" & LF &
      "       synapse brain remember --stand --session <harness>:<id> " &
      "[--replaces <id>]" & LF &
      "                              [--private] " &
@@ -110,8 +121,9 @@ package body Synapse.Commands.Brain is
      LF &
      "  ask    searches the brain and then the vault, and says for each " &
      "line where" & LF &
-     "         it comes from; last come memories of past sessions, each " &
-     "with its day" & LF &
+     "         it comes from; last come open intentions and memories of " &
+     "past" & LF &
+     "         sessions, each with its day" & LF &
      "  learn  keeps the lesson on standard input, at most 600 bytes, and " &
      "prints its" & LF &
      "         id. It comes up when all words of one --cue occur, with " &
@@ -135,18 +147,30 @@ package body Synapse.Commands.Brain is
      "  remember" & LF &
      "         keeps the experience on standard input, at most 600 bytes, " &
      "and prints" & LF &
-     "         its id: what was done and why, or with --open what is open " &
-     "and what it" & LF &
-     "         waits for, with --closed that it no longer is, with " &
-     "--small a small" & LF &
-     "         thing beside the work. It comes up by its matter or by a " &
-     "--cue. A later" & LF &
-     "         one on the same matter of the topic replaces it. " &
-     "--stand says where" & LF &
-     "         the topic stands, in at most 1200 bytes; each topic has one, " &
-     "and it is" & LF &
-     "         replaced only by its id. The topic is that of this checkout" &
-     LF &
+     "         its id: what was done and why, with --closed that something " &
+     "is no longer" & LF &
+     "         open, with --small a small thing beside the work. It comes " &
+     "up by its" & LF &
+     "         matter or by a --cue. A later one on the same matter of the " &
+     "topic" & LF &
+     "         replaces it. --stand says where the topic stands, in at most " &
+     "1200 bytes;" & LF &
+     "         each topic has one, and it is replaced only by its id. The " &
+     "topic is that" & LF &
+     "         of this checkout." & LF &
+     "         --open keeps what is to be done as an intention and prints " &
+     "its id. It" & LF &
+     "         is open until it is done, dropped or missed. --from and " &
+     "--until are the" & LF &
+     "         first and last day it is due, such as 2026-01-31, and " &
+     "--before the" & LF &
+     "         command it is to be done before. --closed on the matter and " &
+     "topic of an" & LF &
+     "         open intention says that it is done: it is removed, and the " &
+     "text is kept" & LF &
+     "         as a closed experience, or not at all with " &
+     "SYNAPSE_BRAIN_EXPERIENCE off." & LF &
+     "         --dropped removes it and reads no standard input" & LF &
      "  --topic" & LF &
      "         names another topic: a project prefix, or anything else such " &
      "as ""tax" & LF &
@@ -155,16 +179,16 @@ package body Synapse.Commands.Brain is
      "         --new-topic says that it is meant" & LF &
      "  --private" & LF &
      "         keeps it from coming up outside its topic, also with ask" & LF &
-     "  forget deletes a fragment or an experience. A pinned fragment " &
-     "stays until" & LF &
-     "         its pin is taken away" & LF &
+     "  forget deletes a fragment or an experience, and drops an " &
+     "intention. A" & LF &
+     "         pinned fragment stays until its pin is taken away" & LF &
      "  unmark says that an experience is no fact after all; its time runs " &
      "on" & LF &
      "  list   the pinned fragments, the others with the last used first, " &
      "the" & LF &
-     "         experiences, open contradictions and what was searched for " &
-     "and not" & LF &
-     "         found" & LF &
+     "         open intentions, the experiences, open contradictions and " &
+     "what was" & LF &
+     "         searched for and not found" & LF &
      "  log    what happened, such as what came up, was used or learned, " &
      "the oldest" & LF &
      "         first. --since takes a day, such as 2026-01-31, or a time, " &
@@ -279,6 +303,14 @@ package body Synapse.Commands.Brain is
          else " [" & One_Line (To_String (E.What.Source)) & "]")
       & LF);
 
+   function Intention_Line
+     (I : Intentions.Intention; Here : Unbounded_String) return String is
+     ("intention " & To_String (I.What.Id) & " "
+      & Lookups.Intention_Statement (I, Here)
+      & (if I.What.Source = "" then ""
+         else " [" & One_Line (To_String (I.What.Source)) & "]")
+      & LF);
+
    --  Prints the notes that Query finds. Searched is False when there is no
    --  vault or it cannot be searched.
    procedure Ask_Vault
@@ -322,6 +354,8 @@ package body Synapse.Commands.Brain is
    is
       Root     : constant String := Root_Of (Env);
       Topic    : constant String := Topic_Here (Env);
+      Today    : constant String :=
+        To_String (Head (+Env.Clock.Timestamp, 10));
       R        : constant Lookups.Request :=
         (Text => +Query, Topic => +Topic, others => <>);
       Opened   : constant Store.Opened := Store.Open (Root, Set);
@@ -345,6 +379,17 @@ package body Synapse.Commands.Brain is
       if not Searched then
          Complain (Env, Prog & ": there is no vault to search" & LF);
       end if;
+      for F of
+        Lookups.Find
+          (Opened.Base, Query, Topic, Most_Memories,
+           Synapse.Brain.Layers.Intentions, Today)
+      loop
+         Found := True;
+         Say
+           (Env,
+            Intention_Line
+              (Opened.Base.Intentions (To_String (F.Id)), +Topic));
+      end loop;
       for F of
         Lookups.Find
           (Opened.Base, Query, Topic, Most_Memories,
@@ -548,6 +593,9 @@ package body Synapse.Commands.Brain is
       end loop;
       for E of B.Experiences loop
          Result.Include (To_String (E.What.Topic));
+      end loop;
+      for I of B.Intentions loop
+         Result.Include (To_String (I.What.Topic));
       end loop;
       Result.Exclude (Synapse.Brain.General);
       return Result;
@@ -804,6 +852,12 @@ package body Synapse.Commands.Brain is
       Session  : Unbounded_String;
       Replaces : Unbounded_String;
       About    : Topic_Options;
+
+      --  An intention is dropped, so nothing is kept.
+      Is_Dropped : Boolean := False;
+
+      --  The trigger of an intention.
+      Before, First_Day, Last_Day : Unbounded_String;
    end record;
 
    procedure Parse_Memory
@@ -812,10 +866,14 @@ package body Synapse.Commands.Brain is
       I     : Positive := 2;
       Value : Unbounded_String;
 
-      --  At most one of the options that name a kind can be given.
+      --  At most one of the options that name a kind or --dropped can be
+      --  given.
+      function Has_No_Kind return Boolean is
+        (M.Kind = Experiences.Happened and then not M.Is_Dropped);
+
       procedure Take_Kind (K : Experiences.Experience_Kind) is
       begin
-         Ok := M.Kind = Experiences.Happened;
+         Ok := Has_No_Kind;
          M.Kind := K;
       end Take_Kind;
    begin
@@ -833,6 +891,9 @@ package body Synapse.Commands.Brain is
                Take_Kind (Experiences.Closed_Point);
             elsif Flag = "--small" then
                Take_Kind (Experiences.Small);
+            elsif Flag = "--dropped" then
+               Ok := Has_No_Kind;
+               M.Is_Dropped := True;
             elsif Flag = "--private" then
                M.About.Is_Private := True;
             elsif Flag = "--new-topic" then
@@ -852,6 +913,12 @@ package body Synapse.Commands.Brain is
                   M.Replaces := Value;
                elsif Flag = "--topic" then
                   M.About.Name := Value;
+               elsif Flag = "--before" then
+                  M.Before := Value;
+               elsif Flag = "--from" then
+                  M.First_Day := Value;
+               elsif Flag = "--until" then
+                  M.Last_Day := Value;
                else
                   Ok := False;
                end if;
@@ -865,11 +932,193 @@ package body Synapse.Commands.Brain is
         and then
           (if M.Kind = Experiences.Stand
            then M.Matter = "" and then M.Cues.Is_Empty
-           else M.Matter /= "" and then M.Replaces = "");
+           else M.Matter /= "" and then M.Replaces = "")
+        and then
+          (M.Kind = Experiences.Open_Point
+           or else
+             (M.Before = "" and then M.First_Day = ""
+              and then M.Last_Day = ""))
+        and then
+          not (M.Is_Dropped
+               and then
+                 (not M.Cues.Is_Empty or else M.About.Is_Private));
    end Parse_Memory;
+
+   --  Whether Text is a day of the calendar, as in `2026-01-31`.
+   function Is_Day (Text : String) return Boolean is
+   begin
+      if not Is_Date (Text) then
+         return False;
+      end if;
+      declare
+         First : constant Positive := Text'First;
+         Year  : constant Natural :=
+           Natural'Value (Text (First .. First + 3));
+         Month : constant Natural :=
+           Natural'Value (Text (First + 5 .. First + 6));
+         Day   : constant Natural :=
+           Natural'Value (Text (First + 8 .. First + 9));
+         Leap  : constant Boolean :=
+           Year mod 4 = 0
+           and then (Year mod 100 /= 0 or else Year mod 400 = 0);
+      begin
+         return
+           Month in 1 .. 12 and then Day >= 1
+           and then Day <=
+             (case Month is
+                 when 4 | 6 | 9 | 11 => 30,
+                 when 2 => (if Leap then 29 else 28),
+                 when others => 31);
+      end;
+   end Is_Day;
+
+   --  Why the conditions of M make no trigger on Today, a date as in
+   --  `2026-01-31`, or "" when they do.
+   function Why_No_Trigger (M : Memory; Today : String) return String is
+      First   : constant String := To_String (M.First_Day);
+      Last    : constant String := To_String (M.Last_Day);
+      Command : constant String := To_String (M.Before);
+   begin
+      return
+        (if First /= "" and then not Is_Day (First)
+         then "--from takes a day, such as 2026-01-31, not " & First
+         elsif Last /= "" and then not Is_Day (Last)
+         then "--until takes a day, such as 2026-01-31, not " & Last
+         elsif First /= "" and then Last /= "" and then First > Last
+         then "it would never be due: --from is after --until"
+         elsif Last /= "" and then Last < Today
+         then "it would never be due: --until is before today, " & Today
+         elsif Command /= ""
+           and then
+             (Trimmed (Command) = ""
+              or else (for some C of Command => C < ' '))
+         then "--before takes a command of one line"
+         else "");
+   end Why_No_Trigger;
 
    Experience_Off_Text : constant String :=
      "switched off (SYNAPSE_BRAIN_EXPERIENCE)";
+
+   --  Gives F the matter of M as its title, and a trigger for it and for each
+   --  cue. Why is "" when that was done, and else calls F Noun.
+   procedure Add_Matter
+     (F         : in out Fragments.Fragment;
+      M         : Memory;
+      Stopwords : Synapse.Core.Text_Lists.Set;
+      Noun      : String;
+      Why       : out Unbounded_String) is
+   begin
+      Why := +Why_No_Cue (To_String (M.Matter), Stopwords, "matter");
+      for Cue of M.Cues loop
+         if Why = "" then
+            Why := +Why_No_Cue (To_String (Cue), Stopwords);
+         end if;
+      end loop;
+      if Why /= "" then
+         return;
+      end if;
+      F.Title := +One_Line (Trimmed (To_String (M.Matter)));
+      Add_Triggers (F, [M.Matter]);
+      Add_Triggers (F, M.Cues);
+      if Natural (F.Triggers.Length) > Most_Triggers then
+         Why :=
+           +(Noun & " has at most" & Integer'Image (Most_Triggers)
+             & " triggers, its matter and"
+             & Integer'Image (Most_Triggers - 1) & " cues");
+      end if;
+   end Add_Matter;
+
+   function Episode_Of (M : Memory) return Unbounded_String is
+     (+Fragments.Episode_Source
+         (Agents.Image (M.Harness), To_String (M.Session)));
+
+   --  Keeps the intention that M and Text make, on Topic.
+   function Keep_Intention
+     (Env       : Environment;
+      M         : Memory;
+      Text      : String;
+      Topic     : Unbounded_String;
+      Stopwords : Synapse.Core.Text_Lists.Set;
+      Set       : Settings) return Exit_Code
+   is
+      Now     : constant String := Env.Clock.Timestamp;
+      Reason  : constant String := Fragments.Why_Not (Text);
+      Trigger : constant String :=
+        Why_No_Trigger (M, Now (Now'First .. Now'First + 9));
+      N       : Intentions.Intention;
+      Id, Why : Unbounded_String;
+   begin
+      if Reason /= "" then
+         return Failure (Env, "the intention cannot be kept: " & Reason);
+      elsif Trigger /= "" then
+         return Failure (Env, Trigger);
+      end if;
+      Add_Matter (N.What, M, Stopwords, "an intention", Why);
+      if Why /= "" then
+         return Failure (Env, To_String (Why));
+      end if;
+      N.What.Text       := +Text;
+      N.What.Topic      := Topic;
+      N.What.Is_Private := M.About.Is_Private;
+      N.What.Source     := Episode_Of (M);
+      N.Made            := +Now;
+      N.When_Due        :=
+        (First_Day => M.First_Day,
+         Last_Day  => M.Last_Day,
+         Command   => +Trimmed (To_String (M.Before)));
+      Store.Remember_Intention (Root_Of (Env), N, Set, Id, Why);
+      if Why /= "" then
+         return Failure (Env, To_String (Why));
+      end if;
+      Say (Env, To_String (Id) & LF);
+      return 0;
+   end Keep_Intention;
+
+   --  The open intention on the matter of M and Topic, or nothing. Why is ""
+   --  unless the intentions cannot be read.
+   procedure Find_Open
+     (Env   : Environment;
+      M     : Memory;
+      Topic : Unbounded_String;
+      Found : out Intentions.Maybe_Intention;
+      Why   : out Unbounded_String)
+   is
+      Now   : constant String := Env.Clock.Timestamp;
+      Today : constant String := Now (Now'First .. Now'First + 9);
+      Items : Intentions.Intention_Vectors.Vector;
+      Fine  : Boolean;
+   begin
+      Found := (Found => False);
+      Why := Null_Unbounded_String;
+      Store.Read_Intentions (Root_Of (Env), Items, Fine);
+      if not Fine then
+         Why := +"the intentions cannot be read";
+         return;
+      end if;
+      for N of Items loop
+         if Intentions.Is_About
+              (N, To_String (M.Matter), To_String (Topic))
+           and then not Intentions.Is_Missed (N, Today)
+         then
+            Found := (Found => True, Value => N);
+            return;
+         end if;
+      end loop;
+   end Find_Open;
+
+   --  Ends the intention Id as How.
+   function End_Intention
+     (Env        : Environment;
+      Id         : String;
+      How        : Entries.Intention_End;
+      Experience : String := "") return Exit_Code
+   is
+      Why : Unbounded_String;
+   begin
+      Store.Forget_Intention
+        (Root_Of (Env), Id, Env.Clock.Timestamp, How, Why, Experience);
+      return (if Why = "" then 0 else Failure (Env, To_String (Why)));
+   end End_Intention;
 
    function Run_Remember
      (Env : Environment; Args : Lists.Vector; Set : Settings) return Exit_Code
@@ -880,22 +1129,22 @@ package body Synapse.Commands.Brain is
       Parse_Memory (Args, M, Ok);
       if not Ok then
          return Usage_Error (Env, Usage_Text);
-      elsif not Set.Experience then
+      elsif not Set.Experience and then not M.Is_Dropped
+        and then
+          M.Kind not in Experiences.Open_Point | Experiences.Closed_Point
+      then
          return Failure (Env, Experience_Off_Text);
       end if;
       declare
-         Text      : constant String := Trimmed (Env.Console.Read_Stdin);
-         Reason    : constant String :=
-           Fragments.Why_Not (Text, Experiences.Largest_Text (M.Kind));
+         Text      : constant String :=
+           (if M.Is_Dropped then "" else Trimmed (Env.Console.Read_Stdin));
          Stopwords : constant Synapse.Core.Text_Lists.Set :=
            Synapse.Adapters.Conf_Files.Load_Stopwords (Env.Vars.all);
          E         : Experiences.Experience;
+         Done      : Intentions.Maybe_Intention := (Found => False);
          Topic     : Unbounded_String := +Topic_Here (Env);
          Id, Why   : Unbounded_String;
       begin
-         if Reason /= "" then
-            return Failure (Env, "the experience cannot be kept: " & Reason);
-         end if;
          if M.About.Name /= "" then
             Find_Topic
               (Env, Store.Open (Root_Of (Env), Set).Base, M.About, Stopwords,
@@ -907,39 +1156,67 @@ package body Synapse.Commands.Brain is
          if M.About.Is_Private and then Topic = Synapse.Brain.General then
             return Failure (Env, Private_Text);
          end if;
-         if M.Kind /= Experiences.Stand then
-            Why := +Why_No_Cue (To_String (M.Matter), Stopwords, "matter");
-            for Cue of M.Cues loop
-               if Why = "" then
-                  Why := +Why_No_Cue (To_String (Cue), Stopwords);
-               end if;
-            end loop;
+         if M.Is_Dropped or else M.Kind = Experiences.Closed_Point then
+            Find_Open (Env, M, Topic, Done, Why);
             if Why /= "" then
                return Failure (Env, To_String (Why));
             end if;
-            E.What.Title := +One_Line (Trimmed (To_String (M.Matter)));
-            Add_Triggers (E.What, [M.Matter]);
-            Add_Triggers (E.What, M.Cues);
-            if Natural (E.What.Triggers.Length) > Most_Triggers then
-               return
+         end if;
+         if M.Is_Dropped then
+            return
+              (if Done.Found
+               then
+                 End_Intention
+                   (Env, To_String (Done.Value.What.Id),
+                    Entries.Intention_Dropped)
+               else
                  Failure
                    (Env,
-                    "an experience has at most" & Integer'Image (Most_Triggers)
-                    & " triggers, its matter and"
-                    & Integer'Image (Most_Triggers - 1) & " cues");
+                    "there is no open intention on "
+                    & To_String (M.Matter)));
+         elsif M.Kind = Experiences.Open_Point then
+            return Keep_Intention (Env, M, Text, Topic, Stopwords, Set);
+         elsif not Set.Experience then
+            return
+              (if Done.Found
+               then
+                 End_Intention
+                   (Env, To_String (Done.Value.What.Id),
+                    Entries.Intention_Done)
+               else Failure (Env, Experience_Off_Text));
+         end if;
+         declare
+            Reason : constant String :=
+              Fragments.Why_Not (Text, Experiences.Largest_Text (M.Kind));
+         begin
+            if Reason /= "" then
+               return
+                 Failure (Env, "the experience cannot be kept: " & Reason);
+            end if;
+         end;
+         if M.Kind /= Experiences.Stand then
+            Add_Matter (E.What, M, Stopwords, "an experience", Why);
+            if Why /= "" then
+               return Failure (Env, To_String (Why));
             end if;
          end if;
-         E.Kind         := M.Kind;
-         E.What.Text    := +Text;
-         E.What.Topic   := Topic;
-         E.What.Is_Private := M.About.Is_Private;
-         E.What.Source  :=
-           +Fragments.Episode_Source
-                (Agents.Image (M.Harness), To_String (M.Session));
-         E.Made         := +Env.Clock.Timestamp;
-         E.Changed      := E.Made;
+         E.Kind            := M.Kind;
+         E.What.Text       := +Text;
+         E.What.Topic      := Topic;
+         E.What.Is_Private :=
+           M.About.Is_Private
+           or else (Done.Found and then Done.Value.What.Is_Private);
+         E.What.Source     := Episode_Of (M);
+         E.Made            := +Env.Clock.Timestamp;
+         E.Changed         := E.Made;
+         --  What is done is kept, however much the episode has written, so
+         --  that its intention does not stay open.
          Store.Remember
-           (Root_Of (Env), E, To_String (M.Replaces), Set, Id, Why);
+           (Root_Of (Env), E, To_String (M.Replaces),
+            (if Done.Found
+             then (Set with delta Experience_Episode => Positive'Last)
+             else Set),
+            Id, Why);
          if Why /= "" then
             return Failure (Env, To_String (Why));
          end if;
@@ -947,7 +1224,13 @@ package body Synapse.Commands.Brain is
             Turn_Counts.Restart_Stand (Env, To_String (M.Session));
          end if;
          Say (Env, To_String (Id) & LF);
-         return 0;
+         return
+           (if Done.Found
+            then
+              End_Intention
+                (Env, To_String (Done.Value.What.Id), Entries.Intention_Done,
+                 To_String (Id))
+            else 0);
       end;
    end Run_Remember;
 
@@ -991,6 +1274,8 @@ package body Synapse.Commands.Brain is
    begin
       if Ada.Strings.Fixed.Index (Id, "f-") = Id'First then
          return Forget_Fragment (Env, Id, Set);
+      elsif Ada.Strings.Fixed.Index (Id, "i-") = Id'First then
+         return End_Intention (Env, Id, Entries.Intention_Dropped);
       end if;
       Store.Forget (Root_Of (Env), Id, Env.Clock.Timestamp, Why);
       return (if Why = "" then 0 else Failure (Env, To_String (Why)));
@@ -1026,10 +1311,12 @@ package body Synapse.Commands.Brain is
      (if B.Counts.Contains (To_String (T.Id)) then B.Counts (To_String (T.Id))
       else (others => 0));
 
-   --  What `list` shows of the base: that of one topic, or everything.
+   --  What `list` shows of the base: that of one topic, or everything. An
+   --  intention that is missed on Today is not shown.
    type View is record
       All_Topics : Boolean := True;
       Topic        : Unbounded_String;
+      Today        : Unbounded_String;
    end record;
 
    function Shows (V : View; Topic : Unbounded_String) return Boolean is
@@ -1074,9 +1361,32 @@ package body Synapse.Commands.Brain is
       return Result;
    end Shown_Experiences;
 
+   function Made_Later (Left, Right : Intentions.Intention) return Boolean is
+     (Experiences.Instant (Left.Made) > Experiences.Instant (Right.Made));
+
+   package Intention_Sorting is new
+     Intentions.Intention_Vectors.Generic_Sorting ("<" => Made_Later);
+
+   --  The open intentions that V shows, the one made last first.
+   function Shown_Intentions
+     (B : Base.Base; V : View) return Intentions.Intention_Vectors.Vector
+   is
+      Result : Intentions.Intention_Vectors.Vector;
+   begin
+      for I of B.Intentions loop
+         if Shows (V, I.What.Topic)
+           and then not Intentions.Is_Missed (I, To_String (V.Today))
+         then
+            Result.Append (I);
+         end if;
+      end loop;
+      Intention_Sorting.Sort (Result);
+      return Result;
+   end Shown_Intentions;
+
    --  The triggers of F, each on a line of its own.
-   --  The counts are left out for an experience, because the base does not
-   --  count how often its triggers fired.
+   --  The counts are left out for an experience and an intention, because the
+   --  base does not count how often their triggers fired.
    function Triggers_Text
      (B : Base.Base; F : Fragments.Fragment; Counts : Boolean := True)
       return String
@@ -1137,6 +1447,23 @@ package body Synapse.Commands.Brain is
          else " [" & One_Line (To_String (E.What.Source)) & "]")
       & LF & Triggers_Text (B, E.What, Counts => False));
 
+   function Intention_Text
+     (B : Base.Base; I : Intentions.Intention) return String
+   is
+      Conditions : constant String := Intentions.Conditions (I);
+   begin
+      return
+        "  " & To_String (I.What.Id) & " " & To_String (Head (I.Made, 10))
+        & Topic_Text (I.What)
+        & (if Conditions = "" then ""
+           else ", " & One_Line (Conditions))
+        & ": " & One_Line (To_String (I.What.Title)) & ": "
+        & One_Line (To_String (I.What.Text))
+        & (if I.What.Source = "" then ""
+           else " [" & One_Line (To_String (I.What.Source)) & "]")
+        & LF & Triggers_Text (B, I.What, Counts => False);
+   end Intention_Text;
+
    function List_Text (B : Base.Base; V : View) return String is
       Result : Unbounded_String;
       Part   : Unbounded_String;
@@ -1166,6 +1493,10 @@ package body Synapse.Commands.Brain is
          end if;
       end loop;
       Close_Part ("fragments");
+      for I of Shown_Intentions (B, V) loop
+         Append (Part, Intention_Text (B, I));
+      end loop;
+      Close_Part ("intentions");
       for E of Shown_Experiences (B, V) loop
          Append (Part, Experience_Text (B, E));
       end loop;
@@ -1224,7 +1555,7 @@ package body Synapse.Commands.Brain is
    end Trigger_Json;
 
    --  The triggers of F, which is in the layer K. The base counts those of
-   --  fragments, and only Past those of experiences.
+   --  fragments, and only Past those of the others.
    function Triggers_Json
      (B    : Base.Base;
       Past : Events.Reader;
@@ -1239,7 +1570,8 @@ package body Synapse.Commands.Brain is
               (T,
                (case K is
                   when Synapse.Brain.Layers.Facts      => Count_Of (B, T),
-                  when Synapse.Brain.Layers.Experience =>
+                  when Synapse.Brain.Layers.Experience
+                     | Synapse.Brain.Layers.Intentions =>
                     Events.Count_Of (Past, To_String (T.Id)))));
       end loop;
       return To_Array (Triggers);
@@ -1253,7 +1585,7 @@ package body Synapse.Commands.Brain is
               else Ada.Characters.Handling.To_Lower (C.Level'Image))),
           (+"why", Text_Json (C.Why))]));
 
-   --  What happened to a fragment or an experience, and how sure it is.
+   --  What happened to an entry, and how sure it is.
    function Story_Members
      (S : Events.Story; C : Certainties.Certainty) return JSON.Member_Array is
      ([(+"uses", Number_Json (S.Uses)),
@@ -1318,6 +1650,33 @@ package body Synapse.Commands.Brain is
                 Certainties.Of_Experience (E, Synapse.Brain.Neither)));
    end Experience_Json;
 
+   function Intention_Json
+     (B : Base.Base; Past : Events.Reader; I : Intentions.Intention)
+      return JSON.Value
+   is
+      use type JSON.Member_Array;
+   begin
+      return
+        JSON.Make_Object
+          (JSON.Member_Array'
+             [(+"id", Text_Json (I.What.Id)),
+              (+"matter", Text_Json (I.What.Title)),
+              (+"text", Text_Json (I.What.Text)),
+              (+"topic", Text_Json (I.What.Topic)),
+              (+"private", JSON.Make_Boolean (I.What.Is_Private)),
+              (+"source", Text_Json (I.What.Source)),
+              (+"made", Text_Json (I.Made)),
+              (+"first_day", Text_Json (I.When_Due.First_Day)),
+              (+"last_day", Text_Json (I.When_Due.Last_Day)),
+              (+"command", Text_Json (I.When_Due.Command)),
+              (+"triggers",
+               Triggers_Json
+                 (B, Past, Synapse.Brain.Layers.Intentions, I.What))]
+           & Story_Members
+               (Events.Story_Of (Past, To_String (I.What.Id)),
+                Certainties.Of_Intention (I, Synapse.Brain.Neither)));
+   end Intention_Json;
+
    --  Only a pinned one has a severity.
    function Fragment_Json
      (B : Base.Base; Past : Events.Reader; F : Fragments.Fragment)
@@ -1369,6 +1728,7 @@ package body Synapse.Commands.Brain is
    is
       Pinned : Value_Vectors.Vector;
       Shown  : Value_Vectors.Vector;
+      Due    : Value_Vectors.Vector;
       Known  : Value_Vectors.Vector;
       Open   : Value_Vectors.Vector;
       Gaps   : Value_Vectors.Vector;
@@ -1387,6 +1747,9 @@ package body Synapse.Commands.Brain is
             Shown.Append
               (Fragment_Json (B, Past, B.Fragments (To_String (P.Id))));
          end if;
+      end loop;
+      for I of Shown_Intentions (B, V) loop
+         Due.Append (Intention_Json (B, Past, I));
       end loop;
       for E of Shown_Experiences (B, V) loop
          Known.Append (Experience_Json (B, Past, E));
@@ -1408,16 +1771,19 @@ package body Synapse.Commands.Brain is
              ([(+"format", JSON.Make_String ("synapse-brain/v1")),
                (+"pinned", To_Array (Pinned)),
                (+"fragments", To_Array (Shown)),
+               (+"intentions", To_Array (Due)),
                (+"experiences", To_Array (Known)),
                (+"contradictions", To_Array (Open)),
                (+"gaps", To_Array (Gaps))])) & LF;
    end List_Json;
 
-   --  What the whole record under Root says. Known are the experiences there
-   --  are now.
+   --  What the whole record under Root says. Known and Intended are the
+   --  experiences and the intentions there are now.
    function Past_Of
-     (Root : String; Known : Base.Experience_Maps.Map; Set : Settings)
-      return Events.Reader
+     (Root     : String;
+      Known    : Base.Experience_Maps.Map;
+      Intended : Base.Intention_Maps.Map;
+      Set      : Settings) return Events.Reader
    is
       Items  : Entries.Entry_Vectors.Vector;
       Next   : Natural;
@@ -1427,7 +1793,7 @@ package body Synapse.Commands.Brain is
          if Root /= "" then
             Synapse.Brain.Record_File.Read_From
               (Store.Record_Path (Root), 0, Items, Next);
-            Events.Take (Result, Items, Known, Set, Unused);
+            Events.Take (Result, Items, Known, Intended, Set, Unused);
          end if;
       end return;
    end Past_Of;
@@ -1468,13 +1834,16 @@ package body Synapse.Commands.Brain is
          if Opened.State = Store.Unreadable then
             return Failure (Env, Unreadable_Text);
          end if;
+         V.Today := Head (+Env.Clock.Timestamp, 10);
          Say
            (Env,
             (if Format = "json"
              then
                List_Json
                  (Opened.Base,
-                  Past_Of (Root, Opened.Base.Experiences, Set), V)
+                  Past_Of
+                    (Root, Opened.Base.Experiences, Opened.Base.Intentions,
+                     Set), V)
              else List_Text (Opened.Base, V)));
          return 0;
       end;

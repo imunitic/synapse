@@ -40,6 +40,14 @@ describe('countsText', () => {
     expect(countsText([...KNOWN.entries, ...more])).toBe('4 fragments, 2 experiences, 2 topics')
   })
 
+  it('counts the intentions apart, and names them only when there are some', () => {
+    const plan = entry('i-1', { type: 'intention', matter: 'tag the release' })
+    expect(countsText([DEPLOY, plan, STAND])).toBe('1 fragment, 1 intention, 1 experience, 1 topic')
+    expect(countsText([plan, { ...plan, id: 'i-2' }])).toBe(
+      '0 fragments, 2 intentions, 0 experiences, 1 topic',
+    )
+  })
+
   it('has a singular for each', () => {
     expect(countsText([DEPLOY, STAND])).toBe('1 fragment, 1 experience, 1 topic')
     expect(countsText([])).toBe('0 fragments, 0 experiences, 0 topics')
@@ -47,6 +55,13 @@ describe('countsText', () => {
 })
 
 describe('happeningText', () => {
+  it('names an intention by its matter', () => {
+    const plan = entry('i-1', { type: 'intention', matter: 'tag the release' })
+    expect(textOf(happened('stopped', { id: 'i-1' }), knowing(plan))).toBe(
+      'shop: “tag the release” stopped a command',
+    )
+  })
+
   const deploy = '“The deploy script needs a clean checkout.”'
   const tags = '“Tags begin with a v.”'
   const cue = 'deploy script'
@@ -134,5 +149,19 @@ describe('mapLabel', () => {
       'Map of the brain. Topics: everywhere with 1. Layers: Lessons with 1. Lit: 0.',
     )
     expect(labelOf([], [])).toBe('Map of the brain. Lit: 0.')
+  })
+})
+
+describe('a done intention', () => {
+  const done = happened('done', { id: 'i-1', other: 'e-1' })
+
+  it('is named by the experience it became', () => {
+    expect(textOf(done)).toBe('shop: finished “review of the export”')
+  })
+
+  it('is named by itself while the list still holds it, and else not at all', () => {
+    const intention = entry('i-1', { type: 'intention', matter: 'order netting' })
+    expect(textOf(done, knowing(intention))).toBe('shop: finished “order netting”')
+    expect(textOf(done, knowing())).toBe('shop: finished an intention')
   })
 })

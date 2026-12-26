@@ -400,14 +400,14 @@ fn is_utc_time(text: &str) -> bool {
 
 /// Five forms and nothing else of `synapse brain`: `brain list --format json`,
 /// `brain log --since <time> --format json`, `brain pin <fragment>`, `brain unpin <fragment>`
-/// and `brain forget <fragment or experience>`.
+/// and `brain forget <fragment, intention or experience>`.
 fn refuse_brain(args: &[String]) -> Option<String> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let fits = match words.as_slice() {
         ["brain", "list", "--format", "json"] => true,
         ["brain", "log", "--since", time, "--format", "json"] => is_utc_time(time),
         ["brain", "pin" | "unpin", id] => is_brain_id(id, 'f'),
-        ["brain", "forget", id] => is_brain_id(id, 'f') || is_brain_id(id, 'e'),
+        ["brain", "forget", id] => ['f', 'e', 'i'].iter().any(|&kind| is_brain_id(id, kind)),
         _ => false,
     };
     if fits {

@@ -337,3 +337,47 @@ describe('lastLit', () => {
     expect(lastLit(events, T - 1)).toBeNull()
   })
 })
+
+describe('an intention', () => {
+  const INTENTION = entry('i-1', { type: 'intention' })
+  const known = knowing([INTENTION, DECISION])
+  const done = (other: string) => [happened('done', 'i-1', T, { other })]
+
+  it('runs into the experience it became, which lights', () => {
+    const scene = sceneAt(done('e-1'), known, look(GOING_MS / 2))
+    expect(scene.going).toEqual([{ subject: subject('i-1'), into: 'e-1', progress: 0.5 }])
+    expect([...scene.points.keys()]).toEqual(['e-1'])
+    expect(sceneAt(done('e-1'), known, look(0)).points.get('e-1')?.flash).toBe(1)
+  })
+
+  it('moves to the experience also before the list has it', () => {
+    const scene = sceneAt(done('e-new'), known, look(0))
+    expect(scene.going).toMatchObject([{ into: 'e-new' }])
+    expect(scene.points.size).toBe(0)
+    expect(scene.pulses.size).toBe(0)
+  })
+
+  it('fades out when it is done without an experience', () => {
+    const scene = sceneAt(done(''), known, look(0))
+    expect(scene.going).toMatchObject([{ subject: { address: 'i-1' }, into: null }])
+    expect(scene.points.size).toBe(0)
+  })
+
+  it('is drawn again while it moves and while the experience fades', () => {
+    expect(nextDrawIn(done(''), look(GOING_MS - 1))).toBe(0)
+    expect(nextDrawIn(done('e-1'), look(GOING_MS))).toBeGreaterThan(0)
+  })
+
+  it.each([
+    ['remembered', { glow: 1, flash: 1, stopped: false }],
+    ['stopped', { glow: 1, flash: 0, stopped: true }],
+  ])('lights like other entries after %s', (event, light) => {
+    const scene = sceneAt([happened(event, 'i-1')], known, look(0))
+    expect(scene.points).toEqual(new Map([['i-1', light]]))
+  })
+
+  it('fades out when it is forgotten', () => {
+    const scene = sceneAt([happened('forgotten', 'i-1')], known, look(0))
+    expect(scene.going).toMatchObject([{ subject: { address: 'i-1' }, into: null }])
+  })
+})

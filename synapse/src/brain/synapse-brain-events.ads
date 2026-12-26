@@ -22,7 +22,7 @@ package Synapse.Brain.Events is
    type Event_Kind is
      (Came_Up, Used, Stopped, Asked, Found_Nothing, Learned, Corrected,
       Remembered, Forgotten, Pinned, Unpinned, Cue_Added, Cue_Dropped,
-      Joined, Linked, Unlinked, Slept);
+      Joined, Linked, Unlinked, Slept, Done);
 
    --  In lower case, as in "came_up".
    function Image (K : Event_Kind) return String;
@@ -40,7 +40,8 @@ package Synapse.Brain.Events is
       Episode : Unbounded_String;
 
       --  What it is about, and the other one of a Corrected (the new one),
-      --  Joined (the one that is gone), Linked or Unlinked.
+      --  Joined (the one that is gone), Linked, Unlinked or Done (the
+      --  experience the intention left, if any).
       Id      : Unbounded_String;
       Other   : Unbounded_String;
 
@@ -53,7 +54,7 @@ package Synapse.Brain.Events is
 
    package Event_Vectors is new Ada.Containers.Vectors (Positive, Event);
 
-   --  What happened to one fragment or experience so far.
+   --  What happened to one fragment, experience or intention so far.
    type Story is record
       Uses       : Natural := 0;
       Last_Used  : Unbounded_String;
@@ -66,12 +67,14 @@ package Synapse.Brain.Events is
    --  Knows what the entries before said. Empty by default.
    type Reader is private;
 
-   --  Works Items in, in their order, and gives their events. Known are the
-   --  experiences there are now, whose cues are not in the record.
+   --  Works Items in, in their order, and gives their events. Known and
+   --  Intended are the experiences and the intentions there are now, whose
+   --  cues are not in the record.
    procedure Take
      (R        : in out Reader;
       Items    : Entries.Entry_Vectors.Vector;
       Known    : Base.Experience_Maps.Map;
+      Intended : Base.Intention_Maps.Map;
       Settings : Adapters.Brain_Settings.Settings;
       Found    : out Event_Vectors.Vector);
 
@@ -79,8 +82,9 @@ package Synapse.Brain.Events is
    --  was deleted and is learned again starts with an empty one.
    function Story_Of (R : Reader; Id : String) return Story;
 
-   --  How often the cue of an experience brought it up, and how often a use
-   --  in the same episode followed. The base counts only those of fragments.
+   --  How often the cue of an experience or an intention brought it up, and
+   --  how often a use in the same episode followed. The base counts only
+   --  those of fragments.
    function Count_Of (R : Reader; Trigger_Id : String) return Base.Count;
 
 private
@@ -90,8 +94,8 @@ private
       --  The cue of the last time.
       Cue     : Unbounded_String;
 
-      --  The triggers of an experience that no use has followed yet, once for
-      --  each time.
+      --  The triggers of an experience or an intention that no use has
+      --  followed yet, once for each time.
       Waiting : Core.Text_Lists.Vector;
    end record;
 
@@ -106,7 +110,7 @@ private
       --  By id.
       Stories : Story_Maps.Map;
 
-      --  By the id of a trigger of an experience.
+      --  By the id of a trigger of an experience or an intention.
       Counts : Base.Count_Maps.Map;
 
       --  By episode and id.

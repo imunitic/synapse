@@ -54,7 +54,8 @@ SYNAPSE_GRAMMARS_DIR="$HOME/.cache/synapse/grammars"
 #SYNAPSE_BRAIN_LOOKUP=on
 
 # Let a pinned fragment stop a command once, with its text as the reason, and any
-# other fragment a command that cannot be taken back.
+# other fragment a command that cannot be taken back. A due intention that
+# names a command stops it too.
 # "on" or "off". Default on if unset.
 #SYNAPSE_BRAIN_STOP=on
 
@@ -107,6 +108,10 @@ SYNAPSE_GRAMMARS_DIR="$HOME/.cache/synapse/grammars"
 # The same for small things and for open points that were closed. Default 7 if
 # unset.
 #SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS=7
+
+# The most open intentions, things still to be done, of one topic, those
+# without a topic counting together. Default 10 if unset.
+#SYNAPSE_BRAIN_INTENTION_SIZE=10
 
 # The character of the agent, which grows from a seed: on or off. off neither
 # loads it nor lets it change. Default on if unset.

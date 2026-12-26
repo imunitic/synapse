@@ -1,6 +1,6 @@
 // Where everything is on the map of the brain, in units of a map of 1000 by 720. The map is a stack
-// of layers: what is always there on top, then the lessons, the experiences, the sessions they come
-// from and the notes of the vault as the ground. A topic is a column through all of them. The same
+// of layers: what is always there on top, then the lessons, the intentions, the experiences, the
+// sessions they come from and the notes of the vault as the ground. A topic is a column through all of them. The same
 // entries always give the same map.
 
 import { forceCollide, forceSimulation, forceX, forceY, type SimulationNodeDatum } from 'd3-force'
@@ -21,11 +21,17 @@ const FIRST_TOP = NAMES + 4
 const LAST_BOTTOM = MAP.height - 14
 const GAP_BELOW = 34
 
-export type LayerKey = 'pinned' | 'lessons' | 'experiences' | 'sessions' | 'vault'
+export type LayerKey = 'pinned' | 'lessons' | 'intentions' | 'experiences' | 'sessions' | 'vault'
 
 const LAYERS: readonly { key: LayerKey; label: string; about: string; empty: string }[] = [
   { key: 'pinned', label: 'Always there', about: 'pinned', empty: 'Nothing is pinned.' },
   { key: 'lessons', label: 'Lessons', about: 'how to work', empty: 'No lesson yet.' },
+  {
+    key: 'intentions',
+    label: 'Intentions',
+    about: 'what is to come',
+    empty: 'Nothing to be done.',
+  },
   {
     key: 'experiences',
     label: 'Experiences',
@@ -220,9 +226,20 @@ function spread(
   return nodes.map(({ address, x, y, r }) => ({ address, x: x - lean(y), y, r }))
 }
 
+const LAYER_OF: Readonly<Record<BrainEntry['type'], LayerKey>> = {
+  fragment: 'lessons',
+  intention: 'intentions',
+  experience: 'experiences',
+}
+
 function layerOf(entry: BrainEntry): LayerKey {
-  if (entry.pinned) return 'pinned'
-  return entry.type === 'fragment' ? 'lessons' : 'experiences'
+  return entry.pinned ? 'pinned' : LAYER_OF[entry.type]
+}
+
+// What kind of entry an address is of, also of one that is not held.
+export function typeOfAddress(address: string): BrainEntry['type'] {
+  if (address.startsWith('f-')) return 'fragment'
+  return address.startsWith('i-') ? 'intention' : 'experience'
 }
 
 // The plates one under another: the layers that hold something share the height.
@@ -434,7 +451,7 @@ export function placeOfGone(
   const key = regionOfTopic(places, topic)
   const column = regions.find((held) => held.key === key) ??
     regions.at(-1) ?? { from: 0, to: PLATE.width }
-  const kind = id.startsWith('f-') ? 'lessons' : 'experiences'
+  const kind = LAYER_OF[typeOfAddress(id)]
   const layer = layers.find((held) => held.key === kind) ?? { top: 0, depth: THIN }
   if (id.startsWith('stand:')) {
     return onPlate(layer, (column.from + column.to) / 2, layer.depth / 2)

@@ -68,7 +68,7 @@ configure it — the row below just documents the value, not which of the two yo
 | `SYNAPSE_WORK_DIR` | `~/.cache/synapse/work` | The root of Synapse's working files. The code index keeps a folder in it for each namespace, `<repo>@<branch>`, with `_code_index.json` and the caches (`synapse work-dir` prints the one of the repository you are in, and `synapse work-dir --root` the root), and `synapse-pipeline` records its runs in `pipelines/` under it, handing the variable to every session it starts. A variable of the same name overrides the file; on Windows the default is under `USERPROFILE`. |
 | `SYNAPSE_BRAIN` | `on` | The brain as a whole: what Synapse remembers by itself and brings up when it fits. `on` or `off`; `off` turns every part of it off. |
 | `SYNAPSE_BRAIN_LOOKUP` | `on` | Fragments and pointers to notes with a prompt and with the result of a command. `on` or `off`. |
-| `SYNAPSE_BRAIN_STOP` | `on` | A pinned fragment stops a command once, with its text as the reason, and any other one that fits stops a command that can't be taken back. `on` or `off`. |
+| `SYNAPSE_BRAIN_STOP` | `on` | A pinned fragment stops a command once, with its text as the reason, and any other one that fits stops a command that can't be taken back. A due intention that names a command stops it too. `on` or `off`. |
 | `SYNAPSE_BRAIN_IRREVERSIBLE` | — (nothing more) | Commands that can't be taken back, beside those Synapse knows, with commas between them, such as `docker push, terraform apply`. Each is a program and the words that follow it; options may stand between them. See [Which commands can't be taken back](synapse-brain.md#which-commands-cant-be-taken-back). |
 | `SYNAPSE_BRAIN_SLEEP` | `light` | What runs once a day: `off`, `light` or `deep`. `light` puts in order what the brain holds, without a model. `deep` does that too, and then sends transcripts and changed notes to a model to find new fragments, keeps where a topic stands up to date during a session, and so uses tokens. Any other value counts as `light`. See [Sleep](synapse-brain.md#sleep). |
 | `SYNAPSE_BRAIN_EVICT` | `oldest` | Which fragment leaves the full list: `oldest` or `random`. |
@@ -81,6 +81,7 @@ configure it — the row below just documents the value, not which of the two yo
 | `SYNAPSE_BRAIN_EXPERIENCE_SIZE` | `100` | The most experiences of all topics together, at least 1. Those on where a topic stands are not counted. |
 | `SYNAPSE_BRAIN_EXPERIENCE_DAYS` | `30` | Days until an experience is forgotten, at least 1. The one on where a topic stands goes too when nobody changed it for so long. |
 | `SYNAPSE_BRAIN_EXPERIENCE_SMALL_DAYS` | `7` | The same for small things and for open points that were closed, at least 1. |
+| `SYNAPSE_BRAIN_INTENTION_SIZE` | `10` | The most open intentions, things still to be done, of one topic, at least 1. Those without a topic count together. |
 | `SYNAPSE_PERSONALITY` | `on` | The character of the agent, which grows from a seed. `on` or `off`; `off` neither loads it nor lets it change. |
 | `SYNAPSE_PERSONALITY_EVICT` | `oldest` | Which trait leaves a full personality: `oldest`, the one that has not shown for the longest time, or `random`. |
 

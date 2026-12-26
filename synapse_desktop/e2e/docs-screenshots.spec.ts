@@ -364,7 +364,7 @@ function fillBrain(): string {
     ['learn', '--cue', 'zsh star', '--general', '--session', 'claude:4f1c'],
     'Quote a pattern with a star, because zsh expands it.',
   )
-  for (const file of ['record.jsonl', 'experience.jsonl']) {
+  for (const file of ['record.jsonl', 'experience.jsonl', 'intention.jsonl']) {
     const path = join(world().work, 'brain', file)
     writeFileSync(
       path,

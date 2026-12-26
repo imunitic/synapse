@@ -54,6 +54,11 @@ package Synapse.Brain.Agents.Situations is
       Own     : Core.Text_Lists.Vector := Core.Text_Lists.Vectors.Empty_Vector)
       return Boolean;
 
+   --  Whether Command runs Named: a program and what has to follow it, read as
+   --  an entry of Own in Is_Irreversible. It says nothing about whether the
+   --  command can be taken back.
+   function Runs (Command, Named : String) return Boolean;
+
    --  The situation around Command: after it when it Failed, else before it.
    function Of_Command
      (Command : String;

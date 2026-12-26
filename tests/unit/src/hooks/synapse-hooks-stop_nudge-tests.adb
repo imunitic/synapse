@@ -41,6 +41,25 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
    function Has (Text, Part : String) return Boolean is
      (Ada.Strings.Fixed.Index (Text, Part) > 0);
 
+   --  That Text, as the hook prints it, asks for what is to be done in the
+   --  name of Session.
+   procedure Assert_Intentions (Text, Session : String) is
+   begin
+      Assert
+        (Has
+           (Text,
+            "`synapse brain remember --open --matter \""<words>\"" "
+            & "--session " & Session & "`")
+         and then Has (Text, "without being asked")
+         and then Has (Text, "next action you state")
+         and then Has (Text, "`--before <command>`")
+         and then Has (Text, "`--from <date>`")
+         and then Has (Text, "`--until <date>`")
+         and then Has (Text, "`--closed`")
+         and then Has (Text, "`--dropped`"),
+         "what is to be done: " & Text);
+   end Assert_Intentions;
+
    procedure Work (Dir : Scratch; Name, Text : String) is
    begin
       Ada.Directories.Create_Path
@@ -294,8 +313,10 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
          Assert (Has (Text, "Everything else goes nowhere."), "nowhere");
          Assert (not Has (Text, Old), "and not the old question");
          Assert
-           (not Has (Text, "synapse brain remember"),
+           (not Has (Text, "synapse brain remember --matter")
+            and then not Has (Text, "synapse brain remember --stand"),
             "nothing on experience when that is off: " & Text);
+         Assert_Intentions (Text, "codex:s1");
       end;
       Assert
         (Has (Nudge ("s2", Agents.Unknown), Old), "without a harness");
@@ -363,6 +384,7 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
                  "`synapse brain remember --matter \""<words>\"" "
                  & "--session claude:s2`"),
             "what happened: " & Text);
+         Assert_Intentions (Text, "claude:s2");
          Assert
            (not Has (Text, "synapse brain learn")
             and then not Has (Text, "Synapse Vault"),
@@ -376,15 +398,22 @@ package body Synapse.Hooks.Stop_Nudge.Tests is
             and then Has (Text, "synapse brain learn")
             and then Has (Text, "synapse brain remember --stand"),
             "the 25th turn asks for everything: " & Text);
+         Assert_Intentions (Text, "claude:s2");
       end;
       Synapse.Test_Brain.Remember (Dir, "lookup", Ignored, Session => "s3");
       Assert
         (Has (After_Turns (F, "s3", 25), "(25 turns, re-armed"),
          "not at the 8th when the session wrote one");
       F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "off");
-      Assert
-        (not Has (After_Turns (F, "s4", 25), "synapse brain remember"),
-         "nor when experience is switched off");
+      declare
+         Text : constant String := After_Turns (F, "s4", 25);
+      begin
+         Assert
+           (not Has (Text, "synapse brain remember --matter")
+            and then not Has (Text, "synapse brain remember --stand"),
+            "nor when experience is switched off: " & Text);
+         Assert_Intentions (Text, "claude:s4");
+      end;
       F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE", "on");
       F.Vars.Set ("SYNAPSE_BRAIN_EXPERIENCE_SESSION", "3");
       Assert

@@ -14,10 +14,11 @@ with Synapse.Hooks.Common;
 --  part, and the code part does not need a vault.
 --
 --  With a brain that knows something, the pinned fragments, where the work on
---  the project stands and a line on how to search take the place of
---  `Index.md`, which only the writing of a note needs. The start of the
---  session goes into the record of the brain, and a nap and the sleep run are
---  started detached when they are due.
+--  the project stands, the due and the missed intentions of the project and a
+--  line on how to search take the place of `Index.md`, which only the writing
+--  of a note needs. The start of the session and what it was shown of the due
+--  intentions go into the record of the brain, the missed ones are deleted,
+--  and a nap and the sleep run are started detached when they are due.
 --
 --  The personality, when a person seeded one, comes before everything else:
 --  Claude Code shows only the first two kilobytes of a long hook text, and the
