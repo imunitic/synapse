@@ -1,3 +1,5 @@
+with Ada.Strings.Unbounded;
+
 with AUnit.Assertions;
 
 package body Synapse.Brain.Lists.Tests is
@@ -17,6 +19,10 @@ package body Synapse.Brain.Lists.Tests is
            (Position (L, Ids (I .. I)) = I - Ids'First + 1,
             Why & ": " & Ids (I) & " is at"
             & Position (L, Ids (I .. I))'Image);
+         Assert
+           (Positions (L) (Ada.Strings.Unbounded.To_Unbounded_String
+              (Ids (I .. I))) = I - Ids'First + 1,
+            Why & ": Positions disagrees about " & Ids (I));
       end loop;
    end Check;
 
