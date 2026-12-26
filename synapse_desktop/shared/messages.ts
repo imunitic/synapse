@@ -7,6 +7,7 @@ import { runIdSchema } from './protocol.ts'
 import {
   changedFileBytesSchema,
   commitIdSchema,
+  branchListSchema,
   commitLogSchema,
   folderChangesSchema,
   folderPositionSchema,
@@ -537,7 +538,8 @@ export const messages = {
     result: folderChangesSchema,
   },
   // The commits of the branch a folder is on, newest first along the first parent, `limit` at a
-  // time; `before` is the last one already listed, and the answer starts after it. With `query`,
+  // time; `before` is the last one already listed, and the answer starts after it. A `query` that is
+  // the name of a local branch lists that branch's commits instead. With any other `query`,
   // only those whose message, author or a changed file's path contains it, ignoring case; the first
   // page also has `named`, the commit the query names as a commit-ish, on the branch or not.
   // Read-only.
@@ -550,6 +552,8 @@ export const messages = {
     }),
     result: commitLogSchema,
   },
+  // The local branches of the repository a folder is in, at most 500; none outside one. Read-only.
+  'changes.branches': { params: z.object({ folder: path }), result: branchListSchema },
   // What a commit changed against its first parent, or against the empty tree for the first
   // commit; with a path, that file's whole patch.
   'changes.commit': {

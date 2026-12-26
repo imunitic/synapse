@@ -1645,8 +1645,48 @@ function repositoryWithSide(): string {
   git('add', '-A')
   git('commit', '-q', '-m', 'off the branch')
   git('checkout', '-q', 'main')
+  // A name of that commit which is not a branch's, and which a message of the current one says too.
+  git('tag', 'beside', 'side')
   return dir
 }
+
+test('the Git tab offers the local branches and lists the commits of the one chosen', async ({
+  page,
+}) => {
+  const dir = repositoryWithSide()
+  try {
+    await startShellIn(page, dir)
+    await toggle(page).click()
+    await gitTab(page).click()
+    const rows = commitList(page).locator('.git-commit')
+    await expect(rows).toHaveCount(3)
+    const branches = sidebar(page).getByRole('list', { name: 'Branches' })
+
+    await searchBox(page).click()
+    await expect(branches.getByRole('button')).toHaveCount(2)
+    await expect(branches.getByRole('button', { name: /^main/ })).toContainText('checked out')
+    await searchBox(page).fill('si')
+    await expect(branches.getByRole('button')).toHaveCount(1)
+
+    await branches.getByRole('button', { name: /^side/ }).click()
+    await expect(branches).toHaveCount(0)
+    await expect(searchBox(page)).toHaveValue('side')
+    await expect(rows).toHaveCount(4)
+    await expect(rows.first()).toContainText('off the branch')
+    await expect(commitList(page)).not.toContainText('Named commit')
+    await rows.first().click()
+    await expect(sidebar(page).getByRole('group', { name: 'Changed files' })).toBeVisible()
+    await sidebar(page).getByRole('button', { name: '← Commits' }).click()
+
+    // Nothing was checked out, and emptying the box brings the current branch back.
+    const head = execFileSync('git', ['branch', '--show-current'], { cwd: dir }).toString()
+    expect(head.trim()).toBe('main')
+    await searchBox(page).fill('')
+    await expect(rows).toHaveCount(3)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('a search of the Git tab shows the commit it names before the matches, and each opens with its heading', async ({
   page,
@@ -1659,7 +1699,7 @@ test('a search of the Git tab shows the commit it names before the matches, and 
     const rows = commitList(page).locator('.git-commit')
     await expect(rows).toHaveCount(3)
 
-    await searchCommits(page, 'side')
+    await searchCommits(page, 'beside')
     await expect(rows).toHaveCount(2)
     await expect(rows.nth(0)).toContainText('off the branch')
     await expect(rows.nth(0)).toContainText('Named commit')
@@ -1678,7 +1718,7 @@ test('a search of the Git tab shows the commit it names before the matches, and 
       await expect(heading.locator('.muted')).toHaveText(/ago|now/)
       await expect(sidebar(page).getByRole('group', { name: 'Changed files' })).toBeVisible()
       await sidebar(page).getByRole('button', { name: '← Commits' }).click()
-      await expect(searchBox(page)).toHaveValue('side')
+      await expect(searchBox(page)).toHaveValue('beside')
       await expect(rows).toHaveCount(2)
     }
 
@@ -1711,15 +1751,17 @@ test('the matches of a search come fifty at a time, after the commit it names', 
       cwd: dir,
     })
   try {
-    git('checkout', '-q', '-b', 'change')
+    git('checkout', '-q', '--detach')
     git('commit', '-q', '--allow-empty', '-m', 'elsewhere')
+    // A tag, since the name of a branch lists the branch instead.
+    git('tag', 'change')
     git('checkout', '-q', 'main')
     await startShellIn(page, dir)
     await toggle(page).click()
     await gitTab(page).click()
     const rows = commitList(page).locator('.git-commit')
     await expect(rows).toHaveCount(50)
-    // The branch is named `change`, and the messages hold the word too.
+    // A tag is named `change`, and the messages hold the word too.
     await searchCommits(page, 'change')
     await expect(rows.first()).toContainText('elsewhere')
     await expect(rows).toHaveCount(51)

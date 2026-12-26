@@ -5,7 +5,7 @@
 // and a branch switch in the session's folder do; not polled. Read-only.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Commit } from '../../shared/changes.ts'
+import type { Branch, Commit } from '../../shared/changes.ts'
 import { imageFiles as filesOfImages, type ImageFiles } from '../domain/change-image.ts'
 import { changeSet, type ChangeSet } from '../domain/changes.ts'
 import { parseUnifiedDiff, type FileDiff } from '../domain/unified-diff.ts'
@@ -55,6 +55,8 @@ export function useCommits(
   imageFiles: ImageFiles | null
   refresh: () => Promise<void>
   loadMore: () => void
+  // The local branches of the repository the commits are of.
+  loadBranches: () => Promise<Branch[]>
 } {
   const [list, setList] = useState<CommitListState>({ status: 'none' })
   const [view, setView] = useState<CommitViewState>({ status: 'none' })
@@ -199,5 +201,13 @@ export function useCommits(
     return readList(false)
   }, [readList, commit, folder])
 
-  return { list, view, readFile, imageFiles, refresh, loadMore }
+  const loadBranches = useCallback(
+    () =>
+      folder === null
+        ? Promise.resolve([])
+        : transport.listBranches(folder).then((answer) => answer.branches),
+    [folder],
+  )
+
+  return { list, view, readFile, imageFiles, refresh, loadMore, loadBranches }
 }

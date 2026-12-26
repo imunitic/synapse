@@ -213,6 +213,26 @@ pub struct Commit {
     pub removed: u64,
 }
 
+/// A local branch: its name, when its last commit was made, and whether the folder is on it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Branch {
+    pub name: String,
+    pub time: String,
+    pub current: bool,
+}
+
+/// The local branches of a folder's repository, the one with the newest commit first.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct BranchList {
+    pub branches: Vec<Branch>,
+}
+
+/// The folder whose branches are asked for.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ChangesBranchesParams {
+    pub folder: String,
+}
+
 /// A page of the commits of HEAD, newest first along the first parent, and whether there are more.
 /// For a search the commits are those that match, and `named` is the commit the query names, which
 /// is not among them.
@@ -1608,6 +1628,12 @@ impl Validate for ChangesSnapshotParams {
     }
 }
 
+impl Validate for ChangesBranchesParams {
+    fn check(&self) -> Result<(), String> {
+        within("the folder", &self.folder, 1, 4096)
+    }
+}
+
 impl Validate for ChangesPositionParams {
     fn check(&self) -> Result<(), String> {
         within("the folder", &self.folder, 1, 4096)
@@ -1811,6 +1837,7 @@ messages! {
     "changes.position" => ChangesPositionParams, FolderPosition;
     "changes.diff" => ChangesDiffParams, FolderChanges;
     "changes.log" => ChangesLogParams, CommitLog;
+    "changes.branches" => ChangesBranchesParams, BranchList;
     "changes.commit" => ChangesCommitParams, FolderChanges;
     "changes.file" => ChangesFileParams, ChangedFileBytes;
     "changes.open" => ChangesFileParams, ();
